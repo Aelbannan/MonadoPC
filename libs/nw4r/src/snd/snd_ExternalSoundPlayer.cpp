@@ -5,6 +5,25 @@ namespace nw4r {
 namespace snd {
 namespace detail {
 
+ExternalSoundPlayer::ExternalSoundPlayer() : mPlayableCount(1) {}
+
+ExternalSoundPlayer::~ExternalSoundPlayer() {
+    while (!mSoundList.IsEmpty()) {
+        BasicSound* pSound = &mSoundList.GetFront();
+        RemoveSound(pSound);
+    }
+}
+
+void ExternalSoundPlayer::SetPlayableSoundCount(int count) {
+    mPlayableCount = count;
+    while (GetPlayingSoundCount() > mPlayableCount) {
+        BasicSound* pLowest = GetLowestPrioritySound();
+        if (pLowest == NULL) {
+            break;
+        }
+        pLowest->Shutdown();
+    }
+}
 
 bool ExternalSoundPlayer::AppendSound(BasicSound* pSound) {
     SoundThread::AutoLock lock;

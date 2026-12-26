@@ -122,7 +122,7 @@ void vmInit(){
 }
 
 //Checks to see if the header of the sb file is valid
-inline BOOL vmSbChk(const SBHeader* pHeader){
+BOOL vmSbChk(const SBHeader* pHeader){
     if(pHeader == NULL) return FALSE;
 
     //Check the magic value
@@ -136,7 +136,7 @@ inline BOOL vmSbChk(const SBHeader* pHeader){
 }
 
 //Finds the package entry that matches the given script data pointer
-inline VMPackage* vmPackageSearch(SBHeader* pData){
+VMPackage* vmPackageSearch(SBHeader* pData){
     VMPackage* curPackage = vmState.packages;
 
     for(int i = 0; i < MAX_PACKAGES; i++){
@@ -151,7 +151,7 @@ inline VMPackage* vmPackageSearch(SBHeader* pData){
 }
 
 
-inline int vmPackageSearchIdx(SBHeader* data){
+int vmPackageSearchIdx(SBHeader* data){
     for(int i = 0; i < MAX_PACKAGES; i++){
         if(vmState.packages[i].scriptDataPtr == data){
             return i;
@@ -162,7 +162,7 @@ inline int vmPackageSearchIdx(SBHeader* data){
 }
 
 //Registers the given script data as a new package in the list of packages
-inline BOOL vmPackageRegist(SBHeader* data){
+BOOL vmPackageRegist(SBHeader* data){
     //Check if the package has already been registered
     if (vmPackageSearch(data) != NULL) {
         return TRUE;
@@ -183,7 +183,7 @@ inline BOOL vmPackageRegist(SBHeader* data){
     return FALSE;
 }
 
-inline void vmInitDataLink(SBHeader* data, VMArg* pEntry){
+void vmInitDataLink(SBHeader* data, VMArg* pEntry){
     switch(pEntry->type){
         case VM_TYPE_STRING: {
             pEntry->value.pointerVal = vmStringPoolGet(data, pEntry->value.uintVal);
@@ -356,7 +356,7 @@ void vmStart(u8* pData){
 
 /* Updates the thread pointer list to have pointers to currently active threads while maintaining
 the order from the main thread list. */
-inline void vmSchedule(){
+void vmSchedule(){
     int i;
     int total = 0;
 
@@ -375,7 +375,7 @@ inline void vmSchedule(){
 }
 
 //Executes a single instruction on the given thread.
-inline int vmCodeExec(VMThread* pThread){
+int vmCodeExec(VMThread* pThread){
     //Set this thread as the active thread
     vmState.activeThread = pThread;
 
@@ -420,7 +420,7 @@ void vmThreadRemove(u32 id){
     }
 }
 
-inline void vmThreadExec(VMThread* pThread){
+void vmThreadExec(VMThread* pThread){
     int result = 0;
 
     //Set this thread as the active thread
@@ -448,7 +448,7 @@ inline void vmThreadExec(VMThread* pThread){
     if(result == VMC_RESULT_EXIT) vmThreadRemove(pThread->id); //Search for the thread we already have... :)
 }
 
-inline bool vmThreadIsAwake(VMThread* pThread){
+bool vmThreadIsAwake(VMThread* pThread){
     return (pThread->flags & VM_THREAD_ASLEEP) == 0;
 }
 
@@ -469,7 +469,7 @@ void vmExec(){
     }
 }
 
-inline BOOL vmPluginModuleSearch(const char* name){
+BOOL vmPluginModuleSearch(const char* name){
     for(int i = 0; i < MAX_PLUGINS; i++){
         char* pluginName = vmState.plugins[i].name;
         //A plugin is already registered if its name matches
@@ -500,12 +500,12 @@ BOOL vmPluginRegist(const char* name, PluginFuncData* plugin_funcs){
 
 // Number of arguments: the last entry of the stack.
 
-inline u8 vmArgCntGet(VMThread* pThread){
+u8 vmArgCntGet(VMThread* pThread){
     return (pThread->stack + pThread->reg.sp)[-1].value.uintVal;
 }
 
 //Not official
-inline void vmArgCntSet(VMThread* pThread, u32 value){
+void vmArgCntSet(VMThread* pThread, u32 value){
     (pThread->stack + pThread->reg.sp)[-1].value.uintVal = value;
 }
 
@@ -761,7 +761,7 @@ BOOL vmThreadGetOC(VMThread* pThread, int funcRef, u32* outId){
 }
 
 // Finds a thread by ID.
-static inline VMThread* vmThreadSearchImpl(u32 id){
+VMThread* vmThreadSearchImpl(u32 id){
     for(int i = 0; i < MAX_THREADS; i++){
         if (vmState.threads[i].scriptData != NULL && id == vmState.threads[i].id) {
             return &vmState.threads[i];
@@ -885,13 +885,13 @@ void vmExceptionProc(VMThread* pThread){
     vmHalt();
 }
 
-inline void vmExceptionThrow(VMThread* pThread, u32 exception){
+void vmExceptionThrow(VMThread* pThread, u32 exception){
     pThread->reg.exception = exception;
     pThread->reg.exceptionPc = pThread->reg.pc;
     vmExceptionProc(pThread);
 }
 
-inline void* poolEntryGet(void* section, u32 no){
+void* poolEntryGet(void* section, u32 no){
     SBSectionHeader* sectionHeader = (SBSectionHeader*)section;
     u8* entriesPtr = (u8*)sectionHeader + sectionHeader->entriesOffset;
     u8* entry = entriesPtr + sectionHeader->offsetSize * no;
@@ -905,50 +905,50 @@ inline void* poolEntryGet(void* section, u32 no){
     return entriesPtr + result;
 }
 
-inline void* poolEntryOfsGet(void* section, u32 no){
+void* poolEntryOfsGet(void* section, u32 no){
     SBSectionHeader* sectionHeader = (SBSectionHeader*)section;
     u8* entriesPtr = (u8*)sectionHeader + sectionHeader->entriesOffset;
     return entriesPtr + sectionHeader->offsetSize * no;
 }
 
-inline u32 poolEntryGetU32(void* section, u32 no){
+u32 poolEntryGetU32(void* section, u32 no){
     SBSectionHeader* sectionHeader = (SBSectionHeader*)section;
     u8* entriesPtr = (u8*)sectionHeader + sectionHeader->entriesOffset;
     u32* entries = (u32*)entriesPtr;
     return entries[no];
 }
 
-inline const char* vmIdPoolGet(SBHeader* data, u32 no){
+const char* vmIdPoolGet(SBHeader* data, u32 no){
     return poolEntryGet(data->idPoolOfs, no);
 }
 
-inline int vmIntPoolGet(SBHeader* data, u32 no){
+int vmIntPoolGet(SBHeader* data, u32 no){
     return poolEntryGetU32(data->intPoolOfs, no);
 }
 
-inline int vmFixedPoolGet(SBHeader* data, u32 no){
+int vmFixedPoolGet(SBHeader* data, u32 no){
     return poolEntryGetU32(data->fixedPoolOfs, no);
 }
 
-inline void* vmStringPoolGet(SBHeader* data, u32 no){
+void* vmStringPoolGet(SBHeader* data, u32 no){
     return poolEntryGet(data->stringPoolOfs, no);
 }
 
 
-inline void* vmLocalPoolGet(SBHeader* data, u32 no){
+void* vmLocalPoolGet(SBHeader* data, u32 no){
     return poolEntryGet(data->localPoolOfs, no);
 }
 
-inline void* vmFunctionPoolGet(SBHeader* data, u32 no){
+void* vmFunctionPoolGet(SBHeader* data, u32 no){
     return NULL;
 }
 
-inline u16* vmSysAtrPoolGet(SBHeader* data, u32 no){
+u16* vmSysAtrPoolGet(SBHeader* data, u32 no){
     return poolEntryOfsGet(data->sysAtrPoolOfs, no);
 }
 
 //unused
-inline u16* vmUsrAtrPoolGet(SBHeader* data, u32 no){
+u16* vmUsrAtrPoolGet(SBHeader* data, u32 no){
     return poolEntryOfsGet(data->usrAtrPoolOfs, no);
 }
 
@@ -958,7 +958,7 @@ const char* vmSysAtrSearch(SBHeader* data, u32 no){
     else return vmIdPoolGet(data, idNo);
 }
 
-inline u32 vmPluginSearch(const char* pPluginName, const char* pFuncName){
+u32 vmPluginSearch(const char* pPluginName, const char* pFuncName){
     for(int i = 0; i < MAX_PLUGINS; i++){
         const char* name = vmState.plugins[i].name;
         if (name != NULL && strcmp(name, pPluginName) == 0) {
@@ -1101,7 +1101,7 @@ VMThread* vmThreadCreate(SBHeader* pData, u32 funcIndex){
     return NULL;
 }
 
-static inline void incrementPc(VMThread* pThread, u8 code){
+void incrementPc(VMThread* pThread, u8 code){
     //Increment PC by the number of bytes for the parameter plus 1 for the opcode byte
     pThread->reg.pc += vmcOpcodes[code].paramSize + 1;
 }
@@ -1513,7 +1513,7 @@ int vmc_l_not(VMThread* pThread, u8 code){
     return VMC_RESULT_CONTINUE;
 }
 
-inline BOOL vmc_op_nil(int code, VMArg* pArg1, VMArg* pArg2, VMArg* pResult){
+BOOL vmc_op_nil(int code, VMArg* pArg1, VMArg* pArg2, VMArg* pResult){
     int type1 = pArg1->type;
     int type2 = pArg2->type;
     BOOL result = FALSE;
@@ -1708,7 +1708,7 @@ BOOL vmc_op_fixed(int code, VMArg* pArg1, VMArg* pArg2, VMArg* pResult){
     return TRUE;
 }
 
-inline BOOL vmc_op_string(int code, VMArg* pArg1, VMArg* pArg2, VMArg* pResult){
+BOOL vmc_op_string(int code, VMArg* pArg1, VMArg* pArg2, VMArg* pResult){
     const char* arg1 = pArg1->value.pointerVal;
     const char* arg2 = pArg2->value.pointerVal;
     BOOL result = FALSE;
@@ -1919,7 +1919,7 @@ int vmc_call_far_entry(VMThread* pThread, u16 package, u16 funcIndex, int retPc)
     return vmc_call_entry(pThread, funcIndex, retPackage, retPc);
 }
 
-inline int vmc_plugin_sub(VMThread* pThread, u8 code, int argCnt, int result){
+int vmc_plugin_sub(VMThread* pThread, u8 code, int argCnt, int result){
     if(pThread->reg.exception != 0){
         return VMC_RESULT_CONTINUE;
     }
@@ -1946,7 +1946,7 @@ inline int vmc_plugin_sub(VMThread* pThread, u8 code, int argCnt, int result){
     return VMC_RESULT_WAIT;
 }
 
-inline int vmc_plugin_entry(VMThread* pThread, u8 code, u16 pluginIdx, int funcIdx){
+int vmc_plugin_entry(VMThread* pThread, u8 code, u16 pluginIdx, int funcIdx){
     //Bits 0-7: passed arguments, bits 8-15: expected return values
     int argCnt = (pThread->stack + pThread->reg.sp)[-1].value.intVal;
 

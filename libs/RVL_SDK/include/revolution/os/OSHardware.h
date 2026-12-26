@@ -28,6 +28,7 @@ typedef struct OSExecParams;
 
 // Define a global variable in *CACHED* MEM1.
 // Can be accessed directly or with OSAddress functions.
+#ifdef __MWERKS__
 #define OS_DEF_GLOBAL_VAR(type, name, addr)                                    \
     /* Memory-mapped value for direct access */                                \
     type OS_##name DECL_ADDRESS(addr);                                         \
@@ -44,6 +45,18 @@ typedef struct OSExecParams;
 #define OS_DEF_HW_REG(type, name, addr)                                        \
     /* Memory-mapped value for direct access */                                \
     type OS_##name : (addr);
+#else
+#define OS_DEF_GLOBAL_VAR(type, name, addr)                                    \
+    extern type OS_##name;                                                     \
+    __DEF_ADDR_OFFSETS(name, addr)
+
+#define OS_DEF_GLOBAL_ARR(type, name, arr, addr)                               \
+    extern type OS_##name arr;                                                 \
+    __DEF_ADDR_OFFSETS(name, addr)
+
+#define OS_DEF_HW_REG(type, name, addr)                                        \
+    extern type OS_##name;
+#endif
 
 typedef enum {
     OS_BOOT_MAGIC_BOOTROM = 0xD15EA5E,

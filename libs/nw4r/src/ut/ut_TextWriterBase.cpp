@@ -5,9 +5,9 @@
 namespace nw4r {
 namespace ut {
 
-template <> TagProcessorBase<char> TextWriterBase<char>::mDefaultTagProcessor;
+template <> TagProcessorBase<char> TextWriterBase<char>::mDefaultTagProcessor{};
 template <>
-TagProcessorBase<wchar_t> TextWriterBase<wchar_t>::mDefaultTagProcessor;
+TagProcessorBase<wchar_t> TextWriterBase<wchar_t>::mDefaultTagProcessor{};
 
 template <typename T>
 TextWriterBase<T>::TextWriterBase()

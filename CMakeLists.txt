@@ -62,6 +62,7 @@ else ()
         -Wno-reorder
         -Wno-delete-non-virtual-dtor
         -Wno-invalid-offsetof
+        -Wno-nonportable-include-path
     )
 endif ()
 
@@ -112,6 +113,53 @@ target_link_libraries(monado_kyoshin PRIVATE monado_common)
 add_custom_target(monado_compile_all
     DEPENDS monado_nw4r monado_monolib monado_criware monado_kyoshin
 )
+
+# ---------------------------------------------------------------------------
+# MonadoPC platform shims (Milestone 2: headless runtime + boot executable)
+# ---------------------------------------------------------------------------
+set(MONADO_PLATFORM_COMMON_SOURCES
+    src/monado/os/arena.cpp
+    src/monado/os/alarm.cpp
+    src/monado/os/cache.cpp
+    src/monado/os/font.cpp
+    src/monado/os/interrupt.cpp
+    src/monado/os/message.cpp
+    src/monado/os/mutex.cpp
+    src/monado/os/report.cpp
+    src/monado/os/system.cpp
+    src/monado/os/thread.cpp
+    src/monado/os/time.cpp
+    src/monado/mem/frame_heap.cpp
+    src/monado/fs/arc.cpp
+    src/monado/fs/dvd.cpp
+    src/monado/fs/nand.cpp
+    src/monado/sys/cx.cpp
+    src/monado/sys/enc.cpp
+    src/monado/sys/hbm.cpp
+    src/monado/sys/sc.cpp
+    src/monado/sys/tpl.cpp
+    src/monado/mtx/mtx.cpp
+    src/monado/mtx/vec_quat.cpp
+)
+
+set(MONADO_HEADLESS_BACKEND_SOURCES
+    src/monado/gfx_headless/gx_headless.cpp
+    src/monado/gfx_headless/vi_headless.cpp
+    src/monado/input_headless/pad_headless.cpp
+    src/monado/audio_headless/ax_headless.cpp
+)
+
+find_package(Threads REQUIRED)
+
+add_executable(MonadoPC_headless
+    $<TARGET_OBJECTS:monado_kyoshin>
+    $<TARGET_OBJECTS:monado_monolib>
+    $<TARGET_OBJECTS:monado_nw4r>
+    $<TARGET_OBJECTS:monado_criware>
+    ${MONADO_PLATFORM_COMMON_SOURCES}
+    ${MONADO_HEADLESS_BACKEND_SOURCES}
+)
+target_link_libraries(MonadoPC_headless PRIVATE monado_common Threads::Threads)
 
 # ---------------------------------------------------------------------------
 # Aurora (GX / WebGPU / SDL3 / DVD / WPAD / KPAD)

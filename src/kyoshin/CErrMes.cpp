@@ -85,7 +85,8 @@ void unloadErrMesTable() { CBdat::clearEntry(6); }
 
 // Error-screen message N: the UTF-8 "name" cell of row N of the code_mes table.
 static inline const char* getErrMesText(s32 index) {
-    return getBdatStringColumnValue(sErrMesBdatData, "name", index).str;
+    const char* s = getBdatStringColumnValue(sErrMesBdatData, "name", index).str;
+    return s != nullptr ? s : "";
 }
 
 const char* getNoDiscText() { return getErrMesText(1); }
@@ -122,11 +123,15 @@ const char* getBannerTitleText() { return getErrMesText(19); }
 
 const char* getBannerSubtitleText() { return getErrMesText(20); }
 
-char* sImePaths[8] = { "ime/jp1", "ime/en2", "ime/en3", "ime/en4", "ime/en5", "ime/en6", "ime/en7", nullptr };
+static char sImePathBufs[7][8] = { "ime/jp1", "ime/en2", "ime/en3", "ime/en4", "ime/en5", "ime/en6", "ime/en7" };
+static char sAhxPathBufs[7][8] = { "ahx/jp1", "ahx/en2", "ahx/en3", "ahx/en4", "ahx/en5", "ahx/en6", "ahx/en7" };
+static char sChrPathBufs[7][8] = { "chr/jp1", "chr/en2", "chr/en3", "chr/en4", "chr/en5", "chr/en6", "chr/en7" };
 
-char* sAhxPaths[8] = { "ahx/jp1", "ahx/en2", "ahx/en3", "ahx/en4", "ahx/en5", "ahx/en6", "ahx/en7", nullptr };
+char* sImePaths[8] = { sImePathBufs[0], sImePathBufs[1], sImePathBufs[2], sImePathBufs[3], sImePathBufs[4], sImePathBufs[5], sImePathBufs[6], nullptr };
 
-char* sChrPaths[8] = { "chr/jp1", "chr/en2", "chr/en3", "chr/en4", "chr/en5", "chr/en6", "chr/en7", nullptr };
+char* sAhxPaths[8] = { sAhxPathBufs[0], sAhxPathBufs[1], sAhxPathBufs[2], sAhxPathBufs[3], sAhxPathBufs[4], sAhxPathBufs[5], sAhxPathBufs[6], nullptr };
+
+char* sChrPaths[8] = { sChrPathBufs[0], sChrPathBufs[1], sChrPathBufs[2], sChrPathBufs[3], sChrPathBufs[4], sChrPathBufs[5], sChrPathBufs[6], nullptr };
 
 char** getImePaths() { return sImePaths; }
 
