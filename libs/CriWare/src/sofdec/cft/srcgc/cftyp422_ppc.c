@@ -1,6 +1,7 @@
 #include <types.h>
 #include <string.h>
 #include "../../sfx/sfx_types.h"
+#include "../../sfdcore/uty/uty.h"
 
 /* YCbCr 4:2:0 -> ARGB8888 lookup tables, indexed by the component value */
 static f32 y__r[256] __attribute__((aligned(32)));
@@ -38,11 +39,11 @@ static inline u8* cft_Stfdu(f64 v, u8* p) {
 }
 #endif
 
-/* Interleave the high and the low halves of a Cr and a Cb word into Y84C44 texels */
-#define Y84C44_HI(cr, cb)                                                         \
-    (((cr) & 0xff000000) | (((cb) & 0xff000000) >> 8) | (((cr) & 0x00ff0000) >> 8) | (((cb) & 0x00ff0000) >> 16))
-#define Y84C44_LO(cr, cb)                                                         \
-    ((((cr) & 0x0000ff00) << 16) | (((cb) & 0x0000ff00) << 8) | (((cr) & 0x000000ff) << 8) | ((cb) & 0x000000ff))
+/* Interleave the high and the low halves of a Cb and a Cr word into Y84C44 texels */
+#define Y84C44_HI(cb, cr)                                                         \
+    (((cb) & 0xff000000) | (((cr) & 0xff000000) >> 8) | (((cb) & 0x00ff0000) >> 8) | (((cr) & 0x00ff0000) >> 16))
+#define Y84C44_LO(cb, cr)                                                         \
+    ((((cb) & 0x0000ff00) << 16) | (((cr) & 0x0000ff00) << 8) | (((cb) & 0x000000ff) << 8) | ((cr) & 0x000000ff))
 
 /* Fill the five YCbCr 4:2:0 -> ARGB8888 lookup tables. */
 void CFT_Ycc420plnToArgb8888Init(void) {
@@ -188,10 +189,10 @@ void CFT_Ycc420plnToY84C44(const SFXCftBuf* src, const SFXCftBuf* dst, SFXCnvPar
     f64 v2;
     f64 v3;
     u32* cdst;
-    u32 cr;
     u32 cb;
-    u32* cr0;
+    u32 cr;
     u32* cb0;
+    u32* cr0;
 
     /* Y: all distances in bytes, 8 pixels of a line and 32 bytes of a tile at a time */
     ydst = dst->plane[0].ptr - 8;
@@ -223,13 +224,13 @@ void CFT_Ycc420plnToY84C44(const SFXCftBuf* src, const SFXCftBuf* dst, SFXCnvPar
         y0 += yskip;
     }
 
-    /* Cr and Cb: the distances in words */
+    /* Cb and Cr: the distances in words */
     ofs = 4;
     w = src->plane[0].pitch;
     cdst = (u32*)dst->plane[1].ptr - 1;
     nx = w / 2 / 4;
-    cr0 = (u32*)src->plane[1].ptr;
-    cb0 = (u32*)src->plane[2].ptr;
+    cb0 = (u32*)src->plane[1].ptr;
+    cr0 = (u32*)src->plane[2].ptr;
     skip = (src->plane[1].pitch - w / 2) / 4;
     ny = dst->plane[0].height / 2 / 4;
     line1 = src->plane[1].pitch / 4;
@@ -238,28 +239,28 @@ void CFT_Ycc420plnToY84C44(const SFXCftBuf* src, const SFXCftBuf* dst, SFXCnvPar
     for (i = 0; i < ny; i++) {
         for (j = 0; j < nx; j++) {
             cft_Dcbz(cdst, ofs);
-            cr = cr0[0];
-            cb = cb0[0];
-            cdst[1] = Y84C44_HI(cr, cb);
-            cdst[2] = Y84C44_LO(cr, cb);
-            cr = cr0[line1];
-            cb = cb0[line1];
-            cdst[3] = Y84C44_HI(cr, cb);
-            cdst[4] = Y84C44_LO(cr, cb);
-            cr = cr0[line2];
-            cb = cb0[line2];
-            cdst[5] = Y84C44_HI(cr, cb);
-            cdst[6] = Y84C44_LO(cr, cb);
-            cr = cr0[line3];
-            cb = cb0[line3];
-            cdst[7] = Y84C44_HI(cr, cb);
-            cdst[8] = Y84C44_LO(cr, cb);
-            cr0++;
+            cb = UTY_GetBe32(&cb0[0]);
+            cr = UTY_GetBe32(&cr0[0]);
+            UTY_PutBe32(&cdst[1], Y84C44_HI(cb, cr));
+            UTY_PutBe32(&cdst[2], Y84C44_LO(cb, cr));
+            cb = UTY_GetBe32(&cb0[line1]);
+            cr = UTY_GetBe32(&cr0[line1]);
+            UTY_PutBe32(&cdst[3], Y84C44_HI(cb, cr));
+            UTY_PutBe32(&cdst[4], Y84C44_LO(cb, cr));
+            cb = UTY_GetBe32(&cb0[line2]);
+            cr = UTY_GetBe32(&cr0[line2]);
+            UTY_PutBe32(&cdst[5], Y84C44_HI(cb, cr));
+            UTY_PutBe32(&cdst[6], Y84C44_LO(cb, cr));
+            cb = UTY_GetBe32(&cb0[line3]);
+            cr = UTY_GetBe32(&cr0[line3]);
+            UTY_PutBe32(&cdst[7], Y84C44_HI(cb, cr));
+            UTY_PutBe32(&cdst[8], Y84C44_LO(cb, cr));
             cb0++;
+            cr0++;
             cdst += 8;
         }
         cdst += skip * 8;
-        cr0 += line3 + skip;
         cb0 += line3 + skip;
+        cr0 += line3 + skip;
     }
 }

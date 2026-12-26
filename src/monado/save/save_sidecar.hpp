@@ -1,0 +1,276 @@
+#pragma once
+
+// A small JSON file beside each save, "monado01.mpc.json" beside "monado01", for what the console's format has no room
+// for. The save never depends on it: one without it, such as a save from a console or from Dolphin, is complete, and a
+// broken one counts as missing. The game does not see these files, as their names are too long for the console.
+//
+// MONADO_SAVE_SIDECAR=0 turns them off.
+
+// First, as the SDK headers include it (and with it C++ headers) inside extern "C".
+#include <types.h>
+
+#include <revolution/NAND.h>
+
+#include "monado/fs/host_path.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <system_error>
+
+namespace monado {
+namespace save {
+
+const u32 SIDECAR_FORMAT_VERSION = 1;
+
+#if defined(VERSION_EU)
+#define MONADO_SAVE_REGION_NAME "EU"
+#elif defined(VERSION_JP)
+#define MONADO_SAVE_REGION_NAME "JP"
+#else
+#define MONADO_SAVE_REGION_NAME "US"
+#endif
+
+struct SaveSidecar {
+    u32 formatVersion = SIDECAR_FORMAT_VERSION;
+    std::string region = MONADO_SAVE_REGION_NAME;
+};
+
+inline std::string writeSidecarJson(const SaveSidecar& sidecar) {
+    std::string json = "{\"formatVersion\":" + std::to_string(sidecar.formatVersion) + ",\"region\":\"";
+    for (const char c : sidecar.region) {
+        char escaped[8];
+        if (c == '"' || c == '\\') {
+            json += '\\';
+            json += c;
+        } else if (static_cast<unsigned char>(c) < 0x20) {
+            std::snprintf(escaped, sizeof(escaped), "\\u%04x", c);
+            json += escaped;
+        } else {
+            json += c;
+        }
+    }
+    return json + "\"}\n";
+}
+
+// Reads one JSON object. Members it does not know are skipped, whatever they hold.
+class SidecarParser {
+public:
+    explicit SidecarParser(const std::string& text) : mPos(text.data()), mEnd(text.data() + text.size()) {}
+
+    // `out` changes only on success. The format version is required.
+    bool parse(SaveSidecar& out) {
+        SaveSidecar result;
+        bool hasVersion = false;
+        const bool ok = readObject([&](const std::string& key) {
+            if (key == "formatVersion") {
+                hasVersion = true;
+                return readUnsigned(result.formatVersion);
+            }
+            return key == "region" ? readString(result.region) : skipValue(0);
+        });
+        if (!ok || !hasVersion || peek() != '\0' || mPos != mEnd) {
+            return false;
+        }
+        out = result;
+        return true;
+    }
+
+private:
+    static const int MAX_DEPTH = 32;
+
+    // The next character that is not white space, '\0' at the end.
+    char peek() {
+        while (mPos != mEnd && (*mPos == ' ' || *mPos == '\t' || *mPos == '\r' || *mPos == '\n')) {
+            mPos++;
+        }
+        return mPos != mEnd ? *mPos : '\0';
+    }
+
+    bool accept(char c) {
+        if (peek() != c) {
+            return false;
+        }
+        mPos++;
+        return true;
+    }
+
+    template <typename ReadMember> bool readObject(ReadMember readMember) {
+        if (!accept('{')) {
+            return false;
+        }
+        if (accept('}')) {
+            return true;
+        }
+        do {
+            std::string key;
+            if (!readString(key) || !accept(':') || !readMember(key)) {
+                return false;
+            }
+        } while (accept(','));
+        return accept('}');
+    }
+
+    bool readUnsigned(u32& out) {
+        u64 value = 0;
+        const char first = peek();
+        const char* start = mPos;
+        for (; mPos != mEnd && *mPos >= '0' && *mPos <= '9'; mPos++) {
+            value = value * 10 + (*mPos - '0');
+            if (value > 0xFFFFFFFF) {
+                return false;
+            }
+        }
+        if (mPos == start || (first == '0' && mPos - start > 1)) {
+            return false;
+        }
+        out = static_cast<u32>(value);
+        return true;
+    }
+
+    // "\u" escapes are only decoded for ASCII; others become a question mark.
+    bool readString(std::string& out) {
+        if (!accept('"')) {
+            return false;
+        }
+        out.clear();
+        while (mPos != mEnd) {
+            char c = *mPos++;
+            if (c == '"') {
+                return true;
+            }
+            if (static_cast<unsigned char>(c) < 0x20) {
+                return false;
+            }
+            if (c == '\\' && !readEscape(c)) {
+                return false;
+            }
+            out += c;
+        }
+        return false;
+    }
+
+    bool readEscape(char& out) {
+        if (mPos == mEnd) {
+            return false;
+        }
+        const char c = *mPos++;
+        const char* const names = "\"\\/bfnrt";
+        const char* const values = "\"\\/\b\f\n\r\t";
+        if (const char* name = c != '\0' ? std::strchr(names, c) : nullptr) {
+            out = values[name - names];
+            return true;
+        }
+        if (c != 'u' || mEnd - mPos < 4) {
+            return false;
+        }
+        u32 code = 0;
+        for (int i = 0; i < 4; i++) {
+            const char digit = *mPos++;
+            code <<= 4;
+            if (digit >= '0' && digit <= '9') {
+                code |= digit - '0';
+            } else if ((digit | 0x20) >= 'a' && (digit | 0x20) <= 'f') {
+                code |= (digit | 0x20) - 'a' + 10;
+            } else {
+                return false;
+            }
+        }
+        out = code < 0x80 ? static_cast<char>(code) : '?';
+        return true;
+    }
+
+    bool skipValue(int depth) {
+        if (depth > MAX_DEPTH) {
+            return false;
+        }
+        std::string text;
+        switch (peek()) {
+        case '"': return readString(text);
+        case '{': return readObject([&](const std::string&) { return skipValue(depth + 1); });
+        case '[':
+            mPos++;
+            if (accept(']')) {
+                return true;
+            }
+            do {
+                if (!skipValue(depth + 1)) {
+                    return false;
+                }
+            } while (accept(','));
+            return accept(']');
+        default: break;
+        }
+        // A number, true, false or null. Their spelling does not matter, as the value is not used.
+        while (mPos != mEnd && *mPos != '\0' && std::strchr("+-.0123456789abcdefghijklmnopqrstuvwxyzE", *mPos)) {
+            text += *mPos++;
+        }
+        return !text.empty();
+    }
+
+    const char* mPos;
+    const char* mEnd;
+};
+
+inline bool parseSidecarJson(const std::string& json, SaveSidecar& out) { return SidecarParser(json).parse(out); }
+
+inline bool isSidecarEnabled() {
+    const char* value = std::getenv("MONADO_SAVE_SIDECAR");
+    return value == nullptr || std::strcmp(value, "0") != 0;
+}
+
+// `saveName` is the name of the save file, such as "monado01".
+inline std::filesystem::path getSidecarPath(const char* saveName) {
+    char home[FS_MAX_PATH];
+    NANDGetHomeDir(home);
+    return getRootDir("MONADO_SAVE_DIR", "./saves/nand") / (home + 1) / (std::string(saveName) + ".mpc.json");
+}
+
+// Replaces the file in one step, so that a crash leaves the old one or the new one.
+inline bool saveSidecar(const char* saveName, const SaveSidecar& sidecar) {
+    const std::filesystem::path path = getSidecarPath(saveName);
+    std::filesystem::path temp = path;
+    temp += ".tmp";
+#ifdef _WIN32
+    FilePtr file(_wfopen(temp.c_str(), L"wb"));
+#else
+    FilePtr file(std::fopen(temp.c_str(), "wb"));
+#endif
+    if (file == nullptr) {
+        return false;
+    }
+    const std::string json = writeSidecarJson(sidecar);
+    const bool written = std::fwrite(json.data(), 1, json.size(), file.get()) == json.size();
+    const bool closed = std::fclose(file.release()) == 0;
+    std::error_code error;
+    if (written && closed) {
+        std::filesystem::rename(temp, path, error);
+        if (!error) {
+            return true;
+        }
+    }
+    std::filesystem::remove(temp, error);
+    return false;
+}
+
+// False when there is no sidecar or none that can be read; `out` keeps its values then.
+inline bool loadSidecar(const char* saveName, SaveSidecar& out) {
+    const size_t MAX_SIZE = 0x10000;
+    const FilePtr file = openHostFile(getSidecarPath(saveName), false);
+    if (file == nullptr) {
+        return false;
+    }
+    std::string json(MAX_SIZE + 1, '\0');
+    json.resize(std::fread(&json[0], 1, json.size(), file.get()));
+    return json.size() <= MAX_SIZE && parseSidecarJson(json, out);
+}
+
+inline void removeSidecar(const char* saveName) {
+    std::error_code error;
+    std::filesystem::remove(getSidecarPath(saveName), error);
+}
+
+} // namespace save
+} // namespace monado

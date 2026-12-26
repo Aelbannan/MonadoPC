@@ -89,10 +89,10 @@ void MPVSL_DecSliceOne(MpvHn* self, SJ sj, MpvSliceOut* out) {
         bitoff = (s32)(data - aligned) << 3;
         const u32* q = (const u32*)(uintptr_t)aligned;
         u32 nextWord;
-        u32 hi = q[0];
+        u32 hi = UTY_GetBe32(&q[0]);
         u8 byte0;
 
-        nextWord = q[1];
+        nextWord = UTY_GetBe32(&q[1]);
         hi <<= bitoff;
         if (bitoff != 0) {
             buf = nextWord << bitoff;
@@ -102,7 +102,7 @@ void MPVSL_DecSliceOne(MpvHn* self, SJ sj, MpvSliceOut* out) {
         }
         /* First payload byte carries the macroblock count for this slice. */
         byte0 = (u8)hi;
-        cur = q[2];
+        cur = UTY_GetBe32(&q[2]);
         self->mbX = -1;
         self->mbY = (s32)byte0 - 1;
         self->mbIndex = ((s32)byte0 - 1) * self->picAtr.mbWidth - 1;
@@ -120,7 +120,7 @@ void MPVSL_DecSliceOne(MpvHn* self, SJ sj, MpvSliceOut* out) {
             self->quantScale = (s32)(buf >> 27);
             buf = cur;
         }
-        cur = *(u32*)(uintptr_t)wp;
+        cur = UTY_GetBe32((u32*)(uintptr_t)wp);
         wp += 4;
     } else {
         self->quantScale = (s32)(buf >> 27);
@@ -147,7 +147,7 @@ void MPVSL_DecSliceOne(MpvHn* self, SJ sj, MpvSliceOut* out) {
         if (bitoff >= 0x20) {
             bitoff -= 0x20;
             buf = cur << bitoff;
-            cur = *(u32*)(uintptr_t)wp;
+            cur = UTY_GetBe32((u32*)(uintptr_t)wp);
             wp += 4;
         } else {
             buf <<= 9;

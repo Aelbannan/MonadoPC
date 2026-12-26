@@ -17,6 +17,7 @@
 #include "kyoshin/cf/object/CActorParam.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/CPcKizunagram.hpp"
+#include "kyoshin/cf/CItem.hpp"
 
 class CEventFile;
 
@@ -92,7 +93,7 @@ struct CfNandSaveTagBlock {
     u32 tag;     // four-character region tag
     u32 length;  // region length
     u32 headerSize; // always 0x10 (the tag-block size; the region data follows the block)
-    u32 crc;     // CRC16 of the following region
+    u32 crc;     // CRC16 of the following region, as it stands in the file (big-endian)
 };
 
 // Its picture header.
@@ -109,7 +110,8 @@ struct CfNandTexSub {
     u8 lodBytes[4];  // edgeLODEnable, minLOD, maxLOD, unpacked
 };
 
-// Texture of the thumbnail in a save slot (a TPL file with one picture); the texels follow.
+// Texture of the thumbnail in a save slot (a TPL file with one picture); the texels follow. Big-endian on every host, as
+// TPLGet reads it.
 struct CfNandTexBlock {
     u32 tag;         // 0x20AF30
     u32 numDescriptors;     // 1
@@ -194,6 +196,12 @@ namespace cf{
             if (mImageBuf == nullptr) {
                 mImageBuf = static_cast<CfNandSaveImage*>(
                     ::operator new(0x40000, mtl::MemManager::getHandleMEM2(), 0x40));
+#ifndef __MWERKS__
+                // The padding goes into the file too: no leftovers of the heap.
+                if (mImageBuf != nullptr) {
+                    memset(static_cast<void*>(mImageBuf), 0, 0x40000);
+                }
+#endif
             }
             return getImageBuf();
         }
@@ -395,5 +403,69 @@ struct CfNandSaveImage {
     CfNandSaveTagBlock optdTag;   // 0x248A0
     u8 optdBlob[0x40];            // 0x248B0
 }; // 0x248F0
+
+// Item block of the save version 0x60002: 0xD5 records in each of the six equipment tables (0xA3 now) and no tables of
+// the gems in them.
+struct CItemBlockV1 {
+    /* 0x00000 */ CItemData mHeads[0xD5];
+    /* 0x02B44 */ CItemData mBodies[0xD5];
+    /* 0x05688 */ CItemData mArms[0xD5];
+    /* 0x081CC */ CItemData mWaists[0xD5];
+    /* 0x0AD10 */ CItemData mLegs[0xD5];
+    /* 0x0D854 */ CItemData mWeapons[0xD5];
+    /* 0x10398 */ u8 mCrystals[300 * 0x1C];
+    /* 0x12468 */ u8 mGems[300 * 0x10];
+    /* 0x13728 */ u8 mArts[240 * 8];
+    /* 0x13EA8 */ u8 mCollects[300 * 8];
+    /* 0x14808 */ u8 mMaterials[300 * 8];
+    /* 0x15168 */ u8 mValuables[200 * 8];
+    /* 0x157A8 */ u32 mMoney;
+    /* 0x157AC */ u16 mSortTypes[0x0E];
+    /* 0x157C8 */ u32 mCharPlaceBits;
+    /* 0x157CC */ u32 mHeldChars;
+};
+
+// Save image of version 0x60002, before the item block became smaller.
+struct CfNandSaveImageV1 {
+    u32 magic;
+    u32 totalSize;
+    u32 pad_08;
+    u32 version;
+    CfNandSaveTagBlock slotTag;
+    u8 slot[0xB8];
+    u8 slotPad[0x9BE8];
+    u8 pad9CC0[0x360];
+    CfNandSaveTagBlock flagTag;
+    u8 flagData[0x1220];
+    CfNandSaveTagBlock gameTag;
+    CfNandWorkBuf work;
+    u8 pad11E88[0x18];
+    CfNandSaveTagBlock timeTag;
+    CfNandProgressArea progress;
+    u8 pad11EBC[0x14];
+    CfNandSaveTagBlock partyTag;
+    CfNandPartySnapshot snapshot;
+    u8 pad11F14[0xC];
+    CfNandSaveTagBlock camTag;
+    CfNandCamBlock camBlock;
+    u8 pad11F40[0x10];
+    CfNandSaveTagBlock itemTag;
+    CItemBlockV1 itemBlob;
+    u8 itemPad[0x10];
+    CfNandSaveTagBlock wthrTag;
+    cf::CfNandWeatherBlock wthrBlock;
+    u8 pad27760[0x10];
+    CfNandSaveTagBlock sndTag;
+    CfNandSndArea sndArea;
+    u8 pad27790[0x10];
+    CfNandSaveTagBlock mineTag;
+    MineSaveRecord mineRegion[150];
+    u8 pad27B34[0x1C];
+    CfNandSaveTagBlock tboxTag;
+    CfNandSaveNameTable names;
+    u8 pad27D94[0x1CC];
+    CfNandSaveTagBlock optdTag;
+    u8 optdBlob[0x40];
+};
 
 CfNandPartySnapshot* getNandPartySnapshot();

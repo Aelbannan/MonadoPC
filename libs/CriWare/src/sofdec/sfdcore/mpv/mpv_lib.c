@@ -109,7 +109,9 @@ s32 MPV_Init(s32 hnNum, void* work) {
 }
 
 s32 mpvlib_ChkFatal(void) {
+#ifdef __MWERKS__
     s32 endian;
+#endif
     if (MPVVLC_IsVlcSizErr()) {
         return MPVERR_SetCode(NULL, 0xff03ff03);
     }
@@ -119,6 +121,7 @@ s32 mpvlib_ChkFatal(void) {
     if (MPVDELI_CheckTypeTbl()) {
         return MPVERR_SetCode(NULL, 0xff03ff09);
     }
+#ifdef __MWERKS__
     /* endianness self-test: on big-endian (target) the first stored byte is 1 */
     endian = 0x01020304;
     if (((u8*)&endian)[0] != 1) {
@@ -127,6 +130,7 @@ s32 mpvlib_ChkFatal(void) {
             ((void (*)(void))-1)();
         }
     }
+#endif
     return 0;
 }
 

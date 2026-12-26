@@ -133,11 +133,18 @@ namespace ml{
         }
         
         //The part of this string from pos on, up to the given length (npos: all of it).
+#ifdef __MWERKS__
         //As written here, the characters lie in a local string that is gone when the caller reads them.
         const char* substr(int pos = 0, int length = npos) {
             FixStr<N> str = FixStr(*this, pos, length);
             return str.c_str();
         }
+#else
+        //By value: a pointer into the local string would dangle.
+        FixStr<N> substr(int pos = 0, int length = npos) {
+            return FixStr<N>(*this, pos, length);
+        }
+#endif
 
         //void erase(int, int){}
         //void erase(const char*){}

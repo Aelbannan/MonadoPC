@@ -108,7 +108,7 @@ s32 sfmpvf_SetPicUsrBuf(SfdHandle* self, u8* buf, s32 bufNum, s32 buf1Siz) {
     s32 i;
 
     if (buf == NULL || bufNum == 0 || buf1Siz == 0) {
-        for (i = 0; i < 37; i++) {
+        for (i = 0; i < (s32)(sizeof(SfdPicUsrBuf) / 4); i++) {
             ((u32*)usr)[i] = 0;
         }
         return 0;
@@ -135,7 +135,7 @@ s32 sfmpvf_SetPicUsrBuf(SfdHandle* self, u8* buf, s32 bufNum, s32 buf1Siz) {
 void SFMPVF_InitPicUsr(SfdPicUsrBuf* usr) {
     s32 i;
 
-    for (i = 0; i < 37; i++) ((u32*)usr)[i] = 0;
+    for (i = 0; i < (s32)(sizeof(SfdPicUsrBuf) / 4); i++) ((u32*)usr)[i] = 0;
 }
 
 

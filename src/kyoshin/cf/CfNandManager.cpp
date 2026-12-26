@@ -47,70 +47,6 @@ u32 gNandDirEntryCount;  // name-guess: number of entries that nand.readdir foun
 u8* gpCfNandCaptureBuf;    // the thumbnail, then the screen it is made from
 u8* gpCfNandCaptureScreen; // the second part
 
-// Item block of the save version 0x60002: 0xD5 records in each of the six equipment tables (0xA3 now) and no tables of
-// the gems in them.
-struct CItemBlockV1 {
-    /* 0x00000 */ CItemData mHeads[0xD5];
-    /* 0x02B44 */ CItemData mBodies[0xD5];
-    /* 0x05688 */ CItemData mArms[0xD5];
-    /* 0x081CC */ CItemData mWaists[0xD5];
-    /* 0x0AD10 */ CItemData mLegs[0xD5];
-    /* 0x0D854 */ CItemData mWeapons[0xD5];
-    /* 0x10398 */ u8 mCrystals[300 * 0x1C];
-    /* 0x12468 */ u8 mGems[300 * 0x10];
-    /* 0x13728 */ u8 mArts[240 * 8];
-    /* 0x13EA8 */ u8 mCollects[300 * 8];
-    /* 0x14808 */ u8 mMaterials[300 * 8];
-    /* 0x15168 */ u8 mValuables[200 * 8];
-    /* 0x157A8 */ u32 mMoney;
-    /* 0x157AC */ u16 mSortTypes[0x0E];
-    /* 0x157C8 */ u32 mCharPlaceBits;
-    /* 0x157CC */ u32 mHeldChars;
-};
-
-// Save image of version 0x60002, before the item block became smaller.
-struct CfNandSaveImageV1 {
-    u32 magic;
-    u32 totalSize;
-    u32 pad_08;
-    u32 version;
-    CfNandSaveTagBlock slotTag;
-    u8 slot[0xB8];
-    u8 slotPad[0x9BE8];
-    u8 pad9CC0[0x360];
-    CfNandSaveTagBlock flagTag;
-    u8 flagData[0x1220];
-    CfNandSaveTagBlock gameTag;
-    CfNandWorkBuf work;
-    u8 pad11E88[0x18];
-    CfNandSaveTagBlock timeTag;
-    CfNandProgressArea progress;
-    u8 pad11EBC[0x14];
-    CfNandSaveTagBlock partyTag;
-    CfNandPartySnapshot snapshot;
-    u8 pad11F14[0xC];
-    CfNandSaveTagBlock camTag;
-    CfNandCamBlock camBlock;
-    u8 pad11F40[0x10];
-    CfNandSaveTagBlock itemTag;
-    CItemBlockV1 itemBlob;
-    u8 itemPad[0x10];
-    CfNandSaveTagBlock wthrTag;
-    cf::CfNandWeatherBlock wthrBlock;
-    u8 pad27760[0x10];
-    CfNandSaveTagBlock sndTag;
-    CfNandSndArea sndArea;
-    u8 pad27790[0x10];
-    CfNandSaveTagBlock mineTag;
-    MineSaveRecord mineRegion[150];
-    u8 pad27B34[0x1C];
-    CfNandSaveTagBlock tboxTag;
-    CfNandSaveNameTable names;
-    u8 pad27D94[0x1CC];
-    CfNandSaveTagBlock optdTag;
-    u8 optdBlob[0x40];
-};
-
 int NandCheckSave(CfNandSaveImage* image);
 int NandImageMake(CfNandSaveImage* image, bool isEventSave);
 
@@ -118,8 +54,125 @@ class CScn;
 #include "kyoshin/CGameOption.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
 
+#ifndef __MWERKS__
+#include "monado/save/save_serializer.hpp"
+#include "monado/save/save_sidecar.hpp"
+#endif
+
 // Beginning of the names of the save files.
 const char* sNandSaveFileStem = "monado";
+
+void NandMakeFileName(ml::FixStr<32>& name, u8 slot);
+
+// The files are those of the console, big-endian, and the game works on structs of the host. These functions stand
+// between the two; on the console they hand the image through.
+#ifdef __MWERKS__
+static inline void* NandGetReadBuffer(void* payload) { return payload; }
+static inline const void* NandGetWriteBuffer(const CfNandSaveImage* image) { return image; }
+static inline const CfNandSaveImageV1* NandGetFileView(const CfNandSaveImageV1* image) { return image; }
+#else
+// The file being read or written. One is enough, as the requests run one after the other.
+alignas(32) static u8 sNandFileBuffer[NAND_SAVE_FILE_SIZE];
+// The file of an image whose CRCs are looked at.
+alignas(32) static u8 sNandCrcBuffer[NAND_SAVE_FILE_SIZE];
+
+static_assert(sizeof(CfNandSaveImage) <= NAND_SAVE_FILE_SIZE && sizeof(CfNandSaveImageV1) <= NAND_SAVE_FILE_SIZE,
+              "an image fits into its file");
+
+// Emptied, as a file that is too short must not be completed by the one read before.
+static void* NandGetReadBuffer(void*) {
+    std::memset(sNandFileBuffer, 0, sizeof(sNandFileBuffer));
+    return sNandFileBuffer;
+}
+
+// The version tells which of the two layouts an image has.
+static const u8* NandEncodeImage(const CfNandSaveImage* image, u8* file) {
+    std::memset(file, 0, NAND_SAVE_FILE_SIZE);
+    if (image->version == monado::save::SAVE_VERSION_V1) {
+        monado::save::serializeSaveImageV1BE(*reinterpret_cast<const CfNandSaveImageV1*>(image), file,
+                                             NAND_SAVE_FILE_SIZE);
+    } else {
+        monado::save::serializeSaveImageBE(*image, file, NAND_SAVE_FILE_SIZE);
+    }
+    return file;
+}
+
+static const void* NandGetWriteBuffer(const CfNandSaveImage* image) {
+    return image != nullptr ? NandEncodeImage(image, sNandFileBuffer) : nullptr;
+}
+
+static const CfNandSaveImageV1* NandGetFileView(const CfNandSaveImageV1* image) {
+    return reinterpret_cast<const CfNandSaveImageV1*>(
+        NandEncodeImage(reinterpret_cast<const CfNandSaveImage*>(image), sNandCrcBuffer));
+}
+
+// Hands what was read to the request that asked for it.
+static void NandDecodeFile(const CfNandEvent& request) {
+    if (request.mPayload == nullptr) {
+        return;
+    }
+    switch (request.mType) {
+    case NAND_REQ_LOAD:
+    case NAND_REQ_LOAD_OR_STOP:
+    case NAND_REQ_CHECK_SLOT: {
+        const u32 version = monado::save::getSaveVersionBE(sNandFileBuffer, sizeof(sNandFileBuffer));
+        if (version == monado::save::SAVE_VERSION_V1) {
+            monado::save::deserializeSaveImageV1BE(sNandFileBuffer, sizeof(sNandFileBuffer),
+                                                   *static_cast<CfNandSaveImageV1*>(request.mPayload));
+        } else {
+            monado::save::deserializeSaveImageBE(sNandFileBuffer, sizeof(sNandFileBuffer),
+                                                 *static_cast<CfNandSaveImage*>(request.mPayload));
+        }
+        break;
+    }
+    case NAND_REQ_READ_SLOT:
+        monado::save::deserializeSaveBlockBE(sNandFileBuffer, sizeof(sNandFileBuffer),
+                                             *static_cast<CfNandSaveBlock*>(request.mPayload));
+        break;
+    case NAND_REQ_READ_MAGIC:
+        // The payload only has room for the beginning, and only the magic is looked at.
+        std::memcpy(request.mPayload, sNandFileBuffer, NAND_MAGIC_READ_SIZE);
+        static_cast<CfNandSaveBlock*>(request.mPayload)->magic = monado::save::loadBE<u32>(sNandFileBuffer);
+        break;
+    default:
+        break;
+    }
+}
+
+// Keeps the sidecar of a save in step with it. A failure here is no failure of the save.
+static void NandUpdateSidecar(const CfNandEvent& request) {
+    if (!monado::save::isSidecarEnabled()) {
+        return;
+    }
+    ml::FixStr<32> name;
+    NandMakeFileName(name, request.mSubtype);
+    monado::save::SaveSidecar sidecar;
+    switch (request.mType) {
+    case NAND_REQ_SAVE:
+    case NAND_REQ_SAVE_5:
+    case NAND_REQ_SAVE_38:
+        if (!monado::save::saveSidecar(name.c_str(), sidecar)) {
+            OSReport("NAND: cannot write the sidecar of '%s'\n", name.c_str());
+        }
+        break;
+    case NAND_REQ_LOAD:
+    case NAND_REQ_LOAD_OR_STOP:
+        if (monado::save::loadSidecar(name.c_str(), sidecar) &&
+            sidecar.formatVersion > monado::save::SIDECAR_FORMAT_VERSION) {
+            OSReport("NAND: the sidecar of '%s' is from a newer version (%u)\n", name.c_str(), sidecar.formatVersion);
+        }
+        break;
+    case NAND_REQ_REMOVE:
+    case NAND_REQ_REMOVE_STALE:
+    case NAND_REQ_CREATE_SLOT:
+    case NAND_REQ_CLEAR_SLOT:
+        monado::save::removeSidecar(name.c_str());
+        break;
+    default:
+        break;
+    }
+}
+#endif
 
 // The order of the initializations is that of the members.
 cf::CfNandManager::CfNandManager(CScn* scene)
@@ -307,6 +360,9 @@ void NandMakeThumbnailTex(CfNandTexBlock* block, bool isBlank) {
     } else {
         std::memcpy(payload, gpCfNandCaptureBuf, size);
     }
+#ifndef __MWERKS__
+    monado::save::encodeThumbnailHeader(*block);
+#endif
     DCStoreRangeNoSync(payload, size);
 }
 
@@ -452,6 +508,10 @@ int NandImageMake(CfNandSaveImage* image, bool isEventSave) {
 
     memcpy(image->optdBlob, CGameOption::getInstance(), sizeof(image->optdBlob));
     NandSetTag(&image->optdTag, 'OPTD', 0x40, OSCalcCRC16(image->optdBlob, sizeof(image->optdBlob)));
+#ifndef __MWERKS__
+    // The CRCs above are those of the host's bytes; the file needs those of its own.
+    monado::save::updateSaveChecksums(*image, sNandCrcBuffer, sizeof(sNandCrcBuffer));
+#endif
     return 1;
 }
 
@@ -469,6 +529,9 @@ int NandCheckSave(CfNandSaveImage* image) {
     if (magic != 'DMMY' && magic != 'USRD') {
         return 0;
     }
+#ifndef __MWERKS__
+    result = monado::save::verifySaveChecksumsBE(NandEncodeImage(image, sNandCrcBuffer), sizeof(sNandCrcBuffer));
+#else
     u16 crc;
     if (version == 0x70002) {
         crc = OSCalcCRC16((const u8*)&image->slot, sizeof(CfNandSaveBuf));
@@ -615,6 +678,7 @@ int NandCheckSave(CfNandSaveImage* image) {
             result = 0;
         }
     }
+#endif
     return result;
 }
 
@@ -689,65 +753,66 @@ int CfNandSaveImage::apply() {
         }
     } else {
         CfNandSaveImageV1* oldImage = (CfNandSaveImageV1*)this;
-        u16 crc = mtl::MemManager::calculateCrc(oldImage->flagData, getGameFlagDataSize());
+        const CfNandSaveImageV1* file = NandGetFileView(oldImage);
+        u16 crc = mtl::MemManager::calculateCrc(file->flagData, getGameFlagDataSize());
         if (crc != oldImage->flagTag.crc) {
             ok = 0;
         }
-        crc = mtl::MemManager::calculateCrc(oldImage->work.head, 0x6C28);
+        crc = mtl::MemManager::calculateCrc(file->work.head, 0x6C28);
         if (crc != oldImage->gameTag.crc) {
             ok = 0;
         } else if (oldImage->gameTag.length != 0x6C50) {
             ok = 0;
         }
-        crc = mtl::MemManager::calculateCrc(&oldImage->progress, 0xC);
+        crc = mtl::MemManager::calculateCrc(&file->progress, 0xC);
         if (crc != oldImage->timeTag.crc) {
             ok = 0;
         } else if (oldImage->timeTag.length != 0x30) {
             ok = 0;
         }
-        crc = mtl::MemManager::calculateCrc(&oldImage->snapshot, 0x34);
+        crc = mtl::MemManager::calculateCrc(&file->snapshot, 0x34);
         if (crc != oldImage->partyTag.crc) {
             ok = 0;
         } else if (oldImage->partyTag.length != 0x50) {
             ok = 0;
         }
-        crc = mtl::MemManager::calculateCrc(&oldImage->camBlock, 0x10);
+        crc = mtl::MemManager::calculateCrc(&file->camBlock, 0x10);
         if (crc != oldImage->camTag.crc) {
             ok = 0;
         } else if (oldImage->camTag.length != 0x30) {
             ok = 0;
         }
-        crc = mtl::MemManager::calculateCrc(&oldImage->itemBlob, 0x157D0);
+        crc = mtl::MemManager::calculateCrc(&file->itemBlob, 0x157D0);
         if (crc != oldImage->itemTag.crc) {
             ok = 0;
         } else if (oldImage->itemTag.length != 0x157F0) {
             ok = 0;
         }
-        crc = mtl::MemManager::calculateCrc(&oldImage->wthrBlock, 0x10);
+        crc = mtl::MemManager::calculateCrc(&file->wthrBlock, 0x10);
         if (crc != oldImage->wthrTag.crc) {
             ok = 0;
         } else if (oldImage->wthrTag.length != 0x30) {
             ok = 0;
         }
-        crc = mtl::MemManager::calculateCrc(&oldImage->sndArea, 0x10);
+        crc = mtl::MemManager::calculateCrc(&file->sndArea, 0x10);
         if (crc != oldImage->sndTag.crc) {
             ok = 0;
         } else if (oldImage->sndTag.length != 0x30) {
             ok = 0;
         }
-        crc = mtl::MemManager::calculateCrc(oldImage->mineRegion, sizeof(oldImage->mineRegion));
+        crc = mtl::MemManager::calculateCrc(file->mineRegion, sizeof(file->mineRegion));
         if (crc != oldImage->mineTag.crc) {
             ok = 0;
         } else if (oldImage->mineTag.length != 0x3B0) {
             ok = 0;
         }
-        crc = mtl::MemManager::calculateCrc(&oldImage->names, 0x234);
+        crc = mtl::MemManager::calculateCrc(&file->names, 0x234);
         if (crc != oldImage->tboxTag.crc) {
             ok = 0;
         } else if (oldImage->tboxTag.length != 0x410) {
             ok = 0;
         }
-        crc = mtl::MemManager::calculateCrc(oldImage->optdBlob, 0x40);
+        crc = mtl::MemManager::calculateCrc(file->optdBlob, 0x40);
         if (crc != oldImage->optdTag.crc) {
             ok = 0;
         } else if (oldImage->optdTag.length != 0x50) {
@@ -869,14 +934,20 @@ void cf::CfNandManager::verifyBlock(u16 type, u8* ok, s32* result) {
             *result = NAND_RESULT_NONE;
         } else {
             u32 version = block->version;
+#ifndef __MWERKS__
+            // As it was read, see NandDecodeFile.
+            const CfNandSaveBuf* slot = &reinterpret_cast<const CfNandSaveBlock*>(sNandFileBuffer)->slot;
+#else
+            const CfNandSaveBuf* slot = &block->slot;
+#endif
             if (version == 0x70002) {
-                u16 crc = OSCalcCRC16((const u8*)&block->slot, sizeof(CfNandSaveBuf));
+                u16 crc = OSCalcCRC16((const u8*)slot, sizeof(CfNandSaveBuf));
                 if (crc != block->slotTag.crc) {
                     *ok = 0;
                     *result = NAND_RESULT_BROKEN;
                 }
             } else if (version == 0x70001) {
-                u16 crc = mtl::MemManager::calculateCrc(&block->slot, sizeof(CfNandSaveBuf));
+                u16 crc = mtl::MemManager::calculateCrc(slot, sizeof(CfNandSaveBuf));
                 if (crc != block->slotTag.crc) {
                     *ok = 0;
                     *result = NAND_RESULT_BROKEN;
@@ -924,6 +995,12 @@ void cf::CfNandManager::finishRequest() {
         if (nand.mSuccess && cf::CfNandManager::isCheckOk()) {
             success = true;
         }
+#ifndef __MWERKS__
+        if (success) {
+            NandDecodeFile(mPending);
+            NandUpdateSidecar(mPending);
+        }
+#endif
         u8 ok = success;
         s32 result = NAND_RESULT_NONE;
         if (mPending.mType == NAND_REQ_READ_SLOT) {
@@ -1116,7 +1193,7 @@ void cf::CfNandManager::startNextRequest() {
         NandMakeFileName(fileName, event.mSubtype);
         if (type == NAND_REQ_LOAD || type == NAND_REQ_CHECK_SLOT || type == NAND_REQ_LOAD_OR_STOP) {
             mPending.mPayload = gpCfNandManager->allocImageBuf();
-            nand.load(fileName.c_str(), mPending.mPayload, mPending.mTag);
+            nand.load(fileName.c_str(), NandGetReadBuffer(mPending.mPayload), mPending.mTag);
             return;
         }
         if (type == NAND_REQ_LOAD_BANNER || type == NAND_REQ_FIND_BANNER) {
@@ -1131,11 +1208,11 @@ void cf::CfNandManager::startNextRequest() {
             return;
         }
         if (type == NAND_REQ_READ_SLOT) {
-            nand.load(fileName.c_str(), mPending.mPayload, mPending.mTag);
+            nand.load(fileName.c_str(), NandGetReadBuffer(mPending.mPayload), mPending.mTag);
             return;
         }
         if (type == NAND_REQ_READ_MAGIC) {
-            nand.load(fileName.c_str(), mPending.mPayload, mPending.mTag);
+            nand.load(fileName.c_str(), NandGetReadBuffer(mPending.mPayload), mPending.mTag);
             return;
         }
         if (type == NAND_REQ_DELAY) {
@@ -1194,12 +1271,13 @@ void cf::CfNandManager::startNextRequest() {
                 }
                 CfNandSaveImage* image = gpCfNandManager->getImageBuf();
                 mPending.mPayload = image;
+                const void* file = NandGetWriteBuffer(image);
                 if (type == NAND_REQ_CREATE_SLOT) {
-                    nand.save(fileName.c_str(), image, mPending.mTag, nullptr, 0x34);
+                    nand.save(fileName.c_str(), file, mPending.mTag, nullptr, 0x34);
                 } else if (type == NAND_REQ_CLEAR_SLOT && gmIsPauseMode()) {
-                    nand.save(fileName.c_str(), image, mPending.mTag, nullptr, 0x34);
+                    nand.save(fileName.c_str(), file, mPending.mTag, nullptr, 0x34);
                 } else {
-                    nand.save(fileName.c_str(), image, mPending.mTag,
+                    nand.save(fileName.c_str(), file, mPending.mTag,
                               &CNandData::instance().mNandBanner, 0x34);
                 }
                 return;
@@ -1372,7 +1450,13 @@ static inline int NandRound(f32 v) {
 // Store an RGBA8 colour as RGB565 in the picture of the save (4x4 tiles, `w` pixels wide).
 static inline void NandWriteRGB565(int x, int y, u32 w, u32 c) {
     int idx = (y % 4) * 4 + ((x % 4) + ((y / 4) * (w / 4) + x / 4) * 16);
-    ((u16*)gpCfNandCaptureBuf)[idx] = ((c >> 8) & 0xF800) | ((c >> 5) & 0x7E0) | ((c >> 3) & 0x1F);
+    u16 texel = ((c >> 8) & 0xF800) | ((c >> 5) & 0x7E0) | ((c >> 3) & 0x1F);
+#ifndef __MWERKS__
+    // Texels are big-endian for the texture decoder and in the save.
+    monado::save::storeBE(gpCfNandCaptureBuf + idx * sizeof(u16), texel);
+#else
+    ((u16*)gpCfNandCaptureBuf)[idx] = texel;
+#endif
 }
 
 // The captured EFB pixel at x, y (RGBA8: a tile holds 32 bytes of AR and 32 of GB).

@@ -3,6 +3,7 @@
 #include <types.h>
 
 #include "mps_types.h"
+#include "../uty/uty.h"
 
 
 void MPSDEC_Init(void) {}
@@ -91,7 +92,7 @@ s32 MPSDEC_DecHdMpeg1(MPS_WORK *hn, u8 *buf, s32 size, s32 *out_size, s32 *out_d
                 (out) = cur >> (32 - (n));                                      \
                 cur = next;                                                     \
             }                                                                   \
-            next = *p++;                                                        \
+            next = UTY_GetBe32(p++);                                           \
         } else {                                                                \
             (out) = cur >> (32 - (n));                                          \
             cur <<= (n);                                                        \
@@ -105,7 +106,7 @@ s32 MPSDEC_DecHdMpeg1(MPS_WORK *hn, u8 *buf, s32 size, s32 *out_size, s32 *out_d
         if (bitpos >= 32) {                                                     \
             bitpos -= 32;                                                       \
             cur = next << bitpos;                                               \
-            next = *p++;                                                        \
+            next = UTY_GetBe32(p++);                                           \
         } else {                                                                \
             cur <<= (n);                                                        \
         }                                                                       \
@@ -150,8 +151,8 @@ void mpsdec_DecPackHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
     u64 scr;
 
     bitpos = (int)((addr - aligned) << 3);
-    cur = p[0];
-    next = p[1];
+    cur = UTY_GetBe32(&p[0]);
+    next = UTY_GetBe32(&p[1]);
     p += 2;
     cur <<= bitpos;
 
@@ -167,7 +168,7 @@ void mpsdec_DecPackHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
             marker = cur >> 30;
             cur = next;
         }
-        next = *p++;
+        next = UTY_GetBe32(p++);
     } else {
         marker = cur >> 30;
         cur <<= 2;
@@ -203,8 +204,8 @@ void mpsdec_DecSysHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
 
     p = (u32 *)(addr & ~(uintptr_t)3);
     bitpos = (int)((addr - (uintptr_t)p) << 3);
-    cur = p[0] << bitpos;
-    next = p[1];
+    cur = UTY_GetBe32(&p[0]) << bitpos;
+    next = UTY_GetBe32(&p[1]);
     p += 2;
 
     /* MPEG-1 system header: 16-bit rate bound, then the audio/video bound
@@ -217,7 +218,7 @@ void mpsdec_DecSysHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
     hn->sys.fixed_flag = cur >> 31;
     if (bitpos == 31) {
         cur = next;
-        next = *p++;
+        next = UTY_GetBe32(p++);
         bitpos = 0;
     } else {
         cur <<= 1;
@@ -226,7 +227,7 @@ void mpsdec_DecSysHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
     hn->sys.csps_flag = cur >> 31;
     if (bitpos == 31) {
         cur = next;
-        next = *p++;
+        next = UTY_GetBe32(p++);
         bitpos = 0;
     } else {
         cur <<= 1;
@@ -235,7 +236,7 @@ void mpsdec_DecSysHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
     hn->sys.audio_lock = cur >> 31;
     if (bitpos == 31) {
         cur = next;
-        next = *p++;
+        next = UTY_GetBe32(p++);
         bitpos = 0;
     } else {
         cur <<= 1;
@@ -244,7 +245,7 @@ void mpsdec_DecSysHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
     hn->sys.video_lock = cur >> 31;
     if (bitpos == 31) {
         cur = next;
-        next = *p++;
+        next = UTY_GetBe32(p++);
         bitpos = 0;
     } else {
         cur <<= 1;
@@ -265,7 +266,7 @@ void mpsdec_DecSysHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
         s_flag = cur >> 31;
         if (bitpos == 31) {
             cur = next;
-            next = *p++;
+            next = UTY_GetBe32(p++);
             bitpos = 0;
         } else {
             cur <<= 1;
@@ -317,8 +318,8 @@ void mpsdec_DecPketHd(MPS_WORK *hn, const u8 *src, u32 *size_out, s32 len_bytes)
     u32 sz;
 
     bitpos = (int)((addr - aligned) << 3);
-    cur = p[0];
-    next = p[1];
+    cur = UTY_GetBe32(&p[0]);
+    next = UTY_GetBe32(&p[1]);
     p += 2;
     cur <<= bitpos;
 
@@ -358,7 +359,7 @@ void mpsdec_DecPketHd(MPS_WORK *hn, const u8 *src, u32 *size_out, s32 len_bytes)
                 hn->pket.length = cur >> 16;
                 cur = next;
             }
-            next = *p++;
+            next = UTY_GetBe32(p++);
         } else {
             hn->pket.length = cur >> 16;
             cur <<= 16;
@@ -374,7 +375,7 @@ void mpsdec_DecPketHd(MPS_WORK *hn, const u8 *src, u32 *size_out, s32 len_bytes)
             hn->pket.length = cur;
             cur = next;
         }
-        next = *p++;
+        next = UTY_GetBe32(p++);
         consumed = 8;
     }
 
@@ -407,7 +408,7 @@ void mpsdec_DecPketHd(MPS_WORK *hn, const u8 *src, u32 *size_out, s32 len_bytes)
         bit = cur >> 31;
         if (bitpos == 31) {
             cur = next;
-            next = *p++;
+            next = UTY_GetBe32(p++);
             bitpos = 0;
         } else {
             cur <<= 1;

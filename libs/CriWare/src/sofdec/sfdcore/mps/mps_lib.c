@@ -58,18 +58,22 @@ static inline void mpslib_InitHnTbl(s32 num) {
 }
 
 s32 MPS_Init(s32 num, MPS_LIBWORK* work) {
+#ifdef __MWERKS__
     union {
         u32 val;
         u8 byte[4];
     } order;
+#endif
     s32 err;
 
     cri_verstr_ptr = MPSLIB_version_str;
+#ifdef __MWERKS__
     /* the library is built for one byte order */
     order.val = 0x01020304;
     if (order.byte[0] != 1) {
         for (;;) ((void (*)(void))-1)();
     }
+#endif
 
     MPSLIB_libwork = work;
     UTY_MemsetDword(work, 0, MPS_WORK_SIZE(num) / 4);

@@ -26,15 +26,15 @@ static inline void mpvdec_Refill(MpvHn* self, s32 extra, u32* hi, u32* lo, s32* 
     u32* top = (u32*)((uintptr_t)data & ~(uintptr_t)3);
 
     *bc = (data - (u8*)top) * 8;
-    *hi = top[0];
-    *lo = top[1];
+    *hi = UTY_GetBe32(&top[0]);
+    *lo = UTY_GetBe32(&top[1]);
     *hi <<= *bc;
     *ptr = top + 2;
     *bc += extra;
     if (*bc >= 0x20) {
         *bc -= 0x20;
         *hi = *lo << *bc;
-        *lo = **ptr;
+        *lo = UTY_GetBe32(*ptr);
         (*ptr)++;
     } else {
         *hi <<= extra;
@@ -46,7 +46,7 @@ static inline void mpvdec_SkipBits(u32* hi, u32* lo, s32* bc, u32** ptr, u32 len
     if (*bc >= 0x20) {
         *bc -= 0x20;
         *hi = *lo << *bc;
-        *lo = **ptr;
+        *lo = UTY_GetBe32(*ptr);
         (*ptr)++;
     } else {
         *hi <<= len;
@@ -66,7 +66,7 @@ static inline void mpvdec_ReadDcSizeC(MpvHn* self, u32* hi, u32* lo, s32* bc, u3
             scale = *hi >> 27;
             *hi = *lo;
         }
-        *lo = **ptr;
+        *lo = UTY_GetBe32(*ptr);
         (*ptr)++;
     } else {
         scale = *hi >> 27;
@@ -116,7 +116,7 @@ s32 MPVDEC_DecIpicMb(MpvHn* self, SJ sj) {
             if (bc >= 0x20) {
                 bc -= 0x20;
                 hi = lo << bc;
-                lo = *ptr;
+                lo = UTY_GetBe32(ptr);
                 ptr++;
             } else {
                 hi <<= len;
@@ -237,7 +237,7 @@ s32 MPVDEC_DecPpicMb(MpvHn* self, SJ sj) {
             if (bc >= 0x20) {
                 bc -= 0x20;
                 hi = lo << bc;
-                lo = *ptr;
+                lo = UTY_GetBe32(ptr);
                 ptr++;
             } else {
                 hi <<= len;
@@ -295,7 +295,7 @@ s32 MPVDEC_DecPpicMb(MpvHn* self, SJ sj) {
             if (bc >= 0x20) {
                 bc -= 0x20;
                 hi = lo << bc;
-                lo = *ptr;
+                lo = UTY_GetBe32(ptr);
                 ptr++;
             } else {
                 hi <<= len;
@@ -337,7 +337,7 @@ s32 MPVDEC_DecPpicMb(MpvHn* self, SJ sj) {
             if (bc >= 0x20) {
                 bc -= 0x20;
                 hi = lo << bc;
-                lo = *ptr;
+                lo = UTY_GetBe32(ptr);
                 ptr++;
             } else {
                 hi <<= len;
@@ -437,7 +437,7 @@ s32 mpvdec_MotionSub(MpvHn* self, MpvMvPair* mv, s32* vec, s32* pred) {
         if (bc >= 0x20) {
             bc -= 0x20;
             hi = lo << bc;
-            lo = *ptr;
+            lo = UTY_GetBe32(ptr);
             ptr++;
         } else {
             hi <<= len;
@@ -458,7 +458,7 @@ s32 mpvdec_MotionSub(MpvHn* self, MpvMvPair* mv, s32* vec, s32* pred) {
                         residual = (s32)(hi >> (0x20 - f_code));
                         hi = lo;
                     }
-                    lo = *ptr;
+                    lo = UTY_GetBe32(ptr);
                     ptr++;
                 } else {
                     residual = (s32)(hi >> (0x20 - f_code));
@@ -531,7 +531,7 @@ s32 MPVDEC_DecBpicMb(MpvHn* self, SJ sj) {
             if (bc >= 0x20) {
                 bc -= 0x20;
                 hi = lo << bc;
-                lo = *ptr;
+                lo = UTY_GetBe32(ptr);
                 ptr++;
             } else {
                 hi <<= len;
@@ -587,7 +587,7 @@ s32 MPVDEC_DecBpicMb(MpvHn* self, SJ sj) {
             if (bc >= 0x20) {
                 bc -= 0x20;
                 hi = lo << bc;
-                lo = *ptr;
+                lo = UTY_GetBe32(ptr);
                 ptr++;
             } else {
                 hi <<= len;
@@ -644,7 +644,7 @@ s32 MPVDEC_DecBpicMb(MpvHn* self, SJ sj) {
             if (bc >= 0x20) {
                 bc -= 0x20;
                 hi = lo << bc;
-                lo = *ptr;
+                lo = UTY_GetBe32(ptr);
                 ptr++;
             } else {
                 hi <<= len;

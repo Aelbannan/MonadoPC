@@ -26,7 +26,7 @@ void MPVABDEC_Init(void) {
     if (bc >= 0x20) { \
         bc -= 0x20; \
         hi = lo << bc; \
-        lo = *ptr++; \
+        lo = UTY_GetBe32(ptr++); \
     } else { \
         hi <<= (N); \
     }

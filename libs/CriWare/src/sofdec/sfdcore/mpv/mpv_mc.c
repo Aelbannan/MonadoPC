@@ -14,24 +14,14 @@ void MPVMC08_Init(MpvMcPrm* prm) {
     }
 }
 
+#ifdef __MWERKS__
 /* The original writes these instructions as inline assembler: the compiler
  * keeps the dead update of the last lfdux and one register per operand. */
-#ifdef __MWERKS__
 #define MPV_LFDUX(d, p, ofs)             asm { lfdux d, p, ofs }
 #define MPV_LWZUX(d, p, ofs)             asm { lwzux d, p, ofs }
 #define MPV_LWBRX(d, p)                  asm { lwbrx d, r0, p }
 #define MPV_ROTLWI(d, s, n)              asm { rotlwi d, s, n }
 #define MPV_RLWIMI(d, s, n, mb, me)      asm { rlwimi d, s, n, mb, me }
-#else
-#define MPV_LFDUX(d, p, ofs)             ((p) += (ofs), (d) = *(f64*)(p))
-#define MPV_LWZUX(d, p, ofs)             ((p) += (ofs), (d) = *(u32*)(p))
-#define MPV_LWBRX(d, p)                  ((d) = (u32)(p)[3] << 24 | (p)[2] << 16 | (p)[1] << 8 | (p)[0])
-#define MPV_ROTLWI(d, s, n)              ((d) = (s) << (n) | (s) >> (32 - (n)))
-#define MPV_RLWIMI(d, s, n, mb, me)                                               \
-    ((d) = ((d) & ~MPV_MASK(mb, me)) |                                           \
-           (((s) << (n) | (s) >> ((32 - (n)) & 31)) & MPV_MASK(mb, me)))
-#define MPV_MASK(mb, me)                 (0xFFFFFFFFU >> (mb) & 0xFFFFFFFFU << (31 - (me)))
-#endif
 
 /* One row of 8 pixels, put together from the words around a reference that is
  * 2, 1 or 3 bytes behind a word boundary */
@@ -541,3 +531,42 @@ void MPVMC08_OneRef4p_TuneC(MpvMcPrm* prm) {
         dst += 2;
     }
 }
+
+#else /* !__MWERKS__ */
+
+/* The kernels above work on big-endian words. These do the same on single pixels, for
+ * any byte order and any alignment of the reference. */
+#define MC_LOOP(prm, next, pixel)                                                 \
+    u8* dst = (prm)->dst;                                                         \
+    const u32 pitch = (prm)->pitch;                                               \
+    s32 x, y;                                                                     \
+    for (y = 0; y < 8; y++, dst += 8, next)                                       \
+        for (x = 0; x < 8; x++) dst[x] = (u8)(pixel);
+
+/* Copy */
+void MPVMC08_OneRef1p_TuneC(MpvMcPrm* prm) {
+    const u8* p = prm->ref0;
+    MC_LOOP(prm, p += pitch, p[x])
+}
+
+/* Average of the pixel and the one below it */
+void MPVMC08_OneRefV2_TuneC(MpvMcPrm* prm) {
+    const u8* p = prm->ref0;
+    const u8* q = prm->ref1;
+    MC_LOOP(prm, (p += pitch, q += pitch), (p[x] + q[x] + 1) >> 1)
+}
+
+/* Average of the pixel and the one to the right of it */
+void MPVMC08_OneRefH2_TuneC(MpvMcPrm* prm) {
+    const u8* p = prm->ref0;
+    MC_LOOP(prm, p += pitch, (p[x] + p[x + 1] + 1) >> 1)
+}
+
+/* Average of the pixel, the one to the right of it and the two below them */
+void MPVMC08_OneRef4p_TuneC(MpvMcPrm* prm) {
+    const u8* p = prm->ref0;
+    const u8* q = prm->ref1;
+    MC_LOOP(prm, (p += pitch, q += pitch), (p[x] + p[x + 1] + q[x] + q[x + 1] + 2) >> 2)
+}
+
+#endif /* __MWERKS__ */

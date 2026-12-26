@@ -42,11 +42,11 @@ s32 mpvhdec_DecSeqUdsc(MpvHn* hn, const u8* p, s32 size);
     do {                                                                     \
         u32* top = (u32*)((uintptr_t)(p) & ~(uintptr_t)3);                    \
         sft = ((const u8*)(p) - (u8*)top) * 8;                               \
-        u32 bits = top[1];                                                   \
+        u32 bits = UTY_GetBe32(&top[1]);                                          \
         if (sft != 0)                                                        \
             bits <<= sft;                                                    \
         hi = bits;                                                           \
-        lo = top[2];                                                         \
+        lo = UTY_GetBe32(&top[2]);                                                \
         ptr = top + 3;                                                       \
     } while (0)
 
@@ -62,7 +62,7 @@ s32 mpvhdec_DecSeqUdsc(MpvHn* hn, const u8* p, s32 size);
                 (val) = hi >> (32 - (n));                                    \
                 hi = lo;                                                     \
             }                                                                \
-            lo = *ptr++;                                                     \
+            lo = UTY_GetBe32(ptr++);                                              \
         } else {                                                             \
             (val) = hi >> (32 - (n));                                        \
             hi <<= (n);                                                      \
@@ -75,7 +75,7 @@ s32 mpvhdec_DecSeqUdsc(MpvHn* hn, const u8* p, s32 size);
         (val) = hi >> 31;                                                    \
         if (sft == 31) {                                                     \
             hi = lo;                                                         \
-            lo = *ptr++;                                                     \
+            lo = UTY_GetBe32(ptr++);                                              \
             sft = 0;                                                         \
         } else {                                                             \
             hi <<= 1;                                                        \
@@ -89,7 +89,7 @@ s32 mpvhdec_DecSeqUdsc(MpvHn* hn, const u8* p, s32 size);
         if (sft >= 32) {                                                     \
             sft -= 32;                                                       \
             hi = lo << sft;                                                  \
-            lo = *ptr++;                                                     \
+            lo = UTY_GetBe32(ptr++);                                              \
         } else {                                                             \
             hi <<= (n);                                                      \
         }                                                                    \

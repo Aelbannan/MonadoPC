@@ -3,6 +3,7 @@
 #include <types.h>
 #include <stdio.h>
 #include <string.h>
+#include <stddef.h>
 #include "sfd_int.h"
 
 /* Default values of the conditions */
@@ -11,7 +12,11 @@ const s32 SFPLY_cond_dfl[101] = {1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 1,
 
 /* Values copied as a block over a reset, see sfply_ResetHn() */
 typedef struct SfdBlk5C {
+#ifdef __MWERKS__
     u32 w[0x17];
+#else /* the same members, SfdHandle::hdrCb up to tim, with the pointers of the host */
+    u32 w[(offsetof(SfdHandle, tim) - offsetof(SfdHandle, hdrCb)) / 4];
+#endif
 } SfdBlk5C;
 
 void sfply_ExecOne(SfdHandle* self);
@@ -864,7 +869,15 @@ s32 sfply_ResetHn(SfdHandle* hn) {
     /* copy of the config, reused for the rebuilt handle */
     SfdCreateCfg cfgHdr;
     /* output blocks for the transport 'treat' callbacks */
+#ifdef __MWERKS__
     u32 trifOut[8];
+#define TRIF_OUT_ARG trifOut
+#define TRIF_OUT_TERM trifOut[5]
+#else /* SFMEM_GetWrite() fills in one of these, which is larger than 8 words here */
+    SfdRingInf trifOut = {0};
+#define TRIF_OUT_ARG (&trifOut)
+#define TRIF_OUT_TERM trifOut.field_0x10[1]
+#endif
     s32 cs;
     s32 newTermId;
     s32 oldTermId;
@@ -909,9 +922,9 @@ s32 sfply_ResetHn(SfdHandle* hn) {
         if (SFLIB_CheckHn(hn)) {
             SFLIB_SetErr(NULL, 0xFF000134);
         } else {
-            SFTRN_CallTrtTrif(hn, 0, 9, trifOut, 0);
+            SFTRN_CallTrtTrif(hn, 0, 9, TRIF_OUT_ARG, 0);
         }
-        savTermId = trifOut[5];
+        savTermId = TRIF_OUT_TERM;
     }
 
     SFHDS_FinishFhd(&hn->fhd);
@@ -981,11 +994,11 @@ s32 sfply_ResetHn(SfdHandle* hn) {
                 if (SFLIB_CheckHn(hn)) {
                     getErr = SFLIB_SetErr(NULL, 0xFF000134);
                 } else {
-                    getErr = SFTRN_CallTrtTrif(hn, 0, 9, trifOut, 0);
+                    getErr = SFTRN_CallTrtTrif(hn, 0, 9, TRIF_OUT_ARG, 0);
                 }
                 if (getErr != 0) return getErr;
                 oldTermId = savTermId;
-                newTermId = trifOut[5];
+                newTermId = TRIF_OUT_TERM;
                 if (SFLIB_CheckHn(hn)) {
                     addErr = SFLIB_SetErr(NULL, 0xFF000135);
                 } else {

@@ -12,6 +12,13 @@
 #define CACHE_LINE 32
 #define IS_ALIGNED(x) (((uintptr_t)(x) & (CACHE_LINE - 1)) == 0)
 #define RFB_PITCH_MAX 0x4000
+/* Pixel plus coefficient. The sum is unsigned; the host has to wrap it to 32 bits
+ * before it can index the clip table with a negative value. */
+#ifdef __MWERKS__
+#define CLIP_IDX(sum) (sum)
+#else
+#define CLIP_IDX(sum) ((s32)(sum))
+#endif
 
 /* Clears the cache line that p is in, so that it is not read from memory */
 #ifdef __MWERKS__
@@ -341,12 +348,12 @@ void mpvumc_OneMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
         } else {
             for (j = 0; j < BLK_SIZE; j++) {
                 u32 w;
-                w = src[0];
-                ((u32*)dst)[0] = clip[(w >> 24) + coef[0]] << 24 | clip[(w >> 16 & 0xFF) + coef[1]] << 16
-                               | clip[(w >> 8 & 0xFF) + coef[2]] << 8 | clip[(w & 0xFF) + coef[3]];
-                w = src[1];
-                ((u32*)dst)[1] = clip[(w >> 24) + coef[4]] << 24 | clip[(w >> 16 & 0xFF) + coef[5]] << 16
-                               | clip[(w >> 8 & 0xFF) + coef[6]] << 8 | clip[(w & 0xFF) + coef[7]];
+                w = UTY_GetBe32(&src[0]);
+                UTY_PutBe32(&((u32*)dst)[0], clip[CLIP_IDX((w >> 24) + coef[0])] << 24 | clip[CLIP_IDX((w >> 16 & 0xFF) + coef[1])] << 16
+                               | clip[CLIP_IDX((w >> 8 & 0xFF) + coef[2])] << 8 | clip[CLIP_IDX((w & 0xFF) + coef[3])]);
+                w = UTY_GetBe32(&src[1]);
+                UTY_PutBe32(&((u32*)dst)[1], clip[CLIP_IDX((w >> 24) + coef[4])] << 24 | clip[CLIP_IDX((w >> 16 & 0xFF) + coef[5])] << 16
+                               | clip[CLIP_IDX((w >> 8 & 0xFF) + coef[6])] << 8 | clip[CLIP_IDX((w & 0xFF) + coef[7])]);
                 src += 2;
                 coef += BLK_SIZE;
                 dst += pitch;
@@ -380,8 +387,8 @@ void mpvumc_OneMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
 #define BI_ADDCOEF2(p, q)                                                         \
     p += c0;                                                                      \
     q += c1;                                                                      \
-    p = clip[p];                                                                  \
-    q = clip[q]
+    p = clip[CLIP_IDX(p)];                                                        \
+    q = clip[CLIP_IDX(q)]
 /* Collects the four pixels of a word in p2 */
 #define BI_PACK01()                                                               \
     p0 = p0 << 24;                                                                \
@@ -428,8 +435,8 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
 
                 coef += 64;
                 for (j = 0; j < BLK_SIZE; j++) {
-                    w0 = src0[0];
-                    w1 = src1[0];
+                    w0 = UTY_GetBe32(&src0[0]);
+                    w1 = UTY_GetBe32(&src1[0]);
                     mpv_Dcbz(dst);
                     BI_GET0(0);
                     BI_GET1(0);
@@ -439,10 +446,10 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
                     BI_GET1(2);
                     BI_AVG2(p0, p2);
                     BI_PACK23();
-                    w0 = src0[1];
-                    w1 = src1[1];
+                    w0 = UTY_GetBe32(&src0[1]);
+                    w1 = UTY_GetBe32(&src1[1]);
                     BI_GET0(0);
-                    ((u32*)dst)[0] = p2;
+                    UTY_PutBe32(&((u32*)dst)[0], p2);
                     BI_GET1(0);
                     BI_AVG2(p0, p1);
                     BI_PACK01();
@@ -450,7 +457,7 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
                     BI_GET1(2);
                     BI_AVG2(p0, p2);
                     BI_PACK23();
-                    ((u32*)dst)[1] = p2;
+                    UTY_PutBe32(&((u32*)dst)[1], p2);
                     src0 += 2;
                     src1 += 2;
                     dst += pitch;
@@ -468,8 +475,8 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
                 u32 b1;
 
                 for (j = 0; j < BLK_SIZE; j++) {
-                    w0 = src0[0];
-                    w1 = src1[0];
+                    w0 = UTY_GetBe32(&src0[0]);
+                    w1 = UTY_GetBe32(&src1[0]);
                     BI_GET0(0);
                     BI_GETCOEF(0);
                     mpv_Dcbz(dst);
@@ -483,11 +490,11 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
                     BI_AVG2(p0, p2);
                     BI_ADDCOEF2(p0, p2);
                     BI_PACK23();
-                    w0 = src0[1];
-                    w1 = src1[1];
+                    w0 = UTY_GetBe32(&src0[1]);
+                    w1 = UTY_GetBe32(&src1[1]);
                     BI_GET0(0);
                     BI_GETCOEF(4);
-                    ((u32*)dst)[0] = p2;
+                    UTY_PutBe32(&((u32*)dst)[0], p2);
                     BI_GET1(0);
                     BI_AVG2(p0, p1);
                     BI_ADDCOEF2(p0, p1);
@@ -498,7 +505,7 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
                     BI_AVG2(p0, p2);
                     BI_ADDCOEF2(p0, p2);
                     BI_PACK23();
-                    ((u32*)dst)[1] = p2;
+                    UTY_PutBe32(&((u32*)dst)[1], p2);
                     src0 += 2;
                     src1 += 2;
                     coef += BLK_SIZE;
@@ -518,8 +525,8 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
 
                 coef += 64;
                 for (j = 0; j < BLK_SIZE; j++) {
-                    w0 = src0[0];
-                    w1 = src1[0];
+                    w0 = UTY_GetBe32(&src0[0]);
+                    w1 = UTY_GetBe32(&src1[0]);
                     BI_GET0(0);
                     BI_GET1(0);
                     BI_AVG2(p0, p1);
@@ -528,10 +535,10 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
                     BI_GET1(2);
                     BI_AVG2(p0, p2);
                     BI_PACK23();
-                    w0 = src0[1];
-                    w1 = src1[1];
+                    w0 = UTY_GetBe32(&src0[1]);
+                    w1 = UTY_GetBe32(&src1[1]);
                     BI_GET0(0);
-                    ((u32*)dst)[0] = p2;
+                    UTY_PutBe32(&((u32*)dst)[0], p2);
                     BI_GET1(0);
                     BI_AVG2(p0, p1);
                     BI_PACK01();
@@ -539,7 +546,7 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
                     BI_GET1(2);
                     BI_AVG2(p0, p2);
                     BI_PACK23();
-                    ((u32*)dst)[1] = p2;
+                    UTY_PutBe32(&((u32*)dst)[1], p2);
                     src0 += 2;
                     src1 += 2;
                     dst += pitch;
@@ -557,8 +564,8 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
                 u32 b1;
 
                 for (j = 0; j < BLK_SIZE; j++) {
-                    w0 = src0[0];
-                    w1 = src1[0];
+                    w0 = UTY_GetBe32(&src0[0]);
+                    w1 = UTY_GetBe32(&src1[0]);
                     BI_GET0(0);
                     BI_GETCOEF(0);
                     BI_GET1(0);
@@ -571,11 +578,11 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
                     BI_AVG2(p0, p2);
                     BI_ADDCOEF2(p0, p2);
                     BI_PACK23();
-                    w0 = src0[1];
-                    w1 = src1[1];
+                    w0 = UTY_GetBe32(&src0[1]);
+                    w1 = UTY_GetBe32(&src1[1]);
                     BI_GET0(0);
                     BI_GETCOEF(4);
-                    ((u32*)dst)[0] = p2;
+                    UTY_PutBe32(&((u32*)dst)[0], p2);
                     BI_GET1(0);
                     BI_AVG2(p0, p1);
                     BI_ADDCOEF2(p0, p1);
@@ -586,7 +593,7 @@ void mpvumc_BiMakeMb(MpvMcWork* work, MpvMcOi* oi, s32 cbp) {
                     BI_AVG2(p0, p2);
                     BI_ADDCOEF2(p0, p2);
                     BI_PACK23();
-                    ((u32*)dst)[1] = p2;
+                    UTY_PutBe32(&((u32*)dst)[1], p2);
                     src0 += 2;
                     src1 += 2;
                     coef += BLK_SIZE;

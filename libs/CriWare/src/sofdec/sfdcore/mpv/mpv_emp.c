@@ -21,7 +21,7 @@ s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
     int bitpos;
     const u32 *p = (const u32 *)(d & ~(uintptr_t)3);
     bitpos = (int)(d - (uintptr_t)p) << 3;
-    u32 second = p[1];
+    u32 second = UTY_GetBe32(&p[1]);
     u32 cur;
     u32 mbType;
     int m;
@@ -30,7 +30,7 @@ s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
     int len;
     u32 val;
     u32 next;
-    u32 first = p[0];
+    u32 first = UTY_GetBe32(&p[0]);
     first <<= bitpos;
 
     /* First 32 bits: slice_start_code | vertical_position == 0x101 */
@@ -41,7 +41,7 @@ s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
         cur = second;
     }
 
-    next = p[2];
+    next = UTY_GetBe32(&p[2]);
     p += 3;
     if (first != 0x101) return 0;
     /* quantiser_scale_code (5 bits) */
@@ -49,7 +49,7 @@ s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
         bitpos -= 27;
         cur = next;
         if (bitpos != 0) cur = next << bitpos;
-        next = *p++;
+        next = UTY_GetBe32(p++);
     } else {
         cur <<= 5;
         bitpos += 5;
@@ -58,7 +58,7 @@ s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
     /* extra_bit_slice (1 bit) must be 0 */
     {
         u32 bit = cur >> 31;
-        if (bitpos == 31) { cur = next; next = *p++; bitpos = 0; }
+        if (bitpos == 31) { cur = next; next = UTY_GetBe32(p++); bitpos = 0; }
         else { cur <<= 1; bitpos += 1; }
         if (bit != 0) return 0;
     }
@@ -66,7 +66,7 @@ s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
     /* second flag bit must be 1 */
     {
         u32 bit = cur >> 31;
-        if (bitpos == 31) { cur = next; next = *p++; bitpos = 0; }
+        if (bitpos == 31) { cur = next; next = UTY_GetBe32(p++); bitpos = 0; }
         else { cur <<= 1; bitpos += 1; }
         if (bit == 0) return 0;
     }
@@ -79,12 +79,12 @@ s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
         case 22:
         case 23:
             bitpos += 5;
-            if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = *p++; }
+            if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = UTY_GetBe32(p++); }
             else cur <<= 5;
             break;
         case 11:
             bitpos += 6;
-            if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = *p++; }
+            if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = UTY_GetBe32(p++); }
             else cur <<= 6;
             break;
         default:
@@ -100,7 +100,7 @@ s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
             if (bitpos > 21) mbEsc |= next >> (53 - bitpos);
             if (mbEsc != 8u) break;
             bitpos += 11;
-            if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = *p++; /* refill */ }
+            if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = UTY_GetBe32(p++); /* refill */ }
             else cur <<= 11;
             m -= 33;
         } while (m > 33);
@@ -121,7 +121,7 @@ s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
                     val = cur >> len;
                     cur = next;
                 }
-                next = *p++;
+                next = UTY_GetBe32(p++);
             } else {
                 val = cur >> len;
                 bitpos += rb;
@@ -166,7 +166,7 @@ s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
     int bitpos;
     const u32 *p = (const u32 *)(d & ~(uintptr_t)3);
     bitpos = (int)(d - (uintptr_t)p) << 3;
-    u32 second = p[1];
+    u32 second = UTY_GetBe32(&p[1]);
     u32 cur;
     u32 mbType;
     int m;
@@ -175,7 +175,7 @@ s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
     int len;
     u32 val;
     u32 next;
-    u32 first = p[0];
+    u32 first = UTY_GetBe32(&p[0]);
     first <<= bitpos;
 
     /* First 32 bits: slice_start_code | vertical_position == 0x101 */
@@ -185,7 +185,7 @@ s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
     } else {
         cur = second;
     }
-    next = p[2];
+    next = UTY_GetBe32(&p[2]);
     p += 3;
     if (first != 0x101) return 0;
 
@@ -194,7 +194,7 @@ s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
         bitpos -= 27;
         cur = next;
         if (bitpos != 0) cur = next << bitpos;
-        next = *p++;
+        next = UTY_GetBe32(p++);
     } else {
         cur <<= 5;
         bitpos += 5;
@@ -203,7 +203,7 @@ s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
     /* extra_bit_slice (1 bit) must be 0 */
     {
         u32 bit = cur >> 31;
-        if (bitpos == 31) { cur = next; next = *p++; bitpos = 0; }
+        if (bitpos == 31) { cur = next; next = UTY_GetBe32(p++); bitpos = 0; }
         else { cur <<= 1; bitpos += 1; }
         if (bit != 0) return 0;
     }
@@ -211,7 +211,7 @@ s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
     /* second flag bit must be 1 */
     {
         u32 bit = cur >> 31;
-        if (bitpos == 31) { cur = next; next = *p++; bitpos = 0; }
+        if (bitpos == 31) { cur = next; next = UTY_GetBe32(p++); bitpos = 0; }
         else { cur <<= 1; bitpos += 1; }
         if (bit == 0) return 0;
     }
@@ -222,7 +222,7 @@ s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
         if (bitpos > 27) mbType |= next >> (59 - bitpos);
         if (mbType != 7u) return 0;
         bitpos += 5;
-        if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = *p++; }
+        if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = UTY_GetBe32(p++); }
         else cur <<= 5;
     }
 
@@ -234,7 +234,7 @@ s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
             if (bitpos > 21) mbEsc |= next >> (53 - bitpos);
             if (mbEsc != 8u) break;
             bitpos += 11;
-            if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = *p++; }
+            if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = UTY_GetBe32(p++); }
             else cur <<= 11;
             m -= 33;
             if (m <= 33) break;
@@ -256,7 +256,7 @@ s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
                     val = cur >> len;
                     cur = next;
                 }
-                next = *p++;
+                next = UTY_GetBe32(p++);
             } else {
                 val = cur >> len;
                 bitpos += rb;
@@ -272,7 +272,7 @@ s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
         if (bitpos > 27) mbType |= next >> (59 - bitpos);
         if (mbType != 7u) return 0;
         bitpos += 5;
-        if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = *p++; }
+        if (bitpos >= 32) { bitpos -= 32; cur = next << bitpos; next = UTY_GetBe32(p++); }
         else cur <<= 5;
     }
 

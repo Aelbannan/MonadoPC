@@ -283,7 +283,11 @@ s32 mwPlySfdInit(s32 vsyncRate) {
 
     cfg.vsyncRate = vsyncRate;
 
+#ifdef __MWERKS__
     if (SFD_IsVersionCompatible("2.119", 0x39B0) != 1) {
+#else /* the handle holds pointers */
+    if (SFD_IsVersionCompatible("2.119", sizeof(SfdHandle)) != 1) {
+#endif
         MWSFSVM_Error("E011081 mwPlySfdInit: Not compatible SFD Version.");
         return -1;
     }

@@ -1045,6 +1045,13 @@ s32 sfmpv_DecodePicAtr(SfdHandle* self, SJCK* ck, SJ sj, s32 pat, s32* out) {
 /* PTS (90 kHz) of num pictures; the rates are pictures per 1000 seconds */
 #define SFMPV_PIC2PTS(num, rate) ((s64)(num) * (90000 * 1000) / (rate))
 
+/* The four bytes compared are the upper half of the stamp */
+#ifdef __MWERKS__
+#define SFMPV_IS_NEW_PTS(run, ent) (memcmp(&(run)->last, (ent), 4) != 0)
+#else
+#define SFMPV_IS_NEW_PTS(run, ent) ((s32)((run)->last.pts >> 32) != (s32)((ent)->pts >> 32))
+#endif
+
 s64 sfmpv_ComplementPts(SfdTim* tim, SfdPtsRun* run, SfdMpvPicAtr* atr, SfdPtsEntry* ent, s32 newGop, s64* picPts, s32 rate) {
     s32 tempRef = atr->tempRef;
     s64 pts;
@@ -1059,7 +1066,7 @@ s64 sfmpv_ComplementPts(SfdTim* tim, SfdPtsRun* run, SfdMpvPicAtr* atr, SfdPtsEn
         tim->firstPts = SFMPV_MAX(pts, 0);
     }
     pts = ent->pts;
-    if (pts >= 0 && memcmp(&run->last, ent, 4) != 0) {
+    if (pts >= 0 && SFMPV_IS_NEW_PTS(run, ent)) {
         pts = pts - tim->firstPts;
         pts = SFMPV_MAX(pts, 0);
         run->last = *ent;

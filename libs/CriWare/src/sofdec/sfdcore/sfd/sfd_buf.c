@@ -771,7 +771,11 @@ void SFBUF_GetFlowCnt(SJ sj, u32 *readCnt, u32 *writeCnt) {
  * carry is the bit of the previous low word that differs from x. The add is a
  * signed 64-bit one, of which only the carry reaches the high word. */
 u64 SFBUF_UpdateFlowCnt(u32 hi, u32 lo, u32 x) {
+#ifdef __MWERKS__
     s64 carry = (s32)((lo << __cntlzw(lo ^ x)) >> 31);
+#else /* equal words shift by 32: zero on the console, undefined in C */
+    s64 carry = lo == x ? 0 : (s32)((lo << __cntlzw(lo ^ x)) >> 31);
+#endif
     u64 v = (u64)(s32)hi + (u64)carry;
     return (v << 32) | x;
 }

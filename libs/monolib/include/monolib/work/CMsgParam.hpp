@@ -57,7 +57,12 @@ struct CMsgParamEntry{
     }
 
     u32 command; //0x0
+#ifdef __MWERKS__
     CMsgParamData data; //0x4
+#else
+    // get() reads and writes the payload in place, and that may be a pointer.
+    alignas(void*) CMsgParamData data;
+#endif
     u8 type; //0x23
 };
 

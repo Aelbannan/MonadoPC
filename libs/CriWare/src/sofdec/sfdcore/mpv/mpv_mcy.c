@@ -14,6 +14,7 @@ void MPVMC16_Init(MpvMcPrm* prm) {
     prm->func16[3] = mpvmc16_oneref1p_func_table[3];
 }
 
+#ifdef __MWERKS__
 /* One row of 16 pixels from a reference on a word boundary */
 #define MC16_ROW4(n)                                                              \
     {                                                                             \
@@ -692,3 +693,45 @@ void MPVMC16_OneRef4p_TuneC(MpvMcPrm* prm) {
         }
     }
 }
+
+#else /* !__MWERKS__ */
+
+/* The kernels above work on big-endian words. These do the same on single pixels, for
+ * any byte order and any alignment of the reference. */
+#define MC_LOOP(prm, next, pixel)                                                 \
+    u8* dst = (prm)->dst;                                                         \
+    const u32 pitch = (prm)->pitch;                                               \
+    s32 x, y;                                                                     \
+    for (y = 0; y < 16; y++, next) {                                              \
+        u8* line = dst + (y & 8) * 16 + (y & 7) * 8;                              \
+        for (x = 0; x < 8; x++) line[x] = (u8)(pixel);                            \
+        for (x = 8; x < 16; x++) line[0x40 + x - 8] = (u8)(pixel);                \
+    }
+
+/* Copy */
+void MPVMC16_OneRef1p_TuneC(MpvMcPrm* prm) {
+    const u8* p = prm->ref0;
+    MC_LOOP(prm, p += pitch, p[x])
+}
+
+/* Average of the pixel and the one below it */
+void MPVMC16_OneRefV2_TuneC(MpvMcPrm* prm) {
+    const u8* p = prm->ref0;
+    const u8* q = prm->ref1;
+    MC_LOOP(prm, (p += pitch, q += pitch), (p[x] + q[x] + 1) >> 1)
+}
+
+/* Average of the pixel and the one to the right of it */
+void MPVMC16_OneRefH2_TuneC(MpvMcPrm* prm) {
+    const u8* p = prm->ref0;
+    MC_LOOP(prm, p += pitch, (p[x] + p[x + 1] + 1) >> 1)
+}
+
+/* Average of the pixel, the one to the right of it and the two below them */
+void MPVMC16_OneRef4p_TuneC(MpvMcPrm* prm) {
+    const u8* p = prm->ref0;
+    const u8* q = prm->ref1;
+    MC_LOOP(prm, (p += pitch, q += pitch), (p[x] + p[x + 1] + q[x] + q[x + 1] + 2) >> 2)
+}
+
+#endif /* __MWERKS__ */
