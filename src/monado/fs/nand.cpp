@@ -404,20 +404,30 @@ void addUsage(const stdfs::path& dir, u32& blocks, u32& inodes) {
     }
 }
 
-// The banner's texts are UTF-16 to the game, but wchar_t is wider on most hosts: the
-// caller passes u16 arrays through a cast, so read them as such.
-void copyBannerText(wchar_t (&dst)[NAND_BANNER_TITLE_MAX], const wchar_t* text) {
+void storeBE16(u8* out, u16 value) {
+    out[0] = static_cast<u8>(value >> 8);
+    out[1] = static_cast<u8>(value);
+}
+
+void storeBE32(u8* out, u32 value) {
+    storeBE16(out, static_cast<u16>(value >> 16));
+    storeBE16(out + 2, static_cast<u16>(value));
+}
+
+// Writes a text of the banner as UTF-16BE. wchar_t is wider on most hosts: the caller
+// passes u16 arrays through a cast, so read them as such.
+void writeBannerText(u8* dst, const wchar_t* text) {
     const u8* src = reinterpret_cast<const u8*>(text);
     for (int i = 0; i < NAND_BANNER_TITLE_MAX; i++) {
         u16 unit;
         memcpy(&unit, src + i * sizeof(unit), sizeof(unit));
+        if (i == 0 && unit == 0) {
+            storeBE16(dst, ' ');
+        }
         if (unit == 0) {
             break;
         }
-        dst[i] = static_cast<wchar_t>(unit);
-    }
-    if (dst[0] == 0) {
-        dst[0] = L' ';
+        storeBE16(dst + i * sizeof(unit), unit);
     }
 }
 
@@ -631,13 +641,17 @@ s32 NANDInit(void) {
     return NAND_RESULT_OK;
 }
 
+// Makes the bytes of a banner.bin, big-endian and at the console's offsets, because the
+// game writes the struct to the file as it is. The members of NANDBanner cannot be used:
+// with a wider wchar_t they stand elsewhere. CNBanner::load fills in the rest.
 void NANDInitBanner(NANDBanner* banner, u32 flags, const wchar_t* title,
                     const wchar_t* subtitle) {
     memset(banner, 0, sizeof(NANDBanner));
-    banner->magic = 0x5749424E; // "WIBN"
-    banner->flags = flags;
-    copyBannerText(banner->title, title);
-    copyBannerText(banner->subtitle, subtitle);
+    u8* file = reinterpret_cast<u8*>(banner);
+    storeBE32(file, 0x5749424E); // "WIBN"
+    storeBE32(file + 0x4, flags);
+    writeBannerText(file + 0x20, title);
+    writeBannerText(file + 0x60, subtitle);
 }
 
 } // extern "C"

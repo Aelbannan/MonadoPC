@@ -185,12 +185,12 @@ void Sound3DManager::Update(SoundParam* pParam, u32 id, SoundHandle* pHandle,
             }
             // clang-format on
 
-            f32 cosAvg = (std::cosf(mFrontSpeakerAngleDpl2) +
-                          std::cosf(mRearSpeakerAngleDpl2)) /
+            f32 cosAvg = (::cosf(mFrontSpeakerAngleDpl2) +
+                          ::cosf(mRearSpeakerAngleDpl2)) /
                          2.0f;
 
             f32 rearFactor =
-                cosAvg / (cosAvg + -std::cosf(mRearSpeakerAngleDpl2));
+                cosAvg / (cosAvg + -::cosf(mRearSpeakerAngleDpl2));
 
             panLR *= mPanRange;
             panFR *= mPanRange;

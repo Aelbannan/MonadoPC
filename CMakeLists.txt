@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.25)
 
 project(MonadoPC LANGUAGES C CXX)
 
+if (ANDROID)
+    include(cmake/Android.cmake)
+endif ()
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
@@ -130,6 +134,7 @@ set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/os/thread.cpp
     src/monado/os/time.cpp
     src/monado/mem/frame_heap.cpp
+    src/monado/config/config.cpp
     src/monado/fs/arc.cpp
     src/monado/fs/disc_nod.cpp
     src/monado/fs/dvd.cpp

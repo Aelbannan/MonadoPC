@@ -11,6 +11,10 @@ namespace aurora_host {
 
 // --- Frames. Only for the thread that runs the window. ---
 
+// Once, after aurora_initialize: the size of the window in pixels, and the directory for the
+// user's files, with a separator at its end or null.
+void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir);
+// Also handles the hotkeys: F11 switches to fullscreen and back, F12 takes a screenshot.
 // False once the user asked to close the window.
 bool pollEvents();
 // False while there is nothing to draw to.
@@ -21,6 +25,12 @@ void disableVsync();
 
 // Takes a GXRenderModeObj.
 void configureVideo(const void* renderMode);
+
+// Before the copy to the display, which clears the frame buffer: takes the picture if the user
+// pressed F12.
+void captureScreenshot();
+// Once a frame: saves the pictures that have arrived from the GPU.
+void saveScreenshots();
 
 // --- Graphics FIFO ---
 

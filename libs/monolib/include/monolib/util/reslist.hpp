@@ -120,6 +120,13 @@ class reslist;
 //Unofficial name
 template <typename T, typename Ref, typename Ptr>
 class _reslist_iterator {
+public:
+    typedef std::bidirectional_iterator_tag iterator_category;
+    typedef T value_type;
+    typedef std::ptrdiff_t difference_type;
+    typedef Ptr pointer;
+    typedef Ref reference;
+private:
     friend class reslist<T>;
     friend class _reslist_iterator<T, const T&, const T*>;
 public:

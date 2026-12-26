@@ -1,0 +1,64 @@
+plugins {
+    id 'com.android.application'
+}
+
+def repoDir = rootProject.projectDir.parentFile.parentFile
+
+android {
+    namespace 'org.monadopc'
+    compileSdk 35
+    // r29. Keep in step with .github/workflows/build.yml
+    ndkVersion '29.0.14206865'
+
+    defaultConfig {
+        applicationId 'org.monadopc'
+        minSdk 28
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                // The rest of the native configuration is in cmake/Android.cmake
+                arguments "-DCMAKE_PROJECT_MonadoPC_INCLUDE=${new File(repoDir, 'cmake/Android.cmake').absolutePath.replace('\\', '/')}",
+                    '-DANDROID_STL=c++_static',
+                    // 16 KB pages
+                    '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON',
+                    '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384',
+                    // For debug APKs too: an unoptimised game is too slow to play
+                    '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
+                    '-DMONADO_ENABLE_AURORA=ON',
+                    "-DMONADO_REGION=${findProperty('monado.region') ?: 'US'}"
+                targets 'monado_android'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path new File(repoDir, 'CMakeLists.txt')
+            version '3.31.6'
+        }
+    }
+
+    sourceSets {
+        main {
+            // AuroraSurface, the Java half of Aurora's window
+            java.srcDir new File(repoDir, 'extern/aurora/platforms/android/java')
+        }
+    }
+
+    lint {
+        abortOnError false
+    }
+}

@@ -2,6 +2,8 @@
 
 #include "audio_output.hpp"
 
+#include "../../../include/monado/config.hpp"
+
 #include <SDL3/SDL.h>
 
 #include <mutex>
@@ -55,6 +57,12 @@ bool openOutput(int sampleRate) {
         sStream = nullptr;
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return false;
+    }
+
+    const monado::config::Config& config = monado::config::get();
+    const float gain = config.audioMute ? 0.0f : config.audioVolume;
+    if (gain != 1.0f && !SDL_SetAudioStreamGain(sStream, gain)) {
+        SDL_Log("audio: %s", SDL_GetError());
     }
     return true;
 }

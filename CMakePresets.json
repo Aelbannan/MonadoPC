@@ -47,6 +47,56 @@
         "MONADO_ENABLE_AURORA": "ON",
         "MONADO_REGION": "US"
       }
+    },
+    {
+      "name": "linux-x64-relwithdebinfo",
+      "displayName": "Linux x64 (RelWithDebInfo + Aurora)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-x64-relwithdebinfo",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "MONADO_ENABLE_AURORA": "ON",
+        "MONADO_REGION": "US"
+      }
+    },
+    {
+      "name": "windows-x64-relwithdebinfo",
+      "displayName": "Windows x64 (RelWithDebInfo + Aurora, clang-cl)",
+      "description": "Run it in an x64 developer prompt of Visual Studio",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/windows-x64-relwithdebinfo",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDLL",
+        "MONADO_ENABLE_AURORA": "ON",
+        "MONADO_REGION": "US"
+      }
+    },
+    {
+      "name": "android-arm64-relwithdebinfo",
+      "displayName": "Android arm64-v8a (RelWithDebInfo + Aurora, Vulkan 1.1+)",
+      "description": "Only libmain.so. platforms/android builds the APK",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/android-arm64-relwithdebinfo",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_TOOLCHAIN_FILE": "$env{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake",
+        "CMAKE_PROJECT_MonadoPC_INCLUDE": "${sourceDir}/cmake/Android.cmake",
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-28",
+        "ANDROID_STL": "c++_static",
+        "ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES": "ON",
+        "MONADO_ENABLE_AURORA": "ON",
+        "MONADO_REGION": "US"
+      }
     }
   ],
   "buildPresets": [
@@ -64,6 +114,21 @@
       "name": "macos-arm64-relwithdebinfo",
       "configurePreset": "macos-arm64-relwithdebinfo",
       "targets": ["MonadoPC"]
+    },
+    {
+      "name": "linux-x64-relwithdebinfo",
+      "configurePreset": "linux-x64-relwithdebinfo",
+      "targets": ["MonadoPC"]
+    },
+    {
+      "name": "windows-x64-relwithdebinfo",
+      "configurePreset": "windows-x64-relwithdebinfo",
+      "targets": ["MonadoPC"]
+    },
+    {
+      "name": "android-arm64-relwithdebinfo",
+      "configurePreset": "android-arm64-relwithdebinfo",
+      "targets": ["monado_android"]
     }
   ]
 }

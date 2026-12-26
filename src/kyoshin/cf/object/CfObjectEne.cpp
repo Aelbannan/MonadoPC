@@ -18,6 +18,7 @@
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "monado/config.hpp"
 
 
 
@@ -98,6 +99,19 @@ void cf::CfObjectEne::update() {
 
 
 
+// The counter rate of an enemy in percent. The column has 8 bits, but 16 in BTL_enelist1301. The Wii version reads the
+// first byte of either, which is the high one of the 16 bits and always 0. The setting fix_cnt_atk_bug reads them all.
+static u8 readCounterRate(const BdatHeader* bdat, s32 row) {
+    BdatValue value = getBdatStringColumnValue(bdat, "cnt_atk", row);
+    if (CBdat::getElemType(bdat, "cnt_atk") != BDAT_CELL_U16) {
+        return value.b;
+    }
+    if (monado::config::get().fixCntAtkBug) {
+        return value.h > 0xFF ? 0xFF : value.h;
+    }
+    return value.h >> 8;
+}
+
 // Loads the values of the enemy from its tables. mDataIndex is read again for every column.
 void cf::CfObjectEne::loadRow() {
     // Columns of the pop list, the digit is the slot of the enemy in its group.
@@ -153,7 +167,7 @@ void cf::CfObjectEne::loadRow() {
     stats->hitRangeNear = getBdatStringColumnValue(bdat, "hit_range_near", this->mDataIndex).h / 100.0f;
     stats->hitRangeFar = getBdatStringColumnValue(bdat, "hit_range_far", this->mDataIndex).h / 100.0f;
     stats->doubleAttack = getBdatStringColumnValue(bdat, "dbl_atk", this->mDataIndex).b;
-    stats->counter = getBdatStringColumnValue(bdat, "cnt_atk", this->mDataIndex).b;
+    stats->counter = readCounterRate(bdat, this->mDataIndex);
     stats->elemPhx = getBdatStringColumnValue(bdat, "elem_phx", this->mDataIndex).b;
     stats->elemEth = getBdatStringColumnValue(bdat, "elem_eth", this->mDataIndex).b;
     // Only the lowest digit of elem_tol is used; the results of the two reads after it are not.

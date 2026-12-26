@@ -6,7 +6,9 @@
 #include "aurora_host.hpp"
 #include "vi_aurora.hpp"
 
+#include <kyoshin/cf/CfNandManager.hpp>
 #include <monado/arena.hpp>
+#include <monolib/device/CDeviceVI.hpp>
 #include <monolib/scn/VertexArray.hpp>
 
 #include <algorithm>
@@ -14,6 +16,25 @@
 #include <cstring>
 
 namespace host = monado::aurora_host;
+
+// Aurora's readback of copied textures (dolphin/gx/GXAurora.h), declared again because its
+// header cannot be included beside the game's SDK. GXBool is u8 in both.
+extern "C" {
+struct AuroraReadbackCopySrc {
+    u64 key;
+    const void* src;
+};
+struct AuroraReadbackDest {
+    u64 key;
+    void* dest;
+    u32 size;
+    GXBool found;
+};
+u64 AuroraReadbackCreateStream();
+void AuroraReadbackDestroyStream(u64 stream);
+GXBool AuroraReadbackCaptureCopies(u64 stream, const AuroraReadbackCopySrc* srcs, u32 count);
+GXBool AuroraReadbackGet(u64 stream, AuroraReadbackDest* dests, u32 count);
+}
 
 namespace {
 
@@ -40,6 +61,56 @@ u32 getReadableSize(const void* data) {
     // A static array of unknown size. The rest of its page is always mapped.
     constexpr uintptr_t kPageSize = 4096;
     return static_cast<u32>(kPageSize - address % kPageSize);
+}
+
+// ---------------------------------------------------------------------------
+// The thumbnail of a save. On the Wii GXCopyTex writes to main memory. Aurora keeps the
+// copy on the GPU, but CfNandManager::makeThumbnail reads the screen it copied with the
+// CPU. So that one copy is fetched. It arrives some frames later, long before the player
+// has got through the save menu, which starts the capture when it opens.
+// ---------------------------------------------------------------------------
+
+// Only for the thread that draws
+u64 s_thumbnailStream = 0; // 0 when no result is awaited
+bool s_thumbnailRequested = false;
+
+// Once a frame, after the game's copies.
+void updateThumbnailScreen() {
+    // The state after CfNandManager::cbRenderBefore, until the thumbnail is made
+    constexpr u16 kCaptureCopied = 2;
+
+    // endCapture frees the buffer, so a late result must not be written.
+    if (gpCfNandCaptureBuf == nullptr || gCfNandCaptureState != kCaptureCopied) {
+        if (s_thumbnailStream != 0) {
+            AuroraReadbackDestroyStream(s_thumbnailStream);
+            s_thumbnailStream = 0;
+        }
+        s_thumbnailRequested = false;
+        return;
+    }
+
+    const GXRenderModeObj* mode = CDeviceVI::getRenderModeObj();
+    const u32 size =
+        GXGetTexBufferSize(mode->fbWidth, mode->efbHeight, GX_TF_RGBA8, GX_FALSE, 0);
+
+    if (!s_thumbnailRequested) {
+        s_thumbnailRequested = true;
+        // Black, not leftovers of the heap, for a save that comes before the result
+        std::memset(gpCfNandCaptureScreen, 0, size);
+        s_thumbnailStream = AuroraReadbackCreateStream();
+        const AuroraReadbackCopySrc source = {0, gpCfNandCaptureScreen};
+        if (AuroraReadbackCaptureCopies(s_thumbnailStream, &source, 1) == GX_FALSE) {
+            AuroraReadbackDestroyStream(s_thumbnailStream);
+            s_thumbnailStream = 0;
+        }
+    } else if (s_thumbnailStream != 0) {
+        AuroraReadbackDest result = {0, gpCfNandCaptureScreen, size, GX_FALSE};
+        AuroraReadbackGet(s_thumbnailStream, &result, 1);
+        if (result.found != GX_FALSE) {
+            AuroraReadbackDestroyStream(s_thumbnailStream);
+            s_thumbnailStream = 0;
+        }
+    }
 }
 
 } // namespace
@@ -169,6 +240,7 @@ void GXInvalidateTexAll(void) {
 
 void GXCopyDisp(void* xfb, GXBool clear) {
     monado::vi_aurora::beforeDisplayCopy();
+    updateThumbnailScreen();
     host::copyDisplay(xfb, clear != GX_FALSE);
     if (s_breakPtEnabled.exchange(false) && s_hasPendingDrawSync.exchange(false)) {
         const u16 token = s_pendingDrawSyncToken;

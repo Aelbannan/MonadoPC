@@ -1,6 +1,7 @@
 // See aurora_host.hpp. This file only sees Aurora's headers.
 
 #include "aurora_host.hpp"
+#include "../../../include/monado/config.hpp"
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
 
@@ -8,15 +9,23 @@
 #include <aurora/event.h>
 #include <aurora/gfx.h>
 #include <dolphin/gx.h>
+#include <dolphin/gx/GXAurora.h>
 #include <dolphin/vi.h>
 #include <revolution/kpad.h>
 #include <revolution/wpad.h>
+
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_time.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string>
+#include <vector>
 
 MONADO_CHECK_SHARED_ABI();
 static_assert(sizeof(GXTexObj) == 64 && sizeof(GXTlutObj) == 40 && sizeof(KPADStatus) == 132);
@@ -54,11 +63,95 @@ TlutSlot s_tluts[256];
 // Of the valid slots of s_textures; never 0
 uint32_t s_generation = 1;
 
+struct Size {
+    uint32_t width, height;
+};
+
+// What Metal, Direct3D and nearly all Vulkan devices can draw to
+constexpr uint32_t kMaxFrameBufferSize = 16384;
+
+Size s_window = {0, 0}; // in pixels
+// Aurora's own until VIConfigure
+Size s_renderMode = {640, 480};
+
+struct Screenshot {
+    AuroraReadbackStream stream = 0;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::string path;
+};
+
+std::string s_userDir;
+bool s_screenshotRequested = false;
+std::vector<Screenshot> s_screenshots;
+
+// Aurora's frame buffer has the size of the window unless it is given a scale, which is relative
+// to the render mode. So the scale depends on both, and has to follow their changes.
+void updateResolutionScale() {
+    const uint32_t wanted = static_cast<uint32_t>(config::get().resolutionScale);
+    if (wanted <= 1 || s_window.width == 0 || s_window.height == 0 || s_renderMode.width == 0 ||
+        s_renderMode.height == 0) {
+        return;
+    }
+    const double limit =
+        static_cast<double>(kMaxFrameBufferSize) / std::max(s_window.width, s_window.height);
+    const double multiple = std::min<double>(wanted, limit);
+    // Aurora scales the side that needs less, and derives the other from the window's aspect
+    const double x = static_cast<double>(s_window.width) / s_renderMode.width;
+    const double y = static_cast<double>(s_window.height) / s_renderMode.height;
+    VISetFrameBufferScale(static_cast<float>(multiple * std::min(x, y)));
+}
+
+void handleKey(const SDL_KeyboardEvent& key) {
+    if (key.repeat) {
+        return;
+    }
+    if (key.scancode == SDL_SCANCODE_F11) {
+        VISetWindowFullscreen(!VIGetWindowFullscreen());
+    } else if (key.scancode == SDL_SCANCODE_F12) {
+        s_screenshotRequested = true;
+    }
+}
+
+// Named after the current time. Empty if there is no place for it.
+std::string makeScreenshotPath() {
+    const std::string directory = s_userDir + "screenshots";
+    SDL_Time now;
+    SDL_DateTime date;
+    if (s_userDir.empty() || !SDL_CreateDirectory(directory.c_str()) ||
+        !SDL_GetCurrentTime(&now) || !SDL_TimeToDateTime(now, &date, true)) {
+        return "";
+    }
+    char name[80];
+    std::snprintf(name, sizeof(name), "/monado_%04d-%02d-%02d_%02d-%02d-%02d-%03d.png", date.year,
+                  date.month, date.day, date.hour, date.minute, date.second,
+                  date.nanosecond / 1000000);
+    return directory + name;
+}
+
+bool savePng(const std::string& path, uint32_t width, uint32_t height, std::vector<uint8_t>& rgba) {
+    // The alpha of the frame buffer is not shown
+    SDL_Surface* source =
+        SDL_CreateSurfaceFrom(static_cast<int>(width), static_cast<int>(height),
+                              SDL_PIXELFORMAT_RGBX32, rgba.data(), static_cast<int>(width * 4));
+    SDL_Surface* rgb = source != nullptr ? SDL_ConvertSurface(source, SDL_PIXELFORMAT_RGB24) : nullptr;
+    const bool saved = rgb != nullptr && SDL_SavePNG(rgb, path.c_str());
+    SDL_DestroySurface(rgb);
+    SDL_DestroySurface(source);
+    return saved;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
 // Frames
 // ---------------------------------------------------------------------------
+
+void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
+    s_window = {windowWidth, windowHeight};
+    s_userDir = userDir != nullptr ? userDir : "";
+    updateResolutionScale();
+}
 
 bool pollEvents() {
     bool open = true;
@@ -66,6 +159,11 @@ bool pollEvents() {
          event++) {
         if (event->type == AURORA_EXIT) {
             open = false;
+        } else if (event->type == AURORA_WINDOW_RESIZED) {
+            s_window = {event->windowSize.native_fb_width, event->windowSize.native_fb_height};
+            updateResolutionScale();
+        } else if (event->type == AURORA_SDL_EVENT && event->sdl.type == SDL_EVENT_KEY_DOWN) {
+            handleKey(event->sdl.key);
         }
     }
     return open;
@@ -86,7 +184,51 @@ void shutdownAndExit(int code) {
 }
 
 void configureVideo(const void* renderMode) {
-    VIConfigure(static_cast<const GXRenderModeObj*>(renderMode));
+    const auto* mode = static_cast<const GXRenderModeObj*>(renderMode);
+    VIConfigure(mode);
+    s_renderMode = {mode->fbWidth, mode->efbHeight};
+    updateResolutionScale();
+}
+
+void captureScreenshot() {
+    if (!s_screenshotRequested) {
+        return;
+    }
+    s_screenshotRequested = false;
+
+    Screenshot shot;
+    shot.path = makeScreenshotPath();
+    if (shot.path.empty()) {
+        std::fprintf(stderr, "[screenshot] no directory to save to: %s\n", SDL_GetError());
+        return;
+    }
+    shot.stream = AuroraReadbackCreateStream();
+    if (AuroraReadbackCaptureColor(shot.stream, 0, &shot.width, &shot.height) != GX_TRUE) {
+        std::fprintf(stderr, "[screenshot] cannot capture the picture\n");
+        AuroraReadbackDestroyStream(shot.stream);
+        return;
+    }
+    s_screenshots.push_back(std::move(shot));
+}
+
+void saveScreenshots() {
+    for (auto shot = s_screenshots.begin(); shot != s_screenshots.end();) {
+        std::vector<uint8_t> rgba(size_t{shot->width} * shot->height * 4);
+        AuroraReadbackDest dest = {0, rgba.data(), static_cast<u32>(rgba.size()), GX_FALSE};
+        AuroraReadbackGet(shot->stream, &dest, 1);
+        if (dest.found != GX_TRUE) {
+            ++shot;
+            continue;
+        }
+        if (savePng(shot->path, shot->width, shot->height, rgba)) {
+            std::printf("[screenshot] %s, %ux%u\n", shot->path.c_str(), shot->width, shot->height);
+        } else {
+            std::fprintf(stderr, "[screenshot] cannot write %s: %s\n", shot->path.c_str(),
+                         SDL_GetError());
+        }
+        AuroraReadbackDestroyStream(shot->stream);
+        shot = s_screenshots.erase(shot);
+    }
 }
 
 // ---------------------------------------------------------------------------

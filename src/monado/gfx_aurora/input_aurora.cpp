@@ -2,6 +2,8 @@
 
 #include "input_aurora.hpp"
 
+#include "../../../include/monado/config.hpp"
+
 #include <aurora/pad.hpp>
 #include <aurora/wpad.hpp>
 
@@ -9,7 +11,6 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -137,8 +138,7 @@ void init() {
 
     bindKeyboard();
 
-    const char* controller = std::getenv("MONADO_CONTROLLER");
-    const bool nunchuk = controller != nullptr && std::strcmp(controller, "nunchuk") == 0;
+    const bool nunchuk = config::get().controller == config::Controller::Nunchuk;
     for (int32_t chan = 0; chan < WPAD_MAX_CONTROLLERS; chan++) {
         aurora_wpad_set_device(chan, nunchuk ? WPAD_DEV_FREESTYLE : WPAD_DEV_CLASSIC);
     }

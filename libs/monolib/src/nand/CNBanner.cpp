@@ -10,6 +10,29 @@
 #include <revolution/NAND.h>
 #include <revolution/ENC.h>
 
+// The parts of the banner behind its texts. On a host, mBanner holds the bytes of the console's file (see
+// NANDInitBanner), but wchar_t may be wider there and move the members of the struct.
+#ifdef __MWERKS__
+static inline u8* getBannerTexture(NANDBanner* banner) { return banner->bannerTexture; }
+static inline u8* getIconTexture(NANDBanner* banner, int i) { return banner->iconTexture[i]; }
+static inline u16 getIconSpeed(const NANDBanner* banner) { return banner->iconSpeed; }
+static inline void setIconSpeed(NANDBanner* banner, u16 speed) { banner->iconSpeed = speed; }
+#else
+static inline u8* getBannerTexture(NANDBanner* banner) { return reinterpret_cast<u8*>(banner) + 0xA0; }
+static inline u8* getIconTexture(NANDBanner* banner, int i) {
+    return reinterpret_cast<u8*>(banner) + 0x60A0 + i * 0x1200;
+}
+static inline u16 getIconSpeed(const NANDBanner* banner) {
+    const u8* file = reinterpret_cast<const u8*>(banner);
+    return (u16)(file[0x8] << 8 | file[0x9]);
+}
+static inline void setIconSpeed(NANDBanner* banner, u16 speed) {
+    u8* file = reinterpret_cast<u8*>(banner);
+    file[0x8] = (u8)(speed >> 8);
+    file[0x9] = (u8)speed;
+}
+#endif
+
 CNBanner::CNBanner() {
     this->mBanner = nullptr;
     this->mSize = 0;
@@ -105,26 +128,25 @@ bool CNBanner::load() {
     // Two bits of speed for each frame; 0 ends the animation.
     int i = 0;
     for (; i < this->mIconCount; i++) {
-        u16 v = this->mBanner->iconSpeed;
-        this->mBanner->iconSpeed =
-            (u16)((v & ~(3 << (2 * i))) | (this->mIconSpeeds[i] << (2 * i)));
+        u16 v = getIconSpeed(this->mBanner);
+        setIconSpeed(this->mBanner,
+            (u16)((v & ~(3 << (2 * i))) | (this->mIconSpeeds[i] << (2 * i))));
     }
     for (; i < 8; i++) {
-        u16 v = this->mBanner->iconSpeed;
-        this->mBanner->iconSpeed =
-            (u16)(v & ~(3 << (2 * i)));
+        u16 v = getIconSpeed(this->mBanner);
+        setIconSpeed(this->mBanner, (u16)(v & ~(3 << (2 * i))));
     }
 
     this->mBusy = 1;
     this->mPendingReads = 0;
     CDeviceFile::readFileToBuffer(
-        this->mBanner->bannerTexture,
+        getBannerTexture(this->mBanner),
         this->mBannerPath.c_str(), this, 0x40, 0x6000);
     this->mPendingReads++;
 
     for (int j = 0; j < this->mIconCount; j++) {
         CDeviceFile::readFileToBuffer(
-            this->mBanner->iconTexture[j],
+            getIconTexture(this->mBanner, j),
             this->mIconPaths[j].c_str(), this, 0x40, 0x1200);
         this->mPendingReads++;
     }

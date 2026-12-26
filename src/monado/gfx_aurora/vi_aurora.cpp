@@ -126,6 +126,7 @@ void retrace() {
 
     closeFrame();
     monado::screenshot::update();
+    host::saveScreenshots();
     const bool awaitsScreenshot =
         monado::screenshot::isPending() && s_frames < frameLimit() + kMaxScreenshotFrames;
     if (frameLimit() != 0 && s_frames >= frameLimit() && !awaitsScreenshot) {
@@ -194,6 +195,7 @@ void monado::vi_aurora::stop() {
 
 void monado::vi_aurora::beforeDisplayCopy() {
     monado::screenshot::capture(s_frames, frameLimit());
+    host::captureScreenshot();
 }
 
 void monado::vi_aurora::noteDisplayCopy() {

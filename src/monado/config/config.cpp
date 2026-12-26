@@ -1,0 +1,357 @@
+// See monado/config.hpp.
+
+#include "monado/config.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <system_error>
+
+namespace monado {
+namespace config {
+namespace {
+
+namespace stdfs = std::filesystem;
+
+// Environment variables, by the setting they override.
+constexpr struct {
+    const char* variable;
+    const char* key;
+} ENVIRONMENT[] = {
+    {"MONADO_DISC_PATH", "disc"},
+    {"MONADO_SAVE_DIR", "save_dir"},
+    {"MONADO_RES_SCALE", "resolution_scale"},
+    {"MONADO_FULLSCREEN", "fullscreen"},
+    {"MONADO_CONTROLLER", "controller"},
+    {"MONADO_AUDIO_VOLUME", "audio_volume"},
+    {"MONADO_AUDIO_MUTE", "audio_mute"},
+    {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
+};
+
+// Options with a value.
+constexpr struct {
+    const char* option;
+    const char* key;
+} VALUE_OPTIONS[] = {
+    {"--disc", "disc"},
+    {"--save-dir", "save_dir"},
+    {"--res-scale", "resolution_scale"},
+    {"--controller", "controller"},
+};
+
+Config s_config;
+
+std::string trim(const std::string& text) {
+    const char* const spaces = " \t\r\n";
+    const size_t begin = text.find_first_not_of(spaces);
+    if (begin == std::string::npos) {
+        return "";
+    }
+    return text.substr(begin, text.find_last_not_of(spaces) - begin + 1);
+}
+
+std::string toLower(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text;
+}
+
+bool parseBool(const std::string& text, bool& out) {
+    const std::string value = toLower(text);
+    if (value == "true" || value == "1" || value == "yes" || value == "on") {
+        out = true;
+    } else if (value == "false" || value == "0" || value == "no" || value == "off") {
+        out = false;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool parseInt(const std::string& text, int min, int max, int& out) {
+    char* end;
+    const long value = std::strtol(text.c_str(), &end, 10);
+    if (end == text.c_str() || *end != '\0' || value < min || value > max) {
+        return false;
+    }
+    out = static_cast<int>(value);
+    return true;
+}
+
+bool parseFloat(const std::string& text, float min, float max, float& out) {
+    char* end;
+    const float value = std::strtof(text.c_str(), &end);
+    // Written so that it is false for NaN
+    if (end == text.c_str() || *end != '\0' || !(value >= min && value <= max)) {
+        return false;
+    }
+    out = value;
+    return true;
+}
+
+// Paths are written in quotes, which keep the spaces at their ends.
+std::string unquote(const std::string& text) {
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+        return text.substr(1, text.size() - 2);
+    }
+    return text;
+}
+
+std::string quotePath(const std::string& path) {
+    return path.empty() ? path : '"' + path + '"';
+}
+
+const char* boolName(bool value) {
+    return value ? "true" : "false";
+}
+
+} // namespace
+
+bool applySetting(Config& config, const std::string& key, const std::string& value) {
+    if (key == "disc") {
+        config.discPath = value;
+        return true;
+    }
+    if (key == "save_dir") {
+        config.saveDir = value;
+        return true;
+    }
+    if (key == "resolution_scale") {
+        return parseInt(value, 1, 4, config.resolutionScale);
+    }
+    if (key == "fullscreen") {
+        return parseBool(value, config.fullscreen);
+    }
+    if (key == "controller") {
+        const std::string name = toLower(value);
+        if (name != "classic" && name != "nunchuk") {
+            return false;
+        }
+        config.controller = name == "nunchuk" ? Controller::Nunchuk : Controller::Classic;
+        return true;
+    }
+    if (key == "audio_volume") {
+        return parseFloat(value, 0.0f, 1.0f, config.audioVolume);
+    }
+    if (key == "audio_mute") {
+        return parseBool(value, config.audioMute);
+    }
+    if (key == "fix_cnt_atk_bug") {
+        return parseBool(value, config.fixCntAtkBug);
+    }
+    return false;
+}
+
+void applyIni(Config& config, const std::string& text, Warnings& warnings) {
+    // Some Windows editors start a file with a byte order mark
+    size_t pos = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+
+    for (int number = 1; pos < text.size(); number++) {
+        const size_t end = std::min(text.find('\n', pos), text.size());
+        const std::string line = trim(text.substr(pos, end - pos));
+        pos = end + 1;
+
+        // The names of the settings are unique, so the sections are only for the reader
+        if (line.empty() || line[0] == ';' || line[0] == '#' || line[0] == '[') {
+            continue;
+        }
+        const size_t equals = line.find('=');
+        if (equals == std::string::npos ||
+            !applySetting(config, toLower(trim(line.substr(0, equals))),
+                          unquote(trim(line.substr(equals + 1))))) {
+            warnings.push_back("line " + std::to_string(number) + " ignored: " + line);
+        }
+    }
+}
+
+void applyEnvironment(Config& config, EnvLookup lookup, Warnings& warnings) {
+    const auto isSet = [lookup](const char* name) {
+        const char* value = lookup(name);
+        return value != nullptr && value[0] != '\0';
+    };
+
+    // The DVD code prefers a disc image to this directory, but here the image is only from the file
+    if (isSet("MONADO_DATA_DIR")) {
+        config.discPath.clear();
+    }
+    for (const auto& entry : ENVIRONMENT) {
+        if (isSet(entry.variable) && !applySetting(config, entry.key, lookup(entry.variable))) {
+            warnings.push_back(std::string(entry.variable) + " ignored: " + lookup(entry.variable));
+        }
+    }
+}
+
+CommandLine parseCommandLine(int argc, const char* const* argv) {
+    CommandLine result;
+    Config scratch; // to check the values
+
+    for (int i = 1; i < argc; i++) {
+        const std::string argument = argv[i];
+        // Both "--option value" and "--option=value"
+        const size_t equals = argument.compare(0, 2, "--") == 0 ? argument.find('=')
+                                                                : std::string::npos;
+        const std::string option = argument.substr(0, equals);
+
+        if (argument == "--help" || argument == "-h") {
+            result.help = true;
+            continue;
+        }
+        if (argument == "--fullscreen") {
+            result.settings.push_back({"fullscreen", "true"});
+            continue;
+        }
+        if (argument == "--fix-wii-bugs") {
+            result.settings.push_back({"fix_cnt_atk_bug", "true"});
+            continue;
+        }
+
+        const char* key = nullptr;
+        for (const auto& entry : VALUE_OPTIONS) {
+            if (option == entry.option) {
+                key = entry.key;
+            }
+        }
+        if (key == nullptr && option != "--config") {
+            // Others are left alone: macOS and its debuggers pass some of their own, like -psn_...
+            if (argument.compare(0, 2, "--") == 0) {
+                result.error = "unknown option " + argument;
+                return result;
+            }
+            continue;
+        }
+
+        std::string value;
+        if (equals != std::string::npos) {
+            value = argument.substr(equals + 1);
+        } else if (i + 1 < argc && std::strncmp(argv[i + 1], "--", 2) != 0) {
+            value = argv[++i];
+        }
+        if (value.empty()) {
+            result.error = option + " needs a value";
+            return result;
+        }
+        if (key == nullptr) {
+            result.configPath = value;
+        } else if (applySetting(scratch, key, value)) {
+            result.settings.push_back({key, value});
+        } else {
+            result.error = option + " does not take '" + value + "'";
+            return result;
+        }
+    }
+    return result;
+}
+
+const char* getHelpText() {
+    return "Usage: MonadoPC [options]\n"
+           "\n"
+           "  --disc <path>                   disc image of the game\n"
+           "  --save-dir <path>               directory of the saves\n"
+           "  --config <path>                 settings file to use instead of the default monado.ini\n"
+           "  --res-scale <1..4>              internal resolution, in multiples of the window's\n"
+           "  --fullscreen                    start in fullscreen\n"
+           "  --controller <classic|nunchuk>  controller that the game sees\n"
+           "  --fix-wii-bugs                  fix bugs of the Wii version\n"
+           "  --help                          show this text\n"
+           "\n"
+           "Options override environment variables, which override monado.ini.\n"
+           "\n"
+           "F11 switches between window and fullscreen, F12 saves a screenshot.\n";
+}
+
+std::string toIni(const Config& config) {
+    char volume[32];
+    std::snprintf(volume, sizeof(volume), "%.9g", static_cast<double>(config.audioVolume));
+
+    std::string text;
+    text += "; Settings of MonadoPC. The defaults play like the Wii version.\n"
+            "; Comments need a line of their own. Delete this file to get the defaults back.\n"
+            "\n"
+            "[paths]\n"
+            "; Disc image of the game. Empty: look in ./orig/us.\n";
+    text += "disc = " + quotePath(config.discPath) + "\n";
+    text += "; Directory of the saves. Empty: ./saves/nand.\n";
+    text += "save_dir = " + quotePath(config.saveDir) + "\n";
+    text += "\n"
+            "[video]\n"
+            "; Internal resolution, in multiples of the window's: 1 (default), 2, 3 or 4.\n";
+    text += "resolution_scale = " + std::to_string(config.resolutionScale) + "\n";
+    text += "; Start in fullscreen: true or false (default). F11 switches while the game runs.\n";
+    text += std::string("fullscreen = ") + boolName(config.fullscreen) + "\n";
+    text += "\n"
+            "[input]\n"
+            "; Controller that the game sees: classic (default) or nunchuk.\n";
+    text += std::string("controller = ") +
+            (config.controller == Controller::Nunchuk ? "nunchuk" : "classic") + "\n";
+    text += "\n"
+            "[audio]\n"
+            "; 0.0 to 1.0 (default).\n";
+    text += std::string("audio_volume = ") + volume + "\n";
+    text += "; true or false (default).\n";
+    text += std::string("audio_mute = ") + boolName(config.audioMute) + "\n";
+    text += "\n"
+            "[fixes]\n"
+            "; Bugs of the Wii version: true fixes them, false (default) keeps them.\n"
+            "; Some enemies never counterattack, although the game has a counter rate for them.\n";
+    text += std::string("fix_cnt_atk_bug = ") + boolName(config.fixCntAtkBug) + "\n";
+    return text;
+}
+
+bool saveIni(const std::string& path, const Config& config) {
+    const stdfs::path file = stdfs::u8path(path);
+    if (file.has_parent_path()) {
+        std::error_code error; // reported by the failure to open the file
+        stdfs::create_directories(file.parent_path(), error);
+    }
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << toIni(config);
+    out.close();
+    return !out.fail();
+}
+
+Config load(const std::string& path, const CommandLine& commandLine, EnvLookup lookup,
+            Warnings& warnings) {
+    Config config;
+
+    if (!path.empty()) {
+        const stdfs::path file = stdfs::u8path(path);
+        std::error_code error;
+        const stdfs::file_type type = stdfs::symlink_status(file, error).type();
+        if (type == stdfs::file_type::not_found) {
+            if (!saveIni(path, config)) {
+                warnings.push_back("cannot create " + path);
+            }
+        } else {
+            std::ifstream in(file, std::ios::binary);
+            const std::string text{std::istreambuf_iterator<char>(in),
+                                   std::istreambuf_iterator<char>()};
+            if (!in.is_open() || in.bad()) {
+                warnings.push_back("cannot read " + path);
+            } else {
+                applyIni(config, text, warnings);
+            }
+        }
+    }
+
+    applyEnvironment(config, lookup, warnings);
+    for (const CommandLine::Setting& setting : commandLine.settings) {
+        applySetting(config, setting.key, setting.value);
+    }
+    return config;
+}
+
+const Config& get() {
+    return s_config;
+}
+
+void set(const Config& config) {
+    s_config = config;
+}
+
+} // namespace config
+} // namespace monado
