@@ -1,0 +1,241 @@
+// VI on an Aurora window: a virtual display that retraces 59.94 times a second.
+//
+// An Aurora frame is open whenever the game runs, because its graphics commands
+// need one. Each retrace ends that frame, which shows the last GXCopyDisp in the
+// window, handles the window's events, and opens the next one. Only the thread
+// that called start() makes retraces happen, inside VI functions.
+//
+// MONADO_AURORA_FRAMES=N (N > 0) ends the process with exit code 0 after N Aurora
+// frames, so that automated smoke tests terminate.
+
+// First: the SDK headers would include it inside extern "C"
+#include <types.h>
+
+#include <revolution/OS.h>
+#include <revolution/VI.h>
+
+#include "aurora_host.hpp"
+#include "vi_aurora.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <thread>
+
+namespace host = monado::aurora_host;
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+constexpr std::chrono::nanoseconds kRetracePeriod{1000000000LL * 1001 / 60000};
+
+// After this many VIGetRetraceCount calls in a row the caller is taken to wait
+// for a retrace in a loop, as CDeviceVI::endFrame does, and sleeps until then.
+constexpr u32 kPollsBeforeSleep = 64;
+
+// How long other threads wait for a retrace before they go on without one. They
+// must not hang while the display thread is busy or waits for them to end.
+constexpr std::chrono::milliseconds kMaxWait{17};
+
+struct RetraceSignal {
+    std::mutex mutex;
+    std::condition_variable condition;
+};
+
+RetraceSignal& retraceSignal() {
+    // Never destroyed: threads still wait on it while the process exits
+    static RetraceSignal& signal = *new RetraceSignal;
+    return signal;
+}
+
+std::atomic<std::thread::id> s_displayThread{};
+std::atomic<s32> s_retraceCount{0};
+std::atomic<VIRetraceCallback> s_preCallback{nullptr};
+std::atomic<VIRetraceCallback> s_postCallback{nullptr};
+std::atomic<VIScanMode> s_scanMode{VI_SCANMODE_PROG};
+
+// Only for the display thread
+Clock::time_point s_nextRetrace;
+bool s_inRetrace = false;
+bool s_copyPending = false;
+u32 s_polls = 0;
+u32 s_frames = 0;
+u32 s_displayCopies = 0;
+
+bool isDisplayThread() {
+    return s_displayThread.load() == std::this_thread::get_id();
+}
+
+u32 frameLimit() {
+    static const u32 limit = [] {
+        const char* env = std::getenv("MONADO_AURORA_FRAMES");
+        const long value = env != nullptr ? std::strtol(env, nullptr, 10) : 0;
+        return value > 0 && value <= INT32_MAX ? static_cast<u32>(value) : 0;
+    }();
+    return limit;
+}
+
+[[noreturn]] void quit(const char* reason) {
+    std::printf("[monado] %s: %u Aurora frames, %u display copies, %d retraces\n", reason, s_frames,
+                s_displayCopies, s_retraceCount.load());
+    host::shutdownAndExit(0);
+}
+
+void openFrame() {
+    for (;;) {
+        if (!host::pollEvents()) {
+            quit("window closed");
+        }
+        if (host::beginFrame()) {
+            return;
+        }
+        // Nothing to draw to for now. The game stands still meanwhile.
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+void closeFrame() {
+    host::endFrame();
+    s_frames++;
+    s_copyPending = false;
+}
+
+void retrace() {
+    s_polls = 0;
+    s_inRetrace = true;
+
+    closeFrame();
+    if (frameLimit() != 0 && s_frames >= frameLimit()) {
+        quit("MONADO_AURORA_FRAMES reached");
+    }
+    openFrame();
+
+    // Missed retraces are dropped, not made up for
+    s_nextRetrace += kRetracePeriod;
+    const Clock::time_point now = Clock::now();
+    if (s_nextRetrace < now) {
+        s_nextRetrace = now + kRetracePeriod;
+    }
+
+    // The callbacks run as interrupt handlers on the Wii
+    const BOOL enabled = OSDisableInterrupts();
+    s32 count;
+    {
+        std::lock_guard<std::mutex> lock(retraceSignal().mutex);
+        count = ++s_retraceCount;
+    }
+    if (VIRetraceCallback callback = s_preCallback) {
+        callback(static_cast<u32>(count));
+    }
+    if (VIRetraceCallback callback = s_postCallback) {
+        callback(static_cast<u32>(count));
+    }
+    OSRestoreInterrupts(enabled);
+
+    retraceSignal().condition.notify_all();
+    s_inRetrace = false;
+}
+
+void waitAndRetrace() {
+    std::this_thread::sleep_until(s_nextRetrace);
+    retrace();
+}
+
+void awaitRetrace() {
+    const s32 start = s_retraceCount;
+    {
+        RetraceSignal& signal = retraceSignal();
+        std::unique_lock<std::mutex> lock(signal.mutex);
+        signal.condition.wait_for(lock, kMaxWait, [&] { return s_retraceCount != start; });
+    }
+    // A thread that was suspended or cancelled meanwhile stops here
+    OSRestoreInterrupts(OSDisableInterrupts());
+}
+
+} // namespace
+
+void monado::vi_aurora::start() {
+    s_displayThread = std::this_thread::get_id();
+    s_nextRetrace = Clock::now() + kRetracePeriod;
+    openFrame();
+}
+
+void monado::vi_aurora::stop() {
+    closeFrame();
+}
+
+void monado::vi_aurora::noteDisplayCopy() {
+    s_copyPending = true;
+    s_displayCopies++;
+}
+
+extern "C" {
+
+void VIInit(void) {}
+
+VIRetraceCallback VISetPreRetraceCallback(VIRetraceCallback callback) {
+    return s_preCallback.exchange(callback);
+}
+
+VIRetraceCallback VISetPostRetraceCallback(VIRetraceCallback callback) {
+    return s_postCallback.exchange(callback);
+}
+
+void VIWaitForRetrace(void) {
+    if (!isDisplayThread()) {
+        awaitRetrace();
+    } else if (!s_inRetrace) {
+        waitAndRetrace();
+    }
+}
+
+s32 VIGetRetraceCount(void) {
+    if (isDisplayThread() && !s_inRetrace) {
+        if (Clock::now() >= s_nextRetrace) {
+            retrace();
+        } else if (++s_polls >= kPollsBeforeSleep) {
+            waitAndRetrace();
+        }
+    }
+    return s_retraceCount;
+}
+
+void VIConfigure(const GXRenderModeObj* rmo) {
+    s_scanMode = static_cast<VIScanMode>(VI_TVMODE_SCANMODE(rmo->viTVmode));
+    host::configureVideo(rmo);
+}
+
+// Does not wait on the Wii. Here it does when the game has finished a frame, since
+// it runs without waiting for retraces while it boots and would otherwise put any
+// number of frames into one Aurora frame, whose buffers have a fixed size.
+void VIFlush(void) {
+    if (!isDisplayThread() || s_inRetrace) {
+        return;
+    }
+    s_polls = 0;
+    if (s_copyPending) {
+        waitAndRetrace();
+    } else if (Clock::now() >= s_nextRetrace) {
+        retrace();
+    }
+}
+
+// Aurora has one frame buffer, which the last GXCopyDisp went to.
+void VISetNextFrameBuffer(void*) {}
+// Not implemented: the window keeps its last picture.
+void VISetBlack(BOOL) {}
+
+u32 VIGetNextField(void) {
+    return static_cast<u32>(s_retraceCount + 1) & 1;
+}
+
+// Progressive until VIConfigure selects something else, to match the DTV status
+VIScanMode VIGetScanMode(void) {
+    return s_scanMode;
+}
+
+} // extern "C"

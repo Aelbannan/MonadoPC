@@ -142,7 +142,15 @@ set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/mtx/vec_quat.cpp
 )
 
+# What the graphics backends share
+set(MONADO_GFX_COMMON_SOURCES
+    src/monado/gfx_common/gx_render_modes.cpp
+    src/monado/gfx_common/gx_tex_obj.cpp
+    src/monado/gfx_common/vi_settings.cpp
+)
+
 set(MONADO_HEADLESS_BACKEND_SOURCES
+    ${MONADO_GFX_COMMON_SOURCES}
     src/monado/gfx_headless/gx_headless.cpp
     src/monado/gfx_headless/vi_headless.cpp
     src/monado/input_headless/pad_headless.cpp
@@ -173,4 +181,42 @@ if (MONADO_ENABLE_AURORA)
     set(AURORA_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(AURORA_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
     add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
+
+    # The only sources that see Aurora's headers. Those declare the same names as
+    # libs/RVL_SDK, down to file names that differ only in case, so the two sets
+    # of include directories must not meet in one target.
+    add_library(monado_aurora_host OBJECT
+        src/monado/main_aurora.cpp
+        src/monado/gfx_aurora/aurora_host.cpp
+    )
+    set_target_properties(monado_aurora_host PROPERTIES CXX_STANDARD 20)
+    # Not aurora::os, aurora::dvd and aurora::mtx: src/monado has its own
+    target_link_libraries(monado_aurora_host PRIVATE
+        aurora::main
+        aurora::kpad
+        aurora::wpad
+        aurora::pad
+        aurora::gx
+        aurora::vi
+        aurora::core
+    )
+
+    # The windowed game. It has its own build of the game's main().
+    add_executable(MonadoPC
+        "$<FILTER:$<TARGET_OBJECTS:monado_kyoshin>,EXCLUDE,/kyoshin/main\\.cpp\\.>"
+        src/kyoshin/main.cpp
+        $<TARGET_OBJECTS:monado_monolib>
+        $<TARGET_OBJECTS:monado_nw4r>
+        $<TARGET_OBJECTS:monado_criware>
+        ${MONADO_PLATFORM_COMMON_SOURCES}
+        ${MONADO_GFX_COMMON_SOURCES}
+        src/monado/audio_headless/ax_headless.cpp
+        src/monado/gfx_aurora/aurora_abi_rvl.cpp
+        src/monado/gfx_aurora/gx_aurora_bridge.cpp
+        src/monado/gfx_aurora/kpad_aurora_bridge.cpp
+        src/monado/gfx_aurora/vi_aurora.cpp
+    )
+    target_compile_definitions(MonadoPC PRIVATE MONADO_USE_AURORA_MAIN=1)
+    target_link_libraries(MonadoPC PRIVATE
+        monado_common monado_aurora_host Threads::Threads)
 endif ()

@@ -1,0 +1,61 @@
+// The KPAD functions that Aurora lacks, on top of its KPADInit, KPADRead and
+// WPADSetConnectCallback. The rest of KPAD, WPAD and PAD comes from Aurora.
+
+// First: the SDK headers would include it inside extern "C"
+#include <types.h>
+
+#include <revolution/KPAD.h>
+#include <revolution/WPAD.h>
+
+#include "aurora_host.hpp"
+
+#include <cstring>
+
+namespace host = monado::aurora_host;
+
+namespace {
+
+// KPADReadEx results without a name in KPAD.h
+constexpr s32 kReadNoData = -1;
+constexpr s32 kReadNoController = -2;
+
+} // namespace
+
+extern "C" {
+
+// The buffer is for raw samples, which the game does not look at.
+void KPADInitEx(KPADUnifiedWpadStatus*, u32) {
+    host::initPads();
+}
+
+KPADConnectCallback KPADSetConnectCallback(s32 chan, KPADConnectCallback callback) {
+    return WPADSetConnectCallback(chan, callback);
+}
+
+// Aiming mode only limits what the sensor bar camera reports.
+void KPADEnableAimingMode(s32) {}
+
+s32 KPADReadEx(s32 chan, KPADStatus* samples, s32 count, KPADResult* result) {
+    s32 read = 0;
+    s32 error = WPAD_ERR_OK;
+
+    if (!host::isPadConnected(chan)) {
+        error = kReadNoController;
+    } else {
+        if (samples != nullptr && count > 0) {
+            read = host::readPad(chan, samples, sizeof(*samples), count);
+        }
+        if (read == 0) {
+            error = kReadNoData;
+        }
+    }
+
+    if (result != nullptr) {
+        // The enum only names 0, so a cast could not represent the errors
+        static_assert(sizeof(*result) == sizeof(error));
+        std::memcpy(result, &error, sizeof(error));
+    }
+    return read;
+}
+
+} // extern "C"

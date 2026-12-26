@@ -135,6 +135,9 @@ void vmInitCallback() {
 
 #ifdef __MWERKS__
 void main(){
+#elif defined(MONADO_USE_AURORA_MAIN)
+// src/monado/main_aurora.cpp opens the window first
+int monado_game_main(){
 #else
 int main(){
 #endif
@@ -169,4 +172,7 @@ int main(){
     CDeviceFont::setSharedText(getRetryText());
     CWorkRoot::run();
     unloadErrMesTable();
+#ifdef MONADO_USE_AURORA_MAIN
+    return 0;
+#endif
 }

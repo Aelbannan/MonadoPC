@@ -59,8 +59,6 @@ std::atomic_flag s_exiting = ATOMIC_FLAG_INIT;
 thread_local bool t_inRetrace = false;
 
 std::atomic<VIScanMode> s_scanMode{VI_SCANMODE_PROG};
-std::atomic<BOOL> s_dimmingEnabled{TRUE};
-std::atomic<s32> s_timeToDimming{VI_DM_DEFAULT};
 
 // Whether the caller is the thread that makes retraces happen. The role goes to
 // the first thread that asks.
@@ -177,48 +175,14 @@ void VIFlush(void) {
 
 void VISetNextFrameBuffer(void*) {}
 void VISetBlack(BOOL) {}
-void VISetGamma(VIGamma) {}
-void VISetTrapFilter(VIBool) {}
 
 u32 VIGetNextField(void) {
     return static_cast<u32>(s_retraceCount + 1) & 1;
 }
 
-VITVFormat VIGetTvFormat(void) {
-    return VI_TVFORMAT_NTSC;
-}
-
 // Progressive until VIConfigure selects something else, to match the DTV status
 VIScanMode VIGetScanMode(void) {
     return s_scanMode;
-}
-
-u32 VIGetDTVStatus(void) {
-    return 1;
-}
-
-// Retraces left until the screen dims. The idle counter never runs here.
-u32 VIGetDimmingCount(void) {
-    switch (s_timeToDimming) {
-    case VI_DM_10M:
-        return 10 * 60 * 60;
-    case VI_DM_15M:
-        return 15 * 60 * 60;
-    default:
-        return 5 * 60 * 60;
-    }
-}
-
-BOOL VIEnableDimming(BOOL enable) {
-    return s_dimmingEnabled.exchange(enable);
-}
-
-s32 VISetTimeToDimming(s32 time) {
-    return s_timeToDimming.exchange(time);
-}
-
-BOOL VIResetDimmingCount(void) {
-    return TRUE;
 }
 
 } // extern "C"
