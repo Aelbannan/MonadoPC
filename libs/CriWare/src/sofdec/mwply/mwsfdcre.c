@@ -3,14 +3,21 @@
 #include <types.h>
 #include <stdio.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
+#include "mwsfd_types.h"
+#include "../sfdcore/sfd/sfd_api.h"
 
 #define ALIGN16(n) (((n) + 15) / 16 * 16)
 #define ALIGN32(n) (((n) + 31) / 32 * 32)
 
 /* work of the SFX layer when additional information is read from the stream */
 #define MWSFCRE_AINF_SIZ 0x20000
+/* Work area of SFD_Create(): 0x4000, more only where pointers make the handle larger */
+#define MWSFCRE_SFD_MIN ((s32)sizeof(SfdHandle) + 0x20)
+#define MWSFCRE_SFD_SIZ (MWSFCRE_SFD_MIN > 0x4000 ? ALIGN32(MWSFCRE_SFD_MIN) : 0x4000)
+/* Pool of SJUNI_Create() */
+#define MWSFCRE_UNI_SIZ (18 * (s32)sizeof(SJUNI_CHUNK)) /* 0x120 on Wii */
+/* All the blocks of a fixed size together */
+#define MWSFCRE_FIX_SIZ (0x800 + MWSFCRE_SFD_SIZ + 0x100 + 0x4e0 + 0x100 + MWSFCRE_UNI_SIZ) /* 0x5000 on Wii */
 
 /* Work of the player that is being created.  Names from the JP map, except
  * sSfdWorkArea and pib, which the map does not name. */
@@ -175,7 +182,7 @@ s32 mwPlyCalcWorkCprmSfd(MwsfdCrePrm* prm) {
         tabSiz = numFrm * siz;
     }
     stmSiz = (sibSiz + 0x40) + (vibSiz + aibSiz + pibSiz + 0x20);
-    siz = stmSiz + rfbSiz + tabSiz + adxibufSiz + adxwkSiz + 0x5000;
+    siz = stmSiz + rfbSiz + tabSiz + adxibufSiz + adxwkSiz + MWSFCRE_FIX_SIZ;
     sfxSiz = MWSFSFX_CalcHnWorkSiz(prm->width, prm->height);
     if (MWSFTAG_IsUseAinfSj(prm) == 1) {
         sfxSiz += MWSFCRE_AINF_SIZ;
@@ -439,12 +446,12 @@ SfdHandle* mwsfcre_CreateSfd(MWSFDPLY* self, MwsfdCrePrm* prm) {
         adxtWork = NULL;
     }
     picUsr = MWSFD_Malloc(self, 0x800);
-    work = MWSFD_Malloc(self, 0x4000);
+    work = MWSFD_Malloc(self, MWSFCRE_SFD_SIZ);
     skg = (s32*)MWSFD_Malloc(self, 0x100);
     work4e0 = MWSFD_Malloc(self, 0x4e0);
     fnameBuf = MWSFD_Malloc(self, 0x100);
-    self->uniWorkSiz = 0x120;
-    self->uniWork = MWSFD_Malloc(self, 0x120);
+    self->uniWorkSiz = MWSFCRE_UNI_SIZ;
+    self->uniWork = MWSFD_Malloc(self, MWSFCRE_UNI_SIZ);
     if (bufs == NULL || stm == NULL || rfbErr != 0 || tabErr != 0 || work == NULL || skg == NULL ||
         picUsr == NULL || fnameBuf == NULL || self->uniWork == NULL || work4e0 == NULL) {
         MWSFSVM_Error("E2053002 not enough work");
@@ -457,7 +464,7 @@ SfdHandle* mwsfcre_CreateSfd(MWSFDPLY* self, MwsfdCrePrm* prm) {
         return NULL;
     }
 
-    sjb = (u8*)(((u32)stm + 0x3f) & ~0x3f);
+    sjb = (u8*)ROUND_UP_PTR(stm, 64);
     mwsfcre_SetMpvPara(prm, numFrm);
     sAdxtConfig.buf = adxtBuf;
     sAdxtConfig.work = adxtWork;
@@ -478,7 +485,7 @@ SfdHandle* mwsfcre_CreateSfd(MWSFDPLY* self, MwsfdCrePrm* prm) {
     cfg.height = height;
     cfg.bufFmt = bufFmt;
     cfg.work = work;
-    cfg.workSize = 0x4000;
+    cfg.workSize = MWSFCRE_SFD_SIZ;
     cfg.field_0x4c = 0;
     SFD_SetMpvParaTbl(&sMpvInfo, rfbBuf, tabBuf);
     if (prm->fmt == 1 || prm->fmt == 9) {
@@ -610,7 +617,7 @@ MWSFDPLY* mwPlyCreateSofdec(MwsfdCrePrm* prm) {
     if (gpMwPlyTraceCb != NULL) {
         char buf[0x200];
 
-        sprintf(buf, "%ld, %ld, %ld, %ld, %ld, %ld, %p, %ld, %ld, %d, %ld, %ld, %p", prm->fmt,
+        sprintf(buf, "%d, %d, %d, %d, %d, %d, %p, %d, %d, %d, %d, %d, %p", prm->fmt,
                 prm->maxBps, prm->width, prm->height, prm->numFrm, prm->maxStm, prm->work,
                 prm->workSiz, prm->compoMode, prm->buffmt, prm->outerFrmPoolNum,
                 prm->outerFrmPoolSiz, prm->outerFrmPoolPtr);
@@ -708,7 +715,7 @@ MWSFDPLY* mwply_CreateSofdec(MwsfdCrePrm* prm) {
     }
 
     if (ply != NULL) {
-        memset(ply, 0, 0x690);
+        memset(ply, 0, sizeof(*ply));
     }
     ply->heapTop = prm->work;
     ply->heapSiz = prm->workSiz;
@@ -893,7 +900,7 @@ void mwply_Destroy(MWSFDPLY* self) {
     if (MWSFD_GetMallocNum(self)) {
         MWSFSVM_Error("E2053005 forgot free.");
     }
-    memset(self, 0, 0x690);
+    memset(self, 0, sizeof(*self));
     self->enable = 0;
 }
 

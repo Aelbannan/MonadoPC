@@ -24,6 +24,7 @@
 #include "kyoshin/cf/IResInfo.hpp"
 #include "libs/monolib/src/scn/CScnItemModel.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 using namespace cf;
 
@@ -622,7 +623,7 @@ void cf::CfResPcImpl::buildModel() {
         if (ScnColi_GetGroundMotion(&ground, &scratch, nullptr, 0, 0, -8.0f, 0.0f) != 0) {
             pos = ground;
         }
-        ScnColi_MoveOnGround(&pos, &ml::CVec3(0.0f, 0.0f, 0.0f), SCN_COLI_SKIP_PC | SCN_COLI_WATER, 0, 0, 0,
+        ScnColi_MoveOnGround(&pos, tempPtr(ml::CVec3(0.0f, 0.0f, 0.0f)), SCN_COLI_SKIP_PC | SCN_COLI_WATER, 0, 0, 0,
                              0.7f, 1.4f, -0.1f, ScnColi_slopeCos45, 0.3f);
         mObject->warpToGround(&pos, 3.0f);
         isMoved = 1;

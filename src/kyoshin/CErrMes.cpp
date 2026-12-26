@@ -8,28 +8,58 @@ BdatHeader* sErrMesBdatData;  // name-guess
 
 // The code_mes bdat image for each SC language (SC_LANG_JAPANESE .. SC_LANG_ITALIAN).
 // The bytes are game text: the build reads them from the disc image (config.yml, extract).
+#ifndef __MWERKS__
+// TODO(Milestone 1/2): load the code_mes images from the disc at runtime. Until then each is a bdat file without
+// tables (BdatNameIndexHdr with count 0): CBdat::getFP finds no "code_mes" and the texts are null.
+#define ERR_MES_BDAT_EMPTY 0, 0, 0, 0, 0, 0, 0, 0
+#endif
+
 const u8 sErrMesBdatJapanese[] = {
+#ifdef __MWERKS__
 #include "assets/sErrMesBdatJapanese.inc"
+#else
+    ERR_MES_BDAT_EMPTY
+#endif
 };
 
 const u8 sErrMesBdatEnglish[] = {
+#ifdef __MWERKS__
 #include "assets/sErrMesBdatEnglish.inc"
+#else
+    ERR_MES_BDAT_EMPTY
+#endif
 };
 
 const u8 sErrMesBdatGerman[] = {
+#ifdef __MWERKS__
 #include "assets/sErrMesBdatGerman.inc"
+#else
+    ERR_MES_BDAT_EMPTY
+#endif
 };
 
 const u8 sErrMesBdatFrench[] = {
+#ifdef __MWERKS__
 #include "assets/sErrMesBdatFrench.inc"
+#else
+    ERR_MES_BDAT_EMPTY
+#endif
 };
 
 const u8 sErrMesBdatSpanish[] = {
+#ifdef __MWERKS__
 #include "assets/sErrMesBdatSpanish.inc"
+#else
+    ERR_MES_BDAT_EMPTY
+#endif
 };
 
 const u8 sErrMesBdatItalian[] = {
+#ifdef __MWERKS__
 #include "assets/sErrMesBdatItalian.inc"
+#else
+    ERR_MES_BDAT_EMPTY
+#endif
 };
 
 const u8* sErrMesBdatTable[6] = {

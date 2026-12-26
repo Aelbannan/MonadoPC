@@ -1,7 +1,7 @@
 // sfh_local.c - byte order helpers of the Sofdec header
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfh/sfh_types.h"
+#include "sfh_types.h"
 
 // Reads `n` bytes at `p` as an integer: "L" shifts the byte stream in from
 // the end of the window (p[n-1] .. p[0]), "B" from the start (p[0] .. p[n-1]);

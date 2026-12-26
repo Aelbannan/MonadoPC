@@ -3,8 +3,8 @@
 
 #include <types.h>
 #include <stdarg.h>
-#include "libs/CriWare/src/adx/lsc/lsc.h"
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
+#include "lsc.h"
+#include "../std/cri_crw_std.h"
 
 void (*lsc_err_func)(void* obj, const char* msg);
 void* lsc_err_obj;

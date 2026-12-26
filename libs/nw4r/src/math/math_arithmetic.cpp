@@ -350,6 +350,7 @@ f32 FLog(f32 x) {
 } // namespace detail
 
 f32 FrSqrt(register f32 x) {
+#if defined(__MWERKS__) && !defined(NONMATCHING)
     register f32 rsqrt;
     register f32 c_half = 0.5f, c_three = 3.0f;
     register f32 work0, work1;
@@ -367,6 +368,12 @@ f32 FrSqrt(register f32 x) {
     )
 
     return work1;
+#else
+    // One Newton-Raphson step on the estimate, as in the asm
+    const f32 est = static_cast<f32>(__frsqrte(x));
+    const f32 half = est * 0.5f;
+    return (3.0f - est * est * x) * half;
+#endif
 }
 
 namespace {

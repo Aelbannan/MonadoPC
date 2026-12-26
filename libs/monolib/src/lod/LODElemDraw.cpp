@@ -7,11 +7,11 @@
 #include <nw4r/math/math_triangular.h>
 #include <PowerPC_EABI_Support/Runtime/MWCPlusLib.h>
 #include "monolib/math/CVec3.hpp"
-#include "libs/monolib/src/lod/LODElemDraw.hpp"
+#include "LODElemDraw.hpp"
 #include "monolib/lod/LODGXState.hpp"
 #include "monolib/lod/LODMemMan.hpp"
 #include "monolib/lod/LODManager.hpp"
-#include "libs/monolib/src/lod/LODObjectDraw.hpp"
+#include "LODObjectDraw.hpp"
 #include "monolib/effect/EffectNode.hpp"
 
 const u32 sLodHideFlags = 0xFE;

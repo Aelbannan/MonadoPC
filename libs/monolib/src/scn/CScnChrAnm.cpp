@@ -4,8 +4,8 @@
 #include "nw4r_g3d.mch"
 #include <types.h>
 #include "monolib/scn/CScn.hpp"
-#include "libs/monolib/src/scn/CScnChrAnm.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "CScnChrAnm.hpp"
+#include "CScnItemModelNw4r.hpp"
 #include <string.h>
 
 #include "nw4r/g3d/res/g3d_resmdl.h"
@@ -15,7 +15,7 @@
 #include "monolib/math/CVec3.hpp"
 #include <math.h>
 
-#include "libs/monolib/src/scn/CScnItemAnim.hpp"
+#include "CScnItemAnim.hpp"
 
 // Told the number of a binding when a new animation replaces it. (name-guess)
 struct CScnChrAnmListener {

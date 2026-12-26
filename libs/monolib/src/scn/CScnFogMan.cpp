@@ -5,10 +5,10 @@
 #include "revolution/GX.h"
 #include "nw4r/g3d/g3d_fog.h"
 #include "nw4r/g3d/g3d_scnroot.h"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"  // getScnG3dRoot
-#include "libs/monolib/src/scn/CScnFogMan.hpp"
+#include "CScnItemModelNw4r.hpp"  // getScnG3dRoot
+#include "CScnFogMan.hpp"
 #include "monolib/scn/CScn.hpp"
-#include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
+#include "CScnEnvLgtCtrlResList.hpp"
 
 CScnFogMan::CScnFogMan(CScn* scene) {
     mScene = scene;

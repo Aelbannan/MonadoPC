@@ -1,4 +1,8 @@
+#ifdef __MWERKS__
 #include "nw4r_g3d.mch"
+#else
+#include "nw4r_g3d.pch++" // the source of the precompiled header
+#endif
 
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "kyoshin/cf/CfRes.hpp"

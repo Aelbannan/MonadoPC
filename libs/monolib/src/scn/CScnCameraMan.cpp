@@ -1,7 +1,7 @@
 // Camera manager of a scene: which view shows which camera, and the camera commands.
 
 #include <types.h>
-#include "libs/monolib/src/scn/CScnCameraMan.hpp"
+#include "CScnCameraMan.hpp"
 #include "monolib/scn/CScn.hpp"
 #include <revolution/MTX.h>
 #include "monolib/scn/CScnItemCamera.hpp"

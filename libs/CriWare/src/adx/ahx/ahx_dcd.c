@@ -2,13 +2,11 @@
 // libs/CriWare/src/adx/ahx/ahx_dcd.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_bsc.h"
-#include "libs/CriWare/src/adx/ahx/ahx_dcd.h"
-#include "libs/CriWare/src/adx/ahx/ahx_sbf.h"
+#include "../adxt/adx_bsc.h"
+#include "ahx_dcd.h"
+#include "ahx_sbf.h"
 
 
-#define AHXDCD_SBF_SIZE 0x101C
-#define AHXDCD_ALIGN(p, n) (((u32)(p) + (n) - 1) & ~((n) - 1))
 
 s32 ahxdcd_sfreq_tbl[2][4] = {
     {22050, 24000, 16000, 0},
@@ -83,16 +81,16 @@ void AHXDCD_Finish(void) {
 
 AHXDCD* AHXDCD_Create(void* work, s32 size) {
     AHXDCD* dcd = work;
-    u32 area = AHXDCD_ALIGN(work, 8);
+    u8* area = (u8*)ROUND_UP_PTR(work, 8);
     void* sbf;
 
-    memset((void*)area, 0, sizeof(AHXDCD));
-    sbf = (void*)AHXDCD_ALIGN(area + sizeof(AHXDCD), 8);
-    if ((u32)sbf + AHXDCD_SBF_SIZE < size) return NULL;
-    dcd->sbf = AHXSBF_Create(sbf, AHXDCD_SBF_SIZE);
+    memset(area, 0, sizeof(AHXDCD));
+    sbf = ROUND_UP_PTR(area + sizeof(AHXDCD), 8);
+    if ((uintptr_t)sbf + AHXSBF_WORK_SIZE < (u32)size) return NULL;
+    dcd->sbf = AHXSBF_Create(sbf, AHXSBF_WORK_SIZE);
     if (dcd->sbf == NULL) return NULL;
 
-    dcd->pcm = (f32 (*)[3][AHXDCD_NUM_LEV])AHXDCD_ALIGN(dcd->pcmBuf, 32);
+    dcd->pcm = (f32 (*)[3][AHXDCD_NUM_LEV])ROUND_UP_PTR(dcd->pcmBuf, 32);
     memset(&dcd->inf, 0, 8);
     dcd->mtbl = ahxdcd_mtbl;
     dcd->outBps = 16;
@@ -128,7 +126,7 @@ void AHXDCD_Reset(AHXDCD* dcd) {
     if (sbf != NULL) {
         dcd->sbf = NULL;
         AHXSBF_Destroy(sbf);
-        dcd->sbf = AHXSBF_Create(work, AHXDCD_SBF_SIZE);
+        dcd->sbf = AHXSBF_Create(work, AHXSBF_WORK_SIZE);
     }
 }
 

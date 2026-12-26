@@ -2,9 +2,9 @@
 // libs/CriWare/src/sofdec/mwply/mwsfdsl.c
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
-#include "libs/CriWare/src/adx/adxf/adxf.h"
+#include "mwsfd_types.h"
+#include "../sfdcore/sfd/sfd_api.h"
+#include "../../adx/adxf/adxf.h"
 
 void mwPlyEntryFname(MWSFDPLY* self, char* fname) {
     if (MWSFD_IsEnableHndl(self) != 1) {

@@ -2,7 +2,7 @@
 #define CRIWARE_ADXM_H
 
 #include <types.h>
-#include "libs/CriWare/include/criware/cri_adxt.h"
+#include "../../../include/criware/cri_adxt.h"
 
 /* ADXM: the threads of the middleware. ADXMNG: how the application runs it. */
 /* Priorities of the threads (ADXM_SetupThrd) */

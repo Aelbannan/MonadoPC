@@ -1,8 +1,8 @@
 #include <types.h>
-#include "libs/monolib/src/scn/CScnLightMan.hpp"
-#include "libs/monolib/src/scn/CScnItemLight.hpp"
-#include "libs/monolib/src/scn/CScnEnvLgtCtrl.hpp"
-#include "libs/monolib/src/scn/LightDraw.hpp"
+#include "CScnLightMan.hpp"
+#include "CScnItemLight.hpp"
+#include "CScnEnvLgtCtrl.hpp"
+#include "LightDraw.hpp"
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 

@@ -2,7 +2,7 @@
 
 #include <types.h>
 
-#include "libs/CriWare/src/sofdec/sfdcore/mps/mps_types.h"
+#include "mps_types.h"
 
 
 void MPSDEC_Init(void) {}
@@ -140,8 +140,8 @@ s32 mpsdec_DecOneHd(MPS_WORK *self, const u8 *buf, s32 size, s32 *used, s32 *out
 
 
 void mpsdec_DecPackHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
-    u32 addr = (u32)src + 4;
-    u32 aligned = addr & ~3u;
+    uintptr_t addr = (uintptr_t)src + 4;
+    uintptr_t aligned = addr & ~(uintptr_t)3;
     u32 *p = (u32 *)aligned;
     int bitpos;
     u32 cur;
@@ -192,7 +192,7 @@ void mpsdec_DecPackHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
 
 
 void mpsdec_DecSysHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
-    u32 addr = (u32)src + 4;
+    uintptr_t addr = (uintptr_t)src + 4;
     int bitpos;
     u32 cur;
     u32 next;
@@ -201,8 +201,8 @@ void mpsdec_DecSysHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
     MPS_SYS_CB cb;
     u8 *pend;
 
-    p = (u32 *)(addr & ~3u);
-    bitpos = (int)((addr - (u32)p) << 3);
+    p = (u32 *)(addr & ~(uintptr_t)3);
+    bitpos = (int)((addr - (uintptr_t)p) << 3);
     cur = p[0] << bitpos;
     next = p[1];
     p += 2;
@@ -280,7 +280,7 @@ void mpsdec_DecSysHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
 
     /* The consumed byte position is the end of this header; it must be
      * followed by the next pack's packet start code. */
-    pend = (u8 *)((u32)p + ((bitpos + 7) >> 3) - 8);
+    pend = (u8 *)p + ((bitpos + 7) >> 3) - 8;
     *size_out = (u32)(pend - src);
     if (MPS_CheckDelim(pend) == 0 && MPS_CheckDelim(pend + 1) == 0x00040000) {
         (*size_out)++;
@@ -301,8 +301,8 @@ void mpsdec_DecSysHd(MPS_WORK *hn, const u8 *src, u32 *size_out) {
 }
 
 void mpsdec_DecPketHd(MPS_WORK *hn, const u8 *src, u32 *size_out, s32 len_bytes) {
-    u32 addr = (u32)src + 3;
-    u32 aligned = addr & ~3u;
+    uintptr_t addr = (uintptr_t)src + 3;
+    uintptr_t aligned = addr & ~(uintptr_t)3;
     int bitpos;
     u32 cur;
     u32 next;
@@ -313,7 +313,8 @@ void mpsdec_DecPketHd(MPS_WORK *hn, const u8 *src, u32 *size_out, s32 len_bytes)
     u32 dts_hi, dts_lo, dts_mid;
     u32 pts_hi, pts_mid, pts_lo;
     u32 consumed;
-    u32 end, sz;
+    const u8 *end;
+    u32 sz;
 
     bitpos = (int)((addr - aligned) << 3);
     cur = p[0];
@@ -459,8 +460,8 @@ void mpsdec_DecPketHd(MPS_WORK *hn, const u8 *src, u32 *size_out, s32 len_bytes)
         hn->pket.dts = -1LL;
     }
 
-    end = (u32)p + ((bitpos + 7) >> 3) - 8;
-    sz = end - (u32)src;
+    end = (const u8 *)p + ((bitpos + 7) >> 3) - 8;
+    sz = (u32)(end - src);
     *size_out = sz;
     hn->pket.payload = hn->pket.length + consumed - sz;
 }

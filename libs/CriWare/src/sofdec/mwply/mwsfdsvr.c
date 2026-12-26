@@ -2,9 +2,9 @@
 // libs/CriWare/src/sofdec/mwply/mwsfdsvr.c
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
-#include "libs/CriWare/src/adx/adxt/adxm.h"
+#include "mwsfd_types.h"
+#include "../sfdcore/sfd/sfd_api.h"
+#include "../../adx/adxt/adxm.h"
 
 s32 mwsfsvr_DecodeServer(void* obj);
 s32 mwply_ExecSvrHndl(MWSFDPLY* self);

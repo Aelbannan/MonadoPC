@@ -52,7 +52,7 @@ namespace cf{
         spInstance = nullptr;
     }
 
-void CTaskCulling::setOccDisabled(unsigned long disable){
+void CTaskCulling::setOccDisabled(u32 disable){
     
     if(spInstance != nullptr){
         if(disable != 0){

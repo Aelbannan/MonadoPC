@@ -6,7 +6,7 @@
 // no-ops in this build; only SetUsrSj / ExecServer / Create carry logic.
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 /* sfd_lib.c */
 /* sfd_buf.c */

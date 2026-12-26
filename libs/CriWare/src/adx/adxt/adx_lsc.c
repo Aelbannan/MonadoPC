@@ -2,9 +2,9 @@
 // libs/CriWare/src/adx/adxt/adx_lsc.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/lsc/lsc.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
+#include "../lsc/lsc.h"
+#include "adx_crs.h"
+#include "adx_tlk.h"
 
 void (*adxt_lsc_svr_start_cb)(void* obj);
 void* adxt_lsc_svr_start_cb_obj;

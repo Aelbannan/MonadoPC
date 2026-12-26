@@ -82,7 +82,7 @@ struct CColiObject {
     f32 mLength;                    // 0x308 segment: length; path: 1 / squared length; mesh: radius in its space
     f32 mLocalRadiusSq;             // 0x30c
     f32 mUpperY;                    // 0x310 column: height of the upper end sphere's centre
-    u32 mUserId;                    // 0x314 passed on to CColiProc::Update: the CColiNode being tested
+    uintptr_t mUserId;              // 0x314 passed on to CColiProc::Update: the CColiNode being tested
 
     CColiObject(const VEC3* centre, f32 radius, CColiProc* proc);              // sphere
     CColiObject(const VEC3* foot, f32 radius, f32 height, CColiProc* proc = nullptr); // column

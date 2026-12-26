@@ -1,7 +1,7 @@
 // adx_bahx.c - AHX part of the basic decoder
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_bsc.h"
+#include "adx_bsc.h"
 
 void ADXB_SetAhxInSj(ADXB* self, SJ sj) {
     struct AHXSJD* p = self->ahxsjd;

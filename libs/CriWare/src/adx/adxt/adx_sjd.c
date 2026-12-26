@@ -1,10 +1,10 @@
 // adx_sjd.c - ADX decoder between stream joints
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_dcd.h"
-#include "libs/CriWare/src/adx/adxt/adx_sjd.h"
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
+#include "adx_dcd.h"
+#include "adx_sjd.h"
+#include "adx_errs.h"
+#include "adx_crs.h"
 
 /* The JP map names these. */
 volatile s32 adxsjd_init_cnt = 0;

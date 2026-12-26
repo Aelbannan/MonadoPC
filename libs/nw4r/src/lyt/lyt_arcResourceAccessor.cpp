@@ -2,6 +2,8 @@
 
 #include <revolution/ARC.h>
 
+#include <PowerPC_EABI_Support/MSL_C/MSL_Common/extras.h>
+
 #include <cstring>
 
 
@@ -29,7 +31,7 @@ s32 FindNameResource(ARCHandle* pHandle, const char* pName) {
                 break;
             }
         } else {
-            if (std::stricmp(pName, ent.name) == 0) {
+            if (stricmp(pName, ent.name) == 0) {
                 entrynum = ent.entryNum;
                 break;
             }
@@ -41,7 +43,7 @@ s32 FindNameResource(ARCHandle* pHandle, const char* pName) {
 }
 
 void* GetResourceSub(ARCHandle* pHandle, const char* pRootDir, u32 type,
-                     const char* pName, unsigned long* pSize) {
+                     const char* pName, u32* pSize) {
 
     s32 entrynum = -1;
 

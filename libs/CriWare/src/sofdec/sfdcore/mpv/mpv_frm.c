@@ -2,7 +2,7 @@
 // (mpv_frm.c).
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 void MPVFRM_Init(void) {}
 

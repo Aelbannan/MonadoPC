@@ -9,6 +9,7 @@
 #include <monolib/scn/CScnItemCameraNw4r.hpp>
 #include <monolib/scn/CWalkerSet.hpp>
 #include <monolib/coli/ColiQueryState.hpp>
+#include "monolib/util/FastCastGQR5.hpp"
 
 using ml::CVec3;
 
@@ -24,17 +25,17 @@ CWalkGraph sWalkGraph;
 // Takes over the graph data of a map: its offsets become pointers.
 void CWalkGraph::init(WalkGraphHeader* desc) {
     mHeader = desc;
-    mNodes = (WalkNode*)((u32)desc + desc->offNodes);
-    mRegions = (WalkRegion*)((u32)desc + desc->offRegions);
-    mLinks = (WalkLink*)((u32)desc + desc->offLinks);
-    field_0x10 = (u32)desc + desc->offField24;
-    mEdges = (u16*)((u32)desc + desc->offEdges);
+    mNodes = (WalkNode*)((uintptr_t)desc + desc->offNodes);
+    mRegions = (WalkRegion*)((uintptr_t)desc + desc->offRegions);
+    mLinks = (WalkLink*)((uintptr_t)desc + desc->offLinks);
+    field_0x10 = (uintptr_t)desc + desc->offField24;
+    mEdges = (u16*)((uintptr_t)desc + desc->offEdges);
     mRegionSize = desc->regionSize;
     mVertClearance = mBaseVertClearance = 1.0f + desc->vertClearanceMargin;
-    const WalkRegionTree* ref = (const WalkRegionTree*)((u32)desc + desc->offRegionTree);
+    const WalkRegionTree* ref = (const WalkRegionTree*)((uintptr_t)desc + desc->offRegionTree);
     mRegionTree = ref;
-    mKdNodes = (const WalkKdNode*)((u32)desc + ref->offNodes);
-    mKdSlots = (const WalkKdSlot*)((u32)desc + ref->offSlots);
+    mKdNodes = (const WalkKdNode*)((uintptr_t)desc + ref->offNodes);
+    mKdSlots = (const WalkKdSlot*)((uintptr_t)desc + ref->offSlots);
     mCallback = nullptr;
 }
 
@@ -64,8 +65,8 @@ s32 CWalkGraph::findRegion(const ml::CVec3* pos)
                 s32 count = lists[child];
                 for (s32 k = 0; k < count; k++, p++) {
                     const WalkRegion& region = mRegions[*p];
-                    f32 x = __OSs16tof32((s16*)&region.x); // GQR5 dequantized
-                    f32 z = __OSs16tof32((s16*)&region.z);
+                    f32 x = GQR5_S16ToF32(&region.x); // GQR5 dequantized
+                    f32 z = GQR5_S16ToF32(&region.z);
                     if (x + mRegionSize > pos->x && x <= pos->x
                         && z + mRegionSize > pos->z && z <= pos->z)
                         return *p;

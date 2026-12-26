@@ -3,8 +3,8 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfh/sfh_types.h"
+#include "sfd_int.h"
+#include "../sfh/sfh_types.h"
 
 
 void sfhds_DoProcessHdr(SFHContext* hdr, SfdHdrInfo* out);

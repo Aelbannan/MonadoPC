@@ -1,9 +1,9 @@
 #include <types.h>
-#include "libs/monolib/src/scn/CScnIdMan.hpp"
+#include "CScnIdMan.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScnColiHandle.hpp"
-#include "libs/monolib/src/scn/CScnCameraMan.hpp"
+#include "CScnCameraMan.hpp"
 
 
 CScnIdMan::CScnIdMan(CScn* pScn) {

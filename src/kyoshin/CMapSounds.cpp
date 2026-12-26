@@ -230,7 +230,7 @@ void CMapSound::tick(ml::CVec3* playerPos, int fullVolume) {
 inline void CMapSounds::clear() {
     mCursor = 1;
     mHasListener = 0;
-    std::for_each(mEntries.begin(), mEntries.end(), std::mem_fun_ref(&CMapSound::clearHandle));
+    std::for_each(mEntries.begin(), mEntries.end(), std::mem_fn(&CMapSound::clearHandle));
 }
 
 CMapSounds::CMapSounds()

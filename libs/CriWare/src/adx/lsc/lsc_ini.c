@@ -3,7 +3,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/lsc/lsc.h"
+#include "lsc.h"
 
 const char lsc_version_string[] = "\nLSC/WII Ver.2.30 Build:Oct 28 2009 21:11:24\n";
 

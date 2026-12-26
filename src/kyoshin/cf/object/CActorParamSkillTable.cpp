@@ -187,15 +187,15 @@ void cf::CActorParamSkillTable::setLinkPoints(int value) {
 // The links point into the table itself and are moved with it.
 void cf::CActorParamSkillTable::DeepCopy(const CActorParamSkillTable* src) {
     *this = *src;
-    s32 delta = (u8*)this - (u8*)src;
+    ptrdiff_t delta = (u8*)this - (u8*)src;
     for (int i = 0; i < 11; i++) {
         for (int j = 0; j < 6; j++) {
             CActorSkillEntry* e = &slots[i].entries[j];
             if (e->mNext != nullptr) {
-                e->mNext = (CActorSkillEntry*)(delta + (s32)e->mNext);
+                e->mNext = (CActorSkillEntry*)((u8*)e->mNext + delta);
             }
             if (e->mPrev != nullptr) {
-                e->mPrev = (CActorSkillEntry*)(delta + (s32)e->mPrev);
+                e->mPrev = (CActorSkillEntry*)((u8*)e->mPrev + delta);
             }
         }
     }

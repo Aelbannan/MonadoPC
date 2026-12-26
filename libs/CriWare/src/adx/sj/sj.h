@@ -35,6 +35,13 @@ typedef struct SJ_OBJ {
 #define SJ_FREE 0
 #define SJ_DATA 1
 
+/* Element of the pool given to SJUNI_Create() */
+typedef struct SJUNI_CHUNK {
+    struct SJUNI_CHUNK* next; /* +0x00 */
+    u32 pad;                  /* +0x04 */
+    SJCK ck;                  /* +0x08 */
+} SJUNI_CHUNK; /* size 0x10 */
+
 /* sj_rbf.c, sj_mem.c, sj_uni.c */
 void SJRBF_Init(void);
 void SJRBF_Finish(void);
@@ -47,6 +54,7 @@ SJ SJMEM_Create(u8* buf, s32 size);
 SJ SJUNI_Create(s32 mode, u8* work, s32 size);
 u8* SJRBF_GetBufPtr(SJ sj);
 s32 SJRBF_GetBufSize(SJ sj);
+s32 SJRBF_GetFlowCnt(SJ sj, s32 id, s32 kind);
 s32 SJRBF_GetXtrSize(SJ sj); /* bytes behind the buffer that repeat its start */
 s32 SJMEM_GetBufSize(SJ sj);
 s32 SJUNI_GetNumChunk(SJ sj, s32 id);

@@ -4,7 +4,7 @@
 #include <types.h>
 #include <string.h>
 #include <stdlib.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 /* Picture types of the tables below */
 #define PIC_I 1
@@ -40,7 +40,7 @@ s32 mpvhdec_DecSeqUdsc(MpvHn* hn, const u8* p, s32 size);
  * after `lo`.  BITS_START begins behind the 4 bytes of the start code. */
 #define BITS_START(p)                                                        \
     do {                                                                     \
-        u32* top = (u32*)((u32)(p) & ~3);                                    \
+        u32* top = (u32*)((uintptr_t)(p) & ~(uintptr_t)3);                    \
         sft = ((const u8*)(p) - (u8*)top) * 8;                               \
         u32 bits = top[1];                                                   \
         if (sft != 0)                                                        \

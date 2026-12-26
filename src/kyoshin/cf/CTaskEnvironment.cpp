@@ -10,6 +10,7 @@
 #include "monolib/work/CWorkThreadSystem.hpp"
 #include "nw4r/math/math_triangular.h"
 #include <new>
+#include "kyoshin/PtrUtil.hpp"
 
 CTaskEnvironment* spTaskEnvironmentManager = nullptr;
 
@@ -97,7 +98,7 @@ void CTaskEnvironment::BuildLights() {
     mDayModelAmbient = mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mModelLights,
         ml::CCol4(1.0f, 1.0f, 1.0f, 1.0f), 1.0f);
     mDayModelDir = mScene->getVirtualLight()->createDir(&mScene->getVirtualLight()->mModelLights,
-        ml::CCol4(0.5f, 0.5f, 0.5f, 1.0f), &ml::CVec3(-3.0f, 5.0f, -3.0f), 1.0f);
+        ml::CCol4(0.5f, 0.5f, 0.5f, 1.0f), tempPtr(ml::CVec3(-3.0f, 5.0f, -3.0f)), 1.0f);
     mMapAmbient =
         mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mMapAmbientLights,
                       sAmbientColor, 1.0f);
@@ -106,15 +107,15 @@ void CTaskEnvironment::BuildLights() {
 
     // The sun, at half its colour.
     mDayMapDir = mScene->getVirtualLight()->createDir(&mScene->getVirtualLight()->mMapLights,
-        sSunColor * 0.5f, &ml::CVec3(-3.0f, 5.0f, -3.0f), 1.0f);
+        sSunColor * 0.5f, tempPtr(ml::CVec3(-3.0f, 5.0f, -3.0f)), 1.0f);
     mNightModelAmbient = mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mModelLights,
         ml::CCol4(1.0f, 1.0f, 1.0f, 1.0f), 1.0f);
     mNightModelDir = mScene->getVirtualLight()->createDir(&mScene->getVirtualLight()->mModelLights,
-        ml::CCol4(0.5f, 0.5f, 0.5f, 1.0f), &ml::CVec3(-3.0f, 5.0f, -3.0f), 1.0f);
+        ml::CCol4(0.5f, 0.5f, 0.5f, 1.0f), tempPtr(ml::CVec3(-3.0f, 5.0f, -3.0f)), 1.0f);
     mNightMapAmbient = mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mMapLights,
         ml::CCol4(1.0f, 1.0f, 1.0f, 1.0f), 1.0f);
     mNightMapDir = mScene->getVirtualLight()->createDir(&mScene->getVirtualLight()->mMapLights,
-        sSunColor * 0.5f, &ml::CVec3(-3.0f, 5.0f, -3.0f), 1.0f);
+        sSunColor * 0.5f, tempPtr(ml::CVec3(-3.0f, 5.0f, -3.0f)), 1.0f);
 
     mDayLights->pushBack(mDayModelAmbient);
     mDayLights->pushBack(mDayModelDir);
@@ -240,7 +241,7 @@ void CTaskEnvironment::Move() {
 
     if (!mScene->getLgtCtrl()->hasControllers()) {
         if (mMonochrome != 0) {
-            mScene->getFogMan()->setColor(&ml::CCol4(mFogColor.r, mFogColor.r, mFogColor.r, mFogColor.a));
+            mScene->getFogMan()->setColor(tempPtr(ml::CCol4(mFogColor.r, mFogColor.r, mFogColor.r, mFogColor.a)));
         } else {
             mScene->getFogMan()->setColor(&mFogColor);
         }

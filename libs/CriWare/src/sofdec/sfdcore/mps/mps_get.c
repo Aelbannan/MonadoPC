@@ -3,7 +3,7 @@
 
 #include <types.h>
 
-#include "libs/CriWare/src/sofdec/sfdcore/mps/mps_types.h"
+#include "mps_types.h"
 
 
 void MPSGET_Init(void) {}

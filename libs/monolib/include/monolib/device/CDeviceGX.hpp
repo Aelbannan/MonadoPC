@@ -73,8 +73,8 @@ public:
     float unk260;
     float mFifoLoad; // 0x264 part of the fifo that the last frame filled, 2 = all of it
     u8 pad_268[4];
-    u32 mFifoWritePtr; // 0x26C fifo pointers at the last drawFrame
-    u32 mFifoReadPtr; // 0x270
+    uintptr_t mFifoWritePtr; // 0x26C fifo pointers at the last drawFrame
+    uintptr_t mFifoReadPtr; // 0x270
     u8 mClearEfb; // 0x274 clear flag of GXCopyDisp; if 0, drawFrame clears by drawing
     u8 pad_275[3];
     EVerticalFilter mFilter; //0x278

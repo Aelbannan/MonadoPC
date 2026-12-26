@@ -5,7 +5,7 @@
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/ExtendedTexObj.hpp"
 #include "monolib/device/CDeviceGX.hpp"
-#include "libs/monolib/src/scn/LightDraw.hpp"
+#include "LightDraw.hpp"
 #include <new>
 
 CScnBloomBase::CScnBloomBase() {
@@ -95,8 +95,8 @@ int CScnBloomBase::extractBright(CScnTexWorkMan* work, ExtendedTexObj** bufs, in
     GXInitTexObjFilter(&tex->mTexObj, GX_LINEAR, GX_LINEAR);
     GXLoadTexObj(&tex->mTexObj, GX_TEXMAP0);
 
-    drawTexturedQuad(&rc, &ml::CCol4(1.0f, 1.0f, 1.0f, 1.0f),
-                     &ml::CCol4(0.0f, 0.0f, 1.0f, 1.0f));
+    drawTexturedQuad(&rc, ml::CCol4(1.0f, 1.0f, 1.0f, 1.0f),
+                     ml::CCol4(0.0f, 0.0f, 1.0f, 1.0f));
 
     setupLightVtxFormat(GX_VTXFMT0, 1);
     GXSetNumTevStages(1);
@@ -123,8 +123,8 @@ int CScnBloomBase::extractBright(CScnTexWorkMan* work, ExtendedTexObj** bufs, in
             GXInitTexObjFilter(&(*pBuf)->mTexObj, (GXTexFilter)mBlurMinFilter,
                                (GXTexFilter)mBlurMagFilter);
             GXLoadTexObj(&(*pBuf)->mTexObj, GX_TEXMAP0);
-            drawTexturedQuad(&rc, &ml::CCol4(1.0f, 1.0f, 1.0f, scale),
-                             &ml::CCol4(0.0f, 0.0f, 1.0f, 1.0f));
+            drawTexturedQuad(&rc, ml::CCol4(1.0f, 1.0f, 1.0f, scale),
+                             ml::CCol4(0.0f, 0.0f, 1.0f, 1.0f));
             (*pBuf)->blitRect(&rc, 0, 0);
         } else {
             CDeviceGX::getCacheInstance()->setBlend(GX_BM_NONE, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR, 0);
@@ -132,8 +132,8 @@ int CScnBloomBase::extractBright(CScnTexWorkMan* work, ExtendedTexObj** bufs, in
             GXInitTexObjFilter(&pBuf[-1]->mTexObj, (GXTexFilter)mBlurMinFilter,
                                (GXTexFilter)mBlurMagFilter);
             GXLoadTexObj(&pBuf[-1]->mTexObj, GX_TEXMAP0);
-            drawTexturedQuad(&rc, &ml::CCol4(1.0f, 1.0f, 1.0f, scale),
-                             &ml::CCol4(0.0f, 0.0f, 1.0f, 1.0f));
+            drawTexturedQuad(&rc, ml::CCol4(1.0f, 1.0f, 1.0f, scale),
+                             ml::CCol4(0.0f, 0.0f, 1.0f, 1.0f));
             (*pBuf)->blitRect(&rc, 0, 0);
         }
 
@@ -141,31 +141,31 @@ int CScnBloomBase::extractBright(CScnTexWorkMan* work, ExtendedTexObj** bufs, in
             CDeviceGX::getCacheInstance()->setBlend(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_ONE, GX_LO_CLEAR, 0);
             GXInitTexObjFilter(&(*pBuf)->mTexObj, (GXTexFilter)mBlurMinFilter, (GXTexFilter)mBlurMagFilter);
             GXLoadTexObj(&(*pBuf)->mTexObj, GX_TEXMAP0);
-            drawTexturedQuad(&rc, &ml::CCol4(1.0f, 1.0f, 1.0f, scale),
-                             &ml::CCol4(sx, sy, 1.0f - sx, 1.0f - sy));
+            drawTexturedQuad(&rc, ml::CCol4(1.0f, 1.0f, 1.0f, scale),
+                             ml::CCol4(sx, sy, 1.0f - sx, 1.0f - sy));
             (*pBuf)->blitRect(&rc, 0, 0);
         } else {
             // Four diagonal taps, each added over the previous result.
             CDeviceGX::getCacheInstance()->setBlend(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_ONE, GX_LO_CLEAR, 0);
             GXInitTexObjFilter(&(*pBuf)->mTexObj, (GXTexFilter)mBlurMinFilter, (GXTexFilter)mBlurMagFilter);
             GXLoadTexObj(&(*pBuf)->mTexObj, GX_TEXMAP0);
-            drawTexturedQuad(&rc, &ml::CCol4(1.0f, 1.0f, 1.0f, scale),
-                             &ml::CCol4(-sx, -sy, 1.0f - sx, 1.0f - sy));
+            drawTexturedQuad(&rc, ml::CCol4(1.0f, 1.0f, 1.0f, scale),
+                             ml::CCol4(-sx, -sy, 1.0f - sx, 1.0f - sy));
             (*pBuf)->blitRect(&rc, 0, 0);
 
             CDeviceGX::getCacheInstance()->setBlend(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_ONE, GX_LO_CLEAR, 0);
-            drawTexturedQuad(&rc, &ml::CCol4(1.0f, 1.0f, 1.0f, scale),
-                             &ml::CCol4(sx, -sy, 1.0f + sx, 1.0f - sy));
+            drawTexturedQuad(&rc, ml::CCol4(1.0f, 1.0f, 1.0f, scale),
+                             ml::CCol4(sx, -sy, 1.0f + sx, 1.0f - sy));
             (*pBuf)->blitRect(&rc, 0, 0);
 
             CDeviceGX::getCacheInstance()->setBlend(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_ONE, GX_LO_CLEAR, 0);
-            drawTexturedQuad(&rc, &ml::CCol4(1.0f, 1.0f, 1.0f, scale),
-                             &ml::CCol4(-sx, sy, 1.0f - sx, 1.0f + sy));
+            drawTexturedQuad(&rc, ml::CCol4(1.0f, 1.0f, 1.0f, scale),
+                             ml::CCol4(-sx, sy, 1.0f - sx, 1.0f + sy));
             (*pBuf)->blitRect(&rc, 0, 0);
 
             CDeviceGX::getCacheInstance()->setBlend(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_ONE, GX_LO_CLEAR, 0);
-            drawTexturedQuad(&rc, &ml::CCol4(1.0f, 1.0f, 1.0f, scale),
-                             &ml::CCol4(sx, sy, 1.0f + sx, 1.0f + sy));
+            drawTexturedQuad(&rc, ml::CCol4(1.0f, 1.0f, 1.0f, scale),
+                             ml::CCol4(sx, sy, 1.0f + sx, 1.0f + sy));
             (*pBuf)->blitRect(&rc, 0, 0);
         }
 

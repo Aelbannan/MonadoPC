@@ -40,7 +40,7 @@ private:
         if (pos + size > mArenaEnd) {
             return nullptr;
         }
-        u32 rem = reinterpret_cast<u32>(pos) & 0xFF;
+        u32 rem = reinterpret_cast<uintptr_t>(pos) & 0xFF;
         u32 pad = 0;
         if (rem != 0) pad = 0x100 - rem;
         mArenaPos += size + pad;

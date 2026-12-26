@@ -2,8 +2,8 @@
 // libs/CriWare/src/sofdec/mwply/mwsfdsst.c
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
+#include "mwsfd_types.h"
+#include "../sfdcore/sfd/sfd_api.h"
 
 #define MWSFSST_AUDIO_ID 0xC0
 

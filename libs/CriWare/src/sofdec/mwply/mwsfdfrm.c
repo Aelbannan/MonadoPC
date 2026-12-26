@@ -3,11 +3,11 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfh/sfh_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/uty/uty.h"
-#include "libs/CriWare/src/sofdec/sud/sud.h"
+#include "mwsfd_types.h"
+#include "../sfdcore/sfd/sfd_api.h"
+#include "../sfdcore/sfh/sfh_types.h"
+#include "../sfdcore/uty/uty.h"
+#include "../sud/sud.h"
 
 #define MWSFFRM_VIDEO_ID 0xE0
 #define MWSFFRM_AUDIO_ID 0xC0

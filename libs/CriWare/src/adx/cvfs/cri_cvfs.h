@@ -4,7 +4,8 @@
 #include <types.h>
 
 /* cvFs: file access through the devices registered by name (cri_cvfs.c) */
-typedef void (*CVFS_ERRFN)(void* obj, const char* msg, s32 level);
+/* hndl: the handle the error belongs to, as a number; 0 = none */
+typedef void (*CVFS_ERRFN)(void* obj, const char* msg, intptr_t hndl);
 
 /* Entry points of a device, NULL where it has none. hndl is what its Open() returned. */
 typedef struct CVFS_IF {

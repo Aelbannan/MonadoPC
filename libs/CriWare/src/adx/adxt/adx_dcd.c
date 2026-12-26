@@ -3,7 +3,7 @@
 #include <types.h>
 #include <math.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/adxt/adx_dcd.h"
+#include "adx_dcd.h"
 
 // Fixed part of an ADX header
 typedef struct ADXINFO { /* name-guess */
@@ -199,7 +199,7 @@ int ADX_DecodeInfoExLoop(u8* info, int size, s32* insNsmpl, s16* numLoop,
                 off = 0x20;
             const ADXINFO_LOOP* loop;
             *insNsmpl = ((const ADXINFO_LOOP*)(info + off))->insNsmpl;
-            loop = (const ADXINFO_LOOP*)((u32)off + (u32)info);
+            loop = (const ADXINFO_LOOP*)(info + off);
             *numLoop = loop->numLoop;
             if (*numLoop != 1)
                 return -2;
@@ -245,7 +245,7 @@ int ADX_DecodeInfoAinf(u8* info, int size, s32* len, u8* id, s16* outVol, s16* p
             int off = 0x14;
             if (ch == 4)
                 off = 0x20;
-            const ADXINFO_LOOP* loop = (const ADXINFO_LOOP*)((u32)off + (u32)info);
+            const ADXINFO_LOOP* loop = (const ADXINFO_LOOP*)(info + off);
             off += 4;
             if (loop->numLoop != 0)
                 off += 0x14;
@@ -257,7 +257,7 @@ int ADX_DecodeInfoAinf(u8* info, int size, s32* len, u8* id, s16* outVol, s16* p
                     return -2;
                 *len = ((const ADXINFO_AINF*)p)->len;
                 memcpy(id, ((const ADXINFO_AINF*)p)->id, 0x10);
-                ainf = (const ADXINFO_AINF*)((u32)off + (u32)info);
+                ainf = (const ADXINFO_AINF*)(info + off);
                 *outVol = ainf->outVol;
                 *pan = ainf->pan[0];
                 *(pan + 1) = ainf->pan[1];

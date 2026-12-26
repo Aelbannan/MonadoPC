@@ -17,7 +17,7 @@
 class CScnItemModelNw4r;
 
 
-#include "libs/monolib/src/scn/IScnPolyShadow.hpp"
+#include "IScnPolyShadow.hpp"
 
 // Shadow under one node.
 struct CScnMaruShadowEntry {

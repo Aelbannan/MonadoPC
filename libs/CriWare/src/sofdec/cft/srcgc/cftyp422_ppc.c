@@ -1,5 +1,6 @@
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfx/sfx_types.h"
+#include <string.h>
+#include "../../sfx/sfx_types.h"
 
 /* YCbCr 4:2:0 -> ARGB8888 lookup tables, indexed by the component value */
 static f32 y__r[256] __attribute__((aligned(32)));
@@ -26,7 +27,9 @@ static inline u8* cft_Stfdu(register f64 v, register u8* p) {
     return p;
 }
 #else
-#define cft_Dcbz(p, ofs) ((void)0)
+static inline void cft_Dcbz(void* p, s32 ofs) { /* ofs is in bytes */
+    memset((void*)(((uintptr_t)p + ofs) & ~(uintptr_t)31), 0, 32);
+}
 #define cft_Dcbt(p, ofs) ((void)0)
 static inline u8* cft_Stfdu(f64 v, u8* p) {
     p += 8;

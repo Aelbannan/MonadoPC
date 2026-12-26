@@ -19,12 +19,12 @@
 #include <nw4r/math/math_triangular.h>
 #include <revolution/MTX.h>
 #include "monolib/math/CCol3.hpp"
-#include "libs/monolib/src/scn/CScnEnvLgtCtrl.hpp"
+#include "CScnEnvLgtCtrl.hpp"
 #include <new>
 #include "monolib/scn/ScnColi.hpp"
-#include "libs/monolib/src/scn/CScnCameraMan.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
-#include "libs/monolib/src/scn/CScnFogMan.hpp"
+#include "CScnCameraMan.hpp"
+#include "CScnItemModelNw4r.hpp"
+#include "CScnFogMan.hpp"
 #include "monolib/scn/CScnBloom.hpp"
 #include "monolib/math/CVec4.hpp"
 #include "monolib/scn/CScnEnvLgtData.hpp"

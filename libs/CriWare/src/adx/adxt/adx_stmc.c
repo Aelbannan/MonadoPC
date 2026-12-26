@@ -1,12 +1,12 @@
 // ADX stream controller: reads files into a stream joint sector by sector.
 // libs/CriWare/src/adx/adxt/adx_stmc.c
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_stmc.h"
-#include "libs/CriWare/src/adx/svm/svm.h"
-#include "libs/CriWare/src/adx/cvfs/cri_cvfs.h"
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
+#include "adx_stmc.h"
+#include "../svm/svm.h"
+#include "../cvfs/cri_cvfs.h"
+#include "adx_errs.h"
+#include "adx_crs.h"
+#include "adx_tlk.h"
 
 
 #define CVFS_STAT_END 1

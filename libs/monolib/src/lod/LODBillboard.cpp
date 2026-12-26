@@ -3,8 +3,8 @@
 #include <nw4r/math/math_types.h>
 #include "monolib/math/CVec3.hpp"
 #include "monolib/lod/LODMemMan.hpp"
-#include "libs/monolib/src/lod/LODElemDraw.hpp"
-#include "libs/monolib/src/lod/LODObjectDraw.hpp"
+#include "LODElemDraw.hpp"
+#include "LODObjectDraw.hpp"
 
 namespace LOD {
 

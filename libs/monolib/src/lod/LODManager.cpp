@@ -4,8 +4,8 @@
 #include "nw4r_g3d.mch"
 #include <types.h>
 #include "monolib/lod/LODManager.hpp"
-#include "libs/monolib/src/lod/LODElemDraw.hpp"
-#include "libs/monolib/src/lod/LODObjectDraw.hpp"
+#include "LODElemDraw.hpp"
+#include "LODObjectDraw.hpp"
 #include "monolib/lod/LODGXState.hpp"
 #include "monolib/coli/ColiQueryState.hpp"   // OSSetGQR5, Coli_GetWorkArea
 #include "monolib/scn/ScnColi.hpp"
@@ -33,10 +33,10 @@
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CScn.hpp"           // CScn::mItemPool (scene pool walk)
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "../scn/CScnItemModelNw4r.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
-#include "libs/monolib/src/scn/CScnLightMan.hpp"
-#include "libs/monolib/src/scn/CScnItemLight.hpp"
+#include "../scn/CScnLightMan.hpp"
+#include "../scn/CScnItemLight.hpp"
 
 using LOD::LODBlockSlot;
 using LOD::LODLightGroup;
@@ -1363,7 +1363,7 @@ void LOD::LODManager::findNamedTextures() {
         for (int i = 0; i < count; i++) {
             const char* name = (const char*)group + names[i];
             for (int j = 0; j < numEntries; j++) {
-                nw4r::g3d::ResTexPlttInfoOffset offset = mdl.GetResTexPlttInfoOffsetFromTexName((u32)j);
+                nw4r::g3d::ResTexPlttInfoOffset offset = mdl.GetResTexPlttInfoOffsetFromTexName((unsigned long)j);
                 mTexPlttInfos[i] = offset.GetResTexPlttInfo(0);
                 if (strcmp(mTexPlttInfos[i].GetName(), name) == 0) break;
             }

@@ -3,9 +3,9 @@
 #include "monolib/math/CMat34.hpp"
 #include "monolib/math/CQuat.hpp"
 #include "monolib/math/CVec3.hpp"
-#include "libs/monolib/src/scn/CScnItemModel.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
-#include "libs/monolib/src/scn/CMdlLook.hpp"
+#include "CScnItemModel.hpp"
+#include "CScnItemModelNw4r.hpp"
+#include "CMdlLook.hpp"
 
 CMdlLook::CMdlLook() {
     mPitchLimit = 0.0f;

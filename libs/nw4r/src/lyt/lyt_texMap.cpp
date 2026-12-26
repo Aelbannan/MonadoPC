@@ -30,7 +30,7 @@ void TexMap::Get(GXTlutObj* pTlutObj) const {
 }
 
 void TexMap::Set(TPLPalette* pPalette, u32 id) {
-    if (reinterpret_cast<u32>(pPalette->descriptorArray) < 0x80000000) {
+    if (reinterpret_cast<uintptr_t>(pPalette->descriptorArray) < 0x80000000) {
         TPLBind(pPalette);
     }
 
@@ -107,7 +107,7 @@ void TexMap::SetNoWrap(const TPLDescriptor* pDesc) {
 
 void TexMap::ReplaceImage(TPLPalette* pPalette, u32 id) {
     // Not yet converted from offset to pointer (unbound)
-    if (reinterpret_cast<u32>(pPalette->descriptorArray) < 0x80000000) {
+    if (reinterpret_cast<uintptr_t>(pPalette->descriptorArray) < 0x80000000) {
         TPLBind(pPalette);
     }
 

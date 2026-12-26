@@ -2,7 +2,7 @@
 // libs/CriWare/src/adx/gcci/gcci_sub.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/gcci/gcci.h"
+#include "gcci.h"
 
 char gcg_ci_root_dir[GCCI_NAME_MAX];
 u32 gcg_ci_rdmode;

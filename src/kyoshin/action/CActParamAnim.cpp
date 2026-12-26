@@ -22,7 +22,7 @@ CActParamAnim::CActParamAnim() {}
 CActParamAnim::~CActParamAnim() {}
 
 void CActParamAnim::initAnimState() {
-    mEventReceiver = 0;
+    mEventReceiver = nullptr;
     mInput = nullptr;
     mFlags.clear();
     mData.init(nullptr, nullptr, nullptr, nullptr);

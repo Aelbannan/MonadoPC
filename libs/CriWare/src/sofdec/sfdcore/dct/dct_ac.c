@@ -2,7 +2,7 @@
 
 #include <types.h>
 #include <math.h>
-#include "libs/CriWare/src/sofdec/sfdcore/dct/dct.h"
+#include "dct.h"
 
 static char *dctac_version_dummy;  /* version string, only kept */
 static double dctac_i_const[8][8];  /* basis of the inverse transform */

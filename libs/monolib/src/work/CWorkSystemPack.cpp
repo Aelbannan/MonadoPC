@@ -446,8 +446,8 @@ void CPackItem::setupHashTable() {
         mFileSectorCounts = (u16*)&mFileHashTable[mPackHeader->mFiles];
 
         // Check if there is room for mFileSectors after mFileSectorCounts
-        u32 sectorCountsEnd = (u32)(mFileSectorCounts + mPackHeader->mFiles);
-        if(mPackHeader->mPkhFilesize > sectorCountsEnd - (u32)mPackHeader){
+        uintptr_t sectorCountsEnd = (uintptr_t)(mFileSectorCounts + mPackHeader->mFiles);
+        if(mPackHeader->mPkhFilesize > sectorCountsEnd - (uintptr_t)mPackHeader){
             mFileSectors = (u32*)(mFileSectorCounts + mPackHeader->mFiles);
         }
     }

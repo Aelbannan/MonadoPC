@@ -4,13 +4,16 @@
 #include <types.h>
 #include <stdlib.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/svm/svm.h"
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
-#include "libs/CriWare/src/adx/mfci/mfci.h"
+#include "../svm/svm.h"
+#include "../std/cri_crw_std.h"
+#include "mfci.h"
 
 const char mfci_version_string[] = "\nMFCI/WII Ver.1.23 Build:Oct 28 2009 21:11:24\n";
 
 const char* const volatile mfci_build = mfci_version_string; // volatile-ok: CRI *_build banner pointer (see ahx_sjd.c)
+
+/* Room for a name, "address.size" in hexadecimal: 0x12 on Wii */
+#define MFCI_NAME_LEN ((s32)sizeof(void*) * 2 + 10)
 
 typedef struct MfCiFile {
     s8 flag;          // +0x00
@@ -22,7 +25,7 @@ typedef struct MfCiFile {
     s32 pos;          // +0x10
     s32 numTr;        // +0x14
     s32 trSize;       // +0x18
-    char name[0x14];  // +0x1C
+    char name[MFCI_NAME_LEN + 2]; // +0x1C
     s32 rdOff;        // +0x30
     s32 rdSize;       // +0x34
 } MfCiFile;           // 0x38 bytes
@@ -75,8 +78,8 @@ CVFS_IF* mfCiGetInterface(void) {
     return &mfci_vtbl;
 }
 
-int mfci_str_to_uint_ptr(const char* str, char** endptr, int base) {
-    int value = 0;
+uintptr_t mfci_str_to_uint_ptr(const char* str, char** endptr, int base) {
+    uintptr_t value = 0;
     for (;;) {
         u8 c = (u8)*str;
         int d;
@@ -106,8 +109,8 @@ void mfCiEntryErrFunc(CVFS_ERRFN func, void* obj) {
 
 static void mfci_get_adr_size(const char* name, void** adr, int* size) {
     const char* p;
-    if (strlen(name) >= 0x12) {
-        CRICRW_Sprintf(mfci_err_str, 0x12C, "E01100308:length of '%s' is over %d bytes.(mfci_get_adr_size)", name, 0x12);
+    if (strlen(name) >= MFCI_NAME_LEN) {
+        CRICRW_Sprintf(mfci_err_str, 0x12C, "E01100308:length of '%s' is over %d bytes.(mfci_get_adr_size)", name, MFCI_NAME_LEN);
         if (mfci_err_func != NULL)
             mfci_err_func(mfci_err_obj, mfci_err_str, 0);
     }
@@ -162,7 +165,7 @@ void* mfCiOpen(const char* path, void* dir, s32 mode) {
             mfci_err_func(mfci_err_obj, msg, 0);
         return NULL;
     }
-    CRICRW_Strcpy(sct->name, 0x12, path);
+    CRICRW_Strcpy(sct->name, MFCI_NAME_LEN, path);
     sct->sctsize = 0x800;
     {
         int fsize;
@@ -195,7 +198,7 @@ void mfCiClose(void* hndl) {
     }
     if (sct->flag == 1) {
         sct->flag = (s8)0;
-        memset(sct, 0, 0x38);
+        memset(sct, 0, sizeof(*sct));
     }
 }
 
@@ -248,9 +251,9 @@ static void mfciParseSizeTail(char** pp, unsigned long* outSize) {
 
 s32 mfCiReqRd(void* hndl, s32 size, void* buf) {
     MfCiFile* sct = (MfCiFile*)hndl;
-    int size2;
+    unsigned long size2;
     char* p;
-    int parsed;
+    uintptr_t parsed;
     int n;
     int sctsize;
     int rdSize;
@@ -267,13 +270,13 @@ s32 mfCiReqRd(void* hndl, s32 size, void* buf) {
     if (size < 0) {
         const char* msg = "E01100308:nsct < 0.(mfCiReqRd)";
         if (mfci_err_func != NULL)
-            mfci_err_func(mfci_err_obj, msg, (u32)sct);
+            mfci_err_func(mfci_err_obj, msg, (intptr_t)sct);
         return 0;
     }
     if (buf == NULL) {
         const char* msg = "E01100309:buf is null.(mfCiReqRd)";
         if (mfci_err_func != NULL)
-            mfci_err_func(mfci_err_obj, msg, (u32)sct);
+            mfci_err_func(mfci_err_obj, msg, (intptr_t)sct);
         return 0;
     }
     if (size == 0) {
@@ -300,16 +303,16 @@ s32 mfCiReqRd(void* hndl, s32 size, void* buf) {
     sct->rdOff = rdOff;
     sct->rdSize = rdSize;
     sct->status = 2;
-    if (strlen(sct->name) >= 0x12) {
-        CRICRW_Sprintf(mfci_err_str, 0x12C, "E01100308:length of '%s' is over %d bytes.(mfci_get_adr_size)", sct->name, 0x12);
+    if (strlen(sct->name) >= MFCI_NAME_LEN) {
+        CRICRW_Sprintf(mfci_err_str, 0x12C, "E01100308:length of '%s' is over %d bytes.(mfci_get_adr_size)", sct->name, MFCI_NAME_LEN);
         if (mfci_err_func != NULL)
             mfci_err_func(mfci_err_obj, mfci_err_str, 0);
     }
     p = sct->name;
     parsed = mfci_str_to_uint_ptr(p, (char**)&p, 0x10);
-    mfciParseSizeTail(&p, (unsigned long*)&size2);
+    mfciParseSizeTail(&p, &size2);
     n2 = sct->rdSize;
-    avail = size2 - sct->rdOff;
+    avail = (int)size2 - sct->rdOff;
     if (n2 > avail) n2 = avail;
     SVM_Unlock();
     memcpy(buf, (u8*)parsed + sct->rdOff, n2);
@@ -393,8 +396,8 @@ s32 mfCiGetNumTr(void* hndl) {
 static inline int mfci_get_fsize(const char* fname) {
     int result;
     const char* p;
-    if (strlen(fname) >= 0x12) {
-        CRICRW_Sprintf(mfci_err_str, 0x12C, "E01100308:length of '%s' is over %d bytes.(mfci_get_adr_size)", fname, 0x12);
+    if (strlen(fname) >= MFCI_NAME_LEN) {
+        CRICRW_Sprintf(mfci_err_str, 0x12C, "E01100308:length of '%s' is over %d bytes.(mfci_get_adr_size)", fname, MFCI_NAME_LEN);
         if (mfci_err_func != NULL)
             mfci_err_func(mfci_err_obj, mfci_err_str, 0);
     }

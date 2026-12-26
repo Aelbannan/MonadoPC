@@ -320,7 +320,7 @@ BOOL vmLink(u8* pData){
 
     //Resolve system attribute 1 to a package index (retail inlines vmSysAtrSearch)
     //System attribute 1 names the package
-    const char* packageName = (const char*)vmSysAtrSearch(header, 1);
+    const char* packageName = vmSysAtrSearch(header, 1);
 
     VMPackage* package = vmPackageSearch(header);
     package->name = packageName;
@@ -854,14 +854,14 @@ void encodeScramble(u8* pData){
 
     //Descramble the ID pool section
     SBSectionHeader* sectionHeader = header->idPoolOfs;
-    u32 idSectionAddr = (u32)sectionHeader + sectionHeader->entriesOffset + (sectionHeader->entries * sectionHeader->offsetSize);
-    int idSectionSize = (u32)header->intPoolOfs - idSectionAddr;
+    uintptr_t idSectionAddr = (uintptr_t)sectionHeader + sectionHeader->entriesOffset + (sectionHeader->entries * sectionHeader->offsetSize);
+    int idSectionSize = (uintptr_t)header->intPoolOfs - idSectionAddr;
     encodeScrambleSub((u8*)idSectionAddr, (idSectionSize/4)*4);
 
     //Descramble the string pool section
     sectionHeader = header->stringPoolOfs;
-    u32 strSectionAddr = (u32)sectionHeader + sectionHeader->entriesOffset + (sectionHeader->entries * sectionHeader->offsetSize);
-    int strSectionSize = (u32)header->functionPoolOfs - strSectionAddr;
+    uintptr_t strSectionAddr = (uintptr_t)sectionHeader + sectionHeader->entriesOffset + (sectionHeader->entries * sectionHeader->offsetSize);
+    int strSectionSize = (uintptr_t)header->functionPoolOfs - strSectionAddr;
     encodeScrambleSub((u8*)strSectionAddr, (strSectionSize/4)*4);
 }
 
@@ -952,10 +952,10 @@ inline u16* vmUsrAtrPoolGet(SBHeader* data, u32 no){
     return poolEntryOfsGet(data->usrAtrPoolOfs, no);
 }
 
-u32 vmSysAtrSearch(SBHeader* data, u32 no){
+const char* vmSysAtrSearch(SBHeader* data, u32 no){
     u16 idNo = *vmSysAtrPoolGet(data, no);
     if (idNo == 0xFFFF) return NULL;
-    else return (u32)vmIdPoolGet(data, idNo);
+    else return vmIdPoolGet(data, idNo);
 }
 
 inline u32 vmPluginSearch(const char* pPluginName, const char* pFuncName){

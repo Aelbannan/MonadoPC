@@ -13,7 +13,7 @@
 #include "monolib/effect/CERand.hpp"
 
 #include "monolib/effect/EffectNode.hpp"
-#include "libs/monolib/src/effect/CETrailLight.hpp"
+#include "CETrailLight.hpp"
 #include "monolib/core/TexMtxSrc.hpp"
 #include <revolution/MTX.h>
 #include "monolib/device/CDeviceVI.hpp"
@@ -31,16 +31,37 @@ void EffRender_SetupGX();
 // CTaskGameEff and read by the schedule/trail/resource code.
 EffectRoot gEffectSystem;
 
-u32 EffSys_GetPoolSize() { return 0x2FDA00; }
+// Entries of the pools. name-guess
+enum {
+    EFF_RES_COUNT = 0x80,
+    EFF_ITEM_COUNT = 0x200,
+    EFF_OBJ_COUNT = 0x200,
+    EFF_NODE_COUNT = 0xc80
+};
+
+u32 EffSys_GetPoolSize() {
+    const u32 retailSize = 0x2FDA00;
+#ifndef __MWERKS__
+    // The objects hold pointers, so with 64-bit ones they outgrow the retail size. Each of the
+    // five arrays may lose up to 0x1f bytes to its alignment.
+    const u32 needed = EFF_RES_COUNT * sizeof(CResEntry) + EFF_ITEM_COUNT * sizeof(CScheduleItem) +
+                       EFF_OBJ_COUNT * sizeof(CEffectObj) +
+                       EFF_NODE_COUNT * (sizeof(EffectNode) + sizeof(RenderNode)) + 5 * 0x1f;
+    if (needed > retailSize) {
+        return needed;
+    }
+#endif
+    return retailSize;
+}
 
 // Starts the effect system: the pools at `memAlloc`, the fast casts, the sine table, the random
 // numbers and the effect heap.
 void EffectRoot::startup(void* memAlloc, u32 size) {
-    u32 p = (u32)memAlloc;
-    p = SchedRes_AllocEntries(p, 0x80);
-    p = SchedItem_AllocPool(p, 0x200);
-    p = SchedFx_AllocPool(p, 0x200);
-    p = SchedNode_AllocPool(p, 0xc80);
+    uintptr_t p = (uintptr_t)memAlloc;
+    p = SchedRes_AllocEntries(p, EFF_RES_COUNT);
+    p = SchedItem_AllocPool(p, EFF_ITEM_COUNT);
+    p = SchedFx_AllocPool(p, EFF_OBJ_COUNT);
+    p = SchedNode_AllocPool(p, EFF_NODE_COUNT);
     OSInitFastCast();
     CEBuildSinCos();
     CERand::init();

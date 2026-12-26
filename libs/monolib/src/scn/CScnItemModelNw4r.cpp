@@ -27,19 +27,19 @@
 
 #include "monolib/util/MemManager.hpp"
 
-#include "libs/monolib/src/scn/CScnItemModel.hpp"
-#include "libs/monolib/src/scn/CScnFrame.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
-#include "libs/monolib/src/scn/CScnFogMan.hpp"
-#include "libs/monolib/src/scn/CMdlMouth.hpp"
-#include "libs/monolib/src/scn/CMdlAnmUV.hpp"
-#include "libs/monolib/src/scn/CMdlLook.hpp"
+#include "CScnItemModel.hpp"
+#include "CScnFrame.hpp"
+#include "CScnItemModelNw4r.hpp"
+#include "CScnFogMan.hpp"
+#include "CMdlMouth.hpp"
+#include "CMdlAnmUV.hpp"
+#include "CMdlLook.hpp"
 #include <new>
 #include <monolib/scn/CScnItemCameraNw4r.hpp>
 #include <monolib/scn/ICulling.hpp>
 #include <nw4r/g3d/g3d_scnmdlexpand.hpp>
 #include "monolib/scn/CScnVirtualLight.hpp"
-#include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
+#include "CScnEnvLgtCtrlResList.hpp"
 
 // User data key of the nodes that are drawn in the bloom pass, and the node that carries the
 // model's own movement.
@@ -88,8 +88,9 @@ CScnItemModelNw4r::CScnItemModelNw4r(CScn* pParent, nw4r::g3d::ResMdl mdl,
     mAllocFuncs.allocFunc = &allocFromModelPool;
     mAllocFuncs.freeFunc = &freeToModelPool;
     mAllocator.funcs = &mAllocFuncs;
-    mAllocator.heap = nullptr;
-    mAllocator.heapParam1 = (u32)this;
+    // The owner: heapParam1 is too small for a 64-bit pointer.
+    mAllocator.heap = (MEMiHeapHead*)this;
+    mAllocator.heapParam1 = 0;
     mAllocator.heapParam2 = 0;
 
     // The scene model gets its own copies of what the animations in the file change.
@@ -140,6 +141,9 @@ CScnItemModelNw4r::CScnItemModelNw4r(CScn* pParent, nw4r::g3d::ResMdl mdl,
     mScnMdl->EnableScnObjCallbackExecOp(nw4r::g3d::ScnObj::EXECOP_CALC_WORLD);
 
     mPoolUsed += mCallbackNodes.attach(&mPool[mPoolUsed], 8);
+#ifndef __MWERKS__
+    mPoolUsed = ROUND_UP(mPoolUsed, 8); // the next buffer may hold 64-bit pointers
+#endif
     mScnMdl->SetScnMdlCallback(this);
     mScnMdl->EnableScnMdlCallbackTiming(nw4r::g3d::ScnObj::CALLBACK_TIMING_A);
     mScnMdl->EnableScnMdlCallbackTiming(nw4r::g3d::ScnObj::CALLBACK_TIMING_B);
@@ -218,6 +222,9 @@ CScnItemModelNw4r::CScnItemModelNw4r(CScn* pParent, nw4r::g3d::ResMdl mdl,
         if (nodeCount != 0) {
             if (hasPoolSpace(nodeCount * sizeof(CScnItemModelNode))) {
                 mPoolUsed += mNodes.attach(&mPool[mPoolUsed], nodeCount);
+#ifndef __MWERKS__
+                mPoolUsed = ROUND_UP(mPoolUsed, 8); // the next buffer may hold 64-bit pointers
+#endif
             } else {
                 mNodes.reserve(pParent->getGroupHandle(), nodeCount);
             }
@@ -806,13 +813,16 @@ void* CScnItemModelNw4r::allocPool(u32 size) {
     }
     void* p = &mPool[mPoolUsed];
     mPoolUsed += size;
+#ifndef __MWERKS__
+    mPoolUsed = ROUND_UP(mPoolUsed, 8); // the next buffer may hold 64-bit pointers
+#endif
     return p;
 }
 
 // The table is filled by ExecCallbackC.
 void CScnItemModelNw4r::onAttached(CScnItemModel* owner) {
     CScnItemModel::onAttached(owner);
-    u32 size = getResMdl().GetResNodeNumEntries() * 8;
+    u32 size = getResMdl().GetResNodeNumEntries() * (2 * sizeof(nw4r::math::MTX34*));
     if (hasPoolSpace(size)) {
         mOwnerNodeMtx = static_cast<nw4r::math::MTX34**>(allocPool(size));
         mPoolFlags |= POOL_OWNER_NODE_MTX;
@@ -835,7 +845,7 @@ int CScnItemModelNw4r::couple(CScnItemModel* model) {
 
 void CScnItemModelNw4r::onCoupled(CScnItemModel* model) {
     CScnItemModel::onCoupled(model);
-    u32 size = getResMdl().GetResNodeNumEntries() * 8;
+    u32 size = getResMdl().GetResNodeNumEntries() * (2 * sizeof(nw4r::math::MTX34*));
     if (hasPoolSpace(size)) {
         mCoupledNodeMtx = static_cast<nw4r::math::MTX34**>(allocPool(size));
         mPoolFlags |= POOL_COUPLED_NODE_MTX;
@@ -1698,7 +1708,7 @@ void CScnItemModelNw4r::setHideWhenCulled(int enable) {
 }
 
 void* allocFromModelPool(MEMAllocator* allocator, u32 size) {
-    return ((CScnItemModelNw4r*)allocator->heapParam1)->allocPool(size);
+    return ((CScnItemModelNw4r*)allocator->heap)->allocPool(size);
 }
 
 void freeToModelPool(MEMAllocator* allocator, void* block) {}

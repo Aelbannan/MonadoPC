@@ -436,7 +436,7 @@ inline void CREvtModelObj::findPackModel(u8* data, u8*& model) {
             const char* name;
             for (ext = sModelExts; (name = *ext) != nullptr; ext++) {
                 if (memcmp(entry->name, name, strlen(name)) == 0) {
-                    model = reinterpret_cast<u8*>(entry->mOffset + reinterpret_cast<u32>(data));
+                    model = data + entry->mOffset;
                     break;
                 }
             }
@@ -541,7 +541,7 @@ void CREvtModelObj::stepSetup() {
                 for (u32 i = 0; i < count; i++, entry++) {
                     for (const char** ext = sModelExts; (name = *ext) != nullptr; ext++) {
                         if (memcmp(entry->name, name, strlen(name)) == 0) {
-                            data = reinterpret_cast<u8*>(entry->mOffset + reinterpret_cast<u32>(data));
+                            data = data + entry->mOffset;
                             break;
                         }
                     }

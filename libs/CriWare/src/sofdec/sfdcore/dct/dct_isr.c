@@ -22,7 +22,7 @@ s16 PreIDCT[0x1000];
 
 #include <math.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfdcore/dct/dct.h"
+#include "dct.h"
 
 void initSparseTbl(void);
 

@@ -1,8 +1,8 @@
 // sfx_cnv.c - conversion of a decoded frame through the pixel converters (CFT)
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfx/sfx_types.h"
-#include "libs/CriWare/src/sofdec/sud/sud.h"
+#include "sfx_types.h"
+#include "../sud/sud.h"
 
 void sfxcnv_ExecCnvFrmByCbFunc(SFXHandle* self, SFXStmInf* inf, SFXCftBuf* dst, BOOL useTbl);
 void sfxcnv_ExecCopyAlphaByCbFunc(SFXHandle* self, SFXStmInf* inf, SFXCftBuf* dst);

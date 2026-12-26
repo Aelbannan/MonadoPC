@@ -1,4 +1,4 @@
-#include "adx/ahx/ahx_ftbl.h"
+#include "ahx_ftbl.h"
 
 float ahxtbl_ftbl[0x820] = {
     0.7071068f, -0.7071068f, -0.7071068f, 0.7071068f, 0.7071068f, -0.7071068f, -0.7071068f, 0.7071068f,

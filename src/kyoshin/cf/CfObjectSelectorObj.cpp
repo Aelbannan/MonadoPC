@@ -153,8 +153,7 @@ void cf::CfObjectSelectorData::resetState() {
         mList2.destroy();
         mActive = nullptr;
         mOwner = nullptr;
-        // Written with mOwner, the constant alone changes the code.
-        mFlags = (u32)mOwner | FLAG_NO_UNIT;
+        mFlags = FLAG_NO_UNIT;
     }
 }
 

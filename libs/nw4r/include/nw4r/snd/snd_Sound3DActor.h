@@ -22,9 +22,7 @@ public:
     virtual ~Sound3DActor(); // at 0x8
 
     virtual StartResult
-    detail_SetupSound(SoundHandle* pHandle, u32 id,
-                      detail::BasicSound::AmbientArgInfo* pArgInfo,
-                      detail::ExternalSoundPlayer* pPlayer, bool hold,
+    detail_SetupSound(SoundHandle* pHandle, u32 id, bool hold,
                       const StartInfo* pStartInfo); // at 0xC
 
     virtual void detail_Update(void* pArg,

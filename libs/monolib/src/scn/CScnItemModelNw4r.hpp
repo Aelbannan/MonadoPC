@@ -1,18 +1,18 @@
 #pragma once
 
 #include <types.h>
-#include "libs/monolib/src/scn/CScnChrAnm.hpp"
+#include "CScnChrAnm.hpp"
 #include <revolution/MEM.h>
 #include <nw4r/math.h>
-#include "libs/monolib/src/scn/CScnItemModel.hpp"
-#include "libs/monolib/src/scn/CMdlAnmEye.hpp"
-#include "libs/monolib/src/scn/CMdlMouth.hpp"
-#include "libs/monolib/src/scn/CMdlAnmUV.hpp"
+#include "CScnItemModel.hpp"
+#include "CMdlAnmEye.hpp"
+#include "CMdlMouth.hpp"
+#include "CMdlAnmUV.hpp"
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/scn/CMdlDynamics.hpp"
 #include "monolib/scn/CMdlMaterial.hpp"
-#include "libs/monolib/src/scn/CScnMaruShadowNw4r.hpp"
-#include "libs/monolib/src/scn/CScnEffectActNw4r.hpp"
+#include "CScnMaruShadowNw4r.hpp"
+#include "CScnEffectActNw4r.hpp"
 #include <monolib/scn/CScn.hpp>
 #include <nw4r/g3d/g3d_calcworld.h>
 #include <nw4r/g3d/g3d_scnobj.h>

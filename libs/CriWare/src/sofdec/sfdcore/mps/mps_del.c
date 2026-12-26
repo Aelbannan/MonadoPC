@@ -1,5 +1,5 @@
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mps/mps_types.h"
+#include "mps_types.h"
 
 /* Which MPEG system delimiter starts at buf, 0 for none */
 s32 MPS_CheckDelim(const u8 *buf) {

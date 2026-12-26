@@ -1,7 +1,7 @@
 #include <types.h>
 #include <stdio.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
+#include "cri_crw_std.h"
 
 /* Name from the JP map */
 const char cricrwstd_build[] =

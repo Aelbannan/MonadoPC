@@ -1,4 +1,4 @@
-#include "adx/ahx/ahx_atbl.h"
+#include "ahx_atbl.h"
 
 //old name: ahxdcd_atbl
 

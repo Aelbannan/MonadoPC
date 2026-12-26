@@ -1,5 +1,5 @@
 #include <types.h>
-#include "libs/CriWare/src/adx/ahx/ahx_sbf.h"
+#include "ahx_sbf.h"
 
 /* AHX synthesis window functions (mwin2).
  * Each applies a window multiply-accumulate over 16 taps and writes a

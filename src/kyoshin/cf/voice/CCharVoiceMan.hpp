@@ -73,7 +73,7 @@ namespace cf{
         // See the definition; `mode` 1 refuses a voice of the same priority, 0 replaces it.
         static int claimChannel(int priority, int mode);
         static u8* allocVoiceArena(int size);
-        static unsigned int makeVoiceEventId(unsigned int address);
+        static unsigned int makeVoiceEventId(uintptr_t address);
         // Ends a thread by its id.
         static void endVoice(u32 id);
         // Lets a speaker of a thread say a line.

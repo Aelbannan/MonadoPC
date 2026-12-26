@@ -3,7 +3,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/ahx/ahx_bsr.h"
+#include "ahx_bsr.h"
 
 extern const u32 ahxbsr_maxi_val[];
 

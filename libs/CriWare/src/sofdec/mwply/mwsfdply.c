@@ -3,8 +3,8 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
+#include "mwsfd_types.h"
+#include "../sfdcore/sfd/sfd_api.h"
 
 // name-guess: the mwPly functions without a retail address are not linked into
 // the game; their names and first checks come from the error texts.

@@ -3,9 +3,9 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/svm/svm.h"
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
+#include "../svm/svm.h"
+#include "../std/cri_crw_std.h"
+#include "adx_errs.h"
 
 extern const char adxerr_default_message[];
 

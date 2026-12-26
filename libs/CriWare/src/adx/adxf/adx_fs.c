@@ -3,13 +3,13 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/adxf/adxf.h"
-#include "libs/CriWare/src/adx/adxf/adxf_mes.h"
-#include "libs/CriWare/src/adx/adxf/adx_fcch.h"
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
+#include "adxf.h"
+#include "adxf_mes.h"
+#include "adx_fcch.h"
+#include "../adxt/adx_tlk.h"
+#include "../adxt/adx_crs.h"
+#include "../adxt/adx_errs.h"
+#include "../std/cri_crw_std.h"
 
 const ADXF_MES adxf_mes = {
     "E9040801:partition ID is range outside.(adxf_ChkPrmPt)",
@@ -75,7 +75,7 @@ void adxf_ExecOne(ADXF* adxf);
 s32 adxf_Seek(ADXF* adxf, s32 pos, s32 type);
 s32 adxf_GetFnameRangeEx(s32 ptid, s32 flid, char* fname, void** dir, s32* ofst, s32* nsct, s32* size);
 
-static inline void adxf_PutLog(u8 cmd, u8 end, const void* obj, s32 prm1, s32 prm2) {
+static inline void adxf_PutLog(u8 cmd, u8 end, const void* obj, intptr_t prm1, intptr_t prm2) {
     ADXF_LOG* log = &adxf_cmd_hstry[adxf_hstry_no % ADXF_MAX_LOG];
 
     if (end == 0) adxf_cmd_ncall[cmd]++;
@@ -133,7 +133,7 @@ static inline void adxf_Close(ADXF* adxf) {
 }
 
 static s32 adxf_ReadNw(ADXF* adxf, s32 nsct, void* buf) {
-    if ((u32)buf & 0x1F) {
+    if ((uintptr_t)buf & 0x1F) {
         ADXERR_CallErrFunc1_(adxf_mes.e0120401);
         return -3;
     }
@@ -153,7 +153,7 @@ s32 ADXF_LoadPartitionNw(s32 ptid, const char* fname, void* dir, ADXF_PTINFO* pt
     s32 ret;
 
     ADXCRS_Enter();
-    tmpbuf = (u8*)(((u32)adxf_ldpt_work + 0x1F) & ~0x1F);
+    tmpbuf = (u8*)ROUND_UP_PTR(adxf_ldpt_work, 32);
     ret = adxf_LoadPtBothNw(ptid, 0, 0, fname, dir, 0, ADXF_NSCT_ALL, ptinfo, tmpbuf, ADXF_SCT_SIZE, 0);
     ADXCRS_Leave();
     return ret;
@@ -215,12 +215,12 @@ s32 adxf_LoadPtBothNw(s32 ptid, s32 srcPtid, s32 srcFlid, const char* fname, voi
     adxf_ldptnw_last_stat = ADXF_STAT_READING;
     adxf_ldptnw_ptid = ptid;
     adxf_flno = 0;
-    memset(ptinfo, 0, 0x11C);
+    memset(ptinfo, 0, ADXF_PTINFO_BYTE_HDR);
     adxf_ptinfo[ptid] = ptinfo;
     ptinfo->field_0x00 = 0;
 
     if (fname == NULL) {
-        adxf_PutLog(ADXF_CMD_OPENAFS, 0, (void*)srcPtid, srcFlid, -1);
+        adxf_PutLog(ADXF_CMD_OPENAFS, 0, (void*)(intptr_t)srcPtid, srcFlid, -1);
         adxf = adxf_CreateAdxFs();
         if (adxf != NULL) {
             if (adxf_GetFnameRangeEx(srcPtid, srcFlid, NULL, &srcDir, &srcOfst, &srcNsct, &srcSize) >= 0) {
@@ -234,7 +234,7 @@ s32 adxf_LoadPtBothNw(s32 ptid, s32 srcPtid, s32 srcFlid, const char* fname, voi
                 ADXSTM_BindFileNw(adxf->stm, src->fname, adxf->dir, srcOfst, (s64)srcSize);
             }
         }
-        adxf_PutLog(ADXF_CMD_OPENAFS, 1, (void*)srcPtid, srcFlid, -1);
+        adxf_PutLog(ADXF_CMD_OPENAFS, 1, (void*)(intptr_t)srcPtid, srcFlid, -1);
         adxf_ldptnw_hn = adxf;
         if (adxf == NULL) {
             ADXERR_CallErrFunc1_(adxf_mes.e9040804);
@@ -250,9 +250,9 @@ s32 adxf_LoadPtBothNw(s32 ptid, s32 srcPtid, s32 srcFlid, const char* fname, voi
     } else {
         void* fdir;
 
-        CRICRW_Strncpy(ptinfo->fname, 0x100, fname, 0x100);
+        CRICRW_Strncpy(ptinfo->fname, ADXF_PT_FNAME_LEN, fname, ADXF_PT_FNAME_LEN);
         fdir = dir;
-        adxf_PutLog(ADXF_CMD_OPEN, 0, ptinfo->fname, (s32)fdir, -1);
+        adxf_PutLog(ADXF_CMD_OPEN, 0, ptinfo->fname, (intptr_t)fdir, -1);
         adxf = adxf_CreateAdxFs();
         if (adxf != NULL) {
             adxf->ofst = ofst;
@@ -261,7 +261,7 @@ s32 adxf_LoadPtBothNw(s32 ptid, s32 srcPtid, s32 srcFlid, const char* fname, voi
             adxf->fnsct = nsct;
             ADXSTM_BindFileNw(adxf->stm, ptinfo->fname, fdir, ofst, (s64)nsct << 11);
         }
-        adxf_PutLog(ADXF_CMD_OPEN, 1, ptinfo->fname, (s32)fdir, -1);
+        adxf_PutLog(ADXF_CMD_OPEN, 1, ptinfo->fname, (intptr_t)fdir, -1);
         adxf_ldptnw_hn = adxf;
         if (adxf == NULL) {
             ADXERR_CallErrFunc1_(adxf_mes.e9040804);
@@ -374,9 +374,9 @@ s32 adxf_GetPtStat(s32 ptid) {
         pt->nentry = nfiles;
         pt->nfile = pt->nentry;
         if (pt->type == 1) {
-            pt->size = ((pt->nfile + 1) * 4 + 0x11C) & ~3;
+            pt->size = ((pt->nfile + 1) * 4 + ADXF_PTINFO_BYTE_HDR) & ~3;
         } else {
-            pt->size = ((pt->nfile + 1) * 2 + 0x11A) & ~3;
+            pt->size = ((pt->nfile + 1) * 2 + ADXF_PTINFO_SCT_HDR) & ~3;
         }
         if (pt->type == 1) {
             *byteTop = ADXF_GET_LE32(adxf_ldpt_buf + 8);
@@ -463,7 +463,7 @@ ADXF* ADXF_OpenNw(const char* fname, void* dir) {
         ADXERR_CallErrFunc1_(adxf_mes.e2005121503);
         adxf = NULL;
     } else {
-        adxf_PutLog(ADXF_CMD_OPEN, 0, fname, (s32)dir, -1);
+        adxf_PutLog(ADXF_CMD_OPEN, 0, fname, (intptr_t)dir, -1);
         adxf = adxf_CreateAdxFs();
         if (adxf != NULL) {
             if (fname == NULL) {
@@ -475,7 +475,7 @@ ADXF* ADXF_OpenNw(const char* fname, void* dir) {
                 ADXSTM_BindFileNw(adxf->stm, fname, dir, 0, (s64)ADXF_NSCT_ALL * ADXF_SCT_SIZE);
             }
         }
-        adxf_PutLog(ADXF_CMD_OPEN, 1, fname, (s32)dir, -1);
+        adxf_PutLog(ADXF_CMD_OPEN, 1, fname, (intptr_t)dir, -1);
     }
     ADXCRS_Leave();
     return adxf;
@@ -546,7 +546,7 @@ s32 adxf_ReadNw32(ADXF* adxf, s32 nsct, void* buf) {
     s32 openReq;
     s32 opened;
 
-    adxf_PutLog(ADXF_CMD_READ, 0, adxf, nsct, (s32)buf);
+    adxf_PutLog(ADXF_CMD_READ, 0, adxf, nsct, (intptr_t)buf);
 
     if (adxf == NULL) {
         ADXERR_CallErrFunc1_(adxf_mes.e9040816);
@@ -604,7 +604,7 @@ s32 adxf_ReadNw32(ADXF* adxf, s32 nsct, void* buf) {
     adxf->sjFlg = 0;
     ADXCRS_Unlock();
 
-    adxf_PutLog(ADXF_CMD_READ, 1, adxf, nsct, (s32)buf);
+    adxf_PutLog(ADXF_CMD_READ, 1, adxf, nsct, (intptr_t)buf);
     return ret;
 }
 
@@ -894,7 +894,7 @@ s32 adxf_GetFnameRangeEx(s32 ptid, s32 flid, char* fname, void** dir, s32* ofst,
         *nsct = sctSize[flid];
         *size = sctSize[flid] * ADXF_SCT_SIZE;
     }
-    if (fname != NULL) CRICRW_Strncpy(fname, 0x100, pt->fname, 0x100);
+    if (fname != NULL) CRICRW_Strncpy(fname, ADXF_PT_FNAME_LEN, pt->fname, ADXF_PT_FNAME_LEN);
     *dir = pt->dir;
     *ofst = pt->ofst + sum;
     return ret;

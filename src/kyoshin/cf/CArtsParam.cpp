@@ -18,6 +18,7 @@
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/CfEnumListHolder.hpp"
 #include "kyoshin/CEquipChange.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 static const f32 sKnockBackSpeeds[6] = { 6.5f, 8.0f, 10.0f, 12.5f, 15.0f, 0.0f };
 static const f32 sBlowSpeeds[6] = { 3.0f, 4.0f, 5.5f, 7.0f, 8.5f, 10.0f };
@@ -409,7 +410,7 @@ int cf::CAttackParam::checkUse(cf::CfObjectActor* actor, int flags) {
                     }
 
                     if (mFlags & ARTS_FLAG_NEEDS_SIGHT) {
-                        holder.get()->filterLineOfSight(&(*owner->getPosVector() + ml::CVec3(0.0f, 1.0f, 0.0f)), 0);
+                        holder.get()->filterLineOfSight(tempPtr(*owner->getPosVector() + ml::CVec3(0.0f, 1.0f, 0.0f)), 0);
                     }
 
                     int targetCount = 0;

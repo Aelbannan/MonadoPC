@@ -2,7 +2,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 s32 mpvlib_ChkFatal(void);
 void mpvlib_InitClip0255(void);
@@ -12,9 +12,16 @@ void mpvlib_InitClip0255(void);
 #ifdef __MWERKS__
 #define MPV_DCBI(adr, ofs)   asm { dcbi adr, ofs }
 #define MPV_DCBZ_L(adr, ofs) asm { dcbz_l adr, ofs }
+/* Gets size bytes of cleared lines in the locked cache */
+#define MPV_CLEAR_LC(adr, ofs, size)             \
+    for (ofs = 0; ofs < (size); ofs += 0x20) {   \
+        MPV_DCBI(adr, ofs);                      \
+        MPV_DCBZ_L(adr, ofs);                    \
+    }
 #else
 #define MPV_DCBI(adr, ofs)   ((void)(adr), (void)(ofs))
-#define MPV_DCBZ_L(adr, ofs) ((void)(adr), (void)(ofs))
+/* not by lines: size need not be a multiple of a line here */
+#define MPV_CLEAR_LC(adr, ofs, size) ((void)(ofs), (void)memset((adr), 0, (size)))
 #endif
 
 /* Names from the JP map.  Nothing in this build uses the last two and
@@ -61,15 +68,12 @@ s32 MPV_Init(s32 hnNum, void* work) {
         return err;
     }
 
-    hn = (MpvHn*)(((u32)work + 0x1f) & ~0x1f);
+    hn = (MpvHn*)ROUND_UP_PTR(work, 32);
     UTY_MemsetDword(hn, 0, (u32)((hnNum << 13) + 0x2000) >> 2);
     hnEnd = (u8*)(hn + hnNum);
     tbl = (MpvTblWork*)(hnEnd + 0x420);
     if (mpvlib_libwork.hid2 & 0x10000000) {
-        for (ofs = 0; ofs < sizeof(MpvTblWork); ofs += 0x20) {
-            MPV_DCBI(tbl, ofs);
-            MPV_DCBZ_L(tbl, ofs);
-        }
+        MPV_CLEAR_LC(tbl, ofs, sizeof(MpvTblWork));
     }
     MEM_Copy(mpvlib_libwork.cond, mpvlib_cond_dfl, sizeof(mpvlib_libwork.cond));
     mpvlib_libwork.hnEnd = hnEnd;
@@ -225,10 +229,7 @@ MPV MPV_Create(void) {
         return NULL;
     }
     if (mpvlib_libwork.hid2 & 0x10000000) {
-        for (ofs = 0; ofs < sizeof(MpvHn); ofs += 0x20) {
-            MPV_DCBI(hn, ofs);
-            MPV_DCBZ_L(hn, ofs);
-        }
+        MPV_CLEAR_LC(hn, ofs, sizeof(MpvHn));
     }
     return (MPV)mpvlib_InitHn(hn);
 }

@@ -108,8 +108,7 @@ void AnimateVertexColor(Pane *pPane, const res::AnimationInfo *pAnimInfo, const 
         const res::HermiteKey *keys = detail::ConvertOffsToPtr<res::HermiteKey>(pAnimTarget, pAnimTarget->keysOffset);
         f32 value = GetHermiteCurveValue(frame, keys, pAnimTarget->keyNum);
         value += 0.5f;
-        u8 u8Val;
-        OSf32tou8(&value, &u8Val);
+        u8 u8Val = math::F32ToU8(value);
         pPane->SetColorElement(pAnimTarget->target, u8Val);
     }
 }
@@ -123,8 +122,7 @@ void AnimateMaterialColor(
         const res::HermiteKey *keys = detail::ConvertOffsToPtr<res::HermiteKey>(pAnimTarget, pAnimTarget->keysOffset);
         f32 value = GetHermiteCurveValue(frame, keys, pAnimTarget->keyNum);
         value += 0.5f;
-        s16 s16Val;
-        OSf32tos16(&value, &s16Val);
+        s16 s16Val = math::F32ToS16(value);
         s16Val = ut::Min<s16>(ut::Max<s16>(s16Val, -0x400), 1023);
         pMaterial->SetColorElement(pAnimTarget->target, s16Val);
     }

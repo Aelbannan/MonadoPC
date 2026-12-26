@@ -1,9 +1,9 @@
 #pragma once
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_rna.h"
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/sofdec/sfdcore/mps/mps_types.h"
+#include "../../../adx/adxt/adx_rna.h"
+#include "../../../adx/sj/sj.h"
+#include "../mps/mps_types.h"
 
 struct SfdHandle;
 

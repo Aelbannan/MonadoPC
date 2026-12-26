@@ -2,7 +2,7 @@
 #include <types.h>
 #include <monolib/scn/CScnFilter.hpp>
 #include "monolib/scn/CScn.hpp"
-#include "libs/monolib/src/scn/CScnFrame.hpp"
+#include "CScnFrame.hpp"
 
 CScnFilter::CScnFilter() {
     mPriority = 0;

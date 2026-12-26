@@ -1,7 +1,7 @@
 // sfd_pts.c - time stamp queue
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 #include <string.h>
 
 
@@ -32,11 +32,11 @@ s32 SFD_SetVideoPts(SfdHandle* self, void* pts, s32 size) {
     }
     s32 count;
     u8* aligned;
-    aligned = (u8*)(((u32)pts + 7) & ~7);
+    aligned = (u8*)ROUND_UP_PTR(pts, 8);
     count = size - (s32)(aligned - (u8*)pts);
     memset(aligned, 0, count);
     self->buf[1].u.ring.pts.entries = (SfdPtsEntry*)aligned;
-    self->buf[1].u.ring.pts.maxIdx = count / 16;
+    self->buf[1].u.ring.pts.maxIdx = count / (s32)sizeof(SfdPtsEntry);
     self->buf[1].u.ring.pts.count = 0;
     self->buf[1].u.ring.pts.wr = 0;
     self->buf[1].u.ring.pts.rd = 0;

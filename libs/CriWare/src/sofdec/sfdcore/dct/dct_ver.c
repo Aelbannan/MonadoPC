@@ -1,7 +1,7 @@
 // CriWare DCT library: version (dct_ver.c).
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/dct/dct.h"
+#include "dct.h"
 
 /* name-guess: the error function of the library and its first argument */
 DctErrFn dct_err_func = NULL;

@@ -4,10 +4,10 @@ class CScnItemAnim;
 
 #include <types.h>
 #include <monolib/scn/CScnItem.hpp>
-#include "libs/monolib/src/scn/CScnMaruShadowNw4r.hpp"
-#include "libs/monolib/src/scn/IEffectAct.hpp"
+#include "CScnMaruShadowNw4r.hpp"
+#include "IEffectAct.hpp"
 #include "monolib/scn/IScnItemModelCallback.hpp"
-#include "libs/monolib/src/scn/CScnChrAnm.hpp"
+#include "CScnChrAnm.hpp"
 #include "monolib/math/CAABB.hpp"
 #include "monolib/math/CSphere.hpp"
 #include "monolib/math/CAttrTransform.hpp"
@@ -261,7 +261,12 @@ public:
     f32 mTransparency;                      // 0x858
     u32 mPoolFlags;                         // 0x85C POOL_ bits
     u32 mPoolUsed;                          // 0x860
+#ifdef __MWERKS__
     u8 mPool[0xC00];                        // 0x864 for the small buffers of the model
+#else
+    // Those buffers are mostly pointers, so the pool grows with their size.
+    ALIGN(16) u8 mPool[0xC00 / 4 * sizeof(void*)];
+#endif
 };
 
 // Defined in CScnItemModelNw4r.cpp. Both creators return null when the scene is busy, has no room for

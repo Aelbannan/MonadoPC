@@ -3,7 +3,7 @@
 
 #include <types.h>
 
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_types.h"
+#include "../sfd/sfd_types.h"
 
 /* Decoder handle as the callers of the MPV_* functions see it; inside the
  * library it is an MpvHn.  Two types: the functions keep a copy of the handle

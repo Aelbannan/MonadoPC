@@ -8,7 +8,7 @@
 #include "monolib/core/CView.hpp"
 #include "monolib/device/CDeviceGX.hpp"
 #include "monolib/math/CMat34.hpp"
-#include "libs/monolib/src/scn/LightDraw.hpp"
+#include "LightDraw.hpp"
 #include <string.h>
 
 CScnBloom::CScnBloom() {}

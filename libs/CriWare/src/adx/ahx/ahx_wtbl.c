@@ -1,4 +1,4 @@
-#include "adx/ahx/ahx_wtbl.h"
+#include "ahx_wtbl.h"
 
 float ahxtbl_wtbl[0x220] = {
     0.0f, -0.000442505f, 0.003250122f, -0.007003784f, 0.03108215f, -0.07862854f, 0.1003113f, -0.5720367f,

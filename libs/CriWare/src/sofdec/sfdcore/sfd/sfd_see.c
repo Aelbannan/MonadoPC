@@ -1,7 +1,7 @@
 // sfd_see.c - seek information
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 
 void sfsee_UpdateEByteRate(SfdHandle* self);

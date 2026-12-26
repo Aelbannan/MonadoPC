@@ -59,11 +59,11 @@ int bdat(VMThread* pThread, void* /*unused*/, u16 unk) {
 int getVal(VMThread* pThread, BdatHeader* bdat) {
     const char* col = vmArgStringGet(2, vmArgPtrGet(pThread, 1));
     int row = vmArgIntGet(3, vmArgPtrGet(pThread, 2));
-    u32 word = getBdatStringColumnValue(bdat, col, row).w;
+    BdatWord word = getBdatStringColumnValue(bdat, col, row).word;
     u32 type = CBdat::getElemType(bdat, col);
     VMArg result;
     BdatValue value;
-    value.w = word;
+    value.word = word;
     writeBdatVmArg(&result, &value, type);
     vmRetValSet(pThread, &result);
     return 1;
@@ -73,11 +73,11 @@ int getArrayVal(VMThread* pThread, BdatHeader* bdat) {
     const char* col = vmArgStringGet(2, vmArgPtrGet(pThread, 1));
     int row = vmArgIntGet(3, vmArgPtrGet(pThread, 2));
     int index = vmArgIntGet(4, vmArgPtrGet(pThread, 3));
-    u32 word = CBdat::queryCell(bdat, col, row, index);
+    BdatWord word = CBdat::queryCell(bdat, col, row, index);
     u32 type = CBdat::getElemType(bdat, col);
     VMArg result;
     BdatValue value;
-    value.w = word;
+    value.word = word;
     writeBdatVmArg(&result, &value, type);
     vmRetValSet(pThread, &result);
     return 1;

@@ -2,9 +2,7 @@
 // libs/CriWare/src/adx/ahx/ahx_sbf.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/ahx/ahx_sbf.h"
-
-#define AHXSBF_ALIGN32(p) (((u32)(p) + 31) & ~31)
+#include "ahx_sbf.h"
 
 f32* ahxsbf_synthesis_filter_table2 = NULL;  /* aligned copy inside ahxsbf_ftbl's area */
 f32* ahxsbf_synthesis_window_table2 = NULL;  /* aligned copy inside ahxsbf_wtbl's area */
@@ -35,7 +33,7 @@ void ahxsbf_init_filter(void) {
     if (ahxsbf_filter_flg != 0) return;
 
     src = (s8*)ahxsbf_wtbl;
-    ahxsbf_synthesis_window_table2 = (f32*)AHXSBF_ALIGN32(src);
+    ahxsbf_synthesis_window_table2 = (f32*)ROUND_UP_PTR(src, 32);
     dst = (s8*)ahxsbf_synthesis_window_table2;
     for (i = AHXSBF_WTBL_LEN * 4; i >= 0; i--) {
         dst[i] = src[i];
@@ -45,7 +43,7 @@ void ahxsbf_init_filter(void) {
     }
 
     src = (s8*)ahxsbf_ftbl;
-    ahxsbf_synthesis_filter_table2 = (f32*)AHXSBF_ALIGN32(src);
+    ahxsbf_synthesis_filter_table2 = (f32*)ROUND_UP_PTR(src, 32);
     dst = (s8*)ahxsbf_synthesis_filter_table2;
     for (i = AHXSBF_FTBL_LEN * 4; i >= 0; i--) {
         dst[i] = src[i];

@@ -6,8 +6,8 @@
 #include "monolib/scn/CLight.hpp"
 #include "monolib/scn/CScnVirtualLight.hpp"
 #include "monolib/scn/CScn.hpp"
-#include "libs/monolib/src/scn/CScnFogMan.hpp"
-#include "libs/monolib/src/effect/CETrailLight.hpp"
+#include "../scn/CScnFogMan.hpp"
+#include "CETrailLight.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/effect/EffectNode.hpp"
 

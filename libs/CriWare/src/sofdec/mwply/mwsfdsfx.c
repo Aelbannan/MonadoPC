@@ -3,10 +3,10 @@
 
 #include <types.h>
 
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
-#include "libs/CriWare/src/sofdec/sfx/sfx_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
-#include "libs/CriWare/src/sofdec/sud/sud.h"
+#include "mwsfd_types.h"
+#include "../sfx/sfx_types.h"
+#include "../sfdcore/sfd/sfd_api.h"
+#include "../sud/sud.h"
 
 void mwsfsfx_SfxErrCbFn(void* obj, const char* msg);
 void mwsfsfx_SetYcc420plnInfToSfx(MWSFDPLY* self, MwlSfdFrmInf* frm, SFXStmInf* inf);

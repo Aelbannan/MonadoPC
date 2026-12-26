@@ -1,5 +1,6 @@
 #pragma once
 
+#include <types.h>
 #include <revolution/GX.h>
 #include "monolib/monolib_types.hpp"
 #include "monolib/util/reslist.hpp"

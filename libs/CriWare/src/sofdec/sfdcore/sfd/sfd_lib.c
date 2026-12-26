@@ -2,9 +2,9 @@
 // libs/CriWare/src/sofdec/sfdcore/sfd/sfd_lib.c
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
-#include "libs/CriWare/src/adx/svm/svm.h"
-#include "libs/CriWare/src/adx/sj/sj.h"
+#include "sfd_int.h"
+#include "../../../adx/svm/svm.h"
+#include "../../../adx/sj/sj.h"
 
 /* svm.c, sj_rbf.c */
 

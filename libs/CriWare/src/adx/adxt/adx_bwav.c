@@ -1,7 +1,8 @@
 // adx_bwav.c - WAV part of the basic decoder
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_bsc.h"
+#include "adx_bsc.h"
+#include "adx_dcd.h"
 
 /* Chunk ids. */
 const char adxbwav_fmt_chunk[] = "fmt ";

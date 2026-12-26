@@ -34,6 +34,7 @@
 #include "kyoshin/CQuestData.hpp"
 #include <nw4r/ut/ut_PackedFont.h>
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 // The slots of the equipment: SLOT_HEAD to SLOT_WEAPON.
 typedef cf::CtrlObjectParamEquipStats EquipSlots;
@@ -2615,7 +2616,7 @@ void CItemBoxGrid::HandleCancelBtn(int isSilent) {
             mCur11.SetVisible(0);
         } else if (mPresentWin.isPickingReceiver()) {
             mPresentWin.toggleReceiver();
-            mCur11.setRootPaneTranslate(&mPresentWin.getFacePos());
+            mCur11.setRootPaneTranslate(tempPtr(mPresentWin.getFacePos()));
         } else {
             mPresentWin.close();
             mState = ITEM_GRID_STATE_PRESENT_CLOSING;
@@ -2776,7 +2777,7 @@ void CItemBoxGrid::HandleConfirmBtn() {
             }
         } else {
             mPresentWin.toggleReceiver();
-            mCur11.setRootPaneTranslate(&mPresentWin.getFacePos());
+            mCur11.setRootPaneTranslate(tempPtr(mPresentWin.getFacePos()));
         }
         playUISound(3);
         return;
@@ -3232,7 +3233,7 @@ void CItemBoxGrid::FinishNumSelect() {
 void CItemBoxGrid::ShowSubMenuCur() {
     if (!mSubMenu.isIdle()) return;
     mState = ITEM_GRID_STATE_SUBMENU;
-    mCur18.setRootPaneTranslate(&mSubMenu.getCursorPos());
+    mCur18.setRootPaneTranslate(tempPtr(mSubMenu.getCursorPos()));
     mCur18.SetVisible(1);
 }
 
@@ -3359,7 +3360,7 @@ void CItemBoxGrid::ShowExchangeCur() {
     if (!mExchangeWin.isIdle()) return;
     mState = ITEM_GRID_STATE_EXCHANGE;
     mCur18.SetVisible(1);
-    mCur18.setRootPaneTranslate(&mExchangeWin.getPanePos(mSelectCount));
+    mCur18.setRootPaneTranslate(tempPtr(mExchangeWin.getPanePos(mSelectCount)));
 }
 
 // Goes back to the box when the window is closed.
@@ -3373,7 +3374,7 @@ void CItemBoxGrid::FinishExchange() {
 void CItemBoxGrid::ShowPresentCur() {
     if (!mPresentWin.isSettled()) return;
     mState = ITEM_GRID_STATE_PRESENT;
-    mCur11.setRootPaneTranslate(&mPresentWin.getFacePos());
+    mCur11.setRootPaneTranslate(tempPtr(mPresentWin.getFacePos()));
     mCur11.SetVisible(1);
 }
 
@@ -3931,7 +3932,7 @@ void CItemBoxGrid::LightTab(int isBack) {
 // Puts the cursor on the selected answer, button, tab or cell.
 void CItemBoxGrid::UpdateCursors() {
     if (mConfirmWin.isOpened()) {
-        mCur18.setRootPaneTranslate(&CSysWin::getPaneScreenPos(&mConfirmWin, mSysWinChoice));
+        mCur18.setRootPaneTranslate(tempPtr(CSysWin::getPaneScreenPos(&mConfirmWin, mSysWinChoice)));
         return;
     }
     if (mCursorRow == -2) {

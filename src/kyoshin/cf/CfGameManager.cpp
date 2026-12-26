@@ -1617,8 +1617,8 @@ static inline bool isMemberListed(const s16* list, int charId) {
 void cf::CfGameManager::setParty(const s16* list, s32 compacts) {
     cf::CtrlObjectParamSlots* party = CtrlObjectParamWork::getSlots();
     party->validate();
-    s16 oldIds[9] = {party->ids.all[0], party->ids.all[1], party->ids.all[2], party->ids.all[3], party->ids.all[4],
-                    party->ids.all[5], party->ids.all[6], party->ids.all[7], party->ids.all[8]};
+    s16 oldIds[9] = {(s16)party->ids.all[0], (s16)party->ids.all[1], (s16)party->ids.all[2], (s16)party->ids.all[3], (s16)party->ids.all[4],
+                    (s16)party->ids.all[5], (s16)party->ids.all[6], (s16)party->ids.all[7], (s16)party->ids.all[8]};
 
     if (cf::CfGameManager::getFollowCamera()) {
         cf::CfGameManager::getFollowCamera()->setTarget(nullptr);

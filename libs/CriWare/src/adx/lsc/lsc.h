@@ -2,8 +2,8 @@
 #define CRIWARE_LSC_H
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_stmc.h"
-#include "libs/CriWare/src/adx/sj/sj.h"
+#include "../adxt/adx_stmc.h"
+#include "../sj/sj.h"
 
 /* LSC ("link stream controller"): plays the files entered into it one after
  * the other through one ADXSTM. */

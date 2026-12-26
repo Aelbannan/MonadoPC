@@ -1,8 +1,8 @@
 // Decompiled CriWare Sofdec sfd_mpv module.
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_api.h"
+#include "sfd_int.h"
+#include "../mpv/mpv_api.h"
 
 #define SFMPV_WORK_SIZE 0x12020 /* work of MPV_Init() for 8 handles */
 

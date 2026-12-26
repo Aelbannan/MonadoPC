@@ -1,8 +1,8 @@
 // adx_xpnd.c - ADX expander handles
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_dcd.h"
-#include "libs/CriWare/src/adx/adxt/adx_xpnd.h"
+#include "adx_dcd.h"
+#include "adx_xpnd.h"
 
 
 ADXPD adxpd_obj[16];

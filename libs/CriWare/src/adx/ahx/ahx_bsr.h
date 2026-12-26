@@ -1,7 +1,7 @@
 #ifndef CRIWARE_AHX_BSR_H
 #define CRIWARE_AHX_BSR_H
 
-#include "libs/CriWare/src/adx/sj/sj.h"
+#include "../sj/sj.h"
 
 /* AHXBSR: bit reader on the data line of a stream joint */
 typedef struct AHXBSR {

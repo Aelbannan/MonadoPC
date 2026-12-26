@@ -2,8 +2,8 @@
 #define CRIWARE_SOFDEC_MPV_API_H
 
 #include <types.h>
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_types.h"
+#include "../../../adx/sj/sj.h"
+#include "mpv_types.h"
 
 /* Functions of the MPV library the SFD library calls.  Unless noted they
  * return 0 or an error code. */

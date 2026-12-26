@@ -19,15 +19,21 @@ static inline void* getRelativePtr(void* header){
 }
 
 static inline void adjustSectionPtr(void* pBase, void* pPtr){
-    *(u8**)pPtr += (u32)pBase;
+    *(u8**)pPtr += (uintptr_t)pBase;
 }
 
 //Copies member by member, not as a struct: retail does it in this order.
 static inline void copyArg(VMArg* lhs, const VMArg* rhs){
     lhs->type = rhs->type;
     lhs->unk1 = rhs->unk1;
+#ifdef __MWERKS__
     *(u32*)&lhs->aux = *(const u32*)&rhs->aux;
     *(u16*)((u8*)lhs + 6) = *(const u16*)((const u8*)rhs + 6);
+#else
+    //The words above assume an 8-byte VMArg; with 64-bit pointers it is larger.
+    lhs->aux = rhs->aux;
+    lhs->value = rhs->value;
+#endif
 }
 
 static inline void saveArg(VMThread* pThread, VMArg* pArg, int index){

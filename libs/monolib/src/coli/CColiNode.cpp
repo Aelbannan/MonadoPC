@@ -10,7 +10,7 @@
 #include <monolib/math/CVec3.hpp>
 #include <monolib/util/MemManager.hpp>
 #include <nw4r/math.h>
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "../scn/CScnItemModelNw4r.hpp"
 #include <revolution/mtx/mtx.h>
 #include <revolution/mtx/mtxvec.h>
 #include <revolution/mtx/vec.h>
@@ -291,9 +291,11 @@ bool CColiNode::resolveMove(ml::CVec3* out, const ml::CVec3* pos, const ml::CVec
     }
 
     if (!(mFlags & COLI_NODE_SHAPES_READY)) {
-        setPos(&(*pos + *move));
+        ml::CVec3 moved = *pos + *move;
+        setPos(&moved);
     } else {
-        setPos(&(mPos + *move));
+        ml::CVec3 moved = mPos + *move;
+        setPos(&moved);
     }
 
     bool result = false;
@@ -412,7 +414,7 @@ bool CColiNode::isPointInside(const VEC3* point, u32 useBody, u32 areas) {
         if (mFlags & COLI_NODE_AREAS) {
             CColiObject object(point);
             if (isIdle()) return false;
-            object.mUserId = (u32)this;
+            object.mUserId = (uintptr_t)this;
             if (mRecords != nullptr && (mFlags & COLI_NODE_SHAPES_READY)) {
                 proc.setup(mpSpec, mpModel, mRecords);
                 if (proc.testAreas(&object) != 0) return true;
@@ -434,7 +436,7 @@ bool CColiNode::touchesSphere(const VEC3* centre, f32 radius) {
             box.SetRadius(centre, radius);
             if (box.Overlaps(this)) {
                 CColiObject object(centre, radius);
-                object.mUserId = (u32)this;
+                object.mUserId = (uintptr_t)this;
                 proc.setup(mpSpec, mpModel, mRecords);
                 if (proc.testShapes(&object) != 0) return true;
             }
@@ -449,7 +451,7 @@ bool CColiNode::touchesPath(const VEC3* start, const VEC3* end, f32 radius) {
         if (isIdle()) return false;
         if (mFlags & COLI_NODE_SHAPES_READY) {
             CColiObject object(start, end, radius);
-            object.mUserId = (u32)this;
+            object.mUserId = (uintptr_t)this;
             proc.setup(mpSpec, mpModel, mRecords);
             if (proc.testShapes(&object) != 0) return true;
         }
@@ -466,7 +468,7 @@ bool CColiNode::touchesCone(const VEC3* centre, f32 radius, f32 coneAngle, f32 c
             box.SetRadius(centre, radius);
             if (box.Overlaps(this)) {
                 CColiObject object(centre, radius, coneAngle, coneYaw);
-                object.mUserId = (u32)this;
+                object.mUserId = (uintptr_t)this;
                 proc.setup(mpSpec, mpModel, mRecords);
                 if (proc.testShapes(&object) != 0) return true;
             }
@@ -490,7 +492,7 @@ int CColiNode::pushOut(VEC3* out, CColiObject* obj, f32 bodyScale) {
     out->y = 0.0f;
     out->z = 0.0f;
     int result = 0;
-    obj->mUserId = (u32)this;
+    obj->mUserId = (uintptr_t)this;
 
     if (mRecords != nullptr && (mFlags & COLI_NODE_SHAPES_READY)) {
         sColiObjCall.mScale = 1.0f;
@@ -528,7 +530,7 @@ int CColiNode::pushOut(VEC3* out, CColiObject* obj, f32 bodyScale) {
 bool CColiNode::hitObject(CColiObject* object, u32 useBody) {
     CColiWork proc;
     if (isIdle()) return false;
-    object->mUserId = (u32)this;
+    object->mUserId = (uintptr_t)this;
     bool result = false;
     if (mRecords != nullptr && (mFlags & COLI_NODE_SHAPES_READY)) {
         proc.setup(mpSpec, mpModel, mRecords);
@@ -551,7 +553,7 @@ bool CColiNode::hitObject(CColiObject* object, u32 useBody) {
 bool CColiNode::hitSegment(CColiObject* segment, u32 useBody) {
     CColiWork proc;
     if (isIdle()) return false;
-    segment->mUserId = (u32)this;
+    segment->mUserId = (uintptr_t)this;
     bool result = false;
     if (mRecords != nullptr && (mFlags & COLI_NODE_SHAPES_READY)) {
         proc.setup(mpSpec, mpModel, mRecords);
@@ -584,7 +586,7 @@ bool CColiNode::hitSegment(CColiObject* segment, u32 useBody) {
 bool CColiNode::testPoint(CColiObject* point, u32 useBody) {
     CColiWork proc;
     if (isIdle()) return false;
-    point->mUserId = (u32)this;
+    point->mUserId = (uintptr_t)this;
     if (mRecords != nullptr && (mFlags & COLI_NODE_SHAPES_READY)) {
         proc.setup(mpSpec, mpModel, mRecords);
         if (mFlags & COLI_NODE_IGNORE_NO_QUERY) {
@@ -604,7 +606,7 @@ bool CColiNode::testPoint(CColiObject* point, u32 useBody) {
     return false;
 }
 
-void CColiObjCall::Update(u32) {
+void CColiObjCall::Update(uintptr_t) {
     VEC3 v;
     v.x = off.x;
     v.y = off.y;

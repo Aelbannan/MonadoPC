@@ -1,7 +1,7 @@
 // CriWare Sofdec MPEG video decoder: the slices of a picture (mpv_slice.c).
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 /* What MPVSL_DecSliceOne tells about its slice */
 typedef struct MpvSliceOut {
@@ -85,7 +85,7 @@ void MPVSL_DecSliceOne(MpvHn* self, SJ sj, MpvSliceOut* out) {
 
     {
         const u8* data = self->ck.data;
-        const u8* aligned = (const u8*)(uintptr_t)((u32)(uintptr_t)data & ~3u);
+        const u8* aligned = (const u8*)((uintptr_t)data & ~(uintptr_t)3);
         bitoff = (s32)(data - aligned) << 3;
         const u32* q = (const u32*)(uintptr_t)aligned;
         u32 nextWord;
@@ -152,7 +152,7 @@ void MPVSL_DecSliceOne(MpvHn* self, SJ sj, MpvSliceOut* out) {
         } else {
             buf <<= 9;
         }
-        if (self->ck.len <= (s32)(wp + ((bitoff + 7) >> 3) - 8) - (s32)(uintptr_t)self->ck.data) return;
+        if (self->ck.len <= (s32)(wp + ((bitoff + 7) >> 3) - 8 - self->ck.data)) return;
     }
 
     /* Split the remainder, hand it back to the job, decode a row. */
@@ -160,7 +160,7 @@ void MPVSL_DecSliceOne(MpvHn* self, SJ sj, MpvSliceOut* out) {
     s32 used = (bitoff - byte_off + 7) >> 3;
     self->ckBit = byte_off;
     SJ_SplitChunk(&self->ck,
-                  (s32)(wp + used - 8) - (s32)(uintptr_t)self->ck.data,
+                  (s32)(wp + used - 8 - self->ck.data),
                   &self->ck, &rest);
     sj->vtbl->PutChunk(sj, SJ_FREE, &self->ck);
     sj->vtbl->UngetChunk(sj, SJ_DATA, &rest);

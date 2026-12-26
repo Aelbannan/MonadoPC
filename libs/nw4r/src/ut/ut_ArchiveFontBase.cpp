@@ -311,8 +311,8 @@ int ArchiveFontBase::ConstructOpAnalyzeTGLP(ConstructContext* pCtx,
     pCtx->pFontInfo->pGlyph->sheetNum = numLoaded;
 
     // sheetImage is still an offset from the start of the archive.
-    u32 imageOffset =
-        reinterpret_cast<u32>(pCtx->pFontInfo->pGlyph->sheetImage);
+    u32 imageOffset = static_cast<u32>(
+        reinterpret_cast<uintptr_t>(pCtx->pFontInfo->pGlyph->sheetImage));
     pCtx->pBufferPos = static_cast<u8*>(ut::RoundUp(pCtx->pBufferPos, 32));
     pCtx->pFontInfo->pGlyph->sheetImage = pCtx->pBufferPos;
 

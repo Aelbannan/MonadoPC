@@ -390,8 +390,8 @@ int PackedFont::ConstructOpAnalyzeGLGRPacked(ConstructContext* pCtx,
     // The table is built at the end of the buffer and moved to its place when
     // the size of the rest is known.
     u32 tableSize = ut::RoundUp<u32>(numSheet * sizeof(u16), 4);
-    u16* pAdjustTable = reinterpret_cast<u16*>(
-        ut::RoundDown<u32>(reinterpret_cast<u32>(pBufferEnd - tableSize), 2));
+    u16* pAdjustTable = static_cast<u16*>(
+        ut::RoundDown(pBufferEnd - tableSize, 2));
     if (bufferSize < tableSize + (pBlockEnd - pArchive)) {
         return CONSTRUCT_ERROR;
     }

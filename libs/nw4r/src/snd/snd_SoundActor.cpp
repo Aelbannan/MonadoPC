@@ -4,15 +4,10 @@ namespace nw4r {
 namespace snd {
 
 SoundStartable::StartResult
-SoundActor::detail_SetupSound(SoundHandle* pHandle, u32 id,
-                              detail::BasicSound::AmbientArgInfo* pArgInfo,
-                              detail::ExternalSoundPlayer* pPlayer, bool hold,
+SoundActor::detail_SetupSound(SoundHandle* pHandle, u32 id, bool hold,
                               const StartInfo* pStartInfo) {
-#pragma unused(pArgInfo)
-#pragma unused(pPlayer)
-
-    return mStartable.detail_SetupSound(
-        pHandle, id, NULL, detail_GetActorSoundPlayer(0), hold, pStartInfo);
+    return mSoundArchivePlayer.detail_SetupSoundImpl(pHandle, id, NULL, this,
+                                                     hold, pStartInfo);
 }
 
 } // namespace snd

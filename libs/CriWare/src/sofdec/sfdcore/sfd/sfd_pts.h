@@ -2,7 +2,7 @@
 
 #include <types.h>
 
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_types.h"
+#include "sfd_types.h"
 
 /* Stamp queue of each ring buffer (sfd_pts.c) */
 void SFPTS_InitPtsQue(SfdPtsQue* q);

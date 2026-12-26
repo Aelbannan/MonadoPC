@@ -2,9 +2,9 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_tst.h"
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
+#include "sfd_int.h"
+#include "sfd_tst.h"
+#include "../../../adx/adxt/adx_tlk.h"
 
 #define SFADXT_BLK_SIZ 0x12  /* bytes of one ADX block */
 #define SFADXT_BLK_SMPL 32   /* samples of one ADX block */
@@ -111,11 +111,11 @@ void SFADXT_SetSpeed(SfdHandle* self, s32 speed, s32 base) {
 void SFD_SetAdxtPara(SfdAdxtPara* para) {
     sfadxt_para.bufSiz = para->bufSiz;
     sfadxt_para.extSiz = para->extSiz;
-    sfadxt_para.buf = (u8*)(((u32)para->buf + 0x1f) & ~0x1f);
+    sfadxt_para.buf = (u8*)ROUND_UP_PTR(para->buf, 32);
     sfadxt_para.maxNumChan = para->maxNumChan;
     sfadxt_para.field_0x10 = para->field_0x10;
     sfadxt_para.workSiz = para->workSiz;
-    sfadxt_para.work = (u8*)(((u32)para->work + 0x1f) & ~0x1f);
+    sfadxt_para.work = (u8*)ROUND_UP_PTR(para->work, 32);
 }
 
 s32 SFADXT_Init(void) {

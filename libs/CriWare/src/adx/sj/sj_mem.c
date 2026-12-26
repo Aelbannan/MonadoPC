@@ -1,7 +1,7 @@
 #include <types.h>
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/adx/sj/sj_crs.h"
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
+#include "sj.h"
+#include "sj_crs.h"
+#include "../std/cri_crw_std.h"
 
 typedef struct {
     SJ_OBJ base;     /* +0x00 */

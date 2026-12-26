@@ -7,8 +7,8 @@
 #include <nw4r/g3d/res/g3d_resmat.h>
 #include <nw4r/g3d/g3d_scnmdl.h>
 #include <nw4r/db/db_assert.h>
-#include "libs/monolib/src/scn/CMdlAnmEye.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "CMdlAnmEye.hpp"
+#include "CScnItemModelNw4r.hpp"
 
 // Texture offsets of the three pictures: down for the eye, sideways for the iris.
 static const f32 sEyeBlinkOffsets[3] = { 0.0f, 0.336f, 0.672f };

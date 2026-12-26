@@ -191,8 +191,8 @@ void CScriptCode::registerCmd(char* pKey, IWorkEvent* pValue) {
 
     mtl::ALLOC_HANDLE mem = CWorkSystem::getMem();
     CScriptCodeEntry* entry =
-        (CScriptCodeEntry*)::operator new(8, mem);
-    memset(entry, 0, 8);
+        (CScriptCodeEntry*)::operator new(sizeof(CScriptCodeEntry), mem);
+    memset(entry, 0, sizeof(CScriptCodeEntry));
     entry->key = pKey;
     entry->handler = pValue;
 

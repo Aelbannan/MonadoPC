@@ -52,7 +52,7 @@ public:
     static void copyEfb(u32 index);
     void setNextFrameBuffer();
     static void cb(CDeviceVICb::VICallback callback);
-    void setFrameBuffer(u32 index, u32 address);
+    void setFrameBuffer(u32 index, uintptr_t address);
 
     static inline CDeviceVI* create(const char* pName, CWorkThread* pParent){
         CDeviceVI* device = new (CWorkThreadSystem::getWorkMem()) CDeviceVI(pName, pParent);

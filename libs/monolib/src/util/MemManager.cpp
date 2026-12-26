@@ -1,6 +1,8 @@
 #include "monolib/util.hpp"
 #include <revolution/OS.h>
 #include <cstddef>
+#include <cstdlib>
+#include <new>
 #include <cstring>
 #include <cmath>
 
@@ -104,7 +106,7 @@ of the specified size and alignment.
 Optionally a buffer can be passed in to specify where the allocation
 should reside. It is an address, not a pointer (0 for none).
 */
-void* MemManager::MemRegion::allocateImpl(MemBlock* block, u32 buffer, u32 size, int align) {
+void* MemManager::MemRegion::allocateImpl(MemBlock* block, uintptr_t buffer, u32 size, int align) {
     /* Validate the buffer before doing anything.
     If the user didn't specify a buffer, we try to use the block. */
     if (buffer != 0) {
@@ -115,13 +117,13 @@ void* MemManager::MemRegion::allocateImpl(MemBlock* block, u32 buffer, u32 size,
         }
     } else {
         //Try to get a good address in block memory
-        u32 start = block->getStartAddr();
-        u32 misalign = start % align;
-        u32 end = block->getEndAddr();
+        uintptr_t start = block->getStartAddr();
+        uintptr_t misalign = start % align;
+        uintptr_t end = block->getEndAddr();
 
         //Align address to specified amount
         if (misalign != 0) {
-            start = reinterpret_cast<u32>(block) + align +
+            start = reinterpret_cast<uintptr_t>(block) + align +
                 sizeof(MemBlock) - misalign;
         }
 
@@ -385,7 +387,7 @@ Attempts to allocate memory of the specified size and alignment.
 Optionally a buffer can be passed in to specify where the allocation
 should reside.
 */
-void* MemManager::MemRegion::allocate(u32 buffer, u32 size, int align) {
+void* MemManager::MemRegion::allocate(uintptr_t buffer, u32 size, int align) {
     void* resultBuf;
     MemBlock* it = mHead;
 
@@ -394,9 +396,9 @@ void* MemManager::MemRegion::allocate(u32 buffer, u32 size, int align) {
         return nullptr;
     }
 
-    //Force alignment to four bytes
-    if (size != 0 && size % 4 != 0) {
-        size = (size + 4) - (size % 4);
+    //Force alignment to four bytes (more on other platforms)
+    if (size != 0 && size % MIN_ALLOC_ALIGN != 0) {
+        size = (size + MIN_ALLOC_ALIGN) - (size % MIN_ALLOC_ALIGN);
     }
 
     resultBuf = nullptr;
@@ -441,6 +443,23 @@ void* MemManager::MemRegion::allocate(u32 buffer, u32 size, int align) {
     return resultBuf;
 }
 
+#ifndef __MWERKS__
+//Bounds of the root regions
+static const u8* sRootStart[2];
+static const u8* sRootEnd[2];
+
+bool MemManager::ownsAddress(const void* p) {
+    uintptr_t addr = reinterpret_cast<uintptr_t>(p);
+    for (int i = 0; i < 2; i++) {
+        if (addr >= reinterpret_cast<uintptr_t>(sRootStart[i]) &&
+            addr < reinterpret_cast<uintptr_t>(sRootEnd[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 /*
 Initializes the memory region structures,
 and creates the main program regions in MEM1 and MEM2.
@@ -451,6 +470,7 @@ void MemManager::initialize() {
     //Initialize the memory region array entries
     sRegionArray.initialize();
 
+#ifdef __MWERKS__
     //Why assume that it starts from 0x80000000?
     u8* mem1RegionLo = static_cast<u8*>(OSGetMEM1ArenaLo());
     u8* mem1RegionMax = (u8*)0x80000000 + MemRegion::getMEM1MaxSize();
@@ -480,6 +500,21 @@ void MemManager::initialize() {
 
     sHandleMEM2 = create(OSGetMEM2ArenaLo(),
         MEM2_REGION_END - static_cast<u8*>(OSGetMEM2ArenaLo()), scRegionNameMEM2);
+#else
+    //The arenas lie anywhere in the address space and hold no program, so all of them is used
+    lbl_80665E38 = true;
+
+    sRootStart[0] = static_cast<u8*>(OSGetMEM1ArenaLo());
+    sRootEnd[0] = static_cast<u8*>(OSGetMEM1ArenaHi());
+    sRootStart[1] = static_cast<u8*>(OSGetMEM2ArenaLo());
+    sRootEnd[1] = static_cast<u8*>(OSGetMEM2ArenaHi());
+
+    sHandleMEM1 = create(OSGetMEM1ArenaLo(),
+        PTR_DISTANCE(OSGetMEM1ArenaLo(), OSGetMEM1ArenaHi()), scRegionNameMEM1);
+
+    sHandleMEM2 = create(OSGetMEM2ArenaLo(),
+        PTR_DISTANCE(OSGetMEM2ArenaLo(), OSGetMEM2ArenaHi()), scRegionNameMEM2);
+#endif
 }
 
 /*
@@ -501,6 +536,11 @@ Attempts to create a root-level memory region beginning at
 the specified head address, with the specified size and name.
 */
 ALLOC_HANDLE MemManager::create(void* head, u32 size, const char* name) {
+#ifndef __MWERKS__
+    //Keeps every block header aligned, and getMaxAllocSize a size that can be allocated
+    size &= ~(MIN_ALLOC_ALIGN - 1);
+#endif
+
     //Find the first unused region
     for (ALLOC_HANDLE handle = 0; handle < MAX_ALLOC_REGION; handle++) {
         MemRegion* region = getRegion(handle);
@@ -698,6 +738,12 @@ Allocates memory from the head (or start) of the region indicated by 'handle'.
 The buffer's size and alignment can be configured.
 */
 void* MemManager::allocate_head(ALLOC_HANDLE handle, u32 size, int align) {
+#ifndef __MWERKS__
+    if (align < MIN_ALLOC_ALIGN) {
+        align = MIN_ALLOC_ALIGN;
+    }
+#endif
+
     MemRegion* region = getRegion(handle);
     return region->allocate(0, size, align);
 }
@@ -707,7 +753,15 @@ Allocates memory from the tail (or end) of the region indicated by 'handle'.
 The buffer's size and alignment can be configured.
 */
 void* MemManager::allocate_tail(ALLOC_HANDLE handle, u32 size, int align) {
-    u32 buffer = 0;
+    uintptr_t buffer = 0;
+
+#ifndef __MWERKS__
+    //The room at the tail has to hold the rounded size
+    if (align < MIN_ALLOC_ALIGN) {
+        align = MIN_ALLOC_ALIGN;
+    }
+    size = (size + MIN_ALLOC_ALIGN - 1) & ~(MIN_ALLOC_ALIGN - 1);
+#endif
 
     MemRegion* region = getRegion(handle);
     if (!getTailBuffer(region, size, align, &buffer)) {
@@ -819,7 +873,7 @@ Finds room for an allocation at the end of the last free block that is large eno
 
 Returns that block and sets 'buffer' to the address; nothing is allocated yet.
 */
-MemBlock* MemManager::getTailBuffer(MemRegion* region, u32 size, int align, u32* buffer) {
+MemBlock* MemManager::getTailBuffer(MemRegion* region, u32 size, int align, uintptr_t* buffer) {
     //No free block is left
     if (region->mHead == nullptr) {
         return nullptr;
@@ -836,10 +890,10 @@ MemBlock* MemManager::getTailBuffer(MemRegion* region, u32 size, int align, u32*
 
         /* Aligning from the tail now means we start from
         the back of the parent MemBlock. */
-        u32 blockData = it->getEndAddr() - size;
+        uintptr_t blockData = it->getEndAddr() - size;
 
         //Work backwards to align the address
-        u32 misalign = blockData % align;
+        uintptr_t misalign = blockData % align;
         if (misalign > 0) {
             blockData -= misalign;
         }
@@ -980,14 +1034,14 @@ void MemManager::setOptimalAlloc(bool enable) {
 /*
 Allocates object memory from the specified region.
 */
-void* operator new(size_t size, mtl::ALLOC_HANDLE handle) {
+void* operator new(size_t size, mtl::ALLOC_HANDLE handle) REGION_NEW_NOTHROW {
     return mtl::MemManager::allocate_head(handle, size, 4);
 }
 
 /*
 Allocates array memory from the specified region.
 */
-void* operator new[](size_t size, mtl::ALLOC_HANDLE handle) {
+void* operator new[](size_t size, mtl::ALLOC_HANDLE handle) REGION_NEW_NOTHROW {
     return mtl::MemManager::allocate_head(handle, size, 4);
 }
 
@@ -995,7 +1049,7 @@ void* operator new[](size_t size, mtl::ALLOC_HANDLE handle) {
 Allocates aligned object memory from the specified region.
 Specify negative alignment to perform a tail allocation.
 */
-void* operator new(size_t size, mtl::ALLOC_HANDLE handle, int align) {
+void* operator new(size_t size, mtl::ALLOC_HANDLE handle, int align) REGION_NEW_NOTHROW {
     return mtl::MemManager::allocate(handle, size, align);
 }
 
@@ -1003,12 +1057,13 @@ void* operator new(size_t size, mtl::ALLOC_HANDLE handle, int align) {
 Allocates aligned array memory from the specified region.
 Specify negative alignment to perform a tail allocation.
 */
-void* operator new[](size_t size, mtl::ALLOC_HANDLE handle, int align) {
+void* operator new[](size_t size, mtl::ALLOC_HANDLE handle, int align) REGION_NEW_NOTHROW {
     return mtl::MemManager::allocate(handle, size, align);
 }
 
 #pragma ecplusplus on
 
+#ifdef __MWERKS__
 //Stub global new operator. Why not just hand off to MemManager?
 void* operator new(size_t size) {
     return nullptr;
@@ -1021,5 +1076,30 @@ void operator delete(void* p) {
 void operator delete[](void* p) {
     (void)mtl::MemManager::deallocateImpl(p);
 }
+#else
+/*
+These replace the operators of the whole process, so the C++ library and the other libraries use them too.
+Their memory comes from malloc; only what lies in a region goes back to MemManager.
+*/
+void* operator new(size_t size) {
+    void* p = std::malloc(size != 0 ? size : 1);
+    if (p == nullptr) {
+        throw std::bad_alloc();
+    }
+    return p;
+}
+
+void operator delete(void* p) noexcept {
+    if (mtl::MemManager::ownsAddress(p)) {
+        (void)mtl::MemManager::deallocateImpl(p);
+    } else {
+        std::free(p);
+    }
+}
+
+void operator delete[](void* p) noexcept {
+    operator delete(p);
+}
+#endif
 
 #pragma ecplusplus off

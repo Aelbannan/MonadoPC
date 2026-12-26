@@ -10,6 +10,7 @@
 #include "kyoshin/KyoshinHeap.hpp"
 #include <types.h>
 #include "kyoshin/ResToken.hpp"
+#include "kyoshin/PtrUtil.hpp"
 #include "kyoshin/cf/object/CfObjectColl.hpp"
 #include "kyoshin/cf/object/CfObjectEff.hpp"
 #include "kyoshin/cf/object/CfObjectModel.hpp"
@@ -174,7 +175,7 @@ inline void changeManagerFlags(int mask, int on) {
 inline void clearManagerFlags(int mask) { gmManagerFlags.reset(mask); }
 inline void setManagerFlags(unsigned long flags) { gmManagerFlags.set(flags); }
 inline void resetManagerFlags() { gmManagerFlags.clear(); }
-inline u32 gmGetWeaponTable() { return (u32)::cf::CfBdat::spItmWpnListFileData; }
+inline BdatHeader* gmGetWeaponTable() { return ::cf::CfBdat::spItmWpnListFileData; }
 inline u16 gmGetMapId() { return gmMapId; }
 inline u16 gmGetAreaId() { return gmAreaId; }
 inline void dropManagerFlags(int mask) { gmManagerFlags.reset(mask); }
@@ -2275,9 +2276,7 @@ void CfObjectManager::unlinkFactory(cf::IFactoryEvent* event) {
 bool isLiveObject(cf::CfObject* obj) {
     CfObjectManager* inst = CfObjectManager::getInstance();
 
-    // Aligned, and inside MEM1 or MEM2.
-    u32 a = (u32)obj;
-    if ((a & 3) != 0 || 0x80000000 > a || 0x93800000 <= a) {
+    if (!isObjectAddress(obj)) {
         return false;
     }
 

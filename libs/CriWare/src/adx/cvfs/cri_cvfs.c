@@ -5,8 +5,8 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/cvfs/cri_cvfs.h"
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
+#include "cri_cvfs.h"
+#include "../std/cri_crw_std.h"
 
 #define CVFS_MAX_DEV 32
 #define CVFS_MAX_HNDL 40
@@ -125,9 +125,9 @@ static inline CVFS_IF *cvfs_getIfn(char *devp, char *name, const char *fname) {
 }
 
 // The devices report their errors here.
-void cvFsCallUsrErrFn(void *obj, const char *msg, s32 level) {
+void cvFsCallUsrErrFn(void *obj, const char *msg, intptr_t hndl) {
     if (cvfs_errfn == NULL) return;
-    cvfs_errfn(cvfs_errobj, msg, level);
+    cvfs_errfn(cvfs_errobj, msg, hndl);
 }
 
 void cvFsAddDev(const char *name, CVFS_GETIFFN getifn, void *arg) {

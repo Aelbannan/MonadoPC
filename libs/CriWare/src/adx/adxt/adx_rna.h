@@ -1,7 +1,7 @@
 #ifndef CRIWARE_ADX_RNA_H
 #define CRIWARE_ADX_RNA_H
 
-#include "libs/CriWare/src/adx/sj/sj.h"
+#include "../sj/sj.h"
 
 /* Sound output of the ADXT library; on this platform a thin layer over AXRNA */
 typedef struct AXRNA_OBJ ADXRNA;

@@ -4,7 +4,7 @@
 #include <types.h>
 #include <string.h>
 #include "monolib/scn/CMdlMaterial.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "CScnItemModelNw4r.hpp"
 #include <nw4r/g3d/res/g3d_resmdl.h>
 #include <nw4r/g3d/res/g3d_resmat.h>
 #include <nw4r/g3d/g3d_scnmdl.h>

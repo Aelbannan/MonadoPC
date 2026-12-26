@@ -138,8 +138,7 @@ int setTarget(VMThread* pThread) {
     VMArg* oc = vmArgOCGet(2, vmArgPtrGet(pThread, 1));
 
     cf::CfCam* cam = cf::CfGameManager::getCamera();
-    // The handle word is passed through as the follow target.
-    cam->setTarget((cf::CfObject*)oc->value.uintVal);
+    cam->setTarget((cf::CfObject*)oc->value.pointerVal);
     cf::CfGameManager::markMapDirty();
     return 0;
 }

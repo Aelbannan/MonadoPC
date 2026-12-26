@@ -284,7 +284,7 @@ bool CDeviceVI::initBaseRenderModeStruct(u32 renderModeIndex, u32 viWidth){
 }
 
 //Rounds the address up to 32 bytes
-inline void CDeviceVI::setFrameBuffer(u32 index, u32 address){
+inline void CDeviceVI::setFrameBuffer(u32 index, uintptr_t address){
     if((address & 0x1F) != 0){
         address = address + 32 - (address & 0x1F);
     }
@@ -315,11 +315,11 @@ bool CDeviceVI::updateMainRenderModeStruct(){
         mViWidth = mMainRenderMode.viWidth;
         mViHeight = mMainRenderMode.viHeight;
         mXfbSize = (((mMainRenderMode.fbWidth + 15) & 0xFFF0) * mMainRenderMode.xfbHeight) * 2;
-        setFrameBuffer(0, (u32)mXfbBuffersPtr);
+        setFrameBuffer(0, (uintptr_t)mXfbBuffersPtr);
 
         for(u32 i = 1; i < mXfbCount; i++){
             u32 size = mXfbSize;
-            u32 previous = (u32)mFrameBufferPtrArray[i - 1];
+            uintptr_t previous = (uintptr_t)mFrameBufferPtrArray[i - 1];
             setFrameBuffer(i, previous + size);
         }
 

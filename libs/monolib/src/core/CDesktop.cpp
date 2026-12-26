@@ -40,7 +40,7 @@ CView* CDesktop::getView(){
     return desktop->mView;
 }
 
-CDesktopException* CDesktop::getException(){
+CProc* CDesktop::getException(){
     CDesktop* desktop = getInstance();
     if(desktop == nullptr){
         return nullptr; 
@@ -104,7 +104,9 @@ bool CDesktop::wkStandbyLogin(){
 // gone, black the screen, detach the desktop from CDeviceFile, and run the
 // base CProc logout.
 bool CDesktop::wkStandbyLogout(){
-    if(!hasChild(this) && CProcRoot::getInstance()->getWorkThread("CDesktopBackGround") == nullptr){
+    CWorkThread* procRoot = CProcRoot::getInstance();
+    if(!hasChild(this) &&
+       (procRoot == nullptr || procRoot->getWorkThread("CDesktopBackGround") == nullptr)){
         CDeviceVI::setBlack(true);
         CDeviceFile::clearParent(this);
         return CProc::wkStandbyLogout();

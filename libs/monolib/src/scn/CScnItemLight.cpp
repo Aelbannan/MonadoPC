@@ -1,4 +1,4 @@
-#include "libs/monolib/src/scn/CScnItemLight.hpp"
+#include "CScnItemLight.hpp"
 #include "monolib/scn/CScnVirtualLight.hpp"
 
 CScnItemLight::CScnItemLight(CScn* pParent, const char* name, int index, void* pUserData)

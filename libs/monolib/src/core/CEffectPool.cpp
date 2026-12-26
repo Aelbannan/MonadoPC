@@ -35,7 +35,7 @@ CTexLoadCacheEntry sTexLoadCache[8];
 // The offsets of the file are not turned into addresses (TPLBind). name-guess
 template <typename T>
 static inline T* getTplData(TPLPalette* pal, T* offset) {
-    return (T*)((u8*)pal + (u32)offset);
+    return (T*)((u8*)pal + (uintptr_t)offset);
 }
 
 void SchedTex_ClearCache() {
@@ -103,9 +103,9 @@ CResEntry* spSchedResTable;
 s32 sSchedResCount;
 s32 sSchedResLiveCount[2]; // only the first is used
 
-u32 SchedRes_AllocEntries(u32 mem, u32 count) {
-    CResEntry* table = (CResEntry*)((mem + 0x1f) & ~0x1f);
-    mem = (u32)(table + count);
+uintptr_t SchedRes_AllocEntries(uintptr_t mem, u32 count) {
+    CResEntry* table = (CResEntry*)((mem + 0x1f) & ~(uintptr_t)0x1f);
+    mem = (uintptr_t)(table + count);
     sSchedResCount = count;
     spSchedResTable = table;
     sSchedResLiveCount[0] = 0;
@@ -333,7 +333,7 @@ static void EffDrawList_AddNode(s32 i, s32 priority, CEffectObj* obj) {
     sEffectDrawNodeCount++;
 }
 
-u32 SchedItem_AllocPool(u32 mem, s32 count) {
+uintptr_t SchedItem_AllocPool(uintptr_t mem, s32 count) {
     return sScheduleItemPool.init(mem, count);
 }
 
@@ -365,7 +365,7 @@ CScheduleItem* SchedItem_FetchByHandle(s16 handle) {
     return nullptr;
 }
 
-u32 SchedFx_AllocPool(u32 mem, s32 count) {
+uintptr_t SchedFx_AllocPool(uintptr_t mem, s32 count) {
     return sEffectPool.init(mem, count);
 }
 
@@ -405,12 +405,12 @@ CEffectObj* SchedFx_FetchByHandle(s16 handle) {
 }
 
 // The render nodes follow the pool.
-u32 SchedNode_AllocPool(u32 mem, s32 count) {
-    mem = sEffectNodePool.init((mem + 0x1f) & ~0x1f, count);
-    spEffectNodeWork = (RenderNode*)((mem + 0x1f) & ~0x1f);
+uintptr_t SchedNode_AllocPool(uintptr_t mem, s32 count) {
+    mem = sEffectNodePool.init((mem + 0x1f) & ~(uintptr_t)0x1f, count);
+    spEffectNodeWork = (RenderNode*)((mem + 0x1f) & ~(uintptr_t)0x1f);
     u32 workSize = count * sizeof(RenderNode);
     memset(spEffectNodeWork, 0, workSize);
-    return (u32)spEffectNodeWork + workSize;
+    return (uintptr_t)spEffectNodeWork + workSize;
 }
 
 s32 SchedNode_ClaimActivate(const EffectNodeInit* src) {

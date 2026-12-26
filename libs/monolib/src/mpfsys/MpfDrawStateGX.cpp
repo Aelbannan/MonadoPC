@@ -19,7 +19,7 @@
 #include <nw4r/g3d/res/g3d_resfile.h>
 #include <nw4r/g3d/res/g3d_restex.h>
 #include "monolib/math/CVec3.hpp"
-#include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
+#include "../scn/CScnEnvLgtCtrlResList.hpp"
 namespace nw4r { namespace math { f32 FrSqrt(f32 x); } }
 
 // Tables of the map descriptor; every offset is relative to the descriptor.

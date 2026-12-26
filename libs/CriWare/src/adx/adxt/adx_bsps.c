@@ -1,7 +1,7 @@
 // adx_bsps.c - SPSD part of the basic decoder
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_bsc.h"
+#include "adx_bsc.h"
 
 // ADX SPSD info block layout (subset consumed by ADX_DecodeInfoSpsd).
 struct AdxsInfo {

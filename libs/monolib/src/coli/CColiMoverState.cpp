@@ -34,9 +34,9 @@ void CColiMoverState::ignoreFace(CColiFace* face) {}
 void CColiMoverState::testFaceSphere(CColiFace* face) {
     u16 idx = face->normalIdx;
     s16* normal = mNormals[idx];
-    sColiQueryState.faceNormal.x = __OSs16tof32(&normal[0]);
-    sColiQueryState.faceNormal.y = __OSs16tof32(&normal[1]);
-    sColiQueryState.faceNormal.z = __OSs16tof32(&normal[2]);
+    sColiQueryState.faceNormal.x = GQR5_S16ToF32(&normal[0]);
+    sColiQueryState.faceNormal.y = GQR5_S16ToF32(&normal[1]);
+    sColiQueryState.faceNormal.z = GQR5_S16ToF32(&normal[2]);
     f32 diff = ml::CVec3::dot(sColiQueryState.faceNormal, sColiQueryState.rayOrigin)
              - face->planeDist;
     sColiQueryState.hitT = diff;
@@ -50,9 +50,9 @@ void CColiMoverState::testFaceSphere(CColiFace* face) {
 void CColiMoverState::testFaceSegment(CColiFace* face) {
     u16 idx = face->normalIdx;
     s16* normal = mNormals[idx];
-    sColiQueryState.faceNormal.x = __OSs16tof32(&normal[0]);
-    sColiQueryState.faceNormal.y = __OSs16tof32(&normal[1]);
-    sColiQueryState.faceNormal.z = __OSs16tof32(&normal[2]);
+    sColiQueryState.faceNormal.x = GQR5_S16ToF32(&normal[0]);
+    sColiQueryState.faceNormal.y = GQR5_S16ToF32(&normal[1]);
+    sColiQueryState.faceNormal.z = GQR5_S16ToF32(&normal[2]);
     f32 dot2 = ml::CVec3::dot(sColiQueryState.faceNormal, sColiQueryState.rayDir);
     if (!dot2) return;
     f32 dot = ml::CVec3::dot(sColiQueryState.faceNormal, sColiQueryState.rayOrigin);
@@ -67,9 +67,9 @@ void CColiMoverState::testFaceSegment(CColiFace* face) {
 void CColiMoverState::testFaceRay(CColiFace* face) {
     u16 idx = face->normalIdx;
     s16* normal = mNormals[idx];
-    sColiQueryState.faceNormal.x = __OSs16tof32(&normal[0]);
-    sColiQueryState.faceNormal.y = __OSs16tof32(&normal[1]);
-    sColiQueryState.faceNormal.z = __OSs16tof32(&normal[2]);
+    sColiQueryState.faceNormal.x = GQR5_S16ToF32(&normal[0]);
+    sColiQueryState.faceNormal.y = GQR5_S16ToF32(&normal[1]);
+    sColiQueryState.faceNormal.z = GQR5_S16ToF32(&normal[2]);
     f32 dot2 = ml::CVec3::dot(sColiQueryState.faceNormal, sColiQueryState.rayDir);
     if (!dot2) return;
     f32 dot = ml::CVec3::dot(sColiQueryState.faceNormal, sColiQueryState.rayOrigin);
@@ -84,9 +84,9 @@ void CColiMoverState::testFaceRay(CColiFace* face) {
 void CColiMoverState::testFaceSegmentGated(CColiFace* face) {
     u16 idx = face->normalIdx;
     s16* normal = mNormals[idx];
-    sColiQueryState.faceNormal.x = __OSs16tof32(&normal[0]);
-    sColiQueryState.faceNormal.y = __OSs16tof32(&normal[1]);
-    sColiQueryState.faceNormal.z = __OSs16tof32(&normal[2]);
+    sColiQueryState.faceNormal.x = GQR5_S16ToF32(&normal[0]);
+    sColiQueryState.faceNormal.y = GQR5_S16ToF32(&normal[1]);
+    sColiQueryState.faceNormal.z = GQR5_S16ToF32(&normal[2]);
     if ((this->*mRejectCb)(sColiQueryState.faceNormal.y)) return;
     f32 dot2 = ml::CVec3::dot(sColiQueryState.faceNormal, sColiQueryState.rayDir);
     if (!dot2) return;
@@ -102,9 +102,9 @@ void CColiMoverState::testFaceSegmentGated(CColiFace* face) {
 void CColiMoverState::testFaceSphereFront(CColiFace* face) {
     u16 idx = face->normalIdx;
     s16* normal = mNormals[idx];
-    sColiQueryState.faceNormal.x = __OSs16tof32(&normal[0]);
-    sColiQueryState.faceNormal.y = __OSs16tof32(&normal[1]);
-    sColiQueryState.faceNormal.z = __OSs16tof32(&normal[2]);
+    sColiQueryState.faceNormal.x = GQR5_S16ToF32(&normal[0]);
+    sColiQueryState.faceNormal.y = GQR5_S16ToF32(&normal[1]);
+    sColiQueryState.faceNormal.z = GQR5_S16ToF32(&normal[2]);
     f32 dot = ml::CVec3::dot(sColiQueryState.faceNormal, sColiQueryState.rayOrigin);
     f32 diff = dot - face->planeDist;
     sColiQueryState.hitT = diff;
@@ -119,9 +119,9 @@ void CColiMoverState::testFaceSphereFront(CColiFace* face) {
 void CColiMoverState::clipTri6Plane(CColiFace* tri) {
     u16 idx = tri->normalIdx;
     s16* nrm = this->mNormals[idx];
-    sColiQueryState.faceNormal.x = __OSs16tof32(&nrm[0]);
-    sColiQueryState.faceNormal.y = __OSs16tof32(&nrm[1]);
-    sColiQueryState.faceNormal.z = __OSs16tof32(&nrm[2]);
+    sColiQueryState.faceNormal.x = GQR5_S16ToF32(&nrm[0]);
+    sColiQueryState.faceNormal.y = GQR5_S16ToF32(&nrm[1]);
+    sColiQueryState.faceNormal.z = GQR5_S16ToF32(&nrm[2]);
     ml::CVec3 poly[9];
     ml::CVec3 out[9];
     f32 dist[9];
@@ -457,9 +457,9 @@ void CColiMoverState::finishSegmentHit() {
     for (int i = 0; i < 3; i++) {
         const ml::CVec3* vert = &mVerts[sColiQueryState.curFace->vertIdx[i]];
         nw4r::math::VEC3Sub(d, pos, *vert);
-        OSs16tof32(&normals[i][0], &sColiQueryState.edgeNormals[i].x);
-        OSs16tof32(&normals[i][1], &sColiQueryState.edgeNormals[i].y);
-        OSs16tof32(&normals[i][2], &sColiQueryState.edgeNormals[i].z);
+        sColiQueryState.edgeNormals[i].x = GQR5_S16ToF32(&normals[i][0]);
+        sColiQueryState.edgeNormals[i].y = GQR5_S16ToF32(&normals[i][1]);
+        sColiQueryState.edgeNormals[i].z = GQR5_S16ToF32(&normals[i][2]);
         if (ml::CVec3::dot(d, sColiQueryState.edgeNormals[i]) <= -0.0001f) return;
     }
     (this->*mHitCb)(&pos, &sColiQueryState.faceNormal);
@@ -482,9 +482,9 @@ void CColiMoverState::finishSphereHit() {
     s16 (*table)[3][3] = mEdgeNormals;
     s16 (*normals)[3] = table[sColiQueryState.curFace->edgeIdx];
     for (i = 0; i < 3; i++) {
-        OSs16tof32(&normals[i][0], &sColiQueryState.edgeNormals[i].x);
-        OSs16tof32(&normals[i][1], &sColiQueryState.edgeNormals[i].y);
-        OSs16tof32(&normals[i][2], &sColiQueryState.edgeNormals[i].z);
+        sColiQueryState.edgeNormals[i].x = GQR5_S16ToF32(&normals[i][0]);
+        sColiQueryState.edgeNormals[i].y = GQR5_S16ToF32(&normals[i][1]);
+        sColiQueryState.edgeNormals[i].z = GQR5_S16ToF32(&normals[i][2]);
         if (ml::CVec3::dot(d[i], sColiQueryState.edgeNormals[i]) <= -1e-05f) break;
     }
     if (i != 3) {

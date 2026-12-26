@@ -2,10 +2,10 @@
 // libs/CriWare/src/adx/adxt/adx_fsvr.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxf/adxf.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
-#include "libs/CriWare/src/adx/adxt/adx_stmc.h"
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
+#include "../adxf/adxf.h"
+#include "adx_crs.h"
+#include "adx_stmc.h"
+#include "adx_tlk.h"
 
 // Names of the JP symbol map
 s32 adxt_fssvr_enter_cnt = 0;

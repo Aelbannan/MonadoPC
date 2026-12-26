@@ -7,7 +7,7 @@ cf::CfTFile::CfTFile() {
     mFile = nullptr;
     mFlags = 0;
     mToken = 0;
-    mText = (char*)(((u32)mBuffer + 31) & ~31);
+    mText = (char*)(((uintptr_t)mBuffer + 31) & ~(uintptr_t)31);
     memset(&mData, 0, sizeof(CmTextTable));
 }
 
@@ -82,8 +82,8 @@ int cf::CfTFile::loadEventArchive(u32 packed) {
 }
 
 bool CfTFile::isFileIdle() {
-    // Whether no file is being read; mFile == nullptr gives other code.
-    return !(0 - (u32)mFile);
+    // Whether no file is being read.
+    return mFile == nullptr;
 }
 
 // First entry of the fourth set that has a name hash. name-guess

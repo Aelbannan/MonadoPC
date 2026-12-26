@@ -21,6 +21,7 @@
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 // Squared distances (40, 100 and 60 units) at which an enemy keeps chasing a
 // party member; indexed by the pursuit range picked in UpdateBattleAI. (name-guess)
@@ -1009,7 +1010,7 @@ int cf::CtrlMoveEne::walkWithDetour(ml::CVec3* out, f32 dist) {
         f32 len = dist + (mDetourTimer >> 1);
         ml::CVec3 offset = dir * len;
         if (!sColiManager->hitSegment(&sub->mColi, base, base + offset, 2, 1, &sEneColiProbeBuffer)) {
-            if (canWalkTo(&(*sub->getPosVector() + offset), 1)) {
+            if (canWalkTo(tempPtr(*sub->getPosVector() + offset), 1)) {
                 mDetourPos = *sub->getPosVector() + offset;
                 mStateFlags = (mStateFlags | STATE_ON_DETOUR) & ~STATE_SEEKS_DETOUR;
                 mDetourTimer = 30;
@@ -1104,7 +1105,7 @@ void cf::CtrlMoveEne::walkToGoalWithDetour(ml::CVec3* out, const ml::CVec3* src,
         f32 len = 1.5f + dist;
         ml::CVec3 offset = dir * len;
         if (!sColiManager->hitSegment(&sub->mColi, base, base + offset, 2, 1, &sEneColiProbeBuffer)) {
-            if (canWalkTo(&(*sub->getPosVector() + offset), 1)) {
+            if (canWalkTo(tempPtr(*sub->getPosVector() + offset), 1)) {
                 mDetourPos = *sub->getPosVector() + offset;
                 mStateFlags = (mStateFlags | STATE_ON_DETOUR) & ~STATE_SEEKS_DETOUR;
                 mDetourTimer = 150;
@@ -1758,8 +1759,8 @@ void cf::CtrlMoveEne::UpdateCircleWander() {
         ml::CVec3 out;
         if (pickPointAround(&out, &mHomePos, mWanderRadius, 0.0f, 0) != 0) {
             mCircleRadius = mWanderRadius * (0.03f * (f32)ml::math::mtRand(10) + 0.3f);
-            moveAlong(&ml::CVec3(nw4r::math::SinRad(sub->getRotY()), 0.0f,
-                                 nw4r::math::CosRad(sub->getRotY())),
+            moveAlong(tempPtr(ml::CVec3(nw4r::math::SinRad(sub->getRotY()), 0.0f,
+                                 nw4r::math::CosRad(sub->getRotY()))),
                       mRate);
         } else {
             mCtrl->setMoveRate(0.0f);

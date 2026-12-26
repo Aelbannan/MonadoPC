@@ -5,6 +5,8 @@
 #ifndef MONOLIB_CORE_CSCHEDANIMCOLOR_PS_INL
 #define MONOLIB_CORE_CSCHEDANIMCOLOR_PS_INL
 
+#include <revolution/os/OSFastCast.h>
+
 #if defined(__MWERKS__) && !defined(NONMATCHING)
 
 // clang-format off
@@ -100,13 +102,20 @@ static inline void SchedAnim_RateMulPS(const CSchedAnimColor* item, ml::CCol4* o
     out->a = item->mKey.mRgba.a * item->mKey.mRate.a;
 }
 
+// ps_madds0 rounds once; psq_st clamps to 0..255 and drops the fraction.
+static inline u8 SchedAnim_LerpU8(u16 a, u16 b, f32 rate) {
+    f32 from = a;
+    f32 to = b;
+    return __OSf32tou8(std::fmaf(to - from, rate, from));
+}
+
 static inline void SchedAnim_AdvanceColor10PS(const CSchedEntryColor* a,
                                               const CSchedEntryColor* b, f32 rate,
                                               CSchedAnimColor* item) {
-    item->mKey.mRgba.r = (u8)(a->mColor[0] + rate * (b->mColor[0] - a->mColor[0]));
-    item->mKey.mRgba.g = (u8)(a->mColor[1] + rate * (b->mColor[1] - a->mColor[1]));
-    item->mKey.mRgba.b = (u8)(a->mColor[2] + rate * (b->mColor[2] - a->mColor[2]));
-    item->mKey.mRgba.a = (u8)(a->mColor[3] + rate * (b->mColor[3] - a->mColor[3]));
+    item->mKey.mRgba.r = SchedAnim_LerpU8(a->mColor[0], b->mColor[0], rate);
+    item->mKey.mRgba.g = SchedAnim_LerpU8(a->mColor[1], b->mColor[1], rate);
+    item->mKey.mRgba.b = SchedAnim_LerpU8(a->mColor[2], b->mColor[2], rate);
+    item->mKey.mRgba.a = SchedAnim_LerpU8(a->mColor[3], b->mColor[3], rate);
 }
 
 #endif

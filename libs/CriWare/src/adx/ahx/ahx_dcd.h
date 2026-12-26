@@ -1,11 +1,11 @@
 #ifndef CRIWARE_AHX_DCD_H
 #define CRIWARE_AHX_DCD_H
 
-#include "libs/CriWare/src/adx/ahx/ahx_bsr.h"
+#include "ahx_bsr.h"
 #include <types.h>
-#include "libs/CriWare/src/adx/ahx/adx_hdr.h"
-#include "libs/CriWare/src/adx/ahx/ahx_atbl.h"
-#include "libs/CriWare/src/adx/ahx/ahx_sbf.h"
+#include "adx_hdr.h"
+#include "ahx_atbl.h"
+#include "ahx_sbf.h"
 
 #define AHXDCD_MAX_CH 2
 #define AHXDCD_NUM_LEV 32

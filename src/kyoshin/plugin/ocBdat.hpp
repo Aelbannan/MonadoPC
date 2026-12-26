@@ -18,8 +18,12 @@ enum BdatCellType {
     BDAT_CELL_FIXED = 8 // VM_TYPE_FIXED of the scripts
 };
 
-// A cell as getBdatStringColumnValue returns it, one word. Narrow columns are its first byte or halfword (b, h, s).
+// A cell as an integer that can also hold the address of a string.
+typedef uintptr_t BdatWord;
+
+// A cell as getBdatStringColumnValue returns it, one BdatWord. Narrow columns are its first byte or halfword (b, h, s).
 union BdatValue {
+    BdatWord word; // the whole value, wide enough for str
     u32 w;
     u16 h;
     s16 s;
@@ -110,11 +114,11 @@ public:
 
     // Raw-table queries; `bdat` is a loaded table image (BdatHeader at +0).
     static void decodeEntries(BdatNameIndexHdr* file);
-    static u32 decodeValue(const BdatHeader* bdat, const void* data, u32 type);
+    static BdatWord decodeValue(const BdatHeader* bdat, const void* data, u32 type);
     static const BdatColEntry* findColumnEntry(const BdatHeader* bdat, const char* col);
-    static u32 queryCell(const BdatHeader* bdat, const char* col, s32 row, s32 index);
+    static BdatWord queryCell(const BdatHeader* bdat, const char* col, s32 row, s32 index);
     static u32 getArrayCount(const BdatHeader* bdat, const char* col);
-    static u32 readCell(const BdatHeader* bdat, const char* col, const BdatColEntry* colEntry, s32 row);
+    static BdatWord readCell(const BdatHeader* bdat, const char* col, const BdatColEntry* colEntry, s32 row);
     static u32 getElemType(const BdatHeader* bdat, const char* col);
     static u32 getFlagValue(const BdatHeader* bdat, const char* col1, s32 row, const char* col2);
 
@@ -126,7 +130,7 @@ public:
 
 // Value of a column. Callers take the byte or halfword they want of the result.
 BdatValue getBdatStringColumnValue(const BdatHeader* bdat, const char* col, s32 index);
-u32 readBdatArrayCell(const BdatHeader* bdat, const BdatColEntry* col, s32 row, s32 index);
+BdatWord readBdatArrayCell(const BdatHeader* bdat, const BdatColEntry* col, s32 row, s32 index);
 void writeBdatVmArg(VMArg* out, BdatValue* value, u32 type);
 int getVal(VMThread* pThread, BdatHeader* bdat);
 int getArrayVal(VMThread* pThread, BdatHeader* bdat);

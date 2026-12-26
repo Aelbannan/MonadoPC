@@ -37,7 +37,8 @@ public:
 
     static CDesktop* getInstance();
     static CView* getView();
-    static CDesktopException* getException();
+    // The CDesktopException, whose own type has no linkage outside its file.
+    static CProc* getException();
     static void entryTable(DESKTOP_ICON_DEF* pIcon, bool state);
     static void setAppException(int enable);
     // First attached view whose work thread is a CProc with a root (or null).

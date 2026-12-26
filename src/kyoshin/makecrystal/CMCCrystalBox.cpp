@@ -21,6 +21,7 @@
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include <nw4r/ut/ut_PackedFont.h>
+#include "kyoshin/PtrUtil.hpp"
 
 // Skill table of the menu messages (names and help texts), found once its file has
 // loaded.
@@ -404,7 +405,7 @@ void CMCCrystalBox::open() {
     CMCCrystalData* crystals = &data;
     crystalInfo.ShowItem(crystals->getItemNo(idx), crystals->getItem(idx));
     refreshSkillList();
-    mScrollBar.setRootPaneTranslate(&nw4r::math::VEC3(-71.0f, 44.0f, 0.0f));
+    mScrollBar.setRootPaneTranslate(tempPtr(nw4r::math::VEC3(-71.0f, 44.0f, 0.0f)));
     mScrollBar.UpdateThumb(8, 0);
     mScrollBar.PlaceThumb(0);
     mScrollBar.requestScrollIn();
@@ -1739,7 +1740,7 @@ void CMCCrystalBox::refreshCursors() {
     char slotName[0x20];
     bool selectable;
     if (skillListActive != 0) {
-        mSkillCursor.setRootPaneTranslate(&crystalInfo.GetListPos((u8)skillCursorRow));
+        mSkillCursor.setRootPaneTranslate(tempPtr(crystalInfo.GetListPos((u8)skillCursorRow)));
         mSkillCursor.SetVisible(1);
         mCur07.SetVisible(0);
         mCur16.SetVisible(0);
@@ -1752,7 +1753,7 @@ void CMCCrystalBox::refreshCursors() {
                 sprintf(craftName, "nul_button");
                 nw4r::lyt::Pane* targetPane = mLayout->GetRootPane()->FindPaneByName(craftName, 1);
                 nw4r::lyt::Pane* proportionPane = mLayout->GetRootPane()->FindPaneByName("nul_proportion", 1);
-                mCur16.setRootPaneTranslate(&ScalePaneWorldPos(targetPane, proportionPane, mLayout->GetRootPane()));
+                mCur16.setRootPaneTranslate(tempPtr(ScalePaneWorldPos(targetPane, proportionPane, mLayout->GetRootPane())));
                 mCur16.SetVisible(1);
                 mCur07.SetVisible(0);
             } else if (cursorRow == ROW_RANK_TABS) {
@@ -1760,7 +1761,7 @@ void CMCCrystalBox::refreshCursors() {
                 sprintf(tabName, "pic_cat%02d", rankTab + 1);
                 nw4r::lyt::Pane* targetPane = mLayout->GetRootPane()->FindPaneByName(tabName, 1);
                 nw4r::lyt::Pane* proportionPane = mLayout->GetRootPane()->FindPaneByName("nul_proportion", 1);
-                mCur07.setRootPaneTranslate(&ScalePaneWorldPos(targetPane, proportionPane, mLayout->GetRootPane()));
+                mCur07.setRootPaneTranslate(tempPtr(ScalePaneWorldPos(targetPane, proportionPane, mLayout->GetRootPane())));
                 mCur07.SetVisible(1);
                 mCur16.SetVisible(0);
             } else {
@@ -1769,7 +1770,7 @@ void CMCCrystalBox::refreshCursors() {
                         cursorCol + cursorRow * 10 + 1);
                 nw4r::lyt::Pane* targetPane = mLayout->GetRootPane()->FindPaneByName(slotName, 1);
                 nw4r::lyt::Pane* proportionPane = mLayout->GetRootPane()->FindPaneByName("nul_proportion", 1);
-                mCur07.setRootPaneTranslate(&ScalePaneWorldPos(targetPane, proportionPane, mLayout->GetRootPane()));
+                mCur07.setRootPaneTranslate(tempPtr(ScalePaneWorldPos(targetPane, proportionPane, mLayout->GetRootPane())));
                 mCur07.SetVisible(1);
                 mCur16.SetVisible(0);
             }

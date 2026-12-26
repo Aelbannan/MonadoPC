@@ -2,12 +2,12 @@
 // libs/CriWare/src/adx/adxt/adx_bsc.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_bsc.h"
-#include "libs/CriWare/src/adx/adxt/adx_dcd.h"
-#include "libs/CriWare/src/adx/adxt/adx_xpnd.h"
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
+#include "adx_bsc.h"
+#include "adx_dcd.h"
+#include "adx_xpnd.h"
+#include "../std/cri_crw_std.h"
+#include "adx_errs.h"
+#include "adx_crs.h"
 
 #define ADXB_NUM_HN 16
 
@@ -229,7 +229,7 @@ s32 ADXB_DecodeHeaderAdx(ADXB* self, u8* data, s32 size) {
     s16 l2;
     s16 l3;
 
-    if (((u32)data & 1) != 0 && adxb_dec_err_mode == 0) {
+    if (((uintptr_t)data & 1) != 0 && adxb_dec_err_mode == 0) {
         ADXERR_CallErrFunc2_("E04102501 adxsjd_decode_prep: ", "The data alignment is illegal.");
         return -1;
     }

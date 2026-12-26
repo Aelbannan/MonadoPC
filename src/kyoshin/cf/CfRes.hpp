@@ -74,7 +74,7 @@ public:
 
     CfRes() {}
     virtual bool OnFileEvent(CEventFile* ev);
-    bool onFileEventDone(CEventFile* ev, u32 file); // name-guess
+    bool onFileEventDone(CEventFile* ev, CFileHandle* file); // name-guess
     void initArchiveTables(CScn* scene); // name-guess
     void destroyResList();
 

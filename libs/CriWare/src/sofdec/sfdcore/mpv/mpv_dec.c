@@ -6,7 +6,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 s32 mpvdec_MotionSub(MpvHn* self, MpvMvPair* mv, s32* vec, s32* pred);
 
@@ -23,7 +23,7 @@ s32 MPVDEC_CheckVersion(const char* ver, u32 hnSiz, s32 atrSiz) {
 /* Refill the 64-bit bit accumulator from the chunk; extra = initial bit offset. */
 static inline void mpvdec_Refill(MpvHn* self, s32 extra, u32* hi, u32* lo, s32* bc, u32** ptr) {
     u8* data = self->ck.data;
-    u32* top = (u32*)((uintptr_t)data & ~3);
+    u32* top = (u32*)((uintptr_t)data & ~(uintptr_t)3);
 
     *bc = (data - (u8*)top) * 8;
     *hi = top[0];

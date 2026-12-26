@@ -1,9 +1,10 @@
 // EffectNodeList: the nodes of an effect object as a list, and the GX setup before they are drawn.
 
+#include <types.h>
 #include <revolution/GX.h>
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnVirtualLight.hpp"
-#include "libs/monolib/src/scn/CScnCameraMan.hpp"
+#include "../scn/CScnCameraMan.hpp"
 #include "monolib/math/CCol4.hpp"
 #include "monolib/effect/EffectNode.hpp"
 #include "monolib/effect/EffectDrawCtx.hpp"

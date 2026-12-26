@@ -188,7 +188,7 @@ public:
     s16 (*mNormals)[3];           // 0x1C - face normals, 1/16384 scale
     // Three normals per face: in its plane, pointing in from each edge (same scale). The alignment
     // attribute decides how CScnColiHandle::parseChunks, which fills this member in, is compiled.
-    s16 (*mEdgeNormals ALIGN(4))[3][3];
+    ALIGN(4) s16 (*mEdgeNormals)[3][3];
     ml::CVec3* mPalette;          // 0x24 - vertex colours
     u32* mCategoryFlags;          // 0x28 - flags of each face category
     CColiFace* mStaticFaces;      // 0x2C - faces of mFaceChunk

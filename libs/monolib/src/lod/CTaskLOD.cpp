@@ -3,7 +3,7 @@
 #include "monolib/work/CWorkThreadSystem.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/scn/CScn.hpp"
-#include "libs/monolib/src/scn/CScnEnvLgtCtrl.hpp"
+#include "../scn/CScnEnvLgtCtrl.hpp"
 
 // The one live CTaskLOD instance (published by create).
 CTaskLOD* CTaskLOD::spInstance;

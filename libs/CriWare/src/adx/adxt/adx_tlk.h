@@ -1,13 +1,13 @@
 #ifndef CRIWARE_ADX_TLK_H
 #define CRIWARE_ADX_TLK_H
 
-#include "libs/CriWare/include/criware/cri_adxt.h"
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/adx/adxt/adx_stmc.h"
-#include "libs/CriWare/src/adx/adxt/adx_sjd.h"
-#include "libs/CriWare/src/adx/adxt/adx_rna.h"
-#include "libs/CriWare/src/adx/adxt/adx_amp.h"
-#include "libs/CriWare/src/adx/lsc/lsc.h"
+#include "../../../include/criware/cri_adxt.h"
+#include "../sj/sj.h"
+#include "adx_stmc.h"
+#include "adx_sjd.h"
+#include "adx_rna.h"
+#include "adx_amp.h"
+#include "../lsc/lsc.h"
 
 #define ADXT_MAX_HN 16
 #define ADXT_MAX_CH 2

@@ -1,7 +1,7 @@
 #ifndef CRIWARE_ADX_AMP_H
 #define CRIWARE_ADX_AMP_H
 
-#include "libs/CriWare/src/adx/sj/sj.h"
+#include "../sj/sj.h"
 
 /* Amplitude analysis of the decoded samples */
 typedef struct ADXAMP {

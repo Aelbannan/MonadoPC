@@ -1,5 +1,5 @@
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/uty/uty.h"
+#include "uty.h"
 
 s32 UTY_MulDiv(s32 a, s32 b, s32 c) {
     if (c == 0) {

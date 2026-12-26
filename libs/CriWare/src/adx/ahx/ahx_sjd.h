@@ -1,9 +1,9 @@
 #ifndef CRIWARE_AHX_SJD_H
 #define CRIWARE_AHX_SJD_H
 
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/adx/ahx/ahx_dcd.h"
-#include "libs/CriWare/src/adx/ahx/ahx_bsr.h"
+#include "../sj/sj.h"
+#include "ahx_dcd.h"
+#include "ahx_bsr.h"
 
 /* Same callback as ADXSJD_EntryFltFunc(): the samples just decoded */
 typedef void (*AHXSJD_FLTFUNC)(void* obj, s32 ch, u8* data, s32 nbyte);

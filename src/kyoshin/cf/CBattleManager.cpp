@@ -9,6 +9,7 @@
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cfsys/CfObjectImplMove.hpp"
+#include "kyoshin/PtrUtil.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/Award.hpp"
 #include "monolib/scn/CScn.hpp"
@@ -296,12 +297,6 @@ static inline int damageFlags(const cf::CActorMove* m) {
     int flags = m->mFlags[0].flags & ~(cf::CActorMove::RESULT_GUARDED | cf::CActorMove::RESULT_SET);
     flags &= ~0x8000041A;
     return flags;
-}
-
-// Whether a pointer lies in main memory.
-static inline bool IsValidPtr(const void* p) {
-    u32 address = (u32)p;
-    return (address & 3) == 0 && address >= 0x80000000u && address < 0x93800000u;
 }
 
 namespace cf {
@@ -4769,7 +4764,7 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
     }
 
     // DEBUFF_GUARD works by chance.
-    if (target->isStatusActive(cf::BATTLE_STATUS_DEBUFF_GUARD) != nullptr) {
+    if (target->isStatusActive(cf::BATTLE_STATUS_DEBUFF_GUARD)) {
         if (target != giver || evt->mId != cf::BATTLE_STATUS_TARGET_LOCK) {
             if (isDebuffExceptDown(evt->mId)) {
                 cf::CBattleStateEntry* e = target->findStatusEntry(cf::BATTLE_STATUS_DEBUFF_GUARD);
@@ -4783,7 +4778,7 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
     }
 
     // ARTS_GUARD holds off talent arts up to its level.
-    if (target->isStatusActive(cf::BATTLE_STATUS_ARTS_GUARD) != nullptr) {
+    if (target->isStatusActive(cf::BATTLE_STATUS_ARTS_GUARD)) {
         if (move != nullptr && (move->mFlags[1].flags & cf::CActorMove::MOVE_TALENT_ARTS)) {
             if (isDebuffStatus(evt->mId)) {
                 cf::CBattleStateEntry* e = target->findTopStatusEntry(cf::BATTLE_STATUS_ARTS_GUARD);
@@ -4825,7 +4820,7 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
 
     switch (evt->mId) {
     case cf::BATTLE_STATUS_TARGET_LOCK:
-        if (target->isStatusActive(cf::BATTLE_STATUS_TARGET_LOCK_GUARD) != nullptr) {
+        if (target->isStatusActive(cf::BATTLE_STATUS_TARGET_LOCK_GUARD)) {
             if (target != giver) {
                 cf::CBattleStateEntry* e = target->findStatusEntry(cf::BATTLE_STATUS_TARGET_LOCK_GUARD);
                 s32 roll = move != nullptr ? move->mRolls[cf::CActorMove::ROLL_STATUS_GUARD] : ml::math::mtRand(100);
@@ -4835,7 +4830,7 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
         break;
 
     case cf::BATTLE_STATUS_ATTACK_SPEED_DOWN:
-        if (target->isStatusActive(cf::BATTLE_STATUS_ATTACK_SPEED_DOWN_GUARD) != nullptr &&
+        if (target->isStatusActive(cf::BATTLE_STATUS_ATTACK_SPEED_DOWN_GUARD) &&
             rollStatusGuard(target, cf::BATTLE_STATUS_ATTACK_SPEED_DOWN_GUARD, move)) goto resisted;
         break;
 
@@ -4843,17 +4838,17 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
         break;
 
     case cf::BATTLE_STATUS_SLEEP:
-        if (target->isStatusActive(cf::BATTLE_STATUS_SLEEP_GUARD) != nullptr &&
+        if (target->isStatusActive(cf::BATTLE_STATUS_SLEEP_GUARD) &&
             rollStatusGuard(target, cf::BATTLE_STATUS_SLEEP_GUARD, move)) goto resisted;
         break;
 
     case cf::BATTLE_STATUS_BIND:
-        if (target->isStatusActive(cf::BATTLE_STATUS_BIND_GUARD) != nullptr &&
+        if (target->isStatusActive(cf::BATTLE_STATUS_BIND_GUARD) &&
             rollStatusGuard(target, cf::BATTLE_STATUS_BIND_GUARD, move)) goto resisted;
         break;
 
     case cf::BATTLE_STATUS_ACT_FAIL:
-        if (target->isStatusActive(cf::BATTLE_STATUS_ACT_FAIL_GUARD) != nullptr &&
+        if (target->isStatusActive(cf::BATTLE_STATUS_ACT_FAIL_GUARD) &&
             rollStatusGuard(target, cf::BATTLE_STATUS_ACT_FAIL_GUARD, move)) goto resisted;
         break;
 
@@ -4864,24 +4859,24 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
         break;
 
     case cf::BATTLE_STATUS_NO_DEFENCE:
-        if (target->isStatusActive(cf::BATTLE_STATUS_NO_DEFENCE_GUARD) != nullptr &&
+        if (target->isStatusActive(cf::BATTLE_STATUS_NO_DEFENCE_GUARD) &&
             rollStatusGuard(target, cf::BATTLE_STATUS_NO_DEFENCE_GUARD, move)) goto resisted;
         break;
 
     case cf::BATTLE_STATUS_SWAY:
-        if (target->isStatusActive(cf::BATTLE_STATUS_SWAY_GUARD) != nullptr &&
+        if (target->isStatusActive(cf::BATTLE_STATUS_SWAY_GUARD) &&
             rollStatusGuard(target, cf::BATTLE_STATUS_SWAY_GUARD, move)) goto resisted;
         break;
 
     case cf::BATTLE_STATUS_ARTS_SEAL:
-        if (target->isStatusActive(cf::BATTLE_STATUS_ARTS_SEAL_GUARD) != nullptr &&
+        if (target->isStatusActive(cf::BATTLE_STATUS_ARTS_SEAL_GUARD) &&
             rollStatusGuard(target, cf::BATTLE_STATUS_ARTS_SEAL_GUARD, move)) goto resisted;
         break;
 
     // Topple if the target can be toppled, otherwise BIND.
     case cf::BATTLE_STATUS_DOWN_OR_BIND: {
-        if (((u32)giver & 3) != 0 || (u32)giver < 0x80000000u || (u32)giver >= 0x93800000u) break;
-        if (((u32)target & 3) != 0 || (u32)target < 0x80000000u || (u32)target >= 0x93800000u) break;
+        if (!isObjectAddress(giver)) break;
+        if (!isObjectAddress(target)) break;
 
         cf::CActorMove* giverMove = giver->getMove();
         u32 brk = 0;
@@ -4890,7 +4885,7 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
         if (d > 10) brk = 1;
 
         if (brk == 0 && !hasStatus(target, cf::ACTOR_STATE_OUT_OF_BATTLE) &&
-            target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION) == nullptr) {
+            !target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION)) {
             // Chance by the target's size and the art's level.
             f32 power = 0.0f;
             s32 type = target->mSize;
@@ -4901,10 +4896,10 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
             else if (type == 5) power = 10.0f;
             else if (type == 6) power = 0.0f;
             cf::CAttackParam* giverArts = giverMove->mArts;
-            if (((u32)giverArts & 3) == 0 && (u32)giverArts >= 0x80000000u && (u32)giverArts < 0x93800000u) {
+            if (isObjectAddress(giverArts)) {
                 power += 2.5f * (f32)giverArts->getArtsLevel();
             }
-            s32 roll = IsValidPtr(move) ? move->mRolls[cf::CActorMove::ROLL_STATUS_GUARD] : ml::math::mtRand(100);
+            s32 roll = isObjectAddress(move) ? move->mRolls[cf::CActorMove::ROLL_STATUS_GUARD] : ml::math::mtRand(100);
             if ((s32)power <= roll) brk = 1;
         } else {
             brk = 1;
@@ -4945,21 +4940,21 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
             if (!(evt->mValue & cf::CBattleStateEntry::DOWN_CERTAIN)) {
                 u32 r = 0;
                 if (*target->getDownGuard() & cf::CActorParam::GUARD_IMMUNE) r = 1;
-                if (target->isStatusActive(cf::BATTLE_STATUS_NO_DOWN) != nullptr) r = 1;
-                if (target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION) != nullptr) r = 1;
+                if (target->isStatusActive(cf::BATTLE_STATUS_NO_DOWN)) r = 1;
+                if (target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION)) r = 1;
                 if (r) goto immune;
             }
             u32 r = 0;
             if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_IGNORES_GUARD | cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                if (target->isStatusActive(cf::BATTLE_STATUS_DOWN_GUARD) != nullptr &&
+                if (target->isStatusActive(cf::BATTLE_STATUS_DOWN_GUARD) &&
                     rollStatusGuard(target, cf::BATTLE_STATUS_DOWN_GUARD, move)) r = 1;
                 if (target->mActorFlags & cf::CActorParam::ACTOR_FLAG_ONLY_CHAIN_DOWN) {
                     if (!(tgt->mFlags[0].flags & cf::CActorMove::RESULT_IN_CHAIN)) r = 1;
                 }
             }
             if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_NEEDS_NO_BREAK | cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                if (target->isStatusActive(cf::BATTLE_STATUS_BREAK) == nullptr &&
-                    target->isStatusActive(cf::BATTLE_STATUS_DOWN) == nullptr &&
+                if (!target->isStatusActive(cf::BATTLE_STATUS_BREAK) &&
+                    !target->isStatusActive(cf::BATTLE_STATUS_DOWN) &&
                     (target->mKindFlags & cf::CfObject::KIND_ENE)) r = 1;
                 if (r) goto resisted;
             }
@@ -4968,18 +4963,18 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
             if (!(evt->mValue & cf::CBattleStateEntry::DOWN_CERTAIN)) {
                 u32 r = 0;
                 if (*target->getDownGuard() & cf::CActorParam::GUARD_IMMUNE) r = 1;
-                if (target->isStatusActive(cf::BATTLE_STATUS_NO_DOWN) != nullptr) r = 1;
-                if (target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION) != nullptr) r = 1;
+                if (target->isStatusActive(cf::BATTLE_STATUS_NO_DOWN)) r = 1;
+                if (target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION)) r = 1;
                 if (r) goto immune;
             }
             u32 r = 0;
             if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_IGNORES_GUARD | cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                if (target->isStatusActive(cf::BATTLE_STATUS_DOWN_GUARD) != nullptr &&
+                if (target->isStatusActive(cf::BATTLE_STATUS_DOWN_GUARD) &&
                     rollStatusGuard(target, cf::BATTLE_STATUS_DOWN_GUARD, move)) goto resisted;
             }
             if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_NEEDS_NO_BREAK | cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                if (target->isStatusActive(cf::BATTLE_STATUS_BREAK) == nullptr &&
-                    target->isStatusActive(cf::BATTLE_STATUS_DOWN) == nullptr &&
+                if (!target->isStatusActive(cf::BATTLE_STATUS_BREAK) &&
+                    !target->isStatusActive(cf::BATTLE_STATUS_DOWN) &&
                     (target->mKindFlags & cf::CfObject::KIND_ENE)) r = 1;
                 if (r) goto resisted;
             }
@@ -5006,14 +5001,14 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
                 if (!(evt->mValue & cf::CBattleStateEntry::DOWN_CERTAIN)) {
                     u32 r = 0;
                     if (*target->getFaintGuard() & cf::CActorParam::GUARD_IMMUNE) r = 1;
-                    if (target->isStatusActive(cf::BATTLE_STATUS_NO_FAINT) != nullptr) r = 1;
-                    if (target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION) != nullptr) r = 1;
+                    if (target->isStatusActive(cf::BATTLE_STATUS_NO_FAINT)) r = 1;
+                    if (target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION)) r = 1;
                     if (r) goto resisted;
                 }
                 u32 r = 0;
                 if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_IGNORES_GUARD |
                     cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                    if (target->isStatusActive(cf::BATTLE_STATUS_FAINT_GUARD) != nullptr &&
+                    if (target->isStatusActive(cf::BATTLE_STATUS_FAINT_GUARD) &&
                         rollStatusGuard(target, cf::BATTLE_STATUS_FAINT_GUARD, move)) r = 1;
                     if (target->mActorFlags & cf::CActorParam::ACTOR_FLAG_ONLY_CHAIN_DOWN) {
                         if (!(tgt->mFlags[0].flags & cf::CActorMove::RESULT_IN_CHAIN)) r = 1;
@@ -5021,15 +5016,15 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
                 }
                 if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_NEEDS_NO_BREAK |
                     cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                    if (target->isStatusActive(cf::BATTLE_STATUS_DOWN) == nullptr && (target->mKindFlags & cf::CfObject::KIND_ENE)) r = 1;
+                    if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN) && (target->mKindFlags & cf::CfObject::KIND_ENE)) r = 1;
                     if (r) goto resisted;
                 }
                 // Statuses of the giver that lengthen or shorten the daze.
-                if (giver->isStatusActive(cf::BATTLE_STATUS_FAINT_LONGER) != nullptr) {
+                if (giver->isStatusActive(cf::BATTLE_STATUS_FAINT_LONGER)) {
                     s32 v = giver->findStatusEntry(cf::BATTLE_STATUS_FAINT_LONGER)->mValue;
                     f32 ratio = (f32)v / 100.0f;
                     evt->mTimeLeft = evt->mTimeLeft * (1.0f + ratio);
-                } else if (giver->isStatusActive(cf::BATTLE_STATUS_FAINT_SHORTER) != nullptr) {
+                } else if (giver->isStatusActive(cf::BATTLE_STATUS_FAINT_SHORTER)) {
                     s32 v = giver->findStatusEntry(cf::BATTLE_STATUS_FAINT_SHORTER)->mValue;
                     f32 ratio = (f32)v / 100.0f;
                     evt->mTimeLeft = evt->mTimeLeft / (1.0f + ratio);
@@ -5037,24 +5032,24 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
             }
         } else {
             if (hasStatus(target, cf::ACTOR_STATE_OUT_OF_BATTLE)) goto fail;
-            if (target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION) != nullptr) goto fail;
+            if (target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION)) goto fail;
             if (!(evt->mFlags & cf::CBattleStateEntry::FLAG_NO_FAINT_CHECKS)) {
                 if (!(evt->mValue & cf::CBattleStateEntry::DOWN_CERTAIN)) {
                     u32 r = 0;
                     if (*target->getFaintGuard() & cf::CActorParam::GUARD_IMMUNE) r = 1;
-                    if (target->isStatusActive(cf::BATTLE_STATUS_NO_FAINT) != nullptr) r = 1;
-                    if (target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION) != nullptr) r = 1;
+                    if (target->isStatusActive(cf::BATTLE_STATUS_NO_FAINT)) r = 1;
+                    if (target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION)) r = 1;
                     if (r) goto resisted;
                 }
                 u32 r = 0;
                 if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_IGNORES_GUARD |
                     cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                    if (target->isStatusActive(cf::BATTLE_STATUS_FAINT_GUARD) != nullptr &&
+                    if (target->isStatusActive(cf::BATTLE_STATUS_FAINT_GUARD) &&
                         rollStatusGuard(target, cf::BATTLE_STATUS_FAINT_GUARD, move)) r = 1;
                 }
                 if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_NEEDS_NO_BREAK |
                     cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                    if (target->isStatusActive(cf::BATTLE_STATUS_DOWN) == nullptr && (target->mKindFlags & cf::CfObject::KIND_ENE)) r = 1;
+                    if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN) && (target->mKindFlags & cf::CfObject::KIND_ENE)) r = 1;
                     if (r) goto resisted;
                 }
             }
@@ -5068,22 +5063,22 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
         break;
 
     case cf::BATTLE_STATUS_DOT_A:
-        if (target->isStatusActive(cf::BATTLE_STATUS_DOT_A_CUT) != nullptr) {
+        if (target->isStatusActive(cf::BATTLE_STATUS_DOT_A_CUT)) {
             if (target->findStatusEntry(cf::BATTLE_STATUS_DOT_A_CUT)->mValue >= 100) goto resisted;
         }
         break;
     case cf::BATTLE_STATUS_DOT_B:
-        if (target->isStatusActive(cf::BATTLE_STATUS_DOT_B_CUT) != nullptr) {
+        if (target->isStatusActive(cf::BATTLE_STATUS_DOT_B_CUT)) {
             if (target->findStatusEntry(cf::BATTLE_STATUS_DOT_B_CUT)->mValue >= 100) goto resisted;
         }
         break;
     case cf::BATTLE_STATUS_DOT_C:
-        if (target->isStatusActive(cf::BATTLE_STATUS_DOT_C_CUT) != nullptr) {
+        if (target->isStatusActive(cf::BATTLE_STATUS_DOT_C_CUT)) {
             if (target->findStatusEntry(cf::BATTLE_STATUS_DOT_C_CUT)->mValue >= 100) goto resisted;
         }
         break;
     case cf::BATTLE_STATUS_DOT_D:
-        if (target->isStatusActive(cf::BATTLE_STATUS_DOT_D_CUT) != nullptr) {
+        if (target->isStatusActive(cf::BATTLE_STATUS_DOT_D_CUT)) {
             if (target->findStatusEntry(cf::BATTLE_STATUS_DOT_D_CUT)->mValue >= 100) goto resisted;
         }
         break;
@@ -5118,7 +5113,7 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
 
     // Instant defeat by chance.
     case cf::BATTLE_STATUS_INSTANT_DEATH:
-        if (target->isStatusActive(cf::BATTLE_STATUS_INSTANT_DEATH_GUARD) != nullptr &&
+        if (target->isStatusActive(cf::BATTLE_STATUS_INSTANT_DEATH_GUARD) &&
             rollStatusGuard(target, cf::BATTLE_STATUS_INSTANT_DEATH_GUARD, move)) goto resisted;
         if (move != nullptr) {
             if ((s32)move->mRolls[cf::CActorMove::ROLL_STATUS] % 100 >= evt->mValue) goto fail;

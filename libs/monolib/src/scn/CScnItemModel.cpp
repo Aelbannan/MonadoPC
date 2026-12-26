@@ -1,12 +1,12 @@
 #include <types.h>
-#include "libs/monolib/src/scn/CScnItemModel.hpp"
-#include "libs/monolib/src/scn/CScnItemAnim.hpp"
+#include "CScnItemModel.hpp"
+#include "CScnItemAnim.hpp"
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/util/MemManager.hpp"
 #include <monolib/scn/CScnItemCameraNw4r.hpp>
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "CScnItemModelNw4r.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 
 CScnItemModel::CScnItemModel(CScn* pParent, nw4r::g3d::ResFileData* resData)

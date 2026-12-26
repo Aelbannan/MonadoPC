@@ -3,7 +3,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/lsc/lsc.h"
+#include "lsc.h"
 
 static LSC* lsc_Create(SJ sj);
 static void lsc_ResetEntry(LSC* lsc);

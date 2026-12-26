@@ -2,10 +2,10 @@
 // libs/CriWare/src/adx/adxt/srcwii/adx_suwii.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
-#include "libs/CriWare/src/adx/cvfs/cri_cvfs.h"
-#include "libs/CriWare/src/adx/gcci/gcci.h"
-#include "libs/CriWare/src/adx/mfci/mfci.h"
+#include "../adx_errs.h"
+#include "../../cvfs/cri_cvfs.h"
+#include "../../gcci/gcci.h"
+#include "../../mfci/mfci.h"
 
 const char adxwiisdk_verstr[] = "\nADXWIISDK Ver.30Jul2008Patch04 Build:Oct 28 2009 21:11:25\n";
 const char* const volatile adxwiisdk_build = adxwiisdk_verstr; // volatile-ok: CRI *_build banner pointer (see ahx_sjd.c)
@@ -15,7 +15,7 @@ typedef struct ADXWII_SPRM {
     u32 rdmode;            /* 0x00 gcCiSetRdMode() */
 } ADXWII_SPRM;
 
-void adxwii_err_dvd(void* obj, const char* msg, s32 level) {
+void adxwii_err_dvd(void* obj, const char* msg, intptr_t hndl) {
     ADXERR_CallErrFunc1_(msg);
 }
 

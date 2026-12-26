@@ -4,13 +4,13 @@
 
 #include <types.h>
 
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 #define MB_SIZE    16
 #define BLK_SIZE   8
 #define BLK_NUM    6
 #define CACHE_LINE 32
-#define IS_ALIGNED(x) (((u32)(x) & (CACHE_LINE - 1)) == 0)
+#define IS_ALIGNED(x) (((uintptr_t)(x) & (CACHE_LINE - 1)) == 0)
 #define RFB_PITCH_MAX 0x4000
 
 /* Clears the cache line that p is in, so that it is not read from memory */
@@ -19,7 +19,9 @@ static inline void mpv_Dcbz(register void* p) {
     asm { dcbz r0, p }
 }
 #else
-#define mpv_Dcbz(p) ((void)0)
+static inline void mpv_Dcbz(void* p) {
+    memset((void*)((uintptr_t)p & ~(uintptr_t)(CACHE_LINE - 1)), 0, CACHE_LINE);
+}
 #endif
 
 /* Kernels for chroma and luma: [cond[3]][half pixel down][half pixel right] */

@@ -2,7 +2,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfx/sfx_types.h"
+#include "sfx_types.h"
 
 #define SFX_WORK_SIZ 0x301f  /* smallest work area of a handle */
 
@@ -129,7 +129,7 @@ void sfx_InitHn(SFXHandle* self, u8* work, s32 workSiz) {
     self->field_0x28 = 1;
     self->field_0x2c = 0;
     self->tblType = 0;
-    self->tbl[0] = (u8*)(((u32)work + 0x1f) & ~0x1f);
+    self->tbl[0] = (u8*)ROUND_UP_PTR(work, 32);
     self->tbl[1] = self->tbl[0] + 0x400;
     self->tbl[2] = self->tbl[1] + 0x400;
     self->tbl[3] = self->tbl[2] + 0x400;

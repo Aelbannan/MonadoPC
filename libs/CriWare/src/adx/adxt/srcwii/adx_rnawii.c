@@ -2,8 +2,8 @@
 // libs/CriWare/src/adx/adxt/srcwii/adx_rnawii.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_rna.h"
-#include "libs/CriWare/src/adx/wiirna/ax_rna.h"
+#include "../adx_rna.h"
+#include "../../wiirna/ax_rna.h"
 
 void ADXRNA_Init(void) { AXRNA_Init(); }
 

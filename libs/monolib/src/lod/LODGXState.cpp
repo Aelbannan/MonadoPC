@@ -12,7 +12,7 @@
 #include <revolution/os/OSFastCast.h>
 #include <revolution/MTX.h>
 #include <nw4r/db/db_assert.h>
-#include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
+#include "../scn/CScnEnvLgtCtrlResList.hpp"
 #include <nw4r/g3d/g3d_camera.h>
 #include <nw4r/g3d/g3d_scnroot.h>
 #include <nw4r/g3d/res/g3d_resfile.h>
@@ -20,11 +20,12 @@
 #include <nw4r/g3d/res/g3d_restex.h>
 #include "monolib/lod/LODGXState.hpp"
 #include "monolib/lod/LODManager.hpp"
-#include "libs/monolib/src/lod/LODElemDraw.hpp"
-#include "libs/monolib/src/lod/LODObjectDraw.hpp"
+#include "LODElemDraw.hpp"
+#include "LODObjectDraw.hpp"
 #include "monolib/scn/CScn.hpp"
-#include "libs/monolib/src/scn/CScnLightMan.hpp"
-#include "libs/monolib/src/scn/CScnItemLight.hpp"
+#include "../scn/CScnLightMan.hpp"
+#include "../scn/CScnItemLight.hpp"
+#include "monolib/util/FastCastGQR5.hpp"
 
 using namespace LOD;
 
@@ -380,7 +381,7 @@ void setLodElementAlpha(s32 value) {
 
 void LOD::LODBillboard::setAmbientScale(s16 value) {
     s16 local = value;
-    OSs16tof32(&local, &sLodAmbientScale);
+    sLodAmbientScale = GQR5_S16ToF32(&local);
 }
 
 // Loads the texture of a selector.

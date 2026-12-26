@@ -6,7 +6,7 @@
 #include <monolib/math.hpp>
 #include "monolib/effect/CERandMtx.hpp"
 #include "monolib/effect/CERot.hpp"
-#include "libs/monolib/src/scn/CScnCameraMan.hpp"
+#include "../scn/CScnCameraMan.hpp"
 
 void cerandIdentity(ml::CMat34* out) {
     *out = ml::CMat34::identity;

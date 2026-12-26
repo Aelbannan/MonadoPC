@@ -23,6 +23,16 @@ namespace mtl {
     static const int MAX_ALLOC_REGION = 80;
 
     /*
+    Least alignment of an allocation, and what sizes are rounded up to. Retail's callers ask for 4,
+    the size of a pointer on the Wii; other platforms need more for their pointers and vector types.
+    */
+#ifdef __MWERKS__
+    static const int MIN_ALLOC_ALIGN = 4;
+#else
+    static const int MIN_ALLOC_ALIGN = 16;
+#endif
+
+    /*
     Allocatable block inside of a memory region.
     */
     struct MemBlock {
@@ -38,8 +48,8 @@ namespace mtl {
         u16 region; //0x10
         u8 padding[32 - 0x12]; //0x12
 
-        u32 getStartAddr() {
-            return reinterpret_cast<u32>(this + 1);
+        uintptr_t getStartAddr() {
+            return reinterpret_cast<uintptr_t>(this + 1);
         }
         void* getData() {
             return this + 1;
@@ -48,8 +58,8 @@ namespace mtl {
         MemBlock* getBlockAt(u32 offset) {
             return reinterpret_cast<MemBlock*>(reinterpret_cast<u8*>(this) + offset);
         }
-        u32 getEndAddr() {
-            return reinterpret_cast<u32>(this) + size;
+        uintptr_t getEndAddr() {
+            return reinterpret_cast<uintptr_t>(this) + size;
         }
 
         u32 getDataSize() const {
@@ -77,7 +87,7 @@ namespace mtl {
             static u32 getMEM1MaxSize();
             static u32 getMEM2MaxSize();
 
-            void* allocate(u32 buffer, u32 size, int align);
+            void* allocate(uintptr_t buffer, u32 size, int align);
 
             MemBlock* reallocate(MemBlock* block);
             MemBlock* coalesceRecursive(MemBlock* block);
@@ -87,7 +97,7 @@ namespace mtl {
             }
 
         private:
-            void* allocateImpl(MemBlock* block, u32 buffer, u32 size, int align);
+            void* allocateImpl(MemBlock* block, uintptr_t buffer, u32 size, int align);
 
             //Free blocks, by address
             MemBlock* mHead; //0x0
@@ -147,11 +157,15 @@ namespace mtl {
         }
         static bool deallocate(void* p);
         static bool deallocateImpl(void* p);
+#ifndef __MWERKS__
+        // Whether `p` lies in one of the root regions, also after finalize.
+        static bool ownsAddress(const void* p);
+#endif
 
         static MemRegion* getRegion(ALLOC_HANDLE handle);
         static u32 getRegionSize(ALLOC_HANDLE handle);
         static u32 getBlockSize(ALLOC_HANDLE handle);
-        static MemBlock* getTailBuffer(MemRegion* region, u32 size, int align, u32* buffer);
+        static MemBlock* getTailBuffer(MemRegion* region, u32 size, int align, uintptr_t* buffer);
         static MemBlock* getMaxBlock(ALLOC_HANDLE handle);
         static u32 getMaxAllocSize(ALLOC_HANDLE handle);
         static void* getMaxAllocData(ALLOC_HANDLE handle);
@@ -191,10 +205,18 @@ namespace mtl {
 // operator new[]: `new (handle) T`, `new (handle) T[n]`, and the aligned
 // `new (handle, align) ...` (a negative align allocates from the region's
 // tail). Defined in MemManager.cpp.
-void* operator new(size_t size, mtl::ALLOC_HANDLE handle);
-void* operator new[](size_t size, mtl::ALLOC_HANDLE handle);
-void* operator new(size_t size, mtl::ALLOC_HANDLE handle, int align);
-void* operator new[](size_t size, mtl::ALLOC_HANDLE handle, int align);
+//
+// They return null when the region is full, and the constructor must not run then. MWCC always tests
+// for that; standard C++ only does for an operator that cannot throw.
+#ifdef __MWERKS__
+#define REGION_NEW_NOTHROW
+#else
+#define REGION_NEW_NOTHROW noexcept
+#endif
+void* operator new(size_t size, mtl::ALLOC_HANDLE handle) REGION_NEW_NOTHROW;
+void* operator new[](size_t size, mtl::ALLOC_HANDLE handle) REGION_NEW_NOTHROW;
+void* operator new(size_t size, mtl::ALLOC_HANDLE handle, int align) REGION_NEW_NOTHROW;
+void* operator new[](size_t size, mtl::ALLOC_HANDLE handle, int align) REGION_NEW_NOTHROW;
 
 //Utility macros
 

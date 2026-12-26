@@ -14,13 +14,8 @@ Sound3DActor::~Sound3DActor() {
 }
 
 SoundStartable::StartResult
-Sound3DActor::detail_SetupSound(SoundHandle* pHandle, u32 id,
-                                detail::BasicSound::AmbientArgInfo* pArgInfo,
-                                detail::ExternalSoundPlayer* pPlayer, bool hold,
+Sound3DActor::detail_SetupSound(SoundHandle* pHandle, u32 id, bool hold,
                                 const SoundStartable::StartInfo* pStartInfo) {
-#pragma unused(pArgInfo)
-#pragma unused(pPlayer)
-
     Sound3DManager::Sound3DActorParam actorParam;
     actorParam.position = mPosition;
     actorParam.userParam = mUserParam;
@@ -31,7 +26,7 @@ Sound3DActor::detail_SetupSound(SoundHandle* pHandle, u32 id,
         actorParam.soundParam = param;
     }
 
-    detail::BasicSound::AmbientArgInfo argInfo = {
+    detail::BasicSound::AmbientInfo argInfo = {
         &m3DManager,                              // paramUpdateCallback
         this,                                     // argUpdateCallback
         &m3DManager,                              // argAllocaterCallback
@@ -39,8 +34,8 @@ Sound3DActor::detail_SetupSound(SoundHandle* pHandle, u32 id,
         sizeof(Sound3DManager::Sound3DActorParam) // argSize
     };
 
-    StartResult result = mSoundArchivePlayer.detail_SetupSound(
-        pHandle, id, &argInfo, detail_GetActorSoundPlayer(0), hold, pStartInfo);
+    StartResult result = mSoundArchivePlayer.detail_SetupSoundImpl(
+        pHandle, id, &argInfo, this, hold, pStartInfo);
 
     if (pHandle->IsAttachedSound()) {
         pHandle->detail_GetAttachedSound()->SetPanCurve(PAN_CURVE_SINCOS);

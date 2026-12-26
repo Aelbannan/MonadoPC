@@ -15,7 +15,7 @@
 cf::CVS_THREAD::CVS_THREAD() {
     mNext = nullptr;
     mPlayingActor = nullptr;
-    mId = CCharVoiceMan::makeVoiceEventId((unsigned int)this);
+    mId = CCharVoiceMan::makeVoiceEventId((uintptr_t)this);
 }
 
 // Volume of the voices, and how far one hears those of the party and those of the enemies.

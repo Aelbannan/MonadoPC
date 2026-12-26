@@ -32,6 +32,7 @@
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/menu/CMenuItem.hpp"
 #include "kyoshin/CQuestData.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 // TEV colours of the text panes: labels, values, and the gem marks or rank in txt_numNN. name-guess
 CMenuGetItemColor gItemMultiLabelBlack(0, 0, 0, 0);
@@ -2020,7 +2021,7 @@ void CMenuGetItemMulti::HandlePad() {
                     break;
                 }
             }
-            mCursor.setRootPaneTranslate(&page->GetPos(mSlotCursorCol * 4 + mSlotCursorRow));
+            mCursor.setRootPaneTranslate(tempPtr(page->GetPos(mSlotCursorCol * 4 + mSlotCursorRow)));
             return;
         }
 
@@ -2054,7 +2055,7 @@ void CMenuGetItemMulti::HandlePad() {
                     break;
                 }
             }
-            mCursor.setRootPaneTranslate(&page->GetPos(mSlotCursorCol * 4 + mSlotCursorRow));
+            mCursor.setRootPaneTranslate(tempPtr(page->GetPos(mSlotCursorCol * 4 + mSlotCursorRow)));
             return;
         }
 
@@ -2117,7 +2118,7 @@ void CMenuGetItemMulti::HandlePad() {
                 mSlotCursorCol = sel * 0.25f;
                 mSlotCursorActive = 1;
                 mSlotCursorRow = sel - mSlotCursorCol * 4;
-                mCursor.setRootPaneTranslate(&page->GetPos(sel));
+                mCursor.setRootPaneTranslate(tempPtr(page->GetPos(sel)));
                 playUISound(2);
             } else {
                 playUISound(5);

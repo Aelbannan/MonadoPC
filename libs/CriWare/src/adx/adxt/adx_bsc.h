@@ -3,8 +3,8 @@
 
 #include <types.h>
 
-#include "libs/CriWare/src/adx/adxt/adx_xpnd.h"
-#include "libs/CriWare/src/adx/sj/sj.h"
+#include "adx_xpnd.h"
+#include "../sj/sj.h"
 
 /* Where the next block goes: returns the PCM buffer and stores the write
  * position in it, the room behind that position and the number of samples up

@@ -2,8 +2,8 @@
 #define CRIWARE_ADX_STMC_H
 
 #include <types.h>
-#include "libs/CriWare/src/adx/cvfs/cri_cvfs.h"
-#include "libs/CriWare/src/adx/sj/sj.h"
+#include "../cvfs/cri_cvfs.h"
+#include "../sj/sj.h"
 
 /* ADXSTM.stat */
 #define ADXSTM_STAT_STOP 1

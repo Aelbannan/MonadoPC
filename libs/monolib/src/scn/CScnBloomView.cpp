@@ -10,7 +10,7 @@
 #include "monolib/device/CDeviceGX.hpp"
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/math/CMat34.hpp"
-#include "libs/monolib/src/scn/LightDraw.hpp"
+#include "LightDraw.hpp"
 #include <new>
 #include <string.h>
 
@@ -22,7 +22,7 @@ CScnBloomView::CScnBloomView(CScn* scene) {
     mScene = scene;
     mTexture = nullptr;
     mUnk50 = 1;
-    mFlags = (u8)((u32)mTexture | FLAG_ON);
+    mFlags = (u8)((uintptr_t)mTexture | FLAG_ON);
     ml::CCol4 blurColor(1.0f, 1.0f, 1.0f, 0.5f);
     ml::CVec3 blurTint(0.0f, 0.0f, 0.0f);
     mBlurColor = blurColor;

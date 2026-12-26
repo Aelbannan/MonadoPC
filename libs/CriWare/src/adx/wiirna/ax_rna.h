@@ -1,8 +1,8 @@
 #ifndef CRIWARE_AX_RNA_H
 #define CRIWARE_AX_RNA_H
 
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/adx/wiirna/rna_err.h"
+#include "../sj/sj.h"
+#include "rna_err.h"
 
 /* AXRNA: sound output of the CRI libraries on the AX voices of the console */
 typedef struct AXRNA_OBJ AXRNA_OBJ;

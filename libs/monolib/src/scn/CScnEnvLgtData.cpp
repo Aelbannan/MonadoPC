@@ -5,7 +5,7 @@
 #include <PowerPC_EABI_Support/Runtime/MWCPlusLib.h>
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/scn/CScn.hpp"
-#include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
+#include "CScnEnvLgtCtrlResList.hpp"
 #include <nw4r/g3d/g3d_state.h>
 
 inline void CScnEnvLgtData::initLights() {

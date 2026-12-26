@@ -1,9 +1,9 @@
 #ifndef CRIWARE_ADXF_H
 #define CRIWARE_ADXF_H
 
-#include "libs/CriWare/include/criware/cri_adxf.h"
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/adx/adxt/adx_stmc.h"
+#include "../../../include/criware/cri_adxf.h"
+#include "../sj/sj.h"
+#include "../adxt/adx_stmc.h"
 
 /* ADXF: files and AFS archives ("partitions") on top of ADXSTM */
 
@@ -33,6 +33,10 @@ struct ADXF {
     void* dir;             /* 0x30 */
 };                         /* 0x34 */
 
+/* The game computes the size of this structure itself and takes 0x118 bytes for what is in front
+ * of tbl.  A wider dir pointer must not move tbl up, so the name gives up the room it needs. */
+#define ADXF_PT_FNAME_LEN (0x100 - ((s32)sizeof(void*) - 4) * 2) /* 0x100 on Wii */
+
 /* An archive.  The sizes of its files follow, in one of two forms. */
 struct ADXF_PTINFO {
     u32 field_0x00;        /* 0x00 */
@@ -41,7 +45,7 @@ struct ADXF_PTINFO {
     u16 nentry;            /* 0x0C */
     s8 field_0x0e;         /* 0x0E */
     s8 type;               /* 0x0F 1: sizes in bytes, else in sectors */
-    char fname[0x100];     /* 0x10 */
+    char fname[ADXF_PT_FNAME_LEN];     /* 0x10 */
     void* dir;             /* 0x110 */
     s32 ofst;              /* 0x114 sector the archive begins at */
     union {
@@ -56,14 +60,18 @@ struct ADXF_PTINFO {
     } tbl;
 };                         /* 0x120 with one file */
 
+/* Bytes in front of the file sizes, in both forms */
+#define ADXF_PTINFO_BYTE_HDR ((s32)offsetof(ADXF_PTINFO, tbl.byte.size)) /* 0x11C on Wii */
+#define ADXF_PTINFO_SCT_HDR ((s32)offsetof(ADXF_PTINFO, tbl.sct.size))   /* 0x11A on Wii */
+
 /* Log of the last calls */
 typedef struct ADXF_LOG {
     s8 cmd;                /* 0x00 ADXF_CMD_* */
     s8 end;                /* 0x01 0 = entering, 1 = leaving */
     u16 cnt;               /* 0x02 calls of this function so far */
     const void* obj;       /* 0x04 handle or name; number of the archive for OPENAFS */
-    s32 prm1;              /* 0x08 */
-    s32 prm2;              /* 0x0C */
+    intptr_t prm1;         /* 0x08 number or address, by the command */
+    intptr_t prm2;         /* 0x0C */
 } ADXF_LOG;                /* 0x10 */
 
 #define ADXF_CMD_OPEN 1

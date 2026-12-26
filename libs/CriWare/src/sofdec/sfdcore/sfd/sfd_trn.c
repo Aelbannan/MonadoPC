@@ -1,7 +1,7 @@
 // sfd_trn.c - transfer modules of a handle
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 /* Entry point of a transfer module; the arguments depend on the slot of
  * SfdTrIf.  Returns 0 or an error code. */

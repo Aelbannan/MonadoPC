@@ -1,11 +1,14 @@
 #include <nw4r/g3d.h>
 
+#include <cstring>
+
 namespace nw4r {
 namespace g3d {
 namespace detail {
 
 void Copy32ByteBlocks(register void* pDst, register const void* pSrc,
                       register u32 size) {
+#if defined(__MWERKS__) && !defined(NONMATCHING)
     register f32 work0, work1, work2, work3;
 
     for (size /= 32; size > 0; size--) {
@@ -26,9 +29,13 @@ void Copy32ByteBlocks(register void* pDst, register const void* pSrc,
         pDst = static_cast<u8*>(pDst) + 32;
         pSrc = static_cast<const u8*>(pSrc) + 32;
     }
+#else
+    std::memmove(pDst, pSrc, size / 32 * 32);
+#endif
 }
 
 void ZeroMemory32ByteBlocks(register void* pDst, register u32 size) {
+#if defined(__MWERKS__) && !defined(NONMATCHING)
     register f32 zero = 0.0f;
 
     for (size /= 32; size > 0; size--) {
@@ -41,9 +48,13 @@ void ZeroMemory32ByteBlocks(register void* pDst, register u32 size) {
 
         pDst = static_cast<u8*>(pDst) + 32;
     }
+#else
+    std::memset(pDst, 0, size / 32 * 32);
+#endif
 }
 
 void ZeroMemory16ByteBlocks(register void* pDst, register u32 size) {
+#if defined(__MWERKS__) && !defined(NONMATCHING)
     register f32 zero = 0.0f;
 
     for (size /= 16; size > 0; size--) {
@@ -54,6 +65,9 @@ void ZeroMemory16ByteBlocks(register void* pDst, register u32 size) {
 
         pDst = static_cast<u8*>(pDst) + 16;
     }
+#else
+    std::memset(pDst, 0, size / 16 * 16);
+#endif
 }
 
 } // namespace detail

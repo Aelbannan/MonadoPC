@@ -17,6 +17,9 @@ typedef struct AHXSBF {
     f32 buf[1][AHXSBF_BUF_LEN];  /* 0x14 */
 } AHXSBF;                        /* 0x1014 */
 
+/* Work area of AHXSBF_Create() */
+#define AHXSBF_WORK_SIZE (sizeof(AHXSBF) + 8) /* 0x101C on Wii */
+
 void AHXDCD_SetupFtbl(f32* tbl, s32 size);
 void AHXDCD_SetupWtbl(f32* tbl, s32 size);
 

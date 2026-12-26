@@ -1,6 +1,10 @@
 // Base of the models of an event. Two of its virtuals are defined in CTaskREvtSequence.cpp.
 
+#ifdef __MWERKS__
 #include "nw4r_g3d.mch"
+#else
+#include "nw4r_g3d.pch++" // the source of the precompiled header
+#endif
 #include "kyoshin/realtimeevt/CREvtModel.hpp"
 #include "kyoshin/realtimeevt/CREvtModelMap.hpp"
 #include "kyoshin/realtimeevt/CREvtModelObj.hpp"

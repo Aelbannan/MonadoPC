@@ -1,7 +1,7 @@
 // sfd_vom.c - manual video output
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 s32 SFVOM_Init(void) { return 0x0; }
 

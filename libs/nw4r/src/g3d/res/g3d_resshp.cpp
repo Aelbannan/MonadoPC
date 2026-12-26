@@ -148,7 +148,7 @@ inline void ResShp::GXSetArray(GXAttr attr, const void* pBase, u8 stride) {
     u32 cpAttr = attr != GX_VA_NBT ? attr - GX_VA_POS : 1;
 
     detail::ResWriteCPCmd(&pCmd[GX_CP_CMD_SZ * 0], cpAttr + GX_CP_REG_ARRAYBASE,
-                          reinterpret_cast<u32>(OSCachedToPhysical(pBase)));
+                          static_cast<u32>(reinterpret_cast<uintptr_t>(OSCachedToPhysical(pBase))));
 
     detail::ResWriteCPCmd(&pCmd[GX_CP_CMD_SZ * 1],
                           cpAttr + GX_CP_REG_ARRAYSTRIDE, stride);

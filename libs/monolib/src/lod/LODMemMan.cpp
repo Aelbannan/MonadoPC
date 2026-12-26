@@ -8,6 +8,7 @@
 #include "monolib/work/CEventFile.hpp"      // CEventFile
 #include <revolution/GX.h>
 #include <revolution/os/OSFastCast.h>
+#include "monolib/util/FastCastGQR5.hpp"
 
 using LOD::LODLightGroup;
 using LOD::LODG3dMgr;
@@ -16,7 +17,7 @@ using LOD::LODG3dMgr;
 LODFileHeader* LodMemPersistentBuffer;
 
 void LOD::LODG3dMgr::setLightScale(s16 value) {
-    mLightScale = __OSs16tof32(&value);
+    mLightScale = GQR5_S16ToF32(&value);
 }
 
 void LOD::LODG3dMgr::initLightScales() {

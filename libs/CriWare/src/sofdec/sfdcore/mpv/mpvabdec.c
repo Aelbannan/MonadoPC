@@ -1,7 +1,7 @@
 // CriWare Sofdec MPEG video decoder: the coefficients of a block (mpvabdec.c).
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 const MpvBlkFn* mpvabdec_funcs_idct[3]; /* one entry per inverse DCT, only [2] is used */
 s32 mpvabdec_IntraBlock_Isr(MpvHn* hn, MpvBlk* blk);
@@ -107,7 +107,7 @@ s32 mpvabdec_IntraBlock_Isr(MpvHn* hn, MpvBlk* blk) {
     blk->last = 0;
     p = (u8*)hn->zigzag;
 
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpvabdec_ac.h"
+#include "mpvabdec_ac.h"
 }
 
 s32 mpvabdec_IntraBlockDc11_Isr(MpvHn* hn, MpvBlk* blk) {
@@ -139,7 +139,7 @@ s32 mpvabdec_IntraBlockDc11_Isr(MpvHn* hn, MpvBlk* blk) {
     blk->last = 0;
     u8* p = (u8*)hn->zigzag;
 
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpvabdec_ac.h"
+#include "mpvabdec_ac.h"
 }
 
 #undef MPVABDEC_FACTOR
@@ -258,5 +258,5 @@ s32 mpvabdec_NintraBlock_Isr(MpvHn* hn, MpvBlk* blk) {
     if (blk->sign != 0) s = -s;
     blk->coef[c] = (s16)((s * (s32)hn->scaleTbl[c] + 0x400) >> 11);
 
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpvabdec_ac.h"
+#include "mpvabdec_ac.h"
 }

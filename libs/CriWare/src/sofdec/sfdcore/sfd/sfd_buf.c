@@ -3,9 +3,8 @@
 // for the Sofdec video playback system.
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
-s32 SJRBF_GetFlowCnt(SJ sj, s32 id, s32 kind);
 
 /* Interface ids of the two stream joint kinds */
 const void * sfbuf_sjrbf_uuid;

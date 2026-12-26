@@ -858,7 +858,7 @@ void StrmPlayer::UpdatePlayingBlockIndex() {
         if (mStrmInfo.loopFlag) {
             mPlayingDataBlockIndex = mLoopStartBlockIndex;
 
-            if (mLoopCounter < LONG_MAX) {
+            if (mLoopCounter < INT32_MAX) {
                 mLoopCounter++;
             }
 

@@ -16,10 +16,10 @@
 u32 sScnTexWorkMemHandle = mtl::INVALID_HANDLE; // memory handle
 u32 sTexWorkParentHandle = mtl::INVALID_HANDLE; // region the memory is taken from; not read
 s32 sTexWorkInstanceCount = 0;    // managers that exist; the last one frees the memory
-u32 sTexWorkRegionBase = 0;       // allocatable-region base
-u32 sTexWorkAllocCursor = 0;      // allocation cursor
+uintptr_t sTexWorkRegionBase = 0;       // allocatable-region base
+uintptr_t sTexWorkAllocCursor = 0;      // allocation cursor
 u32 sTexWorkMaxAllocSize = 0;     // max allocatable size
-int sTexWorkSavedCursor = 0;     // cursor kept by snapCursor
+uintptr_t sTexWorkSavedCursor = 0;     // cursor kept by snapCursor
 u32 sScnTexWorkBusyCount = 0;          // busy/reference counter
 ExtendedTexObj* sTexWorkLastObject = nullptr; // last allocated texture-work object
 
@@ -42,7 +42,7 @@ CScnTexWorkMan::CScnTexWorkMan(CScn* scene, mtl::ALLOC_HANDLE parent, u32 size) 
         sScnTexWorkMemHandle = mtl::MemManager::create(parent, size, "CScnTexWorkMan");
         sTexWorkParentHandle = parent;
         sTexWorkMaxAllocSize = mtl::MemManager::getMaxAllocSize(sScnTexWorkMemHandle);
-        sTexWorkRegionBase = (u32)mtl::MemManager::getMaxAllocData(sScnTexWorkMemHandle);
+        sTexWorkRegionBase = (uintptr_t)mtl::MemManager::getMaxAllocData(sScnTexWorkMemHandle);
         sTexWorkAllocCursor = sTexWorkRegionBase;
         CDeviceVI::entryCb(this);
     }
@@ -63,10 +63,10 @@ ExtendedTexObj* CScnTexWorkMan::allocBuffer(u16 w, u16 h, u32 fmt) {
         return nullptr;
     }
     u32 size = GXGetTexBufferSize(w, h, fmt, GX_FALSE, 0);
-    u32 cursor = sTexWorkAllocCursor;
-    u32 excess = cursor & 0x1F;
-    u32 aligned = excess != 0 ? cursor + 0x20 - excess : cursor;
-    u32 newCursor = aligned + size;
+    uintptr_t cursor = sTexWorkAllocCursor;
+    uintptr_t excess = cursor & 0x1F;
+    uintptr_t aligned = excess != 0 ? cursor + 0x20 - excess : cursor;
+    uintptr_t newCursor = aligned + size;
     sTexWorkAllocCursor = newCursor;
     if (newCursor > sTexWorkRegionBase + sTexWorkMaxAllocSize) {
         sTexWorkAllocCursor = cursor;

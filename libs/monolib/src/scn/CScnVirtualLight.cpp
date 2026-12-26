@@ -9,16 +9,16 @@
 #include "monolib/scn/CVirtualLightSpot.hpp"
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/math/CAttrTransform.hpp"
-#include "libs/monolib/src/scn/CVirtualLightAmb.hpp"
-#include "libs/monolib/src/scn/LightDraw.hpp"
+#include "CVirtualLightAmb.hpp"
+#include "LightDraw.hpp"
 #include "monolib/util/MemManager.hpp"
-#include "libs/monolib/src/scn/CScnCameraMan.hpp"
+#include "CScnCameraMan.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
-#include "libs/monolib/src/scn/CScnLightMan.hpp"
-#include "libs/monolib/src/scn/CScnItemLight.hpp"
-#include "libs/monolib/src/scn/CScnFilterMan.hpp"
+#include "CScnLightMan.hpp"
+#include "CScnItemLight.hpp"
+#include "CScnFilterMan.hpp"
 #include "monolib/math/CVec3.hpp"
-#include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
+#include "CScnEnvLgtCtrlResList.hpp"
 #include "monolib/math/CVec4.hpp"
 #include <new>
 
@@ -418,22 +418,26 @@ void CScnVirtualLight::dispatchNode(CLightEnv* env, reslist<CVirtualLightObj*>::
     switch ((*it)->getType()) {
     case CVirtualLightObj::TYPE_AMBIENT: {
         CVirtualLightObj* light = *it;
-        env->blendSlotAmbient(&light->getColor());
+        ml::CCol4 color = light->getColor();
+        env->blendSlotAmbient(&color);
         break;
     }
     case CVirtualLightObj::TYPE_DIRECTIONAL: {
         CVirtualLightDir* light = static_cast<CVirtualLightDir*>(*it);
-        env->bindOrientedLight(&light->getColor(), light->getAngleX(), light->getAngleY());
+        ml::CCol4 color = light->getColor();
+        env->bindOrientedLight(&color, light->getAngleX(), light->getAngleY());
         break;
     }
     case CVirtualLightObj::TYPE_POINT: {
         CVirtualLightPoint* light = static_cast<CVirtualLightPoint*>(*it);
-        env->bindAttenuatedLight(&light->getColor(), light->getPos(), light->getDist());
+        ml::CCol4 color = light->getColor();
+        env->bindAttenuatedLight(&color, light->getPos(), light->getDist());
         break;
     }
     case CVirtualLightObj::TYPE_SPOT: {
         CVirtualLightSpot* light = static_cast<CVirtualLightSpot*>(*it);
-        env->bindSpotLight(&light->getColor(), light->getAngleX(), light->getAngleY(), light->getPos(),
+        ml::CCol4 color = light->getColor();
+        env->bindSpotLight(&color, light->getAngleX(), light->getAngleY(), light->getPos(),
                            light->getDist(), light->getCutoff());
         break;
     }

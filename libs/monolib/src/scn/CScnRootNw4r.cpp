@@ -3,16 +3,16 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnMem.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
-#include "libs/monolib/src/scn/CScnCameraMan.hpp"
+#include "CScnCameraMan.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/CScnBloomView.hpp"
-#include "libs/monolib/src/scn/CScnFogMan.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
-#include "libs/monolib/src/scn/CScnLightMan.hpp"
+#include "CScnFogMan.hpp"
+#include "CScnItemModelNw4r.hpp"
+#include "CScnLightMan.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include <stdlib.h>
-#include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
+#include "CScnEnvLgtCtrlResList.hpp"
 
 CScnRootNw4r::CScnRootNw4r(CScn* scn, const ScnInitParam* param) : CScnRoot(scn) {
     mScnRoot = nullptr;
@@ -46,7 +46,7 @@ CScnRootNw4r::CScnRootNw4r(CScn* scn, const ScnInitParam* param) : CScnRoot(scn)
     // Size the scene-root buffers from the owning region's size.
     smallPercent *= 0.01f;
     CScnMem* mem = mpScn->mMem;
-    s32 memSize = labs(mem->mAllocSize);
+    s32 memSize = labs((s32)mem->mAllocSize);
 
     s32 sizeS = ((s32)((f32)memSize * smallPercent) & 0x1F)
                     ? (s32)((f32)memSize * smallPercent) + 0x20 - ((s32)((f32)memSize * smallPercent) & 0x1F)
@@ -69,9 +69,11 @@ CScnRootNw4r::CScnRootNw4r(CScn* scn, const ScnInitParam* param) : CScnRoot(scn)
     }
     mGroup[0].mFuncs.allocFunc = (MEMAllocatorAllocFunc)RootNw4r_AllocBuf;
     mGroup[0].mFuncs.freeFunc = (MEMAllocatorFreeFunc)RootNw4r_FreeBuf;
+    // The owner goes in `heap`, which these allocators do not use otherwise: heapParam1 is too small
+    // for a 64-bit pointer.
     mAlloc[0].funcs = &mGroup[0].mFuncs;
-    mAlloc[0].heap = nullptr;
-    mAlloc[0].heapParam1 = (u32)this;
+    mAlloc[0].heap = (MEMiHeapHead*)this;
+    mAlloc[0].heapParam1 = 0;
     mAlloc[0].heapParam2 = mGroup[0].mHandle;
 
     if (smallPercent > 0.0f) {
@@ -82,8 +84,8 @@ CScnRootNw4r::CScnRootNw4r(CScn* scn, const ScnInitParam* param) : CScnRoot(scn)
     mGroup[1].mFuncs.allocFunc = (MEMAllocatorAllocFunc)RootNw4r_AllocBuf;
     mGroup[1].mFuncs.freeFunc = (MEMAllocatorFreeFunc)RootNw4r_FreeBuf;
     mAlloc[1].funcs = &mGroup[1].mFuncs;
-    mAlloc[1].heap = nullptr;
-    mAlloc[1].heapParam1 = (u32)this;
+    mAlloc[1].heap = (MEMiHeapHead*)this;
+    mAlloc[1].heapParam1 = 0;
     mAlloc[1].heapParam2 = mGroup[1].mHandle;
 
     if (smallPercent > 0.0f) {
@@ -94,8 +96,8 @@ CScnRootNw4r::CScnRootNw4r(CScn* scn, const ScnInitParam* param) : CScnRoot(scn)
     mGroup[2].mFuncs.allocFunc = (MEMAllocatorAllocFunc)RootNw4r_AllocBuf;
     mGroup[2].mFuncs.freeFunc = (MEMAllocatorFreeFunc)RootNw4r_FreeBuf;
     mAlloc[2].funcs = &mGroup[2].mFuncs;
-    mAlloc[2].heap = nullptr;
-    mAlloc[2].heapParam1 = (u32)this;
+    mAlloc[2].heap = (MEMiHeapHead*)this;
+    mAlloc[2].heapParam1 = 0;
     mAlloc[2].heapParam2 = mGroup[2].mHandle;
 
     if (smallPercent > 0.0f) {
@@ -106,23 +108,23 @@ CScnRootNw4r::CScnRootNw4r(CScn* scn, const ScnInitParam* param) : CScnRoot(scn)
     mGroup[3].mFuncs.allocFunc = (MEMAllocatorAllocFunc)RootNw4r_AllocBuf;
     mGroup[3].mFuncs.freeFunc = (MEMAllocatorFreeFunc)RootNw4r_FreeBuf;
     mAlloc[3].funcs = &mGroup[3].mFuncs;
-    mAlloc[3].heap = nullptr;
-    mAlloc[3].heapParam1 = (u32)this;
+    mAlloc[3].heap = (MEMiHeapHead*)this;
+    mAlloc[3].heapParam1 = 0;
     mAlloc[3].heapParam2 = mGroup[3].mHandle;
 
     // MEM1 and MEM2.
     mFuncs[0].allocFunc = (MEMAllocatorAllocFunc)RootNw4r_AllocBuf;
     mFuncs[0].freeFunc = (MEMAllocatorFreeFunc)RootNw4r_FreeBuf;
     mAlloc[4].funcs = &mFuncs[0];
-    mAlloc[4].heap = nullptr;
-    mAlloc[4].heapParam1 = (u32)this;
+    mAlloc[4].heap = (MEMiHeapHead*)this;
+    mAlloc[4].heapParam1 = 0;
     mAlloc[4].heapParam2 = mtl::MemManager::getHandleMEM1();
 
     mFuncs[1].allocFunc = (MEMAllocatorAllocFunc)RootNw4r_AllocBuf;
     mFuncs[1].freeFunc = (MEMAllocatorFreeFunc)RootNw4r_FreeBuf;
     mAlloc[5].funcs = &mFuncs[0];
-    mAlloc[5].heap = nullptr;
-    mAlloc[5].heapParam1 = (u32)this;
+    mAlloc[5].heap = (MEMiHeapHead*)this;
+    mAlloc[5].heapParam1 = 0;
     mAlloc[5].heapParam2 = mtl::MemManager::getHandleMEM2();
 
     mScnRoot = nw4r::g3d::ScnRoot::Construct(&mAlloc[1], nullptr, 10, maxScnObj, 0x20, 4);
@@ -399,7 +401,7 @@ MEMAllocator* CScnRootNw4r::getAllocMEM2() { return &mAlloc[5]; }
 
 // Falls back to MEM2 when the region is nearly full.
 void* RootNw4r_AllocBuf(MEMAllocator* alloc, u32 size) {
-    CScnRootNw4r* root = (CScnRootNw4r*)alloc->heapParam1;
+    CScnRootNw4r* root = (CScnRootNw4r*)alloc->heap;
     u32 handle = alloc->heapParam2;
     u8 tail = root->mAllocTail;
 

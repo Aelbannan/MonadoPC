@@ -32,7 +32,7 @@ public:
     u32 mFallbackHandles[4]; //0x18
     IWorkEvent* mEvent;     //0x28 (event receiver)
     u32 unk2C;              //0x2C
-    s32* mOutData;          //0x30
+    u8** mOutData;          //0x30 (receives mDest; never set)
     s32* mOutLength;        //0x34
     u32 mReadOffset;        //0x38
     u32 mLength;            //0x3C

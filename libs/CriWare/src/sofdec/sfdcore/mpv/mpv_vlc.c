@@ -2,7 +2,7 @@
 // (mpv_vlc.c).
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 // Names from the JP map.  mpvvlt_* are the tables, the others point to the ones
 // in use, which are these or copies in the work area (MPVVLC_Init).

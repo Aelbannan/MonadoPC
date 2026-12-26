@@ -4,7 +4,7 @@
 
 #include "monolib/scn/CScn.hpp"
 #include <types.h>
-#include "libs/monolib/src/scn/CScnItemLight.hpp"
+#include "CScnItemLight.hpp"
 #include <monolib/util/FixStr.hpp>
 #include "monolib/util/MemManager.hpp"
 #include "monolib/scn/CScnItemPool.hpp"

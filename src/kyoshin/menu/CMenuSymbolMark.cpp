@@ -1,4 +1,8 @@
+#ifdef __MWERKS__
 #include "nw4r_g3d.mch"
+#else
+#include "nw4r_g3d.pch++" // the source of the precompiled header
+#endif
 
 // CMenuSymbolMark: the quest / landmark marks drawn over the field, and CArrow3D, the arrow model that
 // points at the place the story leads to.

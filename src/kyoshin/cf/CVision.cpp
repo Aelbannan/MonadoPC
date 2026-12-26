@@ -1162,10 +1162,7 @@ cf::CVisionSub* cf::CVision::getActiveSub() {
 
 // Creates the effect of a slot (0 to 3), unless it has one.
 void CVision::createEffect(int index) {
-    // The address is computed by hand; &mEffects[index] changes the code.
-    u32 addr = (u32)index * 4;
-    CfObjectEff** slot =
-        (CfObjectEff**)(addr + (u32)this->mEffects);
+    CfObjectEff** slot = &this->mEffects[index];
     if (*slot != nullptr) {
         return;
     }

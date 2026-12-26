@@ -78,7 +78,7 @@ void* CREvtMem::alloc(u32 size, u32 alignment, int useMEM1) {
         return nullptr;
     }
 
-    u32 rem = reinterpret_cast<u32>(sInstance->mArenaPos) % alignment;
+    u32 rem = reinterpret_cast<uintptr_t>(sInstance->mArenaPos) % alignment;
     u32 pad = 0;
     if (rem != 0) pad = alignment - rem;
     void* block = sInstance->mArenaPos + pad;

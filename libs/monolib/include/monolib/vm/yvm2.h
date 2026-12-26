@@ -61,7 +61,7 @@ void* vmFunctionPoolGet(SBHeader* data, u32 no);
 u16* vmSysAtrPoolGet(SBHeader* data, u32 no);
 u16* vmUsrAtrPoolGet(SBHeader* data, u32 no);
 
-u32 vmSysAtrSearch(SBHeader* data, u32 no);
+const char* vmSysAtrSearch(SBHeader* data, u32 no);
 u32 vmPluginSearch(const char* pPluginName, const char* pFuncName);
 u32 vmOCSearch(const char* pName);
 u32 vmPropertySearch(OCData* pOC, const char* pName);

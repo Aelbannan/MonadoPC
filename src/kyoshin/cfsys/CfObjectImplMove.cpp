@@ -29,6 +29,7 @@
 #include "kyoshin/cf/object/CfObjectModelInline.hpp"
 #include "kyoshin/cf/CfCamEventManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 // name-guess: the neck joint of the character models.
 const char* sMoveNeckJoint = "JUneck";
@@ -1538,7 +1539,7 @@ void cf::CfObjectImplMove::playBodyImpact(const ActParamRequestRec* rec) {
         mMoveObject->getAmbientColor(color);
         eff->setColor(&color);
         if ((mMoveObject->mKindFlags & cf::CfObject::KIND_ENE) != 0) {
-            eff->setScale(&ml::CVec3(0.6f * radius, 0.6f * radius, 0.6f * radius));
+            eff->setScale(tempPtr(ml::CVec3(0.6f * radius, 0.6f * radius, 0.6f * radius)));
         }
         int sndId = 0x19a;
         if (radius > 12.0f) {
@@ -1583,7 +1584,7 @@ void cf::CfObjectImplMove::playBodyImpact(const ActParamRequestRec* rec) {
         mMoveObject->getAmbientColor(color);
         eff->setColor(&color);
         if ((mMoveObject->mKindFlags & cf::CfObject::KIND_ENE) != 0) {
-            eff->setScale(&ml::CVec3(0.6f * radius, 0.6f * radius, 0.6f * radius));
+            eff->setScale(tempPtr(ml::CVec3(0.6f * radius, 0.6f * radius, 0.6f * radius)));
         }
     }
 

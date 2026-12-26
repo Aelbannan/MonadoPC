@@ -2,8 +2,8 @@
 // decoder per stream format (file without functions; only mwsfdcre.c reads it)
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
+#include "mwsfd_types.h"
+#include "../sfdcore/sfd/sfd_api.h"
 
 const SfdTrIf* const sSfdTrTblMode1[9] = {
     &SFD_tr_in_mem,

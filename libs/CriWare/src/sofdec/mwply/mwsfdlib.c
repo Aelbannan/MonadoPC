@@ -4,10 +4,10 @@
 #include <types.h>
 #include <stdio.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
-#include "libs/CriWare/src/adx/lsc/lsc.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
+#include "../../adx/adxt/adx_tlk.h"
+#include "../../adx/lsc/lsc.h"
+#include "../sfdcore/sfd/sfd_api.h"
+#include "mwsfd_types.h"
 
 const struct {
     char build[0x30];

@@ -2,17 +2,19 @@
 #include "monolib/util.hpp"
 
 CWorkThread* CWorkThread::getWorkThread(const char* name){
-    // May be called on a missing child.
+#ifdef __MWERKS__
+    // May be called on a missing child. Standard compilers drop this test, so the callers make it too.
     if(this == nullptr){
         return nullptr;
     }
+#endif
 
     if(mName == name){
         return this;
     }
 
     for(reslist<CWorkThread*>::iterator it = mChildren.begin(); it != mChildren.end(); ++it){
-        CWorkThread* result = (*it)->getWorkThread(name);
+        CWorkThread* result = *it != nullptr ? (*it)->getWorkThread(name) : nullptr;
 
         if(result != nullptr && result->mState != THREAD_STATE_SHUTDOWN){
             return result;

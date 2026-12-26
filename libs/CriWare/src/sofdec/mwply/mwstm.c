@@ -2,8 +2,8 @@
 // libs/CriWare/src/sofdec/mwply/mwstm.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_stmc.h"
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
+#include "../../adx/adxt/adx_stmc.h"
+#include "mwsfd_types.h"
 
 s32 MWSTM_SetTrSct(void) { return 0; }
 

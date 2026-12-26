@@ -2,7 +2,7 @@
 // libs/CriWare/src/sofdec/sfdcore/sfd/sfd_seeki.c
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 void SFSEEKI_InitHn(SfdSeeki* seeki) {
     seeki->skipCount = 0;

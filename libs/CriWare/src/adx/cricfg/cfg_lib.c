@@ -1,6 +1,6 @@
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/cricfg/cfg_lib.h"
+#include "cfg_lib.h"
 
 // name-guess: CriCfgInfo is the 16-byte key/value record CRICFG_Read walks.
 typedef struct {

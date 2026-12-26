@@ -3,7 +3,7 @@
 #include <types.h>
 #include <stdio.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 /* Default values of the conditions */
 const s32 SFPLY_cond_dfl[101] = {1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, -3, 1, -4, 1, 0, 4, 4096, 0, 1, 60, 1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 1, 0, -30000, -14000, 8000, 59940, 4000, 4000, 41, 0, 0, 0, 0, 5, 0, 5, -1, 0, 0, 0, 2147483647, 0, 0, 1, 10, 16683, 200000, 0, 0, 1, 66732, 133464, 512000, 1, 1, 0, 0, -1, -1, -1, 1, 1, 1, -1, -1, 0, 0, 0, 4, 0, 1515870810, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -582,7 +582,7 @@ SfdHandle* SFD_Create(SfdCreateCfg* cfg, u8* mpvWork) {
     SfdHandle* hn;
 
     if (gpSfdCoreTraceCb != NULL) {
-        sprintf(msg, "%p, %ld, %ld, %ld, %ld, %ld, %ld, %ld, %ld, %ld, %ld, %ld, %ld, %d, %p, %ld",
+        sprintf(msg, "%p, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %p, %d",
                 cfg->stmBuf, cfg->bufSiz[0], cfg->bufSiz[1], cfg->bufSiz[2], cfg->bufSiz[3],
                 cfg->bufSiz[4], cfg->bufSiz[5], cfg->bufSiz[6], cfg->bufSiz[7], cfg->packSiz,
                 cfg->numFrm, cfg->width, cfg->height, cfg->bufFmt, cfg->work, cfg->workSize);
@@ -616,13 +616,13 @@ SfdHandle* sfply_InitHn(SfdCreateCfg* config, u8* mpvWork) {
         f32 fps;
         s32 i;
 
-        hn = (SfdHandle*)(((u32)work + 0x1F) & ~0x1F);
+        hn = (SfdHandle*)ROUND_UP_PTR(work, 32);
 
         /* the handle keeps a copy of the config block; its stream buffer
            is 32-byte aligned first */
         hn->substatus = 0;
         hn->errorState = 0;
-        config->stmBuf = (u8*)((((u32)config->stmBuf) + 0x1F) & ~0x1F);
+        config->stmBuf = (u8*)ROUND_UP_PTR(config->stmBuf, 32);
         hn->cfg = *config;
 
         hn->execFlg = 1;
@@ -671,7 +671,8 @@ SfdHandle* sfply_InitHn(SfdCreateCfg* config, u8* mpvWork) {
         SFLIB_InitErrInf(&hn->err);
         MEM_Copy(hn->cond, SFLIB_libwork.cond, sizeof(hn->cond));
         MEM_Copy(hn->condBak, SFLIB_libwork.cond, sizeof(hn->condBak));
-        memset(&hn->hdrCb, 0, 0x5C);
+        /* the callbacks up to the time controller: 0x5C on Wii */
+        memset(&hn->hdrCb, 0, offsetof(SfdHandle, tim) - offsetof(SfdHandle, hdrCb));
         hn->mbCbNum = 0x7FFFFFFF;
         SFTIM_InitHn(hn, &hn->tim);
 

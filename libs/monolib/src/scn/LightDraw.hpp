@@ -4,7 +4,7 @@
 #include "monolib/math/CCol4.hpp"
 #include "monolib/math/CRect16.hpp"
 #include "monolib/scn/CVirtualLightObj.hpp"
-#include "libs/monolib/src/scn/CLightEnv.hpp"
+#include "CLightEnv.hpp"
 #include <revolution/GX.h>
 
 // name-guess: what a TEV stage puts out. Two names stand for their product.
@@ -32,3 +32,7 @@ void setupLightTevColor(GXTevStageID stage, int mode, GXTevRegID reg);
 void setupLightTevAlpha(GXTevStageID stage, int mode, GXTevRegID reg);
 void drawFlatQuad(const ml::CRect16* rect, const ml::CCol4* color);
 void drawTexturedQuad(const ml::CRect16* rect, const ml::CCol4* color, const ml::CCol4* st);
+// For temporaries, whose address standard C++ does not give.
+inline void drawTexturedQuad(const ml::CRect16* rect, const ml::CCol4& color, const ml::CCol4& st) {
+    drawTexturedQuad(rect, &color, &st);
+}

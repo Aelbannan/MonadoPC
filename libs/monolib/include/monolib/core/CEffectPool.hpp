@@ -27,8 +27,8 @@ struct CEffectPool {
 
     // Places `num` objects at the arena cursor `mem` (rounded up to 32 bytes); returns the
     // cursor past them.
-    u32 init(u32 mem, s32 num) {
-        u32 aligned = (mem + 0x1f) & ~0x1f;
+    uintptr_t init(uintptr_t mem, s32 num) {
+        uintptr_t aligned = (mem + 0x1f) & ~(uintptr_t)0x1f;
         mBase = (T*)aligned;
         mCount = num;
         mActiveCount = 0;
@@ -101,20 +101,20 @@ void EffDrawList_Reset();
 void EffDrawList_Add(CSchedule* sched, s32 priority, CEffectObj* obj, f32 distance);
 
 // Effect resources.
-u32 SchedRes_AllocEntries(u32 mem, u32 count);
+uintptr_t SchedRes_AllocEntries(uintptr_t mem, u32 count);
 s32 SchedRes_FindOrClaim(SchedResData* key);
 s32 SchedRes_ReleaseEntries(SchedResData* key);
 // Finds schedule `index` of the resource `key`.
 s32 SchedRes_FindEntryValue(CResEntry** outEntry, ScheduleEntry** outValue, SchedResData* key, u32 index);
 
 // Schedule items.
-u32 SchedItem_AllocPool(u32 mem, s32 count);
+uintptr_t SchedItem_AllocPool(uintptr_t mem, s32 count);
 s16 SchedItem_ClaimFree(ScheduleEntry* entries, const ScheduleEntry* data, CSchedule* owner);
 void SchedItem_ReleaseHandle(s16 handle);
 CScheduleItem* SchedItem_FetchByHandle(s16 handle);
 
 // Effect objects.
-u32 SchedFx_AllocPool(u32 mem, s32 count);
+uintptr_t SchedFx_AllocPool(uintptr_t mem, s32 count);
 s32 SchedFx_ClaimConstruct(ScheduleEntry* entries, CItemEntry* entry, CSchedule* sched, s32 slot, u8 index);
 void SchedFx_ReleaseHandle(s16 handle);
 CEffectObj* SchedFx_FetchByHandle(s16 handle);
@@ -128,7 +128,7 @@ struct RenderNode {
 };
 
 // Effect nodes.
-u32 SchedNode_AllocPool(u32 mem, s32 count);
+uintptr_t SchedNode_AllocPool(uintptr_t mem, s32 count);
 s32 SchedNode_ClaimActivate(const EffectNodeInit* src);
 void SchedNode_ReleaseHandle(s16 handle);
 EffectNode* SchedNode_FetchByIndex(s32 index);

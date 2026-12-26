@@ -2,8 +2,8 @@
 // (mpv_cdec.c).
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
-#include "libs/CriWare/src/sofdec/sfdcore/dct/dct.h"
+#include "mpv_int.h"
+#include "../dct/dct.h"
 
 s32 mpvcdec_IntraBlocksInt1(MpvHn* self);
 s32 mpvcdec_NintraBlocksInt1(MpvHn* self);

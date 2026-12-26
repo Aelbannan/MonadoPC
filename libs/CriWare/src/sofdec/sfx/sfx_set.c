@@ -1,7 +1,7 @@
 // sfx_set.c - settings of an SFX conversion handle
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfx/sfx_types.h"
+#include "sfx_types.h"
 
 void SFX_SetCompoMode(SFXHandle* self, s32 compoMode) {
     self->compoMode = compoMode;

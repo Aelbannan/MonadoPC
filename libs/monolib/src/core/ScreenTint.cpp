@@ -12,7 +12,7 @@
 #include "monolib/math/CVec3.hpp"
 #include "monolib/core/TexMtxSrc.hpp"
 #include "monolib/core/CLytBind.hpp"
-#include "libs/monolib/src/scn/IEffectAct.hpp"
+#include "../scn/IEffectAct.hpp"
 #include "monolib/math/CCol4.hpp"
 #include "monolib/math/CMat34.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"

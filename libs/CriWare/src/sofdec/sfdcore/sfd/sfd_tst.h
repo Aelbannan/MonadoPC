@@ -2,7 +2,7 @@
 
 #include <types.h>
 
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_types.h"
+#include "sfd_types.h"
 
 /* Time adjustment between the audio clock and the host clock (sfd_tst.c) */
 void SFTST_Create(SfdTst* tst);

@@ -7,6 +7,7 @@
  * is too short, too old or not an ADX header. */
 void ADX_GetCoefficient(int highpass_frequency, int sample_rate, s16* coef1_ptr, s16* coef2_ptr);
 int ADX_ScanInfoCode(const u16* codes, int size, u16* out);
+s32 ADX_ScanInfoCodeWav(const u8* codes, s32 size, u16* out); /* adx_bwav.c */
 int ADX_DecodeInfo(u8* info, int size, s16* ofst, s8* encoding, s8* bitPerSmpl,
                    s8* blkByte, s8* numChan, s32* sfreq, s32* totalSmpl, s32* blkSmpl);
 int ADX_DecodeInfoExADPCM2(u8* info, int size, s16* cutoff);

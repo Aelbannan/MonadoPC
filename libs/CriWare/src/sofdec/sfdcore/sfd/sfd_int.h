@@ -2,11 +2,11 @@
 #define CRIWARE_SFD_INT_H
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_buf.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_err.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_pts.h"
-#include "libs/CriWare/src/sofdec/sfdcore/uty/uty.h"
+#include "sfd_api.h"
+#include "sfd_buf.h"
+#include "sfd_err.h"
+#include "sfd_pts.h"
+#include "../uty/uty.h"
 
 /* Fills in the information about a frame that is handed out */
 typedef void (*SfdSetFrmInfFn)(SfdHandle* self, SfdFrame* frm, SfdFrmInfo* info); /* name-guess */

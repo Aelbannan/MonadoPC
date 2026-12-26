@@ -4,7 +4,7 @@
 #include "monolib/math/CVec3.hpp"
 #include "monolib/math/CCol4.hpp"
 #include <types.h>
-#include "libs/monolib/src/scn/IEffectAct.hpp"
+#include "../../../src/scn/IEffectAct.hpp"
 #include "monolib/effect/EffResType.hpp"
 
 class CScn;

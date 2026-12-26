@@ -2,7 +2,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/wiirna/rna_err.h"
+#include "rna_err.h"
 
 RnaErrFunc rnaerr_func;
 void* rnaerr_obj;

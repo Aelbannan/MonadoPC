@@ -2,7 +2,7 @@
 // macroblocks (mpv_emp.c).
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 const s16 mpvemp_mbai[0x24] = {0, 257, 771, 515, 772, 516, 773, 517, 1799, 1543, 2824, 2568, 2312, 2056, 1800, 1544, 5898, 5642, 5386, 5130, 4874, 4618, 8971, 8715, 8459, 8203, 7947, 7691, 7435, 7179, 6923, 6667, 6411, 6155, 3851, 2059};
 
@@ -17,10 +17,10 @@ const s16 mpvemp_mbai[0x24] = {0, 257, 771, 515, 772, 516, 773, 517, 1799, 1543,
  * the prefetched following word, `bitpos` counts consumed bits in `cur`).
  */
 s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
-    u32 d = (u32)data;
+    uintptr_t d = (uintptr_t)data;
     int bitpos;
-    const u32 *p = (const u32 *)(d & ~3u);
-    bitpos = (int)(d - (u32)p) << 3;
+    const u32 *p = (const u32 *)(d & ~(uintptr_t)3);
+    bitpos = (int)(d - (uintptr_t)p) << 3;
     u32 second = p[1];
     u32 cur;
     u32 mbType;
@@ -162,10 +162,10 @@ s32 MPV_IsEmptyBpic(const u8* data, s32 size, s32 numMb) {
  * until the picture/sequence boundary expected of an empty region.
  */
 s32 MPV_IsEmptyPpic(const u8* data, s32 size, s32 numMb) {
-    u32 d = (u32)data;
+    uintptr_t d = (uintptr_t)data;
     int bitpos;
-    const u32 *p = (const u32 *)(d & ~3u);
-    bitpos = (int)(d - (u32)p) << 3;
+    const u32 *p = (const u32 *)(d & ~(uintptr_t)3);
+    bitpos = (int)(d - (uintptr_t)p) << 3;
     u32 second = p[1];
     u32 cur;
     u32 mbType;

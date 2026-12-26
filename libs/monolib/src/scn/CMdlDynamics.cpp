@@ -9,7 +9,7 @@
 #include <new>
 #include <nw4r/g3d/res/g3d_resuser.h>
 
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "CScnItemModelNw4r.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/CFlag.hpp"

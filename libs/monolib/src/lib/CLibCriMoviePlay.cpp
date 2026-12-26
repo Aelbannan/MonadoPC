@@ -579,8 +579,8 @@ void CLibCriMoviePlay::viBeforeDrawDone() {
                             } else {
                                 // CbCr plane follows the Y plane, aligned up to 32.
                                 if (entry->mTexBufY != nullptr) {
-                                    u32 addr = (u32)entry->mTexBufY + entry->mTexBufYSize;
-                                    u32 rem = addr & 0x1F;
+                                    uintptr_t addr = (uintptr_t)entry->mTexBufY + entry->mTexBufYSize;
+                                    uintptr_t rem = addr & 0x1F;
                                     if (rem != 0) {
                                         addr = addr + 0x20 - rem;
                                     }

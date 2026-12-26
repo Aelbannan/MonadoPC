@@ -1,7 +1,7 @@
 // sfh_main.c - Sofdec header analysis
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfh/sfh_types.h"
+#include "sfh_types.h"
 
 u32 SFH_InitCount; // name-guess
 

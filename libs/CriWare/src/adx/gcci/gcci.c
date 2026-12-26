@@ -9,7 +9,7 @@
 
 #include <revolution/DVD.h>
 #include <revolution/OS.h>
-#include "libs/CriWare/src/adx/gcci/gcci.h"
+#include "gcci.h"
 
 #define GCI_MAX_HNDL 40
 #define GCI_SCT_LEN 0x800
@@ -61,7 +61,7 @@ static GCCI_WORK gcg_ci_obj;
     do {                                                                     \
         const char *msg = (text);                                  \
         if (gcg_ci_err_func != NULL)                                              \
-            gcg_ci_err_func(gcg_ci_err_obj, msg, (s32)(u32)(hndl));                   \
+            gcg_ci_err_func(gcg_ci_err_obj, msg, (intptr_t)(hndl));                   \
     } while (0)
 
 #define GCCI_TICKS_TO_MS(ticks)                                              \

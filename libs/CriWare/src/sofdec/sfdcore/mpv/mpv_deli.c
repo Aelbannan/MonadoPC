@@ -2,7 +2,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 // name-guess: the MPV_*Delim functions index this by an MPEG start-code byte.
 const u8 sMpvDelimTypeTable[0x100] = {

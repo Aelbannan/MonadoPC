@@ -105,7 +105,7 @@ CSchedule* ScheduleList::add(ScheduleEntry* entries, u8* data, CResEntry* resour
                              u32 autoDelete, u32 mainList, CScn* scene) {
     CSchedule* p;
 
-    if (mtl::MemManager::getMaxAllocSize(slAllocHandle()) >= 0xf0) {
+    if (mtl::MemManager::getMaxAllocSize(slAllocHandle()) >= sizeof(CSchedule)) {
         p = new (slAllocHandle()) CSchedule;
     } else {
         p = nullptr;

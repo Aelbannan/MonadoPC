@@ -1,5 +1,9 @@
 
+#ifdef __MWERKS__
 #include "monolib.mch"
+#else
+#include "monolib.pch++" // the source of the precompiled header
+#endif
 #include "kyoshin/cf/CfBdat.hpp"
 #include <nw4r/lyt/lyt_drawInfo.h>
 #include "kyoshin/makecrystal/CMakeCrystalWin.hpp"

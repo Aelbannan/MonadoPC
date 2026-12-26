@@ -12,7 +12,7 @@
 #include <nw4r/g3d/res/g3d_resmdl.h>
 #include <nw4r/g3d/res/g3d_resnode.h>
 #include <nw4r/db/db_assert.h>
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "../scn/CScnItemModelNw4r.hpp"
 
 // A shape whose bone the model lacks follows the model itself.
 void ColiBindNode(CColiHead* head, const char* name, CScnItemModelNw4r* model, const u8* data) {

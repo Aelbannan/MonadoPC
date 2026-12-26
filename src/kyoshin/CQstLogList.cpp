@@ -13,6 +13,7 @@
 
 #include <stdio.h>
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 // Rows of the sort menu.
 CQstLogListEntry sQuestLogEntries[0x20];
@@ -642,7 +643,7 @@ void CQstLogList::ClearRows() {
 // Puts the cursor on the row of the sort menu or of the list.
 void CQstLogList::MoveCursor() {
     if (mSortMenuOpen) {
-        mCur18.setRootPaneTranslate(&mSortMenu.GetCursorPos());
+        mCur18.setRootPaneTranslate(tempPtr(mSortMenu.GetCursorPos()));
     } else {
         char buf[0x20];
         sprintf(buf, "pic_icon%02d_00", mCursorRow + 1);

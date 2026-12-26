@@ -13,7 +13,7 @@
 #include "monolib/effect/CERand.hpp"
 
 #include "monolib/effect/EffectNode.hpp"
-#include "libs/monolib/src/effect/CETrailLight.hpp"
+#include "CETrailLight.hpp"
 #include "monolib/core/TexMtxSrc.hpp"
 #include <revolution/MTX.h>
 #include "monolib/device/CDeviceVI.hpp"

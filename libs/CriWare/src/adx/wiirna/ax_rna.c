@@ -3,10 +3,15 @@
 #include <revolution/AX.h>
 #include <revolution/MIX.h>
 #include <revolution/OS.h>
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
-#include "libs/CriWare/src/adx/wiirna/ax_rna.h"
-#include "libs/CriWare/src/adx/wiirna/rna_crs.h"
-#include "libs/CriWare/src/adx/wiirna/rna_err.h"
+#include "../std/cri_crw_std.h"
+#include "ax_rna.h"
+#include "rna_crs.h"
+#include "rna_err.h"
+
+/* Defined in RVL_SDK AXVPB.c, but missing from its header */
+void AXSetVoiceSrcType(AXVPB* p, u32 type);
+void AXSetVoiceSrc(AXVPB* p, AXPBSRC* src);
+void AXSetVoiceRmtOn(AXVPB* vpb, u16 on);
 
 const char axrna_verstr[] = "\nAXRNA Ver.1.15 Build:Oct 28 2009 21:11:24\n";
 
@@ -336,7 +341,7 @@ void AXRNA_Destroy(AXRNA_OBJ* self) {
         }
         GCRNA_UnlockCs();
     }
-    memset(self, 0, 0xE4);
+    memset(self, 0, sizeof(*self));
 }
 
 void AXRNA_SetTransSw(AXRNA_OBJ* self, s32 sw) {
@@ -413,7 +418,9 @@ void AXRNA_SetPlaySw(AXRNA_OBJ* self, s32 sw) {
                 AXPBADDR addr;
                 u32 loop, end, cur;
                 u32 bufSmpl = self->bufSmpl;
-                u32 base = (u32)OSCachedToPhysical(self->buf[i]);
+                /* a voice only has 32 address bits; axrna_update_play() compares
+                 * with the same bits, so wider host addresses do not matter there */
+                uintptr_t base = (uintptr_t)OSCachedToPhysical(self->buf[i]);
 
                 addr.loopFlag = 1;
                 addr.format = AX_SAMPLE_FORMAT_PCM_S16;
@@ -476,7 +483,7 @@ void axrna_update_play(AXRNA_OBJ* self) {
         return;
     /* retail: (mem + 0x80000000) >> 1 -- addis/srwi pair */
     curPos = *(u32*)&voice->pb.addr.currentAddressHi
-         - ((u32)OSCachedToPhysical(self->buf[self->chanNum - 1]) >> 1);
+         - (u32)((uintptr_t)OSCachedToPhysical(self->buf[self->chanNum - 1]) >> 1);
     self->feedPos = curPos;
     if (curPos < 0 || curPos > (s32)self->bufSmpl) {
         for (;;) {

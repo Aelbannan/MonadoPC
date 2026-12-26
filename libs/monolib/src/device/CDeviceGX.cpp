@@ -105,8 +105,8 @@ void CDeviceGX::viAfterDrawDone(){
     GXGetCPUFifo(&fifoTemp);
     GXGetFifoPtrs(&fifoTemp, (void**)&readPtr, (void**)&writePtr);
     
-    u32 start = mFifoWritePtr;
-    u32 end = (u32)writePtr;
+    uintptr_t start = mFifoWritePtr;
+    uintptr_t end = (uintptr_t)writePtr;
     u32 used;
 
     if(end >= start){
@@ -135,8 +135,8 @@ void CDeviceGX::drawFrame(){
 
         GXGetCPUFifo(&fifoTemp);
         GXGetFifoPtrs(&fifoTemp, (void**)&readPtr, (void**)&writePtr);
-        spInstance->mFifoWritePtr = (u32)writePtr;
-        spInstance->mFifoReadPtr = (u32)readPtr;
+        spInstance->mFifoWritePtr = (uintptr_t)writePtr;
+        spInstance->mFifoReadPtr = (uintptr_t)readPtr;
         GXEnableBreakPt(writePtr);
 
         GXSetDrawSync(token1);

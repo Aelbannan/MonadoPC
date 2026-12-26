@@ -18,13 +18,13 @@
 #include <nw4r/math/math_triangular.h>
 #include <revolution/MTX.h>
 #include "monolib/math/CCol3.hpp"
-#include "libs/monolib/src/scn/CScnEnvLgtCtrl.hpp"
-#include "libs/monolib/src/scn/CLightEnv.hpp"
+#include "CScnEnvLgtCtrl.hpp"
+#include "CLightEnv.hpp"
 #include <new>
 #include "monolib/scn/ScnColi.hpp"
-#include "libs/monolib/src/scn/CScnCameraMan.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
-#include "libs/monolib/src/scn/CScnFogMan.hpp"
+#include "CScnCameraMan.hpp"
+#include "CScnItemModelNw4r.hpp"
+#include "CScnFogMan.hpp"
 #include "monolib/scn/CScnBloom.hpp"
 #include "monolib/scn/CScnBloomView.hpp"
 #include "monolib/math/CVec4.hpp"
@@ -504,14 +504,17 @@ void CScnEnvLgtCtrl::gatherSlotLights(CLight* lights, int indoor) {
             f32 inner = 0.9f * radius;
             if (inner * inner < d2) {
                 f32 t = (radius - ml::math::sqrt(d2)) / (radius - inner);
-                lightPtr->setColor(&ml::CCol4(slot->mColor * t, 1.0f));
+                ml::CCol4 color(slot->mColor * t, 1.0f);
+                lightPtr->setColor(&color);
             } else {
-                lightPtr->setColor(&ml::CCol4(slot->mColor, 1.0f));
+                ml::CCol4 color(slot->mColor, 1.0f);
+                lightPtr->setColor(&color);
             }
         } else {
             lightPtr->setType(CLight::TYPE_DIRECTIONAL);
             lightPtr->setDir(&slot->mVec);
-            lightPtr->setColor(&ml::CCol4(slot->mColor, 1.0f));
+            ml::CCol4 color(slot->mColor, 1.0f);
+            lightPtr->setColor(&color);
         }
         mLightPriority[mLightNum] = 0.0f;
         lightPtr->setEnable(1);

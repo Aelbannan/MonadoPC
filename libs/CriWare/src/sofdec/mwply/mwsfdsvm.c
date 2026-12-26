@@ -5,8 +5,8 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
-#include "libs/CriWare/src/adx/svm/svm.h"
+#include "mwsfd_types.h"
+#include "../../adx/svm/svm.h"
 
 /* svm.c */
 

@@ -3,7 +3,7 @@
 #include <types.h>
 #include <stdio.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 extern s32 sfadxt_stat;
 
@@ -66,7 +66,7 @@ void SFTST_Create(SfdTst* tst) {
     }
 }
 
-static const char sftst_debout_fmt[] = "%p, %ld, %ld, 0x%08lX%08lX, %ld, %ld, %ld, %ld,   %ld, %ld,   %ld, %ld, %ld, %ld,   %ld, %ld,   %ld, %ld, %ld, %ld, %ld,   %ld, %ld,   %ld \n";
+static const char sftst_debout_fmt[] = "%p, %d, %d, 0x%08X%08X, %d, %d, %d, %d,   %d, %d,   %d, %d, %d, %d,   %d, %d,   %d, %d, %d, %d, %d,   %d, %d,   %d \n";
 
 void SFTST_SetTstFlg(SfdTst* tst, u32 flg) { tst->tstFlg = flg; }
 

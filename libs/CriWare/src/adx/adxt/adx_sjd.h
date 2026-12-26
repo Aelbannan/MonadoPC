@@ -2,7 +2,7 @@
 #define CRIWARE_ADX_SJD_H
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_bsc.h"
+#include "adx_bsc.h"
 
 typedef void (*ADXSJD_TRAPFUNC)(void* obj);
 typedef void (*ADXSJD_FLTFUNC)(void* obj, s32 fmt, s32 nch, s32 sfreq, s32 nsmpl);

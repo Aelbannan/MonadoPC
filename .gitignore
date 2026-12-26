@@ -39,6 +39,7 @@ compile_commands.json
 
 # Miscellaneous
 /*.txt
+!CMakeLists.txt
 *.exe
 .DS_Store
 web_batches/

@@ -2,7 +2,7 @@
 // libs/CriWare/src/sofdec/sfdcore/sfd/sfd_mps.c
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 s32 SFMPS_Init(void);
 s32 SFMPS_Finish(void);
@@ -31,7 +31,7 @@ s32 SFMPS_Destroy(SfdHandle* self);
 s32 SFMPS_Seek(SfdHandle* self);
 
 #define SFMPS_MAX_HN 8
-s32 sfmps_libwork[MPS_WORK_SIZE(SFMPS_MAX_HN) / 4] = {0};
+__attribute__((aligned(8))) s32 sfmps_libwork[MPS_WORK_SIZE(SFMPS_MAX_HN) / 4] = {0};
 u32 copy_sj_error = 0;
 
 typedef s32 (*SfmpsCopyPketFn)(); /* name-guess */

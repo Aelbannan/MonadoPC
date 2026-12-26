@@ -492,7 +492,8 @@ const ml::CVec3& CGimmickGlobal::findPosByRow(s32 id) const {
                 return mGimmicks[i]->mPos;
         }
     }
-    return ml::CVec3(0.0f, 0.0f, 0.0f);
+    static const ml::CVec3 zero(0.0f, 0.0f, 0.0f);
+    return zero;
 }
 
 // Whether the position is in the area of an active lock gimmick.

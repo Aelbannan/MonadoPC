@@ -29,6 +29,7 @@
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 #include <nw4r/ut/ut_PackedFont.h>
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 // The slots of the equipment: SLOT_HEAD to SLOT_WEAPON.
 typedef cf::CtrlObjectParamEquipStats EquipSlots;
@@ -2605,7 +2606,7 @@ void CEquipItemBox::refreshDetails() {
 // Puts the cursor on the selected answer, tab or cell.
 void CEquipItemBox::refreshCursor() {
     if (mQuestionWin.isOpened()) {
-        mSelectCur.setRootPaneTranslate(&CSysWin::getPaneScreenPos(&mQuestionWin, mQuestionChoice));
+        mSelectCur.setRootPaneTranslate(tempPtr(CSysWin::getPaneScreenPos(&mQuestionWin, mQuestionChoice)));
     } else {
         if (mCursorRow == -1) {
             char tabName[0x28];

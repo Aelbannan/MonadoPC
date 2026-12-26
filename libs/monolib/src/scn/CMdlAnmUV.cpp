@@ -14,8 +14,8 @@ const char* sIrisMatName = "mtIris";
 #include <nw4r/db/db_assert.h>
 #include <string.h>
 #include <monolib/util/FixStr.hpp>
-#include "libs/monolib/src/scn/CMdlAnmUV.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "CMdlAnmUV.hpp"
+#include "CScnItemModelNw4r.hpp"
 #include "monolib/math/FloatUtils.hpp"
 
 CMdlAnmUV::CMdlAnmUV() {

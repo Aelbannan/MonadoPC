@@ -5,8 +5,8 @@
 #include <string.h>
 #include <nw4r/db/db_assert.h>
 #include <nw4r/g3d/res/g3d_resmdl.h>
-#include "libs/monolib/src/scn/CScnEffectActNw4r.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "CScnEffectActNw4r.hpp"
+#include "CScnItemModelNw4r.hpp"
 
 const char* sEffectPointPrefix = "ep";
 

@@ -1,6 +1,7 @@
 // adx_crs.c - critical section of the ADXT library
 
 #include <types.h>
+#include "../svm/svm.h"
 
 s32 adxcrs_lvl = 0; /* name from the JP map */
 volatile s32 adxcrs_init_count = 0;

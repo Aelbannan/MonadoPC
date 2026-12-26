@@ -5,8 +5,8 @@
 #include "monolib/util/MemManager.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScnItemCameraNw4r.hpp"
-#include "libs/monolib/src/scn/CScnItemModel.hpp"
-#include "libs/monolib/src/scn/CScnItemAnim.hpp"
+#include "CScnItemModel.hpp"
+#include "CScnItemAnim.hpp"
 #include "monolib/device/CDeviceVICb.hpp"
 #include "monolib/util/reslist.hpp"
 
@@ -145,10 +145,10 @@ void CScnItemPool::releaseItemByKind(CScnItem* item) {
         mReleasedModels.push_back(item);
     } else if (item->getType() == CScnItem::ITEM_ANIM) {
         item->~CScnItem();
-        mAnimSlotUsed[((u32)item - (u32)mAnimSlots) / sizeof(CScnItemAnim)] = 0;
+        mAnimSlotUsed[((uintptr_t)item - (uintptr_t)mAnimSlots) / sizeof(CScnItemAnim)] = 0;
     } else if (item->getType() == CScnItem::ITEM_CAMERA) {
         item->~CScnItem();
-        mCameraSlotUsed[((u32)item - (u32)mCameraSlots) / sizeof(CScnItemCameraNw4r)] = 0;
+        mCameraSlotUsed[((uintptr_t)item - (uintptr_t)mCameraSlots) / sizeof(CScnItemCameraNw4r)] = 0;
     } else {
         if (item != nullptr) {
             delete item;

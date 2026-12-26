@@ -1,7 +1,7 @@
 // CScnItemId - scene id item.
 
 #include "monolib/scn/CScn.hpp"
-#include "libs/monolib/src/scn/CScnItemId.hpp"
+#include "CScnItemId.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/CPathUtil.hpp"

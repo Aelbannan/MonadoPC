@@ -280,8 +280,8 @@ void CException::drawExceptionText(const char* message) {
             wcscpy(line, cur);
             cur = nullptr;
         } else {
-            wcsncpy(line, cur, ((u32)end - (u32)cur) / 2);
-            line[((u32)end - (u32)cur) / 2] = 0;
+            wcsncpy(line, cur, end - cur);
+            line[end - cur] = 0;
             cur = end + 1;
         }
         if (lineLen <= 1) {

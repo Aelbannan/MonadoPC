@@ -2,7 +2,7 @@
 // libs/CriWare/src/adx/ahx/adx_hdr.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/ahx/adx_hdr.h"
+#include "adx_hdr.h"
 
 #define ADXHDR_GET16(p) (((p)[0] << 8) | (p)[1])
 #define ADXHDR_GET32(p) (((u32)(p)[0] << 24) | ((u32)(p)[1] << 16) | ((u32)(p)[2] << 8) | (p)[3])

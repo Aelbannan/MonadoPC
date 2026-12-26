@@ -2,7 +2,7 @@
 // libs/CriWare/src/adx/ahx/ahx_sbf2.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/ahx/ahx_sbf.h"
+#include "ahx_sbf.h"
 
 /* window routines, by the row of the ring buffer the newest samples are in */
 void (*pfn_ahxsbf_mult_float_win[16])(f32* buf, f32* wtbl, s16* out) = {
@@ -31,7 +31,7 @@ void AHXSBF_Synthesize(AHXSBF* sbf, f32* pcm, s32 ch, s16* out) {
     sbf->pos[ch] = (sbf->pos[ch] - 64) & (AHXSBF_BUF_LEN - 1);
     buf = &sbf->buf[ch][sbf->pos[ch]];
     ftbl = sbf->ftbl;
-    if (((u32)pcm & 31) != 0 || ((u32)ftbl & 31) != 0) {
+    if (((uintptr_t)pcm & 31) != 0 || ((uintptr_t)ftbl & 31) != 0) {
         for (;;) {}
     }
     ahxsbf_mult_flt_ex(pcm, ftbl, buf);

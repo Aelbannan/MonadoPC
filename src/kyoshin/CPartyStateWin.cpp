@@ -1,4 +1,8 @@
+#ifdef __MWERKS__
 #include "monolib.mch"
+#else
+#include "monolib.pch++" // the source of the precompiled header
+#endif
 #include "monolib/scn/CScnNw4r.hpp"
 #include "kyoshin/CTaskGameEff.hpp"
 #include "kyoshin/CPartyStateWin.hpp"

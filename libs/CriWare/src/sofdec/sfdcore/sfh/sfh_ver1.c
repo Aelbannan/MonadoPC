@@ -3,7 +3,7 @@
 #include <types.h>
 #include <string.h>
 
-#include "libs/CriWare/src/sofdec/sfdcore/sfh/sfh_types.h"
+#include "sfh_types.h"
 
 
 s32 ver1_CnvPicRate(u32 pic_rate_code);

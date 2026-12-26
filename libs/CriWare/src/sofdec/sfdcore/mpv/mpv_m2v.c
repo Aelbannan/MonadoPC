@@ -2,7 +2,7 @@
 // This build has none: the functions do nothing or return an error.
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 void MPVM2V_Init(void) {}
 
@@ -20,4 +20,4 @@ s32 MPVM2V_DecodePicAtr(MpvHn* hn, SJ sj) { return -1; }
 
 s32 MPVM2V_DecodeFrm(MpvHn* hn, SJ sj, SfdMpvFrmPara* para) { return -1; }
 
-s32 MPVM2V_RequestStop(MpvHn* hn) {} /* returns nothing useful */
+s32 MPVM2V_RequestStop(MpvHn* hn) { return 0; } /* the caller does not use the result */

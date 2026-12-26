@@ -178,9 +178,8 @@ public:
         }
     }
     // name-guess: sets who is told about the events of the actions: the CfObjectImpl of the owner or a model display.
-    // mEventReceiver holds the same address as an integer word.
     void setEventReceiver(IActParamEvent* receiver) {
-        mEventReceiver = reinterpret_cast<u32>(receiver);
+        mEventReceiver = receiver;
         mData.mEvent = receiver;
     }
     void attachAnimObj(CScnItemModel* model, CScnItemAnim* anim, ActParamStream* mca);
@@ -212,7 +211,7 @@ public:
 public:
     // name-guess: all of these are named by use, except mData, mModel and mAnim.
 
-    u32 mEventReceiver;           // +0x04: the CfObjectImpl told about the action's events, as an integer word
+    IActParamEvent* mEventReceiver; // +0x04: the CfObjectImpl told about the action's events
     CActInput* mInput;            // +0x08: controller that drives the actor, 0 for a model on its own
     // name-guess, like the members below.
     CFlag32 mFlags;               // +0x0C: AnimFlag

@@ -2,7 +2,7 @@
 
 #include <types.h>
 
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_types.h"
+#include "sfd_types.h"
 
 /* Buffer slots of a player (sfd_buf.c) */
 void SFBUF_Init(void* work);

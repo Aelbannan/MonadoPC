@@ -3,7 +3,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/lsc/lsc.h"
+#include "lsc.h"
 
 void lsc_StatWait(LSC* lsc);
 void lsc_StatEnd(LSC* lsc);

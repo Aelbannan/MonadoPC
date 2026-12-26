@@ -583,7 +583,7 @@ GetAnmTranslation(math::VEC3* pTrans, const ResAnmChrNodeData* pNodeData,
         break;
     }
 
-    case ResAnmChrNodeData::FLAG_TRANS_FVS48_FMT: {
+    case static_cast<u32>(ResAnmChrNodeData::FLAG_TRANS_FVS48_FMT): {
         x = CalcResult48(pNodeData, pAnmData++, frame,
                          flags & ResAnmChrNodeData::FLAG_TRANS_X_CONST);
         y = CalcResult48(pNodeData, pAnmData++, frame,
@@ -593,7 +593,7 @@ GetAnmTranslation(math::VEC3* pTrans, const ResAnmChrNodeData* pNodeData,
         break;
     }
 
-    case ResAnmChrNodeData::FLAG_TRANS_FVS96_FMT: {
+    case static_cast<u32>(ResAnmChrNodeData::FLAG_TRANS_FVS96_FMT): {
         x = CalcResult96(pNodeData, pAnmData++, frame,
                          flags & ResAnmChrNodeData::FLAG_TRANS_X_CONST);
         y = CalcResult96(pNodeData, pAnmData++, frame,

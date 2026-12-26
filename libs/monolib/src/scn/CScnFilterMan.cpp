@@ -1,6 +1,6 @@
 // CScnFilterMan: the scene's filter list.
 
-#include "libs/monolib/src/scn/CScnFilterMan.hpp"
+#include "CScnFilterMan.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/device/CGXCache.hpp"
 #include "monolib/device/CDeviceGX.hpp"

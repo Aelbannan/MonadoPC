@@ -2,9 +2,9 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
+#include "../mwply/mwsfd_types.h"
 #include <stdio.h>
-#include "libs/CriWare/src/sofdec/sfx/sfx_types.h"
+#include "sfx_types.h"
 
 void sfxzmv_SetTagGrp(SFXZmvSlot* self);
 void sfxzmv_MakeOrgZ32TblByDirect(SFXZmvSlot* self, u32 zmin, u32 zmax, u32* org);
@@ -119,7 +119,7 @@ void SFXZ_GetZfrmRange(SFXZmvSlot* self, s32 frmNo, s32* zmin, s32* zmax) {
         *zmax = 0x7FFFFFFF;
         return;
     }
-    sscanf(text, "%lx", &lineSiz);
+    sscanf(text, "%x", &lineSiz);
     endTag = "SFXINFE";
     tag = "ZMFDATA";
     if (self->frm.valid != 1 || self->frm.ck.data == NULL) {
@@ -137,7 +137,7 @@ void SFXZ_GetZfrmRange(SFXZmvSlot* self, s32 frmNo, s32* zmin, s32* zmax) {
         *zmin = 0x7FFFFFFF;
         return;
     }
-    sscanf(text + lineSiz * frmNo, "%lx %lx %lx", &no, &lo, &hi);
+    sscanf(text + lineSiz * frmNo, "%x %x %x", &no, &lo, &hi);
     *zmin = lo;
     *zmax = hi;
 }

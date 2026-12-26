@@ -1,7 +1,7 @@
 // ADX ADPCM block decoders for stream versions with encrypted scales.
 // libs/CriWare/src/adx/adxt/adx_dcd5.c
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_dcd.h"
+#include "adx_dcd.h"
 
 /* Samples per block and channel, and the distance between the blocks of the
  * two channels (2 bytes of scale, 16 bytes of samples). */

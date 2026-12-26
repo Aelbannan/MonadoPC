@@ -763,10 +763,10 @@ u8* cf::CCharVoiceMan::allocVoiceArena(int size) {
     return spCharVoiceMan->mArena + spCharVoiceMan->mAllocOffset - size;
 }
 // Id of a thread: a number that counts up, and the lower half of its address.
-unsigned int cf::CCharVoiceMan::makeVoiceEventId(unsigned int address) {
+unsigned int cf::CCharVoiceMan::makeVoiceEventId(uintptr_t address) {
     unsigned int counter = sVoiceEventIdCounter;
     sVoiceEventIdCounter = counter + 1;
-    return (counter << 16) | (address & 0xFFFF);
+    return (counter << 16) | (unsigned int)(address & 0xFFFF);
 }
 // A running thread by its id, or null.
 static __inline cf::CVS_THREAD* FindVoiceNodeById(u32 id) {

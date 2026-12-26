@@ -3,10 +3,10 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
-#include "libs/CriWare/src/adx/adxt/adx_dcd.h"
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
+#include "adx_tlk.h"
+#include "adx_crs.h"
+#include "adx_dcd.h"
+#include "adx_errs.h"
 
 #define ADXT_SCT_SIZE 2048
 #define ADXT_SCT_MAX 0x7FFFFFFF

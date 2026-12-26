@@ -26,6 +26,7 @@
 #include "kyoshin/CItemBoxGrid.hpp"
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 CIBLTab::CIBLTab() : count(0), mCategory(ITEM_KIND_NONE), mIsExchange(0) {
     for (u16 i = 0; i < 12; i++) {
@@ -278,26 +279,25 @@ char* CIBLTab::formatEntryComment(u16 index) {
                     switch (*++p) {
                     case '1':
                         p++;
-                        // Retail passes the string object itself, not c_str(). Undefined, but the object starts with the text.
                         switch (valueType) {
                         case CItemBoxGemRec::VALUE_NUMBER:
-                            sprintf(part, "<col=red>%s<col=def2>", value);
+                            sprintf(part, "<col=red>%s<col=def2>", value.c_str());
                             break;
                         case CItemBoxGemRec::VALUE_NUMBER_2:
-                            sprintf(part, "<col=red>%s<col=def2>", value);
+                            sprintf(part, "<col=red>%s<col=def2>", value.c_str());
                             break;
                         case CItemBoxGemRec::VALUE_PERCENT:
                             if (spacedPercent) {
-                                sprintf(part, "<col=red>%s %%<col=def2>", value);
+                                sprintf(part, "<col=red>%s %%<col=def2>", value.c_str());
                             } else {
-                                sprintf(part, "<col=red>%s%%<col=def2>", value);
+                                sprintf(part, "<col=red>%s%%<col=def2>", value.c_str());
                             }
                             break;
                         case CItemBoxGemRec::VALUE_PERCENT_2:
                             if (spacedPercent) {
-                                sprintf(part, "<col=red>%s %%<col=def2>", value);
+                                sprintf(part, "<col=red>%s %%<col=def2>", value.c_str());
                             } else {
-                                sprintf(part, "<col=red>%s%%<col=def2>", value);
+                                sprintf(part, "<col=red>%s%%<col=def2>", value.c_str());
                             }
                             break;
                         }
@@ -619,7 +619,7 @@ void CItemBoxLine::Open() {
     mInfo2.SetNamedText(0, tabs->formatEntryName(idx));
     u16 item = tabs->getEntryItem(idx);
     ShowItemInfo(item);
-    mScrollBar.setRootPaneTranslate(&nw4r::math::VEC3(276.0f, 53.0f, 0.0f));
+    mScrollBar.setRootPaneTranslate(tempPtr(nw4r::math::VEC3(276.0f, 53.0f, 0.0f)));
     mScrollBar.UpdateThumb(7, tabs->count);
     mScrollBar.requestScrollIn();
 }
@@ -1291,7 +1291,7 @@ void CItemBoxLine::ShowConfirmCur() {
     if (mSysWin.isIdle()) {
         mState = ITEM_LINE_STATE_CONFIRM;
         mSelectCur.SetVisible(1);
-        mSelectCur.setRootPaneTranslate(&CSysWin::getPaneScreenPos(&mSysWin, mSysWinChoice));
+        mSelectCur.setRootPaneTranslate(tempPtr(CSysWin::getPaneScreenPos(&mSysWin, mSysWinChoice)));
     }
 }
 

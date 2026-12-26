@@ -11,6 +11,7 @@
 #include "kyoshin/cf/CfGimmickObject.hpp"
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 static float delta = 0.0f;
 #include "kyoshin/cf/CfGameManagerData.hpp"
@@ -1075,7 +1076,7 @@ void cf::CfGimmickObject::updateMarkerAndSound() {
                 this->mEffectFadeTimer = 0.0f;
                 this->releaseEffectObj();
             } else {
-                this->mEffectObj->setColor(&ml::CCol4(1.0f, 1.0f, 1.0f, this->mEffectFadeTimer / 30.0f));
+                this->mEffectObj->setColor(tempPtr(ml::CCol4(1.0f, 1.0f, 1.0f, this->mEffectFadeTimer / 30.0f)));
             }
         } else {
             this->mEffectFadeTimer = 0.0f;

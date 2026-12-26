@@ -117,7 +117,9 @@ void CErrorWii::errorHandler(u8 error, OSContext* ctx, u32 dsisr, u32 dar){
     spInstance->mDar = dar;
 
     //Set the function to return to after handling exceptions
+#ifdef __MWERKS__ // the PC has no PowerPC context to resume
     ctx->srr0 = (u32)postExceptionCallback;
+#endif
 }
 
 void CErrorWii::postExceptionCallback(){
@@ -172,11 +174,13 @@ void OSPanic(const char *file, int line, const char *msg, ...){
 
     OSReport(buffer);
 
+#ifdef __MWERKS__ // walks PowerPC stack frames
     OSReport("\nAddress:      Back Chain    LR Save\n");
     for (depth = 0, sp = (u32*)OSGetStackPointer();
          sp != nullptr && sp != (u32*)0xFFFFFFFF && depth++ < 16; sp = (u32*)*sp) {
         OSReport("0x%08x:   0x%08x    0x%08x\n", sp, sp[0], sp[1]);
     }
+#endif
 
     PPCHalt();
 #endif

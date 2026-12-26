@@ -2,7 +2,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/sj/sj.h"
+#include "sj.h"
 
 /* Splits ck after size bytes at most */
 void SJ_SplitChunk(SJCK* ck, s32 size, SJCK* ck1, SJCK* ck2) {

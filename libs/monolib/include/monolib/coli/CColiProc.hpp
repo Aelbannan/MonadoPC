@@ -71,7 +71,7 @@ class CColiProc {
 public:
     CColiProc();
     // A contact has been written to the members; `id` is the object's mUserId.
-    virtual void Update(u32 id) {}
+    virtual void Update(uintptr_t id) {}
 
     // name-guess: the bone the hit shape follows, or "base" for a node's own body.
     void setName(const char* name) { mName = name; }
@@ -88,7 +88,7 @@ public:
 class CColiObjCall : public CColiProc {
 public:
     CColiObjCall() : mOut(nullptr), mScale(0.0f), mFlat(0) {}
-    virtual void Update(u32 id);
+    virtual void Update(uintptr_t id);
 
     nw4r::math::VEC3* mOut;        // +0x38
     f32 mScale;                    // +0x3C

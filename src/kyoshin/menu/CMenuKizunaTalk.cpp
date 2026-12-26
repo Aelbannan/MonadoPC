@@ -24,6 +24,7 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 CMenuKizunaTalk* CMenuKizunaTalk::sInstance;
 BdatHeader* sKizunaBdatTable;  // JNL_kizunalist, a row for each talk
@@ -213,7 +214,7 @@ void CMenuKizunaTalk::waitOpen() {
         if (mSysWin.isIdle()) {
             mMoveState = MOVE_STATE_INPUT;
             mCur.SetVisible(1);
-            mCur.setRootPaneTranslate(&CSysWin::getPaneScreenPos(&mSysWin, (u8)mAnswer));
+            mCur.setRootPaneTranslate(tempPtr(CSysWin::getPaneScreenPos(&mSysWin, (u8)mAnswer)));
         }
         break;
     }

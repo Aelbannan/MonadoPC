@@ -3,8 +3,8 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/adxt/adx_amp.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
+#include "adx_amp.h"
+#include "adx_crs.h"
 
 void ADXAMP_Destroy(ADXAMP* amp) {
     if (amp == NULL) return;

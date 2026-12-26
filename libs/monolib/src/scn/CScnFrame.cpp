@@ -1,6 +1,6 @@
 
 #include <types.h>
-#include "libs/monolib/src/scn/CScnFrame.hpp"
+#include "CScnFrame.hpp"
 #include "monolib/device/CDeviceVI.hpp"
 
 

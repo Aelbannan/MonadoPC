@@ -2,10 +2,10 @@
 // libs/CriWare/src/adx/ahx/ahx_link.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
-#include "libs/CriWare/src/adx/ahx/ahx_sjd.h"
-#include "libs/CriWare/src/adx/adxt/adxm.h"
+#include "../adxt/adx_tlk.h"
+#include "../adxt/adx_errs.h"
+#include "ahx_sjd.h"
+#include "../adxt/adxm.h"
 
 void AHXLINK_DetachAhx(ADXT* handle);
 void AHXLINK_ExecOneAhx(ADXB* handle);

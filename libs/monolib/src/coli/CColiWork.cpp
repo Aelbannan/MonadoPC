@@ -14,7 +14,7 @@
 // along, so that the next shape is tested from the new position.
 class CColiResCall : public CColiProc {
 public:
-    virtual void Update(u32) {
+    virtual void Update(uintptr_t) {
         // On a moving shape: the way the contact point has gone with its bone.
         if (src != nullptr) {
             if (off.y > 0.0f) {
@@ -65,7 +65,7 @@ static inline s32 recordSize(u32 type) { return ColiSpecRecordSize[type]; }
 static inline s32 shapeColumn(u32 type) { return ColiSpecShapeColumn[type]; }
 
 static inline CColiEntry* nextEntry(CColiEntry* e) {
-    return (CColiEntry*)(16 + ColiSpecPayloadSize[e->type] + (u32)e);
+    return (CColiEntry*)((u8*)e + 16 + ColiSpecPayloadSize[e->type]);
 }
 
 int CColiWork::createShapes(u16* outBodyNode, u8** outRecords, ml::CVec3* bodySize) {
@@ -142,8 +142,7 @@ void CColiWork::updateShapes(CColiAabb* bounds, ml::CVec3* bodyPos, ml::CVec3* b
         if (e->type != COLI_ENTRY_TYPE_BODY && (e->flags & COLI_ENTRY_MOVING)) {
             CColiHead* p = (CColiHead*)(mRecords + offset);
             if (p->flags & COLI_HEAD_UPDATED) {
-                memcpy((u8*)(ColiSpecRecordSize[e->type] +
-                             (u32)(mRecords + offset)),
+                memcpy(mRecords + offset + ColiSpecRecordSize[e->type],
                        p, ColiSpecRecordSize[e->type]);
                 ColiSpecExpandHandlers[e->type]((CColiHead*)(mRecords + offset + ColiSpecRecordSize[e->type]));
                 ColiSpecUpdateHandlers[e->type]((CColiHead*)(mRecords + offset), mModel, e->payload);

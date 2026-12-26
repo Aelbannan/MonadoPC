@@ -1,5 +1,5 @@
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/uty/uty.h"
+#include "uty.h"
 
 s64 UTY_MulDivRound64(s64 a, s64 b, s64 c) {
     if (c == 0) {

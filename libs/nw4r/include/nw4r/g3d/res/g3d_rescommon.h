@@ -76,7 +76,7 @@
 
 #define NW4R_G3D_RESOURCE_FUNC_DEF_AC_IMPL(TCLS, TDATA, ALIGN)                 \
     explicit TCLS(void* p = NULL) : nw4r::g3d::ResCommon<TDATA>(p) {          \
-        NW4R_ASSERT(!((u32)p & ALIGN));                                        \
+        NW4R_ASSERT(!((uintptr_t)p & ALIGN));                                  \
     }                                                                          \
                                                                                \
     static const char* ResClassName() { return #TCLS; }                        \

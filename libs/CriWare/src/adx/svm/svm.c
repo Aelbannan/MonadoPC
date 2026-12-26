@@ -3,8 +3,8 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
-#include "libs/CriWare/src/adx/svm/svm.h"
+#include "../std/cri_crw_std.h"
+#include "svm.h"
 
 
 typedef struct SvmCb {

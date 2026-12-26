@@ -86,10 +86,9 @@ int cf::CVisionSub::getVisionDamage() {
 
 // Whether the actor now aims at somebody else. Attacks on itself do not count.
 bool cf::CVisionSub::hasOtherTarget(cf::CfObjectActor* actor) {
-    void* target = (void*)mTargetId;
+    u32 target = mTargetId;
     bool result = false;
-    // Compared as pointers, a comparison as u32 changes the code.
-    if ((void*)actor->getTargetId() != target && (void*)actor->mObjectId != target)
+    if ((u32)actor->getTargetId() != target && (u32)actor->mObjectId != target)
         result = true;
     return result;
 }

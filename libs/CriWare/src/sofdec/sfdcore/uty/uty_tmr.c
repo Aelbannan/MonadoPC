@@ -7,10 +7,10 @@
 // Once armed, UTY_GetTmr returns the raw PPC time base value.
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/uty/uty.h"
+#include "uty.h"
 #include <revolution/os/OSHardware.h>
 #include <revolution/OS/OSTime.h>
-#include "libs/CriWare/src/adx/cricfg/cfg_lib.h"
+#include "../../../adx/cricfg/cfg_lib.h"
 
 // name-guess
 __attribute__((aligned(8))) const char sTmrConfigKey[8] = "TMR_CH";

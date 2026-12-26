@@ -1,10 +1,10 @@
 #pragma once
 
-#include "libs/monolib/src/scn/CScnItemModel.hpp"
+#include "CScnItemModel.hpp"
 #include <types.h>
 #include "monolib/math/CVec3.hpp"
 #include "monolib/math/FloatUtils.hpp"
-#include "libs/monolib/src/scn/IEffectAct.hpp"
+#include "IEffectAct.hpp"
 
 class CScnItemModelNw4r;
 

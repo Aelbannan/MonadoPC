@@ -92,7 +92,7 @@ KyoshinHeap::~KyoshinHeap() {
 static inline void initRegion(cf::HeapBlockList& list, mtl::ALLOC_HANDLE handle, u32 size, u32 id) {
     void* block = mtl::MemManager::getMaxAllocData(handle);
     cf::HeapBlockList* region = &list;
-    u32 data = (u32)block + 0x100;
+    uintptr_t data = (uintptr_t)block + 0x100;
     if (data & 0x1F) {
         data = (data + 0x20) - (data & 0x1F);
     }

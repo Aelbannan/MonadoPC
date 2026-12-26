@@ -1,5 +1,5 @@
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/uty/uty.h"
+#include "uty.h"
 
 void UTY_MemcpyDword(volatile void* dst, const volatile void* src, u32 n) {
     volatile u32 *d = dst;

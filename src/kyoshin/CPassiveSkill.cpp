@@ -22,6 +22,7 @@
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "kyoshin/CfEnumListHolder.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 // The row of an affinity link in linkedSlots, by character and partner.
 const u8 sPassiveSkillCharRows[8][8] = {
@@ -2203,13 +2204,13 @@ void UI::CPassiveSkillLine::updateOwnTree() {
                 CColorS10 black = PaneGetTevColorByName(mSelfLayout, buf, 0);
                 CColorS10 white = PaneGetTevColorByName(mSelfLayout, buf, 1);
                 if (charSkills->treeSlots[row].entries[i].mRow == 0) {
-                    CColorS10* whiteColor = &CColorS10(0xf0, 0xf0, 0xeb, white.a);
-                    CColorS10* blackColor = &CColorS10(0xf0, 0xf0, 0xeb, black.a);
-                    PaneSetTevColorsByName(mSelfLayout, buf, blackColor, whiteColor);
+                    CColorS10 whiteColor(0xf0, 0xf0, 0xeb, white.a);
+                    CColorS10 blackColor(0xf0, 0xf0, 0xeb, black.a);
+                    PaneSetTevColorsByName(mSelfLayout, buf, &blackColor, &whiteColor);
                 } else {
-                    CColorS10* whiteColor = &CColorS10(0x2a, 0x22, 0x18, white.a);
-                    CColorS10* blackColor = &CColorS10(0x2a, 0x22, 0x18, black.a);
-                    PaneSetTevColorsByName(mSelfLayout, buf, blackColor, whiteColor);
+                    CColorS10 whiteColor(0x2a, 0x22, 0x18, white.a);
+                    CColorS10 blackColor(0x2a, 0x22, 0x18, black.a);
+                    PaneSetTevColorsByName(mSelfLayout, buf, &blackColor, &whiteColor);
                 }
             }
             sprintf(buf, "pic_msk_sl%02d_%02d", row + 1, i);
@@ -2391,13 +2392,13 @@ void UI::CPassiveSkillLine::updateFriendTree() {
                 CColorS10 black = PaneGetTevColorByName(mSelfLayout, bufB, 0);
                 CColorS10 white = PaneGetTevColorByName(mSelfLayout, bufB, 1);
                 if (charSkills->treeSlots[row].entries[i].mRow == 0) {
-                    CColorS10* whiteColor = &CColorS10(0xf0, 0xf0, 0xeb, white.a);
-                    CColorS10* blackColor = &CColorS10(0xf0, 0xf0, 0xeb, black.a);
-                    PaneSetTevColorsByName(mSelfLayout, bufB, blackColor, whiteColor);
+                    CColorS10 whiteColor(0xf0, 0xf0, 0xeb, white.a);
+                    CColorS10 blackColor(0xf0, 0xf0, 0xeb, black.a);
+                    PaneSetTevColorsByName(mSelfLayout, bufB, &blackColor, &whiteColor);
                 } else {
-                    CColorS10* whiteColor = &CColorS10(0x2a, 0x22, 0x18, white.a);
-                    CColorS10* blackColor = &CColorS10(0x2a, 0x22, 0x18, black.a);
-                    PaneSetTevColorsByName(mSelfLayout, bufB, blackColor, whiteColor);
+                    CColorS10 whiteColor(0x2a, 0x22, 0x18, white.a);
+                    CColorS10 blackColor(0x2a, 0x22, 0x18, black.a);
+                    PaneSetTevColorsByName(mSelfLayout, bufB, &blackColor, &whiteColor);
                 }
             }
             sprintf(bufB, "pic_msk_sl%02d_%02d", row + 1, i);
@@ -2416,7 +2417,7 @@ void UI::CPassiveSkillLine::updateFriendTree() {
                     PaneSetTexPaletteByName(mSelfLayout, bufB, res2);
                     CColorS10 black = PaneGetTevColorByName(mSelfLayout, bufB, 0);
                     CColorS10 white = PaneGetTevColorByName(mSelfLayout, bufB, 1);
-                    PaneSetTevColors(lockPane, &CColorS10(0, 0, 0, black.a), &CColorS10(0, 0, 0, white.a));
+                    PaneSetTevColors(lockPane, tempPtr(CColorS10(0, 0, 0, black.a)), tempPtr(CColorS10(0, 0, 0, white.a)));
                     lockPane->SetAlpha(0xa0);
                 }
             }
@@ -2447,7 +2448,7 @@ void UI::CPassiveSkillLine::updateFriendTree() {
                     TPLPalette* tex = static_cast<TPLPalette*>(mArcResAcc->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, "mf20_skl00_curs03.tpl", nullptr));
                     if (tex != nullptr) {
                         PaneSetTexPalette(cursorPane, tex);
-                        PaneSetTevColors(cursorPane, &CColorS10(0x48, 0x3a, 0x21, 0), &CColorS10(0xff, 0xff, 0xfa, 0xff));
+                        PaneSetTevColors(cursorPane, tempPtr(CColorS10(0x48, 0x3a, 0x21, 0)), tempPtr(CColorS10(0xff, 0xff, 0xfa, 0xff)));
                     }
                 } else {
                     // Link points left to the character once the selected slot is empty, against the cost of this skill.
@@ -2475,14 +2476,14 @@ void UI::CPassiveSkillLine::updateFriendTree() {
                         TPLPalette* tex = static_cast<TPLPalette*>(mArcResAcc->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, "mf20_skl00_curs01.tpl", nullptr));
                         if (tex != nullptr) {
                             PaneSetTexPalette(cursorPane, tex);
-                            PaneSetTevColors(cursorPane, &CColorS10(0xff, 0xff, 0xfa, 0), &CColorS10(0xff, 0xff, 0xfa, 0xff));
+                            PaneSetTevColors(cursorPane, tempPtr(CColorS10(0xff, 0xff, 0xfa, 0)), tempPtr(CColorS10(0xff, 0xff, 0xfa, 0xff)));
                         }
                         mCanLink[row][i - 1] = true;
                     } else {
                         TPLPalette* tex = static_cast<TPLPalette*>(mArcResAcc->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, "mf20_skl00_curs02.tpl", nullptr));
                         if (tex != nullptr) {
                             PaneSetTexPalette(cursorPane, tex);
-                            PaneSetTevColors(cursorPane, &CColorS10(0xaa, 0x19, 0x19, 0), &CColorS10(0xff, 0xff, 0xfa, 0xff));
+                            PaneSetTevColors(cursorPane, tempPtr(CColorS10(0xaa, 0x19, 0x19, 0)), tempPtr(CColorS10(0xff, 0xff, 0xfa, 0xff)));
                         }
                     }
                 }
@@ -2577,13 +2578,13 @@ void UI::CPassiveSkillLine::updateFriendPage() {
                 CColorS10 black = PaneGetTevColorByName(mFriendLayout, buf, 0);
                 CColorS10 white = PaneGetTevColorByName(mFriendLayout, buf, 1);
                 if ((slot->mFlag & CActorSkillEntry::FLAG_OPEN) == 0) {
-                    CColorS10* whiteColor = &CColorS10(0xf0, 0xf0, 0xeb, white.a);
-                    CColorS10* blackColor = &CColorS10(0xf0, 0xf0, 0xeb, black.a);
-                    PaneSetTevColorsByName(mFriendLayout, buf, blackColor, whiteColor);
+                    CColorS10 whiteColor(0xf0, 0xf0, 0xeb, white.a);
+                    CColorS10 blackColor(0xf0, 0xf0, 0xeb, black.a);
+                    PaneSetTevColorsByName(mFriendLayout, buf, &blackColor, &whiteColor);
                 } else {
-                    CColorS10* whiteColor = &CColorS10(0x2a, 0x22, 0x18, white.a);
-                    CColorS10* blackColor = &CColorS10(0x2a, 0x22, 0x18, black.a);
-                    PaneSetTevColorsByName(mFriendLayout, buf, blackColor, whiteColor);
+                    CColorS10 whiteColor(0x2a, 0x22, 0x18, white.a);
+                    CColorS10 blackColor(0x2a, 0x22, 0x18, black.a);
+                    PaneSetTevColorsByName(mFriendLayout, buf, &blackColor, &whiteColor);
                 }
             }
             if (s > 1 && (slot->mFlag & CActorSkillEntry::FLAG_OPEN) != 0) {

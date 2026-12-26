@@ -1,7 +1,7 @@
 // Sofdec SFMPVF: hand-off of MPV video frames.
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 
 SfdMpvPara sfmpv_para;
@@ -24,11 +24,11 @@ void SFD_SetMpvParaTbl(SfdMpvPara* para, u8** rfb, u8** ta) {
     sfmpv_para = *para;
     sfmpv_para.rfbAdr = NULL;
     sfmpv_para.frmAdr = NULL;
-    sfmpv_rfb_adr_tbl[0] = (u8*)(((u32)rfb[0] + 0x1F) & ~0x1F);
-    sfmpv_rfb_adr_tbl[1] = (u8*)(((u32)rfb[1] + 0x1F) & ~0x1F);
+    sfmpv_rfb_adr_tbl[0] = (u8*)ROUND_UP_PTR(rfb[0], 32);
+    sfmpv_rfb_adr_tbl[1] = (u8*)ROUND_UP_PTR(rfb[1], 32);
     for (i = 0; i < 16; i++) {
         if (i < para->numFrm) {
-            sfmpv_ta_adr_tbl[i] = (u8*)(((u32)ta[i] + 0x1F) & ~0x1F);
+            sfmpv_ta_adr_tbl[i] = (u8*)ROUND_UP_PTR(ta[i], 32);
         } else {
             sfmpv_ta_adr_tbl[i] = NULL;
         }

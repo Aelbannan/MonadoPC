@@ -7,7 +7,7 @@
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/effect/EffectDrawCtx.hpp"
 #include "monolib/effect/EffectNode.hpp"
-#include "libs/monolib/src/effect/CETrailLight.hpp"
+#include "CETrailLight.hpp"
 
 // Blend two colors.
 static inline ml::CCol4 lerpColor(const ml::CCol4& a, const ml::CCol4& b, f32 t) {

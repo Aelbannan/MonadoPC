@@ -2,7 +2,7 @@
 // reference frame (mpv_mc.c).
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 const MpvMcFn mpvmc_oneref1p_func_table[4] = {0};
 
@@ -101,7 +101,7 @@ void MPVMC08_OneRef1p_TuneC(MpvMcPrm* prm) {
 
     src = prm->ref0;
     mpv_Dcbt0(src);
-    switch ((u32)src & 7) {
+    switch ((uintptr_t)src & 7) {
     case 0: {
         pitch = prm->pitch;
         p0 = src;
@@ -288,7 +288,7 @@ void MPVMC08_OneRefV2_TuneC(MpvMcPrm* prm) {
     src1 = prm->ref1;
     dst = (u32*)prm->dst;
     pitch = prm->pitch;
-    switch ((u32)src0 & 3) {
+    switch ((uintptr_t)src0 & 3) {
     case 0:
         for (i = 0; i < 8; i++) {
             a0 = ((u32*)src0)[0];
@@ -386,7 +386,7 @@ void MPVMC08_OneRefH2_TuneC(MpvMcPrm* prm) {
     msb = 0xFEFEFEFE;
     lsb = 0x01010101;
     // One copy for each alignment of the source; tested in turn, not by a switch.
-    n = (u32)src & 3;
+    n = (uintptr_t)src & 3;
     if (n == 0) goto case0;
     if (n == 1) goto case1;
     if (n == 2) goto case2;

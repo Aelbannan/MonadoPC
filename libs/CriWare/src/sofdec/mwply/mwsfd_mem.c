@@ -1,7 +1,7 @@
 // mwsfd_mem.c - the memory of the players
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
+#include "mwsfd_types.h"
 
 /* Frees every block of the player, the newest first */
 void MWSFD_FreeAll(MWSFDPLY* self) { /* name-guess */

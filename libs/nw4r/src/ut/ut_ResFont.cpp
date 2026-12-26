@@ -6,7 +6,8 @@ namespace {
 
 template <typename T> inline void ResolveOffset(T*& rpPtr, void* pBase) {
     char* base = static_cast<char*>(static_cast<void*>(pBase));
-    s32 offset = reinterpret_cast<s32>(rpPtr);
+    // The field holds a file offset until it is resolved
+    intptr_t offset = reinterpret_cast<intptr_t>(rpPtr);
     rpPtr = reinterpret_cast<T*>(base + offset);
 }
 

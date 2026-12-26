@@ -1,7 +1,7 @@
 // SFTIM - playback clock and time-code conversion.
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 /* External functions */
 
@@ -503,6 +503,7 @@ s32 sftim_GetTimeExtClock(SfdHandle* h, s32* time, s32* unit) {
         *time = h->tim.extTime;
         *unit = h->tim.extTimeUnit;
     }
+    return 0;
 }
 
 s32 SFTIM_ChkRegularTime(SfdHandle* h, s32* time, s32* unit) {

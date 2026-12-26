@@ -6,7 +6,7 @@
 #include <monolib/util/FixStr.hpp>
 #include <nw4r/g3d/g3d_scnroot.h>
 #include "monolib/scn/CScnRootNw4r.hpp"
-#include "libs/monolib/src/scn/LightDraw.hpp"
+#include "LightDraw.hpp"
 
 namespace nw4r {
 namespace g3d {

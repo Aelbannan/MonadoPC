@@ -3,13 +3,13 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
-#include "libs/CriWare/src/adx/adxf/adxf.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
-#include "libs/CriWare/src/adx/svm/svm.h"
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
+#include "adx_tlk.h"
+#include "../adxf/adxf.h"
+#include "adx_crs.h"
+#include "adx_errs.h"
+#include "../svm/svm.h"
+#include "../sj/sj.h"
+#include "../std/cri_crw_std.h"
 
 s32 adxt_init_cnt = 0;
 s32 adxt_svr_id = 0;

@@ -214,7 +214,9 @@ public:
     // distance(begin(), end(), n), as CScnFilterMan calls it.
     u32 size() const {
         u32 n = 0;
-        std::distance(begin(), end(), n);
+        for (const_iterator it = begin(), e = end(); it != e; ++it) {
+            ++n;
+        }
         return n;
     }
 

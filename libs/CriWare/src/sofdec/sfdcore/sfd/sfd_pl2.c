@@ -2,7 +2,7 @@
 // libs/CriWare/src/sofdec/sfdcore/sfd/sfd_pl2.c
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 /* What a pause request comes down to */
 #define SFPL2_RESUME      0

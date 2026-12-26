@@ -2,8 +2,8 @@
 // libs/CriWare/src/adx/lsc/lsc_crs.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/lsc/lsc.h"
-#include "libs/CriWare/src/adx/svm/svm.h"
+#include "lsc.h"
+#include "../svm/svm.h"
 
 /* svm.c */
 

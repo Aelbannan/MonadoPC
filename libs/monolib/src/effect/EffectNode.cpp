@@ -15,11 +15,11 @@
 #include "monolib/math/Random.hpp"
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/effect/CERand.hpp"
-#include "libs/monolib/src/scn/CScnCameraMan.hpp"
+#include "../scn/CScnCameraMan.hpp"
 #include "monolib/scn/CScnVirtualLight.hpp"
 #include <new>
 #include "monolib/effect/CETrail.hpp"
-#include "libs/monolib/src/effect/CETrailLight.hpp"
+#include "CETrailLight.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/effect/EffectNode.hpp"
 #include "monolib/effect/EffectRoot.hpp"

@@ -84,7 +84,7 @@ static inline bool toRowIndex(const BdatHeader* bdat, s32& row) {
 }
 
 // name-guess: cell of a value column in the row with this index, 0 for the other columns.
-static inline u32 readValueCell(const BdatHeader* bdat, const BdatColEntry* col, s32 row) {
+static inline BdatWord readValueCell(const BdatHeader* bdat, const BdatColEntry* col, s32 row) {
     const char* base = reinterpret_cast<const char*>(bdat);
     const BdatColHdrValue* colHdr = reinterpret_cast<const BdatColHdrValue*>(base + col->colHdrRel);
     if (colHdr->type != 1) {
@@ -131,16 +131,16 @@ const BdatColEntry* CBdat::findColumnEntry(const BdatHeader* bdat, const char* c
 // Cell of a value column in the row, 0 outside the table.
 BdatValue getBdatStringColumnValue(const BdatHeader* bdat, const char* col, s32 index) {
     BdatValue value;
-    value.w = 0;
+    value.word = 0;
     const BdatColEntry* colEntry = CBdat::findColumnEntry(bdat, col);
     if (colEntry == nullptr) {
         return value;
     }
-    value.w = CBdat::readCell(bdat, col, colEntry, index);
+    value.word = CBdat::readCell(bdat, col, colEntry, index);
     return value;
 }
 
-u32 CBdat::queryCell(const BdatHeader* bdat, const char* col, s32 row, s32 index) {
+BdatWord CBdat::queryCell(const BdatHeader* bdat, const char* col, s32 row, s32 index) {
     if (bdat == nullptr) {
         return 0;
     }
@@ -182,7 +182,7 @@ u32 CBdat::getMaxRow(const BdatHeader* bdat) {
     return bdat->maxRow;
 }
 
-u32 CBdat::readCell(const BdatHeader* bdat, const char*, const BdatColEntry* col, s32 row) {
+BdatWord CBdat::readCell(const BdatHeader* bdat, const char*, const BdatColEntry* col, s32 row) {
     if (bdat == nullptr) {
         return 0;
     }
@@ -244,11 +244,11 @@ u32 CBdat::getFlagValue(const BdatHeader* bdat, const char* col1, s32 row, const
 }
 
 // Read one BDAT column element of the given type from data,
-// widening to u32. A string becomes its address.
-u32 CBdat::decodeValue(const BdatHeader* bdat, const void* data, u32 elemType) {
+// widening to BdatWord. A string becomes its address.
+BdatWord CBdat::decodeValue(const BdatHeader* bdat, const void* data, u32 elemType) {
     const BdatValue* cell = static_cast<const BdatValue*>(data);
     BdatValue val;
-    val.w = 0;
+    val.word = 0;
     switch (elemType) {
     case BDAT_CELL_U8:
         val.b = cell->b;
@@ -269,17 +269,17 @@ u32 CBdat::decodeValue(const BdatHeader* bdat, const void* data, u32 elemType) {
         val.w = cell->w;
         break;
     case BDAT_CELL_STRING:
-        val.w = reinterpret_cast<uintptr_t>(bdat) + cell->w;
+        val.word = reinterpret_cast<uintptr_t>(bdat) + cell->w;
         break;
     case BDAT_CELL_FIXED:
         val.w = cell->w;
         break;
     }
-    return val.w;
+    return val.word;
 }
 
 // Element `index` of an array column (column type 2) in the row; 0 outside the array.
-u32 readBdatArrayCell(const BdatHeader* bdat, const BdatColEntry* col, s32 row, s32 index) {
+BdatWord readBdatArrayCell(const BdatHeader* bdat, const BdatColEntry* col, s32 row, s32 index) {
     const BdatColHdrArray* colHdr = tablePtr<BdatColHdrArray>(bdat, col->colHdrRel);
     if (colHdr->type != 2) {
         return 0;

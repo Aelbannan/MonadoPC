@@ -3,6 +3,7 @@
 #include <nw4r/types_nw4r.h>
 
 #include <nw4r/snd/snd_ExternalSoundPlayer.h>
+#include <nw4r/snd/snd_SoundArchivePlayer.h>
 #include <nw4r/snd/snd_SoundStartable.h>
 
 #include <climits>
@@ -15,18 +16,17 @@ class SoundHandle;
 
 class SoundActor : public SoundStartable {
 public:
-    explicit SoundActor(SoundStartable& rStartable) : mStartable(rStartable) {
+    explicit SoundActor(SoundArchivePlayer& rPlayer)
+        : mSoundArchivePlayer(rPlayer) {
         detail_GetActorSoundPlayer(0)->SetPlayableSoundCount(INT_MAX);
     }
 
     virtual StartResult
-    detail_SetupSound(SoundHandle* pHandle, u32 id,
-                      detail::BasicSound::AmbientArgInfo* pArgInfo,
-                      detail::ExternalSoundPlayer* pPlayer, bool hold,
+    detail_SetupSound(SoundHandle* pHandle, u32 id, bool hold,
                       const StartInfo* pStartInfo); // at 0xC
 
     virtual u32 detail_ConvertLabelStringToSoundId(const char* pLabel) {
-        return mStartable.detail_ConvertLabelStringToSoundId(pLabel);
+        return mSoundArchivePlayer.detail_ConvertLabelStringToSoundId(pLabel);
     } // at 0x10
 
     detail::ExternalSoundPlayer* detail_GetActorSoundPlayer(int idx) {
@@ -58,7 +58,7 @@ private:
     static const int ACTOR_PLAYER_COUNT = 4;
 
 private:
-    SoundStartable& mStartable;                           // at 0x4
+    SoundArchivePlayer& mSoundArchivePlayer;              // at 0x4
     detail::ExternalSoundPlayer mActorPlayer[ACTOR_PLAYER_COUNT]; // at 0x8
     SoundActorParam mActorParam;                          // at 0x48
 };

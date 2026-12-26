@@ -19,6 +19,7 @@
 #include "kyoshin/menu/CMenuGetItemMulti.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 // The first row of each map in MNU_col: the reward of its page, then those of its rows. name-guess
 static const u16 sClpMapRewardRows[30] = {
@@ -1233,7 +1234,7 @@ void CCollepedia::refreshItemText() {
 
 void CCollepedia::refreshCur() {
     if (mPageInfo.mShown) {
-        mCur18.setRootPaneTranslate(&mPageInfo.getAnswerPos(mAnswer));
+        mCur18.setRootPaneTranslate(tempPtr(mPageInfo.getAnswerPos(mAnswer)));
     } else {
         char name[0x20];
         sprintf(name, "pic_btnbs%02d", mCursorRow * 5 + mCursorCol + 1);

@@ -5,7 +5,7 @@
 #include <nw4r/g3d/res/g3d_resmdl.h>
 #include "monolib/math/CMat34.hpp"
 #include "monolib/math/CVec3.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "CScnItemModelNw4r.hpp"
 
 // name-guess: nothing calls it, only its constant is left in the game.
 float TexManZeroFloat() { return 0.0f; }

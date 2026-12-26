@@ -361,7 +361,7 @@ void CModelDispEquip::BuildFieldModel() {
 }
 
 void setActParamParent(CActParamAnim* anim, IActParamEvent* listener) {
-    anim->mEventReceiver = reinterpret_cast<u32>(listener);
+    anim->mEventReceiver = listener;
     anim->mData.mEvent = listener;
 }
 

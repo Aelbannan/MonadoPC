@@ -2,9 +2,9 @@
 #define CRIWARE_SFD_API_H
 
 #include <types.h>
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_err.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_types.h"
+#include "../../../adx/sj/sj.h"
+#include "sfd_err.h"
+#include "sfd_types.h"
 
 /* Functions of the SFD library the mwPly layer calls.  Unless noted they
  * return 0 or an error code. */

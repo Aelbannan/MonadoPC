@@ -5,6 +5,7 @@
 #include <revolution/OS.h>
 #include <nw4r/math/math_types.h>
 #include "monolib/math/CVec3.hpp"
+#include "monolib/util/FastCastGQR5.hpp" // format of the packed s16 normals, set around the queries
 
 // Work data of the collision queries (coli/CColiMoverState.cpp).
 
@@ -18,14 +19,6 @@ typedef void (*ColiStreamCb)(const ml::CVec3* verts, const ml::CVec3* normal, in
 extern ml::CVec3 sColiQueryVec;
 extern ml::CVec3 sColiQueryVec2;
 extern ml::CVec3 sColiQueryExt;
-
-// Fast-cast format of the packed s16 normals, set around the queries. Same form as the
-// SDK's OSSetGQR6/7, which its header stops at.
-static inline void OSSetGQR5(register u32 type, register u32 scale) {
-    register u32 val = ((scale << 8 | type) << 16) | ((scale << 8) | type);
-
-    ASM (mtspr 0x395, val )
-}
 
 // State of the running query. While a volume or mover is tested, the ray and the radius
 // are in its space.

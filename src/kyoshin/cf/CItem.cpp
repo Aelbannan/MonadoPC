@@ -1571,7 +1571,7 @@ s32 CItemBlock::returnHeldGem(u32 charId, u32 gem, s16* pOut) {
     if (rec->mBits != 0) {
         owner->mSlot = 0;
         owner->mGem = 0;
-        added = (s32)rec->addToItemBlock(nullptr);
+        added = rec->addToItemBlock(nullptr) != nullptr;
     }
     rec->getImpl()->clear(rec);
     return added;

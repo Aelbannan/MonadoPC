@@ -64,6 +64,7 @@ namespace nw4r
         // Pointer validity assert (retail message
         // "NW4R:Pointer Error\n<p>(=%p) is not valid pointer."): accepts MEM1
         // (cached/uncached), MEM2 and the locked-cache window.
+        #if defined(__MWERKS__)
         #define NW4R_IS_VALID_PTR(p) \
             ((((unsigned long)(p) & 0xFF000000) == 0x80000000) || \
              (((unsigned long)(p) & 0xFF800000) == 0x81000000) || \
@@ -72,6 +73,10 @@ namespace nw4r
              (((unsigned long)(p) & 0xFF800000) == 0xC1000000) || \
              (((unsigned long)(p) & 0xF8000000) == 0xD0000000) || \
              (((unsigned long)(p) & 0xFFFFC000) == 0xE0000000))
+        #else
+        // The Wii address windows mean nothing on other hosts.
+        #define NW4R_IS_VALID_PTR(p) ((uintptr_t)(p) != 0)
+        #endif
         #ifdef NDEBUG
         #define NW4R_ASSERT_VALID_PTR(p) ((void)0)
         #else

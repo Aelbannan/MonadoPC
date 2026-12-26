@@ -121,7 +121,7 @@ public:
     WalkNode* mNodes;   // 0x04 node pool
     WalkRegion* mRegions; // 0x08
     WalkLink* mLinks; // 0x0C region link records
-    u32 field_0x10;
+    uintptr_t field_0x10;
     u16* mEdges;           // 0x14 edge pool
     f32 mRegionSize;       // 0x18 side of a region (name-guess)
     f32 mBaseVertClearance; // 0x1C base vertical clearance (name-guess)

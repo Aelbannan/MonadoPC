@@ -48,18 +48,18 @@ asm void CEVec4LerpPS(register ml::CVec4* out, register const ml::CVec4* a,
 
 #else
 
-// Scalar fallbacks (PC / NONMATCHING builds).
+// Scalar fallbacks (PC / NONMATCHING builds). Fused like ps_madds0, which rounds once.
 void CEVec3LerpPS(ml::CVec3* out, const ml::CVec3* a, const ml::CVec3* b, f32 t) {
-    out->x = a->x + (b->x - a->x) * t;
-    out->y = a->y + (b->y - a->y) * t;
-    out->z = a->z + (b->z - a->z) * t;
+    out->x = std::fmaf(b->x - a->x, t, a->x);
+    out->y = std::fmaf(b->y - a->y, t, a->y);
+    out->z = std::fmaf(b->z - a->z, t, a->z);
 }
 
 void CEVec4LerpPS(ml::CVec4* out, const ml::CVec4* a, const ml::CVec4* b, f32 t) {
-    out->x = a->x + (b->x - a->x) * t;
-    out->y = a->y + (b->y - a->y) * t;
-    out->z = a->z + (b->z - a->z) * t;
-    out->w = a->w + (b->w - a->w) * t;
+    out->x = std::fmaf(b->x - a->x, t, a->x);
+    out->y = std::fmaf(b->y - a->y, t, a->y);
+    out->z = std::fmaf(b->z - a->z, t, a->z);
+    out->w = std::fmaf(b->w - a->w, t, a->w);
 }
 
 #endif

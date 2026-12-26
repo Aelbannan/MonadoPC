@@ -4,7 +4,7 @@
 #include <string.h>
 #include <decomp.h>
 
-#include "libs/CriWare/src/sofdec/sfdcore/sfh/sfh_types.h"
+#include "sfh_types.h"
 
 
 u8 *searchStmId(SFHContext *work, u32 stm_id);

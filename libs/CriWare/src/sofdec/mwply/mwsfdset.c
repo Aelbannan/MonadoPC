@@ -2,8 +2,8 @@
 // libs/CriWare/src/sofdec/mwply/mwsfdset.c
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/mwply/mwsfd_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_api.h"
+#include "mwsfd_types.h"
+#include "../sfdcore/sfd/sfd_api.h"
 
 // Error texts of the file, most of them of functions the game does not link.
 // mwPlyGetTime() needs an object with an explicit alignment, so the texts are not

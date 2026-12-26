@@ -2,7 +2,7 @@
 #define CRI_GCCI_H
 
 #include <types.h>
-#include "libs/CriWare/src/adx/cvfs/cri_cvfs.h"
+#include "../cvfs/cri_cvfs.h"
 
 /* Disc device for cvFs */
 /* gcci.c */

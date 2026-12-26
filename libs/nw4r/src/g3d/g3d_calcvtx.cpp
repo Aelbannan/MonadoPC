@@ -376,10 +376,10 @@ void CalcVtx(
                     pKey->pVtx++;
                 }
 
-                pVtxClrBuf->r = static_cast<u8>(r);
-                pVtxClrBuf->g = static_cast<u8>(g);
-                pVtxClrBuf->b = static_cast<u8>(b);
-                pVtxClrBuf->a = static_cast<u8>(a);
+                pVtxClrBuf->r = fastcast::F32ToU8_0(r);
+                pVtxClrBuf->g = fastcast::F32ToU8_0(g);
+                pVtxClrBuf->b = fastcast::F32ToU8_0(b);
+                pVtxClrBuf->a = fastcast::F32ToU8_0(a);
             }
 #endif
 

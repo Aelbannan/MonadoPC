@@ -1,13 +1,7 @@
 #include <types.h>
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/adx/sj/sj_crs.h"
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
-
-typedef struct SJUNI_CHUNK {
-    struct SJUNI_CHUNK* next; /* +0x00 */
-    u32 pad;                  /* +0x04 */
-    SJCK ck;                  /* +0x08 */
-} SJUNI_CHUNK; /* size 0x10 */
+#include "sj.h"
+#include "sj_crs.h"
+#include "../std/cri_crw_std.h"
 
 typedef struct {
     SJ_OBJ base;        /* +0x00 */
@@ -112,7 +106,7 @@ SJUNI* sjuni_Create(s32 index, u8* pool_mem, s32 pool_size) {
     self->index = (s8)index;
     self->uuid = sjuni_uuid;
     self->pool_mem = pool_mem;
-    self->num_chunks = pool_size / 16;
+    self->num_chunks = pool_size / (s32)sizeof(SJUNI_CHUNK);
     self->err_func = SJUNI_Error;
     self->err_arg = self;
     sjuni_Reset(self);

@@ -2,7 +2,7 @@
 // libs/CriWare/src/sofdec/sfdcore/sfd/sfd_tmr.c
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 
 s64 sftmr_tmrunit; /* counts per second of the timer in use */

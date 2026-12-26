@@ -4,7 +4,7 @@
 #include <types.h>
 #include <string.h>
 
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 #define DCTSIZE2 64
 

@@ -2,11 +2,11 @@
 // libs/CriWare/src/adx/adxt/adx_tlk2.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
-#include "libs/CriWare/src/adx/adxf/adxf.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
-#include "libs/CriWare/src/adx/std/cri_crw_std.h"
+#include "adx_tlk.h"
+#include "../adxf/adxf.h"
+#include "adx_crs.h"
+#include "adx_errs.h"
+#include "../std/cri_crw_std.h"
 
 #define ADXT_FNAME_LEN 0x100
 #define ADXT_NSCT_ALL 0xFFFFF    /* up to the end of the file */

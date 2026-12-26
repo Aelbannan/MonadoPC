@@ -2,7 +2,7 @@
 // libs/CriWare/src/adx/ahx/ahx_mflt_c.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/ahx/ahx_sbf.h"
+#include "ahx_sbf.h"
 
 /* Rows 0-15 of the cosine table give out[0..15] and, negated, out[32..17]; rows 33-47 give
  * out[33..47] and out[63..49]; out[16] and out[48] need no multiplication. */

@@ -3,10 +3,10 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/adxt/adx_tlk.h"
-#include "libs/CriWare/src/adx/adxt/adx_crs.h"
-#include "libs/CriWare/src/adx/adxt/adx_dcd.h"
-#include "libs/CriWare/src/adx/adxt/adx_errs.h"
+#include "adx_tlk.h"
+#include "adx_crs.h"
+#include "adx_dcd.h"
+#include "adx_errs.h"
 
 /* The adxt_* function behind every ADXT_* one is inlined into it.  Those whose
  * error text is in the string pool but which no retail code calls were dropped

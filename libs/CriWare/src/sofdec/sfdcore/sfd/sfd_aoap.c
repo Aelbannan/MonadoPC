@@ -1,7 +1,7 @@
 // sfd_aoap.c - audio output transfer module (SFAOAP)
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 
 /* Set the audio-out volume of the AOAP player. */

@@ -265,7 +265,7 @@ u16 CfNandWorkBuf::pack() {
 
     // The queued awards go into the tail of entry 0, at an even address.
     u8* awards = entry[0].tail;
-    if (((u32)awards & 1) != 0) awards = entry[0].tail + 1;
+    if (((uintptr_t)awards & 1) != 0) awards = entry[0].tail + 1;
     cf::CfGameManager::copyAwardQueue((u16*)awards);
     return OSCalcCRC16((const u8*)this, sizeof(CfNandWorkBuf));
 }
@@ -652,7 +652,7 @@ int CfNandSaveImage::apply() {
             entry->refreshCharEntry(0);
         }
         CfNandWorkEntry* first = &work->entry[0];
-        const u16* awards = (const u16*)(((u32)first->tail & 1) != 0 ? first->tail + 1 : first->tail);
+        const u16* awards = (const u16*)(((uintptr_t)first->tail & 1) != 0 ? first->tail + 1 : first->tail);
         int n = 0;
         while (n < *awards && n < 16) {
             cf::CfGameManager::queueAward(*awards);

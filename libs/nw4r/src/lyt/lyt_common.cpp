@@ -39,7 +39,8 @@ TexCoordAry::TexCoordAry() : mCap(0), mNum(0), mpData(NULL) {}
 
 void TexCoordAry::Free() {
     if (mpData != NULL) {
-        Layout::DeleteObj(mpData);
+        // TexCoord is an array type without a destructor
+        Layout::DeletePrimArray(mpData);
         mpData = NULL;
         mCap = 0;
         mNum = 0;

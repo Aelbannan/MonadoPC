@@ -15,6 +15,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include "monolib/util/FastCastGQR5.hpp"
 
 namespace mpfsys {
 
@@ -201,8 +202,8 @@ bool MPFDrawDisplayList::standsOnFace(const MPFDrawFace* entry) {
         MPFDrawPlane* plane = &mPlanes[entry->plane];
         f32 slopeX;
         f32 slopeZ;
-        OSs16tof32(&plane->slopeX, &slopeX);
-        OSs16tof32(&plane->slopeZ, &slopeZ);
+        slopeX = GQR5_S16ToF32(&plane->slopeX);
+        slopeZ = GQR5_S16ToF32(&plane->slopeZ);
         mSprite->pos.y = slopeZ * z0 + (slopeX * x0 + plane->height);
 
         const MPFDrawCol* col0 = &mCols[entry->color0];

@@ -2,8 +2,8 @@
 // libs/CriWare/src/adx/adxt/adx_mng.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adxm.h"
-#include "libs/CriWare/src/adx/svm/svm.h"
+#include "adxm.h"
+#include "../svm/svm.h"
 
 s32 adxm_framework = -1;
 

@@ -8,11 +8,11 @@
 #include "monolib/scn/CLight.hpp"
 #include "monolib/util/CFlag.hpp"
 #include "monolib/scn/ScnColi.hpp"
-#include "libs/monolib/src/scn/LightDraw.hpp"
-#include "libs/monolib/src/scn/CScnLightMan.hpp"
-#include "libs/monolib/src/scn/CScnBlend.hpp"
-#include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
-#include "libs/monolib/src/scn/IScnEnvCtl.hpp"
+#include "LightDraw.hpp"
+#include "CScnLightMan.hpp"
+#include "CScnBlend.hpp"
+#include "CScnEnvLgtCtrlResList.hpp"
+#include "IScnEnvCtl.hpp"
 
 class CScnBloomBase;
 class CLightEnv;

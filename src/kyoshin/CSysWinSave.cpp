@@ -11,6 +11,7 @@
 #include "monolib/device/CDeviceVI.hpp"
 #include <new>
 #include <revolution/gx/GXPixel.h>
+#include "kyoshin/PtrUtil.hpp"
 
 // name-guess
 CSysWinSave* CSysWinSave::sInstance = nullptr;
@@ -75,7 +76,7 @@ void CSysWinSave::Move() {
         if (mSysWin.isIdle()) {
             mState = SYS_WIN_SAVE_STATE_INPUT;
             mCur18.SetVisible(1);
-            mCur18.setRootPaneTranslate(&CSysWin::getPaneScreenPos(&mSysWin, mCursor));
+            mCur18.setRootPaneTranslate(tempPtr(CSysWin::getPaneScreenPos(&mSysWin, mCursor)));
         }
         break;
     case SYS_WIN_SAVE_STATE_INPUT:

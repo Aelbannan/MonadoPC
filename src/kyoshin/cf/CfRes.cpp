@@ -1042,13 +1042,13 @@ ResInfoEntry* cf::CfRes::findEntry(int packed, int start, int end, int stride, i
 
 // A file has been read: finds the entry that was waiting for it. Returns whether there
 // was one.
-bool cf::CfRes::onFileEventDone(CEventFile* evt, u32 file) {
-    if (file != 0) {
+bool cf::CfRes::onFileEventDone(CEventFile* evt, CFileHandle* file) {
+    if (file != nullptr) {
         ResInfoEntry* table = mTable.entries + 3;
         int n = 0x7f;
         for (u32 idx = 3; n > 0; idx++, n--) {
             ResInfoEntry* entry = (idx < 0x82 && idx <= 0x81) ? table : nullptr;
-            if ((u32)entry->mFile == file) {
+            if (entry->mFile == file) {
                 if (evt->mResult == CBM_DONE) {
                     entry->mFlags = (entry->mFlags & ~(ResInfoEntry::RES_READING | ResInfoEntry::RES_COPYING | ResInfoEntry::RES_CANCELLED)) |
                                     ResInfoEntry::RES_LOADED;
@@ -1351,12 +1351,12 @@ int cf::CfRes::loadOrPreload(u32 packed, int isPreload, int priority) {
     return result;
 }
 
-u32 CfRes_getEventFile(CEventFile* file);
+CFileHandle* CfRes_getEventFile(CEventFile* file);
 bool cf::CfRes::OnFileEvent(CEventFile* ev) {
     return onFileEventDone(ev, CfRes_getEventFile(ev));
 }
 
-inline u32 CfRes_getEventFile(CEventFile* file) { return (u32)file->mFileHandle; }
+inline CFileHandle* CfRes_getEventFile(CEventFile* file) { return file->mFileHandle; }
 
 // Reads file `packed` (a packed id) of player character `pc`; the kind of the id says which
 // entry holds it.

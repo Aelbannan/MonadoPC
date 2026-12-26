@@ -18,6 +18,7 @@
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/scn/CScnColiHandle.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 // Largest distances from the walls to climb. They are writable data.
 static f32 sClimbOnBelowRadius = 1.08f;  // name-guess: distance to a wall climbed from below
@@ -231,7 +232,7 @@ void cf::CActParamAnimGame::trackGroundAt() {
             this->mFloorPos = *ScnColi_GetHitPos(selIdx);
             this->mFloorNormal = *ScnColi_GetHitNormal(selIdx);
             if (this->mModel->mPolyShadow != nullptr) {
-                this->mModel->mPolyShadow->setGroundPos(&ml::CVec3(this->mFloorPos));
+                this->mModel->mPolyShadow->setGroundPos(tempPtr(ml::CVec3(this->mFloorPos)));
             }
             if (this->mMoveFlags.test(MOVE_FLOOR_FACES_DOWN) && pushed == 0) {
                 if (this->mFloorNormal.x * this->mInputMove.x + this->mFloorNormal.z * this->mInputMove.z <= 0.0f) {
@@ -663,7 +664,7 @@ void cf::CActParamAnimGame::updateClimb() {
                 this->mClimbFlags.clear(CLIMB_ON_WALL);
                 startAnimSlot(cf::ACTION_JUMP, 0, -1, 0);
                 snapRotY(this->mRotY);
-                setAnimVelocity(&ml::CVec3(0.0f, 0.0f, 0.0f));
+                setAnimVelocity(tempPtr(ml::CVec3(0.0f, 0.0f, 0.0f)));
                 ahead.x = 0.2f * nw4r::math::SinRad(this->mRotY);
                 ahead.z = 0.2f * nw4r::math::CosRad(this->mRotY);
                 ahead.y = 0.0f;
@@ -1317,7 +1318,7 @@ int cf::CActParamAnimGame::moveOnGround(ml::CVec3* pos, ml::CVec3* move) {
         this->mFallStartY = pos->y;
         grounded = true;
         this->mMoveFlags.clear(MOVE_SET_DOWN);
-        setAnimVelocity(&ml::CVec3(0.0f, 0.0f, 0.0f));
+        setAnimVelocity(tempPtr(ml::CVec3(0.0f, 0.0f, 0.0f)));
     } else if (this->mData.mMain.mFlags.test(ACT_FLAG_AIR)) {
         // Airborne.
         f32 targetY = pos->y + step.y;
@@ -1348,7 +1349,7 @@ int cf::CActParamAnimGame::moveOnGround(ml::CVec3* pos, ml::CVec3* move) {
         if (ScnColi_HasHitWall()) {
             // Ran into a wall.
             this->mMoveFlags.set(MOVE_HIT_WALL);
-            setAnimVelocity(&ml::CVec3(0.99f * this->mVelocity.x, this->mVelocity.y, 0.99f * this->mVelocity.z));
+            setAnimVelocity(tempPtr(ml::CVec3(0.99f * this->mVelocity.x, this->mVelocity.y, 0.99f * this->mVelocity.z)));
             if (0.98f + getStartHeight() < pos->y && 0.02f + targetY < pos->y) {
                 if (move->x || move->z) {
                     ml::CVec3 dir(move->x, 0.0f, move->z);
@@ -1498,7 +1499,7 @@ int cf::CActParamAnimGame::moveOnGround(ml::CVec3* pos, ml::CVec3* move) {
         ml::CVec3 end = *pos + ml::CVec3(0.0f, -3.0f, 0.0f);
         if (sColiManager->findShadowGround(&hit, &normal, &start, &end)) {
             if (hit.y > this->mFloorPos.y - 0.05f) {
-                this->mModel->mPolyShadow->setGroundPos(&ml::CVec3(hit));
+                this->mModel->mPolyShadow->setGroundPos(tempPtr(ml::CVec3(hit)));
                 this->mModel->mPolyShadow->setLevelGround(1);
             }
         }

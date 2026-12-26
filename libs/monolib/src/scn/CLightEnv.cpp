@@ -1,7 +1,7 @@
 #include <types.h>
 #include <PowerPC_EABI_Support/Runtime/MWCPlusLib.h>
 #include <string.h>
-#include "libs/monolib/src/scn/CLightEnv.hpp"
+#include "CLightEnv.hpp"
 #include "monolib/scn/CScnEnvLgtData.hpp"
 
 CLightEnv::CLightEnv(mtl::ALLOC_HANDLE handle)

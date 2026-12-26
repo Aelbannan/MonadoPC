@@ -12,7 +12,7 @@
 // Keeps the contact nearest to the start of a query.
 class CColiManCall : public CColiProc {
 public:
-    virtual void Update(u32) {
+    virtual void Update(uintptr_t) {
         nw4r::math::VEC3 delta = *(const nw4r::math::VEC3*)mStart - *(const nw4r::math::VEC3*)pos;
         f32 distSq = ((const ml::CVec3*)&delta)->lenSq();
         if (mHit != 0) {

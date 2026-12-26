@@ -2,7 +2,7 @@
 // (mpv_get.c).
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 s32 MPV_GetPicAtr(MPV mpv, SfdMpvPicAtr* atr) {
     MpvHn* hn = (MpvHn*)mpv;

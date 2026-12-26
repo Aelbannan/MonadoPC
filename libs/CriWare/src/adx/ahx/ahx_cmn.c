@@ -2,7 +2,7 @@
 // libs/CriWare/src/adx/ahx/ahx_cmn.c
 
 #include <types.h>
-#include "libs/CriWare/src/adx/ahx/ahx_dcd.h"
+#include "ahx_dcd.h"
 
 static ATblEntry* ahxdcd_atbl;
 

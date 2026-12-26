@@ -7,11 +7,11 @@
 #include <monolib/core/CView.hpp>
 #include <monolib/device/CDeviceGX.hpp>
 #include <monolib/math/CMat34.hpp>
-#include "libs/monolib/src/scn/CScnBlend.hpp"
+#include "CScnBlend.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/ExtendedTexObj.hpp"
-#include "libs/monolib/src/scn/LightDraw.hpp"
+#include "LightDraw.hpp"
 
 // Defined in MemManager.cpp.
 void operator delete(void* p) throw();

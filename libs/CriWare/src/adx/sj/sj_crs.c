@@ -1,4 +1,4 @@
-#include "adx/sj/sj_crs.h"
+#include "sj_crs.h"
 #include <revolution/OS/OSInterrupt.h>
 
 volatile int sjcrs_lvl = 0;

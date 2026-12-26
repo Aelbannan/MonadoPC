@@ -10,6 +10,7 @@
 
 #include <nw4r/math/math_types.h>
 #include "kyoshin/cf/object/CfObjectModelInline.hpp"
+#include "kyoshin/PtrUtil.hpp"
 
 cf::CfObjectImplTbox::StateFn cf::CfObjectImplTbox::sStateFuncs[2] = {
     &cf::CfObjectImplTbox::updateOnLand,
@@ -40,7 +41,7 @@ void playTboxSplash(cf::CfObjectImplTbox* impl, const ml::CVec3* pos) {
             static_cast<cf::CfObjectEff*>(cf::CfGameManager::createCommonEffect(effectId));
         if (eff != nullptr) {
             ml::CCol4 color;
-            eff->setPos(&(*pos + ml::CVec3(0.0f, 0.01f, 0.0f)));
+            eff->setPos(tempPtr(*pos + ml::CVec3(0.0f, 0.01f, 0.0f)));
             impl->mMoveObject->getAmbientColor(color);
             eff->setColor(&color);
         }

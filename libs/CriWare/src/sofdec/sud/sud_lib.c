@@ -6,7 +6,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sud/sud.h"
+#include "sud.h"
 
 // Init-once guard counter and the string-table pointer it initialises.
 s32 sud_init_cnt;

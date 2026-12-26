@@ -1,11 +1,11 @@
 #pragma once
 
 #include <types.h>
-#include "libs/CriWare/include/criware/cri_mwply.h"
-#include "libs/CriWare/src/adx/adxt/adx_stmc.h"
-#include "libs/CriWare/src/adx/lsc/lsc.h"
-#include "libs/CriWare/src/adx/sj/sj.h"
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_types.h"
+#include "../../../include/criware/cri_mwply.h"
+#include "../../adx/adxt/adx_stmc.h"
+#include "../../adx/lsc/lsc.h"
+#include "../../adx/sj/sj.h"
+#include "../sfdcore/sfd/sfd_types.h"
 
 /*
  * Layout of the mwPly (MWSFD) movie-player handle, shared by the mwply

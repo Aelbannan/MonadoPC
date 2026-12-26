@@ -1,9 +1,9 @@
 #ifndef CRIWARE_SOFDEC_MPV_INT_H
 #define CRIWARE_SOFDEC_MPV_INT_H
 
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_api.h"
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_types.h"
-#include "libs/CriWare/src/sofdec/sfdcore/uty/uty.h"
+#include "mpv_api.h"
+#include "mpv_types.h"
+#include "../uty/uty.h"
 
 /* Functions and tables the units of the MPV library share */
 

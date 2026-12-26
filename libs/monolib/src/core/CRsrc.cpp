@@ -66,13 +66,10 @@ bool CRsrc::isExistFile(const char* name, u8** outData, unsigned int* outLength)
 }
 
 bool hasChild(CWorkThread* pThread) {
-    // Whether the list has children: head->mNext != head, spelled out.
     _reslist_node<CWorkThread*>* head = pThread->mChildren.mStartNodePtr;
     _reslist_node<CWorkThread*>* first = head->mNext;
-    u32 diff = (u32)head - (u32)first;
-    u32 diff2 = (u32)first - (u32)head;
 
-    return (diff | diff2) >> 31;
+    return head != first;
 }
 
 CRsrc* CRsrc::getRsrc(u32 id) {

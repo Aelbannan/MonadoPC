@@ -2,7 +2,7 @@
 // (mpv_err.c).
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/mpv/mpv_int.h"
+#include "mpv_int.h"
 
 MpvErrInf mpverrinf; /* used without a handle */
 

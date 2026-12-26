@@ -2,7 +2,7 @@
 
 #include "nw4r_g3d.mch"
 #include "monolib/scn/CScn.hpp"
-#include "libs/monolib/src/scn/CScnItemAnim.hpp"
+#include "CScnItemAnim.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include <cstring>
 #include <nw4r/db/db_assert.h>

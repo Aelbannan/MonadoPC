@@ -2,7 +2,7 @@
 // libs/CriWare/src/sofdec/sfdcore/sfd/sfd_con.c
 
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+#include "sfd_int.h"
 
 /* condition words */
 #define SFCON_COND_CONCAT  0x31

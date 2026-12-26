@@ -3,13 +3,13 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/adx/ahx/ahx_sjd.h"
-#include "libs/CriWare/src/adx/ahx/ahx_ftbl.h"
-#include "libs/CriWare/src/adx/ahx/ahx_wtbl.h"
+#include "ahx_sjd.h"
+#include "ahx_ftbl.h"
+#include "ahx_wtbl.h"
 
 /* Sizes the decoder checks the work area against */
-#define AHXBSR_WORK_SIZE 0x34
-#define AHXDCD_WORK_SIZE 0x1BF0
+#define AHXBSR_WORK_SIZE (sizeof(AHXBSR) + 8)                    /* 0x34 on Wii */
+#define AHXDCD_WORK_SIZE (sizeof(AHXDCD) + AHXSBF_WORK_SIZE + 8) /* 0x1BF0 on Wii */
 
 // CRI build-banner idiom: AHXSJD_Init touches the banner pointer so the linker keeps it.
 extern const char* const volatile ahxsjd_build;  // volatile-ok: CRI *_build banner pointer; dead reads are retail (0xac), plain form DCEs them (0xa0)

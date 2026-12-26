@@ -1,7 +1,7 @@
 #pragma once
 
 #include <types.h>
-#include "libs/CriWare/src/adx/sj/sj.h"
+#include "../../adx/sj/sj.h"
 
 /*
  * Types and entry points of the SFX library, which converts decoded Sofdec

@@ -5,8 +5,8 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/lib/CLibStaticData.hpp"
 #include "monolib/scn/ScnColi.hpp"
-#include "libs/monolib/src/scn/CScnMaruShadowNw4r.hpp"
-#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "CScnMaruShadowNw4r.hpp"
+#include "CScnItemModelNw4r.hpp"
 #include "monolib/math/CAttrTransform.hpp"
 #include <nw4r/g3d/res/g3d_resuser.h>
 #include <nw4r/g3d/res/g3d_resdict.h>

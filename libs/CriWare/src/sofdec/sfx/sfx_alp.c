@@ -2,7 +2,7 @@
 
 #include <types.h>
 #include <string.h>
-#include "libs/CriWare/src/sofdec/sfx/sfx_types.h"
+#include "sfx_types.h"
 
 typedef struct SFXAlphaGlobals {
     s32 usedCount;            /* 0x000 */

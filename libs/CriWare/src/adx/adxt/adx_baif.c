@@ -1,7 +1,7 @@
 // adx_baif.c - AIFF part of the basic decoder
 
 #include <types.h>
-#include "libs/CriWare/src/adx/adxt/adx_bsc.h"
+#include "adx_bsc.h"
 
 // Little-endian byte assembly of the (big-endian) chunk fields; the AiffSwap
 // helpers put the numeric ones back into order.

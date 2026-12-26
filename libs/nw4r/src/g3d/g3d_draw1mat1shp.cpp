@@ -246,8 +246,10 @@ void Draw1Mat1ShpDirectly(
                 }
 
                 GXColor diffColor = {
-                    rootColor.r * rateInv + tipColor.r * rate, rootColor.g * rateInv + tipColor.g * rate,
-                    rootColor.b * rateInv + tipColor.b * rate, rootColor.a * (1.f - rateAlpha) + tipColor.a * rateAlpha
+                    static_cast<u8>(rootColor.r * rateInv + tipColor.r * rate),
+                    static_cast<u8>(rootColor.g * rateInv + tipColor.g * rate),
+                    static_cast<u8>(rootColor.b * rateInv + tipColor.b * rate),
+                    static_cast<u8>(rootColor.a * (1.f - rateAlpha) + tipColor.a * rateAlpha)
                 };
 
                 for (u8 colorIdx = 0; colorIdx < 2; colorIdx++) {

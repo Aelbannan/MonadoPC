@@ -1,5 +1,5 @@
 #include <types.h>
-#include "libs/CriWare/src/sofdec/sfdcore/uty/uty.h"
+#include "uty.h"
 
 void UTY_MemsetDword(void* dst, u32 val, u32 n) {
     u32* p = (u32*)dst + n;
