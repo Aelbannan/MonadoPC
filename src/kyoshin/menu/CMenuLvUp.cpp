@@ -1,0 +1,359 @@
+// The level up display.
+
+#include <nw4r/lyt/lyt_drawInfo.h>
+#include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/CfGameManager.hpp"
+
+#include "kyoshin/MenuUtil.hpp"
+#include "monolib/scn/IScnRender.hpp"
+#include "monolib/util/MemManager.hpp"
+#include "monolib/work/CWorkThreadSystem.hpp"
+
+#include "kyoshin/menu/CMenuLvUp.hpp"
+#include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/CTaskGame.hpp"
+#include <types.h>
+#include "monolib/device/CDeviceVI.hpp"
+#include "monolib/scn/CScnItemCamera.hpp"
+#include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/cf/voice/CCharVoiceMan.hpp"
+
+class CMenuLvUpEntryObj {
+public:
+    virtual ~CMenuLvUpEntryObj();
+};
+
+CMenuLvUp::~CMenuLvUp() {}
+
+void CMenuLvUp::Init() {
+    mtl::ALLOC_HANDLE handle = mtl::MemManager::getHandleMEM2();
+    mMemRegion.createRegion((int)handle, 0x3e00, "CMenuLvUp", 0);
+    CLayoutRegionScope regionGuard(&mMemRegion);
+
+    f32 resetFrame = 0.0f;
+    for (u8 i = 0; i < 3; i++) {
+        CMenuLvUpEntry* entry = &mEntries[i];
+
+        nw4r::lyt::ArcResourceAccessor* accessor = CUICfManager::getArcResourceAccessor();
+        buildLayout(&entry->mLevelUpLayout, accessor, "mf71_battle18_lv.brlyt");
+        accessor = CUICfManager::getArcResourceAccessor();
+        bindLayoutAnimTransform(entry->mLevelUpLayout, &entry->mLevelUpAnim, accessor,
+                      "mf71_battle18_lv_in.brlan");
+        entry->mLevelUpLayout->SetAnimationEnable(entry->mLevelUpAnim, true);
+        entry->mLevelUpAnim->SetFrame(resetFrame);
+        entry->mLevelUpLayout->Animate(0);
+
+        accessor = CUICfManager::getArcResourceAccessor();
+        buildLayout(&entry->mMarkLayout, accessor, "mf71_battle19_mstr.brlyt");
+        accessor = CUICfManager::getArcResourceAccessor();
+        bindLayoutAnimTransform(entry->mMarkLayout, &entry->mMarkAnim, accessor,
+                      "mf71_battle19_mstr_in.brlan");
+        entry->mMarkLayout->SetAnimationEnable(entry->mMarkAnim, true);
+        entry->mMarkAnim->SetFrame(resetFrame);
+        entry->mMarkLayout->Animate(0);
+    }
+
+    mScene->addRenderCB(this, 7, 0);
+
+    mMemRegion.validateHeap();
+}
+
+void CMenuLvUp::Term() {
+    CDeviceVI::waitForDrawDone();
+    mScene->removeRenderCB(this);
+    for (u8 i = 0; i < 3; i++) {
+        if (mEntries[i].mLevelUpLayout != nullptr) {
+            delete mEntries[i].mLevelUpLayout;
+            mEntries[i].mLevelUpLayout = nullptr;
+        }
+        if (mEntries[i].mMarkLayout != nullptr) {
+            delete mEntries[i].mMarkLayout;
+            mEntries[i].mMarkLayout = nullptr;
+        }
+    }
+    mMemRegion.deleteRegion();
+    CMenuLvUp::sInstance = nullptr;
+}
+
+// Runs the marks of the three entries.
+void CMenuLvUp::Move() {
+    if (CTaskGame::getInstance()->isExiting() ||
+        (gmPauseFlags & PAUSE_FLAG_EXITING))
+        return;
+    if (!isMenuEnabled()) return;
+    if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT)) return;
+    if (cf::CfGameManager::isSceneStopped()) return;
+
+    if (mMenuActive != 0) {
+        f32 resetFrame = 0.0f;
+        for (u8 i = 0; i < 3; i++) {
+            CMenuLvUpEntry* entry = &mEntries[i];
+            freeLostEntry(entry);
+            placeEntry(entry);
+
+            switch (entry->mState) {
+            case CMenuLvUpEntry::STATE_LEVEL_UP:
+                if (advanceAnimTransform(entry->mLevelUpAnim, 1.0f) != 0) {
+                    entry->mState = CMenuLvUpEntry::STATE_NEXT_MARK;
+                    entry->mLevelUpAnim->SetFrame(resetFrame);
+                }
+                break;
+            case CMenuLvUpEntry::STATE_MARK:
+                if (advanceAnimTransform(entry->mMarkAnim, 1.0f) != 0) {
+                    entry->mState = CMenuLvUpEntry::STATE_NEXT_MARK;
+                    entry->mMarkAnim->SetFrame(resetFrame);
+                }
+                break;
+            case CMenuLvUpEntry::STATE_NEXT_MARK:
+                showNextMark(entry);
+                break;
+            default:
+                break;
+            }
+
+            entry->mLevelUpLayout->Animate(0);
+            entry->mMarkLayout->Animate(0);
+        }
+        mMenuActive = (mEntries[0].mState + mEntries[1].mState +
+                     mEntries[2].mState) != 0;
+    }
+
+    if (mCloseRequest != 0) {
+        mRemoveRequest = true;
+    }
+}
+
+void CMenuLvUp::cbRenderBefore(CScn*) {
+    if (CTaskGame::getInstance()->isExiting() ||
+        (gmPauseFlags & PAUSE_FLAG_EXITING))
+        return;
+    if (!isMenuEnabled()) return;
+    if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT)) return;
+    if (cf::CfGameManager::isSceneStopped()) return;
+    if (mMenuActive == 0) return;
+
+    GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
+    nw4r::lyt::DrawInfo drawInfo;
+    SetWideLocAdjust(&drawInfo);
+    for (u8 i = 0; i < 3; i++) {
+        drawLayout(mEntries[i].mLevelUpLayout, &drawInfo, 0, 1);
+        drawLayout(mEntries[i].mMarkLayout, &drawInfo, 0, 1);
+    }
+}
+
+inline CMenuLvUp::CMenuLvUp(CScn* scene) : mScene(scene), mMenuActive(0) {}
+
+CMenuLvUp* CMenuLvUp::sInstance;
+
+// Only one level-up menu exists at a time. A request made while an instance
+// exists is dropped (returns nullptr).
+CMenuLvUp* CMenuLvUp::create(CProcess* parent, CScn* scene) {
+    if (sInstance != nullptr) {
+        return nullptr;
+    }
+
+    CMenuLvUp* menu = new (CWorkThreadSystem::getWorkMem()) CMenuLvUp(scene);
+    sInstance = menu;
+    menu->Regist(parent, false);
+    return sInstance;
+}
+
+// Level up: also a link point, and an art when one was learned.
+void CMenuLvUp::showLevelUp(u32 actorId, u32 artsLearned) {
+    if (sInstance != nullptr) {
+        sInstance->queueMark(actorId, CMenuLvUpState::MARK_LEVEL_UP);
+        sInstance->queueMark(actorId, CMenuLvUpState::MARK_LINK_POINT);
+        if (artsLearned != 0) {
+            sInstance->queueMark(actorId, CMenuLvUpState::MARK_ARTS);
+        }
+    }
+}
+
+void CMenuLvUp::showLinkPoint(u32 actorId) {
+    if (sInstance != nullptr) {
+        sInstance->queueMark(actorId, CMenuLvUpState::MARK_LINK_POINT);
+    }
+}
+
+void CMenuLvUp::showSkillLearned(u32 actorId) {
+    if (sInstance != nullptr) {
+        sInstance->queueMark(actorId, CMenuLvUpState::MARK_SKILL);
+    }
+}
+
+// Queues a mark for an actor, in its entry or in the first free one.
+void CMenuLvUp::queueMark(u32 actorId, int state) {
+    for (u8 i = 0; i < 3; i++) {
+        CMenuLvUpEntry* entry = &mEntries[i];
+        if (entry->mActorId == actorId) {
+            CMenuLvUpState list[0x20];
+            u8 count = 0;
+            for (u8 j = 0; j < 0x20; j++) {
+                CMenuLvUpState& queued = entry->mQueuedStates[j];
+                if (queued.mValue != CMenuLvUpState::MARK_NONE) {
+                    list[count++] = queued;
+                }
+            }
+            if (count < 0x20) {
+                for (u8 i = 0; i < 0x20; i++) {
+                    entry->mQueuedStates[i] = list[i];
+                }
+                entry->mQueuedStates[count].mValue = state;
+            }
+            return;
+        }
+    }
+    for (u8 i = 0; i < 3; i++) {
+        if (mEntries[i].mActorId == 0) {
+            mEntries[i].mActorId = actorId;
+            mEntries[i].mState = CMenuLvUpEntry::STATE_NEXT_MARK;
+            mEntries[i].mQueuedStates[0].mValue = state;
+            mMenuActive = 1;
+            return;
+        }
+    }
+}
+
+// Shows the next queued mark of an entry; the entry is free when there is none.
+void CMenuLvUp::showNextMark(CMenuLvUpEntry* entry) {
+    for (u8 i = 0; i < 0x20; i++) {
+        CMenuLvUpState* slot = &entry->mQueuedStates[i];
+        switch (slot->mValue) {
+        case CMenuLvUpState::MARK_NONE:
+            continue;
+        case CMenuLvUpState::MARK_LEVEL_UP:
+            entry->mState = CMenuLvUpEntry::STATE_LEVEL_UP;
+            playUISound(0x4a);
+            cf::CCharVoiceMan::enqueueLevelUpVoice((int)entry->mActorId);
+            break;
+        case CMenuLvUpState::MARK_LINK_POINT:
+            entry->mState = CMenuLvUpEntry::STATE_MARK;
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_kiz00", true)
+                ->SetVisible(true);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_kiz01", true)
+                ->SetVisible(true);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_ps00", true)
+                ->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_ps01", true)
+                ->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_at00", true)
+                ->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_at01", true)
+                ->SetVisible(false);
+            playUISound(0x93);
+            break;
+        case CMenuLvUpState::MARK_ARTS:
+            entry->mState = CMenuLvUpEntry::STATE_MARK;
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_kiz00", true)
+                ->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_kiz01", true)
+                ->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_ps00", true)
+                ->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_ps01", true)
+                ->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_at00", true)
+                ->SetVisible(true);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_at01", true)
+                ->SetVisible(true);
+            playUISound(0x78);
+            break;
+        case CMenuLvUpState::MARK_SKILL:
+            entry->mState = CMenuLvUpEntry::STATE_MARK;
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_kiz00", true)
+                ->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_kiz01", true)
+                ->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_ps00", true)
+                ->SetVisible(true);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_ps01", true)
+                ->SetVisible(true);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_at00", true)
+                ->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()
+                ->FindPaneByName("pic_at01", true)
+                ->SetVisible(false);
+            playUISound(0x92);
+            break;
+        }
+        entry->mLastMark = slot->mValue;
+        slot->mValue = CMenuLvUpState::MARK_NONE;
+        return;
+    }
+    entry->mActorId = 0;
+    entry->mState = CMenuLvUpEntry::STATE_FREE;
+}
+
+// Puts the marks over the actor's head, and hides them when it is behind the camera.
+void CMenuLvUp::placeEntry(CMenuLvUpEntry* entry) {
+    if (entry->mActorId == 0) return;
+
+    ml::CVec3 screen;
+
+    f32 v = 0.0f;
+    entry->mLevelUpLayout->GetRootPane()->SetVisible(true);
+    entry->mMarkLayout->GetRootPane()->SetVisible(true);
+
+    screen.x = v;
+    screen.y = v;
+    screen.z = v;
+
+    cf::CfObject* actor = findObjectById((int)entry->mActorId);
+    if (actor != nullptr) {
+        ml::CMat34* anchor = actor->getEffectPointMatrix(100);
+        ml::CVec3 world = anchor != nullptr ? anchor->getTranslation() : *actor->getPosVector();
+        CScnItemCamera* camera = mScene->findCamera(-1);
+        CamMan_ProjectToScreen(&screen, camera, world);
+        screenToLayoutPos(screen);
+
+        ml::CVec3 eye = camera->mTransform.mPrevPos;
+        ml::CVec3 target = camera->mTarget;
+        ml::CVec3 pos = *actor->getPosVector();
+        if (!CheckViewAngle60(eye, target, pos)) {
+            entry->mLevelUpLayout->GetRootPane()->SetVisible(false);
+            entry->mMarkLayout->GetRootPane()->SetVisible(false);
+        }
+    }
+
+    entry->mLevelUpLayout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+    entry->mMarkLayout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+}
+
+// Frees the entry when its actor is gone.
+void CMenuLvUp::freeLostEntry(CMenuLvUpEntry* entry) {
+    if (entry->mActorId != 0) {
+        cf::CfObject* src = findObjectById((int)entry->mActorId);
+        if (src != nullptr && (src->mKindFlags & cf::CfObject::KIND_PC)) {
+            return;
+        }
+
+        entry->mActorId = 0;
+        entry->mLevelUpLayout->GetRootPane()->SetVisible(false);
+        entry->mMarkLayout->GetRootPane()->SetVisible(false);
+        {
+            entry->mLastMark = CMenuLvUpState::MARK_NONE;
+            entry->mQueuedStates[0].mValue = CMenuLvUpState::MARK_NONE;
+            for (int j = 1; j < 0x20; j++) {
+                entry->mQueuedStates[j].mValue = CMenuLvUpState::MARK_NONE;
+            }
+        }
+        entry->mState = CMenuLvUpEntry::STATE_FREE;
+    }
+}

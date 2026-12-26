@@ -1,0 +1,191 @@
+#include <revolution/FS.h>
+#include <revolution/NAND.h>
+#include <revolution/NAND/NANDLogging.h>
+#include <revolution/OS.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+
+char s_message[256] ALIGN(64);
+
+s32 s_fd = -255;
+
+NANDLoggingCallback s_callback = NULL;
+int s_stage = 0;
+
+static char s_nanderrPath[] = "/shared2/test2/nanderr.log";
+static char s_lineFmt[] =
+    "%d %04d/%02d/%02d %02d:%02d:%02d %s %s";
+
+void asyncRoutine(s32 result, void* ctxt);
+
+BOOL reserveFileDescriptor(void) {
+    BOOL enabled;
+    BOOL busy;
+
+    enabled = OSDisableInterrupts();
+
+    if (s_fd == -255) {
+        s_fd = -254;
+        busy = FALSE;
+    } else {
+        busy = TRUE;
+    }
+
+    OSRestoreInterrupts(enabled);
+    return busy ? FALSE : TRUE;
+}
+
+BOOL NANDLoggingAddMessageAsync(NANDLoggingCallback cb, const char* fmt, ...) {
+    va_list ap;
+    s32 err;
+
+    if (!reserveFileDescriptor()) {
+        return FALSE;
+    }
+
+    va_start(ap, fmt);
+    vsnprintf(s_message, 256, fmt, ap);
+    va_end(ap);
+
+    s_callback = cb;
+    s_stage = 1;
+    err = ISFS_OpenAsync(s_nanderrPath, IPC_OPEN_RW, asyncRoutine, NULL);
+    if (err == IPC_RESULT_OK) {
+        return TRUE;
+    } else {
+        return FALSE;
+    }
+}
+
+void asyncRoutine(s32 result, void* ctxt) {
+    static char s_rBuf[256] ALIGN(64);
+    static char s_wBuf[256] ALIGN(64);
+
+    (void)ctxt;
+
+    s_stage = s_stage + 1;
+
+    if (s_stage == 2) {
+        if (result >= 0) {
+            s_fd = result;
+            if (ISFS_SeekAsync(result, 0, IPC_SEEK_BEG, asyncRoutine, NULL) !=
+                IPC_RESULT_OK) {
+                if (s_callback != NULL) {
+                    s_callback(FALSE);
+                }
+            }
+        } else if (s_callback != NULL) {
+            s_callback(FALSE);
+        }
+    } else if (s_stage == 3) {
+        if (result == 0) {
+            if (ISFS_ReadAsync(s_fd, s_rBuf, 256, asyncRoutine, NULL) !=
+                IPC_RESULT_OK) {
+                if (s_callback != NULL) {
+                    s_callback(FALSE);
+                }
+            }
+        } else if (s_callback != NULL) {
+            s_callback(FALSE);
+        }
+    } else if (s_stage == 4) {
+        if (result == 256) {
+            if (ISFS_SeekAsync(s_fd, 0, IPC_SEEK_BEG, asyncRoutine, NULL) !=
+                IPC_RESULT_OK) {
+                if (s_callback != NULL) {
+                    s_callback(FALSE);
+                }
+            }
+        } else if (s_callback != NULL) {
+            s_callback(FALSE);
+        }
+    } else if (s_stage == 5) {
+        if (result == 0) {
+            OSCalendarTime cal;
+            char titleID[64];
+            int end;
+            char* rbuf;
+            char* line;
+
+            rbuf = s_rBuf;
+            {
+                /* Short-lived zero so result is not kept in an extra NV. */
+                s32 z = 0;
+                rbuf[255] = z;
+            }
+            result = atoi(rbuf);
+            memset(s_wBuf, ' ', 254);
+            OSTicksToCalendarTime(OSGetTime(), &cal);
+            strncpy(titleID, nandGetHomeDir() + 7, 8 + 1 + 8);
+            titleID[8] = '-';
+            titleID[8 + 1 + 8] = '\0';
+            end = snprintf(s_wBuf, 256, s_lineFmt,
+                           result % (64 - 1) + 1, cal.year, cal.month + 1, cal.mday,
+                           cal.hour, cal.min, cal.sec, titleID, s_message);
+            if (end < 256) {
+                (s_wBuf)[end] = ' ';
+            }
+            line = s_wBuf;
+            line[254] = '\r';
+            line[255] = '\n';
+            if (ISFS_WriteAsync(s_fd, line, 256, asyncRoutine, NULL) !=
+                IPC_RESULT_OK) {
+                if (s_callback != NULL) {
+                    s_callback(FALSE);
+                }
+            }
+        } else if (s_callback != NULL) {
+            s_callback(FALSE);
+        }
+    } else if (s_stage == 6) {
+        if (result == 256) {
+            s32 n;
+            s32 fd;
+
+            n = atoi(s_rBuf);
+            fd = s_fd;
+            if (ISFS_SeekAsync(fd, n * 256, IPC_SEEK_BEG, asyncRoutine, NULL) !=
+                IPC_RESULT_OK) {
+                if (s_callback != NULL) {
+                    s_callback(FALSE);
+                }
+            }
+        } else if (s_callback != NULL) {
+            s_callback(FALSE);
+        }
+    } else if (s_stage == 7) {
+        if (result == atoi(s_rBuf) * 256) {
+            if (ISFS_WriteAsync(s_fd, s_wBuf, 256, asyncRoutine, NULL) !=
+                IPC_RESULT_OK) {
+                if (s_callback != NULL) {
+                    s_callback(FALSE);
+                }
+            }
+        } else if (s_callback != NULL) {
+            s_callback(FALSE);
+        }
+    } else if (s_stage == 8) {
+        if (result == 256) {
+            if (ISFS_CloseAsync(s_fd, asyncRoutine, NULL) != IPC_RESULT_OK) {
+                if (s_callback != NULL) {
+                    s_callback(FALSE);
+                }
+            }
+        } else if (s_callback != NULL) {
+            s_callback(FALSE);
+        }
+    } else if (s_stage == 9) {
+        if (result == IPC_RESULT_OK) {
+            s_fd = -255;
+            if (s_callback != NULL) {
+                s_callback(TRUE);
+            }
+        } else if (s_callback != NULL) {
+            s_callback(FALSE);
+        }
+    }
+
+}

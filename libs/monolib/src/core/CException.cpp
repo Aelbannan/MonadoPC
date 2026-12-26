@@ -1,0 +1,406 @@
+#include "nw4r_g3d.mch"
+#include "monolib/core/CException.hpp"
+#include "monolib/core/CDesktop.hpp"
+#include "monolib/core/CView.hpp"
+#include "monolib/core/CDrawGX.hpp"
+#include "monolib/device/CDevice.hpp"
+#include "monolib/device/CDeviceVI.hpp"
+#include "monolib/device/CDeviceFont.hpp"
+#include "monolib/device/CDeviceGX.hpp"
+#include "monolib/device/CGXCache.hpp"
+#include "monolib/lib/CLibHbm.hpp"
+#include "monolib/lib/CLibCri.hpp"
+#include "monolib/work/CWorkRoot.hpp"
+#include "monolib/work/CWorkSystem.hpp"
+#include "monolib/util/MemManager.hpp"
+#include "monolib/math.hpp"
+#include <nw4r/ut/ut_TextWriterBase.h>
+#include <revolution/enc/encunicode.h>
+#include <nw4r/lyt/lyt_layout.h>
+#include <cstring>
+#include <cwchar>
+#include <revolution/MTX.h>
+#include <revolution/GX.h>
+#include <new>
+
+IException* sRegisteredExceptions[16];
+wchar_t sExceptionMessageBuffer[0x200]; // the message drawn by drawExceptionText, as UTF-16
+u32 sTplTexObjBuf[8];
+
+CException* spExceptionInstance;
+u32 sExceptionCount;
+s32 sExceptionState;
+u32 sExceptionDrawCount; // name-guess: counts the messages drawn, for the alternating lines
+
+CException::CException(const char* pName, CWorkThread* pParent)
+    : CProc(pName, pParent, 8) {
+    mRaisedByID = -1;
+    mMessage = nullptr;
+    mAlphaStep = 0.0f;
+    mAlpha = 0.0f;
+    mAnimState = 0;
+    mException = nullptr;
+    mCallbackParam = 0;
+    mStartState = 0;
+    mFrameCounter = 0;
+    mIsReplaced = 0;
+    mPriority = 5;
+    mType = CWorkThread::THREAD_CEXCEPTION;
+    spExceptionInstance = this;
+}
+
+CException::~CException() {
+    if (spExceptionInstance == this) {
+        spExceptionInstance = nullptr;
+    }
+}
+
+bool CException::isFadedIn() {
+    return 0.8f == mAlpha;
+}
+
+// Shows a message for a thread. A message that is up already gives way only to a more important one.
+CException* CException::createException(CWorkThread* pThread, const char* message,
+                                      s32 priority) {
+    CException* exception;
+    if (CLibHbm::isHbmActive()) {
+        return nullptr;
+    }
+
+    exception = spExceptionInstance;
+    if (exception != nullptr) {
+        if (exception->mPriority <= priority) {
+            return nullptr;
+        }
+        exception->mIsReplaced = 1;
+        exception->wkSetEvent(CWorkThread::EVT_EXIT);
+    }
+
+    if (CDesktop::getException() != nullptr) {
+        exception = convertToException(
+            CException::create("CException", CDesktop::getException(), CDesktop::getView()->mWorkID));
+    } else {
+        exception = convertToException(CException::create("CException", CDevice::getException()));
+        CWorkRoot::setException(exception);
+    }
+
+    if (exception != nullptr) {
+        exception->mPriority = priority;
+        exception->mRaisedByID = pThread->mWorkID;
+        exception->mMessage = message;
+        pThread->mMsgQueue.enqueue(CWorkThread::EVT_EXCEPTION, exception->mWorkID);
+    }
+    return exception;
+}
+
+void CException::wkRender() {
+    s32 state = mAnimState;
+    if (state == 0) {
+        mAlpha += mAlphaStep;
+        if (mAlpha >= 0.8f) {
+            mAlpha = 0.8f;
+            mAnimState = state + 1;
+        }
+    } else if (state == 1) {
+        if ((mFlags & THREAD_FLAG_EXIT) != 0) {
+            mAlpha -= mAlphaStep;
+            if (mAlpha <= 0.0f) {
+                mAlpha = 0.0f;
+                mAnimState = state + 1;
+            }
+        }
+    }
+
+    // The CFontLayer subobject of the current view (implicit base upcast).
+    CFontLayer* view = CView::getCurrentView();
+    int width = 0;
+    int height = 0;
+    GXRenderModeObj* mode = CDeviceVI::getRenderModeObj();
+    width = mode->fbWidth;
+    mode = CDeviceVI::getRenderModeObj();
+    height = mode->efbHeight;
+    if (view == nullptr) {
+        CDeviceFont::getFontLayer();
+        CDeviceVI::setBlack(false);
+        CDeviceVI::setNoRetraceWait(false);
+    } else {
+        CView* current = CView::getCurrentView();
+        width = current->mRectData.mViewSize.x;
+        current = CView::getCurrentView();
+        height = current->mRectData.mViewSize.y;
+    }
+
+    CDrawGX draw;
+    draw.setCol(ml::CCol4(0.0f, 0.0f, 0.0f, mAlpha));
+    ml::CRect16 rect;
+    rect.mPos.x = 0;
+    rect.mPos.y = 0;
+    rect.mSize.x = width;
+    rect.mSize.y = height;
+    draw.renderRect(rect);
+
+    if (mAnimState >= 1 && (mFlags & THREAD_FLAG_EXIT) != 0) {
+        return;
+    }
+    drawExceptionText(mMessage);
+}
+
+// Fatal-error screen text. `message` is UTF-8: it is converted into the
+// UTF-16 line buffer, then drawn centred one line at a time ('&' ends a line,
+// '%' ends a line too, and from there on the lines take turns at the same place). Every line gets a
+// black one-pixel shadow pass before the fading grey text.
+void CException::drawExceptionText(const char* message) {
+    if (spExceptionInstance == nullptr) {
+        return;
+    }
+    u32 len = 0x200;
+    memset(sExceptionMessageBuffer, 0, sizeof(sExceptionMessageBuffer));
+    if (ENCConvertStringUtf8ToUtf16(reinterpret_cast<u16*>(sExceptionMessageBuffer), &len,
+                                    reinterpret_cast<const u8*>(message), nullptr) != ENC_OK) {
+        return;
+    }
+    sExceptionDrawCount++;
+
+    bool smallFont = CDeviceFont::findFontInfo(0) != nullptr;
+    bool largeFont = false;
+    if (CDeviceFont::findFontInfo(1) != nullptr && CDeviceFont::findFontInfo(1)->getFont() != nullptr) {
+        largeFont = true;
+    }
+    if (largeFont && smallFont) {
+        smallFont = false;
+    }
+
+    f32 alpha = 1.0f;
+    if (!CLibHbm::isHbmControlInitialized()) {
+        spExceptionInstance->mFrameCounter++;
+    }
+    if (spExceptionInstance->mFrameCounter >= CDeviceVI::getTargetFramerate() * 4) {
+        spExceptionInstance->mFrameCounter = 0;
+    } else if (spExceptionInstance->mFrameCounter >= CDeviceVI::getTargetFramerate() * 3) {
+        f32 rate = CDeviceVI::getTargetFramerate();
+        alpha = 0.5f + 0.5f * ((f32)(spExceptionInstance->mFrameCounter - CDeviceVI::getTargetFramerate() * 3) / rate);
+    } else if (spExceptionInstance->mFrameCounter >= CDeviceVI::getTargetFramerate() * 2) {
+        f32 rate = CDeviceVI::getTargetFramerate();
+        alpha = 1.0f - 0.5f * ((f32)(spExceptionInstance->mFrameCounter - CDeviceVI::getTargetFramerate() * 2) / rate);
+    }
+    if (alpha < 0.5f) {
+        alpha = 0.5f;
+    } else if (alpha > 1.0f) {
+        alpha = 1.0f;
+    }
+
+    if (!largeFont && !smallFont) {
+        return;
+    }
+    if (sExceptionState == 0) {
+        sExceptionState = 2;
+    }
+    if (sExceptionState != 2) {
+        return;
+    }
+
+    nw4r::ut::TextWriterBase<wchar_t> writer;
+    writer.SetupGX();
+    writer.SetDrawFlag(0x110);
+    writer.SetScale(1.0f, 1.2658228f);
+    writer.SetCharSpace(2.0f);
+    if (smallFont) {
+        writer.SetCharSpace(1.0f);
+        writer.SetScale(0.8f, 1.0126582f);
+        if (CDeviceFont::getFontInfo(0)->getFont() == nullptr) {
+            return;
+        }
+        writer.SetFont(*CDeviceFont::getFontInfo(0)->getFont());
+    } else {
+        writer.SetFont(*CDeviceFont::getFontInfo(1)->getFont());
+    }
+
+    f32 centerX = 0.5f * CDeviceVI::getRenderModeObj()->fbWidth;
+    f32 centerY = 0.5f * CDeviceVI::getRenderModeObj()->efbHeight;
+    writer.SetupGX();
+    Mtx44 mtx;
+    PSMTXIdentity(mtx);
+    GXLoadPosMtxImm(mtx, GX_PNMTX0);
+    GXSetCurrentMtx(GX_PNMTX0);
+    f32 width = CDeviceVI::getRenderModeObj()->fbWidth;
+    C_MTXOrtho(mtx, 0.0f, CDeviceVI::getRenderModeObj()->efbHeight, 0.0f, width, 0.0f, -16777216.0f);
+    GXSetProjection(mtx, GX_ORTHOGRAPHIC);
+
+    int lineCount = 0;
+    const wchar_t* p = sExceptionMessageBuffer;
+    for (;;) {
+        const wchar_t* sep = p;
+        for (;;) {
+            if (*sep == L'&') {
+                break;
+            }
+            if (*sep == L'%') {
+                break;
+            }
+            if (*sep == 0) {
+                sep = nullptr;
+                break;
+            }
+            sep++;
+        }
+        p = sep == nullptr ? nullptr : sep + 1;
+        if (p == nullptr) {
+            break;
+        }
+        lineCount++;
+    }
+
+    wchar_t line[256];
+    const wchar_t* cur = sExceptionMessageBuffer;
+    u32 lineIdx;
+    bool alternate = false;
+    lineIdx = 0;
+    f32 x = centerX;
+    f32 y = centerY - lineCount * 28 / 2;
+    for (;;) {
+        line[0] = 0;
+        const wchar_t* end = cur;
+        int lineLen = 0;
+        for (;;) {
+            if (*end == L'&') {
+                break;
+            }
+            if (*end == L'%') {
+                alternate = true;
+                break;
+            }
+            if (*end == 0) {
+                end = nullptr;
+                break;
+            }
+            end++;
+            lineLen++;
+        }
+        if (end == nullptr) {
+            wcscpy(line, cur);
+            cur = nullptr;
+        } else {
+            wcsncpy(line, cur, ((u32)end - (u32)cur) / 2);
+            line[((u32)end - (u32)cur) / 2] = 0;
+            cur = end + 1;
+        }
+        if (lineLen <= 1) {
+            writer.SetScale(0.8f, 1.0126582f);
+        }
+        if (!alternate || (alternate && ((sExceptionDrawCount >> 7) & 1) == lineIdx)) {
+            writer.SetTextColor(nw4r::ut::Color(0, 0, 0, 255));
+            writer.SetCursor(x - 1.0f, y - 1.0f, -1.0f);
+            writer.Print(line);
+            writer.SetCursor(1.0f + x, y - 1.0f, -1.0f);
+            writer.Print(line);
+            writer.SetCursor(x - 1.0f, 1.0f + y, -1.0f);
+            writer.Print(line);
+            writer.SetCursor(1.0f + x, 1.0f + y, -1.0f);
+            writer.Print(line);
+            f32 grey = 255.0f * alpha;
+            writer.SetTextColor(nw4r::ut::Color(grey, grey, grey, 255));
+            writer.SetCursor(x, y, 0.0f);
+            writer.Print(line);
+            if (!smallFont) {
+                writer.SetCursor(x, y, 0.0f);
+                writer.Print(line);
+                writer.SetCursor(x, y, 0.0f);
+                writer.Print(line);
+            }
+        }
+        if (cur == nullptr) {
+            break;
+        }
+        if (!alternate) {
+            y += 28.0f;
+        }
+        lineIdx++;
+    }
+}
+
+bool CException::wkStandbyLogin() {
+    if (CDesktop::getView() != nullptr) {
+        CView* view = this->pssCreateView(mName.c_str(), CDesktop::getView(), 0);
+        ml::CCol4 color(0.0f, 0.0f, 0.0f, 1.0f);
+        view->mClearColor = color;
+
+        view->mContextMsg.enqueue(CView::MSG_NO_COLOR_CLEAR);
+
+        GXRenderModeObj* mode = CDeviceVI::getRenderModeObj();
+        s16 height = mode->efbHeight;
+        mode = CDeviceVI::getRenderModeObj();
+        ml::CRect16 rect(0, 0, mode->fbWidth, height);
+        view->setRect(rect);
+        view->mPriority = CView::PRIORITY_OVERLAY;
+    }
+
+    mAlphaStep = 0.04f;
+    mAlpha = 0.04f;
+    mAnimState = 0;
+    sExceptionState = mStartState;
+    CDesktop::setAppException(1);
+    if (CLibCri::getInstance() != nullptr) {
+        CLibCri::getInstance()->wkSetEvent(CWorkThread::EVT_APPEXCEPTION_ON);
+    }
+    return this->CProc::wkStandbyLogin();
+}
+
+bool CException::wkStandbyLogout() {
+    // Proceed only when fully faded out or one of the override conditions holds.
+    if (mChildren.empty() &&
+        (0.0f == mAlpha || CWorkSystem::isOff() || CLibHbm::isHbmStopPending() || mIsReplaced != 0)) {
+        CDesktop::setAppException(0);
+        if (CLibCri::getInstance() != nullptr) {
+            CLibCri::getInstance()->wkSetEvent(CWorkThread::EVT_APPEXCEPTION_OFF);
+        }
+        if (CWorkRoot::getException() == this) {
+            CWorkRoot::setException(nullptr);
+        }
+        return this->CProc::wkStandbyLogout();
+    }
+    return false;
+}
+
+void CException::logExceptionMessage(const char* message) {
+    int index = 0;
+    while (index < (int)sExceptionCount) {
+        IException* exception = sRegisteredExceptions[index];
+        exception->onException();
+        index++;
+    }
+    if (message == nullptr || *message == 0 || CDeviceVI::getInstance() == nullptr) {
+        for (;;) {}
+    }
+    CDeviceGX::getCacheInstance()->setClearColor(ml::CCol4::black, 1);
+    sExceptionState = 0;
+    for (;;) {
+        CDeviceVI::endFrame();
+        CDeviceVI::beginFrame();
+        drawExceptionText(message);
+    }
+}
+
+void CException::AddToGlobalArray(IException* pException) {
+    sRegisteredExceptions[sExceptionCount++] = pException;
+}
+
+void CException::RemoveFromGlobalArray(IException* pException) {
+    int count = sExceptionCount;
+    for (int index = 0; index < count; ++index) {
+        if (sRegisteredExceptions[index] == pException) {
+            // Shift the tail entries down one slot.
+            for (int shift = index; shift < count - 1; ++shift) {
+                sRegisteredExceptions[shift] = sRegisteredExceptions[shift + 1];
+            }
+            sExceptionCount--;
+            return;
+        }
+    }
+}
+
+// Replace the message the active exception screen shows.
+void CException::setGlobalMessage(const char* message) {
+    if (spExceptionInstance != nullptr) {
+        spExceptionInstance->mMessage = message;
+    }
+}

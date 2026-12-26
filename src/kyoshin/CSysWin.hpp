@@ -1,0 +1,85 @@
+#pragma once
+
+#include <types.h>
+#include <nw4r/lyt.h>
+#include <nw4r/math/math_types.h>
+
+#include "monolib/work/IWorkEvent.hpp"
+#include "monolib/device/CFileHandle.hpp"
+#include "monolib/lib/CLayoutRegion.hpp"
+#include "monolib/work/CEventFile.hpp"
+
+struct CTagProcessor;
+
+// System message window: loads its layout from menu/jp/SysWin.arc, opens and closes
+// with an animation and shows one or two lines of text with or without buttons.
+class CSysWin : public IWorkEvent {
+public:
+    CSysWin(u8 kind);
+    virtual ~CSysWin();
+    virtual bool OnFileEvent(CEventFile* pEventFile);
+    virtual void loadSystemArc();
+
+    bool isReady();
+    bool isOpened();
+    bool isIdle();
+
+    void dispatchPhase();
+    void drawLayout(nw4r::lyt::DrawInfo* drawInfo);
+    void termLayout();
+    void open();
+    void close();
+    void switchKindPane(int kind);
+    void setTexts(char* textA, char* textB);
+    void setAnswers(char* answer1, char* answer2);
+    void setButtonHelp(u8 help); // name-guess
+    void stepOpenAnim();
+    void syncButtonHelp();
+    void stepCloseAnim();
+    void setupAfterLoad();
+
+    // Screen position of the idx-th "txt_slct%02d" pane of `window`, scaled by its
+    // "nul_proportion" pane.
+    static nw4r::math::VEC3 getPaneScreenPos(CSysWin* window, u8 idx);
+
+    CLayoutRegion mMemRegion;     // +0x04
+    CFileHandle* mFileHandle;         // +0x14 menu/jp/SysWin.arc
+    CTagProcessor* mTagProcessor;     // +0x18
+    nw4r::lyt::ArcResourceAccessor* mArcAccessor;  // +0x1C
+    nw4r::lyt::Layout* mLayout;       // +0x20
+    nw4r::lyt::AnimTransform* mAnimTrans;  // +0x24
+    bool mReady;                                        // +0x28 false while the archive is loading
+    nw4r::lyt::Pane* mClosePane;                        // +0x2C "nul_close00"
+    nw4r::lyt::Pane* mSelectPane;                       // +0x30 "nul_slct"
+    bool mOpened;                                       // +0x34
+    u8 mPhase;                                          // +0x35 a Phase
+    bool mIdle;                                       // +0x36 false while the window opens or closes
+    u8 mKind;                                           // +0x37 a WindowKind
+    u8 mButtonHelp;                                    // +0x38 number of the button help on show, 5 none
+    u8 mClassicController;                              // +0x39 the button help on show is for the classic controller
+
+    enum WindowKind {
+        SYS_WIN_KIND_CLOSE_SINGLE = 0,
+        SYS_WIN_KIND_CLOSE_DOUBLE = 1,
+        SYS_WIN_KIND_SELECT_SINGLE = 2,
+        SYS_WIN_KIND_SELECT_DOUBLE = 3
+    };
+
+    // The states of mPhase.
+    enum Phase {
+        SYS_WIN_PHASE_CLOSED = 0,
+        SYS_WIN_PHASE_OPENING = 1,
+        SYS_WIN_PHASE_OPEN = 2,
+        SYS_WIN_PHASE_CLOSING = 3
+    };
+};
+
+// Another form of the window. Only its name and files are known. The base is a guess: loadSystemArc is virtual
+// although nothing in the game overrides it.
+class CSysWin2 : public CSysWin {
+public:
+    CSysWin2(u8 kind);
+    virtual ~CSysWin2();
+    virtual bool OnFileEvent(CEventFile* pEventFile);
+    virtual void loadSystemArc();
+};

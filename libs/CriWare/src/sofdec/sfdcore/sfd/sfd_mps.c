@@ -1,0 +1,1142 @@
+// Program stream demuxer transport.
+// libs/CriWare/src/sofdec/sfdcore/sfd/sfd_mps.c
+
+#include <types.h>
+#include "libs/CriWare/src/sofdec/sfdcore/sfd/sfd_int.h"
+
+s32 SFMPS_Init(void);
+s32 SFMPS_Finish(void);
+s32 SFMPS_ExecServer(SfdHandle* self);
+s32 sfmps_DecodeSomeUnit(SfdHandle* self);
+s32 sfmps_GetReadData(SfdHandle* self, u8** adr, s32* size, s32 unused, s32* total);
+s32 sfmps_DecodeOneUnit(SfdHandle* self, u8* buf, s32 size, s32* out_size, s32* out_skip, s32 total);
+void sfmps_pesfn(void* obj, u8 id, s64 pts);
+void sfmps_SkipNext(SfdHandle* self, u8* buf, s32 size, s32* out_size);
+s32 sfmps_CopyPketData(SfdHandle* self, u8* buf, s32 size, s32* out_size, s32* out_stat);
+s32 sfmps_CopyAudio(SfdHandle* self, s32 stream_kind, u8* buf, s32 size, s64 pts);
+s32 sfmps_CopyVideo(SfdHandle* self, s32 stream_kind, u8* buf, s32 size, s64 pts);
+s32 sfmps_CopyPrvate(SfdHandle* self, s32 kind, u8* buf, s32 size);
+s32 sfmps_CopyUsrSj(SfdHandle* self, s32 ch, u8* buf, s32 size);
+s32 sfmps_CopyPadding(void);
+s32 sfmps_CopyDstBuft(SfdHandle* self, s32 stream_kind, u8* buf, s32 size, s64 pts);
+s32 sfmps_ChkSupply(SfdHandle* self, u8* buf, s32 size, s32 total);
+void sfmps_GetStmNum(SfdHandle* self, s32* numAud, s32* numVid);
+void sfmps_SetMvInf(SfdHandle* self);
+void sfmps_SetMpsHd(SfdHandle* self);
+void sfmps_SetMpsRaw(SfdHandle* self, MPS_WORK* mps_work, u8* buf, s32 size);
+s32 SFMPS_Create(SfdHandle* self);
+void sfmps_InitInf(SfdMps* inf);
+void sfmps_ErrFn(void* obj, s32 err);
+s32 SFMPS_Destroy(SfdHandle* self);
+s32 SFMPS_Seek(SfdHandle* self);
+
+#define SFMPS_MAX_HN 8
+s32 sfmps_libwork[MPS_WORK_SIZE(SFMPS_MAX_HN) / 4] = {0};
+u32 copy_sj_error = 0;
+
+typedef s32 (*SfmpsCopyPketFn)(); /* name-guess */
+extern const SfmpsCopyPketFn sfmps_CopyPketFn[4];
+
+s32 SFD_SetElementOutSj(SfdHandle* self, s32 idx, SJ sj, void (*notify)(void* arg, s32 stmId), void* notifyArg) {
+    SfdMps* mps;
+
+    if (SFLIB_CheckHn(self)) {
+        return SFLIB_SetErr(NULL, 0xff000171);
+    }
+    if ((u32)(idx - 0xbc) > 0x43) {
+        return 0;
+    }
+    mps = self->trn[1].hdr;
+    mps->notify = notify;
+    mps->notifyArg = notifyArg;
+    mps->sjOut[idx - 0xbc] = sj;
+    return 0;
+}
+
+s32 SFMPS_Init(void) {
+    s32 ret = MPS_Init(SFMPS_MAX_HN, (MPS_LIBWORK*)sfmps_libwork);
+    if (ret) {
+        return fn_803C34F8(NULL, 0xff000d01);
+    }
+    copy_sj_error = 0;
+    return 0;
+}
+
+s32 SFMPS_Finish(void) {
+    MPS_Finish();
+    return 0;
+}
+
+/* Server tick: notify callback head/tail, terminate-flag gate, decode pass,
+   then (once stream counts are known) buffer-prep bookkeeping and the two
+auto-clear cond conditions. */
+s32 SFMPS_ExecServer(SfdHandle* self) {
+    s32 flg;
+    s32 ret;
+    SfdMps* sub;
+
+    if (gpSfdCoreTraceCb != NULL) {
+        sTraceSfmpsExecServer.entry.args[0].value = self;
+        gpSfdCoreTraceCb->vtbl->trace(gpSfdCoreTraceCb, &sTraceSfmpsExecServer.entry);
+    }
+
+    /* all three ring buffers terminated? */
+    flg = 1;
+    if (self->trn[1].outIdx2 != 8)
+        flg = SFBUF_GetTermFlg(self, self->trn[1].outIdx2) & 1;
+    if (self->trn[1].outIdx != 8)
+        flg = flg & SFBUF_GetTermFlg(self, self->trn[1].outIdx);
+    if (self->trn[1].outIdx3 != 8)
+        flg = flg & SFBUF_GetTermFlg(self, self->trn[1].outIdx3);
+
+    if (flg == 1) {
+        ret = 0;
+    } else {
+        sub = self->trn[1].hdr;
+        MPS_SetSystemFn(sub->mps,
+                        self->systemFn,
+                        self->systemObj);
+        ret = sfmps_DecodeSomeUnit(self);
+
+        if (self->errorState == 2) {
+            s32 numAud, numVid;
+            sfmps_GetStmNum(self, &numAud, &numVid);
+
+            /* any ring prepared? */
+            flg = 0;
+            if (self->trn[1].outIdx2 != 8)
+                flg = SFBUF_GetPrepFlg(self, self->trn[1].outIdx2);
+            if (self->trn[1].outIdx != 8)
+                flg = flg | SFBUF_GetPrepFlg(self, self->trn[1].outIdx);
+            if (self->trn[1].outIdx3 != 8)
+                flg = flg | SFBUF_GetPrepFlg(self, self->trn[1].outIdx3);
+
+            if (flg != 1) {
+                /* input ring caught up to the decode watermark -> mark all
+                   rings prepared; watermark = clamp(f8, fallbacks, max).
+                   The current-ring index is re-read after each call. */
+                if (SFBUF_GetPrepFlg(self, self->trn[1].bufIdx) == 1) {
+                    SfdBuf* rec = &self->buf[self->trn[1].bufIdx];
+                    s32 lim = self->cfg.bufSiz[0];
+                    s32 maxb = (s32)self->cond[22];
+
+                    if (lim <= 0) lim = rec->u.ring.sup.size;
+                    if (lim <= 0) lim = maxb;
+                    if (lim < maxb) maxb = lim;
+
+                    if (SFBUF_GetWTot(self, 0) >= maxb) {
+                        if (self->trn[1].outIdx2 != 8)
+                            SFBUF_SetPrepFlg(self, self->trn[1].outIdx2, 1);
+                        if (self->trn[1].outIdx != 8)
+                            SFBUF_SetPrepFlg(self, self->trn[1].outIdx, 1);
+                        if (self->trn[1].outIdx3 != 8)
+                            SFBUF_SetPrepFlg(self, self->trn[1].outIdx3, 1);
+                    }
+                }
+            }
+
+            sfmps_SetMvInf(self);
+
+            sub = self->trn[1].hdr;
+
+            /* audio stream fully read and transferred -> clear cond 6 */
+            if (SFSET_GetCond(self, 6) != 0) {
+                if (SFSET_GetCond(self, 0x50) != 0) {
+                    if (SFBUF_GetWTot(self, 2) == 0) {
+                        if (SFTRN_GetPrepFlg(self, 6) != 0) {
+                            SFSET_SetCond(self, 6, 0);
+                        }
+                    }
+                }
+            }
+
+            /* video stream fully read and transferred -> clear cond 5 */
+            if (SFSET_GetCond(self, 5) != 0) {
+                if (SFSET_GetCond(self, 0x4f) != 0) {
+                    if (SFBUF_GetWTot(self, 1) == 0) {
+                        if (sub->numVid == 0) {
+                            if (SFTRN_GetPrepFlg(self, 7) != 0) {
+                                SFSET_SetCond(self, 5, 0);
+                            }
+                        }
+                    }
+                }
+            }
+
+            sfmps_SetMpsHd(self);
+        }
+    }
+
+    if (gpSfdCoreTraceCb != NULL) {
+        sTraceSfmpsExecServer.exit.args[0].value = &self->plyInf.mpsSupplied;
+        sTraceSfmpsExecServer.exit.args[1].value = &self->plyInf.mpsConsumed;
+        sTraceSfmpsExecServer.exit.args[2].value = &self->plyInf.mpsDiscarded;
+        gpSfdCoreTraceCb->vtbl->trace(gpSfdCoreTraceCb, &sTraceSfmpsExecServer.exit);
+    }
+
+    return ret;
+}
+
+static s32 sfmps_AddRead(SfdHandle* sfd, s32 add_size) {
+    s32 ret = SFBUF_RingAddRead(sfd, sfd->trn[1].bufIdx, add_size);
+    if (ret != 0)
+        return ret;
+    sfd->writeHook.total += add_size;
+    return 0;
+}
+
+s32 sfmps_DecodeSomeUnit(SfdHandle* self) {
+    s32 ret = 0;
+    s32 limit = self->cfg.packSiz;
+    s32 cond_val = SFSET_GetCond(self, 0x4b);
+    s32 done = 0;
+    u8* read_adr;
+    s32 data_size, out_size, total, skip_size;
+    u32 flow_w, flow_r;
+    s32 add_size;
+
+    for (;;) {
+        if (self->stopReq != 0)
+            break;
+
+        ret = sfmps_GetReadData(self, &read_adr, &data_size, limit, &total);
+        if (ret != 0) break;
+
+        ret = sfmps_DecodeOneUnit(self, read_adr, data_size, &out_size, &skip_size, total);
+        if (ret != 0) break;
+
+        /* 64-byte-read and 64-byte-skip counters are hi/lo pairs */
+        self->plyInf.mpsConsumed += out_size;
+        self->plyInf.mpsDiscarded += skip_size;
+
+        if (out_size == 0)
+            break;
+
+        ret = sfmps_AddRead(self, out_size);
+        if (ret != 0)
+            break;
+        done += out_size + skip_size;
+        if (cond_val != -1)
+            if (done >= cond_val)
+                break;
+    }
+
+    SFBUF_GetFlowCnt(self->buf[0].u.ring.sup.sj, &flow_r, &flow_w);
+    self->plyInf.mpsSupplied = SFBUF_UpdateFlowCnt((u32)(self->plyInf.mpsSupplied >> 32), (u32)self->plyInf.mpsSupplied, flow_r);
+
+    return ret;
+}
+
+s32 sfmps_GetReadData(SfdHandle* self, u8** adr, s32* size, s32 unused, s32* total) { /* name-guess */
+    s32 ret;
+    s32 bufIdx = self->trn[1].bufIdx;
+    s32 len;
+    SfdRingInf inf;
+
+    *adr = NULL;
+    *size = 0;
+    *total = 0;
+    ret = SFBUF_RingGetRead(self, bufIdx, &inf);
+    if (ret != 0)
+        return ret;
+
+    *adr = inf.ck[0].data;
+    *size = inf.ck[0].len;
+    *total = inf.ck[0].len + inf.ck[1].len;
+
+    /* report every 0x800-byte sector the demuxer reaches */
+    len = *size;
+    if (len >= 0x800 && *adr != self->writeHook.adr && (self->writeHook.total & 0x7ff) == 0) {
+        void (*notify)(void* arg, u8* adr, s32 size) = self->writeHook.fn;
+        void* arg = self->writeHook.obj;
+
+        if (notify != NULL)
+            notify(arg, *adr, len);
+        self->writeHook.adr = *adr;
+    }
+    return 0;
+}
+
+void SFMPS_SetReadHook(SfdHandle* self, void (*notify)(void* arg, u8* adr, s32 size), void* arg) { /* name-guess */
+    if (self == NULL) return;
+    self->writeHook.fn = notify;
+    self->writeHook.obj = arg;
+}
+
+s32 sfmps_DecodeOneUnit(SfdHandle* self, u8* buf, s32 size, s32* out_size, s32* out_skip, s32 total) {
+    s32 ret = 0;
+    SfdMps* mps_sub;
+    MPS_WORK* mps_work;
+    s32 has_delim;
+    s32 delim;
+    s32 hdSiz;
+    s32 cond_val;
+
+    *out_size = 0;
+    *out_skip = 0;
+
+    mps_sub = self->trn[1].hdr;
+    mps_work = mps_sub->mps;
+
+    if (!sfmps_ChkSupply(self, buf, size, total))
+        return 0;
+
+    has_delim = (size >= 4) ? MPS_CheckDelim(buf) : 0;
+
+    MPS_SetPsMapFn(mps_work, self->psMapFn, self->psMapObj);
+
+    if (self->usrPesFn != 0) {
+        MPS_SetPesFn(mps_work, sfmps_pesfn, self);
+    } else {
+        MPS_SetPesFn(mps_work, NULL, NULL);
+    }
+
+    if (MPS_DecHd(mps_work, buf, size, &hdSiz, &delim)) {
+        ret = SFLIB_SetErr(self, 0xff000d03);
+    }
+
+    if (delim & 0x20000) {
+        sfmps_SetMpsRaw(self, mps_work, buf, size);
+    }
+
+    cond_val = SFSET_GetCond(self, 0x56);
+    if (self->writeHook.fn != 0)
+        cond_val = 0x800;
+
+    /* endcode flag check is an exact equality test against 0x80000;
+       whole dispatch is one if/else chain so all exits share one tail */
+    if ((delim == 0x80000) && SFCON_IsEndcodeSkip(self)) {
+        /* counter bumped through a fresh re-read of the mps handle */
+        ((SfdMps*)self->trn[1].hdr)->endcodeCnt += 1;
+        *out_size = cond_val;
+        mps_sub->pketPos = cond_val;
+    } else if ((delim == 0x80000) && SFCON_IsSystemEndcodeSkip(self)) {
+        *out_size = cond_val;
+        mps_sub->pketPos = cond_val;
+    } else if (!has_delim) {
+        s32 skip;
+        s32 hdr_size;
+        sfmps_SkipNext(self, buf, size, out_skip);
+        *out_size = *out_skip;
+        skip = *out_skip;
+        if (skip > 0) {
+            /* current packet offset kept as an anonymous CSE'd temp */
+            if (mps_sub->pketPos >= 0) {
+                hdr_size = self->cfg.packSiz;
+                if (mps_sub->pketPos >= hdr_size) {
+                    mps_sub->pketPos = mps_sub->pketPos + skip;
+                } else if (mps_sub->pketPos + skip > hdr_size) {
+                    *out_skip = skip - (hdr_size - mps_sub->pketPos);
+                    mps_sub->pketPos = self->cfg.packSiz + *out_skip;
+                } else {
+                    mps_sub->pketPos = mps_sub->pketPos + skip;
+                    *out_skip = 0;
+                }
+            }
+        }
+    } else if (!(delim & 0x40000)) {
+        s32 term;
+        if (SFBUF_GetTermFlg(self, self->trn[1].bufIdx) == 1) {
+            SFTRN_SetTermFlg(self, 1, 1);
+            if (self->trn[1].outIdx2 != 8)
+                SFBUF_SetTermFlg(self, self->trn[1].outIdx2, 1);
+            if (self->trn[1].outIdx != 8)
+                SFBUF_SetTermFlg(self, self->trn[1].outIdx, 1);
+            if (self->trn[1].outIdx3 != 8)
+                SFBUF_SetTermFlg(self, self->trn[1].outIdx3, 1);
+            term = 1;
+        } else {
+            term = 0;
+        }
+        if (term == 0 && size > self->cfg.packSiz) {
+            if (hdSiz > 0) {
+                *out_size = hdSiz;
+                *out_skip = hdSiz;
+            } else {
+                *out_size = 1;
+                *out_skip = 1;
+            }
+        }
+    } else {
+        /* packet copy: 4th arg gets header-consumed count, 5th arg a status */
+        s32 pket_size;
+        s32 pket_stat;
+        ret = sfmps_CopyPketData(self, buf + hdSiz, size - hdSiz, &pket_size, &pket_stat);
+        if (pket_stat == 1) {
+            *out_size = hdSiz + pket_size;
+        }
+        mps_sub->pketPos = -1;
+    }
+
+    return ret;
+}
+
+// Hands the stream id, time stamp and position of a PES packet to the user.
+void sfmps_pesfn(void* obj, u8 id, s64 pts) {
+    SfdHandle* self = obj;
+    SfdUsrPesFn fn = self->usrPesFn;
+    SfdPesInf inf;
+
+    if (fn == NULL) return;
+    inf.id = id;
+    inf.pts = pts;
+    inf.pos = self->plyInf.mpsConsumed;
+    fn(self->usrPesFnArg, &inf);
+}
+
+/* Whether the first size bytes are all zero */
+static s32 sfmps_IsZero(const s8* p, s32 size) {
+    s32 i;
+
+    for (i = 0; i < size; i++) {
+        if (*p++ != 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Whether buf + size is the end of the memory the input joint reads from */
+static s32 sfmps_IsBufEnd(SfdHandle* self, u8* buf, s32 size) {
+    SfdSupplySj* sup = &self->buf[self->trn[1].bufIdx].u.ring.sup;
+
+    if (sup->type == SFD_SJ_RBF && (sup->extra != 0 || sup->field_0x14 != 0)) {
+        return 0;
+    }
+    return buf + size == sup->base + sup->size;
+}
+
+void sfmps_SkipNext(SfdHandle* self, u8* buf, s32 size, s32* out_size) {
+    s32 skip;
+    s32 packSize;
+
+    *out_size = 0;
+    packSize = self->cfg.packSiz;
+    if (size >= packSize + 3 && sfmps_IsZero((s8*)buf, packSize)) {
+        *out_size = packSize;
+        return;
+    }
+
+    skip = 0;
+    while (size >= 4) {
+        if (MPS_CheckDelim(buf) & 0x000d0000) {
+            *out_size = skip;
+            return;
+        }
+        skip++;
+        buf++;
+        size--;
+    }
+    if (0 < size && 4 > size && sfmps_IsBufEnd(self, buf, size)) {
+        skip += size;
+        size = 0;
+    }
+    if (0 < size && 4 > size && SFSET_GetCond(self, 0x55) != 0) {
+        skip += size;
+    }
+    *out_size = skip;
+}
+
+static void sfmps_SetOutTerm(SfdHandle* self) {
+    SFTRN_SetTermFlg(self, 1, 1);
+    if (self->trn[1].outIdx2 != 8)
+        SFBUF_SetTermFlg(self, self->trn[1].outIdx2, 1);
+    if (self->trn[1].outIdx != 8)
+        SFBUF_SetTermFlg(self, self->trn[1].outIdx, 1);
+    if (self->trn[1].outIdx3 != 8)
+        SFBUF_SetTermFlg(self, self->trn[1].outIdx3, 1);
+}
+
+/* Passes the end of the input on to the output buffers */
+static s32 sfmps_ChkTerm(SfdHandle* self) {
+    if (SFBUF_GetTermFlg(self, self->trn[1].bufIdx) == 1) {
+        sfmps_SetOutTerm(self);
+        return 1;
+    }
+    return 0;
+}
+
+/* Copies as much of the packet as fits into one chunk of sj */
+static void sfmps_CopyChunk(SJ sj, u8* buf, s32 size, SJCK* ck) {
+    sj->vtbl->GetChunk(sj, SJ_FREE, size, ck);
+    MEM_Copy(ck->data, buf, ck->len);
+    sj->vtbl->PutChunk(sj, SJ_DATA, ck);
+}
+
+/* Copies a packet to the joint of its stream. Returns 0 while there is no room for it. */
+static s32 sfmps_CopyPketSj(SJ sj, u8* buf, s32 size) {
+    SJCK ck2;
+    SJCK ck;
+    s32 ret;
+
+    if (sj->vtbl->GetNumData(sj, SJ_FREE) < size) {
+        ret = 0;
+    } else {
+        sfmps_CopyChunk(sj, buf, size, &ck);
+        if (ck.len == 0) {
+            ret = 0;
+        } else {
+            buf += ck.len;
+            size -= ck.len;
+            if (size > 0) {
+                sfmps_CopyChunk(sj, buf, size, &ck2);
+                if (ck2.len != size) {
+                    copy_sj_error++;
+                }
+            }
+            ret = 1;
+        }
+    }
+    return ret;
+}
+
+/* Copies a packet to the joint the application registered for its stream. */
+static s32 sfmps_CopyElementSj(SfdMps* mps, SJ sj, s32 stmId, u8* buf, s32 size) {
+    void* arg = mps->notifyArg;
+    void (*notify)(void* arg, s32 stmId) = mps->notify;
+    s32 ret = sfmps_CopyPketSj(sj, buf, size);
+
+    if (ret == 1 && notify != NULL) {
+        notify(arg, stmId);
+    }
+    return ret;
+}
+
+s32 sfmps_CopyPketData(SfdHandle* self, u8* buf, s32 size, s32* out_size, s32* out_stat) {
+    s32 ret = 0;
+    MPS_PKETHD hd;
+    s32 work[12];
+    SfdMps* mps;
+    u32 stmId;
+    u32 type;
+    u32 sub;
+    s64 pts;
+    s32 pketSize;
+    s32 idx;
+    SJ sj;
+
+    *out_size = 0;
+    *out_stat = 0;
+    mps = self->trn[1].hdr;
+    if (MPS_GetPketHd(mps->mps, &hd)) {
+        ret = SFLIB_SetErr(self, 0xff000d06);
+    }
+
+    stmId = hd.stream_id;
+    type = hd.type;
+    sub = hd.sub;
+    pts = hd.pts;
+    pketSize = hd.payload;
+    idx = stmId - 0xbc;
+    if ((u32)idx > 0x43) {
+        *out_stat = 1;
+        return SFLIB_SetErr(self, 0xff000d0f);
+    }
+    if (type > 3) {
+        *out_stat = 1;
+        return 0;
+    }
+    if (pketSize < 0) {
+        return SFLIB_SetErr(self, 0xff000d0e);
+    }
+    if (pketSize == 0) {
+        *out_size = 0;
+        *out_stat = 1;
+        return 0;
+    }
+    if (size < pketSize) {
+        /* the packet is not complete yet: the end of the stream cut it */
+        sfmps_ChkTerm(self);
+        return 0;
+    }
+
+    sj = mps->sjOut[idx];
+    if (sj != NULL) {
+        *out_stat = sfmps_CopyElementSj(mps, sj, stmId, buf, pketSize);
+    } else {
+        *out_stat = sfmps_CopyPketFn[type](self, sub, buf, pketSize, pts, work);
+    }
+
+    switch (*out_stat) {
+    case 1:
+        *out_size = pketSize;
+        break;
+    case 0:
+        break;
+    default:
+        ret = *out_stat;
+        break;
+    }
+    return ret;
+}
+
+/* Whether the packet starts the next round of streams: with condition 0x37 the
+ * stream numbers start over, otherwise the first stream comes back */
+static s32 sfmps_IsNextRound(SfdHandle* self, s32 stmId, s32* prv, s32* first) {
+    if (SFSET_GetCond(self, 0x37) != 0) {
+        return stmId < *prv;
+    }
+    return stmId == *first;
+}
+
+s32 sfmps_CopyAudio(SfdHandle* self, s32 stream_kind, u8* buf, s32 size, s64 pts) {
+    SfdMps* mps;
+    s32 cond;
+
+    if (SFSET_GetCond(self, 6) == 0)
+        return 1;
+
+    mps = self->trn[1].hdr;
+    if (mps->selAud == -1)
+        mps->selAud = stream_kind;
+    if (mps->firstAud == -1)
+        mps->firstAud = stream_kind;
+
+    cond = SFSET_GetCond(self, 0x1e);
+    if (cond != -1 && sfmps_IsNextRound(self, stream_kind, &mps->prvAud, &mps->firstAud)) {
+        mps->selAud = cond;
+    }
+    mps->prvAud = stream_kind;
+    if (mps->selAud != stream_kind)
+        return 1;
+
+    if (pts >= 0) {
+        mps->ptsMin = (pts < mps->ptsMin) ? pts : mps->ptsMin;
+        mps->segPtsMin = (pts < mps->segPtsMin) ? pts : mps->segPtsMin;
+    }
+    return sfmps_CopyDstBuft(self, self->trn[1].outIdx2, buf, size, pts);
+}
+
+/* Video stream to play when the header has not named one */
+static s32 sfmps_SelectVideo(SfdHandle* self, s32 stmId) {
+    s32 num[2];
+
+    switch ((s32)SFSET_GetCond(self, 0x3b)) {
+    case 1:
+        return stmId;
+    case 2:
+        sfmps_GetStmNum(self, &num[0], &num[1]);
+        if (num[1] >= 2) {
+            return 2;
+        }
+        return stmId;
+    default:
+        return stmId;
+    }
+}
+
+/* Whether the packet starts with a sequence or GOP header */
+static s32 sfmps_IsSeqGop(u8* buf, s32 size) {
+    if (size < 4) {
+        return 0;
+    }
+    if (buf[0] != 0) {
+        return 0;
+    }
+    if (buf[1] != 0) {
+        return 0;
+    }
+    if (buf[2] != 1) {
+        return 0;
+    }
+    if (buf[3] == 0xb3) {
+        return 1;
+    }
+    return buf[3] == 0xb8;
+}
+
+s32 sfmps_CopyVideo(SfdHandle* self, s32 stream_kind, u8* buf, s32 size, s64 pts) {
+    SfdMps* mps;
+    s32 cond;
+
+    if (SFSET_GetCond(self, 5) == 0)
+        return 1;
+
+    mps = self->trn[1].hdr;
+    if (mps->selVid == -1) {
+        MPS_SYSHDR sys;
+
+        mps->selVid = sfmps_SelectVideo(self, stream_kind);
+        MPS_GetSysHd(mps->mps, &sys, 1);
+        if (sys.video_bound == -1) {
+            SFSET_SetCond(self, 0x49, 1);
+        }
+    }
+    if (mps->firstVid == -1)
+        mps->firstVid = stream_kind;
+
+    cond = SFSET_GetCond(self, 0x1d);
+    if (cond != -1 && sfmps_IsNextRound(self, stream_kind, &mps->prvVid, &mps->firstVid) &&
+        mps->selVid != cond && sfmps_IsSeqGop(buf, size)) {
+        mps->selVid = cond;
+    }
+    mps->prvVid = stream_kind;
+    if (mps->selVid != stream_kind)
+        return 1;
+
+    return sfmps_CopyDstBuft(self, self->trn[1].outIdx, buf, size, pts);
+}
+
+
+s32 sfmps_CopyPrvate(SfdHandle* self, s32 kind, u8* buf, s32 size) {
+    s32 hdr_out;
+
+    if (SFHDS_SetHdr(self, kind, buf, size, &hdr_out)) {
+        if (hdr_out != 0) {
+            sfmps_CopyUsrSj(self, 0, buf - 0x12, size + 0x12);
+        }
+        return 1;
+    }
+
+    return sfmps_CopyUsrSj(self, kind, buf, size);
+}
+
+/* Copies a packet to the joint of the user data. Returns 0 while there is no room for
+ * it. Not sfmps_CopyPketSj(): the two chunks are the other way round here */
+static s32 sfmps_CopyUsrPket(SJ sj, u8* buf, s32 size) {
+    SJCK ck;
+    SJCK ck2;
+
+    if (sj->vtbl->GetNumData(sj, SJ_FREE) < size) {
+        return 0;
+    }
+    sfmps_CopyChunk(sj, buf, size, &ck);
+    if (ck.len == 0) {
+        return 0;
+    }
+    buf += ck.len;
+    size -= ck.len;
+    if (size > 0) {
+        sfmps_CopyChunk(sj, buf, size, &ck2);
+        if (ck2.len != size) {
+            copy_sj_error++;
+        }
+    }
+    return 1;
+}
+
+s32 sfmps_CopyUsrSj(SfdHandle* self, s32 ch, u8* buf, s32 size) {
+    SfdUoch uoch;
+    SJ sj;
+    void (*fn)(SfdHandle* self, s32 ch);
+    void (*usrFn)(void* arg, s32 ch);
+    void* usrArg;
+    s32 ret;
+
+    if (self->trn[1].outIdx3 == 8)
+        return 1;
+
+    SFBUF_GetUoch(self, self->trn[1].outIdx3, ch, &uoch);
+    sj = uoch.sj;
+    fn = uoch.fn;
+    usrFn = uoch.usrFn;
+    usrArg = uoch.usrArg;
+    if (sj == NULL)
+        return 1;
+
+    ret = sfmps_CopyUsrPket(sj, buf, size);
+    if (ret == 1) {
+        if (fn != NULL)
+            fn(self, ch);
+        if (usrFn != NULL)
+            usrFn(usrArg, ch);
+    }
+    return ret;
+}
+
+s32 sfmps_CopyPadding(void) {
+    return 1;
+}
+
+s32 sfmps_CopyDstBuft(SfdHandle* self, s32 bufIdx, u8* buf, s32 size, s64 pts) {
+    SfdRingInf inf;
+    u8* adr;
+    s32 len;
+    u8* adr2;
+    s32 len2;
+    s32 arg;
+    s32 ret = SFBUF_RingGetWrite(self, bufIdx, &inf);
+
+    if (ret != 0)
+        return ret;
+    adr = inf.ck[0].data;
+    len = inf.ck[0].len;
+    adr2 = inf.ck[1].data;
+    len2 = inf.ck[1].len;
+    arg = inf.field_0x10[1];
+    if (size > len + len2)
+        return 0;
+
+    if (bufIdx == 1) {
+        SfdPtsEntry ent;
+
+        if (SFPLY_SetPtsInfo != NULL) {
+            SfdPtsInf ptsInf;
+
+            ptsInf.pts = pts;
+            ptsInf.size = size;
+            if (SFPLY_SetPtsInfo(&self->tim.ptsBlkVid, &ptsInf) == -1)
+                return 0;
+        }
+        if (pts >= 0) {
+            s32 full;
+
+            if (SFPTS_IsPtsQueFull(self, bufIdx))
+                return 0;
+            ent.pts = pts;
+            ent.pos = adr;
+            ent.size = size;
+            ret = SFPTS_WritePtsQue(self, bufIdx, &ent, &full);
+            if (ret != 0)
+                return ret;
+        }
+    } else if (bufIdx == 2) {
+        if (SFPLY_SetPtsInfo != NULL) {
+            SfdPtsInf ptsInf;
+
+            ptsInf.pts = pts;
+            ptsInf.size = size;
+            if (SFPLY_SetPtsInfo(&self->tim.ptsBlkAud, &ptsInf) == -1)
+                return 0;
+        }
+    }
+
+    if (size <= len) {
+        MEM_Copy(adr, buf, size);
+    } else {
+        MEM_Copy(adr, buf, len);
+        MEM_Copy(adr2, buf + len, size - len);
+    }
+    ret = SFBUF_RingAddWrite(self, bufIdx, size, arg);
+    if (ret != 0)
+        return ret;
+    return 1;
+}
+static s32 sfmps_IsEndcode(SfdHandle* sfd, s32 delim) {
+    if (delim != 0x80000)
+        return 0;
+    if (SFCON_IsEndcodeSkip(sfd) != 0 || SFCON_IsSystemEndcodeSkip(sfd) != 0)
+        return 0;
+    return 1;
+}
+
+
+s32 sfmps_ChkSupply(SfdHandle* self, u8* buf, s32 size, s32 total) {
+    SfdMps* mps_sub;
+    s32 stream_idx;
+    s32 delim;
+
+    mps_sub = self->trn[1].hdr;
+    stream_idx = self->trn[1].bufIdx;
+
+    if (size >= 4) {
+        /* CheckDelim returns bit flags (0x10000 video / 0x40000 audio /
+           0x80000 endcode), hence the large-immediate comparisons */
+        delim = MPS_CheckDelim(buf);
+        if (delim == 0x80000) {
+            if (self->trn[1].endPos < 0) {
+                self->trn[1].endPos = SFBUF_GetRTot(self, stream_idx) + 4;
+            }
+            mps_sub->endcodeFlg = 1;
+        } else if (delim != 0) {
+            mps_sub->endcodeFlg = 0;
+        }
+    } else {
+        delim = 0;
+    }
+
+    if (sfmps_IsEndcode(self, delim)) {
+        SFTRN_SetTermFlg(self, 1, 1);
+        if (self->trn[1].outIdx2 != 8)
+            SFBUF_SetTermFlg(self, self->trn[1].outIdx2, 1);
+        if (self->trn[1].outIdx != 8)
+            SFBUF_SetTermFlg(self, self->trn[1].outIdx, 1);
+        if (self->trn[1].outIdx3 != 8)
+            SFBUF_SetTermFlg(self, self->trn[1].outIdx3, 1);
+        return 0;
+    }
+
+    if (total < 4) {
+        if (sfmps_ChkTerm(self) != 0)
+            return 0;
+    }
+
+    if (size < 0x40) {
+        if (delim == 0x10000 || delim == 0x40000) {
+            sfmps_ChkTerm(self);
+            return 0;
+        }
+        return 1;
+    }
+
+    return 1;
+}
+
+void sfmps_GetStmNum(SfdHandle* self, s32* numAud, s32* numVid) {
+    SfdMps* mps_sub;
+    MPS_WORK* mps_work;
+    s32 maxAud = 0, maxVid = 0;
+    s32 i;
+    MPS_SYSHDR sys;
+
+    mps_sub = self->trn[1].hdr;
+    mps_work = mps_sub->mps;
+
+    for (i = 0; i < 3; i++) {
+        MPS_GetSysHd(mps_work, &sys, i);
+        maxAud = (maxAud > sys.audio_bound) ? maxAud : sys.audio_bound;
+        maxVid = (maxVid > sys.video_bound) ? maxVid : sys.video_bound;
+    }
+
+    mps_sub->numAud = maxAud;
+    mps_sub->numVid = maxVid;
+    *numAud = maxAud;
+    *numVid = mps_sub->numVid;
+}
+
+void sfmps_SetMvInf(SfdHandle* self) {
+    SfdMps* mps_sub;
+    MPS_WORK* mps_work;
+    MPS_PACKHD pack;
+    MPS_SYSHDR sys;
+
+    mps_sub = self->trn[1].hdr;
+    mps_work = mps_sub->mps;
+
+    MPS_GetPackHd(mps_work, &pack);
+    if (pack.rate >= 1)
+        self->picInf.muxRate = pack.rate;
+
+    MPS_GetSysHd(mps_work, &sys, 1);
+    if (sys.fixed_flag != -1)
+        self->picInf.fixedRate = sys.fixed_flag;
+
+    if (self->picInf.numElemAud == -1)
+        self->picInf.numElemAud = mps_sub->numAud;
+    if (self->picInf.numElemVid == -1)
+        self->picInf.numElemVid = mps_sub->numVid;
+}
+
+void sfmps_SetMpsHd(SfdHandle* self) {
+    SfdAvp* avplay;
+    SfdMpsHd* mpsHd;
+    s64 ptsMax;
+    SfdMps* sub;
+
+    avplay = self->see.avplay;
+    if (avplay == NULL) {
+        mpsHd = NULL;
+    } else {
+        if (((SfdMps*)self->trn[1].hdr)->endcodeCnt > 0) {
+            mpsHd = NULL;
+        } else {
+            mpsHd = &avplay->mpsHd;
+        }
+    }
+    if (mpsHd == NULL) return;
+
+    sub = self->trn[1].hdr;
+    ptsMax = sub->segPtsMin;
+    if (ptsMax == 0x7fffffffffffffffLL)
+        return;
+
+    self->tim.audioPts = ptsMax - mpsHd->ptsMin;
+
+    if (mpsHd->state != 0) return;
+
+    mpsHd->byteRate = self->picInf.muxRate * 50;
+    mpsHd->fixedRate = self->picInf.fixedRate;
+    mpsHd->numVid = sub->numVid;
+    mpsHd->numAud = sub->numAud;
+    mpsHd->firstPts = self->tim.firstPts;
+    mpsHd->ptsMin = sub->ptsMin;
+    mpsHd->firstVid = sub->firstVid;
+    mpsHd->firstAud = sub->firstAud;
+}
+
+void sfmps_SetMpsRaw(SfdHandle* self, MPS_WORK* mps_work, u8* buf, s32 size) {
+    SfdAvp* avplay;
+    SfdMpsHd* mpsHd;
+    SfdMpsRaw* raw;
+    u8* dst;
+    MPS_SYSHDR sys;
+    s32 copy_size;
+
+    avplay = self->see.avplay;
+    if (avplay == NULL) {
+        mpsHd = NULL;
+    } else {
+        if (((SfdMps*)self->trn[1].hdr)->endcodeCnt > 0) {
+            mpsHd = NULL;
+        } else {
+            mpsHd = &avplay->mpsHd;
+        }
+    }
+    if (mpsHd == NULL) return;
+
+    if (mpsHd->state != 0) return;
+
+    raw = &mpsHd->raw;
+    MPS_GetLastSysHd(mps_work, &sys);
+    copy_size = (size >= 0xb0) ? 0xb0 : size;
+
+    if (sys.video_bound > 0) {
+        raw->packSize = copy_size;
+        dst = raw->pack;
+    } else if (sys.audio_bound > 0) {
+        raw->sysSize = copy_size;
+        dst = raw->sys;
+    } else {
+        return;
+    }
+    MEM_Copy(dst, buf, copy_size);
+}
+
+s32 SFMPS_Create(SfdHandle* self) {
+    SfdMps* mps_sub;
+    MPS_WORK* mps;
+
+    mps_sub = &self->mps;
+    self->trn[1].hdr = mps_sub;
+
+    sfmps_InitInf(mps_sub);
+
+    mps = MPS_Create();
+    if (mps == NULL) {
+        return SFLIB_SetErr(NULL, 0xff000d08);
+    }
+
+    if (MPS_GetErrInf(mps, sfmps_ErrFn, self)) {
+        MPS_Destroy(mps);
+        return SFLIB_SetErr(NULL, 0xff000d09);
+    }
+
+    mps_sub->mps = mps;
+    self->writeHook.fn = NULL;
+    self->writeHook.obj = NULL;
+    self->writeHook.total = 0;
+    self->writeHook.adr = NULL;
+
+    return 0;
+}
+
+void sfmps_InitInf(SfdMps* inf) {
+    s32 i;
+
+    inf->mps = NULL;
+    inf->numVid = 0;
+    inf->numAud = 0;
+    inf->ptsMin = 0x7fffffffffffffffLL;
+    inf->segPtsMin = 0x7fffffffffffffffLL;
+    inf->endcodeCnt = 0;
+    inf->prvVid = 0x7fffffff;
+    inf->prvAud = 0x7fffffff;
+    inf->firstVid = -1;
+    inf->firstAud = -1;
+    inf->selVid = -1;
+    inf->selAud = -1;
+    inf->endcodeFlg = 0;
+    for (i = 0; i < 68; i++) {
+        inf->sjOut[i] = NULL;
+    }
+    inf->notify = NULL;
+    inf->notifyArg = NULL;
+    inf->pketPos = -1;
+}
+
+void sfmps_ErrFn(void* obj, s32 err) { SFLIB_SetErr(obj, err); }
+
+s32 SFMPS_Destroy(SfdHandle* self) {
+    SfdMps* mps_sub = self->trn[1].hdr;
+    MPS_WORK* mps = mps_sub->mps;
+
+    if (MPS_Destroy(mps)) {
+        return SFLIB_SetErr(self, 0xff000d0a);
+    }
+    return 0;
+}
+
+s32 SFMPS_RequestStop(void) { return 0; }
+s32 SFMPS_Start(void) { return 0; }
+s32 SFMPS_Stop(void) { return 0; }
+s32 SFMPS_Pause(void) { return 0; }
+
+s32 SFMPS_GetWrite(SfdHandle* h) {
+    return SFLIB_SetErr(h, 0xff000d0b);
+}
+
+s32 SFMPS_AddWrite(SfdHandle* h) {
+    return SFLIB_SetErr(h, 0xff000d0b);
+}
+
+s32 SFMPS_GetRead(SfdHandle* h) {
+    return SFLIB_SetErr(h, 0xff000d0b);
+}
+
+s32 SFMPS_AddRead(SfdHandle* h) {
+    return SFLIB_SetErr(h, 0xff000d0b);
+}
+
+s32 SFMPS_Seek(SfdHandle* self) {
+    SfdAvp* avplay = self->see.avplay;
+    SfdMpsHd* mpsHd;
+    SfdMpsRaw* raw;
+    MPS_WORK* mps;
+    SfdMps* mps_sub;
+    s32 used, delim;
+    s32 ret1, ret2;
+    s32 err;
+
+    if (avplay == NULL) {
+        mpsHd = NULL;
+    } else if (((SfdMps*)self->trn[1].hdr)->endcodeCnt > 0) {
+        mpsHd = NULL;
+    } else {
+        mpsHd = &avplay->mpsHd;
+    }
+    if (mpsHd == NULL)
+        return 0;
+    if (mpsHd->state == 0)
+        return 0;
+
+    mps_sub = self->trn[1].hdr;
+    SFHDS_ReprocessHdr(self);
+    mps = mps_sub->mps;
+
+    raw = &mpsHd->raw;
+    ret1 = MPS_DecHd(mps, raw->pack, raw->packSize, &used, &delim);
+    ret2 = MPS_DecHd(mps, raw->sys, raw->sysSize, &used, &delim);
+
+    if (ret1 != 0 || ret2 != 0) {
+        err = SFLIB_SetErr(self, 0xff000d0d);
+    } else {
+        err = 0;
+    }
+    if (err != 0)
+        return err;
+
+    mps_sub->firstVid = mpsHd->firstVid;
+    mps_sub->firstAud = mpsHd->firstAud;
+    self->tim.firstPts = mpsHd->firstPts;
+    mps_sub->ptsMin = mpsHd->ptsMin;
+
+    return 0;
+}
+
+s32 SFMPS_GetConcatCnt(SfdHandle* self) {
+    SfdMps* ptr = self->trn[1].hdr;
+    return ptr->endcodeCnt;
+}
+
+/* MPEG system stream demultiplexer transfer module interface */
+const SfdTrIf SFD_tr_sd_mps = {
+    SFMPS_Init, SFMPS_Finish, SFMPS_ExecServer, SFMPS_Create,
+    SFMPS_Destroy, SFMPS_RequestStop, SFMPS_Start, SFMPS_Stop,
+    SFMPS_Pause, SFMPS_GetWrite, SFMPS_AddWrite, SFMPS_GetRead,
+    SFMPS_AddRead, SFMPS_Seek, NULL,
+};
+
+/* Copy function of each kind of packet */
+const SfmpsCopyPketFn sfmps_CopyPketFn[4] = {
+    sfmps_CopyAudio, sfmps_CopyVideo, sfmps_CopyPrvate, sfmps_CopyPadding,
+};

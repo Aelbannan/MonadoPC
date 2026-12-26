@@ -1,0 +1,40 @@
+#include "kyoshin/cf/object/CfObject.hpp"
+#include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "kyoshin/cf/object/CAIAction.hpp"
+#include "kyoshin/plugin/pluginVoice.hpp"
+#include "kyoshin/cf/object/CfObjectPc.hpp"
+#include "kyoshin/cf/CfObjectManager.hpp"
+#include "monolib/util.hpp"
+
+// Script command: play a voice line on a party member. Arg 1 is the character
+// id, arg 2 the voice id.
+int voice_play(VMThread* pThread) {
+    int charId = vmArgIntGet(2, vmArgPtrGet(pThread, 1));
+    int voiceId = vmArgIntGet(3, vmArgPtrGet(pThread, 2));
+
+    reslist<cf::CfObject*>* list = getPcObjList();
+
+    for (reslist<cf::CfObject*>::iterator it = list->begin(); it != list->end(); ++it) {
+        cf::CfObjectPc* pc = static_cast<cf::CfObjectPc*>(*it);
+        if (!pc->isDead()) {
+            if (charId == pc->mDataIndex) {
+                pc->requestVoice(voiceId, 0x14, 1.0f, 30.0f);
+                break;
+            }
+        }
+    }
+
+    return 0;
+}
+
+// name-guess
+static PluginFuncData sVoiceFuncData[2] = {
+    { "play", voice_play },
+    { nullptr, nullptr },
+};
+
+/// Registers the "voice" plugin with the YGG VM, linking script function names
+/// ("play") to C handler implementations.
+void pluginVoiceRegist(){
+    vmPluginRegist("voice", sVoiceFuncData);
+}

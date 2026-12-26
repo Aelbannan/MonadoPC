@@ -1,0 +1,87 @@
+#include "monolib/core.hpp"
+#include "monolib/device.hpp"
+#include "monolib/work.hpp"
+#include "monolib/core/CTaskManager.hpp"
+
+namespace {
+
+/*
+Root (top-level) process.
+
+Serves as an empty parent process for children tasks.
+*/
+class CRootProc : public CTTask<CRootProc> {
+public:
+    virtual void Init() {}
+    virtual void Term() {}
+
+    virtual void Move() {}
+    virtual void Draw() {}
+};
+
+CRootProc* spRootProcGame = nullptr;
+CRootProc* spRootProcRealTime = nullptr;
+CRootProc* spRootProcScn = nullptr;
+CRootProc* spRootProcUnknown = nullptr;
+
+} // namespace
+
+void CTaskManager::Create() {
+    CProcessMan::Init();
+    CProcessMan::Reset();
+
+    Start();
+}
+
+// Registers the root processes. Retail has no copy of its own.
+inline void CTaskManager::Start() {
+    //All register with NULL parent because they are root-level processes
+    spRootProcRealTime = new (CWorkThreadSystem::getWorkMem()) CRootProc();
+    spRootProcRealTime->Regist(nullptr, false);
+
+    spRootProcGame = new (CWorkThreadSystem::getWorkMem()) CRootProc();
+    spRootProcGame->Regist(nullptr, false);
+
+    spRootProcScn = new (CWorkThreadSystem::getWorkMem()) CRootProc();
+    spRootProcScn->Regist(nullptr, false);
+
+    spRootProcUnknown = new (CWorkThreadSystem::getWorkMem()) CRootProc();
+    spRootProcUnknown->Regist(nullptr, false);
+}
+
+void CTaskManager::Release() {
+    CProcessMan::Term();
+
+    spRootProcGame = nullptr;
+    spRootProcRealTime = nullptr;
+    spRootProcScn = nullptr;
+    spRootProcUnknown = nullptr;
+}
+
+void CTaskManager::Move() {
+    CProcessMan::Move();
+    CProcessMan::Delete();
+}
+
+void CTaskManager::Draw() {
+    CProcessMan::Draw();
+}
+
+void CTaskManager::Reset() {
+    CDeviceVI::waitForDrawDone();
+    CProcessMan::Reset();
+
+    Start();
+}
+
+CProcess* CTaskManager::GetRootProcGame() {
+    return spRootProcGame;
+}
+
+CProcess* CTaskManager::GetRootProcRealTime() {
+    return spRootProcRealTime;
+}
+
+CProcess* CTaskManager::GetRootProcScn() {
+    return spRootProcScn;
+}

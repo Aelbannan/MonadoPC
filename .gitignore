@@ -1,0 +1,60 @@
+# IDE folders
+.idea/
+.vs/
+
+# Env files (local secrets)
+.env
+
+# Caches
+__pycache__
+.mypy_cache
+.cache/
+.venv/
+
+# Original files
+orig/*/*
+!orig/*/.gitkeep
+*.dol
+*.rel
+*.elf
+*.o
+*.map
+*.MAP
+
+# Build files
+build/
+.ninja_*
+build.ninja
+
+# decompctx output
+ctx.*
+*.ctx
+
+# Generated configs
+objdiff.json
+compile_commands.json
+
+# Scratch/compiler experiments
+.scratch/
+
+# Miscellaneous
+/*.txt
+*.exe
+.DS_Store
+web_batches/
+.tmp-donors/
+
+# Coop registry coordination (fcntl sidecar; not source of truth)
+tools/coop/targets.json.lock
+*.json.lock
+*.d
+*.ctx.c
+.pi/workflows/cleanup-tus/
+.pi/workflows/
+.pi/workflow-runtime/
+.pi/workflow-subagents/
+tools/pi_harness/node_modules/
+.envrc
+tools/coop/.targets.json.*.tmp
+*.tmp
+tools/coop/land/state/

@@ -1,0 +1,287 @@
+#pragma once
+
+#include <types.h>
+#include <new>
+#include "monolib/util/MemManager.hpp"
+#include "monolib/work/CWorkThreadSystem.hpp"
+#include <algorithm>
+#include <iterator>
+
+// monolib resource list: a ring of nodes taken from a fixed node array
+// (a node is free while its mNext is nullptr).
+//
+// The members are those that CScnFilterMan calls: the item construct/destroy
+// helpers take only the item, allocNode hands insert a free node,
+// operator++(int) is copy + prefix ++, reserve and destroy forward to allocate
+// and destroyList.
+
+//size: 0xC
+template <typename T>
+struct _reslist_node {
+    _reslist_node<T>* mNext; //0x0
+    _reslist_node<T>* mPrev; //0x4
+    T mItem; //0x8
+};
+
+// Construct / destroy the item held by a node. Functions of their own, not members:
+// retail has them ahead of findFreeSlot.
+template <typename T>
+inline void _reslist_construct(T* item, const T& value) {
+    new (item) T(value);
+}
+
+template <typename T>
+inline void _reslist_destroy(T* item) {
+}
+
+template <typename T>
+class _reslist_base {
+public:
+    _reslist_base() {
+        mList = nullptr;
+        mCapacity = 0;
+        mIsForeignList = false;
+        mStartNodePtr = &mStartNode;
+        mStartNodePtr->mNext = &mStartNode;
+        mStartNodePtr->mPrev = mStartNodePtr;
+    }
+
+    virtual ~_reslist_base() {
+        clearList();
+
+        if (mIsForeignList == false) DELETE_ARRAY(mList);
+    }
+
+    // Mark a node free again.
+    void freeNode(_reslist_node<T>* node) {
+        node->mNext = nullptr;
+    }
+
+    void allocate(mtl::ALLOC_HANDLE handle, int capacity) {
+        mList = new (handle) _reslist_node<T>[capacity];
+
+        for (int i = 0; i < capacity; i++) {
+            mList[i].mNext = nullptr;
+        }
+
+        mCapacity = capacity;
+    }
+
+    // First free node of the array. There is no handling for a full array:
+    // the node one past the end is returned.
+    _reslist_node<T>* findFreeSlot() {
+        int i;
+        for (i = 0; i < mCapacity; i++) {
+            if (mList[i].mNext == nullptr) break;
+        }
+        return &mList[i];
+    }
+
+    _reslist_node<T>* allocNode(const T& value) {
+        _reslist_node<T>* node = findFreeSlot();
+        _reslist_construct(&node->mItem, value);
+        return node;
+    }
+
+    void clearList() {
+        _reslist_node<T>* node = mStartNodePtr->mNext;
+
+        while (node != mStartNodePtr) {
+            _reslist_node<T>* cur = node;
+            node = node->mNext;
+            _reslist_destroy(&cur->mItem);
+            freeNode(cur);
+        }
+
+        mStartNodePtr->mNext = mStartNodePtr;
+        mStartNodePtr->mPrev = mStartNodePtr;
+    }
+
+    void destroyList() {
+        clearList();
+        if (mIsForeignList == false && mList != nullptr) {
+            delete[] mList;
+            mList = nullptr;
+        }
+        mCapacity = 0;
+    }
+
+    //0x0: vtable
+    _reslist_node<T>* mStartNodePtr; //0x4
+    _reslist_node<T> mStartNode; //0x8
+    _reslist_node<T>* mList; //0x14
+    int mCapacity; //0x18
+    bool mIsForeignList; // 0x1C name-guess: mList is not deleted; never set
+};
+
+template <typename T>
+class reslist;
+
+//Unofficial name
+template <typename T, typename Ref, typename Ptr>
+class _reslist_iterator {
+    friend class reslist<T>;
+    friend class _reslist_iterator<T, const T&, const T*>;
+public:
+    _reslist_iterator(){}
+    explicit _reslist_iterator(_reslist_node<T>* node) : mNode(node){}
+    // The copy constructor of iterator, and iterator -> const_iterator for the const one, which
+    // keeps its implicit copy constructor.
+    _reslist_iterator(const _reslist_iterator<T, T&, T*>& other) : mNode(other.mNode){}
+
+    _reslist_iterator& operator++(){
+        mNode = mNode->mNext;
+        return *this;
+    }
+
+    _reslist_iterator operator++(int){
+        _reslist_iterator old = *this;
+        ++*this;
+        return old;
+    }
+
+    _reslist_iterator& operator--(){
+        mNode = mNode->mPrev;
+        return *this;
+    }
+
+    _reslist_iterator operator--(int){
+        _reslist_iterator old = *this;
+        --*this;
+        return old;
+    }
+
+    Ref operator*() const {
+        return mNode->mItem;
+    }
+
+    Ptr operator->() const {
+        return &operator*();
+    }
+
+    bool operator==(_reslist_iterator const& rhs) const {
+        return mNode == rhs.mNode;
+    }
+
+    bool operator!=(_reslist_iterator const& rhs) const {
+        return mNode != rhs.mNode;
+    }
+
+private:
+    _reslist_node<T>* mNode; //0x0
+};
+
+//size: 0x20
+template <typename T>
+class reslist : public _reslist_base<T> {
+public:
+    typedef _reslist_iterator<T, T&, T*> iterator;
+    typedef _reslist_iterator<T, const T&, const T*> const_iterator;
+
+    reslist() : _reslist_base<T>() {
+    }
+    virtual ~reslist(){
+    }
+
+    iterator begin() {
+        return iterator(this->mStartNodePtr->mNext);
+    }
+    iterator end() {
+        return iterator(this->mStartNodePtr);
+    }
+    const_iterator begin() const {
+        return const_iterator(this->mStartNodePtr->mNext);
+    }
+    const_iterator end() const {
+        return const_iterator(this->mStartNodePtr);
+    }
+
+    T& front() {
+        return *begin();
+    }
+    T& back() {
+        return *--end();
+    }
+
+    const T& front() const {
+        const _reslist_node<T>* node = this->mStartNodePtr;
+        return node->mNext->mItem;
+    }
+    const T& back() const {
+        return *--end();
+    }
+
+    // distance(begin(), end(), n), as CScnFilterMan calls it.
+    u32 size() const {
+        u32 n = 0;
+        std::distance(begin(), end(), n);
+        return n;
+    }
+
+    bool empty() const {
+        return this->mStartNodePtr->mNext == this->mStartNodePtr;
+    }
+
+    int capacity() const {
+        return this->mCapacity;
+    }
+
+    void reserve(mtl::ALLOC_HANDLE handle, int capacity) {
+        this->allocate(handle, capacity);
+    }
+
+    iterator find(const T& item){
+        return std::find(begin(), end(), item);
+    }
+
+    void push_front(const T& item){
+        insert(begin(), item);
+    }
+
+    iterator insert(iterator pos, const T& item){
+        _reslist_node<T>* node = this->allocNode(item);
+        node->mNext = pos.mNode;
+        node->mPrev = pos.mNode->mPrev;
+        pos.mNode->mPrev->mNext = node;
+        pos.mNode->mPrev = node;
+        return iterator(node);
+    }
+
+    void push_back(const T& item){
+        insert(end(), item);
+    }
+
+    void remove(const T& item){
+        iterator it = begin();
+        iterator last = end();
+
+        while(it != last){
+            iterator next = it;
+            ++next;
+            if(*it == item) erase(it);
+            it = next;
+        }
+    }
+
+    void pop_front(){
+        erase(begin());
+    }
+
+    iterator erase(iterator pos){
+        _reslist_node<T>* next = pos.mNode->mNext;
+        _reslist_node<T>* prev = pos.mNode->mPrev;
+        prev->mNext = next;
+        next->mPrev = prev;
+        _reslist_destroy(&pos.mNode->mItem);
+        this->freeNode(pos.mNode);
+        return iterator(next);
+    }
+
+    void clear(){
+        this->clearList();
+    }
+
+    void destroy(){
+        this->destroyList();
+    }
+};

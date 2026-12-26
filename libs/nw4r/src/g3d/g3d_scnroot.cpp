@@ -1,0 +1,482 @@
+#include <nw4r/g3d.h>
+#include <types.h>
+
+#include <algorithm>
+
+#include <revolution/GX.h>
+using nw4r::g3d::ScnRoot;
+using nw4r::g3d::ScnObjGather;
+using nw4r::g3d::Camera;
+using nw4r::g3d::Fog;
+
+namespace nw4r {
+namespace g3d {
+
+namespace {
+
+// Z-priority sort comparators for the scene-object arrays. When priorities
+// tie, the object farther from the view (larger view-space Z at +0x98) sorts
+// first; otherwise lower priority sorts first.
+inline bool LessZSortOpa(const nw4r::g3d::ScnObj* a, const nw4r::g3d::ScnObj* b) {
+    int pa = a->GetPriorityDrawOpa();
+    int pb = b->GetPriorityDrawOpa();
+    if (pa == pb) {
+        return a->GetMtxPtr(nw4r::g3d::ScnObj::MTX_VIEW)->m[2][3] >
+               b->GetMtxPtr(nw4r::g3d::ScnObj::MTX_VIEW)->m[2][3];
+    }
+    return pa < pb;
+}
+inline bool LessZSortXlu(const nw4r::g3d::ScnObj* a, const nw4r::g3d::ScnObj* b) {
+    int pa = a->GetPriorityDrawXlu();
+    int pb = b->GetPriorityDrawXlu();
+    if (pa == pb) {
+        return a->GetMtxPtr(nw4r::g3d::ScnObj::MTX_VIEW)->m[2][3] <
+               b->GetMtxPtr(nw4r::g3d::ScnObj::MTX_VIEW)->m[2][3];
+    }
+    return pa < pb;
+}
+inline bool LessByGetValueForSortOpa(const nw4r::g3d::ScnObj* pLhs,
+                              const nw4r::g3d::ScnObj* pRhs) {
+    if (pLhs->GetPriorityDrawOpa() == pRhs->GetPriorityDrawOpa()) {
+        return pLhs->GetValueForSortOpa() < pRhs->GetValueForSortOpa();
+    }
+    return pLhs->GetPriorityDrawOpa() < pRhs->GetPriorityDrawOpa();
+}
+
+inline bool LessByGetValueForSortXlu(const nw4r::g3d::ScnObj* pLhs,
+                              const nw4r::g3d::ScnObj* pRhs) {
+    if (pLhs->GetPriorityDrawXlu() == pRhs->GetPriorityDrawXlu()) {
+        return pLhs->GetValueForSortXlu() < pRhs->GetValueForSortXlu();
+    }
+    return pLhs->GetPriorityDrawXlu() < pRhs->GetPriorityDrawXlu();
+}
+
+} // namespace
+} // namespace g3d
+} // namespace nw4r
+
+inline ScnObjGather::ScnObjGather(ScnObj** ppBufOpa, ScnObj** ppBufXlu,
+                                  u32 capacity)
+    : mpArrayOpa(ppBufOpa), mpArrayXlu(ppBufXlu), mSizeScnObj(capacity),
+      mNumScnObjOpa(0), mNumScnObjXlu(0) {}
+
+ScnRoot* ScnRoot::Construct(MEMAllocator* pAllocator, u32* pSize,
+                            u32 maxChildren, u32 maxScnObj, u32 numLightObj,
+                            u32 numLightSet) {
+    ScnRoot* pObj = NULL;
+    u32 scnRootSize = sizeof(ScnRoot);
+    u32 scnObjGatherSize = sizeof(ScnObjGather);
+
+    u32 childrenSize = maxChildren * sizeof(ScnObj*);
+    u32 scnObjBufSize =
+        maxScnObj * sizeof(ScnObj*) + maxScnObj * sizeof(ScnObj*);
+
+    u32 lightObjSize = numLightObj * sizeof(LightObj);
+    u32 ambLightObjSize = numLightObj * sizeof(AmbLightObj);
+    u32 lightSetDataSize = numLightSet * sizeof(LightSetData);
+
+    u32 scnObjGatherOfs = ut::RoundUp<u32>(scnRootSize, 4);
+    u32 childrenOfs =
+        ut::RoundUp<u32>(scnObjGatherOfs + scnObjGatherSize, 4);
+    u32 scnObjBufOfs = ut::RoundUp<u32>(childrenOfs + childrenSize, 4);
+    u32 lightObjOfs = ut::RoundUp<u32>(scnObjBufOfs + scnObjBufSize, 4);
+    u32 ambLightOfs = ut::RoundUp<u32>(lightObjOfs + lightObjSize, 4);
+    u32 lightSetDataOfs = ut::RoundUp<u32>(ambLightOfs + ambLightObjSize, 4);
+
+    u32 size = ut::RoundUp<u32>(lightSetDataOfs + lightSetDataSize, 4);
+    if (pSize != NULL) {
+        *pSize = size;
+    }
+
+    if (pAllocator != NULL) {
+        u8* buf = static_cast<u8*>(MEMAllocFromAllocator(pAllocator, size));
+        if (buf == NULL) {
+            return NULL;
+        }
+
+        ScnObj** ppScnObjBuf =
+            reinterpret_cast<ScnObj**>(buf + scnObjBufOfs);
+
+        IScnObjGather* pGather = new (buf + scnObjGatherOfs)
+            ScnObjGather(ppScnObjBuf, ppScnObjBuf + maxScnObj, maxScnObj);
+
+        LightObj* pLightObjBuf =
+            reinterpret_cast<LightObj*>(buf + lightObjOfs);
+
+        AmbLightObj* pAmbObjBuf =
+            reinterpret_cast<AmbLightObj*>(buf + ambLightOfs);
+
+        LightSetData* pLightSetBuf =
+            reinterpret_cast<LightSetData*>(buf + lightSetDataOfs);
+
+        pObj = new (buf) ScnRoot(
+            pAllocator, pGather,
+            reinterpret_cast<ScnObj**>(buf + childrenOfs), maxChildren,
+            numLightObj, numLightSet, pLightObjBuf, pAmbObjBuf, pLightSetBuf);
+    }
+
+    return pObj;
+}
+
+void ScnRoot::G3dProc(u32 task, u32 param, void* pInfo) {
+    if (IsG3dProcDisabled(task)) {
+        return;
+    }
+
+    // If a child was detached and it was the attached animation, detach it
+    // from this root as well; otherwise defer to the group default.
+    switch (task) {
+    case G3DPROC_CHILD_DETACHED:
+        if (mpAnmScn == pInfo) {
+            mpAnmScn->G3dProc(G3DPROC_DETACH_PARENT, 0, this);
+            mpAnmScn = NULL;
+            break;
+        }
+        // fall through
+    default:
+        DefG3dProcScnGroup(task, param, pInfo);
+        break;
+    }
+}
+
+Camera ScnRoot::GetCamera(int idx) {
+    if (0 <= idx && idx < G3DState::NUM_CAMERA) {
+        return Camera(&mCamera[idx]);
+    }
+
+    return Camera(NULL);
+}
+
+Camera ScnRoot::GetCurrentCamera() {
+    return Camera(&mCamera[mCurrentCameraID]);
+}
+
+void ScnRoot::SetCurrentCamera(int idx) {
+    mCurrentCameraID = static_cast<u8>(idx);
+}
+
+Fog ScnRoot::GetFog(int idx) {
+    if (0 <= idx && idx < G3DState::NUM_FOG) {
+        return Fog(&mFog[idx]);
+    }
+
+    return Fog(NULL);
+}
+
+// Attach a scene animation to the root: detach any previous animation first,
+// then attach the new one.
+bool ScnRoot::SetAnmScn(nw4r::g3d::AnmScn* pAnmScn) {
+    if (mpAnmScn != NULL) {
+        if (mpAnmScn != NULL) {
+            mpAnmScn->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DETACH_PARENT, 0,
+                               this);
+            mpAnmScn = NULL;
+        }
+    }
+
+    mpAnmScn = pAnmScn;
+    pAnmScn->G3dProc(nw4r::g3d::G3dObj::G3DPROC_ATTACH_PARENT, 0, this);
+    return true;
+}
+
+// Returns the detached animation.
+nw4r::g3d::AnmScn* ScnRoot::RemoveAnmScn() {
+    nw4r::g3d::AnmScn* pAnmScn = mpAnmScn;
+
+    if (pAnmScn != NULL) {
+        pAnmScn->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DETACH_PARENT, 0, this);
+        mpAnmScn = NULL;
+    }
+
+    return pAnmScn;
+}
+
+void ScnRoot::UpdateFrame() {
+    if (mpAnmScn != NULL) {
+        mpAnmScn->UpdateFrame();
+    }
+
+    G3dProc(G3DPROC_UPDATEFRAME, 0, NULL);
+}
+
+void ScnRoot::SetGlbSettings() {
+    int i;
+
+    Camera cam = GetCurrentCamera();
+    cam.GXSetViewport();
+    cam.GXSetProjection();
+    cam.GXSetScissor();
+    cam.GXSetScissorBoxOffset();
+
+    for (i = 0; i < G3DState::NUM_CAMERA; i++) {
+        G3DState::SetCameraProjMtx(Camera(&mCamera[i]), i,
+                                   i == mCurrentCameraID);
+    }
+
+    bool persp = cam.GetProjectionType() != GX_ORTHOGRAPHIC;
+    u32 projOrthoBit = persp ? 0 : GX_ORTHOGRAPHIC << 3;
+
+    f32 near = cam.ref().projNear;
+    f32 far = cam.ref().projFar;
+
+    u16 width = 0;
+    u16 center = 0;
+
+    math::MTX44 proj;
+    bool fogRangeAdj = false;
+
+    for (i = 0; i < G3DState::NUM_FOG; i++) {
+        Fog fog(&mFog[i]);
+        fog.SetNearFar(near, far);
+
+        if (fog.ref().type != GX_FOG_NONE) {
+            fog.ref().type = static_cast<GXFogType>(
+                (fog.ref().type & ~(GX_ORTHOGRAPHIC << 3)) | projOrthoBit);
+        }
+
+        if (fog.IsFogRangeAdjEnable()) {
+            if (!fogRangeAdj) {
+                cam.GetProjectionMtx(&proj);
+
+                f32 f_width, x;
+                cam.GetViewport(&x, NULL, &f_width, NULL, NULL, NULL);
+
+                width = math::F32ToU16(f_width);
+                center = math::F32ToU16(x + f_width * 0.5f);
+                fogRangeAdj = true;
+            }
+
+            fog.SetFogRangeAdjParam(width, center, proj);
+        }
+
+        G3DState::SetFog(fog, i);
+    }
+
+    G3DState::SetLightSetting(mLightSetting);
+}
+
+void ScnRoot::CalcAnmScn() {
+    if (mpAnmScn == NULL) {
+        return;
+    }
+
+    const u32 numLightSet = mpAnmScn->GetLightSetMaxRefNumber();
+    const u32 numFog = mpAnmScn->GetFogMaxRefNumber();
+    const u32 numCamera = mpAnmScn->GetCameraMaxRefNumber();
+
+    if (numLightSet > 0) {
+        mpAnmScn->GetLightSetting(&mLightSetting);
+    }
+
+    if (numFog > 0) {
+        const u32 numLoadableFog = std::min<u32>(G3DState::NUM_FOG, numFog);
+
+        for (u32 i = 0; i < numLoadableFog; i++) {
+            Fog fog(&mFog[i]);
+            mpAnmScn->GetFog(fog, i);
+        }
+    }
+
+    if (numCamera > 0) {
+        const u32 numLoadableCamera =
+            std::min<u32>(G3DState::NUM_CAMERA, numCamera);
+
+        for (u32 i = 0; i < numLoadableCamera; i++) {
+            Camera cam(&mCamera[i]);
+            mpAnmScn->GetCamera(cam, i);
+        }
+    }
+}
+
+void ScnRoot::CalcWorld() {
+    CalcAnmScn();
+    G3dProc(nw4r::g3d::G3dObj::G3DPROC_CALC_WORLD, 0, 0);
+}
+
+void ScnRoot::CalcMaterial() {
+    G3dProc(G3DPROC_CALC_MAT, 0, NULL);
+}
+
+void ScnRoot::CalcView() {
+    GXInvalidateVtxCache();
+
+    nw4r::math::MTX34 mtx;
+    Camera camera = GetCurrentCamera();
+
+    camera.GetCameraMtx(&mtx);
+
+    G3dProc(nw4r::g3d::G3dObj::G3DPROC_CALC_VIEW, 0, &mtx);
+}
+
+void ScnRoot::GatherDrawScnObj() {
+    mpCollection->Clear();
+
+    math::FRUSTUM frustum;
+
+    Camera cam = GetCurrentCamera();
+
+    math::MTX34 mtx;
+    cam.GetCameraMtx(&mtx);
+
+    if (cam.ref().flags & CameraData::FLAG_PROJ_PERSP) {
+        frustum.Set(cam.ref().projFovy, cam.ref().projAspect,
+                    cam.ref().projNear, cam.ref().projFar, mtx);
+    } else {
+        frustum.Set(cam.ref().projTop, cam.ref().projBottom,
+                    cam.ref().projLeft, cam.ref().projRight,
+                    cam.ref().projNear, cam.ref().projFar, mtx);
+    }
+
+    gpCullingFrustum = &frustum;
+    G3dProc(G3DPROC_GATHER_SCNOBJ, 0, mpCollection);
+    gpCullingFrustum = NULL;
+}
+
+void ScnRoot::DrawOpa() {
+    SetGlbSettings();
+
+    if (TestScnRootFlag(SCNROOTFLAG_FORCE_RESMDLDRAWMODE)) {
+        mpCollection->DrawOpa(&mDrawMode);
+    } else {
+        mpCollection->DrawOpa(NULL);
+    }
+
+    G3DState::Invalidate(G3DState::INVALIDATE_TEV);
+}
+
+void ScnRoot::DrawXlu() {
+    SetGlbSettings();
+
+    if (TestScnRootFlag(SCNROOTFLAG_FORCE_RESMDLDRAWMODE)) {
+        mpCollection->DrawXlu(&mDrawMode);
+    } else {
+        mpCollection->DrawXlu(NULL);
+    }
+
+    G3DState::Invalidate(G3DState::INVALIDATE_TEV);
+}
+
+ScnRoot::ScnRoot(MEMAllocator* pAllocator, IScnObjGather* pGather,
+                 ScnObj** ppChildrenBuf, u32 maxChildren, u32 numLight,
+                 u32 numLightSet, LightObj* pLightObjBuf,
+                 AmbLightObj* pAmbObjBuf, LightSetData* pLightSetBuf)
+    : ScnGroup(pAllocator, ppChildrenBuf, maxChildren),
+      mpCollection(pGather),
+      mDrawMode(RESMDL_DRAWMODE_SORT_XLU_Z),
+      mScnRootFlags(0),
+      mCurrentCameraID(0),
+      // Declared after the camera/fog arrays, so it initializes after them.
+      mLightSetting(pLightObjBuf, pAmbObjBuf, numLight, pLightSetBuf,
+                    numLightSet),
+      mpAnmScn(NULL) {
+    for (u32 i = 0; i < G3DState::NUM_CAMERA; i++) {
+        Camera camera(&mCamera[i]);
+        camera.Init();
+    }
+
+    for (u32 i = 0; i < G3DState::NUM_FOG; i++) {
+        Fog fog(&mFog[i]);
+        fog.Init();
+    }
+}
+
+ScnRoot::~ScnRoot() {
+    if (mpAnmScn != NULL) {
+        mpAnmScn->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DETACH_PARENT, 0, this);
+    }
+}
+
+nw4r::g3d::IScnObjGather::CullingStatus ScnObjGather::Add(ScnObj* pObj, bool opa, bool xlu) {
+    CullingStatus status = CULLINGSTATUS_INTERSECT;
+
+    // If culling is active, cull against the global frustum; an object that
+    // is fully outside is rejected outright, fully inside is recorded so the
+    // caller can skip per-object tests later.
+    if (gpCullingFrustum != NULL) {
+        u32 option;
+        pObj->GetScnObjOption(ScnObj::OPTID_ENABLE_CULLING, &option);
+        if (option != 0) {
+            math::AABB aabb;
+            pObj->GetBoundingVolume(ScnObj::BOUNDINGVOLUME_AABB_WORLD, &aabb);
+
+            math::IntersectionResult result =
+                gpCullingFrustum->IntersectAABB_Ex(&aabb);
+            if (result == math::INTERSECTION_OUTSIDE) {
+                return CULLINGSTATUS_OUTSIDE;
+            }
+            if (result == math::INTERSECTION_INSIDE) {
+                status = CULLINGSTATUS_INSIDE;
+            }
+        }
+    }
+
+    if (opa) {
+        if (mNumScnObjOpa < mSizeScnObj) {
+            mpArrayOpa[mNumScnObjOpa++] = pObj;
+        } else {
+            return status;
+        }
+    }
+
+    if (xlu) {
+        if (mNumScnObjXlu < mSizeScnObj) {
+            mpArrayXlu[mNumScnObjXlu++] = pObj;
+        } else {
+            return status;
+        }
+    }
+
+    return status;
+}
+
+void ScnObjGather::ZSort() {
+    std::sort(mpArrayOpa, mpArrayOpa + mNumScnObjOpa, LessZSortOpa);
+    std::sort(mpArrayXlu, mpArrayXlu + mNumScnObjXlu, LessZSortXlu);
+}
+
+void ScnObjGather::Sort() {
+    std::sort(mpArrayOpa, mpArrayOpa + mNumScnObjOpa,
+              LessByGetValueForSortOpa);
+    std::sort(mpArrayXlu, mpArrayXlu + mNumScnObjXlu,
+              LessByGetValueForSortXlu);
+}
+
+void ScnObjGather::Sort(LessThanFunc pOpaFunc, LessThanFunc pXluFunc) {
+    std::sort(mpArrayOpa, mpArrayOpa + mNumScnObjOpa, pOpaFunc);
+    std::sort(mpArrayXlu, mpArrayXlu + mNumScnObjXlu, pXluFunc);
+}
+
+void ScnObjGather::DrawOpa(ResMdlDrawMode* pForceMode) {
+    u32 i = 0;
+    while (i != mNumScnObjOpa) {
+        ScnObj* pObj = mpArrayOpa[i++];
+        pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_OPA, 0, pForceMode);
+    }
+}
+
+void ScnObjGather::DrawXlu(ResMdlDrawMode* pForceMode) {
+    u32 i = 0;
+    while (i != mNumScnObjXlu) {
+        ScnObj* pObj = mpArrayXlu[i++];
+        pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_XLU, 0, pForceMode);
+    }
+}
+
+u32 ScnObjGather::CheckScnObj(ScnObj* pObj) { return 0; }
+
+void ScnObjGather::Clear() {
+    mNumScnObjXlu = 0;
+    mNumScnObjOpa = 0;
+}
+
+namespace nw4r { namespace g3d { class ScnObj; }}
+
+namespace nw4r {
+namespace g3d {
+
+
+NW4R_G3D_RTTI_DEF(ScnRoot);
+
+
+} // namespace g3d
+} // namespace nw4r}

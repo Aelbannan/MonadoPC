@@ -1,0 +1,613 @@
+#include <nw4r/g3d.h>
+
+#include <algorithm>
+
+namespace nw4r {
+namespace g3d {
+
+NW4R_G3D_RTTI_DEF(AnmScn);
+NW4R_G3D_RTTI_DEF(AnmScnRes);
+
+namespace {
+
+void MakeDiffuseLightObj(LightObj* pLightObj, const LightAnmResult* pResult) {
+    u32 lightType = pResult->flags & LightAnmResult::FLAG_LIGHT_TYPE_MASK;
+
+    pLightObj->Clear();
+
+    switch (lightType) {
+    case 0: {
+        pLightObj->InitLightColor(pResult->color);
+        pLightObj->InitLightPos(pResult->pos.x,
+                               pResult->pos.y, pResult->pos.z);
+        pLightObj->InitLightSpot(0.0f, GX_SP_OFF);
+        pLightObj->InitLightDistAttn(pResult->refDistance,
+                                     pResult->refBrightness,
+                                     pResult->distFunc);
+        pLightObj->InitLightDir(0.0f, 0.0f, 0.0f);
+        break;
+    }
+    case 1: {
+        math::VEC3 dir = pResult->aim - pResult->pos;
+        math::VEC3 pos = dir * -10000000000.0f;
+
+        pLightObj->InitLightColor(pResult->color);
+        pLightObj->InitLightPos(pos.x, pos.y, pos.z);
+        pLightObj->InitLightAttnA(1.0f, 0.0f, 0.0f);
+        pLightObj->InitLightAttnK(1.0f, 0.0f, 0.0f);
+        pLightObj->InitLightDir(0.0f, 0.0f, 0.0f);
+        break;
+    }
+    case 2: {
+        math::VEC3 dir = pResult->aim - pResult->pos;
+
+        PSVECNormalize(reinterpret_cast<const Vec*>(&dir),
+                      reinterpret_cast<Vec*>(&dir));
+
+        pLightObj->InitLightColor(pResult->color);
+        pLightObj->InitLightPos(pResult->pos.x,
+                               pResult->pos.y, pResult->pos.z);
+        pLightObj->InitLightSpot(pResult->cutoff, pResult->spotFunc);
+        pLightObj->InitLightDistAttn(pResult->refDistance,
+                                     pResult->refBrightness,
+                                     pResult->distFunc);
+        pLightObj->InitLightDir(dir.x, dir.y, dir.z);
+        break;
+    }
+    default:
+        break;
+    }
+
+    if (!(pResult->flags & LightAnmResult::FLAG_COLOR_ENABLE)) {
+        pLightObj->DisableColor();
+    }
+
+    if (!(pResult->flags & LightAnmResult::FLAG_ALPHA_ENABLE)) {
+        pLightObj->DisableAlpha();
+    }
+
+    pLightObj->Enable();
+}
+
+} // namespace
+
+void AnmScn::GetLightSetting(LightSetting* pSetting) {
+    const u32 numLightSet = GetLightSetMaxRefNumber();
+    const u32 numAmbLight = GetAmbLightMaxRefNumber();
+    const u32 numDiffLight = GetDiffuseLightMaxRefNumber();
+
+    if (numLightSet > 0) {
+        const u32 numLightSetObj = pSetting->GetNumLightSet();
+        const u32 numLoadableSet = std::min(numLightSet, numLightSetObj);
+
+        for (u32 i = 0; i < numLoadableSet; i++) {
+            LightSet set = pSetting->GetLightSet(i);
+            GetLightSet(set, i);
+        }
+    }
+
+    if (numAmbLight > 0) {
+        AmbLightObj* pAmbObjArray = pSetting->GetAmbLightObjArray();
+        const u32 numAmbObj = pSetting->GetNumLightObj();
+        const u32 numLoadableAmb = std::min(numAmbLight, numAmbObj);
+
+        for (u32 i = 0; i < numLoadableAmb; i++) {
+            AmbLightObj* pAmbObj = &pAmbObjArray[i];
+            *reinterpret_cast<u32*>(&pAmbObj->r) = GetAmbLightColor(i);
+        }
+    }
+
+    if (numDiffLight > 0) {
+        LightObj* pLightObjArray = pSetting->GetLightObjArray();
+        const u32 numLightObj = pSetting->GetNumLightObj();
+        const u32 numSpecLight = GetNumSpecularLight();
+
+        const u32 numLight = numDiffLight + numSpecLight;
+        const u32 numLoadableDiffLight = std::min(numDiffLight, numLightObj);
+        const u32 numLoadableLight = std::min(numLight, numLightObj);
+
+        for (u32 i = 0; i < numLoadableDiffLight; i++) {
+            LightObj* pObj = &pLightObjArray[i];
+            pObj->Disable();
+        }
+
+        for (u32 i = 0; i < numLoadableDiffLight; i++) {
+            LightObj* pDiffObj = &pLightObjArray[i];
+            LightObj* pSpecObj = NULL;
+
+            if (pDiffObj->IsEnable()) {
+                continue;
+            }
+
+            if (HasSpecularLight(i)) {
+                const u32 specId = GetSpecularLightID(i);
+                if (specId < numLoadableLight) {
+                    pSpecObj = &pLightObjArray[specId];
+                }
+            }
+
+            GetLight(pDiffObj, pSpecObj, i);
+        }
+    }
+}
+
+AnmScnRes* AnmScn::Attach(int idx, AnmScnRes* pRes) { return NULL; }
+
+AnmScnRes* AnmScn::Detach(int idx) { return NULL; }
+
+AnmScn::~AnmScn() {}
+
+u32 AnmScnRes::GetNumLightSet() const {
+    return mRes.GetResLightSetNumEntries();
+}
+
+u32 AnmScnRes::GetNumAmbLight() const {
+    return mRes.GetResAnmAmbLightNumEntries();
+}
+
+u32 AnmScnRes::GetNumDiffuseLight() const {
+    return mRes.GetResAnmLightNumEntries();
+}
+
+u32 AnmScnRes::GetNumSpecularLight() const {
+    return mRes.ref().info.numSpecularLight;
+}
+
+u32 AnmScnRes::GetNumFog() const {
+    return mRes.GetResAnmFogNumEntries();
+}
+
+u32 AnmScnRes::GetNumCamera() const {
+    return mRes.GetResAnmCameraNumEntries();
+}
+
+u32 AnmScnRes::GetLightSetMaxRefNumber() const {
+    return mRes.ref().info.numResLightSetData;
+}
+
+u32 AnmScnRes::GetAmbLightMaxRefNumber() const {
+    return mRes.ref().info.numResAnmAmbLightData;
+}
+
+u32 AnmScnRes::GetDiffuseLightMaxRefNumber() const {
+    return mRes.ref().info.numResAnmLightData;
+}
+
+u32 AnmScnRes::GetFogMaxRefNumber() const {
+    return mRes.ref().info.numResAnmFogData;
+}
+
+u32 AnmScnRes::GetCameraMaxRefNumber() const {
+    return mRes.ref().info.numResAnmCameraData;
+}
+
+AnmScnRes* AnmScnRes::Construct(MEMAllocator* pAllocator, u32* pSize,
+                                ResAnmScn res, bool cache) {
+    if (!res.IsValid()) {
+        return NULL;
+    }
+
+    u32 numAmbLight = cache ? res.GetResAnmAmbLightNumEntries() : 0;
+    u32 numLight = cache ? res.GetResAnmLightNumEntries() : 0;
+    u32 numFog = cache ? res.GetResAnmFogNumEntries() : 0;
+    u32 numCamera = cache ? res.GetResAnmCameraNumEntries() : 0;
+
+    u32 ambLightSize = numAmbLight * sizeof(AmbLightAnmResult);
+    u32 lightSize = numLight * sizeof(LightAnmResult);
+    u32 fogSize = numFog * sizeof(FogAnmResult);
+    u32 cameraSize = numCamera * sizeof(CameraAnmResult);
+
+    u32 lightOfs = ut::RoundUp(sizeof(AnmScnRes) + ambLightSize, 4);
+    u32 fogOfs = ut::RoundUp(lightOfs + lightSize, 4);
+    u32 cameraOfs = ut::RoundUp(fogOfs + fogSize, 4);
+    u32 size = ut::RoundUp(cameraOfs + cameraSize, 4);
+
+    if (pSize != NULL) {
+        *pSize = size;
+    }
+
+    if (pAllocator == NULL) {
+        return NULL;
+    }
+
+    u8* pBuffer = reinterpret_cast<u8*>(Alloc(pAllocator, size));
+    if (pBuffer == NULL) {
+        return NULL;
+    }
+
+    return new (pBuffer) AnmScnRes(
+        pAllocator, res,
+        ambLightSize != 0 ? reinterpret_cast<AmbLightAnmResult*>(
+                                pBuffer + sizeof(AnmScnRes))
+                          : NULL,
+        lightSize != 0 ? reinterpret_cast<LightAnmResult*>(pBuffer + lightOfs)
+                       : NULL,
+        fogSize != 0 ? reinterpret_cast<FogAnmResult*>(pBuffer + fogOfs)
+                     : NULL,
+        cameraSize != 0
+            ? reinterpret_cast<CameraAnmResult*>(pBuffer + cameraOfs)
+            : NULL);
+}
+
+AnmScnRes::AnmScnRes(MEMAllocator* pAllocator, ResAnmScn res,
+                     AmbLightAnmResult* pAmbCache,
+                     LightAnmResult* pLightCache, FogAnmResult* pFogCache,
+                     CameraAnmResult* pCameraCache)
+    : AnmScn(pAllocator),
+      FrameCtrl(0.0f,
+                static_cast<f32>(static_cast<s32>(res.ref().info.numFrame)),
+                GetAnmPlayPolicy(res.ref().info.policy)),
+      mRes(res) {
+    mUpdateCacheFlag = 0;
+    mpAmbLightCache = pAmbCache;
+    mpLightCache = pLightCache;
+    mpFogCache = pFogCache;
+    mpCameraCache = pCameraCache;
+
+    if (pAmbCache != NULL || pLightCache != NULL || pFogCache != NULL ||
+        pCameraCache != NULL) {
+        mUpdateCacheFlag |= 1;
+    }
+
+    if (mUpdateCacheFlag & 1) {
+        UpdateCache();
+    }
+}
+
+AnmScnRes::~AnmScnRes() {}
+
+void AnmScnRes::SetFrame(f32 frame) {
+    SetFrm(frame);
+
+    if (mUpdateCacheFlag & 1) {
+        UpdateCache();
+    }
+}
+
+f32 AnmScnRes::GetFrame() const { return GetFrm(); }
+
+void AnmScnRes::SetUpdateRate(f32 rate) {
+    SetRate(rate);
+
+    if (rate == 0.0f && (mUpdateCacheFlag & 1)) {
+        UpdateCache();
+    }
+}
+
+f32 AnmScnRes::GetUpdateRate() const { return GetRate(); }
+
+void AnmScnRes::UpdateFrame() {
+    if (GetRate() != 0.0f) {
+        UpdateFrm();
+
+        if (mUpdateCacheFlag & 1) {
+            UpdateCache();
+        }
+    }
+}
+
+void AnmScnRes::G3dProc(u32 task, u32 param, void* pInfo) {
+    switch (task) {
+    case G3DPROC_UPDATEFRAME:
+        UpdateFrame();
+        break;
+    case G3DPROC_DETACH_PARENT:
+        SetParent(NULL);
+        break;
+    case G3DPROC_ATTACH_PARENT:
+        SetParent(static_cast<G3dObj*>(pInfo));
+        break;
+    default:
+        break;
+    }
+}
+
+bool AnmScnRes::GetLightSet(LightSet set, u32 refNumber) {
+    ResLightSet lightSet = mRes.GetResLightSetByRefNumber(refNumber);
+
+    if (!lightSet.IsValid()) {
+        return false;
+    }
+
+    u32 numLight = lightSet.ref().numLight;
+    u32 numSpecular = 7;
+    u32 i = 0;
+
+    if (numLight != 0) {
+        for (; i < numLight; i++) {
+            u16 lightIdx = lightSet.ref().lightId[i];
+
+            if (lightIdx != ResLightSetData::INVALID_ID) {
+                ResAnmLight light = mRes.GetResAnmLight(lightIdx);
+
+                set.SelectLightObj(i, light.ref().refNumber);
+
+                if (light.ref().flags &
+                    ResAnmLightData::FLAG_SPECULAR_ENABLE) {
+                    set.SelectLightObj(numSpecular--, light.ref().specLightObjIdx);
+                }
+            } else {
+                set.SelectLightObj(i, -1);
+            }
+        }
+    }
+
+    for (u32 i = numLight; i <= numSpecular; i++) {
+        set.SelectLightObj(i, -1);
+    }
+
+    if (lightSet.ref().ambLightName != 0) {
+        ResAnmAmbLight amb =
+            mRes.GetResAnmAmbLight(lightSet.ref().ambLightId);
+        set.SelectAmbLightObj(amb.GetRefNumber());
+    } else {
+        set.SelectAmbLightObj(-1);
+    }
+
+    return true;
+}
+
+ut::Color AnmScnRes::GetAmbLightColor(u32 refNumber) {
+    AmbLightAnmResult result;
+
+    AmbLightAnmResult* pResult = GetAmbLightResult(&result, refNumber);
+
+    u32 color = pResult->color;
+
+    if (!(pResult->flags & AmbLightAnmResult::FLAG_COLOR_ENABLE)) {
+        color |= 0xFFFFFF00;
+    }
+
+    if (!(pResult->flags & AmbLightAnmResult::FLAG_ALPHA_ENABLE)) {
+        color |= 0xFF;
+    }
+
+    return ut::Color(color);
+}
+
+void AnmScnRes::GetLight(LightObj* pDiff, LightObj* pSpec, u32 refNumber) {
+    LightAnmResult result;
+
+    result.color = -1;
+    result.specColor = -1;
+
+    LightAnmResult* pResult = GetLightResult(&result, refNumber);
+
+    if (pResult->flags & LightAnmResult::FLAG_LIGHT_ENABLE) {
+        if (pDiff != NULL) {
+            MakeDiffuseLightObj(pDiff, pResult);
+        }
+
+        if (pSpec != NULL) {
+            if (pResult->flags & LightAnmResult::FLAG_SPECULAR_ENABLE) {
+                math::VEC3 dir;
+                VEC3Sub(&dir, &pResult->aim, &pResult->pos);
+
+                PSVECNormalize(reinterpret_cast<const Vec*>(&dir),
+                          reinterpret_cast<Vec*>(&dir));
+
+                pSpec->Clear();
+                pSpec->InitLightColor(pResult->specColor);
+                pSpec->InitSpecularDir(dir.x, dir.y, dir.z);
+                pSpec->InitLightShininess(pResult->shininess);
+
+                if (!(pResult->flags & LightAnmResult::FLAG_COLOR_ENABLE)) {
+                    pSpec->DisableColor();
+                }
+
+                if (!(pResult->flags & LightAnmResult::FLAG_ALPHA_ENABLE)) {
+                    pSpec->DisableAlpha();
+                }
+
+                pSpec->Enable();
+            } else {
+                pSpec->Disable();
+            }
+        }
+    } else {
+        if (pDiff != NULL) {
+            pDiff->Disable();
+        }
+
+        if (pSpec != NULL) {
+            pSpec->Disable();
+        }
+    }
+}
+
+void AnmScnRes::GetFog(Fog fog, u32 refNumber) {
+    FogAnmResult result;
+
+    result.color = -1;
+
+    FogAnmResult* pResult = GetFogResult(&result, refNumber);
+
+    GXFogType type = pResult->type;
+
+    if (fog.ptr() != NULL) {
+        fog.ptr()->type = type;
+    }
+
+    fog.SetZ(pResult->startz, pResult->endz);
+
+    ut::Color color = pResult->color;
+
+    if (fog.ptr() != NULL) {
+        fog.ptr()->color = color;
+    }
+}
+
+bool AnmScnRes::GetCamera(Camera camera, u32 refNumber) {
+    CameraAnmResult result;
+
+    CameraAnmResult* pResult = GetCameraResult(&result, refNumber);
+
+    if (!(pResult->flags & CameraAnmResult::FLAG_ANM_EXISTS)) {
+        return false;
+    }
+
+    switch (pResult->projType) {
+    case GX_PERSPECTIVE: {
+        camera.SetPerspective(pResult->perspFovy, pResult->aspect,
+                              pResult->near, pResult->far);
+        break;
+    }
+    case GX_ORTHOGRAPHIC: {
+        f32 height = pResult->orthoHeight / 2.0f;
+        f32 width = height * pResult->aspect;
+
+        camera.SetOrtho(height, -height, -width, width, pResult->near,
+                        pResult->far);
+        break;
+    }
+    default:
+        break;
+    }
+
+    Camera::PostureInfo posture;
+
+    switch (pResult->flags & CameraAnmResult::FLAG_CAMERA_TYPE_MASK) {
+    case 0: {
+        posture.tp = Camera::POSTURE_ROTATE;
+
+        math::VEC3 rotate = pResult->rotate.rot;
+
+        posture.cameraRotate = rotate;
+        break;
+    }
+    case 1: {
+        posture.tp = Camera::POSTURE_AIM;
+
+        math::VEC3 aim = pResult->aim.aim;
+
+        posture.cameraTarget = aim;
+        posture.cameraTwist = pResult->aim.twist;
+        break;
+    }
+    default:
+        break;
+    }
+
+    camera.SetPosition(pResult->pos);
+    camera.SetPosture(posture);
+
+    return true;
+}
+
+AmbLightAnmResult* AnmScnRes::GetAmbLightResult(AmbLightAnmResult* pResult,
+                                                u32 idx) {
+    ResAnmAmbLight amb = mRes.GetResAnmAmbLightByRefNumber(idx);
+
+    if (!amb.IsValid()) {
+        pResult->flags = 0;
+        pResult->color = -1;
+        return pResult;
+    }
+
+    if (mpAmbLightCache != NULL) {
+        return &mpAmbLightCache[amb.GetID()];
+    }
+
+    amb.GetAnmResult(pResult, GetFrm());
+    return pResult;
+}
+
+LightAnmResult* AnmScnRes::GetLightResult(LightAnmResult* pResult, u32 idx) {
+    ResAnmLight light = mRes.GetResAnmLightByRefNumber(idx);
+
+    if (!light.IsValid()) {
+        pResult->flags = 0;
+        return pResult;
+    }
+
+    if (mpLightCache != NULL) {
+        return &mpLightCache[light.GetID()];
+    }
+
+    light.GetAnmResult(pResult, GetFrm());
+    return pResult;
+}
+
+FogAnmResult* AnmScnRes::GetFogResult(FogAnmResult* pResult, u32 idx) {
+    ResAnmFog fog = mRes.GetResAnmFogByRefNumber(idx);
+
+    if (!fog.IsValid()) {
+        pResult->type = GX_FOG_NONE;
+        return pResult;
+    }
+
+    if (mpFogCache != NULL) {
+        return &mpFogCache[fog.GetID()];
+    }
+
+    fog.GetAnmResult(pResult, GetFrm());
+    return pResult;
+}
+
+CameraAnmResult* AnmScnRes::GetCameraResult(CameraAnmResult* pResult,
+                                            u32 idx) {
+    ResAnmCamera camera = mRes.GetResAnmCameraByRefNumber(idx);
+
+    if (!camera.IsValid()) {
+        pResult->flags = 0;
+        return pResult;
+    }
+
+    if (mpCameraCache != NULL) {
+        return &mpCameraCache[camera.GetID()];
+    }
+
+    camera.GetAnmResult(pResult, GetFrm());
+    return pResult;
+}
+
+u32 AnmScnRes::GetSpecularLightID(u32 idx) const {
+    ResAnmLight light = mRes.GetResAnmLightByRefNumber(idx);
+
+    if (light.IsValid()) {
+        return light.ref().specLightObjIdx;
+    }
+
+    return -1;
+}
+
+bool AnmScnRes::HasSpecularLight(u32 idx) const {
+    ResAnmLight light = mRes.GetResAnmLightByRefNumber(idx);
+    bool result = false;
+
+    if (light.IsValid() &&
+        (light.ref().flags & ResAnmLightData::FLAG_SPECULAR_ENABLE)) {
+        result = true;
+    }
+
+    return result;
+}
+
+void AnmScnRes::UpdateCache() {
+    u32 numAmb = mRes.GetResAnmAmbLightNumEntries();
+    u32 numLight = mRes.GetResAnmLightNumEntries();
+    u32 numFog = mRes.GetResAnmFogNumEntries();
+    u32 numCamera = mRes.GetResAnmCameraNumEntries();
+    f32 frame = GetFrm();
+
+    for (u32 i = 0; i < numAmb; i++) {
+        mRes.GetResAnmAmbLight(i).GetAnmResult(&mpAmbLightCache[i], frame);
+    }
+
+    for (u32 i = 0; i < numLight; i++) {
+        mRes.GetResAnmLight(i).GetAnmResult(&mpLightCache[i], frame);
+    }
+
+    for (u32 i = 0; i < numFog; i++) {
+        mRes.GetResAnmFog(i).GetAnmResult(&mpFogCache[i], frame);
+    }
+
+    for (u32 i = 0; i < numCamera; i++) {
+        mRes.GetResAnmCamera(i).GetAnmResult(&mpCameraCache[i], frame);
+    }
+}
+
+
+
+} // namespace g3d
+} // namespace nw4r

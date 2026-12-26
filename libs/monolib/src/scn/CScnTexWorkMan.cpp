@@ -1,0 +1,117 @@
+// Texture-work manager: owns a texture-work memory pool (MemManager region),
+// VI callback registration, cursor snap/restore, and camera perspective setup.
+
+#include "monolib/scn/CScn.hpp"
+#include "monolib/scn/CScnItemCamera.hpp"
+#include <revolution/gx.h>
+#include "monolib/util.hpp"
+#include "monolib/core/CDrawGX.hpp"
+#include "monolib/core/CView.hpp"
+#include "monolib/device/CDeviceVI.hpp"
+#include "monolib/work/CWorkThreadSystem.hpp"
+#include "monolib/scn/CScnTexWorkMan.hpp"
+#include "monolib/scn/ExtendedTexObj.hpp"
+
+// Texture-work memory-pool state (retail .sdata/.sbss).
+u32 sScnTexWorkMemHandle = mtl::INVALID_HANDLE; // memory handle
+u32 sTexWorkParentHandle = mtl::INVALID_HANDLE; // region the memory is taken from; not read
+s32 sTexWorkInstanceCount = 0;    // managers that exist; the last one frees the memory
+u32 sTexWorkRegionBase = 0;       // allocatable-region base
+u32 sTexWorkAllocCursor = 0;      // allocation cursor
+u32 sTexWorkMaxAllocSize = 0;     // max allocatable size
+int sTexWorkSavedCursor = 0;     // cursor kept by snapCursor
+u32 sScnTexWorkBusyCount = 0;          // busy/reference counter
+ExtendedTexObj* sTexWorkLastObject = nullptr; // last allocated texture-work object
+
+mtl::ALLOC_HANDLE getTexWorkMemHandle() {
+    return sScnTexWorkMemHandle;
+}
+
+void holdTexWork(u32 busy) {
+    if (busy) {
+        sScnTexWorkBusyCount++;
+    } else {
+        sScnTexWorkBusyCount--;
+    }
+}
+
+CScnTexWorkMan::CScnTexWorkMan(CScn* scene, mtl::ALLOC_HANDLE parent, u32 size) {
+    mScene = scene;
+    sTexWorkInstanceCount++;
+    if (sScnTexWorkMemHandle == mtl::INVALID_HANDLE) {
+        sScnTexWorkMemHandle = mtl::MemManager::create(parent, size, "CScnTexWorkMan");
+        sTexWorkParentHandle = parent;
+        sTexWorkMaxAllocSize = mtl::MemManager::getMaxAllocSize(sScnTexWorkMemHandle);
+        sTexWorkRegionBase = (u32)mtl::MemManager::getMaxAllocData(sScnTexWorkMemHandle);
+        sTexWorkAllocCursor = sTexWorkRegionBase;
+        CDeviceVI::entryCb(this);
+    }
+}
+
+CScnTexWorkMan::~CScnTexWorkMan() {
+    sTexWorkInstanceCount--;
+    if (sTexWorkInstanceCount <= 0) {
+        mtl::MemManager::erase(sScnTexWorkMemHandle);
+        sScnTexWorkMemHandle = mtl::INVALID_HANDLE;
+        CDeviceVI::removeCb(this);
+    }
+}
+
+// Reserve texture-work memory from the pool and build a texture-work object.
+ExtendedTexObj* CScnTexWorkMan::allocBuffer(u16 w, u16 h, u32 fmt) {
+    if (sScnTexWorkBusyCount != 0) {
+        return nullptr;
+    }
+    u32 size = GXGetTexBufferSize(w, h, fmt, GX_FALSE, 0);
+    u32 cursor = sTexWorkAllocCursor;
+    u32 excess = cursor & 0x1F;
+    u32 aligned = excess != 0 ? cursor + 0x20 - excess : cursor;
+    u32 newCursor = aligned + size;
+    sTexWorkAllocCursor = newCursor;
+    if (newCursor > sTexWorkRegionBase + sTexWorkMaxAllocSize) {
+        sTexWorkAllocCursor = cursor;
+        return nullptr;
+    }
+    ExtendedTexObj* obj = new (CWorkThreadSystem::getWorkMem())
+        ExtendedTexObj((u8*)aligned, w, h, fmt, cursor);
+    sTexWorkLastObject = obj;
+    return obj;
+}
+
+// Deletes a texture. Its memory is free again only when it was the last one.
+void CScnTexWorkMan::release(ExtendedTexObj* obj) {
+    if (sScnTexWorkBusyCount != 0) return;
+    if (sTexWorkLastObject == obj) {
+        sTexWorkAllocCursor = obj->mPrevCursor;
+    }
+    if (obj != nullptr) {
+        delete obj;
+    }
+}
+
+void CScnTexWorkMan::viAfterDrawDone() {}
+
+void CScnTexWorkMan::snapCursor() {
+    if (sScnTexWorkBusyCount == 0) {
+        sTexWorkSavedCursor = sTexWorkAllocCursor;
+    }
+}
+
+void CScnTexWorkMan::restoreCursor() {
+    if (sScnTexWorkBusyCount != 0) return;
+    sTexWorkAllocCursor = sTexWorkSavedCursor;
+    sTexWorkSavedCursor = 0;
+}
+
+int setScenePerspective(CScn* scene, CDrawGX* gx, CView* view) {
+    if (view == nullptr) {
+        view = CView::getCurrentView();
+    }
+    const CScnItemCamera* cam = static_cast<const CScn*>(scene)->findViewCamera(view);
+    const f32 zfar = cam->mFarZ;
+    const ml::CMat34& mat = cam->mTransform.mLocalMat;
+    const f32 znear = cam->mNearZ;
+    const f32 fovy = cam->mFovY;
+    gx->setPerspective(mat, fovy, znear, zfar);
+    return 1;
+}

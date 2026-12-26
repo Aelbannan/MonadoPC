@@ -1,0 +1,169 @@
+// CScnBlend full-screen color-blend filter effect.
+// Inherits CScnFilter (scene filter base) and adds two colours and
+// GX blend settings.
+
+#include <types.h>
+#include <monolib/scn/CScnFilter.hpp>
+#include <monolib/core/CView.hpp>
+#include <monolib/device/CDeviceGX.hpp>
+#include <monolib/math/CMat34.hpp>
+#include "libs/monolib/src/scn/CScnBlend.hpp"
+#include "monolib/scn/CScn.hpp"
+#include "monolib/scn/CScnTexWorkMan.hpp"
+#include "monolib/scn/ExtendedTexObj.hpp"
+#include "libs/monolib/src/scn/LightDraw.hpp"
+
+// Defined in MemManager.cpp.
+void operator delete(void* p) throw();
+
+struct BlendColors;
+
+
+// Default colour, tint and blend mode.
+CScnBlend::CScnBlend() {
+    mBlendOp = 0;
+
+    BlendColors colors;
+    colors.color.r = 1.0f;
+    colors.color.g = 1.0f;
+    colors.color.b = 1.0f;
+    colors.color.a = 0.5f;
+    colors.tint.r = 0.0f;
+    colors.tint.g = 0.0f;
+    colors.tint.b = 0.0f;
+    mColors = colors;
+
+    mBlendFlags = (u8)((u32)mBlendOp | 3);
+    mTexFormat = GX_TF_RGB565;
+    mBlendType = GX_BM_BLEND;
+    mBlendSrc = GX_BL_SRCALPHA;
+    mBlendDst = GX_BL_ONE;
+    mBlendOp = 0;
+}
+
+CScnBlend::~CScnBlend() {
+}
+
+void CScnBlend::setRenderToTexture(int enable) {
+    if (enable != 0) {
+        mBlendFlags |= BLEND_TO_TEXTURE;
+    } else {
+        mBlendFlags &= ~BLEND_TO_TEXTURE;
+    }
+}
+
+void CScnBlend::setHalfSize(u32 enable) {
+    if (enable != 0) {
+        mBlendFlags |= BLEND_HALF_SIZE;
+    } else {
+        mBlendFlags &= ~BLEND_HALF_SIZE;
+    }
+}
+
+
+// ============================================================================
+// CScnBlend::drawFilter - full-screen blend filter draw.
+// Skips when the alpha of the colour is 0.
+// The quad is drawn straight into the frame; with BLEND_TO_TEXTURE the current
+// view is first copied into a texture (halved with BLEND_HALF_SIZE) and
+// drawn back with a TEV stage modulated by the negated tint color.
+// ============================================================================
+void CScnBlend::drawFilter(CScn* scene) {
+    CScnBlend* ths = this;
+    ml::CRect16 rect = CView::getCurrentView()->getScreenClientRect();
+
+    if (ths->mColors.color.a) {
+        GXLoadPosMtxImm(ml::CMat34::identity.m, GX_PNMTX0);
+        GXSetCurrentMtx(GX_PNMTX0);
+        CDeviceGX::getCacheInstance()->updateOrthoGX();
+        CDeviceGX::getCacheInstance()->setZCompareMD(0, 0);
+        CDeviceGX::getCacheInstance()->setZWriteMode(0, 0);
+        CDeviceGX::getCacheInstance()->setAlphaUpdate(0, 0);
+
+        if (!(ths->mBlendFlags & BLEND_TO_TEXTURE)) {
+            // Direct path: no texture, no texture matrix.
+            setupLightVtxFormat(GX_VTXFMT0, 0);
+            CDeviceGX::getCacheInstance()->setBlend(ths->mBlendType,
+                                       ths->mBlendSrc, ths->mBlendDst,
+                                       ths->mBlendOp, 0);
+            GXSetNumTexGens(0);
+            GXSetNumTevStages(1);
+            GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL,
+                          GX_COLOR0A0);
+            if (ths->mBlendType != GX_BM_SUBTRACT) {
+                setupLightTevColor(GX_TEVSTAGE0, LIGHT_TEV_COLOR_RAS, GX_TEVPREV);
+                setupLightTevAlpha(GX_TEVSTAGE0, LIGHT_TEV_ALPHA_RAS, GX_TEVPREV);
+            } else {
+                setupLightTevColor(GX_TEVSTAGE0, LIGHT_TEV_COLOR_RAS_ALPHA, GX_TEVPREV);
+                setupLightTevAlpha(GX_TEVSTAGE0, LIGHT_TEV_ALPHA_RAS, GX_TEVPREV);
+            }
+            drawFlatQuad(&rect, &ths->mColors.color);
+        } else {
+            // Texture path: render the view into a work texture first.
+            CScnTexWorkMan* texWork = scene->mTexWorkMan;
+            u16 tw;
+            u16 th;
+            if (ths->mBlendFlags & BLEND_HALF_SIZE) {
+                // Halve the rect size (signed divide by two).
+                s16 w = rect.mSize.x;
+                s16 h = rect.mSize.y;
+                tw = (u16)(w / 2);
+                th = (u16)(h / 2);
+            } else {
+                tw = (u16)rect.mSize.x;
+                th = (u16)rect.mSize.y;
+            }
+            ExtendedTexObj* tex = texWork->allocBuffer(tw, th, ths->mTexFormat);
+            if (tex == nullptr) {
+                // Allocation failure: retail exits without the cache restore.
+                return;
+            }
+            tex->blitViewRect((ths->mBlendFlags >> 1) & 1, 0);
+            setupLightVtxFormat(GX_VTXFMT0, 1);
+            CDeviceGX::getCacheInstance()->setBlend(ths->mBlendType,
+                                       ths->mBlendSrc,
+                                       ths->mBlendDst,
+                                       ths->mBlendOp, 0);
+            GXSetNumTexGens(1);
+            GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0,
+                              GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
+            if (ths->mBlendType != GX_BM_SUBTRACT) {
+                // Single TEV stage: raster color * texture * (-tint*255)
+                // held in GX_TEVREG2.
+                GXColorS10 tevColor = {0, 0, 0, 0};
+                tevColor.r = (s16)(255.0f * -ths->mColors.tint.r);
+                tevColor.g = (s16)(255.0f * -ths->mColors.tint.g);
+                tevColor.b = (s16)(255.0f * -ths->mColors.tint.b);
+                GXSetTevColorS10(GX_TEVREG2, tevColor);
+                GXSetNumTevStages(1);
+                GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0,
+                              GX_COLOR0A0);
+                GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO,
+                                GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+                GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_RASC,
+                                GX_CC_TEXC, GX_CC_C2);
+                setupLightTevAlpha(GX_TEVSTAGE0, LIGHT_TEV_ALPHA_RAS, GX_TEVPREV);
+            } else {
+                GXSetNumTevStages(2);
+                GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0,
+                              GX_COLOR0A0);
+                GXSetTevOrder(GX_TEVSTAGE1, GX_TEXCOORD0, GX_TEXMAP0,
+                              GX_COLOR0A0);
+                setupLightTevColor(GX_TEVSTAGE0, LIGHT_TEV_COLOR_RAS_TEX, GX_TEVREG0);
+                setupLightTevColor(GX_TEVSTAGE1, LIGHT_TEV_COLOR_REG0_ALPHA, GX_TEVPREV);
+                setupLightTevAlpha(GX_TEVSTAGE0, LIGHT_TEV_ALPHA_RAS, GX_TEVPREV);
+                setupLightTevAlpha(GX_TEVSTAGE1, LIGHT_TEV_ALPHA_RAS, GX_TEVPREV);
+            }
+            GXInitTexObjFilter(&tex->mTexObj, GX_LINEAR, GX_LINEAR);
+            GXLoadTexObj(&tex->mTexObj, GX_TEXMAP0);
+            ml::CCol4 blendColor(0.0f, 0.0f,
+                                 1.0f, 1.0f);
+            drawTexturedQuad(&rect, &ths->mColors.color, &blendColor);
+            texWork->release(tex);
+        }
+
+        CDeviceGX::getCacheInstance()->setZCompareMD(1, 0);
+        CDeviceGX::getCacheInstance()->setZWriteMode(1, 0);
+        CDeviceGX::getCacheInstance()->setAlphaUpdate(1, 0);
+    }
+}

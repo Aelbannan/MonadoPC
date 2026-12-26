@@ -1,0 +1,252 @@
+// CScnBloomView - bloom post-process of the scene root, bound to one view.
+// CScnRootNw4r creates it next to the nw4r scene root and picks one of the
+// render paths per frame.
+
+#include "monolib/scn/CScnBloomView.hpp"
+#include "monolib/scn/CScn.hpp"
+#include "monolib/scn/CScnTexWorkMan.hpp"
+#include "monolib/scn/ExtendedTexObj.hpp"
+#include "monolib/core/CView.hpp"
+#include "monolib/device/CDeviceGX.hpp"
+#include "monolib/device/CDeviceVI.hpp"
+#include "monolib/math/CMat34.hpp"
+#include "libs/monolib/src/scn/LightDraw.hpp"
+#include <new>
+#include <string.h>
+
+// ============================================================================
+// Constructor: base params, scene, defaults of the extra blur pass; the bloom
+// is white.
+// ============================================================================
+CScnBloomView::CScnBloomView(CScn* scene) {
+    mScene = scene;
+    mTexture = nullptr;
+    mUnk50 = 1;
+    mFlags = (u8)((u32)mTexture | FLAG_ON);
+    ml::CCol4 blurColor(1.0f, 1.0f, 1.0f, 0.5f);
+    ml::CVec3 blurTint(0.0f, 0.0f, 0.0f);
+    mBlurColor = blurColor;
+    mBlurTint = blurTint;
+    mBlurBlendType = GX_BM_BLEND;
+    mBlurBlendSrc = GX_BL_SRCALPHA;
+    mBlurBlendDst = GX_BL_ONE;
+    mBlurBlendOp = GX_LO_CLEAR;
+    mColor = ml::CCol4::white;
+}
+
+CScnBloomView::~CScnBloomView() {}
+
+// Cuts a rectangle to the frame buffer and to even positions and sizes.
+static inline void clampRectToFrameBuffer(ml::CRect16& rect) { // name-guess
+    GXRenderModeObj* rm = CDeviceVI::getRenderModeObj();
+    s16 x = rect.mPos.x;
+    s16 maxX = (s16)(rm->fbWidth - 1);
+    if (x < 0) {
+        rect.mPos.x = 0;
+    } else if (x > maxX) {
+        rect.mPos.x = maxX;
+    }
+    rm = CDeviceVI::getRenderModeObj();
+    s16 y = rect.mPos.y;
+    s16 maxY = (s16)(rm->efbHeight - 1);
+    if (y < 0) {
+        rect.mPos.y = 0;
+    } else if (y > maxY) {
+        rect.mPos.y = maxY;
+    }
+    if (rect.mPos.x + rect.mSize.x > CDeviceVI::getRenderModeObj()->fbWidth) {
+        rect.mSize.x = CDeviceVI::getRenderModeObj()->fbWidth - rect.mPos.x;
+    }
+    if (rect.mPos.y + rect.mSize.y > CDeviceVI::getRenderModeObj()->efbHeight) {
+        rect.mSize.y = CDeviceVI::getRenderModeObj()->efbHeight - rect.mPos.y;
+    }
+    if (rect.mPos.x & 1) {
+        rect.mPos.x += 1;
+        rect.mSize.x -= 1;
+    }
+    if (rect.mPos.y & 1) {
+        rect.mPos.y += 1;
+        rect.mSize.y -= 1;
+    }
+    if (rect.mSize.x & 1) {
+        rect.mSize.x -= 1;
+    }
+    if (rect.mSize.y & 1) {
+        rect.mSize.y -= 1;
+    }
+}
+
+// ============================================================================
+// captureScreen - moves the picture of the current view into mTexture and
+// clears the view to black. CScnRootNw4r then draws the bloom nodes of the
+// models into it. drawBloom restores the clear colour.
+// ============================================================================
+void CScnBloomView::captureScreen() {
+    ml::CRect16 rect = CView::getCurrentView()->getScreenClientRect();
+
+    clampRectToFrameBuffer(rect);
+
+    CScnTexWorkMan* texWork = mScene->mTexWorkMan;
+    texWork->snapCursor();
+    mTexture = texWork->allocBuffer((u16)rect.mSize.x, (u16)rect.mSize.y, mTexFormat);
+    if (mTexture != nullptr) {
+        ml::CCol4* cacheColor = CDeviceGX::getCacheInstance()->getClearColor();
+        mClearColor = *cacheColor;
+        CDeviceGX::getCacheInstance()->setClearColor(ml::CCol4::black, 0);
+        mTexture->blitRect(&rect, 0, 1);
+    }
+}
+
+// ============================================================================
+// drawBloom - shrinks what has been drawn since captureScreen, makes blurred
+// copies of it, puts the picture back and adds the copies. Then frees the
+// textures and restores the clear colour.
+// ============================================================================
+void CScnBloomView::drawBloom() {
+    CView* view = CView::getCurrentView();
+    if (mTexture == nullptr)
+        return;
+    CDeviceGX::getCacheInstance()->resetGXStateA();
+
+    ml::CRect16 rect = view->getScreenClientRect();
+
+    clampRectToFrameBuffer(rect);
+
+    CScnTexWorkMan* texWork = mScene->mTexWorkMan;
+    ml::CCol4 wholeTex(0.0f, 0.0f, 1.0f, 1.0f);
+    ml::CCol4 white(1.0f, 1.0f, 1.0f, 1.0f);
+
+    // Tile sizes: the view divided by mTileDivisor, rounded up to even, as in CScnBloom::drawFilter.
+    s32 div = mTileDivisor;
+    u16 tileW = rect.mSize.x / div;
+    u16 tileH = rect.mSize.y / div;
+    if (tileW & 1)
+        tileW += 1;
+    if (tileH & 1)
+        tileH += 1;
+
+    // Copy of half the size.
+    ExtendedTexObj* tex = texWork->allocBuffer((u16)(rect.mSize.x / 2), (u16)(rect.mSize.y / 2), GX_TF_RGB565);
+    if (tex == nullptr)
+        return;
+
+    GXInitTexObjFilter(&tex->mTexObj, GX_LINEAR, GX_LINEAR);
+    tex->blitRect(&rect, 1, 0);
+    setupLightVtxFormat(GX_VTXFMT0, 1);
+    GXSetNumTexGens(1);
+    GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
+    GXSetNumTevStages(1);
+    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+    setupLightTevColor(GX_TEVSTAGE0, LIGHT_TEV_COLOR_RAS_TEX, GX_TEVPREV);
+    setupLightTevAlpha(GX_TEVSTAGE0, LIGHT_TEV_ALPHA_RAS, GX_TEVPREV);
+    CDeviceGX::getCacheInstance()->updateOrthoGX();
+    CDeviceGX::getCacheInstance()->setZCompareMD(0, 0);
+    CDeviceGX::getCacheInstance()->setZWriteMode(0, 0);
+    CDeviceGX::getCacheInstance()->setAlphaUpdate(0, 0);
+    CDeviceGX::getCacheInstance()->setBlend(GX_BM_NONE, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR, 0);
+    GXLoadPosMtxImm(ml::CMat34::identity.m, GX_PNMTX0);
+    GXSetCurrentMtx(GX_PNMTX0);
+    GXLoadTexObj(&tex->mTexObj, GX_TEXMAP0);
+
+    ml::CRect16 rect2;
+    rect2.set(rect.mPos.x, rect.mPos.y, tileW, tileH);
+    drawTexturedQuad(&rect2, &white, &wholeTex);
+    GXPixModeSync();
+    texWork->release(tex);
+
+    ExtendedTexObj* bufs[10];
+    memset(bufs, 0, sizeof(bufs));
+    ml::CRect16 rc;
+    rc.set(rect.mPos.x, rect.mPos.y, tileW, tileH);
+    int count = extractBright(texWork, bufs, 10, &rc, 0);
+
+    setupLightVtxFormat(GX_VTXFMT0, 1);
+    GXSetNumTevStages(1);
+    setupLightTevColor(GX_TEVSTAGE0, LIGHT_TEV_COLOR_RAS_TEX, GX_TEVPREV);
+    setupLightTevAlpha(GX_TEVSTAGE0, LIGHT_TEV_ALPHA_RAS, GX_TEVPREV);
+    CDeviceGX::getCacheInstance()->setBlend(GX_BM_NONE, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR, 0);
+    GXInitTexObjFilter(&mTexture->mTexObj, GX_LINEAR, GX_LINEAR);
+    GXLoadTexObj(&mTexture->mTexObj, GX_TEXMAP0);
+    drawTexturedQuad(&rect, &white, &wholeTex);
+    CDeviceGX::getCacheInstance()->setBlend(mBlendType, mBlendSrc, mBlendDst, mBlendOp, 0);
+
+    ml::CCol4 col(mColor.r, mColor.g, mColor.b, mColor.a / count);
+
+    for (int i = 0; i < count; i++) {
+        GXInitTexObjFilter(&bufs[i]->mTexObj, (GXTexFilter)mBlurMinFilter, (GXTexFilter)mBlurMagFilter);
+        GXLoadTexObj(&bufs[i]->mTexObj, GX_TEXMAP0);
+        drawTexturedQuad(&rect, &col, &wholeTex);
+    }
+    if (mFlags & FLAG_BLUR_PASS) {
+        drawBlurPass(mTexture, &rect);
+    }
+    for (int i = 0; i < count; i++) {
+        texWork->release(bufs[i]);
+    }
+    texWork->release(mTexture);
+    texWork->restoreCursor();
+    mTexture = nullptr;
+    CDeviceGX::getCacheInstance()->setClearColor(mClearColor, 0);
+}
+
+// ============================================================================
+// drawBlurPass - draws `tex` over the picture.
+// Subtractive blending uses two TEV stages, the others a single stage with a
+// constant colour, the negative of mBlurTint. mBlurColor is the colour of the quad.
+// ============================================================================
+void CScnBloomView::drawBlurPass(ExtendedTexObj* tex, ml::CRect16* rect) {
+    CGXCache* cache = CDeviceGX::getCacheInstance();
+    cache->setBlend(mBlurBlendType, mBlurBlendSrc, mBlurBlendDst, mBlurBlendOp, 0);
+    GXSetNumTexGens(1);
+    GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
+    if (mBlendType != GX_BM_SUBTRACT) {
+        GXColorS10 tevColor = {0, 0, 0, 0};
+        tevColor.r = (s16)(255.0f * -mBlurTint.x);
+        tevColor.g = (s16)(255.0f * -mBlurTint.y);
+        tevColor.b = (s16)(255.0f * -mBlurTint.z);
+        GXSetTevColorS10(GX_TEVREG2, tevColor);
+        GXSetNumTevStages(1);
+        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+        GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+        GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_RASC, GX_CC_TEXC, GX_CC_C2);
+        setupLightTevAlpha(GX_TEVSTAGE0, LIGHT_TEV_ALPHA_RAS, GX_TEVPREV);
+    } else {
+        GXSetNumTevStages(2);
+        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+        GXSetTevOrder(GX_TEVSTAGE1, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+        setupLightTevColor(GX_TEVSTAGE0, LIGHT_TEV_COLOR_RAS_TEX, GX_TEVREG0);
+        setupLightTevColor(GX_TEVSTAGE1, LIGHT_TEV_COLOR_REG0_ALPHA, GX_TEVPREV);
+        setupLightTevAlpha(GX_TEVSTAGE0, LIGHT_TEV_ALPHA_RAS, GX_TEVPREV);
+        setupLightTevAlpha(GX_TEVSTAGE1, LIGHT_TEV_ALPHA_RAS, GX_TEVPREV);
+    }
+    GXInitTexObjFilter(&tex->mTexObj, GX_LINEAR, GX_LINEAR);
+    GXLoadTexObj(&tex->mTexObj, GX_TEXMAP0);
+    ml::CCol4 wholeTex(0.0f, 0.0f, 1.0f, 1.0f);
+    drawTexturedQuad(rect, &mBlurColor, &wholeTex);
+}
+
+// ============================================================================
+// drawBlurOnly - the blur pass over the picture, from a copy of half the size,
+// when no model has a bloom node.
+// ============================================================================
+void CScnBloomView::drawBlurOnly() {
+    ml::CRect16 rect = CView::getCurrentView()->getScreenClientRect();
+
+    clampRectToFrameBuffer(rect);
+
+    CScnTexWorkMan* texWork = mScene->mTexWorkMan;
+    ExtendedTexObj* tex = texWork->allocBuffer((u16)(rect.mSize.x / 2), (u16)(rect.mSize.y / 2), mTexFormat);
+    if (tex != nullptr) {
+        tex->blitRect(&rect, 1, 0);
+        CDeviceGX::getCacheInstance()->resetGXStateA();
+        CDeviceGX::getCacheInstance()->updateOrthoGX();
+        CDeviceGX::getCacheInstance()->setZCompareMD(0, 0);
+        CDeviceGX::getCacheInstance()->setZWriteMode(0, 0);
+        CDeviceGX::getCacheInstance()->setAlphaUpdate(0, 0);
+        GXLoadPosMtxImm(ml::CMat34::identity.m, GX_PNMTX0);
+        GXSetCurrentMtx(GX_PNMTX0);
+        setupLightVtxFormat(GX_VTXFMT0, 1);
+        drawBlurPass(tex, &rect);
+        texWork->release(tex);
+    }
+}

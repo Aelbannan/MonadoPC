@@ -1,0 +1,76 @@
+#pragma once
+
+#include "kyoshin/ResToken.hpp"
+#include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/KyoshinHeap.hpp"
+#include "kyoshin/cf/CfWeather.hpp"
+
+#include <types.h>
+#include "kyoshin/cf/object/CfObjectModel.hpp"
+#include "kyoshin/plugin/ocBdat.hpp"
+#include "kyoshin/cf/CfGameManagerData.hpp"
+#include "monolib/util/FixStr.hpp"  // ml::FixStr<64> for formatToken (matches IResInfo.hpp)
+#include "monolib/mpfsys/MpfMapPart.hpp"
+#include "monolib/scn/CWalkerSet.hpp"
+#include "kyoshin/cf/IResInfo.hpp"
+#include "kyoshin/cf/CfRes.hpp"
+class IScnEnvCtl;  // env-light controller interface (libs/monolib/src/scn/IScnEnvCtl.hpp)
+
+class CScnItemId;
+
+#include "kyoshin/CGimmickGlobal.hpp"
+#include "kyoshin/cf/CfSoundMan.hpp"
+
+namespace cf {
+    class CfObjectMap;
+}
+
+// ---- data symbols
+
+namespace cf {
+    //size: 0x2F50
+    class CfObjectMap : public CfObjectModel {
+    public:
+        u8 pad_C4[0xDC - 0xC4];            // 0xC4-0xDB (0x0-0xC3: CfObjectModel)
+        // Resource data of the loaded map; the memory belongs to KyoshinHeap or the resource cache.
+        void* mIdData;                     // 0xDC
+        void* mMpfData;                    // 0xE0
+        void* mLodData;                    // 0xE4
+        void* mLgtEnvData;                 // 0xE8
+        CScnItemId* mIdItem;            // 0xEC map collision item (CScn::createItemId)
+        MpfMapPart mMpf;      // 0xF0-0x2F2B
+        CWalkerSet mNodePool;    // 0x2F2C-0x2F37 node-pool owner
+        u32 mMapId;                  // 0x2F38 packed map id
+        IScnEnvCtl* mEnvLgtCtrl;          // 0x2F3C map env-light controller
+        u8 mHasLod;                   // 0x2F40
+        bool mDimLight;                    // 0x2F41 darker light written while GAME_FLAG_REALTIME_EVENT is set (name-guess)
+        u8 pad_2F42[2];                    // 0x2F42-0x2F43
+        u32 mSettleFrames;                 // 0x2F44 frames after loading in which LOD and light apply at once (name-guess)
+        float mPlaySpeed;                  // 0x2F48 factor on the frame time (name-guess)
+        u8 pad_2F4C[0x2F50 - 0x2F4C];      // 0x2F4C-0x2F4F
+
+        CfObjectMap()
+            : mIdData(nullptr), mMpfData(nullptr), mLodData(nullptr), mLgtEnvData(nullptr), mIdItem(nullptr),
+              mMapId(0), mEnvLgtCtrl(nullptr), mHasLod(0), mPlaySpeed(1.0f) {}
+
+        virtual ~CfObjectMap();
+
+        // CfObject / CfObjectModel slot overrides (base slot names).
+        virtual int initialize(CfObjectImpl* impl);            //0x58 resolve the bound map id
+        virtual void resetState();                        //0x5C clear map state
+        virtual void update();                        //0x60 dispatch map state
+        virtual void release();                     //0x68 release map resources
+        virtual void vfunc6C(const ml::CVec3* vec);                        //0x6C
+        virtual bool isReady();                        //0x74 map ready (CfGameManager.cpp)
+        virtual void setActSpeed(float f);                //0x88
+        virtual void setVisible(int flag);                         //0x158 map visibility
+        virtual int requestModel(u32 id);    //0x18C load map by packed id
+        virtual void setMono(u32 enable); //0x190 red-mono flag (also map effect / LOD filter)
+
+        void refreshRegion();
+        void updateNone();
+        int resolveResource(u32 mapId, u32 areaId);
+        void updateEvents();
+        void updateFrame();
+    };
+} // namespace cf

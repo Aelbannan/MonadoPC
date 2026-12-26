@@ -1,0 +1,40 @@
+#pragma once
+
+#include "monolib/vm/yvm_types.h"
+
+//Utility functions/macros
+
+//Q20.12 fixed point macros (20 integer bits, 12 fraction bits)
+#define FIXED_TO_INT(x) ((x) >> 12)
+#define INT_TO_FIXED(x) ((x) << 12)
+
+//Utility pointer functions
+
+static inline void* getSectionEntriesPtr(SBSectionHeader* header){
+    return (u8*)header + header->entriesOffset;
+}
+
+static inline void* getRelativePtr(void* header){
+    return (u8*)header + *(u32*)header;
+}
+
+static inline void adjustSectionPtr(void* pBase, void* pPtr){
+    *(u8**)pPtr += (u32)pBase;
+}
+
+//Copies member by member, not as a struct: retail does it in this order.
+static inline void copyArg(VMArg* lhs, const VMArg* rhs){
+    lhs->type = rhs->type;
+    lhs->unk1 = rhs->unk1;
+    *(u32*)&lhs->aux = *(const u32*)&rhs->aux;
+    *(u16*)((u8*)lhs + 6) = *(const u16*)((const u8*)rhs + 6);
+}
+
+static inline void saveArg(VMThread* pThread, VMArg* pArg, int index){
+    copyArg(&pThread->exceptionArgs[index], pArg);
+}
+
+static inline void setThreadSleepFlag(VMThread* pThread, BOOL state){
+    if(state == TRUE) pThread->flags |= VM_THREAD_ASLEEP;
+    else pThread->flags &= ~VM_THREAD_ASLEEP;
+}

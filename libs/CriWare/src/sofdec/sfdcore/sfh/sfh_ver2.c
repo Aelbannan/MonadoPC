@@ -1,0 +1,683 @@
+// sfh_ver2.c - Sofdec header, version 2
+
+#include <types.h>
+#include <string.h>
+#include <decomp.h>
+
+#include "libs/CriWare/src/sofdec/sfdcore/sfh/sfh_types.h"
+
+
+u8 *searchStmId(SFHContext *work, u32 stm_id);
+
+/* Parse a decimal version component into *out; advances *pp past the parsed
+   number and its terminator (see VER1_ParseVerNum). */
+static inline void VER2_ParseVerNum(char **pp, u32 *out) {
+    u32 isDigit;
+    s32 c;
+    char *p = *pp;
+
+    *out = 0;
+    for (;;) {
+        c = *p;
+        if (c == '.' || c == ' ' || c == 0) {
+            break;
+        }
+        isDigit = 0;
+        if ((u32)(c - '0') <= 9) {
+            isDigit = 1;
+        }
+        if (isDigit == 0) {
+            break;
+        }
+        *out = *out * 10 + c - '0';
+        p++;
+    }
+    *pp = p + 1;
+}
+
+/* Read the "Ver.<major>.<minor>" tool version out of the header's tool string. */
+static inline s32 readToolVer(SFHContext *work, u32 *major, u32 *minor) {
+    char buf[0x40];
+    char *p;
+
+    memset(buf, 0, 0x40);
+    memcpy(buf, work->header + 0x40, 0x40);
+    *major = 0;
+    *minor = 0;
+    p = strstr(buf, "Ver.");
+    if (p == NULL) {
+        return 0;
+    }
+    p += 4;
+    VER2_ParseVerNum(&p, major);
+    VER2_ParseVerNum(&p, minor);
+    return 1;
+}
+
+static inline s32 anlyHdrToolVer(SFHContext *work, u32 *outMajor, u32 *outMinor) {
+    u32 major;
+    u32 minor;
+
+    *outMajor = 0;
+    *outMinor = 0;
+    if (readToolVer(work, &major, &minor) == 0) {
+        return 0;
+    }
+    *outMajor = major;
+    *outMinor = minor;
+    return 1;
+}
+
+s32 VER2_IsSfdHeader(SFHContext* work, s32* out) {
+    u32 major;
+    u32 minor;
+    u32 tool_major;
+    u32 tool_minor;
+
+    *out = 0;
+    if (memcmp(work->header + 0x20, "SofdecStream2           ", 0x18) != 0) {
+        work->state = -1;
+        return 0;
+    }
+    major = SFHLOCAL_GetNbyteB(work->header + 0x38, SFHLOCAL_GetSizeofMember(0x38, 0x39));
+    minor = SFHLOCAL_GetNbyteB(work->header + 0x39, SFHLOCAL_GetSizeofMember(0x39, 0x3A));
+    work->sfhVer = (major << 8) | minor;
+    if (anlyHdrToolVer(work, &tool_major, &tool_minor) != 0) {
+        work->toolVer = (tool_major << 8) | tool_minor;
+    }
+    major = SFHLOCAL_GetNbyteB(work->header + 0x3A, SFHLOCAL_GetSizeofMember(0x3A, 0x3B));
+    minor = SFHLOCAL_GetNbyteB(work->header + 0x3B, SFHLOCAL_GetSizeofMember(0x3B, 0x3C));
+    work->moduleVer = (major << 8) | minor;
+    work->state = 2;
+    *out = 1;
+    return 1;
+}
+
+s32 VER2_IsExistStmId(SFHContext* work, s32 stm_id, s32* out) {
+    *out = 0;
+    if (searchStmId(work, stm_id) != 0) {
+        *out = 1;
+    } else {
+        *out = 0;
+    }
+    return *out;
+}
+
+s32 VER2_IsEffFtrInf(SFHContext* work, s32 stm_id, s32* out) {
+    s32 kind;
+    u8 *f;
+
+    *out = 0;
+    if ((u32)(stm_id - 0xC0) <= 0x1F) {
+        kind = 0xC0;
+    } else if ((u32)(stm_id - 0xE0) <= 0x0F) {
+        kind = 0xE0;
+    } else if (stm_id == 0xBD || stm_id == 0xBF) {
+        kind = 0xBD;
+    } else {
+        kind = 0;
+    }
+    if (kind != 0xE0) {
+        return 0;
+    }
+    f = searchStmId(work, (u32)stm_id);
+    if (f == 0) {
+        return 0;
+    }
+    u32 r = (SFHLOCAL_GetNbyteB(f + 0x20, SFHLOCAL_GetSizeofMember(0x20, 0x21)) != 0);
+    *out = r;
+    return r;
+}
+
+u8 *searchStmId(SFHContext *work, u32 stm_id) {
+    u8 *base;
+    u8 *cur;
+    u8 *found;
+    s32 n_aud;
+    s32 n_vid;
+    u32 kind;
+    u32 index;
+    u32 id;
+    u32 is_v2;
+    s32 i;
+
+    base = work->header;
+    if ((s32)work->sfhVer < 0xCA) {
+        is_v2 = 0;
+        if (!SFH_AnlyNumElemAud(work, &n_aud)) {
+            n_aud = 0x20;
+        }
+        if (!SFH_AnlyNumElemVid(work, &n_vid)) {
+            n_vid = 0x10;
+        }
+    } else {
+        n_aud = 0;
+        is_v2 = 1;
+        n_vid = 0;
+    }
+    kind = stm_id & 0xE0;
+    index = stm_id & 0x1F;
+    found = NULL;
+    switch (kind) {
+    case 0xC0:
+        if (is_v2 != 0) {
+            // Direct index into the v2 audio table (stride 0x10) plus footer base.
+            cur = 0x1C0 + base + (index << 4);
+            id = SFHLOCAL_GetNbyteB(cur, SFHLOCAL_GetSizeofMember(0, 1));
+            if (id == stm_id) {
+                found = cur;
+            }
+            break;
+        }
+        cur = base + 0x1C0;
+        i = 0;
+        while (i < n_aud) {
+            id = SFHLOCAL_GetNbyteB(cur, SFHLOCAL_GetSizeofMember(0, 1));
+            if (id == stm_id) {
+                found = cur;
+                break;
+            }
+            cur += 0x10;
+            i++;
+        }
+        break;
+    case 0xE0:
+        if (is_v2 != 0) {
+            // Direct index into the v2 video table (stride 0x40) plus footer base.
+            cur = 0x3C0 + base + (index << 6);
+            id = SFHLOCAL_GetNbyteB(cur, SFHLOCAL_GetSizeofMember(0, 1));
+            if (id == stm_id) {
+                found = cur;
+            }
+            break;
+        }
+        cur = base + 0x3C0;
+        i = 0;
+        while (i < n_vid) {
+            id = SFHLOCAL_GetNbyteB(cur, SFHLOCAL_GetSizeofMember(0, 1));
+            if (id == stm_id) {
+                found = cur;
+                break;
+            }
+            cur += 0x40;
+            i++;
+        }
+        break;
+    case 0xA0:
+        cur = base + 0x7C0;
+        id = SFHLOCAL_GetNbyteB(cur, SFHLOCAL_GetSizeofMember(0, 1));
+        if (id == stm_id) {
+            found = cur;
+        }
+        cur = base + 0x7E0;
+        id = SFHLOCAL_GetNbyteB(cur, SFHLOCAL_GetSizeofMember(0, 1));
+        if (id == stm_id) {
+            found = cur;
+        }
+        break;
+    }
+    return found;
+}
+
+s32 VER2_AnlyHdrToolVer(SFHContext* work, s32* out_major, s32* out_minor) {
+    u32 major;
+    u32 minor;
+
+    *out_major = 0;
+    *out_minor = 0;
+    if (readToolVer(work, &major, &minor) == 0) {
+        return 0;
+    }
+    *out_major = major;
+    *out_minor = minor;
+    return 1;
+}
+s32 VER2_AnlyHdrSfhVer(SFHContext* work, s32* major, s32* minor) {
+    s32 sz;
+    *major = 0;
+    *minor = 0;
+    sz = SFHLOCAL_GetSizeofMember(0x38, 0x39);
+    *major = SFHLOCAL_GetNbyteB(work->header + 0x38, sz);
+    sz = SFHLOCAL_GetSizeofMember(0x39, 0x3a);
+    *minor = SFHLOCAL_GetNbyteB(work->header + 0x39, sz);
+    return 1;
+}
+
+s32 VER2_AnlyHdrModuleVer(SFHContext* work, s32* major, s32* minor) {
+    s32 sz;
+    *major = 0;
+    *minor = 0;
+    sz = SFHLOCAL_GetSizeofMember(0x3a, 0x3b);
+    *major = SFHLOCAL_GetNbyteB(work->header + 0x3a, sz);
+    sz = SFHLOCAL_GetSizeofMember(0x3b, 0x3c);
+    *minor = SFHLOCAL_GetNbyteB(work->header + 0x3b, sz);
+    return 1;
+}
+
+
+s32 VER2_AnlyHdrSiz(SFHContext* hdr, s32* out_size) {
+    s32 sz;
+    *out_size = 0;
+    sz = SFHLOCAL_GetSizeofMember(0x12, 0x14);
+    *out_size = SFHLOCAL_GetNbyteB(hdr->header + 0x12, sz);
+    return 1;
+}
+
+s32 VER2_AnlyPackType(SFHContext* self, s32* out) {
+    *out = 0;
+    return 1;
+}
+
+s32 VER2_AnlyPketSizLen(SFHContext* self, s32* out) {
+    *out = 2;
+    return 1;
+}
+
+s32 VER2_AnlyPackSiz(SFHContext* work, s32* out) {
+    *out = 0;
+    *out = SFHLOCAL_GetNbyteB(work->header + 0x12, SFHLOCAL_GetSizeofMember(0x12, 0x14));
+    return 1;
+}
+
+s32 VER2_AnlyNumElemTot(SFHContext* work, s32* out) {
+    *out = 0;
+    s32 size = SFHLOCAL_GetSizeofMember(0xc0, 0xc1);
+    *out = SFHLOCAL_GetNbyteB(work->header + 0xc0, size);
+    return 1;
+}
+
+s32 VER2_AnlyNumElemAud(SFHContext* work, s32* out) {
+    *out = 0;
+    *out = SFHLOCAL_GetNbyteB(work->header + 0xC1, SFHLOCAL_GetSizeofMember(0xC1, 0xC2));
+    return 1;
+}
+
+
+s32 VER2_AnlyNumElemVid(SFHContext* ctx, s32* out) {
+    *out = 0;
+    s32 size = SFHLOCAL_GetSizeofMember(0xc2, 0xc3);
+    *out = SFHLOCAL_GetNbyteB(ctx->header + 0xc2, size);
+    return 1;
+}
+
+s32 VER2_AnlyNumElemPrv(SFHContext* work, s32* out) {
+    *out = 0;
+    *out = SFHLOCAL_GetNbyteB(work->header + 0xC3, SFHLOCAL_GetSizeofMember(0xC3, 0xC4));
+    return 1;
+}
+
+s32 VER2_AnlyByteRate(SFHContext* work, s32* out) {
+    *out = 0;
+    *out = SFHLOCAL_GetNbyteB(work->header + 0xc4, SFHLOCAL_GetSizeofMember(0xc4, 0xc8));
+    return 1;
+}
+
+s32 VER2_AnlyMaxPlyLenAud(SFHContext* work, s32* out) {
+    *out = 0;
+    *out = SFHLOCAL_GetNbyteB(work->header + 0xC8, SFHLOCAL_GetSizeofMember(0xC8, 0xCC));
+    return 1;
+}
+
+s32 VER2_AnlyMaxPlyLenVid(SFHContext* work, s32* out) {
+    *out = 0;
+    *out = SFHLOCAL_GetNbyteB(work->header + 0xCC, SFHLOCAL_GetSizeofMember(0xCC, 0xD0));
+    return 1;
+}
+
+s32 VER2_AnlyMaxFrmNum(SFHContext* work, s32* out) {
+    *out = 0;
+    *out = SFHLOCAL_GetNbyteB(work->header + 0xD0, SFHLOCAL_GetSizeofMember(0xD0, 0xD4));
+    return 1;
+}
+
+s32 VER2_AnlyMaxPicSiz(SFHContext* work, s32* out) {
+    *out = 0;
+    *out = SFHLOCAL_GetNbyteB(work->header + 0xD4, SFHLOCAL_GetSizeofMember(0xD4, 0xD8));
+    return 1;
+}
+
+s32 VER2_AnlyDiffTime(SFHContext* work, s64* out) {
+    *out = 0;
+    if ((s32)work->sfhVer < 0xCB) {
+        return 0;
+    }
+    *out = SFHLOCAL_GetNbyteB64(work->header + 0xE0, SFHLOCAL_GetSizeofMember(0xE0, 0xE8));
+    return 1;
+}
+
+s32 VER2_AnlyElemCodecAud(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    s32 codec;
+    u32 result;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    // For v2.0 headers (200) the codec lives in the high nibble, offset by 0x20.
+    codec = SFHLOCAL_GetNbyteB(f + 0x1, SFHLOCAL_GetSizeofMember(0x1, 0x2));
+    if ((s32)work->sfhVer == 0xC8) {
+        codec = ((codec >> 4) & 0xF) + 0x20;
+    }
+    switch (codec) {
+    case 0x21:
+        result = 1;
+        break;
+    case 0x22:
+        result = 7;
+        break;
+    case 0x23:
+        result = 8;
+        break;
+    case 0x24:
+        result = 3;
+        break;
+    case 0x25:
+        result = 4;
+        break;
+    case 0x26:
+        result = 5;
+        break;
+    case 0x27:
+        result = 6;
+        break;
+    default:
+        result = 0;
+        break;
+    }
+    *out = result;
+    return 1;
+}
+s32 VER2_AnlyElemLayer(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 layer;
+    u32 result;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    // Layer byte doubles as codec for v2.0 headers (200): low nibble is the layer.
+    layer = SFHLOCAL_GetNbyteB(f + 0x1, SFHLOCAL_GetSizeofMember(0x1, 0x2));
+    if ((s32)work->sfhVer == 0xC8) {
+        result = layer & 0xF;
+    } else {
+        switch (layer) {
+        case 0x24:
+            result = 1;
+            break;
+        case 0x25:
+            result = 2;
+            break;
+        case 0x26:
+            result = 3;
+            break;
+        default:
+            return 0;
+        }
+    }
+    *out = result;
+    return 1;
+}
+s32 VER2_AnlyElemChNum(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 result;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    result = (SFHLOCAL_GetNbyteB(f + 0x2, SFHLOCAL_GetSizeofMember(0x2, 0x3)) >> 4) & 0xF;
+    *out = result;
+    return 1;
+}
+
+
+s32 VER2_AnlyElemSmpHz(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 val;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    val = SFHLOCAL_GetNbyteB(f + 0x2, SFHLOCAL_GetSizeofMember(0x2, 0x5));
+    *out = val & 0xFFFFF;
+    return 1;
+}
+
+s32 VER2_AnlyElemCodecVid(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 codec;
+
+    // For v2.0 headers (200) the codec lives in the high nibble, offset by 0x40.
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    codec = SFHLOCAL_GetNbyteB(f + 1, SFHLOCAL_GetSizeofMember(1, 2));
+    if ((s32)work->sfhVer == 0xC8) {
+        codec = ((codec >> 4) & 0xF) + 0x40;
+    }
+    switch (codec) {
+    case 0x41:
+        codec = 1;
+        break;
+    case 0x42:
+        codec = 3;
+        break;
+    case 0x43:
+        codec = 4;
+        break;
+    case 0x47:
+        codec = 5;
+        break;
+    case 0x48:
+        codec = 6;
+        break;
+    case 0x49:
+        codec = 7;
+        break;
+    case 0x4A:
+        codec = 8;
+        break;
+    default:
+        codec = 0;
+        break;
+    }
+    *out = codec;
+    return 1;
+}
+s32 VER2_AnlyElemAvrBitRate(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 val;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    val = SFHLOCAL_GetNbyteB(f + 0xC, SFHLOCAL_GetSizeofMember(0xC, 0x10));
+    if (val + 0x10000u == 0xFFFFu) {
+        val = 0;
+    }
+    *out = val;
+    return 1;
+}
+
+s32 VER2_AnlyElemPicSz(SFHContext* work, s32 stm_id, s32* width, s32* height) {
+    u8 *f;
+
+    *width = 0;
+    *height = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    *width = SFHLOCAL_GetNbyteB(f + 0x2, SFHLOCAL_GetSizeofMember(0x2, 0x4));
+    *height = SFHLOCAL_GetNbyteB(f + 0x4, SFHLOCAL_GetSizeofMember(0x4, 0x6));
+    return 1;
+}
+
+s32 VER2_AnlyElemPicRate(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    *out = SFHLOCAL_GetNbyteB(f + 0xA, SFHLOCAL_GetSizeofMember(0xA, 0xC));
+    return 1;
+}
+
+s32 VER2_AnlyFtrColType(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    *out = SFHLOCAL_GetNbyteB(f + 0x21, SFHLOCAL_GetSizeofMember(0x21, 0x22));
+    return 1;
+}
+
+s32 VER2_AnlyFtrPicType(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    *out = SFHLOCAL_GetNbyteB(f + 0x22, SFHLOCAL_GetSizeofMember(0x22, 0x23));
+    return 1;
+}
+
+s32 VER2_AnlyFtrFixFlg(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 val;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    val = SFHLOCAL_GetNbyteB(f + 0x23, SFHLOCAL_GetSizeofMember(0x23, 0x24));
+    *out = val & 1;
+    return 1;
+}
+
+s32 VER2_AnlyFtrShcFixFlg(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 val;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    val = SFHLOCAL_GetNbyteB(f + 0x23, SFHLOCAL_GetSizeofMember(0x23, 0x24));
+    *out = (val >> 4) & 1;
+    return 1;
+}
+
+s32 VER2_AnlyFtrExpand(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    *out = SFHLOCAL_GetNbyteB(f + 0x24, SFHLOCAL_GetSizeofMember(0x24, 0x25));
+    return 1;
+}
+
+s32 VER2_AnlyFtrGopN(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 val;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    val = SFHLOCAL_GetNbyteB(f + 0x25, SFHLOCAL_GetSizeofMember(0x25, 0x26));
+    if ((s32)val > 0x3F) {
+        val = -1;
+    }
+    *out = val;
+    return 1;
+}
+
+s32 VER2_AnlyFtrGopM(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 val;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    val = SFHLOCAL_GetNbyteB(f + 0x26, SFHLOCAL_GetSizeofMember(0x26, 0x27));
+    if ((s32)val > 0x3F) {
+        val = -1;
+    }
+    *out = val;
+    return 1;
+}
+
+s32 VER2_AnlyFtrFxType(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    *out = SFHLOCAL_GetNbyteB(f + 0x27, SFHLOCAL_GetSizeofMember(0x27, 0x28));
+    return 1;
+}
+
+s32 VER2_AnlyFtrNetWidth(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 val;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    val = SFHLOCAL_GetNbyteB(f + 0x28, SFHLOCAL_GetSizeofMember(0x28, 0x2A));
+    val = ((val >> 8 & 0x7F) << 7) | (val & 0x7F);
+    if (val == 0) {
+        return 0;
+    }
+    *out = val;
+    return 1;
+}
+
+s32 VER2_AnlyFtrNetHeight(SFHContext* work, s32 stm_id, s32* out) {
+    u8 *f;
+    u32 val;
+
+    *out = 0;
+    f = searchStmId(work, stm_id);
+    if (f == NULL) {
+        return 0;
+    }
+    val = SFHLOCAL_GetNbyteB(f + 0x2A, SFHLOCAL_GetSizeofMember(0x2A, 0x2C));
+    val = ((val >> 8 & 0x7F) << 7) | (val & 0x7F);
+    if (val == 0) {
+        return 0;
+    }
+    *out = val;
+    return 1;
+}

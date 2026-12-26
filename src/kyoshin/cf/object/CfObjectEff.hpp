@@ -1,0 +1,108 @@
+#pragma once
+
+#include <types.h>
+#include "kyoshin/cf/object/CfObject.hpp"
+#include "monolib/core/CSchedule.hpp"
+#include "kyoshin/cf/object/IObjectInfo.hpp"
+
+class CScn;
+
+
+class IEffectAct;
+struct ResInfoEntry;
+struct SchedResData;
+namespace cf {
+class CfObjectEff;
+class CfObjectModel;
+}
+
+
+namespace cf {
+
+// An effect. CScheduleChild is a private base (0x90): the object registers itself with its schedule, whose destructor
+// calls OnScheduleDelete.
+class CfObjectEff : public CfObject, CScheduleChild {
+public:
+    // name-guess: bits of mEffectFlags.
+    enum EffectFlag {
+        EFFECT_AUTO_DELETE = 0x1,
+        EFFECT_FROM_VISION = 0x2, // made during a vision
+        EFFECT_SCALE_LOCKED = 0x4
+    };
+
+    CSchedule* mSchedule;    // 0x94 effect schedule (addSchedReq)
+    SchedResData* mResData;  // 0x98 effect file the schedule came from
+    CfObjectModel* mCaster; // 0x9C - object (setCaster)
+    CfObjectModel* mTargetObject; // 0xA0 - target (setTargetObject)
+    u16 mEffectFlags; // EffectFlag
+    u16 mCountDown;
+    ResInfoEntry* mResEntry;  // 0xA8 - entry of the effect file, for the kinds 0xF to 0x11 (createEffect)
+    IEffectAct* mCasterAct;    // 0xAC - partner effect act (setCaster)
+    IObjectInfo* mListener;   // 0xB0 - owner told by OnScheduleDelete / release (IObjectInfo::releaseEffect)
+    u8 mIsCreated;             // 0xB4 - effect bound flag (createEffect)
+    u8 _padB5[0xB8 - 0xB5];
+    IEffectAct* mParkedAct;    // 0xB8 - parked partner (parkEffectAct)
+    CScn* mSceneOverride;          // 0xBC - scene for the effect in place of the game's (createEffect), never set
+
+    void setResEntry(ResInfoEntry* source) { mResEntry = source; } // name-guess
+
+    // Steps of the update, indexed by mUpdateStep while that is below 2 (sUpdateFuncs).
+    void createEffect();
+    void countDown();
+    static void (CfObjectEff::*sUpdateFuncs[2])();
+
+    CfObjectEff();
+    virtual ~CfObjectEff();
+
+    // Overrides of CfObject.
+    virtual int initialize(CfObjectImpl* impl);            // 0x58
+    virtual void release();                     // 0x68 (effect cleanup)
+    virtual void vfunc6C(const ml::CVec3* vec);                        // 0x6C (impl slot-0xA8 notify)
+    virtual void setImpl(CfObjectImpl* impl);              // 0x70
+    virtual void setVisible(int flag);                         // 0x158
+    virtual void setActSpeed(float v);                // 0x88
+    virtual void setPos(const ml::CVec3* vec);   // 0x9C
+    virtual void warp(const ml::CVec3* vec);     // 0xA8
+    virtual void setPosOnGround(const ml::CVec3* pos, float scale); // 0xB4
+    virtual void warpToGround(const ml::CVec3* vec, float amount); // 0xB8
+    virtual void setPosXZ(float x, float z);               // 0xA0
+    virtual void setRot(const ml::CVec3* vec);          // 0xBC
+    virtual ml::CVec3* getRot();                            // 0xC0
+    virtual void setRotY(float y);                // 0xC4
+    virtual float getRotY();                      // 0xCC
+    virtual void setRotYDeg(float deg);                  // 0xD0
+    virtual float getRotYDeg();                        // 0xD8
+    virtual void setObjScale(float value);                 // 0xDC
+    virtual float getObjScale();                           // 0xE0
+    virtual void update();                        // 0x60 (per-frame effect update)
+    virtual bool isVisible();    // 0x160 (enabled flag)
+    virtual void snapRotYDeg(float deg);                  // 0xD4
+    virtual void snapRotY(float value);                  // 0xC8
+
+    // Its own virtuals, from 0x188 to 0x1A4.
+    virtual bool hasSchedule();               // +0x188
+    virtual void OnScheduleDelete(CSchedule* pSchedule); // +0x18C (also the CScheduleChild slot via @144@)
+    virtual void detachSchedule();              // +0x190
+    virtual void setScaleLocked(u32 flag);  // 0x194; u32, with a bool the callers convert the value
+    virtual bool detachObject(CfObjectModel* obj);       // +0x198
+    virtual bool detachResource(SchedResData* resource); // +0x19C
+    virtual void setDestroyFlag(int flag);      // +0x1A0
+    virtual bool testEffectFlags(u16 flags);     // +0x1A4
+
+    // Settings of the schedule.
+    void setSignal(s8 val);
+    void setStepIntervals(float first, float second);
+    void setPlaySpeed(float v);
+    void setColor(const ml::CCol4* src);
+    void setMono(int flag);
+    void setScale(const ml::CVec3* scale);
+    void setCaster(CfObjectModel* object, IEffectAct* partner);
+    void setTargetObject(CfObjectModel* target);
+
+    // For all effects of an object.
+    static void detachFromAll(CfObjectModel* target);
+    static void parkEffectAct(IEffectAct* act);
+    static void restoreEffectAct(IEffectAct* parked, IEffectAct* act);
+};
+
+} // namespace cf

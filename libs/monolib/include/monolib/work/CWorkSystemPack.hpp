@@ -1,0 +1,54 @@
+#pragma once
+
+#include <types.h>
+#include "monolib/work/CWorkThread.hpp"
+#include "monolib/util/reslist.hpp"
+
+class CPackItem;
+class CArcItem;
+
+// The work system owns the two resource lists.
+typedef _reslist_base<CPackItem*> PackItemListBase;
+typedef reslist<CPackItem*> PackItemList;
+
+typedef _reslist_base<CArcItem*> ArcItemListBase;
+typedef reslist<CArcItem*> ArcItemList;
+
+class CWorkSystemPack : public CWorkThread {
+public:
+    CWorkSystemPack(const char* pName, CWorkThread* pParent);
+    virtual ~CWorkSystemPack();
+
+    DECL_WORKTHREAD_CREATE(CWorkSystemPack);
+
+    static bool isPackLoadIdle(CPackItem* pExcept);
+    // name-guess: size in bytes of a file in an arc or a pack, -1 if there is none.
+    static s32 getPackFileSize(const char* pName, const char* pPath);
+    // name-guess: forwards to lookupFile() of the pack with that name.
+    static bool findPackFile(const char* pName, const char* pPath, const char** outPkbPath,
+                             u32* outSector, u32* outIndex, u32* outSectorCount);
+    static bool findPackResource(const char* pPath, void** pOutData, u32* pOutSize);
+    static void registerPackFile(const char* pName, int langOverride);
+    static void registerArcFile(const char* pPath);
+    static void removePackFile(const char* pName);
+    static bool hasPackFile(const char* pName);
+    static bool arePacksLoaded();
+    static bool areArcsReady();
+    static void setPkhFilenames(const char* const* pArray);
+    static void setStaticArcFilenames(const char* const* pFilenameStr);
+    virtual bool wkStandbyLogin();
+    virtual bool wkStandbyLogout();
+    virtual void wkUpdate();
+
+    //0x0: vtable
+
+    PackItemList mPackList; // 0x1C4
+    ArcItemList mArcList;   // 0x1E4
+    u32 pad_204;            // 0x204
+
+private:
+    static CWorkSystemPack* spInstance;
+    // Lists of the files that are always registered, ended by null.
+    static const char* const* spPkhFilenames;
+    static const char* const* spStaticArcFilenames;
+};

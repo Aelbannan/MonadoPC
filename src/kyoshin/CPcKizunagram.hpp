@@ -1,0 +1,104 @@
+#pragma once
+
+#include <types.h>
+#include "monolib/device/CDeviceFont.hpp"
+#include "kyoshin/MenuUtil.hpp"
+
+#include "monolib/lib/CLayoutRegion.hpp"
+#include "monolib/device/CFileHandle.hpp"
+#include "monolib/work/CEventFile.hpp"
+#include "monolib/work/IWorkEvent.hpp"
+
+#include <nw4r/lyt.h>
+#include "kyoshin/plugin/ocBdat.hpp"
+#include "kyoshin/cf/object/CActorParamSkillTable.hpp"
+#include <stdio.h>
+
+// The cursor on a character.
+class CPcKizunaCur {
+public:
+    CPcKizunaCur(nw4r::lyt::ArcResourceAccessor* accessor);
+    virtual ~CPcKizunaCur();
+
+    void initLayout();
+    void update();
+    void destroyLayout();
+    void stepOnAnim();
+    void setPos(nw4r::math::VEC3 pos);
+
+    nw4r::lyt::ArcResourceAccessor* mAccessor; // 0x04
+    nw4r::lyt::Layout* mpLayout;              // 0x08
+    nw4r::lyt::AnimTransform* mpAnimLoop;        // 0x0C
+    nw4r::lyt::AnimTransform* mpAnimOn;        // 0x10
+    // mState, after the animation that runs (name-guess)
+    enum State {
+        STATE_LOOP = 0,
+        STATE_ON = 1
+    };
+
+    u8 mState;                                // 0x14 a State
+    u8 mIdle;                                 // 0x15 no swap animation runs
+    u8 mField16;                              // 0x16
+};
+
+// The affinity chart of the party.
+class CPcKizunagram : public IWorkEvent {
+public:
+    CPcKizunagram();
+    virtual ~CPcKizunagram();
+    virtual bool OnFileEvent(CEventFile* event);
+
+    CLayoutRegion mMemRegion;             // 0x04
+    CFileHandle* mFileHandle;                 // 0x14
+    nw4r::lyt::ArcResourceAccessor* mArcRes;  // 0x18
+    nw4r::lyt::Layout* mLayout;               // 0x1C
+    nw4r::lyt::AnimTransform* mAnimTransform; // 0x20
+    u8 mActive;                               // 0x24 the layout is there; cleared by term
+    // mState (name-guess)
+    enum State {
+        STATE_CLOSED = 0,
+        STATE_OPENING = 1,
+        STATE_OPEN = 2,
+        STATE_CLOSING = 3
+    };
+
+    u8 mState;                                // 0x25 a State
+    bool mIsReady;                            // 0x26 the layout is there
+    bool mIsIdle;                             // 0x27 no opening or closing runs
+    s8 mCursorRow; // 0x28 row of JNL_PCrelatelist under the cursor, from 0
+    CPcKizunaCur mKizunaCur;                  // 0x2C
+    // mBlinkState (name-guess)
+    enum BlinkState {
+        BLINK_STATE_DIM = 0,
+        BLINK_STATE_LIT = 1
+    };
+
+    u8 mBlinkState;                           // 0x44 a BlinkState
+    f32 mBlinkFrame;                          // 0x48 frames in that state
+    bool isReady();
+    void update();
+    void term();
+    bool isIdle();
+    void load();
+    void refreshRows();
+    void stepRow(u32 isBack);
+    void placeCursor();
+    void finishOpening();
+    void updateBlink();
+    void finishClosing();
+    void stepBlinkDim();
+    void stepBlinkLit();
+    void setLinePictures(u32 frame);
+    int isPcAvailable(BdatHeader* table, int pcId);
+    int isRowGone(BdatHeader* table, int id);
+    int isRowAvailable(BdatHeader* table, int id);
+    void draw(nw4r::lyt::DrawInfo* drawInfo);
+    void open();
+    void close();
+    void cursorUp();
+    void cursorDown();
+    void cursorPageUp();
+    void cursorPageDown();
+
+    void refreshLines();
+};

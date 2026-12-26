@@ -1,0 +1,259 @@
+#include "monolib/device.hpp"
+#include "monolib/lib.hpp"
+#include "monolib/math.hpp"
+#include "monolib/work.hpp"
+#include "monolib/core.hpp"
+#include "monolib/util.hpp"
+
+using namespace ml;
+
+#include <decomp.h>
+#include <revolution/GX.h>
+int CDeviceGX::gxHeapSize = 0x00200000;
+const char* CDeviceGX::sGpCostName = "GPCost";
+
+// Static members are declared once in CDeviceGX.hpp and defined here.
+
+float CDeviceGX::sCostTime = 0.0f;
+GXPixelFmt CDeviceGX::pixelFormat = GX_PF_RGB8_Z24;
+CDeviceGX* CDeviceGX::spInstance = nullptr;
+CGXCache* CDeviceGX::cacheInstance = nullptr;
+
+CDeviceGX::CDeviceGX(const char* pName, CWorkThread* pParent) :
+CDeviceBase(pName, pParent, 0),
+CDeviceVICb(),
+mUseDrawSync(false),
+mGxHeap(nullptr),
+mGxHeapEndAddr(nullptr),
+mFifoLoad(0),
+mFifoWritePtr(0),
+mFifoReadPtr(0),
+mClearEfb(1),
+mFilter(VFILTER_NONE){
+    spInstance = this;
+    cacheInstance = &mCache;
+    mGxHeap = new (CDevice::getDevSys1Handle(), 32) u8[gxHeapSize];
+    mGxHeapEndAddr = mGxHeap + gxHeapSize;
+    cacheInstance->mCopyGamma = 0;
+    updateVerticalFilter(VFILTER_NONE);
+    cacheInstance->clearStubFunc(0);
+    setUnk260(1);
+}
+
+CDeviceGX::~CDeviceGX(){
+    DELETE_ARRAY(mGxHeap);
+
+    spInstance = nullptr;
+}
+
+CDeviceGX* CDeviceGX::getInstance(){
+    return spInstance;
+}
+
+bool CDeviceGX::isInitialized() {
+    return spInstance->isRunning();
+}
+
+void CDeviceGX::setUseDrawSync(bool state){
+    spInstance->mUseDrawSync = state;
+}
+
+bool CDeviceGX::usesDrawSync(){
+    return spInstance->mUseDrawSync == true;
+}
+
+void CDeviceGX::updateVerticalFilter(EVerticalFilter filter){
+    spInstance->mFilter = filter;
+    
+    //The game only asks for filter 0; the others are not used.
+    if(spInstance->mFilter == VFILTER_1){
+        spInstance->mVFilter[0] = 0;
+        spInstance->mVFilter[1] = 3;
+        spInstance->mVFilter[2] = 19;
+        spInstance->mVFilter[3] = 20;
+        spInstance->mVFilter[4] = 19;
+        spInstance->mVFilter[5] = 3;
+        spInstance->mVFilter[6] = 0;
+        spInstance->mVFilter[7] = 0;
+    }else if(spInstance->mFilter == VFILTER_2){
+        spInstance->mVFilter[0] = 4;
+        spInstance->mVFilter[1] = 4;
+        spInstance->mVFilter[2] = 15;
+        spInstance->mVFilter[3] = 18;
+        spInstance->mVFilter[4] = 15;
+        spInstance->mVFilter[5] = 4;
+        spInstance->mVFilter[6] = 4;
+        spInstance->mVFilter[7] = 0;
+    }else if(spInstance->mFilter == VFILTER_3){
+        spInstance->mVFilter[0] = 8;
+        spInstance->mVFilter[1] = 8;
+        spInstance->mVFilter[2] = 10;
+        spInstance->mVFilter[3] = 12;
+        spInstance->mVFilter[4] = 10;
+        spInstance->mVFilter[5] = 8;
+        spInstance->mVFilter[6] = 8;
+        spInstance->mVFilter[7] = 0;
+    }
+}
+
+void CDeviceGX::viAfterDrawDone(){
+    GXFifoObj fifoTemp;
+    u8* readPtr;
+    u8* writePtr;
+
+    GXFlush();
+    GXGetCPUFifo(&fifoTemp);
+    GXGetFifoPtrs(&fifoTemp, (void**)&readPtr, (void**)&writePtr);
+    
+    u32 start = mFifoWritePtr;
+    u32 end = (u32)writePtr;
+    u32 used;
+
+    if(end >= start){
+        used = end - start;
+    }else{
+        start -= end;
+        used = gxHeapSize - start;
+    }
+    mFifoLoad = ((f32)used / (f32)gxHeapSize) * 2.0f;
+}
+
+void CDeviceGX::viBeginFrame(){
+    if(spInstance->mUseDrawSync == 1){
+        return;
+    }
+    cacheInstance->resetGXStateA();
+}
+
+void CDeviceGX::drawFrame(){
+    if(spInstance->mUseDrawSync == 1){
+        GXFlush();
+
+        GXFifoObj fifoTemp;
+        u8* readPtr;
+        u8* writePtr;
+
+        GXGetCPUFifo(&fifoTemp);
+        GXGetFifoPtrs(&fifoTemp, (void**)&readPtr, (void**)&writePtr);
+        spInstance->mFifoWritePtr = (u32)writePtr;
+        spInstance->mFifoReadPtr = (u32)readPtr;
+        GXEnableBreakPt(writePtr);
+
+        GXSetDrawSync(token1);
+        cacheInstance->resetGXStateA();
+
+        if(spInstance->mClearEfb == 0){
+            CDrawGX draw;
+            draw.setCol(*cacheInstance->getClearColor());
+            s16 efbHeight = CDeviceVI::getRenderModeObj()->efbHeight;
+            s16 fbWidth = CDeviceVI::getRenderModeObj()->fbWidth;
+            CRect16 rect = CRect16(0,0,fbWidth,efbHeight);
+            draw.renderRect(rect);
+        }
+    }else{
+        CStopwatchUtil::entry(sGpCostName);
+    }
+}
+
+
+//Copies the EFB to the destination external framebuffer.
+void CDeviceGX::copyEfbToXfb(void* pDestFrameBuffer){
+    CDeviceGX* gx = spInstance;
+    GXBool vf = gx->mFilter != VFILTER_NONE;
+    GXRenderModeObj* rmode = CDeviceVI::getRenderModeObj();
+    GXBool aa = CDeviceVI::getRenderModeObj()->aa;
+    u8* vfilter = gx->mVFilter;
+    GXSetCopyFilter(aa, rmode->sample_pattern, vf, vfilter);
+    GXCopyDisp(pDestFrameBuffer, spInstance->mClearEfb);
+}
+
+void CDeviceGX::calculateCost(){
+    CStopwatchUtil::updateCostTime(sGpCostName);
+    f32 visPerFrame = (f32)CDeviceVI::getVisPerFrame();
+    f32 costTime = CStopwatchUtil::getCostTime(sGpCostName);
+    sCostTime = costTime / visPerFrame;
+}
+
+
+void CDeviceGX::copyEfb(void* pDestFrameBuffer){
+    if(spInstance->mUseDrawSync == true){
+        GXSetDrawSync(token2);
+        copyEfbToXfb(pDestFrameBuffer);
+        while(GXReadDrawSync() != token2){}
+    }else{
+        copyEfbToXfb(pDestFrameBuffer);
+        GXDrawDone();
+        calculateCost();
+    }
+}
+
+/* Stubbed for release. This gets called every frame before view rendering happens, so it might've handled
+drawing debug overlay stuff. */
+void CDeviceGX::onRenderWork(){
+}
+
+int CDeviceGX::getHeapSize(){
+    return gxHeapSize;
+}
+
+bool CDeviceGX::wkStandbyLogin(){
+    if(CDeviceVI::isRunningNoFlag2()){
+        GXInit(mGxHeap, gxHeapSize);
+
+        if(spInstance->mUseDrawSync == true){
+            GXSetDrawDone();
+            GXInitFifoBase(&mFifo, mGxHeap, gxHeapSize);
+            GXSetCPUFifo(&mFifo);
+            GXSetGPFifo(&mFifo);
+            GXSetDrawSync(token2);
+        }
+
+        cacheInstance->mCopyGamma = 0;
+        updateVerticalFilter(VFILTER_NONE);
+
+        GXRenderModeObj* renderMode = CDeviceVI::getRenderModeObj();
+
+        if(renderMode->aa != 0){
+            GXSetPixelFmt(GX_PF_RGBA565_Z16, GX_ZC_LINEAR);
+        }else{
+            GXSetPixelFmt(pixelFormat, GX_ZC_LINEAR);
+        }
+
+        cacheInstance->resetGXStateA();
+        GXSetDither(GX_DISABLE);
+
+        if(spInstance->mUseDrawSync == true){
+            GXSetDrawSyncCallback(drawSyncCallback);
+        }
+
+        return CWorkThread::wkStandbyLogin();
+    }
+
+    return false;
+}
+
+bool CDeviceGX::wkStandbyLogout(){
+    if(spInstance->mUseDrawSync == true){
+        GXSetDrawSyncCallback(nullptr);
+    }
+
+    if(mChildren.empty() && CDevice::areAllCreated() && CWorkSystem::getInstance() == nullptr
+    && CLib::getInstance() == nullptr){
+        return CWorkThread::wkStandbyLogout();
+    }
+
+    return false;
+}
+
+void CDeviceGX::drawSyncCallback(u16 token){
+    if(token == token1){
+        CStopwatchUtil::entry(sGpCostName);
+    }else if(token == token2){
+        calculateCost();
+    }
+}
+
+void CDeviceGX::setValues(GXPixelFmt format, u32 heapSize){
+    pixelFormat = format;
+    gxHeapSize = heapSize;
+}

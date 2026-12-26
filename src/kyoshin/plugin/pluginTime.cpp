@@ -1,0 +1,34 @@
+
+#include "kyoshin/plugin/pluginTime.hpp"
+#include "kyoshin/cf/CfGameManager.hpp"
+#include "monolib/vm/yvm2.h"
+
+// pluginTime getter: returns the value from CfGameManager::getTimeOfDay() as an int.
+int range(VMThread* pThread) {
+    VMArg result;
+    result.value.uintVal = cf::CfGameManager::getTimeOfDay();
+    result.type = VM_TYPE_INT;
+    vmRetValSet(pThread, &result);
+    return 1;
+}
+
+// pluginTime getter: returns the value from CfGameManager::getClockHour() masked to u16 as an int.
+int timeHour(VMThread* pThread) {
+    VMArg result;
+    u16 val = (u16)cf::CfGameManager::getClockHour();
+    result.type = VM_TYPE_INT;
+    result.value.uintVal = val;
+    vmRetValSet(pThread, &result);
+    return 1;
+}
+
+// name-guess, after the names in the JP version (sPlugin<X>Funcs).
+PluginFuncData sPluginTimeFuncs[] = {
+    { "range", range },
+    { "hour", timeHour },
+    { nullptr, nullptr },
+};
+
+void pluginTimeRegist() {
+    vmPluginRegist("time", sPluginTimeFuncs);
+}

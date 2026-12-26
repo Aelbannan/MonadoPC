@@ -1,0 +1,66 @@
+#pragma once
+
+#include <types.h>
+#include "kyoshin/realtimeevt/CREvtModel.hpp"
+#include "monolib/work/IWorkEvent.hpp"
+#include "monolib/device/CFileHandle.hpp"
+#include "monolib/device/CDeviceFile.hpp"
+#include "monolib/work/CEventFile.hpp"
+#include "monolib/util/FixStr.hpp"
+
+class IScnEnvCtl;
+
+
+#include "kyoshin/realtimeevt/CREvtCamera.hpp"
+#include "kyoshin/cf/CfGimmick.hpp"
+
+namespace cf {
+
+// Map of an event (kind 1, 0x1F0 bytes). IWorkEvent is a private base (0x38).
+class CREvtModelMap : public CREvtModel, IWorkEvent {
+public:
+    CREvtModelMap(CREvtModelParam* pData);
+    virtual ~CREvtModelMap();
+    bool isMapModel();
+    virtual bool isBusy();
+    virtual int reset();
+    void stepWaitForLoad();
+    void stepLoad();
+    void stepSetup();
+    void stepUpdate();
+    virtual void setModelVisible(u32 visible);
+    virtual void setMono(int mono);
+    virtual int getLoadFileCount();
+    virtual bool OnFileEvent(CEventFile* pEvent);
+
+    // IWorkEvent subobject at 0x38
+    /* 0x3C */ u8 mVisible;
+    /* 0x3D */ u8 mIsFieldMap;             // name-guess: the model is the map the player is on
+    /* 0x40 */ CFileHandle* mMapFile;   // .map
+    /* 0x44 */ nw4r::g3d::ResFileData* mMapData;
+    /* 0x48 */ CFileHandle* mLodFile;   // .lod
+    /* 0x4C */ u8* mLodData;
+    /* 0x50 */ ml::FixStr<64> mBasePath;    
+    /* 0x94 */ CFileHandle* mLightFile;   // .lgt
+    /* 0x98 */ u8* mLightData;
+    /* 0x9C */ ml::FixStr<64> mPath2;       // only constructed
+    /* 0xE0 */ IScnEnvCtl* mLightCtrl;  // env-light controller
+    /* 0xE4 */ CScnItemModel* mMapModel;
+    /* 0xE8 */ u8 mObjVisible[0x100];   // name-guess: map objects that were visible before the event
+    /* 0x1E8 */ s32 mObjCount;
+    /* 0x1EC */ s32 mLoadStep;
+
+    // Hide and show the map, its objects and LOD while an event runs (CTaskREvtSequence);
+    // no-ops when the field map takes part in the event itself.
+    static void hideFieldMap();
+    static void showFieldMap();
+
+    static CREvtModelMap* sFieldMapModel;
+    static CREvtModelMap* sVisibleModel;
+};
+
+} // namespace cf
+
+using cf::CREvtModelMap;
+
+

@@ -1,0 +1,74 @@
+#pragma once
+#include <types.h>
+#include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "kyoshin/cf/object/CAIAction.hpp"
+#include "kyoshin/cf/object/CActorParam.hpp"
+#include "kyoshin/cf/CfGameManagerData.hpp"
+
+// getFaceOffset is now CActParamData::getFaceOffset (kyoshin/action/CActParamData.hpp).
+
+
+namespace cf { class CfObjectActor; struct CBattleStateEntry; }
+void updateVision(cf::CfObjectActor* actor, const cf::CBattleStateEntry* entry);   // vision slot release
+
+namespace cf {
+    class CVisionSlot;
+    // A character or enemy that fights. Size 0x45C0: CActorParam at 0, CAIAction at 0x3380, CfObjectMove at 0x3E9C. The
+    // virtuals that this class adds (from 0x5A0 on) follow those of CfObjectMove, its last base.
+    class CfObjectActor : public CActorParam, public CAIAction, public CfObjectMove {
+    public:
+        CfObjectActor();
+        // Tail of the CfObjectMove group, in declaration order (0x5A0..0x5D0).
+        virtual ~CfObjectActor() {}                     //0x5A0
+        virtual bool isActor() { return true; } //0x5A4 (Move slot 0x200)
+        virtual void clearStatusPair();  //0x5A8
+        virtual void flushStatusPair();  //0x5AC
+        virtual void takeDamageValue(float value, int flags);  //0x5B0
+        virtual float getRotY();      //0x5B4 (CfObject slot 0xCC)
+        virtual float getAdjustedFacing();  //0x5B8
+        virtual float readActionScale();  //0x5BC
+        virtual bool isSameSide(CfObjectActor* other);  //0x5C0
+        virtual void setActSpeed(float value); //0x5C4 (CfObject slot 0x88)
+        virtual void setActBranch(u32 id); //0x5C8 (Move slot 0x1DC)
+        virtual u32 getActBranch() { return mActBranch; } //0x5CC
+        virtual void clearActBranch() { mActBranch = -1; } //0x5D0
+
+        // Whether the actor is in a status, see testActorStatus.
+        bool hasActorStatus(u32 mask) {
+            u32 state = *mObjectState->getObjState();
+            return testActorStatus(this, &state, mask);
+        }
+
+        // name-guess: number of the running action (1-based, 0 for none). An access without the function changes
+        // queueCommand.
+        s32 getActionNo() { return getMove()->mActionNo; }
+
+        // Character-voice play gate (defined in CCharVoiceMan.cpp).
+        int tryPlayPierceArmourVoice();
+
+        // Overrides that reuse an existing offset-0 slot (CActorParam tail).
+        virtual const char* getObjectName();       //0x98 (also CBattleState 0x10, CObjectParam 0x40)
+        virtual CfObjectActor* getOwner() { return this; } //0x9C
+        virtual const CfObjectActor* getOwner() const { return this; } //0xA0
+        virtual void revive(int val);   //0xAC
+        virtual void setScale(float val);   //0xE8
+        virtual float getScale();           //0xF0
+        virtual void setHp(float val);      //0x118
+        virtual void addHp(float value);    //0x11C
+        virtual void applyDamage(float value, DamageType type, int dir, int flags);  //0x120
+        virtual void addDownGauge(int delta);   //0x16C
+        virtual void addFaintGauge(int delta);  //0x184
+        virtual void addHate(CfObjectActor* target, float fixed, float timed1, float timed2); //0x2C4
+        virtual void notifyEntryUpdated(CBattleStateEntry* entry); //0x360
+        virtual void notifyEntryRemoved(CBattleStateEntry* entry); //0x364
+
+        void saveToVision(CVisionSlot* dst);
+        void restoreFromVision(CVisionSlot* src);
+
+        //0x0000-0x3380: CActorParam
+        //0x3380-0x3E9C: CAIAction
+        //0x3E9C-0x45B8: CfObjectMove
+        u32 mPartnerId; // 0x45B8 (handle id resolved by findObjectById)
+        u32 mActBranch;     // 0x45BC (ctor seeds -1)
+    };
+}

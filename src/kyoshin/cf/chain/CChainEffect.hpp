@@ -1,0 +1,37 @@
+#pragma once
+
+#include <types.h>
+#include "kyoshin/cf/object/IObjectInfo.hpp"
+#include "kyoshin/cf/CfObjectManager.hpp"
+
+namespace cf {
+    class CChainActor;
+    class CfObjectActor;
+
+    //size: 0xC
+    class CChainEffect : public IObjectInfo {
+    public:
+        CChainEffect();
+        virtual void releaseEffect(CfObjectEff* eff);
+        virtual ~CChainEffect() {}
+
+        // Forgets the effect without ending it.
+        void clearLink();
+        // Ends the effect.
+        void teardownLink();
+        // Starts effect `effectId` on `from`, pointing at `to` (on != 0), or ends the running one.
+        void bindLink(int on, int effectId, CChainActor* from, CChainActor* to, int soundId);
+        // Ends the effect when it points at object `obj`.
+        void endLinkTo(cf::CfObjectActor* obj);
+
+        CfObjectEff* mEffect; // 0x4 running effect; its mListener points back here
+        CChainActor* mNext;   // 0x8 actor the effect points at
+    };
+}
+
+cf::CfObjectEff* chainStartEffect(u32 cls, cf::CfObjectActor* actor);
+cf::CfObjectEff* chainStartActorEffect(u32 cls, cf::CChainActor* src);
+int removeChainEffects(s32 id, cf::CfObjectActor* actor);
+
+
+cf::CfObjectEff* getObjectEff(cf::CfObject* object);

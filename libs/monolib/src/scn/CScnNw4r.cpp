@@ -1,0 +1,33 @@
+// Translation unit: monolib/src/scn/CScnNw4r
+// CScnNw4r (a CScn subclass that installs its Nw4r function table) and scene
+// root / group accessors.
+
+#include <types.h>
+#include <nw4r/db/db_assert.h>
+#include "monolib/scn/CScnNw4r.hpp"
+#include "monolib/scn/CScnRootNw4r.hpp"
+
+CScnNw4r::CScnNw4r() {}
+
+CScnNw4r::~CScnNw4r() {}
+
+// getScnGroupChild: the idx-th child of the scene root if it derives from
+// ScnGroup, else NULL.
+nw4r::g3d::ScnGroup* getScnGroupChild(CScn* scn, u32 idx) {
+    return nw4r::g3d::G3dObj::DynamicCast<nw4r::g3d::ScnGroup>(
+        (*static_cast<CScnRootNw4r*>(scn->mRoot)->getScnRoot())[idx]);
+}
+
+CScnRootNw4r* getScnRootPtr(CScn* scn) { return static_cast<CScnRootNw4r*>(scn->mRoot); }
+
+nw4r::g3d::ScnRoot* getScnG3dRoot(CScn* scn) { return static_cast<CScnRootNw4r*>(scn->mRoot)->getScnRoot(); }
+
+MEMAllocator* getScnAlloc(CScn* scn) { return static_cast<CScnRootNw4r*>(scn->mRoot)->getAlloc(); }
+
+MEMAllocator* getScnAllocP(CScn* scn) { return static_cast<CScnRootNw4r*>(scn->mRoot)->getAllocP(); }
+
+MEMAllocator* getScnAllocS(CScn* scn) { return static_cast<CScnRootNw4r*>(scn->mRoot)->getAllocS(); }
+
+MEMAllocator* getScnAllocA(CScn* scn) { return static_cast<CScnRootNw4r*>(scn->mRoot)->getAllocA(); }
+
+MEMAllocator* getScnAllocMEM2(CScn* scn) { return static_cast<CScnRootNw4r*>(scn->mRoot)->getAllocMEM2(); }

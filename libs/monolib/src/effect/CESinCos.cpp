@@ -1,0 +1,40 @@
+// Sin/cos degree tables for the effect matrix utilities, plus the effect
+// system's paired-single vector lerps.
+
+#include <types.h>
+#include <monolib/math/CVec3.hpp>
+#include <monolib/math/CVec4.hpp>
+#include "monolib/effect/CERot.hpp"
+#include "monolib/effect/CESinCos.hpp"
+#include <math.h>
+
+CESinCosEntry sGradSinTable[360];
+CESinCosEntry sCosTable[360];
+
+// ---------------------------------------------------------------------------
+// Sin/cos table initializer: fill value = sin/cos(i degrees) for every
+// integer degree and delta = value[i+1] - value[i] (wrapping 359 -> 0).
+// ---------------------------------------------------------------------------
+
+void CEBuildSinCos(void) {
+    f32 prevSin;
+    f32 prevCos;
+    int i;
+    for (i = 0; i < 360; i++) {
+        sGradSinTable[i].value = (f32)sin(0.017453292f * (f32)i);
+        sCosTable[i].value = (f32)cos(0.017453292f * (f32)i);
+        if (i != 0) {
+            sGradSinTable[i - 1].delta = sGradSinTable[i].value - prevSin;
+            sCosTable[i - 1].delta = sCosTable[i].value - prevCos;
+        }
+        prevSin = sGradSinTable[i].value;
+        prevCos = sCosTable[i].value;
+    }
+    sGradSinTable[359].delta = sGradSinTable[0].value - prevSin;
+    sCosTable[359].delta = sCosTable[0].value - prevCos;
+}
+
+// Vector lerps: out = a + (b - a) * t. The Wii has them in paired singles (CESinCos_ps.inl);
+// other compilers use the scalar versions below.
+
+#include "monolib/effect/CESinCos_ps.inl"

@@ -1,0 +1,33 @@
+#pragma once
+
+#include <types.h>
+#include <cstring>
+#include "kyoshin/cf/object/CObjectState.hpp"
+
+namespace cf {
+    //min size: 0x38
+    class CObjectParam : public CObjectState {
+    public:
+        // The name is empty.
+        CObjectParam() {
+            mObjName[0] = 0;
+            mNameLength = 0;
+            mTargetId = 0;
+        }
+
+        virtual void setObjectName(const char* name) {
+            mNameLength = strlen(name);
+            strcpy(mObjName, name);
+        } //0x3C
+        virtual const char* getObjectName() { return mObjName; } //0x40
+        virtual bool hasObjectName() { return mNameLength != 0; } //0x44
+        // CfObjectPoint and the actors load their BDAT row here.
+        virtual void loadRow() { mTargetId = 0; } //0x48
+        virtual int getTargetId() { return mTargetId; } //0x4C
+        virtual void setTargetId(int id) { mTargetId = id; } //0x50
+
+        char mObjName[0x20];   // 0x10-0x2F object name
+        u32 mNameLength;          // 0x30  - length of mObjName
+        u32 mTargetId;             // 0x34  - id of the object this one targets, 0 = none
+    };
+}

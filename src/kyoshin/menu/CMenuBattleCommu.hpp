@@ -1,0 +1,70 @@
+#pragma once
+
+#include <types.h>
+#include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/CfMapEffectManager.hpp"
+
+#include "kyoshin/CUIBattleManager.hpp"
+#include "monolib/work/IWorkEvent.hpp"
+#include "monolib/scn/IScnRender.hpp"
+#include "monolib/lib/CLayoutRegion.hpp"
+#include "monolib/device/CDeviceFont.hpp"
+
+class CScn;
+class CProcess;
+
+namespace nw4r {
+namespace lyt {
+class AnimTransform;
+class Layout;
+}
+}
+
+// The button prompt of a battle commu.
+class CMenuBattleCommu : public IUIBattle, public IWorkEvent, public IScnRender {
+public:
+    CMenuBattleCommu(CScn* scene);
+    virtual ~CMenuBattleCommu();
+    virtual void Init();
+    virtual void Term();
+    virtual void Move();
+    virtual void cbRenderBefore(CScn* scene);
+
+    static CMenuBattleCommu* create(CProcess* parent, CScn* scene);
+    static bool isActive();
+    static CMenuBattleCommu* sInstance;
+    void show();
+    void stepRippleLoop();
+    void startRippleOut();
+    void showHelpWithName(int row, u8 pc);
+    void showHelp(int row);
+    void setMessage(const char* text);
+
+    static void brightOut();
+
+    CScn* mScene; // 0x60
+    CLayoutRegion mMemRegion; // 0x64
+    nw4r::lyt::Layout* mLayout; // 0x74
+    nw4r::lyt::AnimTransform* mAnimIn; // 0x78 "_in"
+    nw4r::lyt::AnimTransform* mAnimRippleIn; // 0x7C
+    nw4r::lyt::AnimTransform* mAnimRippleLoop; // 0x80
+    nw4r::lyt::AnimTransform* mAnimRippleOut; // 0x84
+    nw4r::lyt::AnimTransform* mAnimOut; // 0x88 "_out"
+    nw4r::lyt::AnimTransform* mAnimBrightOut; // 0x8C
+    s32 mState; // 0x90 a State
+    // Named after the animation that runs (name-guess).
+    enum State {
+        BATTLE_COMMU_HIDDEN = 0,
+        BATTLE_COMMU_IN = 1,
+        BATTLE_COMMU_RIPPLE_IN = 2,
+        BATTLE_COMMU_RIPPLE_LOOP = 3,
+        BATTLE_COMMU_RIPPLE_OUT = 4,
+        BATTLE_COMMU_OUT = 5,
+        BATTLE_COMMU_BRIGHT_OUT = 6
+    };
+};
+
+class CProcess;
+class CScn;
+

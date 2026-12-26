@@ -1,0 +1,97 @@
+#pragma once
+
+#include <types.h>
+#include "kyoshin/MenuUtil.hpp"
+#include <nw4r/lyt.h>
+
+#include "kyoshin/CBaseCur.hpp"
+#include "monolib/lib/CLayoutRegion.hpp"
+#include "monolib/work/IWorkEvent.hpp"
+#include "monolib/work/CEventFile.hpp"
+#include "monolib/device/CFileHandle.hpp"
+#include "kyoshin/cf/CfGameManagerData.hpp"
+#include <stdio.h>
+
+// +0x34: the cursor ("curs22"), defined in CCur.cpp.
+
+class CEventFile;
+
+class CPartyState : public IWorkEvent {
+public:
+    CPartyState();
+    virtual ~CPartyState();
+    virtual bool OnFileEvent(CEventFile* pEventFile);
+    bool isLoaded();
+    bool isPartyIdle();
+    bool isPartyChanged();
+    bool isMemberPicked();
+    bool isEquipRequested();
+    int getPartySelectIndex();
+
+    void loadLayoutArc();
+    void advancePanel();
+    void draw(nw4r::lyt::DrawInfo* drawInfo);
+    void term();
+    void open();
+    void startClose();
+    void moveUp();
+    void moveDown();
+    void moveLeft();
+    void moveRight();
+    // name-guess, the next four: A opens the equipment of the selected member (isEquipRequested), or makes it change
+    // places with the member that Y has picked up. B lets go of that one.
+    void decideMember();
+    void dropMember();
+    // 0 no member is picked up, 1 another one than the selected one, 2 the selected one. name-guess
+    u8 getPickState();
+    void pickMember();
+    void stepOpenAnim();
+    void finishIntroAnim();
+    void stepCloseAnim();
+    void finishClose();
+    void refreshPanel();
+    void refreshCursor();
+    void refreshMembers();
+    void swapMembers();
+    void refreshPlayTime();
+    void setSkillGauge(u16 pcId, const char* paneName);
+    void setExpGauge(float value, float max, u32 member, const char* name);
+
+    CLayoutRegion mMemRegion;               // 0x04 (0x10 bytes)
+    CFileHandle* mFileHandle;                   // 0x14
+    nw4r::lyt::ArcResourceAccessor* mArcResAcc; // 0x18
+    nw4r::lyt::Layout* mLayout;                 // 0x1C
+    nw4r::lyt::AnimTransform* mAnimIn;      // 0x20
+    nw4r::lyt::AnimTransform* mAnimInfoIn;      // 0x24
+    // 0x28 - panel built/active gate (CPartyState::advancePanel/CPartyState::draw) // name-guess
+    u8 mPanelActive;
+    // mPanelState (name-guess)
+    enum PanelState {
+        STATE_CLOSED = 0,
+        STATE_OPENING = 1,
+        STATE_OPENING_MEMBERS = 2,
+        STATE_OPEN = 3,
+        STATE_CLOSING_MEMBERS = 4,
+        STATE_CLOSING = 5
+    };
+
+    s32 mPanelState;                            // 0x2C - a PanelState // name-guess
+    bool mIsLoaded;                             // 0x30 - the layout is there
+    bool mIsPartyIdle;                          // 0x31 - isPartyIdle() flag // name-guess
+    CCur22 mCur22;                              // 0x34 (0x18 bytes)
+    u8 mPartySelectIndex;                       // 0x4C - current selected party member index (getPartySelectIndex) // name-guess
+    s8 mPickedIndex;                            // 0x4D - the member picked up, -1 = none // name-guess
+    bool mEquipRequested;                       // 0x4E - the page closes for the equipment screen // name-guess
+    u8 mSlotPanes[0x56 - 0x4F];                 // 0x4F - 7 per-member slot bytes (pane-name index)
+    u8 mSlotWriteCount;                         // 0x56 - slot-write counter (CPartyState::refreshMembers) // name-guess
+    bool mIsPartyChanged;                       // 0x57 - members have changed places // name-guess
+};
+
+// Five places, copied as a whole.
+struct CPartyStateFiveFloats {
+    float f[5];
+};
+
+
+
+// Character-data lookup.

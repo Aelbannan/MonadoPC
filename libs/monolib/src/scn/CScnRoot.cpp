@@ -1,0 +1,34 @@
+// Translation unit: monolib/src/scn/CScnRoot
+// CScnRoot base class (compiler-emitted __vt__8CScnRoot + RTTI) and the
+// CScnRootNw4r factory.
+
+#include <types.h>
+#include <stdlib.h>                    // labs
+#include <revolution/MEM.h>
+#include "monolib/util/MemManager.hpp"    // mtl::MemManager
+#include "monolib/scn/CScnRootNw4r.hpp"
+
+
+// --- CScnRoot class ---
+
+CScnRoot::CScnRoot(CScn* scn) {
+    mpScn = scn;
+    mAttachCount = 0;
+}
+
+// Base object owns no resources.
+CScnRoot::~CScnRoot() {}
+
+// --- CScnRoot helpers ---
+
+// Allocates a 0x4EC-byte CScnRootNw4r and constructs it in place.
+CScnRoot* createScnRootNw4r(CScn* scn, u32 allocHandle, const ScnInitParam* param) {
+    return new (allocHandle) CScnRootNw4r(scn, param);
+}
+
+// Default handle getters: no handle (-1).
+u32 CScnRoot::getAllocHandle() { return -1; }
+
+u32 CScnRoot::getBaseHandle() { return -1; }
+
+u32 CScnRoot::getGroupHandle() { return -1; }

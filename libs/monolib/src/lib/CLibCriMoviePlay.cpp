@@ -1,0 +1,685 @@
+// CLibCriMoviePlay - CRI movie playback manager
+// Inherits from CWorkThread (0x1C4) + CDeviceVICb (0x4)
+
+#include "monolib/lib/CLibCriMoviePlay.hpp"
+#include "monolib/util/MemManager.hpp"
+#include "monolib/work/CWorkControl.hpp"
+#include "monolib/device/CDeviceGX.hpp"
+#include "monolib/device/CDeviceVI.hpp"
+#include "monolib/core/CDrawGX.hpp"
+#include "monolib/math/CRect16.hpp"
+#include "monolib/core/CViewRoot.hpp"
+#include <revolution/GX.h>
+#include <revolution/VI.h>
+#include <criware/cri_adxt.h>
+#include <cstring>
+
+using namespace mtl;
+using namespace ml;
+
+CLibCriMoviePlay* CLibCriMoviePlay::spInstance = nullptr;
+
+
+CLibCriMoviePlay::CLibCriMoviePlay(const char* pName, CWorkThread* pParent)
+    : CWorkThread(pName, pParent, 0), mStreamIdCounter(0), mPreparing(false), mPauseCounter(0) {
+    spInstance = this;
+    mType = CWorkThread::THREAD_CLIBCRIMOVIEPLAY;
+
+    // Clear every slot, then give each its index.
+    memset(mEntries, 0, sizeof(mEntries));
+    mEntries[0].mSlot = 0;
+    mEntries[1].mSlot = 1;
+    mEntries[2].mSlot = 2;
+    mEntries[3].mSlot = 3;
+}
+
+CLibCriMoviePlay::~CLibCriMoviePlay() {
+    spInstance = nullptr;
+
+}
+
+// Sets up the TEV stages that convert YUV to RGB.
+void CLibCriMoviePlay::setupMovieGfx(unsigned int texMapStage1, unsigned int texMapStage02) {
+    GXSetNumTexGens(2);
+
+    // Tex coord gen 0 and 1
+    GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
+    GXSetTexCoordGen2(GX_TEXCOORD1, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
+
+    GXSetNumTevStages(4);
+
+    // TEV Stage 0 - YUV->RGB (CbCr texture)
+    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, (GXTexMapID)texMapStage02, GX_COLOR_NULL);
+    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_KONST, GX_CC_C0);
+    GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
+    GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_KONST, GX_CA_A0);
+    GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_SUB, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
+    GXSetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+    GXSetTevKAlphaSel(GX_TEVSTAGE0, GX_TEV_KASEL_K0_A);
+    GXSetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP1);
+
+    // TEV Stage 1 - YUV->RGB (Y texture)
+    GXSetTevOrder(GX_TEVSTAGE1, GX_TEXCOORD1, (GXTexMapID)texMapStage1, GX_COLOR_NULL);
+    GXSetTevColorIn(GX_TEVSTAGE1, GX_CC_ZERO, GX_CC_TEXC, GX_CC_KONST, GX_CC_CPREV);
+    GXSetTevColorOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_2, GX_FALSE, GX_TEVPREV);
+    GXSetTevAlphaIn(GX_TEVSTAGE1, GX_CA_ZERO, GX_CA_TEXA, GX_CA_KONST, GX_CA_APREV);
+    GXSetTevAlphaOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_2, GX_FALSE, GX_TEVPREV);
+    GXSetTevKColorSel(GX_TEVSTAGE1, GX_TEV_KCSEL_K1);
+    GXSetTevKAlphaSel(GX_TEVSTAGE1, GX_TEV_KASEL_K1_A);
+    GXSetTevSwapMode(GX_TEVSTAGE1, GX_TEV_SWAP0, GX_TEV_SWAP0);
+
+    // TEV Stage 2 - color combination (CbCr texture)
+    GXSetTevOrder(GX_TEVSTAGE2, GX_TEXCOORD0, (GXTexMapID)texMapStage02, GX_COLOR_NULL);
+    GXSetTevColorIn(GX_TEVSTAGE2, GX_CC_ZERO, GX_CC_TEXC, GX_CC_KONST, GX_CC_CPREV);
+    GXSetTevColorOp(GX_TEVSTAGE2, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevAlphaIn(GX_TEVSTAGE2, GX_CA_ZERO, GX_CA_TEXA, GX_CA_KONST, GX_CA_APREV);
+    GXSetTevAlphaOp(GX_TEVSTAGE2, GX_TEV_SUB, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevKColorSel(GX_TEVSTAGE2, GX_TEV_KCSEL_K2);
+    GXSetTevKAlphaSel(GX_TEVSTAGE2, GX_TEV_KASEL_K2_A);
+    GXSetTevSwapMode(GX_TEVSTAGE2, GX_TEV_SWAP0, GX_TEV_SWAP2);
+
+    // TEV Stage 3 - final output
+    GXSetTevOrder(GX_TEVSTAGE3, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR_NULL);
+    GXSetTevColorIn(GX_TEVSTAGE3, GX_CC_CPREV, GX_CC_APREV, GX_CC_KONST, GX_CC_ZERO);
+    GXSetTevColorOp(GX_TEVSTAGE3, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevAlphaIn(GX_TEVSTAGE3, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO);
+    GXSetTevAlphaOp(GX_TEVSTAGE3, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevSwapMode(GX_TEVSTAGE3, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GXSetTevKColorSel(GX_TEVSTAGE3, GX_TEV_KCSEL_K3);
+
+    // YUV to RGB conversion constants
+    GXColorS10 tevColor = { -111, 0, -138, 68 };
+    GXSetTevColorS10(GX_TEVREG0, tevColor);
+
+    GXColor kColor0 = { 0x66, 0x00, 0xFF, 0x32 };
+    GXColor kColor1 = { 0x94, 0x00, 0x94, 0x94 };
+    GXColor kColor2 = { 0xCB, 0x00, 0x05, 0xCF };
+    GXColor kColor3 = { 0x00, 0xFF, 0x00, 0x00 };
+    GXSetTevKColor(GX_KCOLOR0, kColor0);
+    GXSetTevKColor(GX_KCOLOR1, kColor1);
+    GXSetTevKColor(GX_KCOLOR2, kColor2);
+    GXSetTevKColor(GX_KCOLOR3, kColor3);
+
+    // Set swap mode tables
+    GXSetTevSwapModeTable(GX_TEV_SWAP0, GX_CH_RED, GX_CH_GREEN, GX_CH_BLUE, GX_CH_ALPHA);
+    GXSetTevSwapModeTable(GX_TEV_SWAP1, GX_CH_RED, GX_CH_ALPHA, GX_CH_ALPHA, GX_CH_ALPHA);
+    GXSetTevSwapModeTable(GX_TEV_SWAP2, GX_CH_RED, GX_CH_RED, GX_CH_ALPHA, GX_CH_RED);
+
+    GXSetNumChans(0);
+    GXSetNumIndStages(0);
+}
+
+// A free entry, or null while there is any movie: only one plays at a time.
+MovieEntry* CLibCriMoviePlay::findFreeMovieEntry() {
+    if (spInstance == nullptr) return nullptr;
+
+    MovieEntry* entry = &spInstance->mEntries[0];
+    for (int i = 0; i < 4; i++) {
+        if (entry->mPlyHandle != nullptr) return nullptr;
+        entry++;
+    }
+
+    // Find the first entry with no active handle
+    entry = &spInstance->mEntries[0];
+    for (int i = 0; i < 4; i++) {
+        if (entry->mPlyHandle == nullptr) return entry;
+        entry++;
+    }
+
+    return nullptr;
+}
+
+// Returns the id of the movie, or -1 on failure. With `startPaused` it waits for releaseMovieStart; with `waitPrepared`
+// the function returns only when the movie is ready to play.
+int CLibCriMoviePlay::startMovie(const char* filename, u32 allocHandle,
+                                  u32 allocHandle2, bool startPaused,
+                                  bool waitPrepared) {
+    if (spInstance == nullptr) return -1;
+
+    MovieEntry* entry = CLibCriMoviePlay::findFreeMovieEntry();
+    if (entry == nullptr) return -1;
+
+    entry->mCrePrm.compoMode = 0;
+    entry->mCrePrm.fmt = 1;
+    entry->mCrePrm.maxBps = 6000000;
+    entry->mCrePrm.width = 640;
+    entry->mCrePrm.height = 456;
+    entry->mCrePrm.numFrm = 2;
+    entry->mCrePrm.maxStm = 1;
+
+    // Calculate the CRI work area size and allocate it (16-aligned)
+    entry->mCrePrm.workSiz = mwPlyCalcWorkCprmSfd(&entry->mCrePrm);
+    entry->mCrePrm.work = static_cast<u8*>(
+        MemManager::allocate_tail(allocHandle, entry->mCrePrm.workSiz, 0x20));
+
+    if (entry->mCrePrm.work == nullptr) {
+        CLibCriMoviePlay::releaseMovieEntry(entry, 0);
+        return -1;
+    }
+
+    entry->mPlyHandle = mwPlyCreateSofdec(&entry->mCrePrm);
+
+    entry->mFilenameLen = strlen(filename);
+    strcpy(entry->mFilename, filename);
+
+    entry->mAllocHandle = allocHandle;
+    entry->mAllocHandle2 = allocHandle2;
+
+    // Stream id: slot number in the low byte, running counter above it
+    entry->mPlayerId = (spInstance->mStreamIdCounter++ << 8) | (entry->mSlot & 0xFF);
+
+    // Reset per-entry playback state
+    entry->mActive = true;
+    entry->mTexBufY = nullptr;
+    entry->mTexBufCbCr = nullptr;
+    entry->mColor[0] = 0.0f;
+    entry->mColor[1] = 0.0f;
+    entry->mColor[2] = 0.0f;
+    entry->mColor[3] = 0.0f;
+    entry->mTexBufMode = MovieEntry::TEXBUF_BEST_FIT;
+    entry->mTexBufYFixedAddr = 0;
+    entry->mStartPaused = startPaused;
+    entry->mPaused = false;
+
+    // Kick off playback
+    mwPlyStartFname(entry->mPlyHandle, filename);
+
+    setMoviePause(entry->mPaused, entry->mPlayerId);
+
+    // Wait until the movie is prepared
+    if (waitPrepared) {
+        while (mwPlyGetStat(entry->mPlyHandle) == MWSFD_STAT_PREP) {
+            ADXM_ExecMain();
+            VIWaitForRetrace();
+        }
+    }
+
+    spInstance->mPreparing = !waitPrepared;
+    return entry->mPlayerId;
+}
+
+// Finds the movie entry whose player ID matches id (id == -1 matches none).
+inline MovieEntry* CLibCriMoviePlay::findMovieEntry(u32 id) {
+    if (spInstance == nullptr) return nullptr;
+    if (id == 0xFFFFFFFF) return nullptr;
+
+    MovieEntry* entry = &spInstance->mEntries[0];
+    for (u32 i = 0; i < 4; i++) {
+        if (entry->mPlayerId == id) return entry;
+        entry++;
+    }
+
+    return nullptr;
+}
+
+void CLibCriMoviePlay::stopMovie(int id) {
+    if (spInstance == nullptr) {
+        return;
+    }
+
+    MovieEntry* entry = findMovieEntry(id);
+    if (entry != nullptr) {
+        mwPlyStop(entry->mPlyHandle);
+        CLibCriMoviePlay::releaseMovieEntry(entry, 0);
+    }
+}
+
+void CLibCriMoviePlay::releaseMovieEntry(MovieEntry* entry, int flags) {
+    if (spInstance == nullptr) return;
+
+    mtl::MemManager::setMemInitFlag(false);
+
+    MovieEntry* cur = &spInstance->mEntries[0];
+    for (u32 i = 0; i < 4; i++) {
+        if (entry == nullptr || entry == cur) {
+            // Destroy CRI player handle
+            if (cur->mPlyHandle != nullptr) {
+                mwPlyDestroy(cur->mPlyHandle);
+                cur->mPlyHandle = nullptr;
+            }
+
+            // Who owns the texture buffers
+            if (cur->mTexBufMode == MovieEntry::TEXBUF_TAIL || cur->mTexBufMode == MovieEntry::TEXBUF_BEST_FIT) {
+                // Free work buffer and save texture state
+                if (cur->mCrePrm.work != nullptr) {
+                    MemManager::deallocate(cur->mCrePrm.work);
+                    cur->mCrePrm.work = nullptr;
+                }
+                cur->mSavedTexBufY = cur->mTexBufY;
+                cur->mSavedTexBufCbCr = cur->mTexBufCbCr;
+            } else if (cur->mTexBufMode == MovieEntry::TEXBUF_FIXED) {
+                // Free work buffer (alternate-buffer mode)
+                if (cur->mCrePrm.work != nullptr) {
+                    MemManager::deallocate(cur->mCrePrm.work);
+                    cur->mCrePrm.work = nullptr;
+                }
+            }
+        }
+        cur++;
+    }
+
+    mtl::MemManager::setMemInitFlag(true);
+}
+
+// Returns true if any active movie matches id (id == -1 matches any).
+bool CLibCriMoviePlay::isMoviePlaying(u32 id) {
+    if (spInstance == nullptr) return false;
+
+    MovieEntry* cur = &spInstance->mEntries[0];
+    for (int i = 0; i < 4; i++) {
+        if (cur->mPlyHandle != nullptr && (cur->mPlayerId == id || id + 0x10000 == 0xFFFF)) {
+            return true;
+        }
+        cur++;
+    }
+
+    return false;
+}
+
+// Lets a movie run that was started paused. All movies get the pause state of this one.
+void CLibCriMoviePlay::releaseMovieStart(int id) {
+    MovieEntry* entry;
+
+    if (spInstance == nullptr) {
+        return;
+    }
+
+    entry = &spInstance->mEntries[0];
+    for (int i = 0; i < 4; i++, entry++) {
+        if (entry->mPlyHandle != nullptr && entry->mPlayerId == (u32)id && entry->mStartPaused) {
+            entry->mStartPaused = false;
+            setMoviePause(entry->mPaused, -1);
+            return;
+        }
+    }
+}
+
+// Whether the movie was started paused and still waits for releaseMovieStart.
+bool CLibCriMoviePlay::isMovieStartPaused(int id) {
+    if (spInstance == nullptr) return false;
+
+    for (int i = 0; i < 4; i++) {
+        const MovieEntry& entry = spInstance->mEntries[i];
+        if (entry.mPlyHandle != nullptr && entry.mPlayerId == (u32)id && entry.mStartPaused) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Renders the movie frame matching id as a textured quad spanning rect.
+// Returns false if there is no such movie.
+bool CLibCriMoviePlay::renderMovie(int id, const ml::CRect16& rect) {
+    if (spInstance == nullptr) return false;
+
+    MovieEntry* entry = spInstance->mEntries;
+
+    for (int i = 0; i < 4; i++, entry++) {
+        if (entry->mPlyHandle == nullptr) continue;
+        if (entry->mPlayerId != (u32)id) continue;
+        if (entry->mTexBufCbCr == nullptr) continue;
+
+        // Flush GX cache and bind both movie textures
+        CDeviceGX::getCacheInstance()->updateOrthoGX();
+
+        GXLoadTexObj(&entry->mTexObjY, GX_TEXMAP0);
+        GXLoadTexObj(&entry->mTexObjCbCr, GX_TEXMAP1);
+
+        // YUV->RGB TEV setup (stage-1 map = Y, stage-0/2 map = CbCr)
+        CLibCriMoviePlay::setupMovieGfx(GX_TEXMAP0, GX_TEXMAP1);
+
+        CDeviceGX::getCacheInstance()->setBlendState(0, 0);
+        GXSetZMode(GX_FALSE, GX_LEQUAL, GX_FALSE);
+
+        // Identity matrices for texture and position transforms
+        GXLoadTexMtxImm(ml::CMat34::identity.mtx, GX_TEXMTX0, GX_MTX_2x4);
+
+        GXClearVtxDesc();
+        GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+        GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+        GXLoadPosMtxImm(ml::CMat34::identity.mtx, GX_PNMTX0);
+        GXSetCurrentMtx(GX_PNMTX0);
+
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_S16, 0);
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+
+        GXBegin(GX_TRIANGLESTRIP, GX_VTXFMT0, 4);
+
+        GXPosition3s16(rect.mPos.x, rect.mPos.y, 0);
+        GXTexCoord1f32(0.0f);
+        GXTexCoord1f32(0.0f);
+
+        GXPosition3s16(rect.mPos.x + rect.mSize.x, rect.mPos.y, 0);
+        GXTexCoord1f32(1.0f);
+        GXTexCoord1f32(0.0f);
+
+        GXPosition3s16(rect.mPos.x, rect.mPos.y + rect.mSize.y, 0);
+        GXTexCoord1f32(0.0f);
+        GXTexCoord1f32(1.0f);
+
+        GXPosition3s16(rect.mPos.x + rect.mSize.x, rect.mPos.y + rect.mSize.y, 0);
+        GXTexCoord1f32(1.0f);
+        GXTexCoord1f32(1.0f);
+
+        // Flush the quad, then draw the tint overlay on top
+        CDeviceGX::getCacheInstance()->resetGXStateA();
+        CViewRoot::updateViewRoot();
+
+        CDrawGX drawGx;
+        drawGx.setZCompare(0);
+        drawGx.setZWriteEnable(0);
+        drawGx.setCol((const CCol4&)entry->mColor[0]);
+        drawGx.renderRect(rect);
+
+        CDeviceGX::getCacheInstance()->resetGXStateA();
+        CViewRoot::updateViewRoot();
+
+        return true;
+    }
+
+    return false;
+}
+
+void CLibCriMoviePlay::wkUpdate() {
+    bool preparing = false;
+    MovieEntry* entry = &mEntries[0];
+    u32 i;
+
+    for (i = 0; i < 4; i++, entry++) {
+        if (entry->mPlyHandle == nullptr) {
+            // Entry not in use - free its saved texture buffers.
+            mtl::MemManager::setMemInitFlag(false);
+            if (entry->mSavedTexBufY != nullptr) {
+                MemManager::deallocate(entry->mSavedTexBufY);
+                entry->mSavedTexBufY = nullptr;
+            }
+            if (entry->mSavedTexBufCbCr != nullptr) {
+                MemManager::deallocate(entry->mSavedTexBufCbCr);
+                entry->mSavedTexBufCbCr = nullptr;
+            }
+            mtl::MemManager::setMemInitFlag(true);
+            continue;
+        }
+
+        // Get playback status
+        int stat = mwPlyGetStat(entry->mPlyHandle);
+        entry->mPlaybackState = stat;
+
+        if (stat == MWSFD_STAT_PLAYEND || stat == MWSFD_STAT_ERROR || stat == MWSFD_STAT_STOP) {
+            // Playback ended or error - release entry
+            CLibCriMoviePlay::releaseMovieEntry(entry, 1);
+            continue;
+        }
+
+        // Active playback - poll output volume (nothing reads it)
+        int volume = mwPlyGetOutVol(entry->mPlyHandle);
+
+        // Build status string for debug
+        FixStr<0x40> status(true);
+        switch (entry->mPlaybackState) {
+        case MWSFD_STAT_STOP:
+            status = "停止中";
+            break;
+        case MWSFD_STAT_PREP:
+            status = "再生準備中";
+            preparing = true;
+            break;
+        case MWSFD_STAT_PLAYING:
+            status = "再生中";
+            break;
+        case MWSFD_STAT_PLAYEND:
+            status = "再生終了";
+            break;
+        case MWSFD_STAT_ERROR:
+            status = "エラー発生";
+            break;
+        }
+
+        // Mute while a flow event is active
+        mwPlySetOutVol(entry->mPlyHandle, CWorkControl::hasFlow() ? -960 : 0);
+    }
+
+    mPreparing = preparing;
+}
+
+bool CLibCriMoviePlay::wkStandbyLogin() {
+    // Initialize SFD effects with the TV-format frame rate
+    MwsfdInitPrm prm;
+    memset(&prm, 0, sizeof(prm));
+
+    prm.fps = CDeviceVI::isTvFormatPal() ? 50.0f : 59.94f;
+    prm.decSvr = 1;
+
+    mwPlyInitSfdFx(&prm);
+
+    // Call base class login
+    return CWorkThread::wkStandbyLogin();
+}
+
+// Returns true while any slot holds a player.
+inline bool CLibCriMoviePlay::hasActiveMovie() {
+    if (spInstance == nullptr) return false;
+
+    MovieEntry* entry = &spInstance->mEntries[0];
+    for (u32 i = 0; i < 4; i++) {
+        if (entry->mPlyHandle != nullptr) return true;
+        entry++;
+    }
+
+    return false;
+}
+
+bool CLibCriMoviePlay::wkStandbyLogout() {
+    // Refuse to log out unless this thread has no children left
+    if (mChildren.begin() == mChildren.end()) {
+        if (!hasActiveMovie()) {
+            // Release the saved texture buffers.
+            MovieEntry* cur = &mEntries[0];
+            for (u32 i = 0; i < 4; i++) {
+                mtl::MemManager::setMemInitFlag(false);
+                if (cur->mSavedTexBufY != nullptr) {
+                    MemManager::deallocate(cur->mSavedTexBufY);
+                    cur->mSavedTexBufY = nullptr;
+                }
+                if (cur->mSavedTexBufCbCr != nullptr) {
+                    MemManager::deallocate(cur->mSavedTexBufCbCr);
+                    cur->mSavedTexBufCbCr = nullptr;
+                }
+                mtl::MemManager::setMemInitFlag(true);
+                cur++;
+            }
+
+            return CWorkThread::wkStandbyLogout();
+        }
+    }
+
+    return false;
+}
+
+// Updates the textures of the running movies.
+void CLibCriMoviePlay::viBeforeDrawDone() {
+    MovieEntry* entry = mEntries;
+
+    for (u32 i = 0; i < 4; i++) {
+        if (entry->mPlyHandle != nullptr) {
+            if (entry->mActive) {
+                MwlSfdFrmInf frame;
+                mwPlyGetCurFrm(entry->mPlyHandle, &frame);
+
+                if (frame.bufAdr != nullptr) {
+                    // Texture setup needed while either plane buffer is missing
+                    if (entry->mTexBufCbCr == nullptr || entry->mTexBufY == nullptr) {
+                        // Derive texture dimensions: half-resolution planes,
+                        // each dimension rounded up to a multiple of 32.
+                        s32 wRaw = frame.width;
+                        s32 wRem = (wRaw / 2) & 0x1F;
+                        s32 wHalf = wRaw / 2;
+                        if (wRem != 0) {
+                            wHalf = wHalf + 0x20 - wRem;
+                        }
+                        u32 tRem = (wHalf * 2) & 0x1F;
+                        u32 texW = (wHalf * 2) & 0x1FFFF;
+                        u32 cw = wHalf & 0xFFFF;
+                        u32 ch = (frame.height / 2) & 0xFFFF;
+                        if (tRem != 0) {
+                            texW = texW + 0x20 - tRem;
+                        }
+
+                        entry->mTexWidth = texW;
+                        entry->mTexHeight = frame.height;
+
+                        if (entry->mTexBufY == nullptr) {
+                            entry->mTexBufYSize = GXGetTexBufferSize(
+                                entry->mTexWidth, entry->mTexHeight,
+                                GX_TF_I8, GX_FALSE, 0);
+
+                            if (entry->mTexBufMode == MovieEntry::TEXBUF_TAIL) {
+                                entry->mTexBufY = static_cast<u8*>(MemManager::allocate_tail(entry->mAllocHandle, entry->mTexBufYSize, 0x20));
+                            } else if (entry->mTexBufMode == MovieEntry::TEXBUF_BEST_FIT) {
+                                MemManager::setOptimalAlloc(true);
+                                entry->mTexBufY = static_cast<u8*>(MemManager::allocate_head(entry->mAllocHandle2, entry->mTexBufYSize, 0x20));
+                                if (entry->mTexBufY == nullptr) {
+                                    entry->mTexBufY = static_cast<u8*>(MemManager::allocate_head(MemManager::getHandleMEM2(), entry->mTexBufYSize, 0x20));
+                                }
+                                MemManager::setOptimalAlloc(false);
+                            } else {
+                                // Fixed address mode: park the Y plane at the
+                                // pre-set address, aligned up to 32 bytes.
+                                u32 addr = entry->mTexBufYFixedAddr;
+                                if (addr != 0) {
+                                    u32 rem = addr & 0x1F;
+                                    if (rem != 0) {
+                                        addr = addr + 0x20 - rem;
+                                    }
+                                    entry->mTexBufY = reinterpret_cast<u8*>(addr);
+                                }
+                            }
+
+                            // Initialize Y texture object
+                            GXInitTexObj(&entry->mTexObjY, entry->mTexBufY,
+                                         entry->mTexWidth, entry->mTexHeight,
+                                         GX_TF_I8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+                            GXInitTexObjLOD(&entry->mTexObjY, GX_NEAR, GX_NEAR,
+                                            0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+                        }
+
+                        if (entry->mTexBufCbCr == nullptr) {
+                            entry->mTexBufCbCrSize = GXGetTexBufferSize(cw, ch, GX_TF_IA8, GX_FALSE, 0);
+
+                            if (entry->mTexBufMode == MovieEntry::TEXBUF_TAIL) {
+                                entry->mTexBufCbCr = static_cast<u8*>(MemManager::allocate_tail(entry->mAllocHandle, entry->mTexBufCbCrSize, 0x20));
+                            } else if (entry->mTexBufMode == MovieEntry::TEXBUF_BEST_FIT) {
+                                MemManager::setOptimalAlloc(true);
+                                entry->mTexBufCbCr = static_cast<u8*>(MemManager::allocate_head(entry->mAllocHandle2, entry->mTexBufCbCrSize, 0x20));
+                                if (entry->mTexBufCbCr == nullptr) {
+                                    entry->mTexBufCbCr = static_cast<u8*>(MemManager::allocate_head(MemManager::getHandleMEM2(), entry->mTexBufCbCrSize, 0x20));
+                                }
+                                MemManager::setOptimalAlloc(false);
+                            } else {
+                                // CbCr plane follows the Y plane, aligned up to 32.
+                                if (entry->mTexBufY != nullptr) {
+                                    u32 addr = (u32)entry->mTexBufY + entry->mTexBufYSize;
+                                    u32 rem = addr & 0x1F;
+                                    if (rem != 0) {
+                                        addr = addr + 0x20 - rem;
+                                    }
+                                    entry->mTexBufCbCr = reinterpret_cast<u8*>(addr);
+                                }
+                            }
+
+                            // Initialize CbCr texture object
+                            GXInitTexObj(&entry->mTexObjCbCr, entry->mTexBufCbCr,
+                                         cw, ch, GX_TF_IA8,
+                                         GX_CLAMP, GX_CLAMP, GX_FALSE);
+                            GXInitTexObjLOD(&entry->mTexObjCbCr, GX_NEAR, GX_NEAR,
+                                            0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+                        }
+                    }
+
+                    // Convert and upload the frame into both planes
+                    if (entry->mTexBufCbCr != nullptr) {
+                        if (entry->mTexBufY != nullptr) {
+                            mwPlyFxSetOutBufPitchHeight(entry->mPlyHandle, entry->mTexWidth, entry->mTexHeight);
+                            mwPlyFxCnvFrmY84C44(entry->mPlyHandle, &frame, entry->mTexBufY, entry->mTexBufCbCr);
+                            DCFlushRangeNoSync(entry->mTexBufY, entry->mTexBufYSize);
+                            DCFlushRangeNoSync(entry->mTexBufCbCr, entry->mTexBufCbCrSize);
+                            mwPlyRelCurFrm(entry->mPlyHandle);
+                        }
+                    }
+                }
+            }
+        }
+
+        entry++;
+    }
+}
+
+void CLibCriMoviePlay::viAfterDrawDone() {
+}
+
+int CLibCriMoviePlay::getMovieWorkSize() {
+    MwsfdCrePrm prm;
+    memset(&prm, 0, sizeof(prm));
+
+    prm.compoMode = 0;
+    prm.fmt = 1;
+    prm.maxBps = 6000000;
+    prm.width = 640;
+    prm.height = 456;
+    prm.numFrm = 2;
+    prm.maxStm = 1;
+
+    u32 size = mwPlyCalcWorkCprmSfd(&prm);
+    return size + 0x100;
+}
+
+// Pauses or resumes one entry's player from its own flags and the global counter.
+inline void CLibCriMoviePlay::updatePause(MovieEntry* entry) {
+    MWSFDPLY* ply = entry->mPlyHandle;
+    int pause = 0;
+    if (entry->mPaused || entry->mStartPaused || spInstance->mPauseCounter != 0) {
+        pause = 1;
+    }
+    mwPlyPause(ply, pause);
+}
+
+void CLibCriMoviePlay::OnPauseTrigger(bool pause) {
+    if (pause) {
+        mPauseCounter++;
+    } else {
+        int newCount = mPauseCounter - 1;
+        mPauseCounter = newCount;
+        if (newCount < 0) {
+            mPauseCounter = 0;
+        }
+    }
+
+    // Update pause state for all entries
+    if (spInstance != nullptr) {
+        u32 i;
+        MovieEntry* entry = &spInstance->mEntries[0];
+        for (i = 0; i < 4; i++) {
+            if (entry->mPlyHandle != nullptr) {
+                updatePause(entry);
+            }
+            entry++;
+        }
+    }
+}
+
+// Pauses or resumes the movie matching id (id == -1 matches every movie).
+void CLibCriMoviePlay::setMoviePause(bool pause, u32 id) {
+    if (spInstance == nullptr) return;
+
+    MovieEntry* entry;
+    u32 i;
+    entry = &spInstance->mEntries[0];
+    for (i = 0; i < 4; i++) {
+        if (entry->mPlyHandle != nullptr && (entry->mPlayerId == id || id == 0xFFFFFFFFu)) {
+            entry->mPaused = pause;
+            updatePause(entry);
+        }
+        entry++;
+    }
+}

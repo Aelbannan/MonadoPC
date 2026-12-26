@@ -1,0 +1,102 @@
+#pragma once
+
+#include <types.h>
+#include "monolib/util.hpp"
+#include "monolib/core.hpp"
+#include "monolib/work.hpp"
+#include <nw4r/lyt.h>
+
+class CGame : public CProc {
+public:
+    // name-guess
+    enum ShutdownState {
+        SHUTDOWN_RUNNING,
+        SHUTDOWN_WAIT_GAME,
+        SHUTDOWN_WAIT_CHILDREN
+    };
+
+    CGame(const char* pName, CWorkThread* pParent);
+    virtual ~CGame();
+    static CGame* getInstance();
+    static bool isEventReady();
+    static void initGameState();
+    static void setTaskManagerUpdateCount(u32 count);
+    virtual void wkUpdate();
+    virtual void wkRender();
+    static void setLetterbox(bool wide);
+    static void setViewRect(CView* view, s16 x, s16 y, s16 width, s16 height);
+    virtual bool wkStandbyLogin();
+    virtual bool wkStandbyLogout();
+    static void GameMain();
+    static void registerControllerErrorEntry(const char* message, IGameException* handler, u32 callbackParam);
+    virtual bool wkStandbyExceptionRetry(u32 wid);
+    virtual void OnPauseTrigger(bool paused);
+    static void onExit();
+
+    static inline CGame* create(const char* pName, CWorkThread* pParent, u32 viewID){
+        CGame* game = new (CWorkThreadSystem::getWorkMem()) CGame(pName, pParent);
+        CWorkUtil::entryWork(game, pParent, false);
+        game->mParentViewID = viewID;
+        return game;
+    }
+
+    CView* mView; //0x1EC
+    ShutdownState mShutdownState; //0x1F0
+    // Arguments of CTaskGame::reqMission, which wkUpdate calls when mReqMapId is not negative.
+    s16 mReqMapId; //0x1F4
+    s16 mReqMapSub; //0x1F6
+    s16 mReqScriptNameIndex; //0x1F8
+    u8 mPad1FA[2]; //0x1FA
+    ml::FixStr<32> mReqScriptName; // 0x1FC empty for none
+    u32 mTaskManUpdateCount; //0x220 - number of CTaskManager::Move() calls per frame (default 1)
+    float mPrevVolume; //0x224 - master volume before the pause
+    int mPauseRefCount; //0x228 - nested pause refcount; 0 = unpaused
+    u32 pad_22C; //0x22C - not written or read by any function
+    s16 mLetterboxBorder; //0x230 - letterbox half-band in scanlines (initialized to 57 in ctor)
+    u16 mPad232; //0x232 - padding to align mAllocSize at 0x234
+    u32 mAllocSize; //0x234 - sizeof(CGame)==0x238; used for allocation capacity in GameMain
+
+private:
+    static const int MAX_CHILD = 8;
+
+    static CGame* spInstance;
+    static nw4r::lyt::Layout* sLayout43Mode;
+    static nw4r::lyt::ArcResourceAccessor* sArcResourceAccessor;
+    static const char* scViewName;
+};
+
+namespace {
+    class CGameRestart : public CProc {
+    public:
+        friend class ::CGame;
+
+        CGameRestart(const char* pName, CWorkThread* pParent, int capacity) :
+        CProc(pName, pParent, capacity),
+        mHandle(mtl::INVALID_HANDLE) {}
+        virtual ~CGameRestart(){}
+        virtual void wkUpdate(){
+            CWorkThread* thread = CWorkThread::getWorkThread(mHandle);
+            if(thread == nullptr){
+                CGame::GameMain();
+                wkSetEvent(EVT_EXIT);
+                spInstance = nullptr;
+            }
+        }
+
+        static inline CGameRestart* create(const char* pName, CWorkThread* pParent){
+            CGameRestart* gameRestart = new (CWorkThreadSystem::getWorkMem()) CGameRestart(pName, pParent, MAX_CHILD);
+            
+            CWorkUtil::entryWork(gameRestart, pParent, false);
+            gameRestart->mParentViewID = CDesktop::getView()->mWorkID;
+            spInstance = gameRestart;
+            return gameRestart;
+        }
+
+        mtl::ALLOC_HANDLE mHandle; //0x1EC
+    
+    private:
+        static const int MAX_CHILD = 8;
+
+        static CGameRestart* spInstance;
+    };
+}

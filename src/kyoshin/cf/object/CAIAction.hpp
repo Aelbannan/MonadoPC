@@ -1,0 +1,137 @@
+#pragma once
+
+#include <types.h>
+#include "kyoshin/cf/CArtsParam.hpp"
+#include "kyoshin/cf/CfPopManager.hpp"
+#include <string.h>
+#include "monolib/util/FixStr.hpp"
+#include "kyoshin/cf/object/CAIActionSlot.hpp"
+#include "kyoshin/cf/object/CActorParamSkillTable.hpp"
+#include "kyoshin/cf/CfWeather.hpp"
+#include "kyoshin/cf/CfMapItemManager.hpp" // testActorStatus
+#include "kyoshin/plugin/ocBdat.hpp"
+
+namespace cf {
+
+// One action of an entry of the AI table; installEntry turns it into a CAIActionEntry.
+struct CAIActionSubEntry {
+    u8 mSet;           // 0x00
+    u8 pad_01;         // 0x01 (unused)
+    u8 mTargetFilter;  // 0x02
+    u8 mTarget;        // 0x03
+    u8 mCheckTarget;   // 0x04
+    u8 mCheckFilter;   // 0x05
+    u8 mCond1;         // 0x06
+    u8 mCondValue1;    // 0x07
+    u8 mCond2;         // 0x08
+    u8 mCondValue2;    // 0x09
+    u8 mType;          // 0x0A
+    u8 mRate;          // 0x0B
+};
+
+
+
+// Variable-length AI config table entry (stride 0x16 + actionCount * 0xC).
+struct CAIActionTableEntry {
+    u8 kind;                 // 0x00 'p' for a party member, 'e' for an enemy, 'c' for all
+    u8 pad_01;               // 0x01
+    u16 ownerId;             // 0x02 number of the character or enemy (mDataIndex), byte-swapped
+    char name[0x10];         // 0x04
+    u8 actionCount;          // 0x14
+    u8 pad_15;               // 0x15
+    CAIActionSubEntry actions[1]; // 0x16 - variable
+
+    // name-guess: the entry behind the last action.
+    const CAIActionTableEntry* next() const {
+        return reinterpret_cast<const CAIActionTableEntry*>(actions + actionCount);
+    }
+};
+
+// AI config table header (*gAIActionTable).
+struct CAIActionTable {
+    u16 count;                     // 0x00
+    CAIActionTableEntry entries[1]; // 0x02 - variable
+};
+
+
+// The entries and the queue. In CAIAction itself they change the code of its constructor.
+struct CAIActionRing {
+    enum { ENTRY_COUNT = 160 };
+
+    // name-guess: bits of mFlags, named after their use.
+    enum RingFlag {
+        RING_SET_SWITCHED = 0x1,
+        RING_STOPPED = 0x2, // the actor stands still for a vision, chain or sudden commu, no action is taken
+        RING_NO_NEW_ACTIONS = 0x4, // the entries are not judged
+        RING_MARKED = 0x8, // by AI_ACTION_VISION_TELL
+        RING_ORDER_GIVEN = 0x10 // the player told the party whom to attack
+    };
+
+    CAIActionRing() : mFlags(0) {}
+    bool testFlag(u16 mask) const { return (mFlags & mask) != 0; }
+    // name-guess
+    void erase(int index) { queue.erase(index); }
+
+    // name-guess: which of the sets 1..10 of actions is used (AI_ACTION_SET_*, CAIActionEntry::mSet).
+    u32 mSet;                 // 0x0
+    u16 mFlags;               // 0x4 RingFlag
+    CAIActionSlotQueue queue; // 0x8
+    CAIActionEntry entries[ENTRY_COUNT]; // 0x218 (CAIAction+0x21C) .. +0xAD8 (160 * 0xE)
+};
+
+class CfObjectActor;
+
+// Chooses the actions of an actor in battle. Size 0xB1C.
+class CAIAction {
+public:
+    CAIAction();
+    ~CAIAction();
+
+    // Copy the current action and the queue, and put them back.
+    virtual void saveQueue(CAIActionSlot* outCurrent, CAIActionSlotQueue* outQueue); // 0x8
+    virtual void restoreQueue(CAIActionSlot* inCurrent, CAIActionSlotQueue* inQueue); // 0xC
+    void setOwner(CfObjectActor* owner);
+
+    // name-guess: the names of these functions.
+    void takeAction(u32 index);
+    int judgeAction(const CAIActionEntry* e, CAIActionSlot* out);
+    int checkAction(CAIActionSlot* in);
+    u32 findActionTarget(CAIActionSlot* in);
+    u32 selectTarget(CAIActionSlot* q);
+    u32 findCheckTarget(const CAIActionSlot* cmd);
+    void clearCurrentAction();
+    void updateDelays(f32 delta);
+    u32 pushActionFront(const CAIActionSlot* in);
+    void removeFrontActions();
+    int pushActionBack(const CAIActionSlot* in);
+    void storeEntry(int index, int set, int targetFilter, int target, int checkFilter, int checkTarget, int cond1,
+                    int condValue1, int cond2, int condValue2, int type, int rate, int flags);
+    void clearHoldFlags();
+    void resetEntries();
+    void clearTableName(); // name-guess, stripped
+    int fetchAction(CAIActionSlot* out);
+    void rebootAction();
+    void installEntry(const CAIActionTableEntry* entry);
+    // Takes the actions of the table entry with this kind and number; kind 0: those of the owner.
+    void installTable(u32 kind, u32 ownerId);
+
+    CAIActionRing ring; // 0x4 .. 0xADC (slot queue at 0xC, entries at 0x21C)
+    CAIActionSlot mCurrentAction; // 0xADC .. 0xAFC name-guess: the action that runs
+    u32 mRequestedSet;        // 0xAFC
+    ml::FixStr<16> mTableName; // 0xB00 name of the installed table entry
+    CfObjectActor* mOwner; // 0xB14 owning actor (this CAIAction is its base at +0x3380)
+    u32 mOrderTargetId; // 0xB18 name-guess: object the player ordered this actor to attack (CtrlRemote.cpp), 0 = none
+};
+
+// Inline: copies stand in every file that destroys one (CfObjectEne).
+inline CAIAction::~CAIAction() {}
+
+} // namespace cf
+
+
+extern void initAIActionTable(cf::CAIActionTable* table);
+extern void clearAIActionTable();
+
+// Which actions the AI takes, by character.
+extern cf::CAIActionTable* gAIActionTable;
+

@@ -1,0 +1,49 @@
+#include "kyoshin/cf/CTaskREvent.hpp"
+#include "kyoshin/CTaskGameEvt.hpp"
+
+#include "kyoshin/cf/CTaskGameCf.hpp"
+#include "monolib/scn/CScn.hpp"
+#include "monolib/work/CWorkThreadSystem.hpp"
+#include "monolib/util/MemManager.hpp"
+
+CTaskGameEvt::CTaskGameEvt(CScn* scene) : mScene(scene), mFlags(0) {}
+
+CTaskGameEvt::~CTaskGameEvt() {}
+
+void CTaskGameEvt::releaseSeqStart() { evtReleaseSeqStart(); }
+
+void CTaskGameEvt::endSeq() { cf::CTaskREvent::endSequence(); }
+
+void CTaskGameEvt::Init() {
+    mScene->addRenderCB(this, 11, 0);
+}
+
+void CTaskGameEvt::Term() {
+    mScene->removeRenderCB(this);
+}
+
+void CTaskGameEvt::Move() {
+    if ((mFlags & FLAG_ENABLED) && !(mFlags & FLAG_RUNNING) &&
+        cf::CTaskGameCf::getInstance() != nullptr &&
+        cf::CTaskREvent::isFullyIdle()) {
+        if (cf::CTaskREvent::beginShuffledSeq()) {
+            mFlags |= FLAG_RUNNING;
+        } else {
+            mFlags &= ~FLAG_RUNNING;
+        }
+    }
+}
+
+void CTaskGameEvt::cbRenderBefore(CScn*) {}
+
+bool CTaskGameEvt::OnFileEvent(CEventFile* event) {
+    return false;
+}
+
+CTaskGameEvt* CTaskGameEvt::create(CProcess* parent, CScn* scene) {
+    CTaskGameEvt* task = new (CWorkThreadSystem::getWorkMem()) CTaskGameEvt(scene);
+    task->Regist(parent, false);
+    return task;
+}
+
+void CTaskGameEvt::Draw() {}

@@ -1,0 +1,80 @@
+#include "monolib/device.hpp"
+#include "monolib/lib.hpp"
+#include "monolib/work.hpp"
+#include "monolib/core.hpp"
+#include <cstring>
+#include <decomp.h>
+
+
+CDeviceClock::CDeviceClock(const char* pName, CWorkThread* pWorkThread) :
+CDeviceBase(pName,pWorkThread,0),
+unk1C8(0),
+mStartTime(0),
+mUpdateTime(0),
+mFrameStartTime(0),
+mFrameDuration(0) {
+    spInstance = this;
+    std::memset(&mCalendar, 0, sizeof(OSCalendarTime));
+    mStartTime = getTimeNow();
+    unk1C8 |= 1;
+    mFrameList.reserve(mAllocHandle, 16);
+}
+
+CDeviceClock::~CDeviceClock(){
+    spInstance = nullptr;
+}
+
+CDeviceClock* CDeviceClock::spInstance;
+
+CDeviceClock* CDeviceClock::getInstance(){
+    return spInstance;
+}
+
+bool CDeviceClock::isInitialized(){
+    return spInstance->isRunning();
+}
+
+s64 CDeviceClock::getTimeNow(){
+    return OSGetTime();
+}
+
+void CDeviceClock::onStartFrame(){
+    s64 time = getTimeNow();
+    spInstance->mFrameStartTime = time;
+
+    //Trigger the event function for each class in the list
+    for(reslist<IDeviceClockFrame*>::iterator it = spInstance->mFrameList.begin(); it != spInstance->mFrameList.end(); it++){
+        (*it)->onStartFrame();
+    }
+}
+
+void CDeviceClock::onEndFrame(){
+    s64 time = getTimeNow();
+    spInstance->mFrameDuration = time - spInstance->mFrameStartTime;
+    
+    //Trigger the event function for each class in the list
+    for(reslist<IDeviceClockFrame*>::iterator it = spInstance->mFrameList.begin(); it != spInstance->mFrameList.end(); it++){
+        (*it)->onEndFrame();
+    }
+}
+
+void CDeviceClock::wkUpdate(){
+    mUpdateTime = getTimeNow();
+    OSTicksToCalendarTime(mUpdateTime, &mCalendar);
+}
+
+bool CDeviceClock::wkStandbyLogin(){
+    CStopwatchUtil::initialize();
+    return CWorkThread::wkStandbyLogin(); //Call base
+}
+
+bool CDeviceClock::wkStandbyLogout(){
+    if(mChildren.empty()){
+        if(CDeviceSC::getInstance() == nullptr && CWorkSystem::getInstance() == nullptr
+        && CLib::getInstance() == nullptr){
+            return CWorkThread::wkStandbyLogout(); //Call base
+        }
+    }
+
+    return false;
+}

@@ -1,0 +1,570 @@
+// CLytBind, which derives a world matrix and translation from a source
+// chosen by a type code, and drawViewWarp: the view drawn again over a fan (octagon or square), with the
+// picture in its middle shifted.
+
+#include "monolib/scn/CScn.hpp"
+#include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/ExtendedTexObj.hpp"
+#include "monolib/core/CEffectPool.hpp"
+#include <types.h>
+#include <revolution/GX.h>
+#include <revolution/MTX.h>
+#include <revolution/gx/GXVert.h>
+#include <string.h>
+
+#include "monolib/math/CMat34.hpp"
+#include "monolib/math/CCol4.hpp"
+#include "monolib/math/CVec3.hpp"
+#include "monolib/math/MathConstants.hpp"
+#include "monolib/core/TexMtxSrc.hpp"
+#include "monolib/core/CLytBind.hpp"
+#include "monolib/core/CSchedule.hpp"
+#include "monolib/effect/EffectNode.hpp"
+#include "monolib/device/CDeviceGX.hpp"
+#include "monolib/effect/EffectDrawCtx.hpp"
+#include "monolib/effect/CERot.hpp"
+#include "monolib/effect/CESinCos.hpp"
+
+// Coordinates of the second texture for the vertices of the fan (centre and ring).
+ml::CVec3 sWarpFanTexCoords[10] = { // name-guess
+    ml::CVec3(0.5f, 0.5f, 0.0f),
+    ml::CVec3(1.0f, 0.5f, 0.0f),
+    ml::CVec3(1.0f, 1.0f, 0.0f),
+    ml::CVec3(0.5f, 1.0f, 0.0f),
+    ml::CVec3(0.0f, 1.0f, 0.0f),
+    ml::CVec3(0.0f, 0.5f, 0.0f),
+    ml::CVec3(0.0f, 0.0f, 0.0f),
+    ml::CVec3(0.5f, 0.0f, 0.0f),
+    ml::CVec3(1.0f, 0.0f, 0.0f),
+    ml::CVec3(0.5f, 0.5f, 0.0f),
+};
+namespace {
+
+inline f32 degToRad(f32 deg) { return 0.017453292f * deg; }
+
+// Component-wise product.
+inline ml::CVec3 mulVec(const ml::CVec3& a, const ml::CVec3& b) {
+    ml::CVec3 out;
+    out.x = a.x * b.x;
+    out.y = a.y * b.y;
+    out.z = a.z * b.z;
+    return out;
+}
+
+} // namespace
+
+void drawViewWarpFan(s32 texMap, CDrawCtx* draw, const ml::CVec3* pos, const ml::CCol4* color,
+                         const ml::CVec3* size, s32 fit, s32 texMap2, TexMtxSrc* mtxSrc, float angleDeg,
+                         float shift, float vertRot);
+void buildWarpFan(ml::CVec3* verts);
+void placeWarpFan(ml::CVec3* verts, const ml::CVec3* pos, const ml::CVec3& size,
+                               float angle);
+float fitWarpFan(ml::CVec3* verts);
+void cutWarpFan(ml::CVec3* verts, ml::CVec3* tex, ml::CVec3* tex2);
+
+// Set up the bind for a schedule: type code, joint name (act-joint types).
+void CLytBind::setup(CSchedule* sched, s32 type, const char* name, bool yawOnly) {
+    mType = type;
+    mSchedule = sched;
+    mYawOnly = yawOnly;
+    mMtx = ml::CMat34::identity;
+    switch (type) {
+    case BIND_ACT_JOINT:
+        mPlayer.bind(sched->mAct, name);
+        break;
+    case BIND_TARGET_JOINT:
+        mPlayer.bind(sched->mTargetAct, name);
+        break;
+    default:
+        mPlayer.bind(nullptr, nullptr);
+        break;
+    }
+}
+
+// Re-attach the joint reference to the schedule's current effect act.
+void CLytBind::refreshPlayer() {
+    switch (mType) {
+    case BIND_ACT_JOINT:
+        if (mSchedule->mAct == nullptr) {
+            return;
+        }
+        mPlayer.attach(mSchedule->mAct);
+        return;
+    case BIND_TARGET_JOINT:
+        if (mSchedule->mTargetAct == nullptr) {
+            return;
+        }
+        mPlayer.attach(mSchedule->mTargetAct);
+        return;
+    default:
+        return;
+    }
+}
+
+// Rebuild the world matrix from the bound source,
+// preserving the current translation.
+void CLytBind::refreshMatrix(EffectNode* src) {
+    ml::CVec3 translation(mMtx.m[0][3], mMtx.m[1][3], mMtx.m[2][3]);
+
+    mMtx = ml::CMat34::identity;
+
+    switch (mType) {
+    case BIND_SCHEDULE:
+    case BIND_SCREEN_POS:
+    case BIND_SCREEN:
+        mMtx = mSchedule->mMatrix;
+        break;
+    case BIND_PARENT_NODE:
+        if (src != nullptr) {
+            mMtx = src->mBindMtx;
+        }
+        break;
+    case BIND_CAMERA: {
+        if (mYawOnly == 0) {
+            CScnItemCamera* obj = mSchedule->mScene->findCamera(-1);
+            CERotEulerZXY(&mMtx, obj->mTransform.mPrevRot);
+        } else {
+            CScnItemCamera* obj = mSchedule->mScene->findCamera(-1);
+            CERotYMatrix(mMtx.mtx, obj->mTransform.mPrevRot.y);
+        }
+        break;
+    }
+    case BIND_ACT: {
+        IEffectAct* obj = mSchedule->mAct;
+        if (obj == nullptr) {
+            break;
+        }
+        CERotEulerXYZ(&mMtx, *obj->getRot());
+        break;
+    }
+    case BIND_TARGET_ACT: {
+        IEffectAct* obj = mSchedule->mTargetAct;
+        if (obj == nullptr) {
+            break;
+        }
+        CERotEulerXYZ(&mMtx, *obj->getRot());
+        break;
+    }
+    case BIND_ACT_JOINT:
+        if (mSchedule->mAct != nullptr) {
+            mPlayer.getRotMtx(mMtx);
+        }
+        break;
+    case BIND_TARGET_JOINT:
+        if (mSchedule->mTargetAct != nullptr) {
+            mPlayer.getRotMtx(mMtx);
+        }
+        break;
+    default:
+        break;
+    }
+
+    mMtx.replaceTranslation(translation);
+}
+
+// Rebuild the translation from the bound source.
+void CLytBind::refreshTrans(EffectNode* src) {
+    ml::CVec3 pos = getTrans();
+
+    u32 mt = mType;
+    switch (mt) {
+    case BIND_SCHEDULE:
+    case BIND_SCREEN_POS:
+    case BIND_SCREEN: {
+        pos = mSchedule->mMatrix.getTranslation();
+        break;
+    }
+    case BIND_PARENT_NODE:
+        if (src != nullptr) {
+            pos = src->mBindMtx.getTranslation();
+        }
+        break;
+    case BIND_CAMERA: {
+        CScnItemCamera* obj = mSchedule->mScene->findCamera(-1);
+        pos = obj->mTransform.mPrevPos;
+        break;
+    }
+    case BIND_ACT: {
+        IEffectAct* obj = mSchedule->mAct;
+        if (obj != nullptr) {
+            pos = *obj->getPos();
+        }
+        break;
+    }
+    case BIND_TARGET_ACT: {
+        IEffectAct* obj = mSchedule->mTargetAct;
+        if (obj != nullptr) {
+            pos = *obj->getPos();
+        }
+        break;
+    }
+    case BIND_ACT_JOINT:
+        if (mSchedule->mAct != nullptr) {
+            mPlayer.getPos(&pos);
+        }
+        break;
+    case BIND_TARGET_JOINT:
+        if (mSchedule->mTargetAct != nullptr) {
+            mPlayer.getPos(&pos);
+        }
+        break;
+    default:
+        break;
+    }
+
+    mMtx.m[0][3] = pos.x;
+    mMtx.m[1][3] = pos.y;
+    mMtx.m[2][3] = pos.z;
+}
+
+// Whether the bind can resolve its target (act-joint types need the joint).
+bool CLytBind::canResolveTarget() {
+    switch (mType) {
+    case BIND_ACT_JOINT:
+        if (mSchedule->mAct != nullptr && mPlayer.mMtx == nullptr) {
+            return false;
+        }
+        break;
+    case BIND_TARGET_JOINT:
+        if (mSchedule->mTargetAct != nullptr && mPlayer.mMtx == nullptr) {
+            return false;
+        }
+        break;
+    default:
+        break;
+    }
+    return mSchedule != nullptr;
+}
+
+void drawViewWarp(CScn* scene, const ml::CVec3* pos, const ml::CCol4* color, const ml::CVec3* size,
+                  s32 fit, s32 halfRes, TexMtxSrc* mtxSrc, float angleDeg, float shift, float vertRot) {
+    if (CDeviceGX::getCacheInstance()->getAdjustFlag() != 0) {
+        return;
+    }
+
+    snapTexCursor(scene);
+    CDrawCtx draw;
+    initEffectDrawCtx(&draw);
+    if (setupEffectDrawCtx(&draw, scene, halfRes) != 0) {
+        if (mtxSrc == nullptr || mtxSrc->mTex == nullptr || mtxSrc->mIndex < 0) {
+            blitEffectViewRect(&draw, GX_TEXMAP0, nullptr);
+            drawViewWarpFan(0, &draw, pos, color, size, fit, -1, nullptr, angleDeg, shift, vertRot);
+        } else {
+            blitEffectViewRect(&draw, GX_TEXMAP0, nullptr);
+            mtxSrc->loadTexture(GX_TEXMAP1);
+            drawViewWarpFan(0, &draw, pos, color, size, fit, 1, mtxSrc, angleDeg, shift, vertRot);
+        }
+        releaseEffectDrawTex(&draw);
+    }
+    restoreTexCursor(scene);
+}
+
+// Screen positions of the fan's vertices; false when the centre is off the screen. A
+// textured fan is a square, the plain one an octagon.
+static inline bool makeWarpFan(ml::CVec3* verts, const ml::CVec3* pos, const ml::CVec3* size, float vertRot,
+                                 bool textured) {
+    float fbW = (float)CDeviceVI::getRenderModeObj()->fbWidth;
+    float fbH = (float)CDeviceVI::getRenderModeObj()->efbHeight;
+    if (pos->x < 0.0f || fbW < pos->x) return false;
+    if (pos->y < 0.0f || fbH < pos->y) return false;
+
+    if (!textured) {
+        buildWarpFan(verts);
+    } else {
+        verts[0].set(0.0f, 0.0f, 0.0f);
+        verts[1].set(1.0f, 0.0f, 0.0f);
+        verts[2].set(1.0f, 1.0f, 0.0f);
+        verts[3].set(0.0f, 1.0f, 0.0f);
+        verts[4].set(-1.0f, 1.0f, 0.0f);
+        verts[5].set(-1.0f, 0.0f, 0.0f);
+        verts[6].set(-1.0f, -1.0f, 0.0f);
+        verts[7].set(0.0f, -1.0f, 0.0f);
+        verts[8].set(1.0f, -1.0f, 0.0f);
+        verts[9].set(1.0f, 0.0f, 0.0f);
+    }
+
+    ml::CVec3 half = *size * 0.5f;
+    placeWarpFan(verts, pos, half, vertRot);
+    return true;
+}
+
+// View texture coordinates of the fan's vertices.
+static inline void makeWarpTexCoords(ml::CVec3* tex, const ml::CVec3* verts) {
+    float fbW = (float)CDeviceVI::getRenderModeObj()->fbWidth;
+    float fbH = (float)CDeviceVI::getRenderModeObj()->efbHeight;
+    for (s16 i = 0; i < 10; i++) {
+        if (i < 9) {
+            tex[i].x = verts[i].x / fbW;
+            tex[i].y = verts[i].y / fbH;
+            tex[i].z = 0.0f;
+        } else {
+            tex[i] = tex[1];
+        }
+    }
+}
+
+// Moves the picture in the middle of the fan by `shift` sizes along the given angle.
+static inline void shiftWarpCenter(ml::CVec3* tex, const ml::CVec3* size, float angleDeg, float shift) {
+    if (shift <= 0.0f) return;
+    float fbW = (float)CDeviceVI::getRenderModeObj()->fbWidth;
+    float fbH = (float)CDeviceVI::getRenderModeObj()->efbHeight;
+    ml::CVec3 dist(shift * (size->x / fbW), shift * (size->y / fbH), 0.0f);
+    tex[0].x += size->x * (dist.x * sinTbl(degToRad(angleDeg))) / fbW;
+    tex[0].y += size->y * (dist.y * cosTbl(degToRad(angleDeg))) / fbH;
+    if (tex[0].x < 0.0f) {
+        tex[0].x = 0.0f;
+    } else if (1.0f < tex[0].x) {
+        tex[0].x = 1.0f;
+    }
+    if (tex[0].y < 0.0f) {
+        tex[0].y = 0.0f;
+    } else if (1.0f < tex[0].y) {
+        tex[0].y = 1.0f;
+    }
+}
+
+// Draws draw's texture as a fan around pos, tinted by color. The alpha of the texture in
+// texMap2, if any, is multiplied in; mtxSrc moves that texture.
+void drawViewWarpFan(s32 texMap, CDrawCtx* draw, const ml::CVec3* pos, const ml::CCol4* color,
+                         const ml::CVec3* size, s32 fit, s32 texMap2, TexMtxSrc* mtxSrc, float angleDeg,
+                         float shift, float vertRot) {
+    ml::CVec3 verts[10];
+    if (!makeWarpFan(verts, pos, size, vertRot, texMap2 >= 0)) return;
+    if (fit != 0) {
+        shift *= fitWarpFan(verts);
+    }
+
+    ml::CVec3 tex[10];
+    makeWarpTexCoords(tex, verts);
+    ml::CVec3 tex2[10];
+    memcpy(tex2, sWarpFanTexCoords, sizeof(tex2));
+    if (fit == 0) {
+        cutWarpFan(verts, tex, tex2);
+    }
+    shiftWarpCenter(tex, size, angleDeg, shift);
+
+    GXColor col = *color;
+    pushProjMtx(1, (float)CDeviceVI::getRenderModeObj()->fbWidth,
+                (float)CDeviceVI::getRenderModeObj()->efbHeight);
+
+    loadIdentityMtx();
+    loadViewTexture(draw, texMap);
+
+    if (!isTexMapSet(texMap2)) {
+        GXColor amb = { 0xFF, 0xFF, 0xFF, 0xFF };
+        setTexGen1(1, nullptr);
+        GXSetNumChans(1);
+        GXSetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
+        GXSetChanAmbColor(GX_COLOR0A0, amb);
+        GXSetChanMatColor(GX_COLOR0A0, col);
+        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, (GXTexMapID)texMap, GX_COLOR0A0);
+        GXSetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+        GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+        GXSetVtxDesc(GX_VA_CLR0, GX_NONE);
+        GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+        GXSetVtxDesc(GX_VA_TEX1, GX_NONE);
+
+        const ml::CVec3* fan = verts;
+        const ml::CVec3* uv = tex;
+        GXBegin(GX_TRIANGLEFAN, GX_VTXFMT0, 10);
+        for (s16 i = 0; i < 10; i++) {
+            GXPosition3f32(fan[i].x, fan[i].y, fan[i].z);
+            GXTexCoord2f32(uv[i].x, uv[i].y);
+        }
+    } else {
+        GXColor amb = { 0xFF, 0xFF, 0xFF, 0xFF };
+        setTexGen2(1, nullptr, mtxSrc);
+        GXSetNumChans(1);
+        GXSetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
+        GXSetChanAmbColor(GX_COLOR0A0, amb);
+        GXSetChanMatColor(GX_COLOR0A0, col);
+        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, (GXTexMapID)texMap, GX_COLOR0A0);
+        GXSetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+        setTevStage2(texMap2);
+
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX1, GX_TEX_ST, GX_F32, 0);
+        GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+        GXSetVtxDesc(GX_VA_CLR0, GX_NONE);
+        GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+        GXSetVtxDesc(GX_VA_TEX1, GX_DIRECT);
+
+        const ml::CVec3* fan = verts;
+        const ml::CVec3* uv = tex;
+        const ml::CVec3* uv2 = tex2;
+        GXBegin(GX_TRIANGLEFAN, GX_VTXFMT1, 10);
+        for (s16 i = 0; i < 10; i++) {
+            GXPosition3f32(fan[i].x, fan[i].y, fan[i].z);
+            GXTexCoord2f32(uv[i].x, uv[i].y);
+            GXTexCoord2f32(uv2[i].x, uv2[i].y);
+        }
+    }
+}
+
+// The octagon of size 1: centre, ring and the first point of the ring again.
+void buildWarpFan(ml::CVec3* verts) {
+    float step = 45.0f;
+    for (s16 i = 0; i < 10; i++) {
+        if (i == 0) {
+            verts[i].set(0.0f, 0.0f, 0.0f);
+        } else if (i < 9) {
+            float deg = (i - 1) * step;
+            verts[i].x = cosTbl(degToRad(deg));
+            verts[i].y = sinTbl(degToRad(deg));
+            verts[i].z = 0.0f;
+        } else {
+            verts[i] = verts[1];
+        }
+    }
+}
+
+// Sizes and turns the fan and moves it to pos.
+void placeWarpFan(ml::CVec3* verts, const ml::CVec3* pos, const ml::CVec3& size, float angle) {
+    ml::CMat34 rotMtx;
+    if (angle) {
+        CERotZMatrix(rotMtx.mtx, angle);
+    }
+
+    for (s16 i = 0; i < 10; i++) {
+        if (i == 0) {
+            verts[i] += *pos;
+        } else if (i < 9) {
+            verts[i].x *= size.x;
+            verts[i].y *= size.y;
+            verts[i].z *= size.z;
+            if (angle) {
+                verts[i] = rotMtx * verts[i];
+            }
+            verts[i] += *pos;
+        } else {
+            verts[i] = verts[1];
+        }
+    }
+}
+
+// Shrinks the fan until all of it is on the screen; returns the factor.
+float fitWarpFan(ml::CVec3* verts) {
+    float fbW = (float)CDeviceVI::getRenderModeObj()->fbWidth;
+    float fbH = (float)CDeviceVI::getRenderModeObj()->efbHeight;
+
+    float scale = 1.0f;
+    for (s16 i = 1; i < 9; i++) {
+        float t = 1.0f;
+        float dx = ml::math::abs(verts[i].x - verts[0].x);
+        if (dx) {
+            if (verts[i].x < 0.0f) {
+                t = verts[0].x / dx;
+            } else if (fbW < verts[i].x) {
+                t = (fbW - verts[0].x) / dx;
+            }
+        }
+        float dy = ml::math::abs(verts[i].y - verts[0].y);
+        if (dy) {
+            if (verts[i].y < 0.0f) {
+                t = verts[0].y / dy;
+            } else if (fbH < verts[i].y) {
+                t = (fbH - verts[0].y) / dy;
+            }
+        }
+        if (t < scale) {
+            scale = t;
+        }
+    }
+
+    if (scale == 1.0f) {
+        return 1.0f;
+    }
+
+    for (s16 i = 1; i < 10; i++) {
+        if (i < 9) {
+            ml::CVec3 diff;
+            diff = verts[i] - verts[0];
+            diff *= scale;
+            verts[i] = diff + verts[0];
+        } else {
+            verts[i] = verts[1];
+        }
+    }
+    return scale;
+}
+
+// Moves v onto the edge of the screen; false when it is already inside.
+static inline bool clampToScreen(ml::CVec3& v, float width, float height) {
+    bool clamped = false;
+    if (v.x < 0.0f) {
+        v.x = 0.0f;
+        clamped = true;
+    } else if (width < v.x) {
+        v.x = width;
+        clamped = true;
+    }
+    if (v.y < 0.0f) {
+        v.y = 0.0f;
+        clamped = true;
+    } else if (height < v.y) {
+        v.y = height;
+        clamped = true;
+    }
+    return clamped;
+}
+
+// Moves the vertices that are off the screen onto its edge, and the texture coordinates of both textures along.
+void cutWarpFan(ml::CVec3* verts, ml::CVec3* tex, ml::CVec3* tex2) {
+    float fbW = (float)CDeviceVI::getRenderModeObj()->fbWidth;
+    float fbH = (float)CDeviceVI::getRenderModeObj()->efbHeight;
+
+    for (s16 i = 1; i < 10; i++) {
+        if (i < 9) {
+            ml::CVec3 orig;
+            orig = verts[i];
+            if (!clampToScreen(verts[i], fbW, fbH)) continue;
+
+            ml::CVec3 d;
+            d = orig - verts[0];
+            ml::CVec3 rate;
+            if (d.x) {
+                rate.x = ml::math::abs((verts[i].x - verts[0].x) / d.x);
+            } else {
+                rate.x = 1.0f;
+            }
+            if (d.y) {
+                rate.y = ml::math::abs((verts[i].y - verts[0].y) / d.y);
+            } else {
+                rate.y = 1.0f;
+            }
+            rate.z = 0.0f;
+
+            tex[i] = mulVec(tex[i] - tex[0], rate) + tex[0];
+            if (tex[i].x < 0.0f) {
+                tex[i].x = 0.0f;
+            } else if (1.0f < tex[i].x) {
+                tex[i].x = 1.0f;
+            }
+            if (tex[i].y < 0.0f) {
+                tex[i].y = 0.0f;
+            } else if (1.0f < tex[i].y) {
+                tex[i].y = 1.0f;
+            }
+
+            tex2[i] = mulVec(tex2[i] - tex2[0], rate) + tex2[0];
+            if (tex2[i].x < 0.0f) {
+                tex2[i].x = 0.0f;
+            } else if (1.0f < tex2[i].x) {
+                tex2[i].x = 1.0f;
+            }
+            if (tex2[i].y < 0.0f) {
+                tex2[i].y = 0.0f;
+            } else if (1.0f < tex2[i].y) {
+                tex2[i].y = 1.0f;
+            }
+        } else {
+            verts[i] = verts[1];
+            tex[i] = tex[1];
+            tex2[i] = tex2[1];
+        }
+    }
+}

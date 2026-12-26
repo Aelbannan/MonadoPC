@@ -1,0 +1,83 @@
+#pragma once
+#include "kyoshin/ResToken.hpp"
+#include "monolib/scn/ScnColi.hpp"
+#include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CfTFile.hpp"
+#include "kyoshin/KyoshinHeap.hpp"
+#include "kyoshin/menu/MenuSnd.hpp"
+
+#include <types.h>
+#include "kyoshin/cf/IResInfo.hpp"
+#include "kyoshin/cf/CfRes.hpp"
+#include "kyoshin/cf/CfResImpl.hpp"
+#include "kyoshin/cf/CfGameManagerData.hpp"
+#include "libs/monolib/src/scn/CScnItemModel.hpp"
+#include "kyoshin/cf/CfSoundMan.hpp"
+#include <nw4r/snd/snd_BasicSound.h>
+#include "kyoshin/cf/object/CfObjectModel.hpp"
+#include "kyoshin/cf/CMcaFile.hpp"
+
+namespace cf {
+class CfObjectMove;
+
+// Resource driver of a playable character.
+class CfResPcImpl : public CfResImpl {
+public:
+    // name-guess: values of mState, rows of the table that update() runs.
+    enum State {
+        STATE_REQUEST = 0,
+        STATE_LOAD_MODEL = 1,
+        STATE_LOAD_WEAPON = 2,
+        STATE_READY = 3,
+        STATE_COUNT = 4
+    };
+
+    CfResPcImpl(CfObjectMove* parent);
+    bool isArmedAndReady() const;                                                  // name-guess
+    void requestWeaponEffect(u32 token);                                        // name-guess
+    void requestWeaponSound(u32 token);                                         // name-guess
+    void requestWeaponRes(u32 weaponRes);                                              // name-guess
+    nw4r::g3d::ResFileData* getHeadModel();                                                           // name-guess
+    int requestBodyPart(u32 token, u32 part); // name-guess, as the state handlers below
+    void loadPcState(int keepPartIds);
+    void requestFiles();
+    void buildModel();
+    void buildWeapons();
+    void checkUnload();
+    virtual ~CfResPcImpl();                                                     // 0x08
+    virtual void update();                                                      // 0x0C
+    virtual void countEntryUsers();                                             // 0x10
+    virtual bool isReady() const;                                                // 0x14
+    virtual int getObjectTypeMask();                                            // 0x20
+    virtual void cancelRequests();                                              // 0x24
+    virtual void release();                                                     // 0x28
+    virtual void forceReload();                                                 // 0x2C
+    virtual void setResId(int index, u32 value);                                // 0x30
+    virtual u32 getResId(int index);                                            // 0x34
+    virtual int requestBattleMotion();                                          // 0x38
+    virtual int requestWeapon(u32 id, u32 hand);                                // 0x3C
+    virtual void setSuspended(int suspended);                                   // 0x40
+    virtual void releaseEffectRes();                                            // 0x44
+    virtual int requestModel(u32 id);                                           // 0x48
+    virtual int requestMotion(int id);                                          // 0x4C
+    virtual int requestWeaponMotion(int id);                                    // 0x50
+    virtual void playSound(int soundId, int relayId, int priority, f32 volume, f32 maxVolume); // 0x54
+    virtual void stopSound(int soundId, int fade);                              // 0x58
+    virtual void pauseSound(int soundId, bool pause, int fade);                 // 0x5C
+    virtual int getSoundRecord() const;                                         // 0x60
+
+    /* 0x14 */ u32 mResIds[8]; // resource tokens: 0 = motion, 1..5 = body parts (ResInfoTable::PcFile), 6/7 = weapons
+    /* 0x34 */ ResInfoEntry* mWeaponMotionEntry; // entry already in memory, else mWeaponMotionEntryIndex
+    /* 0x38 */ s16 mMotionEntryIndex;            // table row of the shared motion file, -1 = none
+    /* 0x3A */ s16 field_3A;                     // like its neighbours, but only ever set to -1
+    /* 0x3C */ s16 mWeaponMotionEntryIndex;      // table row of the shared weapon motion, -1 = none
+    /* 0x3E */ s16 mReloadDelay;                 // frames until requestFiles asks for them
+    /* 0x40 */ u16 mKeepPartIds;                 // name-guess: use mResIds 1..5, not the worn equipment
+};
+
+} // namespace cf
+
+
+
+// name-guess: 32.2 (ft/s^2). Defined in CfObjectPc.cpp.
+extern const float gCharacterGravity;

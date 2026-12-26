@@ -1,0 +1,114 @@
+#include <nw4r/g3d.h>
+
+#include <cstring>
+
+namespace nw4r {
+namespace g3d {
+
+const ResDicNodeData* ResDic::Get(const ResName name) const {
+    u32 len = name.GetLength();
+    const char* pName = name.GetName();
+    const ResDicData& r = ref();
+
+    const ResDicNodeData* c = &r.data[0];
+    const ResDicNodeData* x = &r.data[c->idxLeft];
+
+    while (c->ref > x->ref) {
+        c = x;
+
+        u32 wd = x->ref >> 3;
+        u32 pos = x->ref & 7;
+
+        if (wd < len && (pName[wd] >> pos) & 1) {
+            x = &r.data[x->idxRight];
+        } else {
+            x = &r.data[x->idxLeft];
+        }
+    }
+
+    if (name == NW4R_G3D_OFS_TO_RESNAME(&r, x->ofsString)) {
+        return x;
+    }
+
+    return nullptr;
+}
+
+const ResDicNodeData* ResDic::Get(const char* pName, u32 len) const {
+    const ResDicData& r = ref();
+
+    const ResDicNodeData* c = &r.data[0];
+    const ResDicNodeData* x = &r.data[c->idxLeft];
+
+    while (c->ref > x->ref) {
+        c = x;
+
+        u32 wd = x->ref >> 3;
+        u32 pos = x->ref & 7;
+
+        if (wd < len && (pName[wd] >> pos) & 1) {
+            x = &r.data[x->idxRight];
+        } else {
+            x = &r.data[x->idxLeft];
+        }
+    }
+
+    if (x->ofsString != 0 &&
+        std::strcmp(pName, ofs_to_ptr<char>(x->ofsString)) == 0) {
+        return x;
+    }
+
+    return nullptr;
+}
+
+void* ResDic::operator[](const char* pName) const {
+    if (IsValid() && pName != nullptr) {
+        const ResDicNodeData* pNode = Get(pName, std::strlen(pName));
+
+        if (pNode != nullptr) {
+            return const_cast<void*>(ofs_to_ptr_raw<void>(pNode->ofsData));
+        }
+    }
+
+    return nullptr;
+}
+
+void* ResDic::operator[](const ResName name) const {
+    if (IsValid() && name.IsValid()) {
+        const ResDicNodeData* pNode = Get(name);
+
+        if (pNode != nullptr) {
+            return const_cast<void*>(ofs_to_ptr_raw<void>(pNode->ofsData));
+        }
+    }
+
+    return nullptr;
+}
+
+s32 ResDic::GetIndex(const char* s) const {
+    if (IsValid() && s != nullptr) {
+        u32 len = std::strlen(s);
+        const ResDicNodeData* pNode = Get(s, len);
+
+        if (pNode != nullptr) {
+            return pNode - (ref().data + 1);
+        }
+    }
+
+    return NOT_FOUND;
+}
+
+s32 ResDic::GetIndex(const ResName name) const {
+    if (IsValid() && name.IsValid()) {
+        const ResDicNodeData* pNode = Get(name);
+
+        if (pNode != nullptr) {
+            return pNode - (ref().data + 1);
+        }
+    }
+
+    return NOT_FOUND;
+}
+
+} // namespace g3d
+} // namespace nw4r
+

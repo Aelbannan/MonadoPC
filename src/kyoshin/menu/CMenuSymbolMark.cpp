@@ -1,0 +1,1172 @@
+#include "nw4r_g3d.mch"
+
+// CMenuSymbolMark: the quest / landmark marks drawn over the field, and CArrow3D, the arrow model that
+// points at the place the story leads to.
+
+#include "kyoshin/menu/CMenuSymbolMark.hpp"
+
+#include "monolib/core/CViewRoot.hpp"
+#include "monolib/device/CDeviceGX.hpp"
+#include "monolib/device/CDeviceSC.hpp"
+#include "monolib/device/CDeviceVI.hpp"
+#include "monolib/lib/CLibStaticData.hpp"
+#include "monolib/math/CCol4.hpp"
+#include "monolib/math/CMat34.hpp"
+#include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/util.hpp"
+#include "monolib/work/CWorkThreadSystem.hpp"
+#include "kyoshin/CTaskGame.hpp"
+#include <types.h>
+#include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/CScriptObjectTable.hpp"
+#include "kyoshin/CGimmickGlobal.hpp"
+#include "kyoshin/cf/CBattleManager.hpp"
+#include "kyoshin/cf/CfPopManager.hpp"
+#include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/cf/CfGameFlag.hpp"
+#include "kyoshin/cf/object/CfObjectActor.hpp"
+#include "kyoshin/cf/object/CfObjectColl.hpp"
+#include "kyoshin/cf/object/CfObjectNpc.hpp"
+#include "kyoshin/cf/object/CfObjectPoint.hpp"
+
+#include <nw4r/lyt/lyt_arcResourceAccessor.h>
+#include <nw4r/lyt/lyt_drawInfo.h>
+#include <nw4r/lyt/lyt_layout.h>
+#include <nw4r/lyt/lyt_pane.h>
+#include <nw4r/math.h>
+#include <nw4r/ut/ut_PackedFont.h>
+#include <revolution/GX.h>
+#include <string.h>
+#include "kyoshin/CUICfManager.hpp"
+
+// The marker table of each map, by map - 1; maps without one are NULL.
+const char* sSymbolMarkMarkerNames[36] = {
+    "markerlist0000", "markerlist0101", "markerlist0201", "markerlist0301",
+    "markerlist0401", "markerlist0402", "markerlist0501", "markerlist0601",
+    "markerlist0701", "markerlist0801", "markerlist0901", "markerlist1001",
+    "markerlist1101", "markerlist1201", "markerlist1202", "markerlist1301",
+    "markerlist1401", "markerlist1501", "markerlist1601", "markerlist1601",
+    "markerlist1701", "markerlist1801", "markerlist1901", "markerlist2001",
+    "markerlist2101", "markerlist2201", "markerlist2301", "markerlist2401",
+};
+
+// Arrow offset in front of the camera: wide-screen view, then 4:3 view.
+const float sArrowViewPos[2][3] = { { -0.2f, 1.81f, -260.26f }, { -0.18f, 1.76f, -338.3f } };
+// Arrow light colour, then material colour.
+float sArrowLightColors[2][3] = { { 1.0f, 1.0f, 1.0f }, { 0.9f, 0.7f, 0.9f } };
+
+// Header of the arrow model: offsets are measured from the start of the file.
+struct ArrowModelHeader {
+    u32 posOffset;     // 0x00 GX_VA_POS array (stride 0xC)
+    u32 nrmOffset;     // 0x04 GX_VA_NRM array (stride 0xC)
+    u32 clrOffset;     // 0x08 GX_VA_CLR0 array (stride 4)
+    u32 texOffset;     // 0x0C GX_VA_TEX0 array (stride 8), 0 = untextured
+    u32 meshOffset;    // 0x10 ArrowMesh[meshCount]
+    u32 meshCount;     // 0x14
+    u32 resFileOffset; // 0x18 brres with the textures, 32-byte aligned, 0 = none
+};
+
+struct ArrowMesh {
+    u32 dlOffset; // 0x00 display list
+    u32 dlSize;   // 0x04
+    u16 texIndex; // 0x08
+    u16 pltIndex; // 0x0A
+    u32 flags;    // 0x0C bit 0: translucent (no Z write)
+};
+
+// Name plate of the arrow. That it is a class of its own follows from the exception table of ~CArrow3D, which
+// destroys a member at +0x70.
+class CSymbolMarkLayout {
+public:
+    CSymbolMarkLayout() : mLayout(nullptr) {}
+    ~CSymbolMarkLayout();
+
+    void init();
+    void term();
+    void setDistance(int distance);
+    void showDistance(bool visible);
+    bool hasStoryQuest();
+    void updateQuestIcon();
+    void draw();
+
+    void setVisible(const char* name, bool visible) {
+        mLayout->GetRootPane()->FindPaneByName(name, true)->SetVisible(visible);
+    }
+
+    nw4r::lyt::Layout* mLayout; // 0x0
+    bool mDistanceVisible;      // 0x4
+};
+
+class CArrow3D : public CTTask<CArrow3D>, public IScnRender {
+public:
+    CArrow3D() {}
+
+    virtual void Init() {
+        gmScene->addRenderCB(this, 9, 0);
+        StaticDataHandle handle;
+        handle.data = nullptr;
+        CLibStaticData::getStaticFileData("ARROW", &handle, nullptr);
+        mData = static_cast<u8*>(handle.data);
+        mHeader = static_cast<ArrowModelHeader*>(handle.data);
+        mPos.set(0.0f, 0.0f, 0.0f);
+        mHasTarget = false;
+        if (mHeader->resFileOffset != 0) {
+            mResFile = nw4r::g3d::ResFile(mData + mHeader->resFileOffset);
+        }
+        mMarkLayout.init();
+    }
+
+    virtual void Term() {
+        CDeviceVI::waitForDrawDone();
+        mMarkLayout.term();
+        gmScene->removeRenderCB(this);
+    }
+
+    virtual void Move() {}
+
+    // Draws the arrow in front of the camera, turned from the player towards mPos, then the name plate.
+    virtual void cbRenderBefore(CScn* scene) {
+        if (CTaskGame::getInstance()->isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) {
+            return;
+        }
+        bool hidden = gmGameFlags & GAME_FLAG_EVENT;
+        if (hidden) {
+            return;
+        }
+        if (getGameFlag(FLAG_SCENARIO) <= 4) {
+            return;
+        }
+        if (!isMenuEnabled()) {
+            return;
+        }
+        if (!isSymbolMarkShown()) {
+            return;
+        }
+        if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_GAME_OVER)) {
+            return;
+        }
+        if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) {
+            return;
+        }
+        if (cf::CBattleManager::getInstance()->mActors.size() != 0) {
+            return;
+        }
+        bool allDead = true;
+        for (int i = 0; i < 3; i++) {
+            cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(i));
+            if (actor != nullptr && actor->getHp() > 0.0f) {
+                allDead = false;
+                break;
+            }
+        }
+        if (allDead) {
+            return;
+        }
+        if (mHasTarget) {
+            cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+            if (player == nullptr) {
+                return;
+            }
+            CScnItemCamera* camera = scene->findCamera(-1);
+            ml::CVec3 dir = *player->getPosVector() - mPos;
+            float pitch = ml::math::atan2Rad(dir.y, ml::math::sqrt(dir.x * dir.x + dir.z * dir.z));
+            float yaw = -ml::math::atan2Rad(dir.x, -dir.z);
+            yaw -= ml::pi + camera->mTransform.mPrevRot.y;
+            if (yaw >= ml::pi) {
+                yaw -= ml::tau;
+            }
+            if (yaw <= -ml::pi) {
+                yaw += ml::tau;
+            }
+            dir.y = 0.0f;
+            dir.normalizeSub();
+            ml::CVec3 front(0.0f, 0.0f, 1.0f);
+            nw4r::math::VEC3TransformNormal(front, camera->mTransform.mLocalMat, front);
+            front.y = 0.0f;
+            front.normalizeSub();
+            float dot = nw4r::math::VEC3Dot(dir, front);
+            if (dot < 0.0f) {
+                pitch = -pitch;
+            }
+            pitch += camera->mTransform.mPrevRot.x;
+            pitch *= dot;
+            float roll = ml::math::degToRad(30.0f) * ml::math::sin(ml::math::acos(dot));
+            if (yaw < 0.0f) {
+                roll *= -1.0f;
+            }
+
+            CDeviceGX::getCacheInstance()->resetGXStateA();
+            Mtx44 proj;
+            CDeviceGX::getCacheInstance()->makePerspProj(proj, 1.0f, 0.1f, 1000.0f);
+            GXSetProjection(proj, GX_PERSPECTIVE);
+            const float* viewPos = CDeviceSC::isWideAspectRatio() ? sArrowViewPos[0] : sArrowViewPos[1];
+            ml::CMat34 mtx;
+            mtx.setRotZ(roll);
+            mtx.addRotX(-pitch);
+            mtx.addRotY(yaw);
+            mtx.addTranslation(viewPos[0], viewPos[1], viewPos[2]);
+            GXSetCurrentMtx(GX_PNMTX0);
+            GXLoadPosMtxImm(mtx.mtx, GX_PNMTX0);
+            GXLoadNrmMtxImm(ml::CMat34::identity.mtx, GX_PNMTX0);
+
+            GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+            GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
+            GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGB, GX_RGBA8, 0);
+            GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+            GXSetAlphaCompare(GX_GEQUAL, 1, GX_AOP_AND, GX_LEQUAL, 255);
+            GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+            GXSetZMode(GX_TRUE, GX_ALWAYS, GX_TRUE);
+            GXSetCullMode(GX_CULL_FRONT);
+            GXSetNumTexGens(1);
+            GXSetNumTevStages(1);
+            GXSetNumChans(1);
+            GXSetChanCtrl(GX_COLOR0, GX_TRUE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
+
+            GXLightObj light;
+            GXInitLightColor(&light, ml::CCol4(sArrowLightColors[0][0], sArrowLightColors[0][1],
+                                               sArrowLightColors[0][2], 1.0f));
+            GXInitLightPos(&light, 0.0f, 0.0f, -400.0f);
+            GXLoadLightObjImm(&light, GX_LIGHT0);
+
+            GXSetArray(GX_VA_POS, mData + mHeader->posOffset, 12);
+            GXSetArray(GX_VA_NRM, mData + mHeader->nrmOffset, 12);
+            GXSetArray(GX_VA_CLR0, mData + mHeader->clrOffset, 4);
+            if (mHeader->texOffset != 0) {
+                GXSetArray(GX_VA_TEX0, mData + mHeader->texOffset, 8);
+                GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+                GXSetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+                GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_RASC, GX_CC_TEXC, GX_CC_ZERO);
+                GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_RASA, GX_CA_TEXA, GX_CA_ZERO);
+            } else {
+                GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_RASC);
+                GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_RASA);
+            }
+            GXSetNumTevStages(1);
+            GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+            GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+            GXClearVtxDesc();
+            GXSetVtxDesc(GX_VA_POS, GX_INDEX16);
+            GXSetVtxDesc(GX_VA_NRM, GX_INDEX16);
+            GXSetVtxDesc(GX_VA_CLR0, GX_INDEX16);
+            if (mHeader->texOffset != 0) {
+                GXSetVtxDesc(GX_VA_TEX0, GX_INDEX16);
+            }
+            GXColor color = { 0, 0, 0, 255 };
+            color.r = 255.0f * sArrowLightColors[1][0];
+            color.g = 255.0f * sArrowLightColors[1][1];
+            color.b = 255.0f * sArrowLightColors[1][2];
+            GXSetChanMatColor(GX_COLOR0A0, color);
+            GXSetChanAmbColor(GX_COLOR0A0, color);
+
+            // Depth first, then colour.
+            GXSetColorUpdate(GX_FALSE);
+            const ArrowMesh* meshes = reinterpret_cast<const ArrowMesh*>(mData + mHeader->meshOffset);
+            for (u32 i = 0; i < mHeader->meshCount; i++) {
+                const ArrowMesh& mesh = meshes[i];
+                loadTexture(&mesh);
+                GXCallDisplayList(mData + mesh.dlOffset, mesh.dlSize);
+            }
+            GXSetColorUpdate(GX_TRUE);
+            for (u32 i = 0; i < mHeader->meshCount; i++) {
+                const ArrowMesh& mesh = meshes[i];
+                if (mesh.flags & 1) {
+                    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
+                } else {
+                    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+                }
+                loadTexture(&mesh);
+                GXCallDisplayList(mData + mesh.dlOffset, mesh.dlSize);
+            }
+        }
+        CDeviceGX::getCacheInstance()->resetGXStateA();
+        CViewRoot::updateViewRoot();
+        mMarkLayout.draw();
+    }
+
+    virtual ~CArrow3D() {}
+
+    void setDistance(int distance) { mMarkLayout.setDistance(distance); }
+
+    void clearTarget() {
+        mHasTarget = false;
+        mMarkLayout.showDistance(mHasTarget);
+    }
+
+    void setTarget(const ml::CVec3* pos) {
+        mHasTarget = true;
+        if (pos != nullptr) {
+            mPos = *pos;
+        }
+        mHasTarget = !mMarkLayout.hasStoryQuest();
+        mMarkLayout.showDistance(mHasTarget);
+    }
+
+    void updateQuestIcon() { mMarkLayout.updateQuestIcon(); }
+
+private:
+    // Loads the mesh's texture (and palette) into GX_TEXMAP0.
+    void loadTexture(const ArrowMesh* mesh) {
+        nw4r::g3d::ResTex tex = mResFile.GetResTex(static_cast<int>(mesh->texIndex));
+        float minLod, maxLod;
+        GXBool mipMap;
+        GXTexObj texObj;
+        if (tex.IsCIFmt()) {
+            nw4r::g3d::ResPltt pltt = tex.GetParent().GetResPltt(static_cast<int>(mesh->pltIndex));
+            void* image;
+            u16 width, height;
+            GXCITexFmt format;
+            tex.GetTexObjCIParam(&image, &width, &height, &format, &minLod, &maxLod, &mipMap);
+            u32 tlut = GX_TLUT0;
+            if (format == GX_TF_C14X2) {
+                tlut = GX_BIGTLUT0;
+            }
+            GXTlutObj tlutObj;
+            GXInitTlutObj(&tlutObj, pltt.GetPlttData(), pltt.GetFmt(), pltt.GetNumEntries());
+            GXLoadTlut(&tlutObj, tlut);
+            GXInitTexObjCI(&texObj, image, width, height, static_cast<GXTexFmt>(format), GX_CLAMP, GX_CLAMP, mipMap, tlut);
+        } else {
+            void* image;
+            u16 width, height;
+            GXTexFmt format;
+            tex.GetTexObjParam(&image, &width, &height, &format, &minLod, &maxLod, &mipMap);
+            GXInitTexObj(&texObj, image, width, height, format, GX_CLAMP, GX_CLAMP, mipMap);
+        }
+        if (mipMap) {
+            GXInitTexObjLOD(&texObj, GX_LIN_MIP_LIN, GX_LINEAR, minLod, maxLod, -0.5f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+        } else {
+            GXInitTexObjLOD(&texObj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+        }
+        GXLoadTexObj(&texObj, GX_TEXMAP0);
+    }
+
+    // 0x54: IScnRender
+    u8* mData;                     // 0x58
+    ArrowModelHeader* mHeader;     // 0x5C
+    ml::CVec3 mPos;                // 0x60 the point the arrow shows
+    bool mHasTarget;               // 0x6C
+    CSymbolMarkLayout mMarkLayout; // 0x70
+    nw4r::g3d::ResFile mResFile;   // 0x78 textures of the arrow model
+};
+
+// ~CArrow3D calls it only in its exception table.
+CSymbolMarkLayout::~CSymbolMarkLayout() {}
+
+void CSymbolMarkLayout::init() {
+    buildLayout(&mLayout, CUICfManager::getArcResourceAccessor(), "mf70_cf10_dst.brlyt");
+    ApplyFontToTxtPanes(mLayout->GetRootPane(), CUICfManager::getBattleFont02());
+    LayoutSetTextBoxFmtValue(mLayout, "txt_km", "", nullptr);
+    setVisible("txt_km", false);
+    setVisible("pic_other", false);
+    setVisible("pic_qest", false);
+}
+
+void CSymbolMarkLayout::term() {
+    if (mLayout != nullptr) {
+        delete mLayout;
+        mLayout = nullptr;
+    }
+}
+
+// The distance is not shown on map 26.
+void CSymbolMarkLayout::setDistance(int distance) {
+    if (mLayout == nullptr) {
+        return;
+    }
+    if (gCurFldMapRow == 26) {
+        LayoutSetTextBoxFmtValue(mLayout, "txt_km", "", nullptr);
+    } else {
+        setLayoutTextBoxNumber(mLayout, "txt_km", distance);
+    }
+}
+
+// Either the distance or the "other" picture is shown.
+void CSymbolMarkLayout::showDistance(bool visible) {
+    mDistanceVisible = visible;
+    setVisible("txt_km", visible);
+    setVisible("pic_other", !visible);
+}
+
+void CSymbolMarkLayout::updateQuestIcon() {
+    setVisible("pic_qest", false);
+    if (!mLayout->GetRootPane()->FindPaneByName("txt_km", true)->IsVisible() && hasStoryQuest()) {
+        setVisible("pic_qest", true);
+        setVisible("pic_other", false);
+    }
+}
+
+void CSymbolMarkLayout::draw() {
+    if (mLayout != nullptr) {
+        nw4r::lyt::DrawInfo drawInfo;
+        SetWideLocAdjust(&drawInfo);
+        drawLayout(mLayout, &drawInfo, 0, 1);
+    }
+}
+
+// Is a quest of the story open?
+bool CSymbolMarkLayout::hasStoryQuest() {
+    for (u32 rank = 1; rank < 27; rank++) {
+        u16 start = getFirstQuestId((u16)rank);
+        if (start == 0) {
+            continue;
+        }
+        u16 end = getFirstQuestId((u16)(rank + 1));
+        for (u16 id = start; id < end; id++) {
+            u32 kind = (u8)getGameFlag(id + FLAG_QUEST);
+            if ((kind != QUEST_STATE_NONE && kind != QUEST_STATE_CLOSED &&
+                 kind != QUEST_STATE_FINISHED_A && kind != QUEST_STATE_FINISHED_B) != 0 &&
+                BdatGetU8Direct(gQuestBdatTables[getQuestMapId(id)], "qst_genre", id) == QUEST_GENRE_STORY) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void SymbolMarkEntry::clear() {
+    targetId = 0;
+    visible = false;
+    trackObject = false;
+    pos = ml::CVec3();
+    anchorMtx = nullptr;
+    nw4r::lyt::Pane* pane = layout->GetRootPane()->FindPaneByName("txt_km", true);
+    if (pane != nullptr) {
+        pane->SetVisible(false);
+    }
+}
+
+CMenuSymbolMark* CMenuSymbolMark::sInstance;
+
+CMenuSymbolMark::CMenuSymbolMark(CScn* scn) : mScn(scn) {
+    mInitialized = false;
+    mEntryCount = 0;
+    mTimer = 0.0f;
+    mMarkerFP = nullptr;
+    mScMarkerFP = nullptr;
+    mIconFP = nullptr;
+    mQuestFP = nullptr;
+    mMarkerMaxRow = 0;
+    mQuestFirstRow = 0;
+    mQuestEndRow = 0;
+    mMarkerRowCount = 0;
+    mMarkerTimer = 0.0f;
+    mNpcCount = 0;
+    mNpcTimer = 10.0f;
+    mPointCount = 0;
+    mPointTimer = 20.0f;
+    mArrow = nullptr;
+    for (u8 i = 0; i < 16; i++) {
+        mEntries[i] = SymbolMarkEntry();
+    }
+
+    u32 mapIndex = gCurFldMapRow - 1;
+    if (sSymbolMarkMarkerNames[mapIndex] != nullptr) {
+        mMarkerFP = CBdat::getInstance()->getFP(sSymbolMarkMarkerNames[mapIndex]);
+        mScMarkerFP = CBdat::getInstance()->getFP("scmarkerlist");
+        mIconFP = CBdat::getInstance()->getFP("SYS_iconlist");
+        mMarkerMaxRow = CBdat::getMaxRow(mMarkerFP);
+        mQuestFirstRow = getFirstQuestId((u16)(mapIndex + 1));
+        mQuestFP = gQuestBdatTables[mapIndex];
+        u32 questCount = CBdat::getMaxRow(mQuestFP);
+        mQuestEndRow = questCount + mQuestFirstRow;
+    }
+    memset(mMarkerRows, 0, sizeof(mMarkerRows));
+    for (u32 i = 0; i < 0x80; i++) {
+        mNpcIds[i] = 0;
+        mPointIds[i] = 0;
+    }
+}
+
+CMenuSymbolMark::~CMenuSymbolMark() {}
+
+// Builds the mark layouts and the arrow, and registers the render callback.
+void CMenuSymbolMark::Init() {
+    if (mMarkerFP == nullptr) {
+        return;
+    }
+    mMemRegion.createRegion((int)mtl::MemManager::getHandleMEM2(), 0x5400, "CMenuSymbolMark", 0);
+    CLayoutRegionScope regionGuard(&mMemRegion);
+    for (u8 i = 0; i < 16; i++) {
+        SymbolMarkEntry& entry = mEntries[i];
+        buildLayout(&entry.layout, CUICfManager::getArcResourceAccessor(), "mf70_cf10_tagicon.brlyt");
+        entry.layout->Animate();
+        ApplyFontToTxtPanes(entry.layout->GetRootPane(), CUICfManager::getBattleFont01());
+    }
+    mInitialized = true;
+    mScn->addRenderCB(this, 7, 0);
+    mMemRegion.validateHeap();
+    mArrow = new (CWorkThreadSystem::getWorkMem()) CArrow3D;
+    mArrow->Regist(static_cast<CProcess*>(GetParent()), false);
+}
+
+void CMenuSymbolMark::Term() {
+    CDeviceVI::waitForDrawDone();
+    if (mArrow != nullptr) {
+        mArrow->SetRemove();
+        mArrow = nullptr;
+    }
+    mScn->removeRenderCB(this);
+    for (u8 i = 0; i < 16; i++) {
+        SymbolMarkEntry& entry = mEntries[i];
+        if (entry.layout != nullptr) {
+            delete entry.layout;
+            entry.layout = nullptr;
+        }
+    }
+    mMemRegion.deleteRegion();
+    sInstance = nullptr;
+}
+
+// Is the point inside the camera's view cone?
+inline bool CMenuSymbolMark::isInView(const ml::CVec3& pos) const {
+    CScnItemCamera* camera = mScn->findCamera(-1);
+    ml::CVec3 eye = camera->mTransform.mPrevPos;
+    ml::CVec3 target = camera->mTarget;
+    return CheckViewAngle60(eye, target, pos);
+}
+
+inline cf::CfObject* CMenuSymbolMark::getNpc(u32 i) const {
+    return findObjectById(mNpcIds[i]);
+}
+
+inline cf::CfObject* CMenuSymbolMark::getPoint(u32 i) const {
+    return findObjectById(mPointIds[i]);
+}
+
+inline void CMenuSymbolMark::storeNear(u32 icon, const ml::CVec3& pos, ml::CMat34* anchorMtx, bool trackObject) {
+    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    if (player == nullptr) {
+        return;
+    }
+    if ((*player->getPosVector() - pos).lenSq() < 900.0f) {
+        store(icon, pos, anchorMtx, trackObject, false);
+    }
+}
+
+// Points of the map-icon kind.
+inline void CMenuSymbolMark::addMapIconMark(cf::CfObjectPoint* object) {
+    if (object == nullptr || !object->isVisible()) {
+        return;
+    }
+    u32 id = object->mObjectId;
+    if (object->getKind() == cf::CfObjectPoint::CF_OBJECT_POINT_KIND_MAP_ICON && isNewMark(id)) {
+        mEntries[mEntryCount].targetId = id;
+        storeNear(ICON_MAP, *object->getPosVector(), object->getEffectPointMatrix(100), false);
+    }
+}
+
+// Shopkeepers: characters with ICON_TYPE_SHOP.
+inline void CMenuSymbolMark::addShopMarks() {
+    for (u32 i = 0; i < mNpcCount; i++) {
+        cf::CfObject* object = getNpc(i);
+        if (object == nullptr || !object->isVisible()) {
+            continue;
+        }
+        if (static_cast<cf::CfObjectNpc*>(object)->getIconType() == cf::CfObjectNpc::ICON_TYPE_SHOP &&
+            isNewMark(object->mObjectId)) {
+            mEntries[mEntryCount].targetId = object->mObjectId;
+            storeNear(ICON_SHOP, *object->getPosVector(), object->getEffectPointMatrix(100), true);
+        }
+    }
+}
+
+// Points of the target kind.
+inline void CMenuSymbolMark::addTargetMarks() {
+    for (u32 i = 0; i < mPointCount; i++) {
+        cf::CfObjectPoint* object = static_cast<cf::CfObjectPoint*>(getPoint(i));
+        if (object == nullptr || !object->isVisible()) {
+            continue;
+        }
+        if (static_cast<int>(object->mKind) == cf::CfObjectPoint::CF_OBJECT_POINT_KIND_TARGET && isNewMark(object->mObjectId)) {
+            mEntries[mEntryCount].targetId = object->mObjectId;
+            storeNear(ICON_TARGET, *object->getPosVector(), object->getEffectPointMatrix(100), false);
+        }
+    }
+}
+
+// While an event or menu hides the marks they are only cleared once; otherwise the three lists and the marks are
+// collected again every 30 frames.
+void CMenuSymbolMark::Move() {
+    if ((gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
+        return;
+    }
+    if (mMarkerFP == nullptr) {
+        return;
+    }
+    if (!isMenuEnabled()) {
+        return;
+    }
+    if (gmGameFlags & GAME_MASK_BUSY) {
+        if (mTimer <= 30.0f) {
+            mTimer = 60.0f;
+            clearEntries();
+            mMarkerTimer = 0.0f;
+            mNpcCount = 0;
+            mNpcTimer = 10.0f;
+            mPointCount = 0;
+            mPointTimer = 20.0f;
+        }
+        return;
+    }
+    collectMarkerRows();
+    collectNpcs();
+    collectPoints();
+    mTimer += 1.0f;
+    if (mTimer >= 30.0f) {
+        mTimer = 0.0f;
+        clearEntries();
+        addStoryTargetMark();
+        bool mapIconsOff = getGameFlag(FLAG_TUTORIAL_MAP) == 0;
+        if (!mapIconsOff) {
+            for (u32 i = 0; i < mPointCount; i++) {
+                addMapIconMark(static_cast<cf::CfObjectPoint*>(getPoint(i)));
+            }
+        }
+        addMarkerRowMarks();
+        addQuestGiverMarks();
+        addShopMarks();
+        addTargetMarks();
+        addPointMarks();
+    }
+    refresh();
+}
+
+void CMenuSymbolMark::cbRenderBefore(CScn*) {
+    if (CTaskGame::getInstance()->isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) return;
+    if (mMarkerFP == nullptr) return;
+    if (!isMenuEnabled()) return;
+    if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) return;
+    if (gmGameFlags & GAME_MASK_BUSY) return;
+    if (mEntryCount == 0) return;
+    GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
+    nw4r::lyt::DrawInfo drawInfo;
+    SetWideLocAdjust(&drawInfo);
+    for (u32 i = 0; i < 16; i++) {
+        if ((u8)i >= mEntryCount) {
+            break;
+        }
+        SymbolMarkEntry& entry = mEntries[(u8)i];
+        if (entry.visible) {
+            drawLayout(entry.layout, &drawInfo, entry.scaleByDistance, 1);
+        }
+    }
+}
+
+CMenuSymbolMark* CMenuSymbolMark::create(CProcess* parent, CScn* scene) {
+    if (sInstance != nullptr) {
+        return nullptr;
+    }
+    CMenuSymbolMark* menu = new (CWorkThreadSystem::getWorkMem()) CMenuSymbolMark(scene);
+    sInstance = menu;
+    menu->Regist(parent, false);
+    return sInstance;
+}
+
+// Adds a mark. For the target of the story it only updates the distance texts of the next entry and of the
+// arrow, as long as there is a player.
+void CMenuSymbolMark::store(u32 icon, const ml::CVec3& pos, ml::CMat34* anchorMtx, bool trackObject, bool raised) {
+    if (mEntryCount >= 16) {
+        return;
+    }
+    SymbolMarkEntry* entry = &mEntries[mEntryCount];
+    if (icon == ICON_STORY_TARGET) {
+        cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+        if (player != nullptr) {
+            ml::CVec3 diff = pos - *player->getPosVector();
+            int distance = PSVECMag(diff);
+            setLayoutTextBoxNumber(entry->layout, "txt_km", distance);
+            mArrow->setDistance(distance);
+            return;
+        }
+    }
+    if (icon == ICON_STORY_QUEST || icon == ICON_QUEST || icon == ICON_NEW_QUEST || icon == ICON_SHOP ||
+        icon == ICON_MAP || icon == ICON_TARGET || (icon >= ICON_POINT_10 && icon <= ICON_POINT_15)) {
+        entry->scaleByDistance = true;
+    }
+    place(entry, pos, anchorMtx, raised);
+    const char* fileName = BdatGetStrDirect(mIconFP, "filename_1", icon);
+    ml::FixStr<32> name;
+    name.format("%s.tpl", fileName);
+    TPLPalette* palette = static_cast<TPLPalette*>(
+        CUICfManager::getArcResourceAccessor()->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name.c_str(), nullptr));
+    if (palette != nullptr) {
+        PaneSetTexPaletteByName(entry->layout, "pic_icon", palette);
+    }
+    entry->icon = icon;
+    entry->visible = true;
+    entry->trackObject = trackObject;
+    entry->pos = pos;
+    entry->anchorMtx = anchorMtx;
+    mEntryCount++;
+}
+
+// Projects the mark's anchor and either places the layout in the world, scaled by its distance, or slides it
+// along the screen. Without a matrix the anchor is lifted above worldIn.
+void CMenuSymbolMark::place(SymbolMarkEntry* entry, const ml::CVec3& worldIn, ml::CMat34* anchorMtx, bool raised) {
+    ml::CVec3 world = anchorMtx != nullptr ? anchorMtx->getTranslation() : worldIn;
+    CScnItemCamera* camera = mScn->findCamera(-1);
+    if (anchorMtx == nullptr) {
+        world.y += raised ? 1.3f : 1.0f;
+    }
+    ml::CVec3 screen;
+    CamMan_ProjectToScreen(&screen, camera, world);
+    if (screen.x <= 0.0f || screen.y <= 0.0f) {
+        entry->layout->GetRootPane()->SetVisible(false);
+    } else {
+        entry->layout->GetRootPane()->SetVisible(true);
+    }
+    if (entry->scaleByDistance) {
+        // One unit right and up of the anchor on screen gives the pixel size there.
+        ml::CVec3 unit(1.0f, 1.0f, 0.0f);
+        nw4r::math::VEC3TransformNormal(unit, camera->mTransform.mLocalMat, unit);
+        camera->projectToScreen(unit, world + unit);
+        float scaleX = 1.0f / ml::math::abs(screen.x - unit.x);
+        float scaleY = 1.0f / ml::math::abs(screen.y - unit.y);
+        if (!CDeviceVI::isWideAspectRatio()) {
+            scaleX *= 1.3333334f;
+        }
+        entry->layout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(world));
+        float toDegrees = 180.0f / ml::pi;
+        entry->layout->GetRootPane()->SetRotate(
+            *static_cast<const nw4r::math::VEC3*>(camera->mTransform.mPrevRot * toDegrees));
+        entry->layout->GetRootPane()->SetScale(nw4r::math::VEC2(scaleX, scaleY));
+    } else {
+        screenToLayoutPos(screen);
+        if (screen.y + 32.0f > 224.0f) {
+            screen.y -= screen.y + 32.0f - 224.0f;
+        } else if (screen.y - 32.0f < -224.0f) {
+            screen.y += -224.0f - (screen.y - 32.0f);
+        }
+        entry->layout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+    }
+}
+
+// Follows the objects of the tracking marks and re-places every mark.
+void CMenuSymbolMark::refresh() {
+    SymbolMarkEntry* entry;
+    for (u8 i = 0; i < mEntryCount; i++) {
+        entry = &mEntries[i];
+        if (entry->trackObject) {
+            cf::CfObject* object = findObjectById(entry->targetId);
+            if (object == nullptr) {
+                entry->visible = false;
+                continue;
+            }
+            if ((entry->icon - ICON_QUEST) <= ICON_NEW_QUEST - ICON_QUEST && !object->isVisible()) {
+                entry->visible = false;
+                continue;
+            }
+            place(entry, *object->getPosVector(), object->getEffectPointMatrix(100), false);
+        } else {
+            place(entry, entry->pos, entry->anchorMtx, false);
+        }
+    }
+}
+
+// Rows of the map's marker table whose conditions hold, every 30 frames.
+void CMenuSymbolMark::collectMarkerRows() {
+    mMarkerTimer += 1.0f;
+    if (mMarkerTimer < 30.0f) {
+        return;
+    }
+    mMarkerTimer = 0.0f;
+    mMarkerRowCount = 0;
+    memset(mMarkerRows, 0, sizeof(mMarkerRows));
+    BdatHeader* fp = mMarkerFP;
+    for (u32 id = 1; id <= mMarkerMaxRow; id++) {
+        if (!isMapMarkShown(fp, id)) {
+            continue;
+        }
+        if (BdatGetU8Direct(fp, "type", id) == 0) {
+            continue;
+        }
+        mMarkerRows[mMarkerRowCount++] = id;
+        if (mMarkerRowCount >= 0x80) {
+            return;
+        }
+    }
+}
+
+// The people of the map, every 30 frames.
+void CMenuSymbolMark::collectNpcs() {
+    mNpcTimer += 1.0f;
+    if (mNpcTimer < 30.0f) {
+        return;
+    }
+    mNpcTimer = 0.0f;
+    mNpcCount = 0;
+    for (u32 i = 0; i < 0x80; i++) {
+        mNpcIds[i] = 0;
+    }
+    if (cf::CfGameManager::getPlayer(0) == nullptr) {
+        return;
+    }
+    reslist<cf::CfObject*>* list = getNpcObjList();
+    for (reslist<cf::CfObject*>::iterator it = list->begin(); it != list->end(); ++it) {
+        cf::CfObject* object = *it;
+        if (object == nullptr) {
+            continue;
+        }
+        mNpcIds[mNpcCount++] = object->mObjectId;
+        if (mNpcCount >= 0x80) {
+            return;
+        }
+    }
+}
+
+// The points and areas in view, every 30 frames.
+void CMenuSymbolMark::collectPoints() {
+    mPointTimer += 1.0f;
+    if (mPointTimer < 30.0f) {
+        return;
+    }
+    mPointTimer = 0.0f;
+    mPointCount = 0;
+    for (u32 i = 0; i < 0x80; i++) {
+        mPointIds[i] = 0;
+    }
+    if (cf::CfGameManager::getPlayer(0) == nullptr) {
+        return;
+    }
+    reslist<cf::CfObject*>* list = getAreaObjList();
+    for (reslist<cf::CfObject*>::iterator it = list->begin(); it != list->end(); ++it) {
+        cf::CfObject* object = *it;
+        if (object == nullptr) {
+            continue;
+        }
+        if (!(object->mKindFlags & cf::CfObject::KIND_POINT) && !(object->mKindFlags & cf::CfObject::KIND_ATTR)) {
+            continue;
+        }
+        if (!isInView(*object->getPosVector())) {
+            continue;
+        }
+        mPointIds[mPointCount++] = object->mObjectId;
+        if (mPointCount >= 0x80) {
+            return;
+        }
+    }
+}
+
+// name-guess: marks the object the story leads to.
+inline void CMenuSymbolMark::addStoryMark(cf::CfObject* object, bool trackObject) {
+    if (!isNewMark(object->mObjectId)) {
+        return;
+    }
+    mEntries[mEntryCount].targetId = object->mObjectId;
+    store(ICON_STORY_TARGET, *object->getPosVector(), object->getEffectPointMatrix(100), trackObject, false);
+    mArrow->setTarget(object->getPosVector());
+}
+
+// name-guess: marks the first character with this number.
+inline void CMenuSymbolMark::addStoryNpcMark(u16 marker) {
+    if (marker == 0) {
+        return;
+    }
+    reslist<cf::CfObject*>* list = getNpcObjList();
+    for (reslist<cf::CfObject*>::iterator it = list->begin(); it != list->end(); ++it) {
+        cf::CfObject* object = *it;
+        if (marker != object->mDataIndex) {
+            continue;
+        }
+        addStoryMark(object, true);
+        return;
+    }
+}
+
+// The place on this map the story leads to (scmarkerlist row = FLAG_SCENARIO).
+void CMenuSymbolMark::addStoryTargetMark() {
+    mArrow->clearTarget();
+
+    int row = getGameFlag(FLAG_SCENARIO);
+    if (row <= 0) {
+        return;
+    }
+    u8 map = gCurFldMapRow;
+    u8 markerMap = BdatGetU8Direct(mScMarkerFP, "map", row);
+    if (markerMap != map) {
+        return;
+    }
+    u8 type = BdatGetU8Direct(mScMarkerFP, "type", row);
+    u16 marker = BdatGetU16Direct(mScMarkerFP, "marker", row);
+    switch (type) {
+    case STORY_MARK_AREA: {
+        reslist<cf::CfObject*>* list = findAttrAreas(1);
+        for (reslist<cf::CfObject*>::iterator it = list->begin(); it != list->end(); ++it) {
+            cf::CfObject* object = *it;
+            addStoryMark(object, false);
+            return;
+        }
+        return;
+    }
+    case STORY_MARK_ENEMY: {
+        if (marker == 0) {
+            return;
+        }
+        cf::CfPopManager* popManager = cf::CfPopManager::getInstanceForMap();
+        for (CfPopPoint* elem = popManager->mPoints.begin(); elem != popManager->mPoints.end(); elem++) {
+            if (elem->mRow != marker) {
+                continue;
+            }
+            if (!isNewMark(elem->mRow)) {
+                return;
+            }
+            mEntries[mEntryCount].targetId = elem->mRow;
+            store(ICON_STORY_TARGET, elem->mPos, nullptr, false, false);
+            mArrow->setTarget(&elem->mPos);
+            return;
+        }
+        return;
+    }
+    case STORY_MARK_POINT: {
+        if (marker == 0) {
+            return;
+        }
+        reslist<cf::CfObject*>* list = getAreaObjList();
+        for (reslist<cf::CfObject*>::iterator it = list->begin(); it != list->end(); ++it) {
+            cf::CfObject* object = *it;
+            if ((!(object->mKindFlags & cf::CfObject::KIND_POINT) && !(object->mKindFlags & cf::CfObject::KIND_ATTR)) || marker != object->mDataIndex) {
+                continue;
+            }
+            addStoryMark(object, false);
+            return;
+        }
+        return;
+    }
+    case STORY_MARK_NPC:
+        addStoryNpcMark(marker);
+        return;
+    case STORY_MARK_PC_NPC:
+        addStoryNpcMark(marker);
+        return;
+    default:
+        return;
+    }
+}
+
+// Quest givers of this map that have an open quest and stand near the player.
+void CMenuSymbolMark::addQuestGiverMarks() {
+    for (u32 i = 0; i < mNpcCount; i++) {
+        cf::CfObject* object = getNpc(i);
+        if (object == nullptr || !object->isVisible()) {
+            continue;
+        }
+        for (u32 row = mQuestFirstRow; row < mQuestEndRow; row++) {
+            u16 npcId = BdatGetU16Direct(mQuestFP, "npc_id", row);
+            if (npcId != object->mDataIndex) {
+                continue;
+            }
+            if (!canTakeQuest(mQuestFP, row)) {
+                continue;
+            }
+            if (isInView(*object->getPosVector()) && isNewMark(object->mObjectId)) {
+                mEntries[mEntryCount].targetId = object->mObjectId;
+                storeNear(ICON_NEW_QUEST, *object->getPosVector(), object->getEffectPointMatrix(100), true);
+            }
+        }
+    }
+}
+
+// The markers of the map's marker table (rows collected by collectMarkerRows).
+void CMenuSymbolMark::addMarkerRowMarks() {
+    mArrow->updateQuestIcon();
+
+    BdatHeader* fp = mMarkerFP;
+    for (u32 i = 0; i < mMarkerRowCount; i++) {
+        BdatHeader* questFP;
+        u32 row = mMarkerRows[i];
+        u8 type = BdatGetU8Direct(fp, "type", row);
+        u16 marker = BdatGetU16Direct(fp, "marker", row);
+        u16 quest = BdatGetU16Direct(fp, "quest_no", row);
+        questFP = gQuestBdatTables[(u8)getQuestMapId(quest)];
+        bool isStory = BdatGetU8Direct(questFP, "qst_genre", quest) == QUEST_GENRE_STORY;
+        bool isRelateNew = false;
+        if (!isStory) {
+            quest = BdatGetU16Direct(fp, "relate_no", row);
+            if (quest != 0) {
+                isStory = BdatGetU8Direct(questFP, "qst_genre", quest) == QUEST_GENRE_STORY;
+                if ((u8)getGameFlag(quest + FLAG_QUEST) == QUEST_STATE_NONE) {
+                    isRelateNew = true;
+                }
+            }
+        }
+        switch (type) {
+        case QUEST_MARK_NPC:
+            for (u32 j = 0; j < mNpcCount; j++) {
+                cf::CfObject* object = getNpc(j);
+                if (object == nullptr || (!isStory && !object->isVisible())) {
+                    continue;
+                }
+                if (object->mDataIndex != marker) {
+                    continue;
+                }
+                if (!isInView(*object->getPosVector())) { continue; }
+                u32 id = object->mObjectId;
+                if (isNewMark(id)) {
+                    mEntries[mEntryCount].targetId = id;
+                    if (isStory) {
+                        store(ICON_STORY_QUEST, *object->getPosVector(), object->getEffectPointMatrix(100), true, false);
+                    } else {
+                        u32 icon = ICON_QUEST;
+                        if (isRelateNew) {
+                            icon = ICON_NEW_QUEST;
+                        }
+                        storeNear(icon, *object->getPosVector(),
+                                  object->getEffectPointMatrix(100), true);
+                    }
+                    break;
+                }
+            }
+            break;
+        case QUEST_MARK_POINT:
+            for (u32 j = 0; j < mPointCount; j++) {
+                cf::CfObject* object = getPoint(j);
+                if (object == nullptr || (!isStory && !object->isVisible())) {
+                    continue;
+                }
+                if (object->mDataIndex != marker) {
+                    continue;
+                }
+                if (!isInView(*object->getPosVector())) { continue; }
+                u32 id = object->mObjectId;
+                if (isNewMark(id)) {
+                    mEntries[mEntryCount].targetId = id;
+                    if (isStory) {
+                        store(ICON_STORY_QUEST, *object->getPosVector(), object->getEffectPointMatrix(100), false, false);
+                    } else {
+                        u32 icon = ICON_QUEST;
+                        if (isRelateNew) {
+                            icon = ICON_NEW_QUEST;
+                        }
+                        store(icon, *object->getPosVector(),
+                                      object->getEffectPointMatrix(100), false, false);
+                    }
+                    break;
+                }
+            }
+            break;
+        case QUEST_MARK_ENEMY: {
+            cf::CfPopManager* popManager = cf::CfPopManager::getInstanceForMap();
+            for (CfPopPoint* elem = popManager->mPoints.begin(); elem != popManager->mPoints.end(); elem++) {
+                if (elem->mRow != marker) {
+                    continue;
+                }
+                if (isInView(elem->mPos) && isNewMark(elem->mRow)) {
+                    mEntries[mEntryCount].targetId = elem->mRow;
+                    if (isStory) {
+                        store(ICON_STORY_QUEST, elem->mPos, nullptr, false, false);
+                    } else {
+                        u32 icon = ICON_QUEST;
+                        if (isRelateNew) {
+                            icon = ICON_NEW_QUEST;
+                        }
+                        storeNear(icon, elem->mPos);
+                    }
+                    break;
+                }
+            }
+            break;
+        }
+        case QUEST_MARK_LANDMARK: {
+            ml::CVec3 pos;
+            cf::CfBdat::readLandmarkPos(pos, marker);
+            if (isNewMark(row) && isInView(pos)) {
+                mEntries[mEntryCount].targetId = row;
+                if (isStory) {
+                    store(ICON_STORY_QUEST, pos, nullptr, false, false);
+                } else {
+                    u32 icon = ICON_QUEST;
+                    if (isRelateNew) {
+                        icon = ICON_NEW_QUEST;
+                    }
+                    storeNear(icon, pos);
+                }
+            }
+            break;
+        }
+        case QUEST_MARK_VALUABLE:
+            if (isNewMark(row)) {
+                BdatHeader* popFP = CBdat::getFP("FLD_valpoplist");
+                BdatGetU16Direct(popFP, "itm1ID", marker);
+                if (getGameFlag(marker + FLAG_VAL_POP) == 0) {
+                    nw4r::math::VEC3 pos;
+                    pos.x = BdatGetS16Direct(popFP, "posX", marker);
+                    pos.y = BdatGetS16Direct(popFP, "posY", marker);
+                    pos.z = BdatGetS16Direct(popFP, "posZ", marker);
+                    if (isInView(pos)) {
+                        mEntries[mEntryCount].targetId = row;
+                        if (isStory) {
+                            store(ICON_STORY_QUEST, pos, nullptr, false, false);
+                        } else {
+                            u32 icon = ICON_QUEST;
+                            if (isRelateNew) {
+                                icon = ICON_NEW_QUEST;
+                            }
+                            storeNear(icon, pos);
+                        }
+                    }
+                }
+            }
+            break;
+        case QUEST_MARK_GIMMICK:
+            if (isNewMark(row) && !isGimmickMarkDone(marker)) {
+                nw4r::math::VEC3 pos = *static_cast<const nw4r::math::VEC3*>(getGimmickGlobal()->findPosByRow(marker));
+                if (isInView(pos)) {
+                    mEntries[mEntryCount].targetId = row;
+                    if (isStory) {
+                        store(ICON_STORY_QUEST, pos, nullptr, false, false);
+                    } else {
+                        u32 icon = ICON_QUEST;
+                        if (isRelateNew) {
+                            icon = ICON_NEW_QUEST;
+                        }
+                        storeNear(icon, pos);
+                    }
+                }
+            }
+            break;
+        }
+    }
+}
+
+// Marks of the visible points, by point kind.
+void CMenuSymbolMark::addPointMarks() {
+    for (u32 i = 0; i < mPointCount; i++) {
+        cf::CfObjectPoint* object = static_cast<cf::CfObjectPoint*>(getPoint(i));
+        if (object == nullptr || !object->isVisible()) {
+            continue;
+        }
+        switch (object->mKind) {
+        case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_SYMBOL_MARK:
+            if (isNewMark(object->mObjectId)) {
+                mEntries[mEntryCount].targetId = object->mObjectId;
+                storeNear(ICON_POINT_SYMBOL_MARK, *object->getPosVector(), object->getEffectPointMatrix(100), false);
+            }
+            break;
+
+        case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_10:
+            if (isNewMark(object->mObjectId)) {
+                mEntries[mEntryCount].targetId = object->mObjectId;
+                storeNear(ICON_POINT_10, *object->getPosVector(), object->getEffectPointMatrix(100), false);
+            }
+            break;
+
+        case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_11:
+            if (isNewMark(object->mObjectId)) {
+                mEntries[mEntryCount].targetId = object->mObjectId;
+                storeNear(ICON_POINT_11, *object->getPosVector(), object->getEffectPointMatrix(100), false);
+            }
+            break;
+
+        case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_15:
+            if (isNewMark(object->mObjectId)) {
+                mEntries[mEntryCount].targetId = object->mObjectId;
+                storeNear(ICON_POINT_15, *object->getPosVector(), object->getEffectPointMatrix(100), false);
+            }
+            break;
+
+        }
+    }
+}
+

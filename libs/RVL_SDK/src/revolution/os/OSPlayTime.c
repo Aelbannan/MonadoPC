@@ -1,0 +1,347 @@
+#include <types.h>
+#include <string.h>
+#include <revolution/OS.h>
+#include <revolution/AI.h>
+#include <revolution/VI.h>
+#include <revolution/ESP.h>
+#include <revolution/NAND.h>
+#include <revolution/OS/OSStateTM.h>
+#include <revolution/OS/OSReset.h>
+#include <revolution/OS/OSInterrupt.h>
+#include <revolution/OS/OSCache.h>
+#include <revolution/OS/OSThread.h>
+#include <revolution/OS/OSAlarm.h>
+#include <revolution/OS/OSError.h>
+
+// The thread that returns to the menu lives at the end of MEM2, below its stack
+#define REBOOT_STACK_SIZE 0x1000
+#define REBOOT_WORK_SIZE (ROUND_UP(sizeof(OSThread), 32) + REBOOT_STACK_SIZE)
+
+// Internal struct for the AI DMA fade double-buffer
+typedef struct FadeAIData {
+    u8 buf[0x480];             // 0x000: double-buffered audio data
+    u32 bufIndex;              // 0x480: active buffer index (0 or 1)
+    s16* ptr;                  // 0x484: current position in audio stream
+    u32 state;                 // 0x488: fade state counter
+    s16 fadeL;                 // 0x48C: left channel fade volume
+    s16 fadeR;                 // 0x48E: right channel fade volume
+    void (*callback)(void);    // 0x490: AI DMA callback
+} FadeAIData;
+
+u64 __OSExpireTime;
+void (*__OSExpireCallback)(void);
+u32 __OSExpireSetExpiredFlag;
+FadeAIData* volatile __OSExpireAIFade;
+OSAlarm __OSExpireAlarm;
+
+BOOL OSPlayTimeIsLimited(void) {
+    return __OSExpireTime != 0;
+}
+
+void __OSPlayTimeFadeLastAIDCallback(void) {
+    FadeAIData* fade;
+    u16* buf;
+    s16* dst;
+    u32 len;
+    s32 rem;
+
+    fade = __OSExpireAIFade;
+    if (fade->callback != NULL) {
+        fade->callback();
+    }
+
+    fade = __OSExpireAIFade;
+    if (fade->state == 0) {
+        __OSExpireAIFade->ptr = (s16*)(AIGetDMAStartAddr() + 0x80000000);
+    }
+
+    fade = __OSExpireAIFade;
+    if (fade->state == 1) {
+        DCInvalidateRange((void*)fade->ptr, 4);
+        fade = __OSExpireAIFade;
+        fade->fadeL = *fade->ptr++;
+        fade = __OSExpireAIFade;
+        fade->fadeR = *fade->ptr;
+    }
+
+    fade = __OSExpireAIFade;
+    if (fade->state >= 1) {
+        buf = (u16*)&fade->buf[fade->bufIndex * 0x240];
+        dst = (s16*)buf;
+        len = AIGetDMALength();
+        rem = (s32)len;
+
+        while (rem != 0) {
+            rem -= 4;
+            dst[0] = __OSExpireAIFade->fadeL;
+            dst[1] = __OSExpireAIFade->fadeR;
+            dst += 2;
+            {
+                f32 mul = 0.995f;
+                __OSExpireAIFade->fadeL *= mul;
+            }
+            {
+                f32 mul = 0.995f;
+                __OSExpireAIFade->fadeR *= mul;
+            }
+        }
+
+        DCFlushRange(buf, len);
+        AIInitDMA(buf, len);
+        __OSExpireAIFade->bufIndex += 1;
+        __OSExpireAIFade->bufIndex &= 1;
+    }
+
+    __OSExpireAIFade->state++;
+}
+
+s32 __OSWriteExpiredFlag(void) {
+    NANDFileInfo info;
+    s32 result = 0;
+    BOOL opened = FALSE;
+    u8 titleId[0x20] __attribute__((aligned(32)));
+
+    result = NANDPrivateCreate("/shared2/expired", 0x3F, 0);
+    if (result == 0 || result == -6) {
+        result = NANDPrivateOpen("/shared2/expired", &info, NAND_ACCESS_WRITE);
+        if (result == 0) {
+            opened = TRUE;
+
+            result = ESP_InitLib();
+            if (result == 0) {
+                memset(&titleId, 0, sizeof(titleId));
+                result = ESP_GetTitleId((ESTitleId*)&titleId);
+                if (result == 0) {
+                    result = NANDWrite(&info, &titleId, sizeof(titleId));
+                    if (result < 0) {
+                        /* keep the negative write error */
+                    } else if (result != (s32)sizeof(titleId)) {
+                        result = -8;
+                    } else {
+                        result = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    if (opened) {
+        NANDClose(&info);
+    }
+
+    return (result == 0) ? 1 : 0;
+}
+
+s32 __OSWriteExpiredFlagIfSet(void) {
+    if (__OSExpireSetExpiredFlag) {
+        return __OSWriteExpiredFlag();
+    }
+    return 0;
+}
+
+static u32 __OSPlayTimeRebootThread(void* arg) {
+    BOOL enabled;
+    u8 fadeBuf[0x494] __attribute__((aligned(32)));
+    u32 i;
+    u32 level;
+
+    __OSExpireAIFade = (FadeAIData*)fadeBuf;
+    memset(fadeBuf, 0, sizeof(FadeAIData));
+
+    // Store the previous AI DMA callback, register the fade callback
+    ((FadeAIData *)__OSExpireAIFade)->callback =
+        AIRegisterDMACallback(__OSPlayTimeFadeLastAIDCallback);
+
+    // Gradual dimming over 20 retrace cycles
+    for (i = 0; i < 20; i++) {
+        /* i / 5 (mulhwu magic 0xCCCCCCCD) + 1, clamped to 7 */
+        level = i / 5 + 1;
+        if (level > 7) {
+            level = 7;
+        }
+        VIWaitForRetrace();
+        __OSSetVIForceDimming(1, level, level);
+    }
+
+    AIRegisterDMACallback(NULL);
+    VISetBlack(TRUE);
+    VIFlush();
+
+    // Write the expired flag atomically
+    {
+        enabled = OSDisableInterrupts();
+        if (__OSExpireSetExpiredFlag) {
+            __OSWriteExpiredFlag();
+        }
+        OSRestoreInterrupts(enabled);
+    }
+
+    OSReturnToMenu();
+
+    (void)arg;
+    return 0;
+}
+
+void __OSPlayTimeAlarmExpired(OSAlarm* alarm, OSContext* ctx) {
+    OSThread* thread;
+    OSThread* rebootThread;
+    BOOL created;
+
+    if (__OSExpireCallback != NULL) {
+        __OSExpireCallback();
+        return;
+    }
+
+    // Suspend all active threads
+    thread = OS_THREAD_QUEUE.head;
+    while (thread != NULL) {
+        OSSuspendThread(thread);
+        thread = thread->nextActive;
+    }
+
+    // Create and start the reboot thread
+    rebootThread = (OSThread*)((u32)OS_USABLE_MEM2_END - REBOOT_WORK_SIZE);
+    created = OSCreateThread((OSThread*)((u32)OS_USABLE_MEM2_END - REBOOT_WORK_SIZE),
+                             (OSThreadFunc)__OSPlayTimeRebootThread, NULL,
+                             (void*)((u32)rebootThread + REBOOT_WORK_SIZE),
+                             REBOOT_STACK_SIZE, 0, 0);
+    if (!created) {
+        __OSHotResetForError();
+    }
+    OSResumeThread(rebootThread);
+
+    (void)alarm;
+    (void)ctx;
+}
+
+s32 __OSGetPlayTime(ESTicketView* ticket, s32* outType, u32* outRemaining) {
+    ESTicketView aligned __attribute__((aligned(32)));
+    u32 hasConsumed = 0;
+    ESLpEntry entries[8] __attribute__((aligned(32)));
+    s32 result;
+    u32 i;
+    u32 lastUnknown = 0;
+    if (((u32)ticket & 31) != 0) {
+        memcpy(&aligned, ticket, sizeof(ESTicketView));
+        ticket = &aligned;
+    }
+
+    result = ESP_GetConsumption(ticket->ticketID, NULL, &hasConsumed);
+    if (result <= 0) {
+        switch (result) {
+        case 0:
+            if (hasConsumed != 0) {
+                result = ESP_GetConsumption(ticket->ticketID, entries, &hasConsumed);
+                // The error is tested, but nothing is done with it
+                switch (result) {
+                case 0:
+                default:
+                    break;
+                }
+            }
+            break;
+        }
+    }
+
+    if (result == 0) {
+        // Search the 8-element limits array
+        for (i = 0; i < 8; i++) {
+            u32 code = ticket->limits[i].code;
+            if (code == 1) {
+                *outType = 1;
+                if (hasConsumed == 0) {
+                    *outRemaining = ticket->limits[i].limit;
+                } else {
+                    if (entries[i].limit >= ticket->limits[i].limit) {
+                        *outRemaining = 0;
+                    } else {
+                        *outRemaining = ticket->limits[i].limit - entries[i].limit;
+                    }
+                }
+                return result;
+            }
+            if (code != 0) {
+                lastUnknown = i + 1;
+            }
+        }
+
+        if (lastUnknown == 0) {
+            *outType = 0;
+            *outRemaining = (u32)-1;
+            return result;
+        }
+
+        // Fallback: use the last non-zero, non-one limit entry
+        lastUnknown--;
+        if (ticket->limits[lastUnknown].code == 4) {
+            *outType = 4;
+            *outRemaining = ticket->limits[lastUnknown].limit;
+            if (hasConsumed != 0) {
+                *outRemaining -= entries[lastUnknown].limit;
+            }
+        } else {
+            *outType = 9;
+        }
+
+    }
+    return result;
+}
+
+void __OSInitPlayTime(void) {
+    ESTicketView ticketView __attribute__((aligned(32)));
+    u32 remaining;
+    s32 resultType;
+    s32 result;
+
+    __OSExpireTime = 0;
+    __OSExpireCallback = NULL;
+    __OSExpireSetExpiredFlag = TRUE;
+
+    switch (ESP_InitLib()) {
+    case 0:
+        result = ESP_DiGetTicketView(NULL, &ticketView);
+        if (result != -0x3F9) {
+            switch (result) {
+            case 0:
+                result = __OSGetPlayTime(&ticketView, &resultType, &remaining);
+                break;
+            default:
+                break;
+            }
+        }
+
+        if (result != 0) {
+            // No kind of error is reported
+            switch (result) {
+            case -0x3F9:
+            default:
+                break;
+            }
+            break;
+        }
+
+        if (resultType == 0 || resultType != 1) {
+            break;
+        }
+
+        if (remaining == 0) {
+            OSPanic("OSPlayTime.c", 0x2E1, "Expired");
+        }
+
+        // Set up an alarm that fires when the play time expires
+        OSCreateAlarm(&__OSExpireAlarm);
+        OSSetAlarm(&__OSExpireAlarm,
+                   ((s64)remaining + 20) * (s64)(OS_BUS_CLOCK_SPEED >> 2),
+                   __OSPlayTimeAlarmExpired);
+
+        // Store the alarm end time for OSPlayTimeIsLimited
+        __OSExpireTime = __OSExpireAlarm.end;
+
+        OSReport("PlayTime: %d seconds left\n", remaining);
+        break;
+    default:
+        break;
+    }
+
+    ESP_CloseLib();
+}

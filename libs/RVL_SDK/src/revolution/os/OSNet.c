@@ -1,0 +1,323 @@
+#include <revolution/NWC24.h>
+#include <revolution/OS.h>
+#include <revolution/IPC.h>
+#include <revolution/SC.h>
+
+
+OSShutdownFunctionInfo ShutdownFuncInfo;
+
+u32 nwc24TimeCommonResult[8] ALIGN(32);
+u32 nwc24TimeCommonBuffer[8] ALIGN(32);
+
+s32 nwc24ShtRetryRest = 0;
+s32 nwc24ShtFd = -1;
+BOOL NWC24iIsRequestPending = FALSE;
+
+BOOL NWC24Shutdown_(BOOL final, u32 event);
+s32 CallbackAsyncIpc(s32 result, void* arg);
+NWC24Err NWC24iRequestShutdown(u32 param_1, s32* resultOut);
+static s32 NWC24iOpenResourceManager_(const char* funcName, const char* path, s32* resultPtr, IPCOpenMode mode);
+static s32 NWC24iIoctlResourceManager_(const char* funcName, s32 fd, s32 type, void* in, s32 inSize, void* out, s32 outSize);
+static s32 NWC24iIoctlResourceManagerAsync_(const char* funcName, s32 fd, s32 type, void* in, s32 inSize, void* out, s32 outSize, void* callbackArg);
+static s32 NWC24iCloseResourceManager_(const char* funcName, s32 fd);
+static s32 NWC24iCloseResourceManagerAsync_(const char* funcName, s32 fd, void* callbackArg);
+static s32 CheckCallingStatus(const char* funcName);
+
+void __OSInitNet(void) {
+
+    s32 error;
+    OSIOSRev rev;
+
+    __OSGetIOSRev(&rev);
+
+    if (rev.idLo <= 4 || rev.idLo == 9) {
+        return;
+    }
+
+    error = NWC24iPrepareShutdown();
+    if (error != 0) {
+        if (error < 0) {
+            OSReport("Failed to register network shutdown function. %d\n", error);
+        }
+        error = NWC24SuspendScheduler();
+        if (error < 0) {
+            OSReport("Failed to suspend the WiiConnect24 scheduler. %d\n", error);
+        }
+    }
+
+    if (!__OSInIPL) {
+        error = NWC24iSynchronizeRtcCounter(FALSE);
+        if (error != 0) {
+            OSReport("Failed to synchronize time with network resource managers. %d\n", error);
+        }
+
+    }
+
+}
+
+#pragma push
+#pragma auto_inline off  // noinline-ok: the NWC24 shutdown chain must stay out of line; -ipa off drops 4 fns from 100% to <10%
+
+__declspec(align(4)) char _nwc24_prepare_shutdown_fn[] = "NWC24iPrepareShutdown";
+
+NWC24Err NWC24iPrepareShutdown() {
+    s32 result;
+
+    result = 0;
+    ShutdownFuncInfo.func = NWC24Shutdown_;
+    ShutdownFuncInfo.prio = 0x6e;
+    OSRegisterShutdownFunction(&ShutdownFuncInfo);
+
+    if (nwc24ShtFd < 0) {
+        result = NWC24iOpenResourceManager_(__FUNCTION__,"/dev/net/kd/request",&nwc24ShtFd,1);
+    }
+    nwc24ShtRetryRest = 5;
+
+    if (result == 0) {
+        result = 1;
+    }
+    return result;
+}
+
+s32 NWC24iSetRtcCounter_(u32 rtc, u32 param_2);
+
+/* The seconds of the RTC, once the counter bias has been read from SYSCONF */
+static inline s32 GetRtcCounter(s32* rtc) { /* name-guess */
+    u32 status;
+    u32 bias;
+
+    while (TRUE) {
+        status = SCCheckStatus();
+        if (status == 2) return -1;
+        if (status == 0) break;
+    }
+
+    bias = SCGetCounterBias();
+    *rtc = OS_TICKS_TO_SEC(OSGetTime()) - bias;
+    return 0;
+}
+
+NWC24Err NWC24iSynchronizeRtcCounter(BOOL val) {
+    s32 rtc;
+    s32 result = GetRtcCounter(&rtc);
+
+    if (result != 0) {
+        return result;
+    }
+    return NWC24iSetRtcCounter_(rtc, val != FALSE);
+}
+
+s32 NWC24SuspendScheduler() {
+    s32 result;
+    s32 fd;
+    static s32 susResult[8] ALIGN(32);
+
+    result = CheckCallingStatus(__FUNCTION__);
+    if (result < 0) {
+        return result;
+    }
+
+    fd = IOS_Open("/dev/net/kd/request", IPC_OPEN_NONE);
+    if (fd < 0) {
+        result = (fd == -6) ? -29 : -42;
+    } else {
+        result = 0;
+    }
+
+    if (result >= 0) {
+        if (IOS_Ioctl(fd, 1, NULL, 0, susResult, sizeof(susResult)) < 0) {
+            result = -42;
+        } else {
+            result = 0;
+        }
+        if (result >= 0) {
+            result = susResult[0];
+        }
+
+        {
+            s32 closeResult;
+            if (IOS_Close(fd) < 0) {
+                closeResult = -42;
+            } else {
+                closeResult = 0;
+            }
+            if (closeResult < 0) {
+                result = closeResult;
+            }
+        }
+    }
+
+    return result;
+}
+
+
+NWC24Err NWC24iRequestShutdown(u32 param_1, s32* resultOut) {
+    static s32 shtBuffer[8] ALIGN(32);
+    static s32 shtResult[8] ALIGN(32);
+
+    // Names of the calling functions; retail keeps the strings here.
+    (void)"NWC24SuspendScheduler";
+    (void)"NWC24ResumeScheduler";
+    (void)"NWC24iRequestShutdown";
+
+    shtBuffer[0] = param_1;
+    
+    if (IOS_IoctlAsync(nwc24ShtFd, 0x28, shtBuffer, 0x20, shtResult, 0x20, CallbackAsyncIpc, resultOut) < 0) {
+        return -42;
+    }
+    
+    NWC24iIsRequestPending = TRUE;
+    return 0;
+}
+#pragma pop
+
+static BOOL NWC24iIsAsyncRequestPending_();
+
+BOOL NWC24Shutdown_(BOOL final, u32 event){
+    static BOOL shuttingdown = FALSE;
+    static s32 result = NWC24_OK;
+
+    int iVar1;
+    
+    if (final != FALSE) {
+        return TRUE;
+    }
+    if (shuttingdown) {
+        iVar1 = NWC24iIsAsyncRequestPending_();
+
+        if (iVar1 != 0) {
+            return FALSE;
+        }
+        if (result >= 0) {
+            return TRUE;
+        }
+        if (nwc24ShtRetryRest > 0) {
+            shuttingdown = FALSE;
+            nwc24ShtRetryRest--;
+        } else {
+            OSReport("NWC24Shutdown_: Give up!\n");
+            return TRUE;
+        }
+    } else {
+        iVar1 = NWC24iRequestShutdown(event, &result);
+        if (iVar1 >= 0) {
+            shuttingdown = TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+//unused
+s32 NWC24iSetRtcCounter_(u32 rtc, u32 param_2) {
+    s32 result;
+    s32 fd;
+
+    // Name of the calling function; retail keeps the string here.
+    (void)"NWC24iSetRtcCounter_";
+
+    result = CheckCallingStatus(__FUNCTION__);
+    if (result < 0) {
+        return result;
+    }
+
+    fd = IOS_Open("/dev/net/kd/time", IPC_OPEN_NONE);
+    if (fd < 0) {
+        result = (fd == -6) ? -29 : -42;
+    } else {
+        result = 0;
+    }
+
+    if (result >= 0) {
+        nwc24TimeCommonBuffer[0] = rtc;
+        nwc24TimeCommonBuffer[1] = param_2;
+
+        if (IOS_Ioctl(fd, 0x17, nwc24TimeCommonBuffer, 0x20, nwc24TimeCommonResult, 0x20) < 0) {
+            result = -42;
+        } else {
+            result = 0;
+        }
+        if (result >= 0) {
+            result = nwc24TimeCommonResult[0];
+        }
+
+        {
+            s32 closeResult;
+            if (IOS_Close(fd) < 0) {
+                closeResult = -42;
+            } else {
+                closeResult = 0;
+            }
+            if (result >= 0) {
+                result = closeResult;
+            }
+        }
+    }
+
+    return result;
+}
+
+static s32 NWC24iOpenResourceManager_(const char* funcName, const char* path, s32* resultPtr, IPCOpenMode mode){
+    if(resultPtr == NULL){
+        return -3;
+    }
+    
+    *resultPtr = IOS_Open(path, mode);
+    
+    if (*resultPtr < 0) {
+        if (*resultPtr == -6) return -29;
+        else return -42;
+    }else {
+        return 0;
+    }
+}
+
+static s32 NWC24iCloseResourceManager_(const char* funcName, s32 fd){
+    if (IOS_Close(fd) < 0) return -42;
+    else return 0;
+}
+
+s32 CallbackAsyncIpc(s32 result, void* arg);
+
+//unused
+static s32 NWC24iCloseResourceManagerAsync_(const char* funcName, s32 fd, void* callbackArg){
+    if (IOS_CloseAsync(fd, CallbackAsyncIpc, callbackArg) < 0) return -42;
+    else {
+        NWC24iIsRequestPending = TRUE;
+        return 0;
+    }
+}
+
+static s32 NWC24iIoctlResourceManager_(const char* funcName, s32 fd, s32 type, void* in, s32 inSize, void* out, s32 outSize){
+    if (IOS_Ioctl(fd, type, in, inSize, out, outSize) < 0) return -42;
+    else return 0;
+}
+
+static s32 NWC24iIoctlResourceManagerAsync_(const char* funcName, s32 fd, s32 type, void* in, s32 inSize, void* out, s32 outSize, void* callbackArg){
+    if (IOS_IoctlAsync(fd, type, in, inSize, out, outSize, CallbackAsyncIpc, callbackArg) < 0) return -42;
+    else {
+        NWC24iIsRequestPending = TRUE;
+        return 0;
+    }
+}
+
+static BOOL NWC24iIsAsyncRequestPending_(){
+    return NWC24iIsRequestPending;
+}
+
+s32 CallbackAsyncIpc(s32 result, void* arg){
+    if (arg != NULL) {
+        *(s32*)arg = result;
+    }
+    NWC24iIsRequestPending = FALSE;
+    return 0;
+}
+
+static s32 CheckCallingStatus(const char* funcName){
+    if (OSGetCurrentThread() == NULL) return -1;
+    else return 0;
+}
+
+NWC24Err NWC24iPrepareShutdown(void);
+s32 NWC24SuspendScheduler(void);
+NWC24Err NWC24iSynchronizeRtcCounter(BOOL val);

@@ -1,0 +1,473 @@
+#include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/cf/CfPadTask.hpp"
+#include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/CGame.hpp"
+#include "kyoshin/CErrMes.hpp"
+#include "monolib/math.hpp"
+#include "monolib/lib.hpp"
+#include "monolib/work.hpp"
+#include "monolib/device.hpp"
+#include <revolution/KPAD.h>
+#include <revolution/PAD.h>
+#include <cstring>
+#include "monolib/math/FloatUtils.hpp"
+#include "kyoshin/CTaskGame.hpp"
+
+// The static members are defined elsewhere, this file has no data of its own.
+
+// name-guess, stripped. Evidence: 0.3f stands in the pool between 0.0f and the 0.5f and 1.0f of the functions below,
+// which do not use it.
+float CfPadTaskPoolHelper() { float a = 0.0f; float b = 0.3f; return a + b; }
+
+namespace cf {
+    CfPadTask::CfPadTask() : CTTask<CfPadTask>(), mFrameCounter(0) {
+        CLibHbm::addCallback(this);
+        sInputDisableTimer = 0.0f;
+        sButtonDisableTimer = 0.0f;
+    }
+
+}
+
+namespace cf{
+    u32 CfPadTask::sMainPadChannel = -1;
+    u8 CfPadTask::sMainPadExtension;
+    u8 CfPadTask::sPointerDisableTimer;
+    bool CfPadTask::sIsRemoteMissing;
+    u8 CfPadTask::sWpadDisconnectTimer;
+    u32 CfPadTask::sWiimoteBattery;
+    CfPadTask* CfPadTask::spInstance;
+    u32 CfPadTask::sDetectedPadType;
+    u32 CfPadTask::sMainPadType;
+    float CfPadTask::sInputDisableTimer;
+    float CfPadTask::sButtonDisableTimer;
+    WPADInfo CfPadTask::sWpadInfo;
+
+    CfPadTask::~CfPadTask(){
+        sDetectedPadType = PAD_TYPE_NONE;
+        sMainPadType = PAD_TYPE_NONE;
+        CLibHbm::removeCallback(this);
+    }
+
+void CfPadTask::Init(){
+    mErrorFrameCount = 0;
+    mNoErrorFrameCount = 0;
+    spInstance = this;
+}
+
+    void CfPadTask::Term(){
+        CLibHbm::setCurrentWpadChannel(WPAD_CHAN_INVALID);
+        spInstance = nullptr;
+    }
+
+void CfPadTask::copyInputFlag(CPad* pPad, u32 srcFlag, u32 dstFlag){
+        if(pPad->mPressedButtonFlags & srcFlag) pPad->mPressedButtonFlags |= dstFlag;
+        else pPad->mPressedButtonFlags &= ~dstFlag;
+
+        if(pPad->mTurboPressButtonFlags & srcFlag) pPad->mTurboPressButtonFlags |= dstFlag;
+        else pPad->mTurboPressButtonFlags &= ~dstFlag;
+
+        if(pPad->mReleasedButtonFlags & srcFlag) pPad->mReleasedButtonFlags |= dstFlag;
+        else pPad->mReleasedButtonFlags &= ~dstFlag;
+
+        if(pPad->mHeldButtonFlags & srcFlag) pPad->mHeldButtonFlags |= dstFlag;
+        else pPad->mHeldButtonFlags &= ~dstFlag;
+
+        if(pPad->mLongHoldButtonFlags & srcFlag) pPad->mLongHoldButtonFlags |= dstFlag;
+        else pPad->mLongHoldButtonFlags &= ~dstFlag;
+
+        if(pPad->mShortPressButtonFlags & srcFlag) pPad->mShortPressButtonFlags |= dstFlag;
+        else pPad->mShortPressButtonFlags &= ~dstFlag;
+    }
+
+//Set the input disable timer (all inputs ignored until timer expires)
+void CfPadTask::setInputDisableTime(float time){
+    if(time < ml::epsilon) sInputDisableTimer = 0;
+    else if(time > sInputDisableTimer) sInputDisableTimer = time;
+}
+
+//Check if input is currently disabled
+bool CfPadTask::isInputDisabled(){
+        return sInputDisableTimer > ml::epsilon;
+    }
+
+//Set the button disable timer (A/B/+- buttons ignored until timer expires)
+void CfPadTask::setButtonDisableTime(float time) {
+    if (time < ml::epsilon) {
+        sButtonDisableTimer = 0.0f;
+    } else if (time > sButtonDisableTimer) {
+        sButtonDisableTimer = time;
+    }
+}
+
+    void CfPadTask::updateCfPadData(CfPadData* padData, const CPad* pad){
+        u32 prevHoldFlags = padData->mHeldButtonFlags;
+        padData->mPrevHeldButtonFlags = prevHoldFlags;
+        padData->mHeldButtonFlags = pad->mHeldButtonFlags;
+        padData->mPad = *pad;
+
+        //Override the default deadzone check for the left stick for whatever reason
+        if(ml::math::abs(padData->mPad.mLStickXRaw) < 0.5f){
+            padData->mHeldButtonFlags &= ~(PAD_INPUT_FLAG_LSTICK_LEFT | PAD_INPUT_FLAG_LSTICK_RIGHT);
+        }
+
+        if(ml::math::abs(padData->mPad.mLStickYRaw) < 0.5f){
+            padData->mHeldButtonFlags &= ~(PAD_INPUT_FLAG_LSTICK_UP | PAD_INPUT_FLAG_LSTICK_DOWN);
+        }
+
+        //Enforce DPad / left-stick mutual exclusivity:
+        //If the user is holding a DPad direction this frame, clear the stick directional flags
+        //that were set by CPadManager (and vice versa), so inputs remain mutually exclusive.
+        bool wasHoldingDpadButton = prevHoldFlags & PAD_INPUT_FLAG_DPAD;
+        bool wasHoldingStickDir = prevHoldFlags & PAD_INPUT_FLAG_LSTICK;
+
+        if(padData->mHeldButtonFlags & PAD_INPUT_FLAG_DPAD){
+            if(wasHoldingStickDir) padData->mHeldButtonFlags &= ~PAD_INPUT_FLAG_DPAD;
+            else padData->mHeldButtonFlags &= ~PAD_INPUT_FLAG_LSTICK;
+        }else{
+            if(wasHoldingDpadButton) padData->mHeldButtonFlags &= ~PAD_INPUT_FLAG_LSTICK;
+            else padData->mHeldButtonFlags &= ~PAD_INPUT_FLAG_DPAD;
+        }
+
+        //Compute pressed/turbo flags from the frame-to-frame change in held state.
+        //This duplicates logic already done in CPadManager::updatePadInputs.
+        u32 changedFlags = prevHoldFlags ^ padData->mHeldButtonFlags;
+        u32 pressedButtonFlags = padData->mHeldButtonFlags & changedFlags;
+        padData->mPressedButtonFlags = pressedButtonFlags;
+        padData->mTurboPressButtonFlags = pressedButtonFlags;
+
+        u32 bit = 1;
+
+        for(int i = 0; i < MAX_PAD_INPUT_FLAGS; i++){
+            if(padData->mHeldButtonFlags & bit){
+                if(padData->mPressedButtonFlags & bit){
+                    padData->mButtonHoldTimersTurbo[i] = 0;
+                }
+
+                padData->mButtonHoldTimersTurbo[i]++;
+
+                if(padData->mButtonHoldTimersTurbo[i] >= TURBO_HOLD_TIMER_THRESHOLD + TURBO_INPUT_FRAMES){
+                    padData->mTurboPressButtonFlags |= bit;
+                    padData->mButtonHoldTimersTurbo[i] -= TURBO_INPUT_FRAMES;
+                }
+            }
+
+            bit <<= 1;
+        }
+
+        //Mask turbo flags against current held state (turbo should only fire for held buttons)
+        padData->mTurboPressButtonFlags &= padData->mHeldButtonFlags;
+    }
+
+    void CfPadTask::Move(){
+        mFrameCounter++;
+        if(mFrameCounter > 0xFFFF) mFrameCounter = 0xFFFF;
+
+        if(gmPauseFlags & PAUSE_FLAG_EXITING) return;
+
+        int result = checkForControllerError(update());
+        if(result != ERROR_NONE && !CLibHbm::isHbmControlInitialized() && !CWorkSystem::isOff() && !CTaskGame::isTitleRunning()
+        && mFrameCounter > SECONDS_TO_FRAMES(2)){
+            if(result == ERROR_WIIMOTE_DISCONNECTED && !CGame::isEventReady()) return;
+
+            mErrorFrameCount++;
+            
+            //If a controller error persists for more than 9 frames, trigger an error
+            if(mErrorFrameCount > MAX_ERROR_FRAMES){
+                if(result == ERROR_WIIMOTE_DISCONNECTED){
+                    CGame::registerControllerErrorEntry(getWiimoteLostText(), this, 0);
+                }else if(result == ERROR_NUNCHUCK_DISCONNECTED){
+                    CGame::registerControllerErrorEntry(getNunchuckLostText(), this, 0);
+                }else if(result == ERROR_CLASSIC_CONTROLLER_DISCONNECTED){
+                    CGame::registerControllerErrorEntry(getClassicLostText(), this, 0);
+                }else if(result == ERROR_NO_EXTENSION){
+                    CGame::registerControllerErrorEntry(getNoExtensionText(), this, 0);
+                }
+
+                mErrorFrameCount = 0;
+            }
+        }else{
+            mErrorFrameCount = 0;
+        }
+    }
+
+    bool CfPadTask::update(){
+        bool hasActivePad = false;
+        u32 hasRemote = false; // a Wii Remote is connected
+        u32 enabledInputFlags = CfGameManager::getEnabledInputFlags();
+        u32 mainPadChannel = CfGameManager::getCurrentPadChannel();
+        CDeviceRemotePad::getInstance();
+        CPad* mainPad = CPadManager::getMainPad();
+
+        if(mainPad->mPadType == PAD_TYPE_GC){
+            sIsRemoteMissing = true;
+            mainPad = nullptr;
+        }
+
+        sMainPadChannel = mainPadChannel;
+
+        if(sInputDisableTimer > 0.0f){
+            enabledInputFlags = 0;
+            sInputDisableTimer -= 1.0f;
+            if(sInputDisableTimer <= 0.0f){
+                sInputDisableTimer = 0.0f;
+            }
+        }
+
+        if(sButtonDisableTimer > 0.0f){
+            enabledInputFlags &= ~(PAD_INPUT_FLAG_CORE_A | PAD_INPUT_FLAG_CORE_B | PAD_INPUT_FLAG_1 | PAD_INPUT_FLAG_2 | PAD_INPUT_FLAG_PLUS
+            | PAD_INPUT_FLAG_MINUS | PAD_INPUT_FLAG_CLASSIC_A | PAD_INPUT_FLAG_CLASSIC_B);
+            sButtonDisableTimer -= 1.0f;
+            if(sButtonDisableTimer <= 0.0f){
+                sButtonDisableTimer = 0.0f;
+            }
+        }
+
+        if(mainPadChannel != WPAD_CHAN_INVALID){
+            mainPad = CDeviceRemotePad::getPadData(mainPadChannel);
+            //BUG: sWpadDisconnectTimer is not properly initialized beforehand
+            if(mainPad != nullptr){
+                sWpadDisconnectTimer++;
+                if(sWpadDisconnectTimer % 32u == 0){
+                    for(u32 i = 1; i < WPAD_MAX_CONTROLLERS; i++){
+                        CPad* pad = CDeviceRemotePad::getPadData(i);
+                        if(pad != nullptr && pad->mConnected){
+                            WPADDisconnect(i);
+                        }
+                    }
+                }
+
+                if(sWpadDisconnectTimer == 0){
+                    WPADGetInfoAsync(mainPad->mChannel, &sWpadInfo, &wpadGetInfoCallback);
+                }
+                
+                CLibHbm::setCurrentWpadChannel(mainPadChannel);
+            }
+        }
+
+        CfGameManager::setCurrentPadPtr(nullptr, WPAD_CHAN_INVALID);
+
+        switch(sMainPadType){
+            case PAD_TYPE_NONE:
+            case PAD_TYPE_CORE:
+                if(mainPad != nullptr && mainPad->mConnected){
+                    if(mainPad->mPadType == PAD_TYPE_FS){
+                        sMainPadType = PAD_TYPE_FS;
+                        CPadManager::setRightStickDeadzoneDefault();
+                    }else if(mainPad->mPadType == PAD_TYPE_CLASSIC){
+                        sMainPadType = PAD_TYPE_CLASSIC;
+                        CPadManager::setRightStickDeadzone(0.3f);
+                    }else if(mainPad->mPadType == PAD_TYPE_CORE){
+                        sMainPadType = PAD_TYPE_CORE;
+                        CPadManager::setRightStickDeadzoneDefault();
+                    }
+                }
+                break;
+        }
+
+        bool isPauseMode = gmPauseFlags & PAUSE_FLAG_PAUSE_MODE;
+        if(isPauseMode && mainPad != nullptr && (sMainPadType >= PAD_TYPE_CORE && sMainPadType <= PAD_TYPE_CLASSIC)){
+                if(mainPad->mConnected && (mainPad->mPadType >= PAD_TYPE_CORE && mainPad->mPadType <= PAD_TYPE_CLASSIC)){
+                    sMainPadType = mainPad->mPadType;
+                    if(sMainPadType == PAD_TYPE_CLASSIC){
+                        CPadManager::setRightStickDeadzone(0.3f);
+                    }else{
+                        CPadManager::setRightStickDeadzoneDefault();
+                    }
+                }
+
+            if(mainPad->mPadType >= PAD_TYPE_FS && mainPad->mPadType <= PAD_TYPE_CLASSIC){
+                sDetectedPadType = mainPad->mPadType;
+            }else{
+                sDetectedPadType = PAD_TYPE_NONE;
+            }
+        }else if(!isPauseMode && (sMainPadType >= PAD_TYPE_FS && sMainPadType <= PAD_TYPE_CLASSIC) && sDetectedPadType == PAD_TYPE_NONE){
+            sDetectedPadType = sMainPadType;
+        }
+
+        bool anyPadActive = false;
+
+        for(u32 i = 0; i < TOTAL_CONTROLLERS; i++){
+            //Exclude Wii controllers in ports 2-4
+            if(i >= MAX_WII_CONTROLLERS && i < WPAD_MAX_CONTROLLERS) continue;
+            //Skip over the channel for the current main controller
+            if(mainPadChannel != WPAD_CHAN_INVALID && isWpadChannel(i) && mainPadChannel != i) continue;
+
+            CPad newPad;
+            CPad* pad = CDeviceRemotePad::getPadData(i);
+            if(pad == nullptr) continue;
+            newPad = *pad;
+
+            u32 padType = newPad.mPadType;
+            u32 result = 0;
+
+            if(padType == sMainPadType || sMainPadType == PAD_TYPE_CORE || 
+               (padType == PAD_TYPE_CORE && !(gmPauseFlags & PAUSE_FLAG_CHECK_EXTENSION))){
+                result = 1;
+            }
+
+            if(!newPad.mConnected){
+                result = 0;
+            }
+
+            if(isWpadChannel(i) && newPad.mConnected && padType != PAD_TYPE_NONE){
+                hasRemote = true;
+                sIsRemoteMissing = false;
+            }
+            
+            if(result != 0){
+                anyPadActive = true;
+                //The A and B buttons of the classic controller count as those of the Wii Remote as well
+                if(padType == PAD_TYPE_CLASSIC){
+                    copyInputFlag(&newPad, PAD_INPUT_FLAG_CLASSIC_A, PAD_INPUT_FLAG_CORE_A);
+                    copyInputFlag(&newPad, PAD_INPUT_FLAG_CLASSIC_B, PAD_INPUT_FLAG_CORE_B);
+                }
+
+                newPad.mPressedButtonFlags &= enabledInputFlags;
+                newPad.mTurboPressButtonFlags &= enabledInputFlags;
+                newPad.mReleasedButtonFlags &= enabledInputFlags;
+                newPad.mHeldButtonFlags &= enabledInputFlags;
+                newPad.mLongHoldButtonFlags &= enabledInputFlags;
+                newPad.mShortPressButtonFlags &= enabledInputFlags;
+
+                if((enabledInputFlags & (PAD_INPUT_FLAG_LSTICK_LEFT | PAD_INPUT_FLAG_LSTICK_RIGHT)) == 0){
+                    newPad.mLStickX = 0;
+                    newPad.mLStickXRaw = 0;
+                    newPad.mLeftTriggerFloat = 0;
+                    newPad.mRightTriggerFloat = 0;
+                }
+
+                if((enabledInputFlags & (PAD_INPUT_FLAG_LSTICK_UP | PAD_INPUT_FLAG_LSTICK_DOWN)) == 0){
+                    newPad.mLStickY = 0;
+                    newPad.mLStickYRaw = 0;
+                }
+
+                if(newPad.mPadType == PAD_TYPE_CLASSIC){
+                    if(!(newPad.mHeldButtonFlags & (PAD_INPUT_FLAG_RSTICK_LEFT | PAD_INPUT_FLAG_RSTICK_RIGHT))){
+                        newPad.mRStickXRaw = 0;
+                    }else{
+                        f32 stickX;
+                        stickX = newPad.mRStickXRaw;
+                        if(stickX >= 0.0f){
+                            newPad.mRStickXRaw = (stickX - 0.3f)/0.7f;
+                        }else{
+                            newPad.mRStickXRaw = -(ml::math::abs(newPad.mRStickXRaw) - 0.3f)/0.7f;
+                        }
+                    }
+
+                    if(!(newPad.mHeldButtonFlags & (PAD_INPUT_FLAG_RSTICK_UP | PAD_INPUT_FLAG_RSTICK_DOWN))){
+                        newPad.mRStickYRaw = 0;
+                    }else{
+                        f32 stickY;
+                        stickY = newPad.mRStickYRaw;
+                        if(stickY >= 0.0f){
+                            newPad.mRStickYRaw = (stickY - 0.3f)/0.7f;
+                        }else{
+                            newPad.mRStickYRaw = -(ml::math::abs(newPad.mRStickYRaw) - 0.3f)/0.7f;
+                        }
+                    }
+                }
+
+                if(mainPad != nullptr && mainPad == pad && isWpadChannel(i)){
+                    CfGameManager::setCurrentPadPtr(CfGameManager::getPad(i), i);
+                    hasActivePad = 1;
+                    if(newPad.mPadType == PAD_TYPE_CLASSIC) sMainPadExtension = PAD_EXT_CLASSIC_CONTROLLER;
+                    if(newPad.mPadType == PAD_TYPE_FS) sMainPadExtension = PAD_EXT_NUNCHUCK;
+                    if(newPad.mPadType == PAD_TYPE_CORE) sMainPadExtension = PAD_EXT_NONE;
+                }
+            }else{
+                if(CDeviceRemotePad::getPadData(i) != CDeviceRemotePad::getMainGCPad()){
+                    std::memset(&newPad, 0, sizeof(CPad));
+                }
+            }
+
+            cf::CfGameManager::setPad(i, &newPad, hasRemote);
+        }
+
+        if(anyPadActive){
+            updateCfPadData(CfGameManager::getCfPadData(),CfGameManager::getCurrentPad());
+        }else{
+            std::memset(CfGameManager::getCfPadData(), 0, sizeof(CfPadData));
+        }
+
+        //Once a remote has been connected for a second, its pointer is turned off.
+        //BUG: sPointerDisableTimer is not properly initialized beforehand
+        if(!hasRemote){
+            if(sPointerDisableTimer != 0){
+                sIsRemoteMissing = true;
+            }
+            
+            sPointerDisableTimer = 0;
+        }else{
+            if(sPointerDisableTimer < SECONDS_TO_FRAMES(1)){
+                sPointerDisableTimer++;
+                if(sPointerDisableTimer == SECONDS_TO_FRAMES(1)){
+                    KPADDisableDPD(mainPadChannel);
+                }
+            }
+        }
+
+        return hasActivePad;
+    }
+
+    CfPadTask* CfPadTask::create(CProcess* pParent, CScn* pScene){
+        CfPadTask* padTask = new (CWorkThreadSystem::getWorkMem()) CfPadTask();
+        padTask->Regist(pParent, false);
+        return padTask;
+    }
+    
+    bool CfPadTask::gameExceptionCB(u32 unusedArg){
+        if(checkForControllerError(update()) == ERROR_NONE){
+            mNoErrorFrameCount++;
+            //If there has been no controller error for more than 9 frames, allow the exception message to be disabled
+            if(mNoErrorFrameCount >= MAX_ERROR_FRAMES){
+                mNoErrorFrameCount = 0;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+int CfPadTask::checkForControllerError(bool noError) {
+    if (!noError) {
+        if ((sPointerDisableTimer >= SECONDS_TO_FRAMES(1) && sMainPadExtension != PAD_EXT_INVALID) || sIsRemoteMissing) {
+            if (sIsRemoteMissing) return ERROR_WIIMOTE_DISCONNECTED;
+
+            if (gmPauseFlags & PAUSE_FLAG_CHECK_EXTENSION) {
+                if (sMainPadExtension == PAD_EXT_NUNCHUCK) return ERROR_NUNCHUCK_DISCONNECTED;
+                else if (sMainPadExtension == PAD_EXT_CLASSIC_CONTROLLER) return ERROR_CLASSIC_CONTROLLER_DISCONNECTED;
+                else if (sMainPadExtension == PAD_EXT_NONE) return ERROR_NO_EXTENSION;
+            }
+        }
+    } else if (sPointerDisableTimer >= SECONDS_TO_FRAMES(1) && (gmPauseFlags & PAUSE_FLAG_CHECK_EXTENSION)) {
+        if (sMainPadExtension == PAD_EXT_NONE) return ERROR_NO_EXTENSION;
+    }
+
+    return ERROR_NONE;
+}
+
+    void CfPadTask::onInitHbm(){
+        u32 channel = cf::CfGameManager::getCurrentPadChannel();
+        if(channel != WPAD_CHAN_INVALID){
+            KPADEnableDPD(channel);
+        }
+    }
+
+    void CfPadTask::onDeleteHbm(){
+        u32 channel = cf::CfGameManager::getCurrentPadChannel();
+        if(channel != WPAD_CHAN_INVALID){
+            KPADDisableDPD(channel);
+        }
+    }
+
+u32 CfPadTask::getWiimoteBattery() {
+    return sWiimoteBattery;
+}
+
+void CfPadTask::wpadGetInfoCallback(s32 chan, s32 result){
+    if(spInstance != nullptr && result == WPAD_ERR_OK){
+        sWiimoteBattery = sWpadInfo.battery;
+    }
+}
+
+}

@@ -1,0 +1,165 @@
+#include "monolib/math.hpp"
+
+namespace ml{
+    // Not in the retail image; its 0.0f stands in front of the constants of getRotAxis.
+    float zeroElement() { return 0.0f; }
+
+    CMat34 CMat34::zero = CMat34(
+    0,0,0,0,
+    0,0,0,0,
+    0,0,0,0
+    );
+
+    CMat34 CMat34::identity = CMat34(
+    1,0,0,0,
+    0,1,0,0,
+    0,0,1,0
+    );
+
+    void CMat34::getRotAxis(CVec3& vec, float* outAngle) const {
+        float angle = math::acos(((m[0][0] + m[1][1] + m[2][2]) - 1.0f) * 0.5f);
+        *outAngle = angle;
+
+        if(angle > 0.0f){
+            if(angle < pi){
+                //0 < angle < pi
+                vec.set(m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1]);
+                vec.normalize();
+            }else{
+                //angle >= pi
+                if(m[0][0] >= m[1][1]){
+                    if (m[0][0] >= m[2][2]) {
+                        float root = math::sqrt(m[0][0] - m[1][1] - m[2][2] + 1.0f);
+                        vec.x = root * 0.5f;
+                        vec.y = (0.5f / vec.x) * m[0][1];
+                        vec.z = (0.5f / vec.x) * m[0][2];
+                    }else{
+                        float root = math::sqrt(m[2][2] - m[0][0] - m[1][1] + 1.0f);
+                        vec.z = root * 0.5f;
+                        vec.x = (0.5f / vec.z) * m[0][2];
+                        vec.y = (0.5f / vec.z) * m[1][2];
+                    }
+                }else{
+                    if(m[1][1] >= m[2][2]){
+                        float root = math::sqrt(m[1][1] - m[0][0] - m[2][2] + 1.0f);
+                        vec.y = root * 0.5f;
+                        vec.x = (0.5f / vec.y) * m[0][1];
+                        vec.z = (0.5f / vec.y) * m[1][2];
+                    }else{
+                        float root = math::sqrt(m[2][2] - m[0][0] - m[1][1] + 1.0f);
+                        vec.z = root * 0.5f;
+                        vec.x = (0.5f / vec.z) * m[0][2];
+                        vec.y = (0.5f / vec.z) * m[1][2];
+                    }
+                }
+            }
+        }else{
+            //angle <= 0
+            vec.set(1,0,0);
+        }
+    }
+
+     
+    bool CMat34::getRotXYZ(CVec3& vec) const {
+        float angleY;
+    
+        //Calculate the y angle
+        if (m[2][0] > 1.0f || m[2][0] < -1.0f){
+            float lenSq = math::lenSq(m[2]);
+            angleY = math::asin(-m[2][0] / math::sqrt(lenSq));
+        }else{
+            angleY = math::asin(-m[2][0]);
+        }
+
+        vec.y = angleY;
+        
+        //Calculate the x/z angles
+        if(angleY < halfpi){
+            if(angleY > -halfpi){
+                //-pi/2 < y < pi/2
+                vec.x = math::atan2Rad(m[2][1], m[2][2]);
+                vec.z = math::atan2Rad(m[1][0], m[0][0]);
+                return true;
+            }else{ 
+                //y = -pi/2
+                vec.x = -math::atan2Rad(m[0][1], m[1][1]);
+                vec.z = 0.0f;
+                return false;
+            }
+        }else{
+            //y = pi/2
+            vec.x = math::atan2Rad(m[0][1], m[1][1]);
+            vec.z = 0.0f;
+            return false;
+        }
+    }
+
+    bool CMat34::getRotZXY(CVec3& vec) const {
+        float angleX;
+    
+        //Calculate the x angle
+        if (m[1][2] > 1.0f || m[1][2] < -1.0f){
+            float lenSq = math::lenSq(m[1]);
+            angleX = math::asin(-m[1][2] / math::sqrt(lenSq));
+        }else{
+            angleX = math::asin(-m[1][2]);
+        }
+
+        vec.x = angleX;
+        
+        //Calculate the y/z angles
+        if(angleX < halfpi){
+            if(angleX > -halfpi){
+                //-pi/2 < x < pi/2
+                vec.z = math::atan2Rad(m[1][0], m[1][1]);
+                vec.y = math::atan2Rad(m[0][2], m[2][2]);
+                return true;
+            }else{ 
+                //x = -pi/2
+                vec.z = -math::atan2Rad(m[2][0], m[0][0]);
+                vec.y = 0.0f;
+                return false;
+            }
+        }else{
+            //x = pi/2
+            vec.z = math::atan2Rad(m[2][0], m[0][0]);
+            vec.y = 0.0f;
+            return false;
+        }
+    }
+
+    bool CMat34::getRotZYX(CVec3& vec) const {
+        float angleY;
+    
+        //Calculate the y angle
+        if (m[0][2] > 1.0f || m[0][2] < -1.0f){
+            float lenSq = math::lenSq(m[0]);
+            angleY = math::asin(m[0][2] / math::sqrt(lenSq));
+        }else{
+            angleY = math::asin(m[0][2]);
+        }
+
+        vec.y = angleY;
+        
+        //Calculate the x/z angles
+        if(angleY < halfpi){
+            if(angleY > -halfpi){
+                //-pi/2 < y < pi/2
+                vec.z = math::atan2Rad(-m[0][1], m[0][0]);
+                vec.x = math::atan2Rad(-m[1][2], m[2][2]);
+                return true;
+            }else{ 
+                //y = -pi/2
+                vec.z = -math::atan2Rad(-m[1][0], m[2][0]);
+                vec.x = 0;
+                return false;
+            }
+        }else{
+            //y = pi/2
+            vec.z = math::atan2Rad(m[1][0], -m[2][0]);
+            vec.x = 0;
+            return false;
+        }
+    }
+
+} //namespace ml

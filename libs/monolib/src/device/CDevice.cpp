@@ -1,0 +1,199 @@
+#include "monolib/device.hpp"
+#include "monolib/device/CDeviceFont.hpp"
+#include "monolib/util.hpp"
+
+#include "monolib/lib.hpp"
+#include "monolib/work.hpp"
+
+using namespace ml;
+
+
+
+
+namespace {
+    class CDeviceException;
+}
+// Declared here, outside the anonymous namespace: the symbol of retail has the plain name.
+extern CDeviceException* spCDeviceExceptionInstance;
+namespace {
+    class CDeviceException;
+    //size: 0x1c8
+    class CDeviceException : public CWorkThread {
+    public:
+        CDeviceException(const char* pName, CWorkThread* pParent) : CWorkThread(pName, pParent, MAX_CHILD) {
+            spCDeviceExceptionInstance = this;
+        }
+        virtual bool wkStandbyLogout() {
+            if (mChildren.empty() == false) return false;
+            return CWorkThread::wkStandbyLogout();
+        }
+        ~CDeviceException(){ spCDeviceExceptionInstance = nullptr; }
+        static CDeviceException* getInstance(){ return spCDeviceExceptionInstance; }
+
+        DECL_WORKTHREAD_CREATE(CDeviceException);
+
+        //0x0: vtable
+        //0x0-1c4: CWorkThread
+        u32 pad_1C4;
+
+    private:
+        static const int MAX_CHILD = 64;
+    };
+}
+CDevice* CDevice::spInstance;
+CDeviceException* spCDeviceExceptionInstance = nullptr;
+
+// Names of the two device heap regions (MEM1 / MEM2). The strings are
+// explicit arrays (retail keeps them out of the string pool, 8-aligned at the
+// head of .rodata); the name pointers and the region handles open .sdata.
+const char sDeviceSystem1Str[] = "DeviceSystem1";
+const char sDeviceSystem2Str[] = "DeviceSystem2";
+const char* sDeviceRegion1Name = sDeviceSystem1Str;
+const char* sDeviceRegion2Name = sDeviceSystem2Str;
+//Handles for the DeviceSystem1/DeviceSystem2 regions, which live in MEM1/MEM2 respectively.
+mtl::ALLOC_HANDLE sDeviceRegion1Handle = mtl::INVALID_HANDLE;
+mtl::ALLOC_HANDLE sDeviceRegion2Handle = mtl::INVALID_HANDLE;
+
+FixStr<64> spNotRunningDeviceName;
+FixStr<64> spColdStartNotRunningDeviceName;
+
+CDevice::~CDevice(){
+    spInstance = nullptr;
+}
+
+CDevice* CDevice::getInstance(){
+    return spInstance;
+}
+
+mtl::ALLOC_HANDLE CDevice::getDevSys1Handle(){
+    return sDeviceRegion1Handle;
+}
+
+mtl::ALLOC_HANDLE CDevice::getDevSys2Handle(){
+    return sDeviceRegion2Handle;
+}
+
+bool CDevice::isAllReady(){
+    if(!spInstance->isRunning()) return false;
+
+    bool result = true;
+    for(reslist<CWorkThread*>::iterator it = spInstance->mChildren.begin(); it != spInstance->mChildren.end(); it++){
+        CWorkThread* thread = *it;
+        bool running = thread->isRunning();
+        //If a device that isn't running is found, save its name
+        if(!running){
+            spNotRunningDeviceName = thread->mName.c_str();
+        }
+        result = result & running;
+    }
+
+    return result;
+}
+
+bool CDevice::isColdStartReady(){
+    if(!spInstance->isRunning()) return false;
+
+    bool result = true;
+    for(reslist<CWorkThread*>::const_iterator it = spInstance->mChildren.begin(); it != spInstance->mChildren.end(); ++it){
+        //BUG: no check that cast is valid - skip devices that were never created.
+        if(!static_cast<CDeviceBase*>(*it)->isCreated()) continue;
+        bool running = (*it)->isRunning();
+        //If a cold-start device isn't running yet, save its name.
+        if(!running){
+            const FixStr<64>& name = (*it)->mName;
+            spColdStartNotRunningDeviceName = name;
+        }
+        result = result & running;
+    }
+
+    return result;
+}
+
+// Whether all devices have been created; they need not run yet.
+bool CDevice::areAllCreated(){
+    if(!spInstance->isRunning()) return false;
+
+    bool result = true;
+    for(reslist<CWorkThread*>::const_iterator it = spInstance->mChildren.begin(); it != spInstance->mChildren.end(); ++it){
+        CDeviceBase* deviceBase = static_cast<CDeviceBase*>(*it);
+        if(!(deviceBase->mFlags & CDeviceBase::FLAG_CREATED)) result = false;
+    }
+
+    return result;
+}
+
+void CDevice::initDevices(){
+    // VI/GX/Clock/SC use custom create() bodies that set FLAG_CREATED after
+    // entryWork; Font/RemotePad/File/Cri use the plain WORKTHREAD macro.
+    if(CDeviceVI::getInstance() == nullptr){
+        CDeviceVI::create("CDeviceVI", spInstance);
+    }
+    if(CDeviceGX::getInstance() == nullptr){
+        CDeviceGX::create("CDeviceGX", spInstance);
+    }
+    if(CDeviceFont::getInstance() == nullptr){
+        CDeviceFont::create("CDeviceFont", spInstance);
+    }
+    if(CDeviceRemotePad::getInstance() == nullptr){
+        CDeviceRemotePad::create("CDeviceRemotePAD", spInstance);
+    }
+    if(CDeviceClock::getInstance() == nullptr){
+        CDeviceClock::create("CDeviceClock", spInstance);
+    }
+    if(CDeviceSC::getInstance() == nullptr){
+        CDeviceSC::create("CDeviceSC", spInstance);
+    }
+    if(CDeviceFile::getInstance() == nullptr){
+        CDeviceFile::create("CDeviceFile", spInstance);
+    }
+    if(CLibCri::getInstance() == nullptr){
+        CLibCri::create("CLibCri", spInstance);
+    }
+
+    CDeviceGX::setUseDrawSync(true);
+}
+
+CWorkThread* CDevice::getException(){
+    return CDeviceException::getInstance();
+}
+
+bool CDevice::wkStandbyLogin(){
+    CDeviceException::create("CDeviceException", this);
+    CDevice::initDevices();
+    this->wkSetEvent(EVT_NO_HALT);
+    return CWorkThread::wkStandbyLogin();
+}
+
+bool CDevice::wkStandbyLogout(){
+    if(mChildren.empty() && CWorkSystem::getInstance() == nullptr
+    && CLib::getInstance() == nullptr){
+        return CWorkThread::wkStandbyLogout();
+    }
+
+    return false;
+}
+
+CDevice* CDevice::create(){
+    return CDevice::create("CDevice", CWorkControl::getInstance());
+}
+
+void CDevice::createRegions(){
+    //TODO: what is the extra 0x80?
+    int deviceRegion1Size = CDeviceGX::getHeapSize() + CDeviceFontLayer::getFontHeapSize() + 0x80;
+    deviceRegion1Size += CDeviceVI::usingStaticHandle() ? 0 : CDeviceVI::getXfbBuffersSize();
+    //More on a Japanese console, probably because its menu font is larger
+    int deviceRegion2Size = 0x40000;
+    if (isLanguageJapanese()) {
+        deviceRegion2Size = 0x110000;
+    }
+    int mem1 = mtl::MemManager::getHandleMEM1();
+    sDeviceRegion1Handle = mtl::MemManager::create(mem1, deviceRegion1Size, sDeviceRegion1Name);
+    sDeviceRegion2Handle = mtl::MemManager::create(mtl::MemManager::getHandleMEM2(), deviceRegion2Size, sDeviceRegion2Name);
+}
+
+void CDevice::deleteRegions(){
+    mtl::MemManager::erase(sDeviceRegion1Handle);
+    mtl::MemManager::erase(sDeviceRegion2Handle);
+    sDeviceRegion1Handle = mtl::INVALID_HANDLE;
+    sDeviceRegion2Handle = mtl::INVALID_HANDLE;
+}

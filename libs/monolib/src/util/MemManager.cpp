@@ -1,0 +1,1025 @@
+#include "monolib/util.hpp"
+#include <revolution/OS.h>
+#include <cstddef>
+#include <cstring>
+#include <cmath>
+
+const char* mtl::MemManager::scRegionNameMEM1 = "Mem1";
+const char* mtl::MemManager::scRegionNameMEM2 = "Mem2";
+mtl::ALLOC_HANDLE mtl::MemManager::sHandleMEM1 = INVALID_HANDLE;
+mtl::ALLOC_HANDLE mtl::MemManager::sHandleMEM2 = INVALID_HANDLE;
+bool mtl::MemManager::lbl_80665E38 = true;
+
+bool mtl::MemManager::sMemInitFlag = true;
+u32 mtl::MemManager::MemRegion::sMaxSizeMEM1 = OS_MEM_MB_TO_B(6);
+
+mtl::RawArray<mtl::MemManager::MemRegion, mtl::MAX_ALLOC_REGION> mtl::MemManager::sRegionArray;
+
+u32 mtl::MemManager::sRegionUniqueId;
+
+bool mtl::MemManager::lbl_80667E54;
+
+u32 mtl::MemManager::MemRegion::sMaxSizeMEM2;
+
+bool mtl::MemManager::sIsOptimalAlloc;
+
+namespace mtl {
+
+//End address of the root MEM2 region
+static u8* const MEM2_REGION_END = reinterpret_cast<u8*>(0x935E0000);
+
+//Value of 'origin' in a block that was freed, and in the first block of a region
+static MemBlock* const FREE_BLOCK_ORIGIN = reinterpret_cast<MemBlock*>(0xA7FB94C7);
+
+DECOMP_INLINE MemManager::MemRegion::MemRegion() :
+    mHead(nullptr),
+    mTail(nullptr),
+    mOldest(nullptr),
+    mYoungest(nullptr),
+    mStartAddress(nullptr),
+    mEndAddress(nullptr),
+    mNumAlloc(0),
+    mSize(0),
+    mFreeBytes(0),
+    mHandle(INVALID_HANDLE),
+    unk6C(0) {}
+
+MemManager::MemRegion::~MemRegion() {
+    //The assignments are needed: a plain comparison gives other code
+    ALLOC_HANDLE handle;
+    ALLOC_HANDLE hMEM1;
+    //Must deallocate if this region is not the MEM1/MEM2 region
+    if ((handle = mHandle) != (hMEM1 = sHandleMEM1)
+        && handle != MemManager::getHandleMEM2()) {
+        MemManager::deallocateImpl(mStartAddress);
+    }
+
+    //Invalidate handles if this region is the MEM1/MEM2 region
+    if (mHandle == MemManager::getHandleMEM1()) {
+        MemManager::setHandleMEM1(INVALID_HANDLE);
+    } else if (mHandle == MemManager::getHandleMEM2()) {
+        MemManager::setHandleMEM2(INVALID_HANDLE);
+    }
+
+    mOldest = nullptr;
+    mYoungest = nullptr;
+
+    mHead = nullptr;
+    mTail = nullptr;
+
+    mStartAddress = nullptr;
+    mEndAddress = nullptr;
+    
+    mSize = 0;
+    mNumAlloc = 0;
+    mFreeBytes = 0;
+}
+
+/*
+Configures the maximum size of the root memory regions.
+*/
+void MemManager::MemRegion::setRegionMaxSize(u32 maxMEM1, u32 maxMEM2) {
+    sMaxSizeMEM1 = maxMEM1;
+    sMaxSizeMEM2 = maxMEM2;
+}
+
+/*
+Gets the maximum root MEM1 memory region size, in bytes.
+*/
+u32 MemManager::MemRegion::getMEM1MaxSize() {
+    return sMaxSizeMEM1;
+}
+
+/*
+Gets the maximum root MEM2 memory region size, in bytes.
+*/
+u32 MemManager::MemRegion::getMEM2MaxSize() {
+    return sMaxSizeMEM2;
+}
+
+/*
+Attempts to allocate memory from the specified block,
+of the specified size and alignment.
+
+Optionally a buffer can be passed in to specify where the allocation
+should reside. It is an address, not a pointer (0 for none).
+*/
+void* MemManager::MemRegion::allocateImpl(MemBlock* block, u32 buffer, u32 size, int align) {
+    /* Validate the buffer before doing anything.
+    If the user didn't specify a buffer, we try to use the block. */
+    if (buffer != 0) {
+        //The buffer does not lie in this block
+        if (block->getStartAddr() > buffer ||
+            block->getEndAddr() < buffer + size) {
+            return nullptr;
+        }
+    } else {
+        //Try to get a good address in block memory
+        u32 start = block->getStartAddr();
+        u32 misalign = start % align;
+        u32 end = block->getEndAddr();
+
+        //Align address to specified amount
+        if (misalign != 0) {
+            start = reinterpret_cast<u32>(block) + align +
+                sizeof(MemBlock) - misalign;
+        }
+
+        //Block is too small
+        if (end < size + start) {
+            return nullptr;
+        }
+    }
+
+    MemBlock* inputBlock = block;
+
+    /* If the user specifies a buffer, we will need to create a header.
+    However, it's possible that the block contains the buffer,
+    in which case we can skip creating the header structure. */
+    if (buffer != 0) {
+        MemBlock* targetBlock;
+
+        //The block owns the user buffer
+        if (block->getStartAddr() + MemBlock::MIN_SIZE > buffer) {
+            targetBlock = block;
+        } 
+        /* The block does not own the user buffer.
+        So, we need to split off a chunk of it to use as our own block. */
+        else {
+            targetBlock = reinterpret_cast<MemBlock*>(buffer) - 1;
+            std::memcpy(targetBlock, block, sizeof(MemBlock));
+
+            //Input (host) block owns everything up to the buffer address
+            u32 newSize = block->size;
+            u32 hostSize = reinterpret_cast<u8*>(targetBlock) -
+                reinterpret_cast<u8*>(block);
+
+            block->size = hostSize;
+            newSize -= hostSize;
+
+            targetBlock->prev = nullptr;
+            targetBlock->next = nullptr;
+            targetBlock->size = newSize;
+        }
+
+        //Now we will use this orphan block for the allocation
+        block = targetBlock;
+    }
+
+    //If the block address is misaligned, we must offset the data start
+    u32 misalign = block->getStartAddr() % align;
+    u32 offset = misalign != 0 ? align - misalign : 0;
+
+    u32 blockSize = offset + size;
+    blockSize += sizeof(MemBlock);
+
+    /* If the size is specified to be zero, we will allocate
+    everything in the block, assuming this is a block (not buffer) alloc. */
+    if (buffer != 0 && size == 0) {
+        blockSize = block->size;
+    }
+    /* The block is too small to partition anything away.
+    Just remove it from the list and use the entire block. */
+    else if (block->size < blockSize + MemBlock::MIN_SIZE) {
+        if (block->prev != nullptr) {
+            block->prev->next = block->next;
+        }
+        if (block->next != nullptr) {
+            block->next->prev = block->prev;
+        }
+
+        if (mHead == block) {
+            mHead = block->next;
+        }
+        if (mTail == block) {
+            mTail = block->prev;
+        }
+
+        blockSize = block->size;
+    } 
+    /* Split off the rest of the block that we will not use,
+    which first involves creating a new block header. */
+    else {
+        MemBlock* afterBlock = block->getBlockAt(blockSize);
+
+        std::memcpy(afterBlock, block, sizeof(MemBlock));
+        afterBlock->size -= blockSize;
+        afterBlock->origin = afterBlock;
+
+        if (afterBlock->prev != nullptr) {
+            afterBlock->prev->next = afterBlock;
+        }
+        if (afterBlock->next != nullptr) {
+            afterBlock->next->prev = afterBlock;
+        }
+
+        if (block == mHead) {
+            mHead = afterBlock;
+        }
+        if (block == mTail) {
+            mTail = afterBlock;
+        }
+
+        /* If we created an orphan block to hold the user buffer,
+        insert it into the block list right after the original input block. */
+        if (buffer != 0 && inputBlock != block) {
+            if (inputBlock->next != nullptr) {
+                afterBlock->next = inputBlock->next;
+                inputBlock->next->prev = afterBlock;
+            }
+
+            inputBlock->next = afterBlock;
+            afterBlock->prev = inputBlock;
+
+            //If the original block was the tail, we need to correct it now
+            for (MemBlock* it = mHead; it != nullptr; it = it->next) {
+                if (it->next == nullptr) {
+                    mTail = it;
+                }
+            }
+        }
+    }
+
+    /* Record where the block starts: the header may move forward now, and
+    the block has to go back there when it is freed. */
+    block->size = blockSize;
+    block->origin = block;
+
+    //Move the header if we created an aligned one
+    if (offset != 0) {
+        MemBlock* alignedBlock = block->getBlockAt(offset);
+
+        std::memmove(alignedBlock, block, sizeof(MemBlock));
+        block = alignedBlock;
+    } 
+
+    //Maintain allocation history
+    if (mYoungest != nullptr) {
+        mYoungest->next = block;
+        
+        block->prev = mYoungest;
+        block->next = nullptr;
+
+        mYoungest = block;
+    } else {
+        mOldest = block;
+        mYoungest = block;
+
+        block->prev = nullptr;
+        block->next = nullptr;
+    }
+    
+    return block->getData();
+}
+
+/*
+Puts a block that was in use back into the sorted list of free blocks.
+A header that was moved forward for the alignment (see 'origin') goes back first.
+*/
+MemBlock* MemManager::MemRegion::reallocate(MemBlock* block) {
+    MemBlock* workBlock = block;
+    MemBlock* origin = workBlock->origin;
+
+    //Move the header back to the start of the block
+    if (origin != workBlock) {
+        std::memmove(origin, workBlock, sizeof(MemBlock));
+        workBlock = origin;
+    }
+
+    workBlock->origin = FREE_BLOCK_ORIGIN;
+
+    //Re-insert block into sorted list
+    for (MemBlock* it = mHead; it != nullptr; it = it->next) {
+        //List is sorted ascending by block address
+        if (workBlock >= it) {
+            continue;
+        }
+
+        if (it->prev != nullptr) {
+            it->prev->next = workBlock;
+        }
+
+        workBlock->prev = it->prev;
+        it->prev = workBlock;
+        workBlock->next = it;
+
+        //Only need to fix head because we are inserting before 'it'
+        if (it == mHead) {
+            mHead = workBlock;
+        }
+
+        return workBlock;
+    }
+
+    //Correct block links
+    if (mHead == nullptr) {
+        mHead = workBlock;
+        mTail = workBlock;
+        workBlock->prev = nullptr;
+        workBlock->next = nullptr;
+    } else {
+        mTail->next = workBlock;
+        workBlock->prev = mTail;
+        workBlock->next = nullptr;
+        mTail = workBlock;
+    }
+
+    return workBlock;
+}
+
+/*
+Recursively coalesces a memory block, until it cannot be merged further.
+*/
+MemBlock* MemManager::MemRegion::coalesceRecursive(MemBlock* block) {
+    MemBlock* prev = block->prev;
+
+    if (block->prev != nullptr) {
+        //Blocks must be contiguous in memory
+        if (block == prev->getBlockAt(prev->size)) {
+
+            //Previous block takes ownership
+            prev->size += block->size;
+
+            if (block == mTail) {
+                mTail = prev;
+            }
+
+            prev->next = block->next;
+
+            if (block->next != nullptr) {
+                block->next->prev = prev;
+                block = prev;
+            }
+        }
+    }
+
+    if (block->next != nullptr) {
+        coalesceRecursive(block->next);
+    }
+
+    return block;
+}
+
+/*
+Tests whether a free block fits an allocation better than the best one so far.
+*/
+static inline bool isBetterFit(const MemBlock* block, const MemBlock* best, u32 need) {
+    //Block is too small
+    if (block->size < need) {
+        return false;
+    }
+
+    //Bytes that will be wasted by this allocation
+    u32 waste = block->size - need;
+    //First usable result
+    if (best == nullptr || best->size < need) {
+        return true;
+    }
+
+    //Potentially best result yet
+    return waste < best->size - need;
+}
+
+/*
+Attempts to allocate memory of the specified size and alignment.
+Optionally a buffer can be passed in to specify where the allocation
+should reside.
+*/
+void* MemManager::MemRegion::allocate(u32 buffer, u32 size, int align) {
+    void* resultBuf;
+    MemBlock* it = mHead;
+
+    //No free block is left
+    if (it == nullptr) {
+        return nullptr;
+    }
+
+    //Force alignment to four bytes
+    if (size != 0 && size % 4 != 0) {
+        size = (size + 4) - (size % 4);
+    }
+
+    resultBuf = nullptr;
+
+    /* "Optimal" allocation tries to find the best fit,
+    or the block that will waste the least amount of memory.
+    May be MEM2 only for the purpose of assets? */
+    if (MemManager::isOptimalAlloc()
+        && mHandle == MemManager::getHandleMEM2()
+        && buffer == 0) {
+
+        MemBlock* bestBlock = nullptr;
+
+        //Look for the block which best fits the allocation
+        for (; it != nullptr; it = it->next) {
+            if (isBetterFit(it, bestBlock, align + size + MemBlock::MIN_SIZE)) {
+                bestBlock = it;
+            }
+        }
+
+        if (bestBlock != nullptr) {
+            resultBuf = allocateImpl(bestBlock, buffer, size, align);
+        }
+    } else {
+        //Fast allocation just tries every block until something works
+        for (; it != nullptr; it = it->next) {
+            resultBuf = allocateImpl(it, buffer, size, align);
+            
+            if (resultBuf != nullptr) {
+                break;
+            }
+        }
+    }
+
+    if (resultBuf == nullptr) {
+        return nullptr;
+    }
+
+    mFreeBytes -= MemBlock::getBlockAddr(resultBuf)->size;
+    mNumAlloc++;
+
+    return resultBuf;
+}
+
+/*
+Initializes the memory region structures,
+and creates the main program regions in MEM1 and MEM2.
+*/
+void MemManager::initialize() {
+    sRegionUniqueId = 0;
+    sMemInitFlag = true;
+    //Initialize the memory region array entries
+    sRegionArray.initialize();
+
+    //Why assume that it starts from 0x80000000?
+    u8* mem1RegionLo = static_cast<u8*>(OSGetMEM1ArenaLo());
+    u8* mem1RegionMax = (u8*)0x80000000 + MemRegion::getMEM1MaxSize();
+    
+    (void)OSGetMEM1ArenaHi(); //unused
+
+    u32 mem1RegionSize = mem1RegionMax - mem1RegionLo;
+    if (mem1RegionMax < mem1RegionLo) {
+        mem1RegionSize = mem1RegionLo - mem1RegionMax;
+    }
+
+    //Remaining program region %x / maximum %x
+    OSReport("ProgArea (%x / %x)\n", mem1RegionSize,
+        MemRegion::getMEM1MaxSize());
+
+    if (mem1RegionLo >= mem1RegionMax) {
+        //Program region exceeded the limit
+        OSReport("ProgSizeOver/*プログラム領域が限界を超えました*/\n");
+    }
+
+    lbl_80665E38 = true;
+
+    (void)OSGetMEM2ArenaHi(); //unused
+
+    sHandleMEM1 = create(mem1RegionMax,
+        static_cast<u8*>(OSGetMEM1ArenaHi()) - mem1RegionMax, scRegionNameMEM1);
+
+    sHandleMEM2 = create(OSGetMEM2ArenaLo(),
+        MEM2_REGION_END - static_cast<u8*>(OSGetMEM2ArenaLo()), scRegionNameMEM2);
+}
+
+/*
+Destroys all active memory regions.
+*/
+void MemManager::finalize() {
+    for (int i = MAX_ALLOC_REGION - 1; i >= 0; i--) {
+        ALLOC_HANDLE handle = static_cast<ALLOC_HANDLE>(i);
+        MemRegion* region = getRegion(handle);
+
+        if (region->mStartAddress != nullptr) {
+            region->~MemRegion();
+        }
+    }
+}
+
+/*
+Attempts to create a root-level memory region beginning at
+the specified head address, with the specified size and name.
+*/
+ALLOC_HANDLE MemManager::create(void* head, u32 size, const char* name) {
+    //Find the first unused region
+    for (ALLOC_HANDLE handle = 0; handle < MAX_ALLOC_REGION; handle++) {
+        MemRegion* region = getRegion(handle);
+
+        //Region is already in-use
+        if (region->mStartAddress != nullptr) {
+            continue;
+        }
+
+        //Allocation handle encodes a unique ID
+        handle = static_cast<ALLOC_HANDLE>(sRegionUniqueId++ << 8 | handle);
+
+        region->mHandle = handle;
+        region->mStartAddress = head;
+        region->mEndAddress = static_cast<u8*>(head) + size;
+        region->mOldest = nullptr;
+        region->mYoungest = nullptr;
+
+        //One memory block for the entire region
+        MemBlock* block = static_cast<MemBlock*>(head);
+        std::memset(block, 0, sizeof(MemBlock));
+        block->prev = nullptr;
+        block->next = nullptr;
+        block->size = size;
+        block->origin = FREE_BLOCK_ORIGIN;
+        block->region = ALLOC_HANDLE_REGION(handle);
+        
+        region->mHead = block;
+        region->mTail = block;
+        region->mNumAlloc = 0;
+        region->mSize = size;
+        region->mFreeBytes = size;
+        region->unk6C = 0;
+        region->mName = name;
+
+        return handle;
+    }
+
+    return INVALID_HANDLE;  //No available slot was found
+}
+
+/*
+Attempts to create a memory region as a child of the region
+indicated by 'handle', with the specified size and name.
+
+Specify zero size to allocate the largest block in the parent region.
+*/
+ALLOC_HANDLE MemManager::create(ALLOC_HANDLE handle, u32 size, const char* name) {
+    //Extra space for the root block header
+    u32 dataSize = size + sizeof(MemBlock);
+
+    //Zero specified size means maximum allocation in this region
+    if (size == 0) {
+        dataSize = getMaxAllocSize(handle);
+    }
+
+    ALLOC_HANDLE child = create(
+        operator new(dataSize, handle, 16), dataSize, name);
+    
+    lbl_80667E54 = false;
+    return child;
+}
+
+/*
+Attempts to create a memory region as a child of the region
+indicated by 'handle', with the specified size and name.
+
+The new region is allocated from the tail (or end) of the parent region.
+
+Specify zero size to allocate the largest block in the parent region.
+*/
+ALLOC_HANDLE MemManager::create_tail(ALLOC_HANDLE handle, u32 size, const char* name) {
+    //Extra space for the root block header
+    u32 dataSize = size + sizeof(MemBlock);
+
+    //Zero specified size means maximum allocation in this region
+    if (size == 0) {
+        dataSize = getMaxAllocSize(handle);
+    }
+
+    ALLOC_HANDLE child = create(
+        operator new(dataSize, handle, -16), dataSize, name);
+
+    lbl_80667E54 = false;
+    return child;
+}
+
+/*
+Gets the largest free block in the memory region indicated by 'handle'.
+
+The data size of this block represents the largest possible allocation,
+as heap defragmentation never occurs until something is deallocated. 
+*/
+MemBlock* MemManager::getMaxBlock(ALLOC_HANDLE handle) {
+    MemBlock* maxBlock = getRegion(handle)->mHead;
+    
+    //No free block is left
+    if (maxBlock == nullptr) {
+        return nullptr;
+    }
+
+    for (MemBlock* it = maxBlock; it != nullptr; it = it->next) {
+        if (maxBlock->size < it->size) {
+            maxBlock = it;
+        }
+    }
+
+    return maxBlock;
+}
+
+/*
+Gets the allocation handle for the root MEM1 region.
+
+MEM1 is used for most object-related allocations
+where performance is a priority.
+*/
+ALLOC_HANDLE MemManager::getHandleMEM1() {
+    return sHandleMEM1;
+}
+
+/*
+Sets the allocation handle for the root MEM1 region.
+
+MEM1 is used for most object-related allocations
+where performance is a priority.
+*/
+void MemManager::setHandleMEM1(ALLOC_HANDLE handle) {
+    sHandleMEM1 = handle;
+}
+
+/*
+Gets the allocation handle for the root MEM2 region.
+MEM2 is used for assets and other large allocations.
+*/
+ALLOC_HANDLE MemManager::getHandleMEM2() {
+    return sHandleMEM2;
+}
+
+/*
+Sets the allocation handle for the root MEM2 region.
+MEM2 is used for assets and other large allocations.
+*/
+void MemManager::setHandleMEM2(ALLOC_HANDLE handle) {
+    sHandleMEM2 = handle;
+}
+
+/*
+Gets the allocation handle for the region intended to hold static data.
+*/
+ALLOC_HANDLE MemManager::getHandleStatic() {
+    return getHandleMEM2();
+}
+
+/*
+Sets the allocation handle for the region intended to hold static data.
+*/
+void MemManager::setHandleStatic(ALLOC_HANDLE handle) {
+    setHandleMEM2(handle);
+}
+
+/*
+Attempts to destroy the memory region indicated by 'handle'.
+Returns whether the operation was successful.
+*/
+bool MemManager::erase(ALLOC_HANDLE handle) {
+    if (!empty(handle)) {
+        return false;
+    }
+
+    MemRegion* region = getRegion(handle);
+    region->~MemRegion();
+    
+    return true;
+}
+
+/*
+Tests whether 'handle' stands for a memory region that exists.
+The name says something else: allocations in the region do not matter.
+*/
+bool MemManager::empty(ALLOC_HANDLE handle) {
+    //Handle specifies an invalid region
+    if (ALLOC_HANDLE_REGION(handle) >= MAX_ALLOC_REGION) {
+        return false;
+    }
+
+    if (getRegion(handle)->mStartAddress == nullptr) {
+        return false;
+    }
+
+    return true;
+}
+
+/*
+Allocates memory from the head (or start) of the region indicated by 'handle'.
+The buffer's size and alignment can be configured.
+*/
+void* MemManager::allocate_head(ALLOC_HANDLE handle, u32 size, int align) {
+    MemRegion* region = getRegion(handle);
+    return region->allocate(0, size, align);
+}
+
+/*
+Allocates memory from the tail (or end) of the region indicated by 'handle'.
+The buffer's size and alignment can be configured.
+*/
+void* MemManager::allocate_tail(ALLOC_HANDLE handle, u32 size, int align) {
+    u32 buffer = 0;
+
+    MemRegion* region = getRegion(handle);
+    if (!getTailBuffer(region, size, align, &buffer)) {
+        return nullptr;
+    }
+
+    //Setup the block header in this custom buffer
+    void* result = region->allocate(buffer, size, align);
+    return result;
+}
+
+DECOMP_INLINE bool MemManager::deallocateImpl(void* p) {
+    if (p == nullptr) {
+        return true;
+    }
+
+    //Something is very wrong
+    if (sHandleMEM1 == INVALID_HANDLE) {
+        return true;
+    }
+
+    //Memory region that this allocation belongs to
+    MemBlock* block = MemBlock::getBlockAddr(p);
+    MemRegion* region = getRegion(block->region);
+
+    //Block should never be this big
+    if (block->size - sizeof(MemBlock) - 1 >
+        MemBlock::MAX_SIZE - sizeof(MemBlock) - 1) {
+
+        //Since monolithsoft removed their log function, this calls the math log lol
+        log(1.0);
+    } else {
+        region->mFreeBytes += block->size;
+
+        //Remove the entry from the linked list
+        if (block->prev != nullptr) {
+            block->prev->next = block->next;
+        }
+        if (block->next != nullptr) {
+            block->next->prev = block->prev;
+        }
+
+        //Maintain allocation history
+        if (region->mOldest == block) {
+            region->mOldest = block->next;
+        }
+        if (region->mYoungest == block) {
+            region->mYoungest = block->prev;
+        }
+
+        //Back into the list of free blocks
+        MemBlock* entry = region->reallocate(block);
+
+        region->coalesceRecursive(entry);
+
+        region->mNumAlloc--;
+    }
+
+    return true;
+}
+
+/*
+Attempts to deallocate an allocation of memory.
+Returns whether the operation was successful.
+*/
+bool MemManager::deallocate(void* p) {
+    return deallocateImpl(p);
+}
+
+/*
+Gets a pointer to the memory region indicated by 'handle'.
+*/
+MemManager::MemRegion* MemManager::getRegion(ALLOC_HANDLE handle) {
+    return sRegionArray[ALLOC_HANDLE_REGION(handle)];
+}
+
+/*
+Gets the size of the memory region indicated by 'handle'.
+*/
+u32 MemManager::getRegionSize(ALLOC_HANDLE handle) {
+    MemRegion* region = getRegion(handle);
+    return region->mSize;
+}
+
+/*
+Gets the total size of the blocks in use in the memory region indicated by 'handle',
+with their headers. Free blocks do not count.
+*/
+u32 MemManager::getBlockSize(ALLOC_HANDLE handle) {
+    MemRegion* region = getRegion(handle);
+    MemBlock* it = region->mOldest;
+
+    //Nothing is allocated
+    if (it == nullptr) {
+        return 0;
+    }
+
+    u32 total = 0;
+
+    for (; it != nullptr; it = it->next) {
+        total += it->size;
+    }
+
+    return total;
+}
+
+/*
+Finds room for an allocation at the end of the last free block that is large enough.
+
+Returns that block and sets 'buffer' to the address; nothing is allocated yet.
+*/
+MemBlock* MemManager::getTailBuffer(MemRegion* region, u32 size, int align, u32* buffer) {
+    //No free block is left
+    if (region->mHead == nullptr) {
+        return nullptr;
+    }
+
+    /* We will be creating a MemBlock inside of another block's data buffer,
+    so we want a little bit of leeway (0x100?). */
+    u32 minSize = size + 0x100;
+
+    for (MemBlock* it = region->mTail; it != nullptr; it = it->prev) {
+        if (it->size < minSize) {
+            continue;
+        }
+
+        /* Aligning from the tail now means we start from
+        the back of the parent MemBlock. */
+        u32 blockData = it->getEndAddr() - size;
+
+        //Work backwards to align the address
+        u32 misalign = blockData % align;
+        if (misalign > 0) {
+            blockData -= misalign;
+        }
+
+        *buffer = blockData;
+
+        //Make sure we have enough room to create the MemBlock later
+        if (it <= reinterpret_cast<MemBlock*>(blockData) - 1) {
+            return it;
+        }
+    }
+
+    return nullptr;
+}
+
+/*
+Gets the largest possible allocation in the region indicated by 'handle'.
+
+Because allocations cannot be split between blocks,
+this is always the data size of the largest free block in the region.
+*/
+u32 MemManager::getMaxAllocSize(ALLOC_HANDLE handle) {
+    MemBlock* maxBlock = getMaxBlock(handle);
+
+    //No free block is left
+    if (maxBlock == nullptr) {
+        return 0;
+    }
+
+    return maxBlock->getDataSize();
+}
+
+/*
+Gets the data buffer of the largest free block in the region indicated by 'handle'.
+*/
+void* MemManager::getMaxAllocData(ALLOC_HANDLE handle) {
+    MemBlock* it;
+    u32 maxSize;
+    u32 size;
+    MemBlock* maxBlock;
+    
+    maxBlock = getRegion(handle)->mHead;
+
+    //No free block is left
+    if (maxBlock == nullptr) {
+        return nullptr;
+    }
+
+    maxSize = maxBlock->size;
+
+    for (it = maxBlock; it != nullptr; it = it->next) {
+        size = it->size;
+
+        if (maxSize < size) {
+            maxSize = size;
+            maxBlock = it;
+        }
+    }
+
+    return maxBlock->getData();
+}
+
+/*
+Gets the percentage of memory allocated in the region indicated by 'handle'.
+*/
+f32 MemManager::getPercentAlloc(ALLOC_HANDLE handle) {
+    MemRegion* region = getRegion(handle);
+
+    //Nothing is allocated
+    if (region->mOldest == nullptr) {
+        return 0.0f;
+    }
+
+    return (f32)(region->mSize - region->mFreeBytes) /
+        (f32)region->mSize * 100.0f;
+}
+
+void MemManager::setRegionUnk6C(ALLOC_HANDLE handle, u8 value) {
+    MemRegion* region = getRegion(handle);
+    region->unk6C = value;
+}
+
+/*
+Calculates a custom CRC-16 code for the specified memory buffer.
+*/
+u16 MemManager::calculateCrc(const void* data, u32 len) {
+    if (data == nullptr) {
+        return 0xFFFF;
+    }
+
+    u32 crc = 0;
+    const s8* current = static_cast<const s8*>(data);
+
+    for (int i = 0; i < len; i++, current++) {
+        crc |= *current;
+
+        for (int j = 0; j < 8; j++) {
+            crc <<= 1;
+            if (crc & 0x01000000) {
+                crc ^= 0x01100000 ^ 0x2100;
+            }
+        }
+    }
+
+    for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < 8; j++) {
+            crc <<= 1;
+            if (crc & 0x01000000) {
+                crc ^= 0x01100000 ^ 0x2100;
+            }
+        }
+    }
+
+    return crc >> 8;
+}
+
+//Nothing reads the flag.
+void MemManager::setMemInitFlag(bool value) {
+    sMemInitFlag = value;
+}
+
+/*
+Tests whether optimal memory allocation is enabled.
+*/
+bool MemManager::isOptimalAlloc() {
+    return sIsOptimalAlloc;
+}
+
+/*
+Sets whether optimal memory allocation is enabled.
+*/
+void MemManager::setOptimalAlloc(bool enable) {
+    sIsOptimalAlloc = enable;
+}
+
+} // namespace mtl
+
+/*
+Allocates object memory from the specified region.
+*/
+void* operator new(size_t size, mtl::ALLOC_HANDLE handle) {
+    return mtl::MemManager::allocate_head(handle, size, 4);
+}
+
+/*
+Allocates array memory from the specified region.
+*/
+void* operator new[](size_t size, mtl::ALLOC_HANDLE handle) {
+    return mtl::MemManager::allocate_head(handle, size, 4);
+}
+
+/*
+Allocates aligned object memory from the specified region.
+Specify negative alignment to perform a tail allocation.
+*/
+void* operator new(size_t size, mtl::ALLOC_HANDLE handle, int align) {
+    return mtl::MemManager::allocate(handle, size, align);
+}
+
+/*
+Allocates aligned array memory from the specified region.
+Specify negative alignment to perform a tail allocation.
+*/
+void* operator new[](size_t size, mtl::ALLOC_HANDLE handle, int align) {
+    return mtl::MemManager::allocate(handle, size, align);
+}
+
+#pragma ecplusplus on
+
+//Stub global new operator. Why not just hand off to MemManager?
+void* operator new(size_t size) {
+    return nullptr;
+}
+
+void operator delete(void* p) {
+    (void)mtl::MemManager::deallocateImpl(p);
+}
+
+void operator delete[](void* p) {
+    (void)mtl::MemManager::deallocateImpl(p);
+}
+
+#pragma ecplusplus off

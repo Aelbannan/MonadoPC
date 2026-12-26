@@ -1,0 +1,24 @@
+#pragma once
+
+#include <types.h>
+#include <monolib/scn/CScnItem.hpp>
+#include <monolib/util/FixStr.hpp>
+
+/**
+ * CScnItemId - scene id item (kind 5, 0x54 bytes): a named handle on a loaded
+ * scene resource. Constructing it parses the resource's chunks into the collision data; destroying
+ * it clears that.
+ */
+class CScnItemId : public CScnItem {
+public:
+    CScnItemId(CScn* pParent, const char* name, UNKTYPE* data);
+    static CScnItemId* create(CScn* pScn, void* data, const char* name);
+    virtual ~CScnItemId();
+
+    virtual void* getResData() { return mResData; }         // 0x1C
+    virtual const char* getName() { return mName.c_str(); } // 0x18
+
+    ml::FixStr<64> mName; // 0x0C
+    void* mResData;       // 0x50 - chunked map data ("WPOI"-wrapped "IDDE" file)
+}; // 0x54
+

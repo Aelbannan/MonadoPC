@@ -1,0 +1,92 @@
+#pragma once
+#include "kyoshin/cf/object/CActorParamSkillTable.hpp"
+#include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/CUIWindowManager.hpp"
+#include <types.h>
+#include "kyoshin/CTaskGameEff.hpp"
+#include "kyoshin/MenuUtil.hpp"
+#include "monolib/work/CTTask.hpp"
+#include "monolib/work/IWorkEvent.hpp"
+#include "monolib/work/CProcess.hpp"
+#include "monolib/work/CEventFile.hpp"
+#include "monolib/scn/IScnRender.hpp"
+#include "monolib/device/CFileHandle.hpp"
+#include "monolib/lib/CLayoutRegion.hpp"
+#include "kyoshin/CBaseCur.hpp"
+
+#include "kyoshin/IUIWindow.hpp"
+
+#include "monolib/scn/CScn.hpp"
+#include "kyoshin/CTaskGame.hpp"
+
+// +0x90 Term destroys it; nothing else of it is known.
+class CQuestWinRes {
+public:
+    virtual ~CQuestWinRes();
+};
+
+// The window that offers or reports a quest.
+class CQuestWindow : public IUIWindow, public IWorkEvent, public IScnRender {
+public:
+    CQuestWindow(CScn* scn, u32 id, u32 reportOnly);
+    virtual ~CQuestWindow();
+
+    virtual void Init();
+    virtual void Term();
+    virtual void cbRenderBefore(CScn* scene);
+    virtual bool OnFileEvent(CEventFile* pEventFile);
+
+    CScn* mpScn;                           // 0x74 owning scene (removeRenderCB receiver)
+    CLayoutRegion mMemRegion;          // 0x78
+    CFileHandle* mpWindowArcFile;               // 0x88 file handle (readFile)
+    CFileHandle* mpCommonArcFile;               // 0x8C file handle (readFileToBuffer)
+    CTagProcessor* mpTagProcessor;             // 0x90 CTagProcessor (OnFileEvent), deleted by Term
+    nw4r::lyt::ArcResourceAccessor* mpArcAccessor; // 0x94 arc accessor (Term release)
+    nw4r::lyt::AnimTransform* mAnimIn;      // 0x98
+    nw4r::lyt::AnimTransform* mAnimLoop;      // 0x9C
+    CCur18 mCursor;                        // 0xA0
+    u32 mQuestId;                          // 0xB8 quest id (Init table index)
+    u8  mWindowState;                        // 0xBC window state byte
+    u8  padBD[0xC0 - 0xBD];                // 0xBD
+    s32 mCursorIndex;                        // 0xC0 cursor selection index (signed; -1 hides cursor)
+    u32 mForce;                            // 0xC4 bdat 'force' (0=two-choice, else single-choice; name-guess)
+    u8  mReportOnly;                         // 0xC8 the quest is fulfilled: shows the reward, asks nothing. name-guess
+    u32 mCloseEffectIndex;                 // 0xCC effect-table index bound on close (CTaskGameEff::createCasterEffect; name-guess)
+    BdatHeader* mQuestFileDataPtr;                   // 0xD0 quest-name bdat file ptr (getFP; name-guess)
+    u16 mRewardItemIds[3];                   // 0xD4 reward item ids (name-guess)
+    u8  mRewardItemCount;                    // 0xDA reward item count/index (name-guess)
+    u32 mRewardExp;                        // 0xDC bdat 'reward_exp' * 10 (txt_exp pane; name-guess)
+    u32 mRewardMoney;                      // 0xE0 bdat 'reward_money' * 10 (txt_gold00 pane; name-guess)
+    u8  mRewardMesKind;                    // 0xE4 bdat 'reward_mes' kind (1=message-only, 3=no item reward; name-guess)
+    u32 mSavedPadFlags;                      // 0xE8 pad flags saved in ctor, restored by Term
+
+    enum State {
+        QUEST_WINDOW_STATE_INIT = 0,
+        QUEST_WINDOW_STATE_OPEN_ANIM = 1,
+        QUEST_WINDOW_STATE_RUNNING = 2,
+        QUEST_WINDOW_STATE_CLOSING = 3
+    };
+
+    void enableAnimLoop();
+    void updateWindow();
+    void completeWindowOpen();
+    void enableAnimIn();
+    void handleQuestInput();
+    void close();
+    void placeQuestCursor();
+    void refreshQuestContent();
+    void waitUntilReady();
+
+    static bool hasRewards();
+    static CQuestWindow* create(CProcess* parent, CScn* scene, u32 id, u32 reportOnly);
+};
+
+extern u32 gQuestWindowRefCount;
+
+struct CTagProcessor;
+
+extern CQuestWindow* spQuestWindow;
+
+u32 getQuestWindowCount();
+bool hasQuestWindow();
+void resetQuestWindow();

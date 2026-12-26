@@ -1,0 +1,156 @@
+#include "kyoshin/ResToken.hpp"
+#include "kyoshin/cf/CTaskCulling.hpp"
+#include "kyoshin/cf/CfGameManager.hpp"
+#include "monolib/scn.hpp"
+#include <cstring>
+
+struct OccFrustumEntry {
+    ml::CVec3 mPos;   // 0x00
+    ml::CVec3 mRot;   // 0x0C
+    ml::CVec3 mScale;   // 0x18
+    u32 mFlags;      // 0x24
+    u8 pad_28[0x0C];   // 0x28-0x33 padding
+};
+
+// Buffer header for spInstance->mOccBuffer (occ culling data)
+struct OccBufferHead {
+    char magic[4];   // "occ\0"
+    u8 pad_04[2];    // padding
+    u16 count;        // at offset 6
+    u8 pad_08[8];     // 0x08-0x0F
+    OccFrustumEntry entries[1]; // at offset 0x10, `count` of them
+};
+
+cf::CTaskCulling* cf::CTaskCulling::spInstance;
+
+
+#include "kyoshin/cf/object/CfObjectMap.hpp"
+
+namespace cf{
+    //unused
+    ml::CVec3 CTaskCulling::lbl_80579018_0 = ml::CVec3(5,30,50);
+    ml::CVec3 CTaskCulling::lbl_80579018_C = ml::CVec3(5,30,50);
+    ml::CVec3 CTaskCulling::lbl_80579018_18 = ml::CVec3(5,30,0);
+    ml::CVec4 CTaskCulling::lbl_80579018_28 = ml::CVec4(0,1,0,0.2f);
+
+    CTaskCulling::CTaskCulling(CScn* pScene):
+    mpScene(pScene),
+    mOccBuffer(nullptr),
+    mMapName(),
+    mMapDir(),
+    mFlags(0){
+        spInstance = this;
+        pScene->mCulling = this;
+        mOccBuffer = static_cast<OccBufferHead*>(
+            mtl::MemManager::allocate_head(mtl::MemManager::getHandleMEM2(), 0x1000, 4));
+    }
+
+} //namespace cf
+
+namespace cf{
+    CTaskCulling::~CTaskCulling(){
+        spInstance = nullptr;
+    }
+
+void CTaskCulling::setOccDisabled(unsigned long disable){
+    
+    if(spInstance != nullptr){
+        if(disable != 0){
+            spInstance->mFlags |= 8;
+        }else{
+            spInstance->mFlags &= ~8;
+        }
+    }
+}
+
+    OccBufferHead* CTaskCulling::getOccBuffer(){
+        if(spInstance == nullptr) return nullptr;
+        return spInstance->mOccBuffer;
+    }
+
+    bool CTaskCulling::update(CScnItemCamera* camera){
+        if(spInstance == nullptr) return false;
+        return mOccCulling.update(camera);
+    }
+
+bool CTaskCulling::isOccluded(const ml::CVec3& intersectPoint, float distance){
+        if(spInstance == nullptr) return false;
+        if(mFlags & 8) return false;
+        return mOccCulling.isOccluded(intersectPoint, distance);
+    }
+
+bool CTaskCulling::isRayOccluded(const ml::CVec3& rayStartPos, const ml::CVec3& rayEndPos, int flags){
+        if(spInstance == nullptr) return false;
+        return mOccCulling.isRayOccluded(rayStartPos, rayEndPos, flags);
+    }
+
+void CTaskCulling::clearOccFrustums(){
+    if (spInstance == nullptr) return;
+    spInstance->mOccCulling.clear();
+}
+
+    void CTaskCulling::reloadOccFrustums(){
+        if(spInstance == nullptr) return;
+
+        clearOccFrustums();
+
+        cf::CfObjectMap* gm = cf::CfGameManager::getMap();
+        u32 outA, outB, outC, outD;
+
+        unpackToken(gm->mResToken, &outA, &outB, &outC, &outD);
+        formatToken(spInstance->mMapName, gm->mResToken, 0, 0);
+        formatToken(spInstance->mMapDir, gm->mResToken, 1, 0);
+
+        // Keep only the directory part, including the trailing separator.
+        int index = spInstance->mMapDir.rfind("/");
+        if(index != ml::FixStr<64>::npos){
+            spInstance->mMapDir.slice(index + 1);
+        }
+
+        OccBufferHead* head = spInstance->mOccBuffer;
+
+        if(std::strcmp(head->magic, "occ") == 0){
+            OccFrustumEntry* entry = head->entries;
+
+            for (int i = 0; i < head->count; i++, entry++) {
+                u32 flags = entry->mFlags;
+                if(spInstance != nullptr){
+                    spInstance->mOccCulling.addFrustum(entry->mPos, entry->mRot, entry->mScale, flags);
+                }
+            }
+        }
+    }
+
+CTaskCulling* CTaskCulling::getInstance() {
+    return spInstance;
+}
+
+    void CTaskCulling::Init(){
+        gmScene->addRenderCB(this, 1, 0);
+        mOccCulling.createHeap(mtl::MemManager::getHandleMEM2(), 0x8000);
+    }
+    void CTaskCulling::Term(){
+        CScn* scene = gmScene;
+        if(scene != nullptr){
+            scene->removeRenderCB(this);
+        }
+
+        mpScene->mCulling = nullptr;
+        if(spInstance != nullptr){
+            spInstance->mOccCulling.clear();
+        }
+
+        DELETE_OBJ(mOccBuffer);
+    }
+void CTaskCulling::Move(){}
+void CTaskCulling::Draw(){}
+
+void CTaskCulling::cbRenderBefore(CScn*){}
+
+    CTaskCulling* CTaskCulling::create(CProcess* pParent, CScn* pScene){
+        CTaskCulling* taskCulling = new (CWorkThreadSystem::getWorkMem()) CTaskCulling(pScene);
+        taskCulling->Regist(pParent, false);
+        return taskCulling;
+    }
+
+} //namespace cf

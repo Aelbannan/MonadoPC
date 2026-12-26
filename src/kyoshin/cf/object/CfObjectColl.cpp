@@ -1,0 +1,507 @@
+// The five shape classes stand here ahead of CfObjectColl; they share its constant pool.
+
+#include "kyoshin/ResToken.hpp"
+#include "monolib/math/CVec3.hpp"
+#include <nw4r/math.h>
+
+#include "kyoshin/cf/object/CfObjectColl.hpp"
+#include "kyoshin/cf/CfGameManagerData.hpp"
+
+#include "kyoshin/cf/CfGameManager.hpp"
+
+#include "types.h"
+#include "monolib/core/CDrawGX.hpp"
+#include "monolib/scn/CScnTexWorkMan.hpp"
+#include "kyoshin/cf/CfGeometry.hpp"
+#include "monolib/math.hpp"
+#include "monolib/math/CCol4.hpp"
+#include "kyoshin/cf/CfDebugDrawManager.hpp"
+
+namespace ml {
+    struct CMat34;
+}
+
+namespace cf {
+
+// Filled debug circle at the shape position with the shape's radius
+// (truncated to an integer).
+void CfCollCircleImpl::drawDebug(CfObjectColl* coll) {
+    CDrawGX gx;
+    setScenePerspective(gmScene, &gx, nullptr);
+
+    ml::CCol4 col;
+    col.r = 0.0f;
+    col.g = 1.0f;
+    col.b = 1.0f;
+    col.a = 0.3f;
+    gx.setCol(col);
+
+    u32 uval = static_cast<u32>(coll->mRadius);
+    ml::CVec3* pos = coll->getPosVector();
+    gx.renderCircle(*pos, 0x24, static_cast<float>(uval));
+}
+
+int CfCollCircleImpl::pushOut(CfObjectColl* coll, CfObject* obj, ml::CVec3* out, float offset) {
+    u32 uval = static_cast<u32>(coll->mRadius);
+    ml::CVec3* pos = coll->getPosVector();
+    return pushOutCircleXZ(obj, *pos, static_cast<float>(uval), out);
+}
+
+void CfCollSphereImpl::drawDebug(CfObjectColl* coll) {
+    u32 uval = static_cast<u32>(coll->mRadius);
+    ml::CVec3* pos = coll->getPosVector();
+    cf::CfDebugDrawManager::renderSphere(pos, static_cast<float>(uval));
+}
+
+int CfCollSphereImpl::pushOut(CfObjectColl* coll, CfObject* obj, ml::CVec3* out, float offset) {
+    u32 uval = static_cast<u32>(coll->mRadius);
+    ml::CVec3* pos = coll->getPosVector();
+    return pushOutSphere(obj, *pos, static_cast<float>(uval), out);
+}
+
+// Debug box: turned by mBoxYaw, at the object's position, coloured by the area type.
+void CfCollAABBImpl::drawDebug(CfObjectColl* coll) {
+    float angle = coll->mBoxYaw;
+    ml::CMat34 mat;
+    mat.setRotY(angle);
+
+    mat.replaceTranslation(*coll->getPosVector());
+
+    ml::CCol4 lineCol;
+    if ((int)coll->mAreaType == CfObjectColl::AREA_MAP_JUMP) {
+        ml::CCol4 color;
+        color.set(0.0f, 1.0f, 1.0f, 0.1f);
+        lineCol = color;
+    } else {
+        ml::CCol4 color;
+        color.set(0.0f, 0.5f, 1.0f, 0.15f);
+        lineCol = color;
+    }
+
+    CDrawGX gx;
+    setScenePerspective(gmScene, &gx, nullptr);
+
+    ml::CCol4 col(0.0f, 1.0f, 1.0f, 0.3f);
+    gx.setCol(col);
+    gx.setMatrix(mat);
+    gx.setCol(lineCol);
+    gx.renderCube(coll->mBoxMin, coll->mBoxMax);
+}
+
+int CfCollAABBImpl::pushOut(CfObjectColl* coll, CfObject* obj, ml::CVec3* out, float offset) {
+    return pushOutBoxMtx(obj, coll->mBoxMin, coll->mBoxMax, &coll->mBoxMtx, out);
+}
+
+// Debug cylinder coloured by collision kind (mAreaType).
+void CfCollCylinderImpl::drawDebug(CfObjectColl* coll) {
+    ml::CCol4 col;
+
+    // The map jump is tested first, so it ends up with the colour of the last branch.
+    if ((int)coll->mAreaType == CfObjectColl::AREA_MAP_JUMP) {
+        float ca;
+        float cg = 1.0f;
+        float cr = 0.0f;
+        ca = 0.1f;
+        col = ml::CCol4(cr, cg, cg, ca);
+    }
+    if ((int)coll->mAreaType == CfObjectColl::AREA_WARP) {
+        float ca, cg, cr;
+        cg = 0.7f;
+        cr = 0.0f;
+        ca = 0.1f;
+        col = ml::CCol4(cr, cg, cg, ca);
+    } else if ((int)coll->mAreaType == CfObjectColl::AREA_ATTR) {
+        if ((coll->mAreaParam & 0xFFFF) == 1) {
+            float ca, cg, cr;
+            cg = 0.0f;
+            cr = 1.0f;
+            ca = 0.2f;
+            col = ml::CCol4(cr, cg, cg, ca);
+        } else {
+            float ca, cb, cg, cr;
+            cr = 0.5f;
+            cg = 0.0f;
+            cb = 1.0f;
+            ca = 0.1f;
+            col = ml::CCol4(cr, cg, cb, ca);
+        }
+    } else if ((int)coll->mAreaType == CfObjectColl::AREA_MAP_PRELOAD) {
+        float ca, cb, cg, cr;
+        cr = 0.3f;
+        cg = 1.0f;
+        cb = 0.5f;
+        ca = 0.1f;
+        col = ml::CCol4(cr, cg, cb, ca);
+    } else if ((int)coll->mAreaType == CfObjectColl::AREA_EVENT) {
+        float ca, cb, cg, cr;
+        cr = 0.2f;
+        cg = 0.3f;
+        cb = 1.0f;
+        ca = 0.15f;
+        col = ml::CCol4(cr, cg, cb, ca);
+    } else {
+        float ca, cb, cg, cr;
+        cr = 0.0f;
+        cg = 0.5f;
+        cb = 1.0f;
+        ca = 0.15f;
+        col = ml::CCol4(cr, cg, cb, ca);
+    }
+
+    cf::CfDebugDrawManager::renderCylinder(&coll->mSegStart, &coll->mSegEnd, &col, coll->mRadius);
+}
+
+// Push the object out of the cylinder grown by offset. A near-zero offset
+// tests the whole cylinder; otherwise the probe origin drops by 0.4*offset
+// and the height span grows by the remainder.
+int CfCollCylinderImpl::pushOut(CfObjectColl* coll, CfObject* obj, ml::CVec3* out, float offset) {
+    // Axis height span, used to clamp the probe point along Y.
+    float heightDiff = coll->mSegEnd.y - coll->mSegStart.y;
+
+    if (offset < 0.01f) {
+        // Whole cylinder: probe straight from mSegStart with radius grown by offset.
+        return pushOutCylinder(obj, coll->mSegStart, out, coll->mRadius + offset, heightDiff);
+    } else {
+        // Truncated segment: drop the probe origin by 0.4*offset and extend the
+        // height span by what remains (offset - 0.4*offset).
+        ml::CVec3 pos = coll->mSegStart;
+        float adj = 0.4f * offset;
+        pos.y -= adj;
+        float height = heightDiff + (offset - adj);
+        return pushOutCylinder(obj, pos, out, coll->mRadius + offset, height);
+    }
+}
+
+void CfCollCapsuleImpl::drawDebug(CfObjectColl* coll) {
+    ml::CCol4 col(0.0f, 0.5f, 1.0f, 0.15f);
+
+    if ((int)coll->mAreaType == CfObjectColl::AREA_MAP_JUMP) {
+        col = ml::CCol4(0.0f, 1.0f, 1.0f, 0.1f);
+    } else if ((int)coll->mAreaType == CfObjectColl::AREA_WARP) {
+        col = ml::CCol4(0.0f, 0.75f, 0.75f, 0.1f);
+    }
+
+    cf::CfDebugDrawManager::renderCapsule(&coll->mSegStart, &coll->mSegEnd, &col, coll->mRadius);
+}
+
+int CfCollCapsuleImpl::pushOut(CfObjectColl* coll, CfObject* obj, ml::CVec3* out, float offset) {
+    return probeSegmentSphere(obj, coll->mSegStart, coll->mSegEnd, out, coll->mRadius + offset);
+}
+
+} // namespace cf
+
+// The object as an area, or null when it is none.
+cf::CfObjectColl* toCollObject(cf::CfObject* obj) {
+    if (obj && (obj->mKindFlags & cf::CfObject::KIND_ATTR))
+        return static_cast<cf::CfObjectColl*>(obj);
+    return nullptr;
+}
+
+namespace cf {
+
+int CfObjectColl::initialize(CfObjectImpl* impl) {
+    mHitTimer = 0.0f;
+    setImpl(impl);
+    return true;
+}
+
+CfObjectColl::~CfObjectColl() {
+    release();
+}
+
+void CfObjectColl::resetState() {
+    setVisible(1);
+}
+
+} // namespace cf
+
+// Shape strategy for mShape (1..5); anything else tests as a sphere.
+cf::CfCollImpl* cf::CfObjectColl::getCollImpl() {
+    static cf::CfCollCircleImpl sCircle;
+    static cf::CfCollSphereImpl sSphere;
+    static cf::CfCollAABBImpl sAABB;
+    static cf::CfCollCylinderImpl sCylinder;
+    static cf::CfCollCapsuleImpl sCapsule;
+    static cf::CfCollImpl* sImpls[6] = {&sSphere, &sCircle, &sSphere, &sAABB, &sCylinder, &sCapsule};
+
+    int id = mShape;
+    if (1 <= id) {
+        if (id < 6) {
+            return sImpls[id];
+        }
+    }
+    return &sSphere;
+}
+
+namespace cf {
+
+void CfObjectColl::vfunc6C(const ml::CVec3* vec) {
+    CfObjectPoint::vfunc6C(vec);
+}
+
+} // namespace cf
+
+// Whether obj is inside the area; *out gets the position pushed out of it. A new area with AREA_WAIT_LEAVE does
+// not count until the object has left it once. Warp points and landmarks count only after some time inside.
+int cf::CfObjectColl::hitTest(CfObject* obj, ml::CVec3* out, float radius) {
+    if (obj == nullptr)
+        return 0;
+    if (mObjectFlags & cf::CfObject::OBJ_AREA_OFF)
+        return 0;
+    if (!(mObjectFlags & cf::CfObject::OBJ_AREA_PUSHES) && out != nullptr) {
+        *out = *obj->getPosVector();
+        out = nullptr; // the object is not pushed
+    }
+    int ok = getCollImpl()->pushOut(this, obj, out, radius);
+    // Read through a const reference, as the flags are read again for the change.
+    const u16& areaFlags = mAreaFlags;
+    if (areaFlags & AREA_WAIT_LEAVE) {
+        if (ok != 0) {
+            ok = 0;
+        } else {
+            mAreaFlags &= ~AREA_WAIT_LEAVE;
+        }
+    }
+    if ((int)mAreaType == AREA_WARP) {
+        if (ok != 0) {
+            if (gmGameFlags & GAME_FLAG_TBOX_OPENING) {
+                mHitTimer = 30.0f;
+            } else {
+                mHitTimer += cf::CfGameManager::getPlayRate();
+            }
+            if (mHitTimer < 30.0f) {
+                ok = 0;
+            } else {
+                mHitTimer = 30.0f;
+            }
+        } else {
+            mHitTimer = 0.0f;
+        }
+    } else if ((int)mAreaType == AREA_LANDMARK) {
+        if (ok != 0) {
+            mHitTimer += cf::CfGameManager::getPlayRate();
+            if (mHitTimer < 3.0f) {
+                ok = 0;
+            } else {
+                mHitTimer = 3.0f;
+            }
+        } else {
+            mHitTimer = 0.0f;
+        }
+    }
+    if (ok != 0 && ((int)mAreaType == AREA_MAP_JUMP || (int)mAreaType == AREA_WARP)) {
+        if ((int)mShape == SHAPE_BOX) {
+            mHitRate = 0.0f;
+        } else {
+            mHitRate = getSegmentParam(
+                mSegStart,
+                mSegEnd,
+                *obj->getPosVector());
+        }
+    }
+    return ok;
+}
+
+namespace cf {
+
+void CfObjectColl::warp(const ml::CVec3* vec) {
+    setPos(vec);
+}
+
+// Set the position on the ground.
+void CfObjectColl::warpToGround(const ml::CVec3* vec, float amount) {
+    setPosOnGround(vec, amount);
+    setPos(&mPos);
+}
+
+} // namespace cf
+
+// Upright cylinder from `a` to `b`.
+inline void cf::CfObjectColl::setCylinder(const ml::CVec3* a, const ml::CVec3* b, float radius) { // name-guess
+    setPos(a);
+    mSegStart = *a;
+    mSegEnd = *b;
+    mRadius = radius;
+    mShape = SHAPE_CYLINDER;
+}
+
+// Box of the size `size` that stands on the ground.
+inline void cf::CfObjectColl::setBoxSize(ml::CVec3 size) { // name-guess
+    mBoxMin.x = -size.x;
+    mBoxMin.y = 0.0f;
+    mBoxMin.z = -size.z;
+    mBoxMax.x = size.x;
+    mBoxMax.y = size.y;
+    mBoxMax.z = size.z;
+}
+
+// Warp point (script command) with the sounds and effects of leaving and arriving.
+void cf::CfObjectColl::setupWarp(const ml::CVec3* a, const ml::CVec3* b,
+                   u32 effectOut, u32 soundOut, u32 effectIn, u32 soundIn, float radius) {
+    setCylinder(a, b, radius);
+    this->mAreaType = AREA_WARP;
+    this->mSoundOut = soundOut;
+    this->mEffectOut = effectOut;
+    this->mSoundIn = soundIn;
+    this->mEffectIn = effectIn;
+    this->mHitTimer = 0.0f;
+    this->mAreaFlags |= AREA_WAIT_LEAVE;
+}
+
+// Map jump between two points.
+void cf::CfObjectColl::setupMapJump(const ml::CVec3* a, const ml::CVec3* b, float val) {
+    this->setPos(a);
+    this->mSegStart = *a;
+    this->mSegEnd = *b;
+    this->mRadius = val;
+    this->mShape = SHAPE_CAPSULE;
+    this->mAreaType = AREA_MAP_JUMP;
+    this->mAreaFlags |= AREA_WAIT_LEAVE;
+}
+
+// Line and direction the player arrives at after a map jump.
+void cf::CfObjectColl::setJumpPos(const ml::CVec3* a, const ml::CVec3* b, float radius, float yaw) {
+    this->setPos(a);
+    this->mLerpStart = *a;
+    this->mLerpEnd = *b;
+    this->mJumpRadius = radius;
+    this->mJumpYaw = yaw;
+}
+
+// Map jump with a turned box. Both ends of the segment are copied from `a`; the pointers are not const, as `a` is read
+// again in between.
+void cf::CfObjectColl::setupMapJumpBox(ml::CVec3* a, const ml::CVec3* ext,
+                   float angle) {
+    this->mSegStart = *a;
+    this->mSegEnd = *a;
+    this->mRadius = 0.0f;
+    this->setPos(a);
+    ml::CMat34& mat = this->mBoxMtx;
+    this->mBoxMin.x = -ext->x;
+    this->mBoxMin.y = 0.0f;
+    this->mBoxMin.z = -ext->z;
+    this->mBoxMax.x = ext->x;
+    this->mBoxMax.y = ext->y;
+    this->mBoxMax.z = ext->z;
+    this->mBoxYaw = 0.0f;
+    mat.setRotY(angle);
+    mat.replaceTranslation(*a);
+    PSMTXInverse(mat.mtx, mat.mtx);
+    this->mShape = SHAPE_BOX;
+    this->mAreaType = AREA_MAP_JUMP;
+    this->mAreaFlags |= AREA_WAIT_LEAVE;
+}
+
+// Point of the arrival line at the rate the player crossed the jump. name-guess.
+ml::CVec3 cf::CfObjectColl::getLerpPos() {
+    float s = mHitRate;
+    ml::CVec3 step = (mLerpEnd - mLerpStart) * s;
+    return step + mLerpStart;
+}
+
+// Centre of the shape: the object's own position for the rotated box (SHAPE_BOX),
+// otherwise the midpoint of the segment. Name-guess; by value, as the map jump
+// markers of CMiniMap::UpdateMapIcons take it straight from the call.
+ml::CVec3 cf::CfObjectColl::getCenterPos() {
+    if ((int)mShape == SHAPE_BOX) {
+        return *getPosVector();
+    }
+    ml::CVec3 center = (mSegStart + mSegEnd) * 0.5f;
+    return center;
+}
+
+// Area that loads another map ahead of time.
+void cf::CfObjectColl::setupMapPreload(const ml::CVec3* a, const ml::CVec3* b, float val) {
+    setCylinder(a, b, val);
+    this->mAreaType = AREA_MAP_PRELOAD;
+}
+
+// Area that starts an event.
+void cf::CfObjectColl::setupEvent(const ml::CVec3* a, const ml::CVec3* b, float val) {
+    setCylinder(a, b, val);
+    this->mAreaType = AREA_EVENT;
+}
+
+// Area of a town.
+void cf::CfObjectColl::setupTown(const ml::CVec3* a, const ml::CVec3* b, float val) {
+    setCylinder(a, b, val);
+    this->mAreaType = AREA_TOWN;
+}
+
+// Area with an attribute (see setAttrId).
+void cf::CfObjectColl::setupAttr(const ml::CVec3* a, const ml::CVec3* b, float val) {
+    setCylinder(a, b, val);
+    this->mAreaType = AREA_ATTR;
+}
+
+// Same with a turned box.
+void cf::CfObjectColl::setupAttrBox(ml::CVec3* pos, const ml::CVec3* ext, float angle) {
+    this->setPos(pos);
+    ml::CMat34& mat = this->mBoxMtx;
+    setBoxSize(*ext);
+    this->mBoxYaw = angle;
+    mat.setRotY(angle);
+    mat.replaceTranslation(*pos);
+    PSMTXInverse(mat.mtx, mat.mtx);
+    this->mShape = SHAPE_BOX;
+    this->mAreaType = AREA_ATTR;
+}
+
+// Area of a landmark or a location.
+void cf::CfObjectColl::setupLandmark(const ml::CVec3* a, const ml::CVec3* b, float val) {
+    mHitTimer = 0.0f;
+    setCylinder(a, b, val);
+    mAreaType = AREA_LANDMARK;
+}
+
+// Same with a turned box. pos is not const, as the translation is stored twice.
+void cf::CfObjectColl::setupLandmarkBox(ml::CVec3* pos, const ml::CVec3* ext, float angle) {
+    setPos(pos);
+    ml::CMat34& mat = mBoxMtx;
+    setBoxSize(*ext);
+    mBoxYaw = angle;
+    mHitTimer = 0.0f;
+    mat.setRotY(angle);
+    mat.replaceTranslation(*pos);
+    PSMTXInverse(mat.mtx, mat.mtx);
+    mShape = SHAPE_BOX;
+    mAreaType = AREA_LANDMARK;
+}
+
+// Set the map the area belongs to and the name made from it.
+void cf::CfObjectColl::setMapArea(u32 a, u32 b, const char* name) {
+    this->mAreaParam = packMapToken(a, b);
+    this->mNames[0].format("%02d%02df", a, b);
+}
+
+// Set or clear one of the two names.
+void cf::CfObjectColl::setEventName(const char* name, int index) {
+    if (name != nullptr) {
+        this->mNames[index].mLength = strlen(name);
+        strcpy(this->mNames[index].mString, name);
+    } else {
+        this->mNames[index].mString[0] = '\0';
+        this->mNames[index].mLength = 0;
+    }
+}
+
+// Set the event file and the name made from it.
+void cf::CfObjectColl::setEventFile(const char* name, const char* tag) {
+    this->mAreaParam = parseTokenFile(name);
+    this->mNames[0].format("%s", name);
+}
+
+void cf::CfObjectColl::setLandmark(u32 a, u32 b) {
+    mAreaParam = (a << 16) + b;
+}
+
+#include "kyoshin/cf/CfGameFlag.hpp"
+void cf::CfObjectColl::setLandmarkFound(u32 value) {
+    setGameFlag((mAreaParam >> 16) + FLAG_LANDMARK, value);
+}
+
+bool cf::CfObjectColl::isLandmarkFound() {
+    return getGameFlag((mAreaParam >> 16) + FLAG_LANDMARK) != 0;
+}
+
+void cf::CfObjectColl::setAttrId(u32 val) { mAreaParam = val; }

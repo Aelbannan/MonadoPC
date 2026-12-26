@@ -1,0 +1,70 @@
+#pragma once
+
+#include <types.h>
+#include "monolib/work/CProcess.hpp"
+#include "monolib/lib/CLayoutRegion.hpp"
+#include "monolib/scn/IScnRender.hpp"
+#include "monolib/work/IWorkEvent.hpp"
+#include "kyoshin/IUIWindow.hpp"
+#include "kyoshin/CTaskGame.hpp"
+#include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/CfGameManagerData.hpp"
+
+namespace nw4r {
+namespace lyt {
+class AnimTransform;
+}
+}
+class CScn;
+class CProcess;
+
+// One message that waits.
+struct BattleEndEntry {
+    BattleEndEntry() : mode(0), number(0) {}
+
+    u8 mode;   // +0x00 a CMenuBattleEnd::Mode, MODE_NONE = free
+    u8 _pad[3];
+    u32 number; // +0x04
+};
+
+// The screen after a battle.
+class CMenuBattleEnd : public IUIWindow, public IWorkEvent, public IScnRender {
+public:
+    CMenuBattleEnd(CScn* scene, u8 mode, u32 number);
+    virtual ~CMenuBattleEnd();
+
+    static CMenuBattleEnd* create(CProcess* parent, CScn* scene, u8 mode, u32 number);
+    static CMenuBattleEnd* sInstance;
+
+    virtual void Init();
+    virtual void Term();
+    virtual void Move();
+    virtual void cbRenderBefore(CScn* scene);
+
+    void advanceQueue();
+    void queueEntry(u8 mode, u32 number);
+
+    CScn* mScene;                          // 0x74 owning scene
+    CLayoutRegion mMemRegion;          // 0x78
+    nw4r::lyt::AnimTransform* mBattleAnim; // 0x88
+    nw4r::lyt::AnimTransform* mRenkeiAnim; // 0x8C
+    nw4r::lyt::AnimTransform* mCurAnim;    // 0x90 currently playing
+    BattleEndEntry mEntries[4];            // 0x94 (0x20 bytes)
+    // mState (name-guess)
+    enum State {
+        STATE_DONE = 0,
+        STATE_PLAYING = 1
+    };
+
+    s8  mState;                            // 0xB4
+    // mMode and the mode of a queued request, after the animation it plays (name-guess)
+    enum Mode {
+        MODE_NONE = 0,
+        MODE_BATTLE = 1,
+        MODE_RENKEI = 2
+    };
+
+    u8  mMode;                             // 0xB5
+    u8  _padB6[2];
+    u32 mNumber;                            // 0xB8
+};

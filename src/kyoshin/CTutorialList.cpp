@@ -1,0 +1,574 @@
+#include "kyoshin/CScrollBar.hpp"
+#include "monolib/lib/CLibLayout.hpp"
+#include "kyoshin/CTutorialList.hpp"
+#include "kyoshin/cf/voice/cvsys/HpVoice.hpp"
+#include "monolib/work/CEventFile.hpp"
+#include "monolib/device/CDeviceFile.hpp"
+#include "monolib/util/MemManager.hpp"
+#include "kyoshin/MenuUtil.hpp"
+
+#include <stdio.h>
+#include "kyoshin/plugin/ocBdat.hpp"
+#include <types.h>
+
+#include "kyoshin/cf/CfGameFlag.hpp"
+
+#include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/CItem.hpp"
+#include "kyoshin/cf/object/CfObjectEne.hpp"
+#include "kyoshin/KyoshinHeap.hpp"
+#include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/cf/voice/CCharVoiceMan.hpp"
+
+// The MNU_ttrl table. name-guess
+BdatHeader* sTutorialListBdatData;
+
+CTutorialIdTable::CTutorialIdTable() {
+    mCount = 0;
+    mCursorRow = 0;
+    mTopRow = 0;
+}
+
+CTutorialIdTable::~CTutorialIdTable() {}
+
+// Collects the seen tutorials of a category (all for 0) in display order and looks for the row of the target.
+void CTutorialIdTable::Rebuild(u16 target, int filter) {
+    if (sTutorialListBdatData == nullptr) return;
+    mCount = 0;
+    BdatHeader* table = sTutorialListBdatData;
+    int id;
+    int total = CBdat::getMaxRow(table);
+    int category = filter - 1;
+    for (id = 1; id <= total; id++) {
+        if (getGameFlag(id + FLAG_TUTORIAL) == 0) continue;
+        if (filter != 0 &&
+            category != BdatGetU8Direct(table, "type_cat", id))
+            continue;
+        mIds[mCount++] = id;
+    }
+    // In the order of the column "order".
+    for (int i = 0; i < mCount; i++) {
+        int swapped = 0;
+        for (int j = 0; j < (mCount - 1 - i); j++) {
+            u16 a = mIds[j];
+            u16 b = mIds[j + 1];
+            u8 oa = BdatGetU8Direct(table, "order", a);
+            u8 ob = BdatGetU8Direct(table, "order", b);
+            if (oa > ob) {
+                swapped = 1;
+                mIds[j] ^= mIds[j + 1];
+                mIds[j + 1] ^= mIds[j];
+                mIds[j] ^= mIds[j + 1];
+            }
+        }
+        if (swapped == 0) break;
+    }
+    if (target != 0) {
+        // The row of the target; the list scrolls when it is not among the first ten.
+        int pos = 0;
+        for (int idx = 0; idx < mCount; idx++) {
+            if (target == mIds[idx]) {
+                pos = idx;
+                break;
+            }
+        }
+        mCursorRow = pos >= 10 ? 9 : pos;
+        mTopRow = pos - 9;
+        if ((s16)(pos - 9) < 0) {
+            mTopRow = 0;
+        }
+    }
+}
+
+u16 CTutorialIdTable::GetEntryIdAt(u16 index) {
+    if (index >= mCount)
+        return 0;
+    return mIds[index];
+}
+
+CTutorialList::CTutorialList(u16 targetId)
+    : mMemRegion(), mArcFile(nullptr), mBdatFile(nullptr), mArcResAcc(nullptr), mpLayout(nullptr),
+      mAnimIn(nullptr), mAnimInfoIn(nullptr), mCursor(nullptr), mScrollBar(0), mSortMenu(),
+      mLoaded(0), mState(TUTORIAL_LIST_STATE_IDLE), mReady(false), mIdle(true),
+      mCursorRow(0), mTopRow(0), mTargetId(targetId), mSortCategory(0), mIdTable() {
+    mScrollBar = CScrollBar(1);
+    mSortMenu = CSortMenu();
+    mIdTable = CTutorialIdTable();
+}
+
+CTutorialList::~CTutorialList() {}
+
+void CTutorialList::load() {
+    mArcFile = CDeviceFile::readFile(
+        mtl::MemManager::getHandleMEM2(), "menu/jp/TutorialList.arc", this, 0, 0);
+    mBdatFile = CDeviceFile::readFileToBuffer(
+        KyoshinHeap::getMenuBdatBuffer(),
+        "/common/jp/bdat_menu_ttrl.bin", this, 0, 0);
+    mScrollBar.loadLayoutArc();
+    mSortMenu.Init();
+    mReady = false;
+}
+
+void CTutorialList::update() {
+    if (mLoaded == 0) return;
+    switch (mState) {
+    case TUTORIAL_LIST_STATE_IN:
+        stepIn();
+        break;
+    case TUTORIAL_LIST_STATE_INFO_IN:
+        stepInfoIn();
+        break;
+    case TUTORIAL_LIST_STATE_INFO_OUT:
+        stepInfoOut();
+        break;
+    case TUTORIAL_LIST_STATE_OUT:
+        stepOut();
+        break;
+    }
+    mpLayout->Animate(0);
+    mCursor.Update();
+    mScrollBar.UpdateDispatch();
+    mSortMenu.Move();
+}
+
+void CTutorialList::draw(nw4r::lyt::DrawInfo* drawInfo) {
+    if (mLoaded != 0) {
+        drawLayout(mpLayout, drawInfo, 0, 1);
+        mScrollBar.draw(drawInfo);
+        mSortMenu.Draw(drawInfo);
+        mCursor.DrawLayout(drawInfo);
+    }
+}
+
+void CTutorialList::teardown() {
+    CBdat::clearEntry(4);
+    closeFileHandle(&mArcFile);
+    closeFileHandle(&mBdatFile);
+    mLoaded = 0;
+    if (mpLayout != nullptr) {
+        delete mpLayout;
+        mpLayout = nullptr;
+    }
+    releaseArcResourceAccessor(mArcResAcc);
+    sTutorialListBdatData = nullptr;
+    mCursor.cleanup();
+    mScrollBar.Teardown();
+    mSortMenu.Term();
+    mMemRegion.deleteRegion();
+}
+
+bool CTutorialList::isReady() {
+    if (!mScrollBar.isReady())
+        return false;
+    if (mSortMenu.IsReady())
+        return mReady;
+    return false;
+}
+
+bool CTutorialList::isIdle() { return mIdle; }
+
+void CTutorialList::beginOpen() {
+    if (mState != TUTORIAL_LIST_STATE_IDLE) return;
+    mState = TUTORIAL_LIST_STATE_IN;
+    mIdle = false;
+    enableInAnim();
+
+    nw4r::math::VEC3 pos;
+    pos.x = 144.0f;
+    pos.y = 108.0f;
+    pos.z = 0.0f;
+    mScrollBar.setRootPaneTranslate(&pos);
+    mScrollBar.UpdateThumb(0xa, mIdTable.mCount);
+    mScrollBar.PlaceThumb(mTopRow);
+    updateRowTexts();
+    moveCursor();
+}
+
+void CTutorialList::beginClose() {
+    if (mState == TUTORIAL_LIST_STATE_OPEN) {
+        mState = TUTORIAL_LIST_STATE_INFO_OUT;
+        mIdle = false;
+        enableInfoAnim();
+        mCursor.SetVisible(0);
+        mScrollBar.requestScrollOut();
+        playUISound(6);
+    }
+}
+
+void CTutorialList::cursorUp() {
+    if (mSortMenu.IsOpen()) {
+        if (!mSortMenu.IsIdle())
+            return;
+        mSortMenu.CursorUp();
+        nw4r::math::VEC3 pos = mSortMenu.GetCursorPos();
+        mCursor.setRootPaneTranslate(&pos);
+    } else {
+        u8 row = mCursorRow;
+        u8 count = mIdTable.mCount;
+        mCursorRow = row - 1;
+        if ((s8)(u8)(row - 1) < 0) {
+            mCursorRow = 0;
+            s16 top = mTopRow;
+            mTopRow = top - 1;
+            if ((s16)(top - 1) < 0) {
+                if (count >= 10) {
+                    mCursorRow = 9;
+                    mTopRow = count - 10;
+                } else {
+                    mCursorRow = count - 1;
+                    mTopRow = 0;
+                    if ((s8)(u8)(count - 1) < 0)
+                        mCursorRow = 0;
+                }
+            }
+        }
+        updateRowTexts();
+        moveCursor();
+        mScrollBar.PlaceThumb(mTopRow);
+    }
+    playUISound(1);
+}
+
+void CTutorialList::cursorDown() {
+    if (mSortMenu.IsOpen()) {
+        if (!mSortMenu.IsIdle())
+            return;
+        mSortMenu.CursorDown();
+        nw4r::math::VEC3 pos = mSortMenu.GetCursorPos();
+        mCursor.setRootPaneTranslate(&pos);
+    } else {
+        u8 count = mIdTable.mCount;
+        if (count >= 10) {
+            mCursorRow = mCursorRow + 1;
+            if (mCursorRow >= 10) {
+                int limit = count - 10;
+                mCursorRow = 9;
+                mTopRow = mTopRow + 1;
+                if (mTopRow > limit) {
+                    mCursorRow = 0;
+                    mTopRow = 0;
+                }
+            }
+        } else {
+            mCursorRow = mCursorRow + 1;
+            if ((s8)(u8)mCursorRow >= count) {
+                mCursorRow = 0;
+                mTopRow = 0;
+            }
+        }
+        updateRowTexts();
+        moveCursor();
+        mScrollBar.PlaceThumb(mTopRow);
+    }
+    playUISound(1);
+}
+
+void CTutorialList::pageUp() {
+    if (mSortMenu.IsOpen()) {
+        if (!mSortMenu.IsIdle())
+            return;
+        mSortMenu.PageUp();
+        nw4r::math::VEC3 pos = mSortMenu.GetCursorPos();
+        mCursor.setRootPaneTranslate(&pos);
+    } else {
+        if ((u8)mIdTable.mCount >= 10) {
+            mTopRow -= 10;
+            if (mTopRow < 0) {
+                // The last row of the page before, unless there is none.
+                int row = mTopRow + 9;
+                mCursorRow = row;
+                mTopRow = 0;
+                if ((s8)(u8)row < 0)
+                    mCursorRow = 0;
+            }
+        } else {
+            mCursorRow = 0;
+            mTopRow = 0;
+        }
+        updateRowTexts();
+        moveCursor();
+        mScrollBar.PlaceThumb(mTopRow);
+    }
+    playUISound(1);
+}
+
+void CTutorialList::pageDown() {
+    if (mSortMenu.IsOpen()) {
+        if (!mSortMenu.IsIdle())
+            return;
+        mSortMenu.PageDown();
+        nw4r::math::VEC3 pos = mSortMenu.GetCursorPos();
+        mCursor.setRootPaneTranslate(&pos);
+    } else {
+        u8 count = mIdTable.mCount;
+        if (count >= 10) {
+            int limit = count - 10;
+            mTopRow += 10;
+            if (mTopRow > limit) {
+                u8 row = mTopRow - limit;
+                mCursorRow = row;
+                mTopRow = limit;
+                if ((s8)row >= 10)
+                    mCursorRow = 9;
+            }
+        } else {
+            int last = count - 1;
+            mCursorRow = last;
+            mTopRow = 0;
+            if ((s8)(u8)last < 0)
+                mCursorRow = 0;
+        }
+        updateRowTexts();
+        moveCursor();
+        mScrollBar.PlaceThumb(mTopRow);
+    }
+    playUISound(1);
+}
+
+u16 CTutorialList::getSelectedId() {
+    return mIdTable.GetEntryIdAt(mCursorRow + mTopRow);
+}
+
+void CTutorialList::refreshRowTexts() { updateRowTexts(); }
+
+// Closes the category menu, or opens it next to its button.
+void CTutorialList::toggleSortMenu() {
+    if (mSortMenu.IsOpen()) {
+        if (!mSortMenu.IsIdle())
+            return;
+        mCursor.SetVisible(1);
+        mSortMenu.Close();
+        updateSortText();
+        moveCursor();
+        playUISound(6);
+        return;
+    }
+    nw4r::lyt::Pane* root = mpLayout->GetRootPane();
+    nw4r::math::VEC3 pos = ScalePaneWorldPos(
+                  root->FindPaneByName("nul_btn", true),
+                  root->FindPaneByName("nul_proportion", true),
+                  root);
+    mSortMenu.SetPos(&pos);
+    fillSortMenu();
+    mCursor.SetVisible(1);
+    mSortMenu.Open();
+    nw4r::math::VEC3 curPos = mSortMenu.GetCursorPos();
+    mCursor.setRootPaneTranslate(&curPos);
+    playUISound(2);
+}
+
+bool CTutorialList::isSortMenuOpen() { return mSortMenu.IsOpen(); }
+
+// Closes the category menu; silent for 1.
+void CTutorialList::closeSortMenu(int isSilent) {
+    if (!mSortMenu.IsOpen()) return;
+    if (!mSortMenu.IsIdle()) return;
+    mCursor.SetVisible(1);
+    mSortMenu.Close();
+    updateSortText();
+    moveCursor();
+    if (isSilent == 0) {
+        playUISound(6);
+    }
+}
+
+// Shows the category chosen in the menu.
+void CTutorialList::applySort() {
+    if (!mSortMenu.IsOpen()) return;
+    if (!mSortMenu.IsIdle()) return;
+    u8 category = mSortMenu.GetCursor();
+    mSortCategory = category;
+    mIdTable.Rebuild(0, category);
+    mCursorRow = 0;
+    mTopRow = 0;
+    mScrollBar.UpdateThumb(0xa, mIdTable.mCount);
+    mScrollBar.PlaceThumb(mTopRow);
+    closeSortMenu(1);
+    updateRowTexts();
+    playUISound(3);
+}
+
+int CTutorialList::getKeyHelpId() {
+    return (mSortMenu.IsOpen() ? 0x74 : 0x73);
+}
+
+void CTutorialList::stepIn() {
+    if (advanceAnimTransform(mAnimIn, 1.0f) != 0) {
+        mState = TUTORIAL_LIST_STATE_INFO_IN;
+        enableInfoAnim();
+        mScrollBar.requestScrollIn();
+    }
+}
+
+void CTutorialList::stepInfoIn() {
+    if (advanceAnimTransform(mAnimInfoIn, 1.0f) != 0) {
+        mState = TUTORIAL_LIST_STATE_OPEN;
+        moveCursor();
+        mIdle = true;
+    }
+}
+
+void CTutorialList::stepInfoOut() {
+    if (AnimRewindFrame(mAnimInfoIn, 1.0f) != 0) {
+        mState = TUTORIAL_LIST_STATE_OUT;
+        enableInAnim();
+    }
+}
+
+void CTutorialList::stepOut() {
+    if (AnimRewindFrame(mAnimIn, 1.0f) != 0) {
+        mState = TUTORIAL_LIST_STATE_IDLE;
+        mIdle = true;
+    }
+}
+
+void CTutorialList::enableInAnim() {
+    mpLayout->SetAnimationEnable(mAnimInfoIn, false);
+    mpLayout->SetAnimationEnable(mAnimIn, true);
+}
+
+void CTutorialList::enableInfoAnim() {
+    mpLayout->SetAnimationEnable(mAnimIn, false);
+    mpLayout->SetAnimationEnable(mAnimInfoIn, true);
+}
+
+void CTutorialList::updateRowTexts() {
+    for (u32 i = 0; i < 10; i++) {
+        u8 idx = i + mTopRow;
+        char buf[0x20];
+        sprintf(buf, "pic_icon%02d", (u8)i + 1);
+        nw4r::lyt::Pane* pane = mpLayout->GetRootPane();
+        nw4r::lyt::Pane* text = pane->FindPaneByName(buf, true);
+        text->SetVisible(false);
+        sprintf(buf, "txt_tit%02d", (u8)i + 1);
+        u16 tutorialId = mIdTable.GetEntryIdAt(idx);
+        if (tutorialId == 0) {
+            LayoutSetTextBoxFmtValue(mpLayout, buf, "", nullptr);
+        } else {
+            char* txt = BdatGetStrDirect(sTutorialListBdatData, "title", tutorialId);
+            LayoutSetTextBoxFmtValue(mpLayout, buf, txt, nullptr);
+            if (BdatGetU8Direct(sTutorialListBdatData, "type", tutorialId) == 0) {
+                if (getGameFlag(tutorialId + FLAG_TUTORIAL_READ) == 0) {
+                    text->SetVisible(true);
+                }
+            }
+        }
+    }
+}
+
+void CTutorialList::moveCursor() {
+    char name[0x28];
+    sprintf(name, "nul_tit%02d", mCursorRow + 1);
+    mCursor.SetVisible(1);
+    nw4r::lyt::Pane* pagePane =
+        mpLayout->GetRootPane()->FindPaneByName(name, true);
+    nw4r::lyt::Pane* barPane =
+        mpLayout->GetRootPane()->FindPaneByName("nul_proportion", true);
+    nw4r::math::VEC3 pos = ScalePaneWorldPos(pagePane, barPane, mpLayout->GetRootPane());
+    mCursor.setRootPaneTranslate(&pos);
+}
+
+void CTutorialList::fillSortMenu() {
+    if (mSortMenu.IsOpen()) return;
+    mSortMenu.Clear();
+    mSortMenu.Add(BdatGetStrByTableKey("MNU_main", "name", 0x25));
+    mSortMenu.Add(BdatGetStrByTableKey("MNU_main", "name", 0x26));
+    mSortMenu.Add(BdatGetStrByTableKey("MNU_main", "name", 0x27));
+    mSortMenu.Add(BdatGetStrByTableKey("MNU_main", "name", 0x28));
+    mSortMenu.SetSelect(mSortCategory);
+}
+
+void CTutorialList::updateSortText() {
+    char* text = BdatGetStrByTableKey("MNU_main", "name", mSortCategory + 0x25);
+    LayoutSetTextBoxFmtValue(mpLayout, "txt_btn", text, nullptr);
+}
+
+// Shows the list once every file is there.
+void CTutorialList::setReady() {
+    if (mArcResAcc == nullptr || mBdatFile != nullptr) return;
+    mReady = true;
+    mLoaded = 1;
+    mIdTable.Rebuild(mTargetId, 0);
+    mCursorRow = mIdTable.mCursorRow;
+    mTopRow = mIdTable.mTopRow;
+    updateRowTexts();
+}
+
+bool CTutorialList::OnFileEvent(CEventFile* event) {
+    if (mArcFile == event->mFileHandle) {
+        mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x10000,
+                             "CTutorialList", 0);
+        CLayoutRegionScope regionHost(&mMemRegion);
+
+        u8* fileData = mArcFile->getData();
+        mtl::MemManager::setMemInitFlag(false);
+
+        mArcResAcc = CLibLayout::createArcResourceAccessor();
+        mArcResAcc->Attach(fileData, "arc");
+
+        buildLayout(&mpLayout, mArcResAcc, "mf85_opt01_tutlist.brlyt");
+        bindLayoutAnimTransform(mpLayout, &mAnimIn, mArcResAcc,
+                                "mf85_opt01_tutlist_in.brlan");
+        bindLayoutAnimTransform(mpLayout, &mAnimInfoIn, mArcResAcc,
+                                "mf85_opt01_tutlist_info_in.brlan");
+
+        nw4r::lyt::Pane* rootPane = mpLayout->GetRootPane();
+        ApplyFontToTxtPanes(rootPane, CDeviceFont::getFontInfo(1)->getFont());
+
+        enableInAnim();
+        mpLayout->Animate(0);
+
+        char* title = BdatGetStrByTableKey("MNU_main", "name", 0x24);
+        LayoutSetTextBoxFmtValue(mpLayout, "txt_btntit", title, nullptr);
+
+        // Icon of the button for the controller in use.
+        const char* column = cf::CfGameManager::isClassicController(-1)
+                              ? "fileID_2"
+                              : "fileID_1";
+        u16 msgId = BdatGetU16ByTableKey("MNU_kyeassign", column, 0x61);
+        char* texName = MakeTplNameSysFile((u32)msgId);
+        TPLPalette* tex =
+            static_cast<TPLPalette*>(CUICfManager::getArcResourceAccessor()->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE,
+                texName, nullptr));
+        if (tex != nullptr) {
+            PaneSetTexPaletteByName(mpLayout, "pic_soatbtn", tex);
+            u16 width = tex->descriptorArray->textureHeader->width;
+            u16 height = tex->descriptorArray->textureHeader->height;
+            nw4r::lyt::Pane* pane = mpLayout->GetRootPane();
+            pane = pane->FindPaneByName("pic_soatbtn", true);
+            if (pane != nullptr) {
+                pane->SetSize(nw4r::lyt::Size(width, height));
+            }
+        }
+
+        updateSortText();
+
+        mCursor = CCur18(CUICfManager::getArcResourceAccessor());
+        mCursor.initLayout();
+
+        setReady();
+        mArcFile = nullptr;
+        mMemRegion.validateHeap();
+        return true;
+    }
+    if (mBdatFile == event->mFileHandle) {
+        u8* bdatData = mBdatFile->getData();
+        CBdat::setBdatEntry(4, bdatData);
+        sTutorialListBdatData = CBdat::getInstance()->getFP("MNU_ttrl");
+        mBdatFile = nullptr;
+        setReady();
+        return true;
+    }
+    return false;
+}
+
+// Sharla's line when her BATTLE_STATUS_REGENERATION_STANCE is over. That she has cooled off is a name-guess. Always
+// returns nullptr.
+cf::CVS_THREAD* playCoolOffVoice(cf::CfObjectActor* handle) {
+    if ((handle->mKindFlags & cf::CfObject::KIND_PC) == 0) return nullptr;
+    if (handle->isDead()) return nullptr;
+    if (getVoiceMemberId(handle) != 5) return nullptr;
+    if (cf::CCharVoiceMan::claimChannel(0xa0, 1) == 0) return nullptr;
+    RequestVoicePlayback(handle, 0xdd2, 0xa0);
+    return nullptr;
+}

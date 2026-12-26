@@ -1,0 +1,452 @@
+#include "monolib/core.hpp"
+#include "monolib/device.hpp"
+#include <nw4r/math/math_triangular.h>
+
+
+
+CDrawGX::CDrawGX() :
+mFlags(0),
+mOpacity(1.0f),
+mDrawPrim(PRIM_INVALID),
+mDepth(0),
+mVerts(0),
+mVertCount(0),
+mLineWidth(LINE_WIDTH),
+mZPos(0),
+mPrimitive(0){
+    mCol.set(1.0f,1.0f,1.0f,1.0f);
+    mModelMtx.setUnit();
+}
+
+CDrawGX::~CDrawGX(){
+    CDeviceGX::getCacheInstance()->resetMtxState();
+}
+
+void CDrawGX::clear(){
+    mOpacity = 1.0f;
+    mVertCount = 0;
+    mPrimitive = 0;
+    mDepth = 0;
+    mDrawPrim = PRIM_INVALID;
+    mVerts = 0;
+    mZPos = 0;
+    mLineWidth = LINE_WIDTH;
+    mCol.set(1.0f,1.0f,1.0f,1.0f);
+    mModelMtx.setUnit();
+}
+
+void CDrawGX::setMatrix(const ml::CMat34& mat){
+    mModelMtx = mat;
+
+    setFlag(FLAG_MODEL_MTX, true);
+    setFlag(FLAG_INITIALIZED, false);
+}
+
+void CDrawGX::setPerspective(const ml::CMat34& mat, float fovy, float znear, float zfar){
+    mZFar = zfar;
+    mZNear = znear;
+    mFovy = fovy;
+    mCameraMtx = mat;
+    mViewMtx = mat;
+    mViewMtx.invert(&mViewMtx);
+
+    setFlag(FLAG_PERSPECTIVE, true);
+    setFlag(FLAG_INITIALIZED, false);
+}
+
+void CDrawGX::setCol(const ml::CCol3& col){
+    mCol.r = col.r;
+    mCol.g = col.g;
+    mCol.b = col.b;
+    mCol.a = 1.0f;
+
+    mCol.clamp(0.0f, 1.0f);
+
+    setFlag(FLAG_INITIALIZED, false);
+}
+
+void CDrawGX::setCol(const ml::CCol4& col){
+    mCol = col;
+    mCol.clamp(0.0f, 1.0f);
+
+    setFlag(FLAG_INITIALIZED, false);
+}
+
+void CDrawGX::setZCompare(int mode){
+    CDeviceGX::getCacheInstance()->setZCompareMD(mode, 0);
+}
+
+void CDrawGX::setZWriteEnable(int enable){
+    CDeviceGX::getCacheInstance()->setZWriteMode(enable, 0);
+}
+
+void CDrawGX::setTex(GXTexObj* pTexObj, u16 width, u16 height){
+    CDeviceGX::getCacheInstance()->bindTextureGX(pTexObj, width, height);
+
+    setFlag(FLAG_USE_TEX, true);
+    setFlag(FLAG_INITIALIZED, false);
+}
+
+void CDrawGX::setPrimType(u32 primType){
+    mDrawPrim = primType;
+    mFlags = (u16)(mFlags & ~FLAG_INITIALIZED);
+
+    switch(primType){
+        case PRIM_POINTS:
+            mPrimitive = GX_POINTS;
+            mFlags |= FLAG_POINTS;
+            break;
+        case PRIM_LINES:
+            mPrimitive = GX_LINES;
+            mFlags |= FLAG_LINES;
+            break;
+        case PRIM_QUADS:
+            mPrimitive = GX_QUADS;
+            mFlags |= FLAG_QUADS;
+            break;
+        case PRIM_RECT_OUTLINES:
+            mPrimitive = GX_LINESTRIP;
+            mFlags |= (FLAG_QUADS | FLAG_STRIP | FLAG_LINES);
+            break;
+        case PRIM_LINESTRIP:
+            mPrimitive = GX_LINESTRIP;
+            mFlags |= (FLAG_STRIP | FLAG_LINES);
+            break;
+        case PRIM_TRIANGLESTRIP:
+            mPrimitive = GX_TRIANGLESTRIP;
+            mFlags |= FLAG_STRIP;
+            break;
+        case PRIM_TRIANGLEFAN:
+            mPrimitive = GX_TRIANGLEFAN;
+            mFlags |= FLAG_STRIP;
+            break;
+        case PRIM_LINES_DIRECT_COLOR:
+            mPrimitive = GX_LINES;
+            mFlags |= (FLAG_DIRECT_COLOR | FLAG_LINES);
+            break;
+        case PRIM_LINESTRIP_DIRECT_COLOR:
+            mPrimitive = GX_LINESTRIP;
+            mFlags |= (FLAG_STRIP | FLAG_DIRECT_COLOR | FLAG_LINES);
+            break;
+        case PRIM_TRIANGLESTRIP_DIRECT_COLOR:
+            mPrimitive = GX_TRIANGLESTRIP;
+            mFlags |= (FLAG_STRIP | FLAG_DIRECT_COLOR);
+            break;
+        case PRIM_REPEAT:
+            break;
+    }
+}
+
+void CDrawGX::setupGX(){
+    GXClearVtxDesc();
+
+    GXLoadPosMtxImm(*ml::CMat34::identity, GX_PNMTX0);
+    GXLoadNrmMtxImm(*ml::CMat34::identity, GX_PNMTX0);
+    GXSetCurrentMtx(GX_PNMTX0);
+
+    GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+
+    if(checkFlag(FLAG_PERSPECTIVE)){
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    }else{
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_S16, 0);
+    }
+
+    if(checkFlag(FLAG_USE_TEX)){
+        GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_S16, 0);
+    }
+
+    if(!checkFlag(FLAG_DIRECT_COLOR)){
+        ml::CCol4 col = mCol;
+        col.a *= mOpacity;
+
+        if(checkFlag(FLAG_USE_TEX)){
+            CDeviceGX::getCacheInstance()->setTevColorTx(col, 0);
+        }else{
+            CDeviceGX::getCacheInstance()->setTevColorNo(col, 0);
+        }
+    }else{
+        if(checkFlag(FLAG_USE_TEX)){
+            CDeviceGX::getCacheInstance()->setDirectColB(0);
+        }else{
+            CDeviceGX::getCacheInstance()->setDirectColA(0);
+        }
+
+        GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    }
+
+    if(mCol.a < 1.0f){
+        CDeviceGX::getCacheInstance()->setBlendState(1, 0);
+    }else{
+        CDeviceGX::getCacheInstance()->setBlendState(checkFlag(FLAG_BLEND), 0);
+    }
+
+    if(checkFlag(FLAG_PERSPECTIVE)){
+        if(checkFlag(FLAG_MODEL_MTX)){
+            CDeviceGX::getCacheInstance()->setPerspProj(mFovy, mZNear, mZFar);
+            ml::CMat34 mat;
+            ml::CMat34::mul(mat, mModelMtx, mViewMtx);
+            ml::CMat34 copy = mat;
+            GXLoadPosMtxImm(*copy, GX_PNMTX0);
+        }else{
+            CDeviceGX::getCacheInstance()->setPerspProj(mFovy, mZNear, mZFar);
+            GXLoadPosMtxImm(*mViewMtx, GX_PNMTX0);
+        }
+    }else{
+        CDeviceGX::getCacheInstance()->setOrthoProj();
+    }
+
+    if(checkFlag(FLAG_LINES | FLAG_POINTS)){
+        GXSetLineWidth(mLineWidth, 0);
+    }
+}
+
+void CDrawGX::begin(u32 primType, u32 vertCount){
+    if(mDrawPrim != primType){
+        setPrimType(primType);
+    }
+
+    switch(primType){
+        case PRIM_POINTS:
+            mVerts = vertCount;
+            break;
+        case PRIM_LINES:
+            mVerts = vertCount * 2;
+            break;
+        case PRIM_QUADS:
+            mVerts = vertCount * 4;
+            break;
+        case PRIM_RECT_OUTLINES:
+            mVerts = vertCount * 5;
+            break;
+        case PRIM_LINESTRIP:
+            mVerts = vertCount;
+            break;
+        case PRIM_TRIANGLESTRIP:
+            mVerts = vertCount;
+            break;
+        case PRIM_TRIANGLEFAN:
+            mVerts = vertCount;
+            break;
+        case PRIM_LINES_DIRECT_COLOR:
+            mVerts = vertCount * 2;
+            break;
+        case PRIM_LINESTRIP_DIRECT_COLOR:
+            mVerts = vertCount;
+            break;
+        case PRIM_TRIANGLESTRIP_DIRECT_COLOR:
+            mVerts = vertCount;
+            break;
+        case PRIM_REPEAT:
+            break;
+    }
+
+    if(!checkFlag(FLAG_INITIALIZED)){
+        setupGX();
+    }
+
+    GXBegin((GXPrimitive)mPrimitive, GX_VTXFMT0, mVerts);
+
+    mZPos = (s16)CDeviceGX::getCacheInstance()->scaleDepth(mDepth);
+    mVertCount = 0;
+
+    setFlag(FLAG_INITIALIZED, true);
+}
+
+void CDrawGX::add(const ml::CRect16& posRect, const ml::CRect16& texRect){
+    GXPosition3s16(posRect.mPos.x, posRect.mPos.y, mZPos);
+    GXTexCoord2s16(texRect.mPos.x, texRect.mPos.y);
+
+    GXPosition3s16(posRect.mPos.x + posRect.mSize.x, posRect.mPos.y, mZPos);
+    GXTexCoord2s16(texRect.mPos.x + texRect.mSize.x, texRect.mPos.y);
+
+    GXPosition3s16(posRect.mPos.x + posRect.mSize.x, posRect.mPos.y + posRect.mSize.y, mZPos);
+    GXTexCoord2s16(texRect.mPos.x + texRect.mSize.x, texRect.mPos.y + texRect.mSize.y);
+
+    GXPosition3s16(posRect.mPos.x, posRect.mPos.y + posRect.mSize.y, mZPos);
+    GXTexCoord2s16(texRect.mPos.x, texRect.mPos.y + texRect.mSize.y);
+
+    mVertCount += 4;
+}
+
+void CDrawGX::add(const ml::CRect16& rect){
+    if(checkFlag(FLAG_LINES)){
+        GXPosition3s16(rect.mPos.x,rect.mPos.y,mZPos);
+        GXPosition3s16(rect.mPos.x + rect.mSize.x,rect.mPos.y,mZPos);
+        GXPosition3s16(rect.mPos.x + rect.mSize.x,rect.mPos.y + rect.mSize.y,mZPos);
+        GXPosition3s16(rect.mPos.x,rect.mPos.y + rect.mSize.y,mZPos);
+        GXPosition3s16(rect.mPos.x,rect.mPos.y,mZPos);
+
+        mVertCount += 5;
+    }else{
+        GXPosition3s16(rect.mPos.x,rect.mPos.y,mZPos);
+        GXPosition3s16(rect.mPos.x + rect.mSize.x,rect.mPos.y,mZPos);
+        GXPosition3s16(rect.mPos.x + rect.mSize.x,rect.mPos.y + rect.mSize.y,mZPos);
+        GXPosition3s16(rect.mPos.x,rect.mPos.y + rect.mSize.y,mZPos);
+
+        mVertCount += 4;
+    }
+}
+
+void CDrawGX::add(s16 x, s16 y, s16 x2, s16 y2){
+    if(checkFlag(FLAG_USE_TEX)){
+        GXPosition3s16(x, y, mZPos);
+        GXTexCoord2s16(x2, y2);
+
+        mVertCount++;
+    }else{
+        GXPosition3s16(x, y, mZPos);
+        GXPosition3s16(x2, y2, mZPos);
+
+        mVertCount += 2;
+    }
+}
+
+void CDrawGX::add(const ml::CVec3& vec){
+    if(checkFlag(FLAG_PERSPECTIVE)){
+        GXPosition3f32(vec.x, vec.y, vec.z);
+    }else{
+        //Convert to signed 16 bit values
+        GXPosition3s16(vec.x, vec.y, vec.z);
+    }
+
+    mVertCount++;
+}
+
+void CDrawGX::add(s16 x, s16 y, const ml::CCol4& col){
+    GXPosition3s16(x, y, mZPos);
+    u32 color = ((u8)(255.0f * col.r) << 24) | ((u8)(255.0f * col.g) << 16) |
+                ((u8)(255.0f * col.b) << 8) | (u8)(255.0f * col.a);
+    GXColor1u32(color);
+
+    mVertCount++;
+}
+
+inline void CDrawGX::add(s16 x, s16 y){
+    GXPosition3s16(x, y, 0);
+
+    mVertCount++;
+}
+
+void CDrawGX::end(){
+    if(mVertCount != 0 && mPrimitive != 0){
+        GXEnd();
+        mVertCount = 0;
+    }
+}
+
+void CDrawGX::renderRect(const ml::CRect16& rect){
+    setFlag(FLAG_PERSPECTIVE, false);
+    setFlag(FLAG_USE_TEX, false);
+
+    begin(PRIM_TRIANGLESTRIP, 4);
+
+    add(rect.mPos.x,rect.mPos.y);
+    add(rect.mPos.x + rect.mSize.x,rect.mPos.y);
+    add(rect.mPos.x,rect.mPos.y + rect.mSize.y);
+    add(rect.mPos.x + rect.mSize.x,rect.mPos.y + rect.mSize.y);
+
+    end();
+}
+
+/*
+Renders a box given two opposite corner points.
+It splits it into 3 triangle strips, with 1 for the top/bottom
+faces, and 2 more for the sides. The following diagram shows
+the order of the points used in the main strip (A to H):
+
+     E------F
+    /|     /|
+   C------D |
+   | |    | |
+   | G----|-H
+   |/     |/
+   A------B
+   
+The given corner points p1 and p2, representing (0,0,0) and (1,1,1),
+are A and F respectively, with all other points being derived from them.
+   
+Triangles (the triangles with points in the wrong winding order (should be clockwise)
+have the right order in parentheses after):
+   1st strip:
+   Front: ABC (ACB), BCD
+   Top: CDE (CED), DEF
+   Back: EFG (EGF), FGH
+   Bottom: GHA (GAH), HAB
+   
+   2nd strip:
+   Left: ACG (AGC), CGE
+   
+   3rd strip:
+   Right: DBF (DFB), BFH
+*/
+void CDrawGX::renderCube(const ml::CVec3& boxMin, const ml::CVec3& boxMax){
+    //Front/back/top/bottom sides
+    begin(PRIM_TRIANGLESTRIP, 10);
+
+    add(boxMin);
+    add(ml::CVec3(boxMax.x, boxMin.y, boxMin.z));
+    add(ml::CVec3(boxMin.x, boxMax.y, boxMin.z));
+    add(ml::CVec3(boxMax.x, boxMax.y, boxMin.z));
+    add(ml::CVec3(boxMin.x, boxMax.y, boxMax.z));
+    add(ml::CVec3(boxMax.x, boxMax.y, boxMax.z));
+    add(ml::CVec3(boxMin.x, boxMin.y, boxMax.z));
+    add(ml::CVec3(boxMax.x, boxMin.y, boxMax.z));
+    add(boxMin);
+    add(ml::CVec3(boxMax.x, boxMin.y, boxMin.z));
+
+    end();
+
+    //Left side
+
+    begin(PRIM_TRIANGLESTRIP, 4);
+
+    add(boxMin);
+    add(ml::CVec3(boxMin.x, boxMax.y, boxMin.z));
+    add(ml::CVec3(boxMin.x, boxMin.y, boxMax.z));
+    add(ml::CVec3(boxMin.x, boxMax.y, boxMax.z));
+
+    end();
+
+    //Right side
+
+    begin(PRIM_TRIANGLESTRIP, 4);
+
+    add(ml::CVec3(boxMax.x, boxMax.y, boxMin.z));
+    add(ml::CVec3(boxMax.x, boxMin.y, boxMin.z));
+    add(ml::CVec3(boxMax.x, boxMax.y, boxMax.z));
+    add(ml::CVec3(boxMax.x, boxMin.y, boxMax.z));
+
+    end();
+}
+
+//Renders a circle with the specified number of sides.
+void CDrawGX::renderCircle(const ml::CVec3& pos, int sides, float r){
+    if(checkFlag(FLAG_PERSPECTIVE)){
+        //3D circle on XZ plane
+        begin(PRIM_TRIANGLEFAN, sides + 2);
+
+        //Add the center point for the fan
+        add(pos);
+
+        for(int i = sides; i >= 0; i--){
+            add(ml::CVec3(pos.x + r * nw4r::math::SinFIdx(NW4R_MATH_RAD_TO_FIDX((float)i * (ml::tau / (float)sides))), pos.y, pos.z + r * nw4r::math::CosFIdx(NW4R_MATH_RAD_TO_FIDX((float)i * (ml::tau / (float)sides)))));
+        }
+
+        end();
+    }else{
+        //2D circle
+        begin(PRIM_TRIANGLEFAN, sides + 2);
+
+        //Add the center point for the fan
+        add(pos);
+
+        for(int i = sides; i >= 0; i--){
+            add(ml::CVec3(pos.x + r * nw4r::math::SinFIdx(NW4R_MATH_RAD_TO_FIDX((float)i * (ml::tau / (float)sides))), pos.y + r * nw4r::math::CosFIdx(NW4R_MATH_RAD_TO_FIDX((float)i * (ml::tau / (float)sides))), 0.0f));
+        }
+
+        end();
+    }
+}

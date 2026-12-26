@@ -1,0 +1,29 @@
+// Hooks of the effect system that do nothing in the release build.
+
+#include <types.h>
+#include "monolib/math/CCol4.hpp"
+#include "monolib/math/CVec3.hpp"
+#include "monolib/effect/EffectRoot.hpp"
+
+static ml::CCol4 sEffInitColor0(1.0f, 0.0f, 0.0f, 0.8f);
+static ml::CCol4 sEffInitColor1(1.0f, 1.0f, 1.0f, 0.8f);
+static ml::CVec3 sEffInitVec(5.0f, 395.0f, 0.0f);
+
+void EffCtl_OnInitScene(CScn*) {}
+void EffCtl_OnRenderEnd() {}
+void EffCtl_OnTeardown() {}
+
+// name-guess: written only.
+struct EffCtlFlagState {
+    u8 flag;       // 0x00
+    u32 pad_04; // 0x04
+};
+
+EffCtlFlagState sEffCtlFlagState;
+
+void EffCtl_StoreFlagAndParams(u8 flag, const ml::CVec3* src) {
+    sEffCtlFlagState.flag = flag;
+    if (src) {
+        sEffInitVec = *src;
+    }
+}

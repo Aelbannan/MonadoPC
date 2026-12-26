@@ -1,0 +1,594 @@
+#include "kyoshin/menu/CMenuZeal.hpp"
+#include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "kyoshin/cf/CBattleManager.hpp"
+#include "kyoshin/cfsys/CfObjectImpl.hpp"
+#include "kyoshin/CGimmickGlobal.hpp"
+#include "kyoshin/cf/CfMapItemManager.hpp"
+#include "kyoshin/menu/CMenuKeyAssign.hpp"
+#include "kyoshin/menu/CMenuArtsSelect.hpp"
+#include "kyoshin/cf/object/CfObjectColl.hpp"
+#include "monolib/device/CDeviceVI.hpp"
+#include <types.h>
+#include "kyoshin/CSystemWindow.hpp"
+#include "kyoshin/cf/CfGimmick.hpp"
+#include "kyoshin/cf/CfGameManager.hpp"
+#include <nw4r/lyt/lyt_layout.h>
+#include <nw4r/lyt/lyt_drawInfo.h>
+
+#include "monolib/core/CPadManager.hpp"
+#include "monolib/device/CDeviceFont.hpp"
+#include "monolib/util/MemManager.hpp"
+#include "monolib/work/CWorkThreadSystem.hpp"
+#include <nw4r/lyt/lyt_pane.h>
+#include <nw4r/lyt/lyt_arcResourceAccessor.h>
+#include <revolution/gx/GXPixel.h>
+
+#include <stdio.h>
+#include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/menu/CMenuBattleCommu.hpp"
+#include "kyoshin/cf/CfMapEffectManager.hpp"
+
+#include "kyoshin/cf/object/CfObjectActor.hpp"
+#include "kyoshin/cf/object/CfObjectNpc.hpp"
+#include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/CUICfManager.hpp"
+
+CMenuKeyAssign::~CMenuKeyAssign() {}
+
+void CMenuKeyAssign::Init() {
+    mMemRegion.createRegion(
+        (int)mtl::MemManager::getHandleMEM2(), 0x4200, "CMenuKeyAssign", 0);
+    CLayoutRegionScope memHost(&mMemRegion);
+
+    mtl::MemManager::setMemInitFlag(false);
+
+    buildLayout(&mLayout, CUICfManager::getArcResourceAccessor(), "mf70_cf40_keyassign.brlyt");
+
+    nw4r::lyt::Pane* rootPane = mLayout->GetRootPane();
+    IDeviceFontInfo* fontObj = CDeviceFont::getFontInfo(1);
+    ApplyFontToTxtPanes(rootPane, fontObj->getFont());
+
+    hidePanes();
+
+    mScn->addRenderCB(this, 0xa, 0);
+
+    mMemRegion.validateHeap();
+}
+
+void CMenuKeyAssign::Term() {
+    CDeviceVI::waitForDrawDone();
+
+    mScn->removeRenderCB(this);
+
+    if (mLayout != nullptr) {
+        delete mLayout;
+        mLayout = nullptr;
+    }
+
+    mMemRegion.deleteRegion();
+
+    sInstance = nullptr;
+}
+
+// name-guess: CMenuKeyAssign::showCommandHelp. The help for the party command the character can answer. handled stays 0
+// when there is none.
+inline void CMenuKeyAssign::showCommandHelp(cf::CfObjectMove* player, int& handled) {
+    cf::CfObjectImplPc* pc = static_cast<cf::CfObjectImplPc*>(player->mImpl);
+    int pick = pc->mPartyCommand.mVisionPick;
+    switch (pc->mPartyCommand.mCommand) {
+    case cf::PARTY_COMMAND_REVIVE:
+        showRows(pick + 0x1b, 0, 0);
+        handled = 1;
+        break;
+    case cf::PARTY_COMMAND_WAKE:
+        showRows(pick + 0x1c, 0, 0);
+        handled = 1;
+        break;
+    case cf::PARTY_COMMAND_HELP_UP:
+        showRows(pick + 0x1d, 0, 0);
+        handled = 1;
+        break;
+    case cf::PARTY_COMMAND_VISION_TELL:
+        if (pick == 1) {
+            showRows(0x1e, 0, 0);
+        } else {
+            showRows(0x1f, 0, 0);
+        }
+        handled = 1;
+        break;
+    case cf::PARTY_COMMAND_ENCOURAGE:
+        showRows(pick + 0x25, 0, 0);
+        handled = 1;
+        break;
+    case cf::PARTY_COMMAND_8:
+        showRows(pick + 0x26, 0, 0);
+        handled = 1;
+        break;
+    default:
+        showRows(0x1a, 1, 0);
+        break;
+    }
+}
+
+// The key help fits what the player can do now.
+void CMenuKeyAssign::Move() {
+    CTaskGame::getInstance();
+    if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) {
+        return;
+    }
+    if (!isMenuEnabled()) {
+        return;
+    }
+    if (!isKeyAssignShown()) {
+        return;
+    }
+    if (gmGameFlags & GAME_MASK_BUSY) {
+        return;
+    }
+    if (cf::CfGameManager::isSceneStopped()) {
+        return;
+    }
+
+    // Pick the help for the current state: chain, arts select, then the target.
+    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectActor* actor = getObjectActor(player);
+    CPad* pad = cf::CfGameManager::getCurrentPad();
+
+    if (cf::CfGameManager::isClassicController(-1)) {
+        // ---- classic controller ----
+        cf::CVisionTell* visionTell = &cf::CBattleManager::getInstance()->mVisionTell;
+        bool inVisionTell = visionTell != nullptr && visionTell->mState != 0;
+        cf::CChain* chain = &cf::CBattleManager::getInstance()->mChain;
+        if (chain != nullptr && chain->isRunning()) {
+            if (CMenuArtsSelect::isAvailable()) {
+                showRows(0x19, 1, 0);
+            } else {
+                showRows(0x18, 1, 0);
+            }
+        } else if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) != 0 && !CMenuBattleCommu::isActive() &&
+            CMenuZeal::getInstance() == nullptr) {
+            showRowSet(9, 10, 13, 12, 0, 1);
+        } else if (CMainMenu::isOpen()) {
+            showRows(0x16, 2, 0);
+        } else if (CMenuArtsSelect::isCreated()) {
+            int handled = 0;
+            if (actor != nullptr && actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+                if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) != 0 && !inVisionTell &&
+                    !CMenuBattleCommu::isActive() && CMenuZeal::getInstance() == nullptr) {
+                    int partyCount = cf::CBattleManager::getInstance()->getPartyActorCount();
+                    if (partyCount > 1) {
+                        showPartyHelp();
+                    } else {
+                        showRows(3, 1, 0);
+                    }
+                    handled = 1;
+                } else {
+                    showCommandHelp(player, handled);
+                }
+            } else {
+                // The original reads actor here even when it is null.
+                if (actor->getHp() <= 0.0f) {
+                    showRowSet(0x18, 1, 9, 0, 0, 1);
+                } else {
+                    showRowSet(1, 2, 9, 0, 0, 1);
+                }
+                handled = 1;
+            }
+            if (handled == 0) {
+                if (CMenuArtsSelect::isAvailable()) {
+                    showRows(0x19, 1, 0);
+                } else if (inVisionTell) {
+                    showRowSet(0x18, 9, 0, 0, 0, 1);
+                } else {
+                    showRowSet(0x18, 1, 9, 0, 0, 1);
+                }
+            }
+        } else if (player != nullptr && player->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_CAN_INTERACT)) {
+            if (cf::CBattleManager::getInstance()->mActors.size() == 0) {
+                int id = player->getTargetId();
+                if (id != 0) {
+                    cf::CfObject* target = findObjectById(id);
+                    if (target != nullptr) {
+                        u32 flags = target->mKindFlags;
+                        if (flags & cf::CfObject::KIND_NPC) {
+                            cf::CfObjectNpc* npc = static_cast<cf::CfObjectNpc*>(
+                                static_cast<cf::CfObjectMove*>(target)->getNpc());
+                            switch (npc->getIconType()) {
+                            case cf::CfObjectNpc::ICON_TYPE_SHOP:
+                                showRows(0x10, 1, 0);
+                                break;
+                            case cf::CfObjectNpc::ICON_TYPE_EXCHANGE:
+                                showRows(0x11, 2, 0);
+                                break;
+                            case 9:
+                                showRowSet(0xe, 0, 0, 0, 0, 0);
+                                break;
+                            default:
+                                showRows(0xf, 1, 0);
+                                break;
+                            }
+                        } else if ((flags & cf::CfObject::KIND_POINT) || (flags & cf::CfObject::KIND_ATTR)) {
+                            switch (static_cast<cf::CfObjectPoint*>(target)->mKind) {
+                            case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_MAP_ICON:
+                                showRows(0x15, 1, 0);
+                                break;
+                            case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_TARGET:
+                                showRows(0x14, 1, 0);
+                                break;
+                            case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_9:
+                                showRowSet(0xe, 0, 0, 0, 0, 0);
+                                break;
+                            case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_10:
+                                showRowSet(0xe, 0, 0, 0, 0, 0);
+                                break;
+                            case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_11:
+                                showRowSet(0xe, 0, 0, 0, 0, 0);
+                                break;
+                            default:
+                                showRows(0x13, 1, 0);
+                                break;
+                            }
+                        } else {
+                            showRowSet(0xe, 0, 0, 0, 0, 0);
+                        }
+                    } else {
+                        showRowSet(0xe, 0, 0, 0, 0, 0);
+                    }
+                } else {
+                    showRowSet(0xe, 0, 0, 0, 0, 0);
+                }
+            } else {
+                showRowSet(0xe, 0, 0, 0, 0, 0);
+            }
+        } else if (player != nullptr && player->getTargetId() != 0) {
+            int id = player->getTargetId();
+            if (id != 0) {
+                if (findObjectById(id) != nullptr) {
+                    showRowSet(1, 2, 9, 0, 0, 1);
+                } else {
+                    showRowSet(0xe, 0, 0, 0, 0, 0);
+                }
+            } else {
+                showRowSet(0xe, 0, 0, 0, 0, 0);
+            }
+        } else {
+            showRowSet(0xe, 0, 0, 0, 0, 0);
+        }
+    } else {
+        // ---- Wii remote ----
+        cf::CVisionTell* visionTell = &cf::CBattleManager::getInstance()->mVisionTell;
+        bool inVisionTell = visionTell != nullptr && visionTell->mState != 0;
+        cf::CChain* chain = &cf::CBattleManager::getInstance()->mChain;
+        if (chain != nullptr && chain->isRunning()) {
+            if (CMenuArtsSelect::isAvailable()) {
+                showRows(0x19, 1, 0);
+            } else {
+                showRows(0x18, 1, 0);
+            }
+        } else if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_FS_C) != 0 && !CMenuBattleCommu::isActive() &&
+            CMenuZeal::getInstance() == nullptr) {
+            showRowSet(9, 10, 13, 12, 0, 1);
+        } else if (CMainMenu::isOpen()) {
+            showRows(0x16, 2, 0);
+        } else if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_FS_Z) != 0 && !inVisionTell &&
+                   !CMenuBattleCommu::isActive() && CMenuZeal::getInstance() == nullptr) {
+            if (actor != nullptr && actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+                int partyCount = cf::CBattleManager::getInstance()->getPartyActorCount();
+                if (partyCount > 1) {
+                    showPartyHelp();
+                } else {
+                    showRows(3, 1, 0);
+                }
+            } else if (player != nullptr && player->getTargetId() != 0) {
+                if (actor->getHp() <= 0.0f) {
+                    showRows(1, 1, 0);
+                } else {
+                    showRows(1, 2, 0);
+                }
+            } else {
+                showRows(0, 0, 0);
+            }
+        } else if (CMenuArtsSelect::isCreated()) {
+            int handled = 0;
+            if (actor != nullptr && actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+                showCommandHelp(player, handled);
+            }
+            if (handled == 0) {
+                if (CMenuArtsSelect::isAvailable()) {
+                    showRows(0x19, 1, 0);
+                } else {
+                    showRows(0x18, 1, 0);
+                }
+            }
+        } else if (player != nullptr && player->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_CAN_INTERACT)) {
+            if (cf::CBattleManager::getInstance()->mActors.size() == 0) {
+                int id = player->getTargetId();
+                if (id != 0) {
+                    cf::CfObject* target = findObjectById(id);
+                    if (target != nullptr) {
+                        u32 flags = target->mKindFlags;
+                        if (flags & cf::CfObject::KIND_NPC) {
+                            cf::CfObjectNpc* npc = static_cast<cf::CfObjectNpc*>(
+                                static_cast<cf::CfObjectMove*>(target)->getNpc());
+                            switch (npc->getIconType()) {
+                            case cf::CfObjectNpc::ICON_TYPE_SHOP:
+                                showRows(0x10, 1, 0);
+                                break;
+                            case cf::CfObjectNpc::ICON_TYPE_EXCHANGE:
+                                showRows(0x11, 2, 0);
+                                break;
+                            case 9:
+                                showRows(0xe, 1, 0);
+                                break;
+                            default:
+                                showRows(0xf, 1, 0);
+                                break;
+                            }
+                        } else if ((flags & cf::CfObject::KIND_POINT) || (flags & cf::CfObject::KIND_ATTR)) {
+                            switch (static_cast<cf::CfObjectPoint*>(target)->mKind) {
+                            case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_MAP_ICON:
+                                showRows(0x15, 1, 0);
+                                break;
+                            case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_TARGET:
+                                showRows(0x14, 1, 0);
+                                break;
+                            case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_9:
+                                showRows(0xe, 1, 0);
+                                break;
+                            case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_10:
+                                showRows(0xe, 1, 0);
+                                break;
+                            case cf::CfObjectPoint::CF_OBJECT_POINT_KIND_11:
+                                showRows(0xe, 1, 0);
+                                break;
+                            default:
+                                showRows(0x13, 1, 0);
+                                break;
+                            }
+                        } else {
+                            showRows(0xe, 1, 0);
+                        }
+                    } else {
+                        showRows(0xe, 1, 0);
+                    }
+                } else {
+                    showRows(0xe, 1, 0);
+                }
+            } else {
+                showRows(0xe, 1, 0);
+            }
+        } else {
+            showRows(0xe, 1, 0);
+        }
+    }
+
+    mLayout->Animate(0);
+}
+
+void CMenuKeyAssign::Draw() {}
+
+void CMenuKeyAssign::cbRenderBefore(CScn*) {
+    CTaskGame::getInstance();
+    if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) {
+        return;
+    }
+    if (!isMenuEnabled()) {
+        return;
+    }
+    if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) {
+        return;
+    }
+    if (!isKeyAssignShown()) {
+        return;
+    }
+    if (gmGameFlags & GAME_MASK_BUSY) {
+        return;
+    }
+    if (cf::CfGameManager::isSceneStopped()) {
+        return;
+    }
+
+    GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
+    nw4r::lyt::DrawInfo drawInfo;
+    SetWideLocAdjust(&drawInfo);
+    drawLayout(mLayout, &drawInfo, 0, 1);
+}
+
+inline CMenuKeyAssign::CMenuKeyAssign(CScn* scene) : mScn(scene), mLayout(nullptr), mShown(0) {}
+
+CMenuKeyAssign* CMenuKeyAssign::sInstance;
+
+// Only one key-assign menu exists at a time.
+CMenuKeyAssign* CMenuKeyAssign::create(CProcess* parent, CScn* scene) {
+    if (sInstance != nullptr) {
+        return nullptr;
+    }
+    CMenuKeyAssign* menu = new (CWorkThreadSystem::getWorkMem()) CMenuKeyAssign(scene);
+    sInstance = menu;
+    menu->Regist(parent, false);
+    return sInstance;
+}
+
+// Shows count rows of the help table from row on, or rows 26 and row when count is 0. wide puts the last of three pictures in
+// the fifth place.
+void CMenuKeyAssign::showRows(int row, int count, int wide) {
+    if (mShown == row) {
+        return;
+    }
+    mShown = row;
+    hidePanes();
+    if (row == 0) {
+        return;
+    }
+
+    const char* name = "fileID_1";
+    if (cf::CfGameManager::isClassicController(-1)) {
+        name = "fileID_2";
+    }
+
+    if (count > 0) {
+        for (int i = 0; i < count; i++) {
+            showRowPicture(name, row + i, (count == 3 && wide != 0 && i == 2) ? 4 : i);
+            if (i < 4) {
+                showRowText(row + i, i);
+            }
+        }
+    } else {
+        showRowPicture(name, 26, 0);
+        showRowText(26, 0);
+        showRowPicture(name, row, 1);
+        showRowText(row, 1);
+    }
+}
+
+// Shows up to five rows of the help table. mShown remembers their sum times 100.
+void CMenuKeyAssign::showRowSet(int a, int b, int c, int d, int e, int wide) {
+    int state = a + b + c + d + e;
+    state *= 100;
+
+    if (mShown == state) {
+        return;
+    }
+    mShown = state;
+    hidePanes();
+    if (state == 0) {
+        return;
+    }
+
+    const char* name = "fileID_1";
+    if (cf::CfGameManager::isClassicController(-1)) {
+        name = "fileID_2";
+    }
+
+    int count = 0;
+    int args[6] = {a, b, c, d, e, 0};
+    for (int i = 0; i < 6; i++) {
+        if (args[i] == 0) {
+            count = i;
+            break;
+        }
+    }
+
+    if (count > 0) {
+        for (int i = 0; i < count; i++) {
+            showRowPicture(name, args[i], (count >= 3 && wide != 0 && i == 2) ? 4 : i);
+            if (i < 4) {
+                showRowText(args[i], i);
+            }
+        }
+    } else {
+        showRowPicture(name, 26, 0);
+        showRowText(26, 0);
+        showRowPicture(name, state, 1);
+        showRowText(state, 1);
+    }
+}
+
+// Shows rows 3 to 6 of the help table.
+void CMenuKeyAssign::showPartyHelp() {
+    if (mShown == 3) {
+        return;
+    }
+    mShown = 3;
+    hidePanes();
+
+    int row;
+    const char* name = "fileID_1";
+    if (cf::CfGameManager::isClassicController(-1)) {
+        name = "fileID_2";
+    }
+
+    for (u8 i = 0; i < 4; i++) {
+        u8 place = i;
+        if (i == 2) {
+            place = 4;
+        } else if (i == 3) {
+            place = 5;
+        }
+        row = i + 3;
+        showRowPicture(name, row, place);
+        if (place == 4) {
+            place = 2;
+        }
+        showRowText(row, place);
+    }
+}
+
+// name-guess: CMenuKeyAssign::showRowPicture. The picture of a row of the help table.
+// This and the next are not in the retail image, which has them inline at every call.
+void CMenuKeyAssign::showRowPicture(const char* column, int row, int place) {
+    u16 r = BdatGetU16ByTableKey("MNU_kyeassign", column, row);
+    char* texName = BdatGetStrByTableKey("SYS_filelist", "filename", r);
+    ml::FixStr<32> str(true);
+    str.format("%s.tpl", texName);
+    nw4r::lyt::ArcResourceAccessor* acc = CUICfManager::getArcResourceAccessor();
+    TPLPalette* tex = static_cast<TPLPalette*>(acc->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, str.mString, nullptr));
+    if (tex != nullptr) {
+        str.format("pic_pos%02d", place + 1);
+        nw4r::lyt::Pane* pane = mLayout->GetRootPane()->FindPaneByName(str.mString, true);
+        PaneSetTexPalette(pane, tex);
+        f32 width = tex->descriptorArray->textureHeader->width;
+        pane->SetSize(nw4r::lyt::Size(width, tex->descriptorArray->textureHeader->height));
+        pane->SetVisible(true);
+    }
+}
+
+// name-guess: CMenuKeyAssign::showRowText. The text of a row of the help table.
+void CMenuKeyAssign::showRowText(int row, int place) {
+    char* text = BdatGetStrByTableKey("MNU_kyeassign", "help", row);
+    setText(text, place);
+}
+
+// The fifth place has a picture only.
+void CMenuKeyAssign::hidePanes() {
+    for (int i = 1; i <= 6; i++) {
+        char buf[0x20];
+        sprintf(buf, "pic_pos%02d", i);
+        nw4r::lyt::Pane* p = mLayout->GetRootPane()->FindPaneByName(buf, true);
+        p->SetVisible(false);
+        if (i != 5) {
+            sprintf(buf, "txt_pos%02d", i);
+            p = mLayout->GetRootPane()->FindPaneByName(buf, true);
+            p->SetVisible(false);
+            sprintf(buf, "txt_pos%02d_l", i);
+            p = mLayout->GetRootPane()->FindPaneByName(buf, true);
+            p->SetVisible(false);
+            sprintf(buf, "txt_pos%02d_r", i);
+            p = mLayout->GetRootPane()->FindPaneByName(buf, true);
+            p->SetVisible(false);
+            sprintf(buf, "txt_pos%02d_o", i);
+            p = mLayout->GetRootPane()->FindPaneByName(buf, true);
+            p->SetVisible(false);
+            sprintf(buf, "txt_pos%02d_u", i);
+            p = mLayout->GetRootPane()->FindPaneByName(buf, true);
+            p->SetVisible(false);
+        }
+    }
+}
+
+// Shows the text of a place.
+void CMenuKeyAssign::setText(char* text, int place) {
+    int number = place + 1;
+    char buf[0x20];
+    sprintf(buf, "txt_pos%02d", number);
+    LayoutSetTextBoxFmtValue(mLayout, buf, text, nullptr);
+    nw4r::lyt::Pane* pane = mLayout->GetRootPane()->FindPaneByName(buf, true);
+    pane->SetVisible(true);
+    sprintf(buf, "txt_pos%02d_l", number);
+    LayoutSetTextBoxFmtValue(mLayout, buf, text, nullptr);
+    pane = mLayout->GetRootPane()->FindPaneByName(buf, true);
+    pane->SetVisible(true);
+    sprintf(buf, "txt_pos%02d_r", number);
+    LayoutSetTextBoxFmtValue(mLayout, buf, text, nullptr);
+    pane = mLayout->GetRootPane()->FindPaneByName(buf, true);
+    pane->SetVisible(true);
+    sprintf(buf, "txt_pos%02d_o", number);
+    LayoutSetTextBoxFmtValue(mLayout, buf, text, nullptr);
+    pane = mLayout->GetRootPane()->FindPaneByName(buf, true);
+    pane->SetVisible(true);
+    sprintf(buf, "txt_pos%02d_u", number);
+    LayoutSetTextBoxFmtValue(mLayout, buf, text, nullptr);
+    pane = mLayout->GetRootPane()->FindPaneByName(buf, true);
+    pane->SetVisible(true);
+}

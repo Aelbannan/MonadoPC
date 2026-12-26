@@ -1,0 +1,345 @@
+
+#include "kyoshin/CSortMenu.hpp"
+
+#include "kyoshin/MenuUtil.hpp"
+#include "monolib/device.hpp"
+#include "monolib/device/CFileHandle.hpp"
+#include "monolib/lib/CLibLayout.hpp"
+#include "monolib/util/MemManager.hpp"
+#include "monolib/work/CEventFile.hpp"
+
+#include <cstdio>
+#include "kyoshin/cf/CItem.hpp"
+
+// Text panes of the five visible rows.
+static const char* sRowPaneNames[] = {
+    "txt_menu01_01", "txt_menu01_02", "txt_menu01_03", "txt_menu01_04", "txt_menu01_05",
+};
+
+CSortMenu::CSortMenu()
+    : mMemRegion(), mFileHandle(nullptr), mArcResAcc(nullptr), mpLayout(nullptr), mpAnimIn(nullptr),
+      mpAnimInfoIn(nullptr), mOpen(false), mLoaded(false), mState(SORT_MENU_STATE_CLOSED), mIdle(true), mScrollBar(0), mCount(0),
+      mCursor(0), mTop(0) {}
+
+CSortMenu::~CSortMenu() {}
+
+void CSortMenu::Init() {
+    mFileHandle = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), "menu/jp/SortMenu.arc",
+                                        this, 0, 0);
+    CDeviceFile::setHandleTailAlloc(mFileHandle);
+    mScrollBar = CScrollBar(2);
+    mScrollBar.loadLayoutArc();
+}
+
+void CSortMenu::Move() {
+    if (!mOpen) return;
+
+    switch (mState) {
+    case SORT_MENU_STATE_OPENING:
+        StateOpen();
+        break;
+    case SORT_MENU_STATE_OPENING_INFO:
+        StateOpenInfo();
+        break;
+    case SORT_MENU_STATE_CLOSING_INFO:
+        StateCloseInfo();
+        break;
+    case SORT_MENU_STATE_CLOSING:
+        StateClose();
+        break;
+    }
+
+    mpLayout->Animate(0);
+    mScrollBar.UpdateDispatch();
+}
+
+void CSortMenu::Draw(nw4r::lyt::DrawInfo* drawInfo) {
+    if (!mOpen) return;
+    drawLayout(mpLayout, drawInfo, 0, 1);
+    if (mCount > 5) {
+        mScrollBar.draw(drawInfo);
+    }
+}
+
+void CSortMenu::Term() {
+    closeFileHandle(&mFileHandle);
+    mOpen = false;
+    if (mpLayout != nullptr) {
+        delete mpLayout;
+        mpLayout = nullptr;
+    }
+    releaseArcResourceAccessor(mArcResAcc);
+    mArcResAcc = nullptr;
+    mMemRegion.deleteRegion();
+    mScrollBar.Teardown();
+}
+
+bool CSortMenu::IsReady() {
+    if (mScrollBar.isReady()) {
+        return mLoaded;
+    }
+    return false;
+}
+
+bool CSortMenu::IsOpen() {
+    return mOpen;
+}
+
+bool CSortMenu::IsIdle() {
+    return mIdle;
+}
+
+void CSortMenu::Open() {
+    if (mState != SORT_MENU_STATE_CLOSED) return;
+
+    mState = SORT_MENU_STATE_OPENING;
+    mIdle = false;
+    mOpen = true;
+
+    nw4r::lyt::Pane* paneScr = mpLayout->GetRootPane()->FindPaneByName("nul_scr", true);
+    nw4r::lyt::Pane* paneProp = mpLayout->GetRootPane()->FindPaneByName("nul_proportion", true);
+    nw4r::math::VEC3 pos = ScalePaneWorldPos(paneScr, paneProp, mpLayout->GetRootPane());
+
+    mScrollBar.setRootPaneTranslate(&pos);
+    mScrollBar.UpdateThumb(5, mCount);
+    mScrollBar.requestScrollIn();
+
+    Refresh();
+}
+
+void CSortMenu::Close() {
+    if (mState != SORT_MENU_STATE_OPEN) return;
+    mState = SORT_MENU_STATE_CLOSING_INFO;
+    mIdle = false;
+    mScrollBar.requestScrollOut();
+}
+
+void CSortMenu::SetPos(const nw4r::math::VEC3* pos) {
+    nw4r::lyt::Pane* rootPane = mpLayout->GetRootPane();
+    rootPane->SetTranslate(*pos);
+}
+
+// Screen position of the selected row.
+nw4r::math::VEC3 CSortMenu::GetCursorPos() {
+    char name[0x1c];
+    sprintf(name, "%s", sRowPaneNames[mCursor]);
+
+    nw4r::lyt::Pane* rootPane = mpLayout->GetRootPane();
+    nw4r::lyt::Pane* paneProp = rootPane->FindPaneByName("nul_proportion", true);
+    nw4r::lyt::Pane* paneRow = mpLayout->GetRootPane()->FindPaneByName(name, true);
+
+    return ScalePaneWorldPos(paneRow, paneProp, rootPane);
+}
+
+void CSortMenu::Clear() {
+    mCount = 0;
+}
+
+void CSortMenu::Add(const char* entry) {
+    if (mCount < 32) {
+        mEntries[mCount++] = entry;
+    }
+}
+
+void CSortMenu::SetSelect(u8 select) {
+    nw4r::lyt::Pane* pane = mpLayout->GetRootPane()->FindPaneByName("win_sortmenu01", true);
+
+    nw4r::lyt::Size size = pane->GetSize();
+
+    // Visible rows: 5 unless fewer entries exist.
+    s32 rows = (mCount < 5) ? mCount : 5;
+    size.height = 21.6f * (f32)rows;
+    pane->SetSize(size);
+
+    mCursor = select;
+    mTop = 0;
+
+    if (mCursor >= 5) {
+        mTop = select - 4;
+        mCursor = 4;
+    }
+
+    Refresh();
+}
+
+void CSortMenu::CursorUp() {
+    mCursor--;
+    if (mCursor < 0) {
+        mCursor = 0;
+        mTop--;
+        if (mTop < 0) {
+            if (mCount >= 5) {
+                mCursor = 4;
+                mTop = mCount - 5;
+            } else {
+                mCursor = mCount - 1;
+                mTop = 0;
+                if (mCursor < 0) {
+                    mCursor = 0;
+                }
+            }
+        }
+    }
+    Refresh();
+}
+
+void CSortMenu::CursorDown() {
+    if (mCount >= 5) {
+        mCursor++;
+        if (mCursor >= 5) {
+            mCursor = 4;
+            mTop++;
+            if (mTop > mCount - 5) {
+                mCursor = 0;
+                mTop = 0;
+            }
+        }
+    } else {
+        mCursor++;
+        if (mCursor >= mCount) {
+            mCursor = 0;
+            mTop = 0;
+        }
+    }
+    Refresh();
+}
+
+void CSortMenu::PageUp() {
+    if (mCount >= 5) {
+        mTop -= 5;
+        if (mTop < 0) {
+            mCursor = mTop + 4;
+            mTop = 0;
+            if (mCursor < 0) {
+                mCursor = 0;
+            }
+        }
+    } else {
+        mCursor = 0;
+        mTop = 0;
+    }
+    Refresh();
+}
+
+void CSortMenu::PageDown() {
+    if (mCount >= 5) {
+        int maxTop = mCount - 5;
+        mTop += 5;
+        if (mTop > maxTop) {
+            mCursor = mTop - maxTop;
+            mTop = maxTop;
+            if (mCursor >= 5) {
+                mCursor = 4;
+            }
+        }
+    } else {
+        mCursor = mCount - 1;
+        mTop = 0;
+        if (mCursor < 0) {
+            mCursor = 0;
+        }
+    }
+    Refresh();
+}
+
+u8 CSortMenu::GetSelect() {
+    return mCursor + mTop;
+}
+
+u8 CSortMenu::GetCursor() {
+    return mCursor;
+}
+
+u8 CSortMenu::GetTop() {
+    return mTop;
+}
+
+// Split a category's stored sort index into cursor row + first visible entry.
+void CSortMenu::CalcSelect(int category, u8* outCursor, u8* outTop) {
+    *outCursor = CItemBlock::getSortType(category);
+    *outTop = 0;
+    if ((s8)*outCursor >= 5) {
+        *outTop = *outCursor - 4;
+        *outCursor = 4;
+    }
+}
+
+void CSortMenu::StateOpen() {
+    if (advanceAnimTransform(mpAnimIn, 1.0f) != 0) {
+        mState = SORT_MENU_STATE_OPENING_INFO;
+        mpLayout->SetAnimationEnable(mpAnimIn, false);
+        mpLayout->SetAnimationEnable(mpAnimInfoIn, true);
+        mpLayout->Animate(0);
+    }
+}
+
+void CSortMenu::StateOpenInfo() {
+    if (advanceAnimTransform(mpAnimInfoIn, 1.0f) != 0) {
+        mState = SORT_MENU_STATE_OPEN;
+        mIdle = true;
+    }
+}
+
+void CSortMenu::StateCloseInfo() {
+    if (AnimRewindFrame(mpAnimInfoIn, 1.0f) != 0) {
+        mState = SORT_MENU_STATE_CLOSING;
+        mpLayout->SetAnimationEnable(mpAnimInfoIn, false);
+        mpLayout->SetAnimationEnable(mpAnimIn, true);
+        mpLayout->Animate(0);
+    }
+}
+
+void CSortMenu::StateClose() {
+    if (AnimRewindFrame(mpAnimIn, 1.0f) != 0) {
+        mState = SORT_MENU_STATE_CLOSED;
+        mIdle = true;
+        mOpen = false;
+    }
+}
+
+// Rows without an entry are empty.
+void CSortMenu::Refresh() {
+    for (u8 i = 0; i < 5; i++) {
+        int idx = i + mTop;
+        if (idx >= mCount) {
+            LayoutSetTextBoxFmtValue(mpLayout, sRowPaneNames[i], "", nullptr);
+        } else {
+            LayoutSetTextBoxFmtValue(mpLayout, sRowPaneNames[i], mEntries[idx], nullptr);
+        }
+    }
+    mScrollBar.PlaceThumb(mTop);
+}
+
+bool CSortMenu::OnFileEvent(CEventFile* pEventFile) {
+    if (mFileHandle == pEventFile->mFileHandle) {
+        mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x2000, "CSortMenu", 1);
+        CLayoutRegionScope region = CLayoutRegionScope(&mMemRegion);
+
+        u8* fileData = mFileHandle->getData();
+
+        mtl::MemManager::setMemInitFlag(false);
+        mArcResAcc = CLibLayout::createArcResourceAccessor();
+        mArcResAcc->Attach(fileData, "arc");
+
+        buildLayout(&mpLayout, mArcResAcc, "mf00_reg00_sort.brlyt");
+        bindLayoutAnimTransform(mpLayout, &mpAnimIn, mArcResAcc, "mf00_reg00_sort_in.brlan");
+        bindLayoutAnimTransform(mpLayout, &mpAnimInfoIn, mArcResAcc,
+                                "mf00_reg00_sort_info_in.brlan");
+
+        ApplyFontToTxtPanes(mpLayout->GetRootPane(),
+                            CDeviceFont::getFontInfo(1)->getFont());
+
+        mpLayout->SetAnimationEnable(mpAnimInfoIn, false);
+        mpLayout->SetAnimationEnable(mpAnimIn, true);
+        mpLayout->Animate(0);
+
+        if (mpLayout != nullptr) {
+            mLoaded = true;
+        }
+
+        mFileHandle = nullptr;
+        mMemRegion.validateHeap();
+        return true;
+    }
+    return false;
+}
