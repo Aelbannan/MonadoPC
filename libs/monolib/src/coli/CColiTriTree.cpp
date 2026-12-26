@@ -25,9 +25,9 @@ struct ColiTreeNode {
     u8 flags;        // 0x00 - COLI_TREE_*
     u8 childCount;   // 0x01
     u16 pad_02;
-    u16 maxVertIdx;  // 0x04 - max corner of its box
-    u16 minVertIdx;  // 0x06 - min corner
-    int listStart;   // 0x08
+    monado::be_u16 maxVertIdx;  // 0x04 - max corner of its box
+    monado::be_u16 minVertIdx;  // 0x06 - min corner
+    monado::be_s32 listStart;   // 0x08
 };
 
 enum {
@@ -38,10 +38,13 @@ enum {
 // Node of the tree over the sight quads. listStart points into bvhIndices: at the numbers of
 // the two child nodes, or for a leaf at its list of quads.
 struct ColiBvhNode {
-    int listStart;  // 0x00
-    f32 splitPos;   // 0x04 - the plane between the children
-    u16 axis;       // 0x08 - its axis (0 to 2), 3: leaf
+    monado::be_s32 listStart;  // 0x00
+    monado::be_f32 splitPos;   // 0x04 - the plane between the children
+    monado::be_u16 axis;       // 0x08 - its axis (0 to 2), 3: leaf
 };
+
+static_assert(sizeof(ColiTreeNode) == 0xC);
+static_assert(sizeof(ColiBvhNode) == 0xC);
 
 void CColiTriTree::reset() { treeNodes = nullptr; }
 
@@ -60,7 +63,7 @@ bool ColiTestSphereBox(const ml::CVec3& boxMax, const ml::CVec3& boxMin) {
 
 // Segment against a box, by separating axes: the three axes of the box, then the cross
 // products of these with the segment.
-bool ColiTestSegmentBox(ml::CVec3& boxMax, ml::CVec3& boxMin) {
+bool ColiTestSegmentBox(const ml::CVec3& boxMax, const ml::CVec3& boxMin) {
     ml::CVec3 half;
     nw4r::math::VEC3Sub(half, boxMax, boxMin);
     nw4r::math::VEC3Scale(half, half, 0.5f);
@@ -145,15 +148,15 @@ inline void CColiMoverState::visitLeaf(ColiTreeNode* node) {
 // The walk functions visit the leaves whose box the query touches, and pass on their faces
 // and volumes. The test of the box is the one of the function above with the same name.
 void CColiMoverState::walkSphereTree(ColiTreeNode* node) {
-    const ml::CVec3* boxMax = &treeVerts[node->maxVertIdx];
-    const ml::CVec3* boxMin = &treeVerts[node->minVertIdx];
+    const ml::CVec3 boxMax = treeVerts[node->maxVertIdx];
+    const ml::CVec3 boxMin = treeVerts[node->minVertIdx];
     ml::CVec3 v(sColiQueryVec);
-    if (boxMax->x < sColiQueryVec.x) v.x = boxMax->x;
-    if (boxMax->y < sColiQueryVec.y) v.y = boxMax->y;
-    if (boxMax->z < sColiQueryVec.z) v.z = boxMax->z;
-    if (boxMin->x > sColiQueryVec.x) v.x = boxMin->x;
-    if (boxMin->y > sColiQueryVec.y) v.y = boxMin->y;
-    if (boxMin->z > sColiQueryVec.z) v.z = boxMin->z;
+    if (boxMax.x < sColiQueryVec.x) v.x = boxMax.x;
+    if (boxMax.y < sColiQueryVec.y) v.y = boxMax.y;
+    if (boxMax.z < sColiQueryVec.z) v.z = boxMax.z;
+    if (boxMin.x > sColiQueryVec.x) v.x = boxMin.x;
+    if (boxMin.y > sColiQueryVec.y) v.y = boxMin.y;
+    if (boxMin.z > sColiQueryVec.z) v.z = boxMin.z;
     nw4r::math::VEC3Sub(v, v, sColiQueryVec);
     if (ml::CVec3::dot(v, v) < sColiQueryLimit) {
         if ((node->flags & (COLI_TREE_FACES | COLI_TREE_VOLUMES)) != 0) {
@@ -169,8 +172,8 @@ void CColiMoverState::walkSphereTree(ColiTreeNode* node) {
 }
 
 void CColiMoverState::walkSegTree(ColiTreeNode* node) {
-    const ml::CVec3& boxMax = treeVerts[node->maxVertIdx];
-    const ml::CVec3& boxMin = treeVerts[node->minVertIdx];
+    const ml::CVec3 boxMax = treeVerts[node->maxVertIdx];
+    const ml::CVec3 boxMin = treeVerts[node->minVertIdx];
     ml::CVec3 half;
     nw4r::math::VEC3Sub(half, boxMax, boxMin);
     nw4r::math::VEC3Scale(half, half, 0.5f);
@@ -198,11 +201,11 @@ void CColiMoverState::walkSegTree(ColiTreeNode* node) {
 }
 
 void CColiMoverState::walkVerticalTree(ColiTreeNode* node) {
-    const ml::CVec3* boxMax = &treeVerts[node->maxVertIdx];
-    const ml::CVec3* boxMin = &treeVerts[node->minVertIdx];
-    if (boxMin->x <= sColiQueryVec.x && sColiQueryVec.x <= boxMax->x &&
-        boxMin->z <= sColiQueryVec.z && sColiQueryVec.z <= boxMax->z &&
-        boxMax->y >= sColiQueryVec.y && sColiQueryLimit >= boxMin->y) {
+    const ml::CVec3 boxMax = treeVerts[node->maxVertIdx];
+    const ml::CVec3 boxMin = treeVerts[node->minVertIdx];
+    if (boxMin.x <= sColiQueryVec.x && sColiQueryVec.x <= boxMax.x &&
+        boxMin.z <= sColiQueryVec.z && sColiQueryVec.z <= boxMax.z &&
+        boxMax.y >= sColiQueryVec.y && sColiQueryLimit >= boxMin.y) {
         if ((node->flags & (COLI_TREE_FACES | COLI_TREE_VOLUMES)) != 0) {
             visitLeaf(node);
         } else {
@@ -216,11 +219,11 @@ void CColiMoverState::walkVerticalTree(ColiTreeNode* node) {
 }
 
 void CColiMoverState::walkBoxTree(ColiTreeNode* node) {
-    const ml::CVec3* boxMax = &treeVerts[node->maxVertIdx];
-    const ml::CVec3* boxMin = &treeVerts[node->minVertIdx];
-    if (boxMin->x <= sColiQueryVec.x && sColiQueryVec2.x <= boxMax->x &&
-        boxMin->z <= sColiQueryVec.z && sColiQueryVec2.z <= boxMax->z &&
-        boxMin->y <= sColiQueryVec.y && sColiQueryVec2.y <= boxMax->y) {
+    const ml::CVec3 boxMax = treeVerts[node->maxVertIdx];
+    const ml::CVec3 boxMin = treeVerts[node->minVertIdx];
+    if (boxMin.x <= sColiQueryVec.x && sColiQueryVec2.x <= boxMax.x &&
+        boxMin.z <= sColiQueryVec.z && sColiQueryVec2.z <= boxMax.z &&
+        boxMin.y <= sColiQueryVec.y && sColiQueryVec2.y <= boxMax.y) {
         if ((node->flags & (COLI_TREE_FACES | COLI_TREE_VOLUMES)) != 0) {
             visitLeaf(node);
         } else {
@@ -238,8 +241,8 @@ bool CColiMoverState::walkBvh(ColiBvhNode* node) {
     if (node->axis == 3) {
         return testQuads(&bvhIndices[node->listStart + 1], bvhIndices[node->listStart]);
     }
-    f32 fromDist = node->splitPos - (&sColiQueryVec.x)[node->axis];
-    f32 toDist = node->splitPos - (&sColiQueryVec2.x)[node->axis];
+    f32 fromDist = node->splitPos - sColiQueryVec.v[node->axis];
+    f32 toDist = node->splitPos - sColiQueryVec2.v[node->axis];
     if (fromDist * toDist < 0.0f) {
         if (walkBvh(&bvhNodes[bvhIndices[node->listStart]])) return true;
         return walkBvh(&bvhNodes[bvhIndices[node->listStart + 1]]);
@@ -303,8 +306,8 @@ void CColiMoverState::queryBox(const ml::CVec3* axes, const ml::CVec3& center, f
     const ml::CVec3* corner = corners;
     for (int i = 0; i < 8; i++, corner++) {
         for (int k = 0; k < 3; k++) {
-            if ((&sColiQueryVec.x)[k] < (&corner->x)[k]) (&sColiQueryVec.x)[k] = (&corner->x)[k];
-            if ((&sColiQueryVec2.x)[k] > (&corner->x)[k]) (&sColiQueryVec2.x)[k] = (&corner->x)[k];
+            if (sColiQueryVec.v[k] < corner->v[k]) sColiQueryVec.v[k] = corner->v[k];
+            if (sColiQueryVec2.v[k] > corner->v[k]) sColiQueryVec2.v[k] = corner->v[k];
         }
     }
     walkBoxTree(&treeNodes[root]);
@@ -320,11 +323,11 @@ bool CColiTriTree::hasTriTree() { return treeNodes != nullptr; }
 
 void CColiTriTree::setTriTree(ScnIdFile* file, ColiTreeChunk* chunk) {
     treeNodes = file->getData<ColiTreeNode>(chunk->nodesOffset);
-    treeVerts = file->getData<ml::CVec3>(chunk->vertsOffset);
-    treeIndices = file->getData<u16>(chunk->indicesOffset);
+    treeVerts = file->getData<ml::FileVec3>(chunk->vertsOffset);
+    treeIndices = file->getData<monado::be_u16>(chunk->indicesOffset);
 }
 
-void CColiTriTree::setBvh(ColiBvhNode* nodes, u16* nodeIndices) {
+void CColiTriTree::setBvh(ColiBvhNode* nodes, monado::be_u16* nodeIndices) {
     bvhNodes = nodes;
     bvhIndices = nodeIndices;
 }

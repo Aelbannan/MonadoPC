@@ -29,7 +29,7 @@ void CWalkGraph::init(WalkGraphHeader* desc) {
     mRegions = (WalkRegion*)((uintptr_t)desc + desc->offRegions);
     mLinks = (WalkLink*)((uintptr_t)desc + desc->offLinks);
     field_0x10 = (uintptr_t)desc + desc->offField24;
-    mEdges = (u16*)((uintptr_t)desc + desc->offEdges);
+    mEdges = (monado::be_u16*)((uintptr_t)desc + desc->offEdges);
     mRegionSize = desc->regionSize;
     mVertClearance = mBaseVertClearance = 1.0f + desc->vertClearanceMargin;
     const WalkRegionTree* ref = (const WalkRegionTree*)((uintptr_t)desc + desc->offRegionTree);
@@ -47,7 +47,7 @@ s32 CWalkGraph::findRegion(const ml::CVec3* pos)
     const WalkRegionTree& tree = *mRegionTree;
     if (tree.maxX >= pos->x && pos->x >= tree.minX && tree.maxZ >= pos->z && pos->z >= tree.minZ) {
         const WalkKdNode* node = mKdNodes;
-        const u16* lists = &mEdges[tree.listBase];
+        const monado::be_u16* lists = &mEdges[tree.listBase];
         for (;;) {
             const WalkKdSlot& scale = mKdSlots[node->scaleSlot];
             const WalkKdSlot& origin = mKdSlots[node->originSlot];
@@ -61,7 +61,7 @@ s32 CWalkGraph::findRegion(const ml::CVec3* pos)
             u16 child = lists[node->edgeBase + cell];
             if (node->mask & (1 << cell)) {
                 // leaf: a counted region list
-                const u16* p = &lists[child + 1];
+                const monado::be_u16* p = &lists[child + 1];
                 s32 count = lists[child];
                 for (s32 k = 0; k < count; k++, p++) {
                     const WalkRegion& region = mRegions[*p];
@@ -204,7 +204,7 @@ bool CWalkGraph::resolveNodeAtPos(s32* outRegion, s32* outNode, s32 region, s32 
 
     s32 found = -1;
     u16 count = getEdge(node.edgeOffset);
-    const u16* p = &getEdge(node.edgeOffset + 1);
+    const monado::be_u16* p = &getEdge(node.edgeOffset + 1);
     for (s32 k = 0; k < count; k++, p++) {
         const WalkNode& next = mNodes[*p];
         if (!isNodeUsable(&next))
@@ -270,7 +270,7 @@ s32 CWalkGraph::collectReachableLinks(u16* out, s32 regionIdx, s32 startNode, s3
     u32 bit;
     const WalkRegion& region = mRegions[regionIdx];
     const u16 count = getEdge(region.getLinkList());
-    const u16* list = &getEdge(region.getLinkList()) + 1;
+    const monado::be_u16* list = &getEdge(region.getLinkList()) + 1;
     if (mNodes[startNode].flags & WalkNode::FLAG_LINK) {
         // the side group of the link that reaches `startNode`
         s32 group;
@@ -312,7 +312,7 @@ s32 CWalkGraph::collectReachableLinks(u16* out, s32 regionIdx, s32 startNode, s3
         for (s32 i = 0; i < n; i++) {
             const WalkNode& from = mNodes[*fr];
             u16 ecnt = getEdge(from.edgeOffset);
-            const u16* ep = &getEdge(from.edgeOffset + 1);
+            const monado::be_u16* ep = &getEdge(from.edgeOffset + 1);
             for (s32 k = 0; k < ecnt; k++, ep++) {
                 id = *ep;
                 s32 c = id - region.nodeBase;
@@ -377,7 +377,7 @@ bool CWalkGraph::canEnterNode(const WalkNode* node,
         if (nodeFlags & WalkNode::FLAG_STEP) {
             // a step: compare the height of its other neighbour
             u16 count = getEdge(node->edgeOffset);
-            const u16* p = &getEdge(node->edgeOffset + 1);
+            const monado::be_u16* p = &getEdge(node->edgeOffset + 1);
             for (s32 k = 0; k < count; k++, p++) {
                 u16 n = *p;
                 if (n == from)
@@ -451,9 +451,9 @@ s32 CWalkGraph::writeLinkPath(u16* out, s32 meetLink, s32 depth)
                 const WalkRegion& region = mRegions[rec.region[axis]];
                 s32 grp = rec.side[axis];
                 u16 linkCount = getEdge(region.getLinkList());
-                const u16* p = &getEdge(region.getLinkList() + 1);
+                const monado::be_u16* p = &getEdge(region.getLinkList() + 1);
                 for (s32 k = 0; k < linkCount; k++, p++) {
-                    const u16& id = *p;
+                    const u16 id = *p;
                     if (id == link)
                         continue;
                     // the side of the neighbour facing this region
@@ -641,9 +641,9 @@ s32 CWalkGraph::findLinkPath(u16* out, s32 count1, s32 count2)
                 s32 grp = rec.side[axis];
                 const WalkRegion& region = mRegions[rec.region[axis]];
                 u16 linkCount = getEdge(region.getLinkList());
-                const u16* p = &getEdge(region.getLinkList() + 1);
+                const monado::be_u16* p = &getEdge(region.getLinkList() + 1);
                 for (s32 k = 0; k < linkCount; k++, p++) {
-                    const u16& id = *p;
+                    const u16 id = *p;
                     const WalkLink& link = mLinks[id];
                     // the side of the neighbour facing this region
                     if (grp != link.side[rec.region[axis] != link.region[0]])
@@ -724,7 +724,7 @@ s32 CWalkGraph::writeNodePath(u16* out, u16* dist,
         const WalkNode& node = mNodes[back];
         u32 d = dist[back];
         u16 count = getEdge(node.edgeOffset);
-        const u16* p = &getEdge(node.edgeOffset + 1);
+        const monado::be_u16* p = &getEdge(node.edgeOffset + 1);
         for (s32 k = 0; k < count; k++, p++) {
             if (bits[*p >> 5] & (1 << (*p & 31))) {
                 if (dist[*p] < d) {
@@ -740,7 +740,7 @@ s32 CWalkGraph::writeNodePath(u16* out, u16* dist,
         const WalkNode& node = mNodes[fwd];
         u32 d = dist[fwd];
         u16 count = getEdge(node.edgeOffset);
-        const u16* p = &getEdge(node.edgeOffset + 1);
+        const monado::be_u16* p = &getEdge(node.edgeOffset + 1);
         for (s32 k = 0; k < count; k++, p++) {
             if (bits[*p >> 5] & (1 << (*p & 31))) {
                 if (dist[*p] < d && dist[*p] >= 10000) {
@@ -762,7 +762,7 @@ void CWalkGraph::tracePathBack(u16* out, const u16* dist,
         s32 base = region.nodeBase;
         const u16 startDist = dist[start - base];
         u16 cnt = getEdge(mNodes[start].edgeOffset);
-        const u16* p = &getEdge(mNodes[start].edgeOffset + 1);
+        const monado::be_u16* p = &getEdge(mNodes[start].edgeOffset + 1);
         for (s32 k = 0; k < cnt; k++, p++) {
             s32 d = *p - base;
             if (d >= 0 && d < region.nodeCount && (bits[d >> 5] & (1 << (d & 31))) && dist[d] < startDist) {
@@ -817,7 +817,7 @@ s32 CWalkGraph::findPathToLink(u16* outCount, u16* outPath, s32 limit, s32 regio
         for (s32 i = 0; i < n; i++) {
             const WalkNode& from = mNodes[*fr];
             u16 ecnt = getEdge(from.edgeOffset);
-            const u16* ep = &getEdge(from.edgeOffset + 1);
+            const monado::be_u16* ep = &getEdge(from.edgeOffset + 1);
             for (s32 k = 0; k < ecnt; k++, ep++) {
                 s32 c = *ep - region.nodeBase;
                 if (c < 0 || c >= region.nodeCount)
@@ -889,11 +889,11 @@ s32 CWalkGraph::findPathBidirectional(u16* outCount, u16* outPath, s32 limit, s3
             const WalkNode& node = mNodes[cur[j]];
             s32 d = dist[cur[j]] + 1;
             u16 edgeCount = getEdge(node.edgeOffset);
-            const u16* p = &getEdge(node.edgeOffset + 1);
+            const monado::be_u16* p = &getEdge(node.edgeOffset + 1);
             if (d >= 10000) {
                 // backward front: meets nodes below 10000
                 for (s32 k = 0; k < edgeCount; k++, p++) {
-                    const u16& id = *p;
+                    const u16 id = *p;
                     if (!(bits[id >> 5] & (1 << (id & 31)))) {
                         if (canEnterNode(&mNodes[id], cur[j], 1)) {
                             n++;
@@ -913,7 +913,7 @@ s32 CWalkGraph::findPathBidirectional(u16* outCount, u16* outPath, s32 limit, s3
             } else {
                 // forward front: meets nodes at or above 10000
                 for (s32 k = 0; k < edgeCount; k++, p++) {
-                    const u16& id = *p;
+                    const u16 id = *p;
                     if (!(bits[id >> 5] & (1 << (id & 31)))) {
                         if (canEnterNode(&mNodes[id], cur[j], 0)) {
                             n++;
@@ -1002,7 +1002,7 @@ bool CWalkGraph::isWayStraight(const CVec3* position, s32 start,
             CVec3 curMin;
             setWalkRect(curMin, curMax, cur);
             u16 count = getEdge(cur.edgeOffset);
-            const u16* p = &getEdge(cur.edgeOffset + 1);
+            const monado::be_u16* p = &getEdge(cur.edgeOffset + 1);
             for (s32 k = 0; k < count; k++, p++) {
                 const WalkNode& next = mNodes[*p];
                 CVec3 portalMax;
@@ -1120,7 +1120,7 @@ bool CWalkGraph::isWayStraight(const CVec3* position, s32 start,
 // Node `neighbor` is in the list of neighbours of node `nodeIndex`.
 bool CWalkGraph::hasNeighbor(u32 nodeIndex, s32 neighbor) {
     s32 count = getEdge(mNodes[nodeIndex].edgeOffset);
-    const u16* p = &getEdge(mNodes[nodeIndex].edgeOffset + 1);
+    const monado::be_u16* p = &getEdge(mNodes[nodeIndex].edgeOffset + 1);
     for (s32 k = 0; k < count; k++, p++) {
         if (neighbor == *p)
             return true;
@@ -1310,7 +1310,7 @@ bool CWalkGraph::searchWalkGraph(s32 startNode) {
         for (s32 i = 0; i < n; i++) {
             const WalkNode& from = mNodes[*fr];
             u16 count = getEdge(from.edgeOffset);
-            const u16* p = &getEdge(from.edgeOffset + 1);
+            const monado::be_u16* p = &getEdge(from.edgeOffset + 1);
             for (s32 k = 0; k < count; k++, p++) {
                 if (bits[*p >> 5] & (1 << (*p & 31)))
                     continue;
@@ -1375,7 +1375,7 @@ bool CWalkGraph::walkLine(s32 idx) {
         CVec3 curMin;
         setWalkRect(curMin, curMax, cur);
         u16 count = getEdge(cur.edgeOffset);
-        const u16* p = &getEdge(cur.edgeOffset + 1);
+        const monado::be_u16* p = &getEdge(cur.edgeOffset + 1);
         for (s32 k = 0; k < count; k++, p++) {
             const WalkNode& next = mNodes[*p];
             if (next.flags & WalkNode::FLAG_STEP)

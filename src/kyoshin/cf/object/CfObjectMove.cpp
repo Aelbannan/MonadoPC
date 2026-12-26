@@ -1461,7 +1461,7 @@ void cf::CfObjectMove::setResId(u32 idx, u32 value) {
 namespace cf {
 
 u32 cf::CfObjectMove::getResId(u32 idx) {
-    this->mRes->getResId(idx);
+    return this->mRes->getResId(idx);
 }
 } // namespace cf
 

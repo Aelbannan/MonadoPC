@@ -216,11 +216,6 @@ void cf::CfObjectMap::updateEvents() {
         this->mIdData = idRes->mInfo->getIdBuffer(idRes);
         CScnItemModelNw4r* sub = createScnItemModelNw4r(gmScene, this->mModelData, 5, 1, 0, 0x30);
         this->setModel(sub);
-#ifdef TARGET_PC
-        // monolib's collision (coli/) and paths read this file as native data with 32-bit pointers: the map has none
-        // until they are ported.
-        this->mIdData = nullptr;
-#endif
         this->mNodePool.clearPoolData();
         if (this->mIdData != nullptr) {
             this->mIdItem = gmScene->createItemId(this->mIdData, buf.c_str());

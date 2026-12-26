@@ -28,6 +28,14 @@ void ADXCRS_Unlock(void) {
     SVM_Unlock();
 }
 
+#ifdef TARGET_PC
+/* On the console the servers run to their end at a higher priority, so a function of the library never meets one that
+ * is half done. Host threads run side by side: the functions have to take the lock. It may be taken more than once. */
+void ADXCRS_Enter() { SVM_Lock(); }
+
+void ADXCRS_Leave() { SVM_Unlock(); }
+#else
 void ADXCRS_Enter() {}
 
 void ADXCRS_Leave() {}
+#endif

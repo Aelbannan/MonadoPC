@@ -79,6 +79,17 @@ OSThread adxm_usrvsync_thread = {0};
 s32 adxm_usrvsync_end = 0;
 s32 adxm_wii_framework = 0;
 
+#ifdef TARGET_PC
+/* On the console the lock and the vsync and fs threads keep the game out by their priority alone, as only one thread
+ * runs at a time. Host threads run side by side: all of them take this mutex instead. */
+static OSMutex adxm_host_mutex;
+#define ADXM_HOST_LOCK()   OSLockMutex(&adxm_host_mutex)
+#define ADXM_HOST_UNLOCK() OSUnlockMutex(&adxm_host_mutex)
+#else
+#define ADXM_HOST_LOCK()   ((void)0)
+#define ADXM_HOST_UNLOCK() ((void)0)
+#endif
+
 void ADXM_WaitVsync(void) { VIWaitForRetrace(); }
 
 s32 ADXM_ExecMain(void) { return ADXMNG_CallMainServerFunctions(); }
@@ -88,6 +99,7 @@ void ADXM_Lock(void) { SVM_Lock(); }
 void ADXM_Unlock(void) { SVM_Unlock(); }
 
 void adxm_lock(void* obj) {
+    ADXM_HOST_LOCK();
     if (adxm_lock_level == 0) {
         BOOL irq;
         OSThread* thread;
@@ -115,6 +127,7 @@ void adxm_unlock(void* obj) {
         OSSuspendThread(&adxm_safe_thread);
         OSSetThreadPriority(thread, adxm_cur_prio);
     }
+    ADXM_HOST_UNLOCK();
 }
 
 // Raises the idle thread until it passes its border and clears the flag.
@@ -157,7 +170,9 @@ void adxm_vsync_proc(void* arg) {
         VIWaitForRetrace();
         adxm_vsync_cnt++;
         adxt_vsync_cnt++;
+        ADXM_HOST_LOCK();
         SVM_ExecSvrVsync();
+        ADXM_HOST_UNLOCK();
         if (adxm_mwidle_end == 0) {
             OSResumeThread(&adxm_mwidle_thread);
             if (adxm_mwidle_sleep_cb.func != NULL)
@@ -171,7 +186,9 @@ void adxm_fs_proc(void* arg) {
     while (adxm_fs_act == 1) {
         VIWaitForRetrace();
         adxm_fs_cnt++;
+        ADXM_HOST_LOCK();
         SVM_ExecSvrFs();
+        ADXM_HOST_UNLOCK();
     }
     adxm_fs_end = 1;
 }
@@ -234,6 +251,9 @@ void ADXM_SetupThrd(ADXM_TPRM* tprm) {
     adxwii_build;
     if (adxm_init_level == 0) {
         SVM_Init();
+#ifdef TARGET_PC
+        OSInitMutex(&adxm_host_mutex);
+#endif
         SVM_SetCbLock(adxm_lock, NULL);
         SVM_SetCbUnlock(adxm_unlock, NULL);
         if (tprm == NULL) {

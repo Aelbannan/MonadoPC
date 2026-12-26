@@ -919,7 +919,9 @@ int getDeviceFileSize(const char* path){
 }
 
 namespace ml {
+#ifdef __MWERKS__ // elsewhere this only hides the template: an optimized build has no copy to link with
 template <> FixStr<64>::FixStr();
+#endif
 }
 
 // Size of the file a packed id stands for, -1 when there is no path for it or no such

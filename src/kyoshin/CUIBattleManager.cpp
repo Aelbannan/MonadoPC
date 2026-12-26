@@ -55,7 +55,13 @@ CUIBattleManager::CUIBattleManager(CScnNw4r* pScene, mtl::ALLOC_HANDLE handle)
     mChildList.allocate(pScene->getAllocHandle(), 8);
     mMoveFunc = UIBattleInitialMovePmf;
     mtl::MemManager::getHandleMEM2();
-    mHeap = mtl::MemManager::create(mtl::MemManager::getHandleMEM1(), 0x44800, "ARTS_FACE");
+    u32 heapSize = 0x44800;
+#ifdef TARGET_PC
+    // CMenuBattlePlayerState has its layout region (0x10E00) in here, and CLayoutRegion::createRegion doubles it for
+    // 64-bit pointers.
+    heapSize += 0x10E00 * (sizeof(void*) / sizeof(u32) - 1);
+#endif
+    mHeap = mtl::MemManager::create(mtl::MemManager::getHandleMEM1(), heapSize, "ARTS_FACE");
     CMenuArtsSelect::clearGaugeEffect();
     UIBattleArtsSelectHandle = 0;
 }

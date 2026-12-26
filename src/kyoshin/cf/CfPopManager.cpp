@@ -224,8 +224,8 @@ cf::CfObjectActor* cf::CfPopManager::findPartyLeader(CfObjectEne* obj) {
 // file once per point.
 void cf::CfPopManager::loadPoints() {
     // The '?' is replaced with the group number.
-    static char* sIdCol = "ene?ID";
-    static char* sNumCol = "ene?num";
+    static char sIdCol[] = "ene?ID";
+    static char sNumCol[] = "ene?num";
     CBdat::getInstance();
     BdatHeader* bdat = CfGameManager::getPopSheet();
     BdatHeader* eneList = CfBdat::spBtlEneListFileData;

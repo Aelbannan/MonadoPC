@@ -12,6 +12,7 @@
 #include "monolib/effect/CEffectObj.hpp"
 #include "monolib/core/CSchedule.hpp"
 #include "monolib/core/TexMtxSrc.hpp"
+#include "monolib/scn/VertexArray.hpp"
 
 
 // Defined in EffectNode.cpp.
@@ -209,7 +210,7 @@ void EffectNodeList::pushPalettePass() {
     } else {
         arr = sEffectPosPalette1;
     }
-    GXSetArray(GX_VA_POS, arr, 3);
+    ml::setVertexArray(GX_VA_POS, arr, sizeof(sEffectPosPalette0), 3, true);
     if (!CSchedColorParams::isLit(this->mOwner->mColorData)) {
         GXSetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT_NULL, GX_DF_CLAMP, GX_AF_NONE);
         GXSetChanCtrl(GX_COLOR1A1, GX_DISABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT_NULL, GX_DF_CLAMP, GX_AF_NONE);

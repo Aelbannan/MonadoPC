@@ -1,4 +1,5 @@
 
+#include "kyoshin/WritableStr.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
@@ -17,7 +18,7 @@ const float gMapEffectDefaultStepInterval = 10.0f;
 // name-guess: written by setStepInterval; setStepIntervals passes it on in place of a positive first value.
 float gMapEffectStepInterval = 10.0f;
 // name-guess: the last character is replaced by 1 to 8.
-char* gMapEffectColumnName = "signal1";
+char* gMapEffectColumnName = WRITABLE_STR("signal1");
 
 #include "kyoshin/cf/CfGameManagerData.hpp"
 

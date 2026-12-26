@@ -46,7 +46,12 @@ void CWalkerPool::layOutRoutes(const WalkGraphHeader* desc) {
     if (grow > base) {
         base = grow;
     }
+#ifdef TARGET_PC
+    // Up to a multiple of 32. Retail ends one byte short of that, at an odd address for the u16 routes.
+    base = (base + 0x1f) & ~0x1fu;
+#else
     base += 0x1f - (base & 0x1f);
+#endif
 
     mRoutes = (u16*)((u8*)mWorkTable + base);
     mStride = ((mTableSize - base) / mWalkerCount) >> 1;

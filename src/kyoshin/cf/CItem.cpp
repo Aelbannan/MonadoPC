@@ -1683,8 +1683,8 @@ void CItemData::initGem(u32 itemId, u32 skillId, u16 rank) {
 // percentage is drawn. They return the number of items added, 1 or 0.
 s32 CItemFour::rollCrystal(u32 row, u32 unused, BdatHeader* bdat, u32 rarity, u32 enemyId) {
     CItemFour* block = this;
-    static char* sIdCol = "crystal1";
-    static char* sRateCol = "crystal1Per";
+    static char sIdCol[] = "crystal1";
+    static char sRateCol[] = "crystal1Per";
     CItemData local;
     static int sLen = strlen(sIdCol) - 1;
     memset(&local, 0, sizeof(local));
@@ -1721,9 +1721,9 @@ void cf::ItemImpl::setDropRow(CItemData* item, u32 row) {}
 
 s32 CItemFour::rollWeapon(u32 row, u32 unused, BdatHeader* bdat, u32 rarity) {
     CItemFour* block = this;
-    static char* sIdCol = "wpn1";
-    static char* sRateCol = "wpn1Per";
-    static char* sSlotCol = "wpn1_slot";
+    static char sIdCol[] = "wpn1";
+    static char sRateCol[] = "wpn1Per";
+    static char sSlotCol[] = "wpn1_slot";
     CItemData local;
     static int sLen = strlen(sIdCol) - 1;
     memset(&local, 0, sizeof(local));
@@ -1752,8 +1752,8 @@ s32 CItemFour::rollWeapon(u32 row, u32 unused, BdatHeader* bdat, u32 rarity) {
 
 s32 CItemFour::rollUniqueWeapon(u32 row, u32 unused, BdatHeader* bdat, u32 rarity) {
     CItemFour* block = this;
-    static char* sIdCol = "uni_wpn1";
-    static char* sRateCol = "uni_wpn1Per";
+    static char sIdCol[] = "uni_wpn1";
+    static char sRateCol[] = "uni_wpn1Per";
     CItemData local;
     static int sLen = strlen(sIdCol) - 1;
     memset(&local, 0, sizeof(local));
@@ -1779,9 +1779,9 @@ s32 CItemFour::rollUniqueWeapon(u32 row, u32 unused, BdatHeader* bdat, u32 rarit
 
 s32 CItemFour::rollEquip(u32 row, u32 unused, BdatHeader* bdat, u32 rarity) {
     CItemFour* block = this;
-    static char* sIdCol = "equip1";
-    static char* sRateCol = "equip1Per";
-    static char* sSlotCol = "equip1_slot";
+    static char sIdCol[] = "equip1";
+    static char sRateCol[] = "equip1Per";
+    static char sSlotCol[] = "equip1_slot";
     CItemData local;
     static int sLen = strlen(sIdCol) - 1;
     memset(&local, 0, sizeof(local));
@@ -1810,8 +1810,8 @@ s32 CItemFour::rollEquip(u32 row, u32 unused, BdatHeader* bdat, u32 rarity) {
 
 s32 CItemFour::rollUniqueEquip(u32 row, u32 unused, BdatHeader* bdat, u32 rarity) {
     CItemFour* block = this;
-    static char* sIdCol = "uni_equip1";
-    static char* sRateCol = "uni_equip1Per";
+    static char sIdCol[] = "uni_equip1";
+    static char sRateCol[] = "uni_equip1Per";
     CItemData local;
     static int sLen = strlen(sIdCol) - 1;
     memset(&local, 0, sizeof(local));
@@ -1837,8 +1837,8 @@ s32 CItemFour::rollUniqueEquip(u32 row, u32 unused, BdatHeader* bdat, u32 rarity
 
 s32 CItemFour::rollArts(u32 row, u32 unused, BdatHeader* bdat, u32 rarity) {
     CItemFour* block = this;
-    static char* sIdCol = "arts1";
-    static char* sRateCol = "arts1Per";
+    static char sIdCol[] = "arts1";
+    static char sRateCol[] = "arts1Per";
     CItemData local;
     s32 len = strlen(sIdCol) - 1;
     memset(&local, 0, sizeof(local));
@@ -1864,8 +1864,8 @@ s32 CItemFour::rollArts(u32 row, u32 unused, BdatHeader* bdat, u32 rarity) {
 // after them. The first is certain with `isCertain`, unless `isNamed`; the second is when the first was not drawn.
 void CItemFour::rollNormalList(u32 row, s32 maxCount, u32 isCertain, u32 isSteal, u32 isNamed) {
     CItemFour* block = this;
-    static char* sIdCol = "materia1";
-    static char* sRateCol = "materia1Per";
+    static char sIdCol[] = "materia1";
+    static char sRateCol[] = "materia1Per";
     BdatHeader* handle = ::cf::CfBdat::spCurDropNmlListFileData;
     s32 len = strlen(sIdCol) - 1;
     CItemData local;

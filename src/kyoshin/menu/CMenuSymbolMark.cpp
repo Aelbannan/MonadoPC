@@ -17,8 +17,10 @@
 #include "monolib/math/CCol4.hpp"
 #include "monolib/math/CMat34.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/VertexArray.hpp"
 #include "monolib/util.hpp"
 #include "monolib/work/CWorkThreadSystem.hpp"
+#include <monado/endian.hpp>
 #include "kyoshin/CTaskGame.hpp"
 #include <types.h>
 #include "kyoshin/cf/CfObjectManager.hpp"
@@ -62,24 +64,25 @@ const float sArrowViewPos[2][3] = { { -0.2f, 1.81f, -260.26f }, { -0.18f, 1.76f,
 // Arrow light colour, then material colour.
 float sArrowLightColors[2][3] = { { 1.0f, 1.0f, 1.0f }, { 0.9f, 0.7f, 0.9f } };
 
-// Header of the arrow model: offsets are measured from the start of the file.
+// Header of the arrow model: offsets are measured from the start of the file, which is big-endian.
 struct ArrowModelHeader {
-    u32 posOffset;     // 0x00 GX_VA_POS array (stride 0xC)
-    u32 nrmOffset;     // 0x04 GX_VA_NRM array (stride 0xC)
-    u32 clrOffset;     // 0x08 GX_VA_CLR0 array (stride 4)
-    u32 texOffset;     // 0x0C GX_VA_TEX0 array (stride 8), 0 = untextured
-    u32 meshOffset;    // 0x10 ArrowMesh[meshCount]
-    u32 meshCount;     // 0x14
-    u32 resFileOffset; // 0x18 brres with the textures, 32-byte aligned, 0 = none
+    monado::be_u32 posOffset;         // 0x00 GX_VA_POS array (stride 0xC)
+    monado::be_u32 nrmOffset;         // 0x04 GX_VA_NRM array (stride 0xC)
+    monado::be_u32 clrOffset;         // 0x08 GX_VA_CLR0 array (stride 4)
+    monado::be_u32 texOffset;         // 0x0C GX_VA_TEX0 array (stride 8), 0 = untextured
+    monado::be_u32 meshOffset;        // 0x10 ArrowMesh[meshCount]
+    monado::be_u32 meshCount;         // 0x14
+    monado::be_u32 resFileOffset;     // 0x18 brres with the textures, 32-byte aligned, 0 = none
 };
 
 struct ArrowMesh {
-    u32 dlOffset; // 0x00 display list
-    u32 dlSize;   // 0x04
-    u16 texIndex; // 0x08
-    u16 pltIndex; // 0x0A
-    u32 flags;    // 0x0C bit 0: translucent (no Z write)
+    monado::be_u32 dlOffset;          // 0x00 display list
+    monado::be_u32 dlSize;            // 0x04
+    monado::be_u16 texIndex;          // 0x08
+    monado::be_u16 pltIndex;          // 0x0A
+    monado::be_u32 flags;             // 0x0C bit 0: translucent (no Z write)
 };
+static_assert(sizeof(ArrowModelHeader) == 0x1C && sizeof(ArrowMesh) == 0x10, "structs of the file");
 
 // Name plate of the arrow. That it is a class of its own follows from the exception table of ~CArrow3D, which
 // destroys a member at +0x70.
@@ -235,11 +238,11 @@ public:
             GXInitLightPos(&light, 0.0f, 0.0f, -400.0f);
             GXLoadLightObjImm(&light, GX_LIGHT0);
 
-            GXSetArray(GX_VA_POS, mData + mHeader->posOffset, 12);
-            GXSetArray(GX_VA_NRM, mData + mHeader->nrmOffset, 12);
-            GXSetArray(GX_VA_CLR0, mData + mHeader->clrOffset, 4);
+            setArray(GX_VA_POS, mHeader->posOffset, 12);
+            setArray(GX_VA_NRM, mHeader->nrmOffset, 12);
+            setArray(GX_VA_CLR0, mHeader->clrOffset, 4);
             if (mHeader->texOffset != 0) {
-                GXSetArray(GX_VA_TEX0, mData + mHeader->texOffset, 8);
+                setArray(GX_VA_TEX0, mHeader->texOffset, 8);
                 GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
                 GXSetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
                 GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_RASC, GX_CC_TEXC, GX_CC_ZERO);
@@ -311,6 +314,23 @@ public:
     void updateQuestIcon() { mMarkLayout.updateQuestIcon(); }
 
 private:
+    // An array of the file reaches to the part that follows it.
+    void setArray(GXAttr attr, u32 offset, u8 stride) {
+        const u32 parts[] = { mHeader->posOffset, mHeader->nrmOffset,  mHeader->clrOffset,
+                              mHeader->texOffset, mHeader->meshOffset, mHeader->resFileOffset };
+        u32 end = 0;
+        for (u32 part : parts) {
+            if (part > offset && (end == 0 || part < end)) {
+                end = part;
+            }
+        }
+        if (end != 0) {
+            ml::setVertexArray(attr, mData + offset, end - offset, stride);
+        } else {
+            GXSetArray(attr, mData + offset, stride);
+        }
+    }
+
     // Loads the mesh's texture (and palette) into GX_TEXMAP0.
     void loadTexture(const ArrowMesh* mesh) {
         nw4r::g3d::ResTex tex = mResFile.GetResTex(static_cast<int>(mesh->texIndex));

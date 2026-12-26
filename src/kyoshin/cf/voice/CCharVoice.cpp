@@ -1,3 +1,4 @@
+#include "kyoshin/WritableStr.hpp"
 #include "kyoshin/cf/voice/CCharVoice.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/voice/cvsys/CVS_THREAD.hpp"
@@ -234,4 +235,4 @@ void cf::CVS_THREAD::voiceNoop()
 
 
 // Path template of the first line, and a second entry that nothing reads.
-char* sVoicePathTemplates[2] = { "snd/ahx/pc01/pc01_01_01.ahx", nullptr };
+char* sVoicePathTemplates[2] = { WRITABLE_STR("snd/ahx/pc01/pc01_01_01.ahx"), nullptr };

@@ -101,8 +101,8 @@ void cf::CfObjectEne::update() {
 // Loads the values of the enemy from its tables. mDataIndex is read again for every column.
 void cf::CfObjectEne::loadRow() {
     // Columns of the pop list, the digit is the slot of the enemy in its group.
-    static char* sLvCol = "ene1Lv";
-    static char* sScaleCol = "ene1Scale";
+    static char sLvCol[] = "ene1Lv";
+    static char sScaleCol[] = "ene1Scale";
     BdatHeader* eneList = ::cf::CfBdat::getBtlEneList();
     BdatHeader* bdat = CBdat::getFP(this->mObjectName);
     setObjectName(

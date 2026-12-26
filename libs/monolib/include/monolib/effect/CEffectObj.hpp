@@ -12,6 +12,7 @@ struct ScheduleEntry;
 
 // Effect-object state word at +0x1c (PPC bitfields allocate from the MSB).
 struct EffObjFlags {
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
     u16 mAlive:1;     // 0x8000
     u16 mSpawning:1;  // 0x4000 more nodes may come
     u16 mHasChildren:1; // 0x2000 other effects spawn from its nodes
@@ -24,6 +25,20 @@ struct EffObjFlags {
     u16 mNoFog:1;     // 0x0040
     u16 mDrawsView:1;   // 0x0020 TYPE_VIEW_*, TYPE_SCREEN_TINT
     u16 mLow:5;
+#else
+    // From the least significant bit: the same word, which is also read as a whole.
+    u16 mLow : 5;
+    u16 mDrawsView : 1;
+    u16 mNoFog : 1;
+    u16 mOnTop : 1;
+    u16 mFollow : 2;
+    u16 mIsModel : 1;
+    u16 mScreenSpace : 1;
+    u16 mIsChild : 1;
+    u16 mHasChildren : 1;
+    u16 mSpawning : 1;
+    u16 mAlive : 1;
+#endif
 };
 
 // Alpha fade distances (CEffectObj::mFadeTable): alpha rises over the near band
@@ -44,12 +59,12 @@ struct EffRangeTable {
 
 // Drift given by CEffectObj::mDriftData. (name-guess)
 struct EffDriftTable {
-    s16 mDirX;
-    s16 mDirY;
-    s16 mDirZ;
+    monado::be_s16 mDirX;
+    monado::be_s16 mDirY;
+    monado::be_s16 mDirZ;
     u8 mIsConstant; // 0: grows with the time
     u8 pad_0x07;
-    f32 mSpeed;     // per second
+    monado::be_f32 mSpeed;     // per second
 };
 
 // How long the nodes last (CEffectObj::mLifeData). (name-guess)
@@ -59,8 +74,13 @@ struct EffLifeTable {
     u8 pad_0x03;
     EffResU16 mCutFrames; // 0x04
     u8 pad_0x06[0x08 - 0x06];
-    f32 mSpeedRange;  // 0x08: random part of the speed of the time, half of it up and half down
+    monado::be_f32 mSpeedRange;  // 0x08: random part of the speed of the time, half of it up and half down
 };
+
+static_assert(sizeof(EffFadeTable) == 0x8);
+static_assert(sizeof(EffRangeTable) == 0x6);
+static_assert(sizeof(EffDriftTable) == 0xC);
+static_assert(sizeof(EffLifeTable) == 0xC);
 
 // Effect object: emits nodes (EffectNode) and draws them. Kept in a pool, see
 // SchedFx_FetchByHandle.
@@ -175,7 +195,7 @@ struct CEffectObj {
     bool hasNoFog() const { return mObjFlags.mNoFog; }
     // CSchedColorParams::mBlendMode of the nodes.
     int getColorBlendMode() const {
-        return mColorData != nullptr ? mColorData[-1].mBlendMode : 0;
+        return mColorData != nullptr ? mColorData[-1].mBlendMode.get() : 0;
     }
     f32 getDistanceFactor(const ml::CVec3& pos);
     f32 getSpawnFactor();

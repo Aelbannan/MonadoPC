@@ -1,3 +1,4 @@
+#include <monolib/scn/VertexArray.hpp>
 #include <nw4r/g3d.h>
 
 #include <revolution/GX.h>
@@ -151,13 +152,15 @@ void ResShp::SetArrays() const {
     const void* pBase;
     u8 stride;
 
-    GetResVtxPos().GetArray(&pBase, &stride);
-    ::GXSetArray(GX_VA_POS, pBase, stride);
+    // The array takes the rest of its resource.
+    ResVtxPos pos = GetResVtxPos();
+    pos.GetArray(&pBase, &stride);
+    ml::setVertexArray(GX_VA_POS, pBase, pos.GetSize() - pos.ref().toVtxPosArray, stride);
 
     ResVtxNrm nrm = GetResVtxNrm();
     if (nrm.IsValid()) {
         nrm.GetArray(&pBase, &stride);
-        ::GXSetArray(GX_VA_NRM, pBase, stride);
+        ml::setVertexArray(GX_VA_NRM, pBase, nrm.GetSize() - nrm.ref().toVtxNrmArray, stride);
     }
 
     u32 i;
@@ -167,7 +170,8 @@ void ResShp::SetArrays() const {
 
         if (clr.IsValid()) {
             clr.GetArray(&pBase, &stride);
-            ::GXSetArray(static_cast<GXAttr>(GX_VA_CLR0 + i), pBase, stride);
+            ml::setVertexArray(static_cast<GXAttr>(GX_VA_CLR0 + i), pBase, clr.GetSize() - clr.ref().toVtxClrArray,
+                               stride);
         }
     }
 
@@ -176,7 +180,8 @@ void ResShp::SetArrays() const {
 
         if (txc.IsValid()) {
             txc.GetArray(&pBase, &stride);
-            ::GXSetArray(static_cast<GXAttr>(GX_VA_TEX0 + i), pBase, stride);
+            ml::setVertexArray(static_cast<GXAttr>(GX_VA_TEX0 + i), pBase,
+                               txc.GetSize() - txc.ref().toTexCoordArray, stride);
         }
     }
 }

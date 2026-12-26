@@ -8,6 +8,8 @@
 #include "monolib/coli/CColiProc.hpp"
 #include <monolib/math/CMat34.hpp>
 #include <monolib/math/CVec3.hpp>
+#include <monolib/scn/FileTypes.hpp>
+#include <monado/endian.hpp>
 
 class CScnItemModelNw4r;
 
@@ -18,7 +20,7 @@ class CScnItemModelNw4r;
 //   type  shape     payload                       record
 //   0     sphere    f32 radius                    CColiSphereShape
 //   1     sphere    CColiSphereSeed               CColiSphereShape
-//   2     cylinder  CColiCylinderSize             CColiCylinderShape
+//   2     cylinder  CColiCylinderSizeSeed         CColiCylinderShape
 //   3     cylinder  CColiCylinderSeed             CColiCylinderShape
 //   4     capsule   Mtx                           CColiCapsuleShape
 //   5     capsule   CColiCapsulePair (two bones)  CColiCapsuleShape
@@ -88,38 +90,60 @@ struct CColiMeshShape : CColiHead {
     f32 radius;         // 0x64 of the bounding sphere
 };
 
+// The payloads, in big endian as in the file.
 struct CColiCenteredSphereSeed {
-    f32 radius; // 0x0
+    monado::be_f32 radius; // 0x0
 };
 
 struct CColiSphereSeed {
-    Vec pos;    // 0x0
-    f32 radius; // 0xC
+    ml::FileVec3 pos;      // 0x0
+    monado::be_f32 radius; // 0xC
+};
+
+struct CColiCylinderSizeSeed {
+    monado::be_f32 radius; // 0x0
+    monado::be_f32 top;    // 0x4
+    monado::be_f32 bottom; // 0x8
+
+    operator CColiCylinderSize() const {
+        CColiCylinderSize size;
+        size.radius = radius;
+        size.top = top;
+        size.bottom = bottom;
+        return size;
+    }
 };
 
 struct CColiCylinderSeed {
-    Vec pos;                // 0x0
-    CColiCylinderSize size; // 0xC
+    ml::FileVec3 pos;           // 0x0
+    CColiCylinderSizeSeed size; // 0xC
 };
 
 struct CColiCapsulePair {
-    f32 radius;     // 0x0
-    s32 nameOffset; // 0x4 name of the second bone, from the start of the spec file
+    monado::be_f32 radius;     // 0x0
+    monado::be_s32 nameOffset; // 0x4 name of the second bone, from the start of the spec file
 };
 
 struct CColiBoxSeed {
-    Mtx mtx;     // 0x0
-    Vec extents; // 0x30
+    ml::FileMtx34 mtx;    // 0x0
+    ml::FileVec3 extents; // 0x30
 };
 
 // Part of the file's triangle table and its tree (CColiObject.cpp).
 struct CColiMeshEntry {
-    u32 firstTriangle; // 0x0
-    u32 rootNode;      // 0x4
-    u32 triangleCount; // 0x8
+    monado::be_u32 firstTriangle; // 0x0
+    monado::be_u32 rootNode;      // 0x4
+    monado::be_u32 triangleCount; // 0x8
     u32 pad_0C;
-    f32 radius;        // 0x10
+    monado::be_f32 radius;        // 0x10
 };
+
+static_assert(sizeof(CColiSphereSeed) == 0x10);
+static_assert(sizeof(CColiCylinderSizeSeed) == 0xC);
+static_assert(sizeof(CColiCylinderSeed) == 0x18);
+static_assert(sizeof(CColiCapsulePair) == 0x8);
+static_assert(sizeof(CColiBoxSeed) == 0x3C);
+static_assert(sizeof(CColiMeshEntry) == 0x14);
 
 void ColiExpandSphere(CColiSphereShape* p);
 void ColiExpandCylinder(CColiCylinderShape* p);

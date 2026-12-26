@@ -1,6 +1,7 @@
 #include "monolib/coli/ColiShape.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "kyoshin/WritableStr.hpp"
 #include "kyoshin/cf/CfGimmickLock.hpp"
 #include "kyoshin/cf/CtrlMoveEne.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
@@ -13,7 +14,7 @@
 
 using namespace cf;
 
-char* sGimmickLockIdColumns[2] = { "popID1", nullptr };
+char* sGimmickLockIdColumns[2] = { WRITABLE_STR("popID1"), nullptr };
 
 // Unregister the inner region (mInnerNode) from the collision manager.
 inline void cf::CfGimmickLock::releaseInnerRegion() {

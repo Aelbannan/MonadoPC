@@ -1,5 +1,6 @@
 #include "monolib/lod/CTaskLOD.hpp"
 #include "monolib/scn/CScn.hpp"
+#include "kyoshin/WritableStr.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
 #include "kyoshin/cf/object/CfObject.hpp"
@@ -111,8 +112,8 @@ cf::CfGimmickObject::CfGimmickObject(s32 row, CfGimmickObject** tail, int count,
     // The two sets of conditions: the digit in the names is replaced before each group of eight columns. A static of
     // the function: a global is read again after each write.
     static char* areaColumns[8] = {
-        "r1_quest_FLG", "r1_quest_STFLG", "r1_S_FLG_MIN", "r1_S_FLG_MAX",
-        "r1_gimID", "r1_named_FLG", "r1_item", "r1_item_lost",
+        WRITABLE_STR("r1_quest_FLG"), WRITABLE_STR("r1_quest_STFLG"), WRITABLE_STR("r1_S_FLG_MIN"), WRITABLE_STR("r1_S_FLG_MAX"),
+        WRITABLE_STR("r1_gimID"), WRITABLE_STR("r1_named_FLG"), WRITABLE_STR("r1_item"), WRITABLE_STR("r1_item_lost"),
     };
     for (int i = 0; i < 2; ++i) {
         char digit = (char)('1' + i);
@@ -132,8 +133,8 @@ cf::CfGimmickObject::CfGimmickObject(s32 row, CfGimmickObject** tail, int count,
 
     // The five steps. Only steps 2 to 4 have a pcwait column.
     static char* stepColumns[10] = {
-        "s1pcwait", "s1camID", "s1ACT", "s1LODtype", "s1LODsub",
-        "s1EF", "s1EFATR", "s1SE", "s1SEATR", "s1LODSTOP",
+        WRITABLE_STR("s1pcwait"), WRITABLE_STR("s1camID"), WRITABLE_STR("s1ACT"), WRITABLE_STR("s1LODtype"), WRITABLE_STR("s1LODsub"),
+        WRITABLE_STR("s1EF"), WRITABLE_STR("s1EFATR"), WRITABLE_STR("s1SE"), WRITABLE_STR("s1SEATR"), WRITABLE_STR("s1LODSTOP"),
     };
     for (int i = 0; i < 5; ++i) {
         char digit = (char)('1' + i);

@@ -52,7 +52,7 @@ struct CColiQueryState {
 };
 
 extern u8 sColiWorkArea[0x2000];       // scratch memory, also used by the map and LOD code
-extern u32 sColiDisabledVolumes[10];   // one bit per volume id: set, the volume is ignored
+extern u32 sColiDisabledVolumes[11];   // one bit per volume id (0 to 320): set, the volume is ignored. Retail has ten words
 extern CColiQueryState sColiQueryState;
 extern u16 sColiVolumeList[0x10];      // volumes the tree walk collected
 
@@ -69,7 +69,7 @@ extern f32 sScnCullMarginB;
 
 // Tests of the query bounds against a box, given by its max and min corner.
 bool ColiTestSphereBox(const ml::CVec3& boxMax, const ml::CVec3& boxMin);
-bool ColiTestSegmentBox(ml::CVec3& boxMax, ml::CVec3& boxMin);
+bool ColiTestSegmentBox(const ml::CVec3& boxMax, const ml::CVec3& boxMin);
 bool ColiTestRayBox(const ml::CVec3& boxMax, const ml::CVec3& boxMin);
 bool ColiTestVerticalBox(const ml::CVec3& boxMax, const ml::CVec3& boxMin);
 bool ColiTestBoxBox(const ml::CVec3& boxMax, const ml::CVec3& boxMin);

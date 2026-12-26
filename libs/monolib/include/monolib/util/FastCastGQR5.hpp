@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include <monado/endian.hpp>
 #include <revolution/os/OSFastCast.h>
 
 // Fast cast of s16 fixed-point numbers through GQR5, whose scale (fraction bits) the collision, LOD,
@@ -36,6 +37,11 @@ static inline void OSSetGQR5(u32 type, u32 scale) {
 
 static inline f32 GQR5_S16ToF32(const s16* in) {
     return (f32)*in * gGQR5LoadScale;
+}
+
+// For a number in a file, which stays in big endian.
+static inline f32 GQR5_S16ToF32(const monado::be_s16* in) {
+    return (f32)in->get() * gGQR5LoadScale;
 }
 
 #endif

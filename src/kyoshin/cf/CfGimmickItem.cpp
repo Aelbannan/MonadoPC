@@ -1,3 +1,4 @@
+#include "kyoshin/WritableStr.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/object/CfObjectEff.hpp"
 #include "monolib/lod/CTaskLOD.hpp"
@@ -19,7 +20,7 @@ cf::CfGimmickItem::StateFunc cf::CfGimmickItem::sStateFuncs[6] = {
 cf::CfGimmickItem::CfGimmickItem(int rowId) {
     // Column names, the first letter is replaced for each slot ('A' to 'C'). A static of the function: a table at file
     // scope is read again after each write.
-    static char* sGimmickBdatColumnNames[2] = { "A_Item", "A_Lost" };
+    static char* sGimmickBdatColumnNames[2] = { WRITABLE_STR("A_Item"), WRITABLE_STR("A_Lost") };
 
     this->mGimmickType = GIMMICK_ITEM;
 

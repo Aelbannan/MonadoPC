@@ -19,6 +19,19 @@
 #include "monolib/util/MemManager.hpp"
 #include <revolution/GX.h>
 
+// The same between two vectors of the file.
+static inline void CEVec3LerpPS(ml::CVec3* out, const ml::FileVec3* a, const ml::FileVec3* b, f32 t) {
+    const ml::CVec3 from = a->get();
+    const ml::CVec3 to = b->get();
+    CEVec3LerpPS(out, &from, &to, t);
+}
+
+static inline void CEVec4LerpPS(ml::CVec4* out, const ml::FileVec4* a, const ml::FileVec4* b, f32 t) {
+    const ml::CVec4 from = a->get();
+    const ml::CVec4 to = b->get();
+    CEVec4LerpPS(out, &from, &to, t);
+}
+
 // Picks one of the consecutive elements that share the frame limit of element `start`.
 // `*outIndex` is the element picked and `*outCount` the number of elements left from it to the
 // next frame limit; both stay as they are at the terminator.
@@ -99,7 +112,10 @@ CSchedEntry* CSchedAnimItem::ResolveElem(void* entries,
             if (jump) {
                 mElem = target;
                 CSchedEntry* dst = PickRandom(entries, stride, ret->mJump, &mElem, &mElemCount);
-                mFrame = (f32)(dst->mFrame + (s32)mFrame % ret->mFrame);
+                // Files also have jumps at frame 0. The division by it gives the Wii 0, but stops other CPUs.
+                s32 frame = (s32)mFrame;
+                if (ret->mFrame != 0) frame %= ret->mFrame;
+                mFrame = (f32)(dst->mFrame + frame);
                 continue;
             }
         }
@@ -126,11 +142,11 @@ CSchedEntry* CSchedAnimItem::ResolveElem(void* entries,
 
 f32 CSchedAnimItem::BlendRatio(void* entries, s32 stride) {
     f32 result = 0.0f;
-    u16* lo = &SchedEntryAt(entries, stride, mElem)->mFrame;
+    u16 lo = SchedEntryAt(entries, stride, mElem)->mFrame;
     u16 hi = SchedEntryAt(entries, stride, mNextElem)->mFrame;
     if (hi != SCHED_ENTRY_END) {
-        f32 frame = mFrame - *lo;
-        f32 span = (s32)(hi - *lo);
+        f32 frame = mFrame - lo;
+        f32 span = (s32)(hi - lo);
         if (result == span) {
             span = 1.0f;
         }
@@ -252,9 +268,9 @@ void CSchedAnimSpawn::advance(CSchedSpawnParams* entries, f32 step,
     if (ret != nullptr) {
         f32 ratio = BlendRatio(entries, sizeof(CSchedEntrySpawn));
         if (!(ratio < 0.0f)) {
-            f32 a = ml::math::lerp(ret->mCount, ret[mNextElem - mElem].mCount, ratio);
+            f32 a = ml::math::lerp(ret->mCount.get(), ret[mNextElem - mElem].mCount.get(), ratio);
             mCount = __OSf32tou16(a * mCountRate);
-            f32 v = ml::math::lerp(ret->mInterval, ret[mNextElem - mElem].mInterval, ratio);
+            f32 v = ml::math::lerp(ret->mInterval.get(), ret[mNextElem - mElem].mInterval.get(), ratio);
             v *= mIntervalRate;
             f32 scaled = 10.0f * (0.001f + v);
             u16 q;
@@ -297,7 +313,7 @@ void CSchedAnimPath::init(CSchedPathParams* base, u32 mode) {
             PickRandom(base, sizeof(CSchedEntryPath), 0, &mElem, &mElemCount));
         mPos = ret->mPos;
         mFlags.mMode = CSchedPathParams::isConstant(base) == 0;
-        mValue = mFlags.mMode ? 0.0f : ret->mValue;
+        mValue = mFlags.mMode ? 0.0f : ret->mValue.get();
         f32 scale = CSchedPathParams::getDevScale(base);
         if (scale > 0.0f) {
             CERand::randVec(&mDev);
@@ -334,7 +350,7 @@ void CSchedAnimPath::advance(CSchedPathParams* entries, f32 step,
             CEVec3LerpPS(&mPos, &ret->mPos, &next->mPos, ratio);
             nw4r::math::VEC3Add(mPos, mPos, mDev);
             if (mFlags.mMode == 0) {
-                mValue = ml::math::lerp(ret->mValue, ret[mNextElem - mElem].mValue, ratio);
+                mValue = ml::math::lerp(ret->mValue.get(), ret[mNextElem - mElem].mValue.get(), ratio);
             }
         }
         if (mFlags.mMode != 0) {
@@ -348,7 +364,7 @@ void CSchedAnimPath::advance(CSchedPathParams* entries, f32 step,
                     return;
                 }
                 CSchedEntryPath* end = &p[mNextElem - mElem];
-                mValue += ml::math::lerp(p->mValue, end->mValue, ratio);
+                mValue += ml::math::lerp(p->mValue.get(), end->mValue.get(), ratio);
                 if (mValue > end->mValue) {
                     mValue = end->mValue;
                 }
@@ -381,8 +397,8 @@ void CSchedAnimPath::advance(CSchedPathParams* entries, f32 step,
 void CSchedAnimPath::evalPath(ml::CVec3* outPos, f32* outVal,
                    s32 mode, CSchedEntryPath** pts, f32 t) {
     if (mode == CEffectObj::TYPE_PATH_CURVE) {
-        ml::CVec3 tangentStart = (pts[2]->mPos - pts[0]->mPos) * 0.5f;
-        ml::CVec3 tangentEnd = (pts[3]->mPos - pts[1]->mPos) * 0.5f;
+        ml::CVec3 tangentStart = (pts[2]->mPos.get() - pts[0]->mPos.get()) * 0.5f;
+        ml::CVec3 tangentEnd = (pts[3]->mPos.get() - pts[1]->mPos.get()) * 0.5f;
         f32 slopeStart = 0.5f * (pts[2]->mValue - pts[0]->mValue);
         f32 slopeEnd = 0.5f * (pts[3]->mValue - pts[1]->mValue);
         f32 tSq = t * t;
@@ -391,17 +407,17 @@ void CSchedAnimPath::evalPath(ml::CVec3* outPos, f32* outVal,
         f32 h10 = tCube - 2.0f * tSq + t;
         f32 h01 = -2.0f * tCube + 3.0f * tSq;
         f32 h11 = tCube - tSq;
-        *outPos = pts[1]->mPos * h00 + tangentStart * h10 + pts[2]->mPos * h01 + tangentEnd * h11;
+        *outPos = pts[1]->mPos.get() * h00 + tangentStart * h10 + pts[2]->mPos.get() * h01 + tangentEnd * h11;
         *outVal = pts[1]->mValue * h00 + slopeStart * h10 + pts[2]->mValue * h01 + slopeEnd * h11;
     } else if (mode == CEffectObj::TYPE_PATH_LINES) {
-        *outPos = (pts[2]->mPos - pts[1]->mPos) * t + pts[1]->mPos;
+        *outPos = (pts[2]->mPos.get() - pts[1]->mPos.get()) * t + pts[1]->mPos.get();
         *outVal = pts[1]->mValue + t * (pts[2]->mValue - pts[1]->mValue);
     } else if (mode == CEffectObj::TYPE_PATH_STEPS) {
         if (t < 1.0f) {
-            *outPos = pts[1]->mPos;
+            *outPos = pts[1]->mPos.get();
             *outVal = pts[1]->mValue;
         } else {
-            *outPos = pts[2]->mPos;
+            *outPos = pts[2]->mPos.get();
             *outVal = pts[2]->mValue;
         }
     }
@@ -433,7 +449,7 @@ void CSchedAnimSpeed::advance(CSchedSpeedParams* entries, f32 step, CSchedule* s
     if (ratio < 0.0f) {
         return;
     }
-    f32 value = ml::math::lerp(arr->mValue, arr[(u8)(mNextElem - mElem)].mValue, ratio);
+    f32 value = ml::math::lerp(arr->mValue.get(), arr[(u8)(mNextElem - mElem)].mValue.get(), ratio);
     mValue = value * mScale;
 }
 
@@ -668,7 +684,7 @@ void CSchedAnimRotation::advance(CSchedRotationParams* entries, f32 step,
         if (mNegate != 0) {
             nw4r::math::VEC3Scale(mRot, mRot, -1.0f);
         }
-        mRot += ret[mNextElem - mElem].mVec * step;
+        mRot += ret[mNextElem - mElem].mVec.get() * step;
         break;
     }
     if (mNegate != 0) {

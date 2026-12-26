@@ -73,7 +73,11 @@ class IUIWindow;
 
 class CScn;
 
+#ifdef __MWERKS__
 CScn* CfRes_getGameScene();
+#else
+#include "kyoshin/cf/CfRes.hpp" // inline there: an optimized build has no copy to link with
+#endif
 
 BdatHeader* getBuffTable();
 f32 getSceneFadeRemain(CScn* scene);

@@ -57,9 +57,10 @@ bool CNBanner::load() {
         return false;
     }
 
-    // UTF-16 texts and their lengths.
-    u16 title[0x20];
-    u16 subtitle[0x20];
+    // UTF-16 texts, with a terminator, and their lengths. NANDInitBanner reads them as UTF-16, also where
+    // wchar_t is wider.
+    u16 title[0x20 + 1];
+    u16 subtitle[0x20 + 1];
     u32 titleLen;
     u32 titleSrcLen;
     u32 subtitleLen;

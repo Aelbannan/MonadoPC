@@ -1,3 +1,4 @@
+#include <monolib/scn/VertexArray.hpp>
 #include <nw4r/g3d.h>
 
 namespace nw4r {
@@ -10,7 +11,7 @@ namespace g3d {
  ******************************************************************************/
 void ResVtxPos::SetArray() {
     if (IsValid()) {
-        GXSetArray(GX_VA_POS, GetData(), ref().stride);
+        ml::setVertexArray(GX_VA_POS, GetData(), GetSize() - ref().toVtxPosArray, ref().stride);
     }
 }
 
@@ -41,7 +42,7 @@ void ResVtxPos::CopyTo(void* pDst) const {
  ******************************************************************************/
 void ResVtxNrm::SetArray() {
     if (IsValid()) {
-        GXSetArray(GX_VA_NRM, GetData(), ref().stride);
+        ml::setVertexArray(GX_VA_NRM, GetData(), GetSize() - ref().toVtxNrmArray, ref().stride);
     }
 }
 
@@ -72,7 +73,7 @@ void ResVtxNrm::CopyTo(void* pDst) const {
  ******************************************************************************/
 void ResVtxClr::SetArray(GXAttr attr) {
     if (IsValid() && (attr == GX_VA_CLR0 || attr == GX_VA_CLR1)) {
-        GXSetArray(attr, GetData(), ref().stride);
+        ml::setVertexArray(attr, GetData(), GetSize() - ref().toVtxClrArray, ref().stride);
     }
 }
 
@@ -141,7 +142,7 @@ void ResVtxFurPos::SetArray(unsigned short idx) {
         pData = NULL;
     }
 
-    GXSetArray(GX_VA_POS, pData, r.stride);
+    ml::setVertexArray(GX_VA_POS, pData, pData != NULL ? static_cast<u32>(r.ofsLayer) : 0, r.stride);
 }
 
 /******************************************************************************

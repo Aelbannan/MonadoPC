@@ -101,7 +101,8 @@ void ColiUpdateSphereOffset(CColiSphereShape* sphere, CScnItemModelNw4r* model, 
     const nw4r::math::MTX34* src;
     getNodeMtx(src, sphere, model);
     Vec outv;
-    PSMTXMultVec(*src, &seed->pos, &outv);
+    const ml::CVec3 seedPos = seed->pos;
+    PSMTXMultVec(*src, seedPos, &outv);
     sphere->pos.set(outv.x, outv.y, outv.z);
 
     nw4r::math::VEC3 n(seed->radius, 0.0f, 0.0f);
@@ -113,7 +114,7 @@ void ColiUpdateSphereOffset(CColiSphereShape* sphere, CScnItemModelNw4r* model, 
 }
 
 void ColiUpdateCylinder(CColiCylinderShape* cylinder, CScnItemModelNw4r* model, const u8* data) {
-    const CColiCylinderSize* seed = (const CColiCylinderSize*)data;
+    const CColiCylinderSizeSeed* seed = (const CColiCylinderSizeSeed*)data;
     const nw4r::math::MTX34* src;
     getNodeMtx(src, cylinder, model);
 
@@ -135,7 +136,8 @@ void ColiUpdateCylinderOffset(CColiCylinderShape* cylinder, CScnItemModelNw4r* m
     const nw4r::math::MTX34* src;
     getNodeMtx(src, cylinder, model);
     Vec outv;
-    PSMTXMultVec(*src, &seed->pos, &outv);
+    const ml::CVec3 seedPos = seed->pos;
+    PSMTXMultVec(*src, seedPos, &outv);
     cylinder->pos.set(outv.x, outv.y, outv.z);
 
     nw4r::math::VEC3 n(1.0f, 0.0f, 0.0f);
@@ -151,12 +153,12 @@ void ColiUpdateCylinderOffset(CColiCylinderShape* cylinder, CScnItemModelNw4r* m
 
 // The matrix scales a capsule of length 1 and diameter 1 along y.
 void ColiUpdateCapsuleMtx(CColiCapsuleShape* capsule, CScnItemModelNw4r* model, const u8* data) {
-    const nw4r::math::MTX34* seed = (const nw4r::math::MTX34*)data;
+    const ml::CMat34 seed = ((const ml::FileMtx34*)data)->get();
     const nw4r::math::MTX34* src;
     getNodeMtx(src, capsule, model);
 
     nw4r::math::MTX34 mtx;
-    PSMTXConcat(*src, *seed, mtx);
+    PSMTXConcat(*src, seed.mtx, mtx);
 
     nw4r::math::VEC3 v(0.0f, 0.5f, 0.0f);
 
@@ -202,7 +204,7 @@ void ColiUpdateBox(CColiBoxShape* shape, CScnItemModelNw4r* model, const u8* dat
     const nw4r::math::MTX34* src;
     getNodeMtx(src, shape, model);
 
-    PSMTXConcat(*src, seed->mtx, shape->world);
+    PSMTXConcat(*src, seed->mtx.get().mtx, shape->world);
     PSMTXInverse(shape->world, shape->toLocal);
 
     nw4r::math::VEC3 n;
@@ -238,7 +240,8 @@ void ColiUpdateBody(CColiHead* head, CScnItemModelNw4r* model, const u8* data) {
     const s16 idx = g_coliBodyNode;
     const nw4r::math::MTX34* src = &model->mScnMdl->GetWldMtxArray()[idx];
 
-    PSMTXMultVec(*src, &seed->pos, *g_coliBodyPos);
+    const ml::CVec3 seedPos = seed->pos;
+    PSMTXMultVec(*src, seedPos, *g_coliBodyPos);
 
     nw4r::math::VEC3 n(1.0f, 0.0f, 0.0f);
     nw4r::math::VEC3TransformNormal(&n, src, &n);
@@ -360,6 +363,13 @@ void CColiHead::initBoneMtx(CColiMtxOut* dst, CScnItemModelNw4r* model) {
 
 s16 ColiSpecPayloadSize[10] = { 4, 0x10, 0xC, 0x18, 0x30, 8, 0x3C, 0x14, 0x18, 0 };
 s16 ColiSpecRecordSize[10] = { 0x14, 0x14, 0x1C, 0x1C, 0x34, 0x34, 0x74, 0x68, 0, 0 };
+
+static_assert(sizeof(CColiSphereShape) == 0x14);
+static_assert(sizeof(CColiCylinderShape) == 0x1C);
+static_assert(sizeof(CColiCapsuleShape) == 0x34);
+static_assert(sizeof(CColiBoxShape) == 0x74);
+static_assert(sizeof(CColiMeshShape) == 0x68);
+
 s16 ColiSpecShapeColumn[10] = { 0, 0, 1, 1, 2, 2, 3, 4, 0, 0 };
 
 CColiBindFn ColiSpecBindHandlers[9] = {

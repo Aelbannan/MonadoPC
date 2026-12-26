@@ -32,12 +32,6 @@ struct CTexLoadCacheEntry {
 
 CTexLoadCacheEntry sTexLoadCache[8];
 
-// The offsets of the file are not turned into addresses (TPLBind). name-guess
-template <typename T>
-static inline T* getTplData(TPLPalette* pal, T* offset) {
-    return (T*)((u8*)pal + (uintptr_t)offset);
-}
-
 void SchedTex_ClearCache() {
     memset(sTexLoadCache, 0, sizeof(sTexLoadCache));
 }
@@ -45,10 +39,8 @@ void SchedTex_ClearCache() {
 void CResEntry::loadTexture(s32 index, GXTexMapID texMap, GXTexWrapMode wrapMode) {
     if (!(sTexLoadCache[texMap].mRes == this && index == sTexLoadCache[texMap].mIndex &&
           wrapMode == sTexLoadCache[texMap].mWrap)) {
-        TPLPalette* pal = mTextures;
-        TPLDescriptor* desc = getTplData(pal, pal->descriptorArray) + index;
-        TPLHeader* tex = getTplData(pal, desc->textureHeader);
-        void* data = getTplData(pal, tex->data);
+        const TPLHeader* tex = getTexture(index);
+        void* data = tex->data;
         GXBool mipMap;
         if (tex->minLOD == tex->maxLOD) {
             mipMap = GX_FALSE;
@@ -69,9 +61,8 @@ void CResEntry::loadTexture(s32 index, GXTexMapID texMap, GXTexWrapMode wrapMode
 }
 
 TPLHeader* CResEntry::getTexture(int index) {
-    TPLPalette* pal = mTextures;
-    TPLDescriptor* desc = getTplData(pal, pal->descriptorArray);
-    return getTplData(pal, desc[index].textureHeader);
+    // Retail reads the offsets of the file itself. Here TPLGet converts them for the host.
+    return TPLGet(mTextures, index)->textureHeader;
 }
 
 IEffectAct* CResEntry::createModel(CScn* scene, int index) {

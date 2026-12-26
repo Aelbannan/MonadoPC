@@ -1,3 +1,4 @@
+#include "kyoshin/WritableStr.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include <cstdio>
 #include <cstring>
@@ -31,13 +32,13 @@ u16 gGimmickEnvSound; // name-guess
 
 // Shared bdat column names. The area letter and digit are patched in place.
 char* gGimmickBdatColumns[18] = {
-    "A_posX", "A_posY", "A_posZ",
-    "A_area_x", "A_area_py", "A_area_my",
-    "A_area_z", "A_area_rx", "A_area_ry",
-    "A_area_rz", "A_rectype",
-    "gimID", "MSGID",
-    "S_FLG_MIN", "S_FLG_MAX", "quest_FLG",
-    "quest_STFLG", "name1",
+    WRITABLE_STR("A_posX"), WRITABLE_STR("A_posY"), WRITABLE_STR("A_posZ"),
+    WRITABLE_STR("A_area_x"), WRITABLE_STR("A_area_py"), WRITABLE_STR("A_area_my"),
+    WRITABLE_STR("A_area_z"), WRITABLE_STR("A_area_rx"), WRITABLE_STR("A_area_ry"),
+    WRITABLE_STR("A_area_rz"), WRITABLE_STR("A_rectype"),
+    WRITABLE_STR("gimID"), WRITABLE_STR("MSGID"),
+    WRITABLE_STR("S_FLG_MIN"), WRITABLE_STR("S_FLG_MAX"), WRITABLE_STR("quest_FLG"),
+    WRITABLE_STR("quest_STFLG"), WRITABLE_STR("name1"),
 };
 const char* gGimmickFallbackName[2] = { "MESS ERR", nullptr };
 

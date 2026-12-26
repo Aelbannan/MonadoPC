@@ -1,3 +1,4 @@
+#include "kyoshin/WritableStr.hpp"
 #include "kyoshin/cf/CfGimmickEne.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CArtsSet.hpp"
@@ -33,8 +34,8 @@ namespace cf {
 CfGimmickEne::CfGimmickEne(int row) {
     // Column names rewritten in place: the group letter (a / b) and the LOD
     // index digit, and the veil colour digit (cl1..cl3).
-    static char* sGroupColumns[] = {"aLOD1", "aType", "aSpd", "aCL"};
-    static char* sColorColumn = "cl1";
+    static char* sGroupColumns[] = {WRITABLE_STR("aLOD1"), WRITABLE_STR("aType"), WRITABLE_STR("aSpd"), WRITABLE_STR("aCL")};
+    static char sColorColumn[] = "cl1";
     mGimmickType = GIMMICK_ENE;
 
     CBdat* bdat = CBdat::getInstance();

@@ -170,8 +170,8 @@ private:
     // Mesh: walk the tree with the sphere, or with the segment's box.
     void hitTree(CColiTreeNode* node);
     void castTree(CColiTreeNode* node);
-    inline void hitTriangles(int count, const u16* ids);
-    inline void castTriangles(int count, const u16* ids);
+    inline void hitTriangles(int count, const monado::be_u16* ids);
+    inline void castTriangles(int count, const monado::be_u16* ids);
     void hitTriangle(u16 id);
     void castTriangle(u16 id);
 };

@@ -9,13 +9,13 @@ struct ScheduleEntry;
 
 // Effect object of an item. The offsets count from the schedule table.
 struct CItemEntry {
-    s16 mStartFrame;           // 0x00: first spawn frame (0x4000 = end of the list)
-    s16 mEndFrame;             // 0x02
+    monado::be_s16 mStartFrame; // 0x00: first spawn frame (0x4000 = end of the list)
+    monado::be_s16 mEndFrame; // 0x02
     EffResU16 mEmitterOffset;  // 0x04: EffEmitterOffsets
     EffResU16 mNodeOffset;     // 0x06: EffNodeOffsets
     u8 mFollow;                // 0x08: EffObjFlags::mFollow
     u8 pad_09;                 // 0x09
-    s16 mParentIndex;          // 0x0A: entry whose nodes this effect spawns from (negative = none)
+    monado::be_s16 mParentIndex; // 0x0A: entry whose nodes this effect spawns from (negative = none)
     u8 pad_0C;                 // 0x0C
     u8 mPriority;              // 0x0D
     u8 mOnTop;                // 0x0E
@@ -24,6 +24,8 @@ struct CItemEntry {
     EffResU16 mFadeOffset;     // 0x12: EffFadeTable
     u8 pad_14[2];              // 0x14
 };
+
+static_assert(sizeof(CItemEntry) == 0x16);
 
 // Item of a schedule: up to 32 effect objects that start together.
 // Kept in a pool, see SchedItem_FetchByHandle.

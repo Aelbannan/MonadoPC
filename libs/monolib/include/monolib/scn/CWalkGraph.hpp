@@ -2,14 +2,17 @@
 
 #include <types.h>
 #include <monolib/math/CVec3.hpp>
+#include <monado/endian.hpp>
+
+// The graph is part of a WPOI file. It stays in memory in big endian: a value converts when it is read.
 
 // A square region of the map: the ids of its nodes, its links and its corner.
 struct WalkRegion {
-    u16 nodeBase;   // 0x00 first node id of the region
-    u16 nodeCount;  // 0x02 node count
-    u32 linkList;   // 0x04 edge-pool index of the region's link list
-    s16 x;          // 0x08 fixed point, the scale is in GQR5
-    s16 z;          // 0x0A
+    monado::be_u16 nodeBase;   // 0x00 first node id of the region
+    monado::be_u16 nodeCount;  // 0x02 node count
+    monado::be_u32 linkList;   // 0x04 edge-pool index of the region's link list
+    monado::be_s16 x;          // 0x08 fixed point, the scale is in GQR5
+    monado::be_s16 z;          // 0x0A
 
     u32 getLinkList() const { return linkList; } // name-guess
 };
@@ -23,71 +26,84 @@ struct WalkNode {
         FLAG_BIT2 = 0x4    // see CWalkGraph::Flag
     };
 
-    f32 y;
-    u32 edgeOffset; // edge-pool index of the list of neighbours
-    u16 flags;      // Flag; the top 4 bits are the direction down from a step node
-    u8 width;       // size and position in steps of 0.5, the size less one
+    monado::be_f32 y;
+    monado::be_u32 edgeOffset; // edge-pool index of the list of neighbours
+    monado::be_u16 flags;      // Flag; the top 4 bits are the direction down from a step node
+    u8 width;                  // size and position in steps of 0.5, the size less one
     u8 depth;
-    s16 x;
-    s16 z;
+    monado::be_s16 x;
+    monado::be_s16 z;
 };
 
 // Header of the walk graph data. The offsets are relative to it.
 struct WalkGraphHeader {
-    u32 nodeCount;       // 0x00 walk node count (name-guess)
-    u32 offNodes;      // 0x04 relative pointer
-    u32 regionCount;    // 0x08 name-guess: not read
-    u32 offRegions;      // 0x0C relative pointer
-    u32 linkCount; // 0x10 name-guess: number of link records
-    u32 offLinks;    // 0x14 relative pointer
-    u32 edgeCount;       // 0x18 name-guess: not read
-    u32 offEdges;    // 0x1C relative pointer
+    monado::be_u32 nodeCount;       // 0x00 walk node count (name-guess)
+    monado::be_u32 offNodes;      // 0x04 relative pointer
+    monado::be_u32 regionCount;    // 0x08 name-guess: not read
+    monado::be_u32 offRegions;      // 0x0C relative pointer
+    monado::be_u32 linkCount; // 0x10 name-guess: number of link records
+    monado::be_u32 offLinks;    // 0x14 relative pointer
+    monado::be_u32 edgeCount;       // 0x18 name-guess: not read
+    monado::be_u32 offEdges;    // 0x1C relative pointer
     u32 pad_20;
-    u32 offField24;    // 0x24 relative pointer; the data is not read
-    u32 offRegionTree;        // 0x28 relative pointer to a WalkRegionTree
-    f32 regionSize;      // 0x2C side of a region (name-guess)
-    f32 vertClearanceMargin; // 0x30 added to 1.0f in init for the base vertical clearance (name-guess)
+    monado::be_u32 offField24;    // 0x24 relative pointer; the data is not read
+    monado::be_u32 offRegionTree;        // 0x28 relative pointer to a WalkRegionTree
+    monado::be_f32 regionSize;      // 0x2C side of a region (name-guess)
+    monado::be_f32 vertClearanceMargin; // 0x30 added to 1.0f in init for the base vertical clearance (name-guess)
 };
 
 // kd-tree node (stride 8) used by findRegion; cell -> edge-list lookup.
 struct WalkKdNode {
-    u16 edgeBase;
-    u16 originSlot;  // slot holding the grid origin
-    u16 mask;   // bit per cell: 0 = internal (descend), 1 = leaf
+    monado::be_u16 edgeBase;
+    monado::be_u16 originSlot;  // slot holding the grid origin
+    monado::be_u16 mask;        // bit per cell: 0 = internal (descend), 1 = leaf
     u8 scaleSlot;   // slot holding the cells-per-unit scale
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
     u8 cellsX : 4;
     u8 cellsZ : 4;
+#else
+    u8 cellsZ : 4;
+    u8 cellsX : 4;
+#endif
 };
 
 // x/z pair shared by the kd-tree nodes: grid origins and cell scales.
 // The accessors are guessed names.
 struct WalkKdSlot {
-    f32 x;
-    f32 z;
+    monado::be_f32 x;
+    monado::be_f32 z;
 
-    const f32& getX() const { return x; }
-    const f32& getZ() const { return z; }
+    f32 getX() const { return x; }
+    f32 getZ() const { return z; }
 };
 
 // Block referenced by WalkGraphHeader::offRegionTree: the bounds of the whole walk
 // area and the kd-tree that finds the region under a position.
 struct WalkRegionTree {
     u32 pad_00;
-    f32 maxX;       // 0x04
-    f32 minX;       // 0x08
-    f32 maxZ;       // 0x0C
-    f32 minZ;       // 0x10
-    u32 listBase;   // 0x14 edge-pool index of the kd-tree's lists
-    u32 offSlots;   // 0x18 relative to the descriptor
-    u32 offNodes;   // 0x1C relative to the descriptor
+    monado::be_f32 maxX;       // 0x04
+    monado::be_f32 minX;       // 0x08
+    monado::be_f32 maxZ;       // 0x0C
+    monado::be_f32 minZ;       // 0x10
+    monado::be_u32 listBase;   // 0x14 edge-pool index of the kd-tree's lists
+    monado::be_u32 offSlots;   // 0x18 relative to the descriptor
+    monado::be_u32 offNodes;   // 0x1C relative to the descriptor
 };
 
 // Link between two regions, one entry for each end.
 struct WalkLink {
-    u16 node[2];
-    u16 region[2];
+    monado::be_u16 node[2];
+    monado::be_u16 region[2];
     u8 side[2];    // links of a region with the same side can be reached from each other (name-guess)
 };
+
+static_assert(sizeof(WalkRegion) == 0xC);
+static_assert(sizeof(WalkNode) == 0x10);
+static_assert(sizeof(WalkGraphHeader) == 0x34);
+static_assert(sizeof(WalkKdNode) == 0x8);
+static_assert(sizeof(WalkKdSlot) == 0x8);
+static_assert(sizeof(WalkRegionTree) == 0x20);
+static_assert(sizeof(WalkLink) == 0xA);
 
 class CWalkGraph;
 // Test of a node by searchWalkGraph and walkLine: true ends the search.
@@ -122,7 +138,7 @@ public:
     WalkRegion* mRegions; // 0x08
     WalkLink* mLinks; // 0x0C region link records
     uintptr_t field_0x10;
-    u16* mEdges;           // 0x14 edge pool
+    monado::be_u16* mEdges; // 0x14 edge pool
     f32 mRegionSize;       // 0x18 side of a region (name-guess)
     f32 mBaseVertClearance; // 0x1C base vertical clearance (name-guess)
     f32 mVertClearance; // 0x20 a position belongs to a node when it is less above or below it (name-guess)
@@ -151,7 +167,7 @@ public:
     WalkNodeTest mCallback; // 0x9C
 
     // entry `index` of the edge pool; a list starts with its count (name-guess)
-    u16& getEdge(u32 index) { return mEdges[index]; }
+    const monado::be_u16& getEdge(u32 index) { return mEdges[index]; }
 
     void init(WalkGraphHeader* desc);
     s32 findRegion(const ml::CVec3* pos);
@@ -172,7 +188,7 @@ public:
     // node `id` is in the link list of `node` (name-guess)
     bool isLinked(const WalkNode& node, s32 id) {
         u16 count = getEdge(node.edgeOffset);
-        const u16* p = &getEdge(node.edgeOffset + 1);
+        const monado::be_u16* p = &getEdge(node.edgeOffset + 1);
         for (s32 k = 0; k < count; k++, p++) {
             if (id == *p)
                 return true;

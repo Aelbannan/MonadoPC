@@ -396,6 +396,10 @@ public:
         return mNumInds;
     }
 
+    GXCullMode GXGetCullMode() const {
+        return mCullMode;
+    }
+
 private:
     enum Flag {
         FLAG_BP_LOADED = (1 << 0),
@@ -1777,7 +1781,11 @@ void LoadResShpPrimitive(const ResShp shp, const math::MTX34* pViewPos, const ma
     }
 
     sGenMode2.LoadXF();
-    shp.CallPrimitiveDisplayList(sSyncGX.Get());
+
+    // A model hides a material by culling both sides. No host graphics API has that mode: leave the draw out.
+    if (sGenMode2.GXGetCullMode() != GX_CULL_ALL) {
+        shp.CallPrimitiveDisplayList(sSyncGX.Get());
+    }
 
     if (envelope) {
         sCurrMtx.Invalidate();

@@ -4,10 +4,14 @@
 #include "monolib/math/CVec3.hpp"
 #include "monolib/math/CMat34.hpp"
 #include "monolib/coli/ColiQueryState.hpp"
+#include "monolib/scn/FileTypes.hpp"
 #include "monolib/scn/ScnIdFile.hpp"
+#include <monado/endian.hpp>
 
 // Collision data of the current map (the 'IDDE' file loaded by CScnColiHandle::parseChunks)
 // and the queries against it. The names of the members and types are guesses (name-guess).
+//
+// The file stays in memory in big endian: a value converts when it is read.
 //
 // The data has three parts:
 //  - the static faces, found through the triangle tree of CColiTriTree;
@@ -55,18 +59,18 @@ struct CColiMesh {
 
     u8 pad_00;
     u8 flags;         // 0x01 - Flag
-    u16 faceCount;    // 0x02
-    u32 rootIndex;    // 0x04 - tree node the queries start from
-    u32 facesOffset;  // 0x08 - offset of its faces from the start of the IDDE file
+    monado::be_u16 faceCount;    // 0x02
+    monado::be_u32 rootIndex;    // 0x04 - tree node the queries start from
+    monado::be_u32 facesOffset;  // 0x08 - offset of its faces from the start of the IDDE file
 };
 
 // Mover as the file describes it (chunk 0x13).
 struct CColiMoverDef {
-    u16 meshIndex;  // 0x00
-    u16 id;         // 0x02 - bit in sColiDisabledVolumes; findMover searches for it
-    f32 m[12];      // 0x04 - start matrix
-    f32 invScale;   // 0x34 - scales a length to the space of the mesh
-    f32 radius;     // 0x38 - bounding sphere
+    monado::be_u16 meshIndex;  // 0x00
+    monado::be_u16 id;         // 0x02 - bit in sColiDisabledVolumes; findMover searches for it
+    monado::be_f32 m[12];      // 0x04 - start matrix
+    monado::be_f32 invScale;   // 0x34 - scales a length to the space of the mesh
+    monado::be_f32 radius;     // 0x38 - bounding sphere
 };
 
 // Placed mesh (chunk 0xC).
@@ -76,13 +80,20 @@ struct CColiVolume {
         FLAG_UNEVEN_SCALE = 0x8000  // of idFlags
     };
 
-    u16 meshIndex;      // 0x00
-    u16 idFlags;        // 0x02 - bit in sColiDisabledVolumes, and Flag
-    Mtx mtx;            // 0x04 - volume to world
-    Mtx inv;            // 0x34 - world to volume
-    ml::CVec3 aabbMax;  // 0x64
-    ml::CVec3 aabbMin;  // 0x70
-    f32 invScale;       // 0x7C - scales a length to the space of the mesh
+    monado::be_u16 meshIndex;  // 0x00
+    monado::be_u16 idFlags;    // 0x02 - bit in sColiDisabledVolumes, and Flag
+    ml::FileMtx34 mtx;         // 0x04 - volume to world
+    ml::FileMtx34 inv;         // 0x34 - world to volume
+    ml::FileVec3 aabbMax;      // 0x64
+    ml::FileVec3 aabbMin;      // 0x70
+    monado::be_f32 invScale;   // 0x7C - scales a length to the space of the mesh
+};
+
+// Matrices of a volume a query tests, converted from the file. The hits keep a pointer to `inv`, so
+// they last as long as the hits: until the next query.
+struct CColiVolumeXform {
+    Mtx mtx;  // volume to world
+    Mtx inv;  // world to volume
 };
 
 // Current state of a mover.
@@ -104,51 +115,60 @@ struct CColiMover {
 
 // One collision triangle (chunk 1, and the runs of the volumes). The names are guesses.
 struct CColiFace {
-    f32 planeDist;   // 0x00 - distance of its plane from the origin along the normal
-    u16 vertIdx[3];  // 0x04 - corners (vertex table)
-    u16 edgeIdx;     // 0x0A - record of its three edge normals
-    u8 colorIdx[3];  // 0x0C - palette index of each corner
-    u8 scrollIdx;    // 0x0F - 1 + index of its scroll pair (0: does not scroll)
-    u16 normalIdx;   // 0x10 - normal (packed normal table)
-    u16 category;    // 0x12 - index into the category flag table
+    monado::be_f32 planeDist;   // 0x00 - distance of its plane from the origin along the normal
+    monado::be_u16 vertIdx[3];  // 0x04 - corners (vertex table)
+    monado::be_u16 edgeIdx;     // 0x0A - record of its three edge normals
+    u8 colorIdx[3];             // 0x0C - palette index of each corner
+    u8 scrollIdx;               // 0x0F - 1 + index of its scroll pair (0: does not scroll)
+    monado::be_u16 normalIdx;   // 0x10 - normal (packed normal table)
+    monado::be_u16 category;    // 0x12 - index into the category flag table
 };
 
 // Chunk 1 of the IDDE file: a 0x20-byte header, then the static triangles
 // (ScnResEntry::count of them).
 struct ColiFaceChunk {
     u32 field_0x00;
-    u32 rootIndex;       // 0x04 - tree node the queries start from
+    monado::be_u32 rootIndex;  // 0x04 - tree node the queries start from
     u8 field_0x08[0x18];
-    CColiFace faces[1];  // 0x20
+    CColiFace faces[1];        // 0x20
 };
 
 // Chunk 0xA: offsets, from the start of the IDDE file, of the triangle tree's
 // three tables.
 struct ColiTreeChunk {
     u32 pad_00;
-    s32 nodesOffset;    // 0x04
-    s32 vertsOffset;    // 0x08
-    s32 indicesOffset;  // 0x0C
+    monado::be_s32 nodesOffset;    // 0x04
+    monado::be_s32 vertsOffset;    // 0x08
+    monado::be_s32 indicesOffset;  // 0x0C
 };
 
 // Chunk 0x11: offsets, from the start of the chunk, of the sight-quad tables.
 struct ColiRayChunk {
-    u32 vertsOffset;       // 0x00
-    u32 normalsOffset;     // 0x04
-    u32 edgesOffset;       // 0x08
-    u32 quadsOffset;       // 0x0C
-    u32 quadCount;         // 0x10
-    u32 bvhNodesOffset;    // 0x14
-    u32 bvhIndicesOffset;  // 0x18
+    monado::be_u32 vertsOffset;       // 0x00
+    monado::be_u32 normalsOffset;     // 0x04
+    monado::be_u32 edgesOffset;       // 0x08
+    monado::be_u32 quadsOffset;       // 0x0C
+    monado::be_u32 quadCount;         // 0x10
+    monado::be_u32 bvhNodesOffset;    // 0x14
+    monado::be_u32 bvhIndicesOffset;  // 0x18
 
     template <typename T> T* getData(u32 offset) { return (T*)((u8*)this + offset); }
 };
 
 // Entry of the list the tree leaves point at (chunk 0xB).
 struct CColiVolumeRef {
-    u16 type;   // 0x00 - 0: volume (nothing else is handled)
-    u16 index;  // 0x02
+    monado::be_u16 type;   // 0x00 - 0: volume (nothing else is handled)
+    monado::be_u16 index;  // 0x02
 };
+
+static_assert(sizeof(CColiMesh) == 0xC);
+static_assert(sizeof(CColiMoverDef) == 0x3C);
+static_assert(sizeof(CColiVolume) == 0x80);
+static_assert(sizeof(CColiFace) == 0x14);
+static_assert(sizeof(ColiFaceChunk) == 0x34);
+static_assert(sizeof(ColiTreeChunk) == 0x10);
+static_assert(sizeof(ColiRayChunk) == 0x1C);
+static_assert(sizeof(CColiVolumeRef) == 0x4);
 
 // Tree over the faces and volumes (chunk 0xA) and the one over the sight quads (chunk
 // 0x11). The real name of the class is unknown.
@@ -160,13 +180,13 @@ public:
     void reset();
     bool hasTriTree();
     void setTriTree(ScnIdFile* file, ColiTreeChunk* chunk);
-    void setBvh(ColiBvhNode* nodes, u16* nodeIndices);
+    void setBvh(ColiBvhNode* nodes, monado::be_u16* nodeIndices);
 
     ColiTreeNode* treeNodes;  // 0x00
-    ml::CVec3* treeVerts;     // 0x04 - corners of the node boxes
-    u16* treeIndices;         // 0x08 - child and leaf lists
+    ml::FileVec3* treeVerts;  // 0x04 - corners of the node boxes
+    monado::be_u16* treeIndices;  // 0x08 - child and leaf lists
     ColiBvhNode* bvhNodes;    // 0x0C
-    u16* bvhIndices;          // 0x10
+    monado::be_u16* bvhIndices;   // 0x10
 };
 
 class CColiMoverState : public CColiTriTree {
@@ -174,7 +194,7 @@ public:
     typedef void (CColiMoverState::*FaceCb)(CColiFace* face);
     typedef void (CColiMoverState::*VolumeRefCb)(CColiVolumeRef* ref);
     typedef void (CColiMoverState::*HitCb)(ml::CVec3* pos, ml::CVec3* normal);
-    typedef void (CColiMoverState::*FaceListCb)(u16* list, int count);
+    typedef void (CColiMoverState::*FaceListCb)(monado::be_u16* list, int count);
     typedef bool (CColiMoverState::*RejectCb)(f32 normalY);
 
     CColiMoverState() {
@@ -184,13 +204,13 @@ public:
     ~CColiMoverState();
 
     ScnIdFile* mFile;             // 0x14
-    ml::CVec3* mVerts;            // 0x18
-    s16 (*mNormals)[3];           // 0x1C - face normals, 1/16384 scale
+    ml::FileVec3* mVerts;         // 0x18
+    monado::be_s16 (*mNormals)[3];  // 0x1C - face normals, 1/16384 scale
     // Three normals per face: in its plane, pointing in from each edge (same scale). The alignment
     // attribute decides how CScnColiHandle::parseChunks, which fills this member in, is compiled.
-    ALIGN(4) s16 (*mEdgeNormals)[3][3];
-    ml::CVec3* mPalette;          // 0x24 - vertex colours
-    u32* mCategoryFlags;          // 0x28 - flags of each face category
+    ALIGN(4) monado::be_s16 (*mEdgeNormals)[3][3];
+    ml::FileVec3* mPalette;       // 0x24 - vertex colours
+    monado::be_u32* mCategoryFlags;  // 0x28 - flags of each face category
     CColiFace* mStaticFaces;      // 0x2C - faces of mFaceChunk
     CColiFace* mFaces;            // 0x30 - faces being tested: the static ones or a mesh's
     ColiFaceChunk* mFaceChunk;    // 0x34
@@ -199,9 +219,9 @@ public:
     CColiVolume* mVolumes;        // 0x40
     CColiMoverDef* mMoverDefs;    // 0x44
     void* mUnusedChunk;           // 0x48 - never read
-    f32* mScrolls;                // 0x4C - x and z speed of each moving floor
-    nw4r::math::VEC3* mQuadVerts; // 0x50 - tables of the sight quads
-    ml::CVec3* mQuadNormals;      // 0x54
+    monado::be_f32* mScrolls;     // 0x4C - x and z speed of each moving floor
+    ml::FileVec3* mQuadVerts;     // 0x50 - tables of the sight quads
+    ml::FileVec3* mQuadNormals;   // 0x54
     CColiQuadEdges* mQuadEdges;   // 0x58
     CColiQuad* mQuads;            // 0x5C
     CColiMover* mMovers;          // 0x60 - one per mover definition
@@ -230,9 +250,9 @@ public:
     bool hasRayTable();
 
     // Leaves of the trees.
-    void dispatchFaces(u16* list, u16 count);
-    void visitVolumeRefs(u16* list, int count);
-    bool testQuads(u16* list, int count);
+    void dispatchFaces(monado::be_u16* list, u16 count);
+    void visitVolumeRefs(monado::be_u16* list, int count);
+    bool testQuads(monado::be_u16* list, int count);
 
     // Face callbacks.
     void ignoreFace(CColiFace* face);
@@ -268,9 +288,9 @@ public:
     void polygonToWorld(ml::CVec3* verts, ml::CVec3* normal);
 
     // Face list callbacks.
-    void visitFaces(u16* list, int count);
-    void visitFacesIncluded(u16* list, int count);
-    void ignoreFaces(u16* list, int count);
+    void visitFaces(monado::be_u16* list, int count);
+    void visitFacesIncluded(monado::be_u16* list, int count);
+    void ignoreFaces(monado::be_u16* list, int count);
 
     // Normal callbacks.
     bool isWallNormal(f32 normalY);
@@ -291,7 +311,8 @@ public:
     // Steps the queries share.
     inline void setFilter(u32 exclude, u32 include);
     inline void beginQuery();
-    inline void enterVolume(CColiVolume* volume, CColiMesh* mesh);
+    inline CColiVolumeXform* convertVolume(int slot);
+    inline void enterVolume(CColiVolumeXform* xform, CColiMesh* mesh);
 
     // Queries. `exclude` and `include` select the face categories by their flags.
     void collideSphere(const ml::CVec3& center, u32 exclude, int include, f32 radius);

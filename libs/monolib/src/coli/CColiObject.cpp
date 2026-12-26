@@ -20,12 +20,12 @@ using namespace ml::coli;
 
 // Triangle of a mesh.
 struct CColiTriangle {
-    f32 planeDist;        // 0x00
-    u16 vertices[3];      // 0x04
-    u16 edgeNormals;      // 0x0a index of three
+    monado::be_f32 planeDist;   // 0x00
+    monado::be_u16 vertices[3]; // 0x04
+    monado::be_u16 edgeNormals; // 0x0a index of three
     u16 pad_0C;
     u16 pad_0E;
-    u16 normal;           // 0x10
+    monado::be_u16 normal;      // 0x10
     u16 pad_12;
 };
 
@@ -34,17 +34,20 @@ struct CColiTreeNode {
     enum { LEAF = 3 };
 
     union {
-        u32 trianglesOff;     // 0x00 leaf: u16 ids, from the start of the spec file
+        monado::be_u32 trianglesOff; // 0x00 leaf: u16 ids, from the start of the spec file
         struct {
-            u16 upper;        // 0x00 child covering split to split + size, 0 = none
-            u16 lower;        // 0x02 child covering split - size to split
+            monado::be_u16 upper;    // 0x00 child covering split to split + size, 0 = none
+            monado::be_u16 lower;    // 0x02 child covering split - size to split
         };
     };
-    f32 split;                // 0x04
-    f32 size;                 // 0x08
-    u16 axis;                 // 0x0c or LEAF
-    u16 count;                // 0x0e leaf: triangles
+    monado::be_f32 split;            // 0x04
+    monado::be_f32 size;             // 0x08
+    monado::be_u16 axis;             // 0x0c or LEAF
+    monado::be_u16 count;            // 0x0e leaf: triangles
 };
+
+static_assert(sizeof(CColiTriangle) == 0x14);
+static_assert(sizeof(CColiTreeNode) == 0x10);
 
 // Name given to contacts with a node's own body.
 const char* sColiBaseName[2] = { "base", nullptr };
@@ -54,13 +57,13 @@ const char* sColiBaseName[2] = { "base", nullptr };
 u32 sColiVisitedTriangles[0x100 / 4] ALIGN(32);
 
 // Tables of the spec file being tested, and its current shape.
-ml::CVec3* sColiVertices;
-ml::CVec3* sColiPartnerVertices;
-ml::CVec3* sColiNormals;
-ml::CVec3* sColiEdgeNormals;
+ml::FileVec3* sColiVertices;
+ml::FileVec3* sColiPartnerVertices;
+ml::FileVec3* sColiNormals;
+ml::FileVec3* sColiEdgeNormals;
 CColiTriangle* sColiTriangles;
 CColiTriangle* sColiMeshTriangles;   // those of the current mesh
-ml::CVec3* sColiExtraVertices;
+ml::FileVec3* sColiExtraVertices;
 CColiTreeNode* sColiTreeNodes;
 const CColiProcTarget* sColiSpec;
 CColiMeshEntry* sColiMeshEntry;
@@ -208,12 +211,12 @@ CColiObject::CColiObject(const VEC3* start, const VEC3* end, f32 radius) {
 // Every spec file with a vertex table has all the mesh tables.
 void CColiObject::setMeshTables(const CColiProcTarget* spec) {
     if (spec->verticesOff != 0) {
-        sColiVertices = spec->getData<ml::CVec3>(spec->verticesOff);
-        sColiPartnerVertices = spec->getData<ml::CVec3>(spec->partnerVerticesOff);
+        sColiVertices = spec->getData<ml::FileVec3>(spec->verticesOff);
+        sColiPartnerVertices = spec->getData<ml::FileVec3>(spec->partnerVerticesOff);
         sColiTriangles = spec->getData<CColiTriangle>(spec->trianglesOff);
-        sColiNormals = spec->getData<ml::CVec3>(spec->normalsOff);
-        sColiEdgeNormals = spec->getData<ml::CVec3>(spec->edgeNormalsOff);
-        sColiExtraVertices = spec->getData<ml::CVec3>(spec->extraVerticesOff);
+        sColiNormals = spec->getData<ml::FileVec3>(spec->normalsOff);
+        sColiEdgeNormals = spec->getData<ml::FileVec3>(spec->edgeNormalsOff);
+        sColiExtraVertices = spec->getData<ml::FileVec3>(spec->extraVerticesOff);
         sColiTreeNodes = spec->getData<CColiTreeNode>(spec->treeOff);
     }
     sColiSpec = spec;
@@ -1054,7 +1057,7 @@ int CColiObject::pathTouchesBox() {
 
 int CColiObject::hitsNothing() { return 0; }
 
-inline void CColiObject::hitTriangles(int count, const u16* ids) {
+inline void CColiObject::hitTriangles(int count, const monado::be_u16* ids) {
     int i;
     for (i = 0; i < count; i++, ids++) {
         if (!(sColiVisitedTriangles[*ids >> 5] & (1 << (*ids & 31)))) {
@@ -1066,7 +1069,7 @@ inline void CColiObject::hitTriangles(int count, const u16* ids) {
 
 inline void CColiObject::hitTree(CColiTreeNode* obj) {
     if (obj->axis == CColiTreeNode::LEAF) {
-        hitTriangles(obj->count, (const u16*)((const u8*)sColiSpec + obj->trianglesOff));
+        hitTriangles(obj->count, (const monado::be_u16*)((const u8*)sColiSpec + obj->trianglesOff));
         return;
     }
     if (mLocalA.v[obj->axis] >=
@@ -1085,7 +1088,7 @@ inline void CColiObject::hitTree(CColiTreeNode* obj) {
     }
 }
 
-inline void CColiObject::castTriangles(int count, const u16* ids) {
+inline void CColiObject::castTriangles(int count, const monado::be_u16* ids) {
     int i;
     for (i = 0; i < count; i++, ids++) {
         if (!(sColiVisitedTriangles[*ids >> 5] & (1 << (*ids & 31)))) {
@@ -1097,7 +1100,7 @@ inline void CColiObject::castTriangles(int count, const u16* ids) {
 
 inline void CColiObject::castTree(CColiTreeNode* obj) {
     if (obj->axis == CColiTreeNode::LEAF) {
-        castTriangles(obj->count, (const u16*)((const u8*)sColiSpec + obj->trianglesOff));
+        castTriangles(obj->count, (const monado::be_u16*)((const u8*)sColiSpec + obj->trianglesOff));
         return;
     }
     if (mLocalMin.v[obj->axis] <= obj->split + obj->size &&
@@ -1113,20 +1116,20 @@ inline void CColiObject::castTree(CColiTreeNode* obj) {
 
 void CColiObject::hitTriangle(u16 id) {
     CColiTriangle* rec = &sColiMeshTriangles[id];
-    const ml::CVec3* dir = &sColiNormals[rec->normal];
-    f32 d = ml::CVec3::dot(*dir, mLocalA) - rec->planeDist;
+    const ml::CVec3 dir = sColiNormals[rec->normal];
+    f32 d = ml::CVec3::dot(dir, mLocalA) - rec->planeDist;
     if (ml::math::abs(d) < mLength) {
         ml::CVec3 o[3];
         ml::CVec3 toSelf;
-        ml::CVec3 P(mLocalA.x - dir->x * d, mLocalA.y - dir->y * d, mLocalA.z - dir->z * d);
-        const nw4r::math::VEC3* pts[4];
+        ml::CVec3 P(mLocalA.x - dir.x * d, mLocalA.y - dir.y * d, mLocalA.z - dir.z * d);
+        ml::CVec3 pts[4];
         int i;
         for (i = 0; i < 3; i++) {
             pts[i] = sColiVertices[rec->vertices[i]];
-            nw4r::math::VEC3Sub((nw4r::math::VEC3*)&o[i], P, pts[i]);
+            o[i] = P - pts[i];
         }
         int inside;
-        const ml::CVec3* edges = sColiEdgeNormals + rec->edgeNormals * 3;
+        const ml::FileVec3* edges = sColiEdgeNormals + rec->edgeNormals * 3;
         for (inside = 0; inside < 3; inside++) {
             if (ml::CVec3::dot(o[inside], edges[inside]) <= -0.00001f) break;
         }
@@ -1134,13 +1137,13 @@ void CColiObject::hitTriangle(u16 id) {
             // Outside: is a point of the edges in reach?
             pts[3] = pts[0];
             for (i = 0; i < 3; i++) {
-                nw4r::math::VEC3Sub(P, pts[i + 1], pts[i]);
+                P = pts[i + 1] - pts[i];
                 f32 len2 = ml::CVec3::dot(P, P);
                 f32 t = ml::CVec3::dot(P, o[i]) / len2;
                 if (0.0f > t) t = 0.0f;
                 if (1.0f < t) t = 1.0f;
                 nw4r::math::VEC3Scale(P, P, t);
-                nw4r::math::VEC3Add(P, pts[i], P);
+                P = pts[i] + P;
                 nw4r::math::VEC3Sub(toSelf, mLocalA, P);
                 if (ml::CVec3::dot(toSelf, toSelf) < mLocalRadiusSq) {
                     if (mEdgeHitCount < 0x10) {
@@ -1153,7 +1156,7 @@ void CColiObject::hitTriangle(u16 id) {
             }
         } else if (mFaceHitCount < 0x10) {
             PSMTXMultVec(mMesh->world.mtx, P, mFacePoints[mFaceHitCount]);
-            nw4r::math::VEC3TransformNormal(&mFaceNormals[mFaceHitCount], mMesh->world, *dir);
+            nw4r::math::VEC3TransformNormal(&mFaceNormals[mFaceHitCount], mMesh->world, dir);
             ((ml::CVec3*)&mFaceNormals[mFaceHitCount])->normalizeSub();
             mFaceHitCount++;
             mTriangleHits++;
@@ -1163,27 +1166,27 @@ void CColiObject::hitTriangle(u16 id) {
 
 void CColiObject::castTriangle(u16 id) {
     CColiTriangle* rec = &sColiMeshTriangles[id];
-    const ml::CVec3* normal = &sColiNormals[rec->normal];
-    f32 denom = ml::CVec3::dot(*normal, mDir);
+    const ml::CVec3 normal = sColiNormals[rec->normal];
+    f32 denom = ml::CVec3::dot(normal, mDir);
     if (!denom)
         return;
-    f32 t = (rec->planeDist - ml::CVec3::dot(*normal, mLocalA)) / denom;
+    f32 t = (rec->planeDist - ml::CVec3::dot(normal, mLocalA)) / denom;
     if (!(t >= 0.0f))
         return;
     if (!(t <= 1.0f))
         return;
 
     ml::CVec3 hit(mLocalA.x + mDir.x * t, mLocalA.y + mDir.y * t, mLocalA.z + mDir.z * t);
-    const ml::CVec3* edges = sColiEdgeNormals + rec->edgeNormals * 3;
+    const ml::FileVec3* edges = sColiEdgeNormals + rec->edgeNormals * 3;
     for (int i = 0; i < 3; i++) {
         ml::CVec3 diff;
-        const ml::CVec3& vertex = sColiVertices[rec->vertices[i]];
+        const ml::CVec3 vertex = sColiVertices[rec->vertices[i]];
         nw4r::math::VEC3Sub(diff, hit, vertex);
         if (ml::CVec3::dot(diff, edges[i]) <= ml::epsilon)
             return;
     }
     PSMTXMultVec(mMesh->world.mtx, hit, mpProc->pos);
-    nw4r::math::VEC3TransformNormal(mpProc->normal, mMesh->world, *normal);
+    nw4r::math::VEC3TransformNormal(mpProc->normal, mMesh->world, normal);
     ml::CVec3* n = &mpProc->normal;
     n->normalizeSub();
     CColiProc* proc = mpProc;

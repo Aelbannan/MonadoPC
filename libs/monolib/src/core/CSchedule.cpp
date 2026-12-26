@@ -170,9 +170,8 @@ void CSchedule::Update(f32 dt) {
         for (i = 0; i < count; i++) {
             StepEntries((f32)denom);
             if (mEntryCount != 0) {
-                s16* h = (s16*)this;
-                for (j = 0; j < 32; j++, h++) {
-                    CScheduleItem* item = SchedItem_FetchByHandle(h[76]);
+                for (j = 0; j < 32; j++) {
+                    CScheduleItem* item = SchedItem_FetchByHandle(mHandles[j]);
                     if (item != nullptr) {
                         item->UpdateNodes();
                     }

@@ -189,7 +189,8 @@ u32 sQuestLogPaneColor = 0xFFFFFFFF;
 CQstLogListEntry::CQstLogListEntry(s8 filter, u8 sortKind, const char* text) {
     mFilter = filter;
     mSortKind = sortKind;
-    sprintf(mText, "%s", text);
+    // The unused rows are made without a text.
+    sprintf(mText, "%s", text != nullptr ? text : "");
 }
 
 CQstLogList::CQstLogList(u16 questId)

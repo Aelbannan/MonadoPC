@@ -2,21 +2,32 @@
 #include "kyoshin/cf/CTaskCulling.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "monolib/scn.hpp"
+#include <monado/endian.hpp>
 #include <cstring>
 
-struct OccFrustumEntry {
-    ml::CVec3 mPos;   // 0x00
-    ml::CVec3 mRot;   // 0x0C
-    ml::CVec3 mScale;   // 0x18
-    u32 mFlags;      // 0x24
-    u8 pad_28[0x0C];   // 0x28-0x33 padding
+// The file is big-endian.
+struct OccVec3 {
+    monado::be_f32 x;
+    monado::be_f32 y;
+    monado::be_f32 z;
+
+    operator ml::CVec3() const { return ml::CVec3(x, y, z); }
 };
+
+struct OccFrustumEntry {
+    OccVec3 mPos;     // 0x00
+    OccVec3 mRot;     // 0x0C
+    OccVec3 mScale;   // 0x18
+    monado::be_u32 mFlags;    // 0x24
+    u8 pad_28[0x0C];  // 0x28-0x33 padding
+};
+static_assert(sizeof(OccFrustumEntry) == 0x34);
 
 // Buffer header for spInstance->mOccBuffer (occ culling data)
 struct OccBufferHead {
     char magic[4];   // "occ\0"
     u8 pad_04[2];    // padding
-    u16 count;        // at offset 6
+    monado::be_u16 count;     // at offset 6
     u8 pad_08[8];     // 0x08-0x0F
     OccFrustumEntry entries[1]; // at offset 0x10, `count` of them
 };
@@ -127,7 +138,8 @@ CTaskCulling* CTaskCulling::getInstance() {
 
     void CTaskCulling::Init(){
         gmScene->addRenderCB(this, 1, 0);
-        mOccCulling.createHeap(mtl::MemManager::getHandleMEM2(), 0x8000);
+        // The lists of pointers and the block headers in it are larger with 64-bit pointers.
+        mOccCulling.createHeap(mtl::MemManager::getHandleMEM2(), 0x8000 * (sizeof(void*) / sizeof(u32)));
     }
     void CTaskCulling::Term(){
         CScn* scene = gmScene;

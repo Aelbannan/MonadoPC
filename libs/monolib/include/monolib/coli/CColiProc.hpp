@@ -1,36 +1,39 @@
 #pragma once
 
 #include <types.h>
+#include <stddef.h>
 #include <nw4r/math/math_types.h>
 #include <monolib/math/CVec3.hpp>
+#include <monado/endian.hpp>
 
 namespace ml { namespace coli { struct CColiObject; } }
 
 // Collision spec file (CColiNode::mpSpec): the shapes that follow the bones of
 // a model. Each section is an (offset, count) pair, the offset from the start of
-// the file. The later sections are the tables of the mesh shapes.
+// the file. The later sections are the tables of the mesh shapes. The file stays in memory in big
+// endian: a value converts when it is read.
 struct CColiProcTarget {
     template <typename T>
     T* getData(u32 offset) const { return (T*)((u8*)this + offset); }
 
-    u32 magic;                // +0x00
-    u16 version;              // +0x04
-    u16 flags;                // +0x06 bit 0: see CColiWork::receivesShadow
-    u32 entriesOff;           // +0x08 first CColiEntry
-    u32 entryCount;           // +0x0C
-    u32 verticesOff;          // +0x10
-    u32 verticesCount;        // +0x14
-    u32 edgeNormalsOff;       // +0x18 three for each triangle, pointing inwards
-    u32 edgeNormalsCount;     // +0x1C
-    u32 normalsOff;           // +0x20 of the triangles' planes
-    u32 normalsCount;         // +0x24
-    u32 trianglesOff;         // +0x28
-    u32 trianglesCount;       // +0x2C
-    u32 extraVerticesOff;     // +0x30
-    u32 extraVerticesCount;   // +0x34
-    u32 partnerVerticesOff;   // +0x38
-    u32 partnerVerticesCount; // +0x3C
-    u32 treeOff;              // +0x40 nodes of the meshes' triangle trees
+    monado::be_u32 magic;                // +0x00
+    monado::be_u16 version;              // +0x04
+    monado::be_u16 flags;                // +0x06 bit 0: see CColiWork::receivesShadow
+    monado::be_u32 entriesOff;           // +0x08 first CColiEntry
+    monado::be_u32 entryCount;           // +0x0C
+    monado::be_u32 verticesOff;          // +0x10
+    monado::be_u32 verticesCount;        // +0x14
+    monado::be_u32 edgeNormalsOff;       // +0x18 three for each triangle, pointing inwards
+    monado::be_u32 edgeNormalsCount;     // +0x1C
+    monado::be_u32 normalsOff;           // +0x20 of the triangles' planes
+    monado::be_u32 normalsCount;         // +0x24
+    monado::be_u32 trianglesOff;         // +0x28
+    monado::be_u32 trianglesCount;       // +0x2C
+    monado::be_u32 extraVerticesOff;     // +0x30
+    monado::be_u32 extraVerticesCount;   // +0x34
+    monado::be_u32 partnerVerticesOff;   // +0x38
+    monado::be_u32 partnerVerticesCount; // +0x3C
+    monado::be_u32 treeOff;              // +0x40 nodes of the meshes' triangle trees
 };
 
 // name-guess: CColiEntry::flags.
@@ -47,12 +50,15 @@ enum { COLI_ENTRY_TYPE_BODY = 8 }; // sets the node's own body
 // One shape of a spec file: this header, ColiSpecPayloadSize[type] bytes of
 // payload, then the next entry.
 struct CColiEntry {
-    u16 type;     // +0x00 index into the ColiSpec* tables
-    u16 flags;    // +0x02 ColiEntryFlag
-    u32 nameOff;  // +0x04 name of the model's bone, from the start of the file
+    monado::be_u16 type;     // +0x00 index into the ColiSpec* tables
+    monado::be_u16 flags;    // +0x02 ColiEntryFlag
+    monado::be_u32 nameOff;  // +0x04 name of the model's bone, from the start of the file
     u8 pad_08[0x8];
     u8 payload[1]; // +0x10
 };
+
+static_assert(sizeof(CColiProcTarget) == 0x44);
+static_assert(offsetof(CColiEntry, payload) == 0x10);
 
 // Matrices of a bone.
 struct CColiMtxPair {

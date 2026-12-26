@@ -1,6 +1,8 @@
 #pragma once
 
 #include <types.h>
+#include <stddef.h>
+#include <monado/endian.hpp>
 #include "monolib/core/CSchedule.hpp"
 #include <nw4r/g3d/res/g3d_resfile.h>
 #include <revolution/TPL.h>
@@ -22,12 +24,12 @@ struct SchedResChunk {
     // name-guess; a chunk of type 5 behind a model is skipped
     enum Type { TYPE_END = 0, TYPE_TEXTURES = 1, TYPE_SCHEDULE = 3, TYPE_MODEL = 4 };
 
-    u32 mSize ALIGN(32); // 0x00 byte distance to the next chunk
-    u16 mType;       // 0x04 Type
+    monado::be_u32 mSize ALIGN(32); // 0x00 byte distance to the next chunk
+    monado::be_u16 mType; // 0x04 Type
     u8 pad_06[2];    // 0x06
     char mName[0x18]; // 0x08 name of the schedule
     union {           // 0x20 payload, by mType; its size is that of the chunk
-        TPLPalette mTextures;          // TYPE_TEXTURES
+        TPLPalette mTextures;          // TYPE_TEXTURES: only its address counts, see CResEntry::mTextures
         ScheduleEntry mSchedule;       // TYPE_SCHEDULE
         nw4r::g3d::ResFileData mModel; // TYPE_MODEL
     };
@@ -44,6 +46,9 @@ struct SchedResData {
     SchedResChunk mChain; // 0x20
 };
 
+static_assert(offsetof(SchedResChunk, mTextures) == 0x20);
+static_assert(offsetof(SchedResData, mChain) == 0x20);
+
 // A loaded schedule resource: its data and the tables bind() builds from the chunk chain.
 struct CResEntry {
     u8 mField00;                     // 0x00
@@ -54,8 +59,7 @@ struct CResEntry {
     SchedResData* mKey;              // 0x04 resource data (also the lookup key)
     CResLookupEntry* mEntries;       // 0x08 the schedules and their names
     nw4r::g3d::ResFileData** mTable; // 0x0C index -> model ResFile
-    TPLPalette* mTextures;           // 0x10 textures: a TPL file as loaded, the pointers
-                                     // inside are still offsets from its start
+    TPLPalette* mTextures;           // 0x10 textures: a TPL file as loaded, only for TPLGet
     u32 pad_14;                      // 0x14
 
     // Clears every field.

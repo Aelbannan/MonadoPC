@@ -14,6 +14,11 @@
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 
+#ifdef TARGET_PC
+#include <cstdlib>
+#include <revolution/OS.h>
+#endif
+
 using namespace cf;
 
 // Array iteration in the style of BOOST_FOREACH. The cursor and the end are
@@ -250,7 +255,7 @@ bool CfSoundRecord::loadRecordBuffer(u8* data, u32 size, u32 bufSize) {
     mDataSize = (size + 0x1F) & ~0x1F;
     mBufferSize = bufSize;
     mFreeBuffer = data + mDataSize;
-    mFreeSize = bufSize - mDataSize;
+    mFreeSize = bufSize > mDataSize ? bufSize - mDataSize : 0;
     bool ok = mArchive.Setup(data);
     mPlayerMemSize =
         (mArchivePlayer.GetRequiredMemSize(&mArchive) + 0x1F) & ~0x1F;
@@ -260,7 +265,25 @@ bool CfSoundRecord::loadRecordBuffer(u8* data, u32 size, u32 bufSize) {
 bool CfSoundRecord::commitRecordSetup(void* work, u32 workSize, u32 playableCount) {
     mPlayerMem = work;
     mWorkSize = workSize;
-    if (work == nullptr || workSize == 0) {
+    bool useFreeBuffer = work == nullptr || workSize == 0;
+#ifdef TARGET_PC
+    // The player's objects are larger with 64-bit pointers, but the buffers have the console's sizes: what does not
+    // fit comes from the heap. shutdown() frees it.
+    const u32 available = useFreeBuffer ? mFreeSize : workSize;
+    if (mPlayerMemSize > available) {
+        const mtl::ALLOC_HANDLE region = mtl::MemManager::getHandleMEM2();
+        mPlayerMem = mtl::MemManager::allocate(region, mPlayerMemSize, 32);
+        if (mPlayerMem == nullptr) {
+            OSReport("sound record %d: no memory for its player (%u bytes)\n", static_cast<int>(mIndex),
+                     static_cast<unsigned>(mPlayerMemSize));
+            return false;
+        }
+        mMemRegion = region;
+        mWorkSize = mPlayerMemSize;
+        useFreeBuffer = false;
+    }
+#endif
+    if (useFreeBuffer) {
         // Take the work memory from the rest of the data buffer.
         mPlayerMem = mFreeBuffer;
         mFreeBuffer = mFreeBuffer + mPlayerMemSize;
@@ -272,6 +295,13 @@ bool CfSoundRecord::commitRecordSetup(void* work, u32 workSize, u32 playableCoun
     if (ok) {
         mFlag |= FLAG_READY;
     }
+#ifdef TARGET_PC
+    if (!ok || std::getenv("MONADO_TRACE_BOOT") != nullptr) {
+        OSReport("sound record %d: %s, data %u, player %u bytes of %u%s\n", static_cast<int>(mIndex),
+                 ok ? "ready" : "NOT READY", static_cast<unsigned>(mDataSize), static_cast<unsigned>(mPlayerMemSize),
+                 static_cast<unsigned>(available), mMemRegion != 0xFFFFFFFF ? ", from the heap" : "");
+    }
+#endif
     if (playableCount != 0 && (mFlag & FLAG_READY) != 0) {
         for (i = 0; i < mArchive.GetPlayerCount(); i++) {
             mArchivePlayer.GetSoundPlayer(i).SetPlayableSoundCount(playableCount);

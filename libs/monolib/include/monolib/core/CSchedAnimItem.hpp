@@ -6,6 +6,8 @@
 #include "monolib/math/CVec4.hpp"
 
 #include "monolib/math/CCol4.hpp"
+#include "monolib/scn/FileTypes.hpp"
+#include <monado/endian.hpp>
 
 // Hue, saturation and value of a colour. (name-guess)
 struct HsvColor {
@@ -20,6 +22,21 @@ enum {
     SCHED_REFRESH_MATRIX = 2,
     SCHED_REFRESH_ALL = SCHED_REFRESH_TRANS | SCHED_REFRESH_MATRIX
 };
+
+// The blocks and entries below are the data of an effect file. It stays in memory in big endian: a value
+// converts when it is read.
+
+namespace ml {
+struct FileVec4 {
+    monado::be_f32 x;
+    monado::be_f32 y;
+    monado::be_f32 z;
+    monado::be_f32 w;
+
+    CVec4 get() const { return CVec4(x, y, z, w); }
+    operator CVec4() const { return get(); }
+};
+} // namespace ml
 
 // Parameter block stored immediately before an entry blob. Each kind has its own
 // block layout (below). The blob pointer the anim items take has the type of the
@@ -44,9 +61,9 @@ struct CSchedEmitterParams {
     u8 pad_01;      // blob - 0x0F
     u8 mShape;      // blob - 0x0E: Shape
     u8 mRefresh;    // blob - 0x0D: SCHED_REFRESH_ flags
-    u16 mFill;      // blob - 0x0C: percent of the extent that is filled, from the outside
+    monado::be_u16 mFill;      // blob - 0x0C: percent of the extent that is filled, from the outside
     union {
-        u16 mExtOffset; // blob - 0x0A: source: offset of the extension block in the file, or 0
+        monado::be_u16 mExtOffset; // blob - 0x0A: source: offset of the extension block in the file, or 0
         u8 mEndNode;    // blob - 0x0A: target: nonzero ends a node that reaches the target
     };
     char mName[8];  // blob - 0x08: name of the bone to follow
@@ -61,7 +78,7 @@ struct CSchedEmitterParams {
         return blob != nullptr ? blob[-1].mRefresh : 0;
     }
     static int getFill(const CSchedEmitterParams* blob) {
-        return blob != nullptr ? blob[-1].mFill : 100;
+        return blob != nullptr ? blob[-1].mFill.get() : 100;
     }
     static int getEndNode(const CSchedEmitterParams* blob) {
         return blob != nullptr ? blob[-1].mEndNode : 0;
@@ -73,14 +90,14 @@ struct CSchedEmitterParams {
 
 // CSchedAnimSpawn: random ranges of the count and the interval.
 struct CSchedSpawnParams {
-    f32 mCountRange;    // blob - 0x08
-    f32 mIntervalRange; // blob - 0x04
+    monado::be_f32 mCountRange;    // blob - 0x08
+    monado::be_f32 mIntervalRange; // blob - 0x04
 
     static f32 getCountRange(const CSchedSpawnParams* blob) {
-        return blob != nullptr ? blob[-1].mCountRange : 0.0f;
+        return blob != nullptr ? blob[-1].mCountRange.get() : 0.0f;
     }
     static f32 getIntervalRange(const CSchedSpawnParams* blob) {
-        return blob != nullptr ? blob[-1].mIntervalRange : 0.0f;
+        return blob != nullptr ? blob[-1].mIntervalRange.get() : 0.0f;
     }
 };
 
@@ -90,7 +107,7 @@ struct CSchedPathParams {
     u8 mRefresh;   // blob - 0x0F: SCHED_REFRESH_ flags
     u8 mConstant;  // blob - 0x0E: 0 = the value adds up over time, so that the pull grows
     u8 mEndNode;   // blob - 0x0D: nonzero ends a node that reaches the path point
-    f32 mDevScale; // blob - 0x0C: random deviation length
+    monado::be_f32 mDevScale; // blob - 0x0C: random deviation length
     char mName[8]; // blob - 0x08: name of the bone to follow
 
     static int getBindType(const CSchedPathParams* blob) {
@@ -106,46 +123,46 @@ struct CSchedPathParams {
         return blob != nullptr ? blob[-1].mConstant : 1;
     }
     static f32 getDevScale(const CSchedPathParams* blob) {
-        return blob != nullptr ? blob[-1].mDevScale : 0.0f;
+        return blob != nullptr ? blob[-1].mDevScale.get() : 0.0f;
     }
 };
 
 // CSchedAnimSpeed: random range of the speed.
 struct CSchedSpeedParams {
-    f32 mRange; // blob - 0x04
+    monado::be_f32 mRange; // blob - 0x04
 
     static f32 getRange(const CSchedSpeedParams* blob) {
-        return blob != nullptr ? blob[-1].mRange : 0.0f;
+        return blob != nullptr ? blob[-1].mRange.get() : 0.0f;
     }
 };
 
 // CSchedAnimSize: scales and random ranges of the size.
 struct CSchedSizeParams {
-    bool mShared;  // blob - 0x1C: the nodes copy the anim of the effect object
+    u8 mShared;  // blob - 0x1C: the nodes copy the anim of the effect object
     u8 pad_01[3];  // blob - 0x1B
-    f32 mScale[3]; // blob - 0x18: channel scales; x is also the reach of the ray to the ground
-    f32 mRange[3]; // blob - 0x0C: random ranges
+    monado::be_f32 mScale[3]; // blob - 0x18: channel scales; x is also the reach of the ray to the ground
+    monado::be_f32 mRange[3]; // blob - 0x0C: random ranges
 
     static bool isShared(const CSchedSizeParams* blob) {
-        return blob != nullptr ? blob[-1].mShared : false;
+        return blob != nullptr ? blob[-1].mShared != 0 : false;
     }
     static f32 getScaleX(const CSchedSizeParams* blob) {
-        return blob != nullptr ? blob[-1].mScale[0] : 1.0f;
+        return blob != nullptr ? blob[-1].mScale[0].get() : 1.0f;
     }
     static f32 getScaleY(const CSchedSizeParams* blob) {
-        return blob != nullptr ? blob[-1].mScale[1] : 1.0f;
+        return blob != nullptr ? blob[-1].mScale[1].get() : 1.0f;
     }
     static f32 getScaleZ(const CSchedSizeParams* blob) {
-        return blob != nullptr ? blob[-1].mScale[2] : 1.0f;
+        return blob != nullptr ? blob[-1].mScale[2].get() : 1.0f;
     }
     static f32 getRangeX(const CSchedSizeParams* blob) {
-        return blob != nullptr ? blob[-1].mRange[0] : 0.0f;
+        return blob != nullptr ? blob[-1].mRange[0].get() : 0.0f;
     }
     static f32 getRangeY(const CSchedSizeParams* blob) {
-        return blob != nullptr ? blob[-1].mRange[1] : -1.0f;
+        return blob != nullptr ? blob[-1].mRange[1].get() : -1.0f;
     }
     static f32 getRangeZ(const CSchedSizeParams* blob) {
-        return blob != nullptr ? blob[-1].mRange[2] : -1.0f;
+        return blob != nullptr ? blob[-1].mRange[2].get() : -1.0f;
     }
 };
 
@@ -156,40 +173,40 @@ struct CSchedRotationParams {
 
     u8 mRotOrder;  // blob - 0x1C: see CERot_RemapIndex
     u8 mMode;      // blob - 0x1B: Mode
-    bool mOnGround;  // blob - 0x1A: tilt the node to the ground under it
-    bool mShared;  // blob - 0x19: the nodes copy the anim of the effect object
-    f32 mOffset[3]; // blob - 0x18: added to the angles
-    f32 mRange[3]; // blob - 0x0C: random ranges
+    u8 mOnGround;  // blob - 0x1A: tilt the node to the ground under it
+    u8 mShared;  // blob - 0x19: the nodes copy the anim of the effect object
+    monado::be_f32 mOffset[3]; // blob - 0x18: added to the angles
+    monado::be_f32 mRange[3]; // blob - 0x0C: random ranges
 
     static int getRotOrder(const CSchedRotationParams* blob) {
         return blob != nullptr ? blob[-1].mRotOrder : 2;
     }
     static bool isOnGround(const CSchedRotationParams* blob) {
-        return blob != nullptr ? blob[-1].mOnGround : false;
+        return blob != nullptr ? blob[-1].mOnGround != 0 : false;
     }
     static bool isShared(const CSchedRotationParams* blob) {
-        return blob != nullptr ? blob[-1].mShared : false;
+        return blob != nullptr ? blob[-1].mShared != 0 : false;
     }
     static int getMode(const CSchedRotationParams* blob) {
         return blob != nullptr ? blob[-1].mMode : 0;
     }
     static f32 getOffsetX(const CSchedRotationParams* blob) {
-        return blob != nullptr ? blob[-1].mOffset[0] : 0.0f;
+        return blob != nullptr ? blob[-1].mOffset[0].get() : 0.0f;
     }
     static f32 getOffsetY(const CSchedRotationParams* blob) {
-        return blob != nullptr ? blob[-1].mOffset[1] : 0.0f;
+        return blob != nullptr ? blob[-1].mOffset[1].get() : 0.0f;
     }
     static f32 getOffsetZ(const CSchedRotationParams* blob) {
-        return blob != nullptr ? blob[-1].mOffset[2] : 0.0f;
+        return blob != nullptr ? blob[-1].mOffset[2].get() : 0.0f;
     }
     static f32 getRangeX(const CSchedRotationParams* blob) {
-        return blob != nullptr ? blob[-1].mRange[0] : 0.0f;
+        return blob != nullptr ? blob[-1].mRange[0].get() : 0.0f;
     }
     static f32 getRangeY(const CSchedRotationParams* blob) {
-        return blob != nullptr ? blob[-1].mRange[1] : 0.0f;
+        return blob != nullptr ? blob[-1].mRange[1].get() : 0.0f;
     }
     static f32 getRangeZ(const CSchedRotationParams* blob) {
-        return blob != nullptr ? blob[-1].mRange[2] : 0.0f;
+        return blob != nullptr ? blob[-1].mRange[2].get() : 0.0f;
     }
 };
 
@@ -198,43 +215,43 @@ struct CSchedColorParams {
     // name-guess
     enum BlendMode { BLEND_NORMAL, BLEND_ADD, BLEND_SUBTRACT, BLEND_MULTIPLY };
 
-    bool mLit;          // blob - 0x1C: models are lit by the ambient light
-    bool mGroundTint;   // blob - 0x1B: tint with the vertex colour of the ground
-    u16 mBlendMode;     // blob - 0x1A: BlendMode
-    bool mShared;       // blob - 0x18: the nodes copy the anim of the effect object
+    u8 mLit;          // blob - 0x1C: models are lit by the ambient light
+    u8 mGroundTint;   // blob - 0x1B: tint with the vertex colour of the ground
+    monado::be_u16 mBlendMode;     // blob - 0x1A: BlendMode
+    u8 mShared;       // blob - 0x18: the nodes copy the anim of the effect object
     u8 pad_05[3];       // blob - 0x17
-    f32 mRange[4];      // blob - 0x14
-    f32 mAmbientFactor; // blob - 0x04: strength of the ambient light or of the ground tint
+    monado::be_f32 mRange[4];      // blob - 0x14
+    monado::be_f32 mAmbientFactor; // blob - 0x04: strength of the ambient light or of the ground tint
 
     static bool isLit(const CSchedColorParams* blob) {
-        return blob != nullptr ? blob[-1].mLit : false;
+        return blob != nullptr ? blob[-1].mLit != 0 : false;
     }
     static bool isGroundTint(const CSchedColorParams* blob) {
-        return blob != nullptr ? blob[-1].mGroundTint : false;
+        return blob != nullptr ? blob[-1].mGroundTint != 0 : false;
     }
     static bool isShared(const CSchedColorParams* blob) {
-        return blob != nullptr ? blob[-1].mShared : false;
+        return blob != nullptr ? blob[-1].mShared != 0 : false;
     }
     static f32 getAmbientFactor(const CSchedColorParams* blob) {
-        return blob != nullptr ? blob[-1].mAmbientFactor : 0.9f;
+        return blob != nullptr ? blob[-1].mAmbientFactor.get() : 0.9f;
     }
     static f32 getRangeR(const CSchedColorParams* blob) {
-        return blob != nullptr ? blob[-1].mRange[0] : 0.0f;
+        return blob != nullptr ? blob[-1].mRange[0].get() : 0.0f;
     }
     static f32 getRangeG(const CSchedColorParams* blob) {
-        return blob != nullptr ? blob[-1].mRange[1] : -1.0f;
+        return blob != nullptr ? blob[-1].mRange[1].get() : -1.0f;
     }
     static f32 getRangeB(const CSchedColorParams* blob) {
-        return blob != nullptr ? blob[-1].mRange[2] : -1.0f;
+        return blob != nullptr ? blob[-1].mRange[2].get() : -1.0f;
     }
     static f32 getRangeA(const CSchedColorParams* blob) {
-        return blob != nullptr ? blob[-1].mRange[3] : 0.0f;
+        return blob != nullptr ? blob[-1].mRange[3].get() : 0.0f;
     }
 };
 
 // CSchedAnimSlots: texture settings.
 struct CSchedSlotsParams {
-    u16 mQuadOffset; // blob - 0x04: offset of the texture scroll blob in the file, or 0
+    monado::be_u16 mQuadOffset; // blob - 0x04: offset of the texture scroll blob in the file, or 0
     u8 mHalfRes;     // blob - 0x02: nonzero = the screen effects copy the view at half size
     u8 mNodeStyle;   // blob - 0x01: CEffectObj::NodeStyle
 
@@ -256,11 +273,12 @@ struct CSchedTexScrollParams {
     u8 mRepeatBX; // blob - 0x02
     u8 mRepeatBY; // blob - 0x01
 
+    // Some files have other bits set too (0x40 in em0102). GX looks at the low two only.
     static int getWrapA(const CSchedTexScrollParams* blob) {
-        return blob != nullptr ? blob[-1].mWrapA : 0;
+        return blob != nullptr ? blob[-1].mWrapA & 3 : 0;
     }
     static int getWrapB(const CSchedTexScrollParams* blob) {
-        return blob != nullptr ? blob[-1].mWrapB : 0;
+        return blob != nullptr ? blob[-1].mWrapB & 3 : 0;
     }
     static int getRepeatAX(const CSchedTexScrollParams* blob) {
         return blob != nullptr ? blob[-1].mRepeatAX : 1;
@@ -278,11 +296,11 @@ struct CSchedTexScrollParams {
 
 // CSchedAnimOffset: space of the offset.
 struct CSchedOffsetParams {
-    bool mNodeScale; // blob - 0x04: the offset is scaled like the node, else like the scene
+    u8 mNodeScale; // blob - 0x04: the offset is scaled like the node, else like the scene
     u8 pad_01[3];  // blob - 0x03
 
     static bool isNodeScale(const CSchedOffsetParams* blob) {
-        return blob != nullptr ? blob[-1].mNodeScale : false;
+        return blob != nullptr ? blob[-1].mNodeScale != 0 : false;
     }
 };
 
@@ -292,7 +310,7 @@ struct CSchedOffsetParams {
 enum { SCHED_ENTRY_END = 0x4000 }; // frame limit of a blob's terminator
 
 struct CSchedEntry {
-    u16 mFrame;   // 0x00: frame limit, or SCHED_ENTRY_END
+    monado::be_u16 mFrame;   // 0x00: frame limit, or SCHED_ENTRY_END
     u8 mJump;     // 0x02: branch target element (bit 7 set = none)
     u8 mChannel;  // 0x03: channel mask (jump) / channel select (advance)
 };
@@ -304,50 +322,69 @@ inline CSchedEntry* SchedEntryAt(void* blob, u32 stride, s32 i) {
 
 // Emitter element (CSchedAnimSource, CSchedAnimTarget).
 struct CSchedEntryEmitter : CSchedEntry {
-    ml::CVec3 mPos;    // 0x04
-    ml::CVec3 mExtent; // 0x10
-    ml::CVec3 mRot;    // 0x1C
+    ml::FileVec3 mPos;    // 0x04
+    ml::FileVec3 mExtent; // 0x10
+    ml::FileVec3 mRot;    // 0x1C
 };
 
 // Spawn element (CSchedAnimSpawn).
 struct CSchedEntrySpawn : CSchedEntry {
-    u16 mCount;    // 0x04
-    u16 mInterval; // 0x06
+    monado::be_u16 mCount;    // 0x04
+    monado::be_u16 mInterval; // 0x06
 };
 
 // Control point of a path: position and scalar (CSchedAnimPath).
 struct CSchedEntryPath : CSchedEntry {
-    ml::CVec3 mPos; // 0x04
-    f32 mValue;     // 0x10
+    ml::FileVec3 mPos; // 0x04
+    monado::be_f32 mValue;     // 0x10
 };
 
 // One float (CSchedAnimSpeed).
 struct CSchedEntryScalar : CSchedEntry {
-    f32 mValue; // 0x04
+    monado::be_f32 mValue; // 0x04
 };
 
 // Two texture or model indices (CSchedAnimSlots).
 struct CSchedEntrySlots : CSchedEntry {
-    s16 mSlotA; // 0x04
-    s16 mSlotB; // 0x06
+    monado::be_s16 mSlotA; // 0x04
+    monado::be_s16 mSlotB; // 0x06
 };
 
 // Four floats (CSchedAnimTexScroll).
 struct CSchedEntryVec4 : CSchedEntry {
-    ml::CVec4 mVec; // 0x04
+    ml::FileVec4 mVec; // 0x04
 };
 
 // One vector (CSchedAnimSize, CSchedAnimRotation,
 // CSchedAnimOffset).
 struct CSchedEntryVec3 : CSchedEntry {
-    ml::CVec3 mVec; // 0x04
+    ml::FileVec3 mVec; // 0x04
 };
 
 // Colour: four u16 channels and the value gain (CSchedAnimColor).
 struct CSchedEntryColor : CSchedEntry {
-    u16 mColor[4];   // 0x04..0x0B: RGBA
-    f32 mAlpha;      // 0x0C
+    monado::be_u16 mColor[4];   // 0x04..0x0B: RGBA
+    monado::be_f32 mAlpha;      // 0x0C
 };
+
+static_assert(sizeof(CSchedEmitterParams) == 0x10);
+static_assert(sizeof(CSchedSpawnParams) == 0x8);
+static_assert(sizeof(CSchedPathParams) == 0x10);
+static_assert(sizeof(CSchedSpeedParams) == 0x4);
+static_assert(sizeof(CSchedSizeParams) == 0x1C);
+static_assert(sizeof(CSchedRotationParams) == 0x1C);
+static_assert(sizeof(CSchedColorParams) == 0x1C);
+static_assert(sizeof(CSchedSlotsParams) == 0x4);
+static_assert(sizeof(CSchedTexScrollParams) == 0x8);
+static_assert(sizeof(CSchedOffsetParams) == 0x4);
+static_assert(sizeof(CSchedEntryEmitter) == 0x28);
+static_assert(sizeof(CSchedEntrySpawn) == 0x8);
+static_assert(sizeof(CSchedEntryPath) == 0x14);
+static_assert(sizeof(CSchedEntryScalar) == 0x8);
+static_assert(sizeof(CSchedEntrySlots) == 0x8);
+static_assert(sizeof(CSchedEntryVec4) == 0x14);
+static_assert(sizeof(CSchedEntryVec3) == 0x10);
+static_assert(sizeof(CSchedEntryColor) == 0x10);
 
 // Anim-item records embedded in the effect object (CEffectObj, 0x11c..0x22c)
 // and in the effect node (EffectNode, 0x20c..0x328). Every kind starts with

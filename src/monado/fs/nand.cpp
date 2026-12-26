@@ -48,14 +48,49 @@ struct State {
     std::vector<OpenFile> files; // indexed by NANDFileInfo::fd
 
     State() : root(monado::getRootDir("MONADO_SAVE_DIR", "./saves/nand")) {
-        // The console's system creates these. "/tmp" is not emptied as it is on the
-        // console: a wrong MONADO_SAVE_DIR could then delete files that are not ours.
+        // Only a directory that has held our saves before may be cleaned: a wrong
+        // MONADO_SAVE_DIR must not cost the player files that are not ours.
+        std::error_code homeError;
+        if (stdfs::is_directory(root / (HOME_DIR + 1), homeError)) {
+            clearTmp();
+        }
+
+        // The console's system creates these.
         for (const char* dir : {HOME_DIR, "/tmp"}) {
             std::error_code error;
             stdfs::create_directories(root / (dir + 1), error);
             if (error) {
                 OSReport("NAND: cannot create '%s': %s\n",
                          (root / (dir + 1)).u8string().c_str(), error.message().c_str());
+            }
+        }
+    }
+
+    // The console empties "/tmp" when it starts. A file left there by a run that was killed
+    // makes the game's next NANDCreate of it fail, and with it all saving.
+    void clearTmp() const {
+        const stdfs::path tmp = root / "tmp";
+        std::error_code error;
+        // The system's own /tmp, or a link to somewhere else, is not the save directory's.
+        const stdfs::path absolute = stdfs::absolute(tmp, error).lexically_normal();
+        if (error || absolute.parent_path() == absolute.root_path() ||
+            stdfs::symlink_status(tmp, error).type() != stdfs::file_type::directory) {
+            return;
+        }
+
+        std::vector<stdfs::path> files;
+        for (stdfs::directory_iterator it(tmp, error), end; !error && it != end;
+             it.increment(error)) {
+            // The game only makes plain files here; anything else stays.
+            std::error_code statusError;
+            if (it->symlink_status(statusError).type() == stdfs::file_type::regular) {
+                files.push_back(it->path());
+            }
+        }
+        for (const stdfs::path& file : files) {
+            if (!stdfs::remove(file, error)) {
+                OSReport("NAND: cannot delete '%s': %s\n", file.u8string().c_str(),
+                         error.message().c_str());
             }
         }
     }
@@ -587,6 +622,13 @@ s32 NANDCheckAsync(u32 neededBlocks, u32 neededFiles, u32* answer, NANDAsyncCall
     if (userBlocks + neededBlocks > 0x4400) *answer |= NAND_CHECK_TOO_MANY_USER_BLOCKS;
     if (userInodes + neededFiles > 0xFA0) *answer |= NAND_CHECK_TOO_MANY_USER_FILES;
     return finish(NAND_RESULT_OK, callback, block);
+}
+
+// The first NAND call does the same, for a game that never calls this.
+s32 NANDInit(void) {
+    std::lock_guard<std::mutex> lock(sMutex);
+    getState();
+    return NAND_RESULT_OK;
 }
 
 void NANDInitBanner(NANDBanner* banner, u32 flags, const wchar_t* title,

@@ -20,14 +20,14 @@ s32 ScnColi_CalcHitColor(ml::CVec3* out) {
     if (sColiHitCount != 0) {
         const ScnColiHit& hit = getColiHit(0);
         const CColiFace* tri = hit.tri;
-        const s16 (*normals)[3] = sColiMoverState.mNormals;
-        const ml::CVec3* vert0 = &sColiMoverState.mVerts[tri->vertIdx[0]];
-        const ml::CVec3* vert1 = &sColiMoverState.mVerts[tri->vertIdx[1]];
-        const ml::CVec3* vert2 = &sColiMoverState.mVerts[tri->vertIdx[2]];
-        const ml::CVec3* value0 = &sColiMoverState.mPalette[tri->colorIdx[0]];
-        const ml::CVec3* value1 = &sColiMoverState.mPalette[tri->colorIdx[1]];
-        const ml::CVec3* value2 = &sColiMoverState.mPalette[tri->colorIdx[2]];
-        const s16* packed = normals[tri->normalIdx];
+        const monado::be_s16 (*normals)[3] = sColiMoverState.mNormals;
+        const ml::CVec3 vert0 = sColiMoverState.mVerts[tri->vertIdx[0]];
+        const ml::CVec3 vert1 = sColiMoverState.mVerts[tri->vertIdx[1]];
+        const ml::CVec3 vert2 = sColiMoverState.mVerts[tri->vertIdx[2]];
+        ml::CVec3 value0 = sColiMoverState.mPalette[tri->colorIdx[0]];
+        ml::CVec3 value1 = sColiMoverState.mPalette[tri->colorIdx[1]];
+        ml::CVec3 value2 = sColiMoverState.mPalette[tri->colorIdx[2]];
+        const monado::be_s16* packed = normals[tri->normalIdx];
         // Array elements are cast for nw4r's functions, not converted, as in MPFDrawDisplayList::standsOnFace.
         ml::CVec3 crossValue[2];
         ml::CVec3 normal;
@@ -54,12 +54,12 @@ s32 ScnColi_CalcHitColor(ml::CVec3* out) {
             v = 1;
         }
 
-        f32 u0 = vert0->v[u] - pos->v[u];
-        f32 v0 = vert0->v[v] - pos->v[v];
-        f32 u1 = vert1->v[u] - pos->v[u];
-        f32 v1 = vert1->v[v] - pos->v[v];
-        f32 u2 = vert2->v[u] - pos->v[u];
-        f32 v2 = vert2->v[v] - pos->v[v];
+        f32 u0 = vert0.v[u] - pos->v[u];
+        f32 v0 = vert0.v[v] - pos->v[v];
+        f32 u1 = vert1.v[u] - pos->v[u];
+        f32 v1 = vert1.v[v] - pos->v[v];
+        f32 u2 = vert2.v[u] - pos->v[u];
+        f32 v2 = vert2.v[v] - pos->v[v];
         ml::CVec3 weighted;
         ml::CVec3 result;
         result.setZero();
@@ -74,24 +74,24 @@ s32 ScnColi_CalcHitColor(ml::CVec3* out) {
                 f32 sum = a + b;
                 if (sum) {
                     f32 inv = 1.0f / sum;
-                    nw4r::math::VEC3Scale(result, *value0, 1.0f - a * inv);
-                    nw4r::math::VEC3Scale(weighted, *value1, 1.0f - b * inv);
+                    nw4r::math::VEC3Scale(result, value0, 1.0f - a * inv);
+                    nw4r::math::VEC3Scale(weighted, value1, 1.0f - b * inv);
                     nw4r::math::VEC3Add(result, result, weighted);
                     out->set(result);
                 } else {
                     if (a > b) value0 = value1;
-                    out->set(*value0);
+                    out->set(value0);
                 }
                 return 1;
             }
             f32 a = ml::math::abs(u0);
             f32 b = ml::math::abs(u1);
             f32 inv = 1.0f / (a + b);
-            nw4r::math::VEC3Scale((nw4r::math::VEC3*)&crossValue[count], *value0, 1.0f - a * inv);
-            nw4r::math::VEC3Scale(weighted, *value1, 1.0f - b * inv);
+            nw4r::math::VEC3Scale((nw4r::math::VEC3*)&crossValue[count], value0, 1.0f - a * inv);
+            nw4r::math::VEC3Scale(weighted, value1, 1.0f - b * inv);
             nw4r::math::VEC3Add((nw4r::math::VEC3*)&crossValue[count], (const nw4r::math::VEC3*)&crossValue[count],
                                     weighted);
-            crossPos[count] = a * inv * (vert1->v[v] - vert0->v[v]) + vert0->v[v];
+            crossPos[count] = a * inv * (vert1.v[v] - vert0.v[v]) + vert0.v[v];
             count++;
         }
 
@@ -103,24 +103,24 @@ s32 ScnColi_CalcHitColor(ml::CVec3* out) {
                 f32 sum = a + b;
                 if (sum) {
                     f32 inv = 1.0f / sum;
-                    nw4r::math::VEC3Scale(result, *value1, 1.0f - a * inv);
-                    nw4r::math::VEC3Scale(weighted, *value2, 1.0f - b * inv);
+                    nw4r::math::VEC3Scale(result, value1, 1.0f - a * inv);
+                    nw4r::math::VEC3Scale(weighted, value2, 1.0f - b * inv);
                     nw4r::math::VEC3Add(result, result, weighted);
                     out->set(result);
                 } else {
                     if (a > b) value1 = value2;
-                    out->set(*value1);
+                    out->set(value1);
                 }
                 return 1;
             }
             f32 a = ml::math::abs(u1);
             f32 b = ml::math::abs(u2);
             f32 inv = 1.0f / (a + b);
-            nw4r::math::VEC3Scale((nw4r::math::VEC3*)&crossValue[count], *value1, 1.0f - a * inv);
-            nw4r::math::VEC3Scale(weighted, *value2, 1.0f - b * inv);
+            nw4r::math::VEC3Scale((nw4r::math::VEC3*)&crossValue[count], value1, 1.0f - a * inv);
+            nw4r::math::VEC3Scale(weighted, value2, 1.0f - b * inv);
             nw4r::math::VEC3Add((nw4r::math::VEC3*)&crossValue[count], (const nw4r::math::VEC3*)&crossValue[count],
                                     weighted);
-            crossPos[count] = a * inv * (vert2->v[v] - vert1->v[v]) + vert1->v[v];
+            crossPos[count] = a * inv * (vert2.v[v] - vert1.v[v]) + vert1.v[v];
             count++;
         }
 
@@ -132,24 +132,24 @@ s32 ScnColi_CalcHitColor(ml::CVec3* out) {
                 f32 sum = a + b;
                 if (sum) {
                     f32 inv = 1.0f / sum;
-                    nw4r::math::VEC3Scale(result, *value2, 1.0f - a * inv);
-                    nw4r::math::VEC3Scale(weighted, *value0, 1.0f - b * inv);
+                    nw4r::math::VEC3Scale(result, value2, 1.0f - a * inv);
+                    nw4r::math::VEC3Scale(weighted, value0, 1.0f - b * inv);
                     nw4r::math::VEC3Add(result, result, weighted);
                     out->set(result);
                 } else {
                     if (a > b) value2 = value0;
-                    out->set(*value2);
+                    out->set(value2);
                 }
                 return 1;
             }
             f32 a = ml::math::abs(u2);
             f32 b = ml::math::abs(u0);
             f32 inv = 1.0f / (a + b);
-            nw4r::math::VEC3Scale((nw4r::math::VEC3*)&crossValue[count], *value2, 1.0f - a * inv);
-            nw4r::math::VEC3Scale(weighted, *value0, 1.0f - b * inv);
+            nw4r::math::VEC3Scale((nw4r::math::VEC3*)&crossValue[count], value2, 1.0f - a * inv);
+            nw4r::math::VEC3Scale(weighted, value0, 1.0f - b * inv);
             nw4r::math::VEC3Add((nw4r::math::VEC3*)&crossValue[count], (const nw4r::math::VEC3*)&crossValue[count],
                                     weighted);
-            crossPos[count] = a * inv * (vert0->v[v] - vert2->v[v]) + vert2->v[v];
+            crossPos[count] = a * inv * (vert0.v[v] - vert2.v[v]) + vert2.v[v];
             count++;
             if (count == 1) {
                 out->set(crossValue[0]);
@@ -177,9 +177,9 @@ s32 ScnColi_CalcHitColor(ml::CVec3* out) {
 }
 
 // Reads byte 'offset' of the record that follows the flags of the category of hit 'index', when the
-// category has one of the flags 'mask'.
+// category has one of the flags 'mask'. 'offset' counts the bytes as they are in the file.
 s32 ScnColi_ReadAttribute(u32* dst, u32 mask, u32 index, u32 offset) {
-    u32* table = sColiMoverState.mCategoryFlags;
+    monado::be_u32* table = sColiMoverState.mCategoryFlags;
     u32 sel = getColiHit(index).tri->category;
     if (table[sel] & mask) {
         *dst = ((u8*)&table[sel + 1])[offset];
@@ -193,7 +193,7 @@ bool ScnColi_FindFlag(u32 flags) {
     s32 count = sColiHitCount;
     if (count != 0) {
         ScnColiHit* p = sColiHitList;
-        u32* table = sColiMoverState.mCategoryFlags;
+        monado::be_u32* table = sColiMoverState.mCategoryFlags;
         for (; count > 0; --count) {
             u32 sel = p->tri->category;
             if (flags & table[sel]) {
@@ -207,7 +207,7 @@ bool ScnColi_FindFlag(u32 flags) {
 
 // Whether the category of hit 'index' has one of 'flags'.
 bool ScnColi_TestFlag(u32 flags, u32 index) {
-    u32* table = sColiMoverState.mCategoryFlags;
+    monado::be_u32* table = sColiMoverState.mCategoryFlags;
     u32 sel = getColiHit(index).tri->category;
     return (flags & table[sel]) != 0;
 }

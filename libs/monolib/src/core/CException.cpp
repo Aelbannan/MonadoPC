@@ -153,12 +153,26 @@ void CException::drawExceptionText(const char* message) {
     if (spExceptionInstance == nullptr) {
         return;
     }
+#ifdef TARGET_PC
+    u32 len = 0x200 - 1; // always leaves a terminator
+#else
     u32 len = 0x200;
+#endif
     memset(sExceptionMessageBuffer, 0, sizeof(sExceptionMessageBuffer));
     if (ENCConvertStringUtf8ToUtf16(reinterpret_cast<u16*>(sExceptionMessageBuffer), &len,
                                     reinterpret_cast<const u8*>(message), nullptr) != ENC_OK) {
         return;
     }
+#ifdef TARGET_PC
+    // wchar_t is wider than UTF-16 on the host: spread the units out, last first as they share the buffer.
+    if (sizeof(wchar_t) != sizeof(u16)) {
+        for (u32 i = len; i-- > 0;) {
+            u16 unit;
+            memcpy(&unit, reinterpret_cast<const u8*>(sExceptionMessageBuffer) + i * sizeof(u16), sizeof(unit));
+            sExceptionMessageBuffer[i] = unit;
+        }
+    }
+#endif
     sExceptionDrawCount++;
 
     bool smallFont = CDeviceFont::findFontInfo(0) != nullptr;

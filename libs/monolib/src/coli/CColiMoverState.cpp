@@ -16,9 +16,10 @@
 #include "monolib/scn/ScnColiHits.hpp"
 
 __declspec(align(8)) u8 sColiWorkArea[0x2000];
-u32 sColiDisabledVolumes[10];
+u32 sColiDisabledVolumes[11];
 CColiQueryState sColiQueryState;
 u16 sColiVolumeList[0x10];
+static CColiVolumeXform sColiVolumeXforms[0x10]; // matrices of the volumes in sColiVolumeList
 
 u32* Coli_GetWorkArea() { return spColiVisitedFaces; }
 
@@ -33,7 +34,7 @@ void CColiMoverState::ignoreFace(CColiFace* face) {}
 // Sphere against a face, from both sides.
 void CColiMoverState::testFaceSphere(CColiFace* face) {
     u16 idx = face->normalIdx;
-    s16* normal = mNormals[idx];
+    monado::be_s16* normal = mNormals[idx];
     sColiQueryState.faceNormal.x = GQR5_S16ToF32(&normal[0]);
     sColiQueryState.faceNormal.y = GQR5_S16ToF32(&normal[1]);
     sColiQueryState.faceNormal.z = GQR5_S16ToF32(&normal[2]);
@@ -49,7 +50,7 @@ void CColiMoverState::testFaceSphere(CColiFace* face) {
 // Segment against a face.
 void CColiMoverState::testFaceSegment(CColiFace* face) {
     u16 idx = face->normalIdx;
-    s16* normal = mNormals[idx];
+    monado::be_s16* normal = mNormals[idx];
     sColiQueryState.faceNormal.x = GQR5_S16ToF32(&normal[0]);
     sColiQueryState.faceNormal.y = GQR5_S16ToF32(&normal[1]);
     sColiQueryState.faceNormal.z = GQR5_S16ToF32(&normal[2]);
@@ -66,7 +67,7 @@ void CColiMoverState::testFaceSegment(CColiFace* face) {
 // Endless ray against a face.
 void CColiMoverState::testFaceRay(CColiFace* face) {
     u16 idx = face->normalIdx;
-    s16* normal = mNormals[idx];
+    monado::be_s16* normal = mNormals[idx];
     sColiQueryState.faceNormal.x = GQR5_S16ToF32(&normal[0]);
     sColiQueryState.faceNormal.y = GQR5_S16ToF32(&normal[1]);
     sColiQueryState.faceNormal.z = GQR5_S16ToF32(&normal[2]);
@@ -83,7 +84,7 @@ void CColiMoverState::testFaceRay(CColiFace* face) {
 // Segment against a face whose normal mRejectCb lets through.
 void CColiMoverState::testFaceSegmentGated(CColiFace* face) {
     u16 idx = face->normalIdx;
-    s16* normal = mNormals[idx];
+    monado::be_s16* normal = mNormals[idx];
     sColiQueryState.faceNormal.x = GQR5_S16ToF32(&normal[0]);
     sColiQueryState.faceNormal.y = GQR5_S16ToF32(&normal[1]);
     sColiQueryState.faceNormal.z = GQR5_S16ToF32(&normal[2]);
@@ -101,7 +102,7 @@ void CColiMoverState::testFaceSegmentGated(CColiFace* face) {
 // Sphere against a face, its centre in front of it.
 void CColiMoverState::testFaceSphereFront(CColiFace* face) {
     u16 idx = face->normalIdx;
-    s16* normal = mNormals[idx];
+    monado::be_s16* normal = mNormals[idx];
     sColiQueryState.faceNormal.x = GQR5_S16ToF32(&normal[0]);
     sColiQueryState.faceNormal.y = GQR5_S16ToF32(&normal[1]);
     sColiQueryState.faceNormal.z = GQR5_S16ToF32(&normal[2]);
@@ -118,7 +119,7 @@ void CColiMoverState::testFaceSphereFront(CColiFace* face) {
 // (Sutherland-Hodgman) and passes on the polygon that is left.
 void CColiMoverState::clipTri6Plane(CColiFace* tri) {
     u16 idx = tri->normalIdx;
-    s16* nrm = this->mNormals[idx];
+    monado::be_s16* nrm = this->mNormals[idx];
     sColiQueryState.faceNormal.x = GQR5_S16ToF32(&nrm[0]);
     sColiQueryState.faceNormal.y = GQR5_S16ToF32(&nrm[1]);
     sColiQueryState.faceNormal.z = GQR5_S16ToF32(&nrm[2]);
@@ -126,12 +127,9 @@ void CColiMoverState::clipTri6Plane(CColiFace* tri) {
     ml::CVec3 out[9];
     f32 dist[9];
     ml::CVec3 edge;
-    const ml::CVec3* v0 = &this->mVerts[tri->vertIdx[0]];
-    const ml::CVec3* v1 = &this->mVerts[tri->vertIdx[1]];
-    const ml::CVec3* v2 = &this->mVerts[tri->vertIdx[2]];
-    poly[0] = *v0;
-    poly[1] = *v1;
-    poly[2] = *v2;
+    poly[0] = this->mVerts[tri->vertIdx[0]];
+    poly[1] = this->mVerts[tri->vertIdx[1]];
+    poly[2] = this->mVerts[tri->vertIdx[2]];
     int count = 3;
     ml::CVec3* cur = poly;
     ml::CVec3* nxt = out;
@@ -452,11 +450,11 @@ void CColiMoverState::finishSegmentHit() {
     pos.set(sColiQueryState.rayOrigin.x + sColiQueryState.rayDir.x * sColiQueryState.hitT,
             sColiQueryState.rayOrigin.y + sColiQueryState.rayDir.y * sColiQueryState.hitT,
             sColiQueryState.rayOrigin.z + sColiQueryState.rayDir.z * sColiQueryState.hitT);
-    s16 (*table)[3][3] = mEdgeNormals;
-    s16 (*normals)[3] = table[sColiQueryState.curFace->edgeIdx];
+    monado::be_s16 (*table)[3][3] = mEdgeNormals;
+    monado::be_s16 (*normals)[3] = table[sColiQueryState.curFace->edgeIdx];
     for (int i = 0; i < 3; i++) {
-        const ml::CVec3* vert = &mVerts[sColiQueryState.curFace->vertIdx[i]];
-        nw4r::math::VEC3Sub(d, pos, *vert);
+        ml::CVec3 vert = mVerts[sColiQueryState.curFace->vertIdx[i]];
+        nw4r::math::VEC3Sub(d, pos, vert);
         sColiQueryState.edgeNormals[i].x = GQR5_S16ToF32(&normals[i][0]);
         sColiQueryState.edgeNormals[i].y = GQR5_S16ToF32(&normals[i][1]);
         sColiQueryState.edgeNormals[i].z = GQR5_S16ToF32(&normals[i][2]);
@@ -470,17 +468,17 @@ void CColiMoverState::finishSegmentHit() {
 void CColiMoverState::finishSphereHit() {
     ml::CVec3 d[3];
     ml::CVec3 pos;
-    const nw4r::math::VEC3* verts[4];
+    ml::CVec3 verts[4];
     pos.set(sColiQueryState.rayOrigin.x - sColiQueryState.faceNormal.x * sColiQueryState.hitT,
             sColiQueryState.rayOrigin.y - sColiQueryState.faceNormal.y * sColiQueryState.hitT,
             sColiQueryState.rayOrigin.z - sColiQueryState.faceNormal.z * sColiQueryState.hitT);
     int i;
     for (i = 0; i < 3; i++) {
         verts[i] = mVerts[sColiQueryState.curFace->vertIdx[i]];
-        nw4r::math::VEC3Sub((nw4r::math::VEC3*)&d[i], pos, verts[i]);
+        d[i] = pos - verts[i];
     }
-    s16 (*table)[3][3] = mEdgeNormals;
-    s16 (*normals)[3] = table[sColiQueryState.curFace->edgeIdx];
+    monado::be_s16 (*table)[3][3] = mEdgeNormals;
+    monado::be_s16 (*normals)[3] = table[sColiQueryState.curFace->edgeIdx];
     for (i = 0; i < 3; i++) {
         sColiQueryState.edgeNormals[i].x = GQR5_S16ToF32(&normals[i][0]);
         sColiQueryState.edgeNormals[i].y = GQR5_S16ToF32(&normals[i][1]);
@@ -490,18 +488,18 @@ void CColiMoverState::finishSphereHit() {
     if (i != 3) {
         verts[3] = verts[0];
         for (int j = 0; j < 3; j++) {
-            const nw4r::math::VEC3** edge = &verts[j];
-            nw4r::math::VEC3Sub(pos, edge[1], edge[0]);
+            pos = verts[j + 1] - verts[j];
             f32 len = ml::CVec3::dot(pos, pos);
             f32 t = ml::CVec3::dot(pos, d[j]) / len;
             if (0.0f > t) t = 0.0f;
             if (1.0f < t) t = 1.0f;
             nw4r::math::VEC3Scale(pos, pos, t);
-            nw4r::math::VEC3Add(pos, verts[j], pos);
+            pos = verts[j] + pos;
             ml::CVec3 diff;
             nw4r::math::VEC3Sub(diff, sColiQueryState.rayOrigin, pos);
             if (ml::CVec3::dot(diff, diff) < sColiQueryState.radiusSq) {
-                sColiEdgeHitMask |= 1u << sColiHitCount;
+                // A full list takes no hit. On the Wii the shift by 32 gave 0; other CPUs would mark hit 0.
+                if (sColiHitCount < 0x20) sColiEdgeHitMask |= 1u << sColiHitCount;
                 (this->*mHitCb)(&pos, &sColiQueryState.faceNormal);
                 return;
             }
@@ -513,25 +511,28 @@ void CColiMoverState::finishSphereHit() {
 
 // Quad that blocks the sight (chunk 0x11).
 struct CColiQuad {
-    f32 planeDist;   // 0x00
-    u16 vertIdx[4];  // 0x04
-    u16 edgeIdx;     // 0x0C
-    u16 normalIdx;   // 0x0E
+    monado::be_f32 planeDist;   // 0x00
+    monado::be_u16 vertIdx[4];  // 0x04
+    monado::be_u16 edgeIdx;     // 0x0C
+    monado::be_u16 normalIdx;   // 0x0E
 };
 
 // Normals of the four edges of a quad: the first two edges meet at its second corner, the
 // others at its last one.
 struct CColiQuadEdges {
-    nw4r::math::VEC3 v[4];
+    ml::FileVec3 v[4];
 };
 
+static_assert(sizeof(CColiQuad) == 0x10);
+static_assert(sizeof(CColiQuadEdges) == 0x30);
+
 void CColiMoverState::setRayTables(ColiRayChunk* chunk) {
-    mQuadVerts = chunk->getData<nw4r::math::VEC3>(chunk->vertsOffset);
-    mQuadNormals = chunk->getData<ml::CVec3>(chunk->normalsOffset);
+    mQuadVerts = chunk->getData<ml::FileVec3>(chunk->vertsOffset);
+    mQuadNormals = chunk->getData<ml::FileVec3>(chunk->normalsOffset);
     mQuadEdges = chunk->getData<CColiQuadEdges>(chunk->edgesOffset);
     mQuads = chunk->getData<CColiQuad>(chunk->quadsOffset);
     mQuadCount = chunk->quadCount;
-    setBvh(chunk->getData<ColiBvhNode>(chunk->bvhNodesOffset), chunk->getData<u16>(chunk->bvhIndicesOffset));
+    setBvh(chunk->getData<ColiBvhNode>(chunk->bvhNodesOffset), chunk->getData<monado::be_u16>(chunk->bvhIndicesOffset));
 }
 
 // Create the movers at their start matrices.
@@ -599,12 +600,12 @@ void CColiMoverState::initColiMover() {
     }
 }
 
-void CColiMoverState::dispatchFaces(u16* list, u16 count) {
+void CColiMoverState::dispatchFaces(monado::be_u16* list, u16 count) {
     (this->*mFaceListCb)(list, count);
 }
 
 // Test the faces of a leaf that were not visited yet and have no excluded flag.
-void CColiMoverState::visitFaces(u16* list, int count) {
+void CColiMoverState::visitFaces(monado::be_u16* list, int count) {
     for (int i = 0; i < count; i++, list++) {
         if (spColiVisitedFaces[*list >> 5] & (1u << (*list & 0x1F))) continue;
         spColiVisitedFaces[*list >> 5] |= 1u << (*list & 0x1F);
@@ -615,7 +616,7 @@ void CColiMoverState::visitFaces(u16* list, int count) {
 }
 
 // The same, for faces that also have one of the included flags.
-void CColiMoverState::visitFacesIncluded(u16* list, int count) {
+void CColiMoverState::visitFacesIncluded(monado::be_u16* list, int count) {
     for (int i = 0; i < count; i++, list++) {
         u16 idx = *list;
         if (spColiVisitedFaces[idx >> 5] & (1u << (idx & 0x1F))) continue;
@@ -628,10 +629,10 @@ void CColiMoverState::visitFacesIncluded(u16* list, int count) {
     }
 }
 
-void CColiMoverState::ignoreFaces(u16* list, int count) {}
+void CColiMoverState::ignoreFaces(monado::be_u16* list, int count) {}
 
 // Collect the volumes of a leaf. Their visited bits follow those of the faces.
-void CColiMoverState::visitVolumeRefs(u16* list, int count) {
+void CColiMoverState::visitVolumeRefs(monado::be_u16* list, int count) {
     for (int i = 0; i < count; i++, list++) {
         int n = *list + mFaceCount;
         if ((spColiVisitedFaces[n >> 5] & (1u << (n & 0x1F))) == 0) {
@@ -642,12 +643,12 @@ void CColiMoverState::visitVolumeRefs(u16* list, int count) {
 }
 
 // Segment against the sight quads of a leaf.
-bool CColiMoverState::testQuads(u16* list, int count) {
+bool CColiMoverState::testQuads(monado::be_u16* list, int count) {
     for (int i = 0; i < count; i++, list++) {
         if (spColiVisitedQuads[*list >> 5] & (1u << (*list & 0x1F))) continue;
         spColiVisitedQuads[*list >> 5] |= 1u << (*list & 0x1F);
         CColiQuad* quad = &mQuads[*list];
-        const ml::CVec3& normal = mQuadNormals[quad->normalIdx];
+        const ml::CVec3 normal = mQuadNormals[quad->normalIdx];
         f32 denom = ml::CVec3::dot(normal, sColiQueryState.rayDir);
         if (!denom) continue;
         f32 t = (quad->planeDist - ml::CVec3::dot(normal, sColiQueryState.rayOrigin)) / denom;
@@ -659,12 +660,12 @@ bool CColiMoverState::testQuads(u16* list, int count) {
                 sColiQueryState.rayOrigin.z + sColiQueryState.rayDir.z * t);
         CColiQuadEdges* edges = &mQuadEdges[quad->edgeIdx];
         ml::CVec3 d;
-        nw4r::math::VEC3Sub(d, hit, &mQuadVerts[quad->vertIdx[1]]);
-        if (nw4r::math::VEC3Dot(d, &edges->v[0]) <= -1e-05f) continue;
-        if (nw4r::math::VEC3Dot(d, &edges->v[1]) <= -1e-05f) continue;
-        nw4r::math::VEC3Sub(d, hit, &mQuadVerts[quad->vertIdx[3]]);
-        if (nw4r::math::VEC3Dot(d, &edges->v[2]) <= -1e-05f) continue;
-        if (nw4r::math::VEC3Dot(d, &edges->v[3]) <= -1e-05f) continue;
+        d = hit - mQuadVerts[quad->vertIdx[1]].get();
+        if (ml::CVec3::dot(d, edges->v[0]) <= -1e-05f) continue;
+        if (ml::CVec3::dot(d, edges->v[1]) <= -1e-05f) continue;
+        d = hit - mQuadVerts[quad->vertIdx[3]].get();
+        if (ml::CVec3::dot(d, edges->v[2]) <= -1e-05f) continue;
+        if (ml::CVec3::dot(d, edges->v[3]) <= -1e-05f) continue;
         return true;
     }
     return false;
@@ -838,21 +839,34 @@ inline void CColiMoverState::beginQuery() {
     sColiQueryState.volumeId = 0;
 }
 
+// Convert the matrices of volume `slot` of sColiVolumeList from the file. (name-guess)
+inline CColiVolumeXform* CColiMoverState::convertVolume(int slot) {
+    const CColiVolume* volume = &mVolumes[sColiVolumeList[slot]];
+    CColiVolumeXform* xform = &sColiVolumeXforms[slot];
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 4; j++) {
+            xform->mtx[i][j] = volume->mtx.m[i][j];
+            xform->inv[i][j] = volume->inv.m[i][j];
+        }
+    }
+    return xform;
+}
+
 // Test the faces of a volume from here on. (name-guess)
-inline void CColiMoverState::enterVolume(CColiVolume* volume, CColiMesh* mesh) {
+inline void CColiMoverState::enterVolume(CColiVolumeXform* xform, CColiMesh* mesh) {
     DCZeroRange(spColiVisitedFaces, ((mesh->faceCount >> 5) + 1) * 4);
-    sColiQueryState.volumeRot[0][0] = volume->mtx[0][0];
-    sColiQueryState.volumeRot[0][1] = volume->mtx[0][1];
-    sColiQueryState.volumeRot[0][2] = volume->mtx[0][2];
-    sColiQueryState.volumeRot[1][0] = volume->mtx[1][0];
-    sColiQueryState.volumeRot[1][1] = volume->mtx[1][1];
-    sColiQueryState.volumeRot[1][2] = volume->mtx[1][2];
-    sColiQueryState.volumeRot[2][0] = volume->mtx[2][0];
-    sColiQueryState.volumeRot[2][1] = volume->mtx[2][1];
-    sColiQueryState.volumeRot[2][2] = volume->mtx[2][2];
+    sColiQueryState.volumeRot[0][0] = xform->mtx[0][0];
+    sColiQueryState.volumeRot[0][1] = xform->mtx[0][1];
+    sColiQueryState.volumeRot[0][2] = xform->mtx[0][2];
+    sColiQueryState.volumeRot[1][0] = xform->mtx[1][0];
+    sColiQueryState.volumeRot[1][1] = xform->mtx[1][1];
+    sColiQueryState.volumeRot[1][2] = xform->mtx[1][2];
+    sColiQueryState.volumeRot[2][0] = xform->mtx[2][0];
+    sColiQueryState.volumeRot[2][1] = xform->mtx[2][1];
+    sColiQueryState.volumeRot[2][2] = xform->mtx[2][2];
     mFaces = getFaces(mesh);
-    sColiQueryState.volumeMtx = &volume->mtx;
-    sColiQueryState.volumeInv = volume->inv;
+    sColiQueryState.volumeMtx = &xform->mtx;
+    sColiQueryState.volumeInv = xform->inv;
 }
 
 // Sphere, both sides of the faces.
@@ -881,6 +895,7 @@ void CColiMoverState::collideSphere(const ml::CVec3& center, u32 exclude, int in
             if (count != 0) {
                 for (int i = 0; i < count; i++) {
                     CColiVolume* volume = &mVolumes[sColiVolumeList[i]];
+                    CColiVolumeXform* xform = convertVolume(i);
                     if ((volume->idFlags & CColiVolume::FLAG_UNEVEN_SCALE) != 0) {
                         mHitCb = &CColiMoverState::hitToWorldScaled;
                     } else {
@@ -888,9 +903,9 @@ void CColiMoverState::collideSphere(const ml::CVec3& center, u32 exclude, int in
                     }
                     sColiQueryState.radius = radius * volume->invScale;
                     sColiQueryState.radiusSq = sColiQueryState.radius * sColiQueryState.radius;
-                    PSMTXMultVec(volume->inv, center, sColiQueryState.rayOrigin);
+                    PSMTXMultVec(xform->inv, center, sColiQueryState.rayOrigin);
                     CColiMesh* mesh = &mMeshes[volume->meshIndex];
-                    enterVolume(volume, mesh);
+                    enterVolume(xform, mesh);
                     querySphere(sColiQueryState.rayOrigin, mesh->rootIndex, sColiQueryState.radius);
                 }
             }
@@ -970,17 +985,18 @@ void CColiMoverState::collideSegment(const ml::CVec3& start, const ml::CVec3& en
             if (count != 0) {
                 for (int i = 0; i < count; i++) {
                     CColiVolume* volume = &mVolumes[sColiVolumeList[i]];
+                    CColiVolumeXform* xform = convertVolume(i);
                     if ((volume->idFlags & CColiVolume::FLAG_UNEVEN_SCALE) != 0) {
                         mHitCb = &CColiMoverState::hitToWorldScaled;
                     } else {
                         mHitCb = &CColiMoverState::hitToWorld;
                     }
                     ml::CVec3 localEnd;
-                    PSMTXMultVec(volume->inv, start, sColiQueryState.rayOrigin);
-                    PSMTXMultVec(volume->inv, end, localEnd);
+                    PSMTXMultVec(xform->inv, start, sColiQueryState.rayOrigin);
+                    PSMTXMultVec(xform->inv, end, localEnd);
                     sColiQueryState.rayDir = localEnd - sColiQueryState.rayOrigin;
                     CColiMesh* mesh = &mMeshes[volume->meshIndex];
-                    enterVolume(volume, mesh);
+                    enterVolume(xform, mesh);
                     querySegment(sColiQueryState.rayOrigin, localEnd, mesh->rootIndex);
                 }
             }
@@ -1035,17 +1051,18 @@ void CColiMoverState::collideRay(const ml::CVec3& start, const ml::CVec3& end,
             if (count != 0) {
                 for (int i = 0; i < count; i++) {
                     CColiVolume* volume = &mVolumes[sColiVolumeList[i]];
+                    CColiVolumeXform* xform = convertVolume(i);
                     if ((volume->idFlags & CColiVolume::FLAG_UNEVEN_SCALE) != 0) {
                         mHitCb = &CColiMoverState::hitToWorldScaled;
                     } else {
                         mHitCb = &CColiMoverState::hitToWorld;
                     }
                     ml::CVec3 localEnd;
-                    PSMTXMultVec(volume->inv, start, sColiQueryState.rayOrigin);
-                    PSMTXMultVec(volume->inv, end, localEnd);
+                    PSMTXMultVec(xform->inv, start, sColiQueryState.rayOrigin);
+                    PSMTXMultVec(xform->inv, end, localEnd);
                     sColiQueryState.rayDir = localEnd - sColiQueryState.rayOrigin;
                     CColiMesh* mesh = &mMeshes[volume->meshIndex];
-                    enterVolume(volume, mesh);
+                    enterVolume(xform, mesh);
                     querySegment(sColiQueryState.rayOrigin, localEnd, mesh->rootIndex);
                 }
             }
@@ -1110,17 +1127,18 @@ void CColiMoverState::collideVertical(const ml::CVec3& pos, u32 exclude, u32 inc
         if (count != 0) {
                 for (int i = 0; i < count; i++) {
                     CColiVolume* volume = &mVolumes[sColiVolumeList[i]];
+                    CColiVolumeXform* xform = convertVolume(i);
                     if ((volume->idFlags & CColiVolume::FLAG_UNEVEN_SCALE) != 0) {
                         mHitCb = &CColiMoverState::hitToWorldScaledGated;
                     } else {
                         mHitCb = &CColiMoverState::hitToWorldGated;
                     }
-                    PSMTXMultVec(volume->inv, start, sColiQueryState.rayOrigin);
+                    PSMTXMultVec(xform->inv, start, sColiQueryState.rayOrigin);
                     ml::CVec3 localEnd;
-                    PSMTXMultVec(volume->inv, end, localEnd);
+                    PSMTXMultVec(xform->inv, end, localEnd);
                     sColiQueryState.rayDir = localEnd - sColiQueryState.rayOrigin;
                     CColiMesh* mesh = &mMeshes[volume->meshIndex];
-                    enterVolume(volume, mesh);
+                    enterVolume(xform, mesh);
                     querySegment(sColiQueryState.rayOrigin, localEnd, mesh->rootIndex);
                 }
             }
@@ -1184,6 +1202,7 @@ void CColiMoverState::collideVerticalFloor(const ml::CVec3& pos, u32 exclude, u3
             if (count != 0 || mMoverCount != 0) {
                 for (int i = 0; i < count; i++) {
                     CColiVolume* volume = &mVolumes[sColiVolumeList[i]];
+                    CColiVolumeXform* xform = convertVolume(i);
                     CColiMesh* mesh = &mMeshes[volume->meshIndex];
                     if (!(mesh->flags & CColiMesh::FLAG_FLOOR)) continue;
                     if ((volume->idFlags & CColiVolume::FLAG_UNEVEN_SCALE) != 0) {
@@ -1191,11 +1210,11 @@ void CColiMoverState::collideVerticalFloor(const ml::CVec3& pos, u32 exclude, u3
                     } else {
                         mHitCb = &CColiMoverState::hitToWorldGated;
                     }
-                    PSMTXMultVec(volume->inv, start, sColiQueryState.rayOrigin);
+                    PSMTXMultVec(xform->inv, start, sColiQueryState.rayOrigin);
                     ml::CVec3 localEnd;
-                    PSMTXMultVec(volume->inv, end, localEnd);
+                    PSMTXMultVec(xform->inv, end, localEnd);
                     sColiQueryState.rayDir = localEnd - sColiQueryState.rayOrigin;
-                    enterVolume(volume, mesh);
+                    enterVolume(xform, mesh);
                     querySegment(sColiQueryState.rayOrigin, localEnd, mesh->rootIndex);
                 }
             }
@@ -1247,6 +1266,7 @@ void CColiMoverState::collideSphereFront(const ml::CVec3& center, u32 exclude, i
             if (count != 0) {
                 for (int i = 0; i < count; i++) {
                     CColiVolume* volume = &mVolumes[sColiVolumeList[i]];
+                    CColiVolumeXform* xform = convertVolume(i);
                     if ((volume->idFlags & CColiVolume::FLAG_UNEVEN_SCALE) != 0) {
                         mHitCb = &CColiMoverState::hitToWorldScaled;
                     } else {
@@ -1254,9 +1274,9 @@ void CColiMoverState::collideSphereFront(const ml::CVec3& center, u32 exclude, i
                     }
                     sColiQueryState.radius = radius * volume->invScale;
                     sColiQueryState.radiusSq = sColiQueryState.radius * sColiQueryState.radius;
-                    PSMTXMultVec(volume->inv, center, sColiQueryState.rayOrigin);
+                    PSMTXMultVec(xform->inv, center, sColiQueryState.rayOrigin);
                     CColiMesh* mesh = &mMeshes[volume->meshIndex];
-                    enterVolume(volume, mesh);
+                    enterVolume(xform, mesh);
                     querySphere(sColiQueryState.rayOrigin, mesh->rootIndex, sColiQueryState.radius);
                 }
             }
@@ -1334,11 +1354,12 @@ void CColiMoverState::collideBox(ColiStreamCb callback, const ml::CMat34& mtx, u
         u16 count = sColiQueryState.volumeCount;
         for (int i = 0; i < count; i++) {
             CColiVolume* volume = &mVolumes[sColiVolumeList[i]];
+            CColiVolumeXform* xform = convertVolume(i);
             CColiMesh* mesh = &mMeshes[volume->meshIndex];
-            enterVolume(volume, mesh);
+            enterVolume(xform, mesh);
             ml::CVec3 localCenter;
             ml::CMat34 localMtx;
-            PSMTXMultVec(volume->inv, center, localCenter);
+            PSMTXMultVec(xform->inv, center, localCenter);
             PSMTXConcat(sColiQueryState.volumeInv, mtx.mtx, localMtx.mtx);
             makeObbPlanes(localCenter, localMtx, halfY * volume->invScale, halfX * volume->invScale,
                                 halfZ * volume->invScale);

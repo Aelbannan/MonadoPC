@@ -38,6 +38,8 @@ struct ScheduleEntry {
     template <typename T> T* getData(u32 offset) { return (T*)((u8*)this + offset); }
 };
 
+static_assert(sizeof(ScheduleEntry) == 4);
+
 // Interface of the objects that belong to a CSchedule; ~CSchedule calls OnScheduleDelete(this) on
 // each of them. cf::CREvtEffect and cf::CREvtModelObj have it as a private base.
 struct CScheduleChild {

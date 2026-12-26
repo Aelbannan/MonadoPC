@@ -34,6 +34,7 @@ struct EffectNodeStart {
 
 // EffectNode::mStateFlags, bit by bit. The names are guesses.
 struct EffectNodeFlags {
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
     u16 mAlive : 1;        // 0x8000 off: the node is removed
     u16 mHold : 1;         // 0x4000 off: mTimeLeft runs down, then the node ends
     u16 mIsSecond : 1;     // 0x2000 EffectNodeInit::mIsSecond
@@ -45,6 +46,20 @@ struct EffectNodeFlags {
     u16 mSpinPositive : 1; // 0x0080 random: direction of the turn
     u16 mTrailDirty : 1;   // 0x0040 the trail gets the position when it is drawn
     u16 : 6;
+#else
+    // From the least significant bit: the same word, which is also read as a whole.
+    u16 : 6;
+    u16 mTrailDirty : 1;
+    u16 mSpinPositive : 1;
+    u16 mReached : 1;
+    u16 mReachedNow : 1;
+    u16 mVisible : 1;
+    u16 mPlaced : 1;
+    u16 mCutShort : 1;
+    u16 mIsSecond : 1;
+    u16 mHold : 1;
+    u16 mAlive : 1;
+#endif
 
     bool isAlive() const { return mAlive; }
     bool isReachedNow() const { return mReachedNow; }
@@ -152,8 +167,8 @@ struct EffectNode {
 
 void EffFxEmptyStub();
 
-extern const s8 sEffectPosPalette0[];
-extern const s8 sEffectPosPalette1[];
+extern const s8 sEffectPosPalette0[12];
+extern const s8 sEffectPosPalette1[12];
 extern s32 sCachedZMode;
 extern s32 sCachedTevMode;
 extern s32 sCachedMatColor;
