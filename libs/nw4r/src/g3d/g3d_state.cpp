@@ -1690,10 +1690,11 @@ void LoadResTexSrt(const ResTexSrt srt) {
                     if (!(rEffect.misc_flag & TexMtxEffect::FLAG_IDENT)) {
                         ident = false;
 
-                        math::MTX34Copy(&mtx, static_cast<const math::MTX34* >(&rEffect.effectMtx));
+                        mtx = rEffect.effectMtx;
                     }
                 } else {
-                    math::MTX34Mult(&mtx, static_cast<const math::MTX34* >(&rEffect.effectMtx), &mtx);
+                    const math::MTX34 effectMtx = rEffect.effectMtx;
+                    math::MTX34Mult(&mtx, &effectMtx, &mtx);
                 }
 
                 if (rEffect.map_mode == 0) {

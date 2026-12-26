@@ -1128,7 +1128,7 @@ int EvtSeqGetUserInt(CScnItemAnim* anim, const char* name, s32* out) {
     return 0;
 }
 
-int EvtSeqGetUserInts(CScnItemAnim* anim, const char* name, const s32** out, s32* count) {
+int EvtSeqGetUserInts(CScnItemAnim* anim, const char* name, const monado::be_s32** out, s32* count) {
     int numAnmChr = anim->mResFile.GetResAnmChrNumEntries();
     for (int i = 0; i < numAnmChr; i++) {
         nw4r::g3d::ResAnmChr anmChr(anim->getChr(i));

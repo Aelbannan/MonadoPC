@@ -387,7 +387,7 @@ void CActParamAnim::setKnockedAway(s32 enable) {
     mFlags.reset(ANIM_KNOCKED_AWAY);
 }
 
-// Starts `action`: ids below ACTION_COUNT are slots, higher values point at a record of the action data, 0 does
+// Starts `action`: ids below ACTION_COUNT are slots, higher values are links to a record of the action data, 0 does
 // nothing. Defined ahead of the start conditions, which inline it.
 void CActParamAnim::startActionOrRecord(u32 action) {
     int actionAnim;
@@ -407,7 +407,7 @@ void CActParamAnim::startActionOrRecord(u32 action) {
                 mFlags.reset(ANIM_NO_BLEND);
             }
         } else {
-            u32 isOverlay = mData.startRecord(&recordAnim, reinterpret_cast<CActParamRec*>(action),
+            u32 isOverlay = mData.startRecord(&recordAnim, static_cast<CActParamRec*>(nw4r::ut::DecodeResPtr(action)),
                                      mData.mMain.mPrevActionId == cf::ACTION_IDLE && !mData.isMoveB() &&
                                          !mData.isMoveA(),
                                      0);
@@ -790,7 +790,7 @@ int CActParamAnim::startNextAction(u32 action, u32 isOverlay) {
                 mFlags.reset(ANIM_NO_BLEND);
             }
         } else {
-            u32 startedOverlay = mData.startRecord(&recordAnim, reinterpret_cast<CActParamRec*>(action), 1, 0);
+            u32 startedOverlay = mData.startRecord(&recordAnim, static_cast<CActParamRec*>(nw4r::ut::DecodeResPtr(action)), 1, 0);
             playActionAnim(recordAnim, startedOverlay, mData.mMain.mAnim, mFlags.test(ANIM_NO_BLEND));
         }
         return 1;

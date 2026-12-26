@@ -83,7 +83,7 @@ f32 GetHermiteCurveValue(f32 frame, const res::HermiteKey *keyArray, u32 keySize
            s0 * (t1 + (t1t1t1t2t2 - 2.0f * t1t1t2)) + s1 * (t1t1t1t2t2 - t1t1t2);
 }
 
-void AnimatePaneSRT(Pane *pPane, const res::AnimationInfo *pAnimInfo, const u32 *animTargetOffsets, f32 frame) {
+void AnimatePaneSRT(Pane *pPane, const res::AnimationInfo *pAnimInfo, const be_u32 *animTargetOffsets, f32 frame) {
     for (int i = 0; i < pAnimInfo->num; i++) {
         const res::AnimationTarget *pAnimTarget =
             detail::ConvertOffsToPtr<res::AnimationTarget>(pAnimInfo, animTargetOffsets[i]);
@@ -92,7 +92,7 @@ void AnimatePaneSRT(Pane *pPane, const res::AnimationInfo *pAnimInfo, const u32 
     }
 }
 
-void AnimateVisibility(Pane *pPane, const res::AnimationInfo *pAnimInfo, const u32 *animTargetOffsets, f32 frame) {
+void AnimateVisibility(Pane *pPane, const res::AnimationInfo *pAnimInfo, const be_u32 *animTargetOffsets, f32 frame) {
     for (int i = 0; i < pAnimInfo->num; i++) {
         const res::AnimationTarget *pAnimTarget =
             detail::ConvertOffsToPtr<res::AnimationTarget>(pAnimInfo, animTargetOffsets[i]);
@@ -101,7 +101,7 @@ void AnimateVisibility(Pane *pPane, const res::AnimationInfo *pAnimInfo, const u
     }
 }
 
-void AnimateVertexColor(Pane *pPane, const res::AnimationInfo *pAnimInfo, const u32 *animTargetOffsets, f32 frame) {
+void AnimateVertexColor(Pane *pPane, const res::AnimationInfo *pAnimInfo, const be_u32 *animTargetOffsets, f32 frame) {
     for (int i = 0; i < pAnimInfo->num; i++) {
         const res::AnimationTarget *pAnimTarget =
             detail::ConvertOffsToPtr<res::AnimationTarget>(pAnimInfo, animTargetOffsets[i]);
@@ -114,7 +114,7 @@ void AnimateVertexColor(Pane *pPane, const res::AnimationInfo *pAnimInfo, const 
 }
 
 void AnimateMaterialColor(
-    Material *pMaterial, const res::AnimationInfo *pAnimInfo, const u32 *animTargetOffsets, f32 frame
+    Material *pMaterial, const res::AnimationInfo *pAnimInfo, const be_u32 *animTargetOffsets, f32 frame
 ) {
     for (int i = 0; i < pAnimInfo->num; i++) {
         const res::AnimationTarget *pAnimTarget =
@@ -129,7 +129,7 @@ void AnimateMaterialColor(
 }
 
 void AnimateTextureSRT(
-    Material *pMaterial, const res::AnimationInfo *pAnimInfo, const u32 *animTargetOffsets, f32 frame
+    Material *pMaterial, const res::AnimationInfo *pAnimInfo, const be_u32 *animTargetOffsets, f32 frame
 ) {
     for (int i = 0; i < pAnimInfo->num; i++) {
         const res::AnimationTarget *pAnimTarget =
@@ -146,7 +146,7 @@ void AnimateTextureSRT(
 }
 
 void AnimateTexturePattern(
-    Material *pMaterial, const res::AnimationInfo *pAnimInfo, const u32 *animTargetOffsets, f32 frame, TPLPalette **tpls
+    Material *pMaterial, const res::AnimationInfo *pAnimInfo, const be_u32 *animTargetOffsets, f32 frame, TPLPalette **tpls
 ) {
     for (int i = 0; i < pAnimInfo->num; i++) {
         const res::AnimationTarget *pAnimTarget =
@@ -162,7 +162,7 @@ void AnimateTexturePattern(
 }
 
 void AnimateIndTexSRT(
-    Material *pMaterial, const res::AnimationInfo *pAnimInfo, const u32 *animTargetOffsets, f32 frame
+    Material *pMaterial, const res::AnimationInfo *pAnimInfo, const be_u32 *animTargetOffsets, f32 frame
 ) {
     for (int i = 0; i < pAnimInfo->num; i++) {
         const res::AnimationTarget *pAnimTarget =
@@ -226,7 +226,7 @@ void AnimTransformBasic::SetResource(const res::AnimationBlock *pRes, ResourceAc
     if (mpRes->fileNum != 0) {
         mpFileResAry = Layout::NewArray<TPLPalette *>(mpRes->fileNum);
         if (mpFileResAry) {
-            const u32 *fileNameOffsets = detail::ConvertOffsToPtr<u32>(mpRes, sizeof(*mpRes));
+            const be_u32 *fileNameOffsets = detail::ConvertOffsToPtr<be_u32>(mpRes, sizeof(*mpRes));
             for (int i = 0; i < mpRes->fileNum; i++) {
                 const char *fileName = detail::GetStrTableStr(fileNameOffsets, i);
                 mpFileResAry[i] =
@@ -243,7 +243,7 @@ void AnimTransformBasic::SetResource(const res::AnimationBlock *pRes, ResourceAc
 
 void AnimTransformBasic::Bind(Pane *pPane, bool bRecursive, bool bDisable) {
     AnimationLink *pCrAnimLink = NULL;
-    const u32 *const animContOffsets = detail::ConvertOffsToPtr<u32>(mpRes, mpRes->animContOffsetsOffset);
+    const be_u32 *const animContOffsets = detail::ConvertOffsToPtr<be_u32>(mpRes, mpRes->animContOffsetsOffset);
     for (u16 i = 0; i < mpRes->animContNum; i++) {
         const res::AnimationContent &animCont =
             *detail::ConvertOffsToPtr<res::AnimationContent>(mpRes, animContOffsets[i]);
@@ -269,7 +269,7 @@ void AnimTransformBasic::Bind(Pane *pPane, bool bRecursive, bool bDisable) {
 
 void AnimTransformBasic::Bind(Material *pMaterial, bool bDisable) {
     AnimationLink *pCrAnimLink = NULL;
-    const u32 *const animContOffsets = detail::ConvertOffsToPtr<u32>(mpRes, mpRes->animContOffsetsOffset);
+    const be_u32 *const animContOffsets = detail::ConvertOffsToPtr<be_u32>(mpRes, mpRes->animContOffsetsOffset);
     for (u16 i = 0; i < mpRes->animContNum; i++) {
         const res::AnimationContent &animCont =
             *detail::ConvertOffsToPtr<res::AnimationContent>(mpRes, animContOffsets[i]);
@@ -285,14 +285,14 @@ void AnimTransformBasic::Bind(Material *pMaterial, bool bDisable) {
 }
 
 void AnimTransformBasic::Animate(u32 idx, Pane *pPane) {
-    u32 animContOffsets = detail::ConvertOffsToPtr<u32>(mpRes, mpRes->animContOffsetsOffset)[idx];
+    u32 animContOffsets = detail::ConvertOffsToPtr<be_u32>(mpRes, mpRes->animContOffsetsOffset)[idx];
     const res::AnimationContent *pAnimCont = detail::ConvertOffsToPtr<res::AnimationContent>(mpRes, animContOffsets);
-    const u32 *animInfoOffsets = detail::ConvertOffsToPtr<u32>(pAnimCont, sizeof(res::AnimationContent));
+    const be_u32 *animInfoOffsets = detail::ConvertOffsToPtr<be_u32>(pAnimCont, sizeof(res::AnimationContent));
 
     for (int i = 0; i < pAnimCont->num; i++) {
         const res::AnimationInfo *pAnimInfo =
             detail::ConvertOffsToPtr<res::AnimationInfo>(pAnimCont, animInfoOffsets[i]);
-        const u32 *animTargetOffsets = detail::ConvertOffsToPtr<u32>(pAnimInfo, sizeof(res::AnimationInfo));
+        const be_u32 *animTargetOffsets = detail::ConvertOffsToPtr<be_u32>(pAnimInfo, sizeof(res::AnimationInfo));
         switch (pAnimInfo->kind) {
             case 'RLPA': AnimatePaneSRT(pPane, pAnimInfo, animTargetOffsets, mFrame); break;
             case 'RLVI': AnimateVisibility(pPane, pAnimInfo, animTargetOffsets, mFrame); break;
@@ -302,14 +302,14 @@ void AnimTransformBasic::Animate(u32 idx, Pane *pPane) {
 }
 
 void AnimTransformBasic::Animate(u32 idx, Material *pMaterial) {
-    u32 animContOffsets = detail::ConvertOffsToPtr<u32>(mpRes, mpRes->animContOffsetsOffset)[idx];
+    u32 animContOffsets = detail::ConvertOffsToPtr<be_u32>(mpRes, mpRes->animContOffsetsOffset)[idx];
     const res::AnimationContent *pAnimCont = detail::ConvertOffsToPtr<res::AnimationContent>(mpRes, animContOffsets);
-    const u32 *animInfoOffsets = detail::ConvertOffsToPtr<u32>(pAnimCont, sizeof(res::AnimationContent));
+    const be_u32 *animInfoOffsets = detail::ConvertOffsToPtr<be_u32>(pAnimCont, sizeof(res::AnimationContent));
 
     for (int i = 0; i < pAnimCont->num; i++) {
         const res::AnimationInfo *pAnimInfo =
             detail::ConvertOffsToPtr<res::AnimationInfo>(pAnimCont, animInfoOffsets[i]);
-        const u32 *animTargetOffsets = detail::ConvertOffsToPtr<u32>(pAnimInfo, sizeof(res::AnimationInfo));
+        const be_u32 *animTargetOffsets = detail::ConvertOffsToPtr<be_u32>(pAnimInfo, sizeof(res::AnimationInfo));
         switch (pAnimInfo->kind) {
             case 'RLMC': AnimateMaterialColor(pMaterial, pAnimInfo, animTargetOffsets, mFrame); break;
             case 'RLTS': AnimateTextureSRT(pMaterial, pAnimInfo, animTargetOffsets, mFrame); break;
@@ -420,7 +420,7 @@ const AnimationShareInfo *AnimResource::GetAnimationShareInfoArray() const {
 
 u16 AnimResource::CalcAnimationNum(Pane *pPane, bool bRecursive) const {
     u16 linkNum = 0;
-    const u32 *const animContOffsets = detail::ConvertOffsToPtr<u32>(mpResBlock, mpResBlock->animContOffsetsOffset);
+    const be_u32 *const animContOffsets = detail::ConvertOffsToPtr<be_u32>(mpResBlock, mpResBlock->animContOffsetsOffset);
     for (u16 i = 0; i < mpResBlock->animContNum; i++) {
         const res::AnimationContent &animCont =
             *detail::ConvertOffsToPtr<res::AnimationContent>(mpResBlock, animContOffsets[i]);
@@ -451,7 +451,7 @@ u16 AnimResource::CalcAnimationNum(Group *pGroup, bool bRecursive) const {
 namespace detail {
 
 u16 AnimPaneTree::FindAnimContent(const res::AnimationBlock *pAnimBlock, const char *animContName, u8 animContType) {
-    const u32 *const animContOffsets = detail::ConvertOffsToPtr<u32>(pAnimBlock, pAnimBlock->animContOffsetsOffset);
+    const be_u32 *const animContOffsets = detail::ConvertOffsToPtr<be_u32>(pAnimBlock, pAnimBlock->animContOffsetsOffset);
     for (u16 i = 0; i < pAnimBlock->animContNum; i++) {
         const res::AnimationContent *pAnimCont =
             detail::ConvertOffsToPtr<res::AnimationContent>(pAnimBlock, animContOffsets[i]);

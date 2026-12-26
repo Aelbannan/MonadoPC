@@ -16,17 +16,18 @@ struct ResUserDataItemData {
         STRING
     };
 
-    u32 size;           // at 0x0
-    s32 toData;         // at 0x4
-    u32 numData;        // at 0x8
-    ValueType type;     // at 0xC
-    s32 toName;         // at 0x10
+    be_u32 size;                 // at 0x0
+    be_s32 toData;               // at 0x4
+    be_u32 numData;              // at 0x8
+    ut::ResEnum<ValueType> type; // at 0xC
+    be_s32 toName;               // at 0x10
 };
+static_assert(sizeof(ResUserDataItemData) == 0x14);
 
 // User-data block: a dictionary of ResUserDataItemData.
 struct ResUserDataData {
-    u32 size;           // at 0x0
-    ResDicData dict;    // at 0x4
+    be_u32 size;     // at 0x0
+    ResDicData dict; // at 0x4
 };
 
 } // namespace g3d

@@ -112,7 +112,7 @@ private:
     u16 mNumSlot;                 // at 0x2A
     u16* mSheetToSlot;            // at 0x2C
     u16* mSlotToSheet;            // at 0x30
-    u8** mPackedSheets;           // at 0x34
+    u32* mPackedSheets;           // at 0x34: offsets in the resource buffer
     u8* mSlotImages;              // at 0x38
 };
 

@@ -74,7 +74,7 @@ void* ArchiveFontBase::RemoveResourceBuffer() {
 // Index of a glyph among the loaded sheets; GLYPH_INDEX_NOT_FOUND if its sheet
 // is not loaded.
 u16 ArchiveFontBase::AdjustIndex(u16 index) const {
-    const FontTextureGlyph* pGlyph = GetFontInfo()->pGlyph;
+    const FontTextureGlyph* pGlyph = GetTextureGlyph();
     int cellsInASheet = pGlyph->sheetRow * pGlyph->sheetLine;
 
     u16 mapped = mAdjustTable[index / cellsInASheet];
@@ -242,9 +242,9 @@ int ArchiveFontBase::ConstructOpAnalyzeCMAP(ConstructContext* pCtx,
     FontCodeMap* pMap = reinterpret_cast<FontCodeMap*>(pCtx->pBufferPos);
 
     if (pCtx->pPrevMap != NULL) {
-        pCtx->pPrevMap->pNext = pMap;
+        pCtx->pPrevMap->ofsNext = pCtx->GetBufferOffset(pMap);
     } else {
-        pCtx->pFontInfo->pMap = pMap;
+        pCtx->pFontInfo->ofsMap = pCtx->GetBufferOffset(pMap);
     }
     pCtx->pPrevMap = pMap;
 
@@ -265,9 +265,9 @@ int ArchiveFontBase::ConstructOpAnalyzeCWDH(ConstructContext* pCtx,
     FontWidth* pWidth = reinterpret_cast<FontWidth*>(pCtx->pBufferPos);
 
     if (pCtx->pPrevWidth != NULL) {
-        pCtx->pPrevWidth->pNext = pWidth;
+        pCtx->pPrevWidth->ofsNext = pCtx->GetBufferOffset(pWidth);
     } else {
-        pCtx->pFontInfo->pWidth = pWidth;
+        pCtx->pFontInfo->ofsWidth = pCtx->GetBufferOffset(pWidth);
     }
     pCtx->pPrevWidth = pWidth;
 
@@ -293,14 +293,15 @@ int ArchiveFontBase::ConstructOpAnalyzeTGLP(ConstructContext* pCtx,
         return CONSTRUCT_ERROR;
     }
 
-    pCtx->pFontInfo->pGlyph =
+    FontTextureGlyph* pGlyph =
         reinterpret_cast<FontTextureGlyph*>(pCtx->pBufferPos);
-    pReader->Read(reinterpret_cast<FontTextureGlyph*>(pCtx->pBufferPos));
+    pCtx->pFontInfo->ofsGlyph = pCtx->GetBufferOffset(pGlyph);
+    pReader->Read(pGlyph);
     pCtx->pBufferPos += sizeof(FontTextureGlyph);
 
     // The top bit of the format says that the sheets are compressed.
-    u32 isPacked = pCtx->pFontInfo->pGlyph->sheetFormat >> 15 & 1;
-    pCtx->pFontInfo->pGlyph->sheetFormat &= 0x7FFF;
+    u32 isPacked = pGlyph->sheetFormat >> 15 & 1;
+    pGlyph->sheetFormat &= 0x7FFF;
 
     u16 numLoaded = 0;
     for (int i = 0; i < pCtx->numSheet; i++) {
@@ -308,13 +309,12 @@ int ArchiveFontBase::ConstructOpAnalyzeTGLP(ConstructContext* pCtx,
             numLoaded++;
         }
     }
-    pCtx->pFontInfo->pGlyph->sheetNum = numLoaded;
+    pGlyph->sheetNum = numLoaded;
 
-    // sheetImage is still an offset from the start of the archive.
-    u32 imageOffset = static_cast<u32>(
-        reinterpret_cast<uintptr_t>(pCtx->pFontInfo->pGlyph->sheetImage));
+    // ofsImage is still an offset from the start of the archive.
+    u32 imageOffset = pGlyph->ofsImage;
     pCtx->pBufferPos = static_cast<u8*>(ut::RoundUp(pCtx->pBufferPos, 32));
-    pCtx->pFontInfo->pGlyph->sheetImage = pCtx->pBufferPos;
+    pGlyph->ofsImage = pCtx->GetBufferOffset(pCtx->pBufferPos);
 
     ConstructOp nextOp = isPacked ? CONSTRUCT_OP_PREPAIR_COPY_PACKED_SHEET
                                   : CONSTRUCT_OP_PREPAIR_COPY_SHEET;

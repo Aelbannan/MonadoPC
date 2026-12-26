@@ -13,6 +13,9 @@
 #include "monolib/util/CPathUtil.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/CWorkSystemPack.hpp"
+#ifndef __MWERKS__
+#include <monado/endian.hpp>
+#endif
 
 // Pack work-memory region handle.
 static mtl::ALLOC_HANDLE sWorkPackMemHandle = mtl::INVALID_HANDLE;
@@ -376,7 +379,12 @@ bool CPackItem::lookupFile(const char* filename, const char** outPkbPath, u32* o
     *outPkbPath = mPkbFilename.c_str();
 
     if(mFileSectors != nullptr){
+#ifdef __MWERKS__
         *outSector = mFileSectors[hashIndex];
+#else
+        // The table is only 2-byte aligned when the pack has an odd number of files.
+        *outSector = monado::load_unaligned<u32>(mFileSectors + hashIndex);
+#endif
     }else{
         *outSector = mAdxPartitionId;
     }
@@ -437,10 +445,37 @@ bool CPackItem::isNotLoaded(){
     return mLoadState != LOAD_STATE_LOADED && !mIsAhxAdxFile;
 }
 
+#ifndef __MWERKS__
+/* Converts a pkh file from big-endian in place. A header in an arc outlives its CPackItem and can come here again; the
+   magic number tells whether it has been converted. */
+static void convertPackHeader(PackHeader* header) {
+    const u32 PKH_MAGIC = 0x00FE1200;
+    if(monado::be_swap(header->mMagic) != PKH_MAGIC) return;
+
+    // mMagic to mFiles
+    monado::be_swap_in_place<u32>(header, 5);
+    monado::be_swap_in_place<u32>(&header->mHashValTableLength);
+
+    // Each hash is a pair of words, lower half first, not a 64-bit number (see findHashIndex).
+    u32 files = header->mFiles;
+    u8* table = reinterpret_cast<u8*>(header->mFileHashTable);
+    monado::be_swap_in_place<u32>(table, files * 2);
+    table += files * 8;
+    monado::be_swap_in_place<u16>(table, files); // sector counts
+    table += files * 2;
+    if(header->mPkhFilesize > (uintptr_t)(table - reinterpret_cast<u8*>(header))){
+        monado::be_swap_in_place<u32>(table, files); // first sectors
+    }
+}
+#endif
+
 /* Finds the tables behind the pack header. Only a pkh file that is large enough has the
    last one, the first sector of each file. */
 void CPackItem::setupHashTable() {
     if(mPackHeader != nullptr){
+#ifndef __MWERKS__
+        convertPackHeader(mPackHeader);
+#endif
         mFileHashTable = mPackHeader->mFileHashTable;
         // mFileSectorCounts starts right after the hash table entries
         mFileSectorCounts = (u16*)&mFileHashTable[mPackHeader->mFiles];

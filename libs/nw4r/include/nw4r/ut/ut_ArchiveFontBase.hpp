@@ -15,13 +15,13 @@ namespace ut {
 // tables with one bit per item and group; FontGlyphGroupsAcs finds them.
 struct FontGlyphGroups {
     BinaryBlockHeader header; // at 0x0
-    u32 sheetSize;            // at 0x8
-    u16 glyphsPerSheet;       // at 0xC
-    u16 numSet;               // at 0xE
-    u16 numSheet;             // at 0x10
-    u16 numCWDH;              // at 0x12
-    u16 numCMAP;              // at 0x14
-    u16 nameOffsets[];        // at 0x16
+    be_u32 sheetSize;         // at 0x8
+    be_u16 glyphsPerSheet;    // at 0xC
+    be_u16 numSet;            // at 0xE
+    be_u16 numSheet;          // at 0x10
+    be_u16 numCWDH;           // at 0x12
+    be_u16 numCMAP;           // at 0x14
+    be_u16 nameOffsets[];     // at 0x16
 };
 
 namespace detail {
@@ -230,6 +230,12 @@ struct ArchiveFontBase::ConstructContext {
         return pBufferPos;
     }
 
+    // Offset in the buffer, for the offset fields of the font structures. The
+    // buffer becomes the resource buffer of the font.
+    u32 GetBufferOffset(const void* pPtr) const {
+        return static_cast<u32>(static_cast<const u8*>(pPtr) - pBufferBegin);
+    }
+
     u32 GetRemainBufferSize() const {
         return pBufferEnd - pBufferPos;
     }
@@ -245,12 +251,12 @@ struct ArchiveFontBase::FontGlyphGroupsAcs {
     const u8* pArchive;             // at 0x0
     const FontGlyphGroups* pGroups; // at 0x4
     u32 field_0x8;                  // at 0x8
-    const u32* pSizeSheets;         // at 0xC
-    const u32* pSizeCWDH;           // at 0x10
-    const u32* pSizeCMAP;           // at 0x14
-    const u32* pUseSheets;          // at 0x18
-    const u32* pUseCWDH;            // at 0x1C
-    const u32* pUseCMAP;            // at 0x20
+    const be_u32* pSizeSheets;         // at 0xC
+    const be_u32* pSizeCWDH;           // at 0x10
+    const be_u32* pSizeCMAP;           // at 0x14
+    const be_u32* pUseSheets;          // at 0x18
+    const be_u32* pUseCWDH;            // at 0x1C
+    const be_u32* pUseCMAP;            // at 0x20
     u32 useSheetsStride;            // at 0x24
     u32 useCWDHStride;              // at 0x28
     u32 useCMAPStride;              // at 0x2C
@@ -279,13 +285,13 @@ struct ArchiveFontBase::FontGlyphGroupsAcs {
             ut::RoundUp<u32>(offUseCWDH + useCWDHStride * pBlock->numSet, 4);
 
         pSizeSheets =
-            static_cast<const u32*>(ut::AddOffsetToPtr(p, offSizeSheets));
-        pSizeCWDH = static_cast<const u32*>(ut::AddOffsetToPtr(p, offSizeCWDH));
-        pSizeCMAP = static_cast<const u32*>(ut::AddOffsetToPtr(p, offSizeCMAP));
+            static_cast<const be_u32*>(ut::AddOffsetToPtr(p, offSizeSheets));
+        pSizeCWDH = static_cast<const be_u32*>(ut::AddOffsetToPtr(p, offSizeCWDH));
+        pSizeCMAP = static_cast<const be_u32*>(ut::AddOffsetToPtr(p, offSizeCMAP));
         pUseSheets =
-            static_cast<const u32*>(ut::AddOffsetToPtr(p, offUseSheets));
-        pUseCWDH = static_cast<const u32*>(ut::AddOffsetToPtr(p, offUseCWDH));
-        pUseCMAP = static_cast<const u32*>(ut::AddOffsetToPtr(p, offUseCMAP));
+            static_cast<const be_u32*>(ut::AddOffsetToPtr(p, offUseSheets));
+        pUseCWDH = static_cast<const be_u32*>(ut::AddOffsetToPtr(p, offUseCWDH));
+        pUseCMAP = static_cast<const be_u32*>(ut::AddOffsetToPtr(p, offUseCMAP));
     }
 
     u32 GetSheetSize() const {

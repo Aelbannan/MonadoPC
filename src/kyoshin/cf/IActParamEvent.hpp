@@ -14,11 +14,11 @@ struct ActParamSoundRec;
 // ACT_REC_REQUEST: something the receiver does at a frame of the action, by mMode.
 struct ActParamRequestRec {
     ActParamRecHead mHead;
-    u16 mFrame;                   // 0x08 frame it fires at, 0 = the end of the animation
+    monado::be_u16 mFrame;                   // 0x08 frame it fires at, 0 = the end of the animation
     u8 mMode;
     u8 mEffectFlags; // 0x0B flags of the effect (CCharEffect::startEffect)
-    f32 mValue;                   // 0x0C name-guess: REQUEST_WEAPON_EFFECT_3: 0 none, 2 also stops or restarts the first effects
-    Vec mPos;                     // 0x10 point that touches the ground, local to the node below
+    monado::be_f32 mValue;                   // 0x0C name-guess: REQUEST_WEAPON_EFFECT_3: 0 none, 2 also stops or restarts the first effects
+    nw4r::ut::ResVec3 mPos;                     // 0x10 point that touches the ground, local to the node below
     char mName[8];                // 0x1c node name (empty = the model's own matrix), number or command word
 
     // name-guess: the number mName stands for, or `none` when it is not one.
@@ -58,6 +58,8 @@ struct ActParamRequestRec {
         REQUEST_EFFECT_2B = 24
     };
 };
+
+static_assert(offsetof(ActParamRequestRec, mName) == 0x1C);
 
 // Receiver of the events of a running action: the base of CModelDisp and its descendants
 // and of the cf::CfObjectImpl classes. All events do nothing here; the defaults are in

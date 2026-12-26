@@ -30,10 +30,8 @@ void TexMap::Get(GXTlutObj* pTlutObj) const {
 }
 
 void TexMap::Set(TPLPalette* pPalette, u32 id) {
-    if (reinterpret_cast<uintptr_t>(pPalette->descriptorArray) < 0x80000000) {
-        TPLBind(pPalette);
-    }
-
+    // The console binds the palette here if its offsets are not yet pointers.
+    // TPLGet of the PC build reads the offsets and leaves the file as it is.
     Set(TPLGet(pPalette, id));
 }
 
@@ -106,11 +104,7 @@ void TexMap::SetNoWrap(const TPLDescriptor* pDesc) {
 }
 
 void TexMap::ReplaceImage(TPLPalette* pPalette, u32 id) {
-    // Not yet converted from offset to pointer (unbound)
-    if (reinterpret_cast<uintptr_t>(pPalette->descriptorArray) < 0x80000000) {
-        TPLBind(pPalette);
-    }
-
+    // No TPLBind, as in Set
     ReplaceImage(TPLGet(pPalette, id));
 }
 

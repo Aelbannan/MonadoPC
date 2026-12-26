@@ -84,16 +84,19 @@ public:
     }
 
     f32 GetFrameF32() const {
-        return fastcast::S10_5ToF32(&mPtr->frame);
+        s16 frame = mPtr->frame;
+        return fastcast::S10_5ToF32(&frame);
     }
 
     f32 GetValue(const ResAnmChrFVSData* pFVSData) const {
-        return pFVSData->fvs48.scale * fastcast::U16_0ToF32(&mPtr->value) +
+        u16 value = mPtr->value;
+        return pFVSData->fvs48.scale * fastcast::U16_0ToF32(&value) +
                pFVSData->fvs48.offset;
     }
 
     f32 GetSlope() const {
-        return fastcast::S7_8ToF32(&mPtr->slope);
+        s16 slope = mPtr->slope;
+        return fastcast::S7_8ToF32(&slope);
     }
 };
 

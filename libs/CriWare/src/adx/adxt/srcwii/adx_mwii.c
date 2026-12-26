@@ -137,9 +137,17 @@ void adxm_goto_mwidle_border(void* obj) {
     OSSetThreadPriority(&adxm_mwidle_thread, prio);
 }
 
+#ifndef __MWERKS__
+#include <time.h>
+#endif
+
 void adxm_safe_proc(void* arg) {
     while (adxm_safe_act == 1) {
         adxm_safe_cnt++;
+#ifndef __MWERKS__
+        struct timespec ts = {0, 1000000};
+        nanosleep(&ts, NULL);
+#endif
     }
     adxm_safe_end = 1;
 }

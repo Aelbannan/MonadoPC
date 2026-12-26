@@ -4,6 +4,7 @@
 
 #include <revolution/GX.h>
 #include <nw4r/db/db_assert.h>
+#include <nw4r/ut/ut_ResEndian.h>
 
 /******************************************************************************
  *
@@ -193,16 +194,18 @@ protected:
  */
 struct ResBlockHeaderData {
     char kind[4]; // at 0x0
-    u32 size;     // at 0x4
+    be_u32 size;  // at 0x4
 };
+static_assert(sizeof(ResBlockHeaderData) == 0x8);
 
 /**
  * Name for file resource groups.
  */
 struct ResNameData27 {
-    u32 len;                    // at 0x0
+    be_u32 len;                 // at 0x0
     char str[32 - sizeof(u32)]; // at 0x4
 };
+static_assert(sizeof(ResNameData27) == 0x20);
 
 /******************************************************************************
  *
@@ -210,7 +213,7 @@ struct ResNameData27 {
  *
  ******************************************************************************/
 struct ResNameData {
-    u32 len;     // at 0x0
+    be_u32 len;  // at 0x0
     char str[4]; // at 0x4
 };
 
@@ -228,10 +231,11 @@ namespace g3d {
  *
  ******************************************************************************/
 struct ResTagDLData {
-    u32 bufSize; // at 0x0
-    u32 cmdSize; // at 0x4
-    s32 toDL;    // at 0x8
+    be_u32 bufSize; // at 0x0
+    be_u32 cmdSize; // at 0x4
+    be_s32 toDL;    // at 0x8
 };
+static_assert(sizeof(ResTagDLData) == 0xC);
 
 class ResTagDL : public ResCommon<ResTagDLData> {
 public:

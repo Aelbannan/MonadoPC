@@ -70,10 +70,9 @@ G3DState::IndMtxOp *GetIndMtxOp(ResMat mat, ResNode node, ResShp shp) {
 
                     ResNode shpNode = mdl.GetResNode(shpNodeID);
 
-                    math::MTX34Mult(
-                        &nrmMtx, static_cast<math::MTX34 *>(&shpNode.ref().invModelMtx),
-                        static_cast<math::MTX34 *>(&node.ref().modelMtx)
-                    );
+                    const math::MTX34 invModelMtx = shpNode.ref().invModelMtx;
+                    const math::MTX34 modelMtx = node.ref().modelMtx;
+                    math::MTX34Mult(&nrmMtx, &invModelMtx, &modelMtx);
 
                     const math::MTX33 *pViewNrm = G3DState::GetViewNrmMtxPtr(shp.ptr()->curMtxIdx);
 

@@ -303,10 +303,8 @@ void CalcSkinning(math::MTX34 *pModelMtxArray, u32 *pModelMtxAttribArray, const 
             u32 mtxID = (pEvpMtxCmd->mtxIdHi << 8) + pEvpMtxCmd->mtxIdLo;
             u32 nodeID = (pEvpMtxCmd->nodeIdHi << 8) + pEvpMtxCmd->nodeIdLo;
 
-            math::MTX34Mult(
-                &pSkinMtxArray[mtxID], &pModelMtxArray[mtxID],
-                static_cast<const math::MTX34 *>(&mdl.GetResNode(nodeID).ref().invModelMtx)
-            );
+            const math::MTX34 invModelMtx = mdl.GetResNode(nodeID).ref().invModelMtx;
+            math::MTX34Mult(&pSkinMtxArray[mtxID], &pModelMtxArray[mtxID], &invModelMtx);
 
             pByteCode += sizeof(ResByteCodeData::EvpMtxParams);
         }

@@ -31,7 +31,7 @@ void ResNode::PatchChrAnmResult(ChrAnmResult* pResult) const {
             flags = newFlags & ~(ChrAnmResult::FLAG_MTX_IDENT |
                             ChrAnmResult::FLAG_SCALE_ONE);
 
-            pResult->s = static_cast<const math::VEC3&>(r.scale);
+            pResult->s = r.scale;
         }
     }
 
@@ -118,14 +118,14 @@ void ResNode::CalcChrAnmResult(ChrAnmResult* pResult) const {
             flags |= ChrAnmResult::FLAG_SCALE_UNIFORM;
         }
 
-        pResult->s = static_cast<const math::VEC3&>(r.scale);
+        pResult->s = r.scale;
     }
 
     if (r.flags & ResNodeData::FLAG_ROT_ZERO) {
         PSMTXIdentity(pResult->rt);
         flags |= ChrAnmResult::FLAG_ROT_ZERO;
     } else {
-        pResult->rawR = math::VEC3(r.rot);
+        pResult->rawR = r.rot;
         math::MTX34RotXYZDeg(&pResult->rt, r.rot.x, r.rot.y, r.rot.z);
     }
 

@@ -42,7 +42,7 @@ Picture::Picture(const res::Picture* pRes, const ResBlockSet& rBlockSet)
             reinterpret_cast<const u8*>(pRes) + sizeof(res::Picture), num);
     }
 
-    const u32* const pMatOffsetTbl = detail::ConvertOffsToPtr<u32>(
+    const be_u32* const pMatOffsetTbl = detail::ConvertOffsToPtr<be_u32>(
         rBlockSet.pMaterialList, sizeof(res::MaterialList));
 
     const res::Material* const pResMaterial =

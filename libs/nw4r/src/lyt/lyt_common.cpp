@@ -90,13 +90,14 @@ void TexCoordAry::SetCoord(u32 idx, const math::VEC2* coord) {
     }
 }
 
-void TexCoordAry::Copy(const void* pSrc, u8 num) {
+// The source is a list of coordinates in a resource file.
+void TexCoordAry::Copy(const void* pResSrc, u8 num) {
     mNum = ut::Max<u8>(mNum, num);
-    const TexCoord* pSrcCoords = static_cast<const TexCoord*>(pSrc);
+    const ut::ResVec2* pSrcCoords = static_cast<const ut::ResVec2*>(pResSrc);
 
     for (int j = 0; j < num; j++) {
         for (int i = 0; i < VERTEXCOLOR_MAX; i++) {
-            mpData[j][i] = pSrcCoords[j][i];
+            mpData[j][i] = pSrcCoords[j * VERTEXCOLOR_MAX + i];
         }
     }
 }

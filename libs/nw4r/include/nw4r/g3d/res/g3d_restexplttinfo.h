@@ -10,14 +10,14 @@ namespace g3d {
 
 // One use of a texture name: the material and its texture/palette block.
 struct TexPlttInfoOffset {
-    s32 toResMatData;         // at 0x0
-    s32 toResTexPlttInfoData; // at 0x4
+    be_s32 toResMatData;         // at 0x0
+    be_s32 toResTexPlttInfoData; // at 0x4
 };
 
 // All uses of one texture name in a model (entry of the model's
 // texture-name dictionary).
 struct ResTexPlttInfoOffsetData {
-    u32 numOffset;               // at 0x0
+    be_u32 numOffset;            // at 0x0
     TexPlttInfoOffset offset[1]; // at 0x4
 };
 

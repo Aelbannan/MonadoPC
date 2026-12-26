@@ -143,15 +143,42 @@ inline bool ResShp::GXGetVtxAttrFmtv(GXVtxAttrFmtList* pList) const {
     return true;
 }
 
-inline void ResShp::GXSetArray(GXAttr attr, const void* pBase, u8 stride) {
-    u8* pCmd = GetResShpPrePrim().ref().dl.array[attr - GX_VA_POS];
-    u32 cpAttr = attr != GX_VA_NBT ? attr - GX_VA_POS : 1;
+// The console patches the address of each vertex array into the display list of
+// the shape, in Init. The command has 32 bits for it, which a native pointer
+// does not fit, so here the display list holds no array command at all and
+// CallPrePrimitiveDisplayList sets the arrays itself.
+void ResShp::SetArrays() const {
+    const void* pBase;
+    u8 stride;
 
-    detail::ResWriteCPCmd(&pCmd[GX_CP_CMD_SZ * 0], cpAttr + GX_CP_REG_ARRAYBASE,
-                          static_cast<u32>(reinterpret_cast<uintptr_t>(OSCachedToPhysical(pBase))));
+    GetResVtxPos().GetArray(&pBase, &stride);
+    ::GXSetArray(GX_VA_POS, pBase, stride);
 
-    detail::ResWriteCPCmd(&pCmd[GX_CP_CMD_SZ * 1],
-                          cpAttr + GX_CP_REG_ARRAYSTRIDE, stride);
+    ResVtxNrm nrm = GetResVtxNrm();
+    if (nrm.IsValid()) {
+        nrm.GetArray(&pBase, &stride);
+        ::GXSetArray(GX_VA_NRM, pBase, stride);
+    }
+
+    u32 i;
+
+    for (i = 0; i < GX_VA_TEX0 - GX_VA_CLR0; i++) {
+        ResVtxClr clr = GetResVtxClr(i);
+
+        if (clr.IsValid()) {
+            clr.GetArray(&pBase, &stride);
+            ::GXSetArray(static_cast<GXAttr>(GX_VA_CLR0 + i), pBase, stride);
+        }
+    }
+
+    for (i = 0; i < GX_POS_MTX_ARRAY - GX_VA_TEX0; i++) {
+        ResVtxTexCoord txc = GetResVtxTexCoord(i);
+
+        if (txc.IsValid()) {
+            txc.GetArray(&pBase, &stride);
+            ::GXSetArray(static_cast<GXAttr>(GX_VA_TEX0 + i), pBase, stride);
+        }
+    }
 }
 
 inline void ResShp::DisableSetArray(GXAttr attr) {
@@ -204,37 +231,8 @@ ResVtxFurPos ResShp::GetResVtxFurPos() const {
 }
 
 void ResShp::Init() {
-    const void* pBase;
-    u8 stride;
-
-    GetResVtxPos().GetArray(&pBase, &stride);
-    GXSetArray(GX_VA_POS, pBase, stride);
-
-    ResVtxNrm nrm = GetResVtxNrm();
-    if (nrm.IsValid()) {
-        nrm.GetArray(&pBase, &stride);
-        GXSetArray(GX_VA_NRM, pBase, stride);
-    }
-
-    u32 i;
-
-    for (i = 0; i < GX_VA_TEX0 - GX_VA_CLR0; i++) {
-        ResVtxClr clr = GetResVtxClr(i);
-
-        if (clr.IsValid()) {
-            clr.GetArray(&pBase, &stride);
-            GXSetArray(static_cast<GXAttr>(GX_VA_CLR0 + i), pBase, stride);
-        }
-    }
-
-    for (i = 0; i < GX_POS_MTX_ARRAY - GX_VA_TEX0; i++) {
-        ResVtxTexCoord txc = GetResVtxTexCoord(i);
-
-        if (txc.IsValid()) {
-            txc.GetArray(&pBase, &stride);
-            GXSetArray(static_cast<GXAttr>(GX_VA_TEX0 + i), pBase, stride);
-        }
-    }
+    // See SetArrays
+    DisableSetArrays();
 
     GetResShpPrePrim().DCStore(false);
 
@@ -243,6 +241,10 @@ void ResShp::Init() {
 }
 
 void ResShp::Terminate() {
+    DisableSetArrays();
+}
+
+void ResShp::DisableSetArrays() {
     DisableSetArray(GX_VA_POS);
     DisableSetArray(GX_VA_NRM);
 
@@ -262,21 +264,16 @@ void ResShp::Terminate() {
 void ResShp::CallPrePrimitiveDisplayList(bool sync, bool cacheIsSame) const {
     const ResTagDL rTag = GetPrePrimDLTag();
 
-    if (cacheIsSame) {
-        if (sync) {
-            GXCallDisplayList(rTag.GetDL() + 32, rTag.GetCmdSize() - 32);
-        } else {
-            GXFastCallDisplayList(rTag.GetDL() + 32, rTag.GetCmdSize() - 32);
-        }
-
-        return;
-    }
+    // The first 32 bytes are the cull mode and the vertex descriptor
+    u32 start = cacheIsSame ? 32 : 0;
 
     if (sync) {
-        GXCallDisplayList(rTag.GetDL(), rTag.GetCmdSize());
+        GXCallDisplayList(rTag.GetDL() + start, rTag.GetCmdSize() - start);
     } else {
-        GXFastCallDisplayList(rTag.GetDL(), rTag.GetCmdSize());
+        GXFastCallDisplayList(rTag.GetDL() + start, rTag.GetCmdSize() - start);
     }
+
+    SetArrays();
 }
 
 void ResShp::CallPrimitiveDisplayList(bool sync) const {

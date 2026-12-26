@@ -34,8 +34,12 @@
 #include "kyoshin/cf/CPcEffect07.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
 
-// The AI table is a little-endian file, its u16 fields are byte-swapped on read.
+// The AI table is a little-endian file, its u16 fields are byte-swapped on read (on a big-endian host only).
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 static inline u16 aiSwap16(u32 v) { return (u16)(((v >> 8) & 0xFF) | ((v << 8) & 0xFF00)); }
+#else
+static inline u16 aiSwap16(u32 v) { return (u16)v; }
+#endif
 
 // Takes over the loaded AI table. The names of its entries are read and not used.
 void initAIActionTable(cf::CAIActionTable* table) {

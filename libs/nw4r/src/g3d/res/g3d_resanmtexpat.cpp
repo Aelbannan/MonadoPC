@@ -48,7 +48,7 @@ const ResAnmTexPatFrmData* SearchFrame(const ResAnmTexPatAnmData* pAnmData,
     return pFrmData;
 }
 
-inline ResName GetResNameFromOffsetArray(s32* pStringArray, int idx) {
+inline ResName GetResNameFromOffsetArray(const be_s32* pStringArray, int idx) {
     s32 offset = pStringArray[idx];
     return NW4R_G3D_OFS_TO_RESNAME(pStringArray, offset);
 }
@@ -64,8 +64,10 @@ void ResAnmTexPat::GetAnmResult(TexPatAnmResult* pResult, u32 idx,
     u32 flags = pMatData->flags;
 
     const ResAnmTexPatData& r = ref();
-    const ResTex* pResTexArray = ofs_to_ptr<ResTex>(r.toResTexArray);
-    const ResPltt* pResPlttArray = ofs_to_ptr<ResPltt>(r.toResPlttArray);
+    const ut::ResPtr<ResTexData>* pResTexArray =
+        ofs_to_ptr<ut::ResPtr<ResTexData> >(r.toResTexArray);
+    const ut::ResPtr<ResPlttData>* pResPlttArray =
+        ofs_to_ptr<ut::ResPtr<ResPlttData> >(r.toResPlttArray);
 
     pResult->bTexExist = 0;
     pResult->bPlttExist = 0;
@@ -84,7 +86,7 @@ void ResAnmTexPat::GetAnmResult(TexPatAnmResult* pResult, u32 idx,
         } else {
             const ResAnmTexPatAnmData* pAnmData =
                 static_cast<const ResAnmTexPatAnmData*>(ut::AddOffsetToPtr(
-                    pMatData, pAnmDataImpl->toResAnmTexPatAnmData));
+                    pMatData, pAnmDataImpl->toResAnmTexPatAnmData.get()));
 
             const ResAnmTexPatFrmData* pFrmData = SearchFrame(pAnmData, frame);
             texIndex = pFrmData->texIndex;
@@ -120,11 +122,14 @@ bool ResAnmTexPat::Bind(const ResFile file) {
     int numTexture = rInfoData.numTexture;
     int numPalette = rInfoData.numPalette;
 
-    s32* pTexNameArray = ofs_to_ptr<s32>(ref().toTexNameArray);
-    s32* pPlttNameArray = ofs_to_ptr<s32>(ref().toPlttNameArray);
+    const be_s32* pTexNameArray = ofs_to_ptr<be_s32>(ref().toTexNameArray);
+    const be_s32* pPlttNameArray = ofs_to_ptr<be_s32>(ref().toPlttNameArray);
 
-    ResTex* pResTexArray = ofs_to_ptr<ResTex>(ref().toResTexArray);
-    ResPltt* pResPlttArray = ofs_to_ptr<ResPltt>(ref().toResPlttArray);
+    // Slots of the file, 4 bytes each (a ResTex holds a native pointer)
+    ut::ResPtr<ResTexData>* pResTexArray =
+        ofs_to_ptr<ut::ResPtr<ResTexData> >(ref().toResTexArray);
+    ut::ResPtr<ResPlttData>* pResPlttArray =
+        ofs_to_ptr<ut::ResPtr<ResPlttData> >(ref().toResPlttArray);
 
     int numBound = 0;
 
@@ -138,7 +143,7 @@ bool ResAnmTexPat::Bind(const ResFile file) {
                 file.GetResTex(GetResNameFromOffsetArray(pTexNameArray, i));
 
             if (found.IsValid()) {
-                pResTexArray[i] = found;
+                pResTexArray[i] = found.ptr();
                 numBound++;
             }
         }
@@ -154,7 +159,7 @@ bool ResAnmTexPat::Bind(const ResFile file) {
                 file.GetResPltt(GetResNameFromOffsetArray(pPlttNameArray, i));
 
             if (found.IsValid()) {
-                pResPlttArray[i] = found;
+                pResPlttArray[i] = found.ptr();
                 numBound++;
             }
         }

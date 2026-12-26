@@ -85,7 +85,7 @@ f32 GetResKeyFrameAnmResult(const ResKeyFrameAnmData* pData, f32 frame) {
 }
 
 u32 GetResColorAnmResult(const ResColorAnmFramesData* pData, f32 frame) {
-    const u32* pColorArray = pData->frameColors;
+    const be_u32* pColorArray = pData->frameColors;
 
     // Split the frame into its whole and fractional parts.
     f64 intPart;

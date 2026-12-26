@@ -2,9 +2,30 @@
 
 #include "kyoshin/plugin/ocBdat.hpp"
 #include <string.h>
+#ifndef __MWERKS__
+#include <cstddef>
+#include <monado/endian.hpp>
+#endif
 
 // name-guess: the seven loaded files; there is room for eight.
 BdatNameIndexHdr* sBdatTables[8];
+
+// name-guess: the number of tables of a file, and the offset of a table from the list behind it.
+static inline s32 getTableCount(const BdatNameIndexHdr* file) {
+#ifdef __MWERKS__
+    return file->count;
+#else
+    return monado::be_load<s32>(file);
+#endif
+}
+
+static inline u32 getTableOffset(const u32* entry) {
+#ifdef __MWERKS__
+    return *entry;
+#else
+    return monado::be_load<u32>(entry);
+#endif
+}
 
 CBdat* CBdat::getInstance() {
     static CBdat instance;
@@ -47,10 +68,10 @@ BdatHeader* CBdat::getFP(const char* pName) {
         if (hdr != nullptr) {
             char* base = reinterpret_cast<char*>(hdr);
             lo = 0;
-            s32 hi = hdr->count;
+            s32 hi = getTableCount(hdr);
             while (lo < hi) {
                 s32 mid = (lo + hi) / 2;
-                entry = base + *(u32*)(base + (mid * 4 + 8));
+                entry = base + getTableOffset((u32*)(base + (mid * 4 + 8)));
                 table = reinterpret_cast<BdatHeader*>(entry);
                 s32 cmp = strcmp(entry + table->nameOff, pName);
                 if (cmp < 0) {
@@ -73,6 +94,62 @@ template <typename T> static inline const T* tablePtr(const BdatHeader* bdat, u3
     return reinterpret_cast<const T*>(reinterpret_cast<const char*>(bdat) + offset);
 }
 
+#ifndef __MWERKS__
+// Size of a cell in the file, 0 for an unknown type.
+static u32 getCellSize(u32 elemType) {
+    switch (elemType) {
+    case BDAT_CELL_U8:
+    case BDAT_CELL_S8:
+        return 1;
+    case BDAT_CELL_U16:
+    case BDAT_CELL_S16:
+        return 2;
+    case BDAT_CELL_U32:
+    case BDAT_CELL_S32:
+    case BDAT_CELL_STRING:
+    case BDAT_CELL_FIXED:
+        return 4;
+    default:
+        return 0;
+    }
+}
+
+// Number of rows that are in the table. The code_mes tables of main.dol have room for 20 rows in front of the strings
+// but a maxRow of 37.
+static u32 getStoredRowCount(const BdatHeader* bdat) {
+    u32 rows = bdat->maxRow;
+    if (bdat->stride != 0 && bdat->strOff >= bdat->dataOff) {
+        u32 room = (bdat->strOff - bdat->dataOff) / bdat->stride;
+        if (room < rows) {
+            rows = room;
+        }
+    }
+    return rows;
+}
+
+// Reads a cell of a row that is not in the table: toRowIndex lets the row behind the last one through, and maxRow can be
+// too large. The Wii reads whatever follows the rows there; those bytes are not cells and have not been converted.
+// Outside the table the result is 0.
+static BdatWord decodeCellPastEnd(const BdatHeader* bdat, const void* data, u32 elemType) {
+    u32 size = getCellSize(elemType);
+    u32 tableSize = bdat->strOff + bdat->strLen;
+    if (static_cast<const char*>(data) + size > reinterpret_cast<const char*>(bdat) + tableSize) {
+        return 0;
+    }
+    u8 cell[4] = {};
+    memcpy(cell, data, size);
+    if (size == 2) {
+        monado::be_swap_in_place<u16>(cell);
+    } else if (size == 4) {
+        monado::be_swap_in_place<u32>(cell);
+    }
+    if (elemType == BDAT_CELL_STRING && monado::load_unaligned<u32>(cell) >= tableSize) {
+        return 0; // the address lies outside the table
+    }
+    return CBdat::decodeValue(bdat, cell, elemType);
+}
+#endif
+
 // name-guess: turns a row id into a row index; false outside the table.
 static inline bool toRowIndex(const BdatHeader* bdat, s32& row) {
     s32 index = row - bdat->rowBase;
@@ -93,6 +170,11 @@ static inline BdatWord readValueCell(const BdatHeader* bdat, const BdatColEntry*
     const char* data = base + bdat->dataOff;
     data += row * bdat->stride;
     data += colHdr->dataOff;
+#ifndef __MWERKS__
+    if (static_cast<u32>(row) >= getStoredRowCount(bdat)) {
+        return decodeCellPastEnd(bdat, data, colHdr->elemType);
+    }
+#endif
     return CBdat::decodeValue(bdat, data, colHdr->elemType);
 }
 
@@ -240,12 +322,29 @@ u32 CBdat::getFlagValue(const BdatHeader* bdat, const char* col1, s32 row, const
         return 0;
     } while (0);
     u32 value = readValueCell(bdat, valueCol, row);
+#ifndef __MWERKS__
+    // The mask is applied to the BdatValue as the Wii has it, with a narrow cell in the upper bits of the word.
+    u32 cellSize = getCellSize(tablePtr<BdatColHdrValue>(bdat, valueCol->colHdrRel)->elemType);
+    if (cellSize != 0) {
+        value <<= (4 - cellSize) * 8;
+    }
+#endif
     return (value & flagHdr->mask) >> flagHdr->shift;
 }
 
 // Read one BDAT column element of the given type from data,
 // widening to BdatWord. A string becomes its address.
 BdatWord CBdat::decodeValue(const BdatHeader* bdat, const void* data, u32 elemType) {
+#ifndef __MWERKS__
+    // The cells need not be aligned. Every member of BdatValue lies at its start.
+    BdatValue loaded;
+    loaded.word = 0;
+    memcpy(&loaded, data, getCellSize(elemType));
+    if (elemType == BDAT_CELL_STRING) {
+        loaded.word += reinterpret_cast<uintptr_t>(bdat);
+    }
+    return loaded.word;
+#else
     const BdatValue* cell = static_cast<const BdatValue*>(data);
     BdatValue val;
     val.word = 0;
@@ -276,6 +375,7 @@ BdatWord CBdat::decodeValue(const BdatHeader* bdat, const void* data, u32 elemTy
         break;
     }
     return val.word;
+#endif
 }
 
 // Element `index` of an array column (column type 2) in the row; 0 outside the array.
@@ -308,6 +408,11 @@ BdatWord readBdatArrayCell(const BdatHeader* bdat, const BdatColEntry* col, s32 
     default:
         break;
     }
+#ifndef __MWERKS__
+    if (static_cast<u32>(row) >= getStoredRowCount(bdat)) {
+        return decodeCellPastEnd(bdat, data, elemType);
+    }
+#endif
     return CBdat::decodeValue(bdat, data, elemType);
 }
 
@@ -325,23 +430,95 @@ static inline void unscramble(u8* data, int start, int end, u8 keyLo, u8 keyHi) 
     }
 }
 
+#ifndef __MWERKS__
+// Converts the header of a table from big-endian. It is not scrambled itself, but tells where the scrambled blocks are.
+static void convertTableHeader(BdatHeader* table) {
+    monado::be_swap_in_place<u16>(reinterpret_cast<u8*>(table) + offsetof(BdatHeader, nameOff), 9); // to scrambleKey
+    monado::be_swap_in_place<u32>(reinterpret_cast<u8*>(table) + offsetof(BdatHeader, strOff), 2);  // and strLen
+}
+
+// Converts the `count` cells of a value or array column in every row.
+static void convertCells(BdatHeader* table, u32 elemType, u32 cellOff, u32 count) {
+    u8* row = reinterpret_cast<u8*>(table) + table->dataOff + cellOff;
+    u32 cellSize = getCellSize(elemType);
+    u32 rows = getStoredRowCount(table);
+    for (u32 i = 0; i < rows; i++, row += table->stride) {
+        if (cellSize == 2) {
+            monado::be_swap_in_place<u16>(row, count);
+        } else if (cellSize == 4) {
+            monado::be_swap_in_place<u32>(row, count);
+        }
+    }
+}
+
+// Converts the hash table, the columns and the cells. The header must be converted and the table unscrambled.
+static void convertTableBody(BdatHeader* table) {
+    u8* base = reinterpret_cast<u8*>(table);
+    u16* buckets = reinterpret_cast<u16*>(base + table->hashBaseOff);
+    monado::be_swap_in_place<u16>(buckets, table->bucketCount);
+    for (u32 i = 0; i < table->bucketCount; i++) {
+        // Each column is in one chain only and has its own header.
+        for (u16 offset = buckets[i]; offset != 0;) {
+            BdatColEntry* entry = reinterpret_cast<BdatColEntry*>(base + offset);
+            monado::be_swap_in_place<u16>(entry, 2); // colHdrRel, nextOff
+            u8* colHdr = base + entry->colHdrRel;
+            switch (*colHdr) {
+            case BDAT_COL_VALUE: {
+                monado::be_swap_in_place<u16>(colHdr + offsetof(BdatColHdrValue, dataOff));
+                const BdatColHdrValue* value = reinterpret_cast<BdatColHdrValue*>(colHdr);
+                convertCells(table, value->elemType, value->dataOff, 1);
+                break;
+            }
+            case BDAT_COL_ARRAY: {
+                monado::be_swap_in_place<u16>(colHdr + offsetof(BdatColHdrArray, dataOff), 2); // and count
+                const BdatColHdrArray* array = reinterpret_cast<BdatColHdrArray*>(colHdr);
+                convertCells(table, array->elemType, array->dataOff, array->count);
+                break;
+            }
+            case BDAT_COL_FLAG:
+                // It has no cells, its bits belong to the value column.
+                monado::be_swap_in_place<u32>(colHdr + offsetof(BdatColHdrFlag, mask));
+                monado::be_swap_in_place<u16>(colHdr + offsetof(BdatColHdrFlag, colEntryRel));
+                break;
+            default:
+                break;
+            }
+            offset = entry->nextOff;
+        }
+    }
+}
+#endif
+
 // Unscramble every table of a loaded bdat file that still has
 // the scrambled flag. The string block is unscrambled first, then the name/hash
 // block, each starting from the complemented scramble key.
+// On PC each table is also converted from big-endian, once, after it has been unscrambled.
 void CBdat::decodeEntries(BdatNameIndexHdr* file) {
     u8* base = reinterpret_cast<u8*>(file);
-    u32 count = file->count;
+    u32 count = getTableCount(file);
     u8* data;
     int start;
     int size;
     u32 i;
     u32* offsets;
     for (i = 0, offsets = file->offsets; i < count; offsets++, i++) {
-        data = base + *offsets;
+        data = base + getTableOffset(offsets);
         BdatHeader* table = reinterpret_cast<BdatHeader*>(data);
-        if ((table->flags & 2) == 0) {
+#ifndef __MWERKS__
+        if ((table->flags & BDAT_FLAG_NATIVE) != 0) {
             continue;
         }
+        table->flags |= BDAT_FLAG_NATIVE;
+        convertTableHeader(table);
+        if ((table->flags & BDAT_FLAG_SCRAMBLED) == 0) {
+            convertTableBody(table);
+            continue;
+        }
+#else
+        if ((table->flags & BDAT_FLAG_SCRAMBLED) == 0) {
+            continue;
+        }
+#endif
         u16 key = table->scrambleKey;
         u8 seedHi = (key >> 8) & 0xFF;
         u8 seedLo = key & 0xFF;
@@ -351,6 +528,9 @@ void CBdat::decodeEntries(BdatNameIndexHdr* file) {
         start = table->nameOff;
         int end = table->hashBaseOff;
         unscramble(data, start, end, ~seedLo, ~seedHi);
-        table->flags &= ~2;
+        table->flags &= ~BDAT_FLAG_SCRAMBLED;
+#ifndef __MWERKS__
+        convertTableBody(table);
+#endif
     }
 }

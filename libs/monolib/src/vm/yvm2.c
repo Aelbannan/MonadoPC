@@ -4,6 +4,7 @@
 #include "monolib/vm/yvm_opcode_data.h"
 #include <string.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <revolution/OS.h>
 
 //TODO: this entire file still needs major cleanup
@@ -183,33 +184,94 @@ BOOL vmPackageRegist(SBHeader* data){
     return FALSE;
 }
 
-void vmInitDataLink(SBHeader* data, VMArg* pEntry){
-    switch(pEntry->type){
+//Makes a variable of its initial value in the file and resolves what it refers to.
+static void vmDecodeValue(SBHeader* data, VMArg* pArg, const SBValue* pValue){
+    u32 value = sbGet32(pValue->value);
+
+    pArg->type = pValue->type;
+    pArg->unk1 = pValue->unk1;
+    pArg->aux = sbGet16(pValue->aux);
+    pArg->value.pointerVal = NULL; //all bytes of the union
+    pArg->value.uintVal = value;
+
+    switch(pArg->type){
         case VM_TYPE_STRING: {
-            pEntry->value.pointerVal = vmStringPoolGet(data, pEntry->value.uintVal);
+            pArg->value.pointerVal = vmStringPoolGet(data, value);
             break;
         }
         case VM_TYPE_PLUGIN: {
-            void* sectionData = getSectionEntriesPtr(data->pluginImportsOfs);
-            PluginImportEntry* pluginImport = (PluginImportEntry*)sectionData + pEntry->value.uintVal;
-            pEntry->aux = pluginImport->plugin;
-            pEntry->value.uintVal = pluginImport->func;
+            const PluginImportEntry* pluginImports = getSectionEntriesPtr(sbSection(data, data->pluginImportsOfs));
+            pArg->aux = sbGet16(pluginImports[value].plugin);
+            pArg->value.uintVal = sbGet16(pluginImports[value].func);
             break;
         }
         case VM_TYPE_FUNCTION: {
-            int index = pEntry->value.uintVal;
-            if (pEntry->aux == 0) {
-                pEntry->aux = vmPackageSearchIdx(data);
-                pEntry->value.uintVal = index;
+            if (pArg->aux == 0) {
+                pArg->aux = vmPackageSearchIdx(data);
             } else {
-                void* sectionData = getSectionEntriesPtr(data->functionImportsOfs);
-                FunctionImportEntry* funcImport = (FunctionImportEntry*)sectionData + index;
-                pEntry->aux = funcImport->package;
-                pEntry->value.uintVal = funcImport->func;
+                const FunctionImportEntry* funcImports = getSectionEntriesPtr(sbSection(data, data->functionImportsOfs));
+                pArg->aux = sbGet16(funcImports[value].package);
+                pArg->value.uintVal = sbGet16(funcImports[value].func);
             }
             break;
         }
     }
+}
+
+/*
+Static variables of the scripts. Retail has them in the file, which only works while a VMArg is as large as a
+value in the file. Like there, they belong to the loaded file: they stay when it is unlinked or the VM is
+initialised again, and start anew when the buffer gets another file.
+*/
+typedef struct VMStatics{
+    struct VMStatics* next;
+    SBHeader* scriptData;
+    u32 capacity; //entries of vars
+    VMArg* vars;
+} VMStatics;
+
+static VMStatics* sStatics;
+
+static VMStatics* vmStaticsSearch(SBHeader* data){
+    for(VMStatics* it = sStatics; it != NULL; it = it->next){
+        if(it->scriptData == data) return it;
+    }
+    return NULL;
+}
+
+//Sets the static variables of a script to their initial values.
+static VMArg* vmStaticsInit(SBHeader* data){
+    SBSectionHeader* section = sbSection(data, data->staticVarsOfs);
+    const SBValue* values = getSectionEntriesPtr(section);
+    u32 count = sbGet32(section->entries);
+    VMStatics* statics = vmStaticsSearch(data);
+
+    if(statics == NULL){
+        statics = calloc(1, sizeof(VMStatics));
+        if(statics == NULL) return NULL;
+        statics->scriptData = data;
+        statics->next = sStatics;
+        sStatics = statics;
+    }
+
+    if(statics->vars == NULL || statics->capacity < count){
+        free(statics->vars);
+        //One more, so that a script without static variables has a table too
+        statics->vars = calloc(count + 1, sizeof(VMArg));
+        statics->capacity = statics->vars != NULL ? count : 0;
+        if(statics->vars == NULL) return NULL;
+    }
+
+    for(u32 i = 0; i < count; i++){
+        vmDecodeValue(data, &statics->vars[i], &values[i]);
+    }
+
+    return statics->vars;
+}
+
+static VMArg* vmStaticsGet(SBHeader* data){
+    VMStatics* statics = vmStaticsSearch(data);
+    return statics != NULL ? statics->vars : vmStaticsInit(data);
 }
 
 void encodeScrambleSub(u8* pData, int length);
@@ -219,7 +281,7 @@ BOOL vmLink(u8* pData){
     SBHeader* header = (SBHeader*)pData;
     const char* name;
     int i;
-    u32 k;
+    int count;
 
     //Check that the header is valid
     if (!vmSbChk(header)) {
@@ -235,21 +297,7 @@ BOOL vmLink(u8* pData){
     //If not, mark that this file has been loaded by setting the corresponding flag
     header->vmFlags |= SB_FLAG_LOADED;
 
-    //Convert all the offset values in the header to pointers to make accessing section data easier
-    adjustSectionPtr(pData, &header->codeOfs);
-    adjustSectionPtr(pData, &header->idPoolOfs);
-    adjustSectionPtr(pData, &header->intPoolOfs);
-    adjustSectionPtr(pData, &header->fixedPoolOfs);
-    adjustSectionPtr(pData, &header->stringPoolOfs);
-    adjustSectionPtr(pData, &header->functionPoolOfs);
-    adjustSectionPtr(pData, &header->pluginImportsOfs);
-    adjustSectionPtr(pData, &header->ocImportsOfs);
-    adjustSectionPtr(pData, &header->functionImportsOfs);
-    adjustSectionPtr(pData, &header->staticVarsOfs);
-    adjustSectionPtr(pData, &header->localPoolOfs);
-    adjustSectionPtr(pData, &header->sysAtrPoolOfs);
-    adjustSectionPtr(pData, &header->usrAtrPoolOfs);
-    adjustSectionPtr(pData, &header->debugSymbolsOfs);
+    //Retail converts the section offsets in the header to pointers here. They stay offsets (sbSection).
 
     //Descramble the script data if encrypted
     if(header->flags & SB_FLAG_ENCRYPTED){
@@ -257,66 +305,60 @@ BOOL vmLink(u8* pData){
     }
 
     //Load plugin imports
-    PluginImportEntry* pluginImports = getSectionEntriesPtr(header->pluginImportsOfs);
+    SBSectionHeader* section = sbSection(header, header->pluginImportsOfs);
+    PluginImportEntry* pluginImports = getSectionEntriesPtr(section);
+    count = sbGet32(section->entries);
 
-    for(i = 0; i < header->pluginImportsOfs->entries; i++){
+    for(i = 0; i < count; i++){
         //Search for the plugin entry
-        name = vmIdPoolGet(header, pluginImports[i].plugin);
-        const char* funcName = vmIdPoolGet(header, pluginImports[i].func);
+        name = vmIdPoolGet(header, sbGet16(pluginImports[i].plugin));
+        const char* funcName = vmIdPoolGet(header, sbGet16(pluginImports[i].func));
         u32 index = vmPluginSearch(name, funcName);
+
         if(index == -1) return FALSE;
 
-        pluginImports[i].plugin = index >> 16;
-        pluginImports[i].func = index & 0xFFFF;
+        sbPut16(&pluginImports[i].plugin, index >> 16);
+        sbPut16(&pluginImports[i].func, index & 0xFFFF);
     }
 
     //Load OC imports
-    OCImportEntry* ocImports = getSectionEntriesPtr(header->ocImportsOfs);
+    section = sbSection(header, header->ocImportsOfs);
+    OCImportEntry* ocImports = getSectionEntriesPtr(section);
+    count = sbGet32(section->entries);
 
-    for(i = 0; i < header->ocImportsOfs->entries; i++){
+    for(i = 0; i < count; i++){
         //Search for the OC entry
-        name = vmIdPoolGet(header, ocImports[i].oc);
+        name = vmIdPoolGet(header, sbGet16(ocImports[i].oc));
         u32 index = vmOCSearch(name);
+
         if(index == -1) return FALSE;
 
-        ocImports[i].oc = (u16)index;
+        sbPut16(&ocImports[i].oc, (u16)index);
     }
 
     //Load function imports
-    FunctionImportEntry* funcImports = getSectionEntriesPtr(header->functionImportsOfs);
+    section = sbSection(header, header->functionImportsOfs);
+    FunctionImportEntry* funcImports = getSectionEntriesPtr(section);
+    count = sbGet32(section->entries);
 
-    for(i = 0; i < header->functionImportsOfs->entries; i++){
-        const char* packageName = vmIdPoolGet(header, funcImports[i].package);
-        const char* funcName = vmIdPoolGet(header, funcImports[i].func);
+    for(i = 0; i < count; i++){
+        const char* packageName = vmIdPoolGet(header, sbGet16(funcImports[i].package));
+        const char* funcName = vmIdPoolGet(header, sbGet16(funcImports[i].func));
+
         //Search for the function import in the loaded files
         u32 index = vmFuncFarSearch(packageName, funcName);
 
         //If no matching function was found, return
         if(index == -1) return FALSE;
 
-        funcImports[i].package = index >> 16;
-        funcImports[i].func = index & 0xFFFF;
+        sbPut16(&funcImports[i].package, index >> 16);
+        sbPut16(&funcImports[i].func, index & 0xFFFF);
     }
 
     //Load static var data
-    VMArg* staticVarEntryPtr = getSectionEntriesPtr(header->staticVarsOfs);
+    if(vmStaticsInit(header) == NULL) return FALSE;
 
-    for (k = 0; k < header->staticVarsOfs->entries; k++) {
-        vmInitDataLink(header,staticVarEntryPtr);
-        staticVarEntryPtr++;
-    }
-
-    //Load local pool data
-    for (k = 0; k < header->localPoolOfs->entries; k++) {
-        void* local = vmLocalPoolGet(header, k);
-        LocalPoolEntry* localEntry = (LocalPoolEntry*)local;
-        VMArg* tempPtr = getRelativePtr(local);
-
-        for (u32 j = 0; j < localEntry->count; j++) {
-            vmInitDataLink(header, tempPtr);
-            tempPtr++;
-        }
-    }
+    //Retail also resolves the values of the local pool here. vmc_call_entry does it when it copies them.
 
     //Resolve system attribute 1 to a package index (retail inlines vmSysAtrSearch)
     //System attribute 1 names the package
@@ -351,7 +393,7 @@ BOOL vmUnlink(u8* pData){
 
 void vmStart(u8* pData){
     SBHeader* header = (SBHeader*)pData;
-    vmThreadCreate(header, header->codeOfs->entries);
+    vmThreadCreate(header, sbGet32(sbSection(header, header->codeOfs)->entries));
 }
 
 /* Updates the thread pointer list to have pointers to currently active threads while maintaining
@@ -849,20 +891,19 @@ void encodeScrambleSub(u8* pData, int length) {
     }
 }
 
+//Descrambles the data behind the entries of a section, up to the start of the next one.
+static void encodeScrambleSection(SBHeader* header, SBu32 sectionOfs, SBu32 nextOfs){
+    SBSectionHeader* section = sbSection(header, sectionOfs);
+    u8* data = (u8*)getSectionEntriesPtr(section) + sbGet32(section->entries) * sbGet32(section->offsetSize);
+    int size = (int)((u8*)sbSection(header, nextOfs) - data);
+    encodeScrambleSub(data, (size/4)*4);
+}
+
 void encodeScramble(u8* pData){
     SBHeader* header = (SBHeader*)pData;
 
-    //Descramble the ID pool section
-    SBSectionHeader* sectionHeader = header->idPoolOfs;
-    uintptr_t idSectionAddr = (uintptr_t)sectionHeader + sectionHeader->entriesOffset + (sectionHeader->entries * sectionHeader->offsetSize);
-    int idSectionSize = (uintptr_t)header->intPoolOfs - idSectionAddr;
-    encodeScrambleSub((u8*)idSectionAddr, (idSectionSize/4)*4);
-
-    //Descramble the string pool section
-    sectionHeader = header->stringPoolOfs;
-    uintptr_t strSectionAddr = (uintptr_t)sectionHeader + sectionHeader->entriesOffset + (sectionHeader->entries * sectionHeader->offsetSize);
-    int strSectionSize = (uintptr_t)header->functionPoolOfs - strSectionAddr;
-    encodeScrambleSub((u8*)strSectionAddr, (strSectionSize/4)*4);
+    encodeScrambleSection(header, header->idPoolOfs, header->intPoolOfs);
+    encodeScrambleSection(header, header->stringPoolOfs, header->functionPoolOfs);
 }
 
 //Reads a big endian value of the given length from the thread's code.
@@ -891,69 +932,64 @@ void vmExceptionThrow(VMThread* pThread, u32 exception){
     vmExceptionProc(pThread);
 }
 
-void* poolEntryGet(void* section, u32 no){
-    SBSectionHeader* sectionHeader = (SBSectionHeader*)section;
-    u8* entriesPtr = (u8*)sectionHeader + sectionHeader->entriesOffset;
-    u8* entry = entriesPtr + sectionHeader->offsetSize * no;
+void* poolEntryOfsGet(const SBSectionHeader* section, u32 no){
+    return (u8*)getSectionEntriesPtr(section) + sbGet32(section->offsetSize) * no;
+}
 
+//The entry holds the offset of its data, in 2 or 4 bytes.
+void* poolEntryGet(const SBSectionHeader* section, u32 no){
+    void* entry = poolEntryOfsGet(section, no);
     u32 result;
-    if (sectionHeader->offsetSize == 2) {
-        result = *(u16*)entry;
+
+    if (sbGet32(section->offsetSize) == 2) {
+        result = sbGet16(*(SBu16*)entry);
     } else {
-        result = *(u32*)entry;
+        result = sbGet32(*(SBu32*)entry);
     }
-    return entriesPtr + result;
+
+    return (u8*)getSectionEntriesPtr(section) + result;
 }
 
-void* poolEntryOfsGet(void* section, u32 no){
-    SBSectionHeader* sectionHeader = (SBSectionHeader*)section;
-    u8* entriesPtr = (u8*)sectionHeader + sectionHeader->entriesOffset;
-    return entriesPtr + sectionHeader->offsetSize * no;
-}
-
-u32 poolEntryGetU32(void* section, u32 no){
-    SBSectionHeader* sectionHeader = (SBSectionHeader*)section;
-    u8* entriesPtr = (u8*)sectionHeader + sectionHeader->entriesOffset;
-    u32* entries = (u32*)entriesPtr;
-    return entries[no];
+u32 poolEntryGetU32(const SBSectionHeader* section, u32 no){
+    const SBu32* entries = getSectionEntriesPtr(section);
+    return sbGet32(entries[no]);
 }
 
 const char* vmIdPoolGet(SBHeader* data, u32 no){
-    return poolEntryGet(data->idPoolOfs, no);
+    return poolEntryGet(sbSection(data, data->idPoolOfs), no);
 }
 
 int vmIntPoolGet(SBHeader* data, u32 no){
-    return poolEntryGetU32(data->intPoolOfs, no);
+    return poolEntryGetU32(sbSection(data, data->intPoolOfs), no);
 }
 
 int vmFixedPoolGet(SBHeader* data, u32 no){
-    return poolEntryGetU32(data->fixedPoolOfs, no);
+    return poolEntryGetU32(sbSection(data, data->fixedPoolOfs), no);
 }
 
 void* vmStringPoolGet(SBHeader* data, u32 no){
-    return poolEntryGet(data->stringPoolOfs, no);
+    return poolEntryGet(sbSection(data, data->stringPoolOfs), no);
 }
 
-
 void* vmLocalPoolGet(SBHeader* data, u32 no){
-    return poolEntryGet(data->localPoolOfs, no);
+    return poolEntryGet(sbSection(data, data->localPoolOfs), no);
 }
 
 void* vmFunctionPoolGet(SBHeader* data, u32 no){
     return NULL;
 }
 
-u16* vmSysAtrPoolGet(SBHeader* data, u32 no){
-    return poolEntryOfsGet(data->sysAtrPoolOfs, no);
+const SBu16* vmSysAtrPoolGet(SBHeader* data, u32 no){
+    return poolEntryOfsGet(sbSection(data, data->sysAtrPoolOfs), no);
 }
 
 //unused
-u16* vmUsrAtrPoolGet(SBHeader* data, u32 no){
-    return poolEntryOfsGet(data->usrAtrPoolOfs, no);
+const SBu16* vmUsrAtrPoolGet(SBHeader* data, u32 no){
+    return poolEntryOfsGet(sbSection(data, data->usrAtrPoolOfs), no);
 }
 
 const char* vmSysAtrSearch(SBHeader* data, u32 no){
-    u16 idNo = *vmSysAtrPoolGet(data, no);
+    u16 idNo = sbGet16(*vmSysAtrPoolGet(data, no));
     if (idNo == 0xFFFF) return NULL;
     else return vmIdPoolGet(data, idNo);
 }
@@ -1033,12 +1069,12 @@ u32 vmFuncFarSearch(const char* pPackageName, const char* pFuncName){
         //Check if the package name matches
         if(name != NULL && strcmp(name, pPackageName) == 0){
             SBHeader* header = vmState.packages[i].scriptDataPtr;
-            SBSectionHeader* funcPool = header->functionPoolOfs;
+            SBSectionHeader* funcPool = sbSection(header, header->functionPoolOfs);
             entries = getSectionEntriesPtr(funcPool);
 
             //Check all functions in the package's function pool for a match
-            for(j = 0; j < funcPool->entries; j++){
-                const char* funcName = vmIdPoolGet(header, entries->nameId);
+            for(j = 0; j < (int)sbGet32(funcPool->entries); j++){
+                const char* funcName = vmIdPoolGet(header, sbGet16(entries->nameId));
 
                 if(strcmp(funcName, pFuncName) == 0){
                     return (i << 16) | j;
@@ -1070,7 +1106,8 @@ VMThread* vmThreadCreate(SBHeader* pData, u32 funcIndex){
             }
 
             //Initialize registers
-            thread->reg.pc = ((FunctionPoolEntry*)getSectionEntriesPtr(pData->functionPoolOfs))[funcIndex].pc;
+            FunctionPoolEntry* funcs = getSectionEntriesPtr(sbSection(pData, pData->functionPoolOfs));
+            thread->reg.pc = sbGet32(funcs[funcIndex].pc);
             thread->reg.sp = 0;
             thread->reg.fp = 0;
             thread->reg.exception = VM_EXCEPTION_NONE;
@@ -1082,8 +1119,8 @@ VMThread* vmThreadCreate(SBHeader* pData, u32 funcIndex){
             thread->startFunc = funcIndex;
             thread->package = packageIdx;
             thread->scriptData = pData;
-            thread->codeData = getSectionEntriesPtr(pData->codeOfs);
-            thread->staticVarsEntries = getSectionEntriesPtr(pData->staticVarsOfs);
+            thread->codeData = getSectionEntriesPtr(sbSection(pData, pData->codeOfs));
+            thread->staticVarsEntries = vmStaticsGet(pData);
             thread->stack = vmState.threadStacks[i];
             thread->stackSize = MAX_STACK_ENTRIES;
             thread->id = vmState.nextThreadId++;
@@ -1164,7 +1201,7 @@ int vmc_pool_string(VMThread* pThread, u8 code){
     int pc = pThread->reg.pc;
     int no = vmDataGet(pThread, pc + 1, vmcOpcodes[code].paramSize);
 
-    void* val = poolEntryGet(pThread->scriptData->stringPoolOfs, no);
+    void* val = vmStringPoolGet(pThread->scriptData, no);
     VMArg* arg = vmStackNextGet(pThread);
 
     arg->type = VM_TYPE_STRING;
@@ -1430,27 +1467,27 @@ int vmc_ld_func(VMThread* pThread, u8 code){
 
 int vmc_ld_plugin(VMThread* pThread, u8 code){
     SBHeader* header = (SBHeader*)pThread->scriptData;
-    SBSectionHeader* pluginImports = header->pluginImportsOfs;
+    SBSectionHeader* pluginImports = sbSection(header, header->pluginImportsOfs);
     PluginImportEntry* entryBase = (PluginImportEntry*)poolEntryOfsGet(pluginImports, 0);
     int pc = pThread->reg.pc;
     int val = vmDataGet(pThread, pc + 1, vmcOpcodes[code].paramSize);
     VMArg* arg = vmStackNextGet(pThread);
     arg->type = VM_TYPE_PLUGIN;
-    arg->aux = entryBase[val].plugin;
-    arg->value.intVal = entryBase[val].func;
+    arg->aux = sbGet16(entryBase[val].plugin);
+    arg->value.intVal = sbGet16(entryBase[val].func);
 
     incrementPc(pThread, code);
     return VMC_RESULT_CONTINUE;
 }
 
 int vmc_ld_func_far(VMThread* pThread, u8 code){
-    FunctionImportEntry* entries = getSectionEntriesPtr(pThread->scriptData->functionImportsOfs);
+    FunctionImportEntry* entries = getSectionEntriesPtr(sbSection(pThread->scriptData, pThread->scriptData->functionImportsOfs));
     int pc = pThread->reg.pc;
     int val = vmDataGet(pThread, pc + 1, vmcOpcodes[code].paramSize);
     VMArg* arg = vmStackNextGet(pThread);
     arg->type = VM_TYPE_FUNCTION;
-    arg->aux = entries[val].package;
-    arg->value.intVal = entries[val].func;
+    arg->aux = sbGet16(entries[val].package);
+    arg->value.intVal = sbGet16(entries[val].func);
 
     pThread->reg.pc += vmcOpcodes[code].paramSize + 1;
     return VMC_RESULT_CONTINUE;
@@ -1851,23 +1888,24 @@ int vmc_call(VMThread* pThread, u8 code){
 }
 
 int vmc_call_entry(VMThread* pThread, u32 funcIndex, s16 retPackage, u32 retPc){
-    FunctionPoolEntry* func = &((FunctionPoolEntry*)getSectionEntriesPtr(pThread->scriptData->functionPoolOfs))[funcIndex];
+    FunctionPoolEntry* func = &((FunctionPoolEntry*)getSectionEntriesPtr(sbSection(pThread->scriptData, pThread->scriptData->functionPoolOfs)))[funcIndex];
     int i;
     //Bits 0-7: passed arguments, bits 8-15: expected return values
     u32 argCnt = (pThread->stack + pThread->reg.sp)[-1].value.uintVal;
 
-    if((int)((argCnt >> 8) & 0xFF) > func->retCount){
+    if((int)((argCnt >> 8) & 0xFF) > sbGet16(func->retCount)){
         vmExceptionThrow(pThread, VM_EXCEPTION_RETVAL_COUNT);
         return VMC_RESULT_CONTINUE;
     }
 
     int passed = argCnt & 0xFF;
-    int omitted = func->argCount - passed;
+    int argCount = sbGet16(func->argCount);
+    int omitted = argCount - passed;
 
     if(omitted > 0){
 
         //Move the passed arguments up and fill the omitted ones with nil
-        for(i = 0; i < func->argCount + 1; i++){
+        for(i = 0; i < argCount + 1; i++){
             if(i < passed + 1){
                 copyArg(&pThread->stack[omitted + (pThread->reg.sp - 1 - i)], &pThread->stack[pThread->reg.sp - 1 - i]);
             }else{
@@ -1876,7 +1914,7 @@ int vmc_call_entry(VMThread* pThread, u32 funcIndex, s16 retPackage, u32 retPc){
         }
 
         pThread->reg.sp += omitted;
-        vmArgCntSet(pThread, (argCnt & 0xFF00) | (func->argCount & 0xFF));
+        vmArgCntSet(pThread, (argCnt & 0xFF00) | (argCount & 0xFF));
     }
 
     //Push the caller's frame
@@ -1891,16 +1929,21 @@ int vmc_call_entry(VMThread* pThread, u32 funcIndex, s16 retPackage, u32 retPc){
     ret->value.uintVal = retPc;
 
     pThread->reg.fp = pThread->reg.sp;
-    pThread->reg.pc = func->pc;
+    pThread->reg.pc = sbGet32(func->pc);
 
-    if(func->localPool != 0xFFFF){
-        LocalPoolEntry* locals = (LocalPoolEntry*)vmLocalPoolGet(pThread->scriptData, func->localPool);
-        memcpy(&pThread->stack[pThread->reg.fp], getRelativePtr(locals), locals->count * sizeof(VMArg));
-        pThread->reg.sp += locals->count;
+    u16 localPool = sbGet16(func->localPool);
 
-        //Array locals are relative to the frame
-        for(int i = 0; i < locals->count; i++){
+    if(localPool != 0xFFFF){
+        const LocalPoolEntry* locals = vmLocalPoolGet(pThread->scriptData, localPool);
+        const SBValue* values = getLocalValues(locals);
+        int count = sbGet32(locals->count);
+        pThread->reg.sp += count;
+
+        for(int i = 0; i < count; i++){
             VMArg* local = &pThread->stack[pThread->reg.fp + i];
+            vmDecodeValue(pThread->scriptData, local, &values[i]);
+
+            //Array locals are relative to the frame
             if(local->type == VM_TYPE_ARRAY){
                 local->value.uintVal += pThread->reg.fp + VM_ARRAY_ON_STACK;
             }
@@ -1914,8 +1957,8 @@ int vmc_call_far_entry(VMThread* pThread, u16 package, u16 funcIndex, int retPc)
     s16 retPackage = pThread->package;
     pThread->package = package;
     pThread->scriptData = vmState.packages[package].scriptDataPtr;
-    pThread->codeData = getRelativePtr(pThread->scriptData->codeOfs);
-    pThread->staticVarsEntries = getRelativePtr(pThread->scriptData->staticVarsOfs);
+    pThread->codeData = getSectionEntriesPtr(sbSection(pThread->scriptData, pThread->scriptData->codeOfs));
+    pThread->staticVarsEntries = vmStaticsGet(pThread->scriptData);
     return vmc_call_entry(pThread, funcIndex, retPackage, retPc);
 }
 
@@ -1970,8 +2013,8 @@ int vmc_call_ind(VMThread* pThread, u8 code){
             int retPc = pThread->reg.pc + 1;
             pThread->package = package;
             pThread->scriptData = vmState.packages[package].scriptDataPtr;
-            pThread->codeData = getSectionEntriesPtr(pThread->scriptData->codeOfs);
-            pThread->staticVarsEntries = getSectionEntriesPtr(pThread->scriptData->staticVarsOfs);
+            pThread->codeData = getSectionEntriesPtr(sbSection(pThread->scriptData, pThread->scriptData->codeOfs));
+            pThread->staticVarsEntries = vmStaticsGet(pThread->scriptData);
             return vmc_call_entry(pThread, func, retPackage, retPc);
         }
         return vmc_call_entry(pThread, arg->value.intVal, retPackage, pThread->reg.pc + 1);
@@ -2008,8 +2051,8 @@ int vmc_ret(VMThread* pThread, u8 code){
     if(retPackage != pThread->package){
         pThread->package = retPackage;
         pThread->scriptData = vmState.packages[retPackage].scriptDataPtr;
-        pThread->codeData = getSectionEntriesPtr(pThread->scriptData->codeOfs);
-        pThread->staticVarsEntries = getSectionEntriesPtr(pThread->scriptData->staticVarsOfs);
+        pThread->codeData = getSectionEntriesPtr(sbSection(pThread->scriptData, pThread->scriptData->codeOfs));
+        pThread->staticVarsEntries = vmStaticsGet(pThread->scriptData);
     }
 
     return VMC_RESULT_CONTINUE;
@@ -2021,28 +2064,28 @@ int vmc_next(VMThread* pThread, u8 code){
 }
 
 int vmc_plugin(VMThread* pThread, u8 code){
-    PluginImportEntry* entries = getSectionEntriesPtr(pThread->scriptData->pluginImportsOfs);
+    PluginImportEntry* entries = getSectionEntriesPtr(sbSection(pThread->scriptData, pThread->scriptData->pluginImportsOfs));
     int pc = pThread->reg.pc;
     int no = vmDataGet(pThread, pc + 1, vmcOpcodes[code].paramSize);
-    return vmc_plugin_entry(pThread, code, entries[no].plugin, entries[no].func);
+    return vmc_plugin_entry(pThread, code, sbGet16(entries[no].plugin), sbGet16(entries[no].func));
 }
 
 int vmc_call_far(VMThread* pThread, u8 code){
-    SBSectionHeader* funcImports = pThread->scriptData->functionImportsOfs;
+    SBSectionHeader* funcImports = sbSection(pThread->scriptData, pThread->scriptData->functionImportsOfs);
     int pc = pThread->reg.pc;
-    FunctionImportEntry* funcImport = getRelativePtr(funcImports);
+    FunctionImportEntry* funcImport = getSectionEntriesPtr(funcImports);
     int importIdx = vmDataGet(pThread,pc + 1,vmcOpcodes[code].paramSize);
     int address = pThread->reg.pc + vmcOpcodes[code].paramSize + 1;
-    return vmc_call_far_entry(pThread, funcImport[importIdx].package, funcImport[importIdx].func, address);
+    return vmc_call_far_entry(pThread, sbGet16(funcImport[importIdx].package), sbGet16(funcImport[importIdx].func), address);
 }
 
 int vmc_get_oc(VMThread* pThread, u8 code){
     int pc = pThread->reg.pc;
     u32 no = vmDataGet(pThread, pc + 1, vmcOpcodes[code].paramSize);
-    OCImportEntry* entries = getSectionEntriesPtr(pThread->scriptData->ocImportsOfs);
+    OCImportEntry* entries = getSectionEntriesPtr(sbSection(pThread->scriptData, pThread->scriptData->ocImportsOfs));
     u32 argCnt = (pThread->stack + pThread->reg.sp)[-1].value.uintVal;
     pThread->waitMode = FALSE;
-    u16 oc = entries[no].oc;
+    u16 oc = sbGet16(entries[no].oc);
     int ret = vmState.ocs[oc].data->ctor(pThread, NULL, oc);
     return vmc_plugin_sub(pThread, code, argCnt, ret);
 }

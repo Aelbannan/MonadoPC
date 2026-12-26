@@ -57,6 +57,30 @@ inline T be_swap(T v) {
     }
 }
 
+/** Loads a T from an address that may be unaligned. */
+template <typename T>
+inline T load_unaligned(const void* p) {
+    T v;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+/** Loads a big-endian T from an address that may be unaligned. */
+template <typename T>
+inline T be_load(const void* p) {
+    return be_swap(load_unaligned<T>(p));
+}
+
+/** Swaps `count` consecutive T in place; the address may be unaligned. */
+template <typename T>
+inline void be_swap_in_place(void* p, std::size_t count = 1) {
+    u8* bytes = static_cast<u8*>(p);
+    for (std::size_t i = 0; i < count; i++, bytes += sizeof(T)) {
+        T v = be_load<T>(bytes);
+        std::memcpy(bytes, &v, sizeof(v));
+    }
+}
+
 /**
  * Fixed-width big-endian scalar for on-disc binary structs.
  * Preserves exact wire size & alignment while converting transparently on read/write.

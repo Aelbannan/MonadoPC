@@ -131,6 +131,7 @@ set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/os/time.cpp
     src/monado/mem/frame_heap.cpp
     src/monado/fs/arc.cpp
+    src/monado/fs/disc_nod.cpp
     src/monado/fs/dvd.cpp
     src/monado/fs/nand.cpp
     src/monado/sys/cx.cpp
@@ -219,4 +220,24 @@ if (MONADO_ENABLE_AURORA)
     target_compile_definitions(MonadoPC PRIVATE MONADO_USE_AURORA_MAIN=1)
     target_link_libraries(MonadoPC PRIVATE
         monado_common monado_aurora_host Threads::Threads)
+
+    # nod reads disc images (src/monado/fs/disc_nod.cpp). Aurora finds the prebuilt package in
+    # its own directory scope, where the imported target stays: find it again for this one.
+    if (NOT TARGET nod::nod)
+        set(_monado_saved_bsl "${BUILD_SHARED_LIBS}")
+        if (AURORA_NOD_LINKAGE STREQUAL "static")
+            set(BUILD_SHARED_LIBS OFF)
+        else ()
+            set(BUILD_SHARED_LIBS ON)
+        endif ()
+        find_package(nod CONFIG QUIET)
+        set(BUILD_SHARED_LIBS "${_monado_saved_bsl}")
+        unset(_monado_saved_bsl)
+    endif ()
+    if (TARGET nod::nod)
+        target_compile_definitions(MonadoPC PRIVATE MONADO_HAS_NOD=1)
+        target_link_libraries(MonadoPC PRIVATE nod::nod)
+    else ()
+        message(WARNING "nod not found: MonadoPC will not read disc images")
+    endif ()
 endif ()

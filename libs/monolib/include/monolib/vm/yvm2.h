@@ -58,8 +58,8 @@ int vmFixedPoolGet(SBHeader* data, u32 no);
 void* vmStringPoolGet(SBHeader* data, u32 no);
 void* vmLocalPoolGet(SBHeader* data, u32 no);
 void* vmFunctionPoolGet(SBHeader* data, u32 no);
-u16* vmSysAtrPoolGet(SBHeader* data, u32 no);
-u16* vmUsrAtrPoolGet(SBHeader* data, u32 no);
+const SBu16* vmSysAtrPoolGet(SBHeader* data, u32 no);
+const SBu16* vmUsrAtrPoolGet(SBHeader* data, u32 no);
 
 const char* vmSysAtrSearch(SBHeader* data, u32 no);
 u32 vmPluginSearch(const char* pPluginName, const char* pFuncName);

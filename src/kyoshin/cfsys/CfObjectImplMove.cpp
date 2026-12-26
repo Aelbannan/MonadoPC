@@ -881,8 +881,7 @@ void cf::CfObjectImplMove::onCamShake(CActParamAnim* src, ActParamCamShakeRec* r
         scale = 1.0f - (dist - 0.1f * thresh) / (0.9f * thresh);
     }
 
-    CamShakeParams shake;
-    memcpy(&shake, &rec->shake, sizeof(shake));
+    CamShakeParams shake = rec->getShake();
     shake.posWidth *= scale;
     shake.rotWidth *= scale;
     CfCamEventManager::startShake(&shake, 0);
@@ -1394,8 +1393,9 @@ void cf::CfObjectImplMove::playFootContact(const ActParamRequestRec* rec) {
     if (mtx == nullptr) {
         return;
     }
+    Vec local = {rec->mPos.x, rec->mPos.y, rec->mPos.z};
     ml::CVec3 pos;
-    PSMTXMultVec(mtx->mtx, &rec->mPos, pos);
+    PSMTXMultVec(mtx->mtx, &local, pos);
 
     if (probeVertical(pos + ml::CVec3(0.0f, 0.3f, 0.0f), 0, 0, 0, -1.0f, 0.0f) == 0) {
         return;
@@ -1515,8 +1515,9 @@ void cf::CfObjectImplMove::playBodyImpact(const ActParamRequestRec* rec) {
     if (mtx == nullptr) {
         return;
     }
+    Vec local = {rec->mPos.x, rec->mPos.y, rec->mPos.z};
     ml::CVec3 pos;
-    PSMTXMultVec(mtx->mtx, &rec->mPos, pos);
+    PSMTXMultVec(mtx->mtx, &local, pos);
 
     if (probeVertical(pos + ml::CVec3(0.0f, 0.3f, 0.0f), 0, 0, 0, -3.0f, 0.0f) == 0) {
         return;

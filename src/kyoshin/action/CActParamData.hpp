@@ -1,7 +1,10 @@
 #pragma once
 
 #include <types.h>
+#include <monado/endian.hpp>
+#include <nw4r/ut/ut_ResEndian.h>
 #include "monolib/util/CFlag.hpp"
+#include <stddef.h>
 
 class CScnItemAnim;
 class IActParamEvent; // kyoshin/cf/IActParamEvent.hpp: receiver held at CActParamData+0x24
@@ -11,6 +14,9 @@ class CActParamAnim;  // kyoshin/action/CActParamAnim.hpp: owner of the embedded
 // records: ACT_REC_ACTION (CActParamRec) opens an action, the records behind it up to the next one belong to
 // it, and ACT_REC_END ends the stream. Each record type has one handler in sActParamRecFns.
 // Names are guesses from the use of each record.
+//
+// The records stay in memory as they are in the file, in big endian: the fields convert when they are read or
+// written. The links between records are 4 bytes in the file, too small for a pointer (nw4r::ut::ResPtr).
 
 // Flag word of an action (CActParamRec::mFlags, CActParamTrack::mFlags). name-guess
 enum ActParamFlag {
@@ -79,9 +85,9 @@ struct ActParamRecHead {
     ActParamRecHead* next();
     const ActParamRecHead* next() const;
 
-    u16 mSize;    // 0x00: bytes to the next record
-    u16 mType;    // 0x02: ActParamRecType
-    u16 mNumber;  // 0x04: number kept in CActParamData::mRecordLog
+    monado::be_u16 mSize;    // 0x00: bytes to the next record
+    monado::be_u16 mType;    // 0x02: ActParamRecType
+    monado::be_u16 mNumber;  // 0x04: number kept in CActParamData::mRecordLog
     u16 pad_06;
 };
 
@@ -90,24 +96,24 @@ struct CActParamRec {
     CActParamRec* next();
 
     ActParamRecHead mHead;  // 0x00
-    u32 mActionId;          // 0x08: slot in CActParamData::mActions, 0 = only reached by name
-    u32 mFlags;             // 0x0C: ActParamFlag
-    u32 mAnimIndex;         // 0x10: animation found by mAnimName (-1 = none)
+    monado::be_u32 mActionId;          // 0x08: slot in CActParamData::mActions, 0 = only reached by name
+    monado::be_u32 mFlags;             // 0x0C: ActParamFlag
+    monado::be_u32 mAnimIndex;         // 0x10: animation found by mAnimName (-1 = none)
     char mAnimName[4];      // 0x14: NUL-terminated, may run past 4
 };
 
 // ACT_REC_WATER: how the model lies in the water.
 struct ActParamWaterRec {
     u8 _pad00[0x08];
-    float mSwimDepth;   // 0x08: depth from which it swims
-    float mSwimHeight;  // 0x0C: height of the swimming model below the surface
+    monado::be_f32 mSwimDepth;   // 0x08: depth from which it swims
+    monado::be_f32 mSwimHeight;  // 0x0C: height of the swimming model below the surface
 };
 
 // ACT_REC_ACTION_WINDOW: the frames between which the next action may be asked for.
 struct ActParamActionWindowRec {
     u8 _pad00[0x08];
-    s16 mStartFrame;  // 0x08
-    s16 mLatchFrame;  // 0x0A
+    monado::be_s16 mStartFrame;  // 0x08
+    monado::be_s16 mLatchFrame;  // 0x0A
 };
 
 // ACT_REC_HIT_EFFECT: effect of a hit, attached to the target when mTargetFlags & 0x7F, else to the attacker.
@@ -115,16 +121,16 @@ struct ActParamHitEffectRec {
     u8 _pad00[0x08];
     u8 mMode;          // 0x08
     u8 _pad09;
-    u16 mEffectId;     // 0x0A
+    monado::be_u16 mEffectId;     // 0x0A
     u8 mTargetFlags;   // 0x0C
 };
 
 // ACT_REC_FACE_OFFSET: turns the face by an angle between two frames (0 = open).
 struct ActParamFaceOffsetRec {
     u8 _pad00[0x08];
-    s16 mFromFrame;  // 0x08
-    s16 mToFrame;    // 0x0A
-    s16 mAngle;      // 0x0C
+    monado::be_s16 mFromFrame;  // 0x08
+    monado::be_s16 mToFrame;    // 0x0A
+    monado::be_s16 mAngle;      // 0x0C
 };
 
 // State of one running action. CActParamData has two: the main one, and an overlay that plays a second
@@ -138,7 +144,7 @@ struct CActParamTrack {
     const CActParamRec* mRec;       // 0x14
     const CActParamRec* mPrevRec;   // 0x18
     u32 mNextAction;                // 0x1C: started at the end of this one
-    u32 mNextRecord;                // 0x20: the same, a record given by its name
+    u32 mNextRecord;                // 0x20: the same, the link to a record given by its name
     float mBlendFrames;             // 0x24: frames of the blend into this action
     float mBlendOutFrames;          // 0x28: frames of the blend into the next one (-1 = not given)
     float mPrevBlendOutFrames;      // 0x2C
@@ -306,16 +312,16 @@ public:
 };
 
 // Records with a single value.
-struct ActParamFloatRec { u8 _pad00[0x08]; float mValue; };
-struct ActParamWordRec { u8 _pad00[0x08]; u32 mValue; };
-struct ActParamShortRec { u8 _pad00[0x08]; s16 mValue; };
+struct ActParamFloatRec { u8 _pad00[0x08]; monado::be_f32 mValue; };
+struct ActParamWordRec { u8 _pad00[0x08]; monado::be_u32 mValue; };
+struct ActParamShortRec { u8 _pad00[0x08]; monado::be_s16 mValue; };
 struct ActParamByteRec { u8 _pad00[0x08]; u8 mValue; };
 // ACT_REC_NEXT_RECORD.
-struct ActParamNextRec { u8 _pad00[0x20]; u32 mRecord; };
+struct ActParamNextRec { u8 _pad00[0x20]; monado::be_u32 mRecord; /* 0x20: ActParamNameRec::mNextRec, as startActionOrRecord takes it */ };
 // ACT_REC_BLEND_OUT.
 struct ActParamBlendOutRec {
     u8 _pad00[0x08];
-    float mFrames;   // 0x08
+    monado::be_f32 mFrames;   // 0x08
     u8 mIsForced;    // 0x0C
 };
 
@@ -327,38 +333,38 @@ struct ActParamNameRec : ActParamRecHead {
     char mName[4];               // 0x08: NUL-terminated, may run past 4
     char mTargetName[4];         // 0x0C: the name in ACT_REC_START_CONDITION
     u8 _pad10[0x20 - 0x10];
-    ActParamNameRec* mNextRec;   // 0x20: link of ACT_REC_NEXT_RECORD
-    ActParamNameRec* mStartRec;  // 0x24: link of ACT_REC_START_CONDITION
+    nw4r::ut::ResPtr<ActParamNameRec> mNextRec;   // 0x20: link of ACT_REC_NEXT_RECORD
+    nw4r::ut::ResPtr<ActParamNameRec> mStartRec;  // 0x24: link of ACT_REC_START_CONDITION
 };
 
 // ACT_REC_CONDITION and ACT_REC_START_CONDITION: start an action while a condition holds between two frames (0 = open).
 // The condition has its number (from 0x2A on) in the low half and an argument in the high half.
 struct ActParamConditionRec : ActParamRecHead {
-    u32 mCondition;   // 0x08
-    u32 mAction;      // 0x0C
-    u16 mFromFrame;   // 0x10
-    u16 mToFrame;     // 0x12
+    monado::be_u32 mCondition;   // 0x08
+    monado::be_u32 mAction;      // 0x0C
+    monado::be_u16 mFromFrame;   // 0x10
+    monado::be_u16 mToFrame;     // 0x12
 };
 struct ActParamStartRec : ActParamRecHead {
-    u32 mCondition;   // 0x08
+    monado::be_u32 mCondition;   // 0x08
     u8 _pad0C[0x24 - 0x0C];
-    u32 mStartRec;    // 0x24
-    u16 mFromFrame;   // 0x28
-    u16 mToFrame;     // 0x2A
+    monado::be_u32 mStartRec;    // 0x24: ActParamNameRec::mStartRec, as startActionOrRecord takes it
+    monado::be_u16 mFromFrame;   // 0x28
+    monado::be_u16 mToFrame;     // 0x2A
 };
 
 // Record of an event that fires at a frame (0 = at the end of the animation).
 struct ActParamEventRec : ActParamRecHead {
-    u16 mFrame;                    // 0x08
+    monado::be_u16 mFrame;                    // 0x08
     union {
-        u16 mEndFrame;             // 0x0A: ACT_REC_COLI_OFF: the collision is on again
+        monado::be_u16 mEndFrame;             // 0x0A: ACT_REC_COLI_OFF: the collision is on again
         struct {
             u8 mArg0;              // 0x0A
             u8 mArg1;              // 0x0B
         };
     };
     union {
-        u32 mMask;                 // 0x0C: ACT_REC_CHANGE_FLAGS: the flags; ACT_REC_TRANSITION: the action that is reported
+        monado::be_u32 mMask;                 // 0x0C: ACT_REC_CHANGE_FLAGS: the flags; ACT_REC_TRANSITION: the action that is reported
         char mNodeName[4];         // 0x0C: ACT_REC_NODE_VISIBILITY, may run past 4
     };
 };
@@ -366,12 +372,12 @@ struct ActParamEventRec : ActParamRecHead {
 // A motion file (.mca): the records of its actions, then the BRRES file with the animations at mSize.
 struct ActParamStream {
     s8 mMagic[4];                  // 0x00: "mca"
-    u32 mSize;                     // 0x04: bytes of the records, with this head
-    ActParamStream* mPrev;         // 0x08
-    ActParamStream* mNext;         // 0x0C
-    u32 mMode10;                   // 0x10: only streams with 3 are registered
-    u32 mUseCount;                 // 0x14
-    ActParamStream* mSelf;         // 0x18: set once registered
+    monado::be_u32 mSize;                     // 0x04: bytes of the records, with this head
+    nw4r::ut::ResPtr<ActParamStream> mPrev;         // 0x08
+    nw4r::ut::ResPtr<ActParamStream> mNext;         // 0x0C
+    monado::be_u32 mMode10;                   // 0x10: only streams with 3 are registered
+    monado::be_u32 mUseCount;                 // 0x14
+    nw4r::ut::ResPtr<ActParamStream> mSelf;         // 0x18: set once registered
     u8 _pad1C[4];
     union {                        // 0x20
         CActParamRec mFirstRec;
@@ -379,7 +385,21 @@ struct ActParamStream {
     };
 };
 
-// Conditions, called as (animation, action to start, argument).
+static_assert(sizeof(ActParamRecHead) == 0x08);
+static_assert(offsetof(CActParamRec, mAnimName) == 0x14);
+static_assert(offsetof(ActParamWaterRec, mSwimHeight) == 0x0C);
+static_assert(offsetof(ActParamHitEffectRec, mTargetFlags) == 0x0C);
+static_assert(offsetof(ActParamFaceOffsetRec, mAngle) == 0x0C);
+static_assert(offsetof(ActParamNextRec, mRecord) == 0x20);
+static_assert(offsetof(ActParamBlendOutRec, mIsForced) == 0x0C);
+static_assert(sizeof(ActParamNameRec) == 0x28);
+static_assert(sizeof(ActParamConditionRec) == 0x14);
+static_assert(sizeof(ActParamStartRec) == 0x2C);
+static_assert(sizeof(ActParamEventRec) == 0x10);
+static_assert(offsetof(ActParamStream, mFirstRec) == 0x20);
+
+// Conditions, called as (animation, action to start, argument). The action is one of CActParamData::mActions, or a
+// record: then it is the link as it stands in the file (nw4r::ut::ResPtr), which is never as small as a number.
 typedef int (*ActParamConditionFn)(CActParamAnim*, u32, u32);
 extern ActParamConditionFn sActParamConditions[0x66];
 enum { ACT_COND_FIRST = 0x2A }; // the number of the first one in the records

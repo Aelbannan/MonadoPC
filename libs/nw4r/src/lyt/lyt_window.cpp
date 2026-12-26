@@ -241,9 +241,12 @@ Window::Window(const res::Window* pRes, const ResBlockSet& rBlockSet)
     
     u8 num = ut::Min<u8>(pResContent->texCoordNum, GX_MAX_TEXCOORD);
     InitContent(num);
-    mContentInflation = pRes->inflation;
+    mContentInflation.l = pRes->inflationL;
+    mContentInflation.r = pRes->inflationR;
+    mContentInflation.t = pRes->inflationT;
+    mContentInflation.b = pRes->inflationB;
 
-    const u32* const pMatOffsetTbl = detail::ConvertOffsToPtr<u32>(
+    const be_u32* const pMatOffsetTbl = detail::ConvertOffsToPtr<be_u32>(
     rBlockSet.pMaterialList, sizeof(res::MaterialList));
 
     for (int i = 0; i < VERTEXCOLOR_MAX; i++) {
@@ -270,7 +273,7 @@ Window::Window(const res::Window* pRes, const ResBlockSet& rBlockSet)
     if (pRes->frameNum > 0) {
         InitFrame(pRes->frameNum);
 
-        const u32* const pFrmOffsetTbl = detail::ConvertOffsToPtr<u32>(
+        const be_u32* const pFrmOffsetTbl = detail::ConvertOffsToPtr<be_u32>(
             pRes, pRes->frameOffsetTableOffset);
 
         for (int i = 0; i < mFrameNum; i++) {

@@ -2,6 +2,8 @@
 #define NW4R_UT_LOCKED_CACHE_H
 #include <nw4r/types_nw4r.h>
 
+#include <monado/arena.hpp>
+
 #include <revolution/OS.h>
 
 namespace nw4r {
@@ -19,7 +21,8 @@ void StoreBlocks(void* pDst, void* pSrc, u32 blocks);
 void StoreData(void* pDst, void* pSrc, u32 size);
 
 inline void* GetBase() {
-    return reinterpret_cast<void*>(OS_CACHE_BASE);
+    // Not OS_CACHE_BASE: nothing is mapped at that address here
+    return monadoLockedCacheBase();
 }
 
 inline void QueueWait(u32 len) {

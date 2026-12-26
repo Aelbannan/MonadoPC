@@ -13,6 +13,10 @@ namespace nw4r {
 namespace lyt {
 namespace {
 
+// Character of a string in a resource file (UTF-16). One wchar_t in memory holds
+// one of these, also where wchar_t is wider.
+typedef be_u16 ResChar;
+
 inline u8 ClampColor(s16 value) {
     return value < 0 ? 0 : (value > 255 ? 255 : value);
 }
@@ -267,19 +271,24 @@ TextBox::TextBox(u16 len) {
 
 TextBox::TextBox(const res::TextBox* pRes, const ResBlockSet& rBlockSet)
     : Pane(pRes), mTextColors(), mFontSize() {
-    u16 allocStrBufferLen = pRes->textBufBytes / sizeof(wchar_t);
+    u16 allocStrBufferLen = pRes->textBufBytes / sizeof(ResChar);
     if (allocStrBufferLen > 0) {
         allocStrBufferLen -= 1;
     }
 
     Init(allocStrBufferLen);
 
-    if (pRes->textStrBytes >= sizeof(wchar_t) && mTextBuf != NULL) {
-        u16 resStringLen = pRes->textStrBytes / sizeof(wchar_t) - 1;
-        const wchar_t* pBlockText =
-            detail::ConvertOffsToPtr<wchar_t>(pRes, pRes->textStrOffset);
+    if (pRes->textStrBytes >= sizeof(ResChar) && mTextBuf != NULL) {
+        u16 resStringLen = pRes->textStrBytes / sizeof(ResChar) - 1;
+        const ResChar* pBlockText =
+            detail::ConvertOffsToPtr<ResChar>(pRes, pRes->textStrOffset);
 
-        SetString(pBlockText, 0, resStringLen);
+        // SetString, with the conversion of each character
+        mTextLen = ut::Min(resStringLen, GetStringBufferLength());
+        for (u16 i = 0; i < mTextLen; i++) {
+            mTextBuf[i] = pBlockText[i];
+        }
+        mTextBuf[mTextLen] = L'\0';
     }
 
     mTextColors[TEXTCOLOR_TOP] = pRes->textCols[TEXTCOLOR_TOP];
@@ -313,7 +322,7 @@ TextBox::TextBox(const res::TextBox* pRes, const ResBlockSet& rBlockSet)
         }
     }
 
-    const u32* pMatOffsetTbl = detail::ConvertOffsToPtr<u32>(
+    const be_u32* pMatOffsetTbl = detail::ConvertOffsToPtr<be_u32>(
         rBlockSet.pMaterialList, sizeof(res::MaterialList));
     const res::Material* pResMaterial = reinterpret_cast<const res::Material*>(
         reinterpret_cast<const u8*>(rBlockSet.pMaterialList) +
@@ -431,7 +440,10 @@ void TextBox::AllocStringBuffer(u16 minLen) {
 
     if (textBufBytes > mTextBufBytes) {
         FreeStringBuffer();
-        mTextBuf = Layout::NewArray<wchar_t>(allocLen + 1);
+        // One more than the terminator: CalcLineRectImpl counts the terminator
+        // into the last line, and then the text writer reads one character
+        // ahead of that (it does not use it).
+        mTextBuf = Layout::NewArray<wchar_t>(allocLen + 2);
         if (mTextBuf != NULL) {
             mTextBufBytes = textBufBytes;
         }

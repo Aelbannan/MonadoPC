@@ -108,7 +108,8 @@ int PackedFont::StreamingConstruct(ConstructContext* pCtx, const void* pStream,
         case CONSTRUCT_OP_PREPAIR_COPY_PACKED_SHEET:
             result = ConstructOpPrepairCopyPackedSheet(pCtx, pReader);
             if (pCtx->op == CONSTRUCT_OP_COPY) {
-                mPackedSheets[mNumLoaded] = pCtx->pBufferPos;
+                mPackedSheets[mNumLoaded] =
+                    pCtx->GetBufferOffset(pCtx->pBufferPos);
                 mNumLoaded++;
             }
             break;
@@ -170,8 +171,8 @@ void* PackedFont::Destroy() {
 inline int PackedFont::LoadSheet(int sheet) const {
     int slot = mSheetList.GetFront();
     int oldSheet = mSlotToSheet[slot];
-    u8* pImage = mSlotImages + slot * GetFontInfo()->pGlyph->sheetSize;
-    const u8* pPacked = mPackedSheets[sheet];
+    u8* pImage = mSlotImages + slot * GetTextureGlyph()->sheetSize;
+    const u8* pPacked = GetResourcePtr<u8>(mPackedSheets[sheet]);
 
     if (oldSheet != SHEET_NOT_LOADED) {
         GXDrawDone();
@@ -205,7 +206,7 @@ void PackedFont::GetGlyph(Glyph* pGlyph, u16 ch) const {
         adjusted = AdjustIndex(index);
     }
 
-    const FontTextureGlyph* pTexGlyph = GetFontInfo()->pGlyph;
+    const FontTextureGlyph* pTexGlyph = GetTextureGlyph();
     int slot;
     GetSheetSlot(&slot, adjusted / (pTexGlyph->sheetRow *
                                     pTexGlyph->sheetLine));
@@ -290,7 +291,7 @@ u8* PackedFont::AssignMemory(u8* pBuffer, u32 bufferSize, u32 numSheet,
                              u32 numLoaded, u32 sheetSize) {
     u32 sizeAdjust = ut::RoundUp<u32>(numSheet * sizeof(u16), 2);
     u32 sizeSheetToSlot = ut::RoundUp<u32>(numLoaded * sizeof(u16), 2);
-    u32 sizePacked = ut::RoundUp<u32>(numLoaded * sizeof(u8*), 4);
+    u32 sizePacked = ut::RoundUp<u32>(numLoaded * sizeof(u32), 4);
 
     u32 remain = bufferSize - sizeAdjust - sizeSheetToSlot - sizePacked;
     remain -= sizeof(SheetLink);
@@ -314,14 +315,14 @@ u8* PackedFont::AssignMemory(u8* pBuffer, u32 bufferSize, u32 numSheet,
     mNumSlot = numSlot;
     mSheetToSlot = reinterpret_cast<u16*>(pBuffer + offSheetToSlot);
     mSlotToSheet = reinterpret_cast<u16*>(pBuffer + offSlotToSheet);
-    mPackedSheets = reinterpret_cast<u8**>(pBuffer + offPacked);
+    mPackedSheets = reinterpret_cast<u32*>(pBuffer + offPacked);
     mSlotImages = pBuffer + offImage;
 
     return pBuffer + offAdjust;
 }
 
 void PackedFont::MakeGlyph(Glyph* pGlyph, u16 index, int slot) const {
-    const FontTextureGlyph* pTexGlyph = GetFontInfo()->pGlyph;
+    const FontTextureGlyph* pTexGlyph = GetTextureGlyph();
 
     u32 cellsInASheet = pTexGlyph->sheetRow * pTexGlyph->sheetLine;
     u32 cell = index % cellsInASheet;
@@ -333,7 +334,7 @@ void PackedFont::MakeGlyph(Glyph* pGlyph, u16 index, int slot) const {
     pGlyph->pTexture = mSlotImages + slot * pTexGlyph->sheetSize;
     pGlyph->widths = GetCharWidthsFromIndex(index);
     pGlyph->height = pTexGlyph->cellHeight;
-    pGlyph->texFormat = static_cast<GXTexFmt>(pTexGlyph->sheetFormat);
+    pGlyph->texFormat = static_cast<GXTexFmt>(pTexGlyph->sheetFormat.get());
     pGlyph->texWidth = pTexGlyph->sheetWidth;
     pGlyph->texHeight = pTexGlyph->sheetHeight;
     pGlyph->cellX = x + 1;
@@ -457,8 +458,8 @@ int PackedFont::ConstructOpPrepairCopyPackedSheet(ConstructContext* pCtx,
     }
 
     // Each compressed sheet follows its size.
-    u32 word;
-    pReader->CopyTo(&word, sizeof(u32));
+    be_u32 word;
+    pReader->CopyTo(&word, sizeof(word));
     u32 size = word;
 
     if (pCtx->pAdjustTable[pCtx->sheetIndex] != SHEET_NOT_LOADED) {

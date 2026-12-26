@@ -33,7 +33,7 @@ f32 TextWriterBase<T>::VPrintf(const T* pStr, std::va_list args) {
     if (mFormatBuffer != NULL) {
         pBuffer = mFormatBuffer;
     } else {
-        pBuffer = static_cast<T*>(__alloca(mFormatBufferSize));
+        pBuffer = static_cast<T*>(__alloca(mFormatBufferSize * sizeof(T)));
     }
 
     int len = VSNPrintf(pBuffer, mFormatBufferSize, pStr, args);

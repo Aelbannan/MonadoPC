@@ -17,6 +17,9 @@ namespace host = monado::aurora_host;
 namespace {
 
 std::atomic<u16> s_drawSyncToken{0};
+std::atomic<u16> s_pendingDrawSyncToken{0};
+std::atomic<bool> s_breakPtEnabled{false};
+std::atomic<bool> s_hasPendingDrawSync{false};
 std::atomic<GXDrawSyncCallback> s_drawSyncCallback{nullptr};
 
 // Aurora uploads a whole vertex array each time it is set, into 8 MB a frame.
@@ -62,13 +65,20 @@ GXBool GXGetCPUFifo(GXFifoObj* fifo) {
 }
 
 // ---------------------------------------------------------------------------
-// Draw sync: a token counts as reached as soon as it is set
+// Draw sync: honor FIFO breakpoints so mid-frame GXSetDrawSync(token1) does
+// not overwrite the previous frame's completed token2 before GXCopyDisp.
 // ---------------------------------------------------------------------------
 
-// The game waits for its token in a loop (CDeviceGX::copyEfb). Nothing it does
-// afterwards depends on the GPU: Aurora copies what it reads at the end of the
-// frame at the latest.
+void GXEnableBreakPt(void*) {
+    s_breakPtEnabled = true;
+}
+
 void GXSetDrawSync(u16 token) {
+    if (s_breakPtEnabled) {
+        s_pendingDrawSyncToken = token;
+        s_hasPendingDrawSync = true;
+        return;
+    }
     s_drawSyncToken = token;
     if (GXDrawSyncCallback callback = s_drawSyncCallback) {
         callback(token);
@@ -151,6 +161,13 @@ void GXInvalidateTexAll(void) {
 
 void GXCopyDisp(void* xfb, GXBool clear) {
     host::copyDisplay(xfb, clear != GX_FALSE);
+    if (s_breakPtEnabled.exchange(false) && s_hasPendingDrawSync.exchange(false)) {
+        const u16 token = s_pendingDrawSyncToken;
+        s_drawSyncToken = token;
+        if (GXDrawSyncCallback callback = s_drawSyncCallback) {
+            callback(token);
+        }
+    }
     monado::vi_aurora::noteDisplayCopy();
 }
 

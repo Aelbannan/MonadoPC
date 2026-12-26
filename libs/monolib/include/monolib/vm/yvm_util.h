@@ -10,16 +10,17 @@
 
 //Utility pointer functions
 
-static inline void* getSectionEntriesPtr(SBSectionHeader* header){
-    return (u8*)header + header->entriesOffset;
+//Section of a script file. `ofs` is a field of its header.
+static inline SBSectionHeader* sbSection(const SBHeader* header, SBu32 ofs){
+    return (SBSectionHeader*)((u8*)header + sbGet32(ofs));
 }
 
-static inline void* getRelativePtr(void* header){
-    return (u8*)header + *(u32*)header;
+static inline void* getSectionEntriesPtr(const SBSectionHeader* header){
+    return (u8*)header + sbGet32(header->entriesOffset);
 }
 
-static inline void adjustSectionPtr(void* pBase, void* pPtr){
-    *(u8**)pPtr += (uintptr_t)pBase;
+static inline SBValue* getLocalValues(const LocalPoolEntry* entry){
+    return (SBValue*)((u8*)entry + sbGet32(entry->offset));
 }
 
 //Copies member by member, not as a struct: retail does it in this order.

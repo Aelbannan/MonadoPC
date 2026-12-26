@@ -215,7 +215,7 @@ void cf::CREvtCamera::setEventData(nw4r::g3d::ResFileData* eventData, const EvtS
             }
 
             s32 lodCount;
-            const s32* lodIds;
+            const monado::be_s32* lodIds;
             if (EvtSeqGetUserInts(mAnim, "HideLOD", &lodIds, &lodCount)) {
                 for (s32 i = 0; i < lodCount; i++) {
                     mHideLods[mHideLodCount++] = lodIds[i];

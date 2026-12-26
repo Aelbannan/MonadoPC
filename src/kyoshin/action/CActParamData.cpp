@@ -714,7 +714,7 @@ int CActParamData::registerActions(CScnItemAnim* anim, ActParamStream* stream) {
     CActParamRec* rec;
     ActParamNameRec* names = &stream->mFirstNameRec;
     rec = &stream->mFirstRec;
-    stream->mUseCount++;
+    stream->mUseCount += 1;
     for (;;) {
         u16 type = rec->mHead.mType;
         if (type == ACT_REC_ACTION) {
@@ -908,7 +908,8 @@ int CActParamData::removeStream(CScnItemAnim* anim) {
     if (stream->mMode10 != 3) {
         return 1;
     }
-    if (--stream->mUseCount == 0) {
+    stream->mUseCount -= 1;
+    if (stream->mUseCount == 0) {
         for (;;) {
             if (cur == stream) {
                 if (cur->mPrev != nullptr) {
@@ -1647,37 +1648,54 @@ int actParamCheckStart(u32 when, CActParamData* data, CActParamTrack* track, Act
     return 0;
 }
 
+// The handlers take the record as the type that it has, and some return u32 or bool. A call through a pointer of
+// another type is undefined (the upper bits of a bool are not set on every CPU), so these go between.
+template <typename Fn, Fn fn> struct RecFnCaller;
+template <typename Ret, typename Rec, Ret (*fn)(u32, CActParamData*, CActParamTrack*, Rec*)>
+struct RecFnCaller<Ret (*)(u32, CActParamData*, CActParamTrack*, Rec*), fn> {
+    static int call(u32 when, CActParamData* data, CActParamTrack* track, const ActParamRecHead* rec) {
+        return fn(when, data, track, reinterpret_cast<Rec*>(const_cast<ActParamRecHead*>(rec)));
+    }
+};
+template <auto fn>
+static constexpr ActParamRecFn callRecFn = RecFnCaller<decltype(fn), fn>::call;
+
+template <bool (*fn)(CActParamAnim*, u32, u32)>
+static int callConditionFn(CActParamAnim* anim, u32 action, u32 arg) {
+    return fn(anim, action, arg);
+}
+
 void CActParamData::initParamStatics() {
     sActParamRecFns[ACT_REC_ACTION] = actParamZero1;
     sActParamRecFns[ACT_REC_END] = actParamZero2;
     sActParamRecFns[ACT_REC_NAME] = actParamZero3;
-    sActParamRecFns[ACT_REC_ANIM_KMH] = (ActParamRecFn)actParamSetAnimKmh;
+    sActParamRecFns[ACT_REC_ANIM_KMH] = callRecFn<actParamSetAnimKmh>;
     sActParamRecFns[4] = actParamZero3;
-    sActParamRecFns[ACT_REC_NEXT_ACTION] = (ActParamRecFn)actParamSetNextAction;
-    sActParamRecFns[ACT_REC_NEXT_RECORD] = (ActParamRecFn)actParamSetNextRecord;
-    sActParamRecFns[ACT_REC_BLEND_FRAMES] = (ActParamRecFn)actParamSetBlendFrames;
-    sActParamRecFns[ACT_REC_START_MOVE_STATE] = (ActParamRecFn)actParamSetStartMoveState;
-    sActParamRecFns[ACT_REC_ITEM_MOUNT] = (ActParamRecFn)actParamItemMountEvent;
-    sActParamRecFns[ACT_REC_HIT] = (ActParamRecFn)actParamHitEvent;
-    sActParamRecFns[ACT_REC_END_FRAME] = (ActParamRecFn)actParamSetEndFrame;
-    sActParamRecFns[ACT_REC_BLEND_OUT] = (ActParamRecFn)actParamSetBlendOut;
-    sActParamRecFns[ACT_REC_EFFECT] = (ActParamRecFn)actParamEffectEvent;
-    sActParamRecFns[ACT_REC_WATER] = (ActParamRecFn)actParamSetWater;
-    sActParamRecFns[ACT_REC_REQUEST] = (ActParamRecFn)actParamRequestEvent;
-    sActParamRecFns[ACT_REC_CHANGE_FLAGS] = (ActParamRecFn)actParamChangeFlags;
-    sActParamRecFns[ACT_REC_END_MOVE_STATE] = (ActParamRecFn)actParamSetEndMoveState;
-    sActParamRecFns[ACT_REC_ACTION_WINDOW] = (ActParamRecFn)actParamSetActionWindow;
-    sActParamRecFns[ACT_REC_SOUND] = (ActParamRecFn)actParamSoundEvent;
-    sActParamRecFns[ACT_REC_COLI_OFF] = (ActParamRecFn)actParamColiOffEvent;
-    sActParamRecFns[ACT_REC_START_FRAME] = (ActParamRecFn)actParamSetStartFrame;
-    sActParamRecFns[ACT_REC_TRANSITION] = (ActParamRecFn)actParamTransitionEvent;
-    sActParamRecFns[ACT_REC_HIT_EFFECT] = (ActParamRecFn)actParamSetHitEffect;
-    sActParamRecFns[ACT_REC_CAM_SHAKE] = (ActParamRecFn)actParamCamShakeEvent;
-    sActParamRecFns[ACT_REC_FIX_EFFECT_SCALE] = (ActParamRecFn)actParamFixEffectScale;
-    sActParamRecFns[ACT_REC_TURN_ANGLE] = (ActParamRecFn)actParamSetTurnAngle;
-    sActParamRecFns[ACT_REC_FACE_OFFSET] = (ActParamRecFn)actParamSetFaceOffset;
-    sActParamRecFns[ACT_REC_EYE_STATE] = (ActParamRecFn)actParamSetEyeState;
-    sActParamRecFns[ACT_REC_NODE_VISIBILITY] = (ActParamRecFn)actParamNodeVisibilityEvent;
+    sActParamRecFns[ACT_REC_NEXT_ACTION] = callRecFn<actParamSetNextAction>;
+    sActParamRecFns[ACT_REC_NEXT_RECORD] = callRecFn<actParamSetNextRecord>;
+    sActParamRecFns[ACT_REC_BLEND_FRAMES] = callRecFn<actParamSetBlendFrames>;
+    sActParamRecFns[ACT_REC_START_MOVE_STATE] = callRecFn<actParamSetStartMoveState>;
+    sActParamRecFns[ACT_REC_ITEM_MOUNT] = callRecFn<actParamItemMountEvent>;
+    sActParamRecFns[ACT_REC_HIT] = callRecFn<actParamHitEvent>;
+    sActParamRecFns[ACT_REC_END_FRAME] = callRecFn<actParamSetEndFrame>;
+    sActParamRecFns[ACT_REC_BLEND_OUT] = callRecFn<actParamSetBlendOut>;
+    sActParamRecFns[ACT_REC_EFFECT] = callRecFn<actParamEffectEvent>;
+    sActParamRecFns[ACT_REC_WATER] = callRecFn<actParamSetWater>;
+    sActParamRecFns[ACT_REC_REQUEST] = callRecFn<actParamRequestEvent>;
+    sActParamRecFns[ACT_REC_CHANGE_FLAGS] = callRecFn<actParamChangeFlags>;
+    sActParamRecFns[ACT_REC_END_MOVE_STATE] = callRecFn<actParamSetEndMoveState>;
+    sActParamRecFns[ACT_REC_ACTION_WINDOW] = callRecFn<actParamSetActionWindow>;
+    sActParamRecFns[ACT_REC_SOUND] = callRecFn<actParamSoundEvent>;
+    sActParamRecFns[ACT_REC_COLI_OFF] = callRecFn<actParamColiOffEvent>;
+    sActParamRecFns[ACT_REC_START_FRAME] = callRecFn<actParamSetStartFrame>;
+    sActParamRecFns[ACT_REC_TRANSITION] = callRecFn<actParamTransitionEvent>;
+    sActParamRecFns[ACT_REC_HIT_EFFECT] = callRecFn<actParamSetHitEffect>;
+    sActParamRecFns[ACT_REC_CAM_SHAKE] = callRecFn<actParamCamShakeEvent>;
+    sActParamRecFns[ACT_REC_FIX_EFFECT_SCALE] = callRecFn<actParamFixEffectScale>;
+    sActParamRecFns[ACT_REC_TURN_ANGLE] = callRecFn<actParamSetTurnAngle>;
+    sActParamRecFns[ACT_REC_FACE_OFFSET] = callRecFn<actParamSetFaceOffset>;
+    sActParamRecFns[ACT_REC_EYE_STATE] = callRecFn<actParamSetEyeState>;
+    sActParamRecFns[ACT_REC_NODE_VISIBILITY] = callRecFn<actParamNodeVisibilityEvent>;
     sActParamRecFns[30] = actParamZero3;
     sActParamRecFns[31] = actParamZero3;
     sActParamRecFns[32] = actParamZero3;
@@ -1688,15 +1706,15 @@ void CActParamData::initParamStatics() {
     sActParamRecFns[37] = actParamZero3;
     sActParamRecFns[38] = actParamZero3;
     sActParamRecFns[39] = actParamZero3;
-    sActParamRecFns[ACT_REC_CONDITION] = (ActParamRecFn)actParamCheckCondition;
-    sActParamRecFns[ACT_REC_START_CONDITION] = (ActParamRecFn)actParamCheckStart;
+    sActParamRecFns[ACT_REC_CONDITION] = callRecFn<actParamCheckCondition>;
+    sActParamRecFns[ACT_REC_START_CONDITION] = callRecFn<actParamCheckStart>;
 
     sActParamConditions[0] = actParamZero0;
     sActParamConditions[1] = actStartIfMoving;
     sActParamConditions[2] = actStartIfRunning;
     sActParamConditions[3] = actStartIfJump;
     sActParamConditions[4] = actStartIfAction;
-    sActParamConditions[5] = (ActParamConditionFn)actStartIfBattleStart;
+    sActParamConditions[5] = callConditionFn<actStartIfBattleStart>;
     sActParamConditions[6] = actStartIfBattleEnd;
     sActParamConditions[7] = actStartIfNotRunning;
     sActParamConditions[8] = actStartIfStopped;
@@ -1768,30 +1786,30 @@ void CActParamData::initParamStatics() {
     sActParamConditions[74] = actStartIfDodgeVariant0;
     sActParamConditions[75] = actStartIfDodgeVariant1;
     sActParamConditions[76] = actStartIfDodgeVariant2;
-    sActParamConditions[77] = (ActParamConditionFn)actStartIfDeepWater;
-    sActParamConditions[78] = (ActParamConditionFn)actStartIfShallowWater;
+    sActParamConditions[77] = callConditionFn<actStartIfDeepWater>;
+    sActParamConditions[78] = callConditionFn<actStartIfShallowWater>;
     sActParamConditions[79] = actStartKnockBack;
     sActParamConditions[80] = actStartBlowAway;
     sActParamConditions[81] = actStartIfLanded;
     sActParamConditions[82] = actStartIfSubIndex;
-    sActParamConditions[83] = (ActParamConditionFn)actStartClimbOnBelow;
-    sActParamConditions[84] = (ActParamConditionFn)actStartClimbOnAbove;
-    sActParamConditions[85] = (ActParamConditionFn)actStartClimbUp;
-    sActParamConditions[86] = (ActParamConditionFn)actStartClimbDown;
-    sActParamConditions[87] = (ActParamConditionFn)actStartClimbRight;
-    sActParamConditions[88] = (ActParamConditionFn)actStartClimbLeft;
-    sActParamConditions[89] = (ActParamConditionFn)actStartClimbOffTop;
-    sActParamConditions[90] = (ActParamConditionFn)actStartClimbOffBottom;
-    sActParamConditions[91] = (ActParamConditionFn)actStartWallGrab;
+    sActParamConditions[83] = callConditionFn<actStartClimbOnBelow>;
+    sActParamConditions[84] = callConditionFn<actStartClimbOnAbove>;
+    sActParamConditions[85] = callConditionFn<actStartClimbUp>;
+    sActParamConditions[86] = callConditionFn<actStartClimbDown>;
+    sActParamConditions[87] = callConditionFn<actStartClimbRight>;
+    sActParamConditions[88] = callConditionFn<actStartClimbLeft>;
+    sActParamConditions[89] = callConditionFn<actStartClimbOffTop>;
+    sActParamConditions[90] = callConditionFn<actStartClimbOffBottom>;
+    sActParamConditions[91] = callConditionFn<actStartWallGrab>;
     sActParamConditions[92] = actStartAfterUpdates;
     sActParamConditions[93] = actStartAfterEndUpdates;
-    sActParamConditions[94] = (ActParamConditionFn)actStartIfHardLanded;
+    sActParamConditions[94] = callConditionFn<actStartIfHardLanded>;
     sActParamConditions[95] = actStartIfTurning;
     sActParamConditions[96] = actStartIfNotTurning;
-    sActParamConditions[97] = (ActParamConditionFn)actStartIfFalling;
-    sActParamConditions[98] = (ActParamConditionFn)actStartIfHpLow;
-    sActParamConditions[99] = (ActParamConditionFn)actStartIfWeaponDrawn;
-    sActParamConditions[100] = (ActParamConditionFn)actStartNever;
+    sActParamConditions[97] = callConditionFn<actStartIfFalling>;
+    sActParamConditions[98] = callConditionFn<actStartIfHpLow>;
+    sActParamConditions[99] = callConditionFn<actStartIfWeaponDrawn>;
+    sActParamConditions[100] = callConditionFn<actStartNever>;
 }
 
 // Retail has FixStr<16>::format in this file. The function that called it was dropped by the linker.

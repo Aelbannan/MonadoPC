@@ -174,6 +174,7 @@ namespace ml{
             if (size() == 0) return npos;
 
             int strLength = std::strlen(str);
+#ifdef __MWERKS__
             _FixStr_const_iterator it(mString + pos);
             it += size();
             _FixStr_const_iterator end(mString + pos);
@@ -181,6 +182,14 @@ namespace ml{
             for (; it != end; --it) {
                 if (!std::strncmp(&*it, str, strLength)) return &*it - mString;
             }
+#else
+            int start = (pos == npos) ? (size() - 1) : (pos + size());
+            if (start >= size()) start = size() - 1;
+            int stop = (pos == npos) ? 0 : pos + 1;
+            for (int i = start; i >= stop; --i) {
+                if (!std::strncmp(&mString[i], str, strLength)) return i;
+            }
+#endif
 
             //Reached start of string without finding the string
             return npos;

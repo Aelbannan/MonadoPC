@@ -18,6 +18,19 @@ enum BdatCellType {
     BDAT_CELL_FIXED = 8 // VM_TYPE_FIXED of the scripts
 };
 
+// Type of a column, the first byte of its header. name-guess
+enum BdatColType {
+    BDAT_COL_VALUE = 1,
+    BDAT_COL_ARRAY = 2,
+    BDAT_COL_FLAG = 3
+};
+
+// Bits of BdatHeader::flags; bit 0 is set in every file on the disc. name-guess
+enum BdatTableFlag {
+    BDAT_FLAG_SCRAMBLED = 0x02,
+    BDAT_FLAG_NATIVE = 0x80 // PC only: the table has been converted to the byte order of the host
+};
+
 // A cell as an integer that can also hold the address of a string.
 typedef uintptr_t BdatWord;
 
@@ -44,7 +57,7 @@ union BdatValue {
 // Fixed header at the start of every bdat table.
 struct BdatHeader {
     char magic[4];    // +0x00: "BDAT"
-    u8 flags;         // +0x04: bit 1 set while the table is still scrambled
+    u8 flags;         // +0x04: BdatTableFlag
     u8 pad_05;        // +0x05
     u16 nameOff;      // +0x06: table name; the scrambled name/hash block
                       //        runs from here to hashBaseOff
@@ -91,9 +104,10 @@ struct BdatColHdrFlag {
 };
 
 // A loaded file: the number of its tables and their offsets from the start of the file.
+// On PC this header stays big-endian, see getTableCount and getTableOffset; only the tables are converted.
 struct BdatNameIndexHdr {
     s32 count;       // +0x00
-    u32 _pad;        // +0x04
+    u32 fileSize;    // +0x04
     u32 offsets[];   // +0x08 (flexible array of u32 table offsets)
 };
 

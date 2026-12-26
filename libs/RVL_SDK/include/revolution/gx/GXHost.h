@@ -45,7 +45,8 @@
 
 // Aurora insists on GXEnd, which is optional on the Wii
 #define GXBegin monado_GXBegin
-// Aurora ignores the tokens
+// Aurora ignores the tokens and FIFO breakpoints
+#define GXEnableBreakPt monado_GXEnableBreakPt
 #define GXSetDrawSync monado_GXSetDrawSync
 #define GXReadDrawSync monado_GXReadDrawSync
 // The VI implementation has to know about these

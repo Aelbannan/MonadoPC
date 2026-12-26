@@ -41,6 +41,9 @@ GXFifoObj s_initFifo;
 // --- Draw sync ---
 
 std::atomic<u16> s_drawSyncToken{0};
+std::atomic<u16> s_pendingDrawSyncToken{0};
+std::atomic<bool> s_breakPtEnabled{false};
+std::atomic<bool> s_hasPendingDrawSync{false};
 std::atomic<GXDrawSyncCallback> s_drawSyncCallback{nullptr};
 
 // --- Copy ---
@@ -129,18 +132,34 @@ void GXGetFifoPtrs(const GXFifoObj* fifo, void** readPtr, void** writePtr) {
     *writePtr = impl.writePtr != nullptr ? impl.writePtr : s_dummyFifo;
 }
 
-void GXEnableBreakPt(void*) {}
+void GXEnableBreakPt(void*) {
+    s_breakPtEnabled = true;
+}
 void GXFlush(void) {}
 void GXPixModeSync(void) {}
 
 // ---------------------------------------------------------------------------
-// Synchronization: the GPU is always done
+// Synchronization: honor FIFO breakpoints so mid-frame GXSetDrawSync(token1)
+// does not overwrite the previous frame's completed token2 before GXCopyDisp.
 // ---------------------------------------------------------------------------
 
-void GXDrawDone(void) {}
+void GXDrawDone(void) {
+    if (s_breakPtEnabled.exchange(false) && s_hasPendingDrawSync.exchange(false)) {
+        const u16 token = s_pendingDrawSyncToken;
+        s_drawSyncToken = token;
+        if (GXDrawSyncCallback callback = s_drawSyncCallback) {
+            callback(token);
+        }
+    }
+}
 void GXSetDrawDone(void) {}
 
 void GXSetDrawSync(u16 token) {
+    if (s_breakPtEnabled) {
+        s_pendingDrawSyncToken = token;
+        s_hasPendingDrawSync = true;
+        return;
+    }
     s_drawSyncToken = token;
     if (GXDrawSyncCallback callback = s_drawSyncCallback) {
         callback(token);
@@ -477,7 +496,7 @@ void GXSetTexCopyDst(u16, u16, GXTexFmt, GXBool) {}
 void GXSetDispCopyGamma(u32) {}
 void GXSetCopyClear(GXColor, u32) {}
 void GXSetCopyFilter(GXBool, const u8[12][2], GXBool, const u8[GX_VFILTER_SZ]) {}
-void GXCopyDisp(void*, GXBool) {}
+void GXCopyDisp(void*, GXBool) { GXDrawDone(); }
 void GXCopyTex(void*, GXBool) {}
 
 f32 GXGetYScaleFactor(u16 efbHeight, u16 xfbHeight) {

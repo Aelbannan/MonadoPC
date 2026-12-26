@@ -64,7 +64,7 @@ inline u32 MakeResult(TexSrt* pSrt, const ResAnmTexSrtTexData* pTexData,
 void ResAnmTexSrt::GetAnmResult(TexSrtAnmResult* pResult, u32 idx,
                                 f32 frame) const {
     const ResAnmTexSrtMatData* pMatData = GetMatAnm(idx);
-    const s32* pToTexData = pMatData->toResAnmTexSrtTexData;
+    const be_s32* pToTexData = pMatData->toResAnmTexSrtTexData;
     u32 flags = pMatData->flags;
     u32 indFlags = pMatData->indFlags;
 
@@ -85,7 +85,7 @@ void ResAnmTexSrt::GetAnmResult(TexSrtAnmResult* pResult, u32 idx,
 
         const ResAnmTexSrtTexData* pTexData =
             reinterpret_cast<const ResAnmTexSrtTexData*>(
-                ut::AddOffsetToPtr(pMatData, *pToTexData++));
+                ut::AddOffsetToPtr(pMatData, (pToTexData++)->get()));
 
         u32 result = MakeResult(&pResult->srt[srtIndex], pTexData, frame);
         pResult->flags |= result << (index * TexSrtAnmResult::NUM_OF_FLAGS);
@@ -102,7 +102,7 @@ void ResAnmTexSrt::GetAnmResult(TexSrtAnmResult* pResult, u32 idx,
 
         const ResAnmTexSrtTexData* pTexData =
             reinterpret_cast<const ResAnmTexSrtTexData*>(
-                ut::AddOffsetToPtr(pMatData, *pToTexData++));
+                ut::AddOffsetToPtr(pMatData, (pToTexData++)->get()));
 
         u32 result = MakeResult(&pResult->srt[srtIndex], pTexData, frame);
         pResult->indFlags |= result << (index * TexSrtAnmResult::NUM_OF_FLAGS);

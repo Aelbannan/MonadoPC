@@ -49,17 +49,17 @@ public:
         return ref().numData;
     }
 
-    s32* GetValueS32Array() {
+    be_s32* GetValueS32Array() {
 
         NW4R_ASSERT(GetValueType() == ResUserDataItemData::S32);
-        return ofs_to_ptr<s32>(ref().toData);
+        return ofs_to_ptr<be_s32>(ref().toData);
     }
 
-    f32* GetValueF32Array() {
+    be_f32* GetValueF32Array() {
 
 
         NW4R_ASSERT(GetValueType() == ResUserDataItemData::F32);
-        return ofs_to_ptr<f32>(ref().toData);
+        return ofs_to_ptr<be_f32>(ref().toData);
     }
 
     const char* GetValueString() const {
