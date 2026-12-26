@@ -147,8 +147,19 @@ static inline void ReplaceLineMarks(wchar_t* text, int len) {
 
 // Converts a text to UTF-16. `destLen` takes the room in `dst` and becomes the length. (name-guess)
 static inline ENCResult Utf8ToWcs(const char* src, u32* srcLen, wchar_t* dst, u32* destLen) {
-    return ENCConvertStringUtf8ToUtf16(
+    ENCResult result = ENCConvertStringUtf8ToUtf16(
         reinterpret_cast<u16*>(dst), destLen, reinterpret_cast<const u8*>(src), srcLen);
+#ifdef TARGET_PC
+    // wchar_t is wider than UTF-16 on the host: spread the units out, last first as they share the buffer.
+    if (sizeof(wchar_t) != sizeof(u16)) {
+        for (u32 i = *destLen; i-- > 0;) {
+            u16 unit;
+            memcpy(&unit, reinterpret_cast<const u8*>(dst) + i * sizeof(u16), sizeof(unit));
+            dst[i] = unit;
+        }
+    }
+#endif
+    return result;
 }
 
 u32 Utf8ToWcsCopyFix(const char* src, wchar_t* dst, u32 destLen) {

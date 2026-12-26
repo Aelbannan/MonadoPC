@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "adx_dcd.h"
+#include "adx_endian.h"
 #include "adx_sjd.h"
 #include "adx_errs.h"
 #include "adx_crs.h"
@@ -300,7 +301,7 @@ void adxsjd_decexec_start(ADXSJD* sjd) {
     /* Format not yet determined: sniff for an AHX footer tag */
     if (ADXB_GetFormat(adxb) == 0) {
         if (sjd->chunk.len >= 4) {
-            if (*(u16*)sjd->chunk.data == 0x8001) {
+            if (ADX_GetBe16(sjd->chunk.data) == 0x8001) {
                 sjd->status = 3;
                 if (ADX_DecodeFooter(sjd->chunk.data, sjd->chunk.len, &footerLen) == 0) {
                     if ((s32)footerLen > sjd->chunk.len) {

@@ -3,31 +3,24 @@
 #include <types.h>
 #include "adx_bsc.h"
 #include "adx_dcd.h"
+#include "adx_endian.h"
 
 /* Chunk ids. */
 const char adxbwav_fmt_chunk[] = "fmt ";
 const char adxbwav_data_chunk[] = "data";
 
-/* The body of the "fmt " chunk, little-endian. */
-typedef struct WavFmt {
-    u16 format;            /* 0x00 1 = PCM */
-    u16 numChan;           /* 0x02 */
-    u32 sfreq;             /* 0x04 */
-    u32 bytePerSec;        /* 0x08 */
-    u16 blkByte;           /* 0x0c */
-    u16 bitPerSmpl;        /* 0x0e */
-    u16 extSize;           /* 0x10 */
-    u16 blkSmpl;           /* 0x12 */
-} WavFmt;                  /* 0x14 */
-
-#define SWAP16(x) ((((x) >> 8) & 0xFF) | (((x) & 0xFF) << 8))
-#define SWAP32(x) ((((x) & 0xFF000000) >> 24) | (((x) & 0xFF0000) >> 8) | (((x) & 0xFF00) << 8) | (((x) & 0xFF) << 24))
+/* Offsets in the body of the "fmt " chunk, little-endian. */
+#define WAVFMT_FORMAT 0x00 /* u16 1 = PCM */
+#define WAVFMT_NUMCHAN 0x02 /* u16 */
+#define WAVFMT_SFREQ 0x04 /* u32 */
+#define WAVFMT_BLKBYTE 0x0C /* u16 */
+#define WAVFMT_BITPERSMPL 0x0E /* u16 */
 
 s32 ADX_DecodeInfoWav(u8* src, s32 size, s16* outOfst, s8* outEnc, s8* outBps, s8* outBlkByte,
                       s8* outNumChan, s32* outSfreq, s32* outTotalSmpl, s32* outBlkSmpl, s16* outFmtSub) {
     static const char* fmtId = adxbwav_fmt_chunk;
     static const char* dataId = adxbwav_data_chunk;
-    WavFmt fmt;
+    const u8* fmt;
     s32 dataSize;
     s32 i;
     const char* tag;
@@ -38,8 +31,8 @@ s32 ADX_DecodeInfoWav(u8* src, s32 size, s16* outOfst, s8* outEnc, s8* outBps, s
     }
     if (i == size)
         return -1;
-    memcpy(&fmt, &src[i + 8], sizeof(fmt));
-    if ((s16)SWAP16(fmt.format) > 1)
+    fmt = &src[i + 8];
+    if ((s16)ADX_GetLe16(fmt + WAVFMT_FORMAT) > 1)
         return -1;
     tag = dataId;
     for (i = 0; i < size; i++) {
@@ -52,10 +45,10 @@ s32 ADX_DecodeInfoWav(u8* src, s32 size, s16* outOfst, s8* outEnc, s8* outBps, s
     dataSize = src[i] | (src[i + 1] << 8) | (src[i + 2] << 16) | (src[i + 3] << 24);
     *outOfst = i + 4;
     *outEnc = -1;
-    *outSfreq = SWAP32(fmt.sfreq);
-    *outNumChan = SWAP16(fmt.numChan);
-    *outBps = SWAP16(fmt.bitPerSmpl);
-    *outBlkByte = SWAP16(fmt.blkByte);
+    *outSfreq = ADX_GetLe32(fmt + WAVFMT_SFREQ);
+    *outNumChan = ADX_GetLe16(fmt + WAVFMT_NUMCHAN);
+    *outBps = ADX_GetLe16(fmt + WAVFMT_BITPERSMPL);
+    *outBlkByte = ADX_GetLe16(fmt + WAVFMT_BLKBYTE);
     *outTotalSmpl = dataSize / *outBlkByte;
     *outBlkSmpl = 1;
     if (*outBps == 16) {
@@ -114,7 +107,7 @@ s32 ADXB_DecodeHeaderWav(ADXB* self, const u8* data, s32 size)
 }
 
 // Deinterleave one block of 16-bit WAV PCM: the source samples are
-// little-endian, so each one is byte-swapped.
+// little-endian.
 void ADXB_ExecOneWav16(ADXB* self)
 {
     const u16* src;
@@ -138,12 +131,12 @@ void ADXB_ExecOneWav16(ADXB* self)
             if (self->numChan == 2) {
                 dst2 = self->decBuf + (self->decBufDist + self->wrPos);
                 for (i = 0; i < w; i++) {
-                    dst1[i] = SWAP16(src[i * 2]);
-                    dst2[i] = SWAP16(src[i * 2 + 1]);
+                    dst1[i] = ADX_GetLe16(&src[i * 2]);
+                    dst2[i] = ADX_GetLe16(&src[i * 2 + 1]);
                 }
             } else {
                 for (i = 0; i < w; i++)
-                    dst1[i] = SWAP16(src[i]);
+                    dst1[i] = ADX_GetLe16(&src[i]);
             }
             self->decNumSmpl = w;
             self->decDtLen = self->numChan * (w << 1);

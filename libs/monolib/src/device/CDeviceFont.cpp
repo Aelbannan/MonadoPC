@@ -312,6 +312,15 @@ void CDeviceFont::wkRender() {
                                     (u32*)nullptr) != ENC_OK) {
         return;
     }
+#ifdef TARGET_PC
+    // wchar_t is wider than UTF-16 on the host: spread the units out, last first as they share the buffer.
+    for (u32 i = destLen; i-- > 0;) {
+        u16 unit;
+        memcpy(&unit, (const u8*)sDeviceFontUtf16Buf + i * sizeof(u16), sizeof(unit));
+        sDeviceFontUtf16Buf[i] = unit;
+    }
+    sDeviceFontUtf16Buf[destLen < 0x200 ? destLen : 0x1FF] = 0;
+#endif
 
     nw4r::ut::WideTextWriter writer;
     writer.SetupGX();

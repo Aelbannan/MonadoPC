@@ -82,7 +82,7 @@ CScnEnvLgtCtrl::CScnEnvLgtCtrl(CScnEnvLgtCtrlHeader* data, s32 lightCap) {
                 mLightKeys = getData<CScnEnvLgtLightKey>(mLightCtl->mKeyOffset);
                 if (mLightCtl->mSphereNum != 0) {
                     mSpheres = getData<CScnEnvLgtSphere>(mLightCtl->mSphereOffset);
-                    mSphereIds = getData<u16>(mLightCtl->mSphereIdOffset);
+                    mSphereIds = getData<monado::be_u16>(mLightCtl->mSphereIdOffset);
                 }
                 if (mLightCtl->mStateNum != 0) {
                     lightSize = mLightCtl->mStateNum * sizeof(CScnEnvLgtLightState);
@@ -134,10 +134,12 @@ CScnEnvLgtCtrl::CScnEnvLgtCtrl(CScnEnvLgtCtrlHeader* data, s32 lightCap) {
                 }
             }
             if (elem->mType == CScnEnvLgtElem::TYPE_WEATHER_ROWS) {
-                mWeatherRows = getData<f32>(elem->mOffset);
+                mWeatherRows = getData<monado::be_f32>(elem->mOffset);
             }
         }
         if (total != 0) {
+            // The filters have pointers, whose alignment the parts in front of them do not keep on a 64-bit host.
+            total += alignof(CScnEnvLgtFilter);
             mBuffer = (u8*)mtl::MemManager::allocate_head(mtl::MemManager::getHandleMEM1(), total, 0x20);
         }
         total = 0;
@@ -175,6 +177,7 @@ CScnEnvLgtCtrl::CScnEnvLgtCtrl(CScnEnvLgtCtrlHeader* data, s32 lightCap) {
             total += fogSize + prevFogSize;
         }
         if (filterSize != 0) {
+            total = (total + alignof(CScnEnvLgtFilter) - 1) & ~(alignof(CScnEnvLgtFilter) - 1);
             mFilters = getWork<CScnEnvLgtFilter>(total);
             total += filterSize;
             const CScnEnvLgtFilterDesc* src = mFilterCtl->mFilters;
@@ -721,10 +724,10 @@ void CScnEnvLgtCtrl::updateLightState(const CScnEnvLgtLight* light) {
                     }
                 }
                 n = n * 16u; // values per area: 4 rows of 4
-                const f32* cell;
-                const f32* rows = &mWeatherRows[light->mWeatherRow + n];
+                const monado::be_f32* cell;
+                const monado::be_f32* rows = &mWeatherRows[light->mWeatherRow + n];
                 cell = &rows[row * 4];
-                color.set(cell);
+                color.set(cell[0], cell[1], cell[2]);
                 intensity = cell[3];
                 if (t != 0.0f) {
                     cell = &rows[(row - 1) * 4];
@@ -881,7 +884,7 @@ void CScnEnvLgtCtrl::updateFogState(const CScnEnvLgtFog* fog) {
 void CScnEnvLgtCtrl::blendWeatherFog(f32* color, f32* start, f32* end,
                    f32 prevWeight, f32 weight, u32 firstRow, u32 rowIdx) {
     f32 zero = 0.0f;
-    const f32* row = mWeatherRows + firstRow + rowIdx * 5;
+    const monado::be_f32* row = mWeatherRows + firstRow + rowIdx * 5;
     f32 x = row[0];
     f32 y;
     f32 z;
@@ -893,7 +896,7 @@ void CScnEnvLgtCtrl::blendWeatherFog(f32* color, f32* start, f32* end,
     start[0] = row[3];
     end[0] = row[4];
     if (zero == prevWeight) return;
-    const f32* prev = mWeatherRows + firstRow + (rowIdx - 1) * 5;
+    const monado::be_f32* prev = mWeatherRows + firstRow + (rowIdx - 1) * 5;
     start[0] *= weight;
     end[0] *= weight;
     color[0] *= weight;
@@ -1461,7 +1464,7 @@ void CScnEnvLgtCtrl::gatherSphereLights(const CScnEnvLgtSphere* sphere) {
         }
     }
     if (sphere->mChildCount == 0) return;
-    const u16* childId = mSphereIds + sphere->mChildStart;
+    const monado::be_u16* childId = mSphereIds + sphere->mChildStart;
     for (int i = 0; i < sphere->mChildCount; i++, childId++) {
         const CScnEnvLgtSphere* child = &mSpheres[*childId];
         ml::CVec3 diff;

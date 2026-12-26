@@ -4,6 +4,8 @@
 #include <revolution/DVD.h>
 #include <revolution/OS.h>
 
+#include <monado/arena.hpp>
+
 #include <cstring>
 
 namespace nw4r {
@@ -13,7 +15,10 @@ namespace detail {
 NW4R_UT_LINKLIST_TYPEDEF_FORCE(FxBase);
 
 
-u8 AxManager::sZeroBuffer[AxManager::ZERO_BUFFER_SIZE];
+// Physical address of the silence that voices run into at their end. Voices
+// only take addresses of the arena, so it cannot be a static array. It lies in
+// the low part of MEM1 that no heap owns.
+static const u32 ZERO_BUFFER_PHYSICAL = 0x3F00;
 
 const BiquadFilterCallback*
     AxManager::sBiquadFilterCallbackTable[AxManager::BIQUAD_FILTER_TYPE_NUM];
@@ -55,9 +60,11 @@ void AxManager::Init() {
         return;
     }
 
-    std::memset(sZeroBuffer, 0, sizeof(sZeroBuffer));
-    DCFlushRange(sZeroBuffer, sizeof(sZeroBuffer));
-    mZeroBufferAddress = sZeroBuffer;
+    static_assert(ZERO_BUFFER_PHYSICAL + ZERO_BUFFER_SIZE <=
+                  monado::arena::MEM1_RESERVED);
+    mZeroBufferAddress = monado::arena::toCached<u8>(ZERO_BUFFER_PHYSICAL);
+    std::memset(mZeroBufferAddress, 0, ZERO_BUFFER_SIZE);
+    DCFlushRange(mZeroBufferAddress, ZERO_BUFFER_SIZE);
 
     ut::AutoInterruptLock lock;
 

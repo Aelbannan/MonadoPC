@@ -61,7 +61,7 @@ void CItemBoxGridSubMenu::initLayout(nw4r::lyt::ArcResourceAccessor* accessor) {
         CUICfManager::getArcResourceAccessor()->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, texName, nullptr));
     if (buttonTex != nullptr) {
         PaneSetTexPaletteByName(mLayout, "pic_btn01", buttonTex);
-        TPLHeader* texHeader = buttonTex->descriptorArray->textureHeader;
+        TPLHeader* texHeader = TPLGet(buttonTex, 0)->textureHeader;
         u16 w = texHeader->width;
         u16 h = texHeader->height;
         nw4r::lyt::Pane* picPane = mLayout->GetRootPane()->FindPaneByName("pic_btn01", true);

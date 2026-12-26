@@ -173,6 +173,19 @@ void axrna_voice_drop(void* voice);
 void AXRNA_SetMain(AXRNA_OBJ* self, u32 index, s32 fader);
 void AXRNA_SetRmtSw(AXRNA_OBJ* self, u8 flags);
 void axrna_update_play(AXRNA_OBJ* self);
+/* Copies samples into the ring that a voice plays. The decoders write them in
+ * the byte order of the host, but AX reads PCM16 in big endian. */
+static void axrna_copy_pcm16(void* dst, const void* src, s32 size) {
+    u8* out = (u8*)dst;
+    const s16* in = (const s16*)src;
+    s32 i;
+
+    for (i = 0; i < size / 2; i++) {
+        u16 smpl = (u16)in[i];
+        out[i * 2] = (u8)(smpl >> 8);
+        out[i * 2 + 1] = (u8)smpl;
+    }
+}
 void axrna_start_trans(AXRNA_OBJ* self);
 void axrna_start_flash(AXRNA_OBJ* self);
 void axrna_start_trans_ts(AXRNA_OBJ* self);
@@ -482,7 +495,8 @@ void axrna_update_play(AXRNA_OBJ* self) {
     if (voice == NULL)
         return;
     /* retail: (mem + 0x80000000) >> 1 -- addis/srwi pair */
-    curPos = *(u32*)&voice->pb.addr.currentAddressHi
+    curPos = (((u32)voice->pb.addr.currentAddressHi << 16)
+              | voice->pb.addr.currentAddressLo)
          - (u32)((uintptr_t)OSCachedToPhysical(self->buf[self->chanNum - 1]) >> 1);
     self->feedPos = curPos;
     if (curPos < 0 || curPos > (s32)self->bufSmpl) {
@@ -562,7 +576,7 @@ void axrna_start_trans(AXRNA_OBJ* self) {
         self->halfFeedPos = (u32)size >> 1;
         DCFlushRange(self->chunkB[i].data, (u32)self->chunkB[i].len);
         self->transBusy[i] = 1;
-        memcpy(chunkA.data, chunkB.data, size);
+        axrna_copy_pcm16(chunkA.data, chunkB.data, size);
         DCFlushRange(chunkA.data, size);
         if (self->transBusy[i] == 1) {
             obj = self->sjIn[i];
@@ -653,7 +667,7 @@ void axrna_start_trans_ts(AXRNA_OBJ* self) { /* name-guess */
         self->sjPlay[i]->vtbl->UngetChunk(self->sjPlay[i], 0, &split1);
         SJ_SplitChunk(&chunk1, m, &chunk1, &split2);
         self->sjTs[i]->vtbl->UngetChunk(self->sjTs[i], 1, &split2);
-        memcpy(ck.data, chunk1.data, m);
+        axrna_copy_pcm16(ck.data, chunk1.data, m);
         DCFlushRange(ck.data, m);
         self->sjTs[i]->vtbl->PutChunk(self->sjTs[i], 0, &chunk1);
         self->sjPlay[i]->vtbl->PutChunk(self->sjPlay[i], 1, &ck);

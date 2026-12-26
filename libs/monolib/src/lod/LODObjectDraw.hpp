@@ -8,6 +8,8 @@
 #include <revolution/MTX.h>
 #include "nw4r/math/math_types.h"
 #include "monolib/math/CVec3.hpp"
+#include "monolib/scn/FileTypes.hpp"
+#include "monolib/scn/VertexArray.hpp"
 #include "monolib/math/CVec4.hpp"
 
 // Fades of the element that is drawn (LODElemDraw.cpp). The first three set its fade
@@ -20,7 +22,7 @@ bool isLodTimeInRange(s32 start, s32 end);
 
 // Bit 0: 16-bit indices, bits 1-5: sLodVtxLayoutTable index, from bit 8: number of texture coordinates.
 void selectLodVtxLayout(s32 layout);
-void loadLodSwingMtx(s32 set, s32 chain, const f32 (*mtx)[3][4]);
+void loadLodSwingMtx(s32 set, s32 chain, const ml::FileMtx34* mtx);
 void bindLodVertexArrays(s32 count);
 
 namespace LOD {
@@ -70,8 +72,8 @@ struct LodStateRec {
         FLAG_ALPHA_CURVE = 0x40  // has mAlphaCurve
     };
 
-    u16 mTexSelIndex;  // first LodTexSel
-    u16 mTexCount;  // number of them
+    monado::be_u16 mTexSelIndex;  // first LodTexSel
+    monado::be_u16 mTexCount;  // number of them
     u8 mBlendMode;   // sLodBlendModeTable index
     u8 mCullMode;   // GXCullMode
     u8 mAlphaCompare;   // sLodAlphaCompareTable index
@@ -79,20 +81,20 @@ struct LodStateRec {
     u8 mTevScale;   // GXTevScale of the last TEV stage
     u8 mAmbientMode;   // sLodAmbColorTable index
     u8 mLightMode;   // sLodColorChanTable index
-    u16 mFlags;  // Flag
+    monado::be_u16 mFlags;  // Flag
     u8 pad_0E[0x10 - 0x0E];
     GXColor mMatColor;  // material colour
     GXColor mAmbColor;  // ambient colour
-    f32 mTexLodBias;  // texture LOD bias
-    u16 mIndTexMtx;  // first LodIndTexMtxEntry
-    u16 mAlphaCurve;  // list of the curve that fades it out (0..1)
+    monado::be_f32 mTexLodBias;  // texture LOD bias
+    monado::be_u16 mIndTexMtx;  // first LodIndTexMtxEntry
+    monado::be_u16 mAlphaCurve;  // list of the curve that fades it out (0..1)
     u8 pad_20[0x2C - 0x20];
 };
 
 // Indirect-texture matrix entry (stride 0x24).
 struct LodIndTexMtxEntry {
-    f32 mScaleS;
-    f32 mScaleT;
+    monado::be_f32 mScaleS;
+    monado::be_f32 mScaleT;
     u8 pad_08[0x24 - 0x08];
 };
 
@@ -105,14 +107,14 @@ struct LodTexSel {
         FLAG_INDIRECT = 0x40
     };
 
-    u16 mTexIndex;  // texture index
-    u16 mPlttIndex;  // palette index
+    monado::be_u16 mTexIndex;  // texture index
+    monado::be_u16 mPlttIndex;  // palette index
     u8 mTexGen;   // sLodTexGenTable index
     u8 mTevSetup;   // sLodTevStageSetupTable index
     u8 mKonstColor;   // GXTevKColorSel
     u8 mFlags;   // Flag; bits 0-1 and 2-3: wrap modes
-    u16 mTexMtx;  // curve list of its matrix (LODElemDraw::buildTexMtx)
-    u16 mTexAnim;  // curve list of its texture and palette (LODCurve::getTexKey)
+    monado::be_u16 mTexMtx;  // curve list of its matrix (LODElemDraw::buildTexMtx)
+    monado::be_u16 mTexAnim;  // curve list of its texture and palette (LODCurve::getTexKey)
 };
 
 // State of the draw code (LODElemDraw.cpp, LODGXState.cpp).
@@ -140,12 +142,12 @@ extern LODTypeDesc* LodTypeDescs;     // type descriptors
 extern LODElemDesc* LodElemDescs;         // element descriptors
 extern nw4r::g3d::ResFile* LodCurrentResFile;               // textures
 extern LOD::LODG3dMgr* LodG3dMgr;                // lights and blocks
-extern const u16* LodAnimIndices;      // element index -> LodAnimElems index
+extern const monado::be_u16* LodAnimIndices;      // element index -> LodAnimElems index
 extern LODAnimElem* LodAnimElems;        // animated elements
 extern s32 LodTexCoordArrayCount;            // texture coordinate arrays set so far
 extern s32 LodDrawChain;                  // 0 opaque, 1 translucent, 2 bloom
 extern s32 LodSwingMtxChain;              // last loadLodSwingMtx
-extern const Mtx* LodSwingMtxBase;
+extern const ml::FileMtx34* LodSwingMtxBase;
 extern s32 LodElemIndex;               // index of the element
 extern f32 LodNodeMtxFrame;               // frame of LodNodeMtxs
 extern s32 LodNearAlpha;                    // LODElem::mNearAlpha
@@ -205,18 +207,21 @@ struct LodDrawObject {
         FLAG_HAS_NODES = 0x10
     };
 
-    u16 mFlags;              // 0x00 Flag
-    u16 mTexCount;           // 0x02 texcoord arrays
-    u16 mRecordCount;        // 0x04 nodes
-    u16 mCommandCounts[3];   // 0x06
-    u32 mPosOffset;          // 0x0C vertex arrays, 0 = absent
-    u32 mNrmOffset;          // 0x10
-    u32 mTexOffset;          // 0x14
-    u32 mClrOffset;          // 0x18
-    u32 mCommandOffsets[3];  // 0x1C
-    u32 mRecordOffset;       // 0x28 LodNode array
+    monado::be_u16 mFlags;              // 0x00 Flag
+    monado::be_u16 mTexCount;           // 0x02 texcoord arrays
+    monado::be_u16 mRecordCount;        // 0x04 nodes
+    monado::be_u16 mCommandCounts[3];   // 0x06
+    monado::be_u32 mPosOffset;          // 0x0C vertex arrays, 0 = absent
+    monado::be_u32 mNrmOffset;          // 0x10
+    monado::be_u32 mTexOffset;          // 0x14
+    monado::be_u32 mClrOffset;          // 0x18
+    monado::be_u32 mCommandOffsets[3];  // 0x1C
+    monado::be_u32 mRecordOffset;       // 0x28 LodNode array
 
     template <typename T> T* getData(u32 offset) { return (T*)((u8*)this + offset); }
+
+    // Size of the vertex array at `offset`: up to the next array or display list.
+    u32 getArraySize(u32 offset);
 };
 
 // name-guess (all command structs): one entry of a draw object's command
@@ -228,22 +233,22 @@ struct LodCommand {
 // Start of the display list commands.
 struct LodBatchCommand : public LodCommand {
     u8  mPad_01;
-    u16 mStartMinute;       // 0x02 time of day it is shown from (minutes)
-    u16 mEndMinute;         // 0x04
+    monado::be_u16 mStartMinute;       // 0x02 time of day it is shown from (minutes)
+    monado::be_u16 mEndMinute;         // 0x04
     u8  mFadeInMinutes;     // 0x06
     u8  mFadeOutMinutes;    // 0x07
-    u16 mVtxLayout;         // 0x08 selectLodVtxLayout
-    u16 mStateIndex;        // 0x0A
-    u32 mDisplayListOffset; // 0x0C from the draw object
-    u32 mDisplayListSize;   // 0x10
-    u16 mNodeMtx;           // 0x14 LodNode::mMtxSlot of the node
-    u16 mFlags;             // 0x16 LodCommandFlag
+    monado::be_u16 mVtxLayout;         // 0x08 selectLodVtxLayout
+    monado::be_u16 mStateIndex;        // 0x0A
+    monado::be_u32 mDisplayListOffset; // 0x0C from the draw object
+    monado::be_u32 mDisplayListSize;   // 0x10
+    monado::be_u16 mNodeMtx;           // 0x14 LodNode::mMtxSlot of the node
+    monado::be_u16 mFlags;             // 0x16 LodCommandFlag
 };
 
 // Display list drawn with the matrix of a node or of the object.
 struct LodNodeBatchCommand : public LodBatchCommand {
-    u16 mGroup;             // 0x18
-    u16 mGroupFadeFrames;   // 0x1A
+    monado::be_u16 mGroup;             // 0x18
+    monado::be_u16 mGroupFadeFrames;   // 0x1A
     u8  mPad_1C[0x24 - 0x1C];
 };
 
@@ -252,20 +257,20 @@ struct LodSwingBatchCommand : public LodBatchCommand {
     u8  mSwingSet;          // 0x18 set of LODSwing::mChains, times 2
     u8  mSwingChain;        // 0x19 chain of the set for element 0
     u8  mPad_1A[0x1C - 0x1A];
-    Mtx mMtx;               // 0x1C
-    u16 mGroup;             // 0x4C
-    u16 mGroupFadeFrames;   // 0x4E
+    ml::FileMtx34 mMtx;             // 0x1C
+    monado::be_u16 mGroup;             // 0x4C
+    monado::be_u16 mGroupFadeFrames;   // 0x4E
     u8  mPad_50[0x58 - 0x50];
 };
 
 // Start of the billboard commands.
 struct LodBillboardCommand : public LodCommand {
     u8  mFlags;             // 0x01 LodCommandFlag
-    u16 mCount;             // 0x02 number of billboards
-    u16 mStateIndex;        // 0x04
-    u16 mVtxLayout;         // 0x06 selectLodVtxLayout
-    u16 mStartMinute;       // 0x08 time of day it is shown from (minutes)
-    u16 mEndMinute;         // 0x0A
+    monado::be_u16 mCount;             // 0x02 number of billboards
+    monado::be_u16 mStateIndex;        // 0x04
+    monado::be_u16 mVtxLayout;         // 0x06 selectLodVtxLayout
+    monado::be_u16 mStartMinute;       // 0x08 time of day it is shown from (minutes)
+    monado::be_u16 mEndMinute;         // 0x0A
     u8  mFadeInMinutes;     // 0x0C
     u8  mFadeOutMinutes;    // 0x0D
     union {
@@ -273,10 +278,10 @@ struct LodBillboardCommand : public LodCommand {
             u8 mSwingSet;   // 0x0E as in LodSwingBatchCommand (LodSwingBillboardCommand)
             u8 mSwingChain; // 0x0F
         };
-        u16 mNodeMtx;       // 0x0E matrix of the node (1-based), 0 = of the object
+        monado::be_u16 mNodeMtx;       // 0x0E matrix of the node (1-based), 0 = of the object
     };
-    u16 mGroup;             // 0x10
-    u16 mGroupFadeFrames;   // 0x12
+    monado::be_u16 mGroup;             // 0x10
+    monado::be_u16 mGroupFadeFrames;   // 0x12
     u8  mPad_14[0x18 - 0x14];
 };
 
@@ -287,12 +292,12 @@ struct LodBillboardRec {
         FLAG_MOVES = 0x1  // has mMoveType
     };
 
-    ml::CVec3 mPos;   // 0x00
-    f32 mHalfWidth;    // 0x0C
-    f32 mTop;   // 0x10
-    f32 mViewOffset;   // 0x14
-    f32 mBottom;   // 0x18
-    u16 mColorIndices[4];// 0x1C..0x22 colour indices
+    ml::FileVec3 mPos;   // 0x00
+    monado::be_f32 mHalfWidth;    // 0x0C
+    monado::be_f32 mTop;   // 0x10
+    monado::be_f32 mViewOffset;   // 0x14
+    monado::be_f32 mBottom;   // 0x18
+    monado::be_u16 mColorIndices[4];// 0x1C..0x22 colour indices
     u8  mTexCoordIndices[4];// 0x24..0x27 texcoord indices
     u8  pad_28;       // 0x28
     u8  mMoveType;   // 0x29 sLodBillboardMoveTable index
@@ -310,7 +315,7 @@ struct LodNodeBillboardCommand : public LodBillboardCommand {
 
 // Billboards that bring their own matrix and swing.
 struct LodSwingBillboardCommand : public LodBillboardCommand {
-    Mtx mMtx;                 // 0x18
+    ml::FileMtx34 mMtx;               // 0x18
 
     // The billboards (mCount) follow the command, then the next command.
     LodBillboardRec* getRecords() { return (LodBillboardRec*)(this + 1); }

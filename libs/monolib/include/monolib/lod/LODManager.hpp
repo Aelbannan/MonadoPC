@@ -219,7 +219,7 @@ public:
     /* 0x094 */ LODTypeDesc* mTypes;
     /* 0x098 */ LODColiRecord* mColiRecords;
     /* 0x09C */ LODAnimDesc* mAnimDescs;
-    /* 0x0A0 */ u16* mAnimIndices;              // LODAnimElem of each element
+    /* 0x0A0 */ monado::be_u16* mAnimIndices;              // LODAnimElem of each element
     /* 0x0A4 */ s32 mAnimDescCount;
     /* 0x0A8 */ nw4r::g3d::ScnProc* mOpaProc;
     /* 0x0AC */ nw4r::g3d::ScnProc* mXluProc;

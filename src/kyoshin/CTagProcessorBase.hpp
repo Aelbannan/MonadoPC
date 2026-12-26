@@ -94,13 +94,13 @@ struct CTagProcessorBase
     virtual wchar_t* Proc(const wchar_t* src, u32 speakerId, f32 margin, f32 b);
 
     // The message from the read position on.
-    u16* GetText() { return &mBuf[mReadPos]; }
+    wchar_t* GetText() { return &mBuf[mReadPos]; }
 
     // Puts the page at the read position (or str when non-null) into the pane and centres it at the lower edge of the
     // screen.
     void layoutEventPage(nw4r::lyt::Pane* pane, const wchar_t* str);
 
-    u16 mBuf[0x400];    // +0x04 message buffer (0x800 bytes)
+    wchar_t mBuf[0x400];    // +0x04 message buffer (0x800 bytes)
     u32 mSpeakerId; // +0x804 object id of the speaker. name-guess
     f32 mMargin; // +0x808 name-guess: room on the left and right of the text
     f32 field_80c; // +0x80c Proc's last argument

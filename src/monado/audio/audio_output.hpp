@@ -1,0 +1,33 @@
+#ifndef MONADO_AUDIO_OUTPUT_HPP
+#define MONADO_AUDIO_OUTPUT_HPP
+
+// The playback device of the host. This header has no types of the SDK or of
+// SDL, so that the two never meet in one file.
+//
+// Two files implement it, and a target links one of them:
+//   output_sdl3.cpp  the default playback device, through SDL3
+//   output_null.cpp  no device; for targets that do not link SDL
+
+#include <cstdint>
+
+namespace monado {
+namespace audio {
+
+constexpr int OUTPUT_CHANNELS = 2;
+
+// Opens the default device for interleaved 16-bit stereo. The host converts to
+// the rate of the device. False if there is none.
+bool openOutput(int sampleRate);
+
+// Safe to call from any thread, also while another one pushes.
+void closeOutput();
+
+// Sample frames that the device has not taken yet, or -1 if none is open.
+int queuedOutputFrames();
+
+void pushOutput(const std::int16_t* samples, int frames);
+
+} // namespace audio
+} // namespace monado
+
+#endif

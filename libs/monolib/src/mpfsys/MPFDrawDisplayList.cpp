@@ -111,7 +111,7 @@ MPFDrawSlot* MPFDrawDisplayList::allocateDrawSlot(u32 count, s32 item, s32 part,
     u32 needed;
 
     mBestSlot = nullptr;
-    needed = (count << 4) + 0x2c;
+    needed = MPFDrawSlot::getSizeFor(count);
     slot = MpfSlotChainHead;
     while (slot != nullptr) {
         if ((slot->flags & MPFDrawSlot::FLAG_USED) == 0) {
@@ -143,10 +143,10 @@ MPFDrawSlot* MPFDrawDisplayList::allocateDrawSlot(u32 count, s32 item, s32 part,
 
 // Closes a filled slot: what its billboards left over becomes a free block of its own.
 void MPFDrawDisplayList::closeSlot(MPFDrawSlot* slot) {
-    u32 used = (slot->count << 4) + 0x2c;
-    if (slot->size >= used + 0x12c) {
+    u32 used = MPFDrawSlot::getSizeFor(slot->count);
+    if (slot->size >= used + MPFDrawSlot::getSizeFor(16)) {
         MPFDrawSlot* rest = (MPFDrawSlot*)((u8*)slot + used);
-        memset(rest, 0, 0x2c);
+        memset(rest, 0, offsetof(MPFDrawSlot, sprites));
         rest->size = slot->size - used;
         if (slot->next != nullptr) {
             rest->next = slot->next;
@@ -202,8 +202,10 @@ bool MPFDrawDisplayList::standsOnFace(const MPFDrawFace* entry) {
         MPFDrawPlane* plane = &mPlanes[entry->plane];
         f32 slopeX;
         f32 slopeZ;
-        slopeX = GQR5_S16ToF32(&plane->slopeX);
-        slopeZ = GQR5_S16ToF32(&plane->slopeZ);
+        s16 fixedX = plane->slopeX;
+        s16 fixedZ = plane->slopeZ;
+        slopeX = GQR5_S16ToF32(&fixedX);
+        slopeZ = GQR5_S16ToF32(&fixedZ);
         mSprite->pos.y = slopeZ * z0 + (slopeX * x0 + plane->height);
 
         const MPFDrawCol* col0 = &mCols[entry->color0];
@@ -335,8 +337,10 @@ bool MPFDrawDisplayList::findGround() {
         u32 value = mCellGrid[cell->gridOffset + ix * cell->countZ + iz];
         if (value != 0) {
             if (value & MPFDrawCell::GRID_LEAF) {
+                // Retail leaves the bit in: a 32-bit address drops it.
+                value &= ~MPFDrawCell::GRID_LEAF;
                 s32 count = mCellIndex[value];
-                const u16* index = &mCellIndex[value];
+                const monado::be_u16* index = &mCellIndex[value];
                 index++;
                 s32 i = 0;
                 while (i < count) {
@@ -892,8 +896,8 @@ void MPFDrawDisplayList::updateItems(MPFDrawHeader* node, s32 updateAll, s32 pla
     s32 count = 1;
     mCols = sMpfFile->getData<MPFDrawCol>(node->colorOffset);
     mCellVerts = sMpfFile->getData<MPFDrawVert>(node->cellVertexOffset);
-    mCellGrid = sMpfFile->getData<u32>(node->gridOffset);
-    mCellIndex = sMpfFile->getData<u16>(node->cellIndexOffset);
+    mCellGrid = sMpfFile->getData<monado::be_u32>(node->gridOffset);
+    mCellIndex = sMpfFile->getData<monado::be_u16>(node->cellIndexOffset);
     mFaces = sMpfFile->getData<MPFDrawFace>(node->faceOffset);
     mCells = sMpfFile->getData<MPFDrawCell>(node->cellOffset);
     mVerts = sMpfFile->getData<MPFDrawVert>(node->vertexOffset);
@@ -1363,8 +1367,8 @@ static inline void drawEntry(MPFDrawItem* items, MPFDispEntry* entry, u8* entrie
     } else {
         MpfDrawState::resetAmbient();
     }
-    GXSetArray(GX_VA_POS, entries + positions, sizeof(Vec));
-    GXSetArray(GX_VA_CLR0, entries + colors, sizeof(MPFDrawCol));
+    ml::setVertexArray(GX_VA_POS, entries + positions, sizeof(entry->positions), sizeof(Vec), true);
+    ml::setVertexArray(GX_VA_CLR0, entries + colors, sizeof(entry->colors), sizeof(MPFDrawCol));
     GXCallDisplayList(entry->displayList, entry->displayListSize);
 }
 

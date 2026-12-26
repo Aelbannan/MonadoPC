@@ -7,6 +7,7 @@
 #include "vi_aurora.hpp"
 
 #include <monado/arena.hpp>
+#include <monolib/scn/VertexArray.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -111,6 +112,13 @@ void GXSetArray(GXAttr attr, const void* base, u8 stride) {
     host::setArray(attr, base, size, stride, isMatrixArray);
 }
 
+// The callers that know the size of an array come here (monolib/scn/VertexArray.hpp).
+static void setVertexArray(GXAttr attr, const void* base, u32 size, u8 stride, bool native) {
+    host::setArray(attr, base, std::min(size, getReadableSize(base)), stride, native);
+}
+
+static const ml::SetVertexArrayFn s_setVertexArray = ml::gpHostSetVertexArray = setVertexArray;
+
 void GXSetFog(GXFogType type, GXColor color, f32 start, f32 end, f32 near, f32 far) {
     host::setFog(type, start, end, near, far, {color.r, color.g, color.b, color.a});
 }
@@ -160,6 +168,7 @@ void GXInvalidateTexAll(void) {
 // ---------------------------------------------------------------------------
 
 void GXCopyDisp(void* xfb, GXBool clear) {
+    monado::vi_aurora::beforeDisplayCopy();
     host::copyDisplay(xfb, clear != GX_FALSE);
     if (s_breakPtEnabled.exchange(false) && s_hasPendingDrawSync.exchange(false)) {
         const u16 token = s_pendingDrawSyncToken;

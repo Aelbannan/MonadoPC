@@ -4,14 +4,41 @@
 
 namespace cf {
 
+    struct HeapBlock;
+
+#ifdef __MWERKS__
+    typedef HeapBlock* HeapBlockLink;
+#else
+    // Link to another block of the same buffer in 4 bytes, as the header has to fill one row: the distance from the
+    // link itself, 0 for none.
+    struct HeapBlockLink {
+        s32 offset;
+
+        operator HeapBlock*() const {
+            return offset != 0 ? reinterpret_cast<HeapBlock*>(reinterpret_cast<uintptr_t>(this) + offset) : nullptr;
+        }
+        HeapBlock* operator->() const { return *this; }
+        HeapBlockLink& operator=(const HeapBlock* block) {
+            offset = block != nullptr ? static_cast<s32>(reinterpret_cast<intptr_t>(block) -
+                                                         reinterpret_cast<intptr_t>(this))
+                                      : 0;
+            return *this;
+        }
+
+        // A copy would keep the distance but not the target
+        HeapBlockLink(const HeapBlockLink&) = delete;
+        HeapBlockLink& operator=(const HeapBlockLink& other) { return *this = static_cast<HeapBlock*>(other); }
+    };
+#endif
+
     // Header in front of every block of a HeapBlockList. Any tag but the two below means the
     // memory was overwritten.
     struct HeapBlock {
         u16 tag;          // 0x00
         u8 pad_02[2];
         u32 rowCount;     // 0x04: rows of 0x20 bytes following this header
-        HeapBlock* prev;  // 0x08
-        HeapBlock* next;  // 0x0C
+        HeapBlockLink prev; // 0x08
+        HeapBlockLink next; // 0x0C
         u32 info[4];      // 0x10: set by the owner of the block; [0] is a packed file id, [1] a key
 
         enum EntryType {
@@ -19,6 +46,9 @@ namespace cf {
             BLOCK_USED = 0xAAAA
         };
     };
+#ifndef __MWERKS__
+    static_assert(sizeof(HeapBlock) == 0x20, "a block header is one row");
+#endif
 
     // Allocator over one buffer: a chain of blocks in rows of 0x20 bytes. KyoshinHeap keeps
     // one per memory region. alloc takes the best fit, allocTail the last free block that fits.

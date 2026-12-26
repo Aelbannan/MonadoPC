@@ -6,6 +6,7 @@
 #include "adx_tlk.h"
 #include "adx_crs.h"
 #include "adx_dcd.h"
+#include "adx_endian.h"
 #include "adx_errs.h"
 
 /* The adxt_* function behind every ADXT_* one is inlined into it.  Those whose
@@ -1045,7 +1046,7 @@ s32 ADXT_IsHeader(u8* data, s32 size, s32* hdrSize) {
     s32 blkSmpl;
 
     if (size < 2) return 0;
-    if (*(u16*)data != 0x8000) return 0;
+    if (ADX_GetBe16(data) != 0x8000) return 0;
     if (ADX_DecodeInfo(data, size, &ofst, &encoding, &bitPerSmpl, &blkByte, &numChan, &sfreq, &totalSmpl,
                        &blkSmpl) < 0) {
         return 0;
@@ -1056,7 +1057,7 @@ s32 ADXT_IsHeader(u8* data, s32 size, s32* hdrSize) {
 
 s32 ADXT_IsEndcode(u8* data, s32 size, s32* endSize) {
     if (size < 2) return 0;
-    if (*(u16*)data != 0x8001) return 0;
+    if (ADX_GetBe16(data) != 0x8001) return 0;
     *endSize = size;
     return 1;
 }

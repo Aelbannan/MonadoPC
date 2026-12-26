@@ -50,7 +50,7 @@ void CScnEnvLgtFilter::init(const CScnEnvLgtFilterDesc* src, const u8* resource)
             mValues[r][i] = src->mValues[i];
         }
     }
-    const f32* rows = reinterpret_cast<const f32*>(resource + src->mWeatherRowOffset);
+    const monado::be_f32* rows = reinterpret_cast<const monado::be_f32*>(resource + src->mWeatherRowOffset);
     for (int i = 0; i < 2; i++) {
         if (src->mFlags & (CScnEnvLgtFilterDesc::FLAG_CURVES_1 << i)) {
             mFlags |= (u16)(2u << i);
@@ -202,8 +202,8 @@ void CScnEnvLgtFilter::updateValues(u32 time, int weather, float weight) {
                     }
                 }
                 if (hasRows) {
-                    const f32* curRow;
-                    const f32* prevRow = *(mWeatherRows[curve] + weather - 1);
+                    const monado::be_f32* curRow;
+                    const monado::be_f32* prevRow = *(mWeatherRows[curve] + weather - 1);
                     curRow = prevRow + pos * mValueNum;
                     if (prev != nullptr) {
                         prevRow += (pos - 1) * mValueNum;
@@ -217,7 +217,7 @@ void CScnEnvLgtFilter::updateValues(u32 time, int weather, float weight) {
                     mValues[curve][i] = cur->mValues[i];
                 }
                 if (hasRows) {
-                    const f32* row = *(mWeatherRows[curve] + weather - 1) + pos * mValueNum;
+                    const monado::be_f32* row = *(mWeatherRows[curve] + weather - 1) + pos * mValueNum;
                     for (int i = 0; i < mValueNum; i++) {
                         mValues[curve][i] = row[i];
                     }
@@ -228,7 +228,7 @@ void CScnEnvLgtFilter::updateValues(u32 time, int weather, float weight) {
                 mValues[curve][i] = keys->mDefaults[i];
             }
             if (hasRows) {
-                const f32* row = *(mWeatherRows[curve] + weather - 1);
+                const monado::be_f32* row = *(mWeatherRows[curve] + weather - 1);
                 for (int i = 0; i < mValueNum; i++) {
                     mValues[curve][i] = row[i];
                 }

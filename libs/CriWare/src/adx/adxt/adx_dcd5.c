@@ -2,6 +2,7 @@
 // libs/CriWare/src/adx/adxt/adx_dcd5.c
 #include <types.h>
 #include "adx_dcd.h"
+#include "adx_endian.h"
 
 /* Samples per block and channel, and the distance between the blocks of the
  * two channels (2 bytes of scale, 16 bytes of samples). */
@@ -40,7 +41,7 @@ s32 ADX_DecodeMono4(s8* data, s32 nblk, s16* out, s16* dly,
     s1 = dly[0];
     s2 = dly[1];
     for (i = 0; i < nblk; i++) {
-        hdr = *(s16*)data;
+        hdr = (s16)ADX_GetBe16(data);
         if (hdr & ADX_SCALE_END) return i;
         scale = ((hdr ^ *key) & 0x1FFF) + 1;
         *key = (*key * km + ka) & 0x7FFF;
@@ -86,11 +87,11 @@ s32 ADX_DecodeSte4AsMono(s8* data, s32 nblk, s16* outL, s16* dlyL, s16* outR, s1
     r1 = dlyR[0];
     r2 = dlyR[1];
     for (i = 0; i < num; i++) {
-        hdr = *(s16*)data;
+        hdr = (s16)ADX_GetBe16(data);
         if (hdr & ADX_SCALE_END) return i * 2;
         scaleL = ((hdr ^ *key) & 0x1FFF) + 1;
         *key = (*key * km + ka) & 0x7FFF;
-        hdr = *(s16*)(data + ADX_BLK_BYTE);
+        hdr = (s16)ADX_GetBe16(data + ADX_BLK_BYTE);
         if (hdr & ADX_SCALE_END) return i * 2;
         scaleR = ((hdr ^ *key) & 0x1FFF) + 1;
         *key = (*key * km + ka) & 0x7FFF;
@@ -151,11 +152,11 @@ s32 ADX_DecodeSte4AsSte(s8* data, s32 nblk, s16* outL, s16* dlyL, s16* outR, s16
     r1 = dlyR[0];
     r2 = dlyR[1];
     for (i = 0; i < num; i++) {
-        hdr = *(s16*)data;
+        hdr = (s16)ADX_GetBe16(data);
         if (hdr & ADX_SCALE_END) return i * 2;
         scaleL = ((hdr ^ *key) & 0x1FFF) + 1;
         *key = (*key * km + ka) & 0x7FFF;
-        hdr = *(s16*)(data + ADX_BLK_BYTE);
+        hdr = (s16)ADX_GetBe16(data + ADX_BLK_BYTE);
         if (hdr & ADX_SCALE_END) return i * 2;
         scaleR = ((hdr ^ *key) & 0x1FFF) + 1;
         *key = (*key * km + ka) & 0x7FFF;

@@ -40,6 +40,45 @@ static inline void loadNodeMatrices(const LodDrawObject* obj) { // name-guess
     }
 }
 
+u32 LOD::LodDrawObject::getArraySize(u32 offset) {
+    u32 end = 0xFFFFFFFF;
+    auto limit = [&](u32 other) {
+        if (other > offset && other < end) {
+            end = other;
+        }
+    };
+    limit(mPosOffset);
+    limit(mNrmOffset);
+    limit(mTexOffset);
+    limit(mClrOffset);
+    for (int chain = 0; chain < 3; chain++) {
+        u8* cmd = getData<u8>(mCommandOffsets[chain]);
+        for (int i = 0; i < mCommandCounts[chain]; i++) {
+            // By LodCommand::mType, as in sLodDrawCommandTable.
+            switch (reinterpret_cast<LodCommand*>(cmd)->mType) {
+            case 0:
+                limit(reinterpret_cast<LodBatchCommand*>(cmd)->mDisplayListOffset);
+                cmd += sizeof(LodNodeBatchCommand);
+                break;
+            case 3:
+                limit(reinterpret_cast<LodBatchCommand*>(cmd)->mDisplayListOffset);
+                cmd += sizeof(LodSwingBatchCommand);
+                break;
+            case 1:
+            case 2:
+                cmd += sizeof(LodNodeBillboardCommand) +
+                       reinterpret_cast<LodBillboardCommand*>(cmd)->mCount * sizeof(LodBillboardRec);
+                break;
+            default:
+                cmd += sizeof(LodSwingBillboardCommand) +
+                       reinterpret_cast<LodBillboardCommand*>(cmd)->mCount * sizeof(LodBillboardRec);
+                break;
+            }
+        }
+    }
+    return end - offset;
+}
+
 // Draws a draw object: sets up its matrices and vertex arrays, then runs the
 // command stream of the current draw chain.
 void LOD::LODObjectDraw::drawObject(LodDrawObject* obj,
@@ -93,26 +132,29 @@ void LOD::LODObjectDraw::drawObject(LodDrawObject* obj,
 
     if (LodStateFlags & LOD_STATE_NEW_OBJECT) {
         if (obj->mPosOffset != 0) {
-            GXSetArray(GX_VA_POS, LodCurrentObject->getData<u8>(obj->mPosOffset), 12);
+            ml::setVertexArray(GX_VA_POS, obj->getData<u8>(obj->mPosOffset), obj->getArraySize(obj->mPosOffset), 12);
         }
         if (obj->mNrmOffset != 0) {
-            GXSetArray(GX_VA_NRM, LodCurrentObject->getData<u8>(obj->mNrmOffset), LodNormalStride);
+            ml::setVertexArray(GX_VA_NRM, obj->getData<u8>(obj->mNrmOffset), obj->getArraySize(obj->mNrmOffset),
+                               LodNormalStride);
         }
         if (obj->mClrOffset != 0) {
-            GXSetArray(GX_VA_CLR0, LodCurrentObject->getData<u8>(obj->mClrOffset), 4);
+            ml::setVertexArray(GX_VA_CLR0, obj->getData<u8>(obj->mClrOffset), obj->getArraySize(obj->mClrOffset), 4);
         }
         if (obj->mTexOffset != 0) {
             for (int i = 0; i < obj->mTexCount; i++) {
-                GXSetArray((GXAttr)(GX_VA_TEX0 + i), LodCurrentObject->getData<u8>(obj->mTexOffset), 8);
+                ml::setVertexArray((GXAttr)(GX_VA_TEX0 + i), obj->getData<u8>(obj->mTexOffset),
+                                   obj->getArraySize(obj->mTexOffset), 8);
             }
         }
     } else if (LodStateFlags & LOD_STATE_ARRAYS) {
         if (obj->mClrOffset != 0) {
-            GXSetArray(GX_VA_CLR0, LodCurrentObject->getData<u8>(obj->mClrOffset), 4);
+            ml::setVertexArray(GX_VA_CLR0, obj->getData<u8>(obj->mClrOffset), obj->getArraySize(obj->mClrOffset), 4);
         }
         if (obj->mTexOffset != 0) {
             for (int i = 0; i < obj->mTexCount; i++) {
-                GXSetArray((GXAttr)(GX_VA_TEX0 + i), LodCurrentObject->getData<u8>(obj->mTexOffset), 8);
+                ml::setVertexArray((GXAttr)(GX_VA_TEX0 + i), obj->getData<u8>(obj->mTexOffset),
+                                   obj->getArraySize(obj->mTexOffset), 8);
             }
         }
         LodStateFlags &= ~LOD_STATE_ARRAYS;

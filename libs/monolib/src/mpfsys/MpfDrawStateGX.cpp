@@ -25,12 +25,12 @@ namespace nw4r { namespace math { f32 FrSqrt(f32 x); } }
 // Tables of the map descriptor; every offset is relative to the descriptor.
 // name-guess: MpfTexListItem, MpfTexList.
 struct MpfTexListItem {
-    u16 id; // texture index
-    u16 pad_02;
+    monado::be_u16 id; // texture index
+    monado::be_u16 pad_02;
 };
 struct MpfTexList {
-    s32 count;
-    u32 ofs; // to `count` items
+    monado::be_s32 count;
+    monado::be_u32 ofs; // to `count` items
 };
 
 // name-guess: colour of the TEV constant that setKeyAlpha changes.
@@ -39,8 +39,8 @@ GXColor sMpfKeyColor = { 0xFF, 0xFF, 0xFF, 0xFF };
 MpfFileHeader* sMpfFile;
 u8* sMpfTexCoordArray;
 nw4r::g3d::ResFile* MpfMapResFile;
-ml::CVec3* sMpfElementPositions;
-u16* sMpfElementColors;
+ml::FileVec3* sMpfElementPositions;
+monado::be_u16* sMpfElementColors;
 s32 MpfTevStageCount;
 s16 MpfBoundTextureIndex;
 s16 MpfGfxMode;
@@ -161,7 +161,7 @@ void mpfsys::MpfDrawState::bindTextureList(s32 index, f32 lodBias) {
         GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
         GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
         GXSetVtxDesc(GX_VA_TEX0, GX_INDEX8);
-        GXSetArray(GX_VA_TEX0, sMpfTexCoordArray, 0x8);
+        ml::setVertexArray(GX_VA_TEX0, sMpfTexCoordArray, MPF_TEX_COORD_ARRAY_SIZE, 0x8);
         MpfGfxMode = 6;
         if (MpfStateFlags & MPF_STATE_ONE_COLOR) {
             GXSetChanCtrl(GX_COLOR0, GX_TRUE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_NONE, GX_AF_NONE);
@@ -185,10 +185,10 @@ void mpfsys::MpfDrawState::setupMapDraw(
     GXLoadPosMtxImm(sMpfViewMatrix.mtx, GX_PNMTX0);
 
     sMpfFile = desc;
-    sMpfTexCoordArray = desc->getData<u8>(*desc->getData<u32>(desc->ofsTexCoords));
+    sMpfTexCoordArray = desc->getData<u8>(*desc->getData<monado::be_u32>(desc->ofsTexCoords));
     MpfElementTables* tables = desc->getData<MpfElementTables>(desc->ofsElementTables);
-    sMpfElementPositions = desc->getData<ml::CVec3>(tables->ofsPositions);
-    sMpfElementColors = desc->getData<u16>(tables->ofsColors);
+    sMpfElementPositions = desc->getData<ml::FileVec3>(tables->ofsPositions);
+    sMpfElementColors = desc->getData<monado::be_u16>(tables->ofsColors);
     MpfTextureLists = desc->getData<MpfTexList>(desc->ofsTexLists);
     sMpfViewAxisInvLenSq = 1.0f / ml::CVec3::dot(sMpfViewAxis, sMpfViewAxis);
     f32 halfFov = fovY * ml::deg2rad;
@@ -256,7 +256,7 @@ void mpfsys::MpfDrawState::setupMapDraw(
     GXColor kColor = sMpfWhiteColor;
     GXSetTevKColor(GX_KCOLOR0, kColor);
 
-    GXSetArray(GX_VA_TEX0, sMpfTexCoordArray, 8);
+    ml::setVertexArray(GX_VA_TEX0, sMpfTexCoordArray, MPF_TEX_COORD_ARRAY_SIZE, 8);
     GXSetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
     GXSetTevKColorSel(GX_TEVSTAGE1, GX_TEV_KCSEL_K1);
     GXSetTevKAlphaSel(GX_TEVSTAGE0, GX_TEV_KASEL_K0_A);
@@ -296,8 +296,8 @@ void mpfsys::MpfDrawState::setupPlacement(
 
     sMpfFile = desc;
     MpfElementTables* tables = desc->getData<MpfElementTables>(desc->ofsElementTables);
-    sMpfElementPositions = desc->getData<ml::CVec3>(tables->ofsPositions);
-    sMpfElementColors = desc->getData<u16>(tables->ofsColors);
+    sMpfElementPositions = desc->getData<ml::FileVec3>(tables->ofsPositions);
+    sMpfElementColors = desc->getData<monado::be_u16>(tables->ofsColors);
     sMpfHiddenParts = sMpfsysDrawState->mHiddenParts;
 }
 
@@ -314,7 +314,7 @@ void mpfsys::MpfDrawState::setupGfxMode0() {
     GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
     GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
     GXSetVtxDesc(GX_VA_TEX0, GX_INDEX8);
-    GXSetArray(GX_VA_TEX0, sMpfTexCoordArray, 0x8);
+    ml::setVertexArray(GX_VA_TEX0, sMpfTexCoordArray, MPF_TEX_COORD_ARRAY_SIZE, 0x8);
     MpfGfxMode = 0;
     if (MpfTevStageCount != 1) {
         GXSetNumTevStages(1);
@@ -444,7 +444,7 @@ void mpfsys::MpfDrawState::setupGfxMode5() {
     GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_4, GX_TRUE, GX_TEVPREV);
     GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_KONST, GX_CA_TEXA, GX_CA_ZERO);
     GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-    GXSetArray(GX_VA_TEX0, sMpfTexCoordArray, 0x8);
+    ml::setVertexArray(GX_VA_TEX0, sMpfTexCoordArray, MPF_TEX_COORD_ARRAY_SIZE, 0x8);
     MpfGfxMode = 5;
     if (MpfTevStageCount != 1) {
         GXSetNumTevStages(1);
@@ -482,7 +482,7 @@ static inline u32 getVariant(u32 element) {
 // Matrix of the model of an element, as position matrix 1. With `swayOffset` the matrices for its middle and its tip
 // follow in 2 and 3. The offset is added to the element number to choose the variant.
 void mpfsys::MpfDrawState::loadModelMatrix(int element, s32 swayOffset, f32 scale, u8 chainSet) {
-    const ml::CVec3& pos = sMpfElementPositions[element];
+    const ml::CVec3 pos = sMpfElementPositions[element];
     ml::CMat34 model;
     if (scale) {
         // Every variant is a little larger than the one before.

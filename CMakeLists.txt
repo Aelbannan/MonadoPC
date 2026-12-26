@@ -150,12 +150,24 @@ set(MONADO_GFX_COMMON_SOURCES
     src/monado/gfx_common/vi_settings.cpp
 )
 
+# Software AX DSP audio mixer shared by both targets (output backend chosen per target)
+set(MONADO_AUDIO_COMMON_SOURCES
+    src/monado/audio/ax_voice.cpp
+    src/monado/audio/ax_mixer.cpp
+    src/monado/audio/ax_driver.cpp
+    src/monado/audio/mix_sdk.cpp
+    src/monado/audio/wenc_sdk.cpp
+    src/monado/audio/axfx_sdk.cpp
+    src/monado/audio/axfx_extra.cpp
+)
+
 set(MONADO_HEADLESS_BACKEND_SOURCES
     ${MONADO_GFX_COMMON_SOURCES}
+    ${MONADO_AUDIO_COMMON_SOURCES}
+    src/monado/audio/output_null.cpp
     src/monado/gfx_headless/gx_headless.cpp
     src/monado/gfx_headless/vi_headless.cpp
     src/monado/input_headless/pad_headless.cpp
-    src/monado/audio_headless/ax_headless.cpp
 )
 
 find_package(Threads REQUIRED)
@@ -188,7 +200,10 @@ if (MONADO_ENABLE_AURORA)
     # of include directories must not meet in one target.
     add_library(monado_aurora_host OBJECT
         src/monado/main_aurora.cpp
+        src/monado/audio/output_sdl3.cpp
         src/monado/gfx_aurora/aurora_host.cpp
+        src/monado/gfx_aurora/input_aurora.cpp
+        src/monado/gfx_aurora/screenshot.cpp
     )
     set_target_properties(monado_aurora_host PROPERTIES CXX_STANDARD 20)
     # Not aurora::os, aurora::dvd and aurora::mtx: src/monado has its own
@@ -211,7 +226,7 @@ if (MONADO_ENABLE_AURORA)
         $<TARGET_OBJECTS:monado_criware>
         ${MONADO_PLATFORM_COMMON_SOURCES}
         ${MONADO_GFX_COMMON_SOURCES}
-        src/monado/audio_headless/ax_headless.cpp
+        ${MONADO_AUDIO_COMMON_SOURCES}
         src/monado/gfx_aurora/aurora_abi_rvl.cpp
         src/monado/gfx_aurora/gx_aurora_bridge.cpp
         src/monado/gfx_aurora/kpad_aurora_bridge.cpp

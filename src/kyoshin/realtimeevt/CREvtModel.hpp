@@ -20,21 +20,21 @@ struct ResFileData;
 // from mKind and keeps the record in mParam.
 struct CREvtModelParam : CREvtRecord {
     /* 0x08 */ u8 pad_08[0x0C - 0x08];
-    /* 0x0C */ u32 mNameId;           // matched against EvtSeqEffectBind::mNameId
+    /* 0x0C */ monado::be_u32 mNameId;           // matched against EvtSeqEffectBind::mNameId
     /* 0x10 */ char mName[0x10];      // model name ("ma.." = map model)
-    /* 0x20 */ u32 mResId;            // packed resource token (unpackToken)
+    /* 0x20 */ monado::be_u32 mResId;            // packed resource token (unpackToken)
     /* 0x24 */ u8 pad_24[0x28 - 0x24];
-    /* 0x28 */ u32 mKind;             // Kind
+    /* 0x28 */ monado::be_u32 mKind;             // Kind
     /* 0x2C */ u8 pad_2C[0x30 - 0x2C];
-    /* 0x30 */ u32 mLoadStep;         // name-guess: step the model has to be loaded for (sorts the load order)
-    /* 0x34 */ u32 mLastStep;         // name-guess: the model is released after this step (-1: never)
-    /* 0x38 */ u16 mReloadSteps[8];   // high byte: step in which it is unloaded, low byte: step it is loaded again for
+    /* 0x30 */ monado::be_u32 mLoadStep;         // name-guess: step the model has to be loaded for (sorts the load order)
+    /* 0x34 */ monado::be_u32 mLastStep;         // name-guess: the model is released after this step (-1: never)
+    /* 0x38 */ monado::be_u16 mReloadSteps[8];   // high byte: step in which it is unloaded, low byte: step it is loaded again for
     /* 0x48 */ char mOutfitEvent[0x10];    // name-guess: the recorded event whose outfits it wears, "vs..."
-    /* 0x58 */ u32 mFlags;
+    /* 0x58 */ monado::be_u32 mFlags;
     // name-guess: when the effect of a weapon starts (mFrame > 0, mValue: frames of it to skip) and ends (mFrame < 0,
     // mValue != 0: it fades).
-    /* 0x5C */ struct { s16 mFrame; s16 mValue; } mEffectTimes[4];
-    /* 0x6C */ u16 mToggleFrame[4];
+    /* 0x5C */ struct { monado::be_s16 mFrame; monado::be_s16 mValue; } mEffectTimes[4];
+    /* 0x6C */ monado::be_u16 mToggleFrame[4];
 
     // name-guess: after the directories the files are in.
     enum Kind {

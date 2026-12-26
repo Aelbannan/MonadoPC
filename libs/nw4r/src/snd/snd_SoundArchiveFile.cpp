@@ -446,14 +446,15 @@ bool SoundArchiveFileReader::ReadFilePos(u32 fileId, u32 id,
         return false;
     }
 
-    const SoundArchive::FilePos* pSrc =
+    const SoundArchiveFile::FilePos* pSrc =
         Util::GetDataRefAddress0(pPosTable->items[id], mInfo);
 
     if (pSrc == NULL) {
         return false;
     }
 
-    *pPos = *pSrc;
+    pPos->groupId = pSrc->groupId;
+    pPos->index = pSrc->index;
 
     return true;
 }
@@ -465,12 +466,12 @@ u32 SoundArchiveFileReader::ConvertLabelStringToId(
         return SoundArchive::INVALID_ID;
     }
 
-    if (pTree->rootIdx >= pTree->nodeTable.count) {
+    if (pTree->rootIdx >= pTree->nodeCount) {
         return SoundArchive::INVALID_ID;
     }
 
     const SoundArchiveFile::StringTreeNode* pNode =
-        &pTree->nodeTable.items[pTree->rootIdx];
+        &pTree->nodes[pTree->rootIdx];
 
     int length = std::strlen(pLabel);
 
@@ -485,7 +486,7 @@ u32 SoundArchiveFileReader::ConvertLabelStringToId(
             nodeIndex = pNode->leftIdx;
         }
 
-        pNode = &pTree->nodeTable.items[nodeIndex];
+        pNode = &pTree->nodes[nodeIndex];
     }
 
     const char* pExpected = GetString(pNode->strIdx);

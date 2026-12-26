@@ -72,7 +72,7 @@ void CPresentWin::init(nw4r::lyt::ArcResourceAccessor* accessor) {
     TPLPalette* tex1 = (TPLPalette*)resAcc1->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, texName1, nullptr);
     if (tex1) {
         PaneSetTexPaletteByName(mpLayout, "pic_btn00", tex1);
-        TPLHeader* header1 = tex1->descriptorArray->textureHeader;
+        TPLHeader* header1 = TPLGet(tex1, 0)->textureHeader;
         u16 width1 = header1->width;
         u16 height1 = header1->height;
         nw4r::lyt::Pane* pane1 = mpLayout->GetRootPane()->FindPaneByName("pic_btn00", 1);
@@ -91,7 +91,7 @@ void CPresentWin::init(nw4r::lyt::ArcResourceAccessor* accessor) {
     TPLPalette* tex2 = (TPLPalette*)resAcc2->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, texName2, nullptr);
     if (tex2) {
         PaneSetTexPaletteByName(mpLayout, "pic_btn02", tex2);
-        TPLHeader* header2 = tex2->descriptorArray->textureHeader;
+        TPLHeader* header2 = TPLGet(tex2, 0)->textureHeader;
         u16 width2 = header2->width;
         u16 height2 = header2->height;
         nw4r::lyt::Pane* pane2 = mpLayout->GetRootPane()->FindPaneByName("pic_btn02", 1);
@@ -168,7 +168,7 @@ void CPresentWin::open() {
     TPLPalette* tex2 = (TPLPalette*)resAcc->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, texName, nullptr);
     if (tex2) {
         PaneSetTexPaletteByName(mpLayout, "pic_btn02", tex2);
-        TPLHeader* header = tex2->descriptorArray->textureHeader;
+        TPLHeader* header = TPLGet(tex2, 0)->textureHeader;
         u16 width = header->width;
         u16 height = header->height;
         nw4r::lyt::Pane* pane = mpLayout->GetRootPane()->FindPaneByName("pic_btn02", 1);

@@ -28,9 +28,15 @@ union CfPlayTime {
 
     u32 raw;
     struct {
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         u32 hours : 20;
         u32 minutes : 6;
         u32 seconds : 6;
+#else
+        u32 seconds : 6;
+        u32 minutes : 6;
+        u32 hours : 20;
+#endif
     };
 };
 

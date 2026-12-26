@@ -2,10 +2,12 @@
 
 #include <types.h>
 
+#include <monado/endian.hpp>
+
 // A packed file: an 8-byte header and the payload.
 struct CfPackedFile {
     char mKind[4];  // 0x00 - kind of the file, "map" or "lgt" for example (map archives)
-    u32 mSize;      // 0x04 - unpacked size
+    monado::be_u32 mSize; // 0x04 - unpacked size
     u8 mData[4];    // 0x08
 };
 

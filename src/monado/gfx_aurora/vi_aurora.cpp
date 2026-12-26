@@ -6,7 +6,9 @@
 // that called start() makes retraces happen, inside VI functions.
 //
 // MONADO_AURORA_FRAMES=N (N > 0) ends the process with exit code 0 after N Aurora
-// frames, so that automated smoke tests terminate.
+// frames, so that automated smoke tests terminate. It waits for a pending screenshot.
+//
+// MONADO_FAST_FORWARD=1 makes retraces happen without waiting for their time, for tests.
 
 // First: the SDK headers would include it inside extern "C"
 #include <types.h>
@@ -15,6 +17,8 @@
 #include <revolution/VI.h>
 
 #include "aurora_host.hpp"
+#include "input_aurora.hpp"
+#include "screenshot.hpp"
 #include "vi_aurora.hpp"
 
 #include <atomic>
@@ -36,6 +40,9 @@ constexpr std::chrono::nanoseconds kRetracePeriod{1000000000LL * 1001 / 60000};
 // After this many VIGetRetraceCount calls in a row the caller is taken to wait
 // for a retrace in a loop, as CDeviceVI::endFrame does, and sleeps until then.
 constexpr u32 kPollsBeforeSleep = 64;
+
+// How many frames later than MONADO_AURORA_FRAMES the game may end for a screenshot.
+constexpr u32 kMaxScreenshotFrames = 60;
 
 // How long other threads wait for a retrace before they go on without one. They
 // must not hang while the display thread is busy or waits for them to end.
@@ -79,6 +86,14 @@ u32 frameLimit() {
     return limit;
 }
 
+bool isFastForward() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("MONADO_FAST_FORWARD");
+        return env != nullptr && env[0] == '1';
+    }();
+    return enabled;
+}
+
 [[noreturn]] void quit(const char* reason) {
     std::printf("[monado] %s: %u Aurora frames, %u display copies, %d retraces\n", reason, s_frames,
                 s_displayCopies, s_retraceCount.load());
@@ -86,6 +101,7 @@ u32 frameLimit() {
 }
 
 void openFrame() {
+    monado::input_aurora::update(s_frames);
     for (;;) {
         if (!host::pollEvents()) {
             quit("window closed");
@@ -109,7 +125,10 @@ void retrace() {
     s_inRetrace = true;
 
     closeFrame();
-    if (frameLimit() != 0 && s_frames >= frameLimit()) {
+    monado::screenshot::update();
+    const bool awaitsScreenshot =
+        monado::screenshot::isPending() && s_frames < frameLimit() + kMaxScreenshotFrames;
+    if (frameLimit() != 0 && s_frames >= frameLimit() && !awaitsScreenshot) {
         quit("MONADO_AURORA_FRAMES reached");
     }
     openFrame();
@@ -141,7 +160,9 @@ void retrace() {
 }
 
 void waitAndRetrace() {
-    std::this_thread::sleep_until(s_nextRetrace);
+    if (!isFastForward()) {
+        std::this_thread::sleep_until(s_nextRetrace);
+    }
     retrace();
 }
 
@@ -161,11 +182,18 @@ void awaitRetrace() {
 void monado::vi_aurora::start() {
     s_displayThread = std::this_thread::get_id();
     s_nextRetrace = Clock::now() + kRetracePeriod;
+    if (isFastForward()) {
+        host::disableVsync();
+    }
     openFrame();
 }
 
 void monado::vi_aurora::stop() {
     closeFrame();
+}
+
+void monado::vi_aurora::beforeDisplayCopy() {
+    monado::screenshot::capture(s_frames, frameLimit());
 }
 
 void monado::vi_aurora::noteDisplayCopy() {

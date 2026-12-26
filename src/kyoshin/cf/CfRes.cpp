@@ -20,11 +20,20 @@
 struct CfResRingHeader {
     union {
         struct {
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
             u32 command : 8;
             u32 count : 4;
             u32 cancelled : 1;
             u32 pad : 3;
             u32 option : 16;
+#else
+            // The first field is the top byte of `raw`, which pumpCommands takes apart with shifts.
+            u32 option : 16;
+            u32 pad : 3;
+            u32 cancelled : 1;
+            u32 count : 4;
+            u32 command : 8;
+#endif
         };
         u32 raw;
     };

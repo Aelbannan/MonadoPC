@@ -442,7 +442,7 @@ void CPlayAwardList::RefreshPageTitles() {
         accessor->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, texName, nullptr));
     if (palette != nullptr) {
         PaneSetTexPaletteByName(mpLayout, "pic_soatbtn", palette);
-        TPLHeader* header = palette->descriptorArray->textureHeader;
+        TPLHeader* header = TPLGet(palette, 0)->textureHeader;
         u16 width = header->width;
         u16 height = header->height;
         nw4r::lyt::Pane* pane = mpLayout->GetRootPane()->FindPaneByName(

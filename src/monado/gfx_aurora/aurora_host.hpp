@@ -16,6 +16,7 @@ bool pollEvents();
 // False while there is nothing to draw to.
 bool beginFrame();
 void endFrame();
+void disableVsync();
 [[noreturn]] void shutdownAndExit(int code);
 
 // Takes a GXRenderModeObj.

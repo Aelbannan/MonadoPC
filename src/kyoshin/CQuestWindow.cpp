@@ -736,8 +736,8 @@ void CQuestWindow::refreshQuestContent() {
     if (tex != nullptr) {
         PaneSetTexPaletteByName(mLayout, "pic_btn1", tex);
         PaneSetTexPaletteByName(mLayout, "pic_btn2", tex);
-        u16 width = tex->descriptorArray->textureHeader->width;
-        u16 height = tex->descriptorArray->textureHeader->height;
+        u16 width = TPLGet(tex, 0)->textureHeader->width;
+        u16 height = TPLGet(tex, 0)->textureHeader->height;
         nw4r::lyt::Pane* pane = mLayout->GetRootPane()->FindPaneByName("pic_btn1", true);
         if (pane != nullptr) {
             pane->SetSize(nw4r::lyt::Size(width, height));

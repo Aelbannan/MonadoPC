@@ -32,7 +32,7 @@ public:
     static void buildTexMtx(Mtx mtx, s32 index);
     static void setMtxRotation(Mtx mtx, f32 angle);
     static f32 getCurveValue(s32 index);
-    static void beginDraw(const Mtx* cameraMtx, LODTypeDesc* types, LODG3dMgr* g3dMgr, u8* texCoords, u8* colors, LODSwing* swings, LODElemDesc* elems, LODAnimElem* animElems, const u16* animIndices);
+    static void beginDraw(const Mtx* cameraMtx, LODTypeDesc* types, LODG3dMgr* g3dMgr, u8* texCoords, u8* colors, LODSwing* swings, LODElemDesc* elems, LODAnimElem* animElems, const monado::be_u16* animIndices);
     static void drawElement(LODElem* p);
     static void drawBlockElement(u32 slot, u32 elemIndex, f32 scale);
     static s32 isTypeShown(const LODTypeDesc* obj);
@@ -42,22 +42,22 @@ public:
 // A single billboard, drawn without a command stream; and the GX state of all
 // draw code. (name-guess)
 struct LODBillboard {
-    u16 mStateIndex;
-    u16 mVtxLayout;     // selectLodVtxLayout
-    u16 mTexCoords[4];
-    f32 mHalfWidth;
-    f32 mTop;
-    f32 mViewOffset;
-    f32 mBottom;
-    u16 mColorIndex;
-    u16 mStartMinute;
-    u16 mEndMinute;
+    monado::be_u16 mStateIndex;
+    monado::be_u16 mVtxLayout;     // selectLodVtxLayout
+    monado::be_u16 mTexCoords[4];
+    monado::be_f32 mHalfWidth;
+    monado::be_f32 mTop;
+    monado::be_f32 mViewOffset;
+    monado::be_f32 mBottom;
+    monado::be_u16 mColorIndex;
+    monado::be_u16 mStartMinute;
+    monado::be_u16 mEndMinute;
     u8  mFadeInMinutes;
     u8  mFadeOutMinutes;
     u8  mFlags;
     u8  pad_25[3];
-    u16 mGroup;
-    u16 mGroupFadeFrames;
+    monado::be_u16 mGroup;
+    monado::be_u16 mGroupFadeFrames;
 
     static void drawFacing(LODBillboard* rec, LODElemDesc* obj);
     static void drawUpright(LODBillboard* rec, LODElemDesc* obj);

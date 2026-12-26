@@ -31,6 +31,12 @@ public:
     void setActive(u8 active) { mActive = active; }
     void setInputLock(u8 lock) { mInputLock = lock; }
 
+#ifdef TARGET_PC
+    // For the boot trace of CTaskGame.
+    u8 getState() const { return mState; }
+    const CTitle& getTitle() const { return mTitle; }
+#endif
+
 private:
     // The steps of Move.
     void stepInit();

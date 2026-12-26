@@ -353,8 +353,8 @@ void CMenuGetItemMulti::Init() {
                               buttonTexture, nullptr));
     if (texture != nullptr) {
         PaneSetTexPaletteByName(mLayout, "pic_btn00", texture);
-        u16 textureWidth = texture->descriptorArray->textureHeader->width;
-        u16 textureHeight = texture->descriptorArray->textureHeader->height;
+        u16 textureWidth = TPLGet(texture, 0)->textureHeader->width;
+        u16 textureHeight = TPLGet(texture, 0)->textureHeader->height;
         nw4r::lyt::Pane* buttonPane = mLayout->GetRootPane()->FindPaneByName(
             "pic_btn00", true);
         if (buttonPane != nullptr) {

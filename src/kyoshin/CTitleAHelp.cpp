@@ -276,7 +276,7 @@ void CTitleAHelp::layoutHelpRow(u8 index) {
 
                 nw4r::lyt::Pane* pane = mLayout->GetRootPane()->FindPaneByName(buf1, true);
                 if (pane != nullptr) {
-                    TPLHeader* header = resource->descriptorArray->textureHeader;
+                    TPLHeader* header = TPLGet(resource, 0)->textureHeader;
                     u16 height = header->height;
                     pane->SetSize(nw4r::lyt::Size((f32)header->width, (f32)height));
                 }

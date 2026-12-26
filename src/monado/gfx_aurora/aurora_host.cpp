@@ -2,9 +2,11 @@
 
 #include "aurora_host.hpp"
 #include "aurora_abi.hpp"
+#include "input_aurora.hpp"
 
 #include <aurora/aurora.h>
 #include <aurora/event.h>
+#include <aurora/gfx.h>
 #include <dolphin/gx.h>
 #include <dolphin/vi.h>
 #include <revolution/kpad.h>
@@ -72,6 +74,8 @@ bool pollEvents() {
 bool beginFrame() { return aurora_begin_frame(); }
 
 void endFrame() { aurora_end_frame(); }
+
+void disableVsync() { aurora_enable_vsync(false); }
 
 void shutdownAndExit(int code) {
     aurora_shutdown();
@@ -173,7 +177,10 @@ void invalidateTextures() {
 // Wii Remotes
 // ---------------------------------------------------------------------------
 
-void initPads() { KPADInit(); }
+void initPads() {
+    KPADInit();
+    input_aurora::init();
+}
 
 bool isPadConnected(int32_t chan) { return WPADProbe(chan, nullptr) == WPAD_ERR_NONE; }
 

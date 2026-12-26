@@ -37,6 +37,15 @@
 #include "kyoshin/CTaskGameEff.hpp"
 #include "kyoshin/cf/CfRes.hpp"
 
+#ifdef TARGET_PC
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <revolution/VI.h>
+
+#include "kyoshin/cf/CTaskREvent.hpp"
+#endif
+
 // Name of the game scene.
 static const char* sTaskGameSceneName = "GM";
 
@@ -217,7 +226,98 @@ void CTaskGame::Term() {
     CLibHbm::setHbmForbidden(false);
 }
 
+#ifdef TARGET_PC
+// MONADO_TRACE_BOOT=1 prints each step of the game task, with the controller that the game sees.
+static void traceStep(const CTaskGame& game) {
+    static const bool enabled = std::getenv("MONADO_TRACE_BOOT") != nullptr;
+    if (!enabled) {
+        return;
+    }
+
+    static const struct {
+        CTTask<CTaskGame>::MoveFunc func;
+        const char* name;
+    } sSteps[] = {
+        {&CTaskGame::moveWaitStrapA, "WaitStrapA"},
+        {&CTaskGame::moveFadeInStrapA, "FadeInStrapA"},
+        {&CTaskGame::moveShowStrapA, "ShowStrapA"},
+        {&CTaskGame::moveStrapA, "StrapA"},
+        {&CTaskGame::moveShowStrapB, "ShowStrapB"},
+        {&CTaskGame::moveStrapB, "StrapB"},
+        {&CTaskGame::moveRemoveStraps, "RemoveStraps"},
+        {&CTaskGame::moveSlotsCheck, "SlotsCheck"},
+        {&CTaskGame::moveSlotsCheckWait, "SlotsCheckWait"},
+        {&CTaskGame::moveDamagedWinWait, "DamagedWinWait"},
+        {&CTaskGame::moveSlotRemove, "SlotRemove"},
+        {&CTaskGame::moveSlotRemoveWait, "SlotRemoveWait"},
+        {&CTaskGame::moveSlotClear, "SlotClear"},
+        {&CTaskGame::moveSlotClearWait, "SlotClearWait"},
+        {&CTaskGame::moveSpaceCheck, "SpaceCheck"},
+        {&CTaskGame::moveSpaceCheckWait, "SpaceCheckWait"},
+        {&CTaskGame::moveSlotsCreate, "SlotsCreate"},
+        {&CTaskGame::moveSlotsCreateWait, "SlotsCreateWait"},
+        {&CTaskGame::moveBannerLoad, "BannerLoad"},
+        {&CTaskGame::moveBannerLoadWait, "BannerLoadWait"},
+        {&CTaskGame::moveBannerSave, "BannerSave"},
+        {&CTaskGame::moveBannerSaveWait, "BannerSaveWait"},
+        {&CTaskGame::moveErrWinWait, "ErrWinWait"},
+        {&CTaskGame::moveShowTitle, "ShowTitle"},
+        {&CTaskGame::moveTitle, "Title"},
+        {&CTaskGame::moveTitleSelected, "TitleSelected"},
+        {&CTaskGame::moveLoadMenu, "LoadMenu"},
+        {&CTaskGame::moveOptionMenu, "OptionMenu"},
+        {&CTaskGame::moveEndScene, "EndScene"},
+        {&CTaskGame::moveStartMission, "StartMission"},
+        {&CTaskGame::moveMission, "Mission"},
+        {&CTaskGame::moveWaitMissionEnd, "WaitMissionEnd"},
+        {&CTaskGame::moveFinish, "Finish"},
+        {&CTaskGame::moveIdle, "Idle"},
+    };
+
+    static u32 sFrames;
+    static const char* sName;
+    static u32 sPressed;
+    sFrames++;
+    const char* name = "?";
+    for (const auto& step : sSteps) {
+        if (game.isMoveFunc(step.func)) {
+            name = step.name;
+        }
+    }
+    const CPad* pad = cf::CfGameManager::getCurrentPad();
+    const u32 pressed = pad->mPressedButtonFlags;
+    // What the title screen waits for
+    char detail[256] = "";
+    if (CMenuTitle::sInstance != nullptr) {
+        const CMenuTitle& menu = *CMenuTitle::sInstance;
+        const cf::CTaskREvent* events = cf::CTaskREvent::getInstance();
+        const cf::CTaskREvtSequence* seq = cf::CTaskREvtSequence::getInstance();
+        std::snprintf(detail, sizeof(detail), ", menu %d title %d loaded %d cursor %d, event list %d file %d '%s' seq %X step %d, task %X game flags %08X pause %08X map %d-%d",
+                      menu.getState(), menu.getTitle().mState, menu.getTitle().mLoaded, menu.getTitle().mCursor,
+                      events != nullptr ? static_cast<int>(events->mListIndex) : -2,
+                      events != nullptr ? static_cast<int>(events->mFileState) : -2,
+                      events != nullptr ? events->mFileName.c_str() : "", seq != nullptr ? seq->mSeqFlags : 0,
+                      seq != nullptr ? static_cast<int>(seq->mStep) : -1,
+                      game.mEvt != nullptr ? static_cast<u32>(game.mEvt->mFlags) : 0, static_cast<u32>(gmGameFlags),
+                      static_cast<u32>(gmPauseFlags), static_cast<int>(gmMapId), static_cast<int>(gmAreaId));
+    }
+    static char sDetail[sizeof(detail)];
+    if (name != sName || (pressed != 0 && pressed != sPressed) || std::strcmp(detail, sDetail) != 0) {
+        std::strcpy(sDetail, detail);
+        std::printf("[boot] game frame %u, retrace %d: %s, pad %d type %d pressed %08X%s\n", sFrames,
+                    static_cast<int>(VIGetRetraceCount()), name, pad->mConnected, static_cast<int>(pad->mPadType),
+                    pressed, detail);
+        std::fflush(stdout);
+        sName = name;
+    }
+    sPressed = pressed;
+}
+#endif
+
 void CTaskGame::Draw() {
+#ifdef TARGET_PC
+    traceStep(*this);
+#endif
     updateStream();
 }
 

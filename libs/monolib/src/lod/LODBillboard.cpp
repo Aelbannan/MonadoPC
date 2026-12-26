@@ -63,10 +63,10 @@ void LODBillboard::drawUpright(LODBillboard* rec, LODElemDesc* obj) {
             nw4r::math::VEC3Scale(drawPos, dir, rec->mViewOffset);
             nw4r::math::VEC3Add(drawPos, drawPos, matPos);
         } else {
-            nw4r::math::VEC3Sub(dir, sLodCameraEyePos, obj->mPos);
+            nw4r::math::VEC3Sub(dir, sLodCameraEyePos, obj->mPos.get());
             dir.normalizeSub();
             nw4r::math::VEC3Scale(drawPos, dir, rec->mViewOffset);
-            nw4r::math::VEC3Add(drawPos, drawPos, obj->mPos);
+            nw4r::math::VEC3Add(drawPos, drawPos, obj->mPos.get());
         }
 
         for (int i = 0; i < 4; i++) {

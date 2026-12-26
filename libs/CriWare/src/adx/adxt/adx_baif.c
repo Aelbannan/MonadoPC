@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "adx_bsc.h"
+#include "adx_endian.h"
 
 // Little-endian byte assembly of the (big-endian) chunk fields; the AiffSwap
 // helpers put the numeric ones back into order.
@@ -166,12 +167,12 @@ void ADXB_ExecOneAiff16(ADXB* self) {
         if (self->numChan == 2) {
             dstR = (u16*)self->decBuf + (self->decBufDist + self->wrPos);
             for (i = 0; i < nsmpl; i++) {
-                dstL[i] = src[i * 2];
-                dstR[i] = src[i * 2 + 1];
+                dstL[i] = ADX_GetBe16(&src[i * 2]);
+                dstR[i] = ADX_GetBe16(&src[i * 2 + 1]);
             }
         } else {
             for (i = 0; i < nsmpl; i++) {
-                dstL[i] = src[i];
+                dstL[i] = ADX_GetBe16(&src[i]);
             }
         }
         self->decNumSmpl = nsmpl;

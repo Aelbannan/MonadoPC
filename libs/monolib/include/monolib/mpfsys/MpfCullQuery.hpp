@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include <monolib/math/CVec3.hpp>
+#include <monado/endian.hpp>
 
 struct MpfLayerRun;
 struct MpfCullNode;
@@ -27,5 +28,5 @@ public:
     f32 mLength;                // 0x18
     MpfCullNode* mNodes;        // 0x1C
     const MpfLayerRun* mRuns;   // 0x20
-    const u16* mChildren;       // 0x24
+    const monado::be_u16* mChildren;       // 0x24
 };

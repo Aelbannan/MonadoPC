@@ -340,8 +340,8 @@ void LOD::LODBillboard::bindArrays() {
             GXSetCurrentMtx(GX_PNMTX0);
         }
         GXSetCullMode(GX_CULL_NONE);
-        GXSetArray(GX_VA_TEX0, LodTexCoordArray, 8);
-        GXSetArray(GX_VA_CLR0, LodColorArray, 4);
+        ml::setVertexArray(GX_VA_TEX0, LodTexCoordArray, LodFile->mTexCoordCount * 8, 8);
+        ml::setVertexArray(GX_VA_CLR0, LodColorArray, LodFile->mColorCount * 4, 4);
         sLodDrawFlags |= LOD_DRAW_ARRAYS;
     }
 }

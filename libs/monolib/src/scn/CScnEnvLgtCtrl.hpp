@@ -1,6 +1,8 @@
 #pragma once
 
 #include <types.h>
+#include <monado/endian.hpp>
+#include <nw4r/ut/ut_ResEndian.h>
 #include <revolution/gx/GXTypes.h>
 #include "monolib/math/CVec3.hpp"
 #include "monolib/math/CCol3.hpp"
@@ -19,20 +21,20 @@ class CLightEnv;
 class CScnEnvLgtData;
 namespace nw4r { namespace g3d { class ScnRoot; } }
 
-// 'STGL' resource. Offsets count from its first byte. The names of its records are ours (name-guess).
+// 'STGL' resource, which stays in memory as it is on the disc, in big endian. Offsets count from its first byte. The names of its records are ours (name-guess).
 
 // The records are plain structs without constructors, so that `const` data counts as read-only.
 
 // Three floats of a record, a position or a direction. (name-guess)
 struct CScnEnvLgtVec {
-    f32 x, y, z;
-    operator const ml::CVec3&() const { return reinterpret_cast<const ml::CVec3&>(*this); }
+    monado::be_f32 x, y, z;
+    operator ml::CVec3() const { return ml::CVec3(x, y, z); }
 };
 
 // Three floats of a record, a colour. (name-guess)
 struct CScnEnvLgtCol {
-    f32 r, g, b;
-    operator const ml::CCol3&() const { return reinterpret_cast<const ml::CCol3&>(*this); }
+    monado::be_f32 r, g, b;
+    operator ml::CCol3() const { return ml::CCol3(r, g, b); }
 };
 
 // One element of the resource: its type and the offset of its control block.
@@ -45,8 +47,8 @@ struct CScnEnvLgtElem {
         TYPE_WEATHER_ROWS = 6
     };
 
-    u32 mType;    // +0x00
-    u32 mOffset;  // +0x04
+    monado::be_u32 mType;    // +0x00
+    monado::be_u32 mOffset;  // +0x04
 };
 
 struct CScnEnvLgtCtrlHeader {
@@ -55,11 +57,11 @@ struct CScnEnvLgtCtrlHeader {
         FLAG_EXCLUSIVE = 0x2
     };
 
-    u32 mMagic;                // +0x00 'STGL'
-    u32 pad_04;                // +0x04
-    u32 mElemCount;            // +0x08
-    u32 mFlags;                // +0x0C
-    u32 pad_10[3];             // +0x10
+    monado::be_u32 mMagic;                // +0x00 'STGL'
+    monado::be_u32 pad_04;                // +0x04
+    monado::be_u32 mElemCount;            // +0x08
+    monado::be_u32 mFlags;                // +0x0C
+    monado::be_u32 pad_10[3];             // +0x10
     CScnEnvLgtElem mElems[1];  // +0x1C
 };
 
@@ -73,18 +75,18 @@ struct CScnEnvLgtLight {
         FLAG_WEATHER = 0x3C0000      // has colours for weather areas 0-3 (0x40000 << area)
     };
 
-    u16 mId;               // +0x00 light number, see enableLight
-    u16 pad_02;
-    u32 mFlags;            // +0x04
+    monado::be_u16 mId;               // +0x00 light number, see enableLight
+    monado::be_u16 pad_02;
+    monado::be_u32 mFlags;            // +0x04
     CScnEnvLgtCol mColor;  // +0x08 default colour
-    f32 mIntensity;        // +0x14 default intensity
-    u16 mKeyStart;         // +0x18 first key
-    u16 mKeyNum;           // +0x1A key count
-    u16 mTrackList;        // +0x1C track list
-    u16 mAnimIndex;        // +0x1E animated light, with FLAG_ANIM
-    u16 mStateIndex;       // +0x20 current state, with FLAG_KEYS
-    u16 mPrevStateIndex;   // +0x22 state saved for a change of the weather
-    u32 mWeatherRow;       // +0x24 first value in the weather rows
+    monado::be_f32 mIntensity;        // +0x14 default intensity
+    monado::be_u16 mKeyStart;         // +0x18 first key
+    monado::be_u16 mKeyNum;           // +0x1A key count
+    monado::be_u16 mTrackList;        // +0x1C track list
+    monado::be_u16 mAnimIndex;        // +0x1E animated light, with FLAG_ANIM
+    monado::be_u16 mStateIndex;       // +0x20 current state, with FLAG_KEYS
+    monado::be_u16 mPrevStateIndex;   // +0x22 state saved for a change of the weather
+    monado::be_u32 mWeatherRow;       // +0x24 first value in the weather rows
 };
 
 // Ambient light (0x30 bytes).
@@ -105,27 +107,27 @@ struct CScnEnvLgtPosLight {
     CScnEnvLgtLight mLight;  // +0x00
     u8 pad_28[0x08];
     CScnEnvLgtVec mPos;      // +0x30
-    f32 mOuterRadius;        // +0x3C outer radius
-    f32 mInnerRadius;        // +0x40 inner radius
+    monado::be_f32 mOuterRadius;        // +0x3C outer radius
+    monado::be_f32 mInnerRadius;        // +0x40 inner radius
 };
 
 // Point light (0x50 bytes).
 struct CScnEnvLgtPointLight {
     CScnEnvLgtPosLight mPoint;  // +0x00
-    GXDistAttnFn mAttnFn;       // +0x44
-    f32 mAttnRef;               // +0x48 ref distance
-    f32 mAttnRefBright;         // +0x4C ref brightness
+    nw4r::ut::ResEnum<GXDistAttnFn> mAttnFn;       // +0x44
+    monado::be_f32 mAttnRef;               // +0x48 ref distance
+    monado::be_f32 mAttnRefBright;         // +0x4C ref brightness
 };
 
 // Spot light (0x64 bytes).
 struct CScnEnvLgtSpotLight {
     CScnEnvLgtPosLight mPoint;  // +0x00
     CScnEnvLgtVec mDir;         // +0x44
-    GXDistAttnFn mAttnFn;       // +0x50
-    f32 mAttnRef;               // +0x54
-    f32 mAttnRefBright;         // +0x58
-    GXSpotFn mSpotFn;           // +0x5C
-    f32 mCutoff;                // +0x60
+    nw4r::ut::ResEnum<GXDistAttnFn> mAttnFn;       // +0x50
+    monado::be_f32 mAttnRef;               // +0x54
+    monado::be_f32 mAttnRefBright;         // +0x58
+    nw4r::ut::ResEnum<GXSpotFn> mSpotFn;           // +0x5C
+    monado::be_f32 mCutoff;                // +0x60
 };
 
 // Light control block (element type 1).
@@ -135,25 +137,25 @@ struct CScnEnvLgtLightCtl {
         FLAG_ANIM_LIGHTS = 0x2
     };
 
-    u32 mFlags;           // +0x00
-    u32 mAmbientNum;      // +0x04 ambient lights
-    u32 mAmbientOffset;   // +0x08
-    u32 mDirNum;          // +0x0C directional lights
-    u32 mDirOffset;       // +0x10
-    u32 mPointNum;        // +0x14 point lights
-    u32 mPointOffset;     // +0x18
-    u32 mSpotNum;         // +0x1C spot lights
-    u32 mSpotOffset;      // +0x20
+    monado::be_u32 mFlags;           // +0x00
+    monado::be_u32 mAmbientNum;      // +0x04 ambient lights
+    monado::be_u32 mAmbientOffset;   // +0x08
+    monado::be_u32 mDirNum;          // +0x0C directional lights
+    monado::be_u32 mDirOffset;       // +0x10
+    monado::be_u32 mPointNum;        // +0x14 point lights
+    monado::be_u32 mPointOffset;     // +0x18
+    monado::be_u32 mSpotNum;         // +0x1C spot lights
+    monado::be_u32 mSpotOffset;      // +0x20
     u8 pad_24[0x04];      // +0x24
-    u32 mKeyOffset;       // +0x28 light keys
+    monado::be_u32 mKeyOffset;       // +0x28 light keys
     u8 pad_2C[0x10];      // +0x2C
-    u32 mSphereNum;       // +0x3C sphere count (0: no sphere tree)
-    u32 mSphereOffset;    // +0x40 spheres
+    monado::be_u32 mSphereNum;       // +0x3C sphere count (0: no sphere tree)
+    monado::be_u32 mSphereOffset;    // +0x40 spheres
     u8 pad_44[0x04];      // +0x44
-    u32 mSphereIdOffset;  // +0x48 light and child numbers
-    u32 mStateNum;        // +0x4C current states
-    u32 mPrevStateNum;    // +0x50 saved states
-    u32 mAnimLightNum;    // +0x54 animated lights
+    monado::be_u32 mSphereIdOffset;  // +0x48 light and child numbers
+    monado::be_u32 mStateNum;        // +0x4C current states
+    monado::be_u32 mPrevStateNum;    // +0x50 saved states
+    monado::be_u32 mAnimLightNum;    // +0x54 animated lights
 };
 
 // Key of a light's colour track (0x20 bytes); times are in minutes.
@@ -161,27 +163,27 @@ struct CScnEnvLgtLightKey {
     enum Flag { FLAG_OFF = 0x1 };
 
     CScnEnvLgtCol mColor;  // +0x00
-    f32 mIntensity;        // +0x0C
-    u16 mTime;             // +0x10
-    u16 mFade;             // +0x12 fade-in time
-    u16 mFlags;            // +0x14
+    monado::be_f32 mIntensity;        // +0x0C
+    monado::be_u16 mTime;             // +0x10
+    monado::be_u16 mFade;             // +0x12 fade-in time
+    monado::be_u16 mFlags;            // +0x14
     u8 pad_16[0x0A];
 };
 
 // Bounding sphere over point / spot lights and child spheres (0x20 bytes).
 struct CScnEnvLgtSphere {
     CScnEnvLgtVec mCenter;  // +0x00
-    f32 mRadius;            // +0x0C
-    u32 mChildStart;        // +0x10 first child sphere id (u16 index into the id table)
-    s32 mChildCount;        // +0x14
-    u32 mLightStart;        // +0x18 first light id pair (u16 index into the id table)
-    s32 mLightCount;        // +0x1C
+    monado::be_f32 mRadius;            // +0x0C
+    monado::be_u32 mChildStart;        // +0x10 first child sphere id (u16 index into the id table)
+    monado::be_s32 mChildCount;        // +0x14
+    monado::be_u32 mLightStart;        // +0x18 first light id pair (u16 index into the id table)
+    monado::be_s32 mLightCount;        // +0x1C
 };
 
 // Light reference of a sphere: the light type and its row.
 struct CScnEnvLgtSphereLight {
-    u16 mIsSpot;  // +0x00 (0 point light, else spot light)
-    u16 mRow;     // +0x02
+    monado::be_u16 mIsSpot;  // +0x00 (0 point light, else spot light)
+    monado::be_u16 mRow;     // +0x02
 };
 
 // Fog control block (element type 2).
@@ -191,60 +193,60 @@ struct CScnEnvLgtFogCtl {
         FLAG_PREV_STATES = 0x2
     };
 
-    u16 mFlags;         // +0x00
-    u16 mFogId;         // +0x02 scene fog that is used indoors; outdoors it is 0
-    u32 mFogNum;        // +0x04 fog entries
-    u32 mFogOffset;     // +0x08
+    monado::be_u16 mFlags;         // +0x00
+    monado::be_u16 mFogId;         // +0x02 scene fog that is used indoors; outdoors it is 0
+    monado::be_u32 mFogNum;        // +0x04 fog entries
+    monado::be_u32 mFogOffset;     // +0x08
     u8 pad_0C[0x04];    // +0x0C
-    u32 mKeyOffset;     // +0x10 fog keys
-    u32 mStateNum;      // +0x14 current states
-    u32 mPrevStateNum;  // +0x18 saved states
+    monado::be_u32 mKeyOffset;     // +0x10 fog keys
+    monado::be_u32 mStateNum;      // +0x14 current states
+    monado::be_u32 mPrevStateNum;  // +0x18 saved states
 };
 
 // Fog entry (0x3C bytes).
 struct CScnEnvLgtFog {
     enum Flag { FLAG_WEATHER = 0x1E };  // has values for weather areas 0-3 (2 << area)
 
-    u32 pad_00;
-    u32 mFlags;            // +0x04
-    u16 mKeyStart;         // +0x08 first key
-    u16 mKeyNum;           // +0x0A
+    monado::be_u32 pad_00;
+    monado::be_u32 mFlags;            // +0x04
+    monado::be_u16 mKeyStart;         // +0x08 first key
+    monado::be_u16 mKeyNum;           // +0x0A
     u8 pad_0C[0x04];
-    u16 mStateIndex;       // +0x10 current state
-    u16 mPrevStateIndex;   // +0x12 state saved for a change of the weather
-    u32 mWeatherRow;       // +0x14 first value in the weather rows
-    u16 pad_18;            // +0x18
-    u16 pad_1A;
+    monado::be_u16 mStateIndex;       // +0x10 current state
+    monado::be_u16 mPrevStateIndex;   // +0x12 state saved for a change of the weather
+    monado::be_u32 mWeatherRow;       // +0x14 first value in the weather rows
+    monado::be_u16 pad_18;            // +0x18
+    monado::be_u16 pad_1A;
     u8 pad_1C[0x08];
     CScnEnvLgtCol mColor;  // +0x24 default colour
-    f32 mStart;            // +0x30 default start
-    f32 mEnd;              // +0x34 default end
-    u16 mFogId;            // +0x38 scene fog id
-    u16 pad_3A;
+    monado::be_f32 mStart;            // +0x30 default start
+    monado::be_f32 mEnd;              // +0x34 default end
+    monado::be_u16 mFogId;            // +0x38 scene fog id
+    monado::be_u16 pad_3A;
 };
 
 // Fog key (0x24 bytes).
 struct CScnEnvLgtFogKey {
     CScnEnvLgtCol mColor;  // +0x00
-    f32 mStart;            // +0x0C
-    f32 mEnd;              // +0x10
-    u16 mTime;             // +0x14
-    u16 mFade;             // +0x16 fade-in time
+    monado::be_f32 mStart;            // +0x0C
+    monado::be_f32 mEnd;              // +0x10
+    monado::be_u16 mTime;             // +0x14
+    monado::be_u16 mFade;             // +0x16 fade-in time
     u8 pad_18[0x0C];
 };
 
 // Tracks of one light or filter.
 struct CScnEnvLgtTrackList {
-    u16 mTrackNum;     // +0x00
-    u16 pad_02;        // +0x02
-    u32 mTrackOffset;  // +0x04 CScnEnvLgtTrack records
-    u32 pad_08;        // +0x08
+    monado::be_u16 mTrackNum;     // +0x00
+    monado::be_u16 pad_02;        // +0x02
+    monado::be_u32 mTrackOffset;  // +0x04 CScnEnvLgtTrack records
+    monado::be_u32 pad_08;        // +0x08
 };
 
 // Animation control block (element type 3).
 struct CScnEnvLgtAnimCtl {
     u8 _00[0x08];                        // +0x00
-    f32 mLength;                         // +0x08 end of the animation
+    monado::be_f32 mLength;                         // +0x08 end of the animation
     u8 _0C[0x0C];                        // +0x0C
     CScnEnvLgtTrackList mTrackLists[1];  // +0x18
 };
@@ -263,22 +265,22 @@ struct CScnEnvLgtFilterDesc {
         FLAG_WEATHER_ROWS_2 = 0x10
     };
 
-    u32 mFlags;           // +0x00
-    u32 mKeyNum[2];       // +0x04
-    u32 mCurveOffset[2];  // +0x0C
-    u16 mType;            // +0x14
-    u16 mBlendMode;       // +0x16 BlendMode
-    u16 mBlendFormat;     // +0x18
-    u16 mHalfSize;        // +0x1A
-    u16 mBloomFormat;     // +0x1C
-    u16 mBlurFormat;      // +0x1E
-    u16 mFourTap;         // +0x20
-    u16 mTileDivisor;     // +0x22
-    u16 mValueNum;        // +0x24
-    u16 mTrackList;       // +0x26
-    f32 mValues[8];       // +0x28
+    monado::be_u32 mFlags;           // +0x00
+    monado::be_u32 mKeyNum[2];       // +0x04
+    monado::be_u32 mCurveOffset[2];  // +0x0C
+    monado::be_u16 mType;            // +0x14
+    monado::be_u16 mBlendMode;       // +0x16 BlendMode
+    monado::be_u16 mBlendFormat;     // +0x18
+    monado::be_u16 mHalfSize;        // +0x1A
+    monado::be_u16 mBloomFormat;     // +0x1C
+    monado::be_u16 mBlurFormat;      // +0x1E
+    monado::be_u16 mFourTap;         // +0x20
+    monado::be_u16 mTileDivisor;     // +0x22
+    monado::be_u16 mValueNum;        // +0x24
+    monado::be_u16 mTrackList;       // +0x26
+    monado::be_f32 mValues[8];       // +0x28
     u8 pad_48[0x10];      // +0x48
-    u32 mWeatherRowOffset;  // +0x58
+    monado::be_u32 mWeatherRowOffset;  // +0x58
 };
 
 // Filter control block (element type 5).
@@ -291,8 +293,8 @@ struct CScnEnvLgtFilterCtl {
         FLAG_ANIMATED = 0x10
     };
 
-    u32 mFlags;                        // +0x00
-    u32 mFilterNum;                    // +0x04
+    monado::be_u32 mFlags;                        // +0x00
+    monado::be_u32 mFilterNum;                    // +0x04
     u8 pad_08[0x08];                   // +0x08
     CScnEnvLgtFilterDesc mFilters[1];  // +0x10
 };
@@ -473,12 +475,12 @@ public:
     const CScnEnvLgtLightCtl* mLightCtl;     // +0x30
     const CScnEnvLgtLightKey* mLightKeys;    // +0x34
     const CScnEnvLgtSphere* mSpheres;        // +0x38
-    const u16* mSphereIds;                   // +0x3C
+    const monado::be_u16* mSphereIds;                   // +0x3C
     const CScnEnvLgtFogCtl* mFogCtl;         // +0x40
     const CScnEnvLgtFogKey* mFogKeys;        // +0x44
     const CScnEnvLgtFilterCtl* mFilterCtl;   // +0x48
     const CScnEnvLgtAnimCtl* mAnimCtl;       // +0x4C
-    const f32* mWeatherRows;                 // +0x50 colours of the weather areas
+    const monado::be_f32* mWeatherRows;                 // +0x50 colours of the weather areas
     ml::CCol4 mMapAmbient;                   // +0x54 ambient light of CLightEnv::SLOT_MAP_AMBIENT
     ml::CCol4 mIndoorAmbient;                // +0x64 ambient light of CLightEnv::SLOT_INDOOR
     f32 mWeights[7];                           // +0x74 always 1, never read (name-guess)
@@ -595,15 +597,15 @@ struct CScnEnvLgtAnim {
 
 // Values of a filter from one time of day on; times are in minutes.
 struct CScnEnvLgtFilterKey {
-    u16 mTime;        // +0x00
-    u16 mFade;        // +0x02
+    monado::be_u16 mTime;        // +0x00
+    monado::be_u16 mFade;        // +0x02
     u8 pad_04[4];
-    f32 mValues[10];  // +0x08
+    monado::be_f32 mValues[10];  // +0x08
 };
 
 struct CScnEnvLgtFilterCurve {
     u8 pad_00[0x08];
-    f32 mDefaults[10];             // +0x08
+    monado::be_f32 mDefaults[10];             // +0x08
     CScnEnvLgtFilterKey mKeys[1];  // +0x30
 };
 
@@ -651,33 +653,33 @@ struct CScnEnvLgtFilter {
     u16 mTrackList;                           // +0x16
     int mKeyNum[2];                           // +0x18 keys of the curves
     const CScnEnvLgtFilterCurve* mCurves[2];  // +0x20
-    const f32* mWeatherRows[2][2];            // +0x28 rows of each curve for the two weather areas
+    const monado::be_f32* mWeatherRows[2][2];            // +0x28 rows of each curve for the two weather areas
     f32 mValues[ROW_NUM][8];                  // +0x38 colour, then the tint or the bloom parameters
 };
 
 // Keys of one animated value.
 struct CScnEnvLgtTrack {
-    f32 mStartTime;  // +0x00
-    f32 mEndTime;    // +0x04
-    u16 mSetter;     // +0x08 index into sLgtLightSetters or sLgtFilterSetters
-    u16 mKeyNum;     // +0x0A
-    u16 mSampler;    // +0x0C index into sLgtTrackSamplers
-    u16 pad_0E;      // +0x0E
-    u32 mKeyOffset;  // +0x10 keys
+    monado::be_f32 mStartTime;  // +0x00
+    monado::be_f32 mEndTime;    // +0x04
+    monado::be_u16 mSetter;     // +0x08 index into sLgtLightSetters or sLgtFilterSetters
+    monado::be_u16 mKeyNum;     // +0x0A
+    monado::be_u16 mSampler;    // +0x0C index into sLgtTrackSamplers
+    monado::be_u16 pad_0E;      // +0x0E
+    monado::be_u32 mKeyOffset;  // +0x10 keys
 };
 
 // Key of sampleStep.
 struct CScnEnvLgtStepKey {
-    f32 time;   // +0x00
-    f32 value;  // +0x04
+    monado::be_f32 time;   // +0x00
+    monado::be_f32 value;  // +0x04
 };
 
 // Key of sampleHermite.
 struct CScnEnvLgtHermiteKey {
-    f32 time;      // +0x00
-    f32 value;     // +0x04
-    f32 outSlope;  // +0x08
-    f32 inSlope;   // +0x0C
+    monado::be_f32 time;      // +0x00
+    monado::be_f32 value;     // +0x04
+    monado::be_f32 outSlope;  // +0x08
+    monado::be_f32 inSlope;   // +0x0C
 };
 
 // Returns NULL when `data` is not an 'STGL' resource.

@@ -7,24 +7,24 @@ struct MPFDrawSlot;
 
 // Elements of one layer in a leaf of the cull tree. (name-guess)
 struct MpfLayerRun {
-    u16 mLayer;  // +0x00
-    u16 mCount;  // +0x02
-    u32 mFirst;  // +0x04 number of the first element
+    monado::be_u16 mLayer;  // +0x00
+    monado::be_u16 mCount;  // +0x02
+    monado::be_u32 mFirst;  // +0x04 number of the first element
 };
 
 // Layer of the map. A layer with levels of detail is followed by them, nearest first. (name-guess)
 struct MpfLayer {
-    u16 mLevelCount;      // +0x00 levels after this one
-    u16 mDrawType;        // +0x02 index into sMpfDrawObjects
-    f32 mMaxDistance;     // +0x04
-    f32 mMaxDistanceSq;   // +0x08
-    f32 mRadius;          // +0x0C
-    f32 mFadeEnd;         // +0x10 elements closer than this are translucent
-    f32 mFadeStart;       // +0x14 elements closer than this are not drawn
-    u32 mDataOffset;      // +0x18 data of the draw object, relative to the descriptor
+    monado::be_u16 mLevelCount;      // +0x00 levels after this one
+    monado::be_u16 mDrawType;        // +0x02 index into sMpfDrawObjects
+    monado::be_f32 mMaxDistance;     // +0x04
+    monado::be_f32 mMaxDistanceSq;   // +0x08
+    monado::be_f32 mRadius;          // +0x0C
+    monado::be_f32 mFadeEnd;         // +0x10 elements closer than this are translucent
+    monado::be_f32 mFadeStart;       // +0x14 elements closer than this are not drawn
+    monado::be_u32 mDataOffset;      // +0x18 data of the draw object, relative to the descriptor
     u8 mPart;            // +0x1C part of the map it belongs to, see MpfDrawState::hidePart
     u8 pad_1D;            // +0x1D
-    u16 mFlags;           // +0x1E bit 0: drawn after the opaque scatter billboards
+    monado::be_u16 mFlags;           // +0x1E bit 0: drawn after the opaque scatter billboards
     u8 pad_20[0x34 - 0x20];
 };
 
@@ -47,7 +47,7 @@ struct MpfLayerDrawer {
     MpfFileHeader* mDesc;  // +0x00
     u32* mMarks;             // +0x04 size of a mark list, then the lists
     u16 mLayerCount;         // +0x08
-    ml::CVec3* mPositions;     // +0x0C
+    ml::FileVec3* mPositions;     // +0x0C
     MpfLayer* mLayers;   // +0x10
     u8* mTexCoords;          // +0x14
 };

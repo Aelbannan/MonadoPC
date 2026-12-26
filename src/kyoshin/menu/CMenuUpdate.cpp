@@ -184,8 +184,8 @@ void CMenuUpdate::showCurrent() {
         PaneSetTexPaletteByName(mLayout, "pic_button_b", tex);
 
         // Size the button panes to the first texture of the palette.
-        u32 width = tex->descriptorArray->textureHeader->width;
-        u32 height = tex->descriptorArray->textureHeader->height;
+        u32 width = TPLGet(tex, 0)->textureHeader->width;
+        u32 height = TPLGet(tex, 0)->textureHeader->height;
 
         nw4r::lyt::Pane* pane = mLayout->GetRootPane()->FindPaneByName("pic_button_q", true);
         if (pane != nullptr) {

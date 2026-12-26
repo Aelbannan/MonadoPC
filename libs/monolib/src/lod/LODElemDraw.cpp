@@ -24,12 +24,12 @@ LODTypeDesc* LodTypeDescs;
 LODElemDesc* LodElemDescs;
 nw4r::g3d::ResFile* LodCurrentResFile;
 LOD::LODG3dMgr* LodG3dMgr;
-const u16* LodAnimIndices;
+const monado::be_u16* LodAnimIndices;
 LODAnimElem* LodAnimElems;
 s32 LodTexCoordArrayCount;
 s32 LodDrawChain;
 s32 LodSwingMtxChain;
-const Mtx* LodSwingMtxBase;
+const ml::FileMtx34* LodSwingMtxBase;
 s32 LodElemIndex;
 f32 LodNodeMtxFrame;
 s32 LodNearAlpha;
@@ -78,7 +78,7 @@ static inline void normalizeLodAxis(ml::CVec3& axis) {
 // Start of a draw pass.
 void LOD::LODElemDraw::beginDraw(
     const Mtx* cameraMtx, LODTypeDesc* types, LODG3dMgr* g3dMgr, u8* texCoords,
-    u8* colors, LODSwing* swings, LODElemDesc* elems, LODAnimElem* animElems, const u16* animIndices) {
+    u8* colors, LODSwing* swings, LODElemDesc* elems, LODAnimElem* animElems, const monado::be_u16* animIndices) {
     LodTypeDescs = types;
     LodStateFlags = 0;
     sLodViewMtx = *(const ml::CMat34*)cameraMtx;
@@ -145,7 +145,7 @@ void LOD::LODElemDraw::beginDraw(
 
 // Loads the matrices of something that swings: the fixed point of the chain and its
 // two moving points.
-void loadLodSwingMtx(s32 set, s32 chain, const Mtx* mtx) {
+void loadLodSwingMtx(s32 set, s32 chain, const ml::FileMtx34* mtx) {
     s32 slot = (set << 3) + ((LodElemIndex + chain) & 7);
 
     if ((LodStateFlags & LOD_STATE_SWING_MTX) && LodSwingMtxChain == slot &&
@@ -155,7 +155,7 @@ void loadLodSwingMtx(s32 set, s32 chain, const Mtx* mtx) {
 
     const LOD::LODSwingChain* swing = &LodSwings->mChains[slot];
     ml::CMat34 work[3];
-    PSMTXConcat(LodElemMtx.mtx, *mtx, work[0].mtx);
+    PSMTXConcat(LodElemMtx.mtx, mtx->get().mtx, work[0].mtx);
     ml::CMat34::mul(work[1], swing->mMidMtx, work[0]);
     ml::CMat34::mul(work[2], swing->mTipMtx, work[0]);
 
@@ -260,17 +260,17 @@ bool LOD::LODElemDraw::isBillboardShown(const LOD::LODBillboard* rec) {
 void bindLodVertexArrays(s32 count) {
     if (!(LodStateFlags & LOD_STATE_ARRAYS)) {
         LodStateFlags |= LOD_STATE_ARRAYS;
-        GXSetArray(GX_VA_CLR0, LodColorArray, 4);
+        ml::setVertexArray(GX_VA_CLR0, LodColorArray, LodFile->mColorCount * 4, 4);
         s32 i = 0;
         while (i < count) {
-            GXSetArray((GXAttr)(GX_VA_TEX0 + i), LodTexCoordArray, 8);
+            ml::setVertexArray((GXAttr)(GX_VA_TEX0 + i), LodTexCoordArray, LodFile->mTexCoordCount * 8, 8);
             ++i;
         }
         LodTexCoordArrayCount = count;
     } else {
         s32 i = LodTexCoordArrayCount;
         while (i < count) {
-            GXSetArray((GXAttr)(GX_VA_TEX0 + i), LodTexCoordArray, 8);
+            ml::setVertexArray((GXAttr)(GX_VA_TEX0 + i), LodTexCoordArray, LodFile->mTexCoordCount * 8, 8);
             ++i;
         }
         if (LodTexCoordArrayCount < count) {

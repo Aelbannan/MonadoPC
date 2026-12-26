@@ -150,7 +150,7 @@ void CLPPageInfo::initLayout() {
     if (resource != nullptr) {
         PaneSetTexPaletteByName(mpLayout, "pic_btn00", resource);
 
-        TPLHeader* header = resource->descriptorArray->textureHeader;
+        TPLHeader* header = TPLGet(resource, 0)->textureHeader;
         u16 w = header->width;
         u16 h = header->height;
 

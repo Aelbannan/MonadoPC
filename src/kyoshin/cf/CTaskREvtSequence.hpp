@@ -35,12 +35,12 @@ void gmRemoveByKind(u32 mask);
 // bind lists of the objects.
 struct EvtSeqStepData {
     u8 gap00[0x14];         // 0x00
-    u32 mResourceOffset;    // 0x14
-    u32 mModelBindOffset;   // 0x18
-    u32 mEffectBindOffset;  // 0x1C
-    u32 mCameraBindOffset;  // 0x20
-    u32 mLightBindOffset;   // 0x24
-    u32 mNextOffset;        // 0x28: to the next step in the same chunk, 0 for the last one
+    monado::be_u32 mResourceOffset;    // 0x14
+    monado::be_u32 mModelBindOffset;   // 0x18
+    monado::be_u32 mEffectBindOffset;  // 0x1C
+    monado::be_u32 mCameraBindOffset;  // 0x20
+    monado::be_u32 mLightBindOffset;   // 0x24
+    monado::be_u32 mNextOffset;        // 0x28: to the next step in the same chunk, 0 for the last one
 
     // Data block at `offset` from the start of the step.
     template <typename T> T* GetData(u32 offset) { return EvtSeqOffsetPtr<T>(this, offset); }
@@ -50,20 +50,20 @@ struct EvtSeqStepData {
 
 // Record of kind 1: the sequence as a whole.
 struct EvtSeqInfo : CREvtRecord {
-    u32 mStepCount;    // 0x08
+    monado::be_u32 mStepCount;    // 0x08
     u8 gap0C[0x4];     // 0x0C
-    f32 mShadowLift;  // 0x10: for setMaruShadowLift, 0 leaves it alone
+    monado::be_f32 mShadowLift;  // 0x10: for setMaruShadowLift, 0 leaves it alone
 };
 
 // Record of kind 2: one step (cut) of the sequence.
 struct EvtSeqStep : CREvtRecord {
     u8 gap08[0x04];    // 0x08
-    u32 mLength;       // 0x0C: frames, -1 until the camera animation gives it
-    u32 mDataSize;     // 0x10: compressed size of the step data
-    u32 mFileOffset;   // 0x14: of the step data
+    monado::be_u32 mLength;       // 0x0C: frames, -1 until the camera animation gives it
+    monado::be_u32 mDataSize;     // 0x10: compressed size of the step data
+    monado::be_u32 mFileOffset;   // 0x14: of the step data
     u8 gap18[0x20];    // 0x18-0x37
-    u32 mFlags;        // 0x38
-    f32 mShadowLift;  // 0x3C: as in EvtSeqInfo
+    monado::be_u32 mFlags;        // 0x38
+    monado::be_f32 mShadowLift;  // 0x3C: as in EvtSeqInfo
 
     enum Flags {
         FLAG_ROOF_ON = 0x1,        // sets CScnEnvLgtCtrlResList::FLAG_INDOOR of the scene
@@ -75,7 +75,7 @@ struct EvtSeqStep : CREvtRecord {
 // Record of kind 6, also the resource table of a step: where the data of an object starts.
 struct EvtSeqResource : CREvtRecord {
     u8 gap08[0x04];   // 0x08
-    u32 mDataOffset;  // 0x0C
+    monado::be_u32 mDataOffset;  // 0x0C
     u8 gap10[0x04];   // 0x10
 };  // size 0x14
 
@@ -87,11 +87,11 @@ struct EvtSeqStreamRecord : CREvtRecord {
 
 // Record of kind 0xB: something that happens at a given frame of the sequence.
 struct EvtSeqSoundEvent : CREvtRecord {
-    u16 mFrame;           // 0x08: 0 = before the sequence starts
+    monado::be_u16 mFrame;           // 0x08: 0 = before the sequence starts
     u8 mKind;             // 0x0A: EntryType
     u8 gap0B;             // 0x0B
-    s16 mFadeFrames;      // 0x0C: negative = one second
-    u16 mCondition;       // 0x0E: of BGM_PLAY: Condition
+    monado::be_s16 mFadeFrames;      // 0x0C: negative = one second
+    monado::be_u16 mCondition;       // 0x0E: of BGM_PLAY: Condition
     union {
         s8 mVolume;       // 0x10: percent (BGM_VOLUME)
         char mBgmName[1]; // 0x10: name of the BGM (SUB_BGM_PLAY, BGM_PLAY)
@@ -123,14 +123,14 @@ struct EvtSeqSoundEvent : CREvtRecord {
 struct EvtSeqLodPart : CREvtRecord {
     u8 gap08[0x01];    // 0x08
     u8 mWasVisible;    // 0x09: 0xFF until it is hidden for the first time
-    s16 mLod;          // 0x0A: id for CTaskLOD
+    monado::be_s16 mLod;          // 0x0A: id for CTaskLOD
     char mName[0x40];  // 0x0C
 };  // size 0x4C
 
 // Text block of one language.
 struct EvtSeqText {
-    u32 mOffset;     // 0x00
-    u32 pad_04;      // 0x04: not read
+    monado::be_u32 mOffset;     // 0x00
+    monado::be_u32 pad_04;      // 0x04: not read
 };
 
 // Head of a sequence file. CTaskREvtSequence reads it twice: the first 0x800 bytes for the
@@ -164,7 +164,7 @@ struct EvtSeqData {
     };
 
     u8 gap00[0x8];           // 0x00
-    u32 mRecordOffset;       // 0x08: to the first record
+    monado::be_u32 mRecordOffset;       // 0x08: to the first record
 
     CREvtRecord* GetFirstRecord() { return EvtSeqOffsetPtr<CREvtRecord>(this, mRecordOffset); }
 
@@ -181,25 +181,25 @@ struct EvtSeqData {
     }
 
     u8 gap0C[0x04];          // 0x0C-0x0F
-    s32 mCipherSize;         // 0x10: encrypted bytes after the first 0x800
+    monado::be_s32 mCipherSize;         // 0x10: encrypted bytes after the first 0x800
     u8 gap14[0x04];          // 0x14-0x17
-    u32 mDataSize;           // 0x18: bytes to load
+    monado::be_u32 mDataSize;           // 0x18: bytes to load
     u8 gap1C[0x04];          // 0x1C-0x1F
-    u32 mModelCount;         // 0x20
-    u32 mEffectCount;        // 0x24
-    u32 mCameraCount;        // 0x28
+    monado::be_u32 mModelCount;         // 0x20
+    monado::be_u32 mEffectCount;        // 0x24
+    monado::be_u32 mCameraCount;        // 0x28
     u8 gap2C[0x08];          // 0x2C-0x33
-    u32 mLightCount;         // 0x34
-    u32 mSoundEventCount;    // 0x38
-    u32 mLodPartCount;       // 0x3C
-    s16 mHour;               // 0x40: time of day during the event, negative to keep the clock
-    s16 mMinute;             // 0x42
-    s16 mEndFade;            // 0x44: EndFade
-    u16 mArenaSize;          // 0x46: event arena size in 0x800 blocks
-    u32 mMovieCount;         // 0x48
-    u32 mFlags;              // 0x4C
+    monado::be_u32 mLightCount;         // 0x34
+    monado::be_u32 mSoundEventCount;    // 0x38
+    monado::be_u32 mLodPartCount;       // 0x3C
+    monado::be_s16 mHour;               // 0x40: time of day during the event, negative to keep the clock
+    monado::be_s16 mMinute;             // 0x42
+    monado::be_s16 mEndFade;            // 0x44: EndFade
+    monado::be_u16 mArenaSize;          // 0x46: event arena size in 0x800 blocks
+    monado::be_u32 mMovieCount;         // 0x48
+    monado::be_u32 mFlags;              // 0x4C
     EvtSeqText mTexts[6];    // 0x50: one per language
-    u32 mLoadAhead;          // 0x80: extra steps by which models are loaded ahead
+    monado::be_u32 mLoadAhead;          // 0x80: extra steps by which models are loaded ahead
 };
 
 namespace cf {

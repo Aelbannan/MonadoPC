@@ -119,11 +119,15 @@ void SoundArchivePlayer::Shutdown() {
     }
 }
 
+// Alignment of the objects that are carved off the work buffer. They hold
+// pointers, so four bytes are not enough on a 64-bit host.
+static const u32 WORK_ALIGN = sizeof(void*);
+
 u32 SoundArchivePlayer::GetRequiredMemSize(const SoundArchive* pArchive) {
     u32 size = 0;
 
     u32 playerCount = pArchive->GetPlayerCount();
-    size += ut::RoundUp(playerCount * sizeof(SoundPlayer), 4);
+    size += ut::RoundUp(playerCount * sizeof(SoundPlayer), WORK_ALIGN);
 
     for (u32 i = 0; i < playerCount; i++) {
         SoundArchive::PlayerInfo info;
@@ -136,27 +140,27 @@ u32 SoundArchivePlayer::GetRequiredMemSize(const SoundArchive* pArchive) {
         for (int j = 0; j < info.playableSoundCount; j++) {
             if (info.heapSize != 0) {
                 size = ut::RoundUp(size + sizeof(detail::PlayerHeap), 32);
-                size += ut::RoundUp(info.heapSize, 4);
+                size += ut::RoundUp(info.heapSize, WORK_ALIGN);
             }
         }
     }
 
     // clang-format off
     size += ut::RoundUp(
-        pArchive->GetGroupCount() * sizeof(Group) + (sizeof(GroupTable) - sizeof(Group)), 4);
+        pArchive->GetGroupCount() * sizeof(Group) + (sizeof(GroupTable) - sizeof(Group)), WORK_ALIGN);
     // clang-format on
 
     SoundArchive::SoundArchivePlayerInfo info;
     if (pArchive->ReadSoundArchivePlayerInfo(&info)) {
-        size += ut::RoundUp(info.seqSoundCount * sizeof(detail::SeqSound), 4);
-        size += ut::RoundUp(info.strmSoundCount * sizeof(detail::StrmSound), 4);
-        size += ut::RoundUp(info.waveSoundCount * sizeof(detail::WaveSound), 4);
-        size += ut::RoundUp(info.seqTrackCount * sizeof(detail::MmlSeqTrack), 4);
+        size += ut::RoundUp(info.seqSoundCount * sizeof(detail::SeqSound), WORK_ALIGN);
+        size += ut::RoundUp(info.strmSoundCount * sizeof(detail::StrmSound), WORK_ALIGN);
+        size += ut::RoundUp(info.waveSoundCount * sizeof(detail::WaveSound), WORK_ALIGN);
+        size += ut::RoundUp(info.seqTrackCount * sizeof(detail::MmlSeqTrack), WORK_ALIGN);
     }
 
     // clang-format off
     size += ut::RoundUp(
-        pArchive->detail_GetFileCount() * sizeof(File) + (sizeof(FileTable) - sizeof(File)), 4);
+        pArchive->detail_GetFileCount() * sizeof(File) + (sizeof(FileTable) - sizeof(File)), WORK_ALIGN);
     // clang-format on
 
     return size;
@@ -227,7 +231,7 @@ detail::PlayerHeap* SoundArchivePlayer::CreatePlayerHeap(
     void* pHeapBuffer = *ppBuffer;
 
     void* pHeapEnd = ut::RoundUp(
-        ut::AddOffsetToPtr(pHeapBuffer, sizeof(detail::PlayerHeap)), 4);
+        ut::AddOffsetToPtr(pHeapBuffer, sizeof(detail::PlayerHeap)), WORK_ALIGN);
 
     if (ut::ComparePtr(pHeapEnd, pEnd) > 0) {
         return NULL;
@@ -240,7 +244,7 @@ detail::PlayerHeap* SoundArchivePlayer::CreatePlayerHeap(
     void* pBody = ut::RoundUp(*ppBuffer, 32);
     *ppBuffer = pBody;
 
-    void* pBodyEnd = ut::RoundUp(ut::AddOffsetToPtr(pBody, bufferSize), 4);
+    void* pBodyEnd = ut::RoundUp(ut::AddOffsetToPtr(pBody, bufferSize), WORK_ALIGN);
 
     if (ut::ComparePtr(pBodyEnd, pEnd) > 0) {
         return NULL;
@@ -262,7 +266,7 @@ bool SoundArchivePlayer::SetupSoundPlayer(const SoundArchive* pArchive,
     u32 requireSize = playerCount * sizeof(SoundPlayer);
 
     void* pPlayerEnd =
-        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), 4);
+        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), WORK_ALIGN);
 
     if (ut::ComparePtr(pPlayerEnd, pEnd) > 0) {
         return false;
@@ -315,7 +319,7 @@ bool SoundArchivePlayer::CreateGroupAddressTable(const SoundArchive* pArchive,
     // clang-format on
 
     void* pTableEnd =
-        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), 4);
+        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), WORK_ALIGN);
 
     if (ut::ComparePtr(pTableEnd, pEnd) > 0) {
         return false;
@@ -342,7 +346,7 @@ bool SoundArchivePlayer::CreateFileAddressTable(const SoundArchive* pArchive,
     // clang-format on
 
     void* pTableEnd =
-        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), 4);
+        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), WORK_ALIGN);
 
     if (ut::ComparePtr(pTableEnd, pEnd) > 0) {
         return false;
@@ -368,7 +372,7 @@ bool SoundArchivePlayer::SetupSeqSound(const SoundArchive* pArchive, int sounds,
     u32 requireSize = sounds * sizeof(detail::SeqSound);
 
     void* pSoundEnd =
-        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), 4);
+        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), WORK_ALIGN);
 
     if (ut::ComparePtr(pSoundEnd, pEnd) > 0) {
         return false;
@@ -388,7 +392,7 @@ bool SoundArchivePlayer::SetupWaveSound(const SoundArchive* pArchive,
     u32 requireSize = sounds * sizeof(detail::WaveSound);
 
     void* pSoundEnd =
-        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), 4);
+        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), WORK_ALIGN);
 
     if (ut::ComparePtr(pSoundEnd, pEnd) > 0) {
         return false;
@@ -408,7 +412,7 @@ bool SoundArchivePlayer::SetupStrmSound(const SoundArchive* pArchive,
     u32 requireSize = sounds * sizeof(detail::StrmSound);
 
     void* pSoundEnd =
-        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), 4);
+        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), WORK_ALIGN);
 
     if (ut::ComparePtr(pSoundEnd, pEnd) > 0) {
         return false;
@@ -427,7 +431,7 @@ bool SoundArchivePlayer::SetupSeqTrack(const SoundArchive* pArchive, int tracks,
     u32 requireSize = tracks * sizeof(detail::MmlSeqTrack);
 
     void* pTrackEnd =
-        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), 4);
+        ut::RoundUp(ut::AddOffsetToPtr(*ppBuffer, requireSize), WORK_ALIGN);
 
     if (ut::ComparePtr(pTrackEnd, pEnd) > 0) {
         return false;

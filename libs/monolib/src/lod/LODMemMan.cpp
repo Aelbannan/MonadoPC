@@ -3,6 +3,8 @@
 #include <types.h>
 #include "monolib/lod/LODManager.hpp"
 #include "monolib/lod/LODMemMan.hpp"
+#include "monolib/lod/LODCurve.hpp"
+#include "LODObjectDraw.hpp"
 #include "monolib/util/MemManager.hpp"      // mtl::MemManager
 #include "monolib/device/CDeviceFile.hpp"   // CDeviceFile
 #include "monolib/work/CEventFile.hpp"      // CEventFile
@@ -134,10 +136,42 @@ void LOD::LODMemMan::markPoolBlockReady(LODPoolBlock* list, LODBlockHeader* data
     LODPoolBlock* cur = list;
     while (cur) {
         if ((cur->mFlags & LODPoolBlock::FLAG_USED) && cur->getData() == data) {
+            convertBlock(data);
             cur->mFlags |= LODPoolBlock::FLAG_LOADED;
             return;
         }
         cur = cur->mNext;
+    }
+}
+
+void LOD::LODMemMan::convertDrawObject(LodDrawObject* obj) {
+    LodNode* node = obj->getData<LodNode>(obj->mRecordOffset);
+    for (int i = 0; i < obj->mRecordCount; i++, node++) {
+        // Types can share a draw object.
+        if (!(node->mFlags & LodNode::FLAG_CONVERTED)) {
+            monado::be_swap_in_place<f32>(node->mMtx, 12);
+            node->mFlags |= LodNode::FLAG_CONVERTED;
+        }
+    }
+}
+
+void LOD::LODMemMan::convertBlock(LODBlockHeader* block) {
+    LOD::LODCurve::convertLists(block->getData<LOD::LODCacheHeader>(block->mCurveOffset));
+    convertDrawObject(block->getData<LodDrawObject>(block->mDrawObjOffset));
+}
+
+// A file that is still in memory is opened again without being loaded.
+void LOD::LODMemMan::convertFile(LODFileHeader* file) {
+    if (file->mFlags & LODFileHeader::FLAG_CONVERTED) {
+        return;
+    }
+    file->mFlags |= LODFileHeader::FLAG_CONVERTED;
+    LOD::LODCurve::convertLists(file->getData<LOD::LODCacheHeader>(file->mCurveOffset));
+    const LODTypeDesc* type = file->getData<LODTypeDesc>(file->mTypeOffset);
+    for (u32 i = 0; i < file->mTypeCount; i++, type++) {
+        if (type->mKind == LODTypeDesc::KIND_DRAW_OBJECT && !(type->mFlags & LODTypeDesc::FLAG_IN_BLOCK)) {
+            convertDrawObject(file->getData<LodDrawObject>(type->mData));
+        }
     }
 }
 
@@ -279,7 +313,7 @@ LODBlockHeader* LOD::LODMemMan::requestBlock(int id) {
     }
     if (!(mFlags & FLAG_LOAD)) {
         int idx = id * 2;
-        u32* blocks = mData->mBlocks;
+        const monado::be_u32* blocks = mData->mBlocks;
         LODBlockHeader* data = LOD::LODMemMan::allocatePoolBlock(mPool, blocks[idx + 1], id);
         if (data != nullptr) {
             mBlock = data;

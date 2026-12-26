@@ -9,7 +9,7 @@
 
 // Movie record.
 struct CREvtMovieScript : CREvtRecord {
-    /* 0x08 */ u32 mStep;               // step in which the movie plays
+    /* 0x08 */ monado::be_u32 mStep;               // step in which the movie plays
     /* 0x0C */ char mScriptName[1];        // name of the .sfd file, without the extension
 };
 

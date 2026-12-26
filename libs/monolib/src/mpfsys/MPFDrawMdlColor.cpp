@@ -14,14 +14,14 @@ struct MPFDrawMdlData {
         FLAG_SWAYS = 1 << 1 // a matrix for every vertex
     };
 
-    u32 polyListOff; // +0x00: polygon list
-    u32 matListOff;  // +0x04: material table
-    u16 polyCount;   // +0x08: number of polygons
+    monado::be_u32 polyListOff; // +0x00: polygon list
+    monado::be_u32 matListOff;  // +0x04: material table
+    monado::be_u16 polyCount;   // +0x08: number of polygons
     u8 gap0A[4];     // +0x0A
     u8 chainSet;   // +0x0E: set of chains that a swaying model follows
     u8 gap0F;        // +0x0F
-    u32 flags;       // +0x10
-    f32 scale;       // +0x14: how much the size varies, see MpfDrawState::loadModelMatrix
+    monado::be_u32 flags;       // +0x10
+    monado::be_f32 scale;       // +0x14: how much the size varies, see MpfDrawState::loadModelMatrix
 };
 
 // Material table entry (0x10 bytes) at arena + matListOff.
@@ -30,30 +30,32 @@ struct MPFDrawMdlMat {
         FLAG_SECOND_AMBIENT = 1 << 3
     };
 
-    u16 texIdx;    // +0x00: texture index
+    monado::be_u16 texIdx;    // +0x00: texture index
     u8 fogIndex;   // +0x02: see MpfDrawState::setFogIndex
     u8 texFlags;   // +0x03
-    f32 lodBias;   // +0x04
+    monado::be_f32 lodBias;   // +0x04
     u8 gap08[8];   // +0x08
 };
 
+// The vertex arrays have 8-bit indices: at most 256 elements.
+
 // Polygon descriptor used by the no-color draws (0x10 bytes).
 struct MPFDrawMdlPolyNoColor {
-    u32 posOff; // +0x00: position array
-    u32 texOff; // +0x04: texcoord array
-    u32 dlOff;  // +0x08: display list
-    u16 matIdx; // +0x0C
-    u16 dlSize; // +0x0E: display list size in bytes
+    monado::be_u32 posOff; // +0x00: position array
+    monado::be_u32 texOff; // +0x04: texcoord array
+    monado::be_u32 dlOff;  // +0x08: display list
+    monado::be_u16 matIdx; // +0x0C
+    monado::be_u16 dlSize; // +0x0E: display list size in bytes
 };
 
 // Polygon descriptor used by the vertex-color draws (0x14 bytes).
 struct MPFDrawMdlPolyColor {
-    u32 posOff; // +0x00
-    u32 texOff; // +0x04
-    u32 clrOff; // +0x08: color array
-    u32 dlOff;  // +0x0C
-    u16 matIdx; // +0x10
-    u16 dlSize; // +0x12
+    monado::be_u32 posOff; // +0x00
+    monado::be_u32 texOff; // +0x04
+    monado::be_u32 clrOff; // +0x08: color array
+    monado::be_u32 dlOff;  // +0x0C
+    monado::be_u16 matIdx; // +0x10
+    monado::be_u16 dlSize; // +0x12
 };
 
 // Elements to draw; `count` is one more than their number.
@@ -129,8 +131,8 @@ void mpfsys::MPFDrawMdlNoColor::draw(void* dataRaw, void* listRaw) {
                 mpfsys::MpfDrawState::resetAmbient();
             }
             mpfsys::MpfDrawState::bindTexture(mats[poly->matIdx].texIdx, mats[poly->matIdx].lodBias);
-            GXSetArray(GX_VA_POS, sMpfFile->getData<u8>(poly->posOff), 12);
-            GXSetArray(GX_VA_TEX0, sMpfFile->getData<u8>(poly->texOff), 8);
+            ml::setVertexArray(GX_VA_POS, sMpfFile->getData<u8>(poly->posOff), 256 * 12, 12);
+            ml::setVertexArray(GX_VA_TEX0, sMpfFile->getData<u8>(poly->texOff), 256 * 8, 8);
             GXCallDisplayList(sMpfFile->getData<u8>(poly->dlOff), poly->dlSize);
         }
     }
@@ -182,8 +184,8 @@ void mpfsys::MPFDrawMdlNoColor::drawPaired(void* dataRaw, void* listRaw) {
                 mpfsys::MpfDrawState::resetAmbient();
             }
             mpfsys::MpfDrawState::bindTexture(mats[poly->matIdx].texIdx, mats[poly->matIdx].lodBias);
-            GXSetArray(GX_VA_POS, sMpfFile->getData<u8>(poly->posOff), 12);
-            GXSetArray(GX_VA_TEX0, sMpfFile->getData<u8>(poly->texOff), 8);
+            ml::setVertexArray(GX_VA_POS, sMpfFile->getData<u8>(poly->posOff), 256 * 12, 12);
+            ml::setVertexArray(GX_VA_TEX0, sMpfFile->getData<u8>(poly->texOff), 256 * 8, 8);
             GXCallDisplayList(sMpfFile->getData<u8>(poly->dlOff), poly->dlSize);
         }
     }
@@ -238,9 +240,9 @@ void mpfsys::MPFDrawMdlColor::draw(void* dataRaw, void* listRaw) {
                 mpfsys::MpfDrawState::resetAmbient();
             }
             mpfsys::MpfDrawState::bindTexture(mats[poly->matIdx].texIdx, mats[poly->matIdx].lodBias);
-            GXSetArray(GX_VA_POS, sMpfFile->getData<u8>(poly->posOff), 12);
-            GXSetArray(GX_VA_CLR0, sMpfFile->getData<u8>(poly->clrOff), 3);
-            GXSetArray(GX_VA_TEX0, sMpfFile->getData<u8>(poly->texOff), 8);
+            ml::setVertexArray(GX_VA_POS, sMpfFile->getData<u8>(poly->posOff), 256 * 12, 12);
+            ml::setVertexArray(GX_VA_CLR0, sMpfFile->getData<u8>(poly->clrOff), 256 * 3, 3);
+            ml::setVertexArray(GX_VA_TEX0, sMpfFile->getData<u8>(poly->texOff), 256 * 8, 8);
             GXCallDisplayList(sMpfFile->getData<u8>(poly->dlOff), poly->dlSize);
         }
     }
@@ -292,9 +294,9 @@ void mpfsys::MPFDrawMdlColor::drawPaired(void* dataRaw, void* listRaw) {
                 mpfsys::MpfDrawState::resetAmbient();
             }
             mpfsys::MpfDrawState::bindTexture(mats[poly->matIdx].texIdx, mats[poly->matIdx].lodBias);
-            GXSetArray(GX_VA_POS, sMpfFile->getData<u8>(poly->posOff), 12);
-            GXSetArray(GX_VA_CLR0, sMpfFile->getData<u8>(poly->clrOff), 3);
-            GXSetArray(GX_VA_TEX0, sMpfFile->getData<u8>(poly->texOff), 8);
+            ml::setVertexArray(GX_VA_POS, sMpfFile->getData<u8>(poly->posOff), 256 * 12, 12);
+            ml::setVertexArray(GX_VA_CLR0, sMpfFile->getData<u8>(poly->clrOff), 256 * 3, 3);
+            ml::setVertexArray(GX_VA_TEX0, sMpfFile->getData<u8>(poly->texOff), 256 * 8, 8);
             GXCallDisplayList(sMpfFile->getData<u8>(poly->dlOff), poly->dlSize);
         }
     }

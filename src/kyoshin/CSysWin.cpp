@@ -271,7 +271,7 @@ void CSysWin::setButtonHelp(u8 help) {
     if (texture != nullptr) {
         PaneSetTexPaletteByName(mLayout, "pic_btn00", texture);
         PaneSetTexPaletteByName(mLayout, "pic_btn01", texture);
-        TPLHeader* header = texture->descriptorArray->textureHeader;
+        TPLHeader* header = TPLGet(texture, 0)->textureHeader;
         u16 texW = header->width;
         u16 texH = header->height;
         nw4r::lyt::Pane* closeButton =

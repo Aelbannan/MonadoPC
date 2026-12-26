@@ -2266,7 +2266,7 @@ bool CMCCrystalBox::OnFileEvent(CEventFile* event) {
         if (buttonTex != nullptr) {
             PaneSetTexPaletteByName(mLayout,
                           "pic_soatbtn", buttonTex);
-            TPLHeader* texHeader = buttonTex->descriptorArray->textureHeader;
+            TPLHeader* texHeader = TPLGet(buttonTex, 0)->textureHeader;
             u16 width = texHeader->width;
             u16 height = texHeader->height;
             nw4r::lyt::Pane* pane =

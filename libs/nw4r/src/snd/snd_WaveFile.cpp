@@ -10,12 +10,12 @@ namespace detail {
 namespace WaveFile {
 struct WaveInfoFile { // 0xC
     Util::DataRef<const void> dataRef; // at 0x0 (8 bytes)
-    u32 reserved2;                    // at 0x8
+    be_u32 reserved2;                 // at 0x8
 };
 
 struct WaveInfoBlock {
     ut::BinaryBlockHeader blockHeader; // at 0x0
-    u32 numWaves;                      // at 0x8
+    be_u32 numWaves;                   // at 0x8
     WaveInfoFile table[1];             // at 0xC
 };
 } // namespace WaveFile
@@ -99,7 +99,7 @@ bool WaveFileReader::ReadWaveInfo(WaveInfo* pWaveInfo,
     pWaveInfo->loopEnd = AxVoice::GetSampleByDspAddress(
         NULL, mWaveInfo->loopEnd, sampleFormat) + 1;
 
-    const u32* pChannelInfoOffset = static_cast<const u32*>(
+    const be_u32* pChannelInfoOffset = static_cast<const be_u32*>(
         ut::AddOffsetToPtr(mWaveInfo, mWaveInfo->channelInfoTableOffset));
 
     for (int i = 0; i < mWaveInfo->numChannels; i++) {
@@ -118,8 +118,7 @@ bool WaveFileReader::ReadWaveInfo(WaveInfo* pWaveInfo,
                 static_cast<const WaveFile::AdpcmParamSet*>(
                     ut::AddOffsetToPtr(mWaveInfo, pChannelInfo->adpcmOffset));
 
-            rParam.adpcmParam = pParamSet->adpcmParam;
-            rParam.adpcmLoopParam = pParamSet->adpcmLoopParam;
+            pParamSet->Read(&rParam.adpcmParam, &rParam.adpcmLoopParam);
         }
 
         rParam.dataAddr = GetWaveDataAddress(pChannelInfo, pWaveAddr);
@@ -151,7 +150,7 @@ WaveFileReader::GetWaveDataAddress(const WaveFile::WaveChannelInfo* pInfo,
         break;
 
     case 1:
-        pWaveDataAddress = reinterpret_cast<const void*>(mWaveInfo->dataOffset);
+        pWaveDataAddress = ut::DecodeResPtr(mWaveInfo->dataOffset);
         break;
 
     default:

@@ -112,6 +112,7 @@ void LOD::LODManager::setupFile(LODFileHeader* file) {
     mBlockChains[1] = nullptr;
     mBlockChains[0] = nullptr;
     mFile = file;
+    LOD::LODMemMan::convertFile(file);
 
     mElemDescs = file->getData<LODElemDesc>(file->mElemOffset);
     mTypes = file->getData<LODTypeDesc>(file->mTypeOffset);
@@ -125,7 +126,7 @@ void LOD::LODManager::setupFile(LODFileHeader* file) {
 
     u32 animCount = 0;
     if (file->mAnimDescCount != 0) {
-        mAnimIndices = mFile->getData<u16>(file->mAnimOffset);
+        mAnimIndices = mFile->getData<monado::be_u16>(file->mAnimOffset);
         // The descriptors follow the indices, 4-aligned.
         u32 indexCount = file->mElemCount;
         if (indexCount & 1) {
@@ -1110,7 +1111,7 @@ void LOD::LODManager::linkVisibleElements(LODBoxElem* root) {
         u8* data = (u8*)mFile;
         data += root->mBoxListOffset;
         LODIndexList* list = (LODIndexList*)data;
-        u16* entries = list->mEntries;
+        const monado::be_u16* entries = list->mEntries;
         u16 count = list->mCount;
         int i = 0;
         while (i < count) {
@@ -1138,7 +1139,7 @@ void LOD::LODManager::linkBox(LODBoxElem* box) {
         u8* data = (u8*)mFile;
         data += box->mBoxListOffset;
         LODIndexList* list = (LODIndexList*)data;
-        u16* entries = list->mEntries;
+        const monado::be_u16* entries = list->mEntries;
         u16 count = list->mCount;
         int i = 0;
         while (i < count) {
@@ -1170,7 +1171,7 @@ void LOD::LODManager::linkBoxElements(u16 count, const LODTypedElem* list) {
         }
         LODElemDesc* desc = &mElemDescs[idx];
         LODTypeDesc* type = &mTypes[list->mType];
-        nw4r::math::VEC3Sub(delta, desc->mPos, mViewPos);
+        nw4r::math::VEC3Sub(delta, desc->mPos.get(), mViewPos);
         f32 distSq = ml::CVec3::dot(delta, delta);
         if (!(type->mDrawDistance * type->mDrawDistance > distSq)) {
             continue;
@@ -1216,7 +1217,8 @@ void LOD::LODManager::linkBoxElements(u16 count, const LODTypedElem* list) {
                 }
             }
             if ((mDrawFlags & DRAW_HIDDEN_TEST) && (desc->mFlags & LODElemDesc::FLAG_CAN_BE_HIDDEN)) {
-                if (ScnColi_IsHidden(&mViewPos, &desc->mPos)) {
+                ml::CVec3 elemPos = desc->mPos;
+                if (ScnColi_IsHidden(&mViewPos, &elemPos)) {
                     continue;
                 }
             }
@@ -1240,7 +1242,7 @@ void LOD::LODManager::linkAnimElements() {
     ml::CVec3 side;
     for (int i = 0; i < mAnimDescCount; i++, d++) {
         int typeCount = d->mTypeCount;
-        u16* elems = mFile->getData<u16>(d->mElemOffset);
+        const monado::be_u16* elems = mFile->getData<monado::be_u16>(d->mElemOffset);
         for (int j = 0; j < d->mElemCount; j++, out++) {
             LODElem* elem = &mElems[elems[j]];
             if (elem->mFlags & LODElem::FLAG_HIDDEN) {
@@ -1354,7 +1356,7 @@ void LOD::LODManager::findNamedTextures() {
         if (mFlags & FLAG_TEX_NAMES_FOUND) break;
         mFlags |= FLAG_TEX_NAMES_FOUND;
         LODTexNameGroup* group = (LODTexNameGroup*)((u8*)mFile + mFile->mTexNameOffset);
-        u32* names = group->mNameOffsets;
+        const monado::be_u32* names = group->mNameOffsets;
         CScnItemModelNw4r* model = dynamic_cast<CScnItemModelNw4r*>(*it);
         if (model == nullptr) break;
         nw4r::g3d::ResMdl mdl(model->mResMdl);
@@ -1629,7 +1631,7 @@ void LOD::LODManager::updateAnimElements() {
     for (int i = 0; i < mAnimDescCount; i++, desc++) {
         f32 invPeriod = 1.0f / desc->mPeriod;
         f32 speed = desc->mDistance * invPeriod;
-        u16* elemIndex = mFile->getData<u16>(desc->mElemOffset);
+        const monado::be_u16* elemIndex = mFile->getData<monado::be_u16>(desc->mElemOffset);
         for (int j = 0; j < desc->mElemCount; j++, elemIndex++, anim++) {
             LODElemDesc* elemDesc = &mElemDescs[*elemIndex];
             if (!(desc->mFlags & LODAnimDesc::FLAG_STILL)) {
@@ -1652,10 +1654,10 @@ void LOD::LODManager::updateAnimElements() {
                 elem->mAlpha = (s16)alpha;
             }
             if (elemDesc->mFlags & LODElemDesc::FLAG_OWN_MOVE_DIR) {
-                nw4r::math::VEC3Scale(&travel, (const nw4r::math::VEC3*)ownDir, speed * anim->getTime());
+                nw4r::math::VEC3Scale(&travel, ((const ml::FileVec3*)ownDir)->get(), speed * anim->getTime());
                 ownDir += sizeof(nw4r::math::VEC3);
             } else {
-                nw4r::math::VEC3Scale(&travel, &desc->mMoveDir, speed * anim->getTime());
+                nw4r::math::VEC3Scale(&travel, desc->mMoveDir.get(), speed * anim->getTime());
             }
             anim->mPos = ml::CVec3(elemDesc->mPos.x + travel.x, elemDesc->mPos.y + travel.y,
                                   elemDesc->mPos.z + travel.z);

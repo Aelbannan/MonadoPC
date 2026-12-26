@@ -285,7 +285,7 @@ void UI::CPassiveSkillInfo::init() {
     TPLPalette* res = static_cast<TPLPalette*>(CUICfManager::getArcResourceAccessor()->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, texName, nullptr));
     if (res != nullptr) {
         PaneSetTexPaletteByName(mpLayout, "pic_soatbtn", res);
-        TPLHeader* header = res->descriptorArray->textureHeader;
+        TPLHeader* header = TPLGet(res, 0)->textureHeader;
         u16 width = header->width;
         u16 height = header->height;
         nw4r::lyt::Pane* pane2 = mpLayout->GetRootPane()->FindPaneByName(

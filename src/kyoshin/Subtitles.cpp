@@ -35,7 +35,7 @@ void initSubtitles(CView* view) {
     sSubtitleTagProcessor = new (CLibLayout::getAllocHandle()) CTagProcessor();
 
     u32 handle = CLibLayout::getAllocHandle();
-    sSubtitleBuffer = (wchar_t*)mtl::MemManager::allocate_head(handle, 0x400, 0x20);
+    sSubtitleBuffer = (wchar_t*)mtl::MemManager::allocate_head(handle, 0x200 * sizeof(wchar_t), 0x20);
 }
 
 void setSubtitles(const u8* messages) {

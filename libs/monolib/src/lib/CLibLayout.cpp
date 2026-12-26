@@ -162,6 +162,11 @@ CLayoutRegion::~CLayoutRegion() {
 }
 
 void CLayoutRegion::createRegion(int parent, int size, const char* name, int fromTail) {
+#ifndef __MWERKS__
+    // The sizes are those of the console. The panes, materials and animation links are full of pointers, so with 64-bit
+    // ones they need up to twice the memory; in a region that is too small the nw4r allocations return NULL.
+    size *= sizeof(void*) / sizeof(u32);
+#endif
     mtl::MemManager::setMemInitFlag(false);
 
     if (mHandle != mtl::INVALID_HANDLE) {

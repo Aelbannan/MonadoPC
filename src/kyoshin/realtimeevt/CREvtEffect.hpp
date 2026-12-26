@@ -15,8 +15,8 @@ struct SchedResData;
 
 struct CREvtParam : CREvtRecord {
     /* 0x08 */ u8 mPad8[0x04];
-    /* 0x0C */ u32 mLangInfo;   // language byte in bits 24..31
-    /* 0x10 */ u32 mResourceIdx;  // the effect file, for CTaskREvtSequence::getResource
+    /* 0x0C */ monado::be_u32 mLangInfo;   // language byte in bits 24..31
+    /* 0x10 */ monado::be_u32 mResourceIdx;  // the effect file, for CTaskREvtSequence::getResource
 };
 
 namespace nw4r {

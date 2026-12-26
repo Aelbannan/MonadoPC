@@ -119,7 +119,8 @@ const char* sSkillLowerColumns[7] = {"", "lower_E", "lower_D", "lower_C", "lower
 const char* sSkillUpperColumns[7] = {"", "upper_E", "upper_D", "upper_C", "upper_B", "upper_A", "upper_S"};
 const char* sSkillPercentColumns[7] = {"", "percent_E", "percent_D", "percent_C", "percent_B", "percent_A", "percent_S"};
 CItemSkillValueRange sSkillValueRanges[4] = {{20, 30}, {32, 40}, {80, 90}, {92, 99}};
-char* sGemColumn = "jwl_skill1";
+static char sGemColumnBuf[] = "jwl_skill1";
+char* sGemColumn = sGemColumnBuf;
 
 // name-guess, stripped. Evidence: its two names stand in the string pool in front of those of the functions below.
 void CItem_lookupItemIdColumns(BdatHeader* h, u32 row) {

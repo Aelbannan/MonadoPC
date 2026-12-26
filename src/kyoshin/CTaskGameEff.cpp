@@ -30,6 +30,11 @@ void CTaskGameEff::Init() {
                                                EffSys_GetPoolSize(), 0x20);
     gEffectSystem.startup(mMemAlloc, EffSys_GetPoolSize());
     gEffectSystem.initScene(mScene, 1);
+#ifdef TARGET_PC
+    // CResEntry::bind and the effect tables still read the big-endian files as they are, which never ends. Without
+    // files the effect system runs, but shows nothing.
+    gEffectSystem.mFlags.mEnabled = 0;
+#endif
 
     mScene->addRenderPair(this, 8);
     mScene->addRenderCB(this, 1, 0);

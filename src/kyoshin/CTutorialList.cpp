@@ -532,8 +532,8 @@ bool CTutorialList::OnFileEvent(CEventFile* event) {
                 texName, nullptr));
         if (tex != nullptr) {
             PaneSetTexPaletteByName(mpLayout, "pic_soatbtn", tex);
-            u16 width = tex->descriptorArray->textureHeader->width;
-            u16 height = tex->descriptorArray->textureHeader->height;
+            u16 width = TPLGet(tex, 0)->textureHeader->width;
+            u16 height = TPLGet(tex, 0)->textureHeader->height;
             nw4r::lyt::Pane* pane = mpLayout->GetRootPane();
             pane = pane->FindPaneByName("pic_soatbtn", true);
             if (pane != nullptr) {

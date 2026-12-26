@@ -10,7 +10,7 @@ LOD::LODLinearKey* sLodLinearKeys;
 LOD::LODHermiteKey* sLodHermiteKeys;
 LOD::LODTexKey* sLodTexKeys;
 LOD::LODVisibleKey* sLodVisibleKeys;
-u32* sLodCurveListOffsets;
+monado::be_u32* sLodCurveListOffsets;
 u16* sLodCurveLists;
 f32 sLodFrame;     // the frame the curves are read at
 u16 sLodFrameInt;  // its integer part
@@ -21,11 +21,16 @@ void LODCurve::setTables(LODCacheHeader* data)
 {
     sLodCurves = data->getData<LODCurve>(data->curves);
     sLodLinearKeys = data->getData<LODLinearKey>(data->linearKeys);
-    sLodCurveListOffsets = data->getData<u32>(data->listOffsets);
+    sLodCurveListOffsets = data->getData<monado::be_u32>(data->listOffsets);
     sLodCurveLists = data->getData<u16>(data->lists);
     sLodHermiteKeys = data->getData<LODHermiteKey>(data->hermiteKeys);
     sLodVisibleKeys = data->getData<LODVisibleKey>(data->visibleKeys);
     sLodTexKeys = data->getData<LODTexKey>(data->texKeys);
+}
+
+void LODCurve::convertLists(LODCacheHeader* data)
+{
+    monado::be_swap_in_place<u16>(data->getData<u16>(data->lists), data->lists.count);
 }
 
 f32 LODCurve::evalLinear(const LODCurve* rec)

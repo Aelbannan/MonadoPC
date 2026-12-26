@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include <monado/endian.hpp>
 #include "monolib/work/CTTask.hpp"
 #include "monolib/work/IWorkEvent.hpp"
 #include "monolib/util/fixed_array.hpp"
@@ -262,15 +263,15 @@ void unpackBuffer(void* dest, CfPackedFile* src, u32 packedSize);
 struct CfResExtRec {
     u32 pad_00;
     u32 pad_04;
-    u32 mOffset;   // offset of the file (CfPackedFile) from the start of the archive
-    u32 mPackedSize;
-    u32 mSize;
+    monado::be_u32 mOffset;   // offset of the file (CfPackedFile) from the start of the archive
+    monado::be_u32 mPackedSize;
+    monado::be_u32 mSize;
     u32 pad_14;
 };
 
 struct CfResNameRec {
     char mKey[4];          // 0x00 - "DAP1"
-    int mCount;            // 0x04
+    monado::be_s32 mCount; // 0x04
     CfResExtRec mRecs[1];  // 0x08 - mCount of them
 };
 

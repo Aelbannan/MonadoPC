@@ -1736,8 +1736,8 @@ bool CArtsInfo::OnFileEvent(CEventFile* event) {
         TPLPalette* tpl = (TPLPalette*)CUICfManager::getArcResourceAccessor()->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, resName, nullptr);
         if (tpl != nullptr) {
             PaneSetTexPaletteByName(mpLayout, "pic_btn00", tpl);
-            u16 width = tpl->descriptorArray->textureHeader->width;
-            u16 height = tpl->descriptorArray->textureHeader->height;
+            u16 width = TPLGet(tpl, 0)->textureHeader->width;
+            u16 height = TPLGet(tpl, 0)->textureHeader->height;
             nw4r::lyt::Pane* btnPane = mpLayout->GetRootPane()->FindPaneByName("pic_btn00", true);
             if (btnPane != nullptr) {
                 nw4r::lyt::Size size((f32)width, (f32)height);

@@ -15,6 +15,10 @@
 // The game's main(), in src/kyoshin/main.cpp
 int monado_game_main();
 
+namespace monado::audio {
+void shutdown();
+}
+
 namespace {
 
 const char* getLevelName(AuroraLogLevel level) {
@@ -70,6 +74,7 @@ int main(int argc, char* argv[]) {
     monado::vi_aurora::start();
     const int result = monado_game_main();
     monado::vi_aurora::stop();
+    monado::audio::shutdown();
 
     aurora_shutdown();
     return result;

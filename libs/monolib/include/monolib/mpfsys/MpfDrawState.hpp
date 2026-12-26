@@ -4,6 +4,8 @@
 #include <revolution/MTX.h>
 #include "monolib/math/CVec3.hpp"
 #include "monolib/math/CMat34.hpp"
+#include "monolib/scn/FileTypes.hpp"
+#include "monolib/scn/VertexArray.hpp"
 
 // Every element has one of 32 variants, by its number: a swaying one follows the chain of that number, and the height
 // or size of the variants differs. (name-guess)
@@ -31,38 +33,38 @@ struct MpfFileHeader {
     template <typename T>
     T* getData(u32 offset) const { return (T*)((u8*)this + offset); }
 
-    u32 magic;            // +0x00 magic 'MPFF'
-    u32 revision;         // +0x04 revision (0x3EA)
-    u32 ofsLayers;        // +0x08 offset of the MpfLayer records
-    u32 layerCount;       // +0x0C number of layers
-    u32 ofsBillboards;      // +0x10 offset of the scatter-billboard arena (MPFDrawHeader), 0: none
-    u32 ofsResFile;       // +0x14 offset of the ResFile
-    u32 hasResFile;       // +0x18 0: no ResFile
-    u32 ofsTexCoords;     // +0x1C offset of the word that locates the texcoord array
-    u32 pad_20;           // +0x20
-    u32 ofsElementTables;     // +0x24 offset of MpfElementTables
-    u32 hasLayers;        // +0x28 name-guess: 0: no layers to mark and draw
-    u32 ofsTexLists;      // +0x2C offset of the texture lists
-    u32 flags;            // +0x30 flag (bit 0 = xlu layers)
+    monado::be_u32 magic;            // +0x00 magic 'MPFF'
+    monado::be_u32 revision;         // +0x04 revision (0x3EA)
+    monado::be_u32 ofsLayers;        // +0x08 offset of the MpfLayer records
+    monado::be_u32 layerCount;       // +0x0C number of layers
+    monado::be_u32 ofsBillboards;      // +0x10 offset of the scatter-billboard arena (MPFDrawHeader), 0: none
+    monado::be_u32 ofsResFile;       // +0x14 offset of the ResFile
+    monado::be_u32 hasResFile;       // +0x18 0: no ResFile
+    monado::be_u32 ofsTexCoords;     // +0x1C offset of the word that locates the texcoord array
+    monado::be_u32 pad_20;           // +0x20
+    monado::be_u32 ofsElementTables;     // +0x24 offset of MpfElementTables
+    monado::be_u32 hasLayers;        // +0x28 name-guess: 0: no layers to mark and draw
+    monado::be_u32 ofsTexLists;      // +0x2C offset of the texture lists
+    monado::be_u32 flags;            // +0x30 flag (bit 0 = xlu layers)
 };
 
 // Node of the sphere tree over the elements of a map. (name-guess)
 struct MpfCullNode {
     u8 count;       // 0x00 number of children or runs
     u8 type;        // 0x01 0: leaf
-    u16 index;      // 0x02 first child number, or first run of a leaf
-    ml::CVec3 pos;  // 0x04
-    f32 radius;     // 0x10
+    monado::be_u16 index;      // 0x02 first child number, or first run of a leaf
+    ml::FileVec3 pos;  // 0x04
+    monado::be_f32 radius;     // 0x10
 };
 
 // Tables found through MpfFileHeader::ofsElementTables. The offsets are relative to the descriptor.
 // (name-guess)
 struct MpfElementTables {
-    u32 ofsPositions;      // +0x00 positions of the elements
-    u32 ofsRuns;           // +0x04 MpfLayerRun records of the leaves
-    u32 ofsChildren;       // +0x08 child numbers of the inner nodes
-    u32 ofsColors;         // +0x0C RGB565 colours of the elements
-    f32 mViewDistance;     // +0x10
+    monado::be_u32 ofsPositions;      // +0x00 positions of the elements
+    monado::be_u32 ofsRuns;           // +0x04 MpfLayerRun records of the leaves
+    monado::be_u32 ofsChildren;       // +0x08 child numbers of the inner nodes
+    monado::be_u32 ofsColors;         // +0x0C RGB565 colours of the elements
+    monado::be_f32 mViewDistance;     // +0x10
     u8 pad_14[0xC];
     MpfCullNode nodes[1];  // +0x20 the first is the root
 };
@@ -82,7 +84,7 @@ struct MpfSwayChain {
 };
 
 // Positions of the elements (billboards and small models) of the current map.
-extern ml::CVec3* sMpfElementPositions; // name-guess
+extern ml::FileVec3* sMpfElementPositions; // name-guess
 
 namespace mpfsys {
 
@@ -167,9 +169,11 @@ public:
 // (MpfStateFlags in mpfsys/MpfDrawStateGX.cpp).
 extern mpfsys::MpfDrawState* sMpfsysDrawState; // active layer state (set by tryAttach / MpfMapPart::drawCallback)
 extern MpfFileHeader* sMpfFile;            // map file being drawn
+// Texture coordinates have 8-bit indices.
+enum { MPF_TEX_COORD_ARRAY_SIZE = 256 * 8 };
 extern u8* sMpfTexCoordArray;                  // texture coordinates of the current map (name-guess)
 extern nw4r::g3d::ResFile* MpfMapResFile;          // active map ResFile
-extern u16* sMpfElementColors;               // RGB565 colours of the elements (name-guess)
+extern monado::be_u16* sMpfElementColors;               // RGB565 colours of the elements (name-guess)
 extern ml::CMat34 sMpfCameraRotMatrix;             // world matrix without the translation (MpfDrawStateGX)
 extern s32 MpfTevStageCount;               // number of TEV stages set
 extern s16 MpfBoundTextureIndex;

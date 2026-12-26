@@ -61,7 +61,7 @@ void CMenuPause::Init() {
         TPLPalette* tex = (TPLPalette*)CUICfManager::getArcResourceAccessor()->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, iconName, nullptr);
         if (tex != nullptr) {
             PaneSetTexPaletteByName(mLayout, "pic_btn00", tex);
-            TPLHeader* header = tex->descriptorArray->textureHeader;
+            TPLHeader* header = TPLGet(tex, 0)->textureHeader;
             u16 width = header->width;
             u16 height = header->height;
             nw4r::lyt::Pane* pane = mLayout->GetRootPane()
@@ -84,7 +84,7 @@ void CMenuPause::Init() {
         TPLPalette* tex = (TPLPalette*)CUICfManager::getArcResourceAccessor()->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, iconName, nullptr);
         if (tex != nullptr) {
             PaneSetTexPaletteByName(mLayout, "pic_btn01", tex);
-            TPLHeader* header = tex->descriptorArray->textureHeader;
+            TPLHeader* header = TPLGet(tex, 0)->textureHeader;
             u16 width = header->width;
             u16 height = header->height;
             nw4r::lyt::Pane* pane = mLayout->GetRootPane()

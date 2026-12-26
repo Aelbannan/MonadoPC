@@ -16,16 +16,16 @@ struct MPFDrawBillData {
         FLAG_SECOND_AMBIENT = 1 << 3
     };
 
-    f32 halfWidth;             // 0x00
-    f32 height;                // 0x04
+    monado::be_f32 halfWidth;             // 0x00
+    monado::be_f32 height;                // 0x04
     u8 gap08[4];               // 0x08
-    s16 texIndex;              // 0x0C
+    monado::be_s16 texIndex;              // 0x0C
     u8 fogIndex;               // 0x0E see MpfDrawState::setFogIndex
     u8 chainSet;             // 0x0F
     u8 texCoords[4];           // 0x10 texture coordinate index of each corner
-    u32 flags;                 // 0x14
-    f32 lodBias;               // 0x18
-    f32 heightSpread;          // 0x1C how much the variants differ in height, as a fraction of it
+    monado::be_u32 flags;                 // 0x14
+    monado::be_f32 lodBias;               // 0x18
+    monado::be_f32 heightSpread;          // 0x1C how much the variants differ in height, as a fraction of it
 };
 
 struct MPFDrawBillIndexList {
@@ -173,8 +173,9 @@ void drawBillIndexed(MPFDrawBillData* billboard, ml::CVec3* positions, MPFDrawBi
     entry = &list->entries[1];
     for (i = 1; i < count; i++, entry++) {
         u32 value = *entry;
-        const u16* color = &sMpfElementColors[value];
-        const ml::CVec3* elementPos = &sMpfElementPositions[value];
+        const monado::be_u16* color = &sMpfElementColors[value];
+        const ml::CVec3 elementPosition = sMpfElementPositions[value];
+        const ml::CVec3* elementPos = &elementPosition;
         u32 first = ((value & MpfVariantIndexMask) << 1 & mask) + 2;
         nw4r::math::VEC3 vertex1;
         nw4r::math::VEC3 vertex3;
@@ -216,8 +217,9 @@ void drawBillPaired(MPFDrawBillData* billboard, ml::CVec3* positions, MPFDrawBil
         mpfsys::MpfDrawState::setKeyAlpha(pair->alpha);
 
         u32 value = pair->index;
-        const u16* color = &sMpfElementColors[value];
-        const ml::CVec3* elementPos = &sMpfElementPositions[value];
+        const monado::be_u16* color = &sMpfElementColors[value];
+        const ml::CVec3 elementPosition = sMpfElementPositions[value];
+        const ml::CVec3* elementPos = &elementPosition;
         u32 first = ((value & MpfVariantIndexMask) << 1 & mask) + 2;
         const u32* order = value & 1 ? sBillCornerOrderFlipped : sBillCornerOrder;
         nw4r::math::VEC3 vertex1;
@@ -395,8 +397,9 @@ void mpfsys::MPFDrawCross::draw(void* billboardRaw, void* listRaw) {
     GXBegin(GX_QUADS, GX_VTXFMT0, (list->entries[0] - 1) * 8);
     for (u32 i = 1; i < list->entries[0]; i++) {
         u32 value = list->entries[i];
-        const u16* color = &sMpfElementColors[value];
-        const ml::CVec3* elementPos = &sMpfElementPositions[value];
+        const monado::be_u16* color = &sMpfElementColors[value];
+        const ml::CVec3 elementPosition = sMpfElementPositions[value];
+        const ml::CVec3* elementPos = &elementPosition;
         u32 first = (value & MpfVariantIndexMask) << 2 & mask;
         nw4r::math::VEC3 vertex3;
         nw4r::math::VEC3 vertex2;
@@ -459,8 +462,9 @@ void mpfsys::MPFDrawCross::drawPaired(void* billboardRaw, void* listRaw) {
     for (s32 i = 0; i < count; i++, pair++) {
         mpfsys::MpfDrawState::setKeyAlpha(pair->alpha);
         u32 value = pair->index;
-        const u16* color = &sMpfElementColors[value];
-        const ml::CVec3* elementPos = &sMpfElementPositions[value];
+        const monado::be_u16* color = &sMpfElementColors[value];
+        const ml::CVec3 elementPosition = sMpfElementPositions[value];
+        const ml::CVec3* elementPos = &elementPosition;
         u32 first = (value & MpfVariantIndexMask) << 2 & mask;
         nw4r::math::VEC3 vertex3;
         nw4r::math::VEC3 vertex2;

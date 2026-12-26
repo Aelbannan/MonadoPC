@@ -11,7 +11,7 @@ MpfCullQuery* MpfCullQuery::getInstance() {
 void MpfCullQuery::mpfQueryRadiusNodes(MpfCullNode* node) {
     // Point of the view axis nearest to the node, between its two ends.
     ml::CVec3 offset;
-    nw4r::math::VEC3Sub(offset, node->pos, getOrigin());
+    nw4r::math::VEC3Sub(offset, node->pos.get(), getOrigin());
     f32 t = mInvAxisSq * ml::CVec3::dot(mAxis, offset);
     if (0.0f > t) t = 0.0f;
     if (1.0f < t) t = 1.0f;
@@ -20,10 +20,10 @@ void MpfCullQuery::mpfQueryRadiusNodes(MpfCullNode* node) {
 
     // The cone widens with the distance from the camera.
     f32 radius = mLength * (t * sMpfViewHeightScale) + node->radius;
-    nw4r::math::VEC3Sub(offset, node->pos, offset);
+    nw4r::math::VEC3Sub(offset, node->pos.get(), offset);
     if (ml::CVec3::dot(offset, offset) < radius * radius) {
         if (node->type != 0) {
-            const u16* child = &mChildren[node->index];
+            const monado::be_u16* child = &mChildren[node->index];
             int count = node->count;
             for (int i = 0; i < count; i++) {
                 mpfQueryRadiusNodes(&mNodes[child[i]]);
@@ -42,7 +42,7 @@ void MpfCullQuery::mpfRunDescQuery(MpfFileHeader* desc, ml::CVec3* origin, ml::C
     mInvAxisSq = 1.0f / ml::CVec3::dot(mAxis, mAxis);
 
     mRuns = desc->getData<MpfLayerRun>(tables->ofsRuns);
-    mChildren = desc->getData<u16>(tables->ofsChildren);
+    mChildren = desc->getData<monado::be_u16>(tables->ofsChildren);
     mLength = length;
     mNodes = tables->nodes;
 

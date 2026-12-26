@@ -751,8 +751,8 @@ bool CQstLogList::OnFileEvent(CEventFile* event) {
             CUICfManager::getArcResourceAccessor()->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, texName, nullptr));
         if (tpl != nullptr) {
             PaneSetTexPaletteByName(mpLayout, "pic_soatbtn", tpl);
-            u16 width = tpl->descriptorArray->textureHeader->width;
-            u16 height = tpl->descriptorArray->textureHeader->height;
+            u16 width = TPLGet(tpl, 0)->textureHeader->width;
+            u16 height = TPLGet(tpl, 0)->textureHeader->height;
             nw4r::lyt::Pane* pane = mpLayout->GetRootPane()->FindPaneByName("pic_soatbtn", true);
             if (pane != nullptr) {
                 pane->SetSize(nw4r::lyt::Size(width, height));

@@ -184,7 +184,7 @@ bool CSelShopWin::OnFileEvent(CEventFile* pEventFile) {
             PaneSetTexPaletteByName(mLayout, "pic_btn01", tex);
 
             // Both panes take the size of the texture.
-            TPLHeader* header = tex->descriptorArray->textureHeader;
+            TPLHeader* header = TPLGet(tex, 0)->textureHeader;
             u16 width = header->width;
             u16 height = header->height;
             nw4r::lyt::Pane* button0 = mLayout->GetRootPane()->FindPaneByName("pic_btn00", true);

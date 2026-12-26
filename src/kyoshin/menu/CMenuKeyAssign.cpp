@@ -528,8 +528,8 @@ void CMenuKeyAssign::showRowPicture(const char* column, int row, int place) {
         str.format("pic_pos%02d", place + 1);
         nw4r::lyt::Pane* pane = mLayout->GetRootPane()->FindPaneByName(str.mString, true);
         PaneSetTexPalette(pane, tex);
-        f32 width = tex->descriptorArray->textureHeader->width;
-        pane->SetSize(nw4r::lyt::Size(width, tex->descriptorArray->textureHeader->height));
+        f32 width = TPLGet(tex, 0)->textureHeader->width;
+        pane->SetSize(nw4r::lyt::Size(width, TPLGet(tex, 0)->textureHeader->height));
         pane->SetVisible(true);
     }
 }

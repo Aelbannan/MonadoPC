@@ -4258,8 +4258,8 @@ bool CItemBoxGrid::OnFileEvent(CEventFile* pEventFile) {
         TPLPalette* buttonTex = static_cast<TPLPalette*>(commonArc->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, tplName, nullptr));
         if (buttonTex != nullptr) {
             PaneSetTexPaletteByName(mpLayout, "pic_soatbtn", buttonTex);
-            u16 width = buttonTex->descriptorArray->textureHeader->width;
-            u16 height = buttonTex->descriptorArray->textureHeader->height;
+            u16 width = TPLGet(buttonTex, 0)->textureHeader->width;
+            u16 height = TPLGet(buttonTex, 0)->textureHeader->height;
             nw4r::lyt::Pane* buttonPane = mpLayout->GetRootPane()->FindPaneByName("pic_soatbtn", 1);
             if (buttonPane != nullptr) buttonPane->SetSize(nw4r::lyt::Size(width, height));
         }

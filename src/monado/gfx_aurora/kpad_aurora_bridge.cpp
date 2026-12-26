@@ -19,6 +19,10 @@ namespace {
 constexpr s32 kReadNoData = -1;
 constexpr s32 kReadNoController = -2;
 
+// The newest sample of each channel; dev_type is only valid with the flag.
+KPADStatus s_lastSamples[WPAD_MAX_CONTROLLERS];
+bool s_hasLastSample[WPAD_MAX_CONTROLLERS];
+
 } // namespace
 
 extern "C" {
@@ -41,9 +45,21 @@ s32 KPADReadEx(s32 chan, KPADStatus* samples, s32 count, KPADResult* result) {
 
     if (!host::isPadConnected(chan)) {
         error = kReadNoController;
+        if (chan >= 0 && chan < WPAD_MAX_CONTROLLERS) {
+            s_hasLastSample[chan] = false;
+        }
     } else {
         if (samples != nullptr && count > 0) {
             read = host::readPad(chan, samples, sizeof(*samples), count);
+            // Samples come 200 times a second. If the game is faster than that, it would keep
+            // the buttons of its last frame as newly pressed: repeat the last sample instead.
+            if (read > 0) {
+                s_lastSamples[chan] = samples[0];
+                s_hasLastSample[chan] = true;
+            } else if (s_hasLastSample[chan]) {
+                samples[0] = s_lastSamples[chan];
+                read = 1;
+            }
         }
         if (read == 0) {
             error = kReadNoData;

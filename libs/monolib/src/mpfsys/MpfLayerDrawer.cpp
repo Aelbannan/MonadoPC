@@ -47,7 +47,7 @@ void MpfLayerDrawer::mpfCullMarkLayers(const MpfLayerRun* run, u32 count) {
         u8 part = entry->mPart;
         if (sMpfHiddenParts[part >> 5] & (1u << (part & 0x1F))) continue;
 
-        const ml::CVec3* pos = mPositions + run->mFirst;
+        const ml::FileVec3* pos = mPositions + run->mFirst;
         f32 nearDist;
         f32 invRange;
         f32 radiusSq = entry->mRadius * entry->mRadius;
@@ -66,7 +66,7 @@ void MpfLayerDrawer::mpfCullMarkLayers(const MpfLayerRun* run, u32 count) {
 
         for (int j = 0; j < numElems; j++, pos++) {
             ml::CVec3 diff;
-            nw4r::math::VEC3Sub(diff, *pos, sMpfViewPos);
+            nw4r::math::VEC3Sub(diff, pos->get(), sMpfViewPos);
             f32 dist2 = ml::CVec3::dot(diff, diff);
             if (dist2 > radiusSq) {
                 f32 dot = sMpfViewAxis.dot(diff);
@@ -176,8 +176,8 @@ void MpfLayerDrawer::mpfDrawLayerOpa(
     mDesc = desc;
     mLayers = desc->getData<MpfLayer>(desc->ofsLayers);
     MpfElementTables* tables = (MpfElementTables*)((u8*)desc + desc->ofsElementTables);
-    mPositions = desc->getData<ml::CVec3>(tables->ofsPositions);
-    mTexCoords = desc->getData<u8>(*desc->getData<u32>(desc->ofsTexCoords));
+    mPositions = desc->getData<ml::FileVec3>(tables->ofsPositions);
+    mTexCoords = desc->getData<u8>(*desc->getData<monado::be_u32>(desc->ofsTexCoords));
     mpfsys::MpfDrawState::setupMapDraw(
         desc, resFile, camera, slotChain, drawCfg, grey, fovY);
     if (desc->hasLayers) {
@@ -209,8 +209,8 @@ void MpfLayerDrawer::mpfDrawLayerXlu(
     nw4r::g3d::ResFile* resFile, const ml::CMat34& camera, u32 grey, f32 fovY) {
     mDesc = desc;
     mLayers = desc->getData<MpfLayer>(desc->ofsLayers);
-    mPositions = desc->getData<ml::CVec3>(desc->getData<MpfElementTables>(desc->ofsElementTables)->ofsPositions);
-    mTexCoords = desc->getData<u8>(*desc->getData<u32>(desc->ofsTexCoords));
+    mPositions = desc->getData<ml::FileVec3>(desc->getData<MpfElementTables>(desc->ofsElementTables)->ofsPositions);
+    mTexCoords = desc->getData<u8>(*desc->getData<monado::be_u32>(desc->ofsTexCoords));
     mpfsys::MpfDrawState::setupMapDraw(
         desc, resFile, camera, slotChain, drawCfg, grey, fovY);
     if (desc->hasLayers) {

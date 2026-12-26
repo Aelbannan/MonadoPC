@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "adx_bsc.h"
+#include "adx_endian.h"
 
 // ADX SPSD info block layout (subset consumed by ADX_DecodeInfoSpsd).
 struct AdxsInfo {
@@ -10,32 +11,34 @@ struct AdxsInfo {
     u8 codec;          // 0x08 - 0 16 bit, 1 8 bit, 2 and 3 4 bit
     u8 chFlags;        // 0x09 - bits 0 and 1: number of channels - 1
     char field_0xA[2]; // 0x0A
-    s32 dataSiz;       // 0x0C - data size in bytes
+    u8 dataSiz[4];     // 0x0C - s32, big-endian: data size in bytes
     char field_0x10[0x1A];
-    u16 sfreq;         // 0x2A - sampling frequency
+    u8 sfreq[2];       // 0x2A - u16, big-endian: sampling frequency
 };
 
 int ADX_DecodeInfoSpsd(struct AdxsInfo *hdr, int size, s16 *hdrSiz, s8 *encoding,
     s8 *bitPerSmpl, s8 *blkByte, s8 *numChan, s32 *sfreq, s32 *totalSmpl,
     s32 *blkSmpl, s16 *fmtSub)
 {
+    s32 dataSiz = ADX_GetBe32(hdr->dataSiz);
+
     *hdrSiz = hdr->hdrBlk << 4;
     *numChan = (hdr->chFlags & 3) + 1;
-    *sfreq = hdr->sfreq;
+    *sfreq = ADX_GetBe16(hdr->sfreq);
 
     switch (hdr->codec) {
     case 0:
         *bitPerSmpl = 0x10;
         *blkByte = *numChan << 1;
         *blkSmpl = 1;
-        *totalSmpl = hdr->dataSiz / 2;
+        *totalSmpl = dataSiz / 2;
         *fmtSub = 0;
         break;
     case 1:
         *bitPerSmpl = 8;
         *blkByte = *numChan;
         *blkSmpl = 1;
-        *totalSmpl = hdr->dataSiz;
+        *totalSmpl = dataSiz;
         *fmtSub = 1;
         break;
     case 2:
@@ -43,7 +46,7 @@ int ADX_DecodeInfoSpsd(struct AdxsInfo *hdr, int size, s16 *hdrSiz, s8 *encoding
         *bitPerSmpl = 4;
         *blkByte = *numChan;
         *blkSmpl = 2;
-        *totalSmpl = hdr->dataSiz * 2;
+        *totalSmpl = dataSiz * 2;
         *fmtSub = 2;
         break;
     }
@@ -51,7 +54,7 @@ int ADX_DecodeInfoSpsd(struct AdxsInfo *hdr, int size, s16 *hdrSiz, s8 *encoding
     // SPSD output is always fixed stereo/16-bit regardless of the source codec.
     *blkByte = 2;
     *blkSmpl = 1;
-    *totalSmpl = hdr->dataSiz / 2;
+    *totalSmpl = dataSiz / 2;
     *bitPerSmpl = 0x10;
     *encoding = -1;
     return 0;
@@ -114,12 +117,12 @@ void ADXB_ExecOneSpsd(ADXB* self)
             if (self->numChan == 2) {
                 dst2 = (u16*)self->decBuf + (self->decBufDist + self->wrPos);
                 for (i = 0; i < w; i++) {
-                    dst1[i] = src[i * 2];
-                    dst2[i] = src[i * 2 + 1];
+                    dst1[i] = ADX_GetBe16(&src[i * 2]);
+                    dst2[i] = ADX_GetBe16(&src[i * 2 + 1]);
                 }
             } else {
                 for (i = 0; i < w; i++) {
-                    dst1[i] = src[i];
+                    dst1[i] = ADX_GetBe16(&src[i]);
                 }
             }
         }

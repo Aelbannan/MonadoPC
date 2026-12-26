@@ -239,8 +239,8 @@ bool CNumSelect::OnFileEvent(CEventFile* evt) {
         if (timg != nullptr) {
             PaneSetTexPaletteByName(mpLayout, "pic_btn00", timg);
             PaneSetTexPaletteByName(mpLayout, "pic_btn01", timg);
-            u16 width = timg->descriptorArray->textureHeader->width;
-            u16 height = timg->descriptorArray->textureHeader->height;
+            u16 width = TPLGet(timg, 0)->textureHeader->width;
+            u16 height = TPLGet(timg, 0)->textureHeader->height;
 
             nw4r::lyt::Pane* paneA = mpLayout->GetRootPane()->FindPaneByName("pic_btn00", true);
             if (paneA != nullptr) {

@@ -72,18 +72,18 @@ void CTaskGamePic::Move() {
     mColCur.a = mColFrom.a * t + mColTo.a * inv;
 }
 void CTaskGamePic::cbRenderBefore(CScn*) {
-    const CTaskGamePicTexData* tex;
+    const TPLHeader* tex;
     if (mRenderActive == 0) return;
     CView* view = CView::getCurrentView();
     if (mTexData == nullptr) return;
     CDeviceGX::getCacheInstance()->resetGXStateA();
-    tex = mTexData;
+    tex = TPLGet(&mTexData->mPalette, 0)->textureHeader;
 
     // Three quarters of the width on a wide screen.
     ml::CRect16 rectA = view->getClientRect();
     if (CDeviceVI::isWideAspectRatio()) {
-        rectA.mPos.x = (rectA.mSize.x - (tex->mTextureHeader.width * 75 / 100)) / 2;
-        rectA.mSize.x = tex->mTextureHeader.width * 75 / 100;
+        rectA.mPos.x = (rectA.mSize.x - (tex->width * 75 / 100)) / 2;
+        rectA.mSize.x = tex->width * 75 / 100;
     } else {
         s16 h = CDeviceVI::getRenderModeObj()->efbHeight;
         s16 w = CDeviceVI::getRenderModeObj()->fbWidth;
@@ -105,17 +105,17 @@ void CTaskGamePic::cbRenderBefore(CScn*) {
         dgx0.setBlend(false);
         ml::CRect16 rectB = view->getClientRect();
         dgx0.renderRect(rectB);
-        dgx0.setTex(&mTexObj, tex->mTextureHeader.width, tex->mTextureHeader.height);
+        dgx0.setTex(&mTexObj, tex->width, tex->height);
         dgx0.begin(6, 4);
         dgx0.add(rectA.mPos.x, rectA.mPos.y, 0, 0);
         dgx0.add(rectA.mPos.x + rectA.mSize.x, rectA.mPos.y,
-                 tex->mTextureHeader.width, 0);
+                 tex->width, 0);
         s16 left = rectA.mPos.x;
         dgx0.add(left, GamePicRectBottom(&rectA), 0,
-                 tex->mTextureHeader.height);
+                 tex->height);
         s16 right = rectA.mPos.x + rectA.mSize.x;
         dgx0.add(right, GamePicRectBottom(&rectA),
-                 tex->mTextureHeader.width, tex->mTextureHeader.height);
+                 tex->width, tex->height);
         dgx0.end();
     }
 

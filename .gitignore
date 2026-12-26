@@ -14,6 +14,7 @@ __pycache__
 # Original files
 orig/*/*
 !orig/*/.gitkeep
+saves/
 *.dol
 *.rel
 *.elf

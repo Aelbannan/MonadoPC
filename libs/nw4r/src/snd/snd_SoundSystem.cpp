@@ -25,14 +25,21 @@ void SoundSystem::InitSoundSystem(s32 soundThreadPriority,
     param.soundThreadStackSize = DEFAULT_SOUND_THREAD_STACK_SIZE;
     param.dvdThreadPriority = dvdThreadPriority;
     param.dvdThreadStackSize = DEFAULT_DVD_THREAD_STACK_SIZE;
-    static __declspec(align(32)) char defaultSoundSystemWork[0x16E00];
+
+    // 0x16E00 bytes on the console. The objects hold pointers and are larger on
+    // a 64-bit host, so the size follows from what InitSoundSystem carves off.
+    static const u32 WORK_SIZE =
+        DEFAULT_DVD_THREAD_STACK_SIZE + DEFAULT_SOUND_THREAD_STACK_SIZE +
+        detail::AxVoiceManager::WORK_SIZE_MAX +
+        AX_VOICE_MAX * sizeof(detail::Voice) +
+        (AX_VOICE_MAX + 1) * detail::ChannelManager::CHANNEL_WORK_SIZE;
+    alignas(32) static char defaultSoundSystemWork[ROUND_UP(WORK_SIZE, 32)];
     InitSoundSystem(param, defaultSoundSystemWork,
                     sizeof(defaultSoundSystemWork));
 }
 
 void SoundSystem::InitSoundSystem(const SoundSystemParam& rParam, void* pWork,
                                   u32 workSize) {
-#pragma unused(workSize)
 
     if (sInitialized) {
         return;
@@ -107,6 +114,14 @@ void SoundSystem::InitSoundSystem(const SoundSystemParam& rParam, void* pWork,
         pPtr,
         detail::ChannelManager::GetInstance().GetRequiredMemSize(
             SoundSystem::sMaxVoices));
+
+    pPtr += detail::ChannelManager::GetInstance().GetRequiredMemSize(
+        SoundSystem::sMaxVoices);
+    if (ut::GetOffsetFromPtr(pWork, pPtr) > workSize) {
+        OSReport("nw4r: the sound system needs %u bytes of work memory, but "
+                 "has %u\n",
+                 static_cast<u32>(ut::GetOffsetFromPtr(pWork, pPtr)), workSize);
+    }
 
     // Initialize the sequence player subsystem before creating threads
     detail::SeqPlayer::InitSeqPlayer();

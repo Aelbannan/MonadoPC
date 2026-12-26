@@ -2,6 +2,8 @@
 
 #include <types.h>
 #include <macros.h>
+#include <monado/endian.hpp>
+#include <stddef.h>
 #include <revolution/MTX.h>
 #include "monolib/math/CVec3.hpp"
 #include "monolib/mpfsys/MPFDraw.hpp"
@@ -18,27 +20,27 @@ struct MPFDrawCol {
 
 // Ground vertex on the xz plane.
 struct MPFDrawVert {
-    f32 x; // 0x0
-    f32 z; // 0x4
+    monado::be_f32 x; // 0x0
+    monado::be_f32 z; // 0x4
 };
 
 // Height plane of a ground triangle: y = slopeX * x + slopeZ * z + height.
 struct MPFDrawPlane {
-    s16 slopeX; // 0x0 (GQR5 fixed point, scale 14)
-    s16 slopeZ; // 0x2
-    f32 height; // 0x4
+    monado::be_s16 slopeX; // 0x0 (GQR5 fixed point, scale 14)
+    monado::be_s16 slopeZ; // 0x2
+    monado::be_f32 height; // 0x4
 };
 
 // Ground triangle.
 struct MPFDrawFace {
-    u16 vertex0;       // 0x0
-    u16 vertex1;       // 0x2
-    u16 vertex2;       // 0x4
-    u16 color0;        // 0x6
-    u16 color1;        // 0x8
-    u16 color2;        // 0xA
-    u16 plane;         // 0xC
-    u16 itemMask;      // 0xE items that grow on this triangle
+    monado::be_u16 vertex0;       // 0x0
+    monado::be_u16 vertex1;       // 0x2
+    monado::be_u16 vertex2;       // 0x4
+    monado::be_u16 color0;        // 0x6
+    monado::be_u16 color1;        // 0x8
+    monado::be_u16 color2;        // 0xA
+    monado::be_u16 plane;         // 0xC
+    monado::be_u16 itemMask;      // 0xE items that grow on this triangle
 };
 
 // Node of the ground search tree. A grid entry is 0 (empty), the index of another cell, or
@@ -48,12 +50,12 @@ struct MPFDrawCell {
         GRID_LEAF = 0x80000000
     };
 
-    u32 gridOffset; // 0x0
-    u16 scale;      // 0x4 vertex holding 1 / cell size
-    u16 origin;     // 0x6 vertex holding the grid origin
+    monado::be_u32 gridOffset; // 0x0
+    monado::be_u16 scale;      // 0x4 vertex holding 1 / cell size
+    monado::be_u16 origin;     // 0x6 vertex holding the grid origin
     u8 countX;      // 0x8
     u8 countZ;      // 0x9
-    u16 itemMask;   // 0xA
+    monado::be_u16 itemMask;   // 0xA
 };
 
 // One kind of billboard.
@@ -70,47 +72,47 @@ struct MPFDrawItem {
         SCATTER_RANDOM = 2
     };
 
-    f32 halfWidth;     // 0x00
-    f32 height;        // 0x04
+    monado::be_f32 halfWidth;     // 0x00
+    monado::be_f32 height;        // 0x04
     u8 pad_08[4];      // 0x08
     u8 texCoord[4];    // 0x0C texture coordinate index of each corner
-    u32 flags;         // 0x10
-    s16 texIndex;      // 0x14
+    monado::be_u32 flags;         // 0x10
+    monado::be_s16 texIndex;      // 0x14
     u8 density;        // 0x16
     u8 scatter;        // 0x17
     u8 colorJitter;    // 0x18
     u8 fogIndex;       // 0x19 see MpfDrawState::setFogIndex
     u8 pad_1A;         // 0x1A
     u8 chainSet;     // 0x1B
-    f32 lodBias;       // 0x1C
-    f32 heightSpread;  // 0x20
+    monado::be_f32 lodBias;       // 0x1C
+    monado::be_f32 heightSpread;  // 0x20
     u8 pad_24[4];      // 0x24
-    f32 range;         // 0x28
-    f32 nearRange;     // 0x2C
-    f32 fadeEnd;       // 0x30
+    monado::be_f32 range;         // 0x28
+    monado::be_f32 nearRange;     // 0x2C
+    monado::be_f32 fadeEnd;       // 0x30
     u8 mapPart;        // 0x34 part of the map it belongs to, see MpfDrawState::hidePart
     u8 pad_35[3];      // 0x35
-    f32 fadeStart;     // 0x38
+    monado::be_f32 fadeStart;     // 0x38
     u8 pad_3C[16]; // 0x3C
 };
 
 // Header of the arena: offsets of the tables, and the area they cover.
 struct MPFDrawHeader {
-    u32 itemOffset;       // 0x00
-    u32 itemCount;        // 0x04
-    u32 faceOffset;      // 0x08
-    u32 vertexOffset;     // 0x0C
-    u32 planeOffset;      // 0x10
-    u32 colorOffset;      // 0x14
-    u32 cellOffset;       // 0x18
-    u32 cellIndexOffset;  // 0x1C
-    u32 gridOffset;       // 0x20
-    u32 pad_24;           // 0x24
-    u32 cellVertexOffset; // 0x28
-    f32 maxX;             // 0x2C
-    f32 maxZ;             // 0x30
-    f32 minX;             // 0x34
-    f32 minZ;             // 0x38
+    monado::be_u32 itemOffset;       // 0x00
+    monado::be_u32 itemCount;        // 0x04
+    monado::be_u32 faceOffset;      // 0x08
+    monado::be_u32 vertexOffset;     // 0x0C
+    monado::be_u32 planeOffset;      // 0x10
+    monado::be_u32 colorOffset;      // 0x14
+    monado::be_u32 cellOffset;       // 0x18
+    monado::be_u32 cellIndexOffset;  // 0x1C
+    monado::be_u32 gridOffset;       // 0x20
+    monado::be_u32 pad_24;           // 0x24
+    monado::be_u32 cellVertexOffset; // 0x28
+    monado::be_f32 maxX;             // 0x2C
+    monado::be_f32 maxZ;             // 0x30
+    monado::be_f32 minX;             // 0x34
+    monado::be_f32 minZ;             // 0x38
 };
 
 // One placed billboard. (name-guess)
@@ -148,6 +150,9 @@ struct MPFDrawSlot {
     MPFDrawSprite sprites[1]; // 0x2C
 
     ~MPFDrawSlot() {}
+
+    // Bytes that a slot with `count` billboards takes. The header is 0x2C bytes in retail.
+    static u32 getSizeFor(u32 count) { return offsetof(MPFDrawSlot, sprites) + count * sizeof(MPFDrawSprite); }
 
     bool isInFront();
 };
@@ -188,7 +193,7 @@ struct MPFDrawCfg {
     s32 capacity;          // 0x0C (entries per buffer)
     MPFDispEntry* entries; // 0x10
     u8 pad_14[0xC];        // 0x14
-    u8 displayLists[1];    // 0x20
+    u8 displayLists[1] ALIGN(32); // 0x20
 };
 
 // Per-view draw walk state, published by MpfDrawState's draw setup.
@@ -241,8 +246,8 @@ private:
     MPFDrawSprite* mSprite;       // 0x14 billboard being placed
     MPFDrawItem* mItem;         // 0x18
     MPFDrawVert* mCellVerts;    // 0x1C
-    u32* mCellGrid;             // 0x20
-    u16* mCellIndex;            // 0x24
+    monado::be_u32* mCellGrid;             // 0x20
+    monado::be_u16* mCellIndex;            // 0x24
     u8* mSrcArena;              // 0x28 display-list templates, 0x300 bytes per item
     u8* mDstArena;              // 0x2C cut display lists, two of 0x300 bytes per item
     MPFDrawFace* mFaces;     // 0x30

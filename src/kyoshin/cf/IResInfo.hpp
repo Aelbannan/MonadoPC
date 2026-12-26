@@ -2,6 +2,7 @@
 
 #include "kyoshin/ResToken.hpp"
 #include <types.h>
+#include <monado/endian.hpp>
 #include "monolib/util/FixStr.hpp"
 #include "monolib/util/reslist.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
@@ -19,14 +20,14 @@ struct ResInfoEntry;
 
 // "KYP" archive: a header followed by one record per packed file.
 struct CfResArchiveFile {
-    u32 mOffset;   // 0x00 - offset of the file from the start of the archive
-    u32 mSize;   // 0x04 - size of the file
+    monado::be_u32 mOffset; // 0x00 - offset of the file from the start of the archive
+    monado::be_u32 mSize; // 0x04 - size of the file
     char name[8];   // 0x08 - resource name, e.g. "pc010203"; its prefix gives the kind
 };
 
 struct CfResArchive {
     char mKey[8];                  // 0x00 - "KYP"
-    u32 mCount;                  // 0x08 - number of entries
+    monado::be_u32 mCount;       // 0x08 - number of entries
     u8 pad_0C[4];                  // 0x0C
     CfResArchiveFile entries[1];     // 0x10 - mCount of them
 };

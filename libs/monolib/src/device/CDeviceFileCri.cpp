@@ -1,7 +1,7 @@
 #include "monolib/device.hpp"
 #include "monolib/core.hpp"
 #include <revolution/DVD.h>
-#include <revolution/os/OSCache.h>
+#include <revolution/OS.h>
 #include <string.h>
 
 // Not used. (name-guess)
@@ -301,7 +301,14 @@ inline void CDeviceFileCri::readSectors() {
     CFileHandle* handle = getFirstJob()->mHandle;
     u32 remaining = handle->getRemaining();
     if (remaining > 0x800) {
-        ADXF_ReadNw(mADXFHandle, remaining / 0x800, handle->mData + handle->mReadSize);
+        int result = ADXF_ReadNw(mADXFHandle, remaining / 0x800, handle->mData + handle->mReadSize);
+#ifdef TARGET_PC
+        if (result < 0) {
+            // Nothing else tells: the job would wait forever and block all files behind it.
+            OSReport("CDeviceFileCri: cannot read %s to %p (error %d)\n", handle->mName.c_str(),
+                     handle->mData + handle->mReadSize, result);
+        }
+#endif
         mState = FILE_STATE_WAIT_SECTORS;
     } else {
         mState = FILE_STATE_READ_TAIL;

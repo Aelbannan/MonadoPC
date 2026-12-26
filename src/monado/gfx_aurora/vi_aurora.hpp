@@ -10,6 +10,8 @@ void start();
 // Ends the last frame, once the game has returned.
 void stop();
 
+// GXCopyDisp is about to copy the picture and to clear the frame buffer.
+void beforeDisplayCopy();
 // GXCopyDisp has filled a frame buffer that is not on the screen yet.
 void noteDisplayCopy();
 

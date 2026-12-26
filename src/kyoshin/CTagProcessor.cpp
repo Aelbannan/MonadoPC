@@ -450,9 +450,9 @@ wchar_t* CTagProcessorBase::Proc(const wchar_t* src, u32 speakerId, f32 margin, 
     wchar_t bigbuf[0x400];
     wchar_t scratchA[0x80];
     wchar_t* tokens[16];
-    memcpy(mBuf, src, 0x800);
+    memcpy(mBuf, src, sizeof(mBuf));
     mSpeakerId = speakerId;
-    wchar_t* p = (wchar_t*)mBuf;
+    wchar_t* p = mBuf;
     mMargin = margin;
     field_80c = b;
     mReadPos = 0;
@@ -483,7 +483,7 @@ wchar_t* CTagProcessorBase::Proc(const wchar_t* src, u32 speakerId, f32 margin, 
         }
         p++;
     }
-    return (wchar_t*)mBuf;
+    return mBuf;
 }
 
 // Measures a message: the widest line and the number of lines. Control codes
@@ -893,7 +893,7 @@ int CTagProcessor::stepMessage(nw4r::lyt::TextBox* textBox,
                     memset(lines, 0, sizeof(lines));
                     int pos = 0;
                     for (int i = 0; i < mSelectCount; i++) {
-                        wcscpy(lines[i], (const wchar_t*)(GetText() + count + pos + 2));
+                        wcscpy(lines[i], (GetText() + count + pos + 2));
                         pos += mSelectLengths[i];
                         lines[i][mSelectLengths[i]] = 0;
                     }
