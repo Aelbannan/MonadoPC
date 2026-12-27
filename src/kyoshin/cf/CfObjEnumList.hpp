@@ -18,7 +18,8 @@ class CfObjectMove;
 class CfObjEnumList : public reslist<CfObject*> {
 public:
     // What startEnumObjects collects; several can be combined. name-guess, after the objects that runEnumObjects takes.
-    enum EnumKind {
+    // Unsigned for the presets: without a type it is an int on Windows.
+    enum EnumKind : u32 {
         ENUM_ALL = 0x1,
         ENUM_TARGET = 0x4,            // the object the player has selected
         ENUM_MAP = 0x8,
