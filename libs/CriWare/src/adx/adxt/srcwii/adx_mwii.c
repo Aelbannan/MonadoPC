@@ -80,10 +80,21 @@ s32 adxm_usrvsync_end = 0;
 s32 adxm_wii_framework = 0;
 
 #ifdef TARGET_PC
-/* On the console the lock and the vsync and fs threads keep the game out by their priority alone, as only one thread
- * runs at a time. Host threads run side by side: all of them take this mutex instead. */
+/* On the console the lock and the vsync, fs and idle threads keep each other and the game out by their priority alone,
+ * as only one thread runs at a time. Host threads run side by side: all of them take this mutex instead. */
 static OSMutex adxm_host_mutex;
-#define ADXM_HOST_LOCK()   OSLockMutex(&adxm_host_mutex)
+/* How many threads wait for the mutex. The idle thread has the lowest priority and lets them go first. */
+static s32 adxm_host_waiters = 0;
+
+static void adxm_host_lock(void) {
+    if (!OSTryLockMutex(&adxm_host_mutex)) {
+        __atomic_add_fetch(&adxm_host_waiters, 1, __ATOMIC_SEQ_CST);
+        OSLockMutex(&adxm_host_mutex);
+        __atomic_sub_fetch(&adxm_host_waiters, 1, __ATOMIC_SEQ_CST);
+    }
+}
+
+#define ADXM_HOST_LOCK()   adxm_host_lock()
 #define ADXM_HOST_UNLOCK() OSUnlockMutex(&adxm_host_mutex)
 #else
 #define ADXM_HOST_LOCK()   ((void)0)
@@ -132,6 +143,12 @@ void adxm_unlock(void* obj) {
 
 // Raises the idle thread until it passes its border and clears the flag.
 void adxm_goto_mwidle_border(void* obj) {
+#ifdef TARGET_PC
+    /* The idle server only runs with the mutex held: whoever has it, also from before, is at the border. The flag stays
+     * unused, as the idle thread could not clear it while the caller holds the mutex. */
+    ADXM_HOST_LOCK();
+    ADXM_HOST_UNLOCK();
+#else
     s32 prio;
     s32 i;
 
@@ -148,6 +165,7 @@ void adxm_goto_mwidle_border(void* obj) {
     if (i == ADXM_SPIN_MAX)
         SVM_CallErr1("1060102: Internal Error: adxm_goto_mwidle_border");
     OSSetThreadPriority(&adxm_mwidle_thread, prio);
+#endif
 }
 
 #ifndef __MWERKS__
@@ -174,7 +192,15 @@ void adxm_vsync_proc(void* arg) {
         SVM_ExecSvrVsync();
         ADXM_HOST_UNLOCK();
         if (adxm_mwidle_end == 0) {
+#ifdef TARGET_PC
+            /* The thread may end between the test above and here */
+            BOOL irq = OSDisableInterrupts();
+            if (adxm_mwidle_end == 0)
+                OSResumeThread(&adxm_mwidle_thread);
+            OSRestoreInterrupts(irq);
+#else
             OSResumeThread(&adxm_mwidle_thread);
+#endif
             if (adxm_mwidle_sleep_cb.func != NULL)
                 adxm_mwidle_sleep_cb.func(adxm_mwidle_sleep_cb.obj);
         }
@@ -198,20 +224,37 @@ void adxm_mwidle_proc(void* arg) {
 
     while (adxm_mwidle_act == 1) {
         adxm_mwidle_cnt++;
+        ADXM_HOST_LOCK();
         busy = SVM_ExecSvrMwIdle();
+        ADXM_HOST_UNLOCK();
+#ifdef TARGET_PC
+        while (__atomic_load_n(&adxm_host_waiters, __ATOMIC_SEQ_CST) != 0)
+            OSYieldThread();
+        if (busy != 0)
+            continue;
+#else
         if (busy != 0 && adxm_goto_border_flag != 1)
             continue;
         if (adxm_goto_border_flag == 1) {
             adxm_goto_border_flag = 0;
             OSSetThreadPriority(&adxm_mwidle_thread, adxm_save_tprm.prio_mwidle);
         }
+#endif
         if (adxm_mwidle_sleep_cb.func != NULL)
             adxm_mwidle_sleep_cb.func(adxm_mwidle_sleep_cb.obj);
         if (busy == 0 && adxm_init_ex == 1)
             OSResumeThread(&adxm_usridle_thread);
         OSSuspendThread(&adxm_mwidle_thread);
     }
+#ifdef TARGET_PC
+    {
+        BOOL irq = OSDisableInterrupts();
+        adxm_mwidle_end = 1;
+        OSRestoreInterrupts(irq);
+    }
+#else
     adxm_mwidle_end = 1;
+#endif
 }
 
 void ADXM_SetCbErr(void (*func)(void* obj, const char* msg), void* obj) { SVM_SetCbErr(func, obj); }
@@ -253,6 +296,7 @@ void ADXM_SetupThrd(ADXM_TPRM* tprm) {
         SVM_Init();
 #ifdef TARGET_PC
         OSInitMutex(&adxm_host_mutex);
+        adxm_host_waiters = 0;
 #endif
         SVM_SetCbLock(adxm_lock, NULL);
         SVM_SetCbUnlock(adxm_unlock, NULL);

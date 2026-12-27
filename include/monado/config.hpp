@@ -35,6 +35,9 @@ struct Config {
     bool vsync = true;
     FpsMode fpsMode = FpsMode::Vanilla;
     OverlayCorner fpsOverlay = OverlayCorner::Off;
+    // The first draw with a new shader waits until it is compiled. Objects are then never missing
+    // from the picture, as on the Wii, but the game can stutter. False leaves such draws out.
+    bool waitForShaders = true;
 
     // Replaces the game's textures with the .png and .dds files of a directory, which are named
     // as in Dolphin. An empty path stands for texture_packs in the directory of the user's files.
@@ -49,6 +52,10 @@ struct Config {
     // BTL_enelist1301 stores cnt_atk in 16 bits, of which the game reads the first byte. On the
     // Wii that is the high one, always 0, so these enemies never counter. True reads all 16 bits.
     bool fixCntAtkBug = false;
+
+    // Asks GitHub for a newer release when the game starts. Without it the game never uses the
+    // network by itself.
+    bool checkForUpdates = false;
 };
 
 struct CommandLine {
@@ -59,6 +66,7 @@ struct CommandLine {
 
     std::string configPath; // empty without --config
     bool help = false;
+    bool version = false;
     std::vector<Setting> settings;
     std::string error; // not empty if the command line is wrong
 };

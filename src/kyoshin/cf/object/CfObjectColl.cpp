@@ -23,6 +23,15 @@ namespace ml {
 
 namespace cf {
 
+// The radius without its fraction.
+static inline u32 wholeRadius(f32 radius) { // name-guess
+#ifdef TARGET_PC
+    // The console turns a radius below 0 into 0. In C++ it is undefined, and x86-64 makes a huge one of it.
+    if (!(radius > 0.0f)) return 0;
+#endif
+    return static_cast<u32>(radius);
+}
+
 // Filled debug circle at the shape position with the shape's radius
 // (truncated to an integer).
 void CfCollCircleImpl::drawDebug(CfObjectColl* coll) {
@@ -35,26 +44,25 @@ void CfCollCircleImpl::drawDebug(CfObjectColl* coll) {
     col.b = 1.0f;
     col.a = 0.3f;
     gx.setCol(col);
-
-    u32 uval = static_cast<u32>(coll->mRadius);
+    u32 uval = wholeRadius(coll->mRadius);
     ml::CVec3* pos = coll->getPosVector();
     gx.renderCircle(*pos, 0x24, static_cast<float>(uval));
 }
 
 int CfCollCircleImpl::pushOut(CfObjectColl* coll, CfObject* obj, ml::CVec3* out, float offset) {
-    u32 uval = static_cast<u32>(coll->mRadius);
+    u32 uval = wholeRadius(coll->mRadius);
     ml::CVec3* pos = coll->getPosVector();
     return pushOutCircleXZ(obj, *pos, static_cast<float>(uval), out);
 }
 
 void CfCollSphereImpl::drawDebug(CfObjectColl* coll) {
-    u32 uval = static_cast<u32>(coll->mRadius);
+    u32 uval = wholeRadius(coll->mRadius);
     ml::CVec3* pos = coll->getPosVector();
     cf::CfDebugDrawManager::renderSphere(pos, static_cast<float>(uval));
 }
 
 int CfCollSphereImpl::pushOut(CfObjectColl* coll, CfObject* obj, ml::CVec3* out, float offset) {
-    u32 uval = static_cast<u32>(coll->mRadius);
+    u32 uval = wholeRadius(coll->mRadius);
     ml::CVec3* pos = coll->getPosVector();
     return pushOutSphere(obj, *pos, static_cast<float>(uval), out);
 }

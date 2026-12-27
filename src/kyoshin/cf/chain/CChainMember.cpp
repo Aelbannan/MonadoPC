@@ -30,6 +30,17 @@ void cf::CChainMember::Clear() {
 }
 
 
+// Moves the `count` members behind `p` one place forward, over the one that `p` points to.
+static inline void closeGap(cf::CChainActor** p, int count) { // name-guess
+#ifdef TARGET_PC
+    // The original writes the size of a pointer as 4. With the 8 bytes of a 64-bit one half of the members would stay
+    // behind: one of them is lost with its place in CChainActorPool, which allocActor then waits for without end.
+    memmove(p, p + 1, count * sizeof(*p));
+#else
+    memcpy(p, p + 1, count * 4);
+#endif
+}
+
 // Removes the members whose object is gone.
 void cf::CChainMember::SweepDead() {
     cf::CChainActor** p;
@@ -41,7 +52,7 @@ void cf::CChainMember::SweepDead() {
             cf::CChainActor* actor = *p;
             actor->detach();
             if ((int)mCount - i - 1 > 0) {
-                memcpy(p, p + 1, ((int)mCount - 1 - i) * 4);
+                closeGap(p, (int)mCount - 1 - i);
             }
             mCount--;
             i--;
@@ -73,7 +84,7 @@ int cf::CChainMember::removeObject(cf::CfObjectActor* obj) {
             cf::CChainActor* actor = mActors[i];
             actor->detach();
             if ((int)mCount - i - 1 > 0) {
-                memcpy(p, p + 1, ((int)mCount - 1 - i) * 4);
+                closeGap(p, (int)mCount - 1 - i);
             }
             mCount--;
             mIsMemberRemoved = true;

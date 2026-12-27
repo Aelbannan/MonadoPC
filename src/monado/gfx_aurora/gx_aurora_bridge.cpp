@@ -19,10 +19,8 @@
 namespace host = monado::aurora_host;
 
 // Functions of dolphin/gx/GXAurora.h, declared again because it cannot be included beside the
-// game's SDK: Aurora's readback of copied textures, and whether draws wait for their pipelines.
-// GXBool is u8 in both.
+// game's SDK: Aurora's readback of copied textures. GXBool is u8 in both.
 extern "C" {
-void AuroraSetDrawsBlocking(bool blocking);
 struct AuroraReadbackCopySrc {
     u64 key;
     const void* src;
@@ -188,14 +186,18 @@ void GXSetArray(GXAttr attr, const void* base, u8 stride) {
 
 // The callers that know the size of an array come here (monolib/scn/VertexArray.hpp).
 static void setVertexArray(GXAttr attr, const void* base, u32 size, u8 stride, bool native) {
-    host::setArray(attr, base, std::min(size, getReadableSize(base)), stride, native);
+    // The end of the arena is known. Elsewhere getReadableSize only knows the page, and an array may cross it.
+    if (monado::arena::contains(base)) {
+        size = std::min(size, getReadableSize(base));
+    }
+    host::setArray(attr, base, size, stride, native);
 }
 
 static const ml::SetVertexArrayFn s_setVertexArray = ml::gpHostSetVertexArray = setVertexArray;
 
 // For monolib/device/BlockingDraws.hpp
 static const ml::SetDrawsBlockingFn s_setDrawsBlocking = ml::gpHostSetDrawsBlocking =
-    AuroraSetDrawsBlocking;
+    host::setDrawsBlocking;
 
 void GXSetFog(GXFogType type, GXColor color, f32 start, f32 end, f32 near, f32 far) {
     host::setFog(type, start, end, near, far, {color.r, color.g, color.b, color.a});

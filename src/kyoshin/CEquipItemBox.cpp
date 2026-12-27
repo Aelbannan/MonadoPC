@@ -2638,8 +2638,14 @@ void CEquipItemBox::refreshCursor() {
 void CEquipItemBox::fillSortMenu() {
     u8 kind = mTabCategories[mTabIndex];
     mSortMenu.CalcSelect(kind, &mSortCursor, &mSortTop);
+#ifdef TARGET_PC
+    // The gems fill twelve entries, and the loop below ends at a 0. The original has no place for it and reads on
+    // behind the array.
+    int sortNames[13];
+#else
     int sortNames[12];
-    memset(sortNames, 0, 0x30);
+#endif
+    memset(sortNames, 0, sizeof(sortNames));
     switch (kind) {
     case ITEM_KIND_WEAPON:
         sortNames[0] = 0x44; sortNames[1] = 0x46; sortNames[2] = 0x55; sortNames[3] = 0x56;

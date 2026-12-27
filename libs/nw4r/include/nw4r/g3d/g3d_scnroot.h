@@ -21,7 +21,13 @@ class AnmScn;
  ******************************************************************************/
 class ScnRoot : public ScnGroup {
 public:
-    enum ScnRootFlag { SCNROOTFLAG_FORCE_RESMDLDRAWMODE = (1 << 0) };
+    enum ScnRootFlag {
+        SCNROOTFLAG_FORCE_RESMDLDRAWMODE = (1 << 0),
+#ifdef TARGET_PC
+        // The draws wait for their pipelines (monolib/device/BlockingDraws.hpp)
+        SCNROOTFLAG_BLOCKING_DRAWS = (1 << 1)
+#endif
+    };
 
 public:
     static ScnRoot* Construct(MEMAllocator* pAllocator, u32* pSize,

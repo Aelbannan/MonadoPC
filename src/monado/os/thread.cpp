@@ -32,6 +32,8 @@ struct NativeThread {
     std::condition_variable_any wake;
     bool started = false;
     bool finished = false;
+    // What OSJoinThread hands out; OSThread::val has no room for a pointer.
+    void* exitValue = reinterpret_cast<void*>(~uintptr_t{0});
 };
 
 using ThreadMap = std::unordered_map<OSThread*, std::shared_ptr<NativeThread>>;
@@ -127,12 +129,12 @@ void dequeue(OSThread* thread) {
 
 // Ends a thread for the game. Whoever joins it may reuse the OSThread as soon
 // as the interrupt lock is released.
-void finishThread(OSThread* thread, u32 val) {
+void finishThread(OSThread* thread, void* val) {
     if (thread->flags & OS_THREAD_DETACHED) {
         thread->state = OS_THREAD_STATE_EXITED;
     } else {
         thread->state = OS_THREAD_STATE_MORIBUND;
-        thread->val = val;
+        thread->val = static_cast<u32>(reinterpret_cast<uintptr_t>(val));
     }
 
     __OSUnlockAllMutex(thread);
@@ -140,16 +142,14 @@ void finishThread(OSThread* thread, u32 val) {
 
     if (NativeThread* native = findNative(thread)) {
         native->finished = true;
+        native->exitValue = val;
         // A thread of threadMain holds its own reference. For an adopted one, the
-        // map has the only reference.
-        if (native->func != nullptr) {
+        // map has the only reference. One that can be joined stays in the map until
+        // then, for its exit value.
+        if (native->func != nullptr && (thread->flags & OS_THREAD_DETACHED)) {
             threadMap().erase(thread);
         }
     }
-}
-
-u32 toExitValue(const void* val) {
-    return static_cast<u32>(reinterpret_cast<uintptr_t>(val));
 }
 
 void threadMain(std::shared_ptr<NativeThread> native) {
@@ -162,7 +162,7 @@ void threadMain(std::shared_ptr<NativeThread> native) {
     void* val = native->func(native->arg);
 
     OSDisableInterrupts();
-    finishThread(native->thread, toExitValue(val));
+    finishThread(native->thread, val);
     tCurrent = nullptr;
     OSEnableInterrupts();
 }
@@ -238,7 +238,7 @@ void OSExitThread(OSThread* val) {
     NativeThread* native = currentNative();
 
     OSDisableInterrupts();
-    finishThread(native->thread, toExitValue(val));
+    finishThread(native->thread, val);
     waitUntilRunnable(native); // does not return
 }
 
@@ -257,7 +257,8 @@ void OSCancelThread(OSThread* thread) {
     }
 
     const bool isCurrent = tCurrent != nullptr && tCurrent->thread == thread;
-    finishThread(thread, thread->val);
+    // As if it returned the value that OSCreateThread sets
+    finishThread(thread, reinterpret_cast<void*>(~uintptr_t{0}));
     if (isCurrent) {
         waitUntilRunnable(tCurrent); // does not return
     }
@@ -277,8 +278,14 @@ BOOL OSJoinThread(OSThread* thread, void* val) {
         return FALSE;
     }
 
+    NativeThread* native = findNative(thread);
     if (val != nullptr) {
-        *static_cast<u32*>(val) = thread->val;
+        *static_cast<void**>(val) =
+            native != nullptr ? native->exitValue
+                              : reinterpret_cast<void*>(static_cast<uintptr_t>(thread->val));
+    }
+    if (native != nullptr && native->func != nullptr) {
+        threadMap().erase(thread);
     }
     thread->state = OS_THREAD_STATE_EXITED;
     return TRUE;

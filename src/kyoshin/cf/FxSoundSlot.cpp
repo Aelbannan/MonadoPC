@@ -23,7 +23,7 @@ inline void FxSoundSlot::clearEffect() {
 // three DPL2 effects are constructed (member order), then the slot header is
 // cleared and the game's tuned parameters are written.
 FxSoundSlot::FxSoundSlot() {
-    memset(&mWorkBuffer, 0, 0xC);
+    memset(&mWorkBuffer, 0, sizeof(mWorkBuffer) + sizeof(mWorkBufferSize) + sizeof(mFxType));
 
     mReverbParam.iirType = 5;
     mReverbParam.preDelayTimeMax = 0.06f;

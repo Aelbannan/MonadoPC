@@ -206,7 +206,8 @@ void CMCCrystalList::setSlot(u32 idx, u32 skillId, u16 value) {
 }
 
 // Empties all rows, and their heat marks too unless they are kept. In the original the loop clears
-// mHeatPlaying[1] to [8]: the first state stays and the byte behind the array is written.
+// mHeatPlaying[1] to [8]: the first state stays and the byte behind the array
+// (mReady) is written.
 void CMCCrystalList::clearSlots(u32 keepHeat) {
     if (keepHeat == 0 && mState >= CMCCrystalList::CRYSTAL_LIST_STATE_OPEN) {
         enableHeatAnim();
@@ -234,7 +235,11 @@ void CMCCrystalList::clearSlots(u32 keepHeat) {
             AnimJumpToLast(
                 mLayout->GetRootPane()->FindPaneByName(buf, true),
                 mAnimHeat);
+#ifdef TARGET_PC
+            mHeatPlaying[i - 1] = 0;
+#else
             mHeatPlaying[i] = 0;
+#endif
         }
     }
     mLayout->Animate(0);

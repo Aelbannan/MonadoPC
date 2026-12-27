@@ -12,6 +12,51 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# ---------------------------------------------------------------------------
+# Version: the file VERSION, unless a release build passes its tag as -DMONADO_VERSION=X.Y.Z
+# ---------------------------------------------------------------------------
+set(MONADO_VERSION "" CACHE STRING "Version of this build. Empty: from the file VERSION")
+set(MONADO_VERSION_STRING "${MONADO_VERSION}")
+if (MONADO_VERSION_STRING STREQUAL "")
+    file(READ "${CMAKE_SOURCE_DIR}/VERSION" MONADO_VERSION_STRING)
+    string(STRIP "${MONADO_VERSION_STRING}" MONADO_VERSION_STRING)
+endif ()
+if (NOT MONADO_VERSION_STRING MATCHES "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$")
+    message(FATAL_ERROR "'${MONADO_VERSION_STRING}' is not a version like 1.2.3 or 1.2.3-rc1")
+endif ()
+set(MONADO_VERSION_MAJOR "${CMAKE_MATCH_1}")
+set(MONADO_VERSION_MINOR "${CMAKE_MATCH_2}")
+set(MONADO_VERSION_PATCH "${CMAKE_MATCH_3}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/VERSION")
+
+# The commit, which source archives do not have
+set(MONADO_GIT_HASH "unknown")
+find_package(Git QUIET)
+if (GIT_FOUND)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" rev-parse --short=7 HEAD
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        OUTPUT_VARIABLE _monado_git_hash OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _monado_git_result ERROR_QUIET)
+    if (_monado_git_result EQUAL 0)
+        set(MONADO_GIT_HASH "${_monado_git_hash}")
+        # Changes with every commit and checkout, so that the hash does not get old
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" rev-parse --git-path logs/HEAD
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+            OUTPUT_VARIABLE _monado_git_log OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        get_filename_component(_monado_git_log "${_monado_git_log}" ABSOLUTE
+            BASE_DIR "${CMAKE_SOURCE_DIR}")
+        if (EXISTS "${_monado_git_log}")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_monado_git_log}")
+        endif ()
+    endif ()
+endif ()
+
+set(MONADO_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
+configure_file(cmake/version.h.in "${MONADO_GENERATED_DIR}/monado_version.h" @ONLY)
+message(STATUS "MonadoPC ${MONADO_VERSION_STRING} (${MONADO_GIT_HASH})")
+
 option(MONADO_ENABLE_AURORA "Build with Aurora GX/SDL3 backend" ON)
 set(MONADO_REGION "US" CACHE STRING "Target Wii disc region (US, EU, JP)")
 set_property(CACHE MONADO_REGION PROPERTY STRINGS US EU JP)
@@ -31,7 +76,7 @@ target_include_directories(monado_common INTERFACE
     ${CMAKE_SOURCE_DIR}/include/monado_platform
     ${CMAKE_SOURCE_DIR}/include
     ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}
+    ${MONADO_GENERATED_DIR}
     ${CMAKE_SOURCE_DIR}/libs/monolib/include
     ${CMAKE_SOURCE_DIR}/libs/nw4r/include
     ${CMAKE_SOURCE_DIR}/libs/CriWare/include
@@ -39,6 +84,17 @@ target_include_directories(monado_common INTERFACE
     ${CMAKE_SOURCE_DIR}/libs/RVL_SDK/include
     ${CMAKE_SOURCE_DIR}/libs/NdevExi2A/include
 )
+
+# The game includes some files as "libs/...". The root is only for includes in quotes: where file
+# names ignore case, <version> of the standard library would otherwise find the file VERSION.
+if (MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    target_compile_options(monado_common INTERFACE "/clang:-iquote${CMAKE_SOURCE_DIR}")
+elseif (MSVC)
+    # Has no such option. Neither the game nor, as far as known, its library includes <version>.
+    target_include_directories(monado_common INTERFACE ${CMAKE_SOURCE_DIR})
+else ()
+    target_compile_options(monado_common INTERFACE "-iquote${CMAKE_SOURCE_DIR}")
+endif ()
 
 if (MSVC)
     target_compile_options(monado_common INTERFACE
@@ -210,7 +266,9 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/input_aurora.cpp
         src/monado/gfx_aurora/screenshot.cpp
         src/monado/ui/monado_ui.cpp
+        src/monado/update/update_checker.cpp
     )
+    target_include_directories(monado_aurora_host PRIVATE ${MONADO_GENERATED_DIR})
     set_target_properties(monado_aurora_host PROPERTIES CXX_STANDARD 20)
     # Not aurora::os, aurora::dvd and aurora::mtx: src/monado has its own
     target_link_libraries(monado_aurora_host PRIVATE
@@ -222,6 +280,9 @@ if (MONADO_ENABLE_AURORA)
         aurora::vi
         aurora::core
     )
+    if (WIN32)
+        target_link_libraries(monado_aurora_host PRIVATE winhttp) # for update_checker.cpp
+    endif ()
 
     # The windowed game. It has its own build of the game's main().
     add_executable(MonadoPC
@@ -261,4 +322,18 @@ if (MONADO_ENABLE_AURORA)
     else ()
         message(WARNING "nod not found: MonadoPC will not read disc images")
     endif ()
+endif ()
+
+# ---------------------------------------------------------------------------
+# Tests. Not part of the default build:
+#     cmake --build <dir> --target monado_update_test && <dir>/monado_update_test
+# ---------------------------------------------------------------------------
+add_executable(monado_update_test EXCLUDE_FROM_ALL src/monado/update/update_checker.cpp)
+target_compile_definitions(monado_update_test PRIVATE MONADO_UPDATE_CHECKER_TEST=1)
+target_include_directories(monado_update_test PRIVATE ${MONADO_GENERATED_DIR})
+target_link_libraries(monado_update_test PRIVATE Threads::Threads $<$<PLATFORM_ID:Windows>:winhttp>)
+if (NOT MSVC)
+    target_compile_options(monado_update_test PRIVATE -fsanitize=address,undefined
+        -fno-sanitize-recover=all)
+    target_link_options(monado_update_test PRIVATE -fsanitize=address,undefined)
 endif ()

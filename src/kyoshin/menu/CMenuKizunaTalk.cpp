@@ -437,8 +437,8 @@ bool CMenuKizunaTalk::OnFileEvent(CEventFile* evt) {
             sys->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, texName, nullptr));
         if (tex != nullptr) {
             PaneSetTexPaletteByName(mLayout, "pic_btn00", tex);
-            u16 w = tex->descriptorArray[0].textureHeader->width;
-            u16 h = tex->descriptorArray[0].textureHeader->height;
+            u16 w = TPLGet(tex, 0)->textureHeader->width;
+            u16 h = TPLGet(tex, 0)->textureHeader->height;
             nw4r::lyt::Pane* picPane = mLayout->GetRootPane()->FindPaneByName("pic_btn00", true);
             if (picPane != nullptr) {
                 nw4r::lyt::Size size;

@@ -43,7 +43,7 @@ void CActorSkillSave::unpack(cf::CActorParamSkillTable* dst) {
     CActorSkillSaveSlot* cs = &slots[0];
     for (int i = 0; i < 0xb; i++, cs++, s++) {
         s->byteC0 = cs->bytes[0xC];
-        memset(&s->entries[0], 0, 0x20);
+        memset(&s->entries[0], 0, sizeof(s->entries[0]));
         s->entries[0].mRow = cs->bytes[0];
         b = cs->bytes;
         cur = &s->entries[0];
@@ -51,7 +51,7 @@ void CActorSkillSave::unpack(cf::CActorParamSkillTable* dst) {
         s->entries[0].mFlag = cs->bytes[1];
         k = 0;
         while (k < 5) {
-            memset(sub, 0, 0x20);
+            memset(sub, 0, sizeof(*sub));
             cur[1].mRow = b[2];
             cur[1].mFlag = b[3];
             k++;
@@ -69,11 +69,11 @@ cf::CActorParamSkillTable::CActorParamSkillTable() {
     int i = 0;
     while (i < 0xb) {
         slot->byteC0 = 0;
-        memset(slot, 0, 0x20);
+        memset(slot, 0, sizeof(slot->entries[0]));
         sub = &slot->entries[1];
         j = 0;
         while (j < 5) {
-            memset(sub, 0, 0x20);
+            memset(sub, 0, sizeof(*sub));
             j++;
             sub++;
         }

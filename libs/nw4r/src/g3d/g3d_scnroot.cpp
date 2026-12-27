@@ -2,6 +2,11 @@
 #include <types.h>
 
 #include <algorithm>
+#ifdef TARGET_PC
+#include <optional>
+
+#include <monolib/device/BlockingDraws.hpp>
+#endif
 
 #include <revolution/GX.h>
 using nw4r::g3d::ScnRoot;
@@ -333,6 +338,12 @@ void ScnRoot::GatherDrawScnObj() {
 }
 
 void ScnRoot::DrawOpa() {
+#ifdef TARGET_PC
+    std::optional<ml::CBlockingDraws> blocking;
+    if (TestScnRootFlag(SCNROOTFLAG_BLOCKING_DRAWS)) {
+        blocking.emplace();
+    }
+#endif
     SetGlbSettings();
 
     if (TestScnRootFlag(SCNROOTFLAG_FORCE_RESMDLDRAWMODE)) {
@@ -345,6 +356,12 @@ void ScnRoot::DrawOpa() {
 }
 
 void ScnRoot::DrawXlu() {
+#ifdef TARGET_PC
+    std::optional<ml::CBlockingDraws> blocking;
+    if (TestScnRootFlag(SCNROOTFLAG_BLOCKING_DRAWS)) {
+        blocking.emplace();
+    }
+#endif
     SetGlbSettings();
 
     if (TestScnRootFlag(SCNROOTFLAG_FORCE_RESMDLDRAWMODE)) {

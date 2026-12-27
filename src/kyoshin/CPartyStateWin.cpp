@@ -62,6 +62,10 @@ void CPartyStateWin::Init() {
     mScene = CScnNw4r::create(CTaskManager::GetRootProcScn(), "CPartyStateScn", 0x90000,
                               handle, &param);
     mScene->setView(mView, 0);
+#ifdef TARGET_PC
+    // Without it, the parts of the characters are missing until their pipelines are done
+    getScnG3dRoot(mScene)->SetScnRootFlag(nw4r::g3d::ScnRoot::SCNROOTFLAG_BLOCKING_DRAWS, 1);
+#endif
     CTaskGameEff::registerScene(mScene);
     mScene->getVirtualLight()->initLights2();
     mtl::MemManager::setOptimalAlloc(true);

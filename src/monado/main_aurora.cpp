@@ -5,6 +5,9 @@
 #include "gfx_aurora/aurora_host.hpp"
 #include "gfx_aurora/vi_aurora.hpp"
 #include "ui/monado_ui.hpp"
+#include "update/update_checker.hpp"
+
+#include <monado_version.h>
 
 #include <aurora/aurora.h>
 #include <aurora/main.h>
@@ -96,6 +99,10 @@ int main(int argc, char* argv[]) {
         std::fputs(monado::config::getHelpText(), stdout);
         return 0;
     }
+    if (commandLine.version) {
+        std::puts("MonadoPC v" MONADO_VERSION_STRING " (" MONADO_GIT_HASH ")");
+        return 0;
+    }
 
     // Never freed: Aurora copies it, and the process ends with it
     const char* dataPath = SDL_GetPrefPath(nullptr, "MonadoPC");
@@ -124,6 +131,9 @@ int main(int argc, char* argv[]) {
     monado::aurora_host::start(info.windowSize.native_fb_width, info.windowSize.native_fb_height,
                                dataPath);
     monado::ui::start();
+    if (monado::config::get().checkForUpdates) {
+        monado::update::checkNow();
+    }
 
     // SCGetAspectRatio says 16:9, so the game's 640x456 picture is anamorphic. It is drawn as
     // large as the window; aurora_host::copyDisplay gives it its shape.

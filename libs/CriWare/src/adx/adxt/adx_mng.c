@@ -32,7 +32,13 @@ s32 ADXMNG_CallMainServerFunctions(void) {
         SVM_ExecSvrFs();
         break;
     case 2:
+#ifdef TARGET_PC
+        ADXM_Lock();
         SVM_ExecSvrMain();
+        ADXM_Unlock();
+#else
+        SVM_ExecSvrMain();
+#endif
         break;
     case 3:
         SVM_ExecSvrMwIdle();

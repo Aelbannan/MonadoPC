@@ -31,12 +31,14 @@ constexpr struct {
     {"MONADO_VSYNC", "vsync"},
     {"MONADO_FPS_MODE", "fps_mode"},
     {"MONADO_FPS_OVERLAY", "fps_overlay"},
+    {"MONADO_WAIT_FOR_SHADERS", "wait_for_shaders"},
     {"MONADO_TEXTURE_PACKS", "texture_packs"},
     {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
     {"MONADO_CONTROLLER", "controller"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
+    {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
 };
 
 // Options with a value.
@@ -145,11 +147,13 @@ void copyValues(Config& to, const Config& from) {
     to.vsync = from.vsync;
     to.fpsMode = from.fpsMode;
     to.fpsOverlay = from.fpsOverlay;
+    to.waitForShaders = from.waitForShaders;
     to.texturePacks = from.texturePacks;
     to.controller = from.controller;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
     to.fixCntAtkBug = from.fixCntAtkBug;
+    to.checkForUpdates = from.checkForUpdates;
 }
 
 // Paths are written in quotes, which keep the spaces at their ends.
@@ -197,6 +201,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "fps_overlay") {
         return parseName(value, CORNER_NAMES, config.fpsOverlay);
     }
+    if (key == "wait_for_shaders") {
+        return parseBool(value, config.waitForShaders);
+    }
     if (key == "texture_packs") {
         return parseBool(value, config.texturePacks);
     }
@@ -215,6 +222,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "fix_cnt_atk_bug") {
         return parseBool(value, config.fixCntAtkBug);
+    }
+    if (key == "check_for_updates") {
+        return parseBool(value, config.checkForUpdates);
     }
     return false;
 }
@@ -273,6 +283,10 @@ CommandLine parseCommandLine(int argc, const char* const* argv) {
             result.help = true;
             continue;
         }
+        if (argument == "--version") {
+            result.version = true;
+            continue;
+        }
         if (argument == "--fullscreen") {
             result.settings.push_back({"fullscreen", "true"});
             continue;
@@ -329,6 +343,7 @@ const char* getHelpText() {
            "  --fullscreen                    start in fullscreen\n"
            "  --controller <classic|nunchuk>  controller that the game sees\n"
            "  --fix-wii-bugs                  fix bugs of the Wii version\n"
+           "  --version                       show the version\n"
            "  --help                          show this text\n"
            "\n"
            "Options override environment variables, which override monado.ini.\n"
@@ -364,6 +379,9 @@ std::string toIni(const Config& config) {
     text += "fps_mode = " + getName(config.fpsMode, FPS_MODE_NAMES) + "\n";
     text += "; Frame rate display: off (default), top-left, top-right, bottom-left or bottom-right.\n";
     text += "fps_overlay = " + getName(config.fpsOverlay, CORNER_NAMES) + "\n";
+    text += "; Wait for new shaders: true (default) shows every object at once, as on the Wii, but can\n"
+            "; stutter the first time. false leaves objects out until their shaders are ready.\n";
+    text += std::string("wait_for_shaders = ") + boolName(config.waitForShaders) + "\n";
     text += "; Replace textures with .png and .dds files named as in Dolphin: true or false (default).\n";
     text += std::string("texture_packs = ") + boolName(config.texturePacks) + "\n";
     text += "; Directory of those files. Empty: texture_packs, next to the default monado.ini.\n";
@@ -383,6 +401,11 @@ std::string toIni(const Config& config) {
             "; Bugs of the Wii version: true fixes them, false (default) keeps them.\n"
             "; Some enemies never counterattack, although the game has a counter rate for them.\n";
     text += std::string("fix_cnt_atk_bug = ") + boolName(config.fixCntAtkBug) + "\n";
+    text += "\n"
+            "[updates]\n"
+            "; Ask GitHub for a newer release at every start: true or false (default). Nothing is\n"
+            "; downloaded or installed.\n";
+    text += std::string("check_for_updates = ") + boolName(config.checkForUpdates) + "\n";
     return text;
 }
 

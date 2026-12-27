@@ -28,11 +28,13 @@ void writeBdatVmArg(VMArg* out, BdatValue* value, u32 type) {
     case BDAT_CELL_S32:
         word = value->w;
         break;
-    case BDAT_CELL_STRING:
+    case BDAT_CELL_STRING: {
+        const char* str = value->str != nullptr ? value->str : "";
         out->type = VM_TYPE_STRING;
-        out->aux = strlen(value->str);
-        out->value.pointerVal = value->str;
+        out->aux = strlen(str);
+        out->value.pointerVal = const_cast<char*>(str);
         break;
+    }
     case BDAT_CELL_FIXED:
         out->type = VM_TYPE_FIXED;
         out->value.uintVal = value->w;

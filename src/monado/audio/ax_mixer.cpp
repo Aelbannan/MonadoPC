@@ -576,6 +576,16 @@ void setAux(Bus bus, AXAuxCallback callback, void* context) {
     sAux[bus].context = context;
 }
 
+void setReturnVolume(Bus bus, u16 volume) {
+    InterruptLock lock;
+    sAux[bus].returnVolume = volume;
+}
+
+u16 getReturnVolume(Bus bus) {
+    InterruptLock lock;
+    return sAux[bus].returnVolume;
+}
+
 void getAux(Bus bus, AXAuxCallback* callback, void** context) {
     InterruptLock lock;
     *callback = sAux[bus].callback;
@@ -646,16 +656,22 @@ void AXSetMode(u32 mode) {
     InterruptLock lock;
     sMode = mode;
 }
-u32 AXGetMode(void) { return sMode; }
+u32 AXGetMode(void) {
+    InterruptLock lock;
+    return sMode;
+}
 
-void AXSetMasterVolume(u16 volume) { sMasterVolume = volume; }
+void AXSetMasterVolume(u16 volume) {
+    InterruptLock lock;
+    sMasterVolume = volume;
+}
 
-void AXSetAuxAReturnVolume(u16 volume) { sAux[AUX_A].returnVolume = volume; }
-void AXSetAuxBReturnVolume(u16 volume) { sAux[AUX_B].returnVolume = volume; }
-void AXSetAuxCReturnVolume(u16 volume) { sAux[AUX_C].returnVolume = volume; }
-u16 AXGetAuxAReturnVolume(void) { return sAux[AUX_A].returnVolume; }
-u16 AXGetAuxBReturnVolume(void) { return sAux[AUX_B].returnVolume; }
-u16 AXGetAuxCReturnVolume(void) { return sAux[AUX_C].returnVolume; }
+void AXSetAuxAReturnVolume(u16 volume) { setReturnVolume(AUX_A, volume); }
+void AXSetAuxBReturnVolume(u16 volume) { setReturnVolume(AUX_B, volume); }
+void AXSetAuxCReturnVolume(u16 volume) { setReturnVolume(AUX_C, volume); }
+u16 AXGetAuxAReturnVolume(void) { return getReturnVolume(AUX_A); }
+u16 AXGetAuxBReturnVolume(void) { return getReturnVolume(AUX_B); }
+u16 AXGetAuxCReturnVolume(void) { return getReturnVolume(AUX_C); }
 
 void AXRegisterAuxACallback(AXAuxCallback callback, void* context) {
     setAux(AUX_A, callback, context);

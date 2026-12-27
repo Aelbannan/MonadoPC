@@ -61,6 +61,7 @@ void beginDraw(uint8_t opcode, uint16_t vertexCount);
 void copyDisplay(void* xfb, bool clear);
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian);
+void setDrawsBlocking(bool blocking);
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,
             const uint8_t (&rgba)[4]);
 

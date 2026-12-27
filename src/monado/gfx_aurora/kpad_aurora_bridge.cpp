@@ -52,12 +52,19 @@ s32 KPADReadEx(s32 chan, KPADStatus* samples, s32 count, KPADResult* result) {
         if (samples != nullptr && count > 0) {
             read = host::readPad(chan, samples, sizeof(*samples), count);
             // Samples come 200 times a second. If the game is faster than that, it would keep
-            // the buttons of its last frame as newly pressed: repeat the last sample instead.
+            // the buttons of its last frame as newly pressed: repeat the last sample instead,
+            // without its presses and releases, which the game has already seen.
             if (read > 0) {
                 s_lastSamples[chan] = samples[0];
                 s_hasLastSample[chan] = true;
             } else if (s_hasLastSample[chan]) {
                 samples[0] = s_lastSamples[chan];
+                samples[0].trig = 0;
+                samples[0].release = 0;
+                if (samples[0].dev_type == WPAD_DEV_CLASSIC) {
+                    samples[0].ex_status.cl.trig = 0;
+                    samples[0].ex_status.cl.release = 0;
+                }
                 read = 1;
             }
         }

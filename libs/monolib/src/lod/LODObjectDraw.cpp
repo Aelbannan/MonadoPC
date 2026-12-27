@@ -40,6 +40,10 @@ static inline void loadNodeMatrices(const LodDrawObject* obj) { // name-guess
     }
 }
 
+// For an array with nothing of the draw object behind it: the size of the file is not known here. The same as
+// kMaxVertexArraySize of the host's GX.
+static const u32 LOD_MAX_ARRAY_SIZE = 256 * 1024;
+
 u32 LOD::LodDrawObject::getArraySize(u32 offset) {
     u32 end = 0xFFFFFFFF;
     auto limit = [&](u32 other) {
@@ -51,7 +55,13 @@ u32 LOD::LodDrawObject::getArraySize(u32 offset) {
     limit(mNrmOffset);
     limit(mTexOffset);
     limit(mClrOffset);
+    if (mRecordCount != 0) {
+        limit(mRecordOffset);
+    }
     for (int chain = 0; chain < 3; chain++) {
+        if (mCommandCounts[chain] != 0) {
+            limit(mCommandOffsets[chain]);
+        }
         u8* cmd = getData<u8>(mCommandOffsets[chain]);
         for (int i = 0; i < mCommandCounts[chain]; i++) {
             // By LodCommand::mType, as in sLodDrawCommandTable.
@@ -76,7 +86,7 @@ u32 LOD::LodDrawObject::getArraySize(u32 offset) {
             }
         }
     }
-    return end - offset;
+    return end != 0xFFFFFFFF ? end - offset : LOD_MAX_ARRAY_SIZE;
 }
 
 // Draws a draw object: sets up its matrices and vertex arrays, then runs the

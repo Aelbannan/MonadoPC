@@ -126,12 +126,20 @@ s32 ARCConvertPathToEntrynum(ARCHandle* handle, const char* path) {
             }
         } else {
             const u32 end = getFolderEnd(handle, folder);
-            for (u32 it = folder + 1; it < end; it = getSibling(handle, it)) {
+            u32 it = folder + 1;
+            while (it < end) {
+                const char* name = getName(handle, it);
+                // What is in a "." folder counts as being in this one.
+                if (isDot(name)) {
+                    it++;
+                    continue;
+                }
                 // Only a folder can match a name that has more path after it.
-                if ((isLast || isFolder(handle, it)) && isSame(path, length, getName(handle, it))) {
+                if ((isLast || isFolder(handle, it)) && isSame(path, length, name)) {
                     found = it;
                     break;
                 }
+                it = getSibling(handle, it);
             }
             if (found == 0) {
                 return -1;
@@ -200,9 +208,12 @@ BOOL ARCOpenDir(ARCHandle* handle, const char* path, ARCDir* dir) {
 BOOL ARCReadDir(ARCDir* dir, ARCDirEntry* entry) {
     ARCHandle* handle = dir->handle;
 
-    for (u32 it = dir->location; it > dir->entryNum && it < dir->next; it = getSibling(handle, it)) {
+    u32 it = dir->location;
+    while (it > dir->entryNum && it < dir->next) {
         char* name = getName(handle, it);
+        // Goes on with what is in a "." folder.
         if (isDot(name)) {
+            it++;
             continue;
         }
 

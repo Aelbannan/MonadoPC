@@ -44,6 +44,10 @@ void CMakeCrystalWin::init() {
     ScnInitParam param(mMenuScene, 20.0f, 0x20, 0x20, 8);
     mScene = CScnNw4r::create(CTaskManager::GetRootProcScn(), "CMakeCrystalScn", 0xD0000, mtl::MemManager::getHandleMEM2(), &param);
     mScene->setView(mView, 0);
+#ifdef TARGET_PC
+    // Without it, the parts of the characters are missing until their pipelines are done
+    getScnG3dRoot(mScene)->SetScnRootFlag(nw4r::g3d::ScnRoot::SCNROOTFLAG_BLOCKING_DRAWS, 1);
+#endif
     mScene->mVirtualLight->initLights2();
     CTaskGameEff::registerScene(mScene);
 

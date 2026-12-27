@@ -1,7 +1,8 @@
 #pragma once
 
-// The settings window, its menu bar and the frame rate display, over the game's picture.
-// F1 opens and closes the settings. MONADO_SHOW_UI=1 opens them at the start, for tests.
+// The settings window, its menu bar, the frame rate display and the note of an update, over the game's picture.
+// F1 opens and closes the settings. MONADO_SHOW_UI=1 opens them at the start, for tests,
+// and higher numbers open them at one of the other tabs.
 //
 // In plain types: Aurora's headers and the game's SDK headers must not meet. Everything here is
 // for the thread that runs the window.

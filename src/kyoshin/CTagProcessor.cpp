@@ -450,7 +450,9 @@ wchar_t* CTagProcessorBase::Proc(const wchar_t* src, u32 speakerId, f32 margin, 
     wchar_t bigbuf[0x400];
     wchar_t scratchA[0x80];
     wchar_t* tokens[16];
-    memcpy(mBuf, src, sizeof(mBuf));
+    // The buffer of the message may be shorter than mBuf.
+    wcsncpy(mBuf, src, ARRAY_SIZE(mBuf) - 1);
+    mBuf[ARRAY_SIZE(mBuf) - 1] = 0;
     mSpeakerId = speakerId;
     wchar_t* p = mBuf;
     mMargin = margin;
@@ -2087,7 +2089,8 @@ inline nw4r::ut::TagProcessorBase<wchar_t>::Operation CTagCodeCol::CalcRect(nw4r
 
 // Sets the colour and keeps the alpha.
 inline nw4r::ut::TagProcessorBase<wchar_t>::Operation CTagCodeCol::Process(u16 tag, nw4r::ut::PrintContext<wchar_t>* ctx) {
-    nw4r::ut::Color c = *reinterpret_cast<const nw4r::ut::Color*>(ctx->str);
+    // Two characters of 16 bits each, whatever the size of wchar_t (see writeTag).
+    nw4r::ut::Color c(((u32)ctx->str[0] & 0xFFFF) << 16 | ((u32)ctx->str[1] & 0xFFFF));
     c.a = ctx->writer->GetTextColor().a;
     ctx->writer->SetTextColor(c);
     ctx->str += 2;

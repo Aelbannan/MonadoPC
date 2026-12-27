@@ -57,6 +57,9 @@ class CScn;
 #ifndef __MWERKS__
 #include "monado/save/save_serializer.hpp"
 #include "monado/save/save_sidecar.hpp"
+
+#include <algorithm>
+#include <iterator>
 #endif
 
 // Beginning of the names of the save files.
@@ -79,9 +82,10 @@ alignas(32) static u8 sNandCrcBuffer[NAND_SAVE_FILE_SIZE];
 static_assert(sizeof(CfNandSaveImage) <= NAND_SAVE_FILE_SIZE && sizeof(CfNandSaveImageV1) <= NAND_SAVE_FILE_SIZE,
               "an image fits into its file");
 
-// Emptied, as a file that is too short must not be completed by the one read before.
+// A file that is too short must not be completed by the one read before. Nor by zeros: the CRC of zeros is zero, so a
+// part that is missing with its CRC would pass. No CRC of 16 bits has the value that 0xFF bytes make.
 static void* NandGetReadBuffer(void*) {
-    std::memset(sNandFileBuffer, 0, sizeof(sNandFileBuffer));
+    std::memset(sNandFileBuffer, 0xFF, sizeof(sNandFileBuffer));
     return sNandFileBuffer;
 }
 
@@ -95,6 +99,32 @@ static const u8* NandEncodeImage(const CfNandSaveImage* image, u8* file) {
         monado::save::serializeSaveImageBE(*image, file, NAND_SAVE_FILE_SIZE);
     }
     return file;
+}
+
+// Whether a file has the size it says and all its tag blocks. Zeros in their place have a right CRC, that of zeros.
+static bool NandHasAllBlocks(const u8* file) {
+    const u32 version = monado::save::getSaveVersionBE(file, NAND_SAVE_FILE_SIZE);
+    auto hasTag = [file](const monado::save::SaveRegion& region) {
+        const u8* block = file + region.tagOffset;
+        return monado::save::loadBE<u32>(block + offsetof(CfNandSaveTagBlock, tag)) != 0 &&
+               monado::save::loadBE<u32>(block + offsetof(CfNandSaveTagBlock, length)) != 0;
+    };
+    const bool isDummy =
+        monado::save::loadBE<u32>(file + offsetof(CfNandSaveImage, magic)) == 'DMMY';
+    if (version == monado::save::SAVE_VERSION_V1) {
+        if (isDummy) {
+            return true;
+        }
+        return std::all_of(std::begin(monado::save::SAVE_REGIONS_V1), std::end(monado::save::SAVE_REGIONS_V1), hasTag);
+    }
+    if (monado::save::loadBE<u32>(file + offsetof(CfNandSaveImage, totalSize)) != sizeof(CfNandSaveImage)) {
+        return false;
+    }
+    // The file of an unused slot only has the first one (NandMakeDummyImage).
+    if (isDummy) {
+        return hasTag(monado::save::SAVE_REGIONS[0]);
+    }
+    return std::all_of(std::begin(monado::save::SAVE_REGIONS), std::end(monado::save::SAVE_REGIONS), hasTag);
 }
 
 static const void* NandGetWriteBuffer(const CfNandSaveImage* image) {
@@ -530,7 +560,8 @@ int NandCheckSave(CfNandSaveImage* image) {
         return 0;
     }
 #ifndef __MWERKS__
-    result = monado::save::verifySaveChecksumsBE(NandEncodeImage(image, sNandCrcBuffer), sizeof(sNandCrcBuffer));
+    const u8* file = NandEncodeImage(image, sNandCrcBuffer);
+    result = NandHasAllBlocks(file) && monado::save::verifySaveChecksumsBE(file, sizeof(sNandCrcBuffer));
 #else
     u16 crc;
     if (version == 0x70002) {

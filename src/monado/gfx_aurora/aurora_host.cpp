@@ -6,6 +6,7 @@
 #include "input_aurora.hpp"
 #include "screenshot.hpp"
 #include "../ui/monado_ui.hpp"
+#include "../update/update_checker.hpp"
 
 #include <aurora/aurora.h>
 #include <aurora/event.h>
@@ -107,6 +108,7 @@ uint32_t s_screenshotFrameLimit = 0;
 bool s_vsyncAllowed = true;
 std::optional<bool> s_requestedFullscreen;
 bool s_reloadTexturePacks = false;
+bool s_drawsWait = false; // what updateDrawsBlocking last chose
 aurora::texture::ReplacementGroup s_texturePacks;
 
 // What applySettings last passed on
@@ -148,6 +150,21 @@ void updateTexturePacks(bool enabled) {
         // Creates the directory
         s_texturePacks = aurora::texture::load_replacement_directory(
             std::filesystem::path(reinterpret_cast<const char8_t*>(directory.c_str())));
+    }
+}
+
+// Aurora compiles the pipeline of a draw with a new GX state in the background, and leaves such draws
+// out until then, unless they are told to wait. With an empty pipeline cache that is most of a scene.
+//
+// Refcounted so scoped CBlockingDraws (movies, menus) never turn off wait_for_shaders mid-frame
+// or interfere with nested scopes.
+int s_blockingDepth = 0;
+
+void updateDrawsBlocking() {
+    const bool wait = s_blockingDepth > 0 || config::get().waitForShaders;
+    if (wait != s_drawsWait) {
+        AuroraSetDrawsBlocking(wait);
+        s_drawsWait = wait;
     }
 }
 
@@ -543,6 +560,7 @@ bool beginFrame() {
     if (!aurora_begin_frame()) {
         return false;
     }
+    updateDrawsBlocking();
     ui::draw();
     return true;
 }
@@ -553,6 +571,7 @@ void setVsyncAllowed(bool allowed) { s_vsyncAllowed = allowed; }
 
 void shutdown() {
     ui::shutdown();
+    update::shutdown();
 
     gfx::synchronize();
     gfx::unregister_draw_type(s_blitType);
@@ -669,6 +688,15 @@ void copyDisplay(void* xfb, bool clear) {
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian) {
     GXSetArray(static_cast<GXAttr>(attr), data, size, stride, littleEndian);
+}
+
+void setDrawsBlocking(bool blocking) {
+    if (blocking) {
+        s_blockingDepth++;
+    } else if (s_blockingDepth > 0) {
+        s_blockingDepth--;
+    }
+    updateDrawsBlocking();
 }
 
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,

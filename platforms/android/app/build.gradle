@@ -4,6 +4,18 @@ plugins {
 
 def repoDir = rootProject.projectDir.parentFile.parentFile
 
+// The file VERSION, or the tag of a release build: -PMONADO_VERSION=1.2.3
+def monadoVersion = (findProperty('MONADO_VERSION') ?: new File(repoDir, 'VERSION').text).trim()
+def versionParts = (monadoVersion =~ /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/)
+if (!versionParts.matches()) {
+    throw new GradleException("'${monadoVersion}' is not a version like 1.2.3 or 1.2.3-rc1")
+}
+def (vMajor, vMinor, vPatch) = [1, 2, 3].collect { versionParts.group(it).toInteger() }
+// Android only installs an update over an app if this does not go down, and allows 2100000000
+if (vMajor > 2099 || vMinor > 999 || vPatch > 999) {
+    throw new GradleException("'${monadoVersion}' does not fit into a versionCode")
+}
+
 android {
     namespace 'org.monadopc'
     compileSdk 35
@@ -14,8 +26,8 @@ android {
         applicationId 'org.monadopc'
         minSdk 28
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
+        versionCode vMajor * 1000000 + vMinor * 1000 + vPatch
+        versionName monadoVersion
 
         ndk {
             abiFilters 'arm64-v8a'
@@ -32,6 +44,7 @@ android {
                     // For debug APKs too: an unoptimised game is too slow to play
                     '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
                     '-DMONADO_ENABLE_AURORA=ON',
+                    "-DMONADO_VERSION=${monadoVersion}",
                     "-DMONADO_REGION=${findProperty('monado.region') ?: 'US'}"
                 targets 'monado_android'
             }

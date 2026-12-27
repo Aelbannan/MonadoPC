@@ -229,6 +229,7 @@ s32 AXGetMaxVoices(void) {
 }
 
 void AXSetMaxDspCycles(u32 num) {
+    InterruptLock lock;
     sMaxDspCycles = num;
 }
 

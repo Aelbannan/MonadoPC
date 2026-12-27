@@ -518,7 +518,11 @@ void cf::ItemDropCrystalImpl::setup(CItemData* rec) {
     n = sSkillValueRanges[n].max;
     for (s32 i = 0; i < 4; i++, skillId++) {
         // For i of 2 and 3 *skillId lies behind the array: retail tests it before i, and never uses it.
+#ifdef TARGET_PC
+        if (i < 2 && *skillId != 0) {
+#else
         if (*skillId != 0 && i < 2) {
+#endif
             u16 value = (min < n) ? ml::math::mtRand(min, n) : n;
             rec->getImpl()->setSlotSkill(rec, i, *skillId);
             if (i == 1) {
@@ -1357,7 +1361,7 @@ s32 CItemBlock::renumberAges(u32 kind) {
     s32 count, stride;
     u8* list = getKindList(kind, &count, &stride);
     if (list == nullptr) return 1;
-    CItemAgeSortBuf* buf = static_cast<CItemAgeSortBuf*>(::operator new(0x644, mtl::MemManager::getHandleMEM2()));
+    CItemAgeSortBuf* buf = static_cast<CItemAgeSortBuf*>(::operator new(sizeof(CItemAgeSortBuf), mtl::MemManager::getHandleMEM2()));
     buf->mCount = 0;
     for (s32 i = 0; i < count; i++) {
         CItemData* rec = (CItemData*)(list + stride * i);

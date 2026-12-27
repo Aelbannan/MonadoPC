@@ -101,7 +101,7 @@ cf::CTaskREvtSequence::CTaskREvtSequence(const char* name)
     mOldWeatherArea = 0;
     mWaitFrames = 0;
     spEvtSeqState = this;
-    memset(&mModelBinds, 0, 0x14);
+    memset(&mModelBinds, 0, 5 * sizeof(void*)); // to mStepResources
     memset(mClaims, 0, 0x100);
     if (strstr(name, "vs17240100") != nullptr) {
         mSeqFlags |= FLAG_FIXED_OUTFITS;

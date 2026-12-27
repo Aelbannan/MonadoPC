@@ -77,6 +77,12 @@ s32 frameLimit() {
     return limit;
 }
 
+// Without static destructors, as other threads still use the objects.
+[[noreturn]] void exitNow() {
+    std::fflush(nullptr);
+    std::_Exit(0);
+}
+
 void retrace() {
     // The callbacks run as interrupt handlers on the Wii
     const BOOL enabled = OSDisableInterrupts();
@@ -105,8 +111,7 @@ void retrace() {
         std::printf("[monado] headless run finished: %d retraces, %u VI flushes "
                     "(MONADO_HEADLESS_FRAMES=%d)\n",
                     count, s_flushCount.load(), limit);
-        std::fflush(stdout);
-        std::exit(0);
+        exitNow();
     }
 }
 
@@ -168,8 +173,7 @@ void VIFlush(void) {
         std::printf("[monado] headless run finished: %d retraces, %u VI flushes "
                     "(MONADO_HEADLESS_FRAMES=%d)\n",
                     s_retraceCount.load(), flushes, limit);
-        std::fflush(stdout);
-        std::exit(0);
+        exitNow();
     }
 }
 

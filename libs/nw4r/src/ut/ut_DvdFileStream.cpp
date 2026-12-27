@@ -71,10 +71,11 @@ void DvdFileStream::Close() {
 u32 DvdFileStream::AdjustReadLength_(u32 len) {
     u32 offset = mFilePosition.Tell();
     u32 fileSize = mFilePosition.GetFileSize();
-    u32 alignedSize = RoundUp(fileSize, 32);
-    if (offset >= alignedSize) {
+    // The position stops at the size of the file, which need not be a multiple of 32.
+    if (offset >= fileSize) {
         return 0;
     }
+    u32 alignedSize = RoundUp(fileSize, 32);
     u32 remain = alignedSize - offset;
     return len > remain ? remain : len;
 }

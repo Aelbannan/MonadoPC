@@ -7,6 +7,9 @@
 
 #include "../../../include/monado/config.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
+#include "../update/update_checker.hpp"
+
+#include <monado_version.h>
 
 #include <imgui.h>
 
@@ -21,6 +24,7 @@
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace host = monado::aurora_host;
@@ -36,9 +40,14 @@ constexpr std::chrono::milliseconds kSaveDelay{800};
 constexpr std::chrono::milliseconds kFpsWindow{1000};
 constexpr std::chrono::milliseconds kFpsUpdate{250};
 
+// The note of an update goes away by itself: without a mouse nobody could dismiss it
+constexpr std::chrono::seconds kBannerTime{20};
+
 constexpr float kTextSize = 17.0f;
 constexpr float kHeadingSize = 22.0f;
 constexpr float kControlWidth = 400.0f;
+
+constexpr const char* kVersion = "MonadoPC v" MONADO_VERSION_STRING " (" MONADO_GIT_HASH ")";
 
 // The Monado: red, and the light of its glass
 constexpr ImVec4 kRed = {0.80f, 0.17f, 0.20f, 1.00f};
@@ -52,6 +61,9 @@ bool s_open = false;
 bool s_visible = false;
 bool s_menuBarShown = false;
 bool s_quit = false;
+int s_firstTab = -1; // to select with the next frame
+bool s_updateDismissed = false;
+std::optional<Clock::time_point> s_bannerShown; // for the first time
 int s_lastFrame = -1; // of ImGui
 
 Clock::time_point s_lastChange;
@@ -94,6 +106,12 @@ void reset() {
 void changeFullscreen(bool fullscreen) {
     change("fullscreen", fullscreen ? "true" : "false");
     host::requestFullscreen(fullscreen);
+}
+
+void openUrl(const std::string& url) {
+    if (!SDL_OpenURL(url.c_str())) {
+        std::fprintf(stderr, "[ui] cannot open %s: %s\n", url.c_str(), SDL_GetError());
+    }
 }
 
 void openTexturePackDir() {
@@ -271,6 +289,10 @@ void drawGraphics(const config::Config& c) {
 
         toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
                   "vsync", c.vsync, true);
+        toggleRow("Wait for Shaders",
+                  "Objects are never missing from the picture, but new ones can make the game "
+                  "stutter once. Off shows them a little later.",
+                  "wait_for_shaders", c.waitForShaders, true);
         endRows();
     }
 
@@ -443,6 +465,65 @@ void drawFixes(const config::Config& c) {
     ImGui::PopStyleColor(2);
 }
 
+void drawAbout(const config::Config& c) {
+    heading(kVersion);
+    ImGui::TextColored(kDim, "%s", update::kReleasesPage);
+
+    heading("Updates");
+    if (!update::isSupported()) {
+        ImGui::TextColored(kDim, "The Android version cannot look for updates itself.");
+        if (ImGui::Button("Open Releases")) {
+            openUrl(update::kReleasesPage);
+        }
+        return;
+    }
+    if (beginRows("updates")) {
+        toggleRow("Check for Updates",
+                  "Asks GitHub for a newer version at every start. While this is off, the game only "
+                  "uses the network for the button below.",
+                  "check_for_updates", c.checkForUpdates, false);
+
+        row("Latest Version", "Nothing is downloaded or installed.", false);
+        const update::Status status = update::getStatus();
+        const bool checking = status.state == update::State::Checking;
+        ImGui::BeginDisabled(checking);
+        if (ImGui::Button("Check Now")) {
+            update::checkNow();
+        }
+        ImGui::EndDisabled();
+        if (status.state == update::State::Available) {
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Button, kRed);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kRedHovered);
+            if (ImGui::Button("Open Release")) {
+                openUrl(status.url);
+            }
+            ImGui::PopStyleColor(2);
+        }
+        switch (status.state) {
+        case update::State::Idle:
+            ImGui::TextColored(kDim, "Not checked yet");
+            break;
+        case update::State::Checking:
+            ImGui::TextColored(kDim, "Checking...");
+            break;
+        case update::State::UpToDate:
+            ImGui::TextColored(kDim, "This is the latest version");
+            break;
+        case update::State::Available:
+            ImGui::TextColored(kCyan, "Update available: v%s", status.version.c_str());
+            break;
+        case update::State::NoRelease:
+            ImGui::TextColored(kDim, "Nothing has been released yet");
+            break;
+        case update::State::Failed:
+            ImGui::TextColored(kRedHovered, "Failed: %s", status.error.c_str());
+            break;
+        }
+        endRows();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Windows
 // ---------------------------------------------------------------------------
@@ -461,8 +542,11 @@ void drawSettings(float top) {
         const config::Config& c = config::get();
         const float footer = ImGui::GetFrameHeightWithSpacing() + 10.0f;
         if (ImGui::BeginTabBar("tabs")) {
+            int index = 0;
             const auto tab = [&](const char* name, void (*drawTab)(const config::Config&)) {
-                if (ImGui::BeginTabItem(name)) {
+                const bool select = index++ == s_firstTab;
+                if (ImGui::BeginTabItem(name, nullptr,
+                                        select ? ImGuiTabItemFlags_SetSelected : 0)) {
                     if (ImGui::BeginChild(name, {0.0f, -footer})) {
                         drawTab(c);
                     }
@@ -474,6 +558,8 @@ void drawSettings(float top) {
             tab("Audio", &drawAudio);
             tab("Controls", &drawControls);
             tab("Fixes & Enhancements", &drawFixes);
+            tab("About & Updates", &drawAbout);
+            s_firstTab = -1;
             ImGui::EndTabBar();
         }
 
@@ -492,7 +578,15 @@ void drawSettings(float top) {
                                config::hasUnsavedChanges() ? "Saving..." : "Changes save themselves");
         }
         const float width = 96.0f;
-        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - width);
+        const float closeX = ImGui::GetWindowContentRegionMax().x - width;
+        const float versionX =
+            closeX - ImGui::CalcTextSize(kVersion).x - ImGui::GetStyle().ItemSpacing.x;
+        ImGui::SameLine();
+        if (ImGui::GetCursorPosX() <= versionX) { // a narrow window has no room for it
+            ImGui::SameLine(versionX);
+            ImGui::TextColored(kDim, "%s", kVersion);
+        }
+        ImGui::SameLine(closeX);
         if (ImGui::Button("Close", {width, 0.0f})) {
             open = false;
         }
@@ -592,6 +686,46 @@ void drawFps(config::OverlayCorner corner, float top) {
     }
     ImGui::End();
     ImGui::PopStyleVar(4);
+}
+
+// Not while the settings are open, which show the same. False if there is nothing to tell.
+bool drawUpdateBanner(float top) {
+    if (s_open || s_updateDismissed) {
+        return false;
+    }
+    const update::Status status = update::getStatus();
+    if (status.state != update::State::Available) {
+        return false;
+    }
+    if (!s_bannerShown) {
+        s_bannerShown = Clock::now();
+    } else if (Clock::now() - *s_bannerShown >= kBannerTime) {
+        s_updateDismissed = true;
+        return false;
+    }
+    ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x / 2.0f, top + 12.0f}, ImGuiCond_Always,
+                            {0.5f, 0.0f});
+    ImGui::SetNextWindowBgAlpha(0.85f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {14.0f, 8.0f});
+    if (ImGui::Begin("##update", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(kCyan, "Update available: v%s", status.version.c_str());
+        ImGui::SameLine();
+        if (ImGui::Button("Open Release")) {
+            openUrl(status.url);
+            s_updateDismissed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Dismiss")) {
+            s_updateDismissed = true;
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -714,7 +848,10 @@ void initStyle(float scale) {
 
 void start() {
     const char* show = std::getenv("MONADO_SHOW_UI");
-    s_open = show != nullptr && show[0] == '1';
+    if (show != nullptr && show[0] >= '1' && show[0] <= '9') {
+        s_open = true;
+        s_firstTab = show[0] - '1';
+    }
 }
 
 void draw() {
@@ -740,7 +877,8 @@ void draw() {
     if (corner != config::OverlayCorner::Off) {
         drawFps(corner, top);
     }
-    s_visible = s_menuBarShown || s_open || corner != config::OverlayCorner::Off;
+    const bool banner = drawUpdateBanner(top);
+    s_visible = s_menuBarShown || s_open || banner || corner != config::OverlayCorner::Off;
 
     if (config::hasUnsavedChanges() && Clock::now() - s_lastChange >= kSaveDelay) {
         save();
