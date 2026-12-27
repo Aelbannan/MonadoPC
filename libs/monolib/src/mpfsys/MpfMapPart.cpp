@@ -2,23 +2,56 @@
 // and queues the draw callback.
 #include "monolib/mpfsys/MpfMapPart.hpp"
 #include "monolib/mpfsys/MpfDrawState.hpp"
+#include "monolib/mpfsys/GrassScale.hpp"
 #include "monolib/mpfsys/MpfLayerDrawer.hpp"
 #include "monolib/mpfsys/MPFDrawDisplayList.hpp"
 #include "monolib/math/CVec3.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/util/MemManager.hpp"
+#include <cstdlib>
 #include <cstring>
 #include <nw4r/math.h>
 #include <nw4r/g3d/g3d_obj.h>
 #include <nw4r/g3d/g3d_scnobj.h>
 #include <nw4r/g3d/g3d_scnproc.h>
 #include <nw4r/g3d/res/g3d_resfile.h>
+#include <revolution/GX.h>
 #include "monolib/core/CView.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 
 MPFDrawSlot* MpfMapPart::spSharedBuffer;
+
+// The Wii's sizes of the two parts of the draw buffer.
+static const u32 SLOT_SIZE = 0x96000;
+static const u32 LIST_SIZE = 0x64000;
+
+// Draw buffer for more grass than on the Wii, which MEM1 has no room for. Null while sGrassScale is the Wii's. Like
+// the shared one it is for one map at a time.
+static MPFDrawSlot* sGrassBuffer;
+static void* sGrassMemory; // what malloc returned for it
+static mpfsys::GrassScale sLastWantedScale;
+
+// Replaces the buffer and sGrassScale. Without the memory it stays at the Wii's amount.
+static void setGrassScale(const mpfsys::GrassScale& scale) {
+    if (sGrassMemory != nullptr) {
+        // Aurora still reads the last frame's lists, on its own thread.
+        GXDrawDone();
+        std::free(sGrassMemory);
+    }
+    sGrassMemory = nullptr;
+    sGrassBuffer = nullptr;
+    sLastWantedScale = scale;
+    mpfsys::sGrassScale = mpfsys::GrassScale();
+    if (!scale.isVanilla()) {
+        sGrassMemory = std::malloc(scale.scaleSlotSize(SLOT_SIZE) + scale.scaleListSize(LIST_SIZE) + 0x1F);
+        if (sGrassMemory != nullptr) {
+            sGrassBuffer = (MPFDrawSlot*)ROUND_UP((uintptr_t)sGrassMemory, 0x20);
+            mpfsys::sGrassScale = scale;
+        }
+    }
+}
 
 // Attaches a map part file and adds its draw callback to the scene.
 int MpfMapPart::attach(MpfFileHeader* desc, CScn* cscn, CView* view) {
@@ -27,7 +60,10 @@ int MpfMapPart::attach(MpfFileHeader* desc, CScn* cscn, CView* view) {
             desc, &mResFile, cscn, view)) {
         mDesc = desc;
         mFlags = FLAG_LOADED | FLAG_VISIBLE | FLAG_PLACE;
-        allocBuffer(0x96000, 0x64000);
+        allocBuffer(SLOT_SIZE, LIST_SIZE);
+        if (!mSlots) {
+            clear();
+        }
         mDrawState.setNearFade(4.0);
         u32 size;
         nw4r::g3d::ScnProc* proc = nw4r::g3d::ScnProc::Construct(
@@ -51,23 +87,33 @@ void MpfMapPart::update(ml::CMat34* viewMtx) {
     mDrawState.update();
 }
 
+void MpfMapPart::freeSlots() {
+    if (mFlags & FLAG_OWN_SLOTS) {
+        operator delete(mSlots);
+        mFlags &= ~FLAG_OWN_SLOTS;
+    }
+    mSlots = nullptr;
+}
+
 // Lays the draw buffer out: `slotSize` bytes of slots, with the mark lists at their end, and `listSize` bytes of
-// display lists.
+// display lists. Both are the Wii's sizes. Without the memory mSlots stays null.
 void MpfMapPart::allocBuffer(u32 slotSize, u32 listSize) {
-    if (spSharedBuffer) {
+    freeSlots();
+    if (sGrassBuffer != nullptr) {
+        slotSize = mpfsys::sGrassScale.scaleSlotSize(slotSize);
+        listSize = mpfsys::sGrassScale.scaleListSize(listSize);
+        mSlots = sGrassBuffer;
+    } else if (spSharedBuffer) {
         mSlots = spSharedBuffer;
     } else {
-        if (mSlots) {
-            if (mSlots) {
-                operator delete(mSlots);
-                mSlots = nullptr;
-            }
-        }
         mSlots = (MPFDrawSlot*)::operator new[](
             slotSize + listSize, mtl::MemManager::getHandleMEM1(), 0x20);
+        if (mSlots) {
+            mFlags |= FLAG_OWN_SLOTS;
+        }
     }
     if (!mSlots) {
-        clear();
+        mFlags &= ~FLAG_BUFFER;
     } else {
         mFlags |= FLAG_BUFFER;
         memset(mSlots, 0, offsetof(MPFDrawSlot, sprites));
@@ -79,6 +125,19 @@ void MpfMapPart::allocBuffer(u32 slotSize, u32 listSize) {
         mDrawCfg = (u8*)mSlots + slotSize;
         mDrawState.initDisplayLists(mDesc, (MPFDrawCfg*)mDrawCfg, listSize);
     }
+}
+
+void MpfMapPart::updateGrassScale() {
+    const mpfsys::GrassScale wanted = mpfsys::getWantedGrassScale();
+    // While the billboards stay where they are, nothing would fill the new buffer.
+    if (wanted == sLastWantedScale || (mFlags & FLAG_PLACE) == 0) return;
+    // Aurora still reads the last frame's lists, on its own thread, whichever buffer they are in.
+    GXDrawDone();
+    freeSlots();
+    setGrassScale(wanted);
+    allocBuffer(SLOT_SIZE, LIST_SIZE);
+    mDrawState.forgetPlacement();
+    mDrawState.markDirty();
 }
 
 void MpfMapPart::setTimeScale(float value) {
@@ -109,16 +168,8 @@ void MpfMapPart::clear() {
     if (mFlags & FLAG_LOADED) {
         mResFile.Terminate();
     }
+    freeSlots();
     mFlags = 0;
-    if (spSharedBuffer == nullptr) {
-        if (mSlots) {
-            if (mSlots) {
-                operator delete(mSlots);
-                mSlots = nullptr;
-            }
-        }
-    }
-    mSlots = nullptr;
     if (mScnProc != nullptr) {
         nw4r::g3d::ScnGroup* group = getScnGroupChild(mDrawState.mScene, 8);
         if (group->Size() != 0) {
@@ -142,6 +193,10 @@ void MpfMapPart::drawCallback(
     view = CView::getCurrentView();
     cam = CScn::getCurrentScene()->findViewCamera(view);
     sMpfsysDrawState = &part->mDrawState;
+    if (opa) {
+        part->updateGrassScale();
+    }
+    if (!part->mSlots) return;
     if (opa) {
         part->mDrawState.updateBillboards(
             part->mDesc,
@@ -177,4 +232,5 @@ void MpfMapPart::destroySharedBuffer() {
         delete spSharedBuffer;
     }
     spSharedBuffer = nullptr;
+    setGrassScale(mpfsys::GrassScale());
 }

@@ -293,6 +293,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/math/Main.cpp
     libs/monolib/src/math/MathConstants.cpp
     libs/monolib/src/math/Random.cpp
+    libs/monolib/src/mpfsys/GrassScale.cpp
     libs/monolib/src/mpfsys/MPFDrawBillLayTex.cpp
     libs/monolib/src/mpfsys/MPFDrawBillboard.cpp
     libs/monolib/src/mpfsys/MPFDrawCross.cpp

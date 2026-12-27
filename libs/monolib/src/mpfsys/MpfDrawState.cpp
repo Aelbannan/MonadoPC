@@ -169,12 +169,7 @@ void mpfsys::MpfDrawState::initChains() {
         chain++;
     }
 
-    // No viewpoint is close to these, so every item is placed anew.
-    for (int i = 0; i < 16; i++) {
-        mItemViewPos[i].x = -100000.0f;
-        mItemViewPos[i].y = -100000.0f;
-        mItemViewPos[i].z = -100000.0f;
-    }
+    forgetPlacement();
     mPushScaleRange = 0.3f;
     mPushScaleMin = 0.1f;
     mPushScale = 0.6f;
@@ -186,6 +181,15 @@ void mpfsys::MpfDrawState::initChains() {
     mWind = 0xA;
     mDirty = 0;
     memset(mHiddenParts, 0, sizeof(mHiddenParts));
+}
+
+// No viewpoint is close to these, so every item is placed anew.
+void mpfsys::MpfDrawState::forgetPlacement() {
+    for (int i = 0; i < 16; i++) {
+        mItemViewPos[i].x = -100000.0f;
+        mItemViewPos[i].y = -100000.0f;
+        mItemViewPos[i].z = -100000.0f;
+    }
 }
 
 void mpfsys::MpfDrawState::markDirty() { mDirty = 1; }

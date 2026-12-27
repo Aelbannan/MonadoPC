@@ -48,6 +48,11 @@ struct Config {
     bool texturePacks = false;
     std::string texturePackDir;
 
+    // Of the grass and flowers that the game scatters around the camera, in multiples of the Wii's:
+    // how many there are on the same ground (1 to 8), and how far away they still grow (1 to 3).
+    int grassDensity = 1;
+    int grassDistance = 1;
+
     Controller controller = Controller::Classic;
 
     float audioVolume = 1.0f; // 0 to 1

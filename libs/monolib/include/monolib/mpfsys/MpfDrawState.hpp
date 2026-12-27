@@ -101,6 +101,7 @@ public:
     void hidePart(int index);
     void getAmbientColors(GXColor* out0, GXColor* out1);
     void initChains();
+    void forgetPlacement();
     void markDirty();
     void setWind(s32 wind);
     void simulateChain(MpfSwayChain* chain, f32 rate);

@@ -3,6 +3,7 @@
 
 #include "monolib/mpfsys/MPFDrawDisplayList.hpp"
 #include "monolib/mpfsys/MpfDrawState.hpp"
+#include "monolib/mpfsys/GrassScale.hpp"
 #include "monolib/coli/ColiQueryState.hpp"  // the passes and corner tables borrow its work area
 #include "monolib/math/Utility.hpp"
 
@@ -15,9 +16,30 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 #include "monolib/util/FastCastGQR5.hpp"
 
 namespace mpfsys {
+
+// Cleared bits for the squares that are placed already. A longer range has more of them than the work area holds.
+static u32* getPlacedBits(s32 count) {
+    static std::vector<u32> bits;
+    const u32 words = (count >> 5) + 1;
+    u32* placed = Coli_GetWorkArea();
+    if (words * sizeof(u32) > sizeof(sColiWorkArea)) {
+        if (bits.size() < words) {
+            bits.resize(words);
+        }
+        placed = bits.data();
+    }
+    DCZeroRange(placed, words * sizeof(u32));
+    return placed;
+}
+
+// Squares that are placed in one frame at most. More of them come into range at once when it is longer.
+static inline s32 getSquaresPerFrame() {
+    return 20 * sGrassScale.distance * sGrassScale.distance;
+}
 
 MPFDrawDisplayList* MPFDrawDisplayList::getInstance() {
     static MPFDrawDisplayList sInstance;
@@ -112,7 +134,10 @@ MPFDrawSlot* MPFDrawDisplayList::allocateDrawSlot(u32 count, s32 item, s32 part,
 
     mBestSlot = nullptr;
     needed = MPFDrawSlot::getSizeFor(count);
-    slot = MpfSlotChainHead;
+    while (mFirstFree != nullptr && (mFirstFree->flags & MPFDrawSlot::FLAG_USED)) {
+        mFirstFree = mFirstFree->next;
+    }
+    slot = mFirstFree;
     while (slot != nullptr) {
         if ((slot->flags & MPFDrawSlot::FLAG_USED) == 0) {
             size = slot->size;
@@ -126,7 +151,9 @@ MPFDrawSlot* MPFDrawDisplayList::allocateDrawSlot(u32 count, s32 item, s32 part,
                 slot->pos.z = z;
                 slot->pos.y = 1e+05f;
                 slot->maxY = -1e+05f;
-                slot->capacity = count + ((slot->size - needed) >> 4);
+                // The free block can be larger than 16 bits count when the buffer is.
+                u32 capacity = count + ((slot->size - needed) >> 4);
+                slot->capacity = capacity < 0xFFFF ? capacity : 0xFFFF;
                 return slot;
             }
             best = mBestSlot;
@@ -448,7 +475,9 @@ bool MPFDrawDisplayList::nextSprite() {
         closeSlot(mCurSlot);
         range = mCurSlot->range;
         off = mCurSlot->item;
-        MPFDrawSlot* slot = allocateDrawSlot(0x20, off, mCurSlot->part + 1, mCurSlot->gridX, mCurSlot->gridZ,
+        // A tenth continuation would count as the next level. Nothing needs their exact number.
+        const s32 part = mCurSlot->part % 10 < 9 ? mCurSlot->part + 1 : mCurSlot->part;
+        MPFDrawSlot* slot = allocateDrawSlot(0x20, off, part, mCurSlot->gridX, mCurSlot->gridZ,
                                              mCurSlot->pos.x, mCurSlot->pos.z);
         mCurSlot = slot;
         if (slot != nullptr) {
@@ -570,6 +599,7 @@ bool MPFDrawDisplayList::placeSparseItem(s32 index, s32 density, f32 range) {
         nextItem();
         return true;
     }
+    density = sGrassScale.scaleSide(density);
 
     f32 size = squareSize;
     f32 diagonal = nw4r::math::FSqrt(size * size + size * size);
@@ -585,8 +615,7 @@ bool MPFDrawDisplayList::placeSparseItem(s32 index, s32 density, f32 range) {
     gridZ -= (squares * step) >> 1;
 
     // Mark the squares that are placed already.
-    u32* placed = Coli_GetWorkArea();
-    DCZeroRange(placed, (((squares * squares) >> 5) + 1) * 4);
+    u32* placed = getPlacedBits(squares * squares);
     for (MPFDrawSlot* slot = MpfSlotChainHead; slot != nullptr; slot = slot->next) {
         if ((slot->flags & MPFDrawSlot::FLAG_USED) && slot->item == index) {
             f32 reachSq = (slot->range + diagonal) * (slot->range + diagonal);
@@ -625,7 +654,7 @@ bool MPFDrawDisplayList::placeSparseItem(s32 index, s32 density, f32 range) {
                     useBestSlot();
                     closeSlot(mCurSlot);
                     made++;
-                    if (made > 20 && mInitialFade == 0) {
+                    if (made > getSquaresPerFrame() && mInitialFade == 0) {
                         forgetViewPos(viewPos);
                         return false;
                     }
@@ -665,7 +694,7 @@ bool MPFDrawDisplayList::placeSparseItem(s32 index, s32 density, f32 range) {
                         nextItem();
                         return false;
                     }
-                    if (made > 20 && mInitialFade == 0) {
+                    if (made > getSquaresPerFrame() && mInitialFade == 0) {
                         forgetViewPos(viewPos);
                         return false;
                     }
@@ -706,6 +735,9 @@ bool MPFDrawDisplayList::placeDenseItem(s32 index, s32 density, f32 range) {
     }
 
     MpfStateFlags &= ~(MPF_STATE_SQUARES_20 | MPF_STATE_SQUARES_40);
+    // The levels follow from the density of the file, so that a higher one is not thinned out sooner.
+    const s32 fileDensity = density;
+    density = sGrassScale.scaleSide(density);
     s32 first;
     s32 count = density * density;
     s32 squares = ((s32)(range / size) + 1) * 2;
@@ -725,19 +757,19 @@ bool MPFDrawDisplayList::placeDenseItem(s32 index, s32 density, f32 range) {
     if (excess <= 30.0f) {
         levels = 2;
     } else if (excess <= 70.0f) {
-        if (density > 8) {
+        if (fileDensity > 8) {
             levels = 4;
         } else {
             levels = 3;
         }
     } else if (range <= 100.0f) {
-        if (density > 8) {
+        if (fileDensity > 8) {
             levels = 5;
         } else {
             levels = 4;
         }
     } else {
-        levels = density > 6 ? 5 : 4;
+        levels = fileDensity > 6 ? 5 : 4;
     }
     f32 levelStep = 0.0f;
     if (levels >= 3) {
@@ -745,8 +777,7 @@ bool MPFDrawDisplayList::placeDenseItem(s32 index, s32 density, f32 range) {
     }
 
     // Mark the levels that are placed already.
-    u32* placed = Coli_GetWorkArea();
-    DCZeroRange(placed, (((squares * squares * levels) >> 5) + 1) * 4);
+    u32* placed = getPlacedBits(squares * squares * levels);
     for (MPFDrawSlot* slot = MpfSlotChainHead; slot != nullptr; slot = slot->next) {
         if ((slot->flags & MPFDrawSlot::FLAG_USED) && slot->item == index) {
             s32 col = slot->gridX - gridX;
@@ -758,7 +789,7 @@ bool MPFDrawDisplayList::placeDenseItem(s32 index, s32 density, f32 range) {
                         s32 bit = square + squares * (level * squares);
                         placed[bit >> 5] |= 1 << (bit & 31);
                     }
-                } else {
+                } else if (slot->part / 10 < levels) {
                     s32 line = (col + slot->part / 10 * squares) * squares;
                     s32 bit = line + row;
                     placed[bit >> 5] |= 1 << (bit & 31);
@@ -826,7 +857,7 @@ bool MPFDrawDisplayList::placeDenseItem(s32 index, s32 density, f32 range) {
                         closeSlot(mCurSlot);
                         made++;
                         mCurSlot->flags |= MPFDrawSlot::FLAG_ALL_LEVELS;
-                        if (made > 20 && mInitialFade == 0) {
+                        if (made > getSquaresPerFrame() && mInitialFade == 0) {
                             forgetViewPos(viewPos);
                             return false;
                         }
@@ -875,7 +906,7 @@ bool MPFDrawDisplayList::placeDenseItem(s32 index, s32 density, f32 range) {
                     }
                 }
             }
-            if (made > 20 && mInitialFade == 0) {
+            if (made > getSquaresPerFrame() && mInitialFade == 0) {
                 forgetViewPos(viewPos);
                 return false;
             }
@@ -902,7 +933,6 @@ void MPFDrawDisplayList::updateItems(MPFDrawHeader* node, s32 updateAll, s32 pla
     mCells = sMpfFile->getData<MPFDrawCell>(node->cellOffset);
     mVerts = sMpfFile->getData<MPFDrawVert>(node->vertexOffset);
     mPlanes = sMpfFile->getData<MPFDrawPlane>(node->planeOffset);
-    mItem = sMpfFile->getData<MPFDrawItem>(node->itemOffset);
 
     if (updateAll != 0) {
         mInitialFade = 15;
@@ -915,6 +945,9 @@ void MPFDrawDisplayList::updateItems(MPFDrawHeader* node, s32 updateAll, s32 pla
     for (s32 i = 0; i < count; i++) {
         s32 current = sMpfsysDrawState->mItemIndex;
         u32 keepMask = 0;
+        mFirstFree = MpfSlotChainHead; // updateSlotChain frees slots
+        // Retail sets this once, so that the later passes of updateAll read past the items.
+        mItem = sMpfFile->getData<MPFDrawItem>(node->itemOffset);
         for (s32 k = 0; k < mHeader->itemCount; k++) {
             if (current == k || updateAll != 0) {
                 if (sMpfHiddenParts[mItem->mapPart >> 5] & (1 << (mItem->mapPart & 31))) {
@@ -922,12 +955,14 @@ void MPFDrawDisplayList::updateItems(MPFDrawHeader* node, s32 updateAll, s32 pla
                     keepMask |= 1 << k;
                 } else if (place != 0) {
                     mItemMask = 1 << k;
+                    // The file's own values decide how it is placed
+                    const f32 range = mItem->range * sGrassScale.distance;
                     if (mItem->density >= 6 && mItem->range >= 40.0f) {
-                        if (placeDenseItem(k, mItem->density - 2, mItem->range)) {
+                        if (placeDenseItem(k, mItem->density - 2, range)) {
                             keepMask |= 1 << k;
                         }
                     } else {
-                        if (placeSparseItem(k, mItem->density, mItem->range)) {
+                        if (placeSparseItem(k, mItem->density, range)) {
                             keepMask |= 1 << k;
                         }
                     }
