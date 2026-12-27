@@ -38,6 +38,7 @@
 #include "../scn/CScnLightMan.hpp"
 #include "../scn/CScnItemLight.hpp"
 #include "monado/config.hpp"
+#include "monolib/lod/MapDistance.hpp"
 
 using LOD::LODBlockSlot;
 using LOD::LODLightGroup;
@@ -1103,8 +1104,23 @@ void LOD::LODManager::setWind(int wind) {
     mSwing.setWind(wind);
 }
 
+// PC version: factor of all drawing distances. 1 is the Wii's.
+static f32 sDistanceScale = 1.0f;
+
+static void updateDistanceScale() {
+    const f32 wanted = monado::config::getMapDistance();
+    const f32 share = ml::gpHostGetDrawBufferShare != nullptr ? ml::gpHostGetDrawBufferShare() : 0.0f;
+    sDistanceScale = ml::moveMapDistance(sDistanceScale, wanted, share);
+}
+
+static inline bool isInDrawDistance(const LODTypeDesc* type, f32 distSq) {
+    const f32 distance = type->mDrawDistance * sDistanceScale;
+    return distance * distance > distSq;
+}
+
 // Walks the visibility tree from its root box.
 void LOD::LODManager::linkVisibleElements(LODBoxElem* root) {
+    updateDistanceScale();
     if (ScnColi_HasRayTables() && (mFlags & FLAG_NO_HIDDEN_TEST) == 0) {
         mDrawFlags |= DRAW_HIDDEN_TEST;
     } else {
@@ -1176,7 +1192,7 @@ void LOD::LODManager::linkBoxElements(u16 count, const LODTypedElem* list) {
         LODTypeDesc* type = &mTypes[list->mType];
         nw4r::math::VEC3Sub(delta, desc->mPos.get(), mViewPos);
         f32 distSq = ml::CVec3::dot(delta, delta);
-        if (!(type->mDrawDistance * type->mDrawDistance > distSq)) {
+        if (!isInDrawDistance(type, distSq)) {
             continue;
         }
         if (type->mKind == 1) {
@@ -1256,7 +1272,7 @@ void LOD::LODManager::linkAnimElements() {
             f32 distSq = ml::CVec3::dot(delta, delta);
             for (int k = 0; k < typeCount; k++) {
                 LODTypeDesc* type = &mTypes[d->mTypes[k]];
-                if (!(type->mDrawDistance * type->mDrawDistance > distSq)) {
+                if (!isInDrawDistance(type, distSq)) {
                     continue;
                 }
                 s32 slot;
@@ -1725,10 +1741,15 @@ void LOD::LODManager::drawTranslucentProc(nw4r::g3d::ScnProc* proc, bool opa) {
     }
 }
 
+// PC version: more than the 16 of the Wii with a longer drawing distance, where more is in reach.
+static int getUsableSlots() {
+    return sDistanceScale > 1.0f ? LOD::LODG3dMgr::MAX_SLOTS : 16;
+}
+
 void LOD::LODG3dMgr::setup(nw4r::g3d::ResFileData* resFile, CScn* scene) {
     MEMAllocator* alloc = getScnAllocP(scene);
     u32 size;
-    nw4r::g3d::ScnGroup* grp = nw4r::g3d::ScnGroup::Construct(alloc, &size, 0x10);
+    nw4r::g3d::ScnGroup* grp = nw4r::g3d::ScnGroup::Construct(alloc, &size, MAX_SLOTS);
     mGroup = grp;
     nw4r::g3d::ScnGroup* group = getScnGroupChild(scene, 7);
     group->PushBack(grp);
@@ -1737,13 +1758,13 @@ void LOD::LODG3dMgr::setup(nw4r::g3d::ResFileData* resFile, CScn* scene) {
         mResFile.Init();
         mResFile.Bind(mResFile);
     }
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < MAX_SLOTS; i++) {
         mSlots[i].mObject = nullptr;
         mSlots[i].mId = -1;
         mSlots[i].field_0x08 = 0;
         mSlots[i].mFlags = 0;
     }
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < MAX_SLOTS; i++) {
         mBlocks[i].mBlock = nullptr;
         mBlocks[i].mId = -1;
         mBlocks[i].mFlags = 0;
@@ -1759,7 +1780,7 @@ int LOD::LODG3dMgr::showModel(CScn* scene, u32 mdlIdx, u32 elem, const LODElemDe
 s32 LOD::LODG3dMgr::acquireBlock(LOD::LODMemMan* memMan, s32 id, s32* outSlot) {
     s32 slot = -1;
 
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < MAX_SLOTS; i++) {
         if (mBlocks[i].mId == id) {
             slot = i;
             mBlocks[i].mFlags |= LODBlockSlot::FLAG_USED;
@@ -1770,7 +1791,7 @@ s32 LOD::LODG3dMgr::acquireBlock(LOD::LODMemMan* memMan, s32 id, s32* outSlot) {
     if (slot < 0) {
         LODBlockHeader* block = memMan->requestBlock(id);
         if (block != nullptr) {
-            for (int j = 0; j < 16; j++) {
+            for (int j = 0; j < getUsableSlots(); j++) {
                 if (mBlocks[j].mId >= 0) {
                     continue;
                 }
@@ -1781,6 +1802,11 @@ s32 LOD::LODG3dMgr::acquireBlock(LOD::LODMemMan* memMan, s32 id, s32* outSlot) {
                 mBlocks[j].mResFile = nw4r::g3d::ResFile(block->getData<void>(block->mTexFileOffset));
                 mBlocks[j].mResFile.Init();
                 break;
+            }
+            // PC version: with a longer drawing distance there can be more blocks than slots
+            if (slot < 0) {
+                memMan->freeBlock(memMan, block);
+                return 0;
             }
         } else {
             return 0;
@@ -1793,13 +1819,13 @@ s32 LOD::LODG3dMgr::acquireBlock(LOD::LODMemMan* memMan, s32 id, s32* outSlot) {
 
 int LOD::LODG3dMgr::showModelInSlot(CScn* scene, nw4r::g3d::ResFile* resFile, u32 id,
                                      int mdlIdx, const LODElemDesc* desc) {
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < MAX_SLOTS; i++) {
         if (mSlots[i].mObject != nullptr && mSlots[i].mId == id) {
             mSlots[i].mFlags |= LODModelSlot::FLAG_USED;
             return 1;
         }
     }
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < getUsableSlots(); i++) {
         if (mSlots[i].mObject == nullptr) {
             nw4r::g3d::ResMdl resMdl = resFile->GetResMdl(mdlIdx);
             u32 p;
@@ -1849,7 +1875,7 @@ void LOD::LODG3dMgr::removeUnused(LOD::LODMemMan* memMan) {
             }
         }
         i++;
-    } while (i < 16);
+    } while (i < MAX_SLOTS);
 
     i = 0;
     do {
@@ -1862,12 +1888,12 @@ void LOD::LODG3dMgr::removeUnused(LOD::LODMemMan* memMan) {
             mBlocks[i].mFlags = 0;
         }
         i++;
-    } while (i < 16);
+    } while (i < MAX_SLOTS);
 }
 
 void LOD::LODG3dMgr::destroyAllG3dObjects() {
     int i = 0;
-    while (i < 16) {
+    while (i < MAX_SLOTS) {
         if (mSlots[i].mObject) {
             mGroup->Remove(mSlots[i].mObject);
             mSlots[i].mObject->Destroy();
@@ -1884,7 +1910,7 @@ void LOD::LODG3dMgr::destroyAllG3dObjects() {
 // Takes the models out of the scene without destroying them.
 void LOD::LODG3dMgr::removeFromScene(CScn* scene) {
     if (mGroup != nullptr) {
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < MAX_SLOTS; i++) {
             if (mSlots[i].mObject != nullptr) {
                 mGroup->Remove(mSlots[i].mObject);
             }

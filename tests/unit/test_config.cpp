@@ -49,6 +49,8 @@ const struct {
     {"baked_shading", "35"}, {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
+    {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
+    {"character_distance", "8"},
 };
 
 Config makeChanged() {
@@ -80,6 +82,10 @@ void checkChanged(const Config& config) {
     CHECK(config.detailedFaces);
     CHECK(config.pixelLighting);
     CHECK(config.softHighlights);
+    CHECK(config.anisotropicFiltering == AnisotropicFiltering::X16);
+    CHECK(config.antiAliasing == AntiAliasing::Smaa);
+    CHECK(config.mapDistance == 3);
+    CHECK(config.characterDistance == 8);
     CHECK(config.texturePacks);
     CHECK(config.controller == Controller::Nunchuk);
     CHECK(config.audioVolume == 0.3f); // to the last bit
@@ -110,6 +116,13 @@ void testDefaultsAreVanilla() {
     CHECK(!getPixelLighting());
     CHECK(!config.softHighlights);
     CHECK(!getSoftHighlights());
+    CHECK(config.anisotropicFiltering == AnisotropicFiltering::Off);
+    CHECK(config.antiAliasing == AntiAliasing::Off);
+    CHECK(config.mapDistance == 1);
+    CHECK(config.characterDistance == 1);
+    CHECK(getCharacterDistance() == 1);
+    CHECK(getAntiAliasing() == AntiAliasing::Off);
+    CHECK(getMapDistance() == 1);
     CHECK(getCharacterShadows() == CharacterShadows::Round);
     CHECK(getBakedShading() == 100);
     CHECK(getAmbientOcclusion() == 0);
@@ -184,6 +197,9 @@ void testBadValues() {
         {"baked_shading", "-1"},   {"baked_shading", "101"},    {"ambient_occlusion", "101"},
         {"ambient_occlusion", "low"}, {"ambient_occlusion_method", "hbao"},
         {"character_shadows", "1"}, {"detailed_faces", "high"},
+        {"character_shadows", "1"}, {"anisotropic_filtering", "4x"}, {"anti_aliasing", "true"},
+        {"map_distance", "0"},     {"map_distance", "4"},
+        {"character_distance", "0"}, {"character_distance", "9"},
         {"no_such_key", "1"},
     };
     for (const auto& entry : bad) {
@@ -287,6 +303,12 @@ void testRuntimeChanges() {
     CHECK(change("ambient_occlusion_method", "gtao"));
     CHECK(getAmbientOcclusionMethod() == OcclusionMethod::Gtao);
     CHECK(change("character_shadows", "real"));
+    CHECK(change("anti_aliasing", "fxaa"));
+    CHECK(change("map_distance", "2"));
+    CHECK(change("character_distance", "4"));
+    CHECK(getCharacterDistance() == 4);
+    CHECK(getAntiAliasing() == AntiAliasing::Fxaa);
+    CHECK(getMapDistance() == 2);
     CHECK(getCharacterShadows() == CharacterShadows::Real);
     CHECK(change("detailed_faces", "true"));
     CHECK(getDetailedFaces());

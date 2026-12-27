@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/CharacterDistance.hpp"
+
 #include <types.h>
 #include "kyoshin/KyoshinHeap.hpp"
 #include "monolib/math/CVec3.hpp"
@@ -66,9 +68,10 @@ namespace cf {
             RECORD_COMMON = 0,  // the system, the menus, the treasure boxes
             RECORD_MAP = 1,     // the map and its objects
             RECORD_PC = 2,      // three: the weapons of the party, by CfResImpl::mSharedSlot
-            RECORD_ENE_NPC = 5, // eight: the enemies and NPCs, by the row of their file (ResInfoEntry::mRow)
-            RECORD_ENE_NPC_COUNT = 8,
-            RECORD_COUNT = 13
+            // The enemies and NPCs, by the row of their file (ResInfoEntry::mRow). PC version: eight on the Wii.
+            RECORD_ENE_NPC = 5,
+            RECORD_ENE_NPC_COUNT = character_distance::MAX_MODEL_BLOCKS,
+            RECORD_COUNT = RECORD_ENE_NPC + RECORD_ENE_NPC_COUNT
         };
 
         CfSoundMan();

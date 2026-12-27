@@ -166,8 +166,9 @@ int onTalk(VMThread* pThread) {
     // Whether the leader has begun to talk in this frame.
     cf::CfObjectActor* actor = dynamic_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
     VMArg ret;
-    if (actor->isObjStateChanged(cf::ACTOR_STATE_TALK, 1) ||
-        actor->isObjStateChanged(2, 1)) {
+    // PC version: there is none during a change of the map
+    if (actor != nullptr && (actor->isObjStateChanged(cf::ACTOR_STATE_TALK, 1) ||
+                             actor->isObjStateChanged(2, 1))) {
         ret.type = VM_TYPE_TRUE;
     } else {
         ret.type = VM_TYPE_FALSE;
@@ -180,8 +181,9 @@ int onTalkEnd(VMThread* pThread) {
     // Whether the leader has stopped talking in this frame.
     cf::CfObjectActor* actor = dynamic_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
     VMArg ret;
-    if (actor->isObjStateChanged(cf::ACTOR_STATE_TALK, 0) ||
-        actor->isObjStateChanged(2, 0)) {
+    // PC version: there is none during a change of the map
+    if (actor != nullptr && (actor->isObjStateChanged(cf::ACTOR_STATE_TALK, 0) ||
+                             actor->isObjStateChanged(2, 0))) {
         ret.type = VM_TYPE_TRUE;
     } else {
         ret.type = VM_TYPE_FALSE;

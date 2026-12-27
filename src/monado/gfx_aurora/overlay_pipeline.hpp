@@ -65,6 +65,42 @@ inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext
     return context.device.CreateRenderPipeline(&descriptor);
 }
 
+// For a step of an effect that draws into a texture of its own. The vertex shader is `vs`.
+inline wgpu::RenderPipeline createStepPipeline(const wgpu::Device& device, const char* label,
+                                               const wgpu::ShaderModule& shader, const char* fragmentEntryPoint,
+                                               wgpu::TextureFormat format) {
+    wgpu::ColorTargetState target;
+    target.format = format;
+    wgpu::FragmentState fragment;
+    fragment.module = shader;
+    fragment.entryPoint = fragmentEntryPoint;
+    fragment.targetCount = 1;
+    fragment.targets = &target;
+    wgpu::RenderPipelineDescriptor descriptor;
+    descriptor.label = label;
+    descriptor.vertex.module = shader;
+    descriptor.vertex.entryPoint = "vs";
+    descriptor.fragment = &fragment;
+    return device.CreateRenderPipeline(&descriptor);
+}
+
+inline void drawStep(const wgpu::CommandEncoder& encoder, const char* label, const wgpu::RenderPipeline& pipeline,
+                     const wgpu::BindGroup& bindGroup, const wgpu::TextureView& target) {
+    wgpu::RenderPassColorAttachment attachment;
+    attachment.view = target;
+    attachment.loadOp = wgpu::LoadOp::Clear;
+    attachment.storeOp = wgpu::StoreOp::Store;
+    wgpu::RenderPassDescriptor descriptor;
+    descriptor.label = label;
+    descriptor.colorAttachmentCount = 1;
+    descriptor.colorAttachments = &attachment;
+    const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
+    pass.SetPipeline(pipeline);
+    pass.SetBindGroup(0, bindGroup);
+    pass.Draw(3);
+    pass.End();
+}
+
 // For a shader over the whole picture that may only change what is in the viewport. False if that is empty.
 inline bool setOverlayArea(const aurora::gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass,
                            const NormalizedView& view) {

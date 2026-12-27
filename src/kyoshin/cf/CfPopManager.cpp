@@ -67,7 +67,7 @@ cf::CfPopManager::CfPopManager() {
     sPopDropActive = 0;
     sPopLoadState = 0;
     memset(mParties, 0, sizeof(mParties));
-    mPartyList.reserve(CfRes::getAllocHandle(), 16);
+    mPartyList.reserve(CfRes::getAllocHandle(), character_distance::MAX_PARTIES);
 }
 
 cf::CfPopManager::~CfPopManager() {
@@ -122,7 +122,7 @@ cf::CfPopManager* cf::CfPopManager::getInstanceForMap() { return spPopManagerFor
 void cf::CfPopManager::release() { removeAll(); }
 
 void cf::CfPopManager::removeAll() {
-    fixvector<cf::CfObjectMove*, 96> found;
+    fixvector<cf::CfObjectMove*, cf::character_distance::ENEMY_LIST_SIZE> found;
     for (reslist<cf::CfPartyInfo*>::iterator it = mPartyList.begin(); it != mPartyList.end(); ++it) {
         cf::CfPartyInfo* party = *it;
         if ((party->mFlags & CfPartyInfo::FLAG_USED) != 0) {
@@ -164,7 +164,7 @@ void cf::CfPopManager::addPoint(u32 row) {
 cf::CfPartyInfo* cf::CfPopManager::findParty(u32 serial) {
     CfPartyInfo* result = nullptr;
     if (serial != 0) {
-        for (u32 i = 0; i < 16; i++) {
+        for (u32 i = 0; i < character_distance::MAX_PARTIES; i++) {
             if (serial == mParties[i].getSerial()) {
                 result = &mParties[i];
                 break;
@@ -174,22 +174,27 @@ cf::CfPartyInfo* cf::CfPopManager::findParty(u32 serial) {
     return result;
 }
 
-cf::CfPartyInfo* cf::CfPopManager::createParty(u16 row) {
-    cf::CfPartyInfo* party = nullptr;
-    for (int i = 0; i < 16; i++) {
+cf::CfPartyInfo* cf::CfPopManager::findFreeParty() {
+    for (u32 i = 0; i < character_distance::WII_PARTIES * character_distance::getScale(); i++) {
         if ((mParties[i].mFlags & CfPartyInfo::FLAG_USED) == 0) {
-            party = &mParties[i];
-            mParties[i].clear();
-            mParties[i].mSerial = mNextSerial;
-            mParties[i].mFlags |= CfPartyInfo::FLAG_USED;
-            mParties[i].mPointRow = row;
-            mNextSerial++;
-            if (mNextSerial == 0) {
-                mNextSerial++;
-            }
-            mPartyList.push_back(party);
-            break;
+            return &mParties[i];
         }
+    }
+    return nullptr;
+}
+
+cf::CfPartyInfo* cf::CfPopManager::createParty(u16 row) {
+    cf::CfPartyInfo* party = findFreeParty();
+    if (party != nullptr) {
+        party->clear();
+        party->mSerial = mNextSerial;
+        party->mFlags |= CfPartyInfo::FLAG_USED;
+        party->mPointRow = row;
+        mNextSerial++;
+        if (mNextSerial == 0) {
+            mNextSerial++;
+        }
+        mPartyList.push_back(party);
     }
     return party;
 }
@@ -937,7 +942,7 @@ s32 cf::CfPopManager::spawnChildren(u32 row, u16 link) {
 // name-guess: expanded into its only caller, no symbol survives.
 inline void cf::CfPopManager::releaseEmptyParties() {
     u16 row;
-    for (int i = 0; i < 16; i++) {
+    for (u32 i = 0; i < character_distance::MAX_PARTIES; i++) {
         if ((mParties[i].mFlags & CfPartyInfo::FLAG_USED) && mParties[i].mMemberCount == 0) {
             row = mParties[i].mPointRow;
             CfPopPoint* point = spPopManager->findPoint(row);
@@ -999,18 +1004,19 @@ void cf::CfPopManager::update(f32 range) {
     int isGimmickLocked = getGimmickGlobal() ? getGimmickGlobal()->isLockActive() : 0;
     bool isShortRange = gmShortRangeTimer > ml::epsilon;
     bool waitNearPop = gmPauseFlags.test(PAUSE_FLAG_WAIT_NEAR_POP);
+    const f32 wiiRange = sEneSearchR; // PC version: where the game shortens the range, it is from the Wii's
     if (waitPop && lowMemory) {
         range = 10.0f;
     } else if (isShortRange) {
         range = 30.0f;
     } else if (isGimmickLocked) {
-        range *= 0.5f;
+        range = 0.5f * wiiRange;
     } else if (waitPop) {
-        range *= 0.5f;
+        range = 0.5f * wiiRange;
     } else if (waitNearPop && lowMemory) {
         range = 30.0f;
     } else if (waitNearPop) {
-        range *= 0.5f;
+        range = 0.5f * wiiRange;
     }
     bool hasRangeChanged = mScanRange != range;
     mScanRange = range;
@@ -1026,7 +1032,7 @@ void cf::CfPopManager::update(f32 range) {
     if (timeOfDay != mTimeOfDay && !isAfterEvent) {
         return;
     }
-    if (getEneObjList()->size() >= 0x20) {
+    if (getEneObjList()->size() >= character_distance::WII_ENEMIES * character_distance::getScale()) {
         return;
     }
     std::sort(mNear.begin(), mNear.end(), CompareSortKey);
@@ -1077,11 +1083,16 @@ void cf::CfPopManager::spawnPending(f32 range) {
     BdatHeader* bdat = CfGameManager::getPopSheet();
     getClockTimeOfDay();
     u32 count = mNear.size();
-    for (int i = 0; i < count && i < 16; i++) {
+    const u32 maxPoints = 16 * character_distance::getScale(); // 16 on the Wii
+    for (u32 i = 0; i < count && i < maxPoints; i++) {
         CfPartyInfoSortKey& key = mNear[i];
         CfPopPoint* point = key.mPoint;
         CfPartyInfo* party = nullptr;
         if (!(point->mFlags & CfPopPoint::FLAG_IN_RANGE)) {
+            continue;
+        }
+        // PC version: the Wii would crash without a free party
+        if ((point->mFlags & CfPopPoint::FLAG_PARTY) && point->mPartySerial == 0 && findFreeParty() == nullptr) {
             continue;
         }
         u16 row = point->mRow;

@@ -53,6 +53,10 @@ public:
     MEMAllocator* getAllocS();
     MEMAllocator* getAllocA();
     MEMAllocator* getAllocMEM2();
+#ifdef TARGET_PC
+    // The four regions of the scene's memory: models, (P), (S), (A)
+    u32 getMemHandle(u32 index) const { return mGroup[index].mHandle; }
+#endif
 
     nw4r::g3d::ScnRoot* mScnRoot;     // +0x10
     CScnBloomView* mBloom;            // +0x14
@@ -63,7 +67,7 @@ public:
     IScnRenderPair* mRenderPairs[4];  // +0x20 (called when the group with that number is calculated)
     s32 mRenderPairGroups[4];         // +0x30
     u32 mPairCount;                   // +0x40
-    CScnItemModelNw4r* mQueuedModels[256]; // +0x44 (not in a draw group yet)
+    CScnItemModelNw4r* mQueuedModels[2048]; // +0x44 (not in a draw group yet)
     int mQueuedCount;                 // +0x444
     u8 mAllocTail;                    // +0x448 (allocate from the region tail)
     MEMAllocator mAlloc[6];           // +0x44C the four regions of mGroup, MEM1, MEM2

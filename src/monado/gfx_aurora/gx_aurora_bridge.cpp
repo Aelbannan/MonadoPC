@@ -11,8 +11,10 @@
 #include <monolib/device/BlockingDraws.hpp>
 #include <monolib/device/CDeviceVI.hpp>
 #include <monolib/scn/AmbientOcclusion.hpp>
+#include <monolib/lod/MapDistance.hpp>
 #include <monolib/scn/CharacterShadows.hpp>
 #include <monolib/scn/ModelLighting.hpp>
+#include <monolib/scn/AntiAliasing.hpp>
 #include <monolib/scn/VertexArray.hpp>
 
 #include <algorithm>
@@ -222,6 +224,18 @@ static void endShadowMaps(const ml::DepthView& picture, const monado::ShadowView
 
 static const ml::ShadowMapHost s_shadowMapHost = {host::beginFarShadowMap, host::beginNearShadowMap, endShadowMaps};
 static const ml::ShadowMapHost* const s_shadowMaps = ml::gpShadowMapHost = &s_shadowMapHost;
+
+// For monolib/scn/AntiAliasing.hpp and monolib/lod/MapDistance.hpp
+static void antiAlias(const ml::DepthView& view) {
+    host::antiAlias({view.scaleX, view.scaleY, view.depthScale, view.depthOffset}, view.x, view.y, view.width,
+                      view.height);
+}
+
+static const bool s_sceneHooks = [] {
+    ml::gpHostAntiAlias = antiAlias;
+    ml::gpHostGetDrawBufferShare = host::getDrawBufferShare;
+    return true;
+}();
 
 void GXSetFog(GXFogType type, GXColor color, f32 start, f32 end, f32 near, f32 far) {
     host::setFog(type, start, end, near, far, {color.r, color.g, color.b, color.a});

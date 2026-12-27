@@ -482,7 +482,7 @@ constexpr uint32_t kMaxFrames = 1000000;
 constexpr uint32_t kDefaultWaitFrames = 3600;
 constexpr uint32_t kDefaultScreenshotFrames = 600;
 
-enum class Activity { None, Step, WaitUntil, Screenshot };
+enum class Activity { None, Step, WaitUntil, Screenshot, Jump };
 enum class CaptureStep { Wanted, Started, Failed };
 
 Host s_hostCalls = {}; // Winsock has a macro s_host
@@ -529,12 +529,24 @@ Json getState() {
     game.add("cutscene_frame", Json(state.cutsceneFrame));
     game.add("cutscene_step", Json(state.cutsceneStep));
     game.add("cutscene_step_frame", Json(state.cutsceneStepFrame));
+    game.add("field_map", Json(state.fieldMap));
+    game.add("field_area", Json(state.fieldArea));
+    game.add("enemies", Json(state.enemies));
+    game.add("enemies_ready", Json(state.enemiesReady));
+    game.add("npcs_ready", Json(state.npcsReady));
+    game.add("in_battle", Json(state.inBattle));
+    Json freeMemory = Json::array();
+    for (const uint32_t size : state.freeMemory) {
+        freeMemory.items.push_back(Json(size));
+    }
+    game.add("free_memory", std::move(freeMemory));
 
     Json result = Json::object();
     result.add("frame", Json(s_frame));
     result.add("copy_count", Json(s_copyCount));
     result.add("black", Json(s_black));
     result.add("ui_open", Json(ui::isOpen()));
+    result.add("draw_buffers", Json(aurora_host::getDrawBufferShare()));
     result.add("window", std::move(window));
     result.add("game", std::move(game));
     return result;
@@ -543,6 +555,9 @@ Json getState() {
 void disconnect() {
     if (s_activity == Activity::Screenshot && s_capture == CaptureStep::Started) {
         s_hostCalls.cancelCapture();
+    }
+    if (s_activity == Activity::Jump) {
+        s_game.cancelJump();
     }
     s_activity = Activity::None;
     input_aurora::setOverride(nullptr);
@@ -768,6 +783,42 @@ bool changeGame(const std::string& command, const Json& request, std::string& er
     return true;
 }
 
+bool readNumber(const Json& value, double least, double most, double& out) {
+    out = value.number;
+    return value.type == Json::Type::Number && value.number >= least && value.number <= most;
+}
+
+bool readJump(const Json& request, Jump& out, std::string& error) {
+    constexpr double kFar = 100000.0;
+    double number = 0.0;
+    for (const auto& [name, target] : {std::pair{"map", &out.map}, std::pair{"area", &out.area}}) {
+        const Json* value = request.find(name);
+        if (value == nullptr || !readNumber(*value, 1, 99, number) || number != std::floor(number)) {
+            error = std::string(name) + " has to be a whole number from 1 to 99";
+            return false;
+        }
+        *target = static_cast<uint32_t>(number);
+    }
+    const Json* position = request.find("position");
+    bool valid = position != nullptr && position->type == Json::Type::Array && position->items.size() == 3;
+    for (size_t i = 0; valid && i < 3; i++) {
+        valid = readNumber(position->items[i], -kFar, kFar, number);
+        out.position[i] = static_cast<float>(number);
+    }
+    if (!valid) {
+        error = "position has to be [x, y, z]";
+        return false;
+    }
+    if (const Json* yaw = request.find("yaw")) {
+        if (!readNumber(*yaw, -360, 360, number)) {
+            error = "yaw has to be a number of degrees";
+            return false;
+        }
+        out.yaw = static_cast<float>(number);
+    }
+    return true;
+}
+
 void startActivity(Activity activity, uint32_t frames) {
     s_activity = activity;
     s_startFrame = s_frame;
@@ -841,6 +892,15 @@ void handle(const std::string& line) {
     } else if (changeGame(command, request, error)) {
         reply(error);
         return;
+    } else if (command == "jump") {
+        Jump jump;
+        if (s_game.startJump == nullptr || !s_game.getState().missionRunning) {
+            error = "no game is running";
+        } else if (readFrames(request, "timeout_frames", kDefaultWaitFrames, frames, error) &&
+                   readJump(request, jump, error)) {
+            s_game.startJump(jump);
+            startActivity(Activity::Jump, frames);
+        }
     } else if (command == "quit") {
         reply("");
         s_quit = true;
@@ -869,6 +929,16 @@ void updateActivity() {
             finish(error);
         } else if (isLate) {
             finish("timeout after " + std::to_string(s_frames) + " frames");
+        }
+        break;
+    }
+    case Activity::Jump: {
+        std::string obstacle;
+        if (s_game.hasArrived(obstacle)) {
+            finish("");
+        } else if (isLate) {
+            s_game.cancelJump();
+            finish("timeout after " + std::to_string(s_frames) + " frames, waiting for " + obstacle);
         }
         break;
     }

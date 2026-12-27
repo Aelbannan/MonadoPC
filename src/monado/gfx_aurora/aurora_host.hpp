@@ -79,6 +79,12 @@ bool beginNearShadowMap();
 void endShadowMaps(const float (&projection)[4], float x, float y, float width, float height,
                    const ShadowView& view);
 
+// Of what is drawn so far, if the setting is on. The parameters are as above.
+void antiAlias(const float (&projection)[4], float x, float y, float width, float height);
+
+// How much of the memory for vertices, indices and such the last frames have used at most, from 0 to 1.
+float getDrawBufferShare();
+
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian);
 void setDrawsBlocking(bool blocking);
 // See monolib/scn/ModelLighting.hpp.

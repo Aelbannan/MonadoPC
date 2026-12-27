@@ -66,10 +66,12 @@ struct LODLightGroup {
  */
 class LODG3dMgr {
 public:
+    static const int MAX_SLOTS = 64; // PC version: 16 on the Wii, see map_distance
+
     LODG3dMgr() {
         mGroup = nullptr;
-        for (int i = 0; i < 16; i++) mBlocks[i].mBlock = nullptr;
-        for (int i = 0; i < 16; i++) mSlots[i].mObject = nullptr;
+        for (int i = 0; i < MAX_SLOTS; i++) mBlocks[i].mBlock = nullptr;
+        for (int i = 0; i < MAX_SLOTS; i++) mSlots[i].mObject = nullptr;
     }
 
     void removeUnused(LODMemMan* memMan);
@@ -91,8 +93,8 @@ public:
 
     /* 0x000 */ nw4r::g3d::ScnGroup* mGroup;   // holds the models
     /* 0x004 */ nw4r::g3d::ResFile mResFile;   // models of the file
-    /* 0x008 */ LODBlockSlot mBlocks[16];   // 0x008..0x0C8
-    /* 0x0C8 */ LODModelSlot mSlots[16];         // 0x0C8..0x188
+    /* 0x008 */ LODBlockSlot mBlocks[MAX_SLOTS];   // 0x008..0x0C8
+    /* 0x0C8 */ LODModelSlot mSlots[MAX_SLOTS];         // 0x0C8..0x188
     /* 0x188 */ LODLightGroup mLightGroups[3]; // 0x188..0x92C
     /* 0x92C */ GXLightObj mLight;             // only its colour is ever set
     /* 0x96C */ f32 mLightScale;               // of the element that is drawn

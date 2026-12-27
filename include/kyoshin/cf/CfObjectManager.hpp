@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/CharacterDistance.hpp"
+
 #include <types.h>
 #include "kyoshin/cf/object/TBoxInfo.hpp"
 #include "kyoshin/util/fixvector.hpp"
@@ -33,7 +35,7 @@ struct SchedResData;
 enum { MAX_TBOX_INFO = 20 };
 
 // name-guess: the manager's objects, sorted by object id.
-typedef mtl::fixed_ring<cf::CfObject*, 0x2BE> ObjectRing;
+typedef mtl::fixed_ring<cf::CfObject*, cf::character_distance::OBJECT_LIST_SIZE> ObjectRing;
 
 // Object with its weight for the order of loading, smallest first (cmpSortValue).
 struct SortEntry {
@@ -42,7 +44,9 @@ struct SortEntry {
 };
 
 // Objects in range, collected by updateDispRange.
-typedef fixvector<SortEntry, 0xE0> ShownObjectList;
+// PC version: 0xE0 was the room for all enemies (0x60) and NPCs (0x80).
+const u32 MAX_SHOWN_OBJECTS = cf::character_distance::ENEMY_LIST_SIZE + 0x80;
+typedef fixvector<SortEntry, MAX_SHOWN_OBJECTS> ShownObjectList;
 
 // The object manager: creates, lists and removes every cf::CfObject.
 // name-guess: class, members and methods named by use, except those the script commands setPopSheet, addPopID, setDispOffArea,
@@ -146,6 +150,7 @@ extern float gmShortRangeTimer;
 extern float sPopWaitTime;
 // Of the present map row: how far enemies are shown, and how far in height they stay.
 extern float sCurEneDispR;
+extern float sEneSearchR;
 extern float sCurEneReleaseH;
 extern const float gmShortRangeTime;
 inline bool isShortRange() { return gmShortRangeTimer > ml::epsilon; }

@@ -34,7 +34,7 @@ namespace cf {
     }
 
     CChainActorList::CChainActorList(){
-        mChainActorList.reserve(CWorkThreadSystem::getWorkMem(), 59);
+        mChainActorList.reserve(CWorkThreadSystem::getWorkMem(), CChainActorPool::MAX_ACTORS);
         // Detach every node of the freshly reserved list through the real
         // reslist API (reslist::clear -> _reslist_base::clearList).
         mChainActorList.clear();
@@ -107,8 +107,8 @@ void cf::CChainActorList::RebuildLinks() {
     reslist<cf::CChainActor*>::iterator it;
     reslist<cf::CChainActor*>::iterator cur;
     for (it = mChainActorList.begin(); it != mChainActorList.end(); it = cur) {
-        cf::CChainActor* ready[59];
-        cf::CChainActor* rest[59];
+        cf::CChainActor* ready[CChainActorPool::MAX_ACTORS];
+        cf::CChainActor* rest[CChainActorPool::MAX_ACTORS];
         int readyCount = 0;
         int restCount = 0;
         int targetId = (*it)->getTargetId();
@@ -189,7 +189,7 @@ void cf::CChainActorList::CollectChainable(cf::CChainMember* members,
     if (found != nullptr) found->clearStock();
     members->Clear();
     for (reslist<cf::CChainActor*>::iterator it = mChainActorList.begin(); it != mChainActorList.end(); ++it) {
-        if ((*it)->isChainableWith(starter) && (*it)->checkReady(starter->getTargetId())) {
+        if (members->mCount < CChainMember::MAX_MEMBERS && (*it)->isChainableWith(starter) && (*it)->checkReady(starter->getTargetId())) {
             members->PushBack(*it);
             mChainActorList.remove(*it);
             --it;

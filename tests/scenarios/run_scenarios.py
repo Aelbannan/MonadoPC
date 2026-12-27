@@ -46,6 +46,7 @@ INPUT_KEYS = {"buttons", "lstick", "rstick"}
 STEP_KEYS = {
     "step": INPUT_KEYS,
     "wait_until": {"timeout_frames"},
+    "jump": {"area", "position", "yaw", "timeout_frames"},
     "assert": set(),
     "screenshot": {"golden", "min_ssim", "region", "timeout_frames"},
     "set_party": set(),
@@ -224,6 +225,13 @@ class Session:
         for key, value in settings.items():
             reply = self.request({"cmd": "set_config", "key": key, "value": value})
         self.steps.append({"set_config": dict(settings)})
+        return reply
+
+    def jump(self, map, area, position, **options):
+        """Changes the map as soon as the game can. Options are yaw and timeout_frames."""
+        options = {"area": area, "position": list(position), **options}
+        reply = self.request({"cmd": "jump", "map": map, **options})
+        self.steps.append({"jump": map, **{k: v for k, v in options.items() if k in STEP_KEYS["jump"]}})
         return reply
 
     def check(self, conditions):
@@ -442,6 +450,14 @@ def validate(scenario):
         expect(is_frame_count(step.get("timeout_frames", 1)), f"{where}: bad timeout_frames")
         if kind == "step":
             expect(is_frame_count(value), f"{where}: step has to be a number of frames")
+        elif kind == "jump":
+            for name, number in (("jump", value), ("area", step.get("area"))):
+                expect(isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= 99,
+                       f"{where}: {name} has to be a whole number from 1 to 99")
+            position = step.get("position")
+            expect(isinstance(position, list) and len(position) == 3 and all(map(is_number, position)),
+                   f"{where}: position has to be [x, y, z]")
+            expect(is_number(step.get("yaw", 0)), f"{where}: bad yaw")
         elif kind == "screenshot":
             expect(is_name(value), f"{where}: bad name of a screenshot")
             expect(value not in screenshots, f"{where}: there already is a screenshot {value}")
@@ -514,6 +530,9 @@ def run_step(game, step, scenario, args, output):
     if "wait_until" in step:
         options = {"timeout_frames": step["timeout_frames"]} if "timeout_frames" in step else {}
         return f"frame {game.wait_until(step['wait_until'], **options)['frame']}"
+    if "jump" in step:
+        options = {k: step[k] for k in STEP_KEYS["jump"] if k in step}
+        return f"frame {game.jump(step['jump'], **options)['frame']}"
     if "assert" in step:
         return f"holds at frame {game.check(step['assert'])['frame']}"
     for kind in ("set_party", "set_story_progress", "play_cutscene", "set_config"):
@@ -575,6 +594,8 @@ def record(args):
                         reply = game.step(request.pop("frames", 1), **request)
                     elif command == "wait_until":
                         reply = game.wait_until(request.pop("until", None), **request)
+                    elif command == "jump":
+                        reply = game.jump(**request)
                     elif command == "screenshot":
                         reply = game.screenshot(request.pop("path"), **request)
                     elif command == "assert":

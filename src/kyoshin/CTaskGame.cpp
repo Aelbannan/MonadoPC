@@ -1,3 +1,4 @@
+#include "kyoshin/cf/CharacterDistance.hpp"
 #include "kyoshin/CTaskGame.hpp"
 #include <nw4r/lyt/lyt_drawInfo.h>
 #include "kyoshin/cf/CfObjectManager.hpp"
@@ -132,13 +133,17 @@ void CTaskGame::Init(){
     param.mGroupMax[3] = 3;
     param.mGroupMax[4] = 3;
     param.mGroupMax[5] = 3;
-    param.mGroupMax[6] = 0x80;
-    param.mGroupMax[7] = 0xA0;
-    param.mGroupMax[8] = 0xF0;
+    // PC version: more than 0x80, 0xA0 and 0xF0, for character_distance
+    param.mGroupMax[6] = 0x400;
+    param.mGroupMax[7] = 0x400;
+    param.mGroupMax[8] = 0x400;
     param.mGroupMax[9] = 3;
-    param.mMaxAnim = 0x100;
+    param.mMaxAnim = 0x800;   // 0x100
+    param.mMaxScnObj = 0x800; // 0x100
 
-    mScene = CScnNw4r::create(CTaskManager::GetRootProcScn(), sTaskGameSceneName, 0x440000,
+    // It holds the models. PC version: 0x440000 on the Wii, the rest is for character_distance
+    const u32 sceneSize = 0x440000 * cf::character_distance::MAX_SCALE;
+    mScene = CScnNw4r::create(CTaskManager::GetRootProcScn(), sTaskGameSceneName, sceneSize,
                              mtl::MemManager::getHandleMEM1(), &param);
     mScene->setView(mView, 0);
     cf::CfRes::setScene(mScene);

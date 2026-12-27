@@ -42,6 +42,10 @@ constexpr struct {
     {"MONADO_DETAILED_FACES", "detailed_faces"},
     {"MONADO_PIXEL_LIGHTING", "pixel_lighting"},
     {"MONADO_SOFT_HIGHLIGHTS", "soft_highlights"},
+    {"MONADO_ANISOTROPIC_FILTERING", "anisotropic_filtering"},
+    {"MONADO_ANTI_ALIASING", "anti_aliasing"},
+    {"MONADO_MAP_DISTANCE", "map_distance"},
+    {"MONADO_CHARACTER_DISTANCE", "character_distance"},
     {"MONADO_TEXTURE_PACKS", "texture_packs"},
     {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
     {"MONADO_GRASS_DENSITY", "grass_density"},
@@ -73,6 +77,8 @@ constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
 constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped"};
 constexpr const char* OCCLUSION_METHOD_NAMES[] = {"standard", "gtao"};
 constexpr const char* CHARACTER_SHADOW_NAMES[] = {"round", "real"};
+constexpr const char* ANISOTROPIC_FILTERING_NAMES[] = {"off", "8x", "16x"};
+constexpr const char* ANTI_ALIASING_NAMES[] = {"off", "fxaa", "smaa"};
 constexpr const char* CORNER_NAMES[] = {"off", "top-left", "top-right", "bottom-left",
                                         "bottom-right"};
 
@@ -96,6 +102,9 @@ std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
 std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
 std::atomic<bool> s_softHighlights{Config{}.softHighlights};
+std::atomic<AntiAliasing> s_antiAliasing{Config{}.antiAliasing};
+std::atomic<int> s_mapDistance{Config{}.mapDistance};
+std::atomic<int> s_characterDistance{Config{}.characterDistance};
 
 std::string s_filePath;
 Config s_fileConfig;
@@ -113,6 +122,9 @@ void publish() {
     s_detailedFaces.store(s_config.detailedFaces, std::memory_order_relaxed);
     s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
     s_softHighlights.store(s_config.softHighlights, std::memory_order_relaxed);
+    s_antiAliasing.store(s_config.antiAliasing, std::memory_order_relaxed);
+    s_mapDistance.store(s_config.mapDistance, std::memory_order_relaxed);
+    s_characterDistance.store(s_config.characterDistance, std::memory_order_relaxed);
 }
 
 std::string trim(const std::string& text) {
@@ -222,6 +234,10 @@ void copyValues(Config& to, const Config& from) {
     to.detailedFaces = from.detailedFaces;
     to.pixelLighting = from.pixelLighting;
     to.softHighlights = from.softHighlights;
+    to.anisotropicFiltering = from.anisotropicFiltering;
+    to.antiAliasing = from.antiAliasing;
+    to.mapDistance = from.mapDistance;
+    to.characterDistance = from.characterDistance;
     to.texturePacks = from.texturePacks;
     to.grassDensity = from.grassDensity;
     to.grassDistance = from.grassDistance;
@@ -314,6 +330,18 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "soft_highlights") {
         return parseBool(value, config.softHighlights);
+    }
+    if (key == "anisotropic_filtering") {
+        return parseName(value, ANISOTROPIC_FILTERING_NAMES, config.anisotropicFiltering);
+    }
+    if (key == "anti_aliasing") {
+        return parseName(value, ANTI_ALIASING_NAMES, config.antiAliasing);
+    }
+    if (key == "map_distance") {
+        return parseInt(value, 1, 3, config.mapDistance);
+    }
+    if (key == "character_distance") {
+        return parseInt(value, 1, 8, config.characterDistance);
     }
     if (key == "texture_packs") {
         return parseBool(value, config.texturePacks);
@@ -523,6 +551,15 @@ std::string toIni(const Config& config) {
     text += std::string("pixel_lighting = ") + boolName(config.pixelLighting) + "\n";
     text += "; Keep the color of characters in strong light: true, or false (default) as on the Wii.\n";
     text += std::string("soft_highlights = ") + boolName(config.softHighlights) + "\n";
+    text += "; Sharper textures where they are seen at an angle: off (default), 8x or 16x.\n";
+    text += "anisotropic_filtering = " + getName(config.anisotropicFiltering, ANISOTROPIC_FILTERING_NAMES) + "\n";
+    text += "; Smooth the jagged edges of the scene: off (default), fxaa or smaa, which keeps more detail.\n";
+    text += "anti_aliasing = " + getName(config.antiAliasing, ANTI_ALIASING_NAMES) + "\n";
+    text += "; How far away the objects of the maps are drawn, in multiples of the Wii's: 1 (default) to 3.\n";
+    text += "map_distance = " + std::to_string(config.mapDistance) + "\n";
+    text += "; How far away enemies and NPCs appear, and how many at once, in multiples of the Wii's: 1\n"
+            "; (default) to 8.\n";
+    text += "character_distance = " + std::to_string(config.characterDistance) + "\n";
     text += "; Replace textures with .png and .dds files named as in Dolphin: true or false (default).\n";
     text += std::string("texture_packs = ") + boolName(config.texturePacks) + "\n";
     text += "; Directory of those files. Empty: texture_packs, next to the default monado.ini.\n";
@@ -664,6 +701,18 @@ bool getPixelLighting() {
 
 bool getSoftHighlights() {
     return s_softHighlights.load(std::memory_order_relaxed);
+}
+
+AntiAliasing getAntiAliasing() {
+    return s_antiAliasing.load(std::memory_order_relaxed);
+}
+
+int getMapDistance() {
+    return s_mapDistance.load(std::memory_order_relaxed);
+}
+
+int getCharacterDistance() {
+    return s_characterDistance.load(std::memory_order_relaxed);
 }
 
 void setFile(const std::string& path, const Config& contents) {

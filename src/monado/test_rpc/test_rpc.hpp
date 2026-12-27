@@ -11,6 +11,7 @@
 //   {"cmd": "state"}
 //   {"cmd": "step", "frames": 8, "buttons": ["a"], "lstick": [0, 1], "rstick": [0, 0]}
 //   {"cmd": "wait_until", "until": {"game.title_menu": true, "frame": {"ge": 100}}, "timeout_frames": 3600}
+//   {"cmd": "jump", "map": 4, "area": 1, "position": [0, 10, 0], "yaw": 90, "timeout_frames": 3600}
 //   {"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}
 //   {"cmd": "set_party", "members": [1, 3, 4]}
 //   {"cmd": "set_story_progress", "value": 42}
@@ -25,6 +26,7 @@
 // a frame. In plain types: Aurora's headers and the game's SDK headers must not meet, and neither gets
 // along with those of Winsock.
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -61,6 +63,21 @@ struct GameState {
     uint32_t cutsceneFrame = 0; // since it began
     uint32_t cutsceneStep = 0;  // the shot, from 0
     uint32_t cutsceneStepFrame = 0;
+    uint32_t fieldMap = 0; // where the party is, or the map that is loading
+    uint32_t fieldArea = 0;
+    uint32_t enemies = 0; // on the map around the party
+    uint32_t enemiesReady = 0; // of these, the ones with a model
+    uint32_t npcsReady = 0;
+    bool inBattle = false;
+    // The largest free piece in KB: MEM1, MEM2, the four parts of the scene's memory (models, (P), (S), (A))
+    std::array<uint32_t, 6> freeMemory{};
+};
+
+struct Jump {
+    uint32_t map = 0;
+    uint32_t area = 0;
+    float position[3] = {};
+    float yaw = 0.0f; // in degrees
 };
 
 // Commands return an error, or an empty string if they succeeded.
@@ -70,6 +87,11 @@ struct Game {
     std::string (*setParty)(const std::vector<int>& members);
     std::string (*setStoryProgress)(uint32_t value);
     std::string (*playCutscene)(const std::string& name);
+    // Changes the map as soon as the game can.
+    void (*startJump)(const Jump& jump);
+    // Whether it is done. If not, `obstacle` is what it waits for.
+    bool (*hasArrived)(std::string& obstacle);
+    void (*cancelJump)();
 };
 
 // Starts to listen on "<port>" or "<host>:<port>", where the host has to be this computer. False with

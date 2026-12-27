@@ -29,6 +29,12 @@ enum class OcclusionMethod { Standard, Gtao };
 // The shadows under characters. Round is the blob of the Wii, Real has their shape.
 enum class CharacterShadows { Round, Real };
 
+// How many samples textures get that are seen at an angle. Off is the game's own choice.
+enum class AnisotropicFiltering { Off, X8, X16 };
+
+// How jagged edges are blended in the finished picture of the scene, before the menus are drawn over it.
+enum class AntiAliasing { Off, Fxaa, Smaa };
+
 enum class OverlayCorner { Off, TopLeft, TopRight, BottomLeft, BottomRight };
 
 struct Config {
@@ -56,6 +62,12 @@ struct Config {
     int ambientOcclusion = 0;
     OcclusionMethod ambientOcclusionMethod = OcclusionMethod::Standard;
     CharacterShadows characterShadows = CharacterShadows::Round;
+    AnisotropicFiltering anisotropicFiltering = AnisotropicFiltering::Off;
+    AntiAliasing antiAliasing = AntiAliasing::Off;
+    // How far away the objects of the maps are drawn, in multiples of the Wii's: 1 to 3.
+    int mapDistance = 1;
+    // How far away enemies and NPCs appear, and how many at once, in multiples of the Wii's: 1 to 8.
+    int characterDistance = 1;
 
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
     bool detailedFaces = false;
@@ -155,6 +167,9 @@ CharacterShadows getCharacterShadows();
 bool getDetailedFaces();
 bool getPixelLighting();
 bool getSoftHighlights();
+AntiAliasing getAntiAliasing();
+int getMapDistance();
+int getCharacterDistance();
 
 // --- Changes while the game runs ---
 

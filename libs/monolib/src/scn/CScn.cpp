@@ -256,7 +256,7 @@ void CScn::initSubsystems(u32 handle, u32 size, const char* name, const ScnInitP
     mRoot = createScnRootNw4r(this, handle, param);
     u32 group = mRoot->getGroupHandle();
     mFrame = new (group) CScnFrame(this);
-    mItemPool = new (group) CScnItemPool(this, 0x180, mInitParam.mMaxAnim, 1, 10, 8);
+    mItemPool = new (group) CScnItemPool(this, mInitParam.mMaxScnObj > 0x180 ? mInitParam.mMaxScnObj : 0x180, mInitParam.mMaxAnim, 1, 10, 8);
     mVirtualLight = new (group) CScnVirtualLight(this);
     mCamWork = new (group) CScnCameraMan(this);
     mFogMan = new (group) CScnFogMan(this);

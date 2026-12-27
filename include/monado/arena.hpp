@@ -35,7 +35,7 @@ void* monadoLockedCacheBase(void);
 namespace monado {
 namespace arena {
 
-constexpr u32 MEM1_SIZE = 64u * 1024 * 1024;
+constexpr u32 MEM1_SIZE = 128u * 1024 * 1024;
 constexpr u32 MEM2_OFFSET = 0x10000000;
 constexpr u32 MEM2_SIZE = 256u * 1024 * 1024;
 constexpr u32 TOTAL_SIZE = MEM2_OFFSET + MEM2_SIZE;

@@ -165,7 +165,9 @@ void CfMapEffectManager::updateTimeBanner() {
             }
             CfObjectEff* effect = static_cast<CfObjectEff*>(cf::CfGameManager::createCommonEffect(type));
             mBanner = effect;
-            effect->mListener = this;
+            if (effect != nullptr) {
+                effect->mListener = this;
+            }
         }
         mBannerHour = hour;
         mBannerMinute = minute;

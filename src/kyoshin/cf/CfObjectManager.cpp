@@ -199,6 +199,10 @@ float sCurEneDispR = sEneDispR;
 float sCurEneDispRSq = sEneDispR * sEneDispR;
 float sCurEneReleaseH = sEneReleaseH;
 float sCurNpcReleaseRSq = sNpcReleaseR * sNpcReleaseR;
+// PC version: how far enemies look for the party. On the Wii this is sCurEneDispR.
+float sEneSearchR = sEneDispR;
+// The scale in the ranges above; 0 while the ranges are those of setMapDispRange.
+static u32 sRangeScale = 1;
 float gmShortRangeTimer;
 float sPopWaitTime;
 CFlag32 gmManagerFlags;
@@ -214,6 +218,8 @@ void setMapDispRange(float range) {
     sCurEneDispRSq = sq;
     sCurEneReleaseH = sEneReleaseH;
     sCurNpcReleaseRSq = sq;
+    sEneSearchR = range;
+    sRangeScale = 0;
 }
 
 const float gmShortRangeTime = 180.0f;
@@ -225,6 +231,12 @@ void loadMapDispRange() {
     sEneReleaseH = getBdatStringColumnValue(tbl, "ene_release_h", row).b;
     sEneReleaseR = getBdatStringColumnValue(tbl, "ene_release_r", row).b;
     sNpcReleaseR = getBdatStringColumnValue(tbl, "npc_release_r", row).b;
+
+    sEneSearchR = sEneDispR;
+    sRangeScale = cf::character_distance::getScale();
+    sEneDispR *= sRangeScale;
+    sEneReleaseH *= sRangeScale;
+    sNpcReleaseR *= sRangeScale;
 
     sCurEneDispR = sEneDispR;
     sCurEneDispRSq = sEneDispR * sEneDispR;
@@ -272,13 +284,13 @@ void CfObjectManager::ensureFactoryPool() {
 // Allocate the lists and create the managers for items, mines and enemy groups, then tell every registered
 // listener.
 void CfObjectManager::initManager() {
-    allocFactoryPool(&mObjList, 0x2be);
+    allocFactoryPool(&mObjList, cf::character_distance::OBJECT_LIST_SIZE);
     allocFactoryPool(&mMapList, 2);
     allocFactoryPool(&mPcList, 9);
-    allocFactoryPool(&mEneList, 0x60);
+    allocFactoryPool(&mEneList, cf::character_distance::ENEMY_LIST_SIZE);
     allocFactoryPool(&mNpcList, 0x80);
     allocFactoryPool(&mObjKindList, 0x40);
-    allocFactoryPool(&mEffectList, 0x100);
+    allocFactoryPool(&mEffectList, cf::character_distance::EFFECT_LIST_SIZE);
     allocFactoryPool(&mAreaList, 0x80);
     allocFactoryPool(&mTboxList, MAX_TBOX_INFO);
     allocFactoryPool(&mFoundAreas, 0x80);
@@ -1193,7 +1205,9 @@ s32 killFallenEnemy(cf::CfObjectEne* obj) {
 #pragma dont_inline on  // noinline-ok: see allocFactoryPool
 
 // name-guess: the size budget of loadNearestObjects, in the units of getSizeUnits.
-enum { MAX_SIZE_UNITS = 8 };
+static u32 getMaxSizeUnits() {
+    return cf::character_distance::WII_MODEL_BLOCKS * cf::character_distance::getScale();
+}
 
 // Sort the collected objects by weight and load the nearest ones until the size budget is used; the others are
 // unloaded. Nothing is loaded while mPurgeTimer runs.
@@ -1208,13 +1222,14 @@ void CfObjectManager::loadNearestObjects(ShownObjectList* buf) {
     bool purging = mPurgeTimer != 0;
     bool firstOnly = isOnlyNamedShown() != 0 && cf::CfPopManager::getLoadState() >= 4;
     u32 sizeUnits = 0;
-    fixvector<u32, 0xE0> tokens;
+    fixvector<u32, MAX_SHOWN_OBJECTS> tokens;
+    const u32 maxSizeUnits = getMaxSizeUnits();
     KyoshinHeap::getMaxFreeRes();
     SortEntry* cur = buf->begin();
     while (cur != buf->end()) {
         cf::CfObject* obj = cur->mPointer;
         if (obj->testFlags(cf::CfObject::OBJ_VISIBLE)) {
-            if (purging != 0 || sizeUnits >= MAX_SIZE_UNITS) {
+            if (purging != 0 || sizeUnits >= maxSizeUnits) {
                 if (obj->testLoadFlags(cf::CfObject::LOAD_REQUEST)) {
                     obj->requestUnload();
                 }
@@ -1224,7 +1239,7 @@ void CfObjectManager::loadNearestObjects(ShownObjectList* buf) {
                 }
             }
             if (sizeUnits == 0 && firstOnly != 0) {
-                sizeUnits = MAX_SIZE_UNITS;
+                sizeUnits = maxSizeUnits;
             }
             u32 token = obj->getResToken();
             if (token != 0) {
@@ -1261,6 +1276,8 @@ void CfObjectManager::collectShownObjects(cf::CfObjectMove* anchor, reslist<cf::
 
     float baseRange = dispRange + sEneReleaseR;
     float curRange = baseRange;
+    // PC version: where the game shortens the range, it is from the Wii's
+    const float wiiRange = dispRange / (sRangeScale != 0 ? sRangeScale : 1) + sEneReleaseR;
     cf::CfGameManager::isInBattle();
 
     int battleEnded = testManagerFlags(MANAGER_FLAG_BATTLE_ENDED);
@@ -1304,13 +1321,13 @@ void CfObjectManager::collectShownObjects(cf::CfObjectMove* anchor, reslist<cf::
     } else if (shortRange) {
         curRange = 30.0f;
     } else if (lockActive != 0) {
-        curRange *= 0.5f;
+        curRange = 0.5f * wiiRange;
     } else if (waitPop) {
-        curRange *= 0.5f;
+        curRange = 0.5f * wiiRange;
     } else if (waitNearPop && lowMemory) {
         curRange = 30.0f;
     } else if (waitNearPop) {
-        curRange *= 0.5f;
+        curRange = 0.5f * wiiRange;
     }
 
     for (reslist<cf::CfObject*>::iterator it = list->begin(); it != list->end();) {
@@ -1521,6 +1538,9 @@ void CfObjectManager::removeByPopTime(reslist<cf::CfObject*>* list) {
 void CfObjectManager::updateDispRange(cf::CfObjectMove* player) {
     if (player == nullptr) return;
     if (cf::CfGameManager::isSceneStopped()) return;
+    if (sRangeScale != 0 && sRangeScale != cf::character_distance::getScale()) {
+        loadMapDispRange(); // the setting has changed
+    }
     if (testManagerFlags(MANAGER_FLAG_NO_POP) == 0) {
         removeByPopTime(&mEneList);
     }

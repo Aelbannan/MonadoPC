@@ -1,5 +1,6 @@
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
 #include "kyoshin/cf/CfCamEventManager.hpp"
+#include "kyoshin/cf/TestJump.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CfCamUtil.hpp"
 #include "kyoshin/CMiniMap.hpp"
@@ -1816,6 +1817,7 @@ void cf::CfGameManager::updateField() {
         manager->updateFieldBgm();
     }
     manager->restoreBattleUi();
+    test_jump::update(); // PC version
 }
 
 void cf::CfGameManager::drawField() {

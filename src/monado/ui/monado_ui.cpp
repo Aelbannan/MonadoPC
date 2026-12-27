@@ -287,6 +287,11 @@ constexpr Choice kAmbientOcclusions[] = {
     {"Off (Vanilla)", "0"}, {"Low", "35"}, {"Medium", "60"}, {"High", "100"}};
 constexpr Choice kOcclusionMethods[] = {{"Standard", "standard"}, {"GTAO", "gtao"}};
 constexpr Choice kCharacterShadows[] = {{"Round (Vanilla)", "round"}, {"Real Shape", "real"}};
+constexpr Choice kAnisotropicFilterings[] = {{"Off (Vanilla)", "off"}, {"8x", "8x"}, {"16x", "16x"}};
+constexpr Choice kAntiAliasings[] = {{"Off (Vanilla)", "off"}, {"FXAA", "fxaa"}, {"SMAA", "smaa"}};
+constexpr Choice kCharacterDistances[] = {
+    {"1x (Vanilla)", "1"}, {"2x", "2"}, {"4x", "4"}, {"8x", "8"}};
+constexpr Choice kMapDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
 constexpr Choice kAspects[] = {
     {"Vanilla (16:9)", "vanilla"}, {"Auto (Window, Hor+)", "auto"},
     {"21:9 Ultrawide (Hor+)", "21:9"}, {"4:3", "4:3"}};
@@ -349,6 +354,28 @@ void drawGraphics(const config::Config& c) {
                   "New objects can show up a moment late, but do not make the game stutter. Off "
                   "waits for them, so that none is ever missing from the picture.",
                   "async_shaders", c.asyncShaders, true);
+        endRows();
+    }
+
+    heading("Sharpness and Distance");
+    if (beginRows("sharpness")) {
+        choiceRow("Anisotropic Filtering",
+                  "Keeps the ground, paths and walls sharp where they are seen at an angle.",
+                  "anisotropic_filtering", kAnisotropicFilterings,
+                  static_cast<int>(c.anisotropicFiltering));
+        choiceRow("Anti-Aliasing",
+                  "Smooths the jagged edges of the scene, those of grass and leaves too. SMAA keeps more "
+                  "detail than FXAA. A higher internal resolution looks best, and goes with both.",
+                  "anti_aliasing", kAntiAliasings, static_cast<int>(c.antiAliasing));
+        choiceRow("Map Distance",
+                  "How far away the objects of the maps are drawn, and in full detail. Characters have "
+                  "their own setting.",
+                  "map_distance", kMapDistances, c.mapDistance - 1);
+        choiceRow("Character Distance",
+                  "How far away enemies and other characters appear, and how many at once. They notice "
+                  "you no sooner than on the Wii.",
+                  "character_distance", kCharacterDistances,
+                  findChoice(kCharacterDistances, c.characterDistance));
         endRows();
     }
 
