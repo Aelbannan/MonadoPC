@@ -133,7 +133,8 @@ jobs:
           cmake --preset windows-x64-relwithdebinfo -DMONADO_VERSION="${version:-}"
 
       - name: Build
-        run: cmake --build --preset windows-x64-relwithdebinfo
+        # -k 0: shows the errors of all files at once
+        run: cmake --build --preset windows-x64-relwithdebinfo -- -k 0
 
       - name: Test
         shell: bash
