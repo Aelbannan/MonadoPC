@@ -45,7 +45,8 @@ const struct {
     {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
-    {"check_for_updates", "true"}, {"baked_shading", "35"}, {"ambient_occlusion", "60"},
+    {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "3"},
+    {"baked_shading", "35"}, {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
 };
 
@@ -81,6 +82,8 @@ void checkChanged(const Config& config) {
     CHECK(config.audioMute);
     CHECK(config.fixCntAtkBug);
     CHECK(config.checkForUpdates);
+    CHECK(config.grassDensity == 8);
+    CHECK(config.grassDistance == 3);
 }
 
 // Runs first, before anything has called set().
@@ -103,6 +106,8 @@ void testDefaultsAreVanilla() {
     CHECK(!config.texturePacks);
     CHECK(!config.fixCntAtkBug);
     CHECK(!config.checkForUpdates);
+    CHECK(config.grassDensity == 1);
+    CHECK(config.grassDistance == 1);
 }
 
 void testIniRoundTrip() {
@@ -164,6 +169,8 @@ void testBadValues() {
         {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
         {"controller", "gamecube"}, {"fps_mode", "60"},         {"fps_overlay", "centre"},
+        {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
+        {"grass_distance", "4"},
         {"baked_shading", "-1"},   {"baked_shading", "101"},    {"ambient_occlusion", "101"},
         {"ambient_occlusion", "low"}, {"ambient_occlusion_method", "hbao"},
         {"character_shadows", "1"},

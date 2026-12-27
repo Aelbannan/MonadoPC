@@ -261,7 +261,7 @@ private:
     MPFDrawSlot* mCurSlot;      // 0x50
     MPFDrawSlot* mBestSlot;     // 0x54 smallest free slot seen by a failed allocation
     MPFDrawSlot* mSlotHead;     // 0x58
-    u8 pad_5C[4];               // 0x5C
+    MPFDrawSlot* mFirstFree;    // all slots before it are in use; saves allocateDrawSlot the walk past them (PC)
 };
 
 } // namespace mpfsys

@@ -41,6 +41,8 @@ constexpr struct {
     {"MONADO_CHARACTER_SHADOWS", "character_shadows"},
     {"MONADO_TEXTURE_PACKS", "texture_packs"},
     {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
+    {"MONADO_GRASS_DENSITY", "grass_density"},
+    {"MONADO_GRASS_DISTANCE", "grass_distance"},
     {"MONADO_CONTROLLER", "controller"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
@@ -83,6 +85,8 @@ std::atomic<float> s_runtimeAspect{kWiiAspect};
 // Of s_config, for the threads of the game
 std::atomic<AspectMode> s_aspectMode{AspectMode::Vanilla};
 std::atomic<int> s_bakedShading{Config{}.bakedShading};
+std::atomic<int> s_grassDensity{Config{}.grassDensity};
+std::atomic<int> s_grassDistance{Config{}.grassDistance};
 std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
 std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
 std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
@@ -95,6 +99,8 @@ bool s_unsaved = false;
 void publish() {
     s_aspectMode.store(s_config.aspectMode, std::memory_order_relaxed);
     s_bakedShading.store(s_config.bakedShading, std::memory_order_relaxed);
+    s_grassDensity.store(s_config.grassDensity, std::memory_order_relaxed);
+    s_grassDistance.store(s_config.grassDistance, std::memory_order_relaxed);
     s_ambientOcclusion.store(s_config.ambientOcclusion, std::memory_order_relaxed);
     s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
     s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
@@ -205,6 +211,8 @@ void copyValues(Config& to, const Config& from) {
     to.ambientOcclusionMethod = from.ambientOcclusionMethod;
     to.characterShadows = from.characterShadows;
     to.texturePacks = from.texturePacks;
+    to.grassDensity = from.grassDensity;
+    to.grassDistance = from.grassDistance;
     to.controller = from.controller;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
@@ -292,6 +300,12 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "texture_pack_dir") {
         config.texturePackDir = value;
         return true;
+    }
+    if (key == "grass_density") {
+        return parseInt(value, 1, 8, config.grassDensity);
+    }
+    if (key == "grass_distance") {
+        return parseInt(value, 1, 3, config.grassDistance);
     }
     if (key == "controller") {
         return parseName(value, CONTROLLER_NAMES, config.controller);
@@ -485,6 +499,10 @@ std::string toIni(const Config& config) {
     text += std::string("texture_packs = ") + boolName(config.texturePacks) + "\n";
     text += "; Directory of those files. Empty: texture_packs, next to the default monado.ini.\n";
     text += "texture_pack_dir = " + quotePath(config.texturePackDir) + "\n";
+    text += "; Amount of scattered grass and flowers, in multiples of the Wii's: 1 (default) to 8.\n";
+    text += "grass_density = " + std::to_string(config.grassDensity) + "\n";
+    text += "; How far away they grow, in multiples of the Wii's distance: 1 (default) to 3.\n";
+    text += "grass_distance = " + std::to_string(config.grassDistance) + "\n";
     text += "\n"
             "[input]\n"
             "; Controller that the game sees: classic (default) or nunchuk.\n";
@@ -586,6 +604,14 @@ ViewExtent getViewExtent() {
 
 int getBakedShading() {
     return s_bakedShading.load(std::memory_order_relaxed);
+}
+
+int getGrassDensity() {
+    return s_grassDensity.load(std::memory_order_relaxed);
+}
+
+int getGrassDistance() {
+    return s_grassDistance.load(std::memory_order_relaxed);
 }
 
 int getAmbientOcclusion() {

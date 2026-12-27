@@ -382,7 +382,7 @@ void LOD::LODManager::update() {
     if (!(mFlags & FLAG_PAUSED)) {
         mFlags |= FLAG_UPDATED;
         LODFileHeader* file = mFile;
-        LOD::LODCurve::setTables(mFile->getData<LOD::LODCacheHeader>(file->mCurveOffset));
+        LOD::LODCurve::setTables(file->getCurves());
         LodTypeDescs = mTypes;
         LodFile = mFile;
         if (mActiveHead != nullptr) {
@@ -555,7 +555,7 @@ void LOD::LODManager::draw(const nw4r::math::MTX34* viewMtx, int opaque) {
     if ((mFlags & FLAG_TEX_NAMES) && (mFlags & FLAG_TEX_NAMES_FOUND)) {
         sLodTexPlttInfo = mTexPlttInfos;
     }
-    LOD::LODCurve::setTables(mFile->getData<LOD::LODCacheHeader>(file->mCurveOffset));
+    LOD::LODCurve::setTables(file->getCurves());
     if (mFlags & FLAG_RED_ONLY) {
         LOD::LODGXState::setTevSwapRedAlpha();
     } else {

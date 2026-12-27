@@ -37,6 +37,10 @@ public:
     void detach();
     // name-guess: (re)allocates the draw buffer.
     void allocBuffer(u32 slotSize, u32 listSize);
+    // Lays the draw buffer out anew when the player has changed the amount of grass.
+    void updateGrassScale();
+    // Gives mSlots back if it is this map's own.
+    void freeSlots();
     static void drawCallback(nw4r::g3d::ScnProc* proc, bool opa);
 
     void setTimeScale(float value);
@@ -53,7 +57,8 @@ public:
         FLAG_BUFFER = 0x2,  // mSlots is allocated
         FLAG_VISIBLE = 0x4,
         FLAG_GREY = 0x8,
-        FLAG_PLACE = 0x10  // the scatter billboards follow the viewpoint (name-guess)
+        FLAG_PLACE = 0x10, // the scatter billboards follow the viewpoint (name-guess)
+        FLAG_OWN_SLOTS = 0x20 // mSlots is only for this map (PC)
     };
 
     ml::CVec3 mPos;                  // 0x00

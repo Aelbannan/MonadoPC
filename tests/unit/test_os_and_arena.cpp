@@ -190,6 +190,42 @@ void* spin(void* arg) {
     }
 }
 
+// Like the safe thread of the ADX library
+void* sleepOften(void* arg) {
+    Thread& self = *static_cast<Thread*>(arg);
+    CountUnwound count{self};
+    for (;;) {
+        self.started++;
+        OSSleepTicks(OS_MSEC_TO_TICKS(1));
+    }
+}
+
+void testSleepTicks() {
+    using clock = std::chrono::steady_clock;
+    auto start = clock::now();
+    OSSleepTicks(OS_MSEC_TO_TICKS(20));
+    CHECK(clock::now() - start >= std::chrono::milliseconds(19));
+    start = clock::now();
+    OSSleepTicks(0);
+    OSSleepTicks(-OS_SEC_TO_TICKS(s64{60}));
+    CHECK(clock::now() - start < std::chrono::seconds(30));
+
+    Thread& self = Thread::create(sleepOften);
+    OSResumeThread(&self.thread);
+    CHECK(waitFor([&] { return self.started >= 3; }));
+    OSSuspendThread(&self.thread);
+    // Several sleeps later it stands still
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const int count = self.started;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(self.started == count);
+    OSResumeThread(&self.thread);
+    CHECK(waitFor([&] { return self.started > count; }));
+    OSCancelThread(&self.thread);
+    CHECK(self.join() == CANCELLED);
+    CHECK(waitFor([&] { return self.unwound == 1; }));
+}
+
 void testJoin() {
     // One that has ended before the join, and one that most likely has not
     Thread& early = Thread::create(returnWide);
@@ -283,5 +319,6 @@ int main() {
     testJoin();
     testExit();
     testCancel();
+    testSleepTicks();
     return test::finish("test_os_and_arena");
 }

@@ -277,6 +277,10 @@ constexpr struct {
                     {"3440×1440 (21:9 UW)", 3440, 1440},
                     {"3840×2160 (4K)", 3840, 2160}};
 constexpr Choice kResolutions[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}};
+constexpr Choice kGrassDensities[] = {
+    {"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"},
+    {"5x", "5"},           {"6x", "6"}, {"7x", "7"}, {"8x", "8"}};
+constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
 constexpr Choice kBakedShadings[] = {
     {"100% (Vanilla)", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
 constexpr Choice kAmbientOcclusions[] = {
@@ -379,6 +383,16 @@ void drawGraphics(const config::Config& c) {
 
         listRow("FPS Overlay", "The game's frame rate and frame time, in a corner.", "fps_overlay",
                 kCorners, static_cast<int>(c.fpsOverlay));
+        endRows();
+    }
+
+    heading("Grass");
+    if (beginRows("grass")) {
+        listRow("Grass Density", "More of the grass and flowers that are scattered on the ground.",
+                "grass_density", kGrassDensities, c.grassDensity - 1);
+        choiceRow("Grass Distance",
+                  "How far away they still grow. High values of both together cost the most.",
+                  "grass_distance", kGrassDistances, c.grassDistance - 1);
         endRows();
     }
 
