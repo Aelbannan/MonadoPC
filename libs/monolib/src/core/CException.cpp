@@ -25,7 +25,7 @@
 
 IException* sRegisteredExceptions[16];
 wchar_t sExceptionMessageBuffer[0x200]; // the message drawn by drawExceptionText, as UTF-16
-u32 sTplTexObjBuf[8];
+GXTexObj sTplTexObjBuf; // of CLibHbm.cpp: Windows also links by the type
 
 CException* spExceptionInstance;
 u32 sExceptionCount;
