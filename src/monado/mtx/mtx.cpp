@@ -9,6 +9,8 @@
 
 #include <revolution/MTX.h>
 
+#include <monado/config.hpp>
+
 #include <cmath>
 #include <cstring>
 
@@ -285,6 +287,8 @@ void C_MTXFrustum(Mtx44 m, f32 t, f32 b, f32 l, f32 r, f32 n, f32 f) {
     m[3][2] = -1.0f;
 }
 
+// With the settings for wide pictures this shows more of the scene than `aspect` asks for, instead of a
+// stretched picture. The culling of the cameras widens by the same config::getViewExtent().
 void C_MTXPerspective(Mtx44 m, f32 fovY, f32 aspect, f32 n, f32 f) {
     const f32 cot = 1.0f / std::tan(fovY * 0.5f * kDegToRad);
     const f32 inv = 1.0f / (f - n);
@@ -295,8 +299,19 @@ void C_MTXPerspective(Mtx44 m, f32 fovY, f32 aspect, f32 n, f32 f) {
     m[2][2] = -n * inv;
     m[2][3] = -(f * n) * inv;
     m[3][2] = -1.0f;
+
+    const monado::config::ViewExtent extent = monado::config::getViewExtent();
+    if (extent.x != 1.0f) {
+        m[0][0] /= extent.x;
+    }
+    if (extent.y != 1.0f) {
+        m[1][1] /= extent.y;
+    }
 }
 
+// Layouts have their origin in the middle of the screen, and go into the middle 16:9 of a wide
+// picture. What has its origin in a corner is left alone: the full-screen effects do, which draw the
+// picture of the scene again.
 void C_MTXOrtho(Mtx44 m, f32 t, f32 b, f32 l, f32 r, f32 n, f32 f) {
     std::memset(m, 0, sizeof(Mtx44));
 
@@ -313,6 +328,16 @@ void C_MTXOrtho(Mtx44 m, f32 t, f32 b, f32 l, f32 r, f32 n, f32 f) {
     m[2][3] = -f * inv;
 
     m[3][3] = 1.0f;
+
+    if (l == -r && t == -b) {
+        const monado::config::ViewExtent extent = monado::config::getViewExtent();
+        if (extent.x != 1.0f) {
+            m[0][0] /= extent.x;
+        }
+        if (extent.y != 1.0f) {
+            m[1][1] /= extent.y;
+        }
+    }
 }
 
 } // extern "C"

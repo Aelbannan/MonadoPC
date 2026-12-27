@@ -41,12 +41,17 @@ jobs:
       - name: Build
         run: cmake --build --preset macos-arm64-relwithdebinfo
 
+      - name: Test
+        run: |
+          cmake --build build/macos-arm64-relwithdebinfo --target monado_unit_tests
+          ctest --test-dir build/macos-arm64-relwithdebinfo --output-on-failure --no-tests=error
+
       # In an archive, because artifacts lose the executable bit
       - name: Package
         run: |
           cd build/macos-arm64-relwithdebinfo
           mkdir -p package
-          cp MonadoPC package/
+          cp MonadoPC initial_pipeline_cache.db package/
           tar -czf MonadoPC-macos-arm64.tar.gz -C package .
 
       - uses: actions/upload-artifact@v7
@@ -63,12 +68,13 @@ jobs:
         with:
           submodules: recursive
 
-      # What SDL needs to build its video, audio and input backends, and Vulkan's headers
+      # What SDL needs to build its video, audio and input backends, and Vulkan's headers.
+      # libclang-rt has the sanitizers of the unit tests.
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ninja-build clang lld pkg-config \
+            ninja-build clang libclang-rt-18-dev lld pkg-config \
             libvulkan-dev libgl1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev \
             libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
             libxi-dev libxinerama-dev libxss-dev libxtst-dev libxkbcommon-dev \
@@ -85,11 +91,16 @@ jobs:
       - name: Build
         run: cmake --build --preset linux-x64-relwithdebinfo
 
+      - name: Test
+        run: |
+          cmake --build build/linux-x64-relwithdebinfo --target monado_unit_tests
+          ctest --test-dir build/linux-x64-relwithdebinfo --output-on-failure --no-tests=error
+
       - name: Package
         run: |
           cd build/linux-x64-relwithdebinfo
           mkdir -p package
-          cp MonadoPC package/
+          cp MonadoPC initial_pipeline_cache.db package/
           strip --strip-debug package/MonadoPC
           tar -czf MonadoPC-linux-x64.tar.gz -C package .
 
@@ -124,13 +135,19 @@ jobs:
       - name: Build
         run: cmake --build --preset windows-x64-relwithdebinfo
 
+      - name: Test
+        shell: bash
+        run: |
+          cmake --build build/windows-x64-relwithdebinfo --target monado_unit_tests
+          ctest --test-dir build/windows-x64-relwithdebinfo --output-on-failure --no-tests=error
+
       # Aurora links SDL, Dawn and nod as DLLs on Windows
       - name: Package
         shell: pwsh
         run: |
           $build = 'build/windows-x64-relwithdebinfo'
           New-Item -ItemType Directory -Force "$build/package" | Out-Null
-          Copy-Item "$build/MonadoPC.exe" "$build/package/"
+          Copy-Item "$build/MonadoPC.exe", "$build/initial_pipeline_cache.db" "$build/package/"
           Get-ChildItem $build -Recurse -Filter *.dll |
             Where-Object { $_.FullName -notmatch '\\(package|CMakeFiles)\\' } |
             Copy-Item -Destination "$build/package/" -Force

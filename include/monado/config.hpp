@@ -1,7 +1,7 @@
 #pragma once
 
 // The settings of the PC version: monado.ini, environment variables and the command line.
-// Every default is the behavior of the Wii version.
+// Every default is the behavior of the Wii version, but for asyncShaders.
 //
 // Usable from every part of the project: only needs the standard library.
 
@@ -13,8 +13,9 @@ namespace config {
 
 enum class Controller { Classic, Nunchuk };
 
-// The shape of the picture in the window; what is left of the window stays black. The game
-// always draws for 16:9, so the other shapes stretch its picture. Auto fills the window.
+// The shape of the picture in the window; what is left of the window stays black. Auto fills the
+// window. Auto and Ultrawide show more of the scene instead of stretching it, and keep the menus in
+// a 16:9 area in the middle. Standard still squeezes the picture, which is made for 16:9.
 enum class AspectMode { Vanilla, Auto, Ultrawide, Standard };
 
 // Uncapped runs the game as fast as the PC can. The game counts time in frames, so all of it
@@ -28,6 +29,9 @@ struct Config {
     std::string discPath;
     std::string saveDir;
 
+    // Of the window when it is not fullscreen, in the units of the system.
+    int windowWidth = 1280;
+    int windowHeight = 720;
     // Of the internal picture, in multiples of the window's size in pixels. 1 to 4.
     int resolutionScale = 1;
     AspectMode aspectMode = AspectMode::Vanilla;
@@ -35,9 +39,9 @@ struct Config {
     bool vsync = true;
     FpsMode fpsMode = FpsMode::Vanilla;
     OverlayCorner fpsOverlay = OverlayCorner::Off;
-    // The first draw with a new shader waits until it is compiled. Objects are then never missing
-    // from the picture, as on the Wii, but the game can stutter. False leaves such draws out.
-    bool waitForShaders = true;
+    // Leaves draws with a new shader out until it is compiled, so the game does not stutter. False
+    // waits for it: objects are then never missing from the picture, as on the Wii.
+    bool asyncShaders = true;
 
     // Replaces the game's textures with the .png and .dds files of a directory, which are named
     // as in Dolphin. An empty path stands for texture_packs in the directory of the user's files.
@@ -99,6 +103,21 @@ Config load(const std::string& path, const CommandLine& commandLine, EnvLookup l
 // functions below, and those leave the paths alone.
 const Config& get();
 void set(const Config& config);
+
+// --- Wider and higher views ---
+
+// How much more of the scene the picture shows than the Wii's 16:9 one, in each direction. One of
+// them is always 1, and both are for Vanilla and Standard. A perspective projection has its scale
+// divided by these. So has a projection of menus, which keeps those in the middle 16:9 of the picture.
+struct ViewExtent {
+    float x = 1.0f;
+    float y = 1.0f;
+};
+
+// Any thread may call these two. The aspect is width / height of the window in pixels, for Auto,
+// which is 16:9 until the first call. Values that are not a shape are ignored.
+void setRuntimeAspect(float aspect);
+ViewExtent getViewExtent();
 
 // --- Changes while the game runs ---
 

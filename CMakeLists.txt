@@ -12,6 +12,13 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Xcode 16.x (used on GitHub's macos-15 runner) gates std::jthread / std::stop_token
+# (needed by extern/aurora/lib/thread.hpp) behind -fexperimental-library.
+if (APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
+    add_link_options(-fexperimental-library)
+endif ()
+
 # ---------------------------------------------------------------------------
 # Version: the file VERSION, unless a release build passes its tag as -DMONADO_VERSION=X.Y.Z
 # ---------------------------------------------------------------------------
@@ -60,6 +67,7 @@ message(STATUS "MonadoPC ${MONADO_VERSION_STRING} (${MONADO_GIT_HASH})")
 option(MONADO_ENABLE_AURORA "Build with Aurora GX/SDL3 backend" ON)
 set(MONADO_REGION "US" CACHE STRING "Target Wii disc region (US, EU, JP)")
 set_property(CACHE MONADO_REGION PROPERTY STRINGS US EU JP)
+option(MONADO_BUILD_TESTS "Build asset-free unit tests" ON)
 
 include(cmake/files.cmake)
 
@@ -111,6 +119,12 @@ if (MSVC)
         /wd4244 # narrowing conversion
         /wd4267 # size_t conversion
         /wd4996 # deprecated POSIX/CRT names
+    )
+    # CMake's /EHsc says that extern "C" functions never throw, but OSExitThread and others end a thread
+    # that way (src/monado/os/thread.cpp): the functions that call them would skip their destructors.
+    target_compile_options(monado_common INTERFACE
+        $<$<COMPILE_LANGUAGE:CXX>:/EHs>
+        $<$<COMPILE_LANGUAGE:CXX>:/EHc->
     )
 else ()
     target_compile_options(monado_common INTERFACE
@@ -272,9 +286,11 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/aurora_host.cpp
         src/monado/gfx_aurora/input_aurora.cpp
         src/monado/gfx_aurora/screenshot.cpp
+        src/monado/test_rpc/test_rpc.cpp
         src/monado/ui/monado_ui.cpp
         src/monado/update/update_checker.cpp
     )
+    target_compile_definitions(monado_aurora_host PUBLIC MONADO_HAS_TEST_RPC=1)
     target_include_directories(monado_aurora_host PRIVATE ${MONADO_GENERATED_DIR})
     set_target_properties(monado_aurora_host PROPERTIES CXX_STANDARD 20)
     # Not aurora::os, aurora::dvd and aurora::mtx: src/monado has its own
@@ -288,7 +304,7 @@ if (MONADO_ENABLE_AURORA)
         aurora::core
     )
     if (WIN32)
-        target_link_libraries(monado_aurora_host PRIVATE winhttp) # for update_checker.cpp
+        target_link_libraries(monado_aurora_host PRIVATE winhttp ws2_32) # update_checker.cpp, test_rpc.cpp
     endif ()
 
     # The windowed game. It has its own build of the game's main().
@@ -329,6 +345,18 @@ if (MONADO_ENABLE_AURORA)
     else ()
         message(WARNING "nod not found: MonadoPC will not read disc images")
     endif ()
+
+    # The shaders that the game is known to need. Aurora compiles them from the first start on. On
+    # Android they are an asset of the app (platforms/android/app/build.gradle).
+    if (NOT ANDROID)
+        add_custom_target(monado_pipelines
+            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:MonadoPC>
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${CMAKE_CURRENT_SOURCE_DIR}/assets/initial_pipeline_cache.db
+                $<TARGET_FILE_DIR:MonadoPC>
+            VERBATIM)
+        add_dependencies(MonadoPC monado_pipelines)
+    endif ()
 endif ()
 
 # ---------------------------------------------------------------------------
@@ -343,4 +371,10 @@ if (NOT MSVC)
     target_compile_options(monado_update_test PRIVATE -fsanitize=address,undefined
         -fno-sanitize-recover=all)
     target_link_options(monado_update_test PRIVATE -fsanitize=address,undefined)
+endif ()
+
+# The unit tests of tests/unit, which need neither the game's files nor a window
+enable_testing()
+if (MONADO_BUILD_TESTS AND NOT ANDROID)
+    add_subdirectory(tests)
 endif ()

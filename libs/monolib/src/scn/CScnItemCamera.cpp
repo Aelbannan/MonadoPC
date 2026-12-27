@@ -13,6 +13,7 @@
 #include <string.h>
 #include <new>
 #include <monolib/scn/CScnItemCameraNw4r.hpp>
+#include "monado/config.hpp"
 
 // Static camera default-parameter vectors initialized by __sinit_CScnItemCamera_cpp (.bss).
 static ml::CVec3 sCamDefaultPos(0.0f, 4.0f, 20.0f);
@@ -81,6 +82,33 @@ static inline void setFrustum(Mtx44 m, f32 top, f32 bottom, f32 left, f32 right,
     m[3][3] = 0.0f;
 }
 
+namespace {
+
+void updateFrustumPlanes(CScnItemCamera* cam) {
+    f32 fovY = cam->mFovY;
+    f32 cot = 1.0f / nw4r::math::TanRad(0.5f * (fovY * ml::deg2rad));
+    // As wide and high as C_MTXPerspective makes the picture; 1 for the Wii's.
+    const monado::config::ViewExtent extent = monado::config::getViewExtent();
+    f32 aspect = cam->getAspectRatio() * CDeviceVI::getWidthScale() * extent.x;
+    f32 scaleY = 1.0f / nw4r::math::FSqrt(cot * cot + extent.y * extent.y);
+    f32 scaleX = 1.0f / nw4r::math::FSqrt(cot * cot + aspect * aspect);
+
+    cam->mLocalPlanes[0].set(0.0f, 0.0f, 1.0f, cam->mFarZ);
+    cam->mLocalPlanes[1].set(0.0f, 0.0f, -1.0f, -cam->mNearZ);
+    cam->mLocalPlanes[2].set(0.0f, -cot * scaleY, -extent.y * scaleY, 0.0f);
+    cam->mLocalPlanes[3].set(0.0f, cot * scaleY, -extent.y * scaleY, 0.0f);
+    cam->mLocalPlanes[4].set(cot * scaleX, 0.0f, -aspect * scaleX, 0.0f);
+    cam->mLocalPlanes[5].set(-cot * scaleX, 0.0f, -aspect * scaleX, 0.0f);
+
+    for (u32 i = 0; i < 6; i++) {
+        cam->mPlanes[i].set(
+            cam->getLocalMtx() * ml::CVec3(0.0f, 0.0f, ml::math::abs(cam->mLocalPlanes[i].mDist)),
+            cam->getLocalMtx().rotate(cam->mLocalPlanes[i].mNormal));
+    }
+}
+
+} // namespace
+
 // Rebuilds everything derived from the parameters: the view volume, the transform, the
 // projection matrix and the six planes in camera and world space.
 void CScnItemCamera::rebuild() {
@@ -90,23 +118,7 @@ void CScnItemCamera::rebuild() {
     setFrustum(mProjMtx.mtx, mTop, mBottom, mLeft, mRight, mNearZ, mFarZ);
     mIsBuilt = 1;
 
-    f32 fovY = mFovY;
-    f32 cot = 1.0f / nw4r::math::TanRad(0.5f * (fovY * ml::deg2rad));
-    f32 aspect = getAspectRatio() * CDeviceVI::getWidthScale();
-    f32 scaleY = 1.0f / nw4r::math::FSqrt(cot * cot + 1.0f);
-    f32 scaleX = 1.0f / nw4r::math::FSqrt(cot * cot + aspect * aspect);
-
-    mLocalPlanes[0].set(0.0f, 0.0f, 1.0f, mFarZ);
-    mLocalPlanes[1].set(0.0f, 0.0f, -1.0f, -mNearZ);
-    mLocalPlanes[2].set(0.0f, -cot * scaleY, -scaleY, 0.0f);
-    mLocalPlanes[3].set(0.0f, cot * scaleY, -scaleY, 0.0f);
-    mLocalPlanes[4].set(cot * scaleX, 0.0f, -aspect * scaleX, 0.0f);
-    mLocalPlanes[5].set(-cot * scaleX, 0.0f, -aspect * scaleX, 0.0f);
-
-    for (u32 i = 0; i < 6; i++) {
-        mPlanes[i].set(getLocalMtx() * ml::CVec3(0.0f, 0.0f, ml::math::abs(mLocalPlanes[i].mDist)),
-                       getLocalMtx().rotate(mLocalPlanes[i].mNormal));
-    }
+    updateFrustumPlanes(this);
 }
 
 // Places the camera at `eye` looking at `target`, with the given roll angle.
@@ -201,6 +213,10 @@ void CScnItemCamera::apply() {
 
     CDeviceGX::getCacheInstance()->makePerspProj(mProjMtx2.mtx,
                                fovY, nearZ, farZ);
+
+    if (mIsBuilt != 0) {
+        updateFrustumPlanes(this);
+    }
 
     mParent->getRoot()->ApplyCamera(this);
 }

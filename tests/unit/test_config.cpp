@@ -1,0 +1,280 @@
+// monado.ini, the environment, the command line and the changes at run time (src/monado/config).
+
+#include "monado/config.hpp"
+#include "test_support.hpp"
+
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace monado::config;
+
+namespace {
+
+std::map<std::string, std::string> s_environment;
+
+const char* lookup(const char* name) {
+    const auto found = s_environment.find(name);
+    return found != s_environment.end() ? found->second.c_str() : nullptr;
+}
+
+const char* lookupNothing(const char*) { return nullptr; }
+
+std::string readFile(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+void writeFile(const std::filesystem::path& path, const std::string& text) {
+    std::ofstream(path, std::ios::binary) << text;
+}
+
+CommandLine parse(std::vector<const char*> arguments) {
+    arguments.insert(arguments.begin(), "MonadoPC");
+    return parseCommandLine(static_cast<int>(arguments.size()), arguments.data());
+}
+
+// Every setting but the paths, with a value that is not the default.
+const struct {
+    const char* key;
+    const char* value;
+} CHANGES[] = {
+    {"resolution_scale", "3"}, {"aspect_ratio", "21:9"},   {"fullscreen", "true"},
+    {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
+    {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
+    {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
+    {"check_for_updates", "true"},
+};
+
+Config makeChanged() {
+    Config config;
+    for (const auto& change : CHANGES) {
+        CHECK_NOTE(applySetting(config, change.key, change.value), change.key);
+    }
+    config.discPath = "/games/a disc = 1; #2.rvz";
+    config.saveDir = " spaces at the ends ";
+    config.texturePackDir = "C:\\packs\\\xC3\xA9";
+    return config;
+}
+
+void checkChanged(const Config& config) {
+    CHECK(config.discPath == "/games/a disc = 1; #2.rvz");
+    CHECK(config.saveDir == " spaces at the ends ");
+    CHECK(config.texturePackDir == "C:\\packs\\\xC3\xA9");
+    CHECK(config.resolutionScale == 3);
+    CHECK(config.aspectMode == AspectMode::Ultrawide);
+    CHECK(config.fullscreen);
+    CHECK(!config.vsync);
+    CHECK(config.fpsMode == FpsMode::Uncapped);
+    CHECK(config.fpsOverlay == OverlayCorner::BottomLeft);
+    CHECK(!config.asyncShaders);
+    CHECK(config.texturePacks);
+    CHECK(config.controller == Controller::Nunchuk);
+    CHECK(config.audioVolume == 0.3f); // to the last bit
+    CHECK(config.audioMute);
+    CHECK(config.fixCntAtkBug);
+    CHECK(config.checkForUpdates);
+}
+
+// Runs first, before anything has called set().
+void testDefaultsAreVanilla() {
+    CHECK(isVanilla());
+    CHECK(!hasUnsavedChanges());
+    const Config& config = get();
+    CHECK(config.resolutionScale == 1);
+    CHECK(config.aspectMode == AspectMode::Vanilla);
+    CHECK(config.fpsMode == FpsMode::Vanilla);
+    CHECK(config.controller == Controller::Classic);
+    CHECK(config.audioVolume == 1.0f);
+    CHECK(!config.texturePacks);
+    CHECK(!config.fixCntAtkBug);
+    CHECK(!config.checkForUpdates);
+}
+
+void testIniRoundTrip() {
+    const Config changed = makeChanged();
+    Config parsed;
+    Warnings warnings;
+    applyIni(parsed, toIni(changed), warnings);
+    CHECK(warnings.empty());
+    checkChanged(parsed);
+    CHECK(toIni(parsed) == toIni(changed));
+
+    Config defaults = changed;
+    applyIni(defaults, toIni(Config{}), warnings);
+    CHECK(warnings.empty());
+    CHECK(toIni(defaults) == toIni(Config{})); // so the file has every setting
+}
+
+void testFiles() {
+    const test::TempDir dir;
+    const std::filesystem::path path = dir.path() / "new" / "monado.ini";
+    Warnings warnings;
+
+    // The first start writes the defaults
+    const Config first = load(path.u8string(), CommandLine{}, lookupNothing, warnings);
+    CHECK(warnings.empty());
+    CHECK(toIni(first) == toIni(Config{}));
+    CHECK(readFile(path) == toIni(Config{}));
+
+    CHECK(saveIni(path.u8string(), makeChanged()));
+    checkChanged(load(path.u8string(), CommandLine{}, lookupNothing, warnings));
+    CHECK(warnings.empty());
+
+    // An existing file stays as it is, wrong lines included
+    const std::string text = "\xEF\xBB\xBFresolution_scale = 2\r\n; comment\r\n[video]\r\nVSYNC=off\r\n"
+                             "nonsense\r\nresolution_scale = 9\r\nno_such_key = 1\r\n";
+    writeFile(path, text);
+    const Config edited = load(path.u8string(), CommandLine{}, lookupNothing, warnings);
+    CHECK(edited.resolutionScale == 2);
+    CHECK(!edited.vsync);
+    if (CHECK(warnings.size() == 3)) {
+        CHECK(warnings[0].find("line 5") == 0);
+    }
+    CHECK(readFile(path) == text);
+
+    // A directory is no file to write
+    CHECK(!saveIni(dir.path().u8string(), Config{}));
+    // No file at all
+    warnings.clear();
+    CHECK(toIni(load("", CommandLine{}, lookupNothing, warnings)) == toIni(Config{}));
+    CHECK(warnings.empty());
+}
+
+void testBadValues() {
+    const struct {
+        const char* key;
+        const char* value;
+    } bad[] = {
+        {"resolution_scale", "0"}, {"resolution_scale", "5"},   {"resolution_scale", "2x"},
+        {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
+        {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
+        {"controller", "gamecube"}, {"fps_mode", "60"},         {"fps_overlay", "centre"},
+        {"no_such_key", "1"},
+    };
+    for (const auto& entry : bad) {
+        Config config;
+        const std::string note = std::string(entry.key) + " = " + entry.value;
+        CHECK_NOTE(!applySetting(config, entry.key, entry.value), note);
+        CHECK_NOTE(toIni(config) == toIni(Config{}), note);
+    }
+}
+
+void testPrecedence() {
+    const test::TempDir dir;
+    const std::filesystem::path path = dir.path() / "monado.ini";
+    writeFile(path, "disc = \"ini.rvz\"\nresolution_scale = 2\ncontroller = nunchuk\nvsync = false\n");
+    s_environment = {{"MONADO_RES_SCALE", "3"}, {"MONADO_DISC_PATH", "env.rvz"},
+                     {"MONADO_VSYNC", ""}, {"MONADO_AUDIO_VOLUME", "loud"}};
+    Warnings warnings;
+
+    const CommandLine none = parse({});
+    CHECK(none.error.empty());
+    const Config environment = load(path.u8string(), none, lookup, warnings);
+    CHECK(environment.resolutionScale == 3);                 // environment > file
+    CHECK(environment.discPath == "env.rvz");
+    CHECK(environment.controller == Controller::Nunchuk);    // file > default
+    CHECK(!environment.vsync);                               // an empty variable is not set
+    CHECK(environment.audioVolume == 1.0f);                  // a wrong one is ignored
+    CHECK(warnings.size() == 1);
+
+    const CommandLine options = parse({"--res-scale", "4", "--disc=cli.rvz", "--fullscreen", "-psn_0_1"});
+    CHECK(options.error.empty());
+    warnings.clear();
+    const Config all = load(path.u8string(), options, lookup, warnings);
+    CHECK(all.resolutionScale == 4);                         // command line > environment
+    CHECK(all.discPath == "cli.rvz");
+    CHECK(all.fullscreen);
+    CHECK(all.controller == Controller::Nunchuk);
+
+    // A directory of files in the environment beats the disc image of the file
+    s_environment = {{"MONADO_DATA_DIR", "files"}};
+    CHECK(load(path.u8string(), none, lookup, warnings).discPath.empty());
+    s_environment.clear();
+}
+
+void testCommandLine() {
+    CHECK(parse({"--help"}).help);
+    CHECK(parse({"-h"}).help);
+    CHECK(parse({"--version"}).version);
+    CHECK(parse({"--config", "a.ini"}).configPath == "a.ini");
+    CHECK(parse({"--config=a.ini"}).configPath == "a.ini");
+    CHECK(!parse({"--no-such-option"}).error.empty());
+    CHECK(!parse({"--res-scale", "9"}).error.empty());
+    CHECK(!parse({"--res-scale"}).error.empty());
+    CHECK(!parse({"--disc", "--fullscreen"}).error.empty());
+    CHECK(!parse({"--save-dir="}).error.empty());
+}
+
+void testRuntimeChanges() {
+    const test::TempDir dir;
+    const std::filesystem::path path = dir.path() / "monado.ini";
+
+    // Of this run: the file's settings and those of a command line
+    Config file;
+    file.discPath = "file.rvz";
+    file.saveDir = "saves";
+    file.texturePackDir = "packs";
+    Config running = file;
+    running.discPath = "cli.rvz";
+    set(running);
+    setFile(path.u8string(), file);
+    CHECK(getFilePath() == path.u8string());
+    CHECK(isVanilla()); // the paths do not count
+
+    for (const char* key : {"disc", "save_dir", "texture_pack_dir"}) {
+        CHECK_NOTE(!change(key, "elsewhere"), key);
+        CHECK_NOTE(!change(key, ""), key);
+    }
+    CHECK(!change("resolution_scale", "7"));
+    CHECK(!change("no_such_key", "1"));
+    CHECK(get().discPath == "cli.rvz");
+    CHECK(get().saveDir == "saves");
+    CHECK(get().texturePackDir == "packs");
+    CHECK(!hasUnsavedChanges());
+    CHECK(isVanilla());
+
+    // Every other setting counts
+    for (const auto& entry : CHANGES) {
+        CHECK_NOTE(change(entry.key, entry.value), entry.key);
+        CHECK_NOTE(!isVanilla(), entry.key);
+        CHECK_NOTE(hasUnsavedChanges(), entry.key);
+        resetToVanilla();
+        CHECK_NOTE(isVanilla(), entry.key);
+    }
+    CHECK(get().discPath == "cli.rvz");
+    CHECK(get().texturePackDir == "packs");
+
+    // Only changes go to the file, not the command line
+    CHECK(change("resolution_scale", "2"));
+    CHECK(save());
+    CHECK(!hasUnsavedChanges());
+    Warnings warnings;
+    const Config saved = load(path.u8string(), CommandLine{}, lookupNothing, warnings);
+    CHECK(warnings.empty());
+    CHECK(saved.resolutionScale == 2);
+    CHECK(saved.discPath == "file.rvz");
+    CHECK(saved.saveDir == "saves");
+
+    // Without a file the changes stay unsaved
+    setFile("", file);
+    CHECK(save()); // nothing to do
+    CHECK(change("vsync", "false"));
+    CHECK(!save());
+    CHECK(hasUnsavedChanges());
+}
+
+} // namespace
+
+int main() {
+    testDefaultsAreVanilla();
+    testIniRoundTrip();
+    testFiles();
+    testBadValues();
+    testPrecedence();
+    testCommandLine();
+    testRuntimeChanges();
+    return test::finish("test_config");
+}

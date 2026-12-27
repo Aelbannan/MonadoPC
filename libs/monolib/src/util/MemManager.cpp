@@ -1,5 +1,8 @@
 #include "monolib/util.hpp"
 #include <revolution/OS.h>
+#ifndef __MWERKS__
+#include <atomic>
+#endif
 #include <cstddef>
 #include <cstdlib>
 #include <new>
@@ -444,15 +447,17 @@ void* MemManager::MemRegion::allocate(uintptr_t buffer, u32 size, int align) {
 }
 
 #ifndef __MWERKS__
-//Bounds of the root regions
-static const u8* sRootStart[2];
-static const u8* sRootEnd[2];
+//Bounds of the root regions. Other threads already free memory while initialize sets them, so a start is
+//always set before its end.
+static std::atomic<const u8*> sRootStart[2];
+static std::atomic<const u8*> sRootEnd[2];
 
 bool MemManager::ownsAddress(const void* p) {
     uintptr_t addr = reinterpret_cast<uintptr_t>(p);
     for (int i = 0; i < 2; i++) {
-        if (addr >= reinterpret_cast<uintptr_t>(sRootStart[i]) &&
-            addr < reinterpret_cast<uintptr_t>(sRootEnd[i])) {
+        const u8* end = sRootEnd[i].load(std::memory_order_acquire);
+        if (addr < reinterpret_cast<uintptr_t>(end) &&
+            addr >= reinterpret_cast<uintptr_t>(sRootStart[i].load(std::memory_order_relaxed))) {
             return true;
         }
     }
@@ -504,10 +509,10 @@ void MemManager::initialize() {
     //The arenas lie anywhere in the address space and hold no program, so all of them is used
     lbl_80665E38 = true;
 
-    sRootStart[0] = static_cast<u8*>(OSGetMEM1ArenaLo());
-    sRootEnd[0] = static_cast<u8*>(OSGetMEM1ArenaHi());
-    sRootStart[1] = static_cast<u8*>(OSGetMEM2ArenaLo());
-    sRootEnd[1] = static_cast<u8*>(OSGetMEM2ArenaHi());
+    sRootStart[0].store(static_cast<u8*>(OSGetMEM1ArenaLo()), std::memory_order_relaxed);
+    sRootEnd[0].store(static_cast<u8*>(OSGetMEM1ArenaHi()), std::memory_order_release);
+    sRootStart[1].store(static_cast<u8*>(OSGetMEM2ArenaLo()), std::memory_order_relaxed);
+    sRootEnd[1].store(static_cast<u8*>(OSGetMEM2ArenaHi()), std::memory_order_release);
 
     sHandleMEM1 = create(OSGetMEM1ArenaLo(),
         PTR_DISTANCE(OSGetMEM1ArenaLo(), OSGetMEM1ArenaHi()), scRegionNameMEM1);

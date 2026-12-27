@@ -37,6 +37,7 @@
 #include "monolib/scn/CScnItemPool.hpp"
 #include "../scn/CScnLightMan.hpp"
 #include "../scn/CScnItemLight.hpp"
+#include "monado/config.hpp"
 
 using LOD::LODBlockSlot;
 using LOD::LODLightGroup;
@@ -450,10 +451,12 @@ void LOD::LODManager::updateView(const nw4r::math::MTX34* viewMtx, f32 fovy) {
     mViewDirInvLenSq = 1.0f / ml::CVec3::dot(mViewDir, mViewDir);
 
     // Slopes of the view cone that linkBoxElements culls against.
-    mConeSlope = 2.0f * ml::math::sin(0.5f * ml::math::degToRad(fovy));
+    const monado::config::ViewExtent extent = monado::config::getViewExtent();
+    const f32 coneScale = extent.x * extent.y; // one of them is 1
+    mConeSlope = 2.0f * ml::math::sin(0.5f * ml::math::degToRad(fovy)) * coneScale;
     f32 rest = 90.0f - fovy;
     if (rest > 0.0f) {
-        f32 cot = 1.0f / nw4r::math::TanRad(ml::math::degToRad(rest));
+        f32 cot = 1.0f / nw4r::math::TanRad(ml::math::degToRad(rest)) * coneScale;
         mConeRadiusScale = ml::math::sqrt(cot * cot + 1.0f);
     } else {
         mConeRadiusScale = 100.0f;

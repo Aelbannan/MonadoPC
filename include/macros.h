@@ -83,8 +83,8 @@
  *
  ******************************************************************************/
 
-// Alignment attribute
-#if defined(_MSC_VER)
+// Alignment attribute (clang-cl supports __attribute__((aligned(x))) including trailing placement)
+#if defined(_MSC_VER) && !defined(__clang__)
 #define ALIGN(x) __declspec(align(x))
 #else
 #define ALIGN(x) __attribute__((aligned(x)))

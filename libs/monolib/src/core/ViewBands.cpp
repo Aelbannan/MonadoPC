@@ -12,6 +12,7 @@
 #include "monolib/math/CVec3.hpp"
 #include "monolib/core/TexMtxSrc.hpp"
 #include "monolib/core/CLytBind.hpp"
+#include "monado/config.hpp"
 #include "../scn/IEffectAct.hpp"
 #include "monolib/math/CCol4.hpp"
 #include "monolib/math/CMat34.hpp"
@@ -117,12 +118,15 @@ void drawViewBlurQuad(int texMap, CDrawCtx* drawCtx, const ml::CVec3* pos, const
         CGXCache* gx = CDeviceGX::getCacheInstance();
         f32 aspect = 0.947f * ((f32)gx->mViewArea.mSize.x / (f32)gx->mViewArea.mSize.y);
         aspect *= CDeviceVI::getWidthScale();
+        // As much as C_MTXPerspective shows
+        const monado::config::ViewExtent view = monado::config::getViewExtent();
+        aspect *= view.x;
         f32 x = 2.0f * extent * pos->x / (f32)CDeviceVI::getRenderModeObj()->fbWidth;
         f32 y = 2.0f * -extent * pos->y / (f32)CDeviceVI::getRenderModeObj()->efbHeight;
         left = aspect * (x - extent);
         right = aspect * (x + extent);
-        top = y + extent;
-        bottom = y - extent;
+        top = view.y * (y + extent);
+        bottom = view.y * (y - extent);
         z = -depth;
     } else {
         GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);

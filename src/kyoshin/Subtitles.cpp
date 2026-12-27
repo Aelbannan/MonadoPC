@@ -11,6 +11,7 @@
 #include "kyoshin/CTagProcessor.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/CGameOption.hpp"
+#include "monado/config.hpp"
 #include <nw4r/ut/ut_WideTextWriter.h>
 #include <revolution/GX.h>
 #include <revolution/MTX.h>
@@ -180,6 +181,16 @@ void drawSubtitleText(const wchar_t* text, f32 x, f32 y) {
 
         C_MTXOrtho(projection, top, bottom, left, right,
                    0.0f, (-16777216.0f));
+    }
+    // In the middle 16:9 of a wide picture, like the layouts
+    const monado::config::ViewExtent extent = monado::config::getViewExtent();
+    if (extent.x != 1.0f) {
+        projection[0][0] /= extent.x;
+        projection[0][3] /= extent.x;
+    }
+    if (extent.y != 1.0f) {
+        projection[1][1] /= extent.y;
+        projection[1][3] /= extent.y;
     }
     GXSetProjection(projection, GX_ORTHOGRAPHIC);
 

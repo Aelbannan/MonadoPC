@@ -257,10 +257,18 @@ void heading(const char* text) {
 // Tabs
 // ---------------------------------------------------------------------------
 
+constexpr struct {
+    const char* label;
+    int width, height;
+} kWindowSizes[] = {{"1280×720 (720p)", 1280, 720},
+                    {"1920×1080 (1080p)", 1920, 1080},
+                    {"2560×1440 (1440p)", 2560, 1440},
+                    {"3440×1440 (21:9 UW)", 3440, 1440},
+                    {"3840×2160 (4K)", 3840, 2160}};
 constexpr Choice kResolutions[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}};
 constexpr Choice kAspects[] = {
-    {"Vanilla (16:9)", "vanilla"}, {"Auto (Window)", "auto"}, {"21:9 Ultrawide", "21:9"},
-    {"4:3", "4:3"}};
+    {"Vanilla (16:9)", "vanilla"}, {"Auto (Window, Hor+)", "auto"},
+    {"21:9 Ultrawide (Hor+)", "21:9"}, {"4:3", "4:3"}};
 constexpr Choice kFpsModes[] = {{"Vanilla 30 FPS", "vanilla"}, {"Uncapped / Fast", "uncapped"}};
 constexpr Choice kCorners[] = {{"Off", "off"},
                                {"Top-Left", "top-left"},
@@ -270,14 +278,41 @@ constexpr Choice kCorners[] = {{"Off", "off"},
 constexpr Choice kControllers[] = {{"Classic Controller", "classic"},
                                    {"Wii Remote + Nunchuk", "nunchuk"}};
 
+// monado.ini and the command line also take sizes that are not in the list.
+void windowSizeRow(const config::Config& c) {
+    const config::Config vanilla;
+    row("Window Resolution",
+        "The size of the window while it is not fullscreen.",
+        c.windowWidth != vanilla.windowWidth || c.windowHeight != vanilla.windowHeight);
+    char current[48];
+    std::snprintf(current, sizeof(current), "Custom (%d×%d)", c.windowWidth, c.windowHeight);
+    for (const auto& size : kWindowSizes) {
+        if (size.width == c.windowWidth && size.height == c.windowHeight) {
+            std::snprintf(current, sizeof(current), "%s", size.label);
+        }
+    }
+    if (ImGui::BeginCombo("##resolution", current)) {
+        for (const auto& size : kWindowSizes) {
+            const bool selected = size.width == c.windowWidth && size.height == c.windowHeight;
+            if (ImGui::Selectable(size.label, selected) && !selected) {
+                change("resolution",
+                       std::to_string(size.width) + "x" + std::to_string(size.height));
+            }
+        }
+        ImGui::EndCombo();
+    }
+}
+
 void drawGraphics(const config::Config& c) {
     heading("Display");
     if (beginRows("display")) {
+        windowSizeRow(c);
         choiceRow("Internal Resolution", "In multiples of the window's size.", "resolution_scale",
                   kResolutions, c.resolutionScale - 1);
         listRow("Aspect Ratio",
-                "Vanilla has black bars if the window is not 16:9. The game always draws for 16:9, so "
-                "the others stretch its picture.",
+                "Vanilla is 16:9 as on the Wii, with black bars in other windows. Auto and 21:9 widen "
+                "the view of the scene without stretching it; menus stay 16:9 in the middle. 4:3 "
+                "squeezes the picture.",
                 "aspect_ratio", kAspects, static_cast<int>(c.aspectMode));
 
         // The window decides, since F11 and the system switch it as well
@@ -289,10 +324,10 @@ void drawGraphics(const config::Config& c) {
 
         toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
                   "vsync", c.vsync, true);
-        toggleRow("Wait for Shaders",
-                  "Objects are never missing from the picture, but new ones can make the game "
-                  "stutter once. Off shows them a little later.",
-                  "wait_for_shaders", c.waitForShaders, true);
+        toggleRow("Async Shaders",
+                  "New objects can show up a moment late, but do not make the game stutter. Off "
+                  "waits for them, so that none is ever missing from the picture.",
+                  "async_shaders", c.asyncShaders, true);
         endRows();
     }
 

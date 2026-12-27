@@ -9,6 +9,8 @@
 // Classic Controller: a b x y plus minus home l r zl zr up down left right.
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace monado {
 namespace input_aurora {
@@ -17,6 +19,16 @@ namespace input_aurora {
 void init();
 // Once a frame, before the events are handled.
 void update(uint32_t frame);
+
+// Input for test_rpc, on top of what the devices report.
+struct Override {
+    std::vector<std::string> buttons; // named as in MONADO_INPUT_SCRIPT
+    float leftStick[2] = {0.0f, 0.0f}; // x to the right and y up, from -1 to 1
+    float rightStick[2] = {0.0f, 0.0f}; // only on the Classic Controller
+};
+bool isButton(const std::string& name);
+// Held from the next update() on, until this is called again. Null for no input.
+void setOverride(const Override* input);
 
 } // namespace input_aurora
 } // namespace monado

@@ -11,6 +11,8 @@
 
 #include <SDL3/SDL_scancode.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
@@ -37,6 +39,16 @@ struct Press {
 
 std::vector<Press> s_script;
 aurora::binding::ProducerId s_producer = aurora::binding::kInvalidProducerId;
+
+Override s_override;
+bool s_overrideChanged = false;
+aurora::binding::ProducerId s_overrideProducer = aurora::binding::kInvalidProducerId;
+
+struct Button {
+    std::string_view name;
+    ControlId classic;
+    ControlId core; // for the Nunchuk; may be invalid
+};
 
 bool s_initialized = false;
 std::optional<config::Controller> s_controller; // that the game sees
@@ -93,24 +105,25 @@ void bindKeyboard() {
     aurora::pad::set_default_keyboard_bindings(0, std::move(keys));
 }
 
+const std::array<Button, 15>& getButtons() {
+    static const std::array<Button, 15> buttons = [] {
+        const aurora::wpad::Controls& c = aurora::wpad::controls();
+        return std::array<Button, 15>{{
+            {"a", c.cl.a, c.a},          {"b", c.cl.b, c.b},          {"x", c.cl.x, c.one},
+            {"y", c.cl.y, c.two},        {"plus", c.cl.plus, c.plus}, {"minus", c.cl.minus, c.minus},
+            {"home", c.cl.home, c.home}, {"l", c.cl.l, c.fs.c},       {"r", c.cl.r, c.fs.z},
+            {"zl", c.cl.zl, 0},          {"zr", c.cl.zr, 0},          {"up", c.cl.up, c.up},
+            {"down", c.cl.down, c.down}, {"left", c.cl.left, c.left}, {"right", c.cl.right, c.right},
+        }};
+    }();
+    return buttons;
+}
+
 void parseScript() {
     const char* env = std::getenv("MONADO_INPUT_SCRIPT");
     if (env == nullptr) {
         return;
     }
-    const aurora::wpad::Controls& c = aurora::wpad::controls();
-    const struct {
-        std::string_view name;
-        ControlId classic;
-        ControlId core;
-    } buttons[] = {
-        {"a", c.cl.a, c.a},          {"b", c.cl.b, c.b},          {"x", c.cl.x, c.one},
-        {"y", c.cl.y, c.two},        {"plus", c.cl.plus, c.plus}, {"minus", c.cl.minus, c.minus},
-        {"home", c.cl.home, c.home}, {"l", c.cl.l, c.fs.c},       {"r", c.cl.r, c.fs.z},
-        {"zl", c.cl.zl, 0},          {"zr", c.cl.zr, 0},          {"up", c.cl.up, c.up},
-        {"down", c.cl.down, c.down}, {"left", c.cl.left, c.left}, {"right", c.cl.right, c.right},
-    };
-
     std::string_view rest = env;
     while (!rest.empty()) {
         const std::string item(rest.substr(0, rest.find(',')));
@@ -120,7 +133,7 @@ void parseScript() {
         char name[8] = "";
         bool known = false;
         if (std::sscanf(item.c_str(), "%u:%7[a-z]:%u", &frame, name, &held) >= 2) {
-            for (const auto& button : buttons) {
+            for (const Button& button : getButtons()) {
                 if (button.name == name) {
                     s_script.push_back({button.classic, button.core, frame, frame + held});
                     known = true;
@@ -146,7 +159,47 @@ void updateController() {
     }
 }
 
+void updateOverride() {
+    const bool isEmpty = s_override.buttons.empty() && s_override.leftStick[0] == 0.0f &&
+                         s_override.leftStick[1] == 0.0f && s_override.rightStick[0] == 0.0f &&
+                         s_override.rightStick[1] == 0.0f;
+    if (isEmpty && !s_overrideChanged) {
+        return;
+    }
+    s_overrideChanged = false;
+
+    aurora::binding::State& state = aurora::pad::gameplay_state(0);
+    if (s_overrideProducer == aurora::binding::kInvalidProducerId) {
+        s_overrideProducer = state.add_producer();
+    }
+    // Every frame, because Aurora forgets the values when something blocks the input
+    for (const Button& button : getButtons()) {
+        const bool down = std::find(s_override.buttons.begin(), s_override.buttons.end(),
+                                    button.name) != s_override.buttons.end();
+        state.set_value(s_overrideProducer, button.classic, down ? 1.0f : 0.0f);
+        state.set_value(s_overrideProducer, button.core, down ? 1.0f : 0.0f);
+    }
+    const aurora::wpad::Controls& c = aurora::wpad::controls();
+    state.set_value(s_overrideProducer, c.cl.leftX, s_override.leftStick[0]);
+    state.set_value(s_overrideProducer, c.cl.leftY, s_override.leftStick[1]);
+    state.set_value(s_overrideProducer, c.fs.stickX, s_override.leftStick[0]);
+    state.set_value(s_overrideProducer, c.fs.stickY, s_override.leftStick[1]);
+    state.set_value(s_overrideProducer, c.cl.rightX, s_override.rightStick[0]);
+    state.set_value(s_overrideProducer, c.cl.rightY, s_override.rightStick[1]);
+}
+
 } // namespace
+
+bool isButton(const std::string& name) {
+    const auto& buttons = getButtons();
+    return std::any_of(buttons.begin(), buttons.end(),
+                       [&](const Button& button) { return button.name == name; });
+}
+
+void setOverride(const Override* input) {
+    s_override = input != nullptr ? *input : Override();
+    s_overrideChanged = true;
+}
 
 void init() {
     if (s_initialized) {
@@ -165,8 +218,9 @@ void update(uint32_t frame) {
     }
     updateController();
     // Aurora lets go of what is held, and does not report it again until it is pressed anew.
-    // This also blocks MONADO_INPUT_SCRIPT.
+    // This also blocks MONADO_INPUT_SCRIPT and test_rpc.
     PADBlockInput(ui::isOpen());
+    updateOverride();
 
     if (s_script.empty()) {
         return;

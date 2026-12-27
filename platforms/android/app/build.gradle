@@ -68,6 +68,8 @@ android {
         main {
             // AuroraSurface, the Java half of Aurora's window
             java.srcDir new File(repoDir, 'extern/aurora/platforms/android/java')
+            // initial_pipeline_cache.db, which Aurora looks for in the app's assets
+            assets.srcDir new File(repoDir, 'assets')
         }
     }
 

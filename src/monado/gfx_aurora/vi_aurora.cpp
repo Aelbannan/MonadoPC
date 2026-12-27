@@ -10,6 +10,8 @@
 //
 // MONADO_FAST_FORWARD=1 makes retraces happen without waiting for their time, for tests.
 // So does the setting fps_mode = uncapped.
+//
+// With MONADO_HAS_TEST_RPC a client can also stop the game between two frames: see test_rpc.hpp.
 
 // First: the SDK headers would include it inside extern "C"
 #include <types.h>
@@ -24,6 +26,11 @@
 #include "input_aurora.hpp"
 #include "screenshot.hpp"
 #include "vi_aurora.hpp"
+
+#ifdef MONADO_HAS_TEST_RPC
+#include "../test_rpc/test_rpc.hpp"
+#include "kyoshin/CTaskGame.hpp"
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -105,6 +112,24 @@ bool isFastForward() {
     host::shutdownAndExit(0);
 }
 
+#ifdef MONADO_HAS_TEST_RPC
+monado::test_rpc::GameState getGameState() {
+    monado::test_rpc::GameState state;
+    if (const CTaskGame* game = CTaskGame::getInstance()) {
+        state.running = true;
+        state.bootFrames = game->mBootFrames;
+        state.titleMenu = game->mMenuTitle != nullptr;
+        state.missionRunning = game->mFlags.test(CTaskGame::FLAG_MISSION_RUNNING);
+        if (state.missionRunning) {
+            state.map = game->mMapId;
+            state.mapArea = game->mMapSub;
+            state.mission = game->mMissionName.c_str();
+        }
+    }
+    return state;
+}
+#endif
+
 void openFrame() {
     monado::input_aurora::update(s_frames);
     for (;;) {
@@ -139,6 +164,12 @@ void retrace() {
     if (frameLimit() != 0 && s_frames >= frameLimit() && !awaitsScreenshot) {
         quit("MONADO_AURORA_FRAMES reached");
     }
+#ifdef MONADO_HAS_TEST_RPC
+    if (!monado::test_rpc::onFrame(s_frames, s_displayCopies, s_black)) {
+        monado::test_rpc::shutdown();
+        quit("ended by the test RPC client or the window");
+    }
+#endif
     openFrame();
 
     // Missed retraces are dropped, not made up for
@@ -192,6 +223,9 @@ void awaitRetrace() {
 void monado::vi_aurora::start() {
     s_displayThread = std::this_thread::get_id();
     s_nextRetrace = Clock::now() + kRetracePeriod;
+#ifdef MONADO_HAS_TEST_RPC
+    monado::test_rpc::setGameState(&getGameState);
+#endif
     openFrame();
 }
 

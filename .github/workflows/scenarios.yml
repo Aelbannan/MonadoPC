@@ -1,0 +1,129 @@
+name: Scenarios
+
+# Runs the game itself, with a disc image from a private bucket: see tests/scenarios/README.md.
+# Never add pull_request or pull_request_target: these jobs see secrets and the game's files. For the
+# same reason nothing of the disc goes into actions/cache, and no screenshots into the artifacts,
+# which everybody can download from a public repository.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', LICENSE]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: Check the secrets
+    if: github.repository == 'Aelbannan/MonadoPC'
+    runs-on: ubuntu-24.04
+    outputs:
+      available: ${{ steps.check.outputs.available }}
+    steps:
+      - id: check
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_DISC_KEY: ${{ secrets.R2_DISC_KEY }}
+          TEST_DATA_TOKEN: ${{ secrets.TEST_DATA_TOKEN }}
+        run: |
+          available=true
+          for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET R2_DISC_KEY \
+              TEST_DATA_TOKEN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::warning::The secret $name is not set. No scenario was run."
+              available=false
+            fi
+          done
+          echo "available=$available" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Linux x64
+    needs: secrets
+    if: needs.secrets.outputs.available == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      # As in build.yml, and what runs the game without a screen and a graphics card
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build clang lld pkg-config \
+            libvulkan-dev libgl1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev \
+            libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
+            libxi-dev libxinerama-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev libdecor-0-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libudev-dev libdbus-1-dev libusb-1.0-0-dev \
+            libfreetype-dev libpng-dev zlib1g-dev \
+            xvfb xauth mesa-vulkan-drivers python3-numpy python3-pil
+
+      - name: Check the scenarios
+        run: /usr/bin/python3 tests/scenarios/run_scenarios.py --check
+
+      - name: Configure
+        run: cmake --preset linux-x64-relwithdebinfo
+
+      - name: Build
+        run: cmake --build --preset linux-x64-relwithdebinfo
+
+      # The private goldens and saves
+      - uses: actions/checkout@v6
+        with:
+          repository: Aelbannan/MonadoPC-test-data
+          token: ${{ secrets.TEST_DATA_TOKEN }}
+          path: test-data
+          persist-credentials: false
+
+      # R2 speaks the protocol of S3. The checksums that newer versions of the AWS CLI expect by
+      # default are an extension of S3 itself.
+      - name: Download the disc image
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_DISC_KEY: ${{ secrets.R2_DISC_KEY }}
+        run: |
+          aws s3 cp --only-show-errors \
+            --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
+            "s3://$R2_BUCKET/$R2_DISC_KEY" "$RUNNER_TEMP/game.rvz"
+
+      # Mesa's lavapipe draws on the CPU, so the pictures do not depend on the machine
+      - name: Run the scenarios
+        run: |
+          drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          export VK_DRIVER_FILES="${drivers[0]}" SDL_VIDEO_DRIVER=x11
+          options=()
+          if [[ -d test-data/goldens/linux-lavapipe ]]; then
+            options+=(--goldens test-data/goldens/linux-lavapipe)
+          else
+            echo "::warning::test-data has no goldens/linux-lavapipe. No picture is compared."
+          fi
+          if [[ -d test-data/saves ]]; then
+            options+=(--saves test-data/saves)
+          fi
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            /usr/bin/python3 tests/scenarios/run_scenarios.py \
+            --binary build/linux-x64-relwithdebinfo/MonadoPC \
+            --disc "$RUNNER_TEMP/game.rvz" --output "$RUNNER_TEMP/scenarios" "${options[@]}"
+
+      - name: Delete the disc image
+        if: always()
+        run: rm -f "$RUNNER_TEMP/game.rvz"

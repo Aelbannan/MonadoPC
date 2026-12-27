@@ -16,6 +16,7 @@
 #include <revolution/VI.h>
 #include <criware/cri_adxt.h>
 #include <cstring>
+#include "monado/config.hpp"
 
 using namespace mtl;
 using namespace ml;
@@ -346,7 +347,18 @@ bool CLibCriMoviePlay::renderMovie(int id, const ml::CRect16& rect) {
         GXClearVtxDesc();
         GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
         GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
-        GXLoadPosMtxImm(ml::CMat34::identity.mtx, GX_PNMTX0);
+        // In the middle 16:9 of a wide picture, like the layouts
+        const monado::config::ViewExtent extent = monado::config::getViewExtent();
+        ml::CMat34 position = ml::CMat34::identity;
+        if (extent.x != 1.0f) {
+            position.m[0][0] = 1.0f / extent.x;
+            position.m[0][3] = 0.5f * CDeviceGX::getCacheInstance()->getViewWidth() * (1.0f - 1.0f / extent.x);
+        }
+        if (extent.y != 1.0f) {
+            position.m[1][1] = 1.0f / extent.y;
+            position.m[1][3] = 0.5f * CDeviceGX::getCacheInstance()->getViewHeight() * (1.0f - 1.0f / extent.y);
+        }
+        GXLoadPosMtxImm(position.mtx, GX_PNMTX0);
         GXSetCurrentMtx(GX_PNMTX0);
 
         GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_S16, 0);

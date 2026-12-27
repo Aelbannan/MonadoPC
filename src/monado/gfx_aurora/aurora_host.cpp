@@ -7,6 +7,9 @@
 #include "screenshot.hpp"
 #include "../ui/monado_ui.hpp"
 #include "../update/update_checker.hpp"
+#ifdef MONADO_HAS_TEST_RPC
+#include "../test_rpc/test_rpc.hpp"
+#endif
 
 #include <aurora/aurora.h>
 #include <aurora/event.h>
@@ -75,8 +78,9 @@ struct TlutSlot {
     GXTlutObj obj;
 };
 
-// Direct-mapped: a collision only costs a new object
-TextureSlot s_textures[1024];
+// Direct-mapped: a collision only costs a new object, for which Aurora hashes the texture again but
+// uploads nothing. A scene has some hundred textures.
+TextureSlot s_textures[4096];
 TlutSlot s_tluts[256];
 // Of the valid slots of s_textures; never 0
 uint32_t s_generation = 1;
@@ -120,6 +124,8 @@ struct Applied {
     float volume;
     bool mute;
     bool texturePacks;
+    int windowWidth;
+    int windowHeight;
 };
 std::optional<Applied> s_applied;
 
@@ -161,12 +167,12 @@ void updateTexturePacks(bool enabled) {
 // Aurora compiles the pipeline of a draw with a new GX state in the background, and leaves such draws
 // out until then, unless they are told to wait. With an empty pipeline cache that is most of a scene.
 //
-// Refcounted so scoped CBlockingDraws (movies, menus) never turn off wait_for_shaders mid-frame
+// Refcounted so scoped CBlockingDraws (movies, menus) never turn async_shaders on mid-frame
 // or interfere with nested scopes.
 int s_blockingDepth = 0;
 
 void updateDrawsBlocking() {
-    const bool wait = s_blockingDepth > 0 || config::get().waitForShaders;
+    const bool wait = s_blockingDepth > 0 || !config::get().asyncShaders;
     if (wait != s_drawsWait) {
         AuroraSetDrawsBlocking(wait);
         s_drawsWait = wait;
@@ -178,7 +184,18 @@ void updateDrawsBlocking() {
 void applySettings() {
     const config::Config& config = config::get();
     const Applied wanted = {config.resolutionScale, config.vsync && s_vsyncAllowed,
-                            config.audioVolume, config.audioMute, config.texturePacks};
+                            config.audioVolume, config.audioMute, config.texturePacks,
+                            config.windowWidth, config.windowHeight};
+
+    if (s_window.height != 0) {
+        config::setRuntimeAspect(static_cast<float>(s_window.width) /
+                                 static_cast<float>(s_window.height));
+    }
+    if (s_applied && (s_applied->windowWidth != wanted.windowWidth ||
+                      s_applied->windowHeight != wanted.windowHeight)) {
+        VISetWindowSize(static_cast<uint32_t>(wanted.windowWidth),
+                        static_cast<uint32_t>(wanted.windowHeight));
+    }
 
     if (!s_applied || s_applied->resolutionScale != wanted.resolutionScale) {
         updateResolutionScale();
@@ -701,6 +718,9 @@ void copyDisplay(void* xfb, bool clear) {
         blit(picture.color, *rect, true);
     }
     captureScreenshot();
+#ifdef MONADO_HAS_TEST_RPC
+    monado::test_rpc::beforeDisplayCopy();
+#endif
     if (withUi) {
         blitUi();
     }

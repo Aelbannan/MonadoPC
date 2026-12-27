@@ -3,7 +3,9 @@
 #include "monado/config.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,13 +27,14 @@ constexpr struct {
 } ENVIRONMENT[] = {
     {"MONADO_DISC_PATH", "disc"},
     {"MONADO_SAVE_DIR", "save_dir"},
+    {"MONADO_RESOLUTION", "resolution"},
     {"MONADO_RES_SCALE", "resolution_scale"},
     {"MONADO_ASPECT_RATIO", "aspect_ratio"},
     {"MONADO_FULLSCREEN", "fullscreen"},
     {"MONADO_VSYNC", "vsync"},
     {"MONADO_FPS_MODE", "fps_mode"},
     {"MONADO_FPS_OVERLAY", "fps_overlay"},
-    {"MONADO_WAIT_FOR_SHADERS", "wait_for_shaders"},
+    {"MONADO_ASYNC_SHADERS", "async_shaders"},
     {"MONADO_TEXTURE_PACKS", "texture_packs"},
     {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
     {"MONADO_CONTROLLER", "controller"},
@@ -48,6 +51,9 @@ constexpr struct {
 } VALUE_OPTIONS[] = {
     {"--disc", "disc"},
     {"--save-dir", "save_dir"},
+    {"--resolution", "resolution"},
+    {"--width", "window_width"},
+    {"--height", "window_height"},
     {"--res-scale", "resolution_scale"},
     {"--controller", "controller"},
 };
@@ -59,7 +65,16 @@ constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped"};
 constexpr const char* CORNER_NAMES[] = {"off", "top-left", "top-right", "bottom-left",
                                         "bottom-right"};
 
+// Of a window. The upper one is what graphics cards can draw to.
+constexpr int kMinWindowSize = 320;
+constexpr int kMaxWindowSize = 16384;
+
+constexpr float kWiiAspect = 16.0f / 9.0f;
+constexpr float kUltrawideAspect = 21.0f / 9.0f;
+
 Config s_config;
+std::atomic<float> s_runtimeAspect{kWiiAspect};
+std::atomic<AspectMode> s_aspectMode{AspectMode::Vanilla};
 
 std::string s_filePath;
 Config s_fileConfig;
@@ -102,6 +117,21 @@ bool parseInt(const std::string& text, int min, int max, int& out) {
     return true;
 }
 
+// WIDTHxHEIGHT
+bool parseResolution(const std::string& text, int& width, int& height) {
+    const std::string value = toLower(text);
+    const size_t cross = value.find('x');
+    int newWidth, newHeight;
+    if (cross == std::string::npos ||
+        !parseInt(trim(value.substr(0, cross)), kMinWindowSize, kMaxWindowSize, newWidth) ||
+        !parseInt(trim(value.substr(cross + 1)), kMinWindowSize, kMaxWindowSize, newHeight)) {
+        return false;
+    }
+    width = newWidth;
+    height = newHeight;
+    return true;
+}
+
 bool parseFloat(const std::string& text, float min, float max, float& out) {
     char* end;
     const float value = std::strtof(text.c_str(), &end);
@@ -141,13 +171,15 @@ Config makeVanilla(const Config& config) {
 
 // Leaves the paths alone, which other threads may be reading.
 void copyValues(Config& to, const Config& from) {
+    to.windowWidth = from.windowWidth;
+    to.windowHeight = from.windowHeight;
     to.resolutionScale = from.resolutionScale;
     to.aspectMode = from.aspectMode;
     to.fullscreen = from.fullscreen;
     to.vsync = from.vsync;
     to.fpsMode = from.fpsMode;
     to.fpsOverlay = from.fpsOverlay;
-    to.waitForShaders = from.waitForShaders;
+    to.asyncShaders = from.asyncShaders;
     to.texturePacks = from.texturePacks;
     to.controller = from.controller;
     to.audioVolume = from.audioVolume;
@@ -183,6 +215,16 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
         config.saveDir = value;
         return true;
     }
+    if (key == "resolution") {
+        return parseResolution(value, config.windowWidth, config.windowHeight);
+    }
+    // Only for --width and --height: monado.ini has them in one
+    if (key == "window_width") {
+        return parseInt(value, kMinWindowSize, kMaxWindowSize, config.windowWidth);
+    }
+    if (key == "window_height") {
+        return parseInt(value, kMinWindowSize, kMaxWindowSize, config.windowHeight);
+    }
     if (key == "resolution_scale") {
         return parseInt(value, 1, 4, config.resolutionScale);
     }
@@ -201,8 +243,12 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "fps_overlay") {
         return parseName(value, CORNER_NAMES, config.fpsOverlay);
     }
+    if (key == "async_shaders") {
+        return parseBool(value, config.asyncShaders);
+    }
+    // Older versions wrote this one, with its default, into every file: it is not the player's choice
     if (key == "wait_for_shaders") {
-        return parseBool(value, config.waitForShaders);
+        return true;
     }
     if (key == "texture_packs") {
         return parseBool(value, config.texturePacks);
@@ -339,6 +385,8 @@ const char* getHelpText() {
            "  --disc <path>                   disc image of the game\n"
            "  --save-dir <path>               directory of the saves\n"
            "  --config <path>                 settings file to use instead of the default monado.ini\n"
+           "  --resolution <WxH>              size of the window, like 1920x1080\n"
+           "  --width <n>, --height <n>       the same, one at a time\n"
            "  --res-scale <1..4>              internal resolution, in multiples of the window's\n"
            "  --fullscreen                    start in fullscreen\n"
            "  --controller <classic|nunchuk>  controller that the game sees\n"
@@ -356,7 +404,8 @@ std::string toIni(const Config& config) {
     std::snprintf(volume, sizeof(volume), "%.9g", static_cast<double>(config.audioVolume));
 
     std::string text;
-    text += "; Settings of MonadoPC. The defaults play like the Wii version.\n"
+    text += "; Settings of MonadoPC. The defaults play like the Wii version, but for\n"
+            "; async_shaders.\n"
             "; Comments need a line of their own. Delete this file to get the defaults back.\n"
             "\n"
             "[paths]\n"
@@ -366,12 +415,16 @@ std::string toIni(const Config& config) {
     text += "save_dir = " + quotePath(config.saveDir) + "\n";
     text += "\n"
             "[video]\n"
-            "; Internal resolution, in multiples of the window's: 1 (default), 2, 3 or 4.\n";
+            "; Size of the window: 1280x720 (default), 1920x1080 or any other.\n";
+    text += "resolution = " + std::to_string(config.windowWidth) + "x" +
+            std::to_string(config.windowHeight) + "\n";
+    text += "; Internal resolution, in multiples of the window's: 1 (default), 2, 3 or 4.\n";
     text += "resolution_scale = " + std::to_string(config.resolutionScale) + "\n";
     text += "; Start in fullscreen: true or false (default). F11 switches while the game runs.\n";
     text += std::string("fullscreen = ") + boolName(config.fullscreen) + "\n";
     text += "; Shape of the picture: vanilla (default, 16:9), auto (fills the window), 21:9 or 4:3.\n"
-            "; The game draws for 16:9, so the others stretch its picture.\n";
+            "; auto and 21:9 show more of the scene, and keep the menus in the middle. 4:3 squeezes the\n"
+            "; picture.\n";
     text += "aspect_ratio = " + getName(config.aspectMode, ASPECT_NAMES) + "\n";
     text += "; Wait for the screen, against tearing: true (default) or false.\n";
     text += std::string("vsync = ") + boolName(config.vsync) + "\n";
@@ -379,9 +432,9 @@ std::string toIni(const Config& config) {
     text += "fps_mode = " + getName(config.fpsMode, FPS_MODE_NAMES) + "\n";
     text += "; Frame rate display: off (default), top-left, top-right, bottom-left or bottom-right.\n";
     text += "fps_overlay = " + getName(config.fpsOverlay, CORNER_NAMES) + "\n";
-    text += "; Wait for new shaders: true (default) shows every object at once, as on the Wii, but can\n"
-            "; stutter the first time. false leaves objects out until their shaders are ready.\n";
-    text += std::string("wait_for_shaders = ") + boolName(config.waitForShaders) + "\n";
+    text += "; Compile new shaders in the background: true (default) leaves objects out until theirs are\n"
+            "; ready. false shows every object at once, as on the Wii, but can stutter the first time.\n";
+    text += std::string("async_shaders = ") + boolName(config.asyncShaders) + "\n";
     text += "; Replace textures with .png and .dds files named as in Dolphin: true or false (default).\n";
     text += std::string("texture_packs = ") + boolName(config.texturePacks) + "\n";
     text += "; Directory of those files. Empty: texture_packs, next to the default monado.ini.\n";
@@ -458,6 +511,31 @@ const Config& get() {
 
 void set(const Config& config) {
     s_config = config;
+    s_aspectMode.store(config.aspectMode, std::memory_order_relaxed);
+}
+
+void setRuntimeAspect(float aspect) {
+    if (std::isfinite(aspect) && aspect > 0.0f) {
+        s_runtimeAspect.store(aspect, std::memory_order_relaxed);
+    }
+}
+
+ViewExtent getViewExtent() {
+    float aspect = kWiiAspect;
+    const AspectMode mode = s_aspectMode.load(std::memory_order_relaxed);
+    if (mode == AspectMode::Ultrawide) {
+        aspect = kUltrawideAspect;
+    } else if (mode == AspectMode::Auto) {
+        aspect = s_runtimeAspect.load(std::memory_order_relaxed);
+    }
+    // Windows have whole pixels: 1366x768 is 16:9 as well
+    if (std::abs(aspect / kWiiAspect - 1.0f) < 0.005f) {
+        return {};
+    }
+    if (aspect > kWiiAspect) {
+        return {aspect / kWiiAspect, 1.0f};
+    }
+    return {1.0f, kWiiAspect / aspect};
 }
 
 void setFile(const std::string& path, const Config& contents) {
@@ -477,6 +555,7 @@ bool change(const std::string& key, const std::string& value) {
     if (!applySetting(s_config, key, value)) {
         return false;
     }
+    s_aspectMode.store(s_config.aspectMode, std::memory_order_relaxed);
     applySetting(s_fileConfig, key, value);
     s_unsaved = true;
     return true;
@@ -484,6 +563,7 @@ bool change(const std::string& key, const std::string& value) {
 
 void resetToVanilla() {
     copyValues(s_config, Config{});
+    s_aspectMode.store(s_config.aspectMode, std::memory_order_relaxed);
     copyValues(s_fileConfig, Config{});
     s_unsaved = true;
 }

@@ -9,7 +9,12 @@
 // Builds without nod (MONADO_HAS_NOD) only read directories.
 //
 // The source is scanned once, on first use, into a table that gives every file and
-// folder its entry number. Reads finish before the call returns, "async" ones too.
+// folder its entry number.
+//
+// DVDReadPrio reads on the calling thread. DVDReadAsyncPrio leaves the read to one worker thread,
+// which takes them one after another, as the drive does: unpacking a disc image takes long enough
+// to be seen in the picture. The interrupt lock guards the queue and the command blocks, and the
+// callbacks run under it like the interrupt handlers they are on the Wii.
 //
 // DVDFileInfo keeps the entry number in `offset` and owns no host resource. nw4r copies
 // these structures by value and CriWare clears them with memset, so a file handle in
@@ -21,16 +26,22 @@
 #include <revolution/DVD.h>
 #include <revolution/OS.h>
 
+#include "../os/os_internal.hpp"
 #include "disc_nod.hpp"
 #include "host_path.hpp"
 
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
 #include <mutex>
 #include <string.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace stdfs = std::filesystem;
+
+using monado::os::InterruptLock;
 
 namespace {
 
@@ -44,8 +55,9 @@ struct Entry {
     std::vector<u32> children;
 };
 
-// Entry 0 is the root. Never changes after the scan.
-std::vector<Entry> sEntries;
+// Entry 0 is the root. Never changes after the scan. Never destroyed: the worker thread may still
+// read while the process exits.
+std::vector<Entry>& sEntries = *new std::vector<Entry>;
 // Whether the entries are files of the mounted disc image.
 bool sIsDiscImage;
 std::once_flag sScanOnce;
@@ -234,9 +246,11 @@ bool readEntry(const Entry& entry, void* dst, size_t size, s32 offset) {
            std::fread(dst, 1, size, file.get()) == size;
 }
 
+// The interrupt lock must be held. DVDGetTransferredSize stays at 0 until the caller knows the new
+// state, see DVDGetCommandBlockStatus.
 void setState(DVDCommandBlock& block, s32 state, u32 transferred) {
     block.transferSize = transferred;
-    block.transferTotal = transferred;
+    block.transferTotal = 0;
     block.state = state;
 }
 
@@ -251,32 +265,117 @@ bool isValidRead(const DVDFileInfo* info, s32 size, s32 offset) {
     return false;
 }
 
-// Reads and leaves the outcome in the command block. Returns the transferred size, which
-// counts the padding after the end of the file as the drive does, or an error.
-s32 readFile(DVDFileInfo* info, void* dst, s32 size, s32 offset) {
-    const std::vector<Entry>& entries = getEntries();
-    DVDCommandBlock& block = info->block;
+// Reads `size` bytes, of which those after the end of the file are zero. Gives up between two
+// chunks once `isCanceled` says so. The interrupt lock must not be held.
+enum class ReadResult { Done, Failed, Canceled };
 
+template <typename IsCanceled>
+ReadResult readFile(u32 entrynum, u32 fileSize, u8* dst, s32 size, s32 offset,
+                    IsCanceled&& isCanceled) {
+    // Another thread that reads from the disc image waits for no more than this
+    const size_t CHUNK_SIZE = 512 * 1024;
+
+    const std::vector<Entry>& entries = getEntries();
+    if (entrynum >= entries.size() || entries[entrynum].isFolder) {
+        return ReadResult::Failed;
+    }
+    const Entry& entry = entries[entrynum];
+    const size_t wanted = std::min<size_t>(size, fileSize - offset);
+
+    for (size_t done = 0; done < wanted;) {
+        if (isCanceled()) {
+            return ReadResult::Canceled;
+        }
+        const size_t chunk = std::min(CHUNK_SIZE, wanted - done);
+        if (!readEntry(entry, dst + done, chunk, offset + static_cast<s32>(done))) {
+            OSReport("DVD: cannot read %zu bytes at %d of '%s'\n", wanted, offset,
+                     entry.name.c_str());
+            return ReadResult::Failed;
+        }
+        done += chunk;
+    }
+    memset(dst + wanted, 0, size - wanted);
+    return ReadResult::Done;
+}
+
+void beginCommand(DVDFileInfo* info, void* dst, s32 size, s32 offset, s32 state) {
+    DVDCommandBlock& block = info->block;
     block.addr = dst;
     block.length = static_cast<u32>(size);
     block.offset = static_cast<u32>(offset);
-    setState(block, DVD_STATE_BUSY, 0);
+    setState(block, state, 0);
+}
 
-    if (info->offset < entries.size() && !entries[info->offset].isFolder) {
-        const Entry& entry = entries[info->offset];
-        const size_t wanted = std::min<size_t>(size, info->size - offset);
+// The interrupt lock guards all of it.
+struct AsyncReads {
+    std::deque<DVDFileInfo*> waiting;
+    DVDFileInfo* current = nullptr; // the one the worker reads
+    bool cancelCurrent = false;
+    bool hasWorker = false;
+    std::condition_variable_any added;
+    OSThreadQueue ended = {}; // threads in DVDCancel
+};
 
-        if (readEntry(entry, dst, wanted, offset)) {
-            memset(static_cast<u8*>(dst) + wanted, 0, size - wanted);
-            setState(block, DVD_STATE_IDLE, static_cast<u32>(size));
-            return size;
-        }
-        OSReport("DVD: cannot read %zu bytes at %d of '%s'\n", wanted, offset,
-                 entry.name.c_str());
+AsyncReads& asyncReads() {
+    // Never destroyed, like sEntries
+    static AsyncReads& reads = *new AsyncReads;
+    return reads;
+}
+
+// Leaves the outcome of an async read in its command block and tells the game. The interrupt lock
+// is held. The game may free or reuse `info` in the callback.
+void endAsyncRead(DVDFileInfo* info, ReadResult result) {
+    const s32 size = static_cast<s32>(info->block.length);
+    s32 value = size;
+    switch (result) {
+    case ReadResult::Done:
+        setState(info->block, DVD_STATE_IDLE, static_cast<u32>(size));
+        break;
+    case ReadResult::Failed:
+        setState(info->block, DVD_STATE_FATAL, 0);
+        value = DVD_RESULT_FATAL_ERROR;
+        break;
+    case ReadResult::Canceled:
+        setState(info->block, DVD_STATE_CANCELED, 0);
+        value = DVD_RESULT_CANCELED;
+        break;
     }
+    if (info->callback != nullptr) {
+        info->block.transferTotal = info->block.transferSize;
+        info->callback(value, info);
+    }
+}
 
-    setState(block, DVD_STATE_FATAL, 0);
-    return DVD_RESULT_FATAL_ERROR;
+void runAsyncReads() {
+    AsyncReads& reads = asyncReads();
+    InterruptLock lock;
+    for (;;) {
+        while (reads.waiting.empty()) {
+            reads.added.wait(monado::os::interruptMutex());
+        }
+        DVDFileInfo* info = reads.waiting.front();
+        reads.waiting.pop_front();
+        reads.current = info;
+        reads.cancelCurrent = false;
+        info->block.state = DVD_STATE_BUSY;
+
+        // `info` belongs to the game: not used without the lock
+        const DVDFileInfo copy = *info;
+        OSEnableInterrupts();
+        const ReadResult result = readFile(
+            copy.offset, copy.size, static_cast<u8*>(copy.block.addr),
+            static_cast<s32>(copy.block.length), static_cast<s32>(copy.block.offset), [&reads] {
+                InterruptLock cancelLock;
+                return reads.cancelCurrent;
+            });
+        OSDisableInterrupts();
+
+        // A cancel that came too late for the read still has to be answered with one
+        reads.current = nullptr;
+        endAsyncRead(info, reads.cancelCurrent ? ReadResult::Canceled : result);
+        reads.cancelCurrent = false;
+        OSWakeupThread(&reads.ended);
+    }
 }
 
 } // namespace
@@ -329,6 +428,7 @@ BOOL DVDFastOpen(s32 entrynum, DVDFileInfo* info) {
     info->offset = static_cast<u32>(entrynum);
     info->size = entries[entrynum].size;
     info->callback = nullptr;
+    InterruptLock lock;
     setState(info->block, DVD_STATE_IDLE, 0);
     return TRUE;
 }
@@ -349,37 +449,100 @@ BOOL DVDClose(DVDFileInfo* info) {
 
 BOOL DVDReadAsyncPrio(DVDFileInfo* info, void* dst, s32 size, s32 offset,
                       DVDAsyncCallback callback, s32) {
+    InterruptLock lock;
     info->callback = callback;
     if (!isValidRead(info, size, offset)) {
         setState(info->block, DVD_STATE_FATAL, 0);
         return FALSE;
     }
-
-    const s32 result = readFile(info, dst, size, offset);
-    if (callback != nullptr) {
-        callback(result, info);
+    if (size == 0) {
+        beginCommand(info, dst, 0, offset, DVD_STATE_IDLE);
+        setState(info->block, DVD_STATE_IDLE, 0);
+        info->block.transferTotal = 0;
+        if (callback != nullptr) {
+            callback(0, info);
+        }
+        return TRUE;
     }
+
+    // In the order of the calls: everything in the game asks with the same priority
+    AsyncReads& reads = asyncReads();
+    beginCommand(info, dst, size, offset, DVD_STATE_WAITING);
+    reads.waiting.push_back(info);
+    if (!reads.hasWorker) {
+        reads.hasWorker = true;
+        std::thread(runAsyncReads).detach();
+    }
+    reads.added.notify_one();
     return TRUE;
 }
 
 s32 DVDReadPrio(DVDFileInfo* info, void* dst, s32 size, s32 offset, s32) {
-    if (!isValidRead(info, size, offset)) {
+    {
+        InterruptLock lock;
+        if (!isValidRead(info, size, offset)) {
+            setState(info->block, DVD_STATE_FATAL, 0);
+            return DVD_RESULT_FATAL_ERROR;
+        }
+        beginCommand(info, dst, size, offset, DVD_STATE_BUSY);
+    }
+
+    const ReadResult result = readFile(info->offset, info->size, static_cast<u8*>(dst), size,
+                                       offset, [] { return false; });
+
+    InterruptLock lock;
+    if (result != ReadResult::Done) {
         setState(info->block, DVD_STATE_FATAL, 0);
         return DVD_RESULT_FATAL_ERROR;
     }
-    return readFile(info, dst, size, offset);
+    setState(info->block, DVD_STATE_IDLE, static_cast<u32>(size));
+    info->block.transferTotal = info->block.transferSize;
+    return size;
 }
 
-// No command is ever in flight, so this only clears the error of a failed one.
+// Returns once nothing writes to the buffer of the read anymore. If no read is in flight this only
+// clears the error of a failed one.
 s32 DVDCancel(DVDCommandBlock* block) {
-    block->state = DVD_STATE_IDLE;
+    InterruptLock lock;
+    AsyncReads& reads = asyncReads();
+    DVDFileInfo* info = reinterpret_cast<DVDFileInfo*>(block); // its first member
+
+    const auto found = std::find(reads.waiting.begin(), reads.waiting.end(), info);
+    if (found != reads.waiting.end()) {
+        reads.waiting.erase(found);
+        endAsyncRead(info, ReadResult::Canceled);
+    } else if (reads.current == info) {
+        reads.cancelCurrent = true;
+        while (reads.current == info && reads.cancelCurrent) {
+            OSSleepThread(&reads.ended);
+        }
+    } else {
+        block->state = DVD_STATE_IDLE;
+    }
     return DVD_RESULT_GOOD;
 }
 
-s32 DVDGetDriveStatus(void) { return DVD_STATE_IDLE; }
+s32 DVDGetDriveStatus(void) {
+    InterruptLock lock;
+    AsyncReads& reads = asyncReads();
+    return (reads.current != nullptr || !reads.waiting.empty()) ? DVD_STATE_BUSY : DVD_STATE_IDLE;
+}
 
-s32 DVDGetCommandBlockStatus(const DVDCommandBlock* block) { return block->state; }
+// CDeviceFileDvd::finishRead asks for the state and then for the transferred size, and takes a
+// complete size with an earlier state for an error. A read that ends between the two calls would
+// look like that, so its size only shows once this function has told that it ended.
+s32 DVDGetCommandBlockStatus(const DVDCommandBlock* block) {
+    InterruptLock lock;
+    const s32 state = block->state;
+    if (state != DVD_STATE_BUSY && state != DVD_STATE_WAITING) {
+        const_cast<DVDCommandBlock*>(block)->transferTotal = block->transferSize;
+    }
+    return state;
+}
 
-u32 DVDGetTransferredSize(DVDCommandBlock* block) { return block->transferTotal; }
+u32 DVDGetTransferredSize(DVDCommandBlock* block) {
+    InterruptLock lock;
+    return block->transferTotal;
+}
 
 } // extern "C"

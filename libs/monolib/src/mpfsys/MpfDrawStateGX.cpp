@@ -20,6 +20,7 @@
 #include <nw4r/g3d/res/g3d_restex.h>
 #include "monolib/math/CVec3.hpp"
 #include "../scn/CScnEnvLgtCtrlResList.hpp"
+#include "monado/config.hpp"
 namespace nw4r { namespace math { f32 FrSqrt(f32 x); } }
 
 // Tables of the map descriptor; every offset is relative to the descriptor.
@@ -61,6 +62,13 @@ ml::CVec3 sMpfViewPos;     // position
 ml::CVec3 sMpfViewAxis;    // unit view direction
 ml::CMat34 sMpfCameraRotMatrix; // world matrix without the translation (name-guess)
 ml::CMat34 sMpfViewMatrix;      // world to view (name-guess)
+
+// How much wider the cone of the visible elements is than on the Wii, where it just holds the corners
+// of the 16:9 picture. C_MTXPerspective widens the picture by the same.
+static f32 getViewConeScale() {
+    const monado::config::ViewExtent extent = monado::config::getViewExtent();
+    return extent.x * extent.y; // one of them is 1
+}
 
 // name-guess
 static inline void setMpfCamera(const ml::CMat34& world) {
@@ -193,7 +201,7 @@ void mpfsys::MpfDrawState::setupMapDraw(
     sMpfViewAxisInvLenSq = 1.0f / ml::CVec3::dot(sMpfViewAxis, sMpfViewAxis);
     f32 halfFov = fovY * ml::deg2rad;
     halfFov = 0.5f * halfFov;
-    sMpfViewHeightScale = 2.0f * nw4r::math::TanRad(halfFov);
+    sMpfViewHeightScale = 2.0f * nw4r::math::TanRad(halfFov) * getViewConeScale();
 
     GXClearVtxDesc();
     GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
@@ -292,7 +300,7 @@ void mpfsys::MpfDrawState::setupPlacement(
     f32 lenSq = ml::CVec3::dot(sMpfViewAxis, sMpfViewAxis);
     f32 halfFov = 0.5f * (fovY * ml::deg2rad);
     sMpfViewAxisInvLenSq = 1.0f / lenSq;
-    sMpfViewHeightScale = 2.0f * nw4r::math::TanRad(halfFov);
+    sMpfViewHeightScale = 2.0f * nw4r::math::TanRad(halfFov) * getViewConeScale();
 
     sMpfFile = desc;
     MpfElementTables* tables = desc->getData<MpfElementTables>(desc->ofsElementTables);

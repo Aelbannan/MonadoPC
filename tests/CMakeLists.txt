@@ -1,0 +1,113 @@
+# Unit tests that need neither the game's files nor a window:
+#     cmake --build <dir> --target monado_unit_tests && ctest --test-dir <dir> --output-on-failure
+#
+# Each test compiles the sources that it looks at instead of taking the objects of the game, so that
+# the sanitizers see them and nothing else of the game has to be linked.
+
+# ---------------------------------------------------------------------------
+# Sanitizers
+# ---------------------------------------------------------------------------
+if (MSVC)
+    set(_monado_sanitize_default OFF) # their runtime does not go with the debug one
+else ()
+    set(_monado_sanitize_default ON)
+endif ()
+option(MONADO_TESTS_SANITIZE "Build the unit tests with ASan and UBSan" ${_monado_sanitize_default})
+
+add_library(monado_test_options INTERFACE)
+if (MONADO_TESTS_SANITIZE)
+    set(_monado_sanitize_flags -fsanitize=address,undefined -fno-sanitize-recover=all)
+    # Some Linux distributions have the runtime in a package that clang only recommends
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_FLAGS "-fsanitize=address,undefined")
+    set(CMAKE_REQUIRED_LINK_OPTIONS -fsanitize=address,undefined)
+    check_cxx_source_compiles("int main() { return 0; }" MONADO_HAS_SANITIZERS)
+    unset(CMAKE_REQUIRED_FLAGS)
+    unset(CMAKE_REQUIRED_LINK_OPTIONS)
+    if (MONADO_HAS_SANITIZERS)
+        target_compile_options(monado_test_options INTERFACE
+            ${_monado_sanitize_flags} -fno-omit-frame-pointer
+            $<$<CONFIG:Debug>:-O1>) # what ASan advises: without any, the CRCs take seconds
+        target_link_options(monado_test_options INTERFACE -fsanitize=address,undefined)
+    else ()
+        message(WARNING "The compiler has no ASan and UBSan: building the unit tests without them")
+    endif ()
+endif ()
+
+add_custom_target(monado_unit_tests)
+
+# monado_add_unit_test(<name> SOURCES <file>... [LIBRARIES <target>...])
+function (monado_add_unit_test name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+    add_executable(${name} ${arg_SOURCES})
+    target_link_libraries(${name} PRIVATE ${arg_LIBRARIES} monado_test_options)
+    add_dependencies(monado_unit_tests ${name})
+    add_test(NAME ${name} COMMAND ${name})
+    set_tests_properties(${name} PROPERTIES TIMEOUT 60 LABELS unit)
+endfunction ()
+
+# ---------------------------------------------------------------------------
+# What the tests of the game's own code share
+# ---------------------------------------------------------------------------
+add_library(monado_test_os STATIC
+    ${CMAKE_SOURCE_DIR}/src/monado/os/arena.cpp
+    ${CMAKE_SOURCE_DIR}/src/monado/os/interrupt.cpp
+    ${CMAKE_SOURCE_DIR}/src/monado/os/mutex.cpp
+    ${CMAKE_SOURCE_DIR}/src/monado/os/report.cpp
+    ${CMAKE_SOURCE_DIR}/src/monado/os/system.cpp
+    ${CMAKE_SOURCE_DIR}/src/monado/os/thread.cpp
+)
+target_link_libraries(monado_test_os PUBLIC monado_common Threads::Threads monado_test_options)
+
+# ---------------------------------------------------------------------------
+# The tests
+# ---------------------------------------------------------------------------
+monado_add_unit_test(test_config SOURCES
+    unit/test_config.cpp
+    ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
+)
+target_include_directories(test_config PRIVATE ${CMAKE_SOURCE_DIR}/include)
+
+monado_add_unit_test(test_update_semver
+    SOURCES
+        unit/test_update_semver.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/update/update_checker.cpp
+    LIBRARIES Threads::Threads $<$<PLATFORM_ID:Windows>:winhttp>
+)
+target_include_directories(test_update_semver PRIVATE
+    ${CMAKE_SOURCE_DIR}/src ${MONADO_GENERATED_DIR})
+
+monado_add_unit_test(test_os_and_arena
+    SOURCES unit/test_os_and_arena.cpp
+    LIBRARIES monado_test_os
+)
+
+monado_add_unit_test(test_save_and_items
+    SOURCES
+        unit/test_save_and_items.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/util/MemManager.cpp
+    LIBRARIES monado_test_os
+)
+
+monado_add_unit_test(test_fs_and_formats
+    SOURCES
+        unit/test_fs_and_formats.cpp
+        unit/game_stubs.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/fs/arc.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/fs/disc_nod.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/fs/dvd.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/util/CPathUtil.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/util/MemManager.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/work/CWorkSystemPack.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/work/CWorkThread.cpp
+        ${CMAKE_SOURCE_DIR}/libs/nw4r/src/ut/ut_DvdFileStream.cpp
+        ${CMAKE_SOURCE_DIR}/libs/nw4r/src/ut/ut_FilePosition.cpp
+        ${CMAKE_SOURCE_DIR}/libs/nw4r/src/ut/ut_FileStream.cpp
+        ${CMAKE_SOURCE_DIR}/libs/nw4r/src/ut/ut_IOStream.cpp
+    LIBRARIES monado_test_os
+)
+
+# MemManager.cpp replaces the plain operators new and delete with malloc and free, but not the sized
+# ones, which the C++ library also calls. ASan would report each such pair on Linux.
+set_tests_properties(test_save_and_items test_fs_and_formats PROPERTIES
+    ENVIRONMENT "ASAN_OPTIONS=alloc_dealloc_mismatch=0")

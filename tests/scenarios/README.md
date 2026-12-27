@@ -1,0 +1,166 @@
+# Scenarios
+
+A scenario plays a piece of the real game by itself, then checks the game's state and its picture.
+Scenarios need a disc image, unlike the unit tests in `tests/unit`.
+
+```sh
+python3 tests/scenarios/run_scenarios.py \
+    --binary build/macos-arm64-relwithdebinfo/MonadoPC --disc game.rvz \
+    --goldens ../MonadoPC-test-data/goldens/macos-metal
+```
+
+- Without file names it runs every `*.json` in this directory. `--check` only validates them.
+- It needs Python 3.9, and numpy and Pillow (`pip install numpy Pillow`) to compare pictures.
+- The binary has to be built with `MONADO_HAS_TEST_RPC=1`.
+- Each run has its own settings file and an empty save directory. Your own ones are not touched.
+- The game runs as fast as it can. `--realtime` gives it the speed of the Wii.
+- Logs, screenshots and pictures of the differences go to `build/scenario_output/<scenario>/` (`--output`),
+  which git ignores.
+- Exit code: 0 if all passed, 1 if one failed, 2 for wrong usage or a broken scenario file.
+
+**Never commit screenshots, saves or disc images to this repository.** It is public, and they contain
+the game's copyrighted material. They belong in the private `MonadoPC-test-data`.
+
+## Writing a scenario
+
+```json
+{
+  "name": "smoke_title",
+  "description": "Boots to the title screen.",
+  "steps": [
+    {"wait_until": {"game.title_menu": true}, "timeout_frames": 7200},
+    {"step": 8, "buttons": ["a"], "lstick": [0, 1]},
+    {"assert": {"black": false, "copy_count": {"ge": 300}}},
+    {"screenshot": "title", "golden": true, "min_ssim": 0.95, "region": [0.44, 0.54, 0.55, 0.86]}
+  ]
+}
+```
+
+| Step | Meaning |
+| --- | --- |
+| `step` | Lets that many frames pass. `buttons`, `lstick` and `rstick` are held meanwhile. |
+| `wait_until` | Lets frames pass until all conditions hold. Fails after `timeout_frames` (3600). |
+| `assert` | Fails unless all conditions hold now. |
+| `screenshot` | Saves the game's next picture. With `"golden": true` it is compared with `<goldens>/<scenario>/<screenshot>.png`. `min_ssim` is 0.95 by default. `region` is the part to compare, `[left, top, right, bottom]` from 0 to 1. |
+
+Every step can have a `comment`. A scenario can also have:
+
+- `config`: settings as in `monado.ini`, e.g. `{"controller": "nunchuk"}`
+- `save`: a directory below `--saves` that is copied and used as the save directory
+- `timeout_seconds`: how long a single step may take in real time (300)
+
+A condition is a value, or an object with `eq`, `ne`, `lt`, `le`, `gt`, `ge`. Its name is a field of the
+state, with dots for nested ones.
+
+Advice:
+
+- **Wait for a state instead of counting frames.** Loading takes real time, so the number of frames
+  that it takes differs between runs. Count only for animations that follow a state.
+- **Hold a button for about 8 frames**, then let a few pass without it. The controller is sampled every
+  5 ms of real time, so a very short press can get lost when frames are faster than that.
+- **Compare a region that stands still.** On the title screen two good runs have an SSIM of only 0.90
+  over the whole picture, because the grass sways, and a missing sword still has 0.97. With the
+  sword's region it is 0.98 against 0.55.
+
+### Letting an agent record one
+
+`--record` passes JSON lines from stdin on to a running game and prints its replies. At the end of the
+input, or with `quit`, it writes everything that succeeded as a scenario:
+
+```sh
+python3 tests/scenarios/run_scenarios.py --binary <MonadoPC> --disc game.rvz --record tests/scenarios/new_game.json
+{"cmd": "wait_until", "until": {"game.title_menu": true}, "timeout_frames": 7200}
+{"cmd": "step", "frames": 8, "buttons": ["a"]}
+{"cmd": "screenshot", "path": "/tmp/menu.png"}
+{"cmd": "assert", "that": {"game.title_menu": true}}
+{"cmd": "quit"}
+```
+
+Look at each screenshot before the next step. Afterwards remove the detours, replace long `step`s with
+`wait_until`, and add `"golden": true` to the screenshots that matter. From Python, use the class
+`Session` in `run_scenarios.py`, which has `export()`.
+
+### Goldens
+
+`--update-goldens` writes the pictures to `--goldens` instead of comparing them. Look at them before you
+commit them to `MonadoPC-test-data`. Graphics drivers differ, and so does the size of the window in
+pixels, so every platform has a directory of its own. For CI's, run this on Linux with
+`mesa-vulkan-drivers` and `xvfb`:
+
+```sh
+VK_DRIVER_FILES=$(echo /usr/share/vulkan/icd.d/lvp_icd*.json) SDL_VIDEO_DRIVER=x11 \
+    xvfb-run -a -s "-screen 0 1280x720x24" python3 tests/scenarios/run_scenarios.py \
+    --binary build/linux-x64-relwithdebinfo/MonadoPC --disc game.rvz \
+    --goldens ../MonadoPC-test-data/goldens/linux-lavapipe --update-goldens
+```
+
+## The protocol
+
+`MonadoPC --test-rpc <port>`, or `MONADO_TEST_RPC=<port>`, listens on `127.0.0.1` only. Without it nothing
+is opened. With port 0 the system chooses one, and the game prints
+`[test_rpc] listening on 127.0.0.1:<port>`.
+
+Requests and replies are JSON objects, one per line. While a client is connected **the game stands
+still**, and only commands advance it. It runs on by itself once the client is gone. There is no
+password: every program on the computer can connect, and screenshots go to any path. So only use it for
+tests.
+
+| Request | Reply comes |
+| --- | --- |
+| `{"cmd": "state"}` | at once |
+| `{"cmd": "step", "frames": 8, "buttons": ["a"], "lstick": [0, 1], "rstick": [0, 0]}` | after these frames |
+| `{"cmd": "wait_until", "until": {"game.map": 1}, "timeout_frames": 3600}` | when it holds, or with an error |
+| `{"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}` | when the file is written |
+| `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |
+
+Buttons: `a b x y plus minus home l r zl zr up down left right`. Sticks are `[x, y]` from -1 to 1, with y up.
+Input adds to that of real controllers. A screenshot is the game's own picture, without the settings
+window and without the black of `"black": true`. Relative paths are relative to the game's working
+directory.
+
+```json
+{"ok": true, "frame": 1908, "copy_count": 1650, "black": false, "ui_open": false, "window": [1280, 720],
+ "game": {"running": true, "boot_frames": 630, "title_menu": true, "mission_running": false,
+          "map": 0, "map_area": 0, "mission": ""}}
+```
+
+If `ok` is false there is an `error`. An `id` in the request comes back in the reply. `map`, `map_area` and
+`mission` are only set while `mission_running` is true. To add a field, extend `GameState` in
+`src/monado/test_rpc/test_rpc.hpp`, `getState` in `test_rpc.cpp` and `getGameState` in
+`src/monado/gfx_aurora/vi_aurora.cpp`.
+
+## Setting up CI
+
+`.github/workflows/scenarios.yml` runs on pushes to `main` and by hand, never for pull requests. Without
+the secrets it only prints a warning.
+
+1. In Cloudflare, create a **private** R2 bucket. Do not turn on its public URL.
+2. Upload the disc image, which is too large for the web page, with the AWS CLI:
+
+   ```sh
+   aws s3 cp game.rvz s3://<bucket>/<key>.rvz --endpoint-url https://<account id>.r2.cloudflarestorage.com
+   ```
+
+3. Create an R2 API token with **Object Read only** for just this bucket. (The upload needs another one
+   that can write; delete it afterwards.)
+4. Create the private repository `Aelbannan/MonadoPC-test-data`:
+
+   ```
+   goldens/linux-lavapipe/<scenario>/<screenshot>.png   what CI compares with
+   goldens/macos-metal/...                              for your own computer
+   saves/<name>/                                        a save directory, as MONADO_SAVE_DIR has it
+   ```
+
+5. Create a fine-grained personal access token for only that repository, with **Contents: Read-only**.
+6. In the settings of MonadoPC, under *Secrets and variables > Actions*, add:
+
+   | Secret | Value |
+   | --- | --- |
+   | `R2_ACCOUNT_ID` | the Cloudflare account ID |
+   | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | of the read-only R2 token |
+   | `R2_BUCKET` | the name of the bucket |
+   | `R2_DISC_KEY` | the name of the disc image in it |
+   | `TEST_DATA_TOKEN` | the personal access token |
+
+Until `goldens/linux-lavapipe` exists, CI checks the states but no pictures, and says so in a warning. The
+workflow uploads no screenshots, because everybody can download the artifacts of a public repository.

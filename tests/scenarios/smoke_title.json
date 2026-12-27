@@ -1,0 +1,12 @@
+{
+  "name": "smoke_title",
+  "description": "Boots without saves to the title screen. Compares the sword only: the grass sways.",
+  "timeout_seconds": 1800,
+  "steps": [
+    {"assert": {"ui_open": false, "game.mission_running": false}},
+    {"wait_until": {"game.title_menu": true}, "timeout_frames": 7200},
+    {"step": 300, "comment": "The title fades in"},
+    {"assert": {"black": false, "game.running": true, "game.title_menu": true, "copy_count": {"ge": 300}}},
+    {"screenshot": "title", "golden": true, "min_ssim": 0.95, "region": [0.44, 0.54, 0.55, 0.86]}
+  ]
+}
