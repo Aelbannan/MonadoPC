@@ -927,12 +927,14 @@ void cf::CfGameManager::updateBattleBgm() {
 
 
 // FixStr<32>'s default constructor, a function of this file: CMenuUpdate calls it, too.
+#ifdef __MWERKS__ // elsewhere a second copy, next to the one of the template
 namespace ml {
 template <>
 FixStr<32>::FixStr() {
     clear();
 }
 }
+#endif
 
 void cf::CfGameManager::restartFieldBgm() {
     MenuSndManager::playBgm(nullptr, 2.5f, 1.0f, 1);

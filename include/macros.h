@@ -94,7 +94,7 @@
 #if defined(__MWERKS__)
 #define DECL_SECTION(x) __declspec(section x)
 #define DECL_WEAK __declspec(weak)
-#elif defined(_MSC_VER)
+#elif defined(_MSC_VER) && !defined(__clang__) // clang-cl has weak symbols
 #define DECL_SECTION(x)
 #define DECL_WEAK
 #else
