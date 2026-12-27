@@ -1,0 +1,24 @@
+#pragma once
+
+// Only for the files that see Aurora's headers.
+
+#include "../../../include/monado/shadow_view.hpp"
+
+#include <aurora/gfx.hpp>
+#include <dolphin/gx.h>
+
+namespace monado {
+namespace host {
+
+// What GX draws next goes into a shadow map, until gfx::resolve_pass.
+inline bool beginShadowMap() {
+    if (!aurora::gfx::create_pass(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)) {
+        return false;
+    }
+    GXSetViewport(0.0f, 0.0f, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 0.0f, 1.0f);
+    // Not the scissor: the pass starts with all of it, and the registers of GX cannot hold this size
+    return true;
+}
+
+} // namespace host
+} // namespace monado

@@ -225,6 +225,14 @@ static void endShadowMaps(const ml::DepthView& picture, const monado::ShadowView
 static const ml::ShadowMapHost s_shadowMapHost = {host::beginFarShadowMap, host::beginNearShadowMap, endShadowMaps};
 static const ml::ShadowMapHost* const s_shadowMaps = ml::gpShadowMapHost = &s_shadowMapHost;
 
+static void endSceneryShadows(const ml::DepthView& picture, const monado::SceneryShadowView& view) {
+    host::endSceneryShadows({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,
+                            picture.y, picture.width, picture.height, view);
+}
+
+static const ml::SceneryShadowHost s_sceneryShadowHost = {host::beginSceneryShadows, endSceneryShadows};
+static const ml::SceneryShadowHost* const s_sceneryShadows = ml::gpSceneryShadowHost = &s_sceneryShadowHost;
+
 // For monolib/scn/AntiAliasing.hpp and monolib/lod/MapDistance.hpp
 static void antiAlias(const ml::DepthView& view) {
     host::antiAlias({view.scaleX, view.scaleY, view.depthScale, view.depthOffset}, view.x, view.y, view.width,

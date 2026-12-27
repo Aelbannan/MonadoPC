@@ -7,6 +7,7 @@
 #include "fxaa.hpp"
 #include "smaa.hpp"
 #include "overlay_pipeline.hpp"
+#include "scenery_shadows.hpp"
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
 #include "screenshot.hpp"
@@ -551,6 +552,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     s_uiImageTask = gfx::register_encoder_task_type(uiDescriptor);
     ambient_occlusion::start();
     character_shadows::start();
+    scenery_shadows::start();
     fxaa::start();
     smaa::start();
 }
@@ -632,6 +634,7 @@ void shutdown() {
     gfx::unregister_encoder_task_type(s_uiImageTask);
     ambient_occlusion::shutdown();
     character_shadows::shutdown();
+    scenery_shadows::shutdown();
     fxaa::shutdown();
     smaa::shutdown();
     s_sceneDepth = {};
@@ -777,6 +780,16 @@ void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float 
     if (config::getAmbientOcclusion() > 0 && takeSceneDepth()) {
         ambient_occlusion::draw(normalizeView(projection, x, y, width, height), s_sceneDepth);
     }
+}
+
+// Before the shadows of the characters, which can use the same copy of the depth buffer.
+bool beginSceneryShadows() {
+    return (s_sceneDepth.depth != nullptr || takeSceneDepth()) && scenery_shadows::begin(s_sceneDepth);
+}
+
+void endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,
+                       const SceneryShadowView& view) {
+    scenery_shadows::end(normalizeView(projection, x, y, width, height), view);
 }
 
 bool beginFarShadowMap() {

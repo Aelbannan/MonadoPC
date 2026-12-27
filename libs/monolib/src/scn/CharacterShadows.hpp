@@ -1,12 +1,26 @@
 #pragma once
 
+#include "monolib/math/CMat34.hpp"
+#include "monolib/scn/CharacterShadowsMath.hpp"
 #include "monolib/scn/DepthView.hpp"
 
 class CScn;
 class CScnItemModel;
+class CScnItemModelNw4r;
 
 // PC version. Shadows with the real shape of the characters, onto what is drawn so far. Nothing happens while the
 // setting is off. Leaves the projection, the viewport and the scissor of GX changed.
 void drawCharacterShadows(CScn* scene, const ml::DepthView& picture);
 // How much of the model's shadow that has drawn, from 0 to 1. The rest is for its round one.
 f32 getRealShadowShare(const CScnItemModel* model);
+
+// What the shadows of the scenery (SceneryShadows.hpp) need too:
+
+// Draws it into a shadow map with that view. Several take matrices one after the other, getMatrixSpace() each, and GX
+// has to be done with them before the next map. False if there is no room.
+bool drawForShadow(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, bool withTransparent);
+u32 getMatrixSpace(const CScnItemModelNw4r* model);
+bool isDrawnInScene(const CScnItemModel* model);
+bool isCarried(const CScnItemModel* model);
+// The direction towards the brightest directional light that the game shines on the model. False if there is none.
+bool findShadowLight(const CScnItemModel* model, character_shadows::Vector* toLight);

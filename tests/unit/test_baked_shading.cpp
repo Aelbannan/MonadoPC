@@ -82,7 +82,10 @@ void testGroundQuery() {
     CHECK(!query.isFound(5));
 
     // A bridge over the ground only counts for what stands on it, in either order
-    query.add(makeTriangle(3.0f, 70.0f, 70.0f, 70.0f));
+    Triangle bridge = makeTriangle(3.0f, 70.0f, 70.0f, 70.0f);
+    bridge.isIndoors = true;
+    query.add(bridge);
+    CHECK(query.isIndoors(3) && !query.isIndoors(0));
     CHECK(isNear(query.getChange(3).r, 70.0f));
     CHECK(isNear(query.getChange(0).r, 10.0f));
     query.add(makeTriangle(0.5f, 90.0f, 90.0f, 90.0f));
@@ -108,6 +111,33 @@ void testGroundQuery() {
     CHECK(single.isFound(0) && isNear(single.getChange(0).r, 7.0f));
 }
 
+void testChangeTo() {
+    const Color sand = {200, 180, 120};
+    const Color result = sand + getChangeTo(100.0f, sand);
+    CHECK(isNear(getBrightness(result), 100.0f));
+    CHECK(isNear(result.r - result.b, 80.0f) && isNear(result.r - result.g, 20.0f)); // still sand
+}
+
+void testSurfaceBrightness() {
+    SurfaceBrightness surfaces;
+    const u32 a = surfaces.addSurface(40), b = surfaces.addSurface(200);
+    const u32 cave = surfaces.addSurface(40), sign = surfaces.addSurface(200);
+    for (int i = 0; i < 10; i++) {
+        const Point p = {(f32)i, 0, -5};
+        surfaces.addCorner(a, p, {90, 90, 90});
+        surfaces.addCorner(b, {p.x, 0.01f, p.z}, {95, 90, 90}); // the paint goes on over this edge
+        surfaces.addCorner(sign, p, {200, 0, 0});               // but it has one of its own here
+        surfaces.addCorner(cave, {p.x, -50, p.z}, {90, 90, 90});
+    }
+    const std::vector<f32> kept = surfaces.solve(0.0f);
+    CHECK(kept.size() == 4 && isNear(kept[a], 40.0f) && isNear(kept[b], 200.0f));
+    const std::vector<f32> levels = surfaces.solve();
+    CHECK(isNear(levels[a], levels[b], 5.0f));
+    CHECK(isNear(levels[a] + levels[b], 240.0f, 0.5f)); // no light is lost
+    CHECK(isNear(levels[cave], 40.0f) && isNear(levels[sign], 200.0f));
+    CHECK(SurfaceBrightness().solve().empty());
+}
+
 } // namespace
 
 int main() {
@@ -116,5 +146,7 @@ int main() {
     testAddColor();
     testArea();
     testGroundQuery();
+    testChangeTo();
+    testSurfaceBrightness();
     return test::finish("test_baked_shading");
 }

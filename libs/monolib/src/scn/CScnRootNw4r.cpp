@@ -7,6 +7,7 @@
 #include "monolib/scn/AntiAliasing.hpp"
 #include "CScnCameraMan.hpp"
 #include "CharacterShadows.hpp"
+#include "SceneryShadows.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/CScnBloomView.hpp"
@@ -363,6 +364,7 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         nw4r::g3d::G3dReset();
         mScnRoot->DrawOpa();
         drawAmbientOcclusion(mpScn);
+        drawSceneryShadows(mpScn, getDepthView(mpScn));
         drawCharacterShadows(mpScn, getDepthView(mpScn));
         mScnRoot->DrawXlu();
 

@@ -26,4 +26,11 @@ struct ShadowView {
     ShadowCaster casters[MAX_SHADOW_CASTERS];
 };
 
+// The shadows of the scenery, which have one map, seen from the light.
+struct SceneryShadowView {
+    float toShadowMap[3][4]; // as above
+    float depthRange;
+    float toLight[3];
+};
+
 } // namespace monado

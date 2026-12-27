@@ -35,6 +35,8 @@ public:
     static void beginDraw(const Mtx* cameraMtx, LODTypeDesc* types, LODG3dMgr* g3dMgr, u8* texCoords, u8* colors, LODSwing* swings, LODElemDesc* elems, LODAnimElem* animElems, const monado::be_u16* animIndices);
     static void drawElement(LODElem* p);
     static void drawBlockElement(u32 slot, u32 elemIndex, f32 scale);
+    // PC version. As it is when it stands still and does not fade. `block` is its slot, or -1.
+    static void drawForShadow(const LODElem& elem, u32 typeIndex, s32 block);
     static s32 isTypeShown(const LODTypeDesc* obj);
     static bool isBillboardShown(const LODBillboard* rec);
 };

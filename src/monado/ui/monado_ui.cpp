@@ -283,6 +283,10 @@ constexpr Choice kGrassDensities[] = {
 constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
 constexpr Choice kBakedShadings[] = {
     {"100% (Vanilla)", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
+// Of the current map
+constexpr Choice kMapSceneryShadows[] = {{"Auto", "auto"}, {"On", "true"}, {"Off", "false"}};
+constexpr Choice kMapBakedShadings[] = {{"Auto", "auto"}, {"100%", "100"}, {"75%", "75"},
+                                        {"50%", "50"},    {"25%", "25"},   {"0%", "0"}};
 constexpr Choice kAmbientOcclusions[] = {
     {"Off (Vanilla)", "0"}, {"Low", "35"}, {"Medium", "60"}, {"High", "100"}};
 constexpr Choice kOcclusionMethods[] = {{"Standard", "standard"}, {"GTAO", "gtao"}};
@@ -398,7 +402,28 @@ void drawGraphics(const config::Config& c) {
                   "Real Shape has the outline of the characters, and they also shade themselves and "
                   "each other. Those far away keep a round one.",
                   "character_shadows", kCharacterShadows, static_cast<int>(c.characterShadows));
+        toggleRow("Scenery Shadows (Trial)",
+                  "Buildings, trees and cliffs around the party cast shadows outdoors. The painted light goes away there.",
+                  "scenery_shadows", c.sceneryShadows, false);
         endRows();
+    }
+
+    if (const int map = maps::s_current; map >= 0) {
+        heading((std::string("Only on This Map: ") + maps::MAPS[map].name).c_str());
+        if (beginRows("map")) {
+            const int shadows = c.mapSceneryShadows[map], baked = c.mapBakedShading[map];
+            ImGui::BeginDisabled(!c.sceneryShadows);
+            choiceRow("Scenery Shadows Here",
+                      "Auto has them only outdoors, On also indoors. For while Scenery Shadows is on above.",
+                      config::getMapKey("scenery_shadows", map).c_str(), kMapSceneryShadows,
+                      shadows < 0 ? 0 : shadows > 0 ? 1 : 2);
+            ImGui::EndDisabled();
+            choiceRow("Baked Shading Here",
+                      "Auto has the value above, but 0% where the map has Scenery Shadows.",
+                      config::getMapKey("baked_shading", map).c_str(),
+                      kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
+            endRows();
+        }
     }
 
     heading("Characters");

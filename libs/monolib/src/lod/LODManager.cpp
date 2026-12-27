@@ -85,6 +85,7 @@ LOD::LODManager::~LODManager() {
 
 // Sets up everything that is made from the file.
 void LOD::LODManager::setupFile(LODFileHeader* file) {
+    mBoxes = nullptr;
     if (mOpaProc != nullptr) {
         nw4r::g3d::ScnGroup* group = getScnGroupChild(mScene, 7);
         if (group->Size() != 0) {
@@ -250,6 +251,7 @@ void LOD::LODManager::setupFile(LODFileHeader* file) {
 
 // Shows another file.
 bool LOD::LODManager::openFile(LODFileHeader* file, CScn* scene) {
+    mBoxes = nullptr;
     if (mFlags & FLAG_READY) {
         if (mOpaProc != nullptr) {
             nw4r::g3d::ScnGroup* group = getScnGroupChild(mScene, 7);
@@ -297,6 +299,7 @@ void LOD::LODManager::clear() {
     zero = 0.0f;
     one = 1.0f;
     mElems = nullptr;
+    mBoxes = nullptr;
     mAnims = nullptr;
     mElemCount = 0;
     mFile = nullptr;
@@ -317,6 +320,7 @@ void LOD::LODManager::clear() {
     mWeatherFadeSpeed = one;
 }
 void LOD::LODManager::releaseAll() {
+    mBoxes = nullptr;
     mScene = nullptr;
     mFile = nullptr;
     mG3dMgr.removeFromScene(nullptr);
@@ -327,6 +331,7 @@ void LOD::LODManager::releaseAll() {
 
 // Stops drawing. With `forgetFile` the path of the file is forgotten too.
 void LOD::LODManager::closeFile(int forgetFile) {
+    mBoxes = nullptr; // for drawShadowCasters, like in setupFile
     if (mOpaProc) {
         nw4r::g3d::ScnGroup* group = getScnGroupChild(mScene, 7);
         if (group->Size() != 0) {
@@ -496,6 +501,38 @@ void LOD::LODManager::updateView(const nw4r::math::MTX34* viewMtx, f32 fovy) {
     findNamedTextures();
 }
 
+// Sets up what the elements are drawn with, for a camera with this matrix. After it: resetTevSwap and
+// OSSetGQR5(OS_GQR_TYPE_S16, 0).
+void LOD::LODManager::beginElements(const nw4r::math::MTX34* viewMtx) {
+    LODFileHeader* file = mFile;
+    OSSetGQR5(OS_GQR_TYPE_S16, 14);
+    mG3dMgr.initLightScales();
+    LodFile = mFile;
+    LOD::LODElemDraw::beginDraw(
+        &viewMtx->m, mTypes, &mG3dMgr, mFile->getData<u8>(file->mTexCoordOffset),
+        mFile->getData<u8>(file->mColorOffset), &mSwing, mElemDescs, mAnims, mAnimIndices);
+    LOD::LODBillboard::beginDraw(mScene, &mG3dMgr);
+
+    LodTimeOfDay = ((mHour * 60) + mMinute) * 60 + mSecond;
+    LodCurrentResFile = &mResFile;
+    LodIndTexMtxEntry* indTexMtx = mFile->getData<LodIndTexMtxEntry>(file->mIndTexMtxOffset);
+    LodTexSel* texSel = mFile->getData<LodTexSel>(file->mTexSelOffset);
+    LodStateRec* state = mFile->getData<LodStateRec>(file->mStateOffset);
+    LodStateRecords = state;
+    LodTexSelRecords = texSel;
+    LodIndTexMtxRecords = indTexMtx;
+    if ((mFlags & FLAG_TEX_NAMES) && (mFlags & FLAG_TEX_NAMES_FOUND)) {
+        sLodTexPlttInfo = mTexPlttInfos;
+    }
+    LOD::LODCurve::setTables(file->getCurves());
+    if (mFlags & FLAG_RED_ONLY) {
+        LOD::LODGXState::setTevSwapRedAlpha();
+    } else {
+        LOD::LODGXState::setTevSwapIdentity();
+    }
+    setLodWeatherAlphas(mWeather, mWeatherAlphas[0], mWeatherAlphas[1], mWeatherAlphas[2]);
+}
+
 // Draws one chain. During the bloom pass that is chain 2 (opaque pass only), with
 // the elements of fadeElements at their fade alpha; otherwise the opaque pass draws
 // chain 0 and the other one chain 1.
@@ -537,32 +574,7 @@ void LOD::LODManager::draw(const nw4r::math::MTX34* viewMtx, int opaque) {
         chain = 1;
     }
 
-    OSSetGQR5(OS_GQR_TYPE_S16, 14);
-    mG3dMgr.initLightScales();
-    LodFile = mFile;
-    LOD::LODElemDraw::beginDraw(
-        &viewMtx->m, mTypes, &mG3dMgr, mFile->getData<u8>(file->mTexCoordOffset),
-        mFile->getData<u8>(file->mColorOffset), &mSwing, mElemDescs, mAnims, mAnimIndices);
-    LOD::LODBillboard::beginDraw(mScene, &mG3dMgr);
-
-    LodTimeOfDay = ((mHour * 60) + mMinute) * 60 + mSecond;
-    LodCurrentResFile = &mResFile;
-    LodIndTexMtxEntry* indTexMtx = mFile->getData<LodIndTexMtxEntry>(file->mIndTexMtxOffset);
-    LodTexSel* texSel = mFile->getData<LodTexSel>(file->mTexSelOffset);
-    LodStateRec* state = mFile->getData<LodStateRec>(file->mStateOffset);
-    LodStateRecords = state;
-    LodTexSelRecords = texSel;
-    LodIndTexMtxRecords = indTexMtx;
-    if ((mFlags & FLAG_TEX_NAMES) && (mFlags & FLAG_TEX_NAMES_FOUND)) {
-        sLodTexPlttInfo = mTexPlttInfos;
-    }
-    LOD::LODCurve::setTables(file->getCurves());
-    if (mFlags & FLAG_RED_ONLY) {
-        LOD::LODGXState::setTevSwapRedAlpha();
-    } else {
-        LOD::LODGXState::setTevSwapIdentity();
-    }
-    setLodWeatherAlphas(mWeather, mWeatherAlphas[0], mWeatherAlphas[1], mWeatherAlphas[2]);
+    beginElements(viewMtx);
 
     if (mFileChains[chain] != nullptr) {
         if (mFileChains[chain] != nullptr) {
@@ -1144,6 +1156,95 @@ void LOD::LODManager::linkVisibleElements(LODBoxElem* root) {
         linkBoxElements(list->mCount, list->mEntries);
     }
     linkAnimElements();
+}
+
+// PC version. Draws the opaque elements around the camera of the picture as something that looks along the light sees
+// them, for a shadow map. The picture does not have all of them. Changes nothing that its other passes need.
+void LOD::LODManager::drawShadowCasters(const nw4r::math::MTX34& lightMtx, const ShadowRange& range) {
+    const u32 kNeeded = FLAG_ENABLED | FLAG_DRAW | FLAG_UPDATED;
+    if ((mFlags & kNeeded) != kNeeded || (mFlags & FLAG_PAUSED) || mBoxes == nullptr) {
+        return;
+    }
+    static std::vector<bool> seen;
+    static std::vector<ShadowCaster> casters;
+    seen.assign(mElemCount, false);
+    casters.clear();
+    nw4r::math::MTX34 toLight;
+    PSMTXInverse(lightMtx, toLight);
+    findShadowCasters(mBoxes, true, toLight, range, seen, casters);
+    if (casters.empty()) {
+        return;
+    }
+    // Those in blocks change more of the state, so they come last
+    std::stable_sort(casters.begin(), casters.end(), [](const ShadowCaster& a, const ShadowCaster& b) {
+        return a.block != b.block ? a.block < b.block : a.type < b.type;
+    });
+
+    collectLights(&lightMtx); // draw() may not have done it yet
+    beginElements(&lightMtx);
+    LodDrawChain = 0;
+    for (const ShadowCaster& caster : casters) {
+        const LODElem& elem = mElems[caster.elem];
+        sLodFrame = elem.mFrame;
+        sLodFrameInt = (s16)elem.mFrame;
+        LOD::LODElemDraw::drawForShadow(elem, caster.type, caster.block);
+    }
+    LOD::LODBillboard::resetTevSwap();
+    OSSetGQR5(OS_GQR_TYPE_S16, 0);
+}
+
+// The same choice as linkBox and linkBoxElements make, but for what is in the shadow map instead of in the picture.
+void LOD::LODManager::findShadowCasters(const LODBoxElem* box, bool isRoot, const nw4r::math::MTX34& toLight,
+                                        const ShadowRange& range, std::vector<bool>& seen,
+                                        std::vector<ShadowCaster>& casters) const {
+    if (!isRoot && (box->mMax.x < mViewPos.x || box->mMax.y < mViewPos.y || box->mMax.z < mViewPos.z ||
+                    box->mMin.x > mViewPos.x || box->mMin.y > mViewPos.y || box->mMin.z > mViewPos.z)) {
+        return;
+    }
+    if (box->mBoxListOffset != 0) {
+        const LODIndexList* list = mFile->getData<LODIndexList>(box->mBoxListOffset);
+        for (int i = 0; i < list->mCount; i++) {
+            findShadowCasters(&mBoxes[list->mEntries[i]], false, toLight, range, seen, casters);
+        }
+    }
+    if (box->mElemListOffset == 0) {
+        return;
+    }
+    const LODTypedElemList* list = mFile->getData<LODTypedElemList>(box->mElemListOffset);
+    for (int i = 0; i < list->mCount; i++) {
+        const LODTypedElem& entry = list->mEntries[i];
+        const LODElem& elem = mElems[entry.mElem];
+        const LODElemDesc& desc = mElemDescs[entry.mElem];
+        const LODTypeDesc& type = mTypes[entry.mType];
+        if (seen[entry.mElem]) {
+            continue;
+        }
+        ml::CVec3 delta;
+        nw4r::math::VEC3Sub(delta, desc.mPos.get(), mViewPos);
+        if (!isInDrawDistance(&type, ml::CVec3::dot(delta, delta))) {
+            continue;
+        }
+        s16 block = -1;
+        if (type.mKind != 1 && (type.mFlags & LODTypeDesc::FLAG_IN_BLOCK)) {
+            block = mG3dMgr.findBlock(type.mData);
+            if (block < 0) {
+                continue;
+            }
+        }
+        seen[entry.mElem] = true;
+        // Models of their own are not drawn here, and what moves has a matrix only while it is in the picture
+        if (type.mKind == 1 || !(type.mFlags & LODTypeDesc::FLAG_OPAQUE) || (elem.mFlags & LODElem::FLAG_HIDDEN) ||
+            elem.mAlpha < 128 || (desc.mFlags & LODElemDesc::FLAG_MOVING)) {
+            continue;
+        }
+        ml::CVec3 place = desc.mPos;
+        PSMTXMultVec(toLight, place, place);
+        const f32 radius = desc.mRadius;
+        if (ml::math::abs(place.x) < range.width + radius && ml::math::abs(place.y) < range.width + radius &&
+            ml::math::abs(place.z) < range.depth + radius) {
+            casters.push_back({entry.mElem, entry.mType, block});
+        }
+    }
 }
 
 // Handles the elements of a box, and the boxes inside, while the camera is in it.
@@ -1774,6 +1875,16 @@ void LOD::LODG3dMgr::setup(nw4r::g3d::ResFileData* resFile, CScn* scene) {
 // Shows a model of the file as element `elem` for this frame.
 int LOD::LODG3dMgr::showModel(CScn* scene, u32 mdlIdx, u32 elem, const LODElemDesc* desc) {
     return showModelInSlot(scene, &mResFile, ((u16)elem << 16) | mdlIdx, mdlIdx, desc);
+}
+
+// PC version. The slot of a block, or -1 if it is not in use.
+s16 LOD::LODG3dMgr::findBlock(s32 id) const {
+    for (int i = 0; i < MAX_SLOTS; i++) {
+        if (mBlocks[i].mId == id && mBlocks[i].mBlock != nullptr) {
+            return (s16)i;
+        }
+    }
+    return -1;
 }
 
 // Finds a loaded block, or starts to load it. False while it is not there yet.

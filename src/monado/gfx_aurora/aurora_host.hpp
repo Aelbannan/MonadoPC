@@ -73,6 +73,10 @@ void copyDisplay(void* xfb, bool clear);
 // the one that it was drawn with, and the rectangle its viewport.
 void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height);
 
+// See ml::SceneryShadowHost.
+bool beginSceneryShadows();
+void endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,
+                       const SceneryShadowView& view);
 // See ml::ShadowMapHost. The first five of endShadowMaps are as above.
 bool beginFarShadowMap();
 bool beginNearShadowMap();

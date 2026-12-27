@@ -6,6 +6,7 @@
 #include "monado/config.hpp"
 #include "monolib/mpfsys/MPFDrawDisplayList.hpp"
 #include "monolib/mpfsys/MpfDrawState.hpp"
+#include "monolib/scn/ScnColi.hpp"
 
 #include <nw4r/g3d.h>
 
@@ -20,21 +21,23 @@ struct Entry {
     u8* data;
     u32 raw; // as on the disc
     Format format;
-    Color change; // to the average of the surface
+    Color change; // to the brightness of the surface
+    bool isIndoors;
 };
 
 struct {
     void* map = nullptr;
+    int index = -1; // in maps::MAPS
     MpfFileHeader* mpf = nullptr;
     u32 mpfSize = 0;
 
-    int percent = 100; // that the colors have now
+    int percent[2] = {100, 100}; // that the colors have now, outdoors and indoors
     bool prepared = false;
     std::vector<Entry> entries;
 } s_state;
 
-void addEntry(u8* data, Format format, const Color& change) {
-    s_state.entries.push_back({data, readRaw(data, format), format, change});
+void addEntry(u8* data, Format format, const Color& change, bool isIndoors) {
+    s_state.entries.push_back({data, readRaw(data, format), format, change, isIndoors});
 }
 
 // ---------------------------------------------------------------------------
@@ -206,7 +209,17 @@ struct Surface {
     bool isShaded = true; // for all of its shapes
 };
 
-void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground) {
+// A surface whose colors change, with its triangles in the ground.
+struct ShadedSurface {
+    u8* data;
+    std::vector<Color> colors;
+    size_t firstTriangle, endTriangle;
+    bool isIndoors = false;
+};
+
+// Until finishSurfaces the triangles have their colors in the place of the changes.
+void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground, std::vector<ShadedSurface>& shaded,
+               SurfaceBrightness& brightness) {
     // The shapes that share colors are one surface
     std::vector<Surface> surfaces(model.GetResVtxClrNumEntries());
     const auto addShape = [&](u32 shape, bool isShaded) {
@@ -234,8 +247,8 @@ void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground) {
             colors.push_back(decode(readRaw(data + i * 3, Format::RGBA6), Format::RGBA6));
         }
 
-        // The average color of its area
-        Color sum;
+        // The average brightness of its area
+        f32 sum = 0.0f;
         f32 area = 0.0f;
         const size_t first = ground.size();
         for (u32 id : surface.shapes) {
@@ -257,8 +270,7 @@ void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground) {
                     continue;
                 }
                 const f32 size = getArea(triangle.corners);
-                sum = sum + (triangle.changes[0] + triangle.changes[1] + triangle.changes[2]) *
-                                (size / 3.0f);
+                sum += getBrightness(triangle.changes[0] + triangle.changes[1] + triangle.changes[2]) * (size / 3.0f);
                 area += size;
                 ground.push_back(triangle);
             }
@@ -267,14 +279,60 @@ void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground) {
             ground.resize(first);
             continue;
         }
-        const Color average = sum * (1.0f / area);
+        const u32 id = brightness.addSurface(sum / area);
         for (size_t i = first; i < ground.size(); i++) {
-            for (Color& color : ground[i].changes) {
-                color = average - color;
+            for (int k = 0; k < 3; k++) {
+                brightness.addCorner(id, ground[i].corners[k], ground[i].changes[k]);
             }
         }
-        for (u32 i = 0; i < colors.size(); i++) {
-            addEntry(data + i * 3, Format::RGBA6, average - colors[i]);
+        shaded.push_back({data, std::move(colors), first, ground.size()});
+    }
+}
+
+// The game marks the ground that is indoors for the light. Nearly every surface has only one kind of ground
+// under it. What has none, like the hills far away, counts as most others do.
+void findIndoors(std::vector<ShadedSurface>& shaded, const std::vector<Triangle>& ground) {
+    const size_t kMaxSamples = 64; // of each surface
+    std::vector<ShadedSurface*> unknown;
+    size_t indoorSurfaces = 0;
+    for (ShadedSurface& surface : shaded) {
+        const size_t step = (surface.endTriangle - surface.firstTriangle) / kMaxSamples + 1;
+        f32 known = 0.0f, indoors = 0.0f;
+        for (size_t i = surface.firstTriangle; i < surface.endTriangle; i += step) {
+            const Point(&p)[3] = ground[i].corners;
+            const ml::CVec3 above((p[0].x + p[1].x + p[2].x) / 3.0f, (p[0].y + p[1].y + p[2].y) / 3.0f + 1.0f,
+                                  (p[0].z + p[1].z + p[2].z) / 3.0f);
+            // Like CScnEnvLgtCtrlResList::updateFilters does it for the camera
+            if (ScnColi_QueryVertical(&above, -20.0f, 0.0f, SCN_COLI_SKIP_ALL | SCN_COLI_CLIMB, 0, 0)) {
+                const f32 area = getArea(p);
+                known += area;
+                indoors += ScnColi_IsIndoor() ? area : 0.0f;
+            }
+        }
+        if (known == 0.0f) {
+            unknown.push_back(&surface);
+        }
+        surface.isIndoors = indoors > known * 0.5f;
+        indoorSurfaces += surface.isIndoors;
+    }
+    for (ShadedSurface* surface : unknown) {
+        surface->isIndoors = indoorSurfaces * 2 > shaded.size() - unknown.size();
+    }
+}
+
+void finishSurfaces(const std::vector<ShadedSurface>& shaded, const std::vector<f32>& targets,
+                    std::vector<Triangle>& ground) {
+    for (size_t index = 0; index < shaded.size(); index++) {
+        const ShadedSurface& surface = shaded[index];
+        for (size_t i = surface.firstTriangle; i < surface.endTriangle; i++) {
+            ground[i].isIndoors = surface.isIndoors;
+            for (Color& color : ground[i].changes) {
+                color = getChangeTo(targets[index], color);
+            }
+        }
+        for (size_t i = 0; i < surface.colors.size(); i++) {
+            addEntry(surface.data + i * 3, Format::RGBA6, getChangeTo(targets[index], surface.colors[i]),
+                     surface.isIndoors);
         }
     }
 }
@@ -366,10 +424,14 @@ void readScatterGround(const MpfFileHeader& mpf, std::vector<Plant>& plants, std
 void prepare() {
     s_state.prepared = true;
     std::vector<Triangle> ground;
+    std::vector<ShadedSurface> shaded;
+    SurfaceBrightness brightness;
     const g3d::ResFile file(s_state.map);
     for (u32 i = 0; i < file.GetResMdlNumEntries(); i++) {
-        readModel(file.GetResMdl(i), ground);
+        readModel(file.GetResMdl(i), ground, shaded, brightness);
     }
+    findIndoors(shaded, ground);
+    finishSurfaces(shaded, brightness.solve(), ground);
     if (s_state.mpf == nullptr) {
         return;
     }
@@ -383,40 +445,45 @@ void prepare() {
     }
     for (u32 i = 0; i < plants.size(); i++) {
         if (query.isFound(i)) {
-            addEntry(plants[i].color, plants[i].format, query.getChange(i));
+            addEntry(plants[i].color, plants[i].format, query.getChange(i), query.isIndoors(i));
         }
     }
 }
 
 } // namespace
 
-void setMap(void* map, MpfFileHeader* mpf, u32 mpfSize) {
+void setMap(u32 mapId, u32 areaId, void* map, MpfFileHeader* mpf, u32 mpfSize) {
     s_state = {};
     s_state.map = map;
     s_state.mpf = mpf;
     s_state.mpfSize = mpfSize;
+    s_state.index = monado::maps::find((int)(mapId * 100 + areaId));
+    monado::maps::s_current = s_state.index;
 }
 
 bool update(const void* map) {
-    const int percent = monado::config::getBakedShading();
-    if (percent == s_state.percent || map == nullptr || map != s_state.map) {
+    const int percent[2] = {monado::config::getBakedShading(s_state.index, false),
+                            monado::config::getBakedShading(s_state.index, true)};
+    if (std::equal(percent, percent + 2, s_state.percent) || map == nullptr || map != s_state.map) {
         return false;
     }
     if (!s_state.prepared) {
         prepare();
     }
-    const f32 share = (f32)(100 - percent) / 100.0f;
     for (const Entry& entry : s_state.entries) {
-        const u32 raw = percent == 100 ? entry.raw : addColor(entry.raw, entry.format, entry.change * share);
+        const int left = percent[entry.isIndoors];
+        const f32 share = (f32)(100 - left) / 100.0f;
+        const u32 raw = left == 100 ? entry.raw : addColor(entry.raw, entry.format, entry.change * share);
         writeRaw(entry.data, entry.format, raw);
     }
-    s_state.percent = percent;
+    std::copy(percent, percent + 2, s_state.percent);
     return true;
 }
 
 void releaseMap(const void* map) {
     if (map != nullptr && map == s_state.map) {
         s_state = {};
+        monado::maps::s_current = -1;
     }
 }
 
