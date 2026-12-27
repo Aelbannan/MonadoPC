@@ -12,6 +12,10 @@
 //   {"cmd": "step", "frames": 8, "buttons": ["a"], "lstick": [0, 1], "rstick": [0, 0]}
 //   {"cmd": "wait_until", "until": {"game.title_menu": true, "frame": {"ge": 100}}, "timeout_frames": 3600}
 //   {"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}
+//   {"cmd": "set_party", "members": [1, 3, 4]}
+//   {"cmd": "set_story_progress", "value": 42}
+//   {"cmd": "play_cutscene", "name": "07160100"}
+//   {"cmd": "set_config", "key": "detailed_faces", "value": "true"}
 //   {"cmd": "quit"}
 //
 // Every reply has "ok", and "error" if that is false. An "id" in a request comes back in its reply.
@@ -23,6 +27,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace monado {
 namespace test_rpc {
@@ -48,12 +53,29 @@ struct GameState {
     uint32_t map = 0; // of the running mission
     uint32_t mapArea = 0;
     std::string mission;
+    std::string busy; // why the commands of Game would be refused now; empty if they are not
+    uint32_t storyProgress = 0;
+    std::vector<int> party; // the characters, the leader first
+    // Of the cutscene that plays. Loading does not count yet.
+    std::string cutscene;
+    uint32_t cutsceneFrame = 0; // since it began
+    uint32_t cutsceneStep = 0;  // the shot, from 0
+    uint32_t cutsceneStepFrame = 0;
+};
+
+// Commands return an error, or an empty string if they succeeded.
+struct Game {
+    void (*update)(); // once a frame
+    GameState (*getState)();
+    std::string (*setParty)(const std::vector<int>& members);
+    std::string (*setStoryProgress)(uint32_t value);
+    std::string (*playCutscene)(const std::string& name);
 };
 
 // Starts to listen on "<port>" or "<host>:<port>", where the host has to be this computer. False with
 // `error` if that fails.
 bool start(const std::string& endpoint, const Host& host, std::string& error);
-void setGameState(GameState (*getState)());
+void setGame(const Game& game);
 
 // Between two frames; does not return while a client keeps the game waiting. False if the process
 // should end.

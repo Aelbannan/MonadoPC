@@ -323,6 +323,7 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/gx_aurora_bridge.cpp
         src/monado/gfx_aurora/kpad_aurora_bridge.cpp
         src/monado/gfx_aurora/vi_aurora.cpp
+        src/monado/test_rpc/game_commands.cpp
     )
     target_compile_definitions(MonadoPC PRIVATE MONADO_USE_AURORA_MAIN=1)
     target_link_libraries(MonadoPC PRIVATE

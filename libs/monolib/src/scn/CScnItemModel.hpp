@@ -91,7 +91,7 @@ struct CScnItemModelNode {
 /**
  * CScnItemModel - scene model item (kind 1): the common base of the nw4r model items.
  *
- * A model can carry others: up to four attached ones (mAttached) and up to four linked to one of
+ * A model can carry others: some attached ones (mAttached) and up to four linked to one of
  * its nodes (mNodeLinked). A coupled model (mCoupled) takes over the animation: its bones drive
  * those of the same name here, and what sets or reads the animation goes to the last model of the
  * mCoupled chain. Most setters are passed on to all of them.
@@ -101,6 +101,12 @@ struct CScnItemModelNode {
  */
 class CScnItemModel : public CScnItem {
 public:
+#ifdef __MWERKS__
+    static const u32 ATTACHED_MAX = 4;
+#else
+    static const u32 ATTACHED_MAX = 5; // one more, for CScnItemModelNw4r::attachDetailedFace
+#endif
+
     CScnItemModel(CScn* pParent, nw4r::g3d::ResFileData* resData);
     // Creates the nw4r model item of the index-th model of a file (name-guess).
     static CScnItemModel* create(CScn* scene, nw4r::g3d::ResFileData* data, s32 drawGroup, u32 enable, int index);
@@ -244,7 +250,7 @@ public:
     CFlag32 mFlags2;                        // 0x7A8 ScnModelFlag2
     f32 mBaseRadius;                        // 0x7AC radius of mBound at scale 1
     f32 mAnimSpeed;                         // 0x7B0
-    CScnItemModel* mAttached[4];            // 0x7B4
+    CScnItemModel* mAttached[ATTACHED_MAX]; // 0x7B4
     CScnItemModel* mCoupled;                // 0x7C4
     CScnItemModel* mOwner;                  // 0x7C8 model this one is attached to; mCoupled after onCoupled()
     ml::CVec3 mDeltaTrans;                  // 0x7CC movement of the root node in the frame

@@ -57,6 +57,13 @@ struct Config {
     OcclusionMethod ambientOcclusionMethod = OcclusionMethod::Standard;
     CharacterShadows characterShadows = CharacterShadows::Round;
 
+    // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
+    bool detailedFaces = false;
+    // Lights characters at each pixel, not at each corner of their triangles.
+    bool pixelLighting = false;
+    // Lets the light on characters level off towards white, where the Wii cuts it off.
+    bool softHighlights = false;
+
     // Replaces the game's textures with the .png and .dds files of a directory, which are named
     // as in Dolphin. An empty path stands for texture_packs in the directory of the user's files.
     bool texturePacks = false;
@@ -145,6 +152,9 @@ int getGrassDistance();
 int getAmbientOcclusion();
 OcclusionMethod getAmbientOcclusionMethod();
 CharacterShadows getCharacterShadows();
+bool getDetailedFaces();
+bool getPixelLighting();
+bool getSoftHighlights();
 
 // --- Changes while the game runs ---
 

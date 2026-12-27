@@ -34,6 +34,8 @@
 #include "CMdlMouth.hpp"
 #include "CMdlAnmUV.hpp"
 #include "CMdlLook.hpp"
+#include "DetailedFace.hpp"
+#include "monolib/scn/ModelLighting.hpp"
 #include <new>
 #include <monolib/scn/CScnItemCameraNw4r.hpp>
 #include <monolib/scn/ICulling.hpp>
@@ -77,7 +79,11 @@ CScnItemModelNw4r::CScnItemModelNw4r(CScn* pParent, nw4r::g3d::ResMdl mdl,
       mPausedStep(0.0f),
       mDrawGroup(drawGroup),
       mCallbackIndex(0),
-      mLook(nullptr) {
+      mLook(nullptr),
+      mDetailedFace(nullptr),
+      mIsDetailedFace(false),
+      mLidClosure(0.0f),
+      mUpperLidDegrees(0.0f) {
     if (mDrawGroup == -1) {
         mDrawGroup = 7;
     }
@@ -123,7 +129,7 @@ CScnItemModelNw4r::CScnItemModelNw4r(CScn* pParent, nw4r::g3d::ResMdl mdl,
             mCoupledGroup = nw4r::g3d::ScnGroup::Construct(&mAllocator, nullptr, 1);
             mGroup->Insert(mGroup->Size(), mCoupledGroup);
             mGroup->Insert(mGroup->Size(), mExpandGroup);
-            mAttachedGroup = nw4r::g3d::ScnGroup::Construct(&mAllocator, nullptr, 4);
+            mAttachedGroup = nw4r::g3d::ScnGroup::Construct(&mAllocator, nullptr, ATTACHED_MAX);
             mGroup->Insert(mGroup->Size(), mAttachedGroup);
         }
         if (getScnRootPtr(pParent)->addModel(this) != 0) {
@@ -468,7 +474,7 @@ void CScnItemModelNw4r::releaseParts() {
     } else {
         mOwnerNodeMtx = nullptr;
     }
-    for (u16 i = 0; i < 4; i++) {
+    for (u16 i = 0; i < ATTACHED_MAX; i++) {
         if (mAttached[i] != nullptr) {
             updateHiddenParts(1, static_cast<CScnItemModelNw4r*>(mAttached[i]));
             mAttachedGroup->Remove(static_cast<CScnItemModelNw4r*>(mAttached[i])->mScnMdl);
@@ -476,6 +482,7 @@ void CScnItemModelNw4r::releaseParts() {
             mAttached[i] = nullptr;
         }
     }
+    mDetailedFace = nullptr;
     uncouple();
     if (mAnmMatClr != nullptr) {
         mAnmMatClr->Destroy();
@@ -832,6 +839,82 @@ void CScnItemModelNw4r::onAttached(CScnItemModel* owner) {
     }
 }
 
+// Hides the nodes that are hidden in `from`, which can be null.
+static void copyHiddenNodes(const CScnItemModelNw4r* from, CScnItemModelNw4r* to) {
+    if (from == nullptr || from == to) {
+        return;
+    }
+    for (u32 i = 0; i < from->mNodes.size(); i++) {
+        if (!from->mNodes[i].flags.test(CScnItemModelNode::NODE_VISIBLE)) {
+            to->setNodeVisible(from->getNodeName(i), 0);
+        }
+    }
+}
+
+void CScnItemModelNw4r::attachDetailedFace(nw4r::g3d::ResFileData* data, f32 upperLidDegrees) {
+    bool hasFreeSlot = false;
+    for (const CScnItemModel* part : mAttached) {
+        hasFreeSlot |= part == nullptr;
+    }
+    if (mDetailedFace != nullptr || !hasFreeSlot) {
+        return;
+    }
+    CScnItemModelNw4r* face = static_cast<CScnItemModelNw4r*>(mParent->loadModel(data));
+    if (face == nullptr) {
+        return;
+    }
+    face->mIsDetailedFace = true;
+    face->mUpperLidDegrees = upperLidDegrees;
+    attach(face);
+    mDetailedFace = face;
+
+    // What the other parts were told while the face was not there
+    face->setDynamicsOff(1);
+    face->setEyeState(CMdlAnmEye::EYE_OFF);
+    face->mFlags.set(SCN_MODEL_NO_OCCLUSION, mFlags.mFlags & SCN_MODEL_NO_OCCLUSION);
+    copyHiddenNodes(this, face);
+    for (CScnItemModel* part : mAttached) {
+        copyHiddenNodes(static_cast<CScnItemModelNw4r*>(part), face);
+    }
+    if (mFlags.test(SCN_MODEL_OWN_LIGHT)) {
+        ml::CVec3 white(1.0f, 1.0f, 1.0f);
+        face->mMaterial.setLightSetAmbient(&white.x, 0);
+        face->setOwnLight(1);
+        face->setLightUpdate(mFlags.test(SCN_MODEL_LIGHT_UPDATE));
+        face->mEnvLight.mIndoorAmbientScale = mEnvLight.mIndoorAmbientScale;
+        face->mEnvLight.mOutdoorAmbientScale = mEnvLight.mOutdoorAmbientScale;
+        face->mEnvLight.mIndoorLightScale = mEnvLight.mIndoorLightScale;
+        face->mEnvLight.mOutdoorLightScale = mEnvLight.mOutdoorLightScale;
+    }
+    if (mFlags.test(SCN_MODEL_MONOCHROME)) {
+        face->setMonochrome(1);
+    }
+    face->setTransparency(getTransparency());
+    face->setVisible(isVisible());
+}
+
+void CScnItemModelNw4r::detachDetailedFace() {
+    CScnItemModelNw4r* face = mDetailedFace;
+    if (face == nullptr) {
+        return;
+    }
+    mDetailedFace = nullptr;
+    updateHiddenParts(1, face);
+    mAttachedGroup->Remove(face->mScnMdl);
+    for (CScnItemModel*& part : mAttached) {
+        if (part == face) {
+            part = nullptr;
+        }
+    }
+    CScn::releaseItem(face);
+    // Other parts can cover the same as the face did.
+    for (CScnItemModel* part : mAttached) {
+        if (part != nullptr) {
+            updateHiddenParts(0, static_cast<CScnItemModelNw4r*>(part));
+        }
+    }
+}
+
 int CScnItemModelNw4r::couple(CScnItemModel* model) {
     CScnItemModelNw4r* other = static_cast<CScnItemModelNw4r*>(model);
     if (CScnItemModel::couple(model) != 0) {
@@ -858,7 +941,7 @@ void CScnItemModelNw4r::onCoupled(CScnItemModel* model) {
 // A model can hide material groups of the models it is worn with. Shows or hides them for `other` and all the
 // others that belong to `model`.
 void CScnItemModelNw4r::updateHiddenParts(u32 show, CScnItemModelNw4r* other) {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModelNw4r* m = static_cast<CScnItemModelNw4r*>(mAttached[i]);
         if (m != nullptr && other != m) {
             m->mMaterial.showCoveredGroups(show, other);
@@ -1082,6 +1165,9 @@ void CScnItemModelNw4r::ExecCallbackC(nw4r::math::MTX34* mtxs, nw4r::g3d::ResMdl
         for (u16 i = 0; i < mOwnerNodeMtxCount; i += 2) {
             PSMTXCopy(mOwnerNodeMtx[i]->m, mOwnerNodeMtx[i + 1]->m);
         }
+        if (mIsDetailedFace) {
+            poseDetailedFace(this, mtxs);
+        }
     }
 }
 
@@ -1131,8 +1217,10 @@ void CScnItemModelNw4r::ExecCallback_CALC_WORLD(nw4r::g3d::ScnObj::Timing timing
 void CScnItemModelNw4r::ExecCallback_DRAW_OPA(nw4r::g3d::ScnObj::Timing timing,
                                               nw4r::g3d::ScnObj* pObj, u32 param, void* pInfo) {
     if (timing != nw4r::g3d::ScnObj::CALLBACK_TIMING_A) {
+        ml::setModelLighting(false);
         return;
     }
+    ml::setModelLighting(mFlags.test(SCN_MODEL_OWN_LIGHT));
     if (mFlags.test(SCN_MODEL_OWN_LIGHT)) {
         mParent->mLgtCtrl->loadModelLights(&mEnvLight);
     } else {
@@ -1147,11 +1235,14 @@ void CScnItemModelNw4r::ExecCallback_DRAW_OPA(nw4r::g3d::ScnObj::Timing timing,
         GXSetColorUpdate(GX_FALSE);
         pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_OPA, param, pInfo);
         GXSetColorUpdate(GX_TRUE);
+        // The end of that draw has switched it off
+        ml::setModelLighting(mFlags.test(SCN_MODEL_OWN_LIGHT));
     }
 }
 
 void CScnItemModelNw4r::ExecCallback_DRAW_XLU(nw4r::g3d::ScnObj::Timing timing,
                                               nw4r::g3d::ScnObj* pObj, u32 param, void* pInfo) {
+    ml::setModelLighting(timing == nw4r::g3d::ScnObj::CALLBACK_TIMING_A && mFlags.test(SCN_MODEL_OWN_LIGHT));
     if (timing == nw4r::g3d::ScnObj::CALLBACK_TIMING_A) {
         if (mFlags.test(SCN_MODEL_OWN_LIGHT)) {
             mParent->mLgtCtrl->loadModelLights(&mEnvLight);

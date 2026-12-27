@@ -2,6 +2,7 @@
 
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CfResTag.hpp"
+#include "kyoshin/cf/DetailedFaces.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfResPcImpl.hpp"
@@ -935,6 +936,7 @@ void cf::CfResPcImpl::update()
     if (mEntryIndex >= 0 && mState < STATE_COUNT) {
         (this->*table[mState])();
     }
+    detailed_faces::update(mObject->mModel);
 }
 
 

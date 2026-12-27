@@ -119,9 +119,11 @@ void addTree(CScnItemModel* item, u32 caster, const Vector& center, f32& radius,
     sModels[sModelCount++] = {model, caster};
     radius = std::max(radius, getDistance(toVector(item->mBound.mCenter), center) + item->mBound.mRadius);
     addTree(item->mCoupled, caster, center, radius, matrixCount);
-    for (int i = 0; i < 4; i++) {
-        addTree(item->mAttached[i], caster, center, radius, matrixCount);
-        addTree(item->mNodeLinked[i], caster, center, radius, matrixCount);
+    for (CScnItemModel* attached : item->mAttached) {
+        addTree(attached, caster, center, radius, matrixCount);
+    }
+    for (CScnItemModel* linked : item->mNodeLinked) {
+        addTree(linked, caster, center, radius, matrixCount);
     }
 }
 

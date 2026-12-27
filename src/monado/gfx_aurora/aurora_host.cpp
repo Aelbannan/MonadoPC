@@ -183,6 +183,11 @@ void updateDrawsBlocking() {
     }
 }
 
+uint8_t getLightOptions() {
+    return (config::getPixelLighting() ? AURORA_LIGHT_PER_PIXEL : 0) |
+           (config::getSoftHighlights() ? AURORA_LIGHT_SOFT_HIGHLIGHTS : 0);
+}
+
 // Passes the settings that have changed on to Aurora and SDL. Those that are not here are read
 // where they matter.
 void applySettings() {
@@ -557,7 +562,10 @@ bool pollEvents() {
     return open && !ui::wantsQuit();
 }
 
+void requestShaders() { AuroraPrecompileLightOptions(getLightOptions()); }
+
 bool beginFrame() {
+    requestShaders(); // before the frame, which is where Aurora looks at it
     if (!aurora_begin_frame()) {
         return false;
     }
@@ -758,6 +766,18 @@ void setDrawsBlocking(bool blocking) {
         s_blockingDepth--;
     }
     updateDrawsBlocking();
+}
+
+void setModelLighting(bool isModel) {
+    static u8 s_applied = 0;
+    u8 options = 0;
+    if (isModel) {
+        options = getLightOptions();
+    }
+    if (options != s_applied) {
+        AuroraSetLightOptions(options);
+        s_applied = options;
+    }
 }
 
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,

@@ -28,8 +28,8 @@
 #include "vi_aurora.hpp"
 
 #ifdef MONADO_HAS_TEST_RPC
+#include "../test_rpc/game_commands.hpp"
 #include "../test_rpc/test_rpc.hpp"
-#include "kyoshin/CTaskGame.hpp"
 #endif
 
 #include <atomic>
@@ -111,24 +111,6 @@ bool isFastForward() {
                 s_displayCopies, s_retraceCount.load());
     host::shutdownAndExit(0);
 }
-
-#ifdef MONADO_HAS_TEST_RPC
-monado::test_rpc::GameState getGameState() {
-    monado::test_rpc::GameState state;
-    if (const CTaskGame* game = CTaskGame::getInstance()) {
-        state.running = true;
-        state.bootFrames = game->mBootFrames;
-        state.titleMenu = game->mMenuTitle != nullptr;
-        state.missionRunning = game->mFlags.test(CTaskGame::FLAG_MISSION_RUNNING);
-        if (state.missionRunning) {
-            state.map = game->mMapId;
-            state.mapArea = game->mMapSub;
-            state.mission = game->mMissionName.c_str();
-        }
-    }
-    return state;
-}
-#endif
 
 void openFrame() {
     monado::input_aurora::update(s_frames);
@@ -224,7 +206,7 @@ void monado::vi_aurora::start() {
     s_displayThread = std::this_thread::get_id();
     s_nextRetrace = Clock::now() + kRetracePeriod;
 #ifdef MONADO_HAS_TEST_RPC
-    monado::test_rpc::setGameState(&getGameState);
+    monado::test_rpc::connectGame();
 #endif
     openFrame();
 }

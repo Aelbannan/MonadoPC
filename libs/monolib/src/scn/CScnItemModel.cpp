@@ -15,7 +15,7 @@ CScnItemModel::CScnItemModel(CScn* pParent, nw4r::g3d::ResFileData* resData)
       mDeltaTrans(0.0f, 0.0f, 0.0f), mDeltaRot(0.0f, 0.0f, 0.0f), mResFileData(resData), mDynamicsSteps(1),
       mPolyShadow(nullptr), mCallbackCount(0), mNodeOwner(nullptr), mTransparency(-1.0f), mPoolFlags(0), mPoolUsed(0) {
     mTransform.clear();
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < ATTACHED_MAX; i++) {
         mAttached[i] = nullptr;
     }
     for (int i = 0; i < 4; i++) {
@@ -35,7 +35,7 @@ void CScnItemModel::setWholeFrames(u32 enable) {
 
 void CScnItemModel::setOwnLight(u32 enable) {
     mFlags.set(SCN_MODEL_OWN_LIGHT, enable);
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->setOwnLight(enable);
@@ -54,7 +54,7 @@ void CScnItemModel::setOwnLight(u32 enable) {
 
 void CScnItemModel::setLightUpdate(u32 enable) {
     mFlags.set(SCN_MODEL_LIGHT_UPDATE, enable);
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->setLightUpdate(enable);
@@ -91,7 +91,7 @@ void CScnItemModel::removeCallback(IScnItemModelCallback* callback) {
 
 void CScnItemModel::setDynamicsOff(u32 enable) {
     mFlags.set(SCN_MODEL_DYNAMICS_OFF, enable);
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         if (mAttached[i] != nullptr) {
             mAttached[i]->setDynamicsOff(enable);
         }
@@ -103,7 +103,7 @@ void CScnItemModel::setDynamicsOff(u32 enable) {
 
 void CScnItemModel::setDynamicsRestart(u32 enable) {
     mFlags.set(SCN_MODEL_DYNAMICS_RESTART, enable);
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         if (mAttached[i] != nullptr) {
             mAttached[i]->setDynamicsRestart(enable);
         }
@@ -175,7 +175,7 @@ void CScnItemModel::setVisible(u32 enable) {
     if (enable ^ isVisible()) {
         mFlags.set(SCN_MODEL_VISIBLE, enable);
         updateNodeVisibility(1);
-        for (u32 i = 0; i < 4; i++) {
+        for (u32 i = 0; i < ATTACHED_MAX; i++) {
             CScnItemModel* item = mAttached[i];
             if (item != nullptr) {
                 item->setVisible(enable);
@@ -273,7 +273,7 @@ int CScnItemModel::setBloomNodesOnly(u32 enable) {
 
 void CScnItemModel::setTransparency(float transparency) {
     mTransparency = transparency;
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->setTransparency(transparency);
@@ -293,7 +293,7 @@ void CScnItemModel::setTransparency(float transparency) {
 float CScnItemModel::getTransparency() { return mTransparency; }
 
 void CScnItemModel::setMonochrome(u32 enable) {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->setMonochrome(enable);
@@ -311,7 +311,7 @@ void CScnItemModel::setMonochrome(u32 enable) {
 }
 
 void CScnItemModel::setAmbient(const f32* rgb) {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->setAmbient(rgb);
@@ -330,7 +330,7 @@ void CScnItemModel::setAmbient(const f32* rgb) {
 
 int CScnItemModel::setLightSetAmbient(const f32* rgb, s32 lightSet) {
     int result = 0;
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             result = (result | item->setLightSetAmbient(rgb, lightSet)) != 0;
@@ -349,7 +349,7 @@ int CScnItemModel::setLightSetAmbient(const f32* rgb, s32 lightSet) {
 }
 
 void CScnItemModel::setEnvAmbient(const ml::CVec3* color) {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->setEnvAmbient(color);
@@ -367,7 +367,7 @@ void CScnItemModel::setEnvAmbient(const ml::CVec3* color) {
 }
 
 void CScnItemModel::restoreAmbient() {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->restoreAmbient();
@@ -385,7 +385,7 @@ void CScnItemModel::restoreAmbient() {
 }
 
 void CScnItemModel::setFixedLight(u32 defaultMode, u32 keepState) {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->setFixedLight(defaultMode, keepState);
@@ -508,7 +508,7 @@ void CScnItemModel::setEnvLight(CScnEnvLgtData* light) {
     } else {
         light = &mEnvLight;
     }
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->setEnvLight(light);
@@ -527,10 +527,10 @@ void CScnItemModel::setEnvLight(CScnEnvLgtData* light) {
 
 // Returns 0 when the model is attached already.
 int CScnItemModel::attach(CScnItemModel* model) {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         if (mAttached[i] == model) return 0;
     }
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         if (mAttached[i] == nullptr) {
             mAttached[i] = model;
             model->onAttached(this);
@@ -551,7 +551,7 @@ int CScnItemModel::couple(CScnItemModel* model) {
 }
 
 void CScnItemModel::clearModelRefs(CScnItemModel* model) {
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < ATTACHED_MAX; i++) {
         if (mAttached[i] == model) mAttached[i] = nullptr;
     }
     if (mOwner != model) return;
@@ -559,7 +559,7 @@ void CScnItemModel::clearModelRefs(CScnItemModel* model) {
 }
 
 void CScnItemModel::setNodeVisible(const char* name, u32 visible) {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->setNodeVisible(name, visible);
@@ -571,7 +571,7 @@ void CScnItemModel::setNodeVisible(const char* name, u32 visible) {
 }
 
 bool CScnItemModel::isNodeVisible(const char* name) {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             if (item->isNodeVisible(name)) {
@@ -588,7 +588,7 @@ bool CScnItemModel::isNodeVisible(const char* name) {
 }
 
 void CScnItemModel::setNodeVisibleAt(u32 index, u32 visible) {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             item->setNodeVisibleAt(index, visible);
@@ -600,7 +600,7 @@ void CScnItemModel::setNodeVisibleAt(u32 index, u32 visible) {
 }
 
 bool CScnItemModel::isNodeVisibleAt(u32 index) {
-    for (u32 i = 0; i < 4; i++) {
+    for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {
             if (item->isNodeVisibleAt(index)) {

@@ -39,6 +39,9 @@ constexpr struct {
     {"MONADO_AMBIENT_OCCLUSION", "ambient_occlusion"},
     {"MONADO_AMBIENT_OCCLUSION_METHOD", "ambient_occlusion_method"},
     {"MONADO_CHARACTER_SHADOWS", "character_shadows"},
+    {"MONADO_DETAILED_FACES", "detailed_faces"},
+    {"MONADO_PIXEL_LIGHTING", "pixel_lighting"},
+    {"MONADO_SOFT_HIGHLIGHTS", "soft_highlights"},
     {"MONADO_TEXTURE_PACKS", "texture_packs"},
     {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
     {"MONADO_GRASS_DENSITY", "grass_density"},
@@ -90,6 +93,9 @@ std::atomic<int> s_grassDistance{Config{}.grassDistance};
 std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
 std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
 std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
+std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
+std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
+std::atomic<bool> s_softHighlights{Config{}.softHighlights};
 
 std::string s_filePath;
 Config s_fileConfig;
@@ -104,6 +110,9 @@ void publish() {
     s_ambientOcclusion.store(s_config.ambientOcclusion, std::memory_order_relaxed);
     s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
     s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
+    s_detailedFaces.store(s_config.detailedFaces, std::memory_order_relaxed);
+    s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
+    s_softHighlights.store(s_config.softHighlights, std::memory_order_relaxed);
 }
 
 std::string trim(const std::string& text) {
@@ -210,6 +219,9 @@ void copyValues(Config& to, const Config& from) {
     to.ambientOcclusion = from.ambientOcclusion;
     to.ambientOcclusionMethod = from.ambientOcclusionMethod;
     to.characterShadows = from.characterShadows;
+    to.detailedFaces = from.detailedFaces;
+    to.pixelLighting = from.pixelLighting;
+    to.softHighlights = from.softHighlights;
     to.texturePacks = from.texturePacks;
     to.grassDensity = from.grassDensity;
     to.grassDistance = from.grassDistance;
@@ -293,6 +305,15 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "character_shadows") {
         return parseName(value, CHARACTER_SHADOW_NAMES, config.characterShadows);
+    }
+    if (key == "detailed_faces") {
+        return parseBool(value, config.detailedFaces);
+    }
+    if (key == "pixel_lighting") {
+        return parseBool(value, config.pixelLighting);
+    }
+    if (key == "soft_highlights") {
+        return parseBool(value, config.softHighlights);
     }
     if (key == "texture_packs") {
         return parseBool(value, config.texturePacks);
@@ -495,6 +516,13 @@ std::string toIni(const Config& config) {
             getName(config.ambientOcclusionMethod, OCCLUSION_METHOD_NAMES) + "\n";
     text += "; Shadows of characters: round (default) or real, which have their shape.\n";
     text += "character_shadows = " + getName(config.characterShadows, CHARACTER_SHADOW_NAMES) + "\n";
+    text += "; The faces that the party has in cutscenes, all the time: true or false (default).\n";
+    text += std::string("detailed_faces = ") + boolName(config.detailedFaces) + "\n";
+    text += "; Light characters, enemies and objects at each pixel: true, or false (default) at each corner of\n"
+            "; their triangles.\n";
+    text += std::string("pixel_lighting = ") + boolName(config.pixelLighting) + "\n";
+    text += "; Keep the color of characters in strong light: true, or false (default) as on the Wii.\n";
+    text += std::string("soft_highlights = ") + boolName(config.softHighlights) + "\n";
     text += "; Replace textures with .png and .dds files named as in Dolphin: true or false (default).\n";
     text += std::string("texture_packs = ") + boolName(config.texturePacks) + "\n";
     text += "; Directory of those files. Empty: texture_packs, next to the default monado.ini.\n";
@@ -624,6 +652,18 @@ OcclusionMethod getAmbientOcclusionMethod() {
 
 CharacterShadows getCharacterShadows() {
     return s_characterShadows.load(std::memory_order_relaxed);
+}
+
+bool getDetailedFaces() {
+    return s_detailedFaces.load(std::memory_order_relaxed);
+}
+
+bool getPixelLighting() {
+    return s_pixelLighting.load(std::memory_order_relaxed);
+}
+
+bool getSoftHighlights() {
+    return s_softHighlights.load(std::memory_order_relaxed);
 }
 
 void setFile(const std::string& path, const Config& contents) {

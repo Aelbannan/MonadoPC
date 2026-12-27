@@ -1,6 +1,7 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/Award.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/DetailedFaces.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 #include "kyoshin/cf/object/CfObjectObj.hpp"
@@ -1910,6 +1911,7 @@ void CModelDispMakeCrystal::BuildModels() {
                 }
             }
         }
+        cf::detailed_faces::update(member->mpModel);
     }
 }
 

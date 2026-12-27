@@ -48,6 +48,7 @@ const struct {
     {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "3"},
     {"baked_shading", "35"}, {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
+    {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
 };
 
 Config makeChanged() {
@@ -76,6 +77,9 @@ void checkChanged(const Config& config) {
     CHECK(config.ambientOcclusion == 60);
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Gtao);
     CHECK(config.characterShadows == CharacterShadows::Real);
+    CHECK(config.detailedFaces);
+    CHECK(config.pixelLighting);
+    CHECK(config.softHighlights);
     CHECK(config.texturePacks);
     CHECK(config.controller == Controller::Nunchuk);
     CHECK(config.audioVolume == 0.3f); // to the last bit
@@ -100,6 +104,12 @@ void testDefaultsAreVanilla() {
     CHECK(config.ambientOcclusion == 0);
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Standard);
     CHECK(config.characterShadows == CharacterShadows::Round);
+    CHECK(!config.detailedFaces);
+    CHECK(!getDetailedFaces());
+    CHECK(!config.pixelLighting);
+    CHECK(!getPixelLighting());
+    CHECK(!config.softHighlights);
+    CHECK(!getSoftHighlights());
     CHECK(getCharacterShadows() == CharacterShadows::Round);
     CHECK(getBakedShading() == 100);
     CHECK(getAmbientOcclusion() == 0);
@@ -173,7 +183,7 @@ void testBadValues() {
         {"grass_distance", "4"},
         {"baked_shading", "-1"},   {"baked_shading", "101"},    {"ambient_occlusion", "101"},
         {"ambient_occlusion", "low"}, {"ambient_occlusion_method", "hbao"},
-        {"character_shadows", "1"},
+        {"character_shadows", "1"}, {"detailed_faces", "high"},
         {"no_such_key", "1"},
     };
     for (const auto& entry : bad) {
@@ -278,7 +288,16 @@ void testRuntimeChanges() {
     CHECK(getAmbientOcclusionMethod() == OcclusionMethod::Gtao);
     CHECK(change("character_shadows", "real"));
     CHECK(getCharacterShadows() == CharacterShadows::Real);
+    CHECK(change("detailed_faces", "true"));
+    CHECK(getDetailedFaces());
+    CHECK(change("pixel_lighting", "true"));
+    CHECK(getPixelLighting());
+    CHECK(change("soft_highlights", "true"));
+    CHECK(getSoftHighlights());
     resetToVanilla();
+    CHECK(!getDetailedFaces());
+    CHECK(!getPixelLighting());
+    CHECK(!getSoftHighlights());
     CHECK(getBakedShading() == 100);
     CHECK(getAmbientOcclusion() == 0);
     CHECK(getAmbientOcclusionMethod() == OcclusionMethod::Standard);

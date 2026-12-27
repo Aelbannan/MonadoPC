@@ -28,6 +28,7 @@
 
 #include "../gfx_aurora/aurora_host.hpp"
 #include "../gfx_aurora/input_aurora.hpp"
+#include "../../../include/monado/config.hpp"
 #include "../ui/monado_ui.hpp"
 
 #include <algorithm>
@@ -485,7 +486,7 @@ enum class Activity { None, Step, WaitUntil, Screenshot };
 enum class CaptureStep { Wanted, Started, Failed };
 
 Host s_hostCalls = {}; // Winsock has a macro s_host
-GameState (*s_getGameState)() = nullptr;
+Game s_game = {}; // empty until the game has started
 uint32_t s_frame = 0;
 uint32_t s_copyCount = 0;
 bool s_black = false;
@@ -508,7 +509,7 @@ Json getState() {
     Json window = Json::array();
     window.items = {Json(width), Json(height)};
 
-    const GameState state = s_getGameState != nullptr ? s_getGameState() : GameState();
+    const GameState state = s_game.getState != nullptr ? s_game.getState() : GameState();
     Json game = Json::object();
     game.add("running", Json(state.running));
     game.add("boot_frames", Json(state.bootFrames));
@@ -517,6 +518,17 @@ Json getState() {
     game.add("map", Json(state.map));
     game.add("map_area", Json(state.mapArea));
     game.add("mission", Json(state.mission));
+    game.add("busy", Json(state.busy));
+    game.add("story_progress", Json(state.storyProgress));
+    Json party = Json::array();
+    for (const int id : state.party) {
+        party.items.emplace_back(static_cast<double>(id));
+    }
+    game.add("party", std::move(party));
+    game.add("cutscene", Json(state.cutscene));
+    game.add("cutscene_frame", Json(state.cutsceneFrame));
+    game.add("cutscene_step", Json(state.cutsceneStep));
+    game.add("cutscene_step_frame", Json(state.cutsceneStepFrame));
 
     Json result = Json::object();
     result.add("frame", Json(s_frame));
@@ -707,6 +719,55 @@ bool readInput(const Json& request, input_aurora::Override& out, std::string& er
            readStick(request, "rstick", out.rightStick, error);
 }
 
+// The story has less than 1000 steps. The game keeps the number in 16 bits.
+constexpr uint32_t kMaxStoryProgress = 999;
+
+bool isWhole(const Json& value, double min, double max) {
+    return value.type == Json::Type::Number && value.number == std::floor(value.number) &&
+           value.number >= min && value.number <= max;
+}
+
+// The commands that change the game at once. False if `command` is none of them.
+bool changeGame(const std::string& command, const Json& request, std::string& error) {
+    const bool isParty = command == "set_party", isStory = command == "set_story_progress";
+    const bool isCutscene = command == "play_cutscene";
+    if (!isParty && !isStory && !isCutscene) {
+        return false;
+    }
+    const Json* value = request.find(isParty ? "members" : isStory ? "value" : "name");
+    if (isParty) {
+        std::vector<int> members;
+        if (value == nullptr || value->type != Json::Type::Array) {
+            error = "members has to be an array of characters";
+            return true;
+        }
+        for (const Json& item : value->items) {
+            if (!isWhole(item, 0, 100)) {
+                error = "members has to be an array of characters, which are numbers from 1 to 8";
+                return true;
+            }
+            members.push_back(static_cast<int>(item.number));
+        }
+        error = s_game.setParty != nullptr ? s_game.setParty(members) : "the game has not started";
+    } else if (isStory) {
+        if (value == nullptr || !isWhole(*value, 0, kMaxStoryProgress)) {
+            error = "value has to be a whole number from 0 to " + std::to_string(kMaxStoryProgress);
+            return true;
+        }
+        error = s_game.setStoryProgress != nullptr
+                    ? s_game.setStoryProgress(static_cast<uint32_t>(value->number))
+                    : "the game has not started";
+    } else {
+        if (value == nullptr || value->type != Json::Type::String) {
+            error = "name has to be a string";
+            return true;
+        }
+        error = s_game.playCutscene != nullptr ? s_game.playCutscene(value->string)
+                                               : "the game has not started";
+    }
+    return true;
+}
+
 void startActivity(Activity activity, uint32_t frames) {
     s_activity = activity;
     s_startFrame = s_frame;
@@ -763,6 +824,23 @@ void handle(const std::string& line) {
             s_capture = CaptureStep::Wanted;
             startActivity(Activity::Screenshot, frames);
         }
+    } else if (command == "set_config") {
+        const Json* key = request.find("key");
+        const Json* value = request.find("value");
+        if (key == nullptr || key->type != Json::Type::String || value == nullptr ||
+            value->type != Json::Type::String) {
+            error = "key and value have to be strings";
+        } else if (!config::change(key->string, value->string)) {
+            error = "cannot set '" + key->string + "' to '" + value->string + "' while the game runs";
+        } else {
+            if (key->string == "fullscreen") {
+                aurora_host::requestFullscreen(config::get().fullscreen);
+            }
+            reply("");
+        }
+    } else if (changeGame(command, request, error)) {
+        reply(error);
+        return;
     } else if (command == "quit") {
         reply("");
         s_quit = true;
@@ -881,7 +959,7 @@ bool start(const std::string& endpoint, const Host& host, std::string& error) {
     return true;
 }
 
-void setGameState(GameState (*getState)()) { s_getGameState = getState; }
+void setGame(const Game& game) { s_game = game; }
 
 bool onFrame(uint32_t frame, uint32_t copyCount, bool black) {
     if (s_listener == kNoSocket) {
@@ -890,6 +968,9 @@ bool onFrame(uint32_t frame, uint32_t copyCount, bool black) {
     s_frame = frame;
     s_copyCount = copyCount;
     s_black = black;
+    if (s_game.update != nullptr) {
+        s_game.update();
+    }
     updateActivity();
 
     if (s_client == kNoSocket) {
