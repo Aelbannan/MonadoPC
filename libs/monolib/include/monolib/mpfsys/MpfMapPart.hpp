@@ -44,6 +44,7 @@ public:
     void showPart(int index);
     void hidePart(int index);
     void markDirty();
+    void replant();
     static void createSharedBuffer();  // name-guess
     static void destroySharedBuffer(); // name-guess
 

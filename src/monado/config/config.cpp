@@ -35,6 +35,9 @@ constexpr struct {
     {"MONADO_FPS_MODE", "fps_mode"},
     {"MONADO_FPS_OVERLAY", "fps_overlay"},
     {"MONADO_ASYNC_SHADERS", "async_shaders"},
+    {"MONADO_BAKED_SHADING", "baked_shading"},
+    {"MONADO_AMBIENT_OCCLUSION", "ambient_occlusion"},
+    {"MONADO_AMBIENT_OCCLUSION_METHOD", "ambient_occlusion_method"},
     {"MONADO_TEXTURE_PACKS", "texture_packs"},
     {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
     {"MONADO_CONTROLLER", "controller"},
@@ -62,6 +65,7 @@ constexpr struct {
 constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
 constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
 constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped"};
+constexpr const char* OCCLUSION_METHOD_NAMES[] = {"standard", "gtao"};
 constexpr const char* CORNER_NAMES[] = {"off", "top-left", "top-right", "bottom-left",
                                         "bottom-right"};
 
@@ -74,11 +78,23 @@ constexpr float kUltrawideAspect = 21.0f / 9.0f;
 
 Config s_config;
 std::atomic<float> s_runtimeAspect{kWiiAspect};
+// Of s_config, for the threads of the game
 std::atomic<AspectMode> s_aspectMode{AspectMode::Vanilla};
+std::atomic<int> s_bakedShading{Config{}.bakedShading};
+std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
+std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
 
 std::string s_filePath;
 Config s_fileConfig;
 bool s_unsaved = false;
+
+// After every change of s_config.
+void publish() {
+    s_aspectMode.store(s_config.aspectMode, std::memory_order_relaxed);
+    s_bakedShading.store(s_config.bakedShading, std::memory_order_relaxed);
+    s_ambientOcclusion.store(s_config.ambientOcclusion, std::memory_order_relaxed);
+    s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
+}
 
 std::string trim(const std::string& text) {
     const char* const spaces = " \t\r\n";
@@ -180,6 +196,9 @@ void copyValues(Config& to, const Config& from) {
     to.fpsMode = from.fpsMode;
     to.fpsOverlay = from.fpsOverlay;
     to.asyncShaders = from.asyncShaders;
+    to.bakedShading = from.bakedShading;
+    to.ambientOcclusion = from.ambientOcclusion;
+    to.ambientOcclusionMethod = from.ambientOcclusionMethod;
     to.texturePacks = from.texturePacks;
     to.controller = from.controller;
     to.audioVolume = from.audioVolume;
@@ -249,6 +268,15 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     // Older versions wrote this one, with its default, into every file: it is not the player's choice
     if (key == "wait_for_shaders") {
         return true;
+    }
+    if (key == "baked_shading") {
+        return parseInt(value, 0, 100, config.bakedShading);
+    }
+    if (key == "ambient_occlusion") {
+        return parseInt(value, 0, 100, config.ambientOcclusion);
+    }
+    if (key == "ambient_occlusion_method") {
+        return parseName(value, OCCLUSION_METHOD_NAMES, config.ambientOcclusionMethod);
     }
     if (key == "texture_packs") {
         return parseBool(value, config.texturePacks);
@@ -435,6 +463,14 @@ std::string toIni(const Config& config) {
     text += "; Compile new shaders in the background: true (default) leaves objects out until theirs are\n"
             "; ready. false shows every object at once, as on the Wii, but can stutter the first time.\n";
     text += std::string("async_shaders = ") + boolName(config.asyncShaders) + "\n";
+    text += "; How much is left of the light and shade that is painted into the maps, in percent: 100\n"
+            "; (default) to 0, where every surface has one color. Plants follow the ground they grow on.\n";
+    text += "baked_shading = " + std::to_string(config.bakedShading) + "\n";
+    text += "; Darken corners, creases and the ground under things, in percent: 0 (default, off) to 100.\n";
+    text += "ambient_occlusion = " + std::to_string(config.ambientOcclusion) + "\n";
+    text += "; How to find where it is dark: standard (default) or gtao (ground truth ambient occlusion).\n";
+    text += "ambient_occlusion_method = " +
+            getName(config.ambientOcclusionMethod, OCCLUSION_METHOD_NAMES) + "\n";
     text += "; Replace textures with .png and .dds files named as in Dolphin: true or false (default).\n";
     text += std::string("texture_packs = ") + boolName(config.texturePacks) + "\n";
     text += "; Directory of those files. Empty: texture_packs, next to the default monado.ini.\n";
@@ -511,7 +547,7 @@ const Config& get() {
 
 void set(const Config& config) {
     s_config = config;
-    s_aspectMode.store(config.aspectMode, std::memory_order_relaxed);
+    publish();
 }
 
 void setRuntimeAspect(float aspect) {
@@ -538,6 +574,18 @@ ViewExtent getViewExtent() {
     return {1.0f, kWiiAspect / aspect};
 }
 
+int getBakedShading() {
+    return s_bakedShading.load(std::memory_order_relaxed);
+}
+
+int getAmbientOcclusion() {
+    return s_ambientOcclusion.load(std::memory_order_relaxed);
+}
+
+OcclusionMethod getAmbientOcclusionMethod() {
+    return s_ambientOcclusionMethod.load(std::memory_order_relaxed);
+}
+
 void setFile(const std::string& path, const Config& contents) {
     s_filePath = path;
     s_fileConfig = contents;
@@ -555,7 +603,7 @@ bool change(const std::string& key, const std::string& value) {
     if (!applySetting(s_config, key, value)) {
         return false;
     }
-    s_aspectMode.store(s_config.aspectMode, std::memory_order_relaxed);
+    publish();
     applySetting(s_fileConfig, key, value);
     s_unsaved = true;
     return true;
@@ -563,7 +611,7 @@ bool change(const std::string& key, const std::string& value) {
 
 void resetToVanilla() {
     copyValues(s_config, Config{});
-    s_aspectMode.store(s_config.aspectMode, std::memory_order_relaxed);
+    publish();
     copyValues(s_fileConfig, Config{});
     s_unsaved = true;
 }

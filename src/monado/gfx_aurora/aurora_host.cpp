@@ -2,6 +2,8 @@
 
 #include "aurora_host.hpp"
 #include "../../../include/monado/config.hpp"
+#include "ambient_occlusion.hpp"
+#include "overlay_pipeline.hpp"
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
 #include "screenshot.hpp"
@@ -291,49 +293,8 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) uv: vec2f }
 )";
 
 void createBlitPipeline(const gfx::DrawContext& context) {
-    wgpu::ShaderSourceWGSL source;
-    source.code = kBlitShader;
-    wgpu::ShaderModuleDescriptor moduleDescriptor;
-    moduleDescriptor.nextInChain = &source;
-    const wgpu::ShaderModule shader = context.device.CreateShaderModule(&moduleDescriptor);
-
-    // Colors are premultiplied. The frame buffer keeps its alpha.
-    wgpu::BlendState blend;
-    blend.color = {wgpu::BlendOperation::Add, wgpu::BlendFactor::One,
-                   wgpu::BlendFactor::OneMinusSrcAlpha};
-    blend.alpha = {wgpu::BlendOperation::Add, wgpu::BlendFactor::Zero, wgpu::BlendFactor::One};
-
-    std::array<wgpu::ColorTargetState, gfx::MaxColorAttachments> targets{};
-    for (uint32_t i = 0; i < context.layout.colorAttachmentCount; i++) {
-        targets[i].format = context.layout.colorAttachments[i].format;
-        targets[i].writeMask = wgpu::ColorWriteMask::None;
-    }
-    wgpu::ColorTargetState& scene = targets[gfx::SceneColorAttachmentIndex];
-    scene.blend = &blend;
-    scene.writeMask =
-        wgpu::ColorWriteMask::Red | wgpu::ColorWriteMask::Green | wgpu::ColorWriteMask::Blue;
-
-    wgpu::FragmentState fragment;
-    fragment.module = shader;
-    fragment.entryPoint = "fs";
-    fragment.targetCount = context.layout.colorAttachmentCount;
-    fragment.targets = targets.data();
-
-    wgpu::DepthStencilState depth;
-    depth.format = context.layout.depthStencilFormat;
-    depth.depthWriteEnabled = wgpu::OptionalBool::False;
-    depth.depthCompare = wgpu::CompareFunction::Always;
-
-    wgpu::RenderPipelineDescriptor descriptor;
-    descriptor.label = "Picture blit";
-    descriptor.vertex.module = shader;
-    descriptor.vertex.entryPoint = "vs";
-    descriptor.fragment = &fragment;
-    if (depth.format != wgpu::TextureFormat::Undefined) {
-        descriptor.depthStencil = &depth;
-    }
-    descriptor.multisample.count = context.layout.sampleCount;
-    s_blitPipeline.pipeline = context.device.CreateRenderPipeline(&descriptor);
+    s_blitPipeline.pipeline =
+        host::createOverlayPipeline(context, "Picture blit", kBlitShader, "fs");
     s_blitPipeline.layoutKey = context.layout.key;
 
     wgpu::SamplerDescriptor samplerDescriptor;
@@ -570,6 +531,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     uiDescriptor.label = "User interface for a screenshot";
     uiDescriptor.callback = &drawUiImage;
     s_uiImageTask = gfx::register_encoder_task_type(uiDescriptor);
+    ambient_occlusion::start();
 }
 
 bool pollEvents() {
@@ -620,6 +582,7 @@ void shutdown() {
     gfx::synchronize();
     gfx::unregister_draw_type(s_blitType);
     gfx::unregister_encoder_task_type(s_uiImageTask);
+    ambient_occlusion::shutdown();
     s_blits = {};
     s_uiImages = {};
     s_blitPipeline = {};
@@ -731,6 +694,13 @@ void copyDisplay(void* xfb, bool clear) {
     if (!clear && picture.color != nullptr) {
         blit(picture.color, kFullRect, true); // the game goes on drawing on it
     }
+}
+
+void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height) {
+    const float fbWidth = static_cast<float>(s_renderMode.width);
+    const float fbHeight = static_cast<float>(s_renderMode.height);
+    ambient_occlusion::draw({projection[0], projection[1], projection[2], projection[3], x / fbWidth,
+                             y / fbHeight, width / fbWidth, height / fbHeight});
 }
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian) {

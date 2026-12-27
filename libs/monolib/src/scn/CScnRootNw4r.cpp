@@ -3,6 +3,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnMem.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
+#include "monolib/scn/AmbientOcclusion.hpp"
 #include "CScnCameraMan.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
@@ -324,12 +325,32 @@ void CScnRootNw4r::DrawFrame() {
     mpScn->mLgtCtrl->useOutdoorFog();
 }
 
+// PC version. Before anything transparent is drawn, which has no depth of its own.
+static void drawAmbientOcclusion(CScn* scene) {
+    if (!scene->mHasAmbientOcclusion || ml::gpHostDrawAmbientOcclusion == nullptr) {
+        return;
+    }
+    const auto& projection = scene->findCamera(-1)->mProjMtx2.mtx;
+    const ml::CRect16* viewport = CDeviceGX::getCacheInstance()->getViewRectGX();
+    ml::DepthView view;
+    view.scaleX = projection[0][0];
+    view.scaleY = projection[1][1];
+    view.depthScale = projection[2][2];
+    view.depthOffset = projection[2][3];
+    view.x = viewport->mPos.x;
+    view.y = viewport->mPos.y;
+    view.width = viewport->mSize.x;
+    view.height = viewport->mSize.y;
+    ml::gpHostDrawAmbientOcclusion(view);
+}
+
 // Phase 0 draws the scene, phase 1 redraws it when an item asks for it and applies the bloom.
 void CScnRootNw4r::DrawDispatch(int phase) {
     if (phase == 0) {
         mInBloomPass = 0;
         nw4r::g3d::G3dReset();
         mScnRoot->DrawOpa();
+        drawAmbientOcclusion(mpScn);
         mScnRoot->DrawXlu();
 
         CScnItemList* list = mpScn->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);

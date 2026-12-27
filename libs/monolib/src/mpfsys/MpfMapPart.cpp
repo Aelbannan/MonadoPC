@@ -103,6 +103,19 @@ void MpfMapPart::markDirty() {
     mDrawState.markDirty();
 }
 
+// PC version. Removes the scattered plants and places them again, with the colors that their ground has now.
+void MpfMapPart::replant() {
+    if (!(mFlags & FLAG_BUFFER)) {
+        return;
+    }
+    // One free block again, as in allocBuffer
+    const u32 size = (u8*)mMarks - (u8*)mSlots;
+    memset(mSlots, 0, offsetof(MPFDrawSlot, sprites));
+    mSlots->size = size;
+    mDrawState.forgetViewpoints();
+    mDrawState.markDirty();
+}
+
 void MpfMapPart::clear() {
     mPos = ml::CVec3::zero;
     mDesc = nullptr;

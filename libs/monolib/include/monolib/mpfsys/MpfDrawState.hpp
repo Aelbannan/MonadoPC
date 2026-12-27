@@ -102,6 +102,7 @@ public:
     void getAmbientColors(GXColor* out0, GXColor* out1);
     void initChains();
     void markDirty();
+    void forgetViewpoints();
     void setWind(s32 wind);
     void simulateChain(MpfSwayChain* chain, f32 rate);
     void updateChains();

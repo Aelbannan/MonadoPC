@@ -77,6 +77,9 @@ monado_add_unit_test(test_update_semver
 target_include_directories(test_update_semver PRIVATE
     ${CMAKE_SOURCE_DIR}/src ${MONADO_GENERATED_DIR})
 
+monado_add_unit_test(test_baked_shading SOURCES unit/test_baked_shading.cpp)
+target_link_libraries(test_baked_shading PRIVATE monado_common)
+
 monado_add_unit_test(test_os_and_arena
     SOURCES unit/test_os_and_arena.cpp
     LIBRARIES monado_test_os

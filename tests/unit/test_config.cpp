@@ -45,7 +45,8 @@ const struct {
     {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
-    {"check_for_updates", "true"},
+    {"check_for_updates", "true"}, {"baked_shading", "35"}, {"ambient_occlusion", "60"},
+    {"ambient_occlusion_method", "gtao"},
 };
 
 Config makeChanged() {
@@ -70,6 +71,9 @@ void checkChanged(const Config& config) {
     CHECK(config.fpsMode == FpsMode::Uncapped);
     CHECK(config.fpsOverlay == OverlayCorner::BottomLeft);
     CHECK(!config.asyncShaders);
+    CHECK(config.bakedShading == 35);
+    CHECK(config.ambientOcclusion == 60);
+    CHECK(config.ambientOcclusionMethod == OcclusionMethod::Gtao);
     CHECK(config.texturePacks);
     CHECK(config.controller == Controller::Nunchuk);
     CHECK(config.audioVolume == 0.3f); // to the last bit
@@ -88,6 +92,11 @@ void testDefaultsAreVanilla() {
     CHECK(config.fpsMode == FpsMode::Vanilla);
     CHECK(config.controller == Controller::Classic);
     CHECK(config.audioVolume == 1.0f);
+    CHECK(config.bakedShading == 100);
+    CHECK(config.ambientOcclusion == 0);
+    CHECK(config.ambientOcclusionMethod == OcclusionMethod::Standard);
+    CHECK(getBakedShading() == 100);
+    CHECK(getAmbientOcclusion() == 0);
     CHECK(!config.texturePacks);
     CHECK(!config.fixCntAtkBug);
     CHECK(!config.checkForUpdates);
@@ -152,6 +161,8 @@ void testBadValues() {
         {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
         {"controller", "gamecube"}, {"fps_mode", "60"},         {"fps_overlay", "centre"},
+        {"baked_shading", "-1"},   {"baked_shading", "101"},    {"ambient_occlusion", "101"},
+        {"ambient_occlusion", "low"}, {"ambient_occlusion_method", "hbao"},
         {"no_such_key", "1"},
     };
     for (const auto& entry : bad) {
@@ -246,6 +257,20 @@ void testRuntimeChanges() {
     }
     CHECK(get().discPath == "cli.rvz");
     CHECK(get().texturePackDir == "packs");
+
+    // What the threads of the game read follows each way to change a setting
+    CHECK(change("baked_shading", "40"));
+    CHECK(change("ambient_occlusion", "70"));
+    CHECK(getBakedShading() == 40);
+    CHECK(getAmbientOcclusion() == 70);
+    CHECK(change("ambient_occlusion_method", "gtao"));
+    CHECK(getAmbientOcclusionMethod() == OcclusionMethod::Gtao);
+    resetToVanilla();
+    CHECK(getBakedShading() == 100);
+    CHECK(getAmbientOcclusion() == 0);
+    CHECK(getAmbientOcclusionMethod() == OcclusionMethod::Standard);
+    set(running);
+    CHECK(getBakedShading() == running.bakedShading);
 
     // Only changes go to the file, not the command line
     CHECK(change("resolution_scale", "2"));
