@@ -4,6 +4,8 @@
 #include <cstdarg>
 #include <cstdio>
 
+#include "monolib/util/ConsoleFormat.hpp"
+
 namespace ml{
 
     //Unofficial name
@@ -87,7 +89,16 @@ namespace ml{
             return *this;
         }
 
+#ifdef TARGET_PC
+        template <typename... Args>
+        void format(const char* format, Args... args) {
+            char buffer[0x100];
+            std::snprintf(buffer, sizeof(buffer), format, formatArg(args)...);
+            *this = buffer;
+        }
+#else
         void format(const char* format, ...);
+#endif
 
         FixStr<N>& operator+=(const char* str);
         FixStr<N>& operator+=(const FixStr<N>& str);
@@ -224,6 +235,7 @@ namespace ml{
 
     // Also defined outside the class: retail emits the copies of these three at the end of the first
     // unit that uses each size, with the other deferred template members (CTaskGame, CfRes, CfScript).
+#ifndef TARGET_PC
     template <size_t N>
     void FixStr<N>::format(const char* format, ...){
         char buffer[0x100];
@@ -233,6 +245,7 @@ namespace ml{
         va_end(args);
         *this = buffer;
     }
+#endif
 
     template <size_t N>
     FixStr<N>& FixStr<N>::operator+=(const char* str){

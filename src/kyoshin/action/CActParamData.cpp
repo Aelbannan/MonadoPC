@@ -1813,4 +1813,6 @@ void CActParamData::initParamStatics() {
 }
 
 // Retail has FixStr<16>::format in this file. The function that called it was dropped by the linker.
+#ifndef TARGET_PC
 template void ml::FixStr<16>::format(const char* format, ...);
+#endif

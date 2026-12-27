@@ -61,6 +61,9 @@ void CMdlMaterial::bindModel(CScnItemModelNw4r* model) {
             for (u32 i = 0; i < userData.GetNumData(); i++) {
                 nw4r::g3d::ResUserDataItem item = userData.GetResUserDataItem(i);
                 if (strcmp(item.GetName(), sHidePartsKey) == 0) {
+#ifdef TARGET_PC
+                    if (mHideMatCount >= (s32)ARRAY_SIZE(mHideMats)) break;
+#endif
                     mHideMats[mHideMatCount++] = matEntry + item.GetValueS32Array()[0];
                     break;
                 }
@@ -87,6 +90,9 @@ void CMdlMaterial::readNodeUserData(nw4r::g3d::ResNode node, nw4r::math::MTX34* 
             }
         } else if (strcmp(item.GetName(), sHidePartsKey) == 0) {
             for (u32 j = 0; j < item.GetNumData(); j++) {
+#ifdef TARGET_PC
+                if (mHidePartCount >= ARRAY_SIZE(mHideParts)) break;
+#endif
                 mHideParts[mHidePartCount++] = item.GetValueS32Array()[j];
             }
         }

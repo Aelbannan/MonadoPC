@@ -8,6 +8,7 @@
 
 #include <kyoshin/cf/CfNandManager.hpp>
 #include <monado/arena.hpp>
+#include <monolib/device/BlockingDraws.hpp>
 #include <monolib/device/CDeviceVI.hpp>
 #include <monolib/scn/VertexArray.hpp>
 
@@ -17,9 +18,11 @@
 
 namespace host = monado::aurora_host;
 
-// Aurora's readback of copied textures (dolphin/gx/GXAurora.h), declared again because its
-// header cannot be included beside the game's SDK. GXBool is u8 in both.
+// Functions of dolphin/gx/GXAurora.h, declared again because it cannot be included beside the
+// game's SDK: Aurora's readback of copied textures, and whether draws wait for their pipelines.
+// GXBool is u8 in both.
 extern "C" {
+void AuroraSetDrawsBlocking(bool blocking);
 struct AuroraReadbackCopySrc {
     u64 key;
     const void* src;
@@ -189,6 +192,10 @@ static void setVertexArray(GXAttr attr, const void* base, u32 size, u8 stride, b
 }
 
 static const ml::SetVertexArrayFn s_setVertexArray = ml::gpHostSetVertexArray = setVertexArray;
+
+// For monolib/device/BlockingDraws.hpp
+static const ml::SetDrawsBlockingFn s_setDrawsBlocking = ml::gpHostSetDrawsBlocking =
+    AuroraSetDrawsBlocking;
 
 void GXSetFog(GXFogType type, GXColor color, f32 start, f32 end, f32 near, f32 far) {
     host::setFog(type, start, end, near, far, {color.r, color.g, color.b, color.a});

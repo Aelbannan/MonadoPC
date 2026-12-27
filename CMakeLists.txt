@@ -209,6 +209,7 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/aurora_host.cpp
         src/monado/gfx_aurora/input_aurora.cpp
         src/monado/gfx_aurora/screenshot.cpp
+        src/monado/ui/monado_ui.cpp
     )
     set_target_properties(monado_aurora_host PROPERTIES CXX_STANDARD 20)
     # Not aurora::os, aurora::dvd and aurora::mtx: src/monado has its own

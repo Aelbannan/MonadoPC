@@ -6,6 +6,9 @@
 #include "monolib/work/CWorkControl.hpp"
 #include "monolib/device/CDeviceGX.hpp"
 #include "monolib/device/CDeviceVI.hpp"
+#ifdef TARGET_PC
+#include "monolib/device/BlockingDraws.hpp"
+#endif
 #include "monolib/core/CDrawGX.hpp"
 #include "monolib/math/CRect16.hpp"
 #include "monolib/core/CViewRoot.hpp"
@@ -319,6 +322,11 @@ bool CLibCriMoviePlay::renderMovie(int id, const ml::CRect16& rect) {
         if (entry->mPlyHandle == nullptr) continue;
         if (entry->mPlayerId != (u32)id) continue;
         if (entry->mTexBufCbCr == nullptr) continue;
+
+#ifdef TARGET_PC
+        // The scene is not drawn while a movie plays: without the quad the screen is black
+        const CBlockingDraws blockingDraws;
+#endif
 
         // Flush GX cache and bind both movie textures
         CDeviceGX::getCacheInstance()->updateOrthoGX();

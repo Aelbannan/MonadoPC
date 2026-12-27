@@ -100,11 +100,9 @@ struct CMiniMapGimmickData {
     s32 mRowCount;                    // 0x0C - BDAT row count (signed)
     s32 mNextRow;                    // 0x10 - where UpdateShownRows goes on
     nw4r::lyt::Pane* mMarkerParentPane;       // 0x14 - 'txt_qst3' marker parent pane
-    u8 mRowTypes[0xE0 - 0x18];        // 0x18..0xE0 - per-row BDAT "type" values
-    u16 mMarkerIds[25];                 // 0xE0..0x112 - per-row BDAT "marker" display ids
-    u8 pad_112[0x270 - 0x112];          // 0x112..0x270
-    bool mIsStoryQuest[25];             // 0x270..0x289 - per row: its quest has QUEST_GENRE_STORY. name-guess
-    u8 pad_289[0x338 - 0x289];          // 0x289..0x338
+    u8 mRowTypes[200];                  // 0x18..0xE0 - per-row BDAT "type" values
+    u16 mMarkerIds[200];                // 0xE0..0x270 - per-row BDAT "marker" display ids
+    bool mIsStoryQuest[200];            // 0x270..0x338 - per row: its quest has QUEST_GENRE_STORY. name-guess
     // Per row: whether it has a mark now. One table is filled bit by bit (UpdateShownRows) while the other is in use.
     u8 mShownTableA[25 * 8];            // 0x338..0x400
     u8 mShownTableB[25 * 8];            // 0x400..0x4C8
@@ -143,11 +141,11 @@ struct MiniMapTable {
     BdatHeader* mLandmarkTable;         // 0x04 - "landmarklist" BDAT table
     nw4r::lyt::Layout* mLayout;   // 0x08 - name-guess: minimap layout (nonzero = live; BuildMarkerPanes layout arg)
     f32 mScale;                   // 0x0C - name-guess: grid scale divisor (BuildMarkerPanes scale arg)
-    u16 mMarkerIds[3][5];         // 0x10..0x2E - name-guess: per-marker BDAT row ids (0 = end)
+    u16 mMarkerIds[15];           // 0x10..0x2E - name-guess: per-marker BDAT row ids (0 = end)
     u8 field_2E[15];              // 0x2E..0x3D
     u8 mPaneAttached[15];         // 0x3D..0x4C - name-guess: per-marker pane-attached flag
-    ml::CVec3 mMarkerPositions[3][5]; // 0x4C..0x100 - name-guess: per-marker world position
-    nw4r::lyt::Pane* mMarkerPanes[3][5]; // 0x100..0x13C - name-guess: per-marker pane
+    ml::CVec3 mMarkerPositions[15]; // 0x4C..0x100 - name-guess: per-marker world position
+    nw4r::lyt::Pane* mMarkerPanes[15]; // 0x100..0x13C - name-guess: per-marker pane
     nw4r::lyt::Pane* mMarkerParentPane; // 0x13C - name-guess: marker parent pane ("txt_land" via layout root)
     void Clear() {
         mTable = nullptr;

@@ -3,14 +3,17 @@
 #include "input_aurora.hpp"
 
 #include "../../../include/monado/config.hpp"
+#include "../ui/monado_ui.hpp"
 
 #include <aurora/pad.hpp>
 #include <aurora/wpad.hpp>
+#include <dolphin/pad.h>
 
 #include <SDL3/SDL_scancode.h>
 
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -34,6 +37,9 @@ struct Press {
 
 std::vector<Press> s_script;
 aurora::binding::ProducerId s_producer = aurora::binding::kInvalidProducerId;
+
+bool s_initialized = false;
+std::optional<config::Controller> s_controller; // that the game sees
 
 Binding bindKey(ControlId target, SDL_Scancode key, float scale = 1.0f) {
     Binding binding;
@@ -127,26 +133,41 @@ void parseScript() {
     }
 }
 
-} // namespace
-
-void init() {
-    static bool done = false;
-    if (done) {
+// To the game a change looks like plugging in another extension.
+void updateController() {
+    const config::Controller controller = config::get().controller;
+    if (s_controller == controller) {
         return;
     }
-    done = true;
-
-    bindKeyboard();
-
-    const bool nunchuk = config::get().controller == config::Controller::Nunchuk;
+    s_controller = controller;
+    const bool nunchuk = controller == config::Controller::Nunchuk;
     for (int32_t chan = 0; chan < WPAD_MAX_CONTROLLERS; chan++) {
         aurora_wpad_set_device(chan, nunchuk ? WPAD_DEV_FREESTYLE : WPAD_DEV_CLASSIC);
     }
+}
 
+} // namespace
+
+void init() {
+    if (s_initialized) {
+        return;
+    }
+    s_initialized = true;
+
+    bindKeyboard();
+    updateController();
     parseScript();
 }
 
 void update(uint32_t frame) {
+    if (!s_initialized) {
+        return;
+    }
+    updateController();
+    // Aurora lets go of what is held, and does not report it again until it is pressed anew.
+    // This also blocks MONADO_INPUT_SCRIPT.
+    PADBlockInput(ui::isOpen());
+
     if (s_script.empty()) {
         return;
     }

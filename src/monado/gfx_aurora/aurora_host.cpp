@@ -4,26 +4,39 @@
 #include "../../../include/monado/config.hpp"
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
+#include "screenshot.hpp"
+#include "../ui/monado_ui.hpp"
 
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <aurora/gfx.h>
+#include <aurora/gfx.hpp>
 #include <dolphin/gx.h>
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/vi.h>
 #include <revolution/kpad.h>
 #include <revolution/wpad.h>
 
+// After dolphin/gx.h, whose types it uses
+#include <aurora/texture.hpp>
+
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_time.h>
 
+#include <backends/imgui_impl_wgpu.h>
+#include <imgui.h>
+
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,6 +44,10 @@ MONADO_CHECK_SHARED_ABI();
 static_assert(sizeof(GXTexObj) == 64 && sizeof(GXTlutObj) == 40 && sizeof(KPADStatus) == 132);
 
 namespace monado {
+namespace audio {
+void updateOutputVolume(); // output_sdl3.cpp
+}
+
 namespace aurora_host {
 namespace {
 
@@ -84,12 +101,33 @@ struct Screenshot {
 std::string s_userDir;
 bool s_screenshotRequested = false;
 std::vector<Screenshot> s_screenshots;
+uint32_t s_screenshotFrame = 0;
+uint32_t s_screenshotFrameLimit = 0;
+
+bool s_vsyncAllowed = true;
+std::optional<bool> s_requestedFullscreen;
+bool s_reloadTexturePacks = false;
+aurora::texture::ReplacementGroup s_texturePacks;
+
+// What applySettings last passed on
+struct Applied {
+    int resolutionScale;
+    bool vsync;
+    float volume;
+    bool mute;
+    bool texturePacks;
+};
+std::optional<Applied> s_applied;
 
 // Aurora's frame buffer has the size of the window unless it is given a scale, which is relative
 // to the render mode. So the scale depends on both, and has to follow their changes.
 void updateResolutionScale() {
     const uint32_t wanted = static_cast<uint32_t>(config::get().resolutionScale);
-    if (wanted <= 1 || s_window.width == 0 || s_window.height == 0 || s_renderMode.width == 0 ||
+    if (wanted <= 1) {
+        VISetFrameBufferScale(0.0f); // the size of the window
+        return;
+    }
+    if (s_window.width == 0 || s_window.height == 0 || s_renderMode.width == 0 ||
         s_renderMode.height == 0) {
         return;
     }
@@ -102,11 +140,312 @@ void updateResolutionScale() {
     VISetFrameBufferScale(static_cast<float>(multiple * std::min(x, y)));
 }
 
+void updateTexturePacks(bool enabled) {
+    aurora::texture::unregister_replacements(s_texturePacks);
+    s_texturePacks = {};
+    const std::string directory = getTexturePackDir();
+    if (enabled && !directory.empty()) {
+        // Creates the directory
+        s_texturePacks = aurora::texture::load_replacement_directory(
+            std::filesystem::path(reinterpret_cast<const char8_t*>(directory.c_str())));
+    }
+}
+
+// Passes the settings that have changed on to Aurora and SDL. Those that are not here are read
+// where they matter.
+void applySettings() {
+    const config::Config& config = config::get();
+    const Applied wanted = {config.resolutionScale, config.vsync && s_vsyncAllowed,
+                            config.audioVolume, config.audioMute, config.texturePacks};
+
+    if (!s_applied || s_applied->resolutionScale != wanted.resolutionScale) {
+        updateResolutionScale();
+    }
+    if (!s_applied || s_applied->vsync != wanted.vsync) {
+        aurora_enable_vsync(wanted.vsync);
+    }
+    if (!s_applied || s_applied->volume != wanted.volume || s_applied->mute != wanted.mute) {
+        audio::updateOutputVolume();
+    }
+    if ((s_applied && s_applied->texturePacks) != wanted.texturePacks || s_reloadTexturePacks) {
+        s_reloadTexturePacks = false;
+        updateTexturePacks(wanted.texturePacks);
+    }
+    s_applied = wanted;
+
+    if (s_requestedFullscreen) {
+        if (*s_requestedFullscreen != VIGetWindowFullscreen()) {
+            VISetWindowFullscreen(*s_requestedFullscreen);
+        }
+        s_requestedFullscreen.reset();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Drawing over the finished picture
+// ---------------------------------------------------------------------------
+
+namespace gfx = aurora::gfx;
+
+// Of the frame buffer, from 0 to 1
+struct Rect {
+    float x, y, width, height;
+};
+constexpr Rect kFullRect = {0.0f, 0.0f, 1.0f, 1.0f};
+
+// The uniforms of the shader
+struct BlitUniforms {
+    Rect rect;
+    float opaque; // 1: black around the rectangle, and no transparency in it
+    float padding[3];
+};
+
+// Draws `source` into a rectangle. The render thread does it later, with what is in s_blits.
+struct Blit {
+    wgpu::TextureView source;
+    gfx::Range uniforms;
+};
+
+// The user interface, for a texture of the size of the window
+struct UiImage {
+    ImDrawData data;
+    std::vector<std::unique_ptr<ImDrawList>> lists;
+    wgpu::Texture texture;
+};
+
+// Rings. The render thread is at most two frames behind, with up to three blits in each.
+std::array<Blit, 16> s_blits;
+uint32_t s_nextBlit = 0;
+std::array<std::unique_ptr<UiImage>, 4> s_uiImages;
+uint32_t s_nextUiImage = 0;
+
+gfx::DrawTypeId s_blitType = gfx::InvalidDrawType;
+gfx::EncoderTaskId s_uiImageTask = gfx::InvalidEncoderTask;
+
+// Only for the render thread, until shutdown
+struct BlitPipeline {
+    uint64_t layoutKey = 0;
+    wgpu::RenderPipeline pipeline;
+    wgpu::Sampler sampler;
+} s_blitPipeline;
+
+constexpr const char* kBlitShader = R"(
+struct Uniforms { rect: vec4f, opaque: f32 }
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var source: texture_2d<f32>;
+@group(0) @binding(2) var linear: sampler;
+
+struct Vertex { @builtin(position) position: vec4f, @location(0) uv: vec2f }
+
+@vertex fn vs(@builtin(vertex_index) index: u32) -> Vertex {
+    let uv = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
+    return Vertex(vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv);
+}
+
+@fragment fn fs(in: Vertex) -> @location(0) vec4f {
+    let uv = (in.uv - u.rect.xy) / u.rect.zw;
+    let color = textureSampleLevel(source, linear, uv, 0.0);
+    let inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
+    return vec4f(select(vec3f(0.0), color.rgb, inside),
+                 max(u.opaque, select(0.0, color.a, inside)));
+}
+)";
+
+void createBlitPipeline(const gfx::DrawContext& context) {
+    wgpu::ShaderSourceWGSL source;
+    source.code = kBlitShader;
+    wgpu::ShaderModuleDescriptor moduleDescriptor;
+    moduleDescriptor.nextInChain = &source;
+    const wgpu::ShaderModule shader = context.device.CreateShaderModule(&moduleDescriptor);
+
+    // Colors are premultiplied. The frame buffer keeps its alpha.
+    wgpu::BlendState blend;
+    blend.color = {wgpu::BlendOperation::Add, wgpu::BlendFactor::One,
+                   wgpu::BlendFactor::OneMinusSrcAlpha};
+    blend.alpha = {wgpu::BlendOperation::Add, wgpu::BlendFactor::Zero, wgpu::BlendFactor::One};
+
+    std::array<wgpu::ColorTargetState, gfx::MaxColorAttachments> targets{};
+    for (uint32_t i = 0; i < context.layout.colorAttachmentCount; i++) {
+        targets[i].format = context.layout.colorAttachments[i].format;
+        targets[i].writeMask = wgpu::ColorWriteMask::None;
+    }
+    wgpu::ColorTargetState& scene = targets[gfx::SceneColorAttachmentIndex];
+    scene.blend = &blend;
+    scene.writeMask =
+        wgpu::ColorWriteMask::Red | wgpu::ColorWriteMask::Green | wgpu::ColorWriteMask::Blue;
+
+    wgpu::FragmentState fragment;
+    fragment.module = shader;
+    fragment.entryPoint = "fs";
+    fragment.targetCount = context.layout.colorAttachmentCount;
+    fragment.targets = targets.data();
+
+    wgpu::DepthStencilState depth;
+    depth.format = context.layout.depthStencilFormat;
+    depth.depthWriteEnabled = wgpu::OptionalBool::False;
+    depth.depthCompare = wgpu::CompareFunction::Always;
+
+    wgpu::RenderPipelineDescriptor descriptor;
+    descriptor.label = "Picture blit";
+    descriptor.vertex.module = shader;
+    descriptor.vertex.entryPoint = "vs";
+    descriptor.fragment = &fragment;
+    if (depth.format != wgpu::TextureFormat::Undefined) {
+        descriptor.depthStencil = &depth;
+    }
+    descriptor.multisample.count = context.layout.sampleCount;
+    s_blitPipeline.pipeline = context.device.CreateRenderPipeline(&descriptor);
+    s_blitPipeline.layoutKey = context.layout.key;
+
+    wgpu::SamplerDescriptor samplerDescriptor;
+    samplerDescriptor.magFilter = wgpu::FilterMode::Linear;
+    samplerDescriptor.minFilter = wgpu::FilterMode::Linear;
+    s_blitPipeline.sampler = context.device.CreateSampler(&samplerDescriptor);
+}
+
+void drawBlit(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass,
+              const void* payload, size_t, void*) {
+    if (s_blitPipeline.pipeline == nullptr || s_blitPipeline.layoutKey != context.layout.key) {
+        createBlitPipeline(context);
+    }
+    const Blit& blit = s_blits[*static_cast<const uint32_t*>(payload)];
+
+    std::array<wgpu::BindGroupEntry, 3> entries;
+    entries[0].binding = 0;
+    entries[0].buffer = context.uniformBuffer;
+    entries[0].offset = blit.uniforms.offset;
+    entries[0].size = sizeof(BlitUniforms);
+    entries[1].binding = 1;
+    entries[1].textureView = blit.source;
+    entries[2].binding = 2;
+    entries[2].sampler = s_blitPipeline.sampler;
+    wgpu::BindGroupDescriptor descriptor;
+    descriptor.layout = s_blitPipeline.pipeline.GetBindGroupLayout(0);
+    descriptor.entryCount = entries.size();
+    descriptor.entries = entries.data();
+
+    const auto& target = context.layout.colorAttachments[gfx::SceneColorAttachmentIndex];
+    pass.SetViewport(0.0f, 0.0f, static_cast<float>(target.width),
+                     static_cast<float>(target.height), 0.0f, 1.0f);
+    pass.SetScissorRect(0, 0, target.width, target.height);
+    pass.SetPipeline(s_blitPipeline.pipeline);
+    pass.SetBindGroup(0, context.device.CreateBindGroup(&descriptor));
+    pass.Draw(3);
+}
+
+void blit(const wgpu::TextureView& source, const Rect& rect, bool opaque) {
+    const BlitUniforms uniforms = {rect, opaque ? 1.0f : 0.0f, {}};
+    const uint32_t index = s_nextBlit++ % s_blits.size();
+    s_blits[index] = {source, gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms),
+                                                sizeof(uniforms))};
+    if (s_blits[index].uniforms.size != 0) {
+        gfx::push_custom_draw(s_blitType, &index, sizeof(index));
+    }
+}
+
+void drawUiImage(const gfx::EncoderTaskContext&, const wgpu::CommandEncoder& encoder,
+                 const void* payload, size_t, void*) {
+    UiImage& image = *s_uiImages[*static_cast<const uint32_t*>(payload)];
+
+    wgpu::RenderPassColorAttachment attachment;
+    attachment.view = image.texture.CreateView();
+    attachment.loadOp = wgpu::LoadOp::Clear;
+    attachment.storeOp = wgpu::StoreOp::Store;
+    attachment.clearValue = {0.0, 0.0, 0.0, 0.0};
+    wgpu::RenderPassDescriptor descriptor;
+    descriptor.label = "User interface for a screenshot";
+    descriptor.colorAttachmentCount = 1;
+    descriptor.colorAttachments = &attachment;
+    const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
+    ImGui_ImplWGPU_RenderDrawData(&image.data, pass.Get());
+    pass.End();
+}
+
+// Aurora draws the user interface directly into the window, where nothing can read it back. For
+// MONADO_SCREENSHOT_PATH this puts it into the frame buffer as well.
+bool blitUi() {
+    if (ImGui::GetIO().BackendRendererUserData == nullptr) {
+        return false;
+    }
+    ImGui::Render(); // Aurora does it again at the end of the frame, which changes nothing
+    const ImDrawData* data = ImGui::GetDrawData();
+    if (data == nullptr || data->CmdListsCount == 0) {
+        return false;
+    }
+    const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
+    if (!(data->DisplaySize.x > 0.0f && data->DisplaySize.y > 0.0f && scale.x > 0.0f &&
+          scale.y > 0.0f)) {
+        return false;
+    }
+
+    auto image = std::make_unique<UiImage>();
+    image->data = *data;
+    image->data.FramebufferScale = scale;
+    for (ImDrawList*& list : image->data.CmdLists) {
+        image->lists.emplace_back(list->CloneOutput());
+        list = image->lists.back().get();
+    }
+
+    wgpu::TextureDescriptor descriptor;
+    descriptor.label = "User interface for a screenshot";
+    descriptor.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
+    descriptor.size = {static_cast<uint32_t>(data->DisplaySize.x * scale.x),
+                       static_cast<uint32_t>(data->DisplaySize.y * scale.y), 1};
+    descriptor.format = gfx::color_format();
+    if (descriptor.size.width == 0 || descriptor.size.height == 0) {
+        return false;
+    }
+    image->texture = gfx::device().CreateTexture(&descriptor);
+    const wgpu::TextureView view = image->texture.CreateView();
+
+    const uint32_t index = s_nextUiImage++ % s_uiImages.size();
+    s_uiImages[index] = std::move(image);
+    if (!gfx::push_encoder_task(s_uiImageTask, &index, sizeof(index))) {
+        return false;
+    }
+    blit(view, kFullRect, false);
+    return true;
+}
+
+// Where the picture belongs in the window. Nothing if it fills the window.
+std::optional<Rect> getPictureRect() {
+    double wanted = 0.0;
+    switch (config::get().aspectMode) {
+    case config::AspectMode::Vanilla:
+        wanted = 16.0 / 9.0;
+        break;
+    case config::AspectMode::Ultrawide:
+        wanted = 21.0 / 9.0;
+        break;
+    case config::AspectMode::Standard:
+        wanted = 4.0 / 3.0;
+        break;
+    case config::AspectMode::Auto:
+        return std::nullopt;
+    }
+    if (s_window.width == 0 || s_window.height == 0) {
+        return std::nullopt;
+    }
+    // How much of the window's width the picture needs if it has the window's height
+    const double share = wanted * s_window.height / s_window.width;
+    if (std::abs(share - 1.0) < 0.005) {
+        return std::nullopt; // no more than the rounding of the window's size
+    }
+    if (share < 1.0) {
+        const float width = static_cast<float>(share);
+        return Rect{(1.0f - width) / 2.0f, 0.0f, width, 1.0f};
+    }
+    const float height = static_cast<float>(1.0 / share);
+    return Rect{0.0f, (1.0f - height) / 2.0f, 1.0f, height};
+}
+
 void handleKey(const SDL_KeyboardEvent& key) {
     if (key.repeat) {
         return;
     }
-    if (key.scancode == SDL_SCANCODE_F11) {
+    if (key.scancode == SDL_SCANCODE_F1) {
+        ui::toggle();
+    } else if (key.scancode == SDL_SCANCODE_F11) {
         VISetWindowFullscreen(!VIGetWindowFullscreen());
     } else if (key.scancode == SDL_SCANCODE_F12) {
         s_screenshotRequested = true;
@@ -141,55 +480,7 @@ bool savePng(const std::string& path, uint32_t width, uint32_t height, std::vect
     return saved;
 }
 
-} // namespace
-
-// ---------------------------------------------------------------------------
-// Frames
-// ---------------------------------------------------------------------------
-
-void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
-    s_window = {windowWidth, windowHeight};
-    s_userDir = userDir != nullptr ? userDir : "";
-    updateResolutionScale();
-}
-
-bool pollEvents() {
-    bool open = true;
-    for (const AuroraEvent* event = aurora_update(); event != nullptr && event->type != AURORA_NONE;
-         event++) {
-        if (event->type == AURORA_EXIT) {
-            open = false;
-        } else if (event->type == AURORA_WINDOW_RESIZED) {
-            s_window = {event->windowSize.native_fb_width, event->windowSize.native_fb_height};
-            updateResolutionScale();
-        } else if (event->type == AURORA_SDL_EVENT && event->sdl.type == SDL_EVENT_KEY_DOWN) {
-            handleKey(event->sdl.key);
-        }
-    }
-    return open;
-}
-
-bool beginFrame() { return aurora_begin_frame(); }
-
-void endFrame() { aurora_end_frame(); }
-
-void disableVsync() { aurora_enable_vsync(false); }
-
-void shutdownAndExit(int code) {
-    aurora_shutdown();
-    std::fflush(stdout);
-    std::fflush(stderr);
-    // Without static destructors: other threads of the game still run
-    std::_Exit(code);
-}
-
-void configureVideo(const void* renderMode) {
-    const auto* mode = static_cast<const GXRenderModeObj*>(renderMode);
-    VIConfigure(mode);
-    s_renderMode = {mode->fbWidth, mode->efbHeight};
-    updateResolutionScale();
-}
-
+// Takes the picture if the user asked for one.
 void captureScreenshot() {
     if (!s_screenshotRequested) {
         return;
@@ -210,6 +501,106 @@ void captureScreenshot() {
     }
     s_screenshots.push_back(std::move(shot));
 }
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Frames
+// ---------------------------------------------------------------------------
+
+void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
+    s_window = {windowWidth, windowHeight};
+    s_userDir = userDir != nullptr ? userDir : "";
+
+    gfx::DrawTypeDescriptor blitDescriptor;
+    blitDescriptor.label = "Picture blit";
+    blitDescriptor.draw = &drawBlit;
+    s_blitType = gfx::register_draw_type(blitDescriptor);
+    gfx::EncoderTaskDescriptor uiDescriptor;
+    uiDescriptor.label = "User interface for a screenshot";
+    uiDescriptor.callback = &drawUiImage;
+    s_uiImageTask = gfx::register_encoder_task_type(uiDescriptor);
+}
+
+bool pollEvents() {
+    bool open = true;
+    for (const AuroraEvent* event = aurora_update(); event != nullptr && event->type != AURORA_NONE;
+         event++) {
+        if (event->type == AURORA_EXIT) {
+            open = false;
+        } else if (event->type == AURORA_WINDOW_RESIZED) {
+            s_window = {event->windowSize.native_fb_width, event->windowSize.native_fb_height};
+            updateResolutionScale();
+        } else if (event->type == AURORA_SDL_EVENT && event->sdl.type == SDL_EVENT_KEY_DOWN) {
+            handleKey(event->sdl.key);
+        }
+    }
+    applySettings();
+    return open && !ui::wantsQuit();
+}
+
+bool beginFrame() {
+    if (!aurora_begin_frame()) {
+        return false;
+    }
+    ui::draw();
+    return true;
+}
+
+void endFrame() { aurora_end_frame(); }
+
+void setVsyncAllowed(bool allowed) { s_vsyncAllowed = allowed; }
+
+void shutdown() {
+    ui::shutdown();
+
+    gfx::synchronize();
+    gfx::unregister_draw_type(s_blitType);
+    gfx::unregister_encoder_task_type(s_uiImageTask);
+    s_blits = {};
+    s_uiImages = {};
+    s_blitPipeline = {};
+
+    aurora_shutdown();
+}
+
+void shutdownAndExit(int code) {
+    shutdown();
+    std::fflush(stdout);
+    std::fflush(stderr);
+    // Without static destructors: other threads of the game still run
+    std::_Exit(code);
+}
+
+void configureVideo(const void* renderMode) {
+    const auto* mode = static_cast<const GXRenderModeObj*>(renderMode);
+    VIConfigure(mode);
+    s_renderMode = {mode->fbWidth, mode->efbHeight};
+    updateResolutionScale();
+}
+
+void setScreenshotFrame(uint32_t frame, uint32_t frameLimit) {
+    s_screenshotFrame = frame;
+    s_screenshotFrameLimit = frameLimit;
+}
+
+void requestScreenshot() { s_screenshotRequested = true; }
+
+bool isFullscreen() { return VIGetWindowFullscreen(); }
+
+void requestFullscreen(bool fullscreen) { s_requestedFullscreen = fullscreen; }
+
+std::string getTexturePackDir() {
+    const std::string& directory = config::get().texturePackDir;
+    if (!directory.empty()) {
+        return directory;
+    }
+    return s_userDir.empty() ? "" : s_userDir + "texture_packs";
+}
+
+size_t getTexturePackSize() { return s_texturePacks.registrations.size(); }
+
+void requestTexturePackReload() { s_reloadTexturePacks = true; }
 
 void saveScreenshots() {
     for (auto shot = s_screenshots.begin(); shot != s_screenshots.end();) {
@@ -247,7 +638,34 @@ void beginDraw(uint8_t opcode, uint16_t vertexCount) {
     GXCmd1u16(vertexCount);
 }
 
-void copyDisplay(void* xfb, bool clear) { GXCopyDisp(xfb, clear ? GX_TRUE : GX_FALSE); }
+void copyDisplay(void* xfb, bool clear) {
+    const std::optional<Rect> rect = getPictureRect();
+    const bool withUi =
+        screenshot::willCapture(s_screenshotFrame, s_screenshotFrameLimit) && ui::isVisible();
+
+    // Everything from here on is drawn over a copy of the game's own picture
+    gfx::ResolvedTargets picture;
+    if (rect || withUi) {
+        GXFlush();
+        if (!gfx::resolve_pass({}, picture)) {
+            picture = {};
+        }
+    }
+    if (rect && picture.color != nullptr) {
+        blit(picture.color, *rect, true);
+    }
+    captureScreenshot();
+    if (withUi) {
+        blitUi();
+    }
+    screenshot::capture(s_screenshotFrame, s_screenshotFrameLimit);
+
+    GXCopyDisp(xfb, clear ? GX_TRUE : GX_FALSE);
+
+    if (!clear && picture.color != nullptr) {
+        blit(picture.color, kFullRect, true); // the game goes on drawing on it
+    }
+}
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian) {
     GXSetArray(static_cast<GXAttr>(attr), data, size, stride, littleEndian);

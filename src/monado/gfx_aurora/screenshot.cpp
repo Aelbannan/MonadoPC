@@ -160,20 +160,23 @@ std::string getPath(uint32_t frame) {
 
 } // namespace
 
-void capture(uint32_t frame, uint32_t frameLimit) {
+bool willCapture(uint32_t frame, uint32_t frameLimit) {
     const Settings& s = settings();
     if (s.path.empty()) {
-        return;
+        return false;
     }
     if (s.frames.empty()) {
-        // A little before the end, as not every frame has a picture
         const uint32_t wanted = frameLimit == 0 ? 300 : frameLimit > 4 ? frameLimit - 4 : 0;
-        if (s_nextFrame > 0 || frame < wanted) {
-            return;
-        }
-    } else if (s_nextFrame >= s.frames.size() || frame < s.frames[s_nextFrame]) {
+        return s_nextFrame == 0 && frame >= wanted;
+    }
+    return s_nextFrame < s.frames.size() && frame >= s.frames[s_nextFrame];
+}
+
+void capture(uint32_t frame, uint32_t frameLimit) {
+    if (!willCapture(frame, frameLimit)) {
         return;
     }
+    const Settings& s = settings();
 
     Capture c;
     c.frame = s.frames.empty() ? frame : s.frames[s_nextFrame];

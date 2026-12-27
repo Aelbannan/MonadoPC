@@ -26,7 +26,13 @@ constexpr struct {
     {"MONADO_DISC_PATH", "disc"},
     {"MONADO_SAVE_DIR", "save_dir"},
     {"MONADO_RES_SCALE", "resolution_scale"},
+    {"MONADO_ASPECT_RATIO", "aspect_ratio"},
     {"MONADO_FULLSCREEN", "fullscreen"},
+    {"MONADO_VSYNC", "vsync"},
+    {"MONADO_FPS_MODE", "fps_mode"},
+    {"MONADO_FPS_OVERLAY", "fps_overlay"},
+    {"MONADO_TEXTURE_PACKS", "texture_packs"},
+    {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
     {"MONADO_CONTROLLER", "controller"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
@@ -44,7 +50,18 @@ constexpr struct {
     {"--controller", "controller"},
 };
 
+// Values of the settings that are a choice, in the order of their enums.
+constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
+constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
+constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped"};
+constexpr const char* CORNER_NAMES[] = {"off", "top-left", "top-right", "bottom-left",
+                                        "bottom-right"};
+
 Config s_config;
+
+std::string s_filePath;
+Config s_fileConfig;
+bool s_unsaved = false;
 
 std::string trim(const std::string& text) {
     const char* const spaces = " \t\r\n";
@@ -94,6 +111,47 @@ bool parseFloat(const std::string& text, float min, float max, float& out) {
     return true;
 }
 
+template <typename Enum, size_t COUNT>
+bool parseName(const std::string& text, const char* const (&names)[COUNT], Enum& out) {
+    const std::string value = toLower(text);
+    for (size_t i = 0; i < COUNT; i++) {
+        if (value == names[i]) {
+            out = static_cast<Enum>(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+template <typename Enum, size_t COUNT>
+std::string getName(Enum value, const char* const (&names)[COUNT]) {
+    return names[static_cast<size_t>(value)];
+}
+
+// The defaults, with the paths of `config`.
+Config makeVanilla(const Config& config) {
+    Config vanilla;
+    vanilla.discPath = config.discPath;
+    vanilla.saveDir = config.saveDir;
+    vanilla.texturePackDir = config.texturePackDir;
+    return vanilla;
+}
+
+// Leaves the paths alone, which other threads may be reading.
+void copyValues(Config& to, const Config& from) {
+    to.resolutionScale = from.resolutionScale;
+    to.aspectMode = from.aspectMode;
+    to.fullscreen = from.fullscreen;
+    to.vsync = from.vsync;
+    to.fpsMode = from.fpsMode;
+    to.fpsOverlay = from.fpsOverlay;
+    to.texturePacks = from.texturePacks;
+    to.controller = from.controller;
+    to.audioVolume = from.audioVolume;
+    to.audioMute = from.audioMute;
+    to.fixCntAtkBug = from.fixCntAtkBug;
+}
+
 // Paths are written in quotes, which keep the spaces at their ends.
 std::string unquote(const std::string& text) {
     if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
@@ -124,16 +182,30 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "resolution_scale") {
         return parseInt(value, 1, 4, config.resolutionScale);
     }
+    if (key == "aspect_ratio") {
+        return parseName(value, ASPECT_NAMES, config.aspectMode);
+    }
     if (key == "fullscreen") {
         return parseBool(value, config.fullscreen);
     }
-    if (key == "controller") {
-        const std::string name = toLower(value);
-        if (name != "classic" && name != "nunchuk") {
-            return false;
-        }
-        config.controller = name == "nunchuk" ? Controller::Nunchuk : Controller::Classic;
+    if (key == "vsync") {
+        return parseBool(value, config.vsync);
+    }
+    if (key == "fps_mode") {
+        return parseName(value, FPS_MODE_NAMES, config.fpsMode);
+    }
+    if (key == "fps_overlay") {
+        return parseName(value, CORNER_NAMES, config.fpsOverlay);
+    }
+    if (key == "texture_packs") {
+        return parseBool(value, config.texturePacks);
+    }
+    if (key == "texture_pack_dir") {
+        config.texturePackDir = value;
         return true;
+    }
+    if (key == "controller") {
+        return parseName(value, CONTROLLER_NAMES, config.controller);
     }
     if (key == "audio_volume") {
         return parseFloat(value, 0.0f, 1.0f, config.audioVolume);
@@ -261,7 +333,7 @@ const char* getHelpText() {
            "\n"
            "Options override environment variables, which override monado.ini.\n"
            "\n"
-           "F11 switches between window and fullscreen, F12 saves a screenshot.\n";
+           "F1 opens the settings, F11 switches between window and fullscreen, F12 saves a screenshot.\n";
 }
 
 std::string toIni(const Config& config) {
@@ -283,11 +355,23 @@ std::string toIni(const Config& config) {
     text += "resolution_scale = " + std::to_string(config.resolutionScale) + "\n";
     text += "; Start in fullscreen: true or false (default). F11 switches while the game runs.\n";
     text += std::string("fullscreen = ") + boolName(config.fullscreen) + "\n";
+    text += "; Shape of the picture: vanilla (default, 16:9), auto (fills the window), 21:9 or 4:3.\n"
+            "; The game draws for 16:9, so the others stretch its picture.\n";
+    text += "aspect_ratio = " + getName(config.aspectMode, ASPECT_NAMES) + "\n";
+    text += "; Wait for the screen, against tearing: true (default) or false.\n";
+    text += std::string("vsync = ") + boolName(config.vsync) + "\n";
+    text += "; vanilla (default, 30 pictures a second) or uncapped, which speeds the whole game up.\n";
+    text += "fps_mode = " + getName(config.fpsMode, FPS_MODE_NAMES) + "\n";
+    text += "; Frame rate display: off (default), top-left, top-right, bottom-left or bottom-right.\n";
+    text += "fps_overlay = " + getName(config.fpsOverlay, CORNER_NAMES) + "\n";
+    text += "; Replace textures with .png and .dds files named as in Dolphin: true or false (default).\n";
+    text += std::string("texture_packs = ") + boolName(config.texturePacks) + "\n";
+    text += "; Directory of those files. Empty: texture_packs, next to the default monado.ini.\n";
+    text += "texture_pack_dir = " + quotePath(config.texturePackDir) + "\n";
     text += "\n"
             "[input]\n"
             "; Controller that the game sees: classic (default) or nunchuk.\n";
-    text += std::string("controller = ") +
-            (config.controller == Controller::Nunchuk ? "nunchuk" : "classic") + "\n";
+    text += "controller = " + getName(config.controller, CONTROLLER_NAMES) + "\n";
     text += "\n"
             "[audio]\n"
             "; 0.0 to 1.0 (default).\n";
@@ -351,6 +435,53 @@ const Config& get() {
 
 void set(const Config& config) {
     s_config = config;
+}
+
+void setFile(const std::string& path, const Config& contents) {
+    s_filePath = path;
+    s_fileConfig = contents;
+    s_unsaved = false;
+}
+
+const std::string& getFilePath() {
+    return s_filePath;
+}
+
+bool change(const std::string& key, const std::string& value) {
+    if (key == "disc" || key == "save_dir" || key == "texture_pack_dir") {
+        return false;
+    }
+    if (!applySetting(s_config, key, value)) {
+        return false;
+    }
+    applySetting(s_fileConfig, key, value);
+    s_unsaved = true;
+    return true;
+}
+
+void resetToVanilla() {
+    copyValues(s_config, Config{});
+    copyValues(s_fileConfig, Config{});
+    s_unsaved = true;
+}
+
+bool isVanilla() {
+    return toIni(s_config) == toIni(makeVanilla(s_config));
+}
+
+bool hasUnsavedChanges() {
+    return s_unsaved;
+}
+
+bool save() {
+    if (!s_unsaved) {
+        return true;
+    }
+    if (s_filePath.empty() || !saveIni(s_filePath, s_fileConfig)) {
+        return false;
+    }
+    s_unsaved = false;
+    return true;
 }
 
 } // namespace config

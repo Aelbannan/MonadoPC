@@ -937,6 +937,10 @@ void updatePartyList(int skipFlagged) {
 }
 
 u8 getPartyPcId(u8 idx) {
+#ifdef TARGET_PC
+    // CItemBoxInfo asks for 0xFF when no member is chosen; the console reads far behind the array then.
+    if (idx >= ARRAY_SIZE(gPartyPcIds)) return 0;
+#endif
     return gPartyPcIds[idx];
 }
 

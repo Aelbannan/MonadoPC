@@ -4,6 +4,7 @@
 #include "../../include/monado/config.hpp"
 #include "gfx_aurora/aurora_host.hpp"
 #include "gfx_aurora/vi_aurora.hpp"
+#include "ui/monado_ui.hpp"
 
 #include <aurora/aurora.h>
 #include <aurora/main.h>
@@ -66,6 +67,12 @@ void loadConfig(const monado::config::CommandLine& commandLine, const char* data
     }
     monado::config::set(config);
 
+    // For the settings window: what the file says, without the command line and the environment
+    monado::config::Warnings alreadyShown;
+    monado::config::setFile(path, monado::config::load(
+                                      path, {}, [](const char*) -> const char* { return nullptr; },
+                                      alreadyShown));
+
     // The DVD and NAND code reads these. No other thread runs yet.
     if (!config.discPath.empty()) {
         SDL_setenv_unsafe("MONADO_DISC_PATH", config.discPath.c_str(), 1);
@@ -98,7 +105,7 @@ int main(int argc, char* argv[]) {
     config.appName = "MonadoPC — Xenoblade Chronicles";
     config.userPath = dataPath;
     config.cachePath = dataPath;
-    config.vsync = true;
+    config.vsync = monado::config::get().vsync;
     config.emulateXfb = true; // the game ends its frames with GXCopyDisp
     config.startFullscreen = monado::config::get().fullscreen;
     config.windowPosX = -1;
@@ -107,11 +114,19 @@ int main(int argc, char* argv[]) {
     config.windowHeight = 720;
     config.logCallback = &log;
     config.logLevel = LOG_INFO;
+    config.imGuiInitCallback = [](const AuroraWindowSize* size) {
+        monado::ui::initStyle(size->width > 0 && size->native_fb_width > 0
+                                  ? static_cast<float>(size->native_fb_width) /
+                                        static_cast<float>(size->width)
+                                  : 1.0f);
+    };
     const AuroraInfo info = aurora_initialize(argc, argv, &config);
     monado::aurora_host::start(info.windowSize.native_fb_width, info.windowSize.native_fb_height,
                                dataPath);
+    monado::ui::start();
 
-    // SCGetAspectRatio says 16:9, so the game's 640x456 picture is anamorphic
+    // SCGetAspectRatio says 16:9, so the game's 640x456 picture is anamorphic. It is drawn as
+    // large as the window; aurora_host::copyDisplay gives it its shape.
     AuroraSetViewportPolicy(AURORA_VIEWPORT_STRETCH);
 
     monado::vi_aurora::start();
@@ -119,6 +134,6 @@ int main(int argc, char* argv[]) {
     monado::vi_aurora::stop();
     monado::audio::shutdown();
 
-    aurora_shutdown();
+    monado::aurora_host::shutdown();
     return result;
 }

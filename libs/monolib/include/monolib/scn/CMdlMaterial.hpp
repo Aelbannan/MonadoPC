@@ -31,7 +31,11 @@ public:
     /* 0x10 */ u8 mInModelPool;         // mAmbColors is part of the model's pool
     /* 0x11 */ u8 pad_0x11[3];
     /* 0x14 */ u32 mPartId;              // last digit of the model's name, -1 = none
+#ifdef TARGET_PC
+    u16 mHideMats[64];                   // models of the events have more than the 8 the console makes room for
+#else
     /* 0x18 */ u16 mHideMats[8];         // material * 10 + group
+#endif
     /* 0x28 */ u8 mHideParts[8];         // part * 10 + group to hide in it
     /* 0x30 */ u32 mHidePartCount;
     /* 0x34 */ s32 mHideMatCount;

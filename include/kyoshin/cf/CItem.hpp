@@ -166,11 +166,20 @@ enum ItemDrop {
 
 // First word of every item.
 struct CItemWord {
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
     /* bits  0-11 */ u32 mId : 12;    // row of ITM_itemlist
     /* bits 12-15 */ u32 mKind : 4;   // ItemKind
     /* bits 16-26 */ u32 mRow : 11;   // row of the table of the kind
     /* bits 27-29 */ u32 mRank : 3;   // 1 to 6 for E to S
     /* bits 30-31 */ u32 mRarity : 2; // drop list it comes from: 0 normal, 1 rare, 2 super rare; nothing reads it
+#else
+    // From the least significant bit: the same word, which mBits also reads as a whole. So with the others below.
+    u32 mRarity : 2;
+    u32 mRank : 3;
+    u32 mRow : 11;
+    u32 mKind : 4;
+    u32 mId : 12;
+#endif
 };
 
 // name-guess: where an item comes from (CItemAttr::mState).
@@ -181,22 +190,40 @@ enum ItemState {
 };
 
 struct CItemAttr {
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
     u8 mAtr : 6; // cf::Element of a crystal
     u8 mState : 2; // ItemState
+#else
+    u8 mState : 2;
+    u8 mAtr : 6;
+#endif
 };
 
 // A skill of a gem or a crystal.
 struct CItemSlotFlags {
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
     u16 mId : 12;    // row of BTL_skilllist
     u16 mGroup : 3;  // getSkillIdGroup
     u16 mEnabled : 1;
+#else
+    u16 mEnabled : 1;
+    u16 mGroup : 3;
+    u16 mId : 12;
+#endif
 };
 
 struct CItemRecWord {
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
     u32 mId : 11;    // row of ITM_itemlist
     u32 mValue : 11; // strength of the skill, percent
     u32 mRank : 3;
     u32 mRate : 7;   // chance of the skill, percent
+#else
+    u32 mRate : 7;
+    u32 mRank : 3;
+    u32 mValue : 11;
+    u32 mId : 11;
+#endif
 };
 
 // A gem in a record: packed word and slot (packFromBdat).
@@ -216,8 +243,13 @@ struct CItemRec {
 
 // A cylinder instead of a crystal, and the enemy the crystal comes from.
 struct CItemCylinder {
+#if defined(__MWERKS__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
     u16 mIsCylinder : 1;
     u16 mEnemyId : 15;
+#else
+    u16 mEnemyId : 15;
+    u16 mIsCylinder : 1;
+#endif
 };
 
 // What a crystal has besides the common part: up to four skills and their values.

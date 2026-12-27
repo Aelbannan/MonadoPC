@@ -21,6 +21,15 @@ SDL_AudioStream* sStream; // protected by outputMutex
 constexpr int FRAME_BYTES =
     monado::audio::OUTPUT_CHANNELS * static_cast<int>(sizeof(Sint16));
 
+// Callers hold outputMutex and have checked that the stream is open.
+void applyVolume() {
+    const monado::config::Config& config = monado::config::get();
+    const float gain = config.audioMute ? 0.0f : config.audioVolume;
+    if (!SDL_SetAudioStreamGain(sStream, gain)) {
+        SDL_Log("audio: %s", SDL_GetError());
+    }
+}
+
 // SDL_Quit destroys the stream whoever opened it.
 bool isOpen() {
     if (sStream != nullptr && !SDL_WasInit(SDL_INIT_AUDIO)) {
@@ -59,12 +68,16 @@ bool openOutput(int sampleRate) {
         return false;
     }
 
-    const monado::config::Config& config = monado::config::get();
-    const float gain = config.audioMute ? 0.0f : config.audioVolume;
-    if (gain != 1.0f && !SDL_SetAudioStreamGain(sStream, gain)) {
-        SDL_Log("audio: %s", SDL_GetError());
-    }
+    applyVolume();
     return true;
+}
+
+// The volume or the mute setting has changed. Declared where it is used, in aurora_host.cpp.
+void updateOutputVolume() {
+    std::lock_guard<std::mutex> lock(outputMutex());
+    if (isOpen()) {
+        applyVolume();
+    }
 }
 
 void closeOutput() {

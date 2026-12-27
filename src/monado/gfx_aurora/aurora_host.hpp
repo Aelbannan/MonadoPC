@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace monado {
 namespace aurora_host {
@@ -14,23 +15,41 @@ namespace aurora_host {
 // Once, after aurora_initialize: the size of the window in pixels, and the directory for the
 // user's files, with a separator at its end or null.
 void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir);
-// Also handles the hotkeys: F11 switches to fullscreen and back, F12 takes a screenshot.
+// Also handles the hotkeys: F1 opens and closes the settings, F11 switches to fullscreen and back,
+// F12 takes a screenshot. Changed settings take effect here, between two frames.
 // False once the user asked to close the window.
 bool pollEvents();
 // False while there is nothing to draw to.
 bool beginFrame();
 void endFrame();
-void disableVsync();
+// False turns VSync off whatever the setting says, since it would hold up a fast game.
+void setVsyncAllowed(bool allowed);
+// After the last frame. Also saves the settings.
+void shutdown();
 [[noreturn]] void shutdownAndExit(int code);
 
 // Takes a GXRenderModeObj.
 void configureVideo(const void* renderMode);
 
-// Before the copy to the display, which clears the frame buffer: takes the picture if the user
-// pressed F12.
-void captureScreenshot();
+// For screenshot::capture, which copyDisplay calls once the picture is complete.
+void setScreenshotFrame(uint32_t frame, uint32_t frameLimit);
+// The next picture, without the user interface, as with F12.
+void requestScreenshot();
 // Once a frame: saves the pictures that have arrived from the GPU.
 void saveScreenshots();
+
+bool isFullscreen();
+// Takes effect with the next pollEvents.
+void requestFullscreen(bool fullscreen);
+
+// --- Texture packs ---
+
+// Where the files are looked for. Empty if there is no directory for the user's files.
+std::string getTexturePackDir();
+// How many textures the loaded packs replace.
+size_t getTexturePackSize();
+// Reads the directory again, with the next pollEvents.
+void requestTexturePackReload();
 
 // --- Graphics FIFO ---
 
@@ -38,6 +57,7 @@ void write8(uint8_t value);
 void write16(uint16_t value);
 void write32(uint32_t value);
 void beginDraw(uint8_t opcode, uint16_t vertexCount);
+// Also gives the picture its shape in the window (aspect_ratio), and takes the screenshots.
 void copyDisplay(void* xfb, bool clear);
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian);

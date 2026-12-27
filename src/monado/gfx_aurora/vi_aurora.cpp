@@ -9,6 +9,7 @@
 // frames, so that automated smoke tests terminate. It waits for a pending screenshot.
 //
 // MONADO_FAST_FORWARD=1 makes retraces happen without waiting for their time, for tests.
+// So does the setting fps_mode = uncapped.
 
 // First: the SDK headers would include it inside extern "C"
 #include <types.h>
@@ -16,6 +17,9 @@
 #include <revolution/OS.h>
 #include <revolution/VI.h>
 
+#include <monado/config.hpp>
+
+#include "../ui/monado_ui.hpp"
 #include "aurora_host.hpp"
 #include "input_aurora.hpp"
 #include "screenshot.hpp"
@@ -91,7 +95,7 @@ bool isFastForward() {
         const char* env = std::getenv("MONADO_FAST_FORWARD");
         return env != nullptr && env[0] == '1';
     }();
-    return enabled;
+    return enabled || monado::config::get().fpsMode == monado::config::FpsMode::Uncapped;
 }
 
 [[noreturn]] void quit(const char* reason) {
@@ -103,6 +107,7 @@ bool isFastForward() {
 void openFrame() {
     monado::input_aurora::update(s_frames);
     for (;;) {
+        host::setVsyncAllowed(!isFastForward());
         if (!host::pollEvents()) {
             quit("window closed");
         }
@@ -137,7 +142,9 @@ void retrace() {
     // Missed retraces are dropped, not made up for
     s_nextRetrace += kRetracePeriod;
     const Clock::time_point now = Clock::now();
-    if (s_nextRetrace < now) {
+    // A fast game must not get ahead of the clock either: it would have to wait for all of that time
+    // once the setting changes back
+    if (s_nextRetrace < now || isFastForward()) {
         s_nextRetrace = now + kRetracePeriod;
     }
 
@@ -183,9 +190,6 @@ void awaitRetrace() {
 void monado::vi_aurora::start() {
     s_displayThread = std::this_thread::get_id();
     s_nextRetrace = Clock::now() + kRetracePeriod;
-    if (isFastForward()) {
-        host::disableVsync();
-    }
     openFrame();
 }
 
@@ -194,13 +198,13 @@ void monado::vi_aurora::stop() {
 }
 
 void monado::vi_aurora::beforeDisplayCopy() {
-    monado::screenshot::capture(s_frames, frameLimit());
-    host::captureScreenshot();
+    host::setScreenshotFrame(s_frames, frameLimit());
 }
 
 void monado::vi_aurora::noteDisplayCopy() {
     s_copyPending = true;
     s_displayCopies++;
+    monado::ui::noteGameFrame();
 }
 
 extern "C" {

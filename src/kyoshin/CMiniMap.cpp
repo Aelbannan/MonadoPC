@@ -119,16 +119,11 @@ MiniMapTable::MiniMapTable() {
     mScale = 0.0f;
     mMarkerParentPane = nullptr;
     mLandmarkTable = CBdat::getInstance()->getFP("landmarklist");
-    // The two flag columns are flat, so they are indexed through a running row offset.
-    u32 idx = 0;
-    for (u32 i = 0; i < 3; i++) {
-        for (u32 j = 0; j < 5; j++) {
-            mMarkerIds[i][j] = 0;
-            mMarkerPanes[i][j] = nullptr;
-            field_2E[idx + j] = 0;
-            mPaneAttached[idx + j] = 0;
-        }
-        idx += 5;
+    for (u32 i = 0; i < 15; i++) {
+        mMarkerIds[i] = 0;
+        mMarkerPanes[i] = nullptr;
+        field_2E[i] = 0;
+        mPaneAttached[i] = 0;
     }
 }
 
@@ -153,11 +148,11 @@ void MiniMapTable::BuildMarkerPanes(BdatHeader* table, nw4r::lyt::Layout* layout
         sprintf(buf, "pic_land%d", i);
         nw4r::lyt::Pane* pane = MiniMapCreatePicture(CMenuSymbolMark::ICON_LANDMARK, buf, 0.0f, 0.0f, -1);
         if (pane != nullptr) {
-            mMarkerPanes[0][n] = pane;
-            mMarkerIds[0][n] = i;
+            mMarkerPanes[n] = pane;
+            mMarkerIds[n] = i;
             ml::CVec3 pos;
             cf::CfBdat::readLandmarkPos(pos, i);
-            mMarkerPositions[0][n] = pos;
+            mMarkerPositions[n] = pos;
             mPaneAttached[n] = 0;
             n++;
             if (n >= 15) break;
@@ -187,36 +182,36 @@ void MiniMapTable::PlaceMarkers(u32 row) {
     f32 range = 45.0f * mScale;
     f32 rangeSq = range * range;
     for (u8 j = 0; j < 15; j++) {
-        u16 markerId = mMarkerIds[0][j];
+        u16 markerId = mMarkerIds[j];
         if (markerId == 0) break;
-        if (mMarkerPanes[0][j] == nullptr) continue;
+        if (mMarkerPanes[j] == nullptr) continue;
         if (getGameFlag(markerId + FLAG_LANDMARK) == 0) continue;
 
         bool found = false;
         for (u8 k = 1; k <= count; k++) {
             s16 height = BdatGetS16Direct(bdat, "height", k);
-            if (height > mMarkerPositions[0][j].y) {
+            if (height > mMarkerPositions[j].y) {
                 if (playerFloor == k) found = true;
                 break;
             }
         }
 
-        ml::CVec3 diff = *player->getPosVector() - mMarkerPositions[0][j];
+        ml::CVec3 diff = *player->getPosVector() - mMarkerPositions[j];
         if (diff.lenSq() > rangeSq || !found) {
             if (mPaneAttached[j] != 0) {
-                mMarkerParentPane->RemoveChild(mMarkerPanes[0][j]);
+                mMarkerParentPane->RemoveChild(mMarkerPanes[j]);
                 mPaneAttached[j] = 0;
             }
         } else {
             if (mPaneAttached[j] == 0) {
-                mMarkerParentPane->PrependChild(mMarkerPanes[0][j]);
-                mMarkerPanes[0][j]->SetVisible(true);
+                mMarkerParentPane->PrependChild(mMarkerPanes[j]);
+                mMarkerPanes[j]->SetVisible(true);
                 mPaneAttached[j] = 1;
             }
             s32 gx = diff.x / mScale;
             s32 gz = diff.z / mScale;
             gx *= -1;
-            mMarkerPanes[0][j]->SetTranslate(nw4r::math::VEC3(gx, gz, 0.0f));
+            mMarkerPanes[j]->SetTranslate(nw4r::math::VEC3(gx, gz, 0.0f));
         }
     }
 }
@@ -242,6 +237,11 @@ void CMiniMapGimmickData::InitGimmickTables(BdatHeader* table, nw4r::lyt::Layout
     mScale = scale;
     mMarkerParentPane = layout->GetRootPane()->FindPaneByName("txt_qst3", true);
     mRowCount = CBdat::getMaxRow(table);
+#ifdef TARGET_PC
+    if (mRowCount > static_cast<s32>(ARRAY_SIZE(mRowTypes))) {
+        mRowCount = static_cast<s32>(ARRAY_SIZE(mRowTypes));
+    }
+#endif
 
     for (s32 i = 0; i < mRowCount; i++) {
         mRowTypes[i] = BdatGetU8Direct(mBdatTable, "type", i + 1);
@@ -344,6 +344,9 @@ void CMiniMapGimmickData::RebuildGimmickPanes() {
     }
 
     for (s32 i = 0; i < mRowCount; i++) {
+#ifdef TARGET_PC
+        if (mMarkCount >= static_cast<s32>(ARRAY_SIZE(mMarkerPanes))) break;
+#endif
         const u8* enabled = mShownTableIndex ? mShownTableB : mShownTableA;
         if (enabled[i] == 0) continue;
         if (mRowTypes[i] == 0) continue;

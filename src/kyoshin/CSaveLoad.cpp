@@ -100,8 +100,8 @@ CfNandSaveBuf* CSLData::getSlot(u8 index) {
 // NAND read callback: slot numbers are 1-based.
 void CSLData::onSlotRead(u32 type, u32 slot, u32 ok, s32 result, void* payload) {
     if (gCSLDataInstance == nullptr) return;
-    (gCSLDataInstance->mRead - 1)[slot] = true;
-    (gCSLDataInstance->mValid - 1)[slot] = ok;
+    gCSLDataInstance->mRead[slot - 1] = true;
+    gCSLDataInstance->mValid[slot - 1] = ok;
 }
 
 CSLCur::CSLCur(nw4r::lyt::ArcResourceAccessor* accessor)

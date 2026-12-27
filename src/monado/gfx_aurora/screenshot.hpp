@@ -13,6 +13,7 @@ namespace monado {
 namespace screenshot {
 
 // Before the copy to the display, which clears the frame buffer.
+bool willCapture(uint32_t frame, uint32_t frameLimit);
 void capture(uint32_t frame, uint32_t frameLimit);
 // Once a frame: writes the pictures that have arrived from the GPU.
 void update();

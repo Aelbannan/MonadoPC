@@ -1,0 +1,774 @@
+// See monado_ui.hpp. This file only sees Aurora's headers.
+//
+// The settings go through monado::config by their names in monado.ini. Whoever needs one reads it
+// there; aurora_host::applySettings passes on those that Aurora and SDL have to be told.
+
+#include "monado_ui.hpp"
+
+#include "../../../include/monado/config.hpp"
+#include "../gfx_aurora/aurora_host.hpp"
+
+#include <imgui.h>
+
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_misc.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+#include <filesystem>
+#include <string>
+
+namespace host = monado::aurora_host;
+
+namespace monado {
+namespace ui {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// Changes are written this long after the last one, so that dragging a slider writes once.
+constexpr std::chrono::milliseconds kSaveDelay{800};
+constexpr std::chrono::milliseconds kFpsWindow{1000};
+constexpr std::chrono::milliseconds kFpsUpdate{250};
+
+constexpr float kTextSize = 17.0f;
+constexpr float kHeadingSize = 22.0f;
+constexpr float kControlWidth = 400.0f;
+
+// The Monado: red, and the light of its glass
+constexpr ImVec4 kRed = {0.80f, 0.17f, 0.20f, 1.00f};
+constexpr ImVec4 kRedHovered = {0.92f, 0.27f, 0.29f, 1.00f};
+constexpr ImVec4 kCyan = {0.36f, 0.84f, 0.95f, 1.00f};
+constexpr ImVec4 kDim = {0.62f, 0.68f, 0.74f, 1.00f};
+
+ImFont* s_headingFont = nullptr;
+
+bool s_open = false;
+bool s_visible = false;
+bool s_menuBarShown = false;
+bool s_quit = false;
+int s_lastFrame = -1; // of ImGui
+
+Clock::time_point s_lastChange;
+bool s_saveFailed = false;
+
+std::deque<Clock::time_point> s_gameFrames;
+Clock::time_point s_fpsUpdated;
+float s_fps = 0.0f;
+float s_frameMs = 0.0f;
+
+ImVec4 withAlpha(ImVec4 color, float alpha) {
+    color.w = alpha;
+    return color;
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+void change(const char* key, const std::string& value) {
+    config::change(key, value);
+    s_lastChange = Clock::now();
+    s_saveFailed = false;
+}
+
+void save() {
+    if (config::hasUnsavedChanges() && !s_saveFailed && !config::save()) {
+        s_saveFailed = true; // until the next change, not again with every frame
+        std::fprintf(stderr, "[config] cannot write '%s'\n", config::getFilePath().c_str());
+    }
+}
+
+void reset() {
+    config::resetToVanilla();
+    host::requestFullscreen(false);
+    s_lastChange = Clock::now();
+    s_saveFailed = false;
+}
+
+void changeFullscreen(bool fullscreen) {
+    change("fullscreen", fullscreen ? "true" : "false");
+    host::requestFullscreen(fullscreen);
+}
+
+void openTexturePackDir() {
+    const std::string directory = host::getTexturePackDir();
+    if (directory.empty() || !SDL_CreateDirectory(directory.c_str())) {
+        std::fprintf(stderr, "[ui] no texture pack directory: %s\n", SDL_GetError());
+        return;
+    }
+    std::error_code error;
+    const std::u8string path =
+        std::filesystem::absolute(
+            std::filesystem::path(reinterpret_cast<const char8_t*>(directory.c_str())), error)
+            .generic_u8string();
+    if (error || path.empty()) {
+        std::fprintf(stderr, "[ui] cannot resolve %s: %s\n", directory.c_str(),
+                     error.message().c_str());
+        return;
+    }
+    // Windows paths start with the letter of the drive
+    const std::string url = (path.starts_with(u8'/') ? "file://" : "file:///") +
+                            std::string(path.begin(), path.end());
+    // Spaces are the usual case: macOS has the files in "Application Support"
+    std::string escaped;
+    for (const char c : url) {
+        if (c == ' ' || c == '%' || c == '#' || c == '?') {
+            char code[4];
+            std::snprintf(code, sizeof(code), "%%%02X", static_cast<unsigned>(c));
+            escaped += code;
+        } else {
+            escaped += c;
+        }
+    }
+    if (!SDL_OpenURL(escaped.c_str())) {
+        std::fprintf(stderr, "[ui] cannot open %s: %s\n", directory.c_str(), SDL_GetError());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rows: a name and what it does on the left, the control on the right
+// ---------------------------------------------------------------------------
+
+bool beginRows(const char* id) {
+    const float width = ImGui::GetContentRegionAvail().x;
+    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_PadOuterX)) {
+        return false;
+    }
+    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthFixed,
+                            std::min(kControlWidth, width * 0.5f));
+    return true;
+}
+
+void endRows() { ImGui::EndTable(); }
+
+// Leaves the cursor at the control. A changed setting has its name in color.
+void row(const char* name, const char* description, bool changed) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::Dummy({0.0f, 1.0f});
+    if (changed) {
+        ImGui::TextColored(kCyan, "%s", name);
+    } else {
+        ImGui::TextUnformatted(name);
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+    ImGui::TextWrapped("%s", description);
+    ImGui::PopStyleColor();
+    ImGui::Dummy({0.0f, 1.0f});
+    ImGui::TableNextColumn();
+    ImGui::Dummy({0.0f, 1.0f});
+    ImGui::SetNextItemWidth(-1.0f);
+}
+
+void toggleRow(const char* name, const char* description, const char* key, bool value,
+               bool vanilla) {
+    row(name, description, value != vanilla);
+    ImGui::PushID(key);
+    // After ### is what identifies the box: the keyboard has to find it again once it has changed
+    if (ImGui::Checkbox(value ? "On###box" : "Off###box", &value)) {
+        change(key, value ? "true" : "false");
+    }
+    ImGui::PopID();
+}
+
+struct Choice {
+    const char* label;
+    const char* value; // in monado.ini
+};
+
+// A row of buttons, of which one is pressed. The first choice is the default.
+template <size_t COUNT>
+void choiceRow(const char* name, const char* description, const char* key,
+               const Choice (&choices)[COUNT], int selected) {
+    row(name, description, selected != 0);
+    ImGui::PushID(key);
+    const float spacing = 4.0f;
+    const float width =
+        (ImGui::GetContentRegionAvail().x - spacing * static_cast<float>(COUNT - 1)) /
+        static_cast<float>(COUNT);
+    for (int i = 0; i < static_cast<int>(COUNT); i++) {
+        if (i > 0) {
+            ImGui::SameLine(0.0f, spacing);
+        }
+        if (i == selected) {
+            ImGui::PushStyleColor(ImGuiCol_Button, kRed);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kRedHovered);
+        }
+        if (ImGui::Button(choices[i].label, {width, 0.0f}) && i != selected) {
+            change(key, choices[i].value);
+        }
+        if (i == selected) {
+            ImGui::PopStyleColor(2);
+        }
+    }
+    ImGui::PopID();
+}
+
+// The same as a list, for choices that are too many or too long for buttons.
+template <size_t COUNT>
+void listRow(const char* name, const char* description, const char* key,
+             const Choice (&choices)[COUNT], int selected) {
+    row(name, description, selected != 0);
+    ImGui::PushID(key);
+    if (ImGui::BeginCombo("##list", choices[selected].label)) {
+        for (int i = 0; i < static_cast<int>(COUNT); i++) {
+            if (ImGui::Selectable(choices[i].label, i == selected) && i != selected) {
+                change(key, choices[i].value);
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::PopID();
+}
+
+void heading(const char* text) {
+    ImGui::Dummy({0.0f, 2.0f});
+    ImGui::PushFont(s_headingFont);
+    ImGui::TextUnformatted(text);
+    ImGui::PopFont();
+}
+
+// ---------------------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------------------
+
+constexpr Choice kResolutions[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}};
+constexpr Choice kAspects[] = {
+    {"Vanilla (16:9)", "vanilla"}, {"Auto (Window)", "auto"}, {"21:9 Ultrawide", "21:9"},
+    {"4:3", "4:3"}};
+constexpr Choice kFpsModes[] = {{"Vanilla 30 FPS", "vanilla"}, {"Uncapped / Fast", "uncapped"}};
+constexpr Choice kCorners[] = {{"Off", "off"},
+                               {"Top-Left", "top-left"},
+                               {"Top-Right", "top-right"},
+                               {"Bottom-Left", "bottom-left"},
+                               {"Bottom-Right", "bottom-right"}};
+constexpr Choice kControllers[] = {{"Classic Controller", "classic"},
+                                   {"Wii Remote + Nunchuk", "nunchuk"}};
+
+void drawGraphics(const config::Config& c) {
+    heading("Display");
+    if (beginRows("display")) {
+        choiceRow("Internal Resolution", "In multiples of the window's size.", "resolution_scale",
+                  kResolutions, c.resolutionScale - 1);
+        listRow("Aspect Ratio",
+                "Vanilla has black bars if the window is not 16:9. The game always draws for 16:9, so "
+                "the others stretch its picture.",
+                "aspect_ratio", kAspects, static_cast<int>(c.aspectMode));
+
+        // The window decides, since F11 and the system switch it as well
+        bool fullscreen = host::isFullscreen();
+        row("Fullscreen", "F11 switches at any time.", fullscreen);
+        if (ImGui::Checkbox(fullscreen ? "On###fullscreen" : "Off###fullscreen", &fullscreen)) {
+            changeFullscreen(fullscreen);
+        }
+
+        toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
+                  "vsync", c.vsync, true);
+        endRows();
+    }
+
+    heading("Frame Rate");
+    if (beginRows("rate")) {
+        choiceRow("Frame Pacing",
+                  "Uncapped runs as fast as the PC and its screen allow. The game counts time in "
+                  "frames, so all of it speeds up.",
+                  "fps_mode", kFpsModes, static_cast<int>(c.fpsMode));
+
+        listRow("FPS Overlay", "The game's frame rate and frame time, in a corner.", "fps_overlay",
+                kCorners, static_cast<int>(c.fpsOverlay));
+        endRows();
+    }
+
+    heading("Textures");
+    if (beginRows("textures")) {
+        toggleRow("Custom Texture Packs",
+                  "Replaces textures with .png and .dds files that are named as in Dolphin "
+                  "(tex1_...).",
+                  "texture_packs", c.texturePacks, false);
+        const std::string directory = host::getTexturePackDir();
+        ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+        ImGui::TextWrapped("%s", directory.empty() ? "No directory" : directory.c_str());
+        if (c.texturePacks) {
+            ImGui::TextWrapped("%zu textures found", host::getTexturePackSize());
+        }
+        ImGui::PopStyleColor();
+        ImGui::BeginDisabled(directory.empty());
+        if (ImGui::Button("Open Folder")) {
+            openTexturePackDir();
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!c.texturePacks);
+        if (ImGui::Button("Reload")) {
+            host::requestTexturePackReload();
+        }
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        endRows();
+    }
+}
+
+void drawAudio(const config::Config& c) {
+    heading("Output");
+    if (beginRows("audio")) {
+        row("Master Volume", "Of everything the game plays.", c.audioVolume != 1.0f);
+        int percent = static_cast<int>(std::lround(c.audioVolume * 100.0f));
+        if (ImGui::SliderInt("##volume", &percent, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+            char value[16];
+            std::snprintf(value, sizeof(value), "%d.%02d", percent / 100, percent % 100);
+            change("audio_volume", value);
+        }
+        toggleRow("Mute", "Keeps the volume for later.", "audio_mute", c.audioMute, false);
+        endRows();
+    }
+}
+
+struct Mapping {
+    const char* action;
+    const char* keyboard;
+    const char* gamepad;
+};
+
+// From input_aurora.cpp, and Aurora's defaults for the rest. The gamepad's buttons have the names
+// of an Xbox controller.
+constexpr Mapping kClassicMappings[] = {
+    {"Left Stick", "W A S D", "Left Stick"},
+    {"Right Stick", "I J K L", "Right Stick"},
+    {"D-Pad", "Arrow Keys", "D-Pad"},
+    {"A", "Z / Enter", "B"},
+    {"B", "X / Backspace", "A"},
+    {"X", "C", "Y"},
+    {"Y", "V", "X"},
+    {"L / R", "Q / E", "LT / RT"},
+    {"ZL / ZR", "1 / 3", "LB / RB"},
+    {"+", "Space / Tab", "Menu"},
+    {"-", "Minus / Left Shift", "View"},
+    {"HOME", "Escape", "Guide"},
+};
+constexpr Mapping kNunchukMappings[] = {
+    {"Nunchuk Stick", "W A S D", "Left Stick"},
+    {"Pointer", "Mouse", "Right Stick"},
+    {"D-Pad", "Arrow Keys", "D-Pad"},
+    {"A", "Space / Left Click", "A"},
+    {"B", "Right Click", "RT"},
+    {"C / Z", "E / Left Shift", "LB / LT"},
+    {"1 / 2", "1 / 2", "X / Y"},
+    {"+", "Enter", "Menu"},
+    {"-", "Tab", "View"},
+    {"HOME", "Escape", "Guide"},
+    {"Shake Remote", "Middle Click", "B"},
+    {"Shake Nunchuk", "Q", "RB"},
+};
+
+template <size_t COUNT>
+void drawMappings(const Mapping (&mappings)[COUNT]) {
+    if (!ImGui::BeginTable("mappings", 3,
+                           ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuter |
+                               ImGuiTableFlags_SizingStretchSame)) {
+        return;
+    }
+    ImGui::TableSetupColumn("Game");
+    ImGui::TableSetupColumn("Keyboard & Mouse");
+    ImGui::TableSetupColumn("Gamepad (Xbox names)");
+    ImGui::TableHeadersRow();
+    for (const Mapping& mapping : mappings) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextColored(kCyan, "%s", mapping.action);
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(mapping.keyboard);
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(mapping.gamepad);
+    }
+    ImGui::EndTable();
+}
+
+void drawControls(const config::Config& c) {
+    heading("Controller");
+    if (beginRows("controller")) {
+        choiceRow("Controller Mode", "What the game believes is connected.", "controller",
+                  kControllers, static_cast<int>(c.controller));
+        endRows();
+    }
+    heading("Mapping");
+    if (c.controller == config::Controller::Nunchuk) {
+        drawMappings(kNunchukMappings);
+    } else {
+        drawMappings(kClassicMappings);
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+    ImGui::TextWrapped("F1 settings, F11 fullscreen, F12 screenshot. The game gets no input while "
+                       "this window is open.");
+    ImGui::PopStyleColor();
+}
+
+void drawFixes(const config::Config& c) {
+    heading("Bugs of the Wii Version");
+    if (beginRows("fixes")) {
+        toggleRow("Fix Wii cnt_atk Counter Bug",
+                  "Lets some enemies counterattack, as the game's data says they should. "
+                  "Counts for enemies that appear from now on.",
+                  "fix_cnt_atk_bug", c.fixCntAtkBug, false);
+        ImGui::SameLine();
+        ImGui::TextColored(kCyan, "(?)");
+        if (ImGui::BeginItemTooltip()) {
+            ImGui::PushTextWrapPos(440.0f);
+            ImGui::TextUnformatted(
+                "The table BTL_enelist1301 stores cnt_atk, the counter rate of its enemies in "
+                "percent, in 16 bits. Every other table uses 8, and that is what the game reads. "
+                "On the Wii it gets the high byte, which is always 0, so these enemies never "
+                "counter.\n\nOn reads all 16 bits. Off plays like the Wii version.");
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
+        }
+        endRows();
+    }
+
+    heading("Defaults");
+    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+    ImGui::TextWrapped("Turns every enhancement off, in all tabs. The paths of the disc, the saves "
+                       "and the texture packs stay.");
+    ImGui::PopStyleColor();
+    ImGui::PushStyleColor(ImGuiCol_Button, kRed);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kRedHovered);
+    if (ImGui::Button("Reset All to Vanilla Defaults")) {
+        reset();
+    }
+    ImGui::PopStyleColor(2);
+}
+
+// ---------------------------------------------------------------------------
+// Windows
+// ---------------------------------------------------------------------------
+
+void drawSettings(float top) {
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float room = display.y - top;
+    ImGui::SetNextWindowPos({display.x / 2.0f, top + room / 2.0f}, ImGuiCond_Appearing,
+                            {0.5f, 0.5f});
+    ImGui::SetNextWindowSize({std::min(920.0f, display.x - 32.0f), std::min(640.0f, room - 24.0f)},
+                             ImGuiCond_Appearing);
+    ImGui::SetNextWindowSizeConstraints({560.0f, 320.0f}, {FLT_MAX, FLT_MAX});
+
+    bool open = true;
+    if (ImGui::Begin("MonadoPC Settings", &open, ImGuiWindowFlags_NoCollapse)) {
+        const config::Config& c = config::get();
+        const float footer = ImGui::GetFrameHeightWithSpacing() + 10.0f;
+        if (ImGui::BeginTabBar("tabs")) {
+            const auto tab = [&](const char* name, void (*drawTab)(const config::Config&)) {
+                if (ImGui::BeginTabItem(name)) {
+                    if (ImGui::BeginChild(name, {0.0f, -footer})) {
+                        drawTab(c);
+                    }
+                    ImGui::EndChild();
+                    ImGui::EndTabItem();
+                }
+            };
+            tab("Graphics", &drawGraphics);
+            tab("Audio", &drawAudio);
+            tab("Controls", &drawControls);
+            tab("Fixes & Enhancements", &drawFixes);
+            ImGui::EndTabBar();
+        }
+
+        ImGui::Separator();
+        ImGui::AlignTextToFramePadding();
+        if (s_saveFailed) {
+            ImGui::TextColored(kRedHovered, "Cannot write %s",
+                               config::getFilePath().empty() ? "monado.ini"
+                                                             : config::getFilePath().c_str());
+        } else if (config::isVanilla()) {
+            ImGui::TextColored(kDim, "All settings are vanilla");
+        } else {
+            ImGui::TextColored(kCyan, "Playing with changed settings");
+            ImGui::SameLine();
+            ImGui::TextColored(kDim, "%s",
+                               config::hasUnsavedChanges() ? "Saving..." : "Changes save themselves");
+        }
+        const float width = 96.0f;
+        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - width);
+        if (ImGui::Button("Close", {width, 0.0f})) {
+            open = false;
+        }
+    }
+    ImGui::End();
+    if (!open) {
+        toggle();
+    }
+}
+
+// Returns its height
+float drawMenuBar() {
+    if (!ImGui::BeginMainMenuBar()) {
+        return 0.0f;
+    }
+    ImGui::TextColored(kRedHovered, "MonadoPC");
+    if (ImGui::MenuItem("Settings (F1)", nullptr, s_open)) {
+        toggle();
+    }
+    if (ImGui::BeginMenu("FPS Overlay")) {
+        const int corner = static_cast<int>(config::get().fpsOverlay);
+        for (int i = 0; i < static_cast<int>(std::size(kCorners)); i++) {
+            if (ImGui::MenuItem(kCorners[i].label, nullptr, i == corner)) {
+                change("fps_overlay", kCorners[i].value);
+            }
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Take Screenshot (F12)")) {
+        host::requestScreenshot();
+    }
+    if (ImGui::MenuItem("Quit")) {
+        s_quit = true;
+    }
+    const float height = ImGui::GetWindowSize().y;
+    ImGui::EndMainMenuBar();
+    return height;
+}
+
+// With the settings, or while the mouse is at the top of the window
+bool wantsMenuBar() {
+    if (s_open) {
+        return true;
+    }
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    if (s_menuBarShown && ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) {
+        return true;
+    }
+    const float reach = s_menuBarShown ? ImGui::GetFrameHeight() + 6.0f : 2.0f;
+    return ImGui::IsMousePosValid() && mouse.y >= 0.0f && mouse.y <= reach && mouse.x >= 0.0f &&
+           mouse.x <= ImGui::GetIO().DisplaySize.x;
+}
+
+void updateFps() {
+    const Clock::time_point now = Clock::now();
+    if (now - s_fpsUpdated < kFpsUpdate) {
+        return;
+    }
+    s_fpsUpdated = now;
+    while (!s_gameFrames.empty() && now - s_gameFrames.front() > kFpsWindow) {
+        s_gameFrames.pop_front();
+    }
+    s_fps = 0.0f;
+    s_frameMs = 0.0f;
+    if (s_gameFrames.size() >= 2) {
+        const float ms = std::chrono::duration<float, std::milli>(s_gameFrames.back() -
+                                                                  s_gameFrames.front())
+                             .count();
+        s_frameMs = ms / static_cast<float>(s_gameFrames.size() - 1);
+        s_fps = s_frameMs > 0.0f ? 1000.0f / s_frameMs : 0.0f;
+    }
+}
+
+void drawFps(config::OverlayCorner corner, float top) {
+    using Corner = config::OverlayCorner;
+    updateFps();
+
+    const bool right = corner == Corner::TopRight || corner == Corner::BottomRight;
+    const bool bottom = corner == Corner::BottomLeft || corner == Corner::BottomRight;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float margin = 12.0f;
+    ImGui::SetNextWindowPos({right ? display.x - margin : margin,
+                             bottom ? display.y - margin : top + margin},
+                            ImGuiCond_Always, {right ? 1.0f : 0.0f, bottom ? 1.0f : 0.0f});
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12.0f, 5.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1.0f, 1.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    if (ImGui::Begin("##fps", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextColored(kCyan, "%.0f FPS", s_fps);
+        ImGui::SameLine();
+        ImGui::TextColored(kDim, "%.1f ms", s_frameMs);
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(4);
+}
+
+// ---------------------------------------------------------------------------
+// Style
+// ---------------------------------------------------------------------------
+
+// Every system has a font that is better to read than the one in ImGui.
+std::string findFont() {
+    static constexpr const char* FONTS[] = {
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "C:\\Windows\\Fonts\\arial.ttf",
+        "/system/fonts/Roboto-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+    };
+    for (const char* font : FONTS) {
+        SDL_PathInfo info;
+        if (SDL_GetPathInfo(font, &info) && info.type == SDL_PATHTYPE_FILE) {
+            return font;
+        }
+    }
+    return "";
+}
+
+ImFont* addFont(const std::string& path, float pixels) {
+    ImFontAtlas& atlas = *ImGui::GetIO().Fonts;
+    if (!path.empty()) {
+        if (ImFont* font = atlas.AddFontFromFileTTF(path.c_str(), pixels)) {
+            return font;
+        }
+    }
+    ImFontConfig fallback;
+    fallback.SizePixels = pixels;
+    return atlas.AddFontDefault(&fallback);
+}
+
+} // namespace
+
+void initStyle(float scale) {
+    if (!(scale > 0.0f)) {
+        scale = 1.0f;
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    // The windows appear in their places
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+
+    // Drawn in the pixels of the screen, and measured in the units of the window
+    const std::string font = findFont();
+    io.Fonts->Clear();
+    io.FontDefault = addFont(font, std::round(kTextSize * scale));
+    s_headingFont = addFont(font, std::round(kHeadingSize * scale));
+    io.FontGlobalScale = 1.0f / scale;
+
+    ImGuiStyle& style = ImGui::GetStyle();
+    ImGui::StyleColorsDark(&style);
+    style.WindowPadding = {18.0f, 14.0f};
+    style.FramePadding = {10.0f, 6.0f};
+    style.CellPadding = {8.0f, 5.0f};
+    style.ItemSpacing = {10.0f, 7.0f};
+    style.WindowRounding = 10.0f;
+    style.ChildRounding = 8.0f;
+    style.FrameRounding = 6.0f;
+    style.PopupRounding = 8.0f;
+    style.GrabRounding = 6.0f;
+    style.TabRounding = 6.0f;
+    style.ScrollbarRounding = 8.0f;
+    style.ScrollbarSize = 12.0f;
+    style.GrabMinSize = 18.0f;
+    style.WindowBorderSize = 1.0f;
+    style.WindowTitleAlign = {0.5f, 0.5f};
+    style.WindowMenuButtonPosition = ImGuiDir_None;
+
+    ImVec4* colors = style.Colors;
+    const ImVec4 surface = {0.17f, 0.20f, 0.25f, 0.95f};
+    const ImVec4 surfaceHovered = {0.24f, 0.29f, 0.36f, 1.00f};
+    colors[ImGuiCol_Text] = {0.95f, 0.97f, 0.98f, 1.00f};
+    colors[ImGuiCol_TextDisabled] = kDim;
+    colors[ImGuiCol_WindowBg] = {0.05f, 0.07f, 0.10f, 0.95f};
+    colors[ImGuiCol_PopupBg] = {0.07f, 0.09f, 0.13f, 0.97f};
+    colors[ImGuiCol_MenuBarBg] = {0.05f, 0.07f, 0.10f, 0.85f};
+    colors[ImGuiCol_TitleBg] = {0.05f, 0.07f, 0.10f, 0.95f};
+    colors[ImGuiCol_TitleBgActive] = {0.24f, 0.07f, 0.10f, 0.95f};
+    colors[ImGuiCol_Border] = withAlpha(kCyan, 0.22f);
+    colors[ImGuiCol_Separator] = withAlpha(kCyan, 0.22f);
+    colors[ImGuiCol_FrameBg] = surface;
+    colors[ImGuiCol_FrameBgHovered] = surfaceHovered;
+    colors[ImGuiCol_FrameBgActive] = surfaceHovered;
+    colors[ImGuiCol_Button] = surface;
+    colors[ImGuiCol_ButtonHovered] = surfaceHovered;
+    colors[ImGuiCol_ButtonActive] = kRedHovered;
+    colors[ImGuiCol_CheckMark] = kCyan;
+    colors[ImGuiCol_SliderGrab] = kCyan;
+    colors[ImGuiCol_SliderGrabActive] = {0.60f, 0.93f, 1.00f, 1.00f};
+    colors[ImGuiCol_Header] = withAlpha(kRed, 0.55f);
+    colors[ImGuiCol_HeaderHovered] = withAlpha(kRed, 0.75f);
+    colors[ImGuiCol_HeaderActive] = kRed;
+    colors[ImGuiCol_Tab] = withAlpha(surface, 0.60f);
+    colors[ImGuiCol_TabHovered] = kRedHovered;
+    colors[ImGuiCol_TabSelected] = kRed;
+    colors[ImGuiCol_TabSelectedOverline] = kCyan;
+    colors[ImGuiCol_TabDimmed] = withAlpha(surface, 0.60f);
+    colors[ImGuiCol_TabDimmedSelected] = kRed;
+    colors[ImGuiCol_TableHeaderBg] = surface;
+    colors[ImGuiCol_TableBorderLight] = withAlpha(kCyan, 0.10f);
+    colors[ImGuiCol_TableBorderStrong] = withAlpha(kCyan, 0.22f);
+    colors[ImGuiCol_TableRowBgAlt] = {1.00f, 1.00f, 1.00f, 0.03f};
+    colors[ImGuiCol_ScrollbarBg] = {0.00f, 0.00f, 0.00f, 0.00f};
+    colors[ImGuiCol_ScrollbarGrab] = surfaceHovered;
+    colors[ImGuiCol_ResizeGrip] = withAlpha(kCyan, 0.15f);
+    colors[ImGuiCol_ResizeGripHovered] = withAlpha(kCyan, 0.45f);
+    colors[ImGuiCol_ResizeGripActive] = kCyan;
+    colors[ImGuiCol_NavCursor] = kCyan;
+}
+
+void start() {
+    const char* show = std::getenv("MONADO_SHOW_UI");
+    s_open = show != nullptr && show[0] == '1';
+}
+
+void draw() {
+    // Aurora has no frame for ImGui while there is nothing to present to
+    if (ImGui::GetCurrentContext() == nullptr || ImGui::GetFrameCount() == s_lastFrame) {
+        s_visible = false;
+        return;
+    }
+    s_lastFrame = ImGui::GetFrameCount();
+
+    // Only then: ImGui would take keys from the game
+    constexpr ImGuiConfigFlags navigation =
+        ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags = s_open ? io.ConfigFlags | navigation : io.ConfigFlags & ~navigation;
+
+    s_menuBarShown = wantsMenuBar();
+    const float top = s_menuBarShown ? drawMenuBar() : 0.0f;
+    if (s_open) {
+        drawSettings(top);
+    }
+    const config::OverlayCorner corner = config::get().fpsOverlay;
+    if (corner != config::OverlayCorner::Off) {
+        drawFps(corner, top);
+    }
+    s_visible = s_menuBarShown || s_open || corner != config::OverlayCorner::Off;
+
+    if (config::hasUnsavedChanges() && Clock::now() - s_lastChange >= kSaveDelay) {
+        save();
+    }
+}
+
+void shutdown() { save(); }
+
+bool isOpen() { return s_open; }
+
+void toggle() {
+    s_open = !s_open;
+    if (!s_open) {
+        save();
+    }
+}
+
+bool isVisible() { return s_visible; }
+
+bool wantsQuit() { return s_quit; }
+
+void noteGameFrame() {
+    s_gameFrames.push_back(Clock::now());
+    // The display may be off, and then nobody else removes them
+    while (s_gameFrames.size() > 2 && s_gameFrames.back() - s_gameFrames.front() > kFpsWindow) {
+        s_gameFrames.pop_front();
+    }
+}
+
+} // namespace ui
+} // namespace monado
