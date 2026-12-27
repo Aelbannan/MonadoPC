@@ -3,6 +3,8 @@
 // The calls into Aurora that need its own headers, in plain types. Neither the
 // game's SDK headers nor Aurora's are visible here: they declare the same names.
 
+#include "../../../include/monado/shadow_view.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -66,6 +68,12 @@ void copyDisplay(void* xfb, bool clear);
 // Of what is drawn so far, if the setting is on. The projection is [0][0], [1][1], [2][2] and [2][3] of
 // the one that it was drawn with, and the rectangle its viewport.
 void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height);
+
+// See ml::ShadowMapHost. The first five of endShadowMaps are as above.
+bool beginFarShadowMap();
+bool beginNearShadowMap();
+void endShadowMaps(const float (&projection)[4], float x, float y, float width, float height,
+                   const ShadowView& view);
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian);
 void setDrawsBlocking(bool blocking);

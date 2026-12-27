@@ -80,6 +80,9 @@ target_include_directories(test_update_semver PRIVATE
 monado_add_unit_test(test_baked_shading SOURCES unit/test_baked_shading.cpp)
 target_link_libraries(test_baked_shading PRIVATE monado_common)
 
+monado_add_unit_test(test_character_shadows SOURCES unit/test_character_shadows.cpp)
+target_link_libraries(test_character_shadows PRIVATE monado_common)
+
 monado_add_unit_test(test_os_and_arena
     SOURCES unit/test_os_and_arena.cpp
     LIBRARIES monado_test_os

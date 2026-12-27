@@ -38,6 +38,7 @@ constexpr struct {
     {"MONADO_BAKED_SHADING", "baked_shading"},
     {"MONADO_AMBIENT_OCCLUSION", "ambient_occlusion"},
     {"MONADO_AMBIENT_OCCLUSION_METHOD", "ambient_occlusion_method"},
+    {"MONADO_CHARACTER_SHADOWS", "character_shadows"},
     {"MONADO_TEXTURE_PACKS", "texture_packs"},
     {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
     {"MONADO_CONTROLLER", "controller"},
@@ -66,6 +67,7 @@ constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
 constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
 constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped"};
 constexpr const char* OCCLUSION_METHOD_NAMES[] = {"standard", "gtao"};
+constexpr const char* CHARACTER_SHADOW_NAMES[] = {"round", "real"};
 constexpr const char* CORNER_NAMES[] = {"off", "top-left", "top-right", "bottom-left",
                                         "bottom-right"};
 
@@ -83,6 +85,7 @@ std::atomic<AspectMode> s_aspectMode{AspectMode::Vanilla};
 std::atomic<int> s_bakedShading{Config{}.bakedShading};
 std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
 std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
+std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
 
 std::string s_filePath;
 Config s_fileConfig;
@@ -94,6 +97,7 @@ void publish() {
     s_bakedShading.store(s_config.bakedShading, std::memory_order_relaxed);
     s_ambientOcclusion.store(s_config.ambientOcclusion, std::memory_order_relaxed);
     s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
+    s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
 }
 
 std::string trim(const std::string& text) {
@@ -199,6 +203,7 @@ void copyValues(Config& to, const Config& from) {
     to.bakedShading = from.bakedShading;
     to.ambientOcclusion = from.ambientOcclusion;
     to.ambientOcclusionMethod = from.ambientOcclusionMethod;
+    to.characterShadows = from.characterShadows;
     to.texturePacks = from.texturePacks;
     to.controller = from.controller;
     to.audioVolume = from.audioVolume;
@@ -277,6 +282,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "ambient_occlusion_method") {
         return parseName(value, OCCLUSION_METHOD_NAMES, config.ambientOcclusionMethod);
+    }
+    if (key == "character_shadows") {
+        return parseName(value, CHARACTER_SHADOW_NAMES, config.characterShadows);
     }
     if (key == "texture_packs") {
         return parseBool(value, config.texturePacks);
@@ -471,6 +479,8 @@ std::string toIni(const Config& config) {
     text += "; How to find where it is dark: standard (default) or gtao (ground truth ambient occlusion).\n";
     text += "ambient_occlusion_method = " +
             getName(config.ambientOcclusionMethod, OCCLUSION_METHOD_NAMES) + "\n";
+    text += "; Shadows of characters: round (default) or real, which have their shape.\n";
+    text += "character_shadows = " + getName(config.characterShadows, CHARACTER_SHADOW_NAMES) + "\n";
     text += "; Replace textures with .png and .dds files named as in Dolphin: true or false (default).\n";
     text += std::string("texture_packs = ") + boolName(config.texturePacks) + "\n";
     text += "; Directory of those files. Empty: texture_packs, next to the default monado.ini.\n";
@@ -584,6 +594,10 @@ int getAmbientOcclusion() {
 
 OcclusionMethod getAmbientOcclusionMethod() {
     return s_ambientOcclusionMethod.load(std::memory_order_relaxed);
+}
+
+CharacterShadows getCharacterShadows() {
+    return s_characterShadows.load(std::memory_order_relaxed);
 }
 
 void setFile(const std::string& path, const Config& contents) {

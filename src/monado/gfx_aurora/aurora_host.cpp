@@ -3,6 +3,7 @@
 #include "aurora_host.hpp"
 #include "../../../include/monado/config.hpp"
 #include "ambient_occlusion.hpp"
+#include "character_shadows.hpp"
 #include "overlay_pipeline.hpp"
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
@@ -35,6 +36,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <utility>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -227,6 +229,9 @@ void applySettings() {
 // ---------------------------------------------------------------------------
 
 namespace gfx = aurora::gfx;
+
+// The depth buffer of what is drawn so far, for all effects that need it. Only until the picture is done.
+gfx::ResolvedTargets s_sceneDepth;
 
 // Of the frame buffer, from 0 to 1
 struct Rect {
@@ -532,6 +537,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     uiDescriptor.callback = &drawUiImage;
     s_uiImageTask = gfx::register_encoder_task_type(uiDescriptor);
     ambient_occlusion::start();
+    character_shadows::start();
 }
 
 bool pollEvents() {
@@ -583,6 +589,8 @@ void shutdown() {
     gfx::unregister_draw_type(s_blitType);
     gfx::unregister_encoder_task_type(s_uiImageTask);
     ambient_occlusion::shutdown();
+    character_shadows::shutdown();
+    s_sceneDepth = {};
     s_blits = {};
     s_uiImages = {};
     s_blitPipeline = {};
@@ -680,6 +688,7 @@ void copyDisplay(void* xfb, bool clear) {
     if (rect && picture.color != nullptr) {
         blit(picture.color, *rect, true);
     }
+    s_sceneDepth = {};
     captureScreenshot();
 #ifdef MONADO_HAS_TEST_RPC
     monado::test_rpc::beforeDisplayCopy();
@@ -696,11 +705,46 @@ void copyDisplay(void* xfb, bool clear) {
     }
 }
 
-void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height) {
+namespace {
+
+// The viewport is in the frame buffer of the game.
+host::NormalizedView normalizeView(const float (&projection)[4], float x, float y, float width, float height) {
     const float fbWidth = static_cast<float>(s_renderMode.width);
     const float fbHeight = static_cast<float>(s_renderMode.height);
-    ambient_occlusion::draw({projection[0], projection[1], projection[2], projection[3], x / fbWidth,
-                             y / fbHeight, width / fbWidth, height / fbHeight});
+    return {projection[0], projection[1], projection[2], projection[3],
+            x / fbWidth,   y / fbHeight,  width / fbWidth, height / fbHeight};
+}
+
+// Into s_sceneDepth. Not in an offscreen pass, which this would close.
+bool takeSceneDepth() {
+    s_sceneDepth = {};
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    return gfx::resolve_pass({.color = false, .depth = true}, s_sceneDepth) && s_sceneDepth.depth != nullptr;
+}
+
+} // namespace
+
+// The first effect of a scene, so what an earlier one has left is not of use any more.
+void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height) {
+    s_sceneDepth = {};
+    if (config::getAmbientOcclusion() > 0 && takeSceneDepth()) {
+        ambient_occlusion::draw(normalizeView(projection, x, y, width, height), s_sceneDepth);
+    }
+}
+
+bool beginFarShadowMap() {
+    return (s_sceneDepth.depth != nullptr || takeSceneDepth()) &&
+           character_shadows::beginFar(std::exchange(s_sceneDepth, {}));
+}
+
+bool beginNearShadowMap() { return character_shadows::beginNear(); }
+
+void endShadowMaps(const float (&projection)[4], float x, float y, float width, float height,
+                   const ShadowView& view) {
+    character_shadows::end(normalizeView(projection, x, y, width, height), view);
 }
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian) {

@@ -51,6 +51,8 @@ public:
         FLAG_GROUND_FIXED = 0x100 // level ground at mGroundY, for one update
     };
 
+    // Whether the game wants it drawn at all.
+    bool isActive() const { return mFlags.test(FLAG_ENABLE) && !mFlags.test(FLAG_NO_DRAW); }
     bool setupColor(CScnItemModelNw4r* model);
     void drawJoint(CScnItemModelNw4r* model, const char* name, f32 radius, f32 depth);
     void drawQuad(CScnItemModelNw4r* model, u32 mtxId, f32 radius, f32 depth);

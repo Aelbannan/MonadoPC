@@ -357,6 +357,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/CScnNw4r.cpp
     libs/monolib/src/scn/CScnRoot.cpp
     libs/monolib/src/scn/CScnRootNw4r.cpp
+    libs/monolib/src/scn/CharacterShadows.cpp
     libs/monolib/src/scn/CScnTexWorkMan.cpp
     libs/monolib/src/scn/CScnUtilNw4r.cpp
     libs/monolib/src/scn/CScnVirtualLight.cpp

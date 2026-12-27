@@ -37,7 +37,7 @@ CScn::CScn()
       mTexWorkMan(nullptr), mFilterMan(nullptr), mIdMan(nullptr), mFogMan(nullptr), mLgtCtrl(nullptr), mFadeMan(nullptr),
       mFrame(nullptr), mMem(nullptr), mRoot(nullptr), mCulling(nullptr), unkB8(0), mRenderCBCount(0), mName(true),
       mStopped(0), mDrawEnabled(1), mModelDrawEnabled(1), mMoveStopped(0), mCanAddModels(1), mPalFixed(0),
-      mHasAmbientOcclusion(0) {}
+      mHasDepthEffects(0) {}
 
 CScn::~CScn() {
     if (mMem != nullptr) {

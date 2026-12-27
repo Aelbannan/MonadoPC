@@ -5,6 +5,7 @@
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/AmbientOcclusion.hpp"
 #include "CScnCameraMan.hpp"
+#include "CharacterShadows.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/CScnBloomView.hpp"
@@ -325,11 +326,8 @@ void CScnRootNw4r::DrawFrame() {
     mpScn->mLgtCtrl->useOutdoorFog();
 }
 
-// PC version. Before anything transparent is drawn, which has no depth of its own.
-static void drawAmbientOcclusion(CScn* scene) {
-    if (!scene->mHasAmbientOcclusion || ml::gpHostDrawAmbientOcclusion == nullptr) {
-        return;
-    }
+// PC version. How the depth buffer is being drawn.
+static ml::DepthView getDepthView(CScn* scene) {
     const auto& projection = scene->findCamera(-1)->mProjMtx2.mtx;
     const ml::CRect16* viewport = CDeviceGX::getCacheInstance()->getViewRectGX();
     ml::DepthView view;
@@ -341,7 +339,14 @@ static void drawAmbientOcclusion(CScn* scene) {
     view.y = viewport->mPos.y;
     view.width = viewport->mSize.x;
     view.height = viewport->mSize.y;
-    ml::gpHostDrawAmbientOcclusion(view);
+    return view;
+}
+
+// PC version. Before anything transparent is drawn, which has no depth of its own.
+static void drawAmbientOcclusion(CScn* scene) {
+    if (scene->mHasDepthEffects && ml::gpHostDrawAmbientOcclusion != nullptr) {
+        ml::gpHostDrawAmbientOcclusion(getDepthView(scene));
+    }
 }
 
 // Phase 0 draws the scene, phase 1 redraws it when an item asks for it and applies the bloom.
@@ -351,6 +356,7 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         nw4r::g3d::G3dReset();
         mScnRoot->DrawOpa();
         drawAmbientOcclusion(mpScn);
+        drawCharacterShadows(mpScn, getDepthView(mpScn));
         mScnRoot->DrawXlu();
 
         CScnItemList* list = mpScn->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);

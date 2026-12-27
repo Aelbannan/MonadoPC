@@ -11,6 +11,7 @@
 #include <monolib/device/BlockingDraws.hpp>
 #include <monolib/device/CDeviceVI.hpp>
 #include <monolib/scn/AmbientOcclusion.hpp>
+#include <monolib/scn/CharacterShadows.hpp>
 #include <monolib/scn/VertexArray.hpp>
 
 #include <algorithm>
@@ -208,6 +209,15 @@ static void drawAmbientOcclusion(const ml::DepthView& view) {
 
 static const ml::DrawAmbientOcclusionFn s_drawAmbientOcclusion = ml::gpHostDrawAmbientOcclusion =
     drawAmbientOcclusion;
+
+// For monolib/scn/CharacterShadows.hpp
+static void endShadowMaps(const ml::DepthView& picture, const monado::ShadowView& view) {
+    host::endShadowMaps({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,
+                        picture.y, picture.width, picture.height, view);
+}
+
+static const ml::ShadowMapHost s_shadowMapHost = {host::beginFarShadowMap, host::beginNearShadowMap, endShadowMaps};
+static const ml::ShadowMapHost* const s_shadowMaps = ml::gpShadowMapHost = &s_shadowMapHost;
 
 void GXSetFog(GXFogType type, GXColor color, f32 start, f32 end, f32 near, f32 far) {
     host::setFog(type, start, end, near, far, {color.r, color.g, color.b, color.a});

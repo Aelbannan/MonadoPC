@@ -285,6 +285,7 @@ if (MONADO_ENABLE_AURORA)
         src/monado/audio/output_sdl3.cpp
         src/monado/gfx_aurora/ambient_occlusion.cpp
         src/monado/gfx_aurora/aurora_host.cpp
+        src/monado/gfx_aurora/character_shadows.cpp
         src/monado/gfx_aurora/input_aurora.cpp
         src/monado/gfx_aurora/screenshot.cpp
         src/monado/test_rpc/test_rpc.cpp

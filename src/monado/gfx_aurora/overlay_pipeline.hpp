@@ -4,6 +4,9 @@
 
 #include <aurora/gfx.hpp>
 
+#include "normalized_view.hpp"
+
+#include <algorithm>
 #include <array>
 
 namespace monado {
@@ -60,6 +63,24 @@ inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext
     }
     descriptor.multisample.count = context.layout.sampleCount;
     return context.device.CreateRenderPipeline(&descriptor);
+}
+
+// For a shader over the whole picture that may only change what is in the viewport. False if that is empty.
+inline bool setOverlayArea(const aurora::gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass,
+                           const NormalizedView& view) {
+    const auto& target = context.layout.colorAttachments[aurora::gfx::SceneColorAttachmentIndex];
+    const float width = static_cast<float>(target.width), height = static_cast<float>(target.height);
+    const auto toPixels = [](float share, float size) {
+        return static_cast<uint32_t>(std::clamp(share, 0.0f, 1.0f) * size + 0.5f);
+    };
+    const uint32_t left = toPixels(view.x, width), right = toPixels(view.x + view.width, width);
+    const uint32_t top = toPixels(view.y, height), bottom = toPixels(view.y + view.height, height);
+    if (left >= right || top >= bottom) {
+        return false;
+    }
+    pass.SetViewport(0.0f, 0.0f, width, height, 0.0f, 1.0f);
+    pass.SetScissorRect(left, top, right - left, bottom - top);
+    return true;
 }
 
 } // namespace host

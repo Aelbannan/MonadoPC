@@ -1,0 +1,326 @@
+// PC version. See CharacterShadows.hpp and monolib/scn/CharacterShadows.hpp.
+
+#include <types.h>
+#include "CharacterShadows.hpp"
+#include "monado/config.hpp"
+#include "monolib/scn/CharacterShadows.hpp"
+#include "monolib/scn/CharacterShadowsMath.hpp"
+#include "monolib/scn/CScn.hpp"
+#include "monolib/scn/CScnItemPool.hpp"
+#include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/util/MemManager.hpp"
+#include "CScnItemModelNw4r.hpp"
+#include "CScnMaruShadowNw4r.hpp"
+#include <nw4r/g3d/g3d_calcview.h>
+#include <nw4r/g3d/g3d_draw.h>
+#include <nw4r/g3d/g3d_init.h>
+
+using namespace character_shadows;
+
+namespace {
+
+const f32 kMapRadius = 12.0f; // half the width of the shadow maps, in the units of the game
+const f32 kMapDepth = 24.0f;  // half of what they cover along the light
+const f32 kPixelSize = 2.0f * kMapRadius / monado::SHADOW_MAP_SIZE;
+const f32 kMaxDistance = 40.0f; // from the camera to the closest character
+
+// The matrices of all models of one shadow map. GX reads them only when the map is done. From the heap of the
+// game: the host does not know how large other arrays are.
+const u32 kMaxMatrices = 2048;
+struct Matrices {
+    nw4r::math::MTX34 positions[kMaxMatrices];
+    nw4r::math::MTX34 textures[kMaxMatrices];
+    nw4r::math::MTX33 normals[kMaxMatrices];
+};
+Matrices* sMatrices = nullptr;
+
+// What is in the shadow maps
+struct DrawnModel {
+    CScnItemModelNw4r* model;
+    u32 caster;
+};
+const u32 kMaxModels = 128;
+DrawnModel sModels[kMaxModels];
+u32 sModelCount;
+f32 sRealShares[monado::MAX_SHADOW_CASTERS];
+
+// How the maps lay in the last frame, from which they move on smoothly
+struct {
+    Vector eye;
+    Vector toLight;
+    f32 focus; // distance from the camera
+    bool valid;
+} sLast;
+
+Vector toVector(const ml::CVec3& v) { return {v.x, v.y, v.z}; }
+
+ml::CMat34 toMatrix(const f32 (&m)[3][4]) {
+    return ml::CMat34(m[0][0], m[0][1], m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1],
+                      m[2][2], m[2][3]);
+}
+
+// Unlike by G3dProc, neither the model nor its callbacks notice.
+void drawModel(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix) {
+    nw4r::g3d::ScnMdl* mdl = model->mScnMdl;
+    nw4r::math::MTX34* positions = &sMatrices->positions[firstMatrix];
+    nw4r::math::MTX33* normals = &sMatrices->normals[firstMatrix];
+    nw4r::math::MTX34* textures = mdl->GetViewTexMtxArray() != nullptr ? &sMatrices->textures[firstMatrix] : nullptr;
+    nw4r::g3d::CalcView(positions, normals, mdl->GetWldMtxArray(), mdl->GetWldMtxAttribArray(), mdl->GetNumViewMtx(),
+                        view, mdl->GetResMdl(), textures);
+    nw4r::g3d::DrawResMdlDirectly(mdl->GetResMdl(), positions, normals, textures, mdl->GetByteCodeDrawOpa(),
+                                  mdl->GetByteCodeDrawXlu(), &mdl->GetDrawResMdlReplacement(), mdl->GetDrawMode());
+}
+
+// GX reads the matrices in blocks of the cache.
+u32 getMatrixSpace(CScnItemModelNw4r* model) { return (model->mScnMdl->GetNumViewMtx() + 7) & ~7u; }
+
+void drawMap(const f32 (&view)[3][4]) {
+    f32 projection[4][4] = {};
+    projection[0][0] = projection[1][1] = 1.0f / kMapRadius;
+    projection[2][2] = -0.5f / kMapDepth;
+    projection[2][3] = -0.5f;
+    projection[3][3] = 1.0f;
+    GXSetProjection(projection, GX_ORTHOGRAPHIC);
+    GXInvalidateVtxCache();
+    nw4r::g3d::G3dReset();
+    const ml::CMat34 viewMtx = toMatrix(view);
+    u32 matrix = 0;
+    for (u32 i = 0; i < sModelCount; i++) {
+        drawModel(sModels[i].model, viewMtx, matrix);
+        matrix += getMatrixSpace(sModels[i].model);
+    }
+}
+
+// Whether the scene draws it. A hidden model is only taken out of its draw group, and keeps its old matrices.
+bool isInPicture(const CScnItemModel* model) {
+    return model->isDrawn() && !model->mFlags.test(SCN_MODEL_TAKEN_OUT) && model->mFlags.test(SCN_MODEL_MTX_READY);
+}
+
+bool isAdded(const CScnItemModel* model) {
+    for (u32 i = 0; i < sModelCount; i++) {
+        if (sModels[i].model == model) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// With what it carries. `radius` becomes that of a sphere around `center` with all of it.
+void addTree(CScnItemModel* item, u32 caster, const Vector& center, f32& radius, u32& matrixCount) {
+    if (item == nullptr || !isInPicture(item) || isAdded(item)) {
+        return;
+    }
+    CScnItemModelNw4r* model = static_cast<CScnItemModelNw4r*>(item);
+    const u32 space = getMatrixSpace(model);
+    if (sModelCount == kMaxModels || matrixCount + space > kMaxMatrices) {
+        return;
+    }
+    matrixCount += space;
+    sModels[sModelCount++] = {model, caster};
+    radius = std::max(radius, getDistance(toVector(item->mBound.mCenter), center) + item->mBound.mRadius);
+    addTree(item->mCoupled, caster, center, radius, matrixCount);
+    for (int i = 0; i < 4; i++) {
+        addTree(item->mAttached[i], caster, center, radius, matrixCount);
+        addTree(item->mNodeLinked[i], caster, center, radius, matrixCount);
+    }
+}
+
+bool castsShadow(const CScnItemModel* model) {
+    return model->mPolyShadow != nullptr && isInPicture(model) &&
+           static_cast<const CScnMaruShadowNw4r*>(model->mPolyShadow)->isActive();
+}
+
+// Whether another model carries it. Unlike isLinked(), not for a model that another one is coupled to.
+bool isCarried(const CScnItemModel* model) {
+    return model->mNodeOwner != nullptr || model->mFlags.test(SCN_MODEL_ATTACHED) ||
+           model->mFlags2.test(SCN_MODEL2_COUPLED_TO_OWNER);
+}
+
+f32 getLightBrightness(const CLight& light) { return getBrightness(light.mColor.r, light.mColor.g, light.mColor.b); }
+
+// The direction towards the brightest directional light that the game shines on the model. False if there is none.
+bool findLight(const CScnItemModel* model, Vector* toLight) {
+    const CScnEnvLgtData& env = model->mEnvLight;
+    f32 brightest = 0.0f;
+    for (int i = 0; i < 8 && env.mLights[i].isEnabled(); i++) {
+        const CLight& light = env.mLights[i];
+        const f32 brightness = getLightBrightness(light);
+        if (light.mType == CLight::TYPE_DIRECTIONAL && brightness > brightest) {
+            brightest = brightness;
+            *toLight = limitSlant(toVector(light.mDir));
+        }
+    }
+    return brightest > 0.0f;
+}
+
+// How much of the model's brightness is from directional lights that come from about there.
+f32 getLightShare(const CScnItemModel* model, const Vector& toLight) {
+    const CScnEnvLgtData& env = model->mEnvLight;
+    f32 fromThere = 0.0f;
+    f32 sum = getBrightness(env.mColor.x, env.mColor.y, env.mColor.z);
+    for (int i = 0; i < 8 && env.mLights[i].isEnabled(); i++) {
+        const CLight& light = env.mLights[i];
+        const f32 brightness = getLightBrightness(light);
+        sum += brightness;
+        if (light.mType == CLight::TYPE_DIRECTIONAL && dot(limitSlant(toVector(light.mDir)), toLight) > 0.9f) {
+            fromThere += brightness;
+        }
+    }
+    return sum > 0.0f ? fromThere / sum : 0.0f;
+}
+
+} // namespace
+
+f32 getRealShadowShare(const CScnItemModel* model) {
+    for (u32 i = 0; i < sModelCount; i++) {
+        if (sModels[i].model == model) {
+            return sRealShares[sModels[i].caster];
+        }
+    }
+    return 0.0f;
+}
+
+void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
+    sModelCount = 0;
+    if (!scene->mHasDepthEffects || ml::gpShadowMapHost == nullptr ||
+        monado::config::getCharacterShadows() != monado::config::CharacterShadows::Real) {
+        sLast.valid = false;
+        return;
+    }
+
+    // Who casts one, from the closest to the camera on
+    struct Candidate {
+        CScnItemModel* model;
+        f32 distance;
+    };
+    const auto isCloser = [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; };
+    const u32 kMaxCandidates = 64;
+    Candidate candidates[kMaxCandidates];
+    u32 candidateCount = 0;
+    const ml::CMat34& camera = *scene->getCameraMtx(-1);
+    const Vector eye = toVector(camera.getTranslation());
+    const Vector ahead = {-camera.m[0][2], -camera.m[1][2], -camera.m[2][2]};
+    CScnItemList* list = scene->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);
+    for (CScnItemList::iterator it = list->begin(); it != list->end(); ++it) {
+        CScnItemModel* model = static_cast<CScnItemModel*>(*it);
+        const f32 distance = getDistance(toVector(model->mBound.mCenter), eye);
+        Vector unused;
+        // Without such a light there is no direction for a shadow, and the round one stays
+        if (distance >= kMaxDistance + kMapRadius || !castsShadow(model) || !findLight(model, &unused)) {
+            continue;
+        }
+        if (candidateCount < kMaxCandidates) {
+            candidates[candidateCount++] = {model, distance};
+            continue;
+        }
+        Candidate* farthest = std::max_element(candidates, candidates + candidateCount, isCloser);
+        if (distance < farthest->distance) {
+            *farthest = {model, distance};
+        }
+    }
+    std::sort(candidates, candidates + candidateCount, [&](const Candidate& a, const Candidate& b) {
+        // What is carried comes after what may carry it
+        const bool carriedA = isCarried(a.model), carriedB = isCarried(b.model);
+        return carriedA != carriedB ? carriedB : isCloser(a, b);
+    });
+    if (candidateCount == 0 || candidates[0].distance > kMaxDistance) {
+        sLast.valid = false;
+        return;
+    }
+
+    // Where the maps are, and from where the light comes. Not smoothly after a cut of the camera
+    Vector light;
+    findLight(candidates[0].model, &light);
+    const bool isCut = !sLast.valid || getDistance(eye, sLast.eye) > 3.0f;
+    const f32 speed = isCut ? 1.0f : 0.1f;
+    const Vector& old = sLast.toLight;
+    sLast.toLight = normalize({old.x + (light.x - old.x) * speed, old.y + (light.y - old.y) * speed,
+                               old.z + (light.z - old.z) * speed});
+    sLast.focus += (candidates[0].distance - sLast.focus) * speed;
+    sLast.eye = eye;
+    sLast.valid = true;
+    const Vector toLight = sLast.toLight;
+    const Vector center = {eye.x + ahead.x * sLast.focus, eye.y + ahead.y * sLast.focus,
+                           eye.z + ahead.z * sLast.focus};
+
+    monado::ShadowView shadow;
+    shadow.depthRange = 2.0f * kMapDepth;
+    // The first map looks towards the light
+    f32 farView[3][4];
+    makeView(farView, {-toLight.x, -toLight.y, -toLight.z}, center, kPixelSize);
+
+    u32 casterCount = 0;
+    u32 matrixCount = 0;
+    for (u32 i = 0; i < candidateCount && casterCount < monado::MAX_SHADOW_CASTERS; i++) {
+        CScnItemModel* model = candidates[i].model;
+        const Vector middle = toVector(model->mBound.mCenter);
+        const f32 distance = getDistance(middle, center);
+        if (isAdded(model) || getRealShare(distance, model->mBound.mRadius, kMapRadius) == 0.0f) {
+            continue;
+        }
+        const u32 oldModelCount = sModelCount, oldMatrixCount = matrixCount;
+        f32 radius = 0.0f;
+        addTree(model, casterCount, middle, radius, matrixCount);
+        const f32 realShare = getRealShare(distance, radius, kMapRadius);
+        if (sModelCount == oldModelCount || realShare == 0.0f) {
+            sModelCount = oldModelCount;
+            matrixCount = oldMatrixCount;
+            continue;
+        }
+        sRealShares[casterCount] = realShare;
+        const CScnEnvLgtData& env = model->mEnvLight;
+        // Not mFade of the round shadow: the game hides that in high grass and water, where a flat one looks wrong
+        const f32 opacity = realShare * std::clamp(1.0f - model->getTransparency(), 0.0f, 1.0f);
+        monado::ShadowCaster& caster = shadow.casters[casterCount++];
+        const auto project = [&](int row) {
+            return dot({farView[row][0], farView[row][1], farView[row][2]}, middle) + farView[row][3];
+        };
+        caster.x = project(0) * 0.5f / kMapRadius + 0.5f;
+        caster.y = project(1) * -0.5f / kMapRadius + 0.5f;
+        caster.radius = radius * 0.5f / kMapRadius;
+        caster.opacity = opacity * getSunlight(getBrightness(env.mTint.x, env.mTint.y, env.mTint.z));
+        caster.lightShare = opacity * getLightShare(model, toLight);
+        // From its head to its feet along the light, and some more for a jump
+        caster.reach = 2.0f * radius / toLight.y + 1.0f;
+    }
+    shadow.casterCount = casterCount;
+    if (casterCount == 0) {
+        return;
+    }
+    if (sMatrices == nullptr) {
+        sMatrices = static_cast<Matrices*>(
+            mtl::MemManager::allocate_tail(mtl::MemManager::getHandleMEM2(), sizeof(Matrices), 0x20));
+    }
+    if (sMatrices == nullptr || !ml::gpShadowMapHost->beginFar()) {
+        sModelCount = 0;
+        return;
+    }
+
+    drawMap(farView);
+    if (ml::gpShadowMapHost->beginNear()) {
+        f32 nearView[3][4];
+        for (int i = 0; i < 4; i++) {
+            nearView[0][i] = farView[0][i];
+            nearView[1][i] = -farView[1][i];
+            nearView[2][i] = -farView[2][i];
+        }
+        drawMap(nearView);
+
+        const ml::CMat34 toMap = toMatrix(farView) * camera;
+        for (int i = 0; i < 4; i++) {
+            const f32 middle = i == 3 ? 0.5f : 0.0f;
+            shadow.toShadowMap[0][i] = toMap.m[0][i] * 0.5f / kMapRadius + middle;
+            shadow.toShadowMap[1][i] = toMap.m[1][i] * -0.5f / kMapRadius + middle;
+            shadow.toShadowMap[2][i] = toMap.m[2][i] * 0.5f / kMapDepth + middle;
+        }
+        const ml::CVec3 inView = scene->getCameraMtxInv(-1)->rotate(ml::CVec3(toLight.x, toLight.y, toLight.z));
+        shadow.toLight[0] = inView.x;
+        shadow.toLight[1] = inView.y;
+        shadow.toLight[2] = inView.z;
+        ml::gpShadowMapHost->end(picture, shadow);
+    } else {
+        sModelCount = 0;
+    }
+    GXInvalidateVtxCache();
+    nw4r::g3d::G3dReset();
+}

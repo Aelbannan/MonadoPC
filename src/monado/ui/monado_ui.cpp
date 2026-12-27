@@ -282,6 +282,7 @@ constexpr Choice kBakedShadings[] = {
 constexpr Choice kAmbientOcclusions[] = {
     {"Off (Vanilla)", "0"}, {"Low", "35"}, {"Medium", "60"}, {"High", "100"}};
 constexpr Choice kOcclusionMethods[] = {{"Standard", "standard"}, {"GTAO", "gtao"}};
+constexpr Choice kCharacterShadows[] = {{"Round (Vanilla)", "round"}, {"Real Shape", "real"}};
 constexpr Choice kAspects[] = {
     {"Vanilla (16:9)", "vanilla"}, {"Auto (Window, Hor+)", "auto"},
     {"21:9 Ultrawide (Hor+)", "21:9"}, {"4:3", "4:3"}};
@@ -362,6 +363,10 @@ void drawGraphics(const config::Config& c) {
                   "ambient_occlusion_method", kOcclusionMethods,
                   static_cast<int>(c.ambientOcclusionMethod));
         ImGui::EndDisabled();
+        choiceRow("Character Shadows",
+                  "Real Shape has the outline of the characters, and they also shade themselves and "
+                  "each other. Those far away keep a round one.",
+                  "character_shadows", kCharacterShadows, static_cast<int>(c.characterShadows));
         endRows();
     }
 

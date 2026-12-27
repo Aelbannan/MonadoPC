@@ -26,6 +26,9 @@ enum class FpsMode { Vanilla, Uncapped };
 // ambient occlusion) measures how much of the sky each point sees.
 enum class OcclusionMethod { Standard, Gtao };
 
+// The shadows under characters. Round is the blob of the Wii, Real has their shape.
+enum class CharacterShadows { Round, Real };
+
 enum class OverlayCorner { Off, TopLeft, TopRight, BottomLeft, BottomRight };
 
 struct Config {
@@ -52,6 +55,7 @@ struct Config {
     // Darkens corners, creases and the ground under things. In percent, 0 is off.
     int ambientOcclusion = 0;
     OcclusionMethod ambientOcclusionMethod = OcclusionMethod::Standard;
+    CharacterShadows characterShadows = CharacterShadows::Round;
 
     // Replaces the game's textures with the .png and .dds files of a directory, which are named
     // as in Dolphin. An empty path stands for texture_packs in the directory of the user's files.
@@ -133,6 +137,7 @@ ViewExtent getViewExtent();
 int getBakedShading();
 int getAmbientOcclusion();
 OcclusionMethod getAmbientOcclusionMethod();
+CharacterShadows getCharacterShadows();
 
 // --- Changes while the game runs ---
 

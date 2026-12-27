@@ -6,6 +6,7 @@
 #include "monolib/lib/CLibStaticData.hpp"
 #include "monolib/scn/ScnColi.hpp"
 #include "CScnMaruShadowNw4r.hpp"
+#include "CharacterShadows.hpp"
 #include "CScnItemModelNw4r.hpp"
 #include "monolib/math/CAttrTransform.hpp"
 #include <nw4r/g3d/res/g3d_resuser.h>
@@ -113,7 +114,8 @@ bool CScnMaruShadowNw4r::setupColor(CScnItemModelNw4r* model) {
     color.r = mColorR;
     color.g = mColorG;
     color.b = mColorB;
-    color.a = mColorA * (mFade * mHeightFade);
+    // PC version: less where a shadow with the real shape stands in for it
+    color.a = mColorA * (mFade * mHeightFade * (1.0f - getRealShadowShare(model)));
 
     if (mFlags.test(FLAG_DIST_FADE)) {
         f32 dist = ::sqrt(ml::CVec3::distSq(model->getTransform()->mPrevPos,
@@ -147,10 +149,7 @@ inline void CScnMaruShadowNw4r::drawJoint(CScnItemModelNw4r* model, const char* 
 }
 
 void CScnMaruShadowNw4r::draw(CScnItemModelNw4r* model) {
-    if (!mFlags.test(FLAG_ENABLE)) {
-        return;
-    }
-    if (mFlags.test(FLAG_NO_DRAW)) {
+    if (!isActive()) {
         return;
     }
     if (!getScnHandle()->hasTriTree()) {

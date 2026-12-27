@@ -46,7 +46,7 @@ const struct {
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
     {"check_for_updates", "true"}, {"baked_shading", "35"}, {"ambient_occlusion", "60"},
-    {"ambient_occlusion_method", "gtao"},
+    {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
 };
 
 Config makeChanged() {
@@ -74,6 +74,7 @@ void checkChanged(const Config& config) {
     CHECK(config.bakedShading == 35);
     CHECK(config.ambientOcclusion == 60);
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Gtao);
+    CHECK(config.characterShadows == CharacterShadows::Real);
     CHECK(config.texturePacks);
     CHECK(config.controller == Controller::Nunchuk);
     CHECK(config.audioVolume == 0.3f); // to the last bit
@@ -95,6 +96,8 @@ void testDefaultsAreVanilla() {
     CHECK(config.bakedShading == 100);
     CHECK(config.ambientOcclusion == 0);
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Standard);
+    CHECK(config.characterShadows == CharacterShadows::Round);
+    CHECK(getCharacterShadows() == CharacterShadows::Round);
     CHECK(getBakedShading() == 100);
     CHECK(getAmbientOcclusion() == 0);
     CHECK(!config.texturePacks);
@@ -163,6 +166,7 @@ void testBadValues() {
         {"controller", "gamecube"}, {"fps_mode", "60"},         {"fps_overlay", "centre"},
         {"baked_shading", "-1"},   {"baked_shading", "101"},    {"ambient_occlusion", "101"},
         {"ambient_occlusion", "low"}, {"ambient_occlusion_method", "hbao"},
+        {"character_shadows", "1"},
         {"no_such_key", "1"},
     };
     for (const auto& entry : bad) {
@@ -265,10 +269,13 @@ void testRuntimeChanges() {
     CHECK(getAmbientOcclusion() == 70);
     CHECK(change("ambient_occlusion_method", "gtao"));
     CHECK(getAmbientOcclusionMethod() == OcclusionMethod::Gtao);
+    CHECK(change("character_shadows", "real"));
+    CHECK(getCharacterShadows() == CharacterShadows::Real);
     resetToVanilla();
     CHECK(getBakedShading() == 100);
     CHECK(getAmbientOcclusion() == 0);
     CHECK(getAmbientOcclusionMethod() == OcclusionMethod::Standard);
+    CHECK(getCharacterShadows() == CharacterShadows::Round);
     set(running);
     CHECK(getBakedShading() == running.bakedShading);
 

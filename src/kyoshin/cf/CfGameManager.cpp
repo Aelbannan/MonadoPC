@@ -1048,7 +1048,7 @@ cf::CfGameManager* cf::CfGameManager::getInstance() {
 cf::CfGameManager* cf::CfGameManager::init(CScnNw4r* scene, CView* view, bool hasLeader) {
     cf::CfGameManager* mgr = cf::CfGameManager::getInstance();
     gmScene = scene;
-    scene->mHasAmbientOcclusion = true;
+    scene->mHasDepthEffects = true;
     gmCurrentView = view;
     CtrlObjectParamWork::create();
     CItemBlock::create();

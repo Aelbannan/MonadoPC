@@ -25,8 +25,7 @@ namespace gfx = aurora::gfx;
 
 // The uniforms of the shaders
 struct Uniforms {
-    float rect[4]; // the viewport: x, y, width and height in pixels of the frame buffer
-    float projection[4];
+    host::ViewUniforms view;
     float strength;
     uint32_t pixelSize; // of the first steps, in pixels of the frame buffer
     uint32_t method; // config::OcclusionMethod
@@ -437,7 +436,7 @@ void findOcclusion(const gfx::EncoderTaskContext& context, const wgpu::CommandEn
 
 struct DrawPayload {
     uint32_t frame;
-    float x, y, width, height; // of the viewport, from 0 to 1
+    host::NormalizedView view;
 };
 
 void drawOcclusion(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass,
@@ -449,18 +448,9 @@ void drawOcclusion(const gfx::DrawContext& context, const wgpu::RenderPassEncode
         return;
     }
     const DrawPayload& draw = *static_cast<const DrawPayload*>(payload);
-    const auto& target = context.layout.colorAttachments[gfx::SceneColorAttachmentIndex];
-    const float width = static_cast<float>(target.width), height = static_cast<float>(target.height);
-    const auto toPixels = [](float share, float size) {
-        return static_cast<uint32_t>(std::clamp(share, 0.0f, 1.0f) * size + 0.5f);
-    };
-    const uint32_t left = toPixels(draw.x, width), right = toPixels(draw.x + draw.width, width);
-    const uint32_t top = toPixels(draw.y, height), bottom = toPixels(draw.y + draw.height, height);
-    if (left >= right || top >= bottom) {
+    if (!host::setOverlayArea(context, pass, draw.view)) {
         return;
     }
-    pass.SetViewport(0.0f, 0.0f, width, height, 0.0f, 1.0f);
-    pass.SetScissorRect(left, top, right - left, bottom - top);
     pass.SetPipeline(s_render.applyPipeline);
     const Frame& frame = s_frames[draw.frame];
     pass.SetBindGroup(0, createBindGroup(context.device, s_render.applyPipeline, context.uniformBuffer,
@@ -489,42 +479,26 @@ void shutdown() {
     s_render = {};
 }
 
-void draw(const NormalizedView& view) {
-    const int percent = config::getAmbientOcclusion();
-    // A resolve would close an offscreen pass
-    if (percent <= 0 || gfx::is_offscreen() || !(view.width > 0.0f && view.height > 0.0f)) {
+void draw(const host::NormalizedView& view, const gfx::ResolvedTargets& scene) {
+    if (view.isEmpty()) {
         return;
     }
-    GXFlush();
-    gfx::ResolvedTargets targets;
-    if (!gfx::resolve_pass({.color = false, .depth = true}, targets) || targets.depth == nullptr) {
-        return;
-    }
-
-    const float width = static_cast<float>(targets.width), height = static_cast<float>(targets.height);
     Uniforms uniforms = {};
-    uniforms.rect[0] = view.x * width;
-    uniforms.rect[1] = view.y * height;
-    uniforms.rect[2] = view.width * width;
-    uniforms.rect[3] = view.height * height;
-    uniforms.projection[0] = view.scaleX;
-    uniforms.projection[1] = view.scaleY;
-    uniforms.projection[2] = view.depthScale;
-    uniforms.projection[3] = view.depthOffset;
-    uniforms.strength = static_cast<float>(percent) / 100.0f;
+    uniforms.view = host::toUniforms(view, scene.width, scene.height);
+    uniforms.strength = static_cast<float>(config::getAmbientOcclusion()) / 100.0f;
     uniforms.method = static_cast<uint32_t>(config::getAmbientOcclusionMethod());
-    uniforms.pixelSize = std::max(1u, (targets.height + kFullHeight / 2) / kFullHeight);
+    uniforms.pixelSize = std::max(1u, (scene.height + kFullHeight / 2) / kFullHeight);
 
     const uint32_t index = s_nextFrame++ % s_frames.size();
     Frame& frame = s_frames[index];
-    frame.depth = targets.depth;
+    frame.depth = scene.depth;
     frame.uniforms = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms));
-    frame.width = (targets.width + uniforms.pixelSize - 1) / uniforms.pixelSize;
-    frame.height = (targets.height + uniforms.pixelSize - 1) / uniforms.pixelSize;
+    frame.width = (scene.width + uniforms.pixelSize - 1) / uniforms.pixelSize;
+    frame.height = (scene.height + uniforms.pixelSize - 1) / uniforms.pixelSize;
     if (frame.uniforms.size == 0 || !gfx::push_encoder_task(s_task, &index, sizeof(index))) {
         return;
     }
-    const DrawPayload payload = {index, view.x, view.y, view.width, view.height};
+    const DrawPayload payload = {index, view};
     gfx::push_custom_draw(s_drawType, &payload, sizeof(payload));
 }
 
