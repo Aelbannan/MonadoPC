@@ -18,6 +18,7 @@
 #include "os_internal.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <memory>
@@ -237,6 +238,16 @@ void OSYieldThread(void) {
     // Taking the lock is a point where the thread can be suspended
     { InterruptLock lock; }
     std::this_thread::yield();
+}
+
+// Can be suspended before and after the sleep, not during it.
+void OSSleepTicks(s64 ticks) {
+    { InterruptLock lock; }
+    if (ticks > 0) {
+        std::this_thread::sleep_for(
+            std::chrono::duration<double>(static_cast<double>(ticks) / OS_TIME_SPEED));
+    }
+    { InterruptLock lock; }
 }
 
 BOOL OSCreateThread(OSThread* thread, OSThreadFunc func, void* funcArg,

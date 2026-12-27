@@ -17,8 +17,19 @@ u16 sLodFrameInt;  // its integer part
 
 using namespace LOD;
 
+// Null for a file or block without curves.
 void LODCurve::setTables(LODCacheHeader* data)
 {
+    if (data == nullptr) {
+        sLodCurves = nullptr;
+        sLodLinearKeys = nullptr;
+        sLodCurveListOffsets = nullptr;
+        sLodCurveLists = nullptr;
+        sLodHermiteKeys = nullptr;
+        sLodVisibleKeys = nullptr;
+        sLodTexKeys = nullptr;
+        return;
+    }
     sLodCurves = data->getData<LODCurve>(data->curves);
     sLodLinearKeys = data->getData<LODLinearKey>(data->linearKeys);
     sLodCurveListOffsets = data->getData<monado::be_u32>(data->listOffsets);
@@ -30,6 +41,9 @@ void LODCurve::setTables(LODCacheHeader* data)
 
 void LODCurve::convertLists(LODCacheHeader* data)
 {
+    if (data == nullptr) {
+        return;
+    }
     monado::be_swap_in_place<u16>(data->getData<u16>(data->lists), data->lists.count);
 }
 

@@ -156,7 +156,7 @@ void LOD::LODMemMan::convertDrawObject(LodDrawObject* obj) {
 }
 
 void LOD::LODMemMan::convertBlock(LODBlockHeader* block) {
-    LOD::LODCurve::convertLists(block->getData<LOD::LODCacheHeader>(block->mCurveOffset));
+    LOD::LODCurve::convertLists(block->getCurves());
     convertDrawObject(block->getData<LodDrawObject>(block->mDrawObjOffset));
 }
 
@@ -166,7 +166,7 @@ void LOD::LODMemMan::convertFile(LODFileHeader* file) {
         return;
     }
     file->mFlags |= LODFileHeader::FLAG_CONVERTED;
-    LOD::LODCurve::convertLists(file->getData<LOD::LODCacheHeader>(file->mCurveOffset));
+    LOD::LODCurve::convertLists(file->getCurves());
     const LODTypeDesc* type = file->getData<LODTypeDesc>(file->mTypeOffset);
     for (u32 i = 0; i < file->mTypeCount; i++, type++) {
         if (type->mKind == LODTypeDesc::KIND_DRAW_OBJECT && !(type->mFlags & LODTypeDesc::FLAG_IN_BLOCK)) {

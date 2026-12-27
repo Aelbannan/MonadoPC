@@ -56,6 +56,7 @@ add_library(monado_test_os STATIC
     ${CMAKE_SOURCE_DIR}/src/monado/os/report.cpp
     ${CMAKE_SOURCE_DIR}/src/monado/os/system.cpp
     ${CMAKE_SOURCE_DIR}/src/monado/os/thread.cpp
+    ${CMAKE_SOURCE_DIR}/src/monado/os/time.cpp
 )
 target_link_libraries(monado_test_os PUBLIC monado_common Threads::Threads monado_test_options)
 

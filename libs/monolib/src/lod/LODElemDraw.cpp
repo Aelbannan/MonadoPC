@@ -224,7 +224,7 @@ void LOD::LODElemDraw::drawBlockElement(u32 slot, u32 elemIndex, f32 scale) {
     LodTexSelRecords = texSel;
     LodIndTexMtxRecords = indTexMtx;
 
-    LOD::LODCurve::setTables(block->getData<LOD::LODCacheHeader>(block->mCurveOffset));
+    LOD::LODCurve::setTables(block->getCurves());
 
     LodElemIndex = elemIndex;
     LodDrawTable[1](block->getData<void>(block->mDrawObjOffset), &LodElemDescs[elemIndex]);

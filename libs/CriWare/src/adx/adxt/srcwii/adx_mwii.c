@@ -168,16 +168,12 @@ void adxm_goto_mwidle_border(void* obj) {
 #endif
 }
 
-#ifndef __MWERKS__
-#include <time.h>
-#endif
-
 void adxm_safe_proc(void* arg) {
     while (adxm_safe_act == 1) {
         adxm_safe_cnt++;
-#ifndef __MWERKS__
-        struct timespec ts = {0, 1000000};
-        nanosleep(&ts, NULL);
+#ifdef TARGET_PC
+        /* On the console it spins, to keep threads of a lower priority out while the lock is held */
+        OSSleepTicks(OS_MSEC_TO_TICKS(1));
 #endif
     }
     adxm_safe_end = 1;
@@ -341,14 +337,22 @@ void ADXM_ShutdownThrd(void) {
         return;
     adxm_mwidle_act = 0;
     OSSetThreadPriority(&adxm_mwidle_thread, 1);
-    while (adxm_mwidle_end == 0)
+    while (adxm_mwidle_end == 0) {
         OSResumeThread(&adxm_mwidle_thread);
+#ifdef TARGET_PC
+        OSYieldThread();
+#endif
+    }
     OSCancelThread(&adxm_vsync_thread);
     OSCancelThread(&adxm_fs_thread);
     adxm_safe_act = 0;
     OSResumeThread(&adxm_safe_thread);
-    while (adxm_safe_end == 0)
+    while (adxm_safe_end == 0) {
         OSResumeThread(&adxm_safe_thread);
+#ifdef TARGET_PC
+        OSYieldThread();
+#endif
+    }
     if (adxm_save_tprm.prio_main != ADXM_PRIO_MAIN_DFLT) {
         BOOL irq = OSDisableInterrupts();
         OSDisableScheduler();

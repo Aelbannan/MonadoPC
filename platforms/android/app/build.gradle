@@ -68,8 +68,10 @@ android {
         main {
             // AuroraSurface, the Java half of Aurora's window
             java.srcDir new File(repoDir, 'extern/aurora/platforms/android/java')
-            // initial_pipeline_cache.db, which Aurora looks for in the app's assets
-            assets.srcDir new File(repoDir, 'assets')
+            // initial_pipeline_cache.db, which Aurora looks for in the app's assets. A short list of the
+            // start of the game: every pipeline of it stays in memory, and the long one of the desktop
+            // takes some 700 MB.
+            assets.srcDir new File(repoDir, 'assets/android')
         }
     }
 

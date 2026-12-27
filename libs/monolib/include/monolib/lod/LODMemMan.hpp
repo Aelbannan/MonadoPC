@@ -7,6 +7,10 @@
 #include "monolib/scn/FileTypes.hpp"
 #include <nw4r/math/math_types.h>
 
+namespace LOD {
+struct LODCacheHeader;
+}
+
 class CEventFile;
 class CFileHandle;
 
@@ -209,6 +213,10 @@ struct LODFileHeader {
     monado::be_u32 mBlocks[2];            // 0x74 offset and size per block (loaded when an element comes near)
 
     template <typename T> T* getData(u32 offset) { return (T*)((u8*)this + offset); }
+    // Null without curves: then there is no curve header, and the state records start at its offset.
+    LOD::LODCacheHeader* getCurves() {
+        return mCurveOffset != mStateOffset ? getData<LOD::LODCacheHeader>(mCurveOffset) : nullptr;
+    }
 };
 
 // Header of a block: like the file, with one draw object.
@@ -225,6 +233,10 @@ struct LODBlockHeader {
     monado::be_u32 mIndTexMtxOffset;      // 0x24 LodIndTexMtxEntry
 
     template <typename T> T* getData(u32 offset) { return (T*)((u8*)this + offset); }
+    // Null without curves: then there is no curve header, and the state records start at its offset.
+    LOD::LODCacheHeader* getCurves() {
+        return mCurveOffset != mStateOffset ? getData<LOD::LODCacheHeader>(mCurveOffset) : nullptr;
+    }
 };
 
 // Position, rotation (Euler angles in radians) and scale, in the
