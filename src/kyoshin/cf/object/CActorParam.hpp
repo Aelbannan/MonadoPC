@@ -123,7 +123,8 @@ namespace cf {
 
         u32 unk0;
         u32 mTargetId; // object id of the main target
-        u32 mTargetIds[16]; // 0x08
+        static const int MAX_TARGETS = 16;
+        u32 mTargetIds[MAX_TARGETS]; // 0x08
         u32 mActionNo; // 1-based, 0 for none
         int mActBranch;
         CAttackParam* mArts;
@@ -163,7 +164,7 @@ namespace cf {
         u32 getMainTargetId() const { return mTargetId; }
         // name-guess: whether the main target (mTargetId) is in the target list.
         bool isMainTargetListed() const {
-            for (int i = 0; i < 16; i++) {
+            for (int i = 0; i < MAX_TARGETS; i++) {
                 u32 id = mTargetIds[i];
                 if (id == mTargetId) {
                     return true;

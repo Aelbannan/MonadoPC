@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/CharacterDistance.hpp"
+
 #include "kyoshin/ResToken.hpp"
 #include <types.h>
 #include <monado/endian.hpp>
@@ -328,10 +330,10 @@ struct ResInfoEntryTable {
         ENTRY_COMMON_SE = 10,
         ENTRY_TBOX = 11,
         ENTRY_PC = 12,         // seven rows of PC_FILE_COUNT entries
-        ENTRY_FIELD = 0x59,    // enemies and NPCs of the field, eight
-        ENTRY_PRELOAD = 0x61,  // files loaded ahead for an event, 32
-        ENTRY_PRELOAD_END = 0x81,
-        ENTRY_COUNT = 0x82
+        ENTRY_FIELD = 0x59,    // enemies and NPCs of the field. PC version: eight on the Wii, see findFieldEntry
+        ENTRY_PRELOAD = ENTRY_FIELD + cf::character_distance::MAX_MODEL_BLOCKS, // files loaded ahead for an event, 32
+        ENTRY_PRELOAD_END = ENTRY_PRELOAD + 32,
+        ENTRY_COUNT
     };
 
     u32 flags;                           // 0x00 TableFlag
@@ -368,7 +370,8 @@ struct ResInfoTable : ResInfoEntryTable {
 
     // name-guess: these functions. findFieldEntry and findPreloadEntry return a free entry when none holds the file, the
     // others null. *outNo is the number of the entry, *outRow its mRow.
-    ResInfoEntry* findOrTakeEntry(u32 id, u32* outNo, u32* outRow, int start, int end);
+    // PC version: it takes only the free ones before `takeEnd`.
+    ResInfoEntry* findOrTakeEntry(u32 id, u32* outNo, u32* outRow, int start, int end, int takeEnd);
     ResInfoEntry* findFieldEntry(u32 id, u32* outNo, u32* outRow);
     ResInfoEntry* findPcEntry(u32 id, u32* outNo);
     ResInfoEntry* findPreloadById(u32 id, u32* outNo, u32* outRow);

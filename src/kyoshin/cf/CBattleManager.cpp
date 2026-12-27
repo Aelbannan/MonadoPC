@@ -526,9 +526,9 @@ float cf::CBattleManager::getHealRate(cf::CfObjectActor* giver, cf::CfObjectActo
 namespace cf {
     CBattleManager::CBattleManager() : mFlags(0) {
         mtl::ALLOC_HANDLE heapIndex = CWorkThreadSystem::getWorkMem();
-        mActors.reserve(heapIndex, 64);
+        mActors.reserve(heapIndex, 8 + character_distance::ENEMY_LIST_SIZE);
         mPartyActors.reserve(heapIndex, 8);
-        mEnemyActors.reserve(heapIndex, 56);
+        mEnemyActors.reserve(heapIndex, character_distance::ENEMY_LIST_SIZE);
         mBattleEventList.reserve(heapIndex, 4);
         ::getInstance()->registerFactoryEvent(this);
         mVision.mCleanUpTimer = 0.0f;
@@ -975,7 +975,8 @@ void cf::CBattleManager::startMove(cf::CfObjectActor* actor, u32 param) {
         std::memset(sub->mTargetIds, 0, sizeof(sub->mTargetIds));
         u32 i = 0;
         int n = 0;
-        for (; i < holder.get()->mObjList.mCount; i++) {
+        // PC version: the Wii writes past the end when there are more
+        for (; i < holder.get()->mObjList.mCount && n < cf::CActorMove::MAX_TARGETS; i++) {
             cf::CfObjectActor* o = getObjectActor(holder.get()->getObjectAt(i));
             if (!o->isDead() &&
                 ((int)subObj->mTargetType != cf::CAttackParam::ARTS_TARGET_OTHER_ALLIES || o != actor)) {

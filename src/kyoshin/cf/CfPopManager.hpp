@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/CharacterDistance.hpp"
+
 #include <types.h>
 #include <monolib/math/CVec3.hpp>
 #include "monolib/util/reslist.hpp"
@@ -174,6 +176,7 @@ public:
     ~CfPopManager();
 
     // Party with a new serial, null when all are used.
+    CfPartyInfo* findFreeParty(); // null when all that the setting allows are used
     CfPartyInfo* createParty(u16 row);
     // Spawns the missing enemies of the point, all of them with needsRange 0. Returns its party if it has one.
     CfPartyInfo* spawnPoint(CfPopPoint* point, u8* outSpawned, int needsRange);
@@ -246,7 +249,7 @@ public:
     /* 0x0000 */ fixvector<CfPopPoint, 0x200> mPoints;
     /* 0x9804 */ fixvector<CfPartyInfoSortKey, 0x200> mNear;
     /* 0xA808 */ reslist<CfPartyInfo*> mPartyList;
-    /* 0xA828 */ CfPartyInfo mParties[16];
+    /* 0xA828 */ CfPartyInfo mParties[character_distance::MAX_PARTIES];
     /* 0xB268 */ f32 mDispRange;        // display range update() was called with
     /* 0xB26C */ f32 mScanRange;        // the same, adapted to the situation
     /* 0xB270 */ u16 mNextSerial;

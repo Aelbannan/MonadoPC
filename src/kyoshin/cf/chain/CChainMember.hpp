@@ -5,10 +5,12 @@
 #include "kyoshin/cf/chain/CChainActor.hpp"
 
 namespace cf {
-    // The members of the chain: an array of CChainActor* with its count and a flag. Size 0xEC.
+    // The members of the chain: an array of CChainActor* with its count and a flag.
     class CChainMember {
     public:
-        CChainActor* mActors[0x38]; //0x0 in the order of their turns
+        static const u32 MAX_MEMBERS = 127; // PC version: 0x38 on the Wii. The index of a member is an s8.
+
+        CChainActor* mActors[MAX_MEMBERS]; //0x0 in the order of their turns
         u32 mCount;                 //0xE0
         bool mIsMemberRemoved;      //0xE4 a member died or left: the chain ends. name-guess
 

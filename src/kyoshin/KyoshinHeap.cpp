@@ -3,6 +3,7 @@
 
 #include "kyoshin/KyoshinHeap.hpp"
 #include "kyoshin/HeapBlockList.hpp"
+#include "kyoshin/cf/CharacterDistance.hpp"
 
 #include <string.h>
 
@@ -10,9 +11,11 @@
 // leave room for its alignment.
 #define HEAP_REGION_PAD 0x200
 #define MEM1_REGION_SIZE 0x3B1C00
-#define MEM2_REGION_SIZE 0x2872000
+// PC version: with room for the files of more characters than the 8 blocks of the Wii
+#define MORE_RES_SIZE ((cf::character_distance::MAX_MODEL_BLOCKS - cf::character_distance::WII_MODEL_BLOCKS) * RES_UNIT_SIZE)
+#define MEM2_REGION_SIZE (0x2872000 + MORE_RES_SIZE)
 #define BDAT_REGION_SIZE 0x48900
-#define RES_HEAP_SIZE 0x5E8800
+#define RES_HEAP_SIZE (0x5E8800 + MORE_RES_SIZE)
 #define STAGE_HEAP_SIZE 0xD00800
 #define PRELOAD_HEAP_SIZE 0x70E800
 
@@ -331,12 +334,23 @@ void KyoshinHeap::freeRes(void* block) {
     freeBlock(sResHeap, block);
 }
 
+// PC version: what is left of the blocks that the setting allows, as the game waits and tidies up by it.
+static u32 getAllowedFreeRes() {
+    const u32 notAllowed = (cf::character_distance::MAX_MODEL_BLOCKS -
+                            cf::character_distance::WII_MODEL_BLOCKS * cf::character_distance::getScale()) *
+                           RES_UNIT_SIZE;
+    const u32 free = sResHeap.getTotalFreeSize();
+    return free > notAllowed ? free - notAllowed : 0;
+}
+
 u32 KyoshinHeap::getMaxFreeRes() {
-    return sResHeap.getMaxFreeSize();
+    const u32 largest = sResHeap.getMaxFreeSize();
+    const u32 allowed = getAllowedFreeRes();
+    return largest < allowed ? largest : allowed;
 }
 
 u32 KyoshinHeap::getFreeResUnits() {
-    return sResHeap.getTotalFreeSize() / RES_UNIT_SIZE;
+    return getAllowedFreeRes() / RES_UNIT_SIZE;
 }
 
 void* KyoshinHeap::getPreloadBuffer() {

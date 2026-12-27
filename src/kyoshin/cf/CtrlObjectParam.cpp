@@ -643,7 +643,7 @@ void cf::CtrlObjectParamEntry::refreshCharEntry(u32 idOnly) {
             mObjParam.setObjectName(getBdatStringColumnValue(bdat, "name", mCharaId).str);
             mParam.setChestHeight(
                 (f32)(u32)getBdatStringColumnValue(bdat, "chest_height", mCharaId).b / 100.0f);
-            mParam.setSearchRange(sCurEneDispR);
+            mParam.setSearchRange(sEneSearchR);
             mParam.setDownGaugeMax(1);
             mParam.setFaintGaugeMax(1);
             mParam.setDownTime(4.0f);

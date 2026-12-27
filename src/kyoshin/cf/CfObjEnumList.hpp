@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/CharacterDistance.hpp"
+
 #include "monolib/math/CVec3.hpp"
 #include "monolib/scn/ScnColi.hpp"
 #include <types.h>
@@ -87,7 +89,7 @@ public:
     };
 
     // Pointer list over mObjInfo, sortable by sObjInfo::mSortValue; mReverse turns the order round.
-    class OBJ_LIST : public fixvector<sObjInfo*, 384>, public QSort<sObjInfo*, float> {
+    class OBJ_LIST : public fixvector<sObjInfo*, 384 + character_distance::ENEMY_LIST_SIZE + character_distance::MORE_EFFECTS>, public QSort<sObjInfo*, float> {
     public:
         virtual sObjInfo** get(int idx) { return &mItems[idx]; }
         virtual float value(int idx);
@@ -98,7 +100,7 @@ public:
     CfObjEnumList();
 
     OBJ_LIST mObjList;         // 0x0020 (items +0x20, count +0x620; reslist base 0x00-0x1F)
-    fixvector<sObjInfo, 384> mObjInfo; // 0x0630 (count 0x3030)
+    fixvector<sObjInfo, 384 + character_distance::ENEMY_LIST_SIZE + character_distance::MORE_EFFECTS> mObjInfo; // 0x0630 (count 0x3030)
     u32 mType;      // see EnumKind
     u32 mOptions;   // see EnumOption
     CScn* mScene;   // scene of filterOnScreen

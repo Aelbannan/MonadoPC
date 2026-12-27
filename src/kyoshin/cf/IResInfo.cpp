@@ -510,7 +510,7 @@ bool ResInfoEntry::freeData(bool delayed, bool soon, bool now) {
                         }
                         u32 entryNo = this->mEntryNo;
                         u32 wrappedNo = entryNo + 0x10000;
-                        if ((u16)(wrappedNo - ResInfoTable::ENTRY_FIELD) <= 7) {
+                        if ((u16)(wrappedNo - ResInfoTable::ENTRY_FIELD) < cf::character_distance::MAX_MODEL_BLOCKS) {
                             releaseResOfEntry(entryNo);
                         }
                         if (this->mFlags & ResInfoEntry::RES_SOUND_BOUND) {
@@ -546,7 +546,7 @@ bool ResInfoEntry::freeData(bool delayed, bool soon, bool now) {
             }
             u32 entryNo = this->mEntryNo;
             u32 wrappedNo = entryNo + 0x10000;
-            if ((u16)(wrappedNo - ResInfoTable::ENTRY_FIELD) <= 7) {
+            if ((u16)(wrappedNo - ResInfoTable::ENTRY_FIELD) < cf::character_distance::MAX_MODEL_BLOCKS) {
                 releaseResOfEntry(entryNo);
             }
             this->mData = nullptr;
@@ -917,7 +917,7 @@ ResInfoEntry* ResInfoTable::getPcEntry(int pc, int type) {
 
 // The entry in [start, end) that holds the file, else a free one, null when there is none. The entry is wanted again: its
 // data is not freed.
-ResInfoEntry* ResInfoTable::findOrTakeEntry(u32 id, u32* outNo, u32* outRow, int start, int end) {
+ResInfoEntry* ResInfoTable::findOrTakeEntry(u32 id, u32* outNo, u32* outRow, int start, int end, int takeEnd) {
     *outNo = 0;
     *outRow = -1;
     if (id != 0) {
@@ -930,7 +930,7 @@ ResInfoEntry* ResInfoTable::findOrTakeEntry(u32 id, u32* outNo, u32* outRow, int
                 return &entries[i];
             }
         }
-        for (int i = start; i < end; i++) {
+        for (int i = start; i < takeEnd; i++) {
             if (entries[i].mResId == 0) {
                 *outNo = i;
                 *outRow = entries[i].mRow;
@@ -944,13 +944,15 @@ ResInfoEntry* ResInfoTable::findOrTakeEntry(u32 id, u32* outNo, u32* outRow, int
 }
 
 ResInfoEntry* ResInfoTable::findFieldEntry(u32 id, u32* outNo, u32* outRow) {
-    ResInfoEntry* entry = findOrTakeEntry(id, outNo, outRow, ENTRY_FIELD, ENTRY_PRELOAD);
+    ResInfoEntry* entry = findOrTakeEntry(
+        id, outNo, outRow, ENTRY_FIELD, ENTRY_PRELOAD,
+        ENTRY_FIELD + cf::character_distance::WII_MODEL_BLOCKS * cf::character_distance::getScale());
     if (entry == nullptr) orFlags(TABLE_NO_ROOM);
     return entry;
 }
 
 ResInfoEntry* ResInfoTable::findPreloadEntry(u32 id, u32* outNo, u32* outRow) {
-    return findOrTakeEntry(id, outNo, outRow, ENTRY_PRELOAD, ENTRY_PRELOAD_END);
+    return findOrTakeEntry(id, outNo, outRow, ENTRY_PRELOAD, ENTRY_PRELOAD_END, ENTRY_PRELOAD_END);
 }
 
 ResInfoEntry* ResInfoTable::findPcEntry(u32 id, u32* outNo) {

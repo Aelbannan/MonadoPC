@@ -4,6 +4,7 @@
 #include "monolib/scn/CScnMem.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/AmbientOcclusion.hpp"
+#include "monolib/scn/AntiAliasing.hpp"
 #include "CScnCameraMan.hpp"
 #include "CharacterShadows.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -288,6 +289,8 @@ void CScnRootNw4r::UpdateFrame() {
     mFrameDone = 1;
 }
 
+static ml::DepthView getDepthView(CScn* scene);
+
 void CScnRootNw4r::DrawFrame() {
     if (mScnRoot == nullptr) {
         return;
@@ -322,6 +325,10 @@ void CScnRootNw4r::DrawFrame() {
 
     DrawDispatch(0);
     DrawDispatch(1);
+    // PC version
+    if (mpScn->mHasDepthEffects && ml::gpHostAntiAlias != nullptr) {
+        ml::gpHostAntiAlias(getDepthView(mpScn));
+    }
 
     mpScn->mLgtCtrl->useOutdoorFog();
 }

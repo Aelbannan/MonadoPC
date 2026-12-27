@@ -1056,9 +1056,9 @@ ResInfoEntry* cf::CfRes::findEntry(int packed, int start, int end, int stride, i
 bool cf::CfRes::onFileEventDone(CEventFile* evt, CFileHandle* file) {
     if (file != nullptr) {
         ResInfoEntry* table = mTable.entries + 3;
-        int n = 0x7f;
+        int n = ResInfoTable::ENTRY_COUNT - 3;
         for (u32 idx = 3; n > 0; idx++, n--) {
-            ResInfoEntry* entry = (idx < 0x82 && idx <= 0x81) ? table : nullptr;
+            ResInfoEntry* entry = idx < ResInfoTable::ENTRY_COUNT ? table : nullptr;
             if (entry->mFile == file) {
                 if (evt->mResult == CBM_DONE) {
                     entry->mFlags = (entry->mFlags & ~(ResInfoEntry::RES_READING | ResInfoEntry::RES_COPYING | ResInfoEntry::RES_CANCELLED)) |

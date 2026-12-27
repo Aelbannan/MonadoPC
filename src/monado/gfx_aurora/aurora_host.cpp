@@ -4,6 +4,8 @@
 #include "../../../include/monado/config.hpp"
 #include "ambient_occlusion.hpp"
 #include "character_shadows.hpp"
+#include "fxaa.hpp"
+#include "smaa.hpp"
 #include "overlay_pipeline.hpp"
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
@@ -128,10 +130,12 @@ struct Applied {
     float volume;
     bool mute;
     bool texturePacks;
+    config::AnisotropicFiltering anisotropicFiltering;
     int windowWidth;
     int windowHeight;
 };
 std::optional<Applied> s_applied;
+bool s_samplersChanged = false; // since the last texture was loaded
 
 // Aurora's frame buffer has the size of the window unless it is given a scale, which is relative
 // to the render mode. So the scale depends on both, and has to follow their changes.
@@ -189,6 +193,7 @@ void applySettings() {
     const config::Config& config = config::get();
     const Applied wanted = {config.resolutionScale, config.vsync && s_vsyncAllowed,
                             config.audioVolume, config.audioMute, config.texturePacks,
+                            config.anisotropicFiltering,
                             config.windowWidth, config.windowHeight};
 
     if (s_window.height != 0) {
@@ -213,6 +218,9 @@ void applySettings() {
     if ((s_applied && s_applied->texturePacks) != wanted.texturePacks || s_reloadTexturePacks) {
         s_reloadTexturePacks = false;
         updateTexturePacks(wanted.texturePacks);
+    }
+    if (s_applied && s_applied->anisotropicFiltering != wanted.anisotropicFiltering) {
+        s_samplersChanged = true;
     }
     s_applied = wanted;
 
@@ -538,6 +546,8 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     s_uiImageTask = gfx::register_encoder_task_type(uiDescriptor);
     ambient_occlusion::start();
     character_shadows::start();
+    fxaa::start();
+    smaa::start();
 }
 
 bool pollEvents() {
@@ -557,10 +567,34 @@ bool pollEvents() {
     return open && !ui::wantsQuit();
 }
 
+namespace {
+
+// Of the last frames. The game draws only in every second one.
+std::array<float, 4> s_drawBufferShares{};
+size_t s_nextDrawBufferShare = 0;
+
+// Of what Aurora has for each frame (lib/gfx/resources.hpp). It aborts when that is not enough.
+void noteDrawBufferShare() {
+    const AuroraStats& stats = *aurora_get_stats();
+    constexpr float kMegabyte = 1024.0f * 1024.0f;
+    s_drawBufferShares[s_nextDrawBufferShare++ % s_drawBufferShares.size()] =
+        std::max({static_cast<float>(stats.lastVertSize) / (8.0f * kMegabyte),
+                  static_cast<float>(stats.lastIndexSize) / (4.0f * kMegabyte),
+                  static_cast<float>(stats.lastStorageSize) / (16.0f * kMegabyte),
+                  static_cast<float>(stats.lastUniformSize) / (24.0f * kMegabyte)});
+}
+
+} // namespace
+
+float getDrawBufferShare() {
+    return *std::max_element(s_drawBufferShares.begin(), s_drawBufferShares.end());
+}
+
 bool beginFrame() {
     if (!aurora_begin_frame()) {
         return false;
     }
+    noteDrawBufferShare();
     updateDrawsBlocking();
     // Aurora has no frame for ImGui while there is nothing to present to
     static int lastUiFrame = 0;
@@ -590,6 +624,8 @@ void shutdown() {
     gfx::unregister_encoder_task_type(s_uiImageTask);
     ambient_occlusion::shutdown();
     character_shadows::shutdown();
+    fxaa::shutdown();
+    smaa::shutdown();
     s_sceneDepth = {};
     s_blits = {};
     s_uiImages = {};
@@ -747,6 +783,19 @@ void endShadowMaps(const float (&projection)[4], float x, float y, float width, 
     character_shadows::end(normalizeView(projection, x, y, width, height), view);
 }
 
+void antiAlias(const float (&projection)[4], float x, float y, float width, float height) {
+    switch (config::getAntiAliasing()) {
+    case config::AntiAliasing::Off:
+        break;
+    case config::AntiAliasing::Fxaa:
+        fxaa::draw(normalizeView(projection, x, y, width, height));
+        break;
+    case config::AntiAliasing::Smaa:
+        smaa::draw(normalizeView(projection, x, y, width, height));
+        break;
+    }
+}
+
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian) {
     GXSetArray(static_cast<GXAttr>(attr), data, size, stride, littleEndian);
 }
@@ -770,7 +819,28 @@ void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,
 // Textures
 // ---------------------------------------------------------------------------
 
+namespace {
+
+// Aurora takes 8 samples for GX_ANISO_2 and 16 for GX_ANISO_4, and has no use for them without mipmaps.
+GXAnisotropy getAnisotropy(const Texture& texture) {
+    const auto own = static_cast<GXAnisotropy>(texture.anisotropy);
+    switch (config::get().anisotropicFiltering) {
+    case config::AnisotropicFiltering::Off:
+        break;
+    case config::AnisotropicFiltering::X8:
+        return std::max(own, GX_ANISO_2);
+    case config::AnisotropicFiltering::X16:
+        return GX_ANISO_4;
+    }
+    return own;
+}
+
+} // namespace
+
 void loadTexture(const uint32_t (&key)[7], const Texture& texture, uint32_t map) {
+    if (std::exchange(s_samplersChanged, false)) {
+        invalidateTextures();
+    }
     TextureSlot& slot = s_textures[hashBytes(key, sizeof(key)) % std::size(s_textures)];
 
     if (slot.generation != s_generation || std::memcmp(slot.key, key, sizeof(key)) != 0) {
@@ -789,7 +859,7 @@ void loadTexture(const uint32_t (&key)[7], const Texture& texture, uint32_t map)
         GXInitTexObjLOD(&slot.obj, static_cast<GXTexFilter>(texture.minFilter),
                         static_cast<GXTexFilter>(texture.magFilter), texture.minLod, texture.maxLod,
                         texture.lodBias, texture.biasClamp, texture.edgeLod,
-                        static_cast<GXAnisotropy>(texture.anisotropy));
+                        getAnisotropy(texture));
 
         std::memcpy(slot.key, key, sizeof(key));
         slot.generation = s_generation;

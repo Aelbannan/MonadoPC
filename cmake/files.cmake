@@ -669,6 +669,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfCamEventManager.cpp
     src/kyoshin/cf/CfGameFlag.cpp
     src/kyoshin/cf/CfGameManager.cpp
+    src/kyoshin/cf/TestJump.cpp
     src/kyoshin/cf/CfGeometry.cpp
     src/kyoshin/cf/CfGimmick.cpp
     src/kyoshin/cf/CfGimmickElv.cpp

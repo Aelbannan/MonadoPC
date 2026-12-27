@@ -30,7 +30,7 @@ float cf::CfObjEnumList::OBJ_LIST::value(int idx) {
 }
 
 cf::CfObjEnumList::CfObjEnumList() {
-    reserve(mtl::MemManager::getHandleMEM1(), 702);
+    reserve(mtl::MemManager::getHandleMEM1(), character_distance::OBJECT_LIST_SIZE);
     mScene = nullptr;
     mType = 0;
     mOptions = 0;

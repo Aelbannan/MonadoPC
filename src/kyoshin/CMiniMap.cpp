@@ -1,3 +1,4 @@
+#include "kyoshin/cf/CharacterDistance.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 
@@ -724,7 +725,8 @@ void CMiniMap::Load() {
         mtl::ALLOC_HANDLE handle = mtl::MemManager::getHandleMEM2();
         mtl::MemManager::getHandleMEM2();
         mMemRegion.createRegion(handle, 0x4000, "MiniMap2", 0);
-        mObjMemRegion.createRegion(handle, 0x8000, "MiniMap2_ObjM", 0);
+        // PC version: 0x8000 on the Wii, the rest is for character_distance
+        mObjMemRegion.createRegion(handle, 0x8000 * cf::character_distance::MAX_SCALE, "MiniMap2_ObjM", 0);
 
         char path[0x80];
         sprintf(path, "menu/jp/mm%04d.arc", sMiniMapRowIds[gCurFldMapRow - 1]);

@@ -324,23 +324,6 @@ fn getWeight(pixel: vec2i, distance: f32) -> f32 {
 }
 )";
 
-wgpu::RenderPipeline createStepPipeline(const wgpu::Device& device, const wgpu::ShaderModule& shader,
-                                        const char* entryPoint, wgpu::TextureFormat format) {
-    wgpu::ColorTargetState target;
-    target.format = format;
-    wgpu::FragmentState fragment;
-    fragment.module = shader;
-    fragment.entryPoint = entryPoint;
-    fragment.targetCount = 1;
-    fragment.targets = &target;
-    wgpu::RenderPipelineDescriptor descriptor;
-    descriptor.label = "Ambient occlusion";
-    descriptor.vertex.module = shader;
-    descriptor.vertex.entryPoint = "vs";
-    descriptor.fragment = &fragment;
-    return device.CreateRenderPipeline(&descriptor);
-}
-
 wgpu::TextureView createTexture(const wgpu::Device& device, const Frame& frame,
                                 wgpu::TextureFormat format) {
     wgpu::TextureDescriptor descriptor;
@@ -385,23 +368,6 @@ wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPi
     return device.CreateBindGroup(&descriptor);
 }
 
-void drawStep(const wgpu::CommandEncoder& encoder, const wgpu::RenderPipeline& pipeline,
-              const wgpu::BindGroup& bindGroup, const wgpu::TextureView& target) {
-    wgpu::RenderPassColorAttachment attachment;
-    attachment.view = target;
-    attachment.loadOp = wgpu::LoadOp::Clear;
-    attachment.storeOp = wgpu::StoreOp::Store;
-    wgpu::RenderPassDescriptor descriptor;
-    descriptor.label = "Ambient occlusion";
-    descriptor.colorAttachmentCount = 1;
-    descriptor.colorAttachments = &attachment;
-    const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
-    pass.SetPipeline(pipeline);
-    pass.SetBindGroup(0, bindGroup);
-    pass.Draw(3);
-    pass.End();
-}
-
 void findOcclusion(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder& encoder,
                    const void* payload, size_t, void*) {
     const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
@@ -409,9 +375,9 @@ void findOcclusion(const gfx::EncoderTaskContext& context, const wgpu::CommandEn
     auto& r = s_render;
     if (r.distancePipeline == nullptr) {
         const wgpu::ShaderModule shader = host::createShader(device, kShader);
-        r.distancePipeline = createStepPipeline(device, shader, "distances", kDistanceFormat);
-        r.occlusionPipeline = createStepPipeline(device, shader, "occlusion", kOcclusionFormat);
-        r.blurPipeline = createStepPipeline(device, shader, "blur", kOcclusionFormat);
+        r.distancePipeline = host::createStepPipeline(device, "Ambient occlusion", shader, "distances", kDistanceFormat);
+        r.occlusionPipeline = host::createStepPipeline(device, "Ambient occlusion", shader, "occlusion", kOcclusionFormat);
+        r.blurPipeline = host::createStepPipeline(device, "Ambient occlusion", shader, "blur", kOcclusionFormat);
     }
     if (r.width != frame.width || r.height != frame.height) {
         r.width = frame.width;
@@ -421,15 +387,15 @@ void findOcclusion(const gfx::EncoderTaskContext& context, const wgpu::CommandEn
         r.blurred = createTexture(device, frame, kOcclusionFormat);
     }
     const wgpu::Buffer& buffer = context.uniformBuffer;
-    drawStep(encoder, r.distancePipeline,
+    host::drawStep(encoder, "Ambient occlusion", r.distancePipeline,
              createBindGroup(device, r.distancePipeline, buffer, frame.uniforms, frame.depth, nullptr,
                              nullptr),
              r.distance);
-    drawStep(encoder, r.occlusionPipeline,
+    host::drawStep(encoder, "Ambient occlusion", r.occlusionPipeline,
              createBindGroup(device, r.occlusionPipeline, buffer, frame.uniforms, nullptr, r.distance,
                              nullptr),
              r.occlusion);
-    drawStep(encoder, r.blurPipeline,
+    host::drawStep(encoder, "Ambient occlusion", r.blurPipeline,
              createBindGroup(device, r.blurPipeline, nullptr, {}, nullptr, r.distance, r.occlusion),
              r.blurred);
 }

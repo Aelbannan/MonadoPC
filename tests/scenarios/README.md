@@ -40,6 +40,7 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | --- | --- |
 | `step` | Lets that many frames pass. `buttons`, `lstick` and `rstick` are held meanwhile. |
 | `wait_until` | Lets frames pass until all conditions hold. Fails after `timeout_frames` (3600). |
+| `jump` | Goes to that map, its `area` and the `position` `[x, y, z]` there, facing `yaw` degrees. Waits until no event, talk, battle or menu is in the way, and until the party stands on the new map. Fails after `timeout_frames` (3600). |
 | `assert` | Fails unless all conditions hold now. |
 | `screenshot` | Saves the game's next picture. With `"golden": true` it is compared with `<goldens>/<scenario>/<screenshot>.png`. `min_ssim` is 0.95 by default. `region` is the part to compare, `[left, top, right, bottom]` from 0 to 1. |
 
@@ -110,6 +111,7 @@ tests.
 | `{"cmd": "state"}` | at once |
 | `{"cmd": "step", "frames": 8, "buttons": ["a"], "lstick": [0, 1], "rstick": [0, 0]}` | after these frames |
 | `{"cmd": "wait_until", "until": {"game.map": 1}, "timeout_frames": 3600}` | when it holds, or with an error |
+| `{"cmd": "jump", "map": 4, "area": 1, "position": [0, 10, 0], "yaw": 90, "timeout_frames": 3600}` | when the party stands there, or with an error that says what it waited for |
 | `{"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}` | when the file is written |
 | `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |
 
@@ -119,9 +121,11 @@ window and without the black of `"black": true`. Relative paths are relative to 
 directory.
 
 ```json
-{"ok": true, "frame": 1908, "copy_count": 1650, "black": false, "ui_open": false, "window": [1280, 720],
+{"ok": true, "frame": 1908, "copy_count": 1650, "black": false, "ui_open": false, "draw_buffers": 0.1, "window": [1280, 720],
  "game": {"running": true, "boot_frames": 630, "title_menu": true, "mission_running": false,
-          "map": 0, "map_area": 0, "mission": ""}}
+          "map": 0, "map_area": 0, "mission": "", "field_map": 0, "field_area": 0, "enemies": 0,
+          "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
+          "free_memory": [0, 0, 0, 0, 0, 0]}}
 ```
 
 If `ok` is false there is an `error`. An `id` in the request comes back in the reply. `map`, `map_area` and
