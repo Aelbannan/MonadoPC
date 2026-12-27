@@ -1,0 +1,177 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include <types.h>
+
+// What BakedShading.cpp computes, without the game's files. For the PC version only.
+namespace cf {
+namespace baked_shading {
+
+struct Color {
+    f32 r = 0.0f, g = 0.0f, b = 0.0f; // 0 to 255
+
+    Color operator+(const Color& o) const { return {r + o.r, g + o.g, b + o.b}; }
+    Color operator-(const Color& o) const { return {r - o.r, g - o.g, b - o.b}; }
+    Color operator*(f32 scale) const { return {r * scale, g * scale, b * scale}; }
+};
+
+struct Point {
+    f32 x, y, z;
+};
+
+enum class Format {
+    RGBA6,  // 3 bytes, the vertex colors of maps
+    RGB565, // 2 bytes, the plants with a place of their own
+    RGB8    // 3 bytes, the ground under scattered plants
+};
+
+inline u32 getColorSize(Format format) { return format == Format::RGB565 ? 2 : 3; }
+
+inline u32 readRaw(const u8* data, Format format) {
+    return format == Format::RGB565 ? data[0] << 8 | data[1]
+                                    : data[0] << 16 | data[1] << 8 | data[2];
+}
+
+inline void writeRaw(u8* data, Format format, u32 raw) {
+    if (format == Format::RGB565) {
+        data[0] = (u8)(raw >> 8);
+        data[1] = (u8)raw;
+    } else {
+        data[0] = (u8)(raw >> 16);
+        data[1] = (u8)(raw >> 8);
+        data[2] = (u8)raw;
+    }
+}
+
+struct Channel {
+    u32 shift, max;
+};
+
+inline const Channel (&getChannels(Format format))[3] {
+    static const Channel channels[3][3] = {{{18, 63}, {12, 63}, {6, 63}},
+                                           {{11, 31}, {5, 63}, {0, 31}},
+                                           {{16, 255}, {8, 255}, {0, 255}}};
+    return channels[(int)format];
+}
+
+inline Color decode(u32 raw, Format format) {
+    const Channel(&channels)[3] = getChannels(format);
+    f32 value[3];
+    for (int i = 0; i < 3; i++) {
+        value[i] = (f32)(raw >> channels[i].shift & channels[i].max) * 255.0f / (f32)channels[i].max;
+    }
+    return {value[0], value[1], value[2]};
+}
+
+// `raw` with `change` added to its color. Its other bits stay: RGBA6 has the alpha there.
+inline u32 addColor(u32 raw, Format format, const Color& change) {
+    const Channel(&channels)[3] = getChannels(format);
+    const f32 add[3] = {change.r, change.g, change.b};
+    for (int i = 0; i < 3; i++) {
+        const Channel& c = channels[i];
+        const f32 level = (f32)(raw >> c.shift & c.max) + add[i] * (f32)c.max / 255.0f;
+        const u32 rounded = (u32)std::lround(std::clamp(level, 0.0f, (f32)c.max));
+        raw = (raw & ~(c.max << c.shift)) | rounded << c.shift;
+    }
+    return raw;
+}
+
+struct Triangle {
+    Point corners[3];
+    Color changes[3]; // of the corners' colors
+};
+
+inline f32 getArea(const Point (&p)[3]) {
+    const f32 ax = p[1].x - p[0].x, ay = p[1].y - p[0].y, az = p[1].z - p[0].z;
+    const f32 bx = p[2].x - p[0].x, by = p[2].y - p[0].y, bz = p[2].z - p[0].z;
+    const f32 x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
+    return 0.5f * std::sqrt(x * x + y * y + z * z);
+}
+
+// Finds the ground under many points at once. The points are sorted into squares, and each triangle
+// only looks at the squares that it covers.
+class GroundQuery {
+public:
+    // Plants stand on the ground, but for the rounding of their height.
+    static constexpr f32 MAX_DISTANCE = 3.0f;
+
+    explicit GroundQuery(const std::vector<Point>& points)
+        : mPoints(points), mDistances(points.size(), MAX_DISTANCE), mChanges(points.size()) {
+        if (points.empty()) {
+            return;
+        }
+        f32 maxX = points[0].x, maxZ = points[0].z;
+        mMinX = maxX;
+        mMinZ = maxZ;
+        for (const Point& p : points) {
+            mMinX = std::min(mMinX, p.x);
+            mMinZ = std::min(mMinZ, p.z);
+            maxX = std::max(maxX, p.x);
+            maxZ = std::max(maxZ, p.z);
+        }
+        mScale = (f32)SIDE / std::max({maxX - mMinX, maxZ - mMinZ, 1.0f}) * 0.999f;
+        mCells.resize(SIDE * SIDE);
+        for (u32 i = 0; i < points.size(); i++) {
+            mCells[getCell(points[i].z - mMinZ) * SIDE + getCell(points[i].x - mMinX)].push_back(i);
+        }
+    }
+
+    void add(const Triangle& t) {
+        const Point(&p)[3] = t.corners;
+        const f32 det = (p[1].x - p[0].x) * (p[2].z - p[0].z) - (p[1].z - p[0].z) * (p[2].x - p[0].x);
+        const auto [x0, x1] = std::minmax({p[0].x, p[1].x, p[2].x});
+        const auto [z0, z1] = std::minmax({p[0].z, p[1].z, p[2].z});
+        const f32 limit = (f32)SIDE;
+        if (mCells.empty() || std::abs(det) < 1e-6f || (x1 - mMinX) * mScale < 0.0f ||
+            (z1 - mMinZ) * mScale < 0.0f || (x0 - mMinX) * mScale > limit ||
+            (z0 - mMinZ) * mScale > limit) {
+            return;
+        }
+        for (int z = getCell(z0 - mMinZ); z <= getCell(z1 - mMinZ); z++) {
+            for (int x = getCell(x0 - mMinX); x <= getCell(x1 - mMinX); x++) {
+                for (u32 index : mCells[z * SIDE + x]) {
+                    test(t, det, index);
+                }
+            }
+        }
+    }
+
+    bool isFound(u32 index) const { return mDistances[index] < MAX_DISTANCE; }
+    // What the light and shade on the ground under this point changes by.
+    const Color& getChange(u32 index) const { return mChanges[index]; }
+
+private:
+    static constexpr int SIDE = 128;
+
+    int getCell(f32 offset) const {
+        return (int)std::clamp(offset * mScale, 0.0f, (f32)(SIDE - 1));
+    }
+
+    void test(const Triangle& t, f32 det, u32 index) {
+        const Point(&p)[3] = t.corners;
+        const Point& q = mPoints[index];
+        const f32 u = ((q.x - p[0].x) * (p[2].z - p[0].z) - (q.z - p[0].z) * (p[2].x - p[0].x)) / det;
+        const f32 v = ((p[1].x - p[0].x) * (q.z - p[0].z) - (p[1].z - p[0].z) * (q.x - p[0].x)) / det;
+        const f32 w = 1.0f - u - v;
+        if (u < -0.001f || v < -0.001f || w < -0.001f) {
+            return;
+        }
+        const f32 distance = std::abs(p[0].y * w + p[1].y * u + p[2].y * v - q.y);
+        if (distance < mDistances[index]) {
+            mDistances[index] = distance;
+            mChanges[index] = t.changes[0] * w + t.changes[1] * u + t.changes[2] * v;
+        }
+    }
+
+    const std::vector<Point>& mPoints;
+    std::vector<f32> mDistances;
+    std::vector<Color> mChanges;
+    std::vector<std::vector<u32>> mCells;
+    f32 mMinX = 0.0f, mMinZ = 0.0f, mScale = 1.0f;
+};
+
+} // namespace baked_shading
+} // namespace cf

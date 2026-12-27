@@ -10,6 +10,7 @@
 #include <monado/arena.hpp>
 #include <monolib/device/BlockingDraws.hpp>
 #include <monolib/device/CDeviceVI.hpp>
+#include <monolib/scn/AmbientOcclusion.hpp>
 #include <monolib/scn/VertexArray.hpp>
 
 #include <algorithm>
@@ -198,6 +199,15 @@ static const ml::SetVertexArrayFn s_setVertexArray = ml::gpHostSetVertexArray = 
 // For monolib/device/BlockingDraws.hpp
 static const ml::SetDrawsBlockingFn s_setDrawsBlocking = ml::gpHostSetDrawsBlocking =
     host::setDrawsBlocking;
+
+// For monolib/scn/AmbientOcclusion.hpp
+static void drawAmbientOcclusion(const ml::DepthView& view) {
+    const float projection[4] = {view.scaleX, view.scaleY, view.depthScale, view.depthOffset};
+    host::drawAmbientOcclusion(projection, view.x, view.y, view.width, view.height);
+}
+
+static const ml::DrawAmbientOcclusionFn s_drawAmbientOcclusion = ml::gpHostDrawAmbientOcclusion =
+    drawAmbientOcclusion;
 
 void GXSetFog(GXFogType type, GXColor color, f32 start, f32 end, f32 near, f32 far) {
     host::setFog(type, start, end, near, far, {color.r, color.g, color.b, color.a});

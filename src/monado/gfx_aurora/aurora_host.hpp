@@ -63,6 +63,10 @@ void beginDraw(uint8_t opcode, uint16_t vertexCount);
 // Also gives the picture its shape in the window (aspect_ratio), and takes the screenshots.
 void copyDisplay(void* xfb, bool clear);
 
+// Of what is drawn so far, if the setting is on. The projection is [0][0], [1][1], [2][2] and [2][3] of
+// the one that it was drawn with, and the rectangle its viewport.
+void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height);
+
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian);
 void setDrawsBlocking(bool blocking);
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,

@@ -229,6 +229,17 @@ void choiceRow(const char* name, const char* description, const char* key,
     ImGui::PopID();
 }
 
+// Which choice has the value of a setting, -1 for none: monado.ini also takes numbers in between.
+template <size_t COUNT>
+int findChoice(const Choice (&choices)[COUNT], int value) {
+    for (int i = 0; i < static_cast<int>(COUNT); i++) {
+        if (std::to_string(value) == choices[i].value) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 // The same as a list, for choices that are too many or too long for buttons.
 template <size_t COUNT>
 void listRow(const char* name, const char* description, const char* key,
@@ -270,6 +281,11 @@ constexpr Choice kGrassDensities[] = {
     {"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"},
     {"5x", "5"},           {"6x", "6"}, {"7x", "7"}, {"8x", "8"}};
 constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
+constexpr Choice kBakedShadings[] = {
+    {"100% (Vanilla)", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
+constexpr Choice kAmbientOcclusions[] = {
+    {"Off (Vanilla)", "0"}, {"Low", "35"}, {"Medium", "60"}, {"High", "100"}};
+constexpr Choice kOcclusionMethods[] = {{"Standard", "standard"}, {"GTAO", "gtao"}};
 constexpr Choice kAspects[] = {
     {"Vanilla (16:9)", "vanilla"}, {"Auto (Window, Hor+)", "auto"},
     {"21:9 Ultrawide (Hor+)", "21:9"}, {"4:3", "4:3"}};
@@ -332,6 +348,24 @@ void drawGraphics(const config::Config& c) {
                   "New objects can show up a moment late, but do not make the game stutter. Off "
                   "waits for them, so that none is ever missing from the picture.",
                   "async_shaders", c.asyncShaders, true);
+        endRows();
+    }
+
+    heading("Light and Shade");
+    if (beginRows("shading")) {
+        choiceRow("Baked Shading",
+                  "The light and shade that is painted into the maps, and into the plants on them. "
+                  "Less of it makes every surface more even.",
+                  "baked_shading", kBakedShadings, findChoice(kBakedShadings, c.bakedShading));
+        choiceRow("Ambient Occlusion", "Darkens corners, creases and the ground under things.",
+                  "ambient_occlusion", kAmbientOcclusions,
+                  findChoice(kAmbientOcclusions, c.ambientOcclusion));
+        ImGui::BeginDisabled(c.ambientOcclusion == 0);
+        choiceRow("Occlusion Method",
+                  "GTAO measures how much of the sky each point sees, where Standard estimates it.",
+                  "ambient_occlusion_method", kOcclusionMethods,
+                  static_cast<int>(c.ambientOcclusionMethod));
+        ImGui::EndDisabled();
         endRows();
     }
 

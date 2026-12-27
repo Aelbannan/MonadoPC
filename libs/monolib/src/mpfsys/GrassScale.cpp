@@ -10,10 +10,9 @@ namespace mpfsys {
 GrassScale sGrassScale;
 
 GrassScale getWantedGrassScale() {
-    const monado::config::Config& config = monado::config::get();
     GrassScale scale;
-    scale.density = config.grassDensity;
-    scale.distance = config.grassDistance;
+    scale.density = monado::config::getGrassDensity();
+    scale.distance = monado::config::getGrassDistance();
     return scale;
 }
 

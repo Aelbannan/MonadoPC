@@ -22,6 +22,10 @@ enum class AspectMode { Vanilla, Auto, Ultrawide, Standard };
 // speeds up, not only the picture.
 enum class FpsMode { Vanilla, Uncapped };
 
+// How ambient occlusion is found. Standard adds up what rises over a surface, Gtao (ground truth
+// ambient occlusion) measures how much of the sky each point sees.
+enum class OcclusionMethod { Standard, Gtao };
+
 enum class OverlayCorner { Off, TopLeft, TopRight, BottomLeft, BottomRight };
 
 struct Config {
@@ -42,6 +46,12 @@ struct Config {
     // Leaves draws with a new shader out until it is compiled, so the game does not stutter. False
     // waits for it: objects are then never missing from the picture, as on the Wii.
     bool asyncShaders = true;
+    // How much is left of the light and shade that is painted into the colors of the maps, in
+    // percent. 100 is the picture of the Wii, 0 gives each surface one color.
+    int bakedShading = 100;
+    // Darkens corners, creases and the ground under things. In percent, 0 is off.
+    int ambientOcclusion = 0;
+    OcclusionMethod ambientOcclusionMethod = OcclusionMethod::Standard;
 
     // Replaces the game's textures with the .png and .dds files of a directory, which are named
     // as in Dolphin. An empty path stands for texture_packs in the directory of the user's files.
@@ -123,6 +133,13 @@ struct ViewExtent {
 // which is 16:9 until the first call. Values that are not a shape are ignored.
 void setRuntimeAspect(float aspect);
 ViewExtent getViewExtent();
+
+// The settings of these names, for any thread.
+int getBakedShading();
+int getGrassDensity();
+int getGrassDistance();
+int getAmbientOcclusion();
+OcclusionMethod getAmbientOcclusionMethod();
 
 // --- Changes while the game runs ---
 

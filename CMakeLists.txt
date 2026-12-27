@@ -283,6 +283,7 @@ if (MONADO_ENABLE_AURORA)
     add_library(monado_aurora_host OBJECT
         src/monado/main_aurora.cpp
         src/monado/audio/output_sdl3.cpp
+        src/monado/gfx_aurora/ambient_occlusion.cpp
         src/monado/gfx_aurora/aurora_host.cpp
         src/monado/gfx_aurora/input_aurora.cpp
         src/monado/gfx_aurora/screenshot.cpp

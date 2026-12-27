@@ -1,3 +1,4 @@
+#include "kyoshin/cf/BakedShading.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "kyoshin/ResToken.hpp"
@@ -27,6 +28,8 @@ int cf::CfObjectMap::initialize(CfObjectImpl* impl) {
 }
 
 void cf::CfObjectMap::release() {
+    baked_shading::releaseMap(mModelData);
+    mModelData = nullptr; // all maps have the same buffer: a second release must not hit the next one
     this->releaseModel();
     if (this->mIdItem != nullptr) {
         CScn::releaseItem(this->mIdItem);
@@ -73,6 +76,10 @@ void cf::CfObjectMap::refreshRegion() {
     if (mLoadFlags & cf::CfObject::LOAD_MAP_PARTS) {
         CScnItemCamera* camera = gmScene->findViewCamera(gmCurrentView);
         mMpf.update(&camera->mTransform.mLocalMat);
+    }
+    // The setting can change at any time
+    if (mModel != nullptr && baked_shading::update(mModelData)) {
+        mMpf.replant();
     }
 }
 
@@ -148,6 +155,9 @@ void cf::CfObjectMap::updateEvents() {
         if (archiveRes->mInfo->isLoaded(archiveRes)) {
             CfResNameRec* archive = static_cast<CfResNameRec*>(archiveRes->mInfo->getResourceBase(archiveRes, 0));
             int count = getNameRecCount(archive);
+            void* mapFile = nullptr;
+            MpfFileHeader* mpfFile = nullptr;
+            u32 mpfSize = 0;
             for (s32 i = 0; i < count; i++) {
                 u32 type;
                 u32 packedSize;
@@ -158,9 +168,12 @@ void cf::CfObjectMap::updateEvents() {
                 if (type == MAP_FILE_MAP) {
                     KyoshinHeap::allocMapBuffer(size);
                     buffer = mapRes->mInfo->getResourceBase(mapRes, 0);
+                    mapFile = buffer;
                 } else if (type == MAP_FILE_MPF) {
                     buffer = KyoshinHeap::allocMapMpfBuffer(size);
                     this->mMpfData = buffer;
+                    mpfFile = static_cast<MpfFileHeader*>(buffer);
+                    mpfSize = size;
                 } else if (type == MAP_FILE_ID) {
                     buffer = idRes->mInfo->getIdBuffer(idRes);
                     this->mIdData = buffer;
@@ -183,6 +196,7 @@ void cf::CfObjectMap::updateEvents() {
                     }
                 }
             }
+            baked_shading::setMap(mapFile, mpfFile, mpfSize);
             mapRes->mFlags &= ~ResInfoEntry::RES_COPYING;
             if (this->mIdData == nullptr) {
                 CfRes::tryLoadMapId(mapId, areaId, 3);
@@ -214,6 +228,7 @@ void cf::CfObjectMap::updateEvents() {
         formatToken(buf, mapRes->mResId, 1, 0);
         this->mModelData = static_cast<nw4r::g3d::ResFileData*>(mapRes->mInfo->getMapBuffer(mapRes));
         this->mIdData = idRes->mInfo->getIdBuffer(idRes);
+        baked_shading::update(this->mModelData);
         CScnItemModelNw4r* sub = createScnItemModelNw4r(gmScene, this->mModelData, 5, 1, 0, 0x30);
         this->setModel(sub);
         this->mNodePool.clearPoolData();

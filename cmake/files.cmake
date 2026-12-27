@@ -660,6 +660,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CTaskREvtSequence.cpp
     src/kyoshin/cf/CVision.cpp
     src/kyoshin/cf/CVisionSub.cpp
+    src/kyoshin/cf/BakedShading.cpp
     src/kyoshin/cf/CfAward.cpp
     src/kyoshin/cf/CfBdat.cpp
     src/kyoshin/cf/CfCam.cpp

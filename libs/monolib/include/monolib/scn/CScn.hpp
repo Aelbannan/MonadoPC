@@ -174,7 +174,8 @@ public:
     u8 mMoveStopped;      //0x3E7 never set
     u8 mCanAddModels;     //0x3E8 off between Move and the end of Draw: new models wait (CScnRootNw4r)
     u8 mPalFixed;         //0x3E9 no longer sped up on 50 Hz consoles
-    u8 pad_3EA[0x3EC - 0x3EA]; //0x3EA
+    u8 mHasAmbientOcclusion; //0x3EA PC version: the scene of the field, not those of menus
+    u8 pad_3EB[0x3EC - 0x3EB]; //0x3EB
 }; // size = 0x3EC
 
 // Registers / removes the script commands of the scenes (called by CWorkSystem).
