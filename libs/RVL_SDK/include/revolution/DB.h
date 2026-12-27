@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#include <revolution/DB/db.h>
+#include <revolution/db/db.h>
 
 #ifdef __cplusplus
 }

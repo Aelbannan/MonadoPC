@@ -3,11 +3,11 @@
 #ifndef L2C_INT_H
 #define L2C_INT_H
 
-#include "revolution/BTE/include/bt_target.h"
-#include "revolution/BTE/gki/common/gki.h"
-#include "revolution/BTE/stack/include/l2c_api.h"
-#include "revolution/BTE/stack/include/l2cdefs.h"
-#include "revolution/BTE/stack/include/btm_api.h"
+#include "revolution/bte/include/bt_target.h"
+#include "revolution/bte/gki/common/gki.h"
+#include "revolution/bte/stack/include/l2c_api.h"
+#include "revolution/bte/stack/include/l2cdefs.h"
+#include "revolution/bte/stack/include/btm_api.h"
 
 #define L2CAP_MAX_CHANNELS          10
 #define L2CAP_MAX_CLIENTS           8

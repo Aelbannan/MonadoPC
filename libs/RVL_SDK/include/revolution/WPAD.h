@@ -8,9 +8,9 @@
 extern "C" {
 #endif
 
-#include <revolution/WPAD/WPAD.h>
-#include <revolution/WPAD/WPADInternal.h>
-#include <revolution/WPAD/debug_msg.h>
+#include <revolution/wpad/WPAD.h>
+#include <revolution/wpad/WPADInternal.h>
+#include <revolution/wpad/debug_msg.h>
 
 #ifdef __cplusplus
 }

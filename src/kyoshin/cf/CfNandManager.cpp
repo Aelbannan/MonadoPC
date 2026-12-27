@@ -136,6 +136,63 @@ static const CfNandSaveImageV1* NandGetFileView(const CfNandSaveImageV1* image) 
         NandEncodeImage(reinterpret_cast<const CfNandSaveImage*>(image), sNandCrcBuffer));
 }
 
+static u32 NandTexSize(int w, int h);
+void NandMakeThumbnailTex(CfNandTexBlock* block, bool isBlank);
+
+// Whether the thumbnail of a slot is the picture that NandMakeThumbnailTex makes, with all its texels in the slot.
+static bool NandHasThumbnail(const CfNandSaveBuf& slot) {
+    using monado::save::loadBE;
+    const u8* tex = reinterpret_cast<const u8*>(&slot.tex);
+    const u8* sub = tex + offsetof(CfNandTexBlock, sub);
+    const u32 texelOffset = loadBE<u32>(sub + offsetof(CfNandTexSub, offset));
+    const u32 texSize = sizeof(CfNandSaveBuf) - offsetof(CfNandSaveBuf, tex);
+    return loadBE<u32>(tex + offsetof(CfNandTexBlock, tag)) == 0x20AF30 &&
+           loadBE<u32>(tex + offsetof(CfNandTexBlock, numDescriptors)) == 1 &&
+           loadBE<u32>(tex + offsetof(CfNandTexBlock, descriptorOffset)) == 0xC &&
+           loadBE<u32>(tex + offsetof(CfNandTexBlock, headerOffset)) == offsetof(CfNandTexBlock, sub) &&
+           loadBE<u32>(tex + offsetof(CfNandTexBlock, clutOffset)) == 0 &&
+           loadBE<u16>(sub + offsetof(CfNandTexSub, width)) == 164 &&
+           loadBE<u16>(sub + offsetof(CfNandTexSub, height)) == 116 &&
+           loadBE<u32>(sub + offsetof(CfNandTexSub, format)) == 4 && (texelOffset & 0x1F) == 0 &&
+           texelOffset >= sizeof(CfNandTexBlock) && texelOffset <= texSize - NandTexSize(164, 116);
+}
+
+// The front part of a file of the version SAVE_VERSION_V1, in the form of the later ones. The two headers differ in one
+// word, which the old one leaves unused. The slot has the same place and size in both, and is taken to have the same
+// fields: the game itself never reads that of an old file. No CRC covers it, so what the list of the slots relies on is
+// made safe here, and verifyBlock looks at the rest.
+static void NandUpgradeSlotV1(CfNandSaveBlock& block) {
+    block.headerSize = sizeof(CfNandSaveTagBlock);
+    block.slot.mName[sizeof(block.slot.mName) - 1] = '\0';
+    if (!NandHasThumbnail(block.slot)) {
+        NandMakeThumbnailTex(&block.slot.tex, true);
+    }
+}
+
+// Whether the slot of an old file can be one that the game wrote. Stands in for the CRC that it does not have; what is
+// missing of a file that is too short reads as 0xFF (NandGetReadBuffer).
+static bool NandIsSlotPlausibleV1(const CfNandSaveBlock& block) {
+    const CfNandSaveBuf& slot = block.slot;
+    // The list looks up the names of the map and the icons of the members in these tables.
+    if (cf::CfBdat::getFldMapList() != nullptr && cf::CfBdat::findMapRow(slot.mMapId, slot.mAreaId) == 0) {
+        return false;
+    }
+    BdatHeader* members = cf::CfBdat::spBtlPcListFileData;
+    if (members != nullptr) {
+        const int end = CBdat::getRowBase(members) + CBdat::getMaxRow(members);
+        // Validate battle[3] + reserve[6] (indices 0..8); guests[3] (9..11) are FLD_npclist rows.
+        for (int i = 0; i < 9; i++) {
+            const int id = slot.mParty.all[i];
+            if (id < 0 || id >= end) {
+                return false;
+            }
+        }
+    }
+    return block.magic == 'USRD' && slot.mMonth >= 1 && slot.mMonth <= 12 && slot.mDayOfMonth >= 1 &&
+           slot.mDayOfMonth <= 31 && slot.mHour < 24 && slot.mMinute < 60 && slot.mSecond < 60 &&
+           slot.mPlayMinutes < 64 && slot.mScenarioCounter >= 0 && slot.mMapId != 0;
+}
+
 // Hands what was read to the request that asked for it.
 static void NandDecodeFile(const CfNandEvent& request) {
     if (request.mPayload == nullptr) {
@@ -158,6 +215,9 @@ static void NandDecodeFile(const CfNandEvent& request) {
     case NAND_REQ_READ_SLOT:
         monado::save::deserializeSaveBlockBE(sNandFileBuffer, sizeof(sNandFileBuffer),
                                              *static_cast<CfNandSaveBlock*>(request.mPayload));
+        if (static_cast<CfNandSaveBlock*>(request.mPayload)->version == monado::save::SAVE_VERSION_V1) {
+            NandUpgradeSlotV1(*static_cast<CfNandSaveBlock*>(request.mPayload));
+        }
         break;
     case NAND_REQ_READ_MAGIC:
         // The payload only has room for the beginning, and only the magic is looked at.
@@ -983,6 +1043,14 @@ void cf::CfNandManager::verifyBlock(u16 type, u8* ok, s32* result) {
                     *ok = 0;
                     *result = NAND_RESULT_BROKEN;
                 }
+#ifndef __MWERKS__
+            } else if (version == monado::save::SAVE_VERSION_V1) {
+                // The console's game shows such a file as an unused slot, though it can load it.
+                if (!NandIsSlotPlausibleV1(*block)) {
+                    *ok = 0;
+                    *result = NAND_RESULT_BROKEN;
+                }
+#endif
             } else {
                 *ok = 0;
                 *result = NAND_RESULT_NONE;

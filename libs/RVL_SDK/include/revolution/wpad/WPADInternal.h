@@ -3,9 +3,9 @@
 #include <types.h>
 
 // Public API
-#include <revolution/WPAD/WPAD.h>
-#include <revolution/WPAD/WPADHIDParser.h>
-#include <revolution/WPAD/WPADMem.h>
+#include <revolution/wpad/WPAD.h>
+#include <revolution/wpad/WPADHIDParser.h>
+#include <revolution/wpad/WPADMem.h>
 #ifdef __cplusplus
 extern "C" {
 #endif

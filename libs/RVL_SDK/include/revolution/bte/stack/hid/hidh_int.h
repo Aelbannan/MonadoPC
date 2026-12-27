@@ -2,10 +2,10 @@
 #ifndef HIDH_INT_H
 #define HIDH_INT_H
 
-#include "revolution/BTE/include/bt_target.h"
-#include "revolution/BTE/gki/common/gki.h"
-#include "revolution/BTE/stack/include/hidh_api.h"
-#include "revolution/BTE/stack/include/l2c_api.h"
+#include "revolution/bte/include/bt_target.h"
+#include "revolution/bte/gki/common/gki.h"
+#include "revolution/bte/stack/include/hidh_api.h"
+#include "revolution/bte/stack/include/l2c_api.h"
 
 /* tHID_HOST_DEV_CTB.state */
 enum

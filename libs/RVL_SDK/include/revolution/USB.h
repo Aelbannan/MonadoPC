@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#include <revolution/USB/usb.h>
+#include <revolution/usb/usb.h>
 
 #ifdef __cplusplus
 }

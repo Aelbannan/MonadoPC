@@ -96,6 +96,13 @@ else ()
     target_compile_options(monado_common INTERFACE "-iquote${CMAKE_SOURCE_DIR}")
 endif ()
 
+if (WIN32 OR MSVC)
+    target_compile_definitions(monado_common INTERFACE
+        _USE_MATH_DEFINES=1
+        NOMINMAX
+    )
+endif ()
+
 if (MSVC)
     target_compile_options(monado_common INTERFACE
         /fp:precise

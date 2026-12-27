@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#include <revolution/ESP/esp.h>
+#include <revolution/esp/esp.h>
 
 #ifdef __cplusplus
 }

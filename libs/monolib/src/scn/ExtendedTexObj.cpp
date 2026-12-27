@@ -1,6 +1,6 @@
 
 #include <types.h>
-#include <revolution/gx.h>
+#include <revolution/GX.h>
 #include <monolib/core/CViewFrame.hpp>
 #include "monolib/scn/ExtendedTexObj.hpp"
 #include "monolib/core/CView.hpp"

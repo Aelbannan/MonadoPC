@@ -4,12 +4,12 @@
 extern "C" {
 #endif
 
-#include <revolution/MTX/mtx.h>
-#include <revolution/MTX/mtx44.h>
-#include <revolution/MTX/mtxtypes.h>
-#include <revolution/MTX/mtxvec.h>
-#include <revolution/MTX/quat.h>
-#include <revolution/MTX/vec.h>
+#include <revolution/mtx/mtx.h>
+#include <revolution/mtx/mtx44.h>
+#include <revolution/mtx/mtxtypes.h>
+#include <revolution/mtx/mtxvec.h>
+#include <revolution/mtx/quat.h>
+#include <revolution/mtx/vec.h>
 
 #ifdef __cplusplus
 }

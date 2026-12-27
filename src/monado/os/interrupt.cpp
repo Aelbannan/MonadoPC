@@ -35,7 +35,6 @@ BOOL OSEnableInterrupts(void) {
         return TRUE;
     }
 
-    monado::os::threadSafepoint();
     tDisabled = false;
     monado::os::interruptMutex().unlock();
     return FALSE;

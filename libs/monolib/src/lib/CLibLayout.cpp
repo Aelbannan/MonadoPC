@@ -5,7 +5,7 @@
 #include "monolib/lib/CLayoutRegion.hpp"
 #include "monolib/util/MemManager.hpp"
 #include <revolution/mem/mem_allocator.h>
-#include <revolution/mem.h>
+#include <revolution/MEM.h>
 #include <nw4r/lyt/lyt_init.h>
 
 CLibLayout* CLibLayout::spInstance;

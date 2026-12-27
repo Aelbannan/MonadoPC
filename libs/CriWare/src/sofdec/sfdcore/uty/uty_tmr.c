@@ -9,7 +9,7 @@
 #include <types.h>
 #include "uty.h"
 #include <revolution/os/OSHardware.h>
-#include <revolution/OS/OSTime.h>
+#include <revolution/os/OSTime.h>
 #include "../../../adx/cricfg/cfg_lib.h"
 
 // name-guess

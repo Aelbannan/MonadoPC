@@ -2,11 +2,11 @@
 #ifndef GAP_INT_H
 #define GAP_INT_H
 
-#include "revolution/BTE/include/bt_target.h"
-#include "revolution/BTE/include/bt_trace.h"
-#include "revolution/BTE/gki/common/gki.h"
-#include "revolution/BTE/stack/include/btm_api.h"
-#include "revolution/BTE/stack/include/l2c_api.h"
+#include "revolution/bte/include/bt_target.h"
+#include "revolution/bte/include/bt_trace.h"
+#include "revolution/bte/gki/common/gki.h"
+#include "revolution/bte/stack/include/btm_api.h"
+#include "revolution/bte/stack/include/l2c_api.h"
 
 /* GAP return codes */
 #define BT_PASS                 0x0000

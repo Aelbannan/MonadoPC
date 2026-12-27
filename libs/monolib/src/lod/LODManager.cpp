@@ -25,7 +25,7 @@
 #include <nw4r/math/math_types.h>           // nw4r::math::MTX34
 #include <nw4r/math/math_triangular.h>      // SinFIdx / CosFIdx
 #include <nw4r/g3d/g3d_scnproc.h>           // nw4r::g3d::ScnProc::Construct
-#include <revolution/mtx.h>                 // PSMTXConcat
+#include <revolution/MTX.h>                 // PSMTXConcat
 #include <revolution/GX.h>                  // GXInitLightColor / GXLoadLightObjImm
 #include <nw4r/db/db_assert.h>              // nw4r::db::Panic
 #include "monolib/scn/CScnColiHandle.hpp"

@@ -68,6 +68,7 @@ std::atomic<s32> s_retraceCount{0};
 std::atomic<VIRetraceCallback> s_preCallback{nullptr};
 std::atomic<VIRetraceCallback> s_postCallback{nullptr};
 std::atomic<VIScanMode> s_scanMode{VI_SCANMODE_PROG};
+std::atomic<bool> s_black{false};
 
 // Only for the display thread
 Clock::time_point s_nextRetrace;
@@ -120,6 +121,7 @@ void openFrame() {
 }
 
 void closeFrame() {
+    host::setBlack(s_black);
     host::endFrame();
     s_frames++;
     s_copyPending = false;
@@ -198,6 +200,7 @@ void monado::vi_aurora::stop() {
 }
 
 void monado::vi_aurora::beforeDisplayCopy() {
+    host::setBlack(s_black);
     host::setScreenshotFrame(s_frames, frameLimit());
 }
 
@@ -260,8 +263,9 @@ void VIFlush(void) {
 
 // Aurora has one frame buffer, which the last GXCopyDisp went to.
 void VISetNextFrameBuffer(void*) {}
-// Not implemented: the window keeps its last picture.
-void VISetBlack(BOOL) {}
+// Any thread may call it. Takes effect with the next retrace, as on the Wii, where the frame buffer
+// also keeps its picture meanwhile.
+void VISetBlack(BOOL black) { s_black = black != FALSE; }
 
 u32 VIGetNextField(void) {
     return static_cast<u32>(s_retraceCount + 1) & 1;

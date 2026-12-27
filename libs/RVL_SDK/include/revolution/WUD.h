@@ -4,10 +4,10 @@
 extern "C" {
 #endif
 
-#include <revolution/WUD/WUD.h>
-#include <revolution/WUD/WUDHidHost.h>
-#include <revolution/WUD/WUDInternal.h>
-#include <revolution/WUD/debug_msg.h>
+#include <revolution/wud/WUD.h>
+#include <revolution/wud/WUDHidHost.h>
+#include <revolution/wud/WUDInternal.h>
+#include <revolution/wud/debug_msg.h>
 
 #ifdef __cplusplus
 }

@@ -3,7 +3,7 @@
 
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
-#include <revolution/gx.h>
+#include <revolution/GX.h>
 #include "monolib/util.hpp"
 #include "monolib/core/CDrawGX.hpp"
 #include "monolib/core/CView.hpp"

@@ -3,7 +3,7 @@
 
 #include <types.h>
 #include <revolution/OS.h>
-#include <revolution/VI/vi.h>
+#include <revolution/vi/vi.h>
 #include "../adxm.h"
 #include "../adx_tlk.h"
 #include "../../svm/svm.h"

@@ -9,8 +9,8 @@
 #ifndef BTA_HH_INT_H
 #define BTA_HH_INT_H
 
-#include "revolution/BTE/bta/sys/bta_sys.h"
-#include "revolution/BTE/bta/include/bta_hh_api.h"
+#include "revolution/bte/bta/sys/bta_sys.h"
+#include "revolution/bte/bta/include/bta_hh_api.h"
 
 /* state machine events; the names are those of bta_hh_evt_code() */
 enum

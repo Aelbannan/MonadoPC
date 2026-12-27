@@ -9,9 +9,9 @@
 #define RVL_SDK_OS_HARDWARE_H
 #include <types.h>
 
-#include <revolution/DVD/dvd.h>
-#include <revolution/OS/OSAddress.h>
-#include <revolution/OS/OSThread.h>
+#include <revolution/dvd/dvd.h>
+#include <revolution/os/OSAddress.h>
+#include <revolution/os/OSThread.h>
 #ifdef __cplusplus
 extern "C" {
 #endif

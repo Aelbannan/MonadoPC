@@ -1,8 +1,8 @@
 #ifndef HCIMSGS_H
 #define HCIMSGS_H
 
-#include "revolution/BTE/include/bt_target.h"
-#include "revolution/BTE/stack/include/bt_types.h"
+#include "revolution/bte/include/bt_target.h"
+#include "revolution/bte/stack/include/bt_types.h"
 
 /* Builders of the HCI commands (hcicmds.c). The commands that take a buffer send that buffer. */
 

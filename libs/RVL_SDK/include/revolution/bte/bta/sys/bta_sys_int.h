@@ -2,8 +2,8 @@
 #ifndef BTA_SYS_INT_H
 #define BTA_SYS_INT_H
 
-#include "revolution/BTE/bta/sys/bta_sys.h"
-#include "revolution/BTE/bta/sys/ptim.h"
+#include "revolution/bte/bta/sys/bta_sys.h"
+#include "revolution/bte/bta/sys/ptim.h"
 
 /* system manager control block */
 typedef struct {

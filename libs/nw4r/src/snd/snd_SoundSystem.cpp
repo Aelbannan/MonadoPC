@@ -45,6 +45,38 @@ void SoundSystem::InitSoundSystem(const SoundSystemParam& rParam, void* pWork,
         return;
     }
 
+    // Lay out the work memory: the stacks of the two threads, then the objects
+    // of the three managers, each part aligned for what it holds. This comes
+    // before anything is set up, so that a buffer that is too small leaves no
+    // half of a sound system behind.
+    const s32 maxVoices = AXGetMaxVoices();
+    const u32 axVoiceSize =
+        detail::AxVoiceManager::GetInstance().GetRequiredMemSize(maxVoices);
+    const u32 voiceSize =
+        detail::VoiceManager::GetInstance().GetRequiredMemSize(maxVoices);
+    const u32 channelSize =
+        detail::ChannelManager::GetInstance().GetRequiredMemSize(maxVoices);
+
+    // In 64 bits, as the caller chooses the sizes of the stacks
+    const u64 WORK_ALIGN = 8;
+    const u64 dvdStackPos =
+        ROUND_UP((u64)(uintptr_t)pWork, WORK_ALIGN) - (uintptr_t)pWork;
+    const u64 soundStackPos =
+        ROUND_UP(dvdStackPos + rParam.dvdThreadStackSize, WORK_ALIGN);
+    const u64 axVoicePos =
+        ROUND_UP(soundStackPos + rParam.soundThreadStackSize, WORK_ALIGN);
+    const u64 voicePos = ROUND_UP(axVoicePos + axVoiceSize, WORK_ALIGN);
+    const u64 channelPos = ROUND_UP(voicePos + voiceSize, WORK_ALIGN);
+    const u64 requiredSize = channelPos + channelSize;
+
+    if (pWork == NULL || requiredSize > workSize) {
+        OSReport("nw4r: the sound system needs %llu bytes of work memory, but "
+                 "has %u. There will be no sound.\n",
+                 static_cast<unsigned long long>(requiredSize),
+                 pWork != NULL ? workSize : 0);
+        return;
+    }
+
     sInitialized = true;
 
     OSRegisterVersion(NW4R_SND_Version_);
@@ -80,57 +112,24 @@ void SoundSystem::InitSoundSystem(const SoundSystemParam& rParam, void* pWork,
 
     detail::RemoteSpeakerManager::GetInstance().Setup();
 
-    u8* pPtr = static_cast<u8*>(pWork);
-    pPtr += rParam.dvdThreadStackSize;
+    u8* pBase = static_cast<u8*>(pWork);
 
-    u8* pSoundThreadStack = pPtr;
-    pPtr += rParam.soundThreadStackSize;
+    SoundSystem::sMaxVoices = maxVoices;
 
-    SoundSystem::sMaxVoices = AXGetMaxVoices();
-
-    // AxVoiceManager: save pointer, advance after first GetRequiredMemSize,
-    // call again for setup size
-    u8* pAxVoiceWork = pPtr;
-    pPtr += detail::AxVoiceManager::GetInstance().GetRequiredMemSize(
-        SoundSystem::sMaxVoices);
-    detail::AxVoiceManager::GetInstance().Setup(
-        pAxVoiceWork,
-        detail::AxVoiceManager::GetInstance().GetRequiredMemSize(
-            SoundSystem::sMaxVoices));
-
-    // VoiceManager: same pattern
-    u8* pVoiceWork = pPtr;
-    pPtr += detail::VoiceManager::GetInstance().GetRequiredMemSize(
-        SoundSystem::sMaxVoices);
-    detail::VoiceManager::GetInstance().Setup(
-        pVoiceWork,
-        detail::VoiceManager::GetInstance().GetRequiredMemSize(
-            SoundSystem::sMaxVoices));
-
-    // ChannelManager: do NOT advance pPtr; pass maxVoices, use current pPtr for Setup
-    detail::ChannelManager::GetInstance().GetRequiredMemSize(
-        SoundSystem::sMaxVoices);
-    detail::ChannelManager::GetInstance().Setup(
-        pPtr,
-        detail::ChannelManager::GetInstance().GetRequiredMemSize(
-            SoundSystem::sMaxVoices));
-
-    pPtr += detail::ChannelManager::GetInstance().GetRequiredMemSize(
-        SoundSystem::sMaxVoices);
-    if (ut::GetOffsetFromPtr(pWork, pPtr) > workSize) {
-        OSReport("nw4r: the sound system needs %u bytes of work memory, but "
-                 "has %u\n",
-                 static_cast<u32>(ut::GetOffsetFromPtr(pWork, pPtr)), workSize);
-    }
+    detail::AxVoiceManager::GetInstance().Setup(pBase + axVoicePos,
+                                                axVoiceSize);
+    detail::VoiceManager::GetInstance().Setup(pBase + voicePos, voiceSize);
+    detail::ChannelManager::GetInstance().Setup(pBase + channelPos,
+                                                channelSize);
 
     // Initialize the sequence player subsystem before creating threads
     detail::SeqPlayer::InitSeqPlayer();
 
-    sTaskThread.Create(rParam.dvdThreadPriority, pWork,
+    sTaskThread.Create(rParam.dvdThreadPriority, pBase + dvdStackPos,
                        rParam.dvdThreadStackSize);
 
     detail::SoundThread::GetInstance().Create(rParam.soundThreadPriority,
-                                              pSoundThreadStack,
+                                              pBase + soundStackPos,
                                               rParam.soundThreadStackSize);
 }
 

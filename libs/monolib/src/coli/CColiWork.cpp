@@ -2,7 +2,7 @@
 
 #include <types.h>
 #include <nw4r/math/math_types.h>
-#include <revolution/mtx.h>
+#include <revolution/MTX.h>
 #include <revolution/mtx/mtxvec.h>
 #include <cstring>
 #include "monolib/coli/CColiProc.hpp"

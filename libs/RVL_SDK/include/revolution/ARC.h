@@ -4,7 +4,7 @@
 extern "C" {
 #endif
 
-#include <revolution/ARC/arc.h>
+#include <revolution/arc/arc.h>
 
 #ifdef __cplusplus
 }

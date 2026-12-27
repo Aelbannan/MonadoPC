@@ -4,7 +4,7 @@
 extern "C" {
 #endif
 
-#include <revolution/HBM/HBMTypes.h>
+#include <revolution/hbm/HBMTypes.h>
 
 void HBMCreate(const HBMDataInfo* pHBInfo);
 void HBMCreateSound(void* soundData, void* memBuf, u32 memSize);

@@ -8,10 +8,10 @@
 extern "C" {
 #endif
 
-#include <revolution/IPC/ipcMain.h>
-#include <revolution/IPC/ipcProfile.h>
-#include <revolution/IPC/ipcclt.h>
-#include <revolution/IPC/memory.h>
+#include <revolution/ipc/ipcMain.h>
+#include <revolution/ipc/ipcProfile.h>
+#include <revolution/ipc/ipcclt.h>
+#include <revolution/ipc/memory.h>
 
 #ifdef __cplusplus
 }

@@ -4,7 +4,7 @@
 extern "C" {
 #endif
 
-#include <revolution/EUART/euart.h>
+#include <revolution/euart/euart.h>
 
 #ifdef __cplusplus
 }

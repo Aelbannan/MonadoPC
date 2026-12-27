@@ -10,9 +10,9 @@
 #ifndef BTA_DM_INT_H
 #define BTA_DM_INT_H
 
-#include "revolution/BTE/include/bt_target.h"
-#include "revolution/BTE/bta/sys/bta_sys.h"
-#include "revolution/BTE/bta/include/bta_api.h"
+#include "revolution/bte/include/bt_target.h"
+#include "revolution/bte/bta/sys/bta_sys.h"
+#include "revolution/bte/bta/include/bta_api.h"
 
 /* events of the device manager state machine */
 enum

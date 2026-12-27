@@ -2,7 +2,7 @@
 #define RVL_SDK_OS_NANDBOOT_INFO_H
 #include <types.h>
 
-#include <revolution/ESP/esp.h>
+#include <revolution/esp/esp.h>
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -2,7 +2,7 @@
 // view rect (used by CLytBind.cpp and ViewBands.cpp).
 
 #include <types.h>
-#include <revolution/gx.h>
+#include <revolution/GX.h>
 #include <monolib/math.hpp>
 #include <monolib/core/CViewFrame.hpp>
 #include "monolib/scn/CScn.hpp"

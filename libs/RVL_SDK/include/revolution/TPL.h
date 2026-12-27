@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#include <revolution/TPL/TPL.h>
+#include <revolution/tpl/TPL.h>
 
 #ifdef __cplusplus
 }

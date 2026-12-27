@@ -71,10 +71,14 @@ Bounds& bounds() {
     return instance;
 }
 
-// The end of a region is a valid address too: it is the end of a range.
-bool isRegionOffset(uintptr_t offset) {
-    return offset <= MEM1_SIZE ||
-           (offset >= MEM2_OFFSET && offset <= TOTAL_SIZE);
+// Whether there is memory at an offset into the block.
+bool isMemoryOffset(uintptr_t offset) {
+    return offset < MEM1_SIZE || (offset >= MEM2_OFFSET && offset < TOTAL_SIZE);
+}
+
+// The end of a region counts too: it is the end of a range (OSGetMEM1ArenaHi).
+bool isRangeOffset(uintptr_t offset) {
+    return isMemoryOffset(offset) || offset == MEM1_SIZE || offset == TOTAL_SIZE;
 }
 
 // A wrong address tends to come back every frame.
@@ -94,7 +98,7 @@ bool contains(const void* ptr) {
     // A pointer below the block wraps around to a large offset.
     const uintptr_t offset =
         reinterpret_cast<uintptr_t>(ptr) - reinterpret_cast<uintptr_t>(base());
-    return offset < MEM1_SIZE || (offset >= MEM2_OFFSET && offset < TOTAL_SIZE);
+    return isMemoryOffset(offset);
 }
 
 } // namespace arena
@@ -111,7 +115,7 @@ u32 monadoCachedToPhysical(const void* ptr) {
 
     const uintptr_t offset =
         reinterpret_cast<uintptr_t>(ptr) - reinterpret_cast<uintptr_t>(base());
-    if (!isRegionOffset(offset)) {
+    if (!isRangeOffset(offset)) {
         if (shouldReport()) {
             OSReport("[arena] %p is not in the arena\n", ptr);
         }
@@ -125,7 +129,8 @@ void* monadoPhysicalToCached(u32 addr) {
         return nullptr;
     }
 
-    if (!isRegionOffset(addr)) {
+    // Something is about to be read there, so the end of a region will not do
+    if (!isMemoryOffset(addr)) {
         if (shouldReport()) {
             OSReport("[arena] 0x%08x is not a physical address\n", addr);
         }

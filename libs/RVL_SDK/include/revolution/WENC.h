@@ -4,7 +4,7 @@
 extern "C" {
 #endif
 
-#include <revolution/WENC/wenc.h>
+#include <revolution/wenc/wenc.h>
 
 #ifdef __cplusplus
 }

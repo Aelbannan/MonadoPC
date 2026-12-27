@@ -1,7 +1,7 @@
 #pragma once
 
 #include <types.h>
-#include <revolution/gx.h>
+#include <revolution/GX.h>
 #include "monolib/math/CRect16.hpp"
 
 // name-guess: ExtendedTexObj. 0x2C-byte texture-work buffer: created by

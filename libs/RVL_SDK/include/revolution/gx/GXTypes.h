@@ -2,7 +2,7 @@
 #define RVL_SDK_GX_TYPES_H
 #include <types.h>
 
-#include <revolution/GX/GXHost.h>
+#include <revolution/gx/GXHost.h>
 #ifdef __cplusplus
 extern "C" {
 #endif

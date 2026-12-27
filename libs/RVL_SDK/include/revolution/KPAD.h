@@ -4,7 +4,7 @@
 extern "C" {
 #endif
 
-#include <revolution/KPAD/KPAD.h>
+#include <revolution/kpad/KPAD.h>
 
 #ifdef __cplusplus
 }

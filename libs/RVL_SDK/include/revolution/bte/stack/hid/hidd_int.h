@@ -2,14 +2,14 @@
 #ifndef HIDD_INT_H
 #define HIDD_INT_H
 
-#include "revolution/BTE/include/bt_target.h"
-#include "revolution/BTE/include/bt_trace.h"
-#include "revolution/BTE/gki/common/gki.h"
-#include "revolution/BTE/stack/include/btm_api.h"
-#include "revolution/BTE/stack/include/btu.h"
-#include "revolution/BTE/stack/include/hiddefs.h"
-#include "revolution/BTE/stack/include/l2c_api.h"
-#include "revolution/BTE/stack/hid/hidh_int.h"
+#include "revolution/bte/include/bt_target.h"
+#include "revolution/bte/include/bt_trace.h"
+#include "revolution/bte/gki/common/gki.h"
+#include "revolution/bte/stack/include/btm_api.h"
+#include "revolution/bte/stack/include/btu.h"
+#include "revolution/bte/stack/include/hiddefs.h"
+#include "revolution/bte/stack/include/l2c_api.h"
+#include "revolution/bte/stack/hid/hidh_int.h"
 
 typedef void (tHIDD_APP_CBACK)(UINT32 event, UINT32 data, UINT32 param); /* name-guess */
 

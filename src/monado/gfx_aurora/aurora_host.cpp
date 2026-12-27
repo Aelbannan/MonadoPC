@@ -105,6 +105,8 @@ std::vector<Screenshot> s_screenshots;
 uint32_t s_screenshotFrame = 0;
 uint32_t s_screenshotFrameLimit = 0;
 
+bool s_black = false;
+bool s_uiFrame = false; // ImGui has a frame that is not rendered yet
 bool s_vsyncAllowed = true;
 std::optional<bool> s_requestedFullscreen;
 bool s_reloadTexturePacks = false;
@@ -378,12 +380,23 @@ void drawUiImage(const gfx::EncoderTaskContext&, const wgpu::CommandEncoder& enc
     pass.End();
 }
 
+// Aurora draws the user interface over the picture whenever it shows a frame, also in frames for which
+// the game copies none. So the black goes behind the user interface, and leaves the picture alone.
+void drawBlack() {
+    if (s_black && s_uiFrame) {
+        ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), ImGui::GetIO().DisplaySize,
+                                                      IM_COL32_BLACK);
+    }
+    s_uiFrame = false;
+}
+
 // Aurora draws the user interface directly into the window, where nothing can read it back. For
 // MONADO_SCREENSHOT_PATH this puts it into the frame buffer as well.
 bool blitUi() {
     if (ImGui::GetIO().BackendRendererUserData == nullptr) {
         return false;
     }
+    drawBlack();
     ImGui::Render(); // Aurora does it again at the end of the frame, which changes nothing
     const ImDrawData* data = ImGui::GetDrawData();
     if (data == nullptr || data->CmdListsCount == 0) {
@@ -561,11 +574,22 @@ bool beginFrame() {
         return false;
     }
     updateDrawsBlocking();
+    // Aurora has no frame for ImGui while there is nothing to present to
+    static int lastUiFrame = 0;
+    s_uiFrame = ImGui::GetCurrentContext() != nullptr && ImGui::GetFrameCount() != lastUiFrame;
+    if (s_uiFrame) {
+        lastUiFrame = ImGui::GetFrameCount();
+    }
     ui::draw();
     return true;
 }
 
-void endFrame() { aurora_end_frame(); }
+void endFrame() {
+    drawBlack();
+    aurora_end_frame();
+}
+
+void setBlack(bool black) { s_black = black; }
 
 void setVsyncAllowed(bool allowed) { s_vsyncAllowed = allowed; }
 
@@ -660,7 +684,7 @@ void beginDraw(uint8_t opcode, uint16_t vertexCount) {
 void copyDisplay(void* xfb, bool clear) {
     const std::optional<Rect> rect = getPictureRect();
     const bool withUi =
-        screenshot::willCapture(s_screenshotFrame, s_screenshotFrameLimit) && ui::isVisible();
+        screenshot::willCapture(s_screenshotFrame, s_screenshotFrameLimit) && (ui::isVisible() || s_black);
 
     // Everything from here on is drawn over a copy of the game's own picture
     gfx::ResolvedTargets picture;

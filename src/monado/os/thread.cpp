@@ -8,8 +8,12 @@
 // - A thread that another thread suspends or cancels stops the next time it
 //   takes or releases the interrupt lock, which nearly every OS call does. Code
 //   that never calls the OS is not stopped.
-// - A cancelled thread is parked for good. Nothing on its stack is destroyed,
-//   which is also what happens on the console.
+// - A thread that ends in the middle of its function (OSExitThread,
+//   OSCancelThread) jumps back to threadMain, so that the native thread ends
+//   too. The jump destroys nothing on its stack, as on the console, except on
+//   Windows, where longjmp may run destructors. An exception would not get past
+//   the destructor of InterruptLock. Threads that OSCreateThread did not make
+//   have no threadMain to go back to and are parked for good.
 
 #include "os_internal.hpp"
 
@@ -25,13 +29,15 @@ using monado::os::interruptMutex;
 
 namespace {
 
+struct ThreadExit {};
+
 struct NativeThread {
     OSThread* thread = nullptr; // not valid anymore once finished is set
     OSThreadFunc func = nullptr;
     void* arg = nullptr;
     std::condition_variable_any wake;
     bool started = false;
-    bool finished = false;
+    bool finished = false; // `wake` is notified when this is set, too
     // What OSJoinThread hands out; OSThread::val has no room for a pointer.
     void* exitValue = reinterpret_cast<void*>(~uintptr_t{0});
 };
@@ -45,6 +51,7 @@ ThreadMap& threadMap() {
 }
 
 thread_local NativeThread* tCurrent = nullptr;
+thread_local bool tExiting = false;
 
 std::atomic<s32> sSchedulerDisabled(0);
 
@@ -90,13 +97,30 @@ NativeThread* currentNative() {
     return tCurrent != nullptr ? tCurrent : adoptCurrentThread();
 }
 
+// Ends the current thread, which is finished. The interrupt lock is held.
+[[noreturn]] void leaveThread(NativeThread* native) {
+    if (native->func == nullptr) {
+        for (;;) {
+            native->wake.wait(interruptMutex());
+        }
+    }
+    // Keep tCurrent set while unwinding so RAII destructors (e.g. AutoLock<OSMutex>)
+    // do not re-adopt a new thread; tExiting suppresses further safepoints.
+    tExiting = true;
+    throw ThreadExit{};
+}
+
 // Waits until the current thread may run. The interrupt lock is released
 // meanwhile. Does not return if the thread is finished.
 void waitUntilRunnable(NativeThread* native) {
     native->wake.wait(interruptMutex(), [native] {
-        return !native->finished && native->thread->suspend <= 0 &&
-               native->thread->state != OS_THREAD_STATE_SLEEPING;
+        return native->finished ||
+               (native->thread->suspend <= 0 &&
+                native->thread->state != OS_THREAD_STATE_SLEEPING);
     });
+    if (native->finished) {
+        leaveThread(native);
+    }
     native->thread->state = OS_THREAD_STATE_RUNNING;
 }
 
@@ -143,6 +167,8 @@ void finishThread(OSThread* thread, void* val) {
     if (NativeThread* native = findNative(thread)) {
         native->finished = true;
         native->exitValue = val;
+        // It may be asleep or suspended, and now has to end
+        native->wake.notify_all();
         // A thread of threadMain holds its own reference. For an adopted one, the
         // map has the only reference. One that can be joined stays in the map until
         // then, for its exit value.
@@ -152,24 +178,35 @@ void finishThread(OSThread* thread, void* val) {
     }
 }
 
-void threadMain(std::shared_ptr<NativeThread> native) {
-    tCurrent = native.get();
+void runThread(NativeThread* native) {
+    tCurrent = native;
+    tExiting = false;
+    try {
+        // Leaves if the thread was cancelled before it got here
+        OSDisableInterrupts();
+        native->thread->state = OS_THREAD_STATE_RUNNING;
+        OSEnableInterrupts();
 
-    OSDisableInterrupts();
-    native->thread->state = OS_THREAD_STATE_RUNNING;
-    OSEnableInterrupts();
+        void* val = native->func(native->arg);
 
-    void* val = native->func(native->arg);
-
-    OSDisableInterrupts();
-    finishThread(native->thread, val);
+        OSDisableInterrupts();
+        finishThread(native->thread, val);
+    } catch (const ThreadExit&) {
+        // Unwound cleanly; OSEnableInterrupts below releases the lock if still held.
+    }
     tCurrent = nullptr;
+    tExiting = false;
     OSEnableInterrupts();
 }
+
+void threadMain(std::shared_ptr<NativeThread> native) { runThread(native.get()); }
 
 } // namespace
 
 void monado::os::threadSafepoint() {
+    if (tExiting) {
+        return;
+    }
     NativeThread* native = tCurrent;
     if (native != nullptr &&
         (native->finished || native->thread->suspend > 0)) {
@@ -218,6 +255,7 @@ BOOL OSCreateThread(OSThread* thread, OSThreadFunc func, void* funcArg,
     // The memory may still belong to a thread that never ended
     if (NativeThread* old = findNative(thread)) {
         old->finished = true;
+        old->wake.notify_all();
     }
 
     initThread(thread, prio, flags & OS_THREAD_DETACHED);
@@ -239,7 +277,7 @@ void OSExitThread(OSThread* val) {
 
     OSDisableInterrupts();
     finishThread(native->thread, val);
-    waitUntilRunnable(native); // does not return
+    leaveThread(native);
 }
 
 void OSCancelThread(OSThread* thread) {
@@ -260,7 +298,7 @@ void OSCancelThread(OSThread* thread) {
     // As if it returned the value that OSCreateThread sets
     finishThread(thread, reinterpret_cast<void*>(~uintptr_t{0}));
     if (isCurrent) {
-        waitUntilRunnable(tCurrent); // does not return
+        leaveThread(tCurrent);
     }
 }
 
@@ -307,7 +345,8 @@ s32 OSResumeThread(OSThread* thread) {
             native = it->second;
         }
 
-        if (native != nullptr) {
+        // One that was cancelled before it started never does
+        if (native != nullptr && !native->finished) {
             if (native->started) {
                 native->wake.notify_all();
             } else {

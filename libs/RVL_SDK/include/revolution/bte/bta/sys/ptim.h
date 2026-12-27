@@ -2,7 +2,7 @@
 #ifndef PTIM_H
 #define PTIM_H
 
-#include "revolution/BTE/gki/common/gki.h"
+#include "revolution/bte/gki/common/gki.h"
 
 /* protocol timer control block */
 typedef struct {

@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#include <revolution/FS/fs.h>
+#include <revolution/fs/fs.h>
 
 #ifdef __cplusplus
 }

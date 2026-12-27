@@ -14,6 +14,7 @@
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/CWorkSystemPack.hpp"
 #ifndef __MWERKS__
+#include <cstddef>
 #include <monado/endian.hpp>
 #endif
 
@@ -383,7 +384,8 @@ bool CPackItem::lookupFile(const char* filename, const char** outPkbPath, u32* o
         *outSector = mFileSectors[hashIndex];
 #else
         // The table is only 2-byte aligned when the pack has an odd number of files.
-        *outSector = monado::load_unaligned<u32>(mFileSectors + hashIndex);
+        const u8* sectors = reinterpret_cast<const u8*>(mFileSectors);
+        *outSector = monado::load_unaligned<u32>(sectors + hashIndex * sizeof(u32));
 #endif
     }else{
         *outSector = mAdxPartitionId;
@@ -446,11 +448,34 @@ bool CPackItem::isNotLoaded(){
 }
 
 #ifndef __MWERKS__
-/* Converts a pkh file from big-endian in place. A header in an arc outlives its CPackItem and can come here again; the
-   magic number tells whether it has been converted. */
-static void convertPackHeader(PackHeader* header) {
+// Whether the tables that a pkh file (still big-endian or already converted) declares lie within its `size` bytes.
+static bool isPackHeaderValid(const PackHeader* header, u32 size, bool isBigEndian) {
+    if(size < sizeof(PackHeader)) return false;
+
+    u32 fileSize = header->mPkhFilesize;
+    u32 files = header->mFiles;
+    u32 hashValCount = header->mHashValTableLength;
+    if(isBigEndian){
+        fileSize = monado::be_swap(fileSize);
+        files = monado::be_swap(files);
+        hashValCount = monado::be_swap(hashValCount);
+    }
+    if(fileSize > size || hashValCount > sizeof(header->mHashValTable)) return false;
+
+    // The hashes and the sector counts, then the first sectors if the file goes on
+    u64 end = offsetof(PackHeader, mFileHashTable) + (u64)files * (sizeof(u64) + sizeof(u16));
+    if(end > size) return false;
+    return fileSize <= end || end + (u64)files * sizeof(u32) <= size;
+}
+
+/* Converts a pkh file of `size` bytes from big-endian in place. A header in an arc outlives its CPackItem and can come
+   here again; the magic number tells whether it has been converted. Returns false, with the file unchanged, if it is
+   malformed or cut off. */
+static bool convertPackHeader(PackHeader* header, u32 size) {
     const u32 PKH_MAGIC = 0x00FE1200;
-    if(monado::be_swap(header->mMagic) != PKH_MAGIC) return;
+    if(size < sizeof(PackHeader)) return false;
+    if(header->mMagic == PKH_MAGIC) return isPackHeaderValid(header, size, false);
+    if(monado::be_swap(header->mMagic) != PKH_MAGIC || !isPackHeaderValid(header, size, true)) return false;
 
     // mMagic to mFiles
     monado::be_swap_in_place<u32>(header, 5);
@@ -459,22 +484,29 @@ static void convertPackHeader(PackHeader* header) {
     // Each hash is a pair of words, lower half first, not a 64-bit number (see findHashIndex).
     u32 files = header->mFiles;
     u8* table = reinterpret_cast<u8*>(header->mFileHashTable);
-    monado::be_swap_in_place<u32>(table, files * 2);
-    table += files * 8;
+    monado::be_swap_in_place<u32>(table, (size_t)files * 2);
+    table += (size_t)files * 8;
     monado::be_swap_in_place<u16>(table, files); // sector counts
-    table += files * 2;
+    table += (size_t)files * 2;
     if(header->mPkhFilesize > (uintptr_t)(table - reinterpret_cast<u8*>(header))){
         monado::be_swap_in_place<u32>(table, files); // first sectors
     }
+    return true;
 }
 #endif
 
 /* Finds the tables behind the pack header. Only a pkh file that is large enough has the
-   last one, the first sector of each file. */
+   last one, the first sector of each file. mWorkPackDataSize is the size of the file. */
 void CPackItem::setupHashTable() {
     if(mPackHeader != nullptr){
 #ifndef __MWERKS__
-        convertPackHeader(mPackHeader);
+        if(!convertPackHeader(mPackHeader, mWorkPackDataSize)){
+            OSReport("[pack] '%s' is malformed or cut off (%u bytes)\n", mFilePath, mWorkPackDataSize);
+            if(!mPackHeaderExternal) mtl::MemManager::deallocate(mPackHeader);
+            mPackHeader = nullptr;
+            mFileReadFailed = true;
+            return;
+        }
 #endif
         mFileHashTable = mPackHeader->mFileHashTable;
         // mFileSectorCounts starts right after the hash table entries
@@ -497,6 +529,9 @@ bool CPackItem::OnFileEvent(CEventFile* pEventFile){
             void* data = mFileHandle->mData;
             mFileHandle->mData = nullptr;
             mPackHeader = static_cast<PackHeader*>(data);
+#ifndef __MWERKS__
+            mWorkPackDataSize = mFileHandle->getLength();
+#endif
             setupHashTable();
         }else{
             mFileReadFailed = true;

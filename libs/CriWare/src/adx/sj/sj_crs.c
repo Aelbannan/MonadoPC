@@ -1,5 +1,5 @@
 #include "sj_crs.h"
-#include <revolution/OS/OSInterrupt.h>
+#include <revolution/os/OSInterrupt.h>
 
 volatile int sjcrs_lvl = 0;
 int sjcrs_msk = 0;
