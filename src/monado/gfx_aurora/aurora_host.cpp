@@ -127,6 +127,9 @@ std::optional<Applied> s_applied;
 // to the render mode. So the scale depends on both, and has to follow their changes.
 void updateResolutionScale() {
     const uint32_t wanted = static_cast<uint32_t>(config::get().resolutionScale);
+    // Averages all the pixels of a larger picture. The bilinear filter reads 2x2 of them at most:
+    // enough for 2x, but only the middle one counts at 3x, and 4 of 16 at 4x.
+    aurora_set_resampler(wanted > 1 ? SAMPLER_AREA : SAMPLER_BILINEAR);
     if (wanted <= 1) {
         VISetFrameBufferScale(0.0f); // the size of the window
         return;
