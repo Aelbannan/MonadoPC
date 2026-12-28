@@ -20,6 +20,13 @@ class CfObjectMove;
 }
 struct CPad;
 
+// PC version: where a palette is on the screen.
+struct ArtsPalettePlace {
+    f32 scale;
+    f32 x;
+    f32 y;
+};
+
 // The arts palette of the battle screen: eight arts and the talent slot in the middle.
 class CMenuArtsSelect : public IUIBattle,
                         public IWorkEvent,
@@ -67,7 +74,7 @@ public:
     cf::CfObjectMove* getUser() const;
     CPad* getUserPad() const;
     void resetTargetCursors();
-    void placePartnerLayouts();
+    void placeLayouts();
     void updateTargetMark();
     static CMenuArtsSelect* createForPartner(CProcess* parent, CScn* scn);
     static bool isPartnerNeeded();
@@ -156,6 +163,7 @@ public:
     int mPlace; // PC version: the user's place in the party, 0 for the leader
     bool mIsHidden = false; // PC version: until it is removed
     int mUserId; // PC version: the character it was made for
+    ArtsPalettePlace mShownPlace; // PC version
     CPcSelectCursor mTargetMark; // PC version: over the target of the second player
     f32 mConfirmTimer; // 0x344 frames in ARTS_SELECT_CONFIRMED (name-guess)
     u8 mBattleStarted; // 0x348 ACTOR_STATE_IN_BATTLE has been seen (name-guess)

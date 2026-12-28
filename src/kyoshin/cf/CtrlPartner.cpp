@@ -17,6 +17,7 @@
 #include "kyoshin/cf/CfPartyCommandPick.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/object/CfObjectObj.hpp"
@@ -26,13 +27,17 @@
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/menu/CMenuSkipTimer.hpp"
 #include "monolib/math/Utility.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 
 namespace {
 
-// Distances to the leader on the ground and in height, in meters. The camera is his.
+// Distances to the leader on the ground and in height, in meters. Both have to fit the camera of the leader. With a
+// camera of their own the member may go as far as the world around the leader is loaded.
 constexpr f32 kLeash = 20.0f; // farther away the stick only leads back
-constexpr f32 kWarpDistance = 32.0f;
+constexpr f32 kSplitLeash = 40.0f;
+constexpr f32 kWarpBeyondLeash = 12.0f;
 constexpr f32 kWarpHeight = 15.0f;
+constexpr f32 kSplitWarpHeight = 30.0f;
 constexpr f32 kTargetRange = 15.0f; // out of battle an enemy as near as this becomes the target
 constexpr f32 kSwitchRange = 20.0f; // as near as this the buttons reach
 constexpr f32 kKeepTargetRange = 25.0f;
@@ -41,13 +46,21 @@ f32 getFlatLengthSq(const ml::CVec3& v) {
     return v.x * v.x + v.z * v.z;
 }
 
+// Where the leader has less of the world loaded, the leash is shorter.
+f32 getLeash() {
+    if (!CSplitScreen::isActive()) {
+        return kLeash;
+    }
+    return ml::math::clamp(getEneDispRange() * 0.6f, kLeash, kSplitLeash);
+}
+
 f32 getStick(f32 value) { // as CtrlRemote::getStickX
     return ml::math::clamp(value, -55.0f, 55.0f) / 55.0f;
 }
 
 } // namespace
 
-cf::CtrlPartner::CtrlPartner(CfObjectMove* owner) : CtrlPc(owner, 0), mHasPerson(false), mIsSteered(false), mEnemyId(0), mFramesOnAlly(0) {}
+cf::CtrlPartner::CtrlPartner(CfObjectMove* owner) : CtrlPc(owner, 0), mHasPerson(false), mIsSteered(false), mWasInBattle(false), mEnemyId(0), mFramesOnAlly(0) {}
 
 bool cf::CtrlPartner::isMoveAngleAbsolute() {
     return !mIsSteered || player()->mImpl->hasAnyFlags(CfObjectImpl::FLAG_NO_CONTROL);
@@ -73,6 +86,10 @@ CPad* cf::CtrlPartner::getPad() {
     return mIsSteered ? player_two::getPad() : CtrlPc::getPad();
 }
 
+CScnItemCamera* cf::CtrlPartner::getMoveCamera(CScn* scene) {
+    return split_view::isOwnCamera(mMoveObj) ? split_view::getSceneCamera(mMoveObj) : CtrlPc::getMoveCamera(scene);
+}
+
 void cf::CtrlPartner::updateInput() {
     const bool hasPerson = player_two::isSteering(mMoveObj);
     if (hasPerson != mHasPerson) {
@@ -91,6 +108,7 @@ void cf::CtrlPartner::updateInput() {
     CfObjectActor* leader = static_cast<CfObjectActor*>(CfGameManager::getPlayer(0));
     followBattle(leader);
     updateTarget();
+    aim();
     steer();
     updateBattleState();
     updateJump();
@@ -273,6 +291,24 @@ void cf::CtrlPartner::updateTarget() {
     }
 }
 
+// Their own camera turns to the target as that of the leader does (CtrlRemote::updateAim, CfObjectImplWalker::
+// onJoinBattle).
+void cf::CtrlPartner::aim() {
+    const bool isInBattle = player()->hasActorStatus(ACTOR_STATE_IN_BATTLE);
+    const bool hasJoined = isInBattle && !mWasInBattle;
+    mWasInBattle = isInBattle;
+    if (!split_view::isOwnCamera(mMoveObj)) {
+        return;
+    }
+    CfCam* camera = split_view::getCamera(mMoveObj);
+    CfObjectMove* target = static_cast<CfObjectMove*>(findObjectById(static_cast<int>(player()->getTargetId())));
+    if (hasJoined && target != nullptr) {
+        camera->setFlag(CfCam::CAM_AIM, 1);
+        camera->setLookatSrc(target->getPosVector());
+    }
+    aimCamera(camera, target != mMoveObj ? target : nullptr);
+}
+
 // The way of the stick as seen from the target (CtrlRemote::decideAction).
 void cf::CtrlPartner::setDirectionFlags(CfObjectActor* target) {
     CfObjectActor* actor = player();
@@ -286,7 +322,7 @@ void cf::CtrlPartner::setDirectionFlags(CfObjectActor* target) {
     const ml::CVec3 way = *target->getPosVector() - *actor->getPosVector();
     mFaceAngle = ml::math::atan2Rad(way.x, way.z);
     if (mInputFlags.test(INPUT_STICK)) {
-        const f32 moveAngle = ml::pi + CfGameManager::getCamera()->getDir()->y - mMoveAngle;
+        const f32 moveAngle = ml::pi + split_view::getCamera(mMoveObj)->getDir()->y - mMoveAngle;
         const f32 angle = wrapAnglePi(moveAngle - mFaceAngle) * ml::rad2deg;
         mInputFlags.set(INPUT_LEFT, angle > 35.0f && angle < 140.0f);
         mInputFlags.set(INPUT_RIGHT, angle < -35.0f && angle > -140.0f);
@@ -304,7 +340,7 @@ void cf::CtrlPartner::turnToTarget() {
     }
 }
 
-// The stick, relative to the camera of the leader.
+// The stick, relative to the camera that shows the member.
 void cf::CtrlPartner::steer() {
     CfObjectActor* actor = player();
     CfObjectImpl* impl = actor->mImpl;
@@ -379,9 +415,10 @@ void cf::CtrlPartner::steer() {
     }
 
     // At the end of the leash only the part of the way that does not lead farther off is left
-    f32 heading = ml::pi + CfGameManager::getCamera()->getDir()->y - mMoveAngle;
+    f32 heading = ml::pi + split_view::getCamera(mMoveObj)->getDir()->y - mMoveAngle;
     const ml::CVec3 fromLeader = *actor->getPosVector() - *CfGameManager::getPlayer(0)->getPosVector();
-    if (getFlatLengthSq(fromLeader) > kLeash * kLeash) {
+    const f32 leash = getLeash();
+    if (getFlatLengthSq(fromLeader) > leash * leash) {
         const f32 outward = ml::math::atan2Rad(fromLeader.x, fromLeader.z);
         const f32 turned = wrapAnglePi(heading - outward);
         if (ml::math::cos(turned) > 0.0f) {
@@ -498,8 +535,9 @@ void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
     CfObjectActor* actor = player();
     CActParamAnimGame* anim = actor->mTarget[0];
     const ml::CVec3 way = *leader->getPosVector() - *actor->getPosVector();
-    const bool isLost = getFlatLengthSq(way) > kWarpDistance * kWarpDistance ||
-                        ml::math::abs(way.y) > kWarpHeight ||
+    const f32 warpDistance = getLeash() + kWarpBeyondLeash;
+    const bool isLost = getFlatLengthSq(way) > warpDistance * warpDistance ||
+                        ml::math::abs(way.y) > (CSplitScreen::isActive() ? kSplitWarpHeight : kWarpHeight) ||
                         anim->mMoveFlags.test(CActParamAnimGame::MOVE_FATAL);
     const bool isInBattle = actor->hasActorStatus(ACTOR_STATE_IN_BATTLE);
     // Not into the air

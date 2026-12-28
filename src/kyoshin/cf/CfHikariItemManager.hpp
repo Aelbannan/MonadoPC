@@ -23,6 +23,7 @@ public:
     CfHikariItemManager();
     virtual ~CfHikariItemManager();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool isInWorld() const { return true; } // PC version
     void setVisible(u32 visible);
 
     // Hikari manager singleton, published by its constructor.

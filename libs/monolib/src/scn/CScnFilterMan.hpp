@@ -19,6 +19,7 @@ public:
     CScnFilterMan(CScn* scene);
     virtual ~CScnFilterMan();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool isInWorld() const { return true; } // PC version
 
     void appendFilter(CScnFilter* filter);
     void removeFilter(CScnFilter* filter);

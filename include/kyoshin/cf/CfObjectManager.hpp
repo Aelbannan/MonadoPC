@@ -167,6 +167,7 @@ bool isPopReady();
 bool isNearPopReady();
 // Range in which enemies are shown.
 void setMapDispRange(float range);
+float getEneDispRange(); // PC version
 // The ranges of the present map row.
 void loadMapDispRange();
 // Create the stored treasure boxes of the area again.

@@ -92,6 +92,8 @@ struct Config {
 
     Controller controller = Controller::Classic;
     Coop coop = Coop::Off;
+    bool splitScreen = true; // while a second person plays
+    int hudScale = 100; // in percent, 50 to 125: the size of the displays over the field
 
     float audioVolume = 1.0f; // 0 to 1
     bool audioMute = false;
@@ -176,6 +178,8 @@ AntiAliasing getAntiAliasing();
 int getMapDistance();
 int getCharacterDistance();
 Coop getCoop();
+bool isSplitScreen();
+float getHudScale(); // 1 is the Wii's
 
 // --- Changes while the game runs ---
 

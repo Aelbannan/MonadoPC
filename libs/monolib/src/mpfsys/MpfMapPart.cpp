@@ -8,8 +8,9 @@
 #include "monolib/math/CVec3.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/util/MemManager.hpp"
-#include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include <nw4r/math.h>
 #include <nw4r/g3d/g3d_obj.h>
@@ -32,6 +33,70 @@ static const u32 LIST_SIZE = 0x64000;
 static MPFDrawSlot* sGrassBuffer;
 static void* sGrassMemory; // what malloc returned for it
 static mpfsys::GrassScale sLastWantedScale;
+
+// PC version: the plants of the right half of a split screen, swapped in while it is drawn. For one map at a time.
+static struct {
+    MpfMapPart* owner;
+    MpfFileHeader* desc;
+    mpfsys::GrassScale scale;
+    void* memory;
+    MPFDrawSlot* slots;
+    u8* drawCfg;
+    u32* marks;
+    Vec viewPos[16];
+    s16 itemIndex;
+    u8 dirty;
+} sSecond;
+
+static void swapSecond(MpfMapPart* part) {
+    std::swap(part->mSlots, sSecond.slots);
+    std::swap(part->mDrawCfg, sSecond.drawCfg);
+    std::swap(part->mMarks, sSecond.marks);
+    std::swap(part->mDrawState.mItemViewPos, sSecond.viewPos);
+    std::swap(part->mDrawState.mItemIndex, sSecond.itemIndex);
+    std::swap(part->mDrawState.mDirty, sSecond.dirty);
+}
+
+// Makes it anew the next time.
+static void forgetSecond() {
+    if (sSecond.memory != nullptr) {
+        // Aurora still reads the last frame's lists, on its own thread.
+        GXDrawDone();
+        std::free(sSecond.memory);
+    }
+    sSecond.memory = nullptr;
+    sSecond.owner = nullptr;
+}
+
+static bool prepareSecond(MpfMapPart* part) {
+    if (sSecond.owner == part && sSecond.desc == part->mDesc && sSecond.scale == mpfsys::sGrassScale) {
+        return true;
+    }
+    forgetSecond();
+    const u32 slotSize = mpfsys::sGrassScale.scaleSlotSize(SLOT_SIZE);
+    const u32 listSize = mpfsys::sGrassScale.scaleListSize(LIST_SIZE);
+    sSecond.memory = std::malloc(slotSize + listSize + 0x1F);
+    if (sSecond.memory == nullptr) {
+        return false;
+    }
+    sSecond.owner = part;
+    sSecond.desc = part->mDesc;
+    sSecond.scale = mpfsys::sGrassScale;
+    sSecond.slots = (MPFDrawSlot*)ROUND_UP((uintptr_t)sSecond.memory, 0x20);
+    memset(sSecond.slots, 0, offsetof(MPFDrawSlot, sprites));
+    const u32 markSize = ((part->mDesc->layerCount << 8) + 1) << 2;
+    sSecond.slots->size = slotSize - markSize;
+    sSecond.marks = (u32*)((u8*)sSecond.slots + (slotSize - markSize));
+    sSecond.marks[0] = 0x80;
+    sSecond.drawCfg = (u8*)sSecond.slots + slotSize;
+    part->mDrawState.initDisplayLists(part->mDesc, (MPFDrawCfg*)sSecond.drawCfg, listSize);
+    for (Vec& pos : sSecond.viewPos) {
+        pos.x = pos.y = pos.z = -100000.0f;
+    }
+    sSecond.itemIndex = 0;
+    sSecond.dirty = 1;
+    return true;
+}
 
 // Replaces the buffer and sGrassScale. Without the memory it stays at the Wii's amount.
 static void setGrassScale(const mpfsys::GrassScale& scale) {
@@ -135,6 +200,7 @@ void MpfMapPart::updateGrassScale() {
     GXDrawDone();
     freeSlots();
     setGrassScale(wanted);
+    forgetSecond();
     allocBuffer(SLOT_SIZE, LIST_SIZE);
     mDrawState.forgetViewpoints();
     mDrawState.markDirty();
@@ -159,6 +225,7 @@ void MpfMapPart::hidePart(int index) {
 void MpfMapPart::detach() { clear(); }
 
 void MpfMapPart::markDirty() {
+    sSecond.dirty = 1; // PC version
     mDrawState.markDirty();
 }
 
@@ -168,6 +235,7 @@ void MpfMapPart::replant() {
         return;
     }
     // One free block again, as in allocBuffer
+    forgetSecond();
     const u32 size = (u8*)mMarks - (u8*)mSlots;
     memset(mSlots, 0, offsetof(MPFDrawSlot, sprites));
     mSlots->size = size;
@@ -178,6 +246,7 @@ void MpfMapPart::replant() {
 void MpfMapPart::clear() {
     mPos = ml::CVec3::zero;
     mDesc = nullptr;
+    forgetSecond(); // PC version
     if (mFlags & FLAG_LOADED) {
         mResFile.Terminate();
     }
@@ -210,6 +279,10 @@ void MpfMapPart::drawCallback(
         part->updateGrassScale();
     }
     if (!part->mSlots) return;
+    const bool isSecond = CSplitScreen::getHalf() != 0 && prepareSecond(part);
+    if (isSecond) { // PC version
+        swapSecond(part);
+    }
     if (opa) {
         part->mDrawState.updateBillboards(
             part->mDesc,
@@ -225,6 +298,9 @@ void MpfMapPart::drawCallback(
             part->mDesc, part->mSlots,
             part->mDrawCfg, part->mMarks, &part->mResFile,
             cam->mTransform.mLocalMat, part->mFlags & FLAG_GREY, f);
+    }
+    if (isSecond) {
+        swapSecond(part);
     }
 }
 

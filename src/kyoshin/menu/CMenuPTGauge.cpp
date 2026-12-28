@@ -205,7 +205,8 @@ void CMenuPTGauge::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE); // disable Z compare, always pass
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    drawLayout(mLayout, &drawInfo, 0, 1);
+    // PC version: with the displays of the party
+    drawHud(-320.0f, 224.0f, 0.62f, [&](int) { drawLayout(mLayout, &drawInfo, 0, 1); });
 }
 
 CMenuPTGauge* CMenuPTGauge::create(CProcess* parent, CScn* scene) {

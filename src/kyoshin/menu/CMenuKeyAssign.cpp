@@ -392,7 +392,38 @@ void CMenuKeyAssign::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    drawLayout(mLayout, &drawInfo, 0, 1);
+    // PC version: each half of the split screen shows the help for its player
+    drawHud(320.0f, 224.0f, 0.62f, [&](int half) {
+        if (half != 0) {
+            showPartnerRows();
+            mLayout->Animate(0);
+        }
+        drawLayout(mLayout, &drawInfo, 0, 1);
+    });
+}
+
+// PC version: what the second player can do now. Move shows the rows of the leader again.
+void CMenuKeyAssign::showPartnerRows() {
+    cf::CfObjectMove* member = cf::CfGameManager::getPlayer(1);
+    cf::CfObjectActor* actor = getObjectActor(member);
+    if (actor == nullptr || actor->getHp() <= 0.0f) {
+        showRows(0, 0, 0);
+        return;
+    }
+    if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+        const int command = static_cast<cf::CfObjectImplPc*>(member->mImpl)->mPartyCommand.mCommand;
+        if (command == cf::PARTY_COMMAND_REVIVE || command == cf::PARTY_COMMAND_WAKE ||
+            command == cf::PARTY_COMMAND_HELP_UP || command == cf::PARTY_COMMAND_ENCOURAGE) {
+            int handled = 0;
+            showCommandHelp(member, handled);
+        } else {
+            showRowSet(0x18, 1, 9, 0, 0, 1); // arts, next target, camera
+        }
+    } else if (actor->getTargetId() != 0) {
+        showRowSet(1, 9, 0, 0, 0, 1);
+    } else {
+        showRowSet(9, 0, 0, 0, 0, 1);
+    }
 }
 
 inline CMenuKeyAssign::CMenuKeyAssign(CScn* scene) : mScn(scene), mLayout(nullptr), mShown(0) {}

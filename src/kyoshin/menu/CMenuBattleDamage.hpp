@@ -6,9 +6,11 @@
 #include "monolib/lib/CLayoutRegion.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/scn/IScnRender.hpp"
 #include "monolib/work/IWorkEvent.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include <optional>
 #include <types.h>
 #include "kyoshin/cf/CfGameManagerData.hpp"
 
@@ -45,6 +47,8 @@ struct CMenuBattleDamageEntry {
     u8 mZOrder;                       // 0x31 highest in front
     u8 mIsNumber;                     // 0x32 1: mDamageLayout, 0: mBuffLayout
     f32 mDelay;                    // 0x34 frames until it appears
+    // PC version: mScreenY for the camera of the second player, from the first time their half shows it
+    std::optional<f32> mPartnerScreenY;
 };
 
 // The numbers and labels that pop up over the actors in battle. The setters describe the next number.
@@ -56,6 +60,7 @@ public:
     virtual void Term();
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool isInWorld() const { return true; } // PC version
 
     static CMenuBattleDamage* create(CProcess* parent, CScn* scene);
 
@@ -86,6 +91,7 @@ public:
         LABEL_MESSAGE_BARRIER = 3 // BATTLE_STATUS_BARRIER takes the damage
     };
 
+    bool placeForHalf(CMenuBattleDamageEntry& e, nw4r::lyt::Layout* layout);
     void spawnPopup(int actorId, int value, u32 flags);
 
     static void showNumber(int actorId, int value);

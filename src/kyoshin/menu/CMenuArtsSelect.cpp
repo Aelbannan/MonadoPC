@@ -58,10 +58,15 @@ CMenuArtsSelect* CMenuArtsSelect::spInstance;
 CMenuArtsSelect* CMenuArtsSelect::spPartnerInstance;
 cf::CfObjectEff* CMenuArtsSelect::spGaugeEffect;
 
-// PC version: the place of the second player's palette on the screen, which is always a wide one.
-static const f32 kPartnerScale = 0.6f;
-static const f32 kPartnerX = 170.0f;
-static const f32 kPartnerY = 10.0f;
+// PC version: that of the leader is as on the Wii, the second player's is smaller, on the right, where the battle screen
+// is empty. In split screen each half has its palette at the bottom. The screen is always a wide one.
+static const ArtsPalettePlace kPalettePlace = {1.0f, 0.0f, 0.0f};
+static const ArtsPalettePlace kPartnerPalettePlace = {0.6f, 170.0f, 10.0f};
+static const f32 kSplitPaletteScale = 0.68f;
+static const f32 kPaletteHalfWidth = 207.0f;
+static const f32 kPaletteHeight = 100.0f;
+static const f32 kSplitPaletteX = 160.0f;
+static const f32 kSplitPaletteY = -69.0f;
 
 // Cursor position and scale for each slot; slot 4 is the talent art.
 static const s16 sCursorPosX[9] = {-214, -164, -114, -64, 0, 64, 114, 164, 214};
@@ -74,6 +79,9 @@ static const s16 sModeTextIds[5] = {1, 2, 3, 4, 1};
 #include "kyoshin/CTagProcessorBase.hpp"
 
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/SplitScreen.hpp"
+#include "monado/config.hpp"
+#include <algorithm>
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/cf/object/CfObjectObj.hpp"
 #include "kyoshin/menu/CMenuTutorial.hpp"
@@ -86,7 +94,7 @@ CMenuArtsSelect::CMenuArtsSelect(CScn* scn, int place)
       mTagProcessor(nullptr), mState(ARTS_SELECT_WAIT), mTalentGaugeState(ARTS_SELECT_GAUGE_FILL), mSlot(SLOT_TALENT),
       mTalentMode(TALENT_MODE_BATTLE_START), unk32C(0),
       mTargetIndex(0), mOpenMainMenu(false), mHasMonadoArts(0), mDisabled(false), mMonadoArtsId(0), mPlace(place), mUserId(0), mConfirmTimer(0.0f),
-      mBattleStarted(0) {
+      mBattleStarted(0), mShownPlace(kPalettePlace) {
     for (u8 i = 0; i < 9; i++) {
         if (i < 8) {
             mGaugeLayouts[i] = nullptr;
@@ -319,9 +327,7 @@ void CMenuArtsSelect::Init() {
     mKizunaFlags = 0;
     mDrawFlags = DRAW_GAUGE_FIRST;
 
-    if (isPartner()) { // PC version
-        placePartnerLayouts();
-    }
+    placeLayouts(); // PC version
     findPanes();
     updatePartyList(0);
     mPartyCount = getPartyCount();
@@ -478,7 +484,9 @@ void CMenuArtsSelect::Move() {
         return;
     }
 
-    if (isPartner()) { // PC version
+    // PC version
+    placeLayouts();
+    if (isPartner()) {
         updateTargetMark();
     }
     updateArts();
@@ -548,11 +556,9 @@ void CMenuArtsSelect::Move() {
         if (mDrawFlags & DRAW_GAUGE) {
             f32 frame = mBaseAnimOut->GetFrame();
             nw4r::lyt::Pane* rootPane = mTalentGaugeLayout->GetRootPane();
-            if (isPartner()) { // PC version
-                rootPane->SetTranslate(nw4r::math::VEC2(kPartnerX, kPartnerY - 80.0f * kPartnerScale * frame));
-            } else {
-                rootPane->SetTranslate(nw4r::math::VEC2(0.0f, -80.0f * frame));
-            }
+            // PC version: from its place
+            rootPane->SetTranslate(
+                nw4r::math::VEC2(mShownPlace.x, mShownPlace.y - 80.0f * mShownPlace.scale * frame));
             mDrawFlags |= DRAW_GAUGE_ANIMATE;
         }
         break;
@@ -892,7 +898,8 @@ CPad* CMenuArtsSelect::getUserPad() const {
 void CMenuArtsSelect::updateTargetMark() {
     const u32 id = getObjectActor(getUser())->getTargetId();
     cf::CfObject* target = findObjectById(static_cast<int>(id));
-    if (mState == ARTS_SELECT_CLOSING || target == nullptr || !target->isKind(cf::CfObject::KIND_ENE)) {
+    // In split screen the target has its name over it in the half of the player (CMenuEnemyState)
+    if (CSplitScreen::isActive() || mState == ARTS_SELECT_CLOSING || target == nullptr || !target->isKind(cf::CfObject::KIND_ENE)) {
         mTargetMark.reset();
         return;
     }
@@ -907,11 +914,29 @@ void CMenuArtsSelect::updateTargetMark() {
     }
 }
 
-// Smaller, on the right, where the battle screen is empty.
-void CMenuArtsSelect::placePartnerLayouts() {
-    const auto place = [](nw4r::lyt::Layout* layout) {
-        layout->GetRootPane()->SetScale(nw4r::math::VEC2(kPartnerScale, kPartnerScale));
-        layout->GetRootPane()->SetTranslate(nw4r::math::VEC2(kPartnerX, kPartnerY));
+// Moves the palette when the split screen begins or ends.
+void CMenuArtsSelect::placeLayouts() {
+    ArtsPalettePlace now = isPartner() ? kPartnerPalettePlace : kPalettePlace;
+    const f32 hudScale = getHudScale();
+    if (CSplitScreen::isActive()) {
+        // The middle of the half, also in a wide window (drawHud)
+        const f32 x = kSplitPaletteX * monado::config::getViewExtent().x;
+        now = {kSplitPaletteScale, isPartner() ? x : -x, kSplitPaletteY};
+    } else if (isPartner()) {
+        // Stays above the palette of the leader and at the right
+        now.x -= kPaletteHalfWidth * now.scale * (hudScale - 1.0f);
+        now.y += kPaletteHeight * (hudScale - 1.0f);
+    }
+    // Around the lower edge of the screen
+    now.y += 224.0f * now.scale * (hudScale - 1.0f);
+    now.scale *= hudScale;
+    if (now.scale == mShownPlace.scale && now.x == mShownPlace.x && now.y == mShownPlace.y) {
+        return;
+    }
+    mShownPlace = now;
+    const auto place = [&](nw4r::lyt::Layout* layout) {
+        layout->GetRootPane()->SetScale(nw4r::math::VEC2(now.scale, now.scale));
+        layout->GetRootPane()->SetTranslate(nw4r::math::VEC2(now.x, now.y));
     };
     place(mBaseLayout);
     place(mCursorLayout);
@@ -924,6 +949,12 @@ void CMenuArtsSelect::placePartnerLayouts() {
         place(mRangeLayouts[i]);
         place(mKizunaLayouts[i]);
     }
+    // The matrices are only made for the first time and after changes
+    const u32 drawn = 0x1ff << 18;
+    mDrawFlags &= ~(DRAW_BASE_DRAWN | DRAW_GAUGE_DRAWN);
+    mGaugeFlags &= ~drawn;
+    mLockFlags &= ~drawn;
+    mRangeFlags &= ~drawn;
 }
 
 // The cursors over the party members are those of the leader.

@@ -9,6 +9,9 @@ class IScnRender {
 public:
     virtual ~IScnRender() {}
     virtual void cbRenderBefore(CScn* scene) {}
+    // PC version: whether it shows something at its place in the world. Then a split screen (CSplitScreen) draws it
+    // in each half.
+    virtual bool isInWorld() const { return false; }
 };
 
 // Callback with a draw group (name-guess). CScn::addRenderPair registers it with the number of a

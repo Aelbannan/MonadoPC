@@ -64,6 +64,7 @@ public:
     virtual void Term();
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool isInWorld() const { return true; } // PC version
 
     static CMenuLvUp* create(CProcess* parent, CScn* scene);
     // name-guess: marks over an actor, named after the panes they show (pic_kiz, pic_at, pic_ps).

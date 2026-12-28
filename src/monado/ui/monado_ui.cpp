@@ -349,6 +349,14 @@ void drawGraphics(const config::Config& c) {
             changeFullscreen(fullscreen);
         }
 
+        row("HUD Size",
+            "Of the health, map, button help, arts and target displays. Split screen shows them at most at 100%.",
+            c.hudScale != 100);
+        int hudScale = c.hudScale;
+        if (ImGui::SliderInt("##hud_scale", &hudScale, 50, 125, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+            change("hud_scale", std::to_string(hudScale));
+        }
+
         toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
                   "vsync", c.vsync, true);
         toggleRow("Async Shaders",
@@ -544,6 +552,7 @@ void drawMappings(const Mapping (&mappings)[COUNT]) {
 }
 
 void drawControls(const config::Config& c) {
+    const config::Config vanilla;
     heading("Controller");
     if (beginRows("controller")) {
         choiceRow("Controller Mode", "What the game believes is connected.", "controller",
@@ -552,6 +561,10 @@ void drawControls(const config::Config& c) {
                   "Lets a second person steer the second member of the party. With Keyboard the first "
                   "person needs a gamepad.",
                   "coop", kCoops, static_cast<int>(c.coop));
+        toggleRow("Split Screen",
+                  "Gives the second person half of the screen and their own camera. Menus, conversations "
+                  "and events fill the screen.",
+                  "split_screen", c.splitScreen, vanilla.splitScreen);
         endRows();
     }
     heading("Mapping");

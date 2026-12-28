@@ -42,6 +42,7 @@
 #include <kyoshin/cf/CfGameManager.hpp>
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CfPopManager.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/object/CfObjectEne.hpp"
 
 #include "kyoshin/cf/CfMapMineManager.hpp"
@@ -221,6 +222,9 @@ void setMapDispRange(float range) {
     sEneSearchR = range;
     sRangeScale = 0;
 }
+
+// PC version
+float getEneDispRange() { return sCurEneDispR; }
 
 const float gmShortRangeTime = 180.0f;
 
@@ -916,6 +920,7 @@ void CfObjectManager::removeObject(cf::CfObject* obj) {
         cf::CfGameManager::getCamera()->getTarget() == obj) {
         cf::CfGameManager::getCamera()->setTarget(nullptr);
     }
+    cf::split_view::forget(obj); // PC version
     CfCamEventManager* camMgr = CfCamEventManager::getInstance();
     if (camMgr != nullptr) {
         for (int i = 0; i < 3; i++) {

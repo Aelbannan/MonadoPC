@@ -4,11 +4,13 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/ICamControl.hpp"
 #include "kyoshin/cf/CfCamBase.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "monolib/core/CPadManager.hpp"
 
 
 CPad* cf::ICamControl::fetchPad() {
-    return cf::CfGameManager::getCurrentPad();
+    CPad* pad = cf::split_view::getUpdatingPad(); // PC version
+    return pad != nullptr ? pad : cf::CfGameManager::getCurrentPad();
 }
 
 bool cf::ICamControl::isZoomInHeld(CfCam* cam) {
@@ -99,7 +101,8 @@ bool ICamControlGc::isRightHeld(CfCam* cam) {
 } // namespace cf
 
 CPad* cf::ICamControlClassic::fetchPad() {
-    return cf::CfGameManager::getPad(0);
+    CPad* pad = cf::split_view::getUpdatingPad(); // PC version
+    return pad != nullptr ? pad : cf::CfGameManager::getPad(0);
 }
 
 bool cf::ICamControlClassic::isModifierPressed() {

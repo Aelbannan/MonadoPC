@@ -1,4 +1,5 @@
 #include "libs/monolib/src/scn/CScnItemAnim.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 
@@ -327,6 +328,10 @@ bool cf::CfObjectMove::isNearCamera() {
                 result = this->mColi.hitSphere(res->mTransform.mPrevPos, dist, 1, nullptr);
             }
         }
+    }
+    if (!result && split_view::isOwnCamera(this)) {
+        // PC version: the second player's own camera, as above for that of the leader
+        result = this->mColi.hitSphere(split_view::getSceneCamera(this)->mTransform.mPrevPos, 0.4f, 1, nullptr);
     }
     return result;
 }

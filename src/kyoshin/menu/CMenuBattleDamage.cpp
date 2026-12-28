@@ -100,6 +100,16 @@ void CMenuBattleDamage::Term() {
     spBattleDamageMenu = nullptr;
 }
 
+// name-guess: the place at the actor where its popups are.
+static ml::CVec3 getPopupPlace(cf::CfObject* actor) {
+    const ml::CMat34* bone = actor->getEffectPointMatrix(0xfa);
+    ml::CVec3 world = bone != nullptr ? bone->getTranslation() : *actor->getPosVector();
+    if (bone == nullptr) {
+        world.y += 1.0f;
+    }
+    return world;
+}
+
 // name-guess: numbers can stand to the left or right of the actor.
 static inline void shiftSideways(ml::CVec3& screen, const CMenuBattleDamageEntry& e) {
     switch (e.mDirection) {
@@ -129,11 +139,7 @@ void CMenuBattleDamage::Move() {
         ml::CVec3 screen(e.mScreenX, e.mScreenY, 0.0f);
         cf::CfObject* actor = findObjectById(e.mActorId);
         if (actor != nullptr) {
-            const ml::CMat34* bone = actor->getEffectPointMatrix(0xfa);
-            ml::CVec3 world = bone != nullptr ? bone->getTranslation() : *actor->getPosVector();
-            if (bone == nullptr) {
-                world.y += 1.0f;
-            }
+            ml::CVec3 world = getPopupPlace(actor);
             CScnItemCamera* camera = mScn->findCamera(-1);
             CamMan_ProjectToScreen(&screen, camera, world);
             screenToLayoutPos(screen);
@@ -171,6 +177,34 @@ void CMenuBattleDamage::Move() {
     if (mCloseRequest != 0) {
         mRemoveRequest = 1;
     }
+}
+
+// PC version: Move places the popups for the whole screen. False if this half does not show the actor.
+bool CMenuBattleDamage::placeForHalf(CMenuBattleDamageEntry& e, nw4r::lyt::Layout* layout) {
+    cf::CfObject* actor = findObjectById(e.mActorId);
+    if (actor == nullptr) {
+        return false;
+    }
+    CScnItemCamera* camera = mScn->findCamera(-1);
+    ml::CVec3 world = getPopupPlace(actor);
+    if (!CheckViewAngle60(camera->mTransform.mPrevPos, camera->mTarget, world)) {
+        return false;
+    }
+    ml::CVec3 screen;
+    CamMan_ProjectToScreen(&screen, camera, world);
+    screenToLayoutPos(screen);
+    shiftSideways(screen, e);
+    if (CSplitScreen::getHalf() == 0) {
+        screen.y = e.mScreenY;
+    } else {
+        if (!e.mPartnerScreenY) {
+            e.mPartnerScreenY = screen.y;
+        }
+        screen.y = *e.mPartnerScreenY;
+    }
+    layout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+    layout->Animate(0);
+    return true;
 }
 
 void CMenuBattleDamage::cbRenderBefore(CScn*) {
@@ -220,6 +254,9 @@ void CMenuBattleDamage::cbRenderBefore(CScn*) {
         }
         nw4r::lyt::Layout* layout =
             (e.mIsNumber != 0) ? e.mDamageLayout : e.mBuffLayout;
+        if (CSplitScreen::isDrawing() && !placeForHalf(e, layout)) { // PC version
+            continue;
+        }
         drawLayout(layout, &drawInfo, 0, 1);
     }
 }
@@ -305,17 +342,14 @@ void CMenuBattleDamage::spawnPopup(int actorId, int value, u32 flags) {
     e.mValue = value;
     e.mActorId = actorId;
     e.mDirection = mDamageDir;
+    e.mPartnerScreenY.reset(); // PC version
     e.mZOrder = maxZ + 1;
 
     ml::CVec3 screen(0.0f, 0.0f, 0.0f);
     bool isPartyMember = false;
     cf::CfObject* actor = findObjectById(e.mActorId);
     if (actor != nullptr) {
-        const ml::CMat34* bone = actor->getEffectPointMatrix(0xfa);
-        ml::CVec3 world = bone != nullptr ? bone->getTranslation() : *actor->getPosVector();
-        if (bone == nullptr) {
-            world.y += 1.0f;
-        }
+        ml::CVec3 world = getPopupPlace(actor);
         CScnItemCamera* camera = mScn->findCamera(-1);
         CamMan_ProjectToScreen(&screen, camera, world);
         screenToLayoutPos(screen);

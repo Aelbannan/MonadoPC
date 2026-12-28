@@ -1,0 +1,42 @@
+#pragma once
+
+#include <types.h>
+#include "monolib/math/CRect16.hpp"
+
+class CScn;
+class CView;
+
+// PC version: the scene of the field drawn twice, side by side, for two players. Camera 0 of the scene shows the
+// left half and camera SECOND_CAMERA the right one. While a half is drawn that camera is the current one, the
+// view has the size of the half, and CamMan_ProjectToScreen gives a place in it as one around the middle of the
+// screen, half as far to the sides; so a layout keeps its proportions when half its width covers the half.
+//
+// The callbacks of the scene (IScnRender) draw once per half when they say that they show something of the world,
+// and otherwise once over both.
+class CSplitScreen {
+public:
+    static constexpr int COUNT = 2;
+    static constexpr int SECOND_CAMERA = 1;
+
+    // Holds from here on. The game decides it once a frame, before the menus move.
+    static void setActive(bool isActive) { sIsActive = isActive; }
+    static bool isActive() { return sIsActive; }
+
+    // Between the begin and the end of a half
+    static bool isDrawing() { return sIsDrawing; }
+    // 0 for the left half and also for the full picture
+    static int getHalf() { return sHalf; }
+    // The part of the screen that is being drawn
+    static const ml::CRect16& getRect() { return sRect; }
+
+    static bool isSplit(const CScn* scene);
+    static void draw(CScn* scene, CView* view);
+
+private:
+    static void drawHalf(CScn* scene);
+
+    static inline bool sIsActive = false;
+    static inline bool sIsDrawing = false;
+    static inline int sHalf = 0;
+    static inline ml::CRect16 sRect;
+};

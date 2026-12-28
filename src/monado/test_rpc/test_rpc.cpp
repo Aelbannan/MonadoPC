@@ -542,11 +542,16 @@ Json getState() {
         members.items.push_back(std::move(member));
     }
     game.add("members", std::move(members));
-    Json nearestEnemy = Json::array();
-    for (const float value : state.nearestEnemy) {
-        nearestEnemy.items.emplace_back(static_cast<double>(value));
-    }
-    game.add("nearest_enemy", std::move(nearestEnemy));
+    const auto toArray = [](const std::vector<float>& values) {
+        Json array = Json::array();
+        for (const float value : values) {
+            array.items.emplace_back(static_cast<double>(value));
+        }
+        return array;
+    };
+    game.add("cameras", toArray(state.cameras));
+    game.add("nearest_enemy", toArray(state.nearestEnemy));
+    game.add("nearest_npc", toArray(state.nearestNpc));
     game.add("cutscene", Json(state.cutscene));
     game.add("cutscene_frame", Json(state.cutsceneFrame));
     game.add("cutscene_step", Json(state.cutsceneStep));

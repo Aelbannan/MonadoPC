@@ -50,7 +50,8 @@ const struct {
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
-    {"character_distance", "8"}, {"coop", "keyboard"},
+    {"character_distance", "8"}, {"coop", "keyboard"}, {"split_screen", "false"},
+    {"hud_scale", "70"},
 };
 
 Config makeChanged() {
@@ -89,6 +90,8 @@ void checkChanged(const Config& config) {
     CHECK(config.texturePacks);
     CHECK(config.controller == Controller::Nunchuk);
     CHECK(config.coop == Coop::Keyboard);
+    CHECK(!config.splitScreen);
+    CHECK(config.hudScale == 70);
     CHECK(config.audioVolume == 0.3f); // to the last bit
     CHECK(config.audioMute);
     CHECK(config.fixCntAtkBug);
@@ -108,6 +111,9 @@ void testDefaultsAreVanilla() {
     CHECK(config.controller == Controller::Classic);
     CHECK(config.coop == Coop::Off);
     CHECK(getCoop() == Coop::Off);
+    CHECK(config.splitScreen);
+    CHECK(config.hudScale == 100);
+    CHECK(getHudScale() == 1.0f);
     CHECK(config.audioVolume == 1.0f);
     CHECK(config.bakedShading == 100);
     CHECK(config.ambientOcclusion == 0);
@@ -194,7 +200,7 @@ void testBadValues() {
         {"resolution_scale", "0"}, {"resolution_scale", "5"},   {"resolution_scale", "2x"},
         {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
-        {"controller", "gamecube"}, {"coop", "2"}, {"fps_mode", "60"},         {"fps_overlay", "centre"},
+        {"controller", "gamecube"}, {"coop", "2"}, {"split_screen", "half"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "60"},         {"fps_overlay", "centre"},
         {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
         {"grass_distance", "4"},
         {"baked_shading", "-1"},   {"baked_shading", "101"},    {"ambient_occlusion", "101"},

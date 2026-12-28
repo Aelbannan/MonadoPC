@@ -5,6 +5,7 @@
 #include "monolib/scn/CScnMem.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/CScnVirtualLight.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "CScnFilterMan.hpp"
 #include "CScnFogMan.hpp"
 #include "CScnFrame.hpp"
@@ -342,13 +343,19 @@ void CScn::Draw() {
             if (mStopped == 0) {
                 sCurrentScene = this;
 
-                if (mDrawEnabled != 0) {
+                const bool isSplit = mDrawEnabled != 0 && CSplitScreen::isSplit(this); // PC version
+                if (isSplit) {
+                    CSplitScreen::draw(this, view);
+                } else if (mDrawEnabled != 0) {
                     if (mModelDrawEnabled != 0) {
                         mRoot->DrawFrame();
                     }
                 }
 
                 for (int i = 0; i < mRenderCBCount; i++) {
+                    if (isSplit && mRenderCBs[i].cb->isInWorld()) {
+                        continue;
+                    }
                     if (mDrawEnabled != 0 || mRenderCBs[i].flag != 0) {
                         mRenderCBs[i].cb->cbRenderBefore(this);
                     }

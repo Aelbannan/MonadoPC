@@ -71,7 +71,9 @@ struct GameState {
     uint32_t storyProgress = 0;
     std::vector<int> party; // the characters, the leader first
     std::vector<MemberState> members; // those on the field, the leader first
+    std::vector<float> cameras; // place and target of each, three numbers each; the second one in split screen
     std::vector<float> nearestEnemy; // its position; empty without enemies
+    std::vector<float> nearestNpc;
     // Of the cutscene that plays. Loading does not count yet.
     std::string cutscene;
     uint32_t cutsceneFrame = 0; // since it began

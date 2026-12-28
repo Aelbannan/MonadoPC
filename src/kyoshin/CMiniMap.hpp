@@ -168,7 +168,9 @@ public:
     void TeardownMarkerPanes();
     void UpdateMapIcons();
     void createGroupPanes();
-    void UpdateMapView();
+    void UpdateMapView(cf::CfObjectMove* player);
+    void DrawForHalf(int half, nw4r::lyt::DrawInfo* drawInfo); // PC version
+    bool IsStoryMark(const nw4r::lyt::Pane* pane) const;       // PC version
 
     CFileHandle* mFileHandle;              // 0x04 - requested file handle
     nw4r::lyt::ArcResourceAccessor* mAccessor; // 0x08 - arc resource accessor

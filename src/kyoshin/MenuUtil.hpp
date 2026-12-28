@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include <functional>
 #include <revolution/gx/GXTypes.h>
 #include <revolution/tpl/TPL.h>
 #include "monolib/math/CVec3.hpp"
@@ -107,6 +108,34 @@ void PaneSetTevColors(nw4r::lyt::Pane* pane, const GXColorS10* black, const GXCo
 // --- text box colours ---
 void TextBoxSetColorByName(nw4r::lyt::Layout* layout, const char* name, u32 color);
 void TextBoxSetColorsByName(nw4r::lyt::Layout* layout, const char* name, u32 top, u32 bottom);
+
+// PC version: while it exists, drawLayout shows the layouts smaller or larger around a point of the screen, and
+// moves this point to toX.
+class LayoutZoom {
+public:
+    LayoutZoom(f32 scale, f32 x, f32 y) : LayoutZoom(scale, x, y, x) {}
+    LayoutZoom(f32 scale, f32 x, f32 y, f32 toX) : mScale(scale), mX(x), mY(y), mToX(toX) { spCurrent = this; }
+    ~LayoutZoom() { spCurrent = nullptr; }
+    LayoutZoom(const LayoutZoom&) = delete;
+    LayoutZoom& operator=(const LayoutZoom&) = delete;
+    static const LayoutZoom* getCurrent() { return spCurrent; }
+
+    const f32 mScale;
+    const f32 mX;
+    const f32 mY;
+    const f32 mToX;
+
+private:
+    static inline const LayoutZoom* spCurrent = nullptr;
+};
+
+// PC version: the setting hud_scale. Not above 1 in split screen, the displays would cover each other in the halves.
+f32 getHudScale();
+
+// PC version: draws a display that belongs to a corner or an edge of the screen, in the size of the setting hud_scale.
+// In split screen both halves show it, `splitScale` times as large. x and y: the place in the layout that stays where
+// it is, the corner. draw gets the half, 0 for the leader's and for the whole screen.
+void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& draw);
 
 // --- layouts ---
 void buildLayout(nw4r::lyt::Layout** ppLayout, nw4r::lyt::ArcResourceAccessor* accessor,

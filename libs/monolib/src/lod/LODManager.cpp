@@ -4,6 +4,7 @@
 #include "nw4r_g3d.mch"
 #include <types.h>
 #include "monolib/lod/LODManager.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "LODElemDraw.hpp"
 #include "LODObjectDraw.hpp"
 #include "monolib/lod/LODGXState.hpp"
@@ -417,7 +418,9 @@ void LOD::LODManager::updateView(const nw4r::math::MTX34* viewMtx, f32 fovy) {
     if ((mFlags & FLAG_ENABLED) == 0) return;
     if ((mFlags & FLAG_UPDATED) == 0) return;
 
-    f32 step = mFrameStep * mWeatherFadeSpeed;
+    // PC version: what goes on from frame to frame has done so with the first half of a split screen
+    const bool isRepeat = CSplitScreen::getHalf() != 0;
+    f32 step = isRepeat ? 0.0f : mFrameStep * mWeatherFadeSpeed;
     if (mFlags & FLAG_WEATHER) {
         // Fade in the current weather and what both weathers show, and the other one out.
         for (int i = 0; i < 2; i++) {
@@ -473,7 +476,9 @@ void LOD::LODManager::updateView(const nw4r::math::MTX34* viewMtx, f32 fovy) {
         linkVisibleElements(mBoxes);
     }
     joinTypeChains(file->mTypeCount);
-    mG3dMgr.removeUnused(&mMemMan);
+    if (!isRepeat) {
+        mG3dMgr.removeUnused(&mMemMan);
+    }
 
     // Tell the scene when an element of the third chain needs the bloom pass.
     if (mDrawFlags & DRAW_BLOOM) {

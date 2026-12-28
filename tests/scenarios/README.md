@@ -95,8 +95,9 @@ state of quests stay as they were.
 
 The second player needs the setting `"coop": "gamepads"`. The first `step` with `player2` plugs in their
 controller, `{"connected": false}` pulls it out. `game.members` has the party from the leader on, with `id`,
-`position`, `target`, `hp`, `hp_ratio`, `action` and `in_battle`. `game.nearest_enemy` is the position of the
-enemy next to the leader.
+`position`, `target`, `hp`, `hp_ratio`, `action` and `in_battle`. `game.nearest_enemy` and `game.nearest_npc`
+are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
+place of the camera and three for what it looks at, and in split screen six more for the second player.
 
 ### Letting an agent record one
 
@@ -166,7 +167,7 @@ directory.
           "party": [], "cutscene": "", "cutscene_frame": 0, "cutscene_step": 0, "cutscene_step_frame": 0,
           "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
-          "members": [], "nearest_enemy": [],
+          "members": [], "cameras": [], "nearest_enemy": [], "nearest_npc": [],
           "free_memory": [0, 0, 0, 0, 0, 0]}}
 ```
 

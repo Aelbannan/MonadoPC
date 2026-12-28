@@ -6,6 +6,8 @@
 #include "kyoshin/menu/MenuSnd.hpp"
 #include <string.h>
 #include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/cf/SplitView.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
 #include "kyoshin/cf/object/CfObjectModel.hpp"
 
@@ -113,6 +115,9 @@ void cf::CCharVoice::updatePosition()
         CScnItemCamera* camera = gmScene->findCamera(-1);
 
         ml::CVec3 pos = getSoundPos();
+        if (CSplitScreen::isActive()) { // PC version: heard by the closer player
+            camera = split_view::getNearestCamera(pos);
+        }
 
         MenuSndManager::setSlotPan(mSoundHandle, &pos, camera,
                       10.0f, 40.0f, 0.5f);

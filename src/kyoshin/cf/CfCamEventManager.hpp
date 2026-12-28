@@ -186,6 +186,7 @@ public:
     static cf::CfCam* switchCamera(u32 type, cf::CfObject* target, int blend, int behindTarget, u32 row,
                                    CfCamDataRow* cam, int blendFrames);
     // Returns the id of the shake. hold: it goes on until endShake.
+    static void applyShake(CScnItemCamera* camera);
     static int startShake(CamShakeParams* params, bool hold);
     static void endShake(int shakeId); // lets it fade out
     static void stopShake(int shakeId); // at once

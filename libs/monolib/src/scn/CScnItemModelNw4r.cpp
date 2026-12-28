@@ -5,6 +5,7 @@
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScn.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 
 #include <string.h>
 #include <revolution/GX.h>
@@ -788,7 +789,12 @@ void CScnItemModelNw4r::apply() {
         }
         mFlags2.reset(SCN_MODEL2_CULL_TESTED);
     }
-    if (mFlags.test(SCN_MODEL_TAKEN_OUT) || !isDrawn()) {
+    bool isResting = mFlags.test(SCN_MODEL_TAKEN_OUT) || !isDrawn();
+    if (CSplitScreen::isDrawing() && !mFlags.test(SCN_MODEL_TAKEN_OUT) && isShown()) {
+        // PC version: only what neither half shows, which the right one knows
+        isResting = isResting && CSplitScreen::getHalf() != 0 && !mFlags2.test(SCN_MODEL2_IN_LEFT_HALF);
+    }
+    if (isResting) {
         if (mFlags.test(SCN_MODEL_OWN_LIGHT) && mFlags.test(SCN_MODEL_LIGHT_UPDATE) && !mFlags.test(SCN_MODEL_ATTACHED) &&
             mNodeOwner == nullptr) {
             mEnvLight.mFlags.reset(CScnEnvLgtData::FLAG_STARTED);

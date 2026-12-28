@@ -16,6 +16,7 @@ public:
     virtual bool isTurnAllowed();
     virtual CPad* getActivePad() const;
     virtual CPad* getPad();
+    virtual CScnItemCamera* getMoveCamera(CScn* scene);
 
 private:
     void setHasPerson(bool hasPerson);
@@ -25,6 +26,7 @@ private:
     void updateTarget();
     void returnToEnemy();
     void pickTarget(int step); // -1 or 1 for the neighbour of the present one, 0 for the nearest
+    void aim();
     void steer();
     void setDirectionFlags(CfObjectActor* target);
     void turnToTarget();
@@ -36,6 +38,7 @@ private:
 
     bool mHasPerson; // a second person has taken over this member
     bool mIsSteered; // and steers it in this frame
+    bool mWasInBattle;
     u32 mEnemyId; // the last enemy that was the target
     int mFramesOnAlly; // since an art for a party member has ended
 };

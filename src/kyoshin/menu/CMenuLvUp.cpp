@@ -15,6 +15,7 @@
 #include <types.h>
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 
@@ -136,6 +137,9 @@ void CMenuLvUp::cbRenderBefore(CScn*) {
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
     for (u8 i = 0; i < 3; i++) {
+        if (CSplitScreen::isDrawing()) {
+            placeEntry(&mEntries[i]); // PC version: for the camera of this half
+        }
         drawLayout(mEntries[i].mLevelUpLayout, &drawInfo, 0, 1);
         drawLayout(mEntries[i].mMarkLayout, &drawInfo, 0, 1);
     }

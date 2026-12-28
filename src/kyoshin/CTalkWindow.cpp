@@ -8,11 +8,14 @@
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/lib/CLibLayout.hpp"
 #include "monolib/device/CDeviceFont.hpp"
 #include "monolib/core/CPadManager.hpp"
 
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/CWorkThreadSystem.hpp"
 #include "monolib/device/CDeviceVI.hpp"
@@ -360,6 +363,23 @@ void CTalkWindow::cbRenderBefore(CScn*) {
         return;
     if (findObjectById(mObjectId) == nullptr)
         return;
+    // PC version: Move does not place the window while the scene is stopped
+    if (mIsPlacedForHalf && !CSplitScreen::isDrawing()) {
+        mIsPlacedForHalf = false;
+        moveToSpeaker();
+        mLayout->Animate(0);
+    }
+    if (CSplitScreen::isDrawing()) { // PC version: over the speaker in the half that shows them
+        const ml::CVec3 pos = *findObjectById(mObjectId)->getPosVector();
+        const CScnItemCamera* camera = mScene->findCamera(-1);
+        if (cf::split_view::isInAnyView(pos)
+                ? !CheckViewAngle60(camera->mTransform.mPrevPos, camera->mTarget, pos)
+                : CSplitScreen::getHalf() != 0)
+            return;
+        mIsPlacedForHalf = true;
+        moveToSpeaker();
+        mLayout->Animate(0);
+    }
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
@@ -408,6 +428,12 @@ void CTalkWindow::moveToSpeaker() {
 
     nw4r::lyt::Pane* window = mLayout->GetRootPane()->FindPaneByName(TalkWinPaneName[mType], 1);
     nw4r::lyt::Size windowSize = window->GetSize();
+    // PC version: in split screen a half shows half of the width, and a wider window gets smaller
+    const f32 edge = CSplitScreen::isDrawing() ? 320.0f / CSplitScreen::COUNT : 320.0f;
+    const f32 scale = CSplitScreen::isDrawing() && windowSize.width > 2.0f * edge ? 2.0f * edge / windowSize.width : 1.0f;
+    mLayout->GetRootPane()->SetScale(nw4r::math::VEC2(scale, scale));
+    windowSize.width *= scale;
+    windowSize.height *= scale;
     windowPos.y += windowSize.height / 2;
     windowPos.y += 20.0f;
     if (mTailOver != 0) {
@@ -418,10 +444,10 @@ void CTalkWindow::moveToSpeaker() {
     }
 
     // Keep the whole window on the screen.
-    if (windowPos.x - windowSize.width / 2 < -320.0f) {
-        windowPos.x += -320.0f - (windowPos.x - windowSize.width / 2);
-    } else if (windowPos.x + windowSize.width / 2 > 320.0f) {
-        windowPos.x -= windowPos.x + windowSize.width / 2 - 320.0f;
+    if (windowPos.x - windowSize.width / 2 < -edge) {
+        windowPos.x += -edge - (windowPos.x - windowSize.width / 2);
+    } else if (windowPos.x + windowSize.width / 2 > edge) {
+        windowPos.x -= windowPos.x + windowSize.width / 2 - edge;
     }
     if (windowPos.y + windowSize.height / 2 > 224.0f) {
         windowPos.y -= windowPos.y + windowSize.height / 2 - 224.0f;
@@ -435,7 +461,7 @@ void CTalkWindow::moveToSpeaker() {
     mLayout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(windowPos));
 
     f32 offset = speakerPos.x - windowPos.x;
-    if (-200.0f <= speakerPos.x && speakerPos.x <= 200.0f) {
+    if (-0.625f * edge <= speakerPos.x && speakerPos.x <= 0.625f * edge) {
         offset = 0.0f;
     }
 

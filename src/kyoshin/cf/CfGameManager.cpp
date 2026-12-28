@@ -2,6 +2,7 @@
 #include "kyoshin/cf/CfCamEventManager.hpp"
 #include "kyoshin/cf/TestJump.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/CfCamUtil.hpp"
 #include "kyoshin/CMiniMap.hpp"
 #include "kyoshin/cf/CfRes.hpp"
@@ -370,6 +371,7 @@ cf::CfGameManager::~CfGameManager() {
     }
     if (mCamEvents != nullptr) {
         mCamEvents->releaseAllSlots();
+        split_view::release(); // PC version
     }
     mCamera = nullptr;
     gmScene = nullptr;
@@ -395,6 +397,7 @@ void cf::CfGameManager::resetManagerState() {
     }
     manager->mCamera = nullptr;
     manager->mCamEvents = nullptr;
+    split_view::release(); // PC version
     manager->mBattleUiFrames = 0;
     memset(&manager->mPlayers[0], 0, sizeof(manager->mPlayers));
     CfResBuffer* commands = manager->mResBuffer;
@@ -1251,6 +1254,7 @@ void cf::CfGameManager::teardown() {
     }
     if (manager->mCamEvents != nullptr) {
         manager->mCamEvents->releaseAllSlots();
+        split_view::release(); // PC version
     }
     manager->mCamera = nullptr;
     if (manager->mMapSounds != nullptr) {
@@ -1806,6 +1810,7 @@ void cf::CfGameManager::updateField() {
     if (manager->mCamEvents != nullptr) {
         manager->mCamEvents->update();
     }
+    split_view::update(); // PC version
     if (manager->mMap != nullptr && manager->mMap->isReady()) {
         if ((gmGameFlags & GAME_FLAG_EVENT) == 0) {
             manager->updateBattleBgm();

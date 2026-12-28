@@ -8,6 +8,7 @@
 #include "monolib/core/CScriptCode.hpp"
 #include "monolib/work/CEventScript.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 
 // Key of the camera-select script command (name-guess).
 char* sCamSetCmdKey = "camset %d %v3 %v3 %f %f %f %f";
@@ -75,6 +76,9 @@ CWorkThread* CScnCameraMan::getViewThread(s32 id) {
     if (id < 0) {
         id = (s16)mCamId;
     }
+    if (CSplitScreen::isDrawing()) { // PC version: both halves are in the view of camera 0
+        id = 0;
+    }
 
     CScnItemList* list = mScene->mItemPool->lookupSubPool(CScnItem::ITEM_CAMERA);
     for (CScnItemList::iterator it = list->begin(); it != list->end(); ++it) {
@@ -119,6 +123,9 @@ CScnItemCamera* CScnCameraMan::findItem(s32 id) const {
 
 // Finds the camera shown by `view`.
 CScnItemCamera* CScnCameraMan::findViewItem(CView* view) {
+    if (CSplitScreen::isDrawing()) { // PC version: that of the half
+        return findItem(mCamId);
+    }
     CScnItemList* list = mScene->mItemPool->lookupSubPool(CScnItem::ITEM_CAMERA);
     for (CScnItemList::iterator it = list->begin(); it != list->end(); ++it) {
         CScnItemCamera* item = (CScnItemCamera*)*it;
@@ -131,6 +138,9 @@ CScnItemCamera* CScnCameraMan::findViewItem(CView* view) {
 }
 
 CScnItemCamera* CScnCameraMan::findViewItem(CView* view) const {
+    if (CSplitScreen::isDrawing()) { // PC version
+        return findItem(mCamId);
+    }
     CScnItemList* list = mScene->mItemPool->lookupSubPool(CScnItem::ITEM_CAMERA);
     for (CScnItemList::const_iterator it = list->begin(); it != list->end(); ++it) {
         CScnItemCamera* item = (CScnItemCamera*)*it;

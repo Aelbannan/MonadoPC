@@ -40,6 +40,7 @@ public:
     virtual void cbRenderPair(CScn* scene, u32 group);
     // Render callback (prio 1): runs the main effect pass for `scene`.
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool isInWorld() const { return true; } // PC version
 
     // Game effect task singleton (spGameEffTask).
     static CTaskGameEff* getInstance();

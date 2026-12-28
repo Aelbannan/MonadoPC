@@ -1309,6 +1309,13 @@ int CfCamEventManager::startShake(CamShakeParams* params, bool hold) {
     return cfCamEventManagerPtr->mShakeList->alloc(params, hold);
 }
 
+// PC version: the shakes of this frame for the camera of the second player.
+void CfCamEventManager::applyShake(CScnItemCamera* camera) {
+    if (cfCamEventManagerPtr != nullptr && cfCamEventManagerPtr->mShakeList != nullptr) {
+        cfCamEventManagerPtr->mShakeList->apply(camera);
+    }
+}
+
 void CfCamEventManager::endShake(int shakeId) {
     if (cfCamEventManagerPtr == nullptr || cfCamEventManagerPtr->mShakeList == nullptr) {
         return;
