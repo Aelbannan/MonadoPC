@@ -2,6 +2,7 @@
 #include "monolib/mpfsys/MPFDrawCross.hpp"
 #include "monolib/mpfsys/MPFDrawBillLayTex.hpp"
 #include "monolib/mpfsys/MpfDrawState.hpp"
+#include "monolib/mpfsys/MpfLayerDrawer.hpp"
 #include "monolib/coli/ColiQueryState.hpp"
 
 #include <revolution/GX.h>
@@ -521,6 +522,9 @@ void mpfsys::MPFDrawBillLayTex::draw(void* billboardRaw, void* listRaw) {
     mpfsys::MpfDrawState::enableZWrite();
     setupBillLight(billboard);
     drawBillIndexed(billboard, positions, list);
+    if (MpfLayerDrawer::isMarkingPlants()) { // PC version: the second pass is not limited to what the first has drawn
+        return;
+    }
     mpfsys::MpfDrawState::disableZWrite();
     mpfsys::MpfDrawState::enableAlphaBlend();
     setupSecondPass();

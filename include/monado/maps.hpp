@@ -51,24 +51,42 @@ constexpr int find(int id) {
     return -1;
 }
 
-// Whether scenery_lamps is made for the map: its lamps are where the painted light of the scenery comes from.
-constexpr bool hasSceneryLamps(int index) { return index >= 0 && (MAPS[index].id == 402 || MAPS[index].id == 701); }
+// How the lamps of a map light its scenery.
+struct LampLook {
+    int id;           // of the map
+    int darkness;     // how much darker it is inside the map together with its lamps, in percent, for them to stand out
+    int paintedLight; // how much of that stays, in percent: some of it is not from lamps
+    float closeLight; // how much more light they give right next to them, in multiples of theirs. The game's reach far
+                      // and are even, where the painted light has bright spots
+    float hue;        // how much is left of theirs: their colors are made for characters, and the scenery is painted in
+                      // them already
+    float closeWhite; // how white the light right next to them is, 0 to 1
+};
 
-// How much darker it is inside the map together with its lamps, in percent, for them to stand out.
-constexpr int getLampDarkness(int index) {
-    return index < 0 ? 0 : MAPS[index].id == 402 ? 30 : MAPS[index].id == 701 ? 25 : 0;
+// The maps that scenery_lamps is made for: their lamps are where the painted light of the scenery comes from.
+constexpr LampLook LAMP_LOOKS[] = {
+    {201, 25, 50, 0.0f, 0.75f, 0.3f}, // with glowing mushrooms and water, and several lamps on pale ground
+    {402, 30, 0, 5.0f, 0.5f, 0.8f},
+    {701, 25, 0, 2.0f, 0.75f, 0.3f},
+    {2001, 0, 30, 2.5f, 0.75f, 0.3f}, // its lamps do not reach far
+};
+
+constexpr const LampLook* findLampLook(int index) {
+    for (const LampLook& look : LAMP_LOOKS) {
+        if (index >= 0 && look.id == MAPS[index].id) {
+            return &look;
+        }
+    }
+    return nullptr;
 }
 
-// How much more light the lamps of the map give right next to them, in multiples of theirs. The game's reach far and are
-// even, where the painted light has bright spots.
-constexpr float getCloseLight(int index) {
-    return index < 0 ? 0.0f : MAPS[index].id == 402 ? 5.0f : MAPS[index].id == 701 ? 2.0f : 0.0f;
-}
+constexpr bool hasSceneryLamps(int index) { return findLampLook(index) != nullptr; }
 
-// How much is left of the hue of the lamps on the scenery: their colors are made for characters, and the scenery is
-// painted in them already. The painted light of the mine is close to white next to its lamps.
-constexpr float getLampHue(int index) { return index >= 0 && MAPS[index].id == 402 ? 0.5f : 0.75f; }
-constexpr float getCloseWhite(int index) { return index >= 0 && MAPS[index].id == 402 ? 0.8f : 0.3f; }
+// Also for the others, where a setting can turn the lamps on.
+constexpr LampLook getLampLook(int index) {
+    const LampLook* look = findLampLook(index);
+    return look != nullptr ? *look : LampLook{0, 0, 0, 0.0f, 0.75f, 0.3f};
+}
 
 // Whether the sky shines into what the game has as indoors, so that it gets dark there at night.
 constexpr bool isIndoorsOpen(int index) { return index >= 0 && MAPS[index].id == 701; }

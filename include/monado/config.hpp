@@ -145,6 +145,8 @@ struct Config {
     // how many there are on the same ground (1 to 8), and how far away they still grow (1 to 3).
     int grassDensity = 1;
     int grassDistance = 1;
+    // Gives that grass darker roots, clumps that do not all face the same way, and real shadows like the ground's.
+    bool betterGrass = false;
 
     Controller controller = Controller::Classic;
     Coop coop = Coop::Off;
@@ -243,6 +245,7 @@ bool getSceneryLampShadows();
 float getRemainingLight(int map, bool isIndoors, int second);
 int getGrassDensity();
 int getGrassDistance();
+bool getBetterGrass();
 int getAmbientOcclusion();
 OcclusionMethod getAmbientOcclusionMethod();
 CharacterShadows getCharacterShadows();

@@ -64,6 +64,7 @@ constexpr struct {
     {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
     {"MONADO_GRASS_DENSITY", "grass_density"},
     {"MONADO_GRASS_DISTANCE", "grass_distance"},
+    {"MONADO_BETTER_GRASS", "better_grass"},
     {"MONADO_CONTROLLER", "controller"},
     {"MONADO_COOP", "coop"},
     {"MONADO_BUTTON_PROMPTS", "button_prompts"},
@@ -127,6 +128,7 @@ struct MapValues {
 } s_mapBakedShading, s_mapSceneryShadows, s_mapSceneryLamps, s_mapDarkness;
 std::atomic<int> s_grassDensity{Config{}.grassDensity};
 std::atomic<int> s_grassDistance{Config{}.grassDistance};
+std::atomic<bool> s_betterGrass{Config{}.betterGrass};
 std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
 std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
 std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
@@ -173,6 +175,7 @@ void publish() {
     }
     s_grassDensity.store(s_config.grassDensity, std::memory_order_relaxed);
     s_grassDistance.store(s_config.grassDistance, std::memory_order_relaxed);
+    s_betterGrass.store(s_config.betterGrass, std::memory_order_relaxed);
     s_ambientOcclusion.store(s_config.ambientOcclusion, std::memory_order_relaxed);
     s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
     s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
@@ -327,6 +330,7 @@ void copyValues(Config& to, const Config& from) {
     to.texturePacks = from.texturePacks;
     to.grassDensity = from.grassDensity;
     to.grassDistance = from.grassDistance;
+    to.betterGrass = from.betterGrass;
     to.controller = from.controller;
     to.coop = from.coop;
     to.buttonPrompts = from.buttonPrompts;
@@ -538,6 +542,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "grass_distance") {
         return parseInt(value, 1, 3, config.grassDistance);
+    }
+    if (key == "better_grass") {
+        return parseBool(value, config.betterGrass);
     }
     if (key == "controller") {
         return parseName(value, CONTROLLER_NAMES, config.controller);
@@ -755,8 +762,8 @@ std::string toIni(const Config& config) {
             "; false (default). Not in cutscenes.\n";
     text += std::string("moving_sun = ") + boolName(config.movingSun) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away indoors: true or\n"
-            "; false (default). A first trial, only for Ether Mine and Frontier Village unless\n"
-            "; [maps] says otherwise.\n";
+            "; false (default). A first trial, only for Tephra Cave, Ether Mine, Frontier Village and\n"
+            "; Central Factory unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
@@ -801,6 +808,9 @@ std::string toIni(const Config& config) {
     text += "grass_density = " + std::to_string(config.grassDensity) + "\n";
     text += "; How far away they grow, in multiples of the Wii's distance: 1 (default) to 3.\n";
     text += "grass_distance = " + std::to_string(config.grassDistance) + "\n";
+    text += "; Give them darker roots, turn each clump a little, and let real shadows fall on them as on the ground:\n"
+            "; true or false (default).\n";
+    text += std::string("better_grass = ") + boolName(config.betterGrass) + "\n";
     text += "\n"
             "[maps]\n"
             "; Values for single maps. auto (default) has scenery_shadows only outdoors, true also indoors,\n"
@@ -808,9 +818,9 @@ std::string toIni(const Config& config) {
             "; auto has scenery_lamps on the maps that they are made for, true on this one too, false not; again\n"
             "; only while the setting for all is true.\n"
             "; auto has the baked_shading for all, but 0 where the map has scenery_shadows, and\n"
-            "; 0 indoors where it has scenery_lamps.\n"
-            "; auto has the night_darkness and indoor_darkness for all, but at least 30 in Ether Mine where it\n"
-            "; has scenery_lamps; 0 to 70 is in the place of both.\n";
+            "; 0 to 50 indoors where it has scenery_lamps.\n"
+            "; auto has the night_darkness and indoor_darkness for all, but some maps are darker by\n"
+            "; themselves where they have scenery_lamps; 0 to 70 is in the place of both.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i],
                   baked = config.mapBakedShading[i], darkness = config.mapDarkness[i];
@@ -937,10 +947,11 @@ int getBakedShading(int map, bool isIndoors) {
         }
     }
     // Real light takes the place of the painted one
-    if (isIndoors ? hasSceneryShadowsIndoors(map) || getSceneryLamps(map) : getSceneryShadows(map)) {
+    if (isIndoors ? hasSceneryShadowsIndoors(map) : getSceneryShadows(map)) {
         return 0;
     }
-    return s_bakedShading.load(std::memory_order_relaxed);
+    const int forAll = s_bakedShading.load(std::memory_order_relaxed);
+    return isIndoors && getSceneryLamps(map) ? std::min(forAll, maps::getLampLook(map).paintedLight) : forAll;
 }
 
 int getGrassDensity() {
@@ -949,6 +960,10 @@ int getGrassDensity() {
 
 int getGrassDistance() {
     return s_grassDistance.load(std::memory_order_relaxed);
+}
+
+bool getBetterGrass() {
+    return s_betterGrass.load(std::memory_order_relaxed);
 }
 
 int getAmbientOcclusion() {
@@ -1002,7 +1017,7 @@ float getRemainingLight(int map, bool isIndoors, int second) {
     if (percent < 0) {
         percent = (isClosed ? s_indoorDarkness : s_nightDarkness).load(std::memory_order_relaxed);
         if (isIndoors && getSceneryLamps(map)) {
-            lampPercent = maps::getLampDarkness(map);
+            lampPercent = maps::getLampLook(map).darkness;
         }
     }
     float share = 1.0f;

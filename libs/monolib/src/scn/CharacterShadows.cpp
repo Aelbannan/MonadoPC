@@ -383,6 +383,10 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
         shadow.toLight[0] = inView.x;
         shadow.toLight[1] = inView.y;
         shadow.toLight[2] = inView.z;
+        const ml::CVec3 up = scene->getCameraMtxInv(-1)->rotate(ml::CVec3(0.0f, 1.0f, 0.0f));
+        shadow.up[0] = up.x;
+        shadow.up[1] = up.y;
+        shadow.up[2] = up.z;
         ml::gpShadowMapHost->end(picture, shadow);
     } else {
         sModelCount = 0;

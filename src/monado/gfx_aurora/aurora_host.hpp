@@ -83,6 +83,11 @@ bool takeLampPicture();
 bool beginLampShadow();
 void endLampShadow(uint32_t layer);
 
+// See ml::PlantMarkHost.
+bool beginPlantMarks();
+void endPlantMarks();
+void forgetPlantMarks();
+
 // See ml::SceneryShadowHost.
 void startSceneryShadowScene();
 bool beginNearSceneryShadows();

@@ -42,6 +42,11 @@ public:
     // Gives mSlots back if it is this map's own.
     void freeSlots();
     static void drawCallback(nw4r::g3d::ScnProc* proc, bool opa);
+    // After the opaque pass of a scene: marks the plants in it for the shadows if those need it, see
+    // monolib/scn/PlantMarks.hpp. (PC)
+    static void markPlants(bool areNeeded);
+    // After the shadows of the scene.
+    static void forgetPlants();
 
     void setTimeScale(float value);
     void setWind(int wind);

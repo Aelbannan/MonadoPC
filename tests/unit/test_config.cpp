@@ -48,6 +48,7 @@ const struct {
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
     {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "3"},
+    {"better_grass", "true"},
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
@@ -126,6 +127,7 @@ void checkChanged(const Config& config) {
     CHECK(config.checkForUpdates);
     CHECK(config.grassDensity == 8);
     CHECK(config.grassDistance == 3);
+    CHECK(config.betterGrass);
 }
 
 // Runs first, before anything has called set().
@@ -181,6 +183,8 @@ void testDefaultsAreVanilla() {
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
     CHECK(config.grassDistance == 1);
+    CHECK(!config.betterGrass);
+    CHECK(!getBetterGrass());
 }
 
 void testIniRoundTrip() {
@@ -369,7 +373,7 @@ void testRuntimeChanges() {
     CHECK(getMapDistance() == 2);
     CHECK(getCharacterShadows() == CharacterShadows::Real);
     // Where the scenery casts shadows there is no painted light
-    const int map = monado::maps::find(301), other = monado::maps::find(201);
+    const int map = monado::maps::find(301), other = monado::maps::find(501);
     CHECK(getBakedShading(map, false) == 40 && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
     CHECK(getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && !getSceneryShadows(-1));
@@ -409,6 +413,12 @@ void testRuntimeChanges() {
     const int mine = monado::maps::find(402);
     CHECK(getSceneryLamps(mine) && getBakedShading(mine, true) == 0);
     CHECK(getSceneryShadows(mine) && !hasSceneryShadowsIndoors(mine)); // the sky does not shine in
+    // Not all of the painted light of this cave is from its lamps
+    const int cave = monado::maps::find(201);
+    CHECK(getSceneryLamps(cave) && getBakedShading(cave, true) == 50 && getBakedShading(cave, false) == 0);
+    CHECK(change("baked_shading", "20") && getBakedShading(cave, true) == 20); // never more than for all
+    CHECK(change("baked_shading", "100") && change("scenery_shadows_0201", "true") && getBakedShading(cave, true) == 0);
+    CHECK(change("scenery_shadows_0201", "auto"));
     CHECK(change("scenery_lamps", "false"));
     CHECK(!hasSceneryShadowsIndoors(village));
     CHECK(change("scenery_lamps", "true"));
@@ -456,6 +466,8 @@ void testRuntimeChanges() {
     CHECK(getPixelLighting());
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
+    CHECK(change("better_grass", "true"));
+    CHECK(getBetterGrass());
     CHECK(change("glow", "100") && !change("glow", "101") && !change("sharpening", "-1"));
     CHECK(change("picture_contrast", "150") && !change("picture_contrast", "151") && !change("picture_saturation", "49"));
     CHECK(change("protect_dark_areas", "true") && getPictureFinish().protectDarkAreas);

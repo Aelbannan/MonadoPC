@@ -35,6 +35,7 @@ public:
     virtual bool wkStandbyLogout();
     static void drawSyncCallback(u16 token);
     static void setValues(GXPixelFmt format, u32 heapSize);
+    static GXPixelFmt getPixelFormat() { return pixelFormat; }
 
 
     static inline CGXCache* getCacheInstance(){
