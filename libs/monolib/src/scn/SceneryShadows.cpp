@@ -54,15 +54,15 @@ bool isInMap(const CScnItemModel* model, const ml::CMat34& view, f32 width, f32 
 bool findSun(const CScn* scene, Vector* toLight, f32* strength) {
     const CLightEnv& env = scene->mLightMan->mLight->mEnv;
     f32 brightest = 0.0f;
-    for (u32 i = 0; i < env.mSlotMax[CLightEnv::SLOT_MAP]; i++) {
-        const CLight& light = env.mSlotPtrs[CLightEnv::SLOT_MAP][i];
+    for (u32 i = 0; i < env.mSlotMax[CLightEnv::SLOT_SUNLIT_MAP]; i++) {
+        const CLight& light = env.mSlotPtrs[CLightEnv::SLOT_SUNLIT_MAP][i];
         const f32 brightness = getBrightness(light.mColor.r, light.mColor.g, light.mColor.b) * light.mIntensity;
         if (light.isEnabled() && light.mType == CLight::TYPE_DIRECTIONAL && brightness > brightest) {
             brightest = brightness;
             *toLight = getShadowDirection(scene, light);
         }
     }
-    const ml::CCol4& shade = env.mSlotColors[CLightEnv::SLOT_MAP];
+    const ml::CCol4& shade = env.mSlotColors[CLightEnv::SLOT_SUNLIT_MAP];
     *strength = brightest / std::max(getBrightness(shade.r, shade.g, shade.b), 0.01f);
     return brightest > 0.0f;
 }

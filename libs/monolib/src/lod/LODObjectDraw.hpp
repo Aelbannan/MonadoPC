@@ -166,8 +166,8 @@ extern s32 sLastColorChanMode;
 extern s32 sLastAlphaChanMode;
 extern f32 sLodAmbientScale;
 extern u32 sLodDrawFlags;                   // LodDrawFlag
-extern u32 sLodMapAmbientLightMask;
-extern u32 sLodMapLightMask;
+extern u32 sLodSunlessMapLightMask;
+extern u32 sLodSunlitMapLightMask;
 extern u32 sLodIndoorLightMask;
 extern u32 sLodTevStageMask;                // indirect TEV stages in use
 extern s32 sLastFogIndex;

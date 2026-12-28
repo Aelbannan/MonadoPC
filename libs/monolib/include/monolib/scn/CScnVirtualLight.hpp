@@ -36,8 +36,8 @@ public:
 
     void addModelAmbient(const ml::CCol4& color, f32 intensity);
     void addModelLight(const ml::CCol4& color, const ml::CVec3& dir, f32 intensity);
-    void addMapAmbientLight(const ml::CCol4& color, f32 intensity);
-    void addMapAmbient(const ml::CCol4& color, f32 intensity);
+    void addSunlessMapAmbient(const ml::CCol4& color, f32 intensity);
+    void addSunlitMapAmbient(const ml::CCol4& color, f32 intensity);
     void addMapLight(const ml::CCol4& color, const ml::CVec3& dir, f32 intensity);
     void addIndoorAmbient(const ml::CCol4& color, f32 intensity);
 
@@ -67,8 +67,8 @@ public:
     CScn* mScene;                                 // +0x04
     mtl::ALLOC_HANDLE mRegion;                    // +0x08
     reslist<CVirtualLightObj*> mModelLights;      // +0x0C
-    reslist<CVirtualLightObj*> mMapLights;        // +0x2C
-    reslist<CVirtualLightObj*> mMapAmbientLights; // +0x4C
+    reslist<CVirtualLightObj*> mSunlitMapLights;        // +0x2C
+    reslist<CVirtualLightObj*> mSunlessMapLights; // +0x4C
     reslist<CVirtualLightObj*> mIndoorLights;     // +0x6C
     ml::CCol4 mMapAmbient;                        // +0x8C
     ml::CCol4 mIndoorAmbient;                     // +0x9C

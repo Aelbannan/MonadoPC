@@ -101,21 +101,21 @@ void CTaskEnvironment::BuildLights() {
     mDayModelDir = mScene->getVirtualLight()->createDir(&mScene->getVirtualLight()->mModelLights,
         ml::CCol4(0.5f, 0.5f, 0.5f, 1.0f), tempPtr(ml::CVec3(-3.0f, 5.0f, -3.0f)), 1.0f);
     mMapAmbient =
-        mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mMapAmbientLights,
+        mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mSunlessMapLights,
                       sAmbientColor, 1.0f);
-    mDayMapAmbient = mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mMapLights,
+    mDayMapAmbient = mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mSunlitMapLights,
         ml::CCol4(1.0f, 1.0f, 1.0f, 1.0f), 1.0f);
 
     // The sun, at half its colour.
-    mDayMapDir = mScene->getVirtualLight()->createDir(&mScene->getVirtualLight()->mMapLights,
+    mDayMapDir = mScene->getVirtualLight()->createDir(&mScene->getVirtualLight()->mSunlitMapLights,
         sSunColor * 0.5f, tempPtr(ml::CVec3(-3.0f, 5.0f, -3.0f)), 1.0f);
     mNightModelAmbient = mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mModelLights,
         ml::CCol4(1.0f, 1.0f, 1.0f, 1.0f), 1.0f);
     mNightModelDir = mScene->getVirtualLight()->createDir(&mScene->getVirtualLight()->mModelLights,
         ml::CCol4(0.5f, 0.5f, 0.5f, 1.0f), tempPtr(ml::CVec3(-3.0f, 5.0f, -3.0f)), 1.0f);
-    mNightMapAmbient = mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mMapLights,
+    mNightMapAmbient = mScene->getVirtualLight()->createAmbient(&mScene->getVirtualLight()->mSunlitMapLights,
         ml::CCol4(1.0f, 1.0f, 1.0f, 1.0f), 1.0f);
-    mNightMapDir = mScene->getVirtualLight()->createDir(&mScene->getVirtualLight()->mMapLights,
+    mNightMapDir = mScene->getVirtualLight()->createDir(&mScene->getVirtualLight()->mSunlitMapLights,
         sSunColor * 0.5f, tempPtr(ml::CVec3(-3.0f, 5.0f, -3.0f)), 1.0f);
 
     mDayLights->pushBack(mDayModelAmbient);

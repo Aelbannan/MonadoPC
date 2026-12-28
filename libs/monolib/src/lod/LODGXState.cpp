@@ -47,8 +47,8 @@ s32 sLastColorChanMode;
 s32 sLastAlphaChanMode;
 f32 sLodAmbientScale;
 u32 sLodDrawFlags;
-u32 sLodMapAmbientLightMask;
-u32 sLodMapLightMask;
+u32 sLodSunlessMapLightMask;
+u32 sLodSunlitMapLightMask;
 u32 sLodIndoorLightMask;
 u32 sLodTevStageMask;
 s32 sLastFogIndex;
@@ -152,12 +152,12 @@ static LodAmbColorFn sLodAmbColorTable[12] = {
 
 // By LodStateRec::mLightMode, like the next two.
 static LodCallFn sLodColorChanTable[9] = {
-    &LODGXState::setColorChanMap,
-    &LODGXState::setColorChanMapAmbient,
-    &LODGXState::setColorChanMap,
-    &LODGXState::setColorChanMapVtx,
-    &LODGXState::setColorChanMapAmbientVtx,
-    &LODGXState::setColorChanMapVtx,
+    &LODGXState::setColorChanSunlitMap,
+    &LODGXState::setColorChanSunlessMap,
+    &LODGXState::setColorChanSunlitMap,
+    &LODGXState::setColorChanSunlitMapVtx,
+    &LODGXState::setColorChanSunlessMapVtx,
+    &LODGXState::setColorChanSunlitMapVtx,
     &LODGXState::setColorChanIndoor,
     &LODGXState::setColorChanIndoorVtx,
     &LODGXState::setColorChanUnlit
@@ -175,14 +175,14 @@ static LodCallFn sLodAlphaChanTable[9] = {
     &LODGXState::setAlphaChanVtx
 };
 
-// Light group (LODG3dMgr::loadLights): 0 ambient of the map, 1 map, 2 indoor, -1 none.
+// Light group (LODG3dMgr::loadLights): 0 map without the sun, 1 map with it, 2 indoor, -1 none.
 static s32 sLodLightGroupTable[9] = { 1, 0, 1, 1, 0, 1, 2, 2, -1 };
 
 // Start of a draw pass.
 void LOD::LODBillboard::beginDraw(CScn* item, LODG3dMgr* lights) {
     const CLightEnv& env = item->mLightMan->mLight->mEnv;
-    sLodMapAmbient = env.mSlotColors[1];
-    sLodIndoorAmbient = env.mSlotColors[3];
+    sLodMapAmbient = env.mSlotColors[CLightEnv::SLOT_SUNLESS_MAP];
+    sLodIndoorAmbient = env.mSlotColors[CLightEnv::SLOT_INDOOR];
 
     sLastVtxLayout = -1;
     sLastStateRec = -1;
@@ -203,8 +203,8 @@ void LOD::LODBillboard::beginDraw(CScn* item, LODG3dMgr* lights) {
     v.z = 0.0f;
     PSMTXMultVec(sLodViewMtx.m, &v, &v);
 
-    sLodMapAmbientLightMask = lights->mLightGroups[0].mLightMask;
-    sLodMapLightMask = lights->mLightGroups[1].mLightMask;
+    sLodSunlessMapLightMask = lights->mLightGroups[0].mLightMask;
+    sLodSunlitMapLightMask = lights->mLightGroups[1].mLightMask;
     sLodIndoorLightMask = lights->mLightGroups[2].mLightMask;
     GXLoadTexMtxImm(sLodEnvMapMtx.m, GX_PTTEXMTX0, GX_MTX_3x4);
 
@@ -643,38 +643,38 @@ void LOD::LODBillboard::setupTev(LodStateRec* rec) {
     GXSetNumIndStages((u8)numIndStages);
 }
 
-void LOD::LODGXState::setColorChanMap() {
+void LOD::LODGXState::setColorChanSunlitMap() {
     if (sLastColorChanMode != 1) {
         sLastColorChanMode = 1;
         GXSetChanCtrl(GX_COLOR0, GX_ENABLE, GX_SRC_REG, GX_SRC_REG,
-                      (GXLightID)sLodMapLightMask, (GXDiffuseFn)sLodDiffuseFnTable[1],
+                      (GXLightID)sLodSunlitMapLightMask, (GXDiffuseFn)sLodDiffuseFnTable[1],
                       (GXAttnFn)sLodAttnFnTable[1]);
     }
 }
 
-void LOD::LODGXState::setColorChanMapAmbient() {
+void LOD::LODGXState::setColorChanSunlessMap() {
     if (sLastColorChanMode != 2) {
         sLastColorChanMode = 2;
         GXSetChanCtrl(GX_COLOR0, GX_ENABLE, GX_SRC_REG, GX_SRC_REG,
-                      (GXLightID)sLodMapAmbientLightMask, (GXDiffuseFn)sLodDiffuseFnTable[0],
+                      (GXLightID)sLodSunlessMapLightMask, (GXDiffuseFn)sLodDiffuseFnTable[0],
                       (GXAttnFn)sLodAttnFnTable[0]);
     }
 }
 
-void LOD::LODGXState::setColorChanMapVtx() {
+void LOD::LODGXState::setColorChanSunlitMapVtx() {
     if (sLastColorChanMode != 3) {
         sLastColorChanMode = 3;
         GXSetChanCtrl(GX_COLOR0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX,
-                      (GXLightID)sLodMapLightMask, (GXDiffuseFn)sLodDiffuseFnTable[1],
+                      (GXLightID)sLodSunlitMapLightMask, (GXDiffuseFn)sLodDiffuseFnTable[1],
                       (GXAttnFn)sLodAttnFnTable[1]);
     }
 }
 
-void LOD::LODGXState::setColorChanMapAmbientVtx() {
+void LOD::LODGXState::setColorChanSunlessMapVtx() {
     if (sLastColorChanMode != 4) {
         sLastColorChanMode = 4;
         GXSetChanCtrl(GX_COLOR0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX,
-                      (GXLightID)sLodMapAmbientLightMask, (GXDiffuseFn)sLodDiffuseFnTable[0],
+                      (GXLightID)sLodSunlessMapLightMask, (GXDiffuseFn)sLodDiffuseFnTable[0],
                       (GXAttnFn)sLodAttnFnTable[0]);
     }
 }

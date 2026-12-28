@@ -15,10 +15,10 @@ namespace LOD {
 // GX state of the draw code (name-guess). Most of them are entries of the tables in
 // LODGXState.cpp, which a LodStateRec or LodTexSel indexes.
 struct LODGXState {
-    static void setColorChanMap();
-    static void setColorChanMapAmbient();
-    static void setColorChanMapVtx();
-    static void setColorChanMapAmbientVtx();
+    static void setColorChanSunlitMap();
+    static void setColorChanSunlessMap();
+    static void setColorChanSunlitMapVtx();
+    static void setColorChanSunlessMapVtx();
     static void setColorChanIndoor();
     static void setColorChanIndoorVtx();
     static void setColorChanUnlit();
