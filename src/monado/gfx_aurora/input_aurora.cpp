@@ -68,6 +68,8 @@ std::optional<aurora::pad::ControllerIdentity> s_secondIdentity;
 SourceId s_firstGamepad = aurora::input::kInvalidSourceId; // of the first player while that one is there
 bool s_isJoining = false;
 bool s_isJoiningRefused = false;
+// What has ended it, by joining or cancelling, while it is held: a button of a gamepad, or a key (gamepad 0)
+std::optional<std::pair<SourceId, int>> s_heldButton;
 SourceId s_lastGamepad = aurora::input::kInvalidSourceId; // used last; none for the keyboard or the mouse
 SourceId s_askingGamepad = aurora::input::kInvalidSourceId; // the same for who has asked to add a player
 
@@ -354,6 +356,11 @@ void cancelJoining() { s_isJoining = false; }
 
 bool isJoining() { return s_isJoining; }
 
+bool isJoiningButtonHeld() {
+    return s_heldButton && (s_heldButton->first == aurora::input::kInvalidSourceId ||
+                            aurora::pad::controller_identity(s_heldButton->first));
+}
+
 bool isJoiningRefused() { return s_isJoiningRefused; }
 
 bool hasSecondPlayer() { return config::get().coop != config::Coop::Off; }
@@ -390,6 +397,7 @@ void join(SourceId gamepad) {
 } // namespace
 
 void noteEvent(const SDL_Event& event) {
+    const bool wasJoining = s_isJoining;
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
         if (event.key.repeat || (event.key.scancode >= SDL_SCANCODE_F1 && event.key.scancode <= SDL_SCANCODE_F12)) {
@@ -400,6 +408,9 @@ void noteEvent(const SDL_Event& event) {
             cancelJoining();
         } else if (s_isJoining) {
             join(aurora::input::kInvalidSourceId);
+        }
+        if (wasJoining && !s_isJoining) {
+            s_heldButton = std::pair(aurora::input::kInvalidSourceId, static_cast<int>(event.key.scancode));
         }
         return;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -419,8 +430,25 @@ void noteEvent(const SDL_Event& event) {
         } else if (s_isJoining) {
             join(gamepad);
         }
+        if (wasJoining && !s_isJoining) {
+            s_heldButton = std::pair(gamepad, static_cast<int>(event.gbutton.button));
+        }
         return;
     }
+    case SDL_EVENT_KEY_UP:
+        if (s_heldButton == std::pair(aurora::input::kInvalidSourceId, static_cast<int>(event.key.scancode))) {
+            s_heldButton.reset();
+        }
+        return;
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        if (s_heldButton && s_heldButton->first == aurora::input::source_for_gamepad(event.gbutton.which) &&
+            s_heldButton->second == event.gbutton.button) {
+            s_heldButton.reset();
+        }
+        return;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        s_heldButton.reset(); // the release may never come
+        return;
     default:
         return;
     }

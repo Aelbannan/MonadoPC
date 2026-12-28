@@ -81,6 +81,7 @@ std::optional<Clock::time_point> s_recordingEnded; // while that is shown
 Clock::time_point s_lastChange;
 bool s_saveFailed = false;
 bool s_coopShown = false; // the tab, in this frame
+bool s_wasJoining = false; // until the button that has ended it is let go
 
 std::deque<Clock::time_point> s_gameFrames;
 Clock::time_point s_fpsUpdated;
@@ -850,6 +851,13 @@ void drawCoop(const config::Config&) {
             "Steers the second member of the party, once there is one, with half of the screen and a camera of their "
             "own. Menus, conversations and events fill the screen.",
             false);
+        // The next button is that of a new player, not one for ImGui. A gamepad finds its place again after that.
+        const bool isJoining = input_aurora::isJoining() || input_aurora::isJoiningButtonHeld();
+        if (s_wasJoining && !isJoining) {
+            ImGui::SetKeyboardFocusHere();
+            ImGui::SetNavCursorVisible(true); // or it does not take A
+        }
+        s_wasJoining = isJoining;
         if (input_aurora::isJoining()) {
             ImGui::PushStyleColor(ImGuiCol_Text, kCyan);
             ImGui::TextWrapped("Press a button on the gamepad or keyboard for Player 2");
@@ -859,7 +867,7 @@ void drawCoop(const config::Config&) {
                 ImGui::TextWrapped("Player 1 has that one. Use another device.");
                 ImGui::PopStyleColor();
             }
-            if (ImGui::Button("Cancel", {-1.0f, 0.0f})) {
+            if (ImGui::Button("Cancel###player2", {-1.0f, 0.0f})) {
                 input_aurora::cancelJoining();
             }
         } else if (input_aurora::hasSecondPlayer()) {
@@ -870,10 +878,10 @@ void drawCoop(const config::Config&) {
             } else {
                 ImGui::TextWrapped("%s", device.c_str());
             }
-            if (ImGui::Button("Remove", {-1.0f, 0.0f})) {
+            if (ImGui::Button("Remove###player2", {-1.0f, 0.0f})) {
                 s_changes.push_back(input_aurora::removeSecondPlayer);
             }
-        } else if (ImGui::Button("Add Player", {-1.0f, 0.0f})) {
+        } else if (ImGui::Button("Add Player###player2", {-1.0f, 0.0f})) {
             input_aurora::startJoining();
         }
         endRows();
@@ -1384,10 +1392,9 @@ void draw() {
     if (!s_coopShown) {
         input_aurora::cancelJoining(); // somebody went to another tab
     }
-    // Only while the settings are open: ImGui would take keys from the game. Nor while the next button is that of a
-    // new player.
+    // Only while the settings are open: ImGui would take keys from the game. Nor while somebody joins.
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags = s_open && !input_aurora::isJoining() ? io.ConfigFlags | navigation : io.ConfigFlags & ~navigation;
+    io.ConfigFlags = s_open && !input_aurora::isJoining() && !input_aurora::isJoiningButtonHeld() ? io.ConfigFlags | navigation : io.ConfigFlags & ~navigation;
 
     const config::OverlayCorner corner = config::get().fpsOverlay;
     if (corner != config::OverlayCorner::Off) {
