@@ -284,7 +284,7 @@ constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x",
 constexpr Choice kBakedShadings[] = {
     {"100% (Vanilla)", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
 // Of the current map
-constexpr Choice kMapSceneryShadows[] = {{"Auto", "auto"}, {"On", "true"}, {"Off", "false"}};
+constexpr Choice kMapSwitch[] = {{"Auto", "auto"}, {"On", "true"}, {"Off", "false"}};
 constexpr Choice kMapBakedShadings[] = {{"Auto", "auto"}, {"100%", "100"}, {"75%", "75"},
                                         {"50%", "50"},    {"25%", "25"},   {"0%", "0"}};
 constexpr Choice kAmbientOcclusions[] = {
@@ -406,21 +406,32 @@ void drawGraphics(const config::Config& c) {
                   "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
                   "place of the painted light there.",
                   "scenery_shadows", c.sceneryShadows, false);
+        toggleRow("Scenery Lamps (Trial)",
+                  "Lamps light the ground, walls and ceilings around them, in the place of the light that is painted "
+                  "there. For now only in Frontier Village.",
+                  "scenery_lamps", c.sceneryLamps, false);
         endRows();
     }
 
     if (const int map = maps::s_current; map >= 0) {
         heading((std::string("Only on This Map: ") + maps::MAPS[map].name).c_str());
         if (beginRows("map")) {
-            const int shadows = c.mapSceneryShadows[map], baked = c.mapBakedShading[map];
+            const int shadows = c.mapSceneryShadows[map], lamps = c.mapSceneryLamps[map],
+                      baked = c.mapBakedShading[map];
+            const auto toChoice = [](int value) { return value < 0 ? 0 : value > 0 ? 1 : 2; };
             ImGui::BeginDisabled(!c.sceneryShadows);
             choiceRow("Scenery Shadows Here",
                       "Auto has them only outdoors, On also indoors. For while Scenery Shadows is on above.",
-                      config::getMapKey("scenery_shadows", map).c_str(), kMapSceneryShadows,
-                      shadows < 0 ? 0 : shadows > 0 ? 1 : 2);
+                      config::getMapKey("scenery_shadows", map).c_str(), kMapSwitch,
+                      toChoice(shadows));
+            ImGui::EndDisabled();
+            ImGui::BeginDisabled(!c.sceneryLamps);
+            choiceRow("Scenery Lamps Here",
+                      "Auto has them only on the maps that they are made for. For while Scenery Lamps is on above.",
+                      config::getMapKey("scenery_lamps", map).c_str(), kMapSwitch, toChoice(lamps));
             ImGui::EndDisabled();
             choiceRow("Baked Shading Here",
-                      "Auto has the value above, but 0% where the map has Scenery Shadows.",
+                      "Auto has the value above, but 0% where the map has Scenery Shadows or Scenery Lamps.",
                       config::getMapKey("baked_shading", map).c_str(),
                       kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
             endRows();

@@ -82,6 +82,10 @@ struct Config {
     // The Wii only has painted ones there.
     bool sceneryShadows = false;
     MapValues mapSceneryShadows; // 0 or 1, see areSceneryShadowsForced
+    // Lights the scenery with the lamps of the map, at each pixel, in the place of the light painted into it indoors. On
+    // the Wii they only light characters and objects.
+    bool sceneryLamps = false;
+    MapValues mapSceneryLamps; // 0 or 1. Automatic: only on maps::hasSceneryLamps
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
     bool detailedFaces = false;
     // Lights characters at each pixel, not at each corner of their triangles.
@@ -174,13 +178,17 @@ ViewExtent getViewExtent();
 
 // The settings of these names, for any thread.
 // These are for one map, by its index in maps::MAPS or -1. A map can have its own values.
-// Automatic: 0 on surfaces outdoors where the scenery casts shadows. The painted shade would come on top of them,
+// Automatic: 0 on surfaces outdoors where the scenery casts shadows, and indoors where it has the light of lamps. The painted shade would come on top of them,
 // and can contradict them.
 int getBakedShading(int map, bool isIndoors);
 // Off everywhere while scenery_shadows is false.
 bool getSceneryShadows(int map);
 // Whether the player wants them on this map so much that it has them indoors too. Automatic: only outdoors.
 bool areSceneryShadowsForced(int map);
+// Off everywhere while scenery_lamps is false.
+bool getSceneryLamps(int map);
+// For good, on a graphics card that cannot draw them: the map then keeps its painted light.
+void disableSceneryLamps();
 int getGrassDensity();
 int getGrassDistance();
 int getAmbientOcclusion();

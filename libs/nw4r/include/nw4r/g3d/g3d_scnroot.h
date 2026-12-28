@@ -70,6 +70,10 @@ public:
     void GatherDrawScnObj();
     void ZSort();
     void DrawOpa();
+#ifdef TARGET_PC
+    // Only the objects with these draw priorities, in the same order as DrawOpa
+    void DrawOpa(int minPriority, int maxPriority);
+#endif
     void DrawXlu();
 
     u32 TestScnRootFlag(ScnRootFlag flag) const {
@@ -131,6 +135,9 @@ public:
 
     virtual void DrawOpa(ResMdlDrawMode* pForceMode); // at 0x20
     virtual void DrawXlu(ResMdlDrawMode* pForceMode); // at 0x24
+#ifdef TARGET_PC
+    virtual void DrawOpa(ResMdlDrawMode* pForceMode, int minPriority, int maxPriority);
+#endif
 
     virtual u32 CheckScnObj(ScnObj* pObj); // at 0x28
 

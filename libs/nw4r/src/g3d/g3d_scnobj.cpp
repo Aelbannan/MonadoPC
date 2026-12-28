@@ -584,6 +584,8 @@ void ScnGroup::G3dProc(u32 task, u32 param, void* pInfo) {
 
 
 
+void ScnObj::SetPriorityDrawOpa(int prio) { mPriorityDrawOpa = static_cast<u8>(prio); }
+
 void ScnGroup::DefG3dProcScnGroup(u32 task, u32 param, void* pInfo) {
     switch (task) {
     case G3DPROC_GATHER_SCNOBJ: {

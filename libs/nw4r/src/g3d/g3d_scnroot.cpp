@@ -355,6 +355,19 @@ void ScnRoot::DrawOpa() {
     G3DState::Invalidate(G3DState::INVALIDATE_TEV);
 }
 
+#ifdef TARGET_PC
+void ScnRoot::DrawOpa(int minPriority, int maxPriority) {
+    std::optional<ml::CBlockingDraws> blocking;
+    if (TestScnRootFlag(SCNROOTFLAG_BLOCKING_DRAWS)) {
+        blocking.emplace();
+    }
+    SetGlbSettings();
+    mpCollection->DrawOpa(TestScnRootFlag(SCNROOTFLAG_FORCE_RESMDLDRAWMODE) ? &mDrawMode : NULL, minPriority,
+                          maxPriority);
+    G3DState::Invalidate(G3DState::INVALIDATE_TEV);
+}
+#endif
+
 void ScnRoot::DrawXlu() {
 #ifdef TARGET_PC
     std::optional<ml::CBlockingDraws> blocking;
@@ -470,6 +483,18 @@ void ScnObjGather::DrawOpa(ResMdlDrawMode* pForceMode) {
         pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_OPA, 0, pForceMode);
     }
 }
+
+#ifdef TARGET_PC
+void ScnObjGather::DrawOpa(ResMdlDrawMode* pForceMode, int minPriority, int maxPriority) {
+    for (u32 i = 0; i < mNumScnObjOpa; i++) {
+        ScnObj* pObj = mpArrayOpa[i];
+        const int priority = pObj->GetPriorityDrawOpa();
+        if (priority >= minPriority && priority <= maxPriority) {
+            pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_OPA, 0, pForceMode);
+        }
+    }
+}
+#endif
 
 void ScnObjGather::DrawXlu(ResMdlDrawMode* pForceMode) {
     u32 i = 0;

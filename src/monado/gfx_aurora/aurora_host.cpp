@@ -7,6 +7,7 @@
 #include "fxaa.hpp"
 #include "smaa.hpp"
 #include "overlay_pipeline.hpp"
+#include "scenery_lamps.hpp"
 #include "scenery_shadows.hpp"
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
@@ -53,6 +54,12 @@
 
 MONADO_CHECK_SHARED_ABI();
 static_assert(sizeof(GXTexObj) == 64 && sizeof(GXTlutObj) == 40 && sizeof(KPADStatus) == 132);
+
+// Aurora has these, but does not declare them
+extern "C" {
+void GXGetLightAttnA(const GXLightObj* light, float* a0, float* a1, float* a2);
+void GXGetLightAttnK(const GXLightObj* light, float* k0, float* k1, float* k2);
+}
 
 namespace monado {
 namespace audio {
@@ -553,6 +560,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     ambient_occlusion::start();
     character_shadows::start();
     scenery_shadows::start();
+    scenery_lamps::start();
     fxaa::start();
     smaa::start();
 }
@@ -635,6 +643,7 @@ void shutdown() {
     ambient_occlusion::shutdown();
     character_shadows::shutdown();
     scenery_shadows::shutdown();
+    scenery_lamps::shutdown();
     fxaa::shutdown();
     smaa::shutdown();
     s_sceneDepth = {};
@@ -773,6 +782,30 @@ bool takeSceneDepth() {
 }
 
 } // namespace
+
+void getLampFactors(const void* light, Lamp& lamp) {
+    const GXLightObj* object = static_cast<const GXLightObj*>(light);
+    GXGetLightAttnK(object, &lamp.distance[0], &lamp.distance[1], &lamp.distance[2]);
+    GXGetLightAttnA(object, &lamp.angle[0], &lamp.angle[1], &lamp.angle[2]);
+}
+
+// In the middle of the scene: more is drawn after it, so nothing else can use its copy of the depth buffer.
+void drawSceneryLamps(const float (&projection)[4], float x, float y, float width, float height,
+                      const LampView& view) {
+    if (gfx::is_offscreen()) {
+        return;
+    }
+    GXFlush();
+    gfx::ResolvedTargets scene;
+    if (!gfx::resolve_pass({.color = true, .depth = true}, scene)) {
+        return;
+    }
+    if (scene.color == nullptr || scene.depth == nullptr) {
+        config::disableSceneryLamps();
+        return;
+    }
+    scenery_lamps::draw(normalizeView(projection, x, y, width, height), scene, view);
+}
 
 // The first effect of a scene, so what an earlier one has left is not of use any more.
 void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height) {

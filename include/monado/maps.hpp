@@ -51,6 +51,9 @@ constexpr int find(int id) {
     return -1;
 }
 
+// Whether scenery_lamps is made for the map: its lamps are where the painted light of the scenery comes from.
+constexpr bool hasSceneryLamps(int index) { return index >= 0 && MAPS[index].id == 701; }
+
 // The one that is loaded: an index into MAPS, or -1. The game sets it, any thread may read it.
 inline std::atomic<int> s_current{-1};
 

@@ -15,6 +15,7 @@
 #include "kyoshin/cf/CTaskCulling.hpp"
 #include "libs/monolib/src/scn/CScnItemModel.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "libs/monolib/src/scn/SceneryLamps.hpp"
 #include "libs/monolib/src/scn/CScnItemId.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 
@@ -29,6 +30,9 @@ int cf::CfObjectMap::initialize(CfObjectImpl* impl) {
 
 void cf::CfObjectMap::release() {
     baked_shading::releaseMap(mModelData);
+    if (mModel != nullptr) {
+        scenery_lamps::setMap(nullptr);
+    }
     mModelData = nullptr; // all maps have the same buffer: a second release must not hit the next one
     this->releaseModel();
     if (this->mIdItem != nullptr) {
@@ -229,6 +233,7 @@ void cf::CfObjectMap::updateEvents() {
         this->mModelData = static_cast<nw4r::g3d::ResFileData*>(mapRes->mInfo->getMapBuffer(mapRes));
         this->mIdData = idRes->mInfo->getIdBuffer(idRes);
         CScnItemModelNw4r* sub = createScnItemModelNw4r(gmScene, this->mModelData, 5, 1, 0, 0x30);
+        scenery_lamps::setMap(sub);
         this->setModel(sub);
         this->mNodePool.clearPoolData();
         if (this->mIdData != nullptr) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include <vector>
 
 // Abstract environment-light controller interface (the items of the
 // CScnEnvLgtCtrlResList light ring, CScn::mLgtCtrl). Split out of
@@ -10,7 +11,8 @@
 
 class CLightEnv;
 class CScnEnvLgtData;
-namespace ml { struct CVec3; struct CCol4; }
+namespace ml { struct CVec3; struct CCol4; struct CMat34; }
+namespace monado { struct Lamp; }
 struct CScnBlend;
 class CScnBloom;
 class CScnBloomView;
@@ -60,4 +62,6 @@ public:
     virtual void setSlotWindow(int indoor, int index, int startHour, int startMinute, int endHour, int endMinute, int fadeMinutes) = 0; // slot 37 (+0x94)
     virtual void clearSlotWindow(int indoor, int index) = 0; // slot 38 (+0x98)
     virtual void pickSunLight(int enable) = 0; // slot 39 (+0x9C)
+    // PC version. Adds the lamps that are on and only light models, not the map.
+    virtual void collectLamps(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView) = 0;
 };

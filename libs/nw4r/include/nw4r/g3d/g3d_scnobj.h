@@ -237,6 +237,10 @@ public:
 
     virtual void DrawOpa(ResMdlDrawMode* pForceMode) = 0; // at 0x20
     virtual void DrawXlu(ResMdlDrawMode* pForceMode) = 0; // at 0x24
+#ifdef TARGET_PC
+    // Only the objects with these draw priorities
+    virtual void DrawOpa(ResMdlDrawMode* pForceMode, int minPriority, int maxPriority) = 0;
+#endif
 };
 
 /******************************************************************************

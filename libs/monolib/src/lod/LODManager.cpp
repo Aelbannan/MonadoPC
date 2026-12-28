@@ -37,6 +37,7 @@
 #include "monolib/scn/CScnItemPool.hpp"
 #include "../scn/CScnLightMan.hpp"
 #include "../scn/CScnItemLight.hpp"
+#include "../scn/SceneryLamps.hpp"
 #include "monado/config.hpp"
 #include "monolib/lod/MapDistance.hpp"
 
@@ -233,6 +234,7 @@ void LOD::LODManager::setupFile(LODFileHeader* file) {
         &LOD::LODManager::drawTranslucentProc,
         false, true, 0);
     mOpaProc->SetUserData(this);
+    mOpaProc->SetPriorityDrawOpa(scenery_lamps::PRIORITY_SCENERY);
     mXluProc->SetUserData(this);
 
     getScnGroupChild(mScene, 6)->PushBack(mOpaProc);

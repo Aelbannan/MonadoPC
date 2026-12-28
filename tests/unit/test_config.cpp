@@ -49,7 +49,7 @@ const struct {
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
-    {"scenery_shadows", "true"},
+    {"scenery_shadows", "true"}, {"scenery_lamps", "true"}, {"scenery_lamps_0402", "true"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"},
@@ -86,6 +86,9 @@ void checkChanged(const Config& config) {
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Gtao);
     CHECK(config.characterShadows == CharacterShadows::Real);
     CHECK(config.sceneryShadows);
+    CHECK(config.sceneryLamps);
+    CHECK(config.mapSceneryLamps[monado::maps::find(402)] == 1);
+    CHECK(config.mapSceneryLamps[monado::maps::find(401)] == -1);
     CHECK(config.detailedFaces);
     CHECK(config.pixelLighting);
     CHECK(config.softHighlights);
@@ -119,6 +122,8 @@ void testDefaultsAreVanilla() {
     CHECK(config.characterShadows == CharacterShadows::Round);
     CHECK(!config.sceneryShadows);
     CHECK(!getSceneryShadows(0));
+    CHECK(!config.sceneryLamps);
+    CHECK(!getSceneryLamps(monado::maps::find(701)));
     CHECK(!config.detailedFaces);
     CHECK(!getDetailedFaces());
     CHECK(!config.pixelLighting);
@@ -205,6 +210,7 @@ void testBadValues() {
         {"grass_distance", "4"},
         {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},
         {"baked_shading_402", "50"}, {"baked_shading_ 402", "50"}, {"baked_shading_", "50"}, {"scenery_shadows_0402", "2"}, {"scenery_shadows_0403", "true"},
+        {"scenery_lamps_0402", "2"}, {"scenery_lamps", "auto"},
         {"baked_shading", "-1"},   {"baked_shading", "101"},    {"ambient_occlusion", "101"},
         {"ambient_occlusion", "low"}, {"ambient_occlusion_method", "hbao"},
         {"character_shadows", "1"}, {"detailed_faces", "high"},
@@ -341,6 +347,19 @@ void testRuntimeChanges() {
     CHECK(getBakedShading(other, false) == 0);
     CHECK(change("baked_shading_0301", "Auto"));
     CHECK(getBakedShading(map, false) == 0);
+    // Lamps replace the painted light indoors, on the maps that they are made for
+    const int village = monado::maps::find(701);
+    CHECK(change("scenery_shadows", "false"));
+    CHECK(change("scenery_lamps", "true"));
+    CHECK(getSceneryLamps(village) && !getSceneryLamps(map) && !getSceneryLamps(-1));
+    CHECK(getBakedShading(village, true) == 0 && getBakedShading(village, false) == 40);
+    CHECK(getBakedShading(map, true) == 40);
+    CHECK(change("scenery_lamps_0701", "false"));
+    CHECK(change("scenery_lamps_0301", "true"));
+    CHECK(!getSceneryLamps(village) && getSceneryLamps(map));
+    CHECK(change("scenery_lamps", "false"));
+    CHECK(!getSceneryLamps(map));
+    CHECK(change("scenery_shadows", "true"));
     CHECK(change("detailed_faces", "true"));
     CHECK(getDetailedFaces());
     CHECK(change("pixel_lighting", "true"));

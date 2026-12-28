@@ -31,6 +31,7 @@
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/reslist.hpp"
+#include "monolib/scn/SceneryLampHost.hpp"
 
 CScnEnvLgtCtrl::CScnEnvLgtCtrl(CScnEnvLgtCtrlHeader* data, s32 lightCap) {
     const CScnEnvLgtElem* elem = data->mElems;
@@ -1529,3 +1530,47 @@ void CScnEnvLgtCtrl::setAnimTime(float val) { mAnimTime = val; }
 float CScnEnvLgtCtrl::getAnimSpeed() { return mSpeed; }
 
 void CScnEnvLgtCtrl::setAnimSpeed(float val) { mSpeed = val; }
+
+// PC version. For the scenery, see SceneryLamps.hpp.
+static bool isLitLamp(const CScnEnvLgtLight& light, const CScnEnvLgtAnimLight* animLights) {
+    // An animated one that is off keeps its color
+    const bool isOff = (light.mFlags & CScnEnvLgtLight::FLAG_ANIM) &&
+                       (animLights[light.mAnimIndex].mFlags & CScnEnvLgtAnimLight::FLAG_OFF);
+    return !isOff && (light.mFlags & CScnEnvLgtLight::FLAG_LAYERS) == 1 << CLightEnv::SLOT_MODEL;
+}
+
+static monado::Lamp makeLamp(const CLight& light, const CScnEnvLgtPosLight& row, const ml::CMat34& toView) {
+    ml::CVec3 pos;
+    PSMTXMultVec(toView.mtx, light.mPos, pos);
+    monado::Lamp lamp = {{pos.x, pos.y, pos.z}, row.mOuterRadius, {light.mColor.r, light.mColor.g, light.mColor.b}};
+    ml::gpSceneryLampHost->getFactors(static_cast<const GXLightObj*>(*light.mpLightObj), lamp);
+    if (light.mType == CLight::TYPE_SPOT) {
+        ml::CVec3 dir = toView.rotate(light.mDir);
+        dir.normalizeSub();
+        lamp.direction[0] = dir.x;
+        lamp.direction[1] = dir.y;
+        lamp.direction[2] = dir.z;
+    }
+    return lamp;
+}
+
+void CScnEnvLgtCtrl::collectLamps(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView) {
+    if (mLightCtl == nullptr) {
+        return;
+    }
+    nw4r::g3d::LightObj obj;
+    CLight light;
+    light.setObj(&obj);
+    const CScnEnvLgtPointLight* points = getPointLights();
+    for (u32 i = 0; i < mLightCtl->mPointNum; i++) {
+        if (isLitLamp(points[i].mPoint.mLight, mAnimLights) && setupPointLight(&light, &points[i], 1.0f)) {
+            lamps.push_back(makeLamp(light, points[i].mPoint, toView));
+        }
+    }
+    const CScnEnvLgtSpotLight* spots = getSpotLights();
+    for (u32 i = 0; i < mLightCtl->mSpotNum; i++) {
+        if (isLitLamp(spots[i].mPoint.mLight, mAnimLights) && setupSpotLight(&light, &spots[i], 1.0f)) {
+            lamps.push_back(makeLamp(light, spots[i].mPoint, toView));
+        }
+    }
+}
