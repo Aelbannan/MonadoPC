@@ -133,7 +133,8 @@ public:
     CfObject* getObjectAt(u32 idx);
 
     // Filters: they keep the objects that their name says and drop the others. options: see FilterOption.
-    void filterOnScreen(CScn* scene, u32 options);
+    // isWholeWindow (PC version): also where the window shows more than the picture of the Wii.
+    void filterOnScreen(CScn* scene, u32 options, bool isWholeWindow = false);
     void filterLineOfSight(ml::CVec3* eye, u32 options);
     void filterInRange(ml::CVec3* spot, u32 options, float range);
     void filterInCone(ml::CVec3* spot, u32 options, float range, float cone, float angle);

@@ -8,6 +8,7 @@
 class CScn;
 class CScnItemModel;
 class CScnItemModelNw4r;
+class CLight;
 
 // PC version. Shadows with the real shape of the characters, onto what is drawn so far. Nothing happens while the
 // setting is off. Leaves the projection, the viewport and the scissor of GX changed.
@@ -25,6 +26,8 @@ bool isDrawnInScene(const CScnItemModel* model);
 bool isCarried(const CScnItemModel* model);
 // Calls it for each model that this one carries.
 void forEachCarried(const CScnItemModel* model, const std::function<void(CScnItemModel*)>& function);
+// The direction towards a directional light, for its shadows. See limitSlant.
+character_shadows::Vector getShadowDirection(const CScn* scene, const CLight& light);
 // The direction towards the brightest directional light that the game shines on the model, and how bright that is. False
 // if there is none.
 bool findShadowLight(const CScnItemModel* model, character_shadows::Vector* toLight, f32* brightness = nullptr);

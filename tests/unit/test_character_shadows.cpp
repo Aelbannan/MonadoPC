@@ -1,6 +1,7 @@
 // Where the shadow maps of the characters are, and how strong each shadow is (monolib/scn/CharacterShadows).
 
 #include "monolib/scn/CharacterShadowsMath.hpp"
+#include "monolib/scn/MovingSunMath.hpp"
 #include "test_support.hpp"
 
 using namespace character_shadows;
@@ -28,6 +29,34 @@ void testLimitSlant() {
         CHECK(isNear(low.x / low.z, 0.75f));
     }
     CHECK(isNear(limitSlant({0.0f, 0.0f, 0.0f}).y, 1.0f)); // no direction at all
+}
+
+void testMovingSun() {
+    using namespace moving_sun;
+    const Vector own = normalize({-0.5f, 0.71f, -0.5f});
+    const auto at = [&](f32 hour) { return getPosition(own, (s32)(hour * 3600.0f)); };
+    // The game's own light at midday and in the middle of the night
+    CHECK(getDistance(at(12.25f).toLight, own) < 0.002f && getDistance(at(0.25f).toLight, own) < 0.002f);
+    // From the east to the west, low at both ends
+    CHECK(at(6.0f).toLight.x > 0.4f && at(19.0f).toLight.x < -0.5f);
+    CHECK(at(6.0f).toLight.y < 0.45f && at(19.0f).toLight.y < 0.45f && at(9.0f).toLight.y > at(7.0f).toLight.y);
+    // No light while the sun and the moon change places, and all of it soon after
+    CHECK(at(5.0f).share < 0.01f && at(19.5f).share < 0.01f);
+    CHECK(at(5.4f).share == 1.0f && at(19.1f).share == 1.0f && at(19.9f).share == 1.0f && at(4.6f).share == 1.0f);
+    Position last = at(0.0f);
+    for (s32 second = 0; second < 86400; second += STEP) {
+        const Position now = getPosition(own, second);
+        CHECK(isNear(dot(now.toLight, now.toLight), 1.0f) && now.toLight.y > 0.3f);
+        // In small steps, but where there is no light. limitSlant leaves it alone
+        CHECK(getDistance(now.toLight, last.toLight) < KeptShadowMap::MAX_TURN || std::min(now.share, last.share) < 0.01f);
+        CHECK(std::abs(now.share - last.share) < 0.02f);
+        CHECK(getDistance(limitSlant(now.toLight, 0.3f), now.toLight) < 0.001f);
+        last = now;
+    }
+    // From right above it still moves, and what is lower than the limit keeps its height
+    CHECK(isNear(getPosition({0.0f, 1.0f, 0.0f}, 44100).toLight.y, 1.0f));
+    CHECK(getPosition({0.0f, 1.0f, 0.0f}, 25200).toLight.y < 0.9f);
+    CHECK(isNear(getPosition({1.0f, -1.0f, 0.0f}, 25200).toLight.y, -std::sqrt(0.5f)));
 }
 
 void testView() {
@@ -110,6 +139,7 @@ void testSunlight() {
 
 int main() {
     testLimitSlant();
+    testMovingSun();
     testView();
     testViewMovesByPixels();
     testRealShare();

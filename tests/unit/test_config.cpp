@@ -43,6 +43,7 @@ const struct {
     const char* value;
 } CHANGES[] = {
     {"resolution_scale", "3"}, {"aspect_ratio", "21:9"},   {"fullscreen", "true"},
+    {"wide_targeting", "true"},
     {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
@@ -50,7 +51,7 @@ const struct {
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
-    {"scenery_shadows", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
+    {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
     {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
@@ -89,6 +90,7 @@ void checkChanged(const Config& config) {
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Gtao);
     CHECK(config.characterShadows == CharacterShadows::Real);
     CHECK(config.sceneryShadows);
+    CHECK(config.movingSun);
     CHECK(config.sceneryLamps);
     CHECK(config.sceneryLampShadows);
     CHECK(config.nightDarkness == 55);
@@ -110,6 +112,7 @@ void checkChanged(const Config& config) {
     CHECK(config.hudScale == 70);
     CHECK(config.audioVolume == 0.3f); // to the last bit
     CHECK(config.audioMute);
+    CHECK(config.wideTargeting);
     CHECK(config.fixCntAtkBug);
     CHECK(config.checkForUpdates);
     CHECK(config.grassDensity == 8);
@@ -137,6 +140,7 @@ void testDefaultsAreVanilla() {
     CHECK(config.characterShadows == CharacterShadows::Round);
     CHECK(!config.sceneryShadows);
     CHECK(!getSceneryShadows(0));
+    CHECK(!config.movingSun);
     CHECK(!config.sceneryLamps);
     CHECK(!config.sceneryLampShadows);
     CHECK(!getSceneryLampShadows());
@@ -159,6 +163,8 @@ void testDefaultsAreVanilla() {
     CHECK(getBakedShading(-1, false) == 100);
     CHECK(getAmbientOcclusion() == 0);
     CHECK(!config.texturePacks);
+    CHECK(!config.wideTargeting);
+    CHECK(!getWideTargeting());
     CHECK(!config.fixCntAtkBug);
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
@@ -355,6 +361,11 @@ void testRuntimeChanges() {
     CHECK(getBakedShading(map, false) == 40 && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
     CHECK(getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && !getSceneryShadows(-1));
+    // The sun moves only where the scenery casts shadows
+    CHECK(!getMovingSun(map) && change("moving_sun", "true") && getMovingSun(map) && !getMovingSun(-1));
+    CHECK(change("scenery_shadows_0301", "false") && !getMovingSun(map) && getMovingSun(other));
+    CHECK(change("scenery_shadows_0301", "auto") && change("scenery_shadows", "false") && !getMovingSun(map));
+    CHECK(change("scenery_shadows", "true") && change("moving_sun", "false") && !getMovingSun(map));
     CHECK(getBakedShading(map, false) == 0 && getBakedShading(map, true) == 40);
     CHECK(getBakedShading(-1, false) == 40);
     CHECK(change("scenery_shadows_0301", "true"));
@@ -431,6 +442,8 @@ void testRuntimeChanges() {
     CHECK(getPixelLighting());
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
+    CHECK(change("wide_targeting", "true"));
+    CHECK(getWideTargeting());
     resetToVanilla();
     CHECK(!getDetailedFaces());
     CHECK(!getPixelLighting());

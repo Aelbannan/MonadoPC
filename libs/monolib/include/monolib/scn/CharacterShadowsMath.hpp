@@ -31,10 +31,11 @@ inline f32 getDistance(const Vector& a, const Vector& b) {
 
 inline f32 getBrightness(f32 r, f32 g, f32 b) { return 0.3f * r + 0.6f * g + 0.1f * b; }
 
-// The direction towards the light, for shadows of a sensible length: at least about 35 degrees over the horizon.
-inline Vector limitSlant(const Vector& toLight) {
+// The direction towards the light, for shadows of a sensible length: by default at least about 35 degrees over the
+// horizon. `rise` is the height per length on the ground.
+inline Vector limitSlant(const Vector& toLight, f32 rise = 0.7f) {
     const f32 flat = std::sqrt(toLight.x * toLight.x + toLight.z * toLight.z);
-    return normalize({toLight.x, std::max(toLight.y, 0.7f * flat), toLight.z});
+    return normalize({toLight.x, std::max(toLight.y, rise * flat), toLight.z});
 }
 
 // World to view space of a map around `center` that looks along the opposite of `z`, which is normalized and not

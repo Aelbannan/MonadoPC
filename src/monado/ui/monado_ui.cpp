@@ -361,6 +361,12 @@ void drawGraphics(const config::Config& c) {
                 "the view of the scene without stretching it; menus stay 16:9 in the middle. 4:3 "
                 "squeezes the picture.",
                 "aspect_ratio", kAspects, static_cast<int>(c.aspectMode));
+        ImGui::BeginDisabled(c.aspectMode != config::AspectMode::Auto && c.aspectMode != config::AspectMode::Ultrawide);
+        toggleRow("Target in the Whole Window",
+                  "With Auto or 21:9, enemies and people at the sides can be selected as well. Off, only those in the "
+                  "part that the Wii shows.",
+                  "wide_targeting", c.wideTargeting, false);
+        ImGui::EndDisabled();
 
         // The window decides, since F11 and the system switch it as well
         bool fullscreen = host::isFullscreen();
@@ -431,6 +437,12 @@ void drawGraphics(const config::Config& c) {
                   "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
                   "place of the painted light there.",
                   "scenery_shadows", c.sceneryShadows, false);
+        ImGui::BeginDisabled(!c.sceneryShadows);
+        toggleRow("Moving Sun (Trial)",
+                  "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
+                  "They are long in the morning and evening. Cutscenes keep their own light.",
+                  "moving_sun", c.movingSun, false);
+        ImGui::EndDisabled();
         toggleRow("Scenery Lamps (Trial)",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
                   "For now only in Ether Mine and Frontier Village. The village also has Scenery Shadows "

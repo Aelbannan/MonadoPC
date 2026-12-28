@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "CharacterShadows.hpp"
+#include "CScnEnvLgtCtrlResList.hpp"
 #include "SceneryLamps.hpp"
 #include "monado/config.hpp"
 #include "monolib/scn/CharacterShadows.hpp"
@@ -177,6 +178,12 @@ bool isCarried(const CScnItemModel* model) {
 
 static f32 getLightBrightness(const CLight& light) { return getBrightness(light.mColor.r, light.mColor.g, light.mColor.b); }
 
+Vector getShadowDirection(const CScn* scene, const CLight& light) {
+    // The moving sun has a limit of its own, below which other lights can be
+    const f32 rise = scene->mLgtCtrl->isSunMoving() ? 0.3f : 0.7f;
+    return limitSlant({light.mDir.x, light.mDir.y, light.mDir.z}, rise);
+}
+
 bool findShadowLight(const CScnItemModel* model, Vector* toLight, f32* brightestOut) {
     const CScnEnvLgtData& env = model->mEnvLight;
     f32 brightest = 0.0f;
@@ -185,7 +192,7 @@ bool findShadowLight(const CScnItemModel* model, Vector* toLight, f32* brightest
         const f32 brightness = getLightBrightness(light);
         if (light.mType == CLight::TYPE_DIRECTIONAL && brightness > brightest) {
             brightest = brightness;
-            *toLight = limitSlant(toVector(light.mDir));
+            *toLight = getShadowDirection(model->getParent(), light);
         }
     }
     if (brightestOut != nullptr) {
@@ -218,7 +225,7 @@ f32 getLightShare(const CScnItemModel* model, const Vector& toLight) {
         const CLight& light = env.mLights[i];
         const f32 brightness = getLightBrightness(light);
         sum += brightness;
-        if (light.mType == CLight::TYPE_DIRECTIONAL && dot(limitSlant(toVector(light.mDir)), toLight) > 0.9f) {
+        if (light.mType == CLight::TYPE_DIRECTIONAL && dot(getShadowDirection(model->getParent(), light), toLight) > 0.9f) {
             fromThere += brightness;
         }
     }
@@ -306,6 +313,7 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
 
     monado::ShadowView shadow;
     shadow.depthRange = 2.0f * kMapDepth;
+    const f32 sunShare = scene->mLgtCtrl->getSunShare();
     // The first map looks towards the light
     f32 farView[3][4];
     makeView(farView, {-toLight.x, -toLight.y, -toLight.z}, center, kPixelSize);
@@ -340,7 +348,7 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
         caster.x = project(0) * 0.5f / kMapRadius + 0.5f;
         caster.y = project(1) * -0.5f / kMapRadius + 0.5f;
         caster.radius = radius * 0.5f / kMapRadius;
-        caster.opacity = opacity * getSunlight(getBrightness(env.mTint.x, env.mTint.y, env.mTint.z));
+        caster.opacity = opacity * sunShare * getSunlight(getBrightness(env.mTint.x, env.mTint.y, env.mTint.z));
         caster.lightShare = opacity * getLightShare(model, toLight);
         // From its head to its feet along the light, and some more for a jump
         caster.reach = 2.0f * radius / toLight.y + 1.0f;
