@@ -294,6 +294,8 @@ if (MONADO_ENABLE_AURORA)
 
     # What writes videos: src/monado/recording/encoder.hpp
     if (APPLE)
+        # Both: with only OBJCXX the .m files of SDL would be compiled as Objective-C++ when it is built from source
+        enable_language(OBJC)
         enable_language(OBJCXX)
         set(MONADO_VIDEO_ENCODER src/monado/recording/encoder_apple.mm)
         set_source_files_properties(${MONADO_VIDEO_ENCODER} PROPERTIES COMPILE_OPTIONS -fobjc-arc)
