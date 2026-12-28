@@ -20,6 +20,7 @@ struct Lamp {
     const void* row;   // which lamp it is, the same in every frame
     float place[3];    // its position in the world
     bool isFixed;      // never moves
+    bool isSmall;      // is left out first where there are too many
     float shadow;      // how much of its shadows there is, 0 to 1
     uint32_t slot;     // of its shadow maps, while `shadow` is not 0
     uint32_t characterFaces; // a bit for each face that has characters in this frame
@@ -40,5 +41,21 @@ struct LampView {
     float toWorld[3][3];     // turns directions
     float faceProjection[3]; // [0][0] and [1][1], [2][2], [2][3] of the shadow maps
 };
+
+// How bright something is that is lit from one minute of the day to another, and all day if both are the same. It gets
+// bright and dark within three minutes, like the windows of the maps.
+inline float getShareAtTime(int startMinute, int endMinute, int second) {
+    if (startMinute == endMinute) {
+        return 1.0f;
+    }
+    constexpr int DAY = 24 * 60 * 60, FADE = 3 * 60;
+    const int length = (endMinute * 60 - startMinute * 60 + DAY) % DAY;
+    const int passed = (second - startMinute * 60 + DAY) % DAY;
+    if (passed >= length) {
+        return 0.0f;
+    }
+    const int toEnd = passed < length - passed ? passed : length - passed;
+    return toEnd < FADE ? static_cast<float>(toEnd) / FADE : 1.0f;
+}
 
 } // namespace monado

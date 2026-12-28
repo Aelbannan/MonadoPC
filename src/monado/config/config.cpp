@@ -120,8 +120,6 @@ std::atomic<bool> s_canDrawSceneryLamps{true};
 std::atomic<bool> s_sceneryLampShadows{Config{}.sceneryLampShadows};
 std::atomic<int> s_nightDarkness{Config{}.nightDarkness};
 std::atomic<int> s_indoorDarkness{Config{}.indoorDarkness};
-// With lamps the painted light would be too much, and without it walls that no lamp reaches are flat
-constexpr int LAMP_BAKED_SHADING = 50;
 std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
 std::atomic<bool> s_softHighlights{Config{}.softHighlights};
@@ -651,8 +649,9 @@ std::string toIni(const Config& config) {
     text += "; Shadows of the scenery around the party, outdoors: true or false (default). A first trial. It\n"
             "; has real sunlight in the place of the painted light there, see [maps].\n";
     text += std::string("scenery_shadows = ") + boolName(config.sceneryShadows) + "\n";
-    text += "; Light the scenery with the lamps of the map, and halve the painted light indoors: true or\n"
-            "; false (default). A first trial, only for Frontier Village unless [maps] says otherwise.\n";
+    text += "; Light the scenery with the lamps of the map, and take the painted light away indoors: true or\n"
+            "; false (default). A first trial, only for Ether Mine and Frontier Village unless\n"
+            "; [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
@@ -692,7 +691,7 @@ std::string toIni(const Config& config) {
             "; auto has scenery_lamps on the maps that they are made for, true on this one too, false not; again\n"
             "; only while the setting for all is true.\n"
             "; auto has the baked_shading for all, but 0 where the map has scenery_shadows, and\n"
-            "; at most 50 indoors where it has scenery_lamps.\n";
+            "; 0 indoors where it has scenery_lamps.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i], baked = config.mapBakedShading[i];
         text += std::string("; ") + maps::MAPS[i].name + "\n";
@@ -806,11 +805,11 @@ int getBakedShading(int map, bool isIndoors) {
             return own;
         }
     }
-    if (isIndoors ? hasSceneryShadowsIndoors(map) : getSceneryShadows(map)) {
+    // Real light takes the place of the painted one
+    if (isIndoors ? hasSceneryShadowsIndoors(map) || getSceneryLamps(map) : getSceneryShadows(map)) {
         return 0;
     }
-    const int all = s_bakedShading.load(std::memory_order_relaxed);
-    return isIndoors && getSceneryLamps(map) ? std::min(all, LAMP_BAKED_SHADING) : all;
+    return s_bakedShading.load(std::memory_order_relaxed);
 }
 
 int getGrassDensity() {

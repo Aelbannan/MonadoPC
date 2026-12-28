@@ -227,12 +227,71 @@ constexpr GlowType GLOW_TYPES[] = {
     {701, 170, {0.32f, 0.18f, 0.70f}}, // at the hanging bridges
     {701, 172, {0.10f, 0.30f, 0.62f}}, // on the ropes of the railings
 };
+
+// The lit windows of the houses of a map, together where one side of a house has several.
+struct WindowType {
+    int map;  // its id
+    u16 type; // index of the LODTypeDesc of the house
+    f32 place[3];   // in front of the wall, in the space of the house
+    s8 x, z;        // away from the wall
+    f32 area;
+    s16 start, end; // when there is light, in minutes. The same for all day
+};
+constexpr WindowType WINDOW_TYPES[] = {
+    {701, 6, {0.0f, 1.5f, 1.7f}, 0, 1, 0.6f, 330, 90},
+    {701, 6, {-1.8f, 0.6f, 0.1f}, -1, 0, 0.5f, 330, 90},
+    {701, 6, {1.8f, 1.2f, -0.1f}, 1, 0, 1.0f, 330, 90},
+    {701, 6, {0.0f, 1.1f, -1.7f}, 0, -1, 1.2f, 330, 90},
+    {701, 9, {0.0f, 1.5f, 1.7f}, 0, 1, 0.6f, 1110, 30},
+    {701, 9, {-1.8f, 0.6f, 0.1f}, -1, 0, 0.5f, 1110, 30},
+    {701, 9, {1.8f, 0.6f, 0.7f}, 1, 0, 0.5f, 1110, 30},
+    {701, 10, {0.0f, 2.0f, 1.3f}, 0, 1, 1.0f, 330, 90},
+    {701, 10, {0.0f, 2.0f, -1.4f}, 0, -1, 1.0f, 330, 90},
+    {701, 10, {-1.5f, 1.7f, 0.0f}, -1, 0, 0.5f, 330, 90},
+    {701, 10, {1.5f, 1.7f, 0.0f}, 1, 0, 0.5f, 330, 90},
+    {701, 13, {0.0f, 2.0f, 1.3f}, 0, 1, 1.0f, 1110, 30},
+    {701, 13, {-1.5f, 1.7f, 0.0f}, -1, 0, 0.5f, 1110, 30},
+    {701, 13, {1.5f, 1.7f, 0.0f}, 1, 0, 0.5f, 1110, 30},
+    {701, 14, {0.0f, 1.5f, 3.7f}, 0, 1, 0.6f, 360, 30},
+    {701, 14, {-1.8f, 0.6f, 1.4f}, -1, 0, 0.5f, 360, 30},
+    {701, 14, {1.8f, 0.6f, 2.5f}, 1, 0, 0.5f, 360, 30},
+    {701, 14, {0.0f, -0.6f, 3.4f}, 0, 1, 0.6f, 420, 1380},
+    {701, 17, {1.6f, 1.5f, 4.1f}, 0, 1, 0.6f, 375, 60},
+    {701, 17, {3.4f, 0.6f, 2.8f}, 1, 0, 0.5f, 375, 60},
+    {701, 17, {-1.6f, 1.5f, 4.1f}, 0, 1, 0.6f, 375, 60},
+    {701, 17, {-3.4f, 0.6f, 1.8f}, -1, 0, 0.5f, 375, 60},
+    {701, 17, {-0.8f, -1.1f, 3.8f}, 0, 1, 1.1f, 435, 1410},
+    {701, 17, {2.7f, -0.7f, 2.9f}, 0, 1, 0.4f, 435, 1410},
+    {701, 20, {1.5f, 3.2f, 2.0f}, 1, 0, 0.5f, 345, 75},
+    {701, 20, {0.0f, 2.8f, 4.1f}, 0, 1, 1.8f, 345, 75},
+    {701, 20, {-1.6f, 0.8f, 4.0f}, 0, 1, 0.2f, 345, 75},
+    {701, 20, {-3.4f, 0.6f, 1.8f}, -1, 0, 0.5f, 345, 75},
+    {701, 20, {1.6f, 0.8f, 4.0f}, 0, 1, 0.2f, 345, 75},
+    {701, 20, {3.4f, 0.6f, 2.8f}, 1, 0, 0.5f, 345, 75},
+    {701, 20, {-2.0f, -0.7f, 4.3f}, 0, 1, 0.7f, 390, 15},
+    {701, 20, {1.9f, -1.1f, 3.5f}, 0, 1, 1.1f, 390, 15},
+    {701, 23, {0.0f, -0.5f, -0.9f}, 0, -1, 0.4f, 405, 1365},
+    {701, 23, {0.0f, -0.5f, 0.9f}, 0, 1, 0.4f, 405, 1365},
+    {701, 76, {-0.3f, 0.7f, 1.3f}, 0, 1, 0.4f, 0, 0},
+    {701, 76, {2.6f, 1.9f, -0.3f}, 1, 0, 0.1f, 0, 0},
+    {701, 76, {-2.6f, 1.9f, 0.0f}, -1, 0, 0.1f, 0, 0},
+    {701, 76, {2.6f, -1.0f, -0.2f}, 1, 0, 0.7f, 0, 0},
+    {701, 80, {-0.5f, 1.7f, -1.9f}, 0, -1, 0.9f, 0, 0},
+    {701, 80, {0.2f, 2.1f, 2.0f}, 0, 1, 1.3f, 0, 0},
+    {701, 80, {1.7f, -0.9f, 2.5f}, 0, 1, 0.8f, 0, 0},
+    {701, 80, {1.7f, -0.9f, -2.8f}, 0, -1, 0.8f, 0, 0},
+    {701, 80, {4.2f, 1.4f, -0.2f}, 1, 0, 1.0f, 0, 0},
+    {701, 80, {-4.4f, 1.1f, -0.2f}, -1, 0, 0.7f, 0, 0},
+};
+constexpr f32 WINDOW_COLOR[] = {1.7f, 0.96f, 0.3f}; // of a square meter
+
 constexpr f32 GLOW_RADIUS = 9.0f;
 constexpr f32 GLOW_DISTANCE = 90.0f; // from the camera
 
 struct Glow {
     u16 elem;
-    const GlowType* type;
+    const GlowType* type; // or else
+    const WindowType* window;
 };
 
 void findGlows(const LOD::LODManager& manager, std::vector<Glow>& glows) {
@@ -258,14 +317,23 @@ void findGlows(const LOD::LODManager& manager, std::vector<Glow>& glows) {
             for (const GlowType& type : GLOW_TYPES) {
                 if (type.map == monado::maps::MAPS[map].id && type.type == entry.mType && !isSeen[entry.mElem]) {
                     isSeen[entry.mElem] = true;
-                    glows.push_back({entry.mElem, &type});
+                    glows.push_back({entry.mElem, &type, nullptr});
+                }
+            }
+            if (isSeen[entry.mElem]) {
+                continue;
+            }
+            for (const WindowType& window : WINDOW_TYPES) {
+                if (window.map == monado::maps::MAPS[map].id && window.type == entry.mType) {
+                    isSeen[entry.mElem] = true; // after all of its windows
+                    glows.push_back({entry.mElem, nullptr, &window});
                 }
             }
         }
     }
 }
 
-void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView) {
+void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, int second) {
     static std::vector<Glow> glows;
     static const void* s_file = nullptr;
     static int s_glowMap = -1;
@@ -288,7 +356,26 @@ void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView) {
         if ((elem.mFlags & LODElem::FLAG_HIDDEN) || elem.mAlpha <= 0) {
             continue;
         }
-        const ml::CVec3 place = desc.mPos;
+        f32 share = std::min<s32>(elem.mAlpha, 255) / 255.0f;
+        ml::CVec3 place = desc.mPos;
+        ml::CVec3 direction(0.0f, 0.0f, 0.0f);
+        if (glow.window != nullptr) {
+            const WindowType& window = *glow.window;
+            // A light is a single point, which gets too bright on the wall next to it for more than a square meter
+            share *= std::min(window.area, 1.0f) * monado::getShareAtTime(window.start, window.end, second);
+            if (share <= 0.0f) {
+                continue;
+            }
+            const auto toWorld = [&](f32 x, f32 y, f32 z) {
+                return ml::CVec3(desc.mMtx[0] * x + desc.mMtx[1] * y + desc.mMtx[2] * z,
+                                 desc.mMtx[3] * x + desc.mMtx[4] * y + desc.mMtx[5] * z,
+                                 desc.mMtx[6] * x + desc.mMtx[7] * y + desc.mMtx[8] * z);
+            };
+            const ml::CVec3 way = toWorld(window.place[0], window.place[1], window.place[2]);
+            place = ml::CVec3(place.x + way.x, place.y + way.y, place.z + way.z);
+            direction = toView.rotate(toWorld(window.x, 0.0f, window.z));
+            direction.normalizeSub(); // some houses are larger than others
+        }
         ml::CVec3 pos;
         PSMTXMultVec(toView.mtx, place, pos);
         if (pos.z > GLOW_RADIUS || pos.lenSq() > GLOW_DISTANCE * GLOW_DISTANCE) {
@@ -296,11 +383,20 @@ void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView) {
         }
         monado::Lamp lamp = {{pos.x, pos.y, pos.z}, GLOW_RADIUS};
         for (int i = 0; i < 3; i++) {
-            lamp.color[i] = glow.type->color[i] * std::min<s32>(elem.mAlpha, 255) / 255.0f;
+            lamp.color[i] = (glow.window != nullptr ? WINDOW_COLOR : glow.type->color)[i] * share;
         }
         lamp.distance[0] = 1.0f;
         lamp.distance[2] = 0.19f;
-        lamp.angle[0] = 1.0f;
+        if (glow.window != nullptr) {
+            lamp.angle[0] = 0.3f; // more to the front than to the sides
+            lamp.angle[1] = 0.7f;
+            lamp.direction[0] = direction.x;
+            lamp.direction[1] = direction.y;
+            lamp.direction[2] = direction.z;
+        } else {
+            lamp.angle[0] = 1.0f;
+        }
+        lamp.isSmall = true;
         lamp.row = &desc;
         lamps.push_back(lamp);
     }
@@ -358,7 +454,7 @@ void draw(CScn* scene, const ml::DepthView& picture) {
         lamp.distance[1] /= REACH;
         lamp.distance[2] /= REACH * REACH;
     }
-    collectGlows(lamps, toView);
+    collectGlows(lamps, toView, scene->mLgtCtrl->mTime);
     const ml::CMat34& toWorld = *scene->getCameraMtx(-1);
     if (monado::config::getSceneryLampShadows()) {
         updateSlots(lamps, toWorld); // also without any, to end the shadows

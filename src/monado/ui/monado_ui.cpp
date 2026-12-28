@@ -417,8 +417,9 @@ void drawGraphics(const config::Config& c) {
                   "place of the painted light there.",
                   "scenery_shadows", c.sceneryShadows, false);
         toggleRow("Scenery Lamps (Trial)",
-                  "Lamps light the ground, walls and ceilings around them, and the light that is painted there is "
-                  "halved. For now only in Frontier Village, which also has Scenery Shadows inside then.",
+                  "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
+                  "For now only in Ether Mine and Frontier Village. The village also has Scenery Shadows "
+                  "inside then.",
                   "scenery_lamps", c.sceneryLamps, false);
         ImGui::BeginDisabled(!c.sceneryLamps);
         toggleRow("Lamp Shadows (Trial)", "Characters, posts, crates and walls cast shadows from the strongest lamp nearby.",
@@ -450,7 +451,7 @@ void drawGraphics(const config::Config& c) {
                       config::getMapKey("scenery_lamps", map).c_str(), kMapSwitch, toChoice(lamps));
             ImGui::EndDisabled();
             choiceRow("Baked Shading Here",
-                      "Auto has the value above, but 0% where the map has Scenery Shadows, and at most 50% "
+                      "Auto has the value above, but 0% where the map has Scenery Shadows, and "
                       "indoors where it has Scenery Lamps.",
                       config::getMapKey("baked_shading", map).c_str(),
                       kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));

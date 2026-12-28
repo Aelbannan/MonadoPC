@@ -80,6 +80,31 @@ void testLimit() {
     CHECK(found.lamps.size() == MAX_LAMPS);
     CHECK(found.lamps.front().brightness == 1.0f && found.lamps.back().brightness < 0.05f);
     CHECK(sort({}).lamps.empty());
+
+    // The small ones make room for the others, however close they are
+    for (Lamp& lamp : lamps) {
+        lamp.isSmall = lamp.position[2] > -310.0f;
+    }
+    const TiledLamps mixed = sort(lamps);
+    CHECK(mixed.lamps.size() == MAX_LAMPS);
+    for (std::size_t i = 0; i < mixed.lamps.size(); i++) {
+        CHECK(mixed.lamps[i].lamp.isSmall == (i >= 101));
+        CHECK(mixed.lamps[i].lamp.isSmall || mixed.lamps[i].brightness == 1.0f);
+    }
+    CHECK(mixed.lamps.back().brightness < 0.05f);
+}
+
+void testShareAtTime() {
+    const auto at = [](int start, int end, int hour, int minute) {
+        return monado::getShareAtTime(start, end, (hour * 60 + minute) * 60);
+    };
+    CHECK(at(0, 0, 0, 0) == 1.0f && at(0, 0, 12, 0) == 1.0f);
+    // From 5:30 to 1:30, over midnight
+    CHECK(at(330, 90, 12, 0) == 1.0f && at(330, 90, 0, 0) == 1.0f);
+    CHECK(at(330, 90, 1, 30) == 0.0f && at(330, 90, 3, 0) == 0.0f && at(330, 90, 5, 30) == 0.0f);
+    CHECK(at(330, 90, 5, 31) > 0.3f && at(330, 90, 5, 31) < 0.4f && at(330, 90, 1, 29) == at(330, 90, 5, 31));
+    // Within a day
+    CHECK(at(420, 1380, 6, 59) == 0.0f && at(420, 1380, 7, 5) == 1.0f && at(420, 1380, 23, 0) == 0.0f);
 }
 
 } // namespace
@@ -88,5 +113,6 @@ int main() {
     testTiles();
     testCoverage();
     testLimit();
+    testShareAtTime();
     return test::finish("test_scenery_lamps");
 }

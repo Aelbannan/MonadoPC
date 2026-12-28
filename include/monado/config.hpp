@@ -85,7 +85,7 @@ struct Config {
     // The Wii only has painted ones there.
     bool sceneryShadows = false;
     MapValues mapSceneryShadows; // 0 or 1, see hasSceneryShadowsIndoors
-    // Lights the scenery with the lamps of the map, at each pixel, and halves the light painted into it indoors. On
+    // Lights the scenery with the lamps of the map, at each pixel, and takes the light painted into it away indoors. On
     // the Wii they only light characters and objects.
     bool sceneryLamps = false;
     MapValues mapSceneryLamps; // 0 or 1. Automatic: only on maps::hasSceneryLamps

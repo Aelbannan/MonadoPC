@@ -23,7 +23,7 @@ struct TiledLamps {
         Lamp lamp;
         float brightness; // 0 to 1
     };
-    std::vector<Entry> lamps; // at most MAX_LAMPS, the closest first
+    std::vector<Entry> lamps; // at most MAX_LAMPS, the small ones last, and the closest first
     // A bit for each of them, for the tiles of the viewport from the top left
     std::array<std::array<uint32_t, MAX_LAMPS / 32>, TILES_X * TILES_Y> tiles;
 };
@@ -72,14 +72,19 @@ inline TiledLamps sortIntoTiles(const LampView& view, const host::NormalizedView
             found.push_back(entry);
         }
     }
-    std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.distance < b.distance; });
+    std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) {
+        return a.lamp->isSmall != b.lamp->isSmall ? b.lamp->isSmall : a.distance < b.distance;
+    });
 
     TiledLamps result = {};
     // Those that are nearly too many get darker, so that none vanishes all at once
-    const float limit = found.size() > MAX_LAMPS ? found[MAX_LAMPS].distance : 0.0f;
+    const Found* next = found.size() > MAX_LAMPS ? &found[MAX_LAMPS] : nullptr;
     for (std::size_t i = 0; i < std::min<std::size_t>(found.size(), MAX_LAMPS); i++) {
         const Found& entry = found[i];
-        const float brightness = limit > 0.0f ? std::min((limit - entry.distance) / (0.2f * limit), 1.0f) : 1.0f;
+        float brightness = 1.0f;
+        if (next != nullptr && next->distance > 0.0f && next->lamp->isSmall == entry.lamp->isSmall) {
+            brightness = std::min((next->distance - entry.distance) / (0.2f * next->distance), 1.0f);
+        }
         result.lamps.push_back({*entry.lamp, brightness});
         for (uint32_t y = entry.top; y <= entry.bottom; y++) {
             for (uint32_t x = entry.left; x <= entry.right; x++) {

@@ -354,19 +354,22 @@ void testRuntimeChanges() {
     CHECK(getBakedShading(other, false) == 0);
     CHECK(change("baked_shading_0301", "Auto"));
     CHECK(getBakedShading(map, false) == 0);
-    // Lamps halve the painted light indoors, on the maps that they are made for
+    // Lamps take the place of the painted light indoors, on the maps that they are made for
     const int village = monado::maps::find(701);
     CHECK(change("scenery_shadows", "false"));
     CHECK(change("scenery_lamps", "true"));
     CHECK(getSceneryLamps(village) && !getSceneryLamps(map) && !getSceneryLamps(-1));
-    CHECK(getBakedShading(village, true) == 40 && getBakedShading(village, false) == 40);
+    CHECK(getBakedShading(village, true) == 0 && getBakedShading(village, false) == 40);
     CHECK(change("baked_shading", "100"));
-    CHECK(getBakedShading(village, true) == 50 && getBakedShading(village, false) == 100);
-    CHECK(change("baked_shading_0701", "0"));
-    CHECK(getBakedShading(village, true) == 0);
+    CHECK(getBakedShading(village, true) == 0 && getBakedShading(village, false) == 100);
+    CHECK(change("baked_shading_0701", "30"));
+    CHECK(getBakedShading(village, true) == 30);
     // The village has shadows inside too, but only together with its lamps
     CHECK(change("scenery_shadows", "true"));
     CHECK(hasSceneryShadowsIndoors(village));
+    const int mine = monado::maps::find(402);
+    CHECK(getSceneryLamps(mine) && getBakedShading(mine, true) == 0);
+    CHECK(getSceneryShadows(mine) && !hasSceneryShadowsIndoors(mine)); // the sky does not shine in
     CHECK(change("scenery_lamps", "false"));
     CHECK(!hasSceneryShadowsIndoors(village));
     CHECK(change("scenery_lamps", "true"));
