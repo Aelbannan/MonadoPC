@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <utility>
+#include <vector>
 
 namespace monado {
 namespace water {
@@ -93,6 +94,7 @@ gfx::DrawTypeId s_drawType = gfx::InvalidDrawType;
 // Only for the render thread, until shutdown
 wgpu::RenderPipeline s_pipeline;
 wgpu::Sampler s_sampler;
+wgpu::TextureView s_slopes; // see getSlope
 uint64_t s_layoutKey = 0;
 
 constexpr const char* kShader = R"(
@@ -146,6 +148,7 @@ struct Uniforms {
 @group(0) @binding(4) var mirrorPicture: texture_2d<f32>;
 @group(0) @binding(5) var mirrorDepth: texture_2d<f32>;
 @group(0) @binding(6) var originalSurface: texture_2d<f32>;
+@group(0) @binding(7) var slopes: texture_2d<f32>;
 
 struct Point {
     @builtin(position) position: vec4f,
@@ -180,15 +183,9 @@ fn getLift(level: f32) -> f32 {
     return out;
 }
 
-// The slopes at the corners of a grid that repeats after 256 of its squares.
+// The slopes at the corners of a grid that repeats after 256 of its squares, see createSlopes.
 fn getSlope(corner: vec2i) -> vec2f {
-    let c = vec2u(corner & vec2i(255));
-    var h = (c.x * 0x9E3779B1u) ^ (c.y * 0x85EBCA77u);
-    h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
-    h = (h ^ (h >> 12u)) * 0x297A2D39u;
-    h ^= h >> 15u;
-    let angle = f32(h & 0xFFFFu) * (6.2831853 / 65536.0);
-    return vec2f(cos(angle), sin(angle));
+    return textureLoad(slopes, corner & vec2i(255), 0).xy;
 }
 
 // Smooth bumps, about -0.7 to 0.7 high, in x. Its slope is in yz.
@@ -290,6 +287,11 @@ fn getSwellHeight(place: vec2f, groups: f32) -> f32 {
         sum += wave.share * (2.0 * exp(1.3 * (sin(phase) - 1.0)) - 0.9);
     }
     return sum;
+}
+
+// How far a point is over the large waves.
+fn getHeightOver(point: vec3f, level: f32, swell: f32, groups: f32) -> f32 {
+    return point.y - level - swell * getSwellHeight(point.xz, groups);
 }
 
 // How much of the swell there is: little where the ground is close, around swimmers, and far away.
@@ -402,14 +404,20 @@ fn getWideSlope(middle: vec3f, local: vec2f) -> vec2f {
     return -vec2f(zz * right.x - xz * right.y, xx * right.y - xz * right.x) / max(xx * zz - xz * xz, 1e-6);
 }
 
+// The way to the next sample of a round blur, whose samples are 2.3999632 apart around the middle.
+fn turnOn(way: vec2f) -> vec2f {
+    return vec2f(-0.73736888 * way.x - 0.67549029 * way.y, 0.67549029 * way.x - 0.73736888 * way.y);
+}
+
 // The colors around a place, `size` pixels to each side.
 fn getSoftColor(place: vec2f, size: f32) -> vec3f {
     let low = u.rect.xy + 0.5;
     let high = u.rect.xy + u.rect.zw - 0.5;
     var sum = vec3f(0.0);
+    var way = vec2f(1.0, 0.0);
     for (var i = 0; i < 8; i++) {
-        let angle = f32(i) * 2.3999632;
-        let offset = sqrt((f32(i) + 0.5) / 8.0) * size * vec2f(cos(angle), sin(angle));
+        let offset = sqrt((f32(i) + 0.5) / 8.0) * size * way;
+        way = turnOn(way);
         sum += textureSampleLevel(picture, pictureSampler, clamp(place + offset, low, high) / u.pictureSize, 0.0).rgb;
     }
     return sum / 8.0;
@@ -417,10 +425,12 @@ fn getSoftColor(place: vec2f, size: f32) -> vec3f {
 
 const MIRROR_STEPS = 32;
 
-// The surface of the water of the game itself at a point of the world, on black.
-fn getOriginal(place: vec3f) -> vec3f {
-    let p = vec4f(place, 1.0);
-    let point = vec3f(dot(u.toView[0], p), dot(u.toView[1], p), dot(u.toView[2], p));
+fn toViewSpace(p: vec4f) -> vec3f {
+    return vec3f(dot(u.toView[0], p), dot(u.toView[1], p), dot(u.toView[2], p));
+}
+
+// The surface of the water of the game itself at a point of the view space, on black.
+fn getOriginal(point: vec3f) -> vec3f {
     let ndc = u.projection.xy * point.xy / max(-point.z, 0.01);
     // Turned back at the edges, which the waves can reach over
     let inPicture = 1.0 - abs(1.0 - abs(vec2f(ndc.x, -ndc.y) * 0.5 + 0.5));
@@ -522,9 +532,10 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
     let softness = size.y * 0.0205 * clamp(way / 20.0, 0.15, 1.0);
     var sum = vec4f(0.0);
     const SAMPLES = 12; // with fewer an edge would become some thin lines
+    var turned = vec2f(1.0, 0.0);
     for (var i = 0; i < SAMPLES; i++) {
-        let angle = f32(i) * 2.3999632;
-        let offset = sqrt((f32(i) + 0.5) / f32(SAMPLES)) * softness * vec2f(cos(angle), sin(angle));
+        let offset = sqrt((f32(i) + 0.5) / f32(SAMPLES)) * softness * turned;
+        turned = turnOn(turned);
         let sample = clamp(place + offset, vec2f(0.5), size - 0.5);
         let away = getMirrorDistance(vec2i(sample), size);
         if (away < 1e6) {
@@ -622,24 +633,40 @@ fn getRun(place: vec2f, high: f32) -> Run {
     }
     if (swell > 0.004 && ray.y < 0.0 && behindSheet >= first) {
         let last = min(middleFar + swell / steepness, first + 90.0);
+        // The shortest waves are 4 meters long
+        let steps = clamp(ceil((last - first) * length(ray.xz) / 0.7), 2.0, 18.0);
         var low = first;
         var high = last;
-        for (var i = 1; i <= 18; i++) {
-            let next = mix(first, last, f32(i) / 18.0);
-            let p = u.eye + ray * next;
-            if (p.y < in.level + swell * getSwellHeight(p.xz, groups)) {
-                high = next;
-                break;
+        var overLow = getHeightOver(u.eye + ray * first, in.level, swell, groups);
+        var overHigh = -1.0;
+        if (overLow <= 0.0) {
+            high = first;
+        } else {
+            for (var i = 1.0; i <= steps; i += 1.0) {
+                let next = mix(first, last, i / steps);
+                let over = getHeightOver(u.eye + ray * next, in.level, swell, groups);
+                if (over < 0.0) {
+                    high = next;
+                    overHigh = over;
+                    break;
+                }
+                low = next;
+                overLow = over;
             }
-            low = next;
-        }
-        for (var i = 0; i < 6; i++) {
-            let half = 0.5 * (low + high);
-            let p = u.eye + ray * half;
-            if (p.y < in.level + swell * getSwellHeight(p.xz, groups)) {
-                high = half;
-            } else {
-                low = half;
+            // Between two steps the waves are almost straight
+            if (low < high) {
+                for (var i = 0; i < 2; i++) {
+                    let next = mix(low, high, clamp(overLow / max(overLow - overHigh, 1e-6), 0.02, 0.98));
+                    let over = getHeightOver(u.eye + ray * next, in.level, swell, groups);
+                    if (over < 0.0) {
+                        high = next;
+                        overHigh = over;
+                    } else {
+                        low = next;
+                        overLow = over;
+                    }
+                }
+                high = mix(low, high, overLow / max(overLow - overHigh, 1e-6));
             }
         }
         far = high;
@@ -834,13 +861,17 @@ fn getRun(place: vec2f, high: f32) -> Run {
     if (u.hasSurface > 0.0 && in.added < 0.5) {
         let across = min(length(dpdxOfPlace), length(dpdyOfPlace));
         let reach = 0.9 + 10.0 * across;
+        let middlePoint = toViewSpace(vec4f(place.x, in.level, place.y, 1.0));
+        let toEast = toViewSpace(vec4f(1.0, 0.0, 0.0, 0.0));
+        let toSouth = toViewSpace(vec4f(0.0, 0.0, 1.0, 0.0));
         var around = vec3f(0.0);
+        var turned = vec2f(1.0, 0.0);
         for (var i = 0; i < 8; i++) {
-            let angle = f32(i) * 2.3999632;
-            let offset = sqrt((f32(i) + 0.5) / 8.0) * reach * vec2f(cos(angle), sin(angle));
-            around += getOriginal(vec3f(place.x + offset.x, in.level, place.y + offset.y)) / 8.0;
+            let offset = sqrt((f32(i) + 0.5) / 8.0) * reach * turned;
+            turned = turnOn(turned);
+            around += getOriginal(middlePoint + offset.x * toEast + offset.y * toSouth) / 8.0;
         }
-        let here = getOriginal(vec3f(place.x, in.level, place.y));
+        let here = getOriginal(middlePoint);
         let toBrightness = vec3f(0.3, 0.59, 0.11);
         let usual = dot(around, toBrightness);
         let relative = dot(here, toBrightness) / max(usual, 0.02);
@@ -961,6 +992,33 @@ void setWaves(Uniforms& uniforms, double time, double pace) {
     }
 }
 
+// The directions at the corners of the noise. As a picture, because the shader needs about 60 of them for each pixel.
+void createSlopes(const wgpu::Device& device) {
+    constexpr uint32_t SIZE = 256;
+    std::vector<std::array<float, 2>> slopes(SIZE * SIZE);
+    for (uint32_t i = 0; i < slopes.size(); i++) {
+        uint32_t hash = (i % SIZE * 0x9E3779B1u) ^ (i / SIZE * 0x85EBCA77u);
+        hash = (hash ^ hash >> 15) * 0x2C1B3C6Du;
+        hash = (hash ^ hash >> 12) * 0x297A2D39u;
+        hash ^= hash >> 15;
+        const float angle = static_cast<float>(hash & 0xFFFF) * (6.2831853f / 65536.0f);
+        slopes[i] = {std::cos(angle), std::sin(angle)};
+    }
+    wgpu::TextureDescriptor descriptor;
+    descriptor.label = "Water slopes";
+    descriptor.usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
+    descriptor.size = {SIZE, SIZE, 1};
+    descriptor.format = wgpu::TextureFormat::RG32Float;
+    const wgpu::Texture texture = device.CreateTexture(&descriptor);
+    wgpu::TexelCopyTextureInfo target;
+    target.texture = texture;
+    wgpu::TexelCopyBufferLayout layout;
+    layout.bytesPerRow = SIZE * sizeof(slopes[0]);
+    layout.rowsPerImage = SIZE;
+    device.GetQueue().WriteTexture(&target, slopes.data(), slopes.size() * sizeof(slopes[0]), &layout, &descriptor.size);
+    s_slopes = texture.CreateView();
+}
+
 void createPipeline(const gfx::DrawContext& context) {
     wgpu::VertexAttribute position;
     position.format = wgpu::VertexFormat::Float32x4;
@@ -979,6 +1037,7 @@ void createPipeline(const gfx::DrawContext& context) {
         sampler.magFilter = wgpu::FilterMode::Linear;
         sampler.minFilter = wgpu::FilterMode::Linear;
         s_sampler = context.device.CreateSampler(&sampler);
+        createSlopes(context.device);
     }
 }
 
@@ -988,7 +1047,7 @@ void drawWater(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
         createPipeline(context);
     }
     const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
-    std::array<wgpu::BindGroupEntry, 7> entries;
+    std::array<wgpu::BindGroupEntry, 8> entries;
     entries[0].binding = 0;
     entries[0].buffer = context.uniformBuffer;
     entries[0].offset = frame.uniforms.offset;
@@ -1005,6 +1064,8 @@ void drawWater(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
     entries[5].textureView = frame.mirrorDepth;
     entries[6].binding = 6;
     entries[6].textureView = frame.surface;
+    entries[7].binding = 7;
+    entries[7].textureView = s_slopes;
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -1033,6 +1094,7 @@ void shutdown() {
     forgetPictures();
     s_pipeline = nullptr;
     s_sampler = nullptr;
+    s_slopes = nullptr;
 }
 
 bool beginMirror(float width, float height, const WaterMirror& mirror) {
