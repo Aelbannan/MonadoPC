@@ -157,6 +157,7 @@ public:
     // PC version. `lightMtx` is the matrix of the camera, in the world, and `range` half the size of what it sees.
     struct ShadowRange {
         f32 width, depth;
+        f32 minCaster; // radius of the smallest elements
     };
     void drawShadowCasters(const nw4r::math::MTX34& lightMtx, const nw4r::math::MTX34& cameraMtx,
                            const ShadowRange& range);

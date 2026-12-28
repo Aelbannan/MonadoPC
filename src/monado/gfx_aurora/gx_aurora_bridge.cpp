@@ -230,7 +230,8 @@ static void endSceneryShadows(const ml::DepthView& picture, const monado::Scener
                             picture.y, picture.width, picture.height, view);
 }
 
-static const ml::SceneryShadowHost s_sceneryShadowHost = {host::beginSceneryShadows, endSceneryShadows};
+static const ml::SceneryShadowHost s_sceneryShadowHost = {host::beginNearSceneryShadows, host::beginFarSceneryShadows,
+                                                           endSceneryShadows};
 static const ml::SceneryShadowHost* const s_sceneryShadows = ml::gpSceneryShadowHost = &s_sceneryShadowHost;
 
 // For monolib/scn/AntiAliasing.hpp and monolib/lod/MapDistance.hpp

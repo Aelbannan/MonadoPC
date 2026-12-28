@@ -20,9 +20,10 @@ struct ShadowMapHost {
 // Null for a host without them.
 inline const ShadowMapHost* gpShadowMapHost = nullptr;
 
-// The same for the scenery, with one map that is seen from the light.
+// The same for the scenery. Its maps are both seen from the light: first the near one, then the far one.
 struct SceneryShadowHost {
-    bool (*begin)();
+    bool (*beginNear)();
+    bool (*beginFar)();
     void (*end)(const DepthView& picture, const monado::SceneryShadowView& view);
 };
 

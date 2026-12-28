@@ -783,9 +783,11 @@ void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float 
 }
 
 // Before the shadows of the characters, which can use the same copy of the depth buffer.
-bool beginSceneryShadows() {
-    return (s_sceneDepth.depth != nullptr || takeSceneDepth()) && scenery_shadows::begin(s_sceneDepth);
+bool beginNearSceneryShadows() {
+    return (s_sceneDepth.depth != nullptr || takeSceneDepth()) && scenery_shadows::beginNear(s_sceneDepth);
 }
+
+bool beginFarSceneryShadows() { return scenery_shadows::beginFar(); }
 
 void endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,
                        const SceneryShadowView& view) {

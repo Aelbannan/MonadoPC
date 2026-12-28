@@ -1243,8 +1243,8 @@ void LOD::LODManager::findShadowCasters(const LODBoxElem* box, bool isRoot, cons
         ml::CVec3 place = desc.mPos;
         PSMTXMultVec(toLight, place, place);
         const f32 radius = desc.mRadius;
-        if (ml::math::abs(place.x) < range.width + radius && ml::math::abs(place.y) < range.width + radius &&
-            ml::math::abs(place.z) < range.depth + radius) {
+        if (radius >= range.minCaster && ml::math::abs(place.x) < range.width + radius &&
+            ml::math::abs(place.y) < range.width + radius && ml::math::abs(place.z) < range.depth + radius) {
             casters.push_back({entry.mElem, entry.mType, block});
         }
     }

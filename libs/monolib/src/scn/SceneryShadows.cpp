@@ -21,10 +21,16 @@ using namespace character_shadows;
 
 namespace {
 
-const f32 kMapRadius = 45.0f; // half the width of the shadow map, in the units of the game
-const f32 kMapDepth = 150.0f; // half of what it covers along the light: cliffs far above cast shadows too
-const f32 kPixelSize = 2.0f * kMapRadius / monado::SHADOW_MAP_SIZE;
-const f32 kFocus = 30.0f; // from the camera to the middle of the map
+// In the units of the game, about a meter each
+struct MapSize {
+    f32 radius;    // half its width
+    f32 depth;     // half of what it covers along the light: cliffs far above cast shadows too
+    f32 focus;     // from the camera to its middle
+    f32 minCaster; // radius of the smallest things in it
+
+    f32 getPixelSize() const { return 2.0f * radius / monado::SHADOW_MAP_SIZE; }
+};
+const MapSize kMaps[monado::SCENERY_SHADOW_MAPS] = {{45.0f, 150.0f, 30.0f, 0.0f}, {300.0f, 500.0f, 230.0f, 1.0f}};
 
 Vector toVector(const ml::CVec3& v) { return {v.x, v.y, v.z}; }
 
@@ -35,12 +41,12 @@ bool isInScene(const CScnItemModel* model) {
 }
 
 // Whether it can cast a shadow into the map with that view.
-bool isInMap(const CScnItemModel* model, const ml::CMat34& view) {
+bool isInMap(const CScnItemModel* model, const ml::CMat34& view, const MapSize& size) {
     ml::CVec3 center = model->mBound.mCenter;
     PSMTXMultVec(view.mtx, center, center);
     const f32 radius = model->mBound.mRadius;
-    return ml::math::abs(center.x) < kMapRadius + radius && ml::math::abs(center.y) < kMapRadius + radius &&
-           ml::math::abs(center.z) < kMapDepth + radius;
+    return radius >= size.minCaster && ml::math::abs(center.x) < size.radius + radius &&
+           ml::math::abs(center.y) < size.radius + radius && ml::math::abs(center.z) < size.depth + radius;
 }
 
 // The brightest directional light that the scenery gets. `strength` is its brightness on a surface that faces it,
@@ -61,34 +67,20 @@ bool findSun(const CScn* scene, Vector* toLight, f32* strength) {
     return brightest > 0.0f;
 }
 
-} // namespace
-
-void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
-    const int map = monado::maps::s_current;
-    if (!scene->mHasDepthEffects || ml::gpSceneryShadowHost == nullptr || !monado::config::getSceneryShadows(map) ||
-        (scene->mLgtCtrl->isIndoor() && !monado::config::areSceneryShadowsForced(map))) {
-        return;
-    }
-    const ml::CMat34& camera = *scene->getCameraMtx(-1);
+ml::CMat34 makeMapView(const Vector& toLight, const ml::CMat34& camera, const MapSize& size) {
     const Vector eye = toVector(camera.getTranslation());
-    Vector toLight;
-    f32 strength;
-    if (!findSun(scene, &toLight, &strength)) {
-        return;
-    }
-    const Vector center = {eye.x - camera.m[0][2] * kFocus, eye.y - camera.m[1][2] * kFocus,
-                           eye.z - camera.m[2][2] * kFocus};
-    f32 rows[3][4];
-    makeView(rows, toLight, center, kPixelSize);
-    const ml::CMat34 view(rows[0][0], rows[0][1], rows[0][2], rows[0][3], rows[1][0], rows[1][1], rows[1][2],
-                          rows[1][3], rows[2][0], rows[2][1], rows[2][2], rows[2][3]);
-    if (!ml::gpSceneryShadowHost->begin()) {
-        return;
-    }
+    const Vector center = {eye.x - camera.m[0][2] * size.focus, eye.y - camera.m[1][2] * size.focus,
+                           eye.z - camera.m[2][2] * size.focus};
+    f32 m[3][4];
+    makeView(m, toLight, center, size.getPixelSize());
+    return ml::CMat34(m[0][0], m[0][1], m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1],
+                      m[2][2], m[2][3]);
+}
 
+void drawMap(CScn* scene, const ml::CMat34& view, const ml::CMat34& camera, const MapSize& size) {
     f32 projection[4][4] = {};
-    projection[0][0] = projection[1][1] = 1.0f / kMapRadius;
-    projection[2][2] = -0.5f / kMapDepth;
+    projection[0][0] = projection[1][1] = 1.0f / size.radius;
+    projection[2][2] = -0.5f / size.depth;
     projection[2][3] = -0.5f;
     projection[3][3] = 1.0f;
     GXSetProjection(projection, GX_ORTHOGRAPHIC);
@@ -101,7 +93,7 @@ void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
         CScnItemModelNw4r* model = static_cast<CScnItemModelNw4r*>(item);
         // Characters have a shadow of their own, and so does what they carry
         const bool isScenery = item->mPolyShadow == nullptr && !item->mFlags2.test(SCN_MODEL2_CHARACTER) &&
-                               !isCarried(item) && isInScene(item) && isInMap(item, view);
+                               !isCarried(item) && isInScene(item) && isInMap(item, view, size);
         if (isScenery && drawForShadow(model, view, matrix, false)) {
             matrix += getMatrixSpace(model);
         }
@@ -112,24 +104,57 @@ void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
         nw4r::math::MTX34 lightMtx, cameraMtx;
         PSMTXCopy(camera.mtx, cameraMtx);
         PSMTXInverse(view.mtx, lightMtx);
-        scenery->mpActiveManager->drawShadowCasters(lightMtx, cameraMtx, {kMapRadius, kMapDepth});
+        scenery->mpActiveManager->drawShadowCasters(lightMtx, cameraMtx, {size.radius, size.depth, size.minCaster});
     }
+}
 
+} // namespace
+
+void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
+    const int map = monado::maps::s_current;
+    if (!scene->mHasDepthEffects || ml::gpSceneryShadowHost == nullptr || !monado::config::getSceneryShadows(map) ||
+        (scene->mLgtCtrl->isIndoor() && !monado::config::areSceneryShadowsForced(map))) {
+        return;
+    }
+    Vector toLight;
+    f32 strength;
+    if (!findSun(scene, &toLight, &strength)) {
+        return;
+    }
+    const ml::CMat34& camera = *scene->getCameraMtx(-1);
     monado::SceneryShadowView shadow;
-    shadow.depthRange = 2.0f * kMapDepth;
     shadow.strength = strength;
-    const ml::CMat34 toMap = view * camera;
-    for (int i = 0; i < 4; i++) {
-        const f32 middle = i == 3 ? 0.5f : 0.0f;
-        shadow.toShadowMap[0][i] = toMap.m[0][i] * 0.5f / kMapRadius + middle;
-        shadow.toShadowMap[1][i] = toMap.m[1][i] * -0.5f / kMapRadius + middle;
-        shadow.toShadowMap[2][i] = toMap.m[2][i] * 0.5f / kMapDepth + middle;
+    if (!ml::gpSceneryShadowHost->beginNear()) {
+        return;
+    }
+    bool isComplete = true;
+    for (u32 index = 0; index < monado::SCENERY_SHADOW_MAPS; index++) {
+        if (index > 0 && !ml::gpSceneryShadowHost->beginFar()) {
+            isComplete = false;
+            break;
+        }
+        const MapSize& size = kMaps[index];
+        const ml::CMat34 view = makeMapView(toLight, camera, size);
+        drawMap(scene, view, camera, size);
+
+        monado::SceneryShadowView::Map& result = shadow.maps[index];
+        result.depthRange = 2.0f * size.depth;
+        result.pixelSize = size.getPixelSize();
+        const ml::CMat34 toMap = view * camera;
+        for (int i = 0; i < 4; i++) {
+            const f32 middle = i == 3 ? 0.5f : 0.0f;
+            result.toShadowMap[0][i] = toMap.m[0][i] * 0.5f / size.radius + middle;
+            result.toShadowMap[1][i] = toMap.m[1][i] * -0.5f / size.radius + middle;
+            result.toShadowMap[2][i] = toMap.m[2][i] * 0.5f / size.depth + middle;
+        }
     }
     const ml::CVec3 inView = scene->getCameraMtxInv(-1)->rotate(ml::CVec3(toLight.x, toLight.y, toLight.z));
     shadow.toLight[0] = inView.x;
     shadow.toLight[1] = inView.y;
     shadow.toLight[2] = inView.z;
-    ml::gpSceneryShadowHost->end(picture, shadow);
+    if (isComplete) {
+        ml::gpSceneryShadowHost->end(picture, shadow);
+    }
     GXInvalidateVtxCache();
     nw4r::g3d::G3dReset();
 }

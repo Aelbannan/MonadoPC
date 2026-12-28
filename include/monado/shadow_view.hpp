@@ -26,10 +26,16 @@ struct ShadowView {
     ShadowCaster casters[MAX_SHADOW_CASTERS];
 };
 
-// The shadows of the scenery, which have one map, seen from the light.
+// The shadows of the scenery have two maps, both seen from the light: a sharp one of what is near, and a coarse one
+// that reaches far.
+constexpr uint32_t SCENERY_SHADOW_MAPS = 2;
+
 struct SceneryShadowView {
-    float toShadowMap[3][4]; // as above
-    float depthRange;
+    struct Map {
+        float toShadowMap[3][4]; // as above
+        float depthRange;
+        float pixelSize; // in the units of the game
+    } maps[SCENERY_SHADOW_MAPS];
     float toLight[3];
     float strength; // of the light on what faces it, relative to the light in the shade
 };
