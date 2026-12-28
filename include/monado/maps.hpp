@@ -91,6 +91,9 @@ constexpr LampLook getLampLook(int index) {
 // Whether the sky shines into what the game has as indoors, so that it gets dark there at night.
 constexpr bool isIndoorsOpen(int index) { return index >= 0 && MAPS[index].id == 701; }
 
+// Whether better_water is made for the map.
+constexpr bool hasBetterWater(int index) { return index >= 0 && (MAPS[index].id == 101 || MAPS[index].id == 1001); }
+
 // The one that is loaded: an index into MAPS, or -1. The game sets it, any thread may read it.
 inline std::atomic<int> s_current{-1};
 

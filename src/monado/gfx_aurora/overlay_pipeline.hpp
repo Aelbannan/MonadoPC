@@ -24,11 +24,14 @@ inline wgpu::ShaderModule createShader(const wgpu::Device& device, const char* c
 enum class OverlayTarget { Colors, Alpha };
 
 // For the passes with the layout of `context`. The vertex shader is `vs`. Colors are premultiplied, the
-// frame buffer keeps its alpha unless that is the target, and depth is neither tested nor changed.
+// frame buffer keeps its alpha unless that is the target, and depth is not changed. It is not tested either,
+// unless `depthCompare` says so.
 inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext& context,
                                                   const char* label, const char* code,
                                                   const char* fragmentEntryPoint,
-                                                  OverlayTarget target = OverlayTarget::Colors) {
+                                                  OverlayTarget target = OverlayTarget::Colors,
+                                                  const wgpu::VertexBufferLayout* vertices = nullptr,
+                                                  wgpu::CompareFunction depthCompare = wgpu::CompareFunction::Always) {
     const wgpu::ShaderModule shader = createShader(context.device, code);
 
     wgpu::BlendState blend;
@@ -59,12 +62,14 @@ inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext
     wgpu::DepthStencilState depth;
     depth.format = context.layout.depthStencilFormat;
     depth.depthWriteEnabled = wgpu::OptionalBool::False;
-    depth.depthCompare = wgpu::CompareFunction::Always;
+    depth.depthCompare = depthCompare;
 
     wgpu::RenderPipelineDescriptor descriptor;
     descriptor.label = label;
     descriptor.vertex.module = shader;
     descriptor.vertex.entryPoint = "vs";
+    descriptor.vertex.bufferCount = vertices != nullptr ? 1 : 0;
+    descriptor.vertex.buffers = vertices;
     descriptor.fragment = &fragment;
     if (depth.format != wgpu::TextureFormat::Undefined) {
         descriptor.depthStencil = &depth;

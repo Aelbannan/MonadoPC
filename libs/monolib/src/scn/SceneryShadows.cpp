@@ -155,7 +155,7 @@ void drawSceneryCasters(CScn* scene, const ml::CMat34& view, const ml::CMat34& c
         // Characters have a shadow of their own, and so does what they carry
         const bool isScenery = item->mPolyShadow == nullptr && !item->mFlags2.test(SCN_MODEL2_CHARACTER) &&
                                !isCarried(item) && isInScene(item) && isInMap(item, view, width, depth, minCaster);
-        if (isScenery && drawForShadow(model, view, matrix, false)) {
+        if (isScenery && drawFromView(model, view, matrix, false)) {
             matrix += getMatrixSpace(model);
         }
     }

@@ -12,6 +12,7 @@
 #include "overlay_pipeline.hpp"
 #include "scenery_lamps.hpp"
 #include "scenery_shadows.hpp"
+#include "water.hpp"
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
 #include "screenshot.hpp"
@@ -580,6 +581,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     ambient_occlusion::start();
     character_shadows::start();
     scenery_shadows::start();
+    water::start();
     scenery_lamps::start();
     fxaa::start();
     smaa::start();
@@ -667,6 +669,7 @@ void shutdown() {
     ambient_occlusion::shutdown();
     character_shadows::shutdown();
     scenery_shadows::shutdown();
+    water::shutdown();
     scenery_lamps::shutdown();
     fxaa::shutdown();
     smaa::shutdown();
@@ -893,6 +896,62 @@ bool endSceneryShadows(const float (&projection)[4], float x, float y, float wid
     return scenery_shadows::end(normalizeView(projection, x, y, width, height), view);
 }
 
+bool drawWater(const float (&projection)[4], float x, float y, float width, float height, const WaterView& view,
+               const WaterPoint* points, uint32_t count) {
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    return water::draw(normalizeView(projection, x, y, width, height), view, points, count);
+}
+
+namespace {
+bool s_isFogOff = false;
+}
+
+bool beginWaterMirror(float width, float height, const WaterMirror& mirror) {
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    if (!water::beginMirror(width / static_cast<float>(s_renderMode.width),
+                            height / static_cast<float>(s_renderMode.height), mirror)) {
+        return false;
+    }
+    // Its depth is not the distance, which fog needs
+    GXSetFog(GX_FOG_NONE, 0.0f, 1.0f, 0.1f, 1.0f, GXColor{0, 0, 0, 0});
+    s_isFogOff = true;
+    return true;
+}
+
+void endWaterMirror() {
+    s_isFogOff = false;
+    GXFlush();
+    water::endMirror();
+}
+
+bool beginOriginalWater(WaterPart part, const float (&projection)[4], float width, float height) {
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    if (!water::beginOriginal(part, width / static_cast<float>(s_renderMode.width),
+                              height / static_cast<float>(s_renderMode.height), projection)) {
+        return false;
+    }
+    GXSetFog(GX_FOG_NONE, 0.0f, 1.0f, 0.1f, 1.0f, GXColor{0, 0, 0, 0});
+    s_isFogOff = true;
+    return true;
+}
+
+void endOriginalWater() {
+    s_isFogOff = false;
+    GXFlush();
+    water::endOriginal();
+}
+
+void forgetWaterPictures() { water::forgetPictures(); }
+
 bool beginFarShadowMap() {
     return (s_sceneDepth.depth != nullptr || takeSceneDepth()) &&
            character_shadows::beginFar(std::exchange(s_sceneDepth, {}));
@@ -949,6 +1008,9 @@ void setModelLighting(bool isModel) {
 
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,
             const uint8_t (&rgba)[4]) {
+    if (s_isFogOff) {
+        type = GX_FOG_NONE;
+    }
     GXSetFog(static_cast<GXFogType>(type), startZ, endZ, nearZ, farZ,
              GXColor{rgba[0], rgba[1], rgba[2], rgba[3]});
 }

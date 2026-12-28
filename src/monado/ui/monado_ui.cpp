@@ -542,6 +542,16 @@ void drawGraphics(const config::Config& c) {
                   "They are long in the morning and evening. Cutscenes keep their own light.",
                   "moving_sun", c.movingSun, false);
         ImGui::EndDisabled();
+        toggleRow("Better Water",
+                  "Clear water with waves, foam and reflections. Replaces the game's water and that "
+                  "of texture packs. Only in Colony 9 and Eryth Sea.",
+                  "better_water", c.betterWater, false);
+        ImGui::BeginDisabled(!c.betterWater);
+        toggleRow("Full Reflections",
+                  "Better Water also mirrors what is outside of the picture. Draws the scenery a second time, which "
+                  "costs a lot of speed.",
+                  "full_reflections", c.fullReflections, false);
+        ImGui::EndDisabled();
         toggleRow("Scenery Lamps",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
                   "Only in Tephra Cave, Ether Mine, Frontier Village and Central Factory. The village also has Scenery Shadows "

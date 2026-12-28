@@ -5,6 +5,7 @@
 
 #include "../../../include/monado/lamp_view.hpp"
 #include "../../../include/monado/shadow_view.hpp"
+#include "../../../include/monado/water_view.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -94,6 +95,19 @@ void endLampShadow(uint32_t layer);
 bool beginPlantMarks();
 void endPlantMarks();
 void forgetPlantMarks();
+
+// See ml::gpHostDrawWater.
+bool drawWater(const float (&projection)[4], float x, float y, float width, float height, const WaterView& view,
+               const WaterPoint* points, uint32_t count);
+
+// See ml::gpHostBeginMirror. The size is that of the picture in the frame buffer of the game.
+bool beginWaterMirror(float width, float height, const WaterMirror& mirror);
+void endWaterMirror();
+
+// See ml::gpHostBeginOriginalWater.
+bool beginOriginalWater(WaterPart part, const float (&projection)[4], float width, float height);
+void endOriginalWater();
+void forgetWaterPictures();
 
 // See ml::SceneryShadowHost.
 void startSceneryShadowScene();

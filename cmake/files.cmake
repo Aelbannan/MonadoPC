@@ -366,6 +366,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/DisplayMotion.cpp
     libs/monolib/src/scn/SceneryLamps.cpp
     libs/monolib/src/scn/SceneryShadows.cpp
+    libs/monolib/src/scn/Water.cpp
     libs/monolib/src/scn/CScnTexWorkMan.cpp
     libs/monolib/src/scn/CScnUtilNw4r.cpp
     libs/monolib/src/scn/CScnVirtualLight.cpp
