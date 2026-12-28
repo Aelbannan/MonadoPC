@@ -30,11 +30,13 @@ jobs:
         run: brew install ninja
 
       - name: Configure
-        # Homebrew's libraries would have to be installed wherever the game runs
+        # Homebrew's libraries would have to be installed wherever the game runs.
+        # Without a deployment target the game needs the macOS version it was built on.
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
           cmake --preset macos-arm64-relwithdebinfo \
             -DMONADO_VERSION="${version:-}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew \
             -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON
 
@@ -218,7 +220,11 @@ jobs:
 
   release:
     name: GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Waits for the macOS job to end, but does not need it to succeed: GitHub sometimes has no runner for it.
+    # AGENTS.md says how to add that build later.
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
+      needs.linux.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success'
     needs: [macos, linux, windows, android]
     runs-on: ubuntu-24.04
     permissions:
@@ -232,8 +238,12 @@ jobs:
       - name: Collect the files
         run: |
           mkdir release
-          cp artifacts/MonadoPC-macos-arm64/MonadoPC-macos-arm64.tar.gz \
-            "release/MonadoPC-$GITHUB_REF_NAME-macos-arm64.tar.gz"
+          macos=artifacts/MonadoPC-macos-arm64/MonadoPC-macos-arm64.tar.gz
+          if [[ -f "$macos" ]]; then
+            cp "$macos" "release/MonadoPC-$GITHUB_REF_NAME-macos-arm64.tar.gz"
+          else
+            echo "::warning::This release has no macOS build. AGENTS.md says how to add it."
+          fi
           cp artifacts/MonadoPC-linux-x64/MonadoPC-linux-x64.tar.gz \
             "release/MonadoPC-$GITHUB_REF_NAME-linux-x64.tar.gz"
           (cd artifacts/MonadoPC-windows-x64 &&
