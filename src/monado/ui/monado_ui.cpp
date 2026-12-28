@@ -282,7 +282,7 @@ constexpr Choice kGrassDensities[] = {
     {"5x", "5"},           {"6x", "6"}, {"7x", "7"}, {"8x", "8"}};
 constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
 constexpr Choice kBakedShadings[] = {
-    {"100% (Vanilla)", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
+    {"Vanilla", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
 constexpr Choice kAmbientOcclusions[] = {
     {"Off (Vanilla)", "0"}, {"Low", "35"}, {"Medium", "60"}, {"High", "100"}};
 constexpr Choice kOcclusionMethods[] = {{"Standard", "standard"}, {"GTAO", "gtao"}};
