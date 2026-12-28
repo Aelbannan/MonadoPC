@@ -414,7 +414,9 @@ void drawOriginal() {
 struct PastSurf {
     f32 age, share;
 };
-constexpr PastSurf kPastSurf[] = {{225.0f, 0.15f}, {180.0f, 0.35f}, {135.0f, 0.55f}, {90.0f, 0.75f}, {45.0f, 1.0f}};
+// The last one is the surf of now, or the sand under a new wave would first look dry.
+constexpr PastSurf kPastSurf[] = {{225.0f, 0.15f}, {180.0f, 0.35f}, {135.0f, 0.55f}, {90.0f, 0.75f},
+                                  {45.0f, 1.0f},   {22.0f, 1.0f},   {0.0f, 1.0f}};
 
 // The same for its surf.
 void drawOriginalSurf(LOD::LODManager& things, const char* texture, monado::WaterPart part) {

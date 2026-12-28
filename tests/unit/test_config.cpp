@@ -452,6 +452,12 @@ void testRuntimeChanges() {
     // The mine is darker with its lamps
     const auto isNear = [](float value, float wanted) { return std::abs(value - wanted) < 0.001f; };
     CHECK(getSceneryLamps(mine) && isNear(getRemainingLight(mine, true, 0), 0.7f) && getRemainingLight(mine, false, 12 * hour) == 1.0f);
+    // Colony 9 at night, but not in its houses
+    const int colony = monado::maps::find(101);
+    CHECK(change("night_darkness", "0") && isNear(getRemainingLight(colony, false, 0), 0.5f));
+    CHECK(getRemainingLight(colony, false, 12 * hour) == 1.0f && getRemainingLight(colony, true, 0) == 0.8f);
+    CHECK(change("night_darkness", "70") && isNear(getRemainingLight(colony, false, 0), 0.3f));
+    CHECK(change("darkness_0101", "0") && getRemainingLight(colony, false, 0) == 1.0f && change("darkness_0101", "auto"));
     CHECK(change("indoor_darkness", "40") && isNear(getRemainingLight(mine, true, 0), 0.6f));
     CHECK(change("indoor_darkness", "20") && change("darkness_0402", "0") && getRemainingLight(mine, true, 0) == 1.0f);
     CHECK(change("darkness_0402", "auto") && change("scenery_lamps", "false") && getRemainingLight(mine, true, 0) == 0.8f);

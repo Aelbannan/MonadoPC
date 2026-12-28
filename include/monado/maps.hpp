@@ -54,7 +54,8 @@ constexpr int find(int id) {
 // How the lamps of a map light its scenery.
 struct LampLook {
     int id;           // of the map
-    int darkness;     // how much darker it is inside the map together with its lamps, in percent, for them to stand out
+    int darkness;     // how much darker it is inside the map together with its lamps, in percent, for them to stand out.
+                      // Outdoors only at night, and not in houses
     int paintedLight; // how much of that stays, in percent: some of it is not from lamps
     float closeLight; // how much more light they give right next to them, in multiples of theirs. The game's reach far
                       // and are even, where the painted light has bright spots
@@ -62,10 +63,13 @@ struct LampLook {
                       // them already
     float closeWhite; // how white the light right next to them is, 0 to 1
     bool isOutdoors = false; // the scenery has the light of the sun and the moon
+    float streetLight = 1.0f; // how much is left of the light of the lamps that reach far, like those on posts
+    float roomLight = 1.0f;   // how much is left of all of it inside the houses of a map that is outdoors
 };
 
 // The maps that scenery_lamps is made for: their lamps are where the painted light of the scenery comes from.
 constexpr LampLook LAMP_LOOKS[] = {
+    {101, 50, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f}, // some light of its lamps is painted on, and stays
     {201, 25, 50, 0.0f, 0.75f, 0.3f}, // with glowing mushrooms and water, and several lamps on pale ground
     {402, 30, 0, 5.0f, 0.5f, 0.8f},
     {601, 0, 100, 0.0f, 0.75f, 0.3f, true},
