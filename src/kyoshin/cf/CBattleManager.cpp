@@ -902,7 +902,7 @@ void cf::CBattleManager::startMove(cf::CfObjectActor* actor, u32 param) {
         }
 
         f32 facing = actor->getAdjustedFacing();
-        if (cf::CBattleManager::spInstance->mChain.isRunning()) {
+        if (cf::CBattleManager::spInstance->mChain.isRunningFor(actor)) {
             origin = *actor->getPosVector();
         }
 
@@ -3229,7 +3229,11 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
 
             cf::DamageType mvType = move->getDamageType();
 
+            const auto chainDamage = mChain.mChainChance.mTotalDamage.mValue;
             target->applyDamage((f32)-appliedDamage, mvType, attackerKind, move->mFlags[0].flags);
+            if (fights::isApartFromChain(attacker)) { // PC version: only the chain's own hits count for its total
+                mChain.mChainChance.mTotalDamage.mValue = chainDamage;
+            }
             CCharVoiceMan::enqueueDamageVoice(target, attacker, -appliedDamage);
             CCharVoiceMan::clearPlayerMisses(attacker);
             awardHit(attacker, appliedDamage, move);
@@ -3276,7 +3280,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
 
                 if (target->isDead()) {
                     if (!(move->mFlags[1].flags & cf::CActorMove::MOVE_SPREAD)) attacker->setActorStatus(cf::ACTOR_STATE_TARGET_DEFEATED);
-                    if (mChain.isRunning()) {
+                    if (mChain.isRunningFor(attacker)) {
                         mPartyGauge.addClamped(0x64);
                     }
                     awardEnemyBeaten(target, attacker);
@@ -3365,7 +3369,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                             cat = getBuffElement(cf::BATTLE_STATUS_SPIKE_D);
                             break;
                         case cf::BATTLE_STATUS_SPIKE_STATUS: case cf::BATTLE_STATUS_SPIKE_AURA_STATUS:
-                            if (!mChain.isRunning()) {
+                            if (!mChain.isRunningFor(attacker)) {
                                 if (st->mValue2 == 0 ||
                                     PSVECMag(ml::CVec3::difference(*attacker->getPosVector(), *target->getPosVector())) <= (f32)st->mValue2) {
                                     cf::CBattleStateEntry ev;
@@ -3483,7 +3487,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                             } else {
                                 static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mKnockBackRotY = nw4r::math::Atan2Rad(d.x, d.z);
                             }
-                            if (!mChain.isRunning()) {
+                            if (!mChain.isRunningFor(attacker)) {
                                 static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mKnockBackSpeed = sub->getKnockBackSpeed();
                             } else {
                                 static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mKnockBackSpeed = 0.0f;
@@ -3499,7 +3503,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                             } else {
                                 static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mBlowRotY = nw4r::math::Atan2Rad(d.x, d.z);
                             }
-                            if (!mChain.isRunning()) {
+                            if (!mChain.isRunningFor(attacker)) {
                                 static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->setLaunchSpeed(sub->getBlowSpeed(),
                                     sub->getBlowSpeedUp());
                             } else {
@@ -3746,7 +3750,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
                         cat = getBuffElement(cf::BATTLE_STATUS_SPIKE_D);
                         break;
                     case cf::BATTLE_STATUS_SPIKE_STATUS: case cf::BATTLE_STATUS_SPIKE_AURA_STATUS:
-                        if (!mChain.isRunning()) {
+                        if (!mChain.isRunningFor(actor)) {
                             if (st->mValue2 == 0 ||
                                 PSVECMag(ml::CVec3::difference(*actor->getPosVector(), *target->getPosVector())) <= (f32)st->mValue2) {
                                 cf::CBattleStateEntry ev;
@@ -4069,7 +4073,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
                 } else {
                     static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mKnockBackRotY = nw4r::math::Atan2Rad(d.x, d.z);
                 }
-                if (!mChain.isRunning()) {
+                if (!mChain.isRunningFor(actor)) {
                     static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mKnockBackSpeed = sub->getKnockBackSpeed();
                 } else {
                     target->mTarget[0]->mKnockBackSpeed = 0.0f;
@@ -4083,7 +4087,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
                 } else {
                     static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mBlowRotY = nw4r::math::Atan2Rad(d.x, d.z);
                 }
-                if (!mChain.isRunning()) {
+                if (!mChain.isRunningFor(actor)) {
                     static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->setLaunchSpeed(sub->getBlowSpeed(), sub->getBlowSpeedUp());
                 } else {
                     static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->setLaunchSpeed(0.0f,
@@ -4577,6 +4581,9 @@ void cf::CBattleManager::applyTimeScale(f32 value, int flags) {
         gmScene->setTimeScale(value);
     }
 
+    // PC version: a chain attack leaves alone who is far from it
+    const auto getScale = [&](const cf::CfObject* object) { return fights::isApartFromChain(object) ? 1.0f : value; };
+
     CfEnumListHolder objects;
     {
         CfEnumListHolder effects;
@@ -4586,7 +4593,7 @@ void cf::CBattleManager::applyTimeScale(f32 value, int flags) {
             for (u32 i = 0; i < objects.get()->mObjList.mCount; i++) {
                 cf::CfObject* o = objects.get()->getObjectAt(i);
                 cf::CfObjectModel* c = dynamic_cast<cf::CfObjectModel*>(o);
-                (c)->setActSpeed((float)value);
+                (c)->setActSpeed(getScale(o));
             }
         }
 
@@ -4597,26 +4604,41 @@ void cf::CBattleManager::applyTimeScale(f32 value, int flags) {
             for (u32 i = 0; i < objects.get()->mObjList.mCount; i++) {
                 cf::CfObject* o = objects.get()->getObjectAt(i);
                 cf::CfObjectModel* actorObj = dynamic_cast<cf::CfObjectModel*>(o);
-                (actorObj)->setActSpeed((float)value);
+                const f32 scale = getScale(o);
+                (actorObj)->setActSpeed(scale);
                 for (u32 j = 0; j < effects.get()->mObjList.mCount; j++) {
                     cf::CfObject* effectObj = effects.get()->getObjectAt(j);
                     cf::CfObjectEff* typeObj = dynamic_cast<cf::CfObjectEff*>(effectObj);
                     if (typeObj->mCaster == actorObj)
-                        typeObj->setActSpeed((float)value);
+                        typeObj->setActSpeed(scale);
                     cf::CfObjectActor* a = getObjectActor(findObjectById((s32)(uintptr_t)actorObj));
                     if (a != nullptr) {
                         u32 b = a->mPartnerId;
                         if (b != 0) {
                             cf::CfObjectMove* c = (getObjectActor(findObjectById((s32)(uintptr_t)b)));
                             if (typeObj->mCaster == c)
-                                typeObj->setActSpeed((float)value);
+                                typeObj->setActSpeed(scale);
                         }
                     }
                 }
             }
         }
 
-        if (flags & TIME_SCALE_EFFECT_TASK) {
+        if ((flags & TIME_SCALE_EFFECT_TASK) && fights::isAnybodyApartFromChain()) {
+            // PC version: the one clock of all effects goes on, so each of them has to be as slow as it would make them
+            CTaskGameEff::getInstance()->mSpeed = 1.0f;
+            effects.get()->startEnumObjects(cf::CfObjEnumList::ENUM_EFFECT, 0);
+            for (u32 i = 0; i < effects.get()->mObjList.mCount; i++) {
+                cf::CfObjectEff* effect = dynamic_cast<cf::CfObjectEff*>(effects.get()->getObjectAt(i));
+                if (effect->mCaster != nullptr) {
+                    const f32 scale = getScale(effect->mCaster);
+                    effect->setActSpeed(scale * scale);
+                } else {
+                    // Those over the screen, in some of its halves, belong to the chain and have no place.
+                    effect->setActSpeed(effect->isInAllHalves() ? getScale(effect) : value);
+                }
+            }
+        } else if (flags & TIME_SCALE_EFFECT_TASK) {
             CTaskGameEff::getInstance()->mSpeed = value;
         }
 
@@ -4767,7 +4789,7 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
             if (type == 4) threshold += 50;
             if (type == 5) threshold += 50;
             if (target->mActorFlags & cf::CActorParam::ACTOR_FLAG_FLIES) threshold += 30;
-            if (mChain.isRunning()) threshold = 0;
+            if (mChain.isRunningFor(target)) threshold = 0;
         }
         if (move != nullptr) {
             if ((s32)move->mRolls[cf::CActorMove::ROLL_STATUS] % 100 < threshold) goto resisted;
@@ -5361,7 +5383,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
                 resistanceChance += 0x1E;
             }
 
-            if (mChain.isRunning()) resistanceChance = 0;
+            if (mChain.isRunningFor(target)) resistanceChance = 0;
         }
 
         if (move != nullptr) {

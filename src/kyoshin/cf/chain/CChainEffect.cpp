@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/object/CfObjectModel.hpp"
 #include "kyoshin/cf/object/CfObjectEff.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
@@ -7,9 +8,19 @@
 #include "kyoshin/cf/chain/CChainActor.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 
+// PC version: an effect without an owner lies over the screen. While somebody goes on beside the chain, only the halves
+// of the others show it.
+static void limitToChainHalves(cf::CfObjectEff* effect, const cf::CfObjectActor* owner) {
+    if (effect != nullptr && owner == nullptr && cf::fights::isAnybodyApartFromChain()) {
+        effect->setHalves(cf::fights::getChainHalves());
+    }
+}
+
 // Starts effect `cls` on the actor.
 cf::CfObjectEff* chainStartEffect(u32 cls, cf::CfObjectActor* actor) {
-    return CTaskGameEff::createCasterEffect(cls, static_cast<cf::CfObjectMove*>(actor));
+    cf::CfObjectEff* effect = CTaskGameEff::createCasterEffect(cls, static_cast<cf::CfObjectMove*>(actor));
+    limitToChainHalves(effect, actor); // PC version
+    return effect;
 }
 
 cf::CfObjectEff* chainStartActorEffect(u32 cls, cf::CChainActor* src) {
@@ -68,6 +79,7 @@ void cf::CChainEffect::bindLink(int on, int effectId, CChainActor* from, CChainA
         cf::CfObjectActor* owner = (from != nullptr) ? from->mObj : nullptr;
         cf::CfObjectEff* obj = CTaskGameEff::createCasterEffect(effectId, static_cast<cf::CfObjectMove*>(owner));
         mEffect = obj;
+        limitToChainHalves(obj, owner); // PC version
         if (obj != nullptr) {
             obj->mListener = this;
         }

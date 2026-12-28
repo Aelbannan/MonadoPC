@@ -110,7 +110,7 @@ void follow(CfObjectMove* member) {
 
 void update() {
     // Between two menus of the second player nothing is open for a moment, and nobody can move yet
-    const bool isActive = hasOwnCamera() && !player_two::isLeftToComputer() && !isScreenTaken() &&
+    const bool isActive = hasOwnCamera() && !player_two::isPartyMoved() && !isScreenTaken() &&
                           !player_two::hasControls();
     const bool isSecondFull = !isActive && hasOwnCamera() && isSecondWanted();
     if (isActive || isSecondFull) {

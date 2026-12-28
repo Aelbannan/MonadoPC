@@ -1063,7 +1063,7 @@ void CMenuArtsSelect::playGlow() {
 // while the player is down.
 static inline bool isTalentModeFixed(const CMenuArtsSelect* menu) {
     if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return true;
-    if (cf::CBattleManager::getInstance()->mChain.isRunning()) return true;
+    if (cf::CBattleManager::getInstance()->mChain.isRunningFor(menu->getUser())) return true;
     cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(menu->getUser());
     if (actor != nullptr && actor->getHp() <= 0.0f) return true;
     return false;
@@ -2336,7 +2336,7 @@ int CMenuArtsSelect::checkRecast() {
                 if (1 <= chainState) {
                     if (chainState <= 24) inRange = 1;
                 }
-                if (inRange) {
+                if (inRange && !cf::fights::isApartFromChain(actor)) { // PC version
                     isFixed = 1;
                 } else {
                     cf::CfObjectMove* player = getUser();

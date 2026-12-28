@@ -350,7 +350,7 @@ int cf::CAttackParam::checkUse(cf::CfObjectActor* actor, int flags) {
                     if (height) {
                         radius = nw4r::math::FSqrt(height * height + radius * radius);
                     }
-                    if (cf::CBattleManager::getInstance()->isChainActive()) {
+                    if (cf::CBattleManager::getInstance()->mChain.isRunningFor(owner)) {
                         pos = *owner->getPosVector();
                     }
 

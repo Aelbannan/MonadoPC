@@ -483,7 +483,7 @@ void cf::CfObjectEne::applyDamageFloor() {
     if (mTarget[0] == nullptr) return;
     if ((mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR) == 0) return;
     if (isDead()) return;
-    if (cf::CBattleManager::getInstance()->mChain.isRunning()) return;
+    if (cf::CBattleManager::getInstance()->mChain.isRunningFor(this)) return;
     if (cf::CBattleManager::getInstance()->mSuddenCommu.isActive()) return;
     cf::CBattleManager* battle = cf::CBattleManager::getInstance();
     if (battle->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return;

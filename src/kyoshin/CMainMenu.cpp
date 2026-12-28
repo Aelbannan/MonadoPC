@@ -794,7 +794,7 @@ bool CMainMenu::isMenuForbidden() {
         }
     }
     // A battle
-    if (cf::fights::isInBattle(player)) return true;
+    if (cf::fights::isOccupied(player)) return true;
     if (hasQuestWindow()) return true;
     if (CSystemWindow::getInstance()) return true;
     if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_MENU) return true;

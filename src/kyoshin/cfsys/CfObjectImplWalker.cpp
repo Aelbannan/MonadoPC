@@ -1,6 +1,7 @@
 #include "monolib/core/CView.hpp"
 
 #include "kyoshin/cf/CfCamBase.hpp"
+#include "kyoshin/cf/object/CfObjectEff.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/object/CfObjectColl.hpp"
 #include "kyoshin/cf/object/CfObjectTbox.hpp"
@@ -344,7 +345,7 @@ void cf::CfObjectImplWalker::updateTarget() {
             !mActor->isStatusActive(cf::BATTLE_STATUS_TARGET_LOCK)) {
             // Without control of the player only during a chain attack.
             if (!mActor->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_NO_CONTROL) ||
-                (cf::CBattleManager::getInstance()->isChainActive() &&
+                (cf::CBattleManager::getInstance()->mChain.isRunningFor(mActor) &&
                  mActor->getMove()->mTargetId != 0) ||
                 (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE &&
                  mActor->getMove()->mTargetId != 0)) {
@@ -614,7 +615,10 @@ void cf::CfObjectImplWalker::onJoinBattle() {
                 bool off = getGameFlag(FLAG_TUTORIAL_SUDDEN_COMMU) == 0;
                 if (!off) {
                     CUICfManager::createZealMenu(CMenuZeal::KIND_BATTLE_START, 1.0f);
-                    CTaskGameEff::createCasterEffect(0xC3, nullptr);
+                    cf::CfObjectEff* effect = CTaskGameEff::createCasterEffect(0xC3, nullptr);
+                    if (effect != nullptr) {
+                        effect->setHalves(1); // PC version: the button is for the leader (CMenuZeal)
+                    }
                 }
             }
         }
@@ -658,7 +662,7 @@ static inline void moveToPrevPos(cf::CfObjectMove& move) {
 // selected NPC, or touches the selected point. During a talk it goes on to the next line.
 void cf::CfObjectImplWalker::onTalkRequested() {
     // PC version: only a battle of the one who talks
-    if (cf::fights::isInBattle(mTalkerId != 0 ? getObjectActor(findObjectById((int)mTalkerId)) : mActor)) return;
+    if (cf::fights::isOccupied(mTalkerId != 0 ? getObjectActor(findObjectById((int)mTalkerId)) : mActor)) return;
     if (gmGameFlags & GAME_FLAG_TALK_EVENT) {
         hideOtherNpcs();
         return;
@@ -966,7 +970,7 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
 // The player asks for an exchange of items: starts the talk with the selected NPC when it is one who exchanges, not
 // in a battle, an event or the minutes around 6:00 and 18:00. stepExchangeTalk goes on with it.
 void cf::CfObjectImplWalker::startExchangeTalk() {
-    if (cf::fights::isInBattle(mActor)) return;
+    if (cf::fights::isOccupied(mActor)) return;
     if (gmGameFlags & (GAME_MASK_EVENT_SCENE | GAME_FLAG_TALK_EVENT | GAME_FLAG_PARTY_TALK)) return;
     cf::CfObject* actor = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
     if (actor == nullptr) return;
@@ -1170,7 +1174,7 @@ void cf::CfObjectImplWalker::startTboxOpening() {
 
 // Whether it begins to open.
 bool cf::CfObjectImplWalker::openTbox(cf::CfObjectActor* rec, cf::CfObject* found) {
-    if (cf::fights::isInBattle(rec)) return false;
+    if (cf::fights::isOccupied(rec)) return false;
     if (gmGameFlags & (GAME_MASK_EVENT_SCENE | GAME_FLAG_MAP_JUMP | GAME_FLAG_GIMMICK_JUMP | GAME_FLAG_TBOX_OPENING |
                        GAME_FLAG_TALK_EVENT | GAME_FLAG_VISION_EVENT | GAME_FLAG_PARTY_TALK)) return false;
     if (CUIWindowManager::isBlocking(1)) return false;

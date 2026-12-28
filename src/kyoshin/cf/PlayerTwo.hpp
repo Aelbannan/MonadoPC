@@ -37,7 +37,9 @@ bool replaceCurrentPad();
 
 // Whether the second person steers this object.
 bool isSteering(const CfObject* object);
-// For now: events, chain attacks and visions move the whole party, also the member of the second person.
+// Events, visions and a chain attack that everybody is close to move the whole party.
+bool isPartyMoved();
+// The member of the second person moves without them: with the party, or in a chain attack that only they are close to.
 bool isLeftToComputer();
 // Whether a person steers it right now and not the computer: the leader, or the second member.
 bool isSteeredByPerson(const CfObject* object);

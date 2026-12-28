@@ -131,7 +131,8 @@ void cf::CtrlMovePC::update() {
 
     // The bool is needed, a direct test changes the code.
     int chainState = cf::CBattleManager::getInstance()->mChain.mHead.mState;
-    bool chainRuns = (u32)chainState >= cf::CHAIN_STATE_START && (u32)chainState <= cf::CHAIN_STATE_END_VOICES;
+    bool chainRuns = (u32)chainState >= cf::CHAIN_STATE_START && (u32)chainState <= cf::CHAIN_STATE_END_VOICES &&
+                     !fights::isApartFromChain(mObject); // PC version
     if (chainRuns) {
         return;
     }
@@ -652,7 +653,7 @@ void cf::CtrlMovePC::updateBattle(bool keepsPlace) {
 
     // --- nobody moves during a vision or a chain ---
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)
-        || cf::CBattleManager::getInstance()->mChain.isRunning()
+        || cf::CBattleManager::getInstance()->mChain.isRunningFor(mObject)
         || cf::CBattleManager::isVisionTellRunning()) {
         mStillPos = *mObject->getPosVector();
         mBattleStillTicks = 0;

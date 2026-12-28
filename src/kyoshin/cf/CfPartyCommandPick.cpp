@@ -2,6 +2,7 @@
 // boundary.
 
 #include "kyoshin/cf/CfPartyCommandPick.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CVision.hpp"
@@ -40,7 +41,7 @@ int pickPartyCommand(CfPartyCommandPick* result, cf::CfObjectActor* actor, int m
     if (actor->hasActorStatus(cf::ACTOR_STATE_TURNS)) return 0;
     if (actor->hasActorStatus(cf::ACTOR_STATE_ANY_CAST)) return 0;
     bool chainIdle = cf::CBattleManager::getInstance()->mChain.mHead.mState == 0;
-    bool chainActive = !chainIdle;
+    bool chainActive = !chainIdle && !cf::fights::isApartFromChain(actor); // PC version
     if (chainActive) return 0;
     if (cf::CBattleManager::isVisionTellRunning()) return 0;
 

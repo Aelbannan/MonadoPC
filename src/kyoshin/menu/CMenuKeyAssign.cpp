@@ -142,7 +142,7 @@ void CMenuKeyAssign::Move() {
         cf::CVisionTell* visionTell = &cf::CBattleManager::getInstance()->mVisionTell;
         bool inVisionTell = visionTell != nullptr && visionTell->mState != 0;
         cf::CChain* chain = &cf::CBattleManager::getInstance()->mChain;
-        if (chain != nullptr && chain->isRunning()) {
+        if (chain != nullptr && chain->isRunningFor(cf::CfGameManager::getPlayer(0))) {
             if (CMenuArtsSelect::isAvailable()) {
                 showRows(0x19, 1, 0);
             } else {
@@ -262,7 +262,7 @@ void CMenuKeyAssign::Move() {
         cf::CVisionTell* visionTell = &cf::CBattleManager::getInstance()->mVisionTell;
         bool inVisionTell = visionTell != nullptr && visionTell->mState != 0;
         cf::CChain* chain = &cf::CBattleManager::getInstance()->mChain;
-        if (chain != nullptr && chain->isRunning()) {
+        if (chain != nullptr && chain->isRunningFor(cf::CfGameManager::getPlayer(0))) {
             if (CMenuArtsSelect::isAvailable()) {
                 showRows(0x19, 1, 0);
             } else {

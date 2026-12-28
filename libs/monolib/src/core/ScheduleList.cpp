@@ -1,5 +1,6 @@
 
 #include <types.h>
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/core/ScheduleList.hpp"
 #include "monolib/core/CSchedule.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -93,7 +94,8 @@ void ScheduleList::updateNodes() {
 void ScheduleList::addToDrawList(CScn* scene) {
     if (mRes.size() != 0) {
         for (reslist<CSchedule*>::iterator it = mRes.begin(); it != mRes.end(); ++it) {
-            if (scene == (*it)->mScene) {
+            const bool isInHalf = ((*it)->mHalves >> CSplitScreen::getHalf() & 1) != 0; // PC version
+            if (scene == (*it)->mScene && (isInHalf || !CSplitScreen::isDrawing())) {
                 (*it)->AddToDrawList();
             }
         }

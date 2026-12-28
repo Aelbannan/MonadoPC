@@ -68,7 +68,7 @@ extern f32 sObjSelectorConeRange;
 extern f32 sObjSelectorConeAngle;
 
 cf::CtrlPartner::CtrlPartner(CfObjectMove* owner) : CtrlPc(owner, 0), mHasPerson(false), mIsSteered(false), mWasInBattle(false), mEnemyId(0), mFramesOnAlly(0), mObjectTargetId(0), mIsUsingPoint(false),
-    mHasLeaderJumped(false), mHasFallen(false) {}
+    mLeader(nullptr), mHasLeaderJumped(false), mHasFallen(false) {}
 
 bool cf::CtrlPartner::isMoveAngleAbsolute() {
     return !mIsSteered || player()->mImpl->hasAnyFlags(CfObjectImpl::FLAG_NO_CONTROL);
@@ -147,6 +147,7 @@ void cf::CtrlPartner::setSteered(bool isSteered) {
     mObjectTargetId = 0;
     mIsUsingPoint = false;
     if (const CfObjectMove* leader = CfGameManager::getPlayer(0)) {
+        mLeader = leader;
         mLeaderPos = *const_cast<CfObjectMove*>(leader)->getPosVector();
     }
     // Only the auto attack is left of what the computer would do, or all of it comes back
@@ -490,7 +491,7 @@ void cf::CtrlPartner::updateObjectTarget() {
     CfObjectActor* actor = player();
     // A talk would close the window that the first person has open
     if (isHeldStill() || CUIWindowManager::isBlocking(1) || actor->isDead() || actor->getTargetId() != 0 ||
-        !actor->hasActorStatus(ACTOR_STATE_IDLE) || fights::isInBattle(actor)) {
+        !actor->hasActorStatus(ACTOR_STATE_IDLE) || fights::isOccupied(actor)) {
         return;
     }
     CfEnumListHolder holder;
@@ -543,7 +544,7 @@ bool cf::CtrlPartner::useObject() {
 }
 
 void cf::CtrlPartner::openMenu() {
-    if (!isHeldStill() && !CUIWindowManager::isBlocking(1) && !fights::isInBattle(player()) &&
+    if (!isHeldStill() && !CUIWindowManager::isBlocking(1) && !fights::isOccupied(player()) &&
         isPressed(getPadConfigEntry(BUTTON_MENU))) {
         player_two::openMainMenu();
     }
@@ -659,12 +660,14 @@ void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
     const bool isOutOfView = !hasOwnView() && (getFlatLengthSq(way) > kWarpDistance * kWarpDistance ||
                                                ml::math::abs(way.y) > kWarpHeight);
     // Not when the leader has come back to this member (CfObjectImplWalker::updateBattle)
-    if (getFlatLengthSq(*leader->getPosVector() - mLeaderPos) > kLeaderJump * kLeaderJump) {
+    // Nor when a chain attack has made somebody else the leader for a turn
+    if (leader == mLeader && getFlatLengthSq(*leader->getPosVector() - mLeaderPos) > kLeaderJump * kLeaderJump) {
         mHasLeaderJumped = getFlatLengthSq(way) > kLeaderNear * kLeaderNear;
     }
     if (anim->mMoveFlags.test(CActParamAnimGame::MOVE_FATAL)) {
         mHasFallen = true;
     }
+    mLeader = leader;
     mLeaderPos = *leader->getPosVector();
     const bool isLost = isOutOfView || mHasLeaderJumped || mMovePc.isWarpRequested() || mHasFallen;
     const bool isInBattle = actor->hasActorStatus(ACTOR_STATE_IN_BATTLE);

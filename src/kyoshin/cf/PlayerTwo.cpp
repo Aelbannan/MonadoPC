@@ -3,6 +3,7 @@
 #include <types.h>
 
 #include "kyoshin/cf/CfPadTask.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerTwo.hpp"
 
 #include "kyoshin/CMainMenu.hpp"
@@ -139,12 +140,16 @@ bool isSteering(const CfObject* object) {
     return object != nullptr && isPresent() && object == static_cast<CfObject*>(CfGameManager::getPlayer(1));
 }
 
-bool isLeftToComputer() {
+bool isPartyMoved() {
     const CBattleManager* battle = CBattleManager::getInstance();
     return CfGameManager::getPlayer(0) == nullptr ||
            (gmGameFlags & (GAME_FLAG_REALTIME_EVENT | GAME_FLAG_EVENT_SEQUENCE | GAME_FLAG_VISION_EVENT |
                            GAME_FLAG_EVENT_SCRIPT | GAME_FLAG_GIMMICK_JUMP | GAME_FLAG_VOICE_EVENT)) != 0 ||
-           battle->mChain.isRunning() || battle->mVisionTell.isRunning();
+           (battle->mChain.isRunning() && !fights::isAnybodyApartFromChain()) || battle->mVisionTell.isRunning();
+}
+
+bool isLeftToComputer() {
+    return isPartyMoved() || CBattleManager::getInstance()->mChain.isRunningFor(CfGameManager::getPlayer(1));
 }
 
 bool isSteeredByPerson(const CfObject* object) {

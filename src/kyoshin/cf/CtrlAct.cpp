@@ -51,7 +51,8 @@ inline void cf::CtrlAct::turnTowards(const ml::CVec3& dir) {
 // shortest range among the queued actions.
 void cf::CtrlAct::approachActionTarget() {
     cf::CfObjectActor* target;
-    if (!cf::CBattleManager::getInstance()->isChainActive() && 0.0f == this->mActor->getActSpeed()) {
+    if (!cf::CBattleManager::getInstance()->mChain.isRunningFor(this->mActor) &&
+        0.0f == this->mActor->getActSpeed()) {
         this->mMoveRate = 0.0f;
         return;
     }
@@ -160,7 +161,7 @@ void cf::CtrlAct::approachActionTarget() {
         } else {
             margin = distance - 0.9f * reach;
         }
-        if (cf::CBattleManager::getInstance()->isChainActive() && 3.0f < distance) {
+        if (cf::CBattleManager::getInstance()->mChain.isRunningFor(this->mActor) && 3.0f < distance) {
             if (cf::CBattleManager::isOutOfChain(this->mActor)) {
                 margin = 9999.0f;
             } else {
@@ -668,7 +669,8 @@ int cf::CtrlAct::runArtsAttack(cf::CAIActionSlot* entry) {
     if (isHeldStatus(atk->mStType)) {
         if (this->mActor->mHeldStatusId != 0) {
             u8 v = cf::CBattleManager::getInstance()->mChain.mHead.mState;
-            bool chaining = cf::CHAIN_STATE_START <= v && v <= cf::CHAIN_STATE_END_VOICES;
+            bool chaining = cf::CHAIN_STATE_START <= v && v <= cf::CHAIN_STATE_END_VOICES &&
+                            !fights::isApartFromChain(this->mActor); // PC version
             if (!chaining &&
                 (this->mActor->mCurrentAction.entry.flags & cf::CAIActionEntry::AI_ACTION_FLAG_VISION_TELL) == 0) {
                 if (this->mActor->mHeldStatusId == atk->mStType) {

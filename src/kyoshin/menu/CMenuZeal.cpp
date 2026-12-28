@@ -1,5 +1,6 @@
 // The prompt that asks for a button at the right moment.
 
+#include "monolib/scn/SplitScreen.hpp" // PC version
 #include "kyoshin/menu/CMenuZeal.hpp"
 
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -306,10 +307,20 @@ void CMenuZeal::cbRenderBefore(CScn*) {
         GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
-        drawLayout(mGaugeLayout, &drawInfo, 0, 1);
-        drawLayout(mPointerLayout, &drawInfo, 0, 1);
-        if (mDrawHit != 0) {
-            drawLayout(mHitLayout, &drawInfo, 0, 1);
+        const auto draw = [&](int half) {
+            if (half != 0) {
+                return;
+            }
+            drawLayout(mGaugeLayout, &drawInfo, 0, 1);
+            drawLayout(mPointerLayout, &drawInfo, 0, 1);
+            if (mDrawHit != 0) {
+                drawLayout(mHitLayout, &drawInfo, 0, 1);
+            }
+        };
+        if (CSplitScreen::isActive()) {
+            drawHud(0.0f, 0.0f, 0.8f, draw); // PC version: it is the first player who has to press the button
+        } else {
+            draw(0);
         }
     }
 }

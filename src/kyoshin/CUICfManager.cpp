@@ -1344,7 +1344,7 @@ void CUICfManager::setKeepRequestOrder(u8 value) {
 int CUICfManager::checkMenuAllowed() {
     if (cf::CfGameManager::isFadeOutDone()) return MENU_REFUSED;
     if (getGameFlag(FLAG_GAME_CLEAR) != 0 && getGameFlag(FLAG_SCENARIO) <= 4) return MENU_REFUSED;
-    if (cf::fights::isInBattle(cf::player_two::getMenuUser())) return MENU_REFUSED_WITH_SOUND;
+    if (cf::fights::isOccupied(cf::player_two::getMenuUser())) return MENU_REFUSED_WITH_SOUND;
     {
         // Somebody of the party has to be alive and out of battle.
         CfEnumListHolder holder(cf::CfObjEnumList::ENUM_PC, cf::CfObjEnumList::ENUM_OPT_ALIVE);

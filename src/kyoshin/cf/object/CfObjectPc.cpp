@@ -308,7 +308,7 @@ void cf::CfObjectPc::gainExpApSp(u32 exp, u32 ap, u32 sp) {
     }
     if (levelled != 0) {
         CMenuLvUp::showLevelUp(mObjectId, this->learnLevelArts());
-        if (!cf::CBattleManager::getInstance()->isChainActive() &&
+        if (!cf::CBattleManager::getInstance()->mChain.isRunningFor(this) &&
             cf::CBattleManager::getInstance()->mVisionTell.mState == cf::CVisionTell::STATE_IDLE) {
             if (hasActorStatus(cf::ACTOR_STATE_BATTLE) ||
                 hasActorStatus(cf::ACTOR_STATE_ATTACK)) {
@@ -358,7 +358,7 @@ int cf::CfObjectPc::applyDamageFloor(int flag) {
         }
         if ((this->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR) != 0 &&
             !this->isDead()) {
-            if (cf::CBattleManager::getInstance()->mChain.isRunning()) {
+            if (cf::CBattleManager::getInstance()->mChain.isRunningFor(this)) {
                 return 0;
             }
             if (cf::CBattleManager::getInstance()->mSuddenCommu.isActive()) {

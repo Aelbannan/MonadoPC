@@ -222,7 +222,7 @@ void cf::CtrlPc::handleMenuSelect() {
 // No drifting during a chain attack or while a vision gives a turn; keeps out of deep water in battle.
 void cf::CtrlPc::updateBattleState() {
     if (player()->mTarget[0] != nullptr) {
-        if (cf::CBattleManager::getInstance()->mChain.isRunning() ||
+        if (cf::CBattleManager::getInstance()->mChain.isRunningFor(player()) ||
             cf::CBattleManager::getInstance()->mVisionTell.isRunning()) {
             player()->mTarget[0]->mMoveFlags |= cf::CActParamAnimGame::MOVE_NO_DRIFT;
         } else {
@@ -244,7 +244,8 @@ void cf::CtrlPc::emptyHook() {}
 bool cf::CtrlPc::canTakeOrders() {
     u32 chainState = cf::CBattleManager::getInstance()->mChain.mHead.mState;
     int inChain = 0;
-    if (chainState >= cf::CHAIN_STATE_START && cf::CHAIN_STATE_END_VOICES >= chainState) {
+    if (chainState >= cf::CHAIN_STATE_START && cf::CHAIN_STATE_END_VOICES >= chainState &&
+        !fights::isApartFromChain(player())) { // PC version
         inChain = 1;
     }
     u32 tellRunning = cf::CBattleManager::getInstance()->mVisionTell.isRunning();

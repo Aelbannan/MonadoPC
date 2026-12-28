@@ -1,4 +1,5 @@
 #include "kyoshin/action/CActParamAnim.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/chain/CChainActorList.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "kyoshin/cf/chain/CChainEffect.hpp"
@@ -71,6 +72,14 @@ void cf::CChainActorList::ClearAll() {
 
 
 
+// Holds the listed actors in place, or lets them go. PC version: not those who are far from the chain.
+void cf::CChainActorList::setMoveLocks(int lock) {
+    for (reslist<cf::CChainActor*>::iterator it = mChainActorList.begin(); it != mChainActorList.end(); ++it) {
+        (*it)->setMoveLock(lock && !fights::isApartFromChain((*it)->mObj));
+    }
+    mIsMoveLocked = lock;
+}
+
 // Removes the actors whose object is gone.
 void cf::CChainActorList::SweepDeadActors() {
     for (reslist<cf::CChainActor*>::iterator it = mChainActorList.begin(); it != mChainActorList.end(); ++it) {
@@ -115,7 +124,8 @@ void cf::CChainActorList::RebuildLinks() {
         cur = it;
         do {
             (*cur)->update();
-            if ((*cur)->checkReady(targetId)) {
+            // PC version: only with those that would take part
+            if ((*cur)->checkReady(targetId) && (cur == it || fights::canChain((*cur)->mObj, (*it)->mObj))) {
                 ready[readyCount++] = *cur++;
             } else {
                 rest[restCount++] = *cur++;
@@ -137,7 +147,7 @@ void cf::CChainActorList::FindOrCreateActor(cf::CfObjectActor* obj) {
     if (findActor(obj) == nullptr) {
         cf::CChainActor* newActor = mPool.allocActor(obj);
         InsertOrdered(newActor);
-        if (mIsMoveLocked) {
+        if (mIsMoveLocked && !fights::isApartFromChain(obj)) { // PC version
             newActor->setMoveLock(1);
         }
     }
@@ -189,7 +199,8 @@ void cf::CChainActorList::CollectChainable(cf::CChainMember* members,
     if (found != nullptr) found->clearStock();
     members->Clear();
     for (reslist<cf::CChainActor*>::iterator it = mChainActorList.begin(); it != mChainActorList.end(); ++it) {
-        if (members->mCount < CChainMember::MAX_MEMBERS && (*it)->isChainableWith(starter) && (*it)->checkReady(starter->getTargetId())) {
+        if (members->mCount < CChainMember::MAX_MEMBERS && (*it)->isChainableWith(starter) && (*it)->checkReady(starter->getTargetId()) &&
+            fights::canChain((*it)->mObj, starter)) { // PC version
             members->PushBack(*it);
             mChainActorList.remove(*it);
             --it;
@@ -232,7 +243,7 @@ int cf::CChainActorList::CheckActivatable(cf::CfObjectActor* starter) {
     typedef reslist<cf::CChainActor*>::iterator ActorIter;
     for (ActorIter it = mChainActorList.begin();
          it != mChainActorList.end(); ++it) {
-        if ((*it)->isChainableWith(starter)) {
+        if ((*it)->isChainableWith(starter) && fights::canChain((*it)->mObj, starter)) { // PC version
             if ((*it)->checkReady(
                     starter->getTargetId()) != 0) {
                 count++;
@@ -245,6 +256,9 @@ int cf::CChainActorList::CheckActivatable(cf::CfObjectActor* starter) {
 // Whether one of the listed actors is still in an action, so that the chain has to wait. name-guess
 bool cf::CChainActorList::isAnyActing() {
     for (reslist<cf::CChainActor*>::iterator it = mChainActorList.begin(); it != mChainActorList.end(); ++it) {
+        if (fights::isApartFromChain((*it)->mObj)) { // PC version: need not be waited for
+            continue;
+        }
         if (!(*it)->mObj->isStatusActive(0x10c) && !(*it)->mObj->isStatusActive(cf::BATTLE_STATUS_PLAY_DEAD)) {
             if ((*it)->mObj->hasActorStatus(cf::ACTOR_STATE_ANY_ACTION)) return true;
         }

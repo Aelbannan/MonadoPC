@@ -258,7 +258,7 @@ int cf::CAIAction::fetchAction(cf::CAIActionSlot* out) {
         return 0;
     if (mOwner->isStatusActive(cf::BATTLE_STATUS_FAINT) || mOwner->isStatusActive(cf::BATTLE_STATUS_SLEEP))
         return 0;
-    if (!CBattleManager::getInstance()->isChainActive() && mOwner->hasActorStatus(cf::ACTOR_STATE_ANY_ORDER))
+    if (!CBattleManager::getInstance()->mChain.isRunningFor(mOwner) && mOwner->hasActorStatus(cf::ACTOR_STATE_ANY_ORDER))
         return 0;
 
     int pending = 0;

@@ -55,6 +55,23 @@ bool areApart(const CfObjectActor* a, const CfObjectActor* b);
 // The leader for the actions of the computer: that of the member's side, or of the one that an enemy is after.
 void appendLeader(CfObjEnumList* list, const CfObjectActor* member);
 
+// Whether the member has no time for a menu, a talk or a chest: in battle, or while there is a chain attack.
+bool isOccupied(CfObjectActor* member);
+
+// A chain attack stops only those who are close to it: players who are not, with the members that help them and the
+// enemies that are after them, go on. It is decided when the chain begins, and who goes on then does so to its end,
+// wherever they go. CChain::isRunningFor asks for the state of the chain too.
+void onChainStart(CfObjectActor* starter);
+void onChainEnd();
+bool isApartFromChain(const CfObject* object);
+bool isAnybodyApartFromChain();
+// Keeps the ones that the chain concerns.
+void keepInChain(CfObjEnumList* list);
+// The halves of the screen that show the chain, or the last one: one bit for each.
+u32 getChainHalves();
+// Whether `member` would be close enough to take part in a chain of `starter`.
+bool canChain(const CfObjectActor* member, const CfObjectActor* starter);
+
 // A member has left the battle (CBattleManager::unregisterBattleActor).
 void onLeave(const CfObjectActor* member);
 // A member has stolen something. It is handed out when that side is done.

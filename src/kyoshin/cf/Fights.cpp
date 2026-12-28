@@ -63,6 +63,18 @@ bool isWithin(const CfObjectActor* a, const CfObjectActor* b, f32 range) {
     return getDistanceSq(a, b) <= range * range;
 }
 
+// The chain attack that runs, while somebody goes on beside it
+bool s_isApart = false;
+u32 s_apartIds[players::kMaxCount] = {}; // members
+u32 s_chainTargetId = 0;
+ml::CVec3 s_chainPlaces[2]; // of the one who has begun it and of the target
+
+u32 s_chainHalves = ~0u;
+
+bool isIdApart(u32 id) {
+    return id != 0 && std::find(std::begin(s_apartIds), std::end(s_apartIds), id) != std::end(s_apartIds);
+}
+
 // Whose fight a member takes part in: that of its leader, but one that helps nobody and is far from everybody is alone.
 const CfObjectActor* getSide(const CfObjectActor* member) {
     const CfObjectActor* leader = getLeader(member);
@@ -131,6 +143,22 @@ int findPlayerToHelp(const CfObjectActor* member, int present) {
 void clearOrders(CfObjectActor* member) {
     member->mOrderTargetId = 0;
     member->ring.mFlags &= ~CAIActionRing::RING_ORDER_GIVEN;
+}
+
+// Whether the member would be stopped by a chain of `starter`. For those that the computer moves their player decides.
+bool isStoppedByChain(const CfObjectActor* member, CfObjectActor* starter, CfObjectActor* target) {
+    const CfObjectActor* side = getSide(member);
+    for (int i = 0; i < players::kMaxCount; i++) {
+        const CfObjectActor* other = getMember(i);
+        if (other != nullptr && (other == starter || other == target) && getSide(other) == side) {
+            return true;
+        }
+    }
+    return side == nullptr || isWithin(side, starter, kReach) || (target != nullptr && isWithin(side, target, kReach));
+}
+
+CfObjectActor* findTarget(const CfObjectActor* actor) {
+    return getObjectActor(findObjectById(static_cast<int>(const_cast<CfObjectActor*>(actor)->getTargetId())));
 }
 
 // A member that helps somebody else now lets go of the enemy it had, and takes one of the new side
@@ -342,6 +370,84 @@ void appendLeader(CfObjEnumList* list, const CfObjectActor* member) {
         }
     }
     list->startEnumObjects(CfObjEnumList::ENUM_LEADER, 0);
+}
+
+bool isOccupied(CfObjectActor* member) {
+    return isInBattle(member) || (areSeparate() && CBattleManager::getInstance()->mChain.isRunning());
+}
+
+void onChainStart(CfObjectActor* starter) {
+    onChainEnd();
+    s_chainHalves = ~0u;
+    if (!areSeparate()) {
+        return;
+    }
+    CfObjectActor* target = findTarget(starter);
+    for (int i = 0; i < players::kMaxCount; i++) {
+        const CfObjectActor* member = getMember(i);
+        s_apartIds[i] = member != nullptr && !isStoppedByChain(member, starter, target) ? member->getObjectId() : 0;
+        // A member that stands far from everybody is no reason
+        s_isApart = s_isApart || (s_apartIds[i] != 0 && isPlayer(member));
+    }
+    for (int i = 0; s_isApart && i < players::getCount(); i++) {
+        const CfObject* player = players::get(i);
+        if (player != nullptr && isIdApart(player->getObjectId())) {
+            s_chainHalves &= ~(1u << i);
+        }
+    }
+    s_chainTargetId = target != nullptr ? target->getObjectId() : 0;
+    s_chainPlaces[0] = *starter->getPosVector();
+    s_chainPlaces[1] = target != nullptr ? *target->getPosVector() : s_chainPlaces[0];
+}
+
+void onChainEnd() { s_isApart = false; }
+
+bool isApartFromChain(const CfObject* object) {
+    if (!s_isApart || object == nullptr) {
+        return false;
+    }
+    const u32 id = object->getObjectId();
+    if (object->isKind(CfObject::KIND_PC)) {
+        return isIdApart(id);
+    }
+    if (object->isKind(CfObject::KIND_ENE)) {
+        CfObjectActor* enemy = getObjectActor(const_cast<CfObject*>(object));
+        if (id == s_chainTargetId || CBattleManager::getInstance()->mChain.isMember(enemy)) {
+            return false;
+        }
+        if (enemy != nullptr && isIdApart(enemy->getTargetId())) {
+            return true;
+        }
+    }
+    const ml::CVec3 pos = *const_cast<CfObject*>(object)->getPosVector();
+    return std::none_of(std::begin(s_chainPlaces), std::end(s_chainPlaces),
+                        [&](const ml::CVec3& place) { return (pos - place).lenSq() <= kReach * kReach; });
+}
+
+bool isAnybodyApartFromChain() { return s_isApart; }
+
+void keepInChain(CfObjEnumList* list) {
+    if (!s_isApart) {
+        return;
+    }
+    for (u32 i = 0; i < list->mObjList.mCount; i++) {
+        if (isApartFromChain(list->getObjectAt(i))) {
+            list->getEntryAt(i)->mMarks |= CfObjEnumList::MARK_REJECTED;
+        }
+    }
+    list->removeMarked();
+}
+
+u32 getChainHalves() { return s_chainHalves; }
+
+bool canChain(const CfObjectActor* member, const CfObjectActor* starter) {
+    if (!areSeparate() || member == starter) {
+        return true;
+    }
+    // An enemy goes on with the one it is after
+    const CfObjectActor* concerned = findSlot(member) == kNobody ? findTarget(member) : member;
+    return findSlot(concerned) == kNobody ||
+           isStoppedByChain(concerned, const_cast<CfObjectActor*>(starter), findTarget(starter));
 }
 
 void onLeave(const CfObjectActor* member) {
