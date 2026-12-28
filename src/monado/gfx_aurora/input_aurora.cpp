@@ -256,6 +256,21 @@ void updateOverride(int player) {
 
 } // namespace
 
+bool isFirstPlayersKey(int scancode) {
+    using aurora::pad::ProfileTarget;
+    for (ControlId control = 1; aurora::binding::describe_control(control) != nullptr; control++) {
+        for (const Binding& binding : aurora::pad::bindings_for_control(ProfileTarget::keyboard(0), control)) {
+            const auto* key = binding.input.control.get_if<PhysicalInput::Key>();
+            if (key != nullptr && key->scancode == scancode) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool isKeyboardLent() { return s_isKeyboardLent; }
+
 bool isButton(const std::string& name) {
     const auto& buttons = getButtons();
     return std::any_of(buttons.begin(), buttons.end(),

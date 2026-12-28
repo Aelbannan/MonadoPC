@@ -66,6 +66,7 @@ constexpr struct {
     {"MONADO_GRASS_DISTANCE", "grass_distance"},
     {"MONADO_CONTROLLER", "controller"},
     {"MONADO_COOP", "coop"},
+    {"MONADO_BUTTON_PROMPTS", "button_prompts"},
     {"MONADO_SPLIT_SCREEN", "split_screen"},
     {"MONADO_HUD_SCALE", "hud_scale"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
@@ -91,6 +92,8 @@ constexpr struct {
 // Values of the settings that are a choice, in the order of their enums.
 constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
 constexpr const char* COOP_NAMES[] = {"off", "gamepads", "keyboard"};
+constexpr const char* BUTTON_PROMPT_NAMES[] = {"original", "auto", "xbox", "playstation", "switch",
+                                               "keyboard"};
 constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
 constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped", "60", "60-blended"};
 constexpr const char* OCCLUSION_METHOD_NAMES[] = {"standard", "gtao"};
@@ -326,6 +329,7 @@ void copyValues(Config& to, const Config& from) {
     to.grassDistance = from.grassDistance;
     to.controller = from.controller;
     to.coop = from.coop;
+    to.buttonPrompts = from.buttonPrompts;
     to.splitScreen = from.splitScreen;
     to.hudScale = from.hudScale;
     to.audioVolume = from.audioVolume;
@@ -540,6 +544,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "coop") {
         return parseName(value, COOP_NAMES, config.coop);
+    }
+    if (key == "button_prompts") {
+        return parseName(value, BUTTON_PROMPT_NAMES, config.buttonPrompts);
     }
     if (key == "split_screen") {
         return parseBool(value, config.splitScreen);
@@ -820,6 +827,9 @@ std::string toIni(const Config& config) {
     text += "; Who steers the second member of the party: off (default) is the computer, gamepads a second\n"
             "; person with a second gamepad, keyboard one with the keyboard while the first has a gamepad.\n";
     text += "coop = " + getName(config.coop, COOP_NAMES) + "\n";
+    text += "; Buttons in menus and hints: original (default, those of the Wii), auto (of the device used last),\n"
+            "; xbox, playstation, switch or keyboard. The pictures of the tutorials keep those of the Wii.\n";
+    text += "button_prompts = " + getName(config.buttonPrompts, BUTTON_PROMPT_NAMES) + "\n";
     text += "; With a second person: true (default) gives each half of the screen and their own camera,\n"
             "; false shows both with the camera of the first.\n";
     text += std::string("split_screen = ") + boolName(config.splitScreen) + "\n";
