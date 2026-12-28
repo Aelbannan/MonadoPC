@@ -1,5 +1,6 @@
 #pragma once
 
+#include "monolib/math/CCol3.hpp"
 #include "monolib/math/CVec3.hpp"
 #include "monolib/scn/DepthView.hpp"
 
@@ -23,14 +24,18 @@ bool areOn(CScn* scene);
 void takePicture();
 // Adds the light of the lamps to that.
 void draw(CScn* scene, const ml::DepthView& picture);
-// Draws the characters near the strongest lamp into its shadow maps, before `draw` of the same frame. Leaves as much of GX
-// changed as drawShadowMap.
+// Draws the characters near the strongest lamps into their shadow maps, before `draw` of the same frame. Leaves as much
+// of GX changed as drawShadowMap.
 void drawCharacterMaps(CScn* scene);
-// Draws one of the shadow maps of the closest lamps, for the next frames. Only one: they hardly change, and all of them
+// Draws one of the shadow maps of the strongest lamps, for the next frames. Only one: they hardly change, and all of them
 // in each frame would be a lot of drawing. Leaves the projection, the viewport and the scissor of GX changed.
 void drawShadowMap(CScn* scene);
 
-// How bright the lamp with shadows shines on that place, on the scale of the colors of lights. 0 if there is none.
+// The light of all glowing things near a place that the game has no lights for, together: its color there and the
+// direction to it. False if there is none.
+bool getGlowLight(const ml::CVec3& place, ml::CCol3* color, ml::CVec3* toLight);
+
+// How bright the strongest lamp with shadows shines on that place, on the scale of the colors of lights. 0 if there is none.
 f32 getShadowLampLight(const ml::CVec3& place);
 
 } // namespace scenery_lamps

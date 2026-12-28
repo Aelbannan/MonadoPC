@@ -19,6 +19,8 @@
 #include <revolution/MTX.h>
 #include "monolib/math/CCol3.hpp"
 #include "CScnEnvLgtCtrl.hpp"
+#include "SceneryLamps.hpp"
+#include <algorithm>
 #include <new>
 #include "monolib/scn/ScnColi.hpp"
 #include "CScnCameraMan.hpp"
@@ -171,6 +173,32 @@ void CScnEnvLgtCtrlResList::dispatchEnv(CLightEnv* env) {
     }
 }
 
+// PC version. Returns the new number of lights.
+static u32 addGlowLight(CScnEnvLgtData* data, const ml::CVec3& pos, u32 count) {
+    const u32 maxLights = 7; // like the controllers, see createController. The virtual lights may need the last one
+    u32 index = 0;
+    // Not CLight::isEnabled, which clearLights leaves as it was
+    while (index < maxLights && data->mLights[index].mpLightObj->IsEnable()) {
+        index++;
+    }
+    ml::CCol3 color;
+    ml::CVec3 toLight;
+    if (index >= maxLights || !scenery_lamps::getGlowLight(pos, &color, &toLight)) {
+        return count;
+    }
+    const f32 DISTANCE = 20.0f; // the same direction for all of the model
+    const ml::CVec3 place(pos.x + toLight.x * DISTANCE, pos.y + toLight.y * DISTANCE, pos.z + toLight.z * DISTANCE);
+    const ml::CCol4 withAlpha(color.r, color.g, color.b, 1.0f);
+    CLight& light = data->mLights[index];
+    light.setType(CLight::TYPE_POINT);
+    light.setColor(&withAlpha);
+    light.scaleColor(1.0f); // a virtual light may have left its own
+    light.setPos(&place);
+    light.initDistAttn(14.0f, 0.4f, GX_DA_OFF);
+    light.setEnable(1);
+    return std::max(count, index + 1);
+}
+
 // Collects the ambient colour and the lights around `pos` from every controller.
 void CScnEnvLgtCtrlResList::exportToModel(CScnEnvLgtData* data, const ml::CVec3* pos,
                    float radius) {
@@ -185,6 +213,9 @@ void CScnEnvLgtCtrlResList::exportToModel(CScnEnvLgtData* data, const ml::CVec3*
         if ((*it)->isRunning()) {
             count = (*it)->exportModelLights(data, pos, count, radius);
         }
+    }
+    if (scenery_lamps::areOn(mOwner)) { // PC version
+        count = addGlowLight(data, *pos, count);
     }
     data->onUpdate();
     data->mLightCount = count;

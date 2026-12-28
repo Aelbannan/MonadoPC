@@ -55,11 +55,20 @@ constexpr int find(int id) {
 constexpr bool hasSceneryLamps(int index) { return index >= 0 && (MAPS[index].id == 402 || MAPS[index].id == 701); }
 
 // How much darker it is inside the map together with its lamps, in percent, for them to stand out.
-constexpr int getLampDarkness(int index) { return index >= 0 && MAPS[index].id == 402 ? 30 : 0; }
+constexpr int getLampDarkness(int index) {
+    return index < 0 ? 0 : MAPS[index].id == 402 ? 30 : MAPS[index].id == 701 ? 25 : 0;
+}
 
 // How much more light the lamps of the map give right next to them, in multiples of theirs. The game's reach far and are
 // even, where the painted light has bright spots.
-constexpr float getCloseLight(int index) { return index >= 0 && MAPS[index].id == 402 ? 5.0f : 0.0f; }
+constexpr float getCloseLight(int index) {
+    return index < 0 ? 0.0f : MAPS[index].id == 402 ? 5.0f : MAPS[index].id == 701 ? 2.0f : 0.0f;
+}
+
+// How much is left of the hue of the lamps on the scenery: their colors are made for characters, and the scenery is
+// painted in them already. The painted light of the mine is close to white next to its lamps.
+constexpr float getLampHue(int index) { return index >= 0 && MAPS[index].id == 402 ? 0.5f : 0.75f; }
+constexpr float getCloseWhite(int index) { return index >= 0 && MAPS[index].id == 402 ? 0.8f : 0.3f; }
 
 // Whether the sky shines into what the game has as indoors, so that it gets dark there at night.
 constexpr bool isIndoorsOpen(int index) { return index >= 0 && MAPS[index].id == 701; }

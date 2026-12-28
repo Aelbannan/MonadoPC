@@ -30,7 +30,8 @@ struct Uniforms {
         float shadow; // 0 to 1
         uint32_t firstLayer;
         uint32_t characterFaces;
-        float closeLight;
+        float padding;
+        float closeColor[4]; // Lamp::closeLight times the color
     } lamps[MAX_LAMPS];
 };
 static_assert(MAX_LAMPS == 2 * 4 * 32);
@@ -61,10 +62,6 @@ wgpu::RenderPipeline s_pipeline;
 uint64_t s_layoutKey = 0;
 wgpu::Texture s_faces; // a layer for each shadow map
 
-// How much is left of the hue of the lamps, whose colors are made for characters. The scenery still has the hue of its
-// painted light, and would get it twice.
-constexpr float HUE = 0.5f;
-
 // Of all light together, where the Wii has 1
 constexpr float BRIGHTEST = 1.25f, BRIGHTEST_CLOSE = 2.5f;
 
@@ -76,7 +73,8 @@ struct Lamp {
     color: vec3f, distance0: f32,
     direction: vec3f, distance1: f32,
     angle: vec3f, distance2: f32,
-    shadow: f32, firstLayer: u32, characterFaces: u32, closeLight: f32,
+    shadow: f32, firstLayer: u32, characterFaces: u32, padding: f32,
+    closeColor: vec4f,
 }
 struct Uniforms {
     rect: vec4f,
@@ -95,6 +93,7 @@ struct Uniforms {
 const TILES = vec2f(16.0, 9.0);
 const CLOSE_RADIUS = 14.0;
 const OWN_SIZE = 1.8;   // how far a lamp itself reaches from its middle, in meters
+const SURFACE_GREY = 0.65; // how much of its hue a surface loses in light without red
 const WRAP = 0.25;      // how far the light reaches around a surface, against hard edges between flat triangles
 
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -184,18 +183,17 @@ fn getLight(lamp: Lamp, point: vec3f, normal: vec3f) -> vec3f {
     let cone = max(lamp.angle.x + cosine * (lamp.angle.y + cosine * lamp.angle.z), 0.0);
     let falloff = lamp.distance0 + distance * (lamp.distance1 + distance * lamp.distance2);
     let facing = max((dot(normal, direction) + WRAP) / (1.0 + WRAP), 0.0);
+    let close = max(1.0 - distance / CLOSE_RADIUS, 0.0);
+    let color = lamp.color + lamp.closeColor.rgb * close * close;
+    let light = color * (window * window * cone * facing / max(falloff, 0.001));
     var visibility = 1.0;
-    if (lamp.shadow > 0.0 && facing > 0.0) {
+    if (lamp.shadow > 0.0 && max(light.r, max(light.g, light.b)) > 0.004) { // or nobody would see it
         // Away from the surface, or it would cast a shadow on itself: more where a pixel of the map covers more
         let way = normal * (0.04 + 0.012 * distance) - to;
         let inWorld = vec3f(dot(u.toWorld[0].xyz, way), dot(u.toWorld[1].xyz, way), dot(u.toWorld[2].xyz, way));
         visibility = mix(1.0, getVisibility(lamp, inWorld), lamp.shadow);
     }
-    // Closer to white, as the painted light is there
-    let close = max(1.0 - distance / CLOSE_RADIUS, 0.0);
-    let white = vec3f(dot(lamp.color, vec3f(0.3, 0.6, 0.1))); // as bright as before to getBrightness
-    let color = lamp.color + mix(lamp.color, white, 0.8) * lamp.closeLight * close * close;
-    return color * (window * window * cone * facing * visibility / max(falloff, 0.001));
+    return light * visibility;
 }
 
 // How much of a pixel is the lamp itself, which stays bright in the dark: it is close to the middle, and has a bright
@@ -234,8 +232,12 @@ fn getOwnShare(lamp: Lamp, point: vec3f) -> f32 {
     // The picture has the ambient light in it already
     let sum = u.ambient.rgb + light;
     let factor = sum / u.ambient.rgb * min(u.faceProjection.w / max(sum.r, max(sum.g, sum.b)), 1.0);
+    // Wood has next to no blue, and would stay dark in the light of a blue lamp: the less red the light is, the less
+    // counts the hue of the surface
+    let most = max(light.r, max(light.g, light.b));
+    let surface = mix(color, vec3f(dot(color, vec3f(0.3, 0.6, 0.1))), SURFACE_GREY * (1.0 - light.r / max(most, 1e-6)));
     // Only what the lamps add: the shadows of the sun may be on the picture by now, and must not darken that
-    return vec4f(color * max(factor - 1.0, vec3f(0.0)), 0.0);
+    return vec4f(surface * max(factor - 1.0, vec3f(0.0)), 0.0);
 }
 )";
 
@@ -341,12 +343,15 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
         const float grey = 0.299f * lamp.color[0] + 0.587f * lamp.color[1] + 0.114f * lamp.color[2];
         for (int k = 0; k < 3; k++) {
             to.position[k] = lamp.position[k];
-            to.color[k] = (grey + (lamp.color[k] - grey) * HUE) * tiled.lamps[i].brightness;
+            to.color[k] = (grey + (lamp.color[k] - grey) * lamp.hue) * tiled.lamps[i].brightness;
             to.direction[k] = -lamp.direction[k]; // from the scenery to the lamp
             to.angle[k] = lamp.angle[k];
         }
         to.radius = lamp.radius;
-        to.closeLight = lamp.closeLight;
+        const float white = 0.3f * to.color[0] + 0.6f * to.color[1] + 0.1f * to.color[2]; // as bright to getBrightness
+        for (int k = 0; k < 3; k++) {
+            to.closeColor[k] = (to.color[k] + (white - to.color[k]) * lamp.closeWhite) * lamp.closeLight;
+        }
         if (lamp.closeLight > 0.0f) {
             uniforms.faceProjection[3] = BRIGHTEST_CLOSE;
         }

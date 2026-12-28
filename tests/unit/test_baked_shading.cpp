@@ -127,6 +127,12 @@ void testSunlight() {
     CHECK(isNear(getSunlight({0, -1, 0}), 0.0f));
 }
 
+void testFront() {
+    const Point clockwise = getFront({{0, 0, 0}, {0, 0, -1}, {1, 0, 0}}); // from above
+    CHECK(isNear(clockwise.x, 0.0f) && isNear(clockwise.y, 1.0f) && isNear(clockwise.z, 0.0f));
+    CHECK(getFront({{0, 0, 0}, {1, 0, 0}, {0, 0, -1}}).y < 0.0f);
+}
+
 void testSurfaceBrightness() {
     SurfaceBrightness surfaces;
     const u32 a = surfaces.addSurface(), b = surfaces.addSurface();
@@ -158,6 +164,7 @@ int main() {
     testGroundQuery();
     testChangeTo();
     testSunlight();
+    testFront();
     testSurfaceBrightness();
     return test::finish("test_baked_shading");
 }

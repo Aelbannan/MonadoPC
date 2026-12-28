@@ -404,7 +404,9 @@ void testRuntimeChanges() {
     CHECK(getRemainingLight(map, false, 0) == 0.5f && getRemainingLight(map, false, 12 * hour) == 1.0f);
     CHECK(getRemainingLight(map, false, 19 * hour) == 0.75f && getRemainingLight(map, false, 6 * hour) == 0.75f);
     CHECK(getRemainingLight(map, true, 0) == 0.8f && getRemainingLight(map, true, 12 * hour) == 0.8f);
-    CHECK(getRemainingLight(village, true, 0) == 0.5f && getRemainingLight(village, true, 12 * hour) == 1.0f);
+    // The village is also darker by day with its lamps, except at its top
+    CHECK(getRemainingLight(village, true, 0) == 0.5f && getRemainingLight(village, true, 12 * hour) == 0.75f);
+    CHECK(getRemainingLight(village, false, 12 * hour) == 1.0f);
     CHECK(change("night_darkness", "70") && !change("night_darkness", "71") && !change("indoor_darkness", "71"));
     CHECK(getRemainingLight(map, false, 0) > 0.29f && getRemainingLight(map, true, 0) == 0.8f);
     // The mine is darker with its lamps

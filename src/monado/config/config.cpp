@@ -902,20 +902,20 @@ bool getSceneryLampShadows() {
 float getRemainingLight(int map, bool isIndoors, int second) {
     const bool isClosed = isIndoors && !maps::isIndoorsOpen(map);
     int percent = map >= 0 ? s_mapDarkness[map].load(std::memory_order_relaxed) : -1;
+    int lampPercent = 0; // at any time of the day
     if (percent < 0) {
         percent = (isClosed ? s_indoorDarkness : s_nightDarkness).load(std::memory_order_relaxed);
-        if (isClosed && getSceneryLamps(map)) {
-            percent = std::max(percent, maps::getLampDarkness(map));
+        if (isIndoors && getSceneryLamps(map)) {
+            lampPercent = maps::getLampDarkness(map);
         }
     }
-    const float darkness = 0.01f * static_cast<float>(percent);
-    if (isClosed) {
-        return 1.0f - darkness;
+    float share = 1.0f;
+    if (!isClosed) {
+        // Dusk is from 18 to 20 o'clock, dawn from 5 to 7
+        const float hour = static_cast<float>(second) / 3600.0f;
+        share = std::clamp(hour < 12.0f ? (7.0f - hour) / 2.0f : (hour - 18.0f) / 2.0f, 0.0f, 1.0f);
     }
-    // Dusk is from 18 to 20 o'clock, dawn from 5 to 7
-    const float hour = static_cast<float>(second) / 3600.0f;
-    const float night = hour < 12.0f ? (7.0f - hour) / 2.0f : (hour - 18.0f) / 2.0f;
-    return 1.0f - darkness * std::clamp(night, 0.0f, 1.0f);
+    return 1.0f - 0.01f * std::max(static_cast<float>(percent) * share, static_cast<float>(lampPercent));
 }
 
 bool getDetailedFaces() {
