@@ -43,6 +43,17 @@ AIDMACallback sDmaCallback;
 // anymore. Nobody has to wait for it, which the interrupt lock would not allow.
 std::atomic<u32> sGeneration;
 
+std::atomic<monado::audio::OutputTap> sOutputTap{nullptr};
+
+// `queued` is how much the device had left before these. They are heard after that, but the constant part of
+// this wait, a full queue, is left out: the pictures do not wait for it.
+void tapOutput(const s16* samples, int queued) {
+    if (const monado::audio::OutputTap tap = sOutputTap) {
+        const int early = queued >= 0 && queued < QUEUE_FRAMES ? QUEUE_FRAMES - queued : 0;
+        tap(samples, AX_SAMPLES_PER_FRAME, AX_SAMPLE_RATE, -std::int64_t{1000000000} * early / AX_SAMPLE_RATE);
+    }
+}
+
 bool isNullRequested() {
     const char* value = std::getenv("MONADO_AUDIO_NULL");
     return value != nullptr && *value != '\0' && std::strcmp(value, "0") != 0;
@@ -77,6 +88,7 @@ void audioMain(u32 generation) {
                 break;
             }
             pushOutput(samples, AX_SAMPLES_PER_FRAME);
+            tapOutput(samples, queued);
             lastPush = now;
             next = now + FRAME_TIME;
         } else if (queued >= 0 && now - lastPush < STALL_TIME) {
@@ -88,6 +100,7 @@ void audioMain(u32 generation) {
             if (!renderNext(generation, samples)) {
                 break;
             }
+            tapOutput(samples, queued);
             // Catches up on short delays, but not after a long stop
             next = now - next > STALL_TIME ? now + FRAME_TIME
                                            : next + FRAME_TIME;
@@ -103,6 +116,8 @@ void ignoreDma() {}
 
 namespace monado {
 namespace audio {
+
+void setOutputTap(OutputTap tap) { sOutputTap = tap; }
 
 void shutdown() {
     {

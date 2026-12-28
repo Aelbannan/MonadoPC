@@ -48,6 +48,8 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
+| `record_start` | Starts a video with that name, which goes to the screenshots. `height`, `quality` (`normal` or `high`) and `sound` are optional. See below. |
+| `record_stop` | `true` completes it. |
 
 Every step can have a `comment`. A scenario can also have:
 
@@ -99,6 +101,27 @@ controller, `{"connected": false}` pulls it out. `game.members` has the party fr
 `position`, `target`, `hp`, `hp_ratio`, `action` and `in_battle`. `game.nearest_enemy` and `game.nearest_npc`
 are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
 place of the camera and three for what it looks at, and with a second player six more for theirs.
+
+### Videos
+
+To look at motion, an animation or a transition, record it. From Python:
+
+```python
+game.start_recording("/tmp/jump.mp4", height=720)
+game.step(120, lstick=[0, 1])
+video = game.stop_recording()["recording"]  # path, seconds, pictures, lost, width, height, bytes
+```
+
+The video has the speed of the Wii however fast the game runs, and leaves out the time that you take between
+two commands. For pictures of it: `ffmpeg -i /tmp/jump.mp4 -vf "fps=6,scale=480:-1,tile=4x3" strip.png`.
+
+It has no sound, because that always plays in real time. With `"sound": true` the video shows what a player
+would see and hear, with every pause, so use `--realtime` (`realtime=True`) and as few commands as possible.
+The volume does not matter, and neither does a missing sound device.
+
+A file at the path is replaced. `record_stop` lets a few frames pass, for the last pictures. A video also
+ends with the connection. `recording` in the state has the `error` if there was one. So far only the
+Mac version can record; the others answer with an error.
 
 ### Letting an agent record one
 
@@ -155,6 +178,8 @@ tests.
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
+| `{"cmd": "record_start", "path": "/tmp/out.mp4", "height": 720, "quality": "high", "sound": false}` | when the file is open; all but `path` can be left out |
+| `{"cmd": "record_stop"}` | when the file is complete, or with an error |
 | `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |
 
 Buttons: `a b x y plus minus home l r zl zr up down left right`. Sticks are `[x, y]` from -1 to 1, with y up.
@@ -170,7 +195,9 @@ directory.
           "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
           "members": [], "cameras": [], "nearest_enemy": [], "nearest_npc": [],
-          "free_memory": [0, 0, 0, 0, 0, 0]}}
+          "free_memory": [0, 0, 0, 0, 0, 0]},
+ "recording": {"state": "idle", "path": "", "error": "", "width": 0, "height": 0, "seconds": 0, "pictures": 0,
+               "lost": 0, "bytes": 0}}
 ```
 
 If `ok` is false there is an `error`. An `id` in the request comes back in the reply. `map`, `map_area` and

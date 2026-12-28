@@ -16,6 +16,8 @@
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
 #include "screenshot.hpp"
+#include "video_capture.hpp"
+#include "../recording/recorder.hpp"
 #include "../ui/monado_ui.hpp"
 #include "../update/update_checker.hpp"
 #ifdef MONADO_HAS_TEST_RPC
@@ -503,6 +505,8 @@ void handleKey(const SDL_KeyboardEvent& key) {
     }
     if (key.scancode == SDL_SCANCODE_F1) {
         ui::toggle();
+    } else if (key.scancode == SDL_SCANCODE_F9) {
+        toggleRecording();
     } else if (key.scancode == SDL_SCANCODE_F11) {
         VISetWindowFullscreen(!VIGetWindowFullscreen());
     } else if (key.scancode == SDL_SCANCODE_F12) {
@@ -511,8 +515,8 @@ void handleKey(const SDL_KeyboardEvent& key) {
 }
 
 // Named after the current time. Empty if there is no place for it.
-std::string makeScreenshotPath() {
-    const std::string directory = s_userDir + "screenshots";
+std::string makePath(const char* subdirectory, const char* extension) {
+    const std::string directory = s_userDir + subdirectory;
     SDL_Time now;
     SDL_DateTime date;
     if (s_userDir.empty() || !SDL_CreateDirectory(directory.c_str()) ||
@@ -520,10 +524,18 @@ std::string makeScreenshotPath() {
         return "";
     }
     char name[80];
-    std::snprintf(name, sizeof(name), "/monado_%04d-%02d-%02d_%02d-%02d-%02d-%03d.png", date.year,
+    std::snprintf(name, sizeof(name), "/monado_%04d-%02d-%02d_%02d-%02d-%02d-%03d.%s", date.year,
                   date.month, date.day, date.hour, date.minute, date.second,
-                  date.nanosecond / 1000000);
+                  date.nanosecond / 1000000, extension);
     return directory + name;
+}
+
+// Without the black around it, in pixels of the frame buffer: with resolution_scale more than in the window.
+Size getShownPictureSize() {
+    const Rect rect = getPictureRect().value_or(kFullRect);
+    const double multiple = getPictureMultiple();
+    return {static_cast<uint32_t>(std::lround(rect.width * s_window.width * multiple)),
+            static_cast<uint32_t>(std::lround(rect.height * s_window.height * multiple))};
 }
 
 bool savePng(const std::string& path, uint32_t width, uint32_t height, std::vector<uint8_t>& rgba) {
@@ -546,7 +558,7 @@ void captureScreenshot() {
     s_screenshotRequested = false;
 
     Screenshot shot;
-    shot.path = makeScreenshotPath();
+    shot.path = makePath("screenshots", "png");
     if (shot.path.empty()) {
         std::fprintf(stderr, "[screenshot] no directory to save to: %s\n", SDL_GetError());
         return;
@@ -587,6 +599,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     smaa::start();
     picture_finish::start();
     plant_marks::start();
+    video_capture::start();
 }
 
 bool pollEvents() {
@@ -665,6 +678,7 @@ void shutdown() {
     update::shutdown();
 
     gfx::synchronize();
+    video_capture::shutdown();
     gfx::unregister_draw_type(s_blitType);
     gfx::unregister_encoder_task_type(s_uiImageTask);
     s_lampPicture = {};
@@ -706,6 +720,62 @@ void setScreenshotFrame(uint32_t frame, uint32_t frameLimit) {
 }
 
 void requestScreenshot() { s_screenshotRequested = true; }
+
+namespace {
+
+std::string startRecording(const video_capture::Request& request) {
+    const Size size = getShownPictureSize();
+    return video_capture::startRecording(request, size.width, size.height);
+}
+
+} // namespace
+
+void toggleRecording() {
+    const recording::State state = recording::getStatus().state;
+    if (state == recording::State::Recording) {
+        video_capture::stopRecording();
+        return;
+    }
+    if (!recording::isSupported() || state == recording::State::Saving) {
+        return;
+    }
+    video_capture::Request request;
+    request.path = makePath("recordings", "mp4");
+    request.height = config::get().recordingHeight;
+    request.quality = config::get().recordingQuality;
+    const std::string error = request.path.empty() ? std::string("no directory to save to: ") + SDL_GetError()
+                                                   : startRecording(request);
+    if (!error.empty()) {
+        std::fprintf(stderr, "[recording] %s\n", error.c_str());
+    }
+}
+
+std::string startRecording(const std::string& path, int height, const bool* highQuality, bool sound) {
+    video_capture::Request request;
+    request.path = path;
+    request.height = height != 0 ? height : config::get().recordingHeight;
+    request.quality = highQuality == nullptr ? config::get().recordingQuality
+                      : *highQuality         ? config::RecordingQuality::High
+                                             : config::RecordingQuality::Normal;
+    request.sound = sound;
+    request.timeSource = sound ? recording::TimeSource::Clock : recording::TimeSource::Frames;
+    return startRecording(request);
+}
+
+void holdRecording() { video_capture::holdRecording(); }
+
+bool finishRecording() {
+    if (!video_capture::isDrained()) {
+        return false;
+    }
+    video_capture::stopRecording();
+    recording::awaitEnd();
+    return true;
+}
+
+void stopRecording() { video_capture::stopRecording(); }
+
+std::string getRecordingDir() { return s_userDir.empty() ? "" : s_userDir + "recordings"; }
 
 PictureSize getPictureSize() {
     const double multiple = getPictureMultiple();
@@ -772,11 +842,17 @@ void copyDisplay(void* xfb, bool clear) {
 
     // Everything from here on is drawn over a copy of the game's own picture
     gfx::ResolvedTargets picture;
-    if (rect || withUi) {
+    const bool withVideo = video_capture::wantsPicture();
+    if (rect || withUi || withVideo) {
         GXFlush();
         if (!gfx::resolve_pass({}, picture)) {
             picture = {};
         }
+    }
+    if (withVideo) {
+        // Without the black around it, which `rect` adds
+        const Size size = getShownPictureSize();
+        video_capture::capture(picture.color, size.width, size.height, s_black);
     }
     if (rect && picture.color != nullptr) {
         blit(picture.color, *rect, true);

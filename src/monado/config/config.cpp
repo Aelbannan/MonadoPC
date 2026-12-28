@@ -93,6 +93,7 @@ constexpr struct {
 
 // Values of the settings that are a choice, in the order of their enums.
 constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
+constexpr const char* RECORDING_QUALITY_NAMES[] = {"normal", "high"};
 constexpr const char* COOP_NAMES[] = {"off", "gamepads", "keyboard"};
 constexpr const char* BUTTON_PROMPT_NAMES[] = {"original", "auto", "xbox", "playstation", "switch",
                                                "keyboard"};
@@ -348,6 +349,8 @@ void copyValues(Config& to, const Config& from) {
     to.hudScale = from.hudScale;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
+    to.recordingHeight = from.recordingHeight;
+    to.recordingQuality = from.recordingQuality;
     to.fixCntAtkBug = from.fixCntAtkBug;
     to.checkForUpdates = from.checkForUpdates;
 }
@@ -587,6 +590,17 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "audio_mute") {
         return parseBool(value, config.audioMute);
     }
+    if (key == "recording_height") {
+        int height;
+        if (!parseInt(value, 720, 1440, height) || (height != 720 && height != 1080 && height != 1440)) {
+            return false;
+        }
+        config.recordingHeight = height;
+        return true;
+    }
+    if (key == "recording_quality") {
+        return parseName(value, RECORDING_QUALITY_NAMES, config.recordingQuality);
+    }
     if (key == "wide_targeting") {
         return parseBool(value, config.wideTargeting);
     }
@@ -720,7 +734,8 @@ const char* getHelpText() {
            "\n"
            "Options override environment variables, which override monado.ini.\n"
            "\n"
-           "F1 opens the settings, F11 switches between window and fullscreen, F12 saves a screenshot.\n";
+           "F1 opens the settings, F9 starts and stops a video, F11 switches between window and\n"
+           "fullscreen, F12 saves a screenshot.\n";
 }
 
 std::string toIni(const Config& config) {
@@ -879,6 +894,13 @@ std::string toIni(const Config& config) {
     text += std::string("audio_volume = ") + volume + "\n";
     text += "; true or false (default).\n";
     text += std::string("audio_mute = ") + boolName(config.audioMute) + "\n";
+    text += "\n"
+            "[recording]\n"
+            "; Lines of the videos that F9 starts and stops: 720, 1080 (default) or 1440. Never more than the\n"
+            "; picture of the game has.\n";
+    text += "recording_height = " + std::to_string(config.recordingHeight) + "\n";
+    text += "; normal (default) or high, with files twice as large.\n";
+    text += "recording_quality = " + getName(config.recordingQuality, RECORDING_QUALITY_NAMES) + "\n";
     text += "\n"
             "[fixes]\n"
             "; Bugs of the Wii version: true fixes them, false (default) keeps them.\n"

@@ -24,7 +24,7 @@ void requestShaders();
 // user's files, with a separator at its end or null.
 void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir);
 // Also handles the hotkeys: F1 opens and closes the settings, F11 switches to fullscreen and back,
-// F12 takes a screenshot. Changed settings take effect here, between two frames.
+// F9 starts and stops a video, F12 takes a screenshot. Changed settings take effect here, between two frames.
 // False once the user asked to close the window.
 bool pollEvents();
 // False while there is nothing to draw to.
@@ -56,6 +56,20 @@ struct PictureSize {
 };
 PictureSize getPictureSize();
 
+// Starts a video of the game's picture and sound, or completes the one that runs. As with F9.
+void toggleRecording();
+// For the test RPC: a video in `path`. Without `sound` its time is that of the game, see
+// recording::TimeSource::Frames. 0 and null stand for the player's settings. Returns an error, or an
+// empty string.
+std::string startRecording(const std::string& path, int height, const bool* highQuality, bool sound);
+// The video ends here. After that finishRecording once a frame until it returns true: it gets the last
+// pictures and completes the file.
+void holdRecording();
+bool finishRecording();
+void stopRecording();
+// Where they go. Empty if there is no directory for the user's files.
+std::string getRecordingDir();
+
 bool isFullscreen();
 // Takes effect with the next pollEvents.
 void requestFullscreen(bool fullscreen);
@@ -75,7 +89,7 @@ void write8(uint8_t value);
 void write16(uint16_t value);
 void write32(uint32_t value);
 void beginDraw(uint8_t opcode, uint16_t vertexCount);
-// Also gives the picture its shape in the window (aspect_ratio), and takes the screenshots.
+// Also gives the picture its shape in the window (aspect_ratio), and takes the screenshots and videos.
 void copyDisplay(void* xfb, bool clear);
 
 // Of what is drawn so far, if the setting is on. The projection is [0][0], [1][1], [2][2] and [2][3] of

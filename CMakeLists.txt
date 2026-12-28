@@ -292,6 +292,15 @@ if (MONADO_ENABLE_AURORA)
         DEPENDS ${MONADO_BUTTON_PROMPTS} ${MONADO_BUTTON_PROMPTS_LIST} cmake/embed_button_prompts.cmake
         VERBATIM)
 
+    # What writes videos: src/monado/recording/encoder.hpp
+    if (APPLE)
+        enable_language(OBJCXX)
+        set(MONADO_VIDEO_ENCODER src/monado/recording/encoder_apple.mm)
+        set_source_files_properties(${MONADO_VIDEO_ENCODER} PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    else ()
+        set(MONADO_VIDEO_ENCODER src/monado/recording/encoder_none.cpp)
+    endif ()
+
     # The only sources that see Aurora's headers. Those declare the same names as
     # libs/RVL_SDK, down to file names that differ only in case, so the two sets
     # of include directories must not meet in one target.
@@ -312,6 +321,9 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/picture_finish.cpp
         src/monado/gfx_aurora/plant_marks.cpp
         src/monado/gfx_aurora/smaa.cpp
+        src/monado/gfx_aurora/video_capture.cpp
+        src/monado/recording/recorder.cpp
+        ${MONADO_VIDEO_ENCODER}
         src/monado/test_rpc/test_rpc.cpp
         src/monado/ui/monado_ui.cpp
         src/monado/update/update_checker.cpp
@@ -329,6 +341,10 @@ if (MONADO_ENABLE_AURORA)
         aurora::vi
         aurora::core
     )
+    if (APPLE)
+        target_link_libraries(monado_aurora_host PRIVATE "-framework AVFoundation" "-framework CoreMedia"
+            "-framework CoreVideo" "-framework Foundation")
+    endif ()
     if (WIN32)
         target_link_libraries(monado_aurora_host PRIVATE winhttp ws2_32) # update_checker.cpp, test_rpc.cpp
     endif ()
