@@ -20,6 +20,8 @@
 //   {"cmd": "play_cutscene", "name": "07160100"}
 //   {"cmd": "open_tutorial", "tutorial": 17}
 //   {"cmd": "set_config", "key": "detailed_faces", "value": "true"}
+//   {"cmd": "record_start", "path": "/tmp/out.mp4", "height": 720, "quality": "high", "sound": false}
+//   {"cmd": "record_stop"}
 //   {"cmd": "quit"}
 //
 // Every reply has "ok", and "error" if that is false. An "id" in a request comes back in its reply.

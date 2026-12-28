@@ -60,7 +60,7 @@ const struct {
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"}, {"coop", "keyboard"}, {"button_prompts", "playstation"},
-    {"hud_scale", "70"},
+    {"hud_scale", "70"}, {"recording_height", "1440"}, {"recording_quality", "high"},
 };
 
 Config makeChanged() {
@@ -124,6 +124,8 @@ void checkChanged(const Config& config) {
     CHECK(config.hudScale == 70);
     CHECK(config.audioVolume == 0.3f); // to the last bit
     CHECK(config.audioMute);
+    CHECK(config.recordingHeight == 1440);
+    CHECK(config.recordingQuality == RecordingQuality::High);
     CHECK(config.wideTargeting);
     CHECK(config.fixCntAtkBug);
     CHECK(config.checkForUpdates);
@@ -147,6 +149,8 @@ void testDefaultsAreVanilla() {
     CHECK(config.hudScale == 100);
     CHECK(getHudScale() == 1.0f);
     CHECK(config.audioVolume == 1.0f);
+    CHECK(config.recordingHeight == 1080);
+    CHECK(config.recordingQuality == RecordingQuality::Normal);
     CHECK(config.bakedShading == 100);
     CHECK(config.ambientOcclusion == 0);
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Standard);

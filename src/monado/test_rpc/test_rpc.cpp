@@ -29,6 +29,7 @@
 #include "../gfx_aurora/aurora_host.hpp"
 #include "../gfx_aurora/input_aurora.hpp"
 #include "../../../include/monado/config.hpp"
+#include "../recording/recorder.hpp"
 #include "../ui/monado_ui.hpp"
 
 #include <algorithm>
@@ -482,7 +483,7 @@ constexpr uint32_t kMaxFrames = 1000000;
 constexpr uint32_t kDefaultWaitFrames = 3600;
 constexpr uint32_t kDefaultScreenshotFrames = 600;
 
-enum class Activity { None, Step, WaitUntil, Screenshot, Jump };
+enum class Activity { None, Step, WaitUntil, Screenshot, Jump, RecordStop };
 enum class CaptureStep { Wanted, Started, Failed };
 
 Host s_hostCalls = {}; // Winsock has a macro s_host
@@ -500,6 +501,12 @@ bool s_hasId = false;
 Json s_until;
 std::string s_path;
 CaptureStep s_capture = CaptureStep::Wanted;
+
+// Of the client. It ends with the connection.
+bool s_isRecording = false;
+
+// How long the GPU may take for the last pictures of a video
+constexpr uint32_t kMaxDrainFrames = 120;
 
 bool s_quit = false;
 
@@ -576,6 +583,20 @@ Json getState() {
     result.add("draw_buffers", Json(aurora_host::getDrawBufferShare()));
     result.add("window", std::move(window));
     result.add("game", std::move(game));
+    const recording::Status status = recording::getStatus();
+    Json video = Json::object();
+    video.add("state", Json(std::string(status.state == recording::State::Recording ? "recording"
+                                        : status.state == recording::State::Saving  ? "saving"
+                                                                                    : "idle")));
+    video.add("path", Json(status.path));
+    video.add("error", Json(status.error));
+    video.add("width", Json(status.width));
+    video.add("height", Json(status.height));
+    video.add("seconds", Json(status.seconds));
+    video.add("pictures", Json(status.pictures));
+    video.add("lost", Json(status.dropped));
+    video.add("bytes", Json(static_cast<double>(status.fileSize)));
+    result.add("recording", std::move(video));
     return result;
 }
 
@@ -591,6 +612,10 @@ void disconnect() {
     }
     if (s_activity == Activity::Jump) {
         s_game.cancelJump();
+    }
+    if (s_isRecording) {
+        aurora_host::stopRecording();
+        s_isRecording = false;
     }
     s_activity = Activity::None;
     releaseInput();
@@ -871,6 +896,41 @@ void startActivity(Activity activity, uint32_t frames) {
     s_frames = frames;
 }
 
+void startRecording(const Json& request, std::string& error) {
+    const Json* path = request.find("path");
+    const Json* height = request.find("height");
+    const Json* quality = request.find("quality");
+    const Json* sound = request.find("sound");
+    const std::string extension = ".mp4";
+    // A file there is replaced, so not just any
+    if (path == nullptr || path->type != Json::Type::String || path->string.size() <= extension.size() ||
+        path->string.compare(path->string.size() - extension.size(), extension.size(), extension) != 0) {
+        error = "path has to be a string that ends with .mp4";
+        return;
+    }
+    double lines = 0;
+    if (height != nullptr && !readNumber(*height, 64, 2304, lines)) {
+        error = "height has to be a number from 64 to 2304";
+        return;
+    }
+    if (quality != nullptr && (quality->type != Json::Type::String ||
+                               (quality->string != "normal" && quality->string != "high"))) {
+        error = "quality has to be normal or high";
+        return;
+    }
+    if (sound != nullptr && sound->type != Json::Type::Bool) {
+        error = "sound has to be true or false";
+        return;
+    }
+    const bool high = quality != nullptr && quality->string == "high";
+    error = aurora_host::startRecording(path->string, static_cast<int>(lines), quality != nullptr ? &high : nullptr,
+                                        sound != nullptr && sound->boolean);
+    if (error.empty()) {
+        recording::awaitStart();
+        error = recording::getStatus().error;
+    }
+}
+
 void handle(const std::string& line) {
     s_hasId = false;
     Json request;
@@ -926,6 +986,21 @@ void handle(const std::string& line) {
             s_path = path->string;
             s_capture = CaptureStep::Wanted;
             startActivity(Activity::Screenshot, frames);
+        }
+    } else if (command == "record_start") {
+        startRecording(request, error);
+        if (error.empty()) {
+            s_isRecording = true;
+            reply("");
+        }
+    } else if (command == "record_stop") {
+        if (recording::getStatus().state != recording::State::Recording) {
+            // It can have failed on its own
+            const std::string failure = recording::getStatus().error;
+            error = s_isRecording && !failure.empty() ? "the recording failed: " + failure : "nothing is recorded now";
+            s_isRecording = false;
+        } else {
+            startActivity(Activity::RecordStop, kMaxDrainFrames);
         }
     } else if (command == "set_config") {
         const Json* key = request.find("key");
@@ -994,6 +1069,17 @@ void updateActivity() {
         }
         break;
     }
+    case Activity::RecordStop:
+        if (!aurora_host::finishRecording()) {
+            if (!isLate) {
+                break;
+            }
+            aurora_host::stopRecording(); // without the last pictures
+            recording::awaitEnd();
+        }
+        s_isRecording = false;
+        finish(recording::getStatus().error);
+        break;
     case Activity::Screenshot:
         if (s_capture == CaptureStep::Failed) {
             finish("cannot capture the picture");
@@ -1094,6 +1180,7 @@ bool onFrame(uint32_t frame, uint32_t copyCount, bool black) {
         s_game.update();
     }
     updateActivity();
+    recording::awaitEncoder();
 
     if (s_client == kNoSocket) {
         acceptClient();

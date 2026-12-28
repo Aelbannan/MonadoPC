@@ -20,6 +20,7 @@
 #include <revolution/VI.h>
 
 #include <monado/config.hpp>
+#include <monado/retrace.hpp>
 
 #include "../ui/monado_ui.hpp"
 #include "aurora_host.hpp"
@@ -46,7 +47,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-constexpr std::chrono::nanoseconds kRetracePeriod{1000000000LL * 1001 / 60000};
+constexpr std::chrono::nanoseconds kRetracePeriod{monado::RETRACE_PERIOD_NS};
 
 // After this many VIGetRetraceCount calls in a row the caller is taken to wait
 // for a retrace in a loop, as CDeviceVI::endFrame does, and sleeps until then.

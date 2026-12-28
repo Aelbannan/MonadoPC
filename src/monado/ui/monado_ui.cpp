@@ -8,6 +8,7 @@
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/graphics_presets.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
+#include "../recording/recorder.hpp"
 #include "../update/update_checker.hpp"
 
 #include <monado_version.h>
@@ -48,6 +49,9 @@ constexpr std::chrono::milliseconds kFpsUpdate{250};
 // The note of an update goes away by itself: without a mouse nobody could dismiss it
 constexpr std::chrono::seconds kBannerTime{20};
 
+// How long the end of a recording is shown
+constexpr std::chrono::seconds kRecordingNoteTime{6};
+
 constexpr float kTextSize = 17.0f;
 constexpr float kHeadingSize = 22.0f;
 constexpr float kControlWidth = 400.0f;
@@ -70,6 +74,8 @@ int s_firstTab = -1; // to select with the next frame
 bool s_updateDismissed = false;
 std::optional<Clock::time_point> s_bannerShown; // for the first time
 int s_lastFrame = -1; // of ImGui
+uint32_t s_recordingsEnded = 0;
+std::optional<Clock::time_point> s_recordingEnded; // while that is shown
 
 Clock::time_point s_lastChange;
 bool s_saveFailed = false;
@@ -123,10 +129,9 @@ void openUrl(const std::string& url) {
     }
 }
 
-void openTexturePackDir() {
-    const std::string directory = host::getTexturePackDir();
+void openDirectory(const std::string& directory) {
     if (directory.empty() || !SDL_CreateDirectory(directory.c_str())) {
-        std::fprintf(stderr, "[ui] no texture pack directory: %s\n", SDL_GetError());
+        std::fprintf(stderr, "[ui] no directory to open: %s\n", SDL_GetError());
         return;
     }
     std::error_code error;
@@ -378,6 +383,8 @@ constexpr Choice kButtonPrompts[] = {{"Original (Vanilla)", "original"},
                                      {"PlayStation", "playstation"},
                                      {"Switch", "switch"},
                                      {"Keyboard", "keyboard"}};
+constexpr Choice kRecordingHeights[] = {{"720p", "720"}, {"1080p", "1080"}, {"1440p", "1440"}};
+constexpr Choice kRecordingQualities[] = {{"Normal", "normal"}, {"High", "high"}};
 constexpr Choice kCoops[] = {{"Computer", "off"}, {"Second Gamepad", "gamepads"}, {"Keyboard", "keyboard"}};
 
 // monado.ini and the command line also take sizes that are not in the list.
@@ -680,7 +687,7 @@ void drawGraphics(const config::Config& c) {
         ImGui::PopStyleColor();
         ImGui::BeginDisabled(directory.empty());
         if (ImGui::Button("Open Folder")) {
-            openTexturePackDir();
+            openDirectory(host::getTexturePackDir());
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!c.texturePacks);
@@ -704,6 +711,35 @@ void drawAudio(const config::Config& c) {
             change("audio_volume", value);
         }
         toggleRow("Mute", "Keeps the volume for later.", "audio_mute", c.audioMute, false);
+        endRows();
+    }
+}
+
+void drawRecordingSettings(const config::Config& c) {
+    heading("Video Recording");
+    if (!recording::isSupported()) {
+        ImGui::TextColored(kDim, "Not available on this system yet.");
+        return;
+    }
+    const recording::Status status = recording::getStatus();
+    if (beginRows("recording")) {
+        ImGui::BeginDisabled(status.state != recording::State::Idle);
+        choiceRow("Video Size", "Lines of the video. Never more than the game's picture has.", "recording_height",
+                  kRecordingHeights, c.recordingHeight == 720 ? 0 : c.recordingHeight == 1080 ? 1 : 2);
+        choiceRow("Video Quality", "High makes files twice as large.", "recording_quality", kRecordingQualities,
+                  static_cast<int>(c.recordingQuality));
+        ImGui::EndDisabled();
+        row("Record", "Picture and sound of the game, without this window. The volume and Mute do not change it.",
+            false);
+        ImGui::BeginDisabled(status.state == recording::State::Saving);
+        if (ImGui::Button(status.state == recording::State::Recording ? "Stop (F9)" : "Start (F9)")) {
+            host::toggleRecording();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Open Folder")) {
+            openDirectory(host::getRecordingDir());
+        }
         endRows();
     }
 }
@@ -791,7 +827,7 @@ void drawControls(const config::Config& c) {
         drawMappings(kClassicMappings);
     }
     ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextWrapped("F1 settings, F11 fullscreen, F12 screenshot. The game gets no input while "
+    ImGui::TextWrapped("F1 settings, F9 video, F11 fullscreen, F12 screenshot. The game gets no input while "
                        "this window is open.");
     ImGui::PopStyleColor();
 }
@@ -923,6 +959,7 @@ void drawSettings(float top) {
             tab("Graphics", &drawGraphics);
             tab("Audio", &drawAudio);
             tab("Controls", &drawControls);
+            tab("Recording", &drawRecordingSettings);
             tab("Fixes & Enhancements", &drawFixes);
             tab("About & Updates", &drawAbout);
             s_firstTab = -1;
@@ -983,6 +1020,13 @@ float drawMenuBar() {
     }
     if (ImGui::MenuItem("Take Screenshot (F12)")) {
         host::requestScreenshot();
+    }
+    if (recording::isSupported()) {
+        const recording::State state = recording::getStatus().state;
+        if (ImGui::MenuItem(state == recording::State::Recording ? "Stop Recording (F9)" : "Record Video (F9)", nullptr,
+                            false, state != recording::State::Saving)) {
+            host::toggleRecording();
+        }
     }
     if (ImGui::MenuItem("Quit")) {
         s_quit = true;
@@ -1052,6 +1096,54 @@ void drawFps(config::OverlayCorner corner, float top) {
     }
     ImGui::End();
     ImGui::PopStyleVar(4);
+}
+
+// At the bottom, where the game shows the least. Not part of the video. False if there is nothing to tell.
+bool drawRecordingNote() {
+    const recording::Status status = recording::getStatus();
+    if (status.ended != s_recordingsEnded) {
+        s_recordingsEnded = status.ended;
+        s_recordingEnded = Clock::now();
+    }
+    if (s_recordingEnded && Clock::now() - *s_recordingEnded >= kRecordingNoteTime) {
+        s_recordingEnded.reset();
+    }
+    const bool idle = status.state == recording::State::Idle;
+    if (idle && !s_recordingEnded) {
+        return false;
+    }
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({display.x / 2.0f, display.y - 12.0f}, ImGuiCond_Always, {0.5f, 1.0f});
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12.0f, 5.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1.0f, 1.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    if (ImGui::Begin("##recording", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+                         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (status.state == recording::State::Recording) {
+            const int seconds = static_cast<int>(status.seconds);
+            ImGui::TextColored(kRedHovered, "REC");
+            ImGui::SameLine();
+            ImGui::Text("%d:%02d", seconds / 60, seconds % 60);
+            if (status.dropped != 0) {
+                ImGui::SameLine();
+                ImGui::TextColored(kDim, "%u frames lost", status.dropped);
+            }
+        } else if (status.state == recording::State::Saving) {
+            ImGui::TextUnformatted("Saving the video...");
+        } else if (status.error.empty()) {
+            const size_t slash = status.savedPath.find_last_of("/\\");
+            ImGui::Text("Saved %s", status.savedPath.c_str() + (slash == std::string::npos ? 0 : slash + 1));
+        } else {
+            ImGui::TextColored(kRedHovered, "Recording failed: %s", status.error.c_str());
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(4);
+    return true;
 }
 
 // Not while the settings are open, which show the same. False if there is nothing to tell.
@@ -1244,7 +1336,8 @@ void draw() {
         drawFps(corner, top);
     }
     const bool banner = drawUpdateBanner(top);
-    s_visible = s_menuBarShown || s_open || banner || corner != config::OverlayCorner::Off;
+    const bool recordingNote = drawRecordingNote();
+    s_visible = s_menuBarShown || s_open || banner || recordingNote || corner != config::OverlayCorner::Off;
 
     if (config::hasUnsavedChanges() && Clock::now() - s_lastChange >= kSaveDelay) {
         save();

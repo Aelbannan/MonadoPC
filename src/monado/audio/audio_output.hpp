@@ -27,6 +27,12 @@ int queuedOutputFrames();
 
 void pushOutput(const std::int16_t* samples, int frames);
 
+// Gets everything that the game plays, before the volume and also without a device, on the audio
+// thread. `delay` is when the samples belong, in nanoseconds from now: they are mixed in bursts, so it
+// evens out how full the queue of the device is. 0 is a full queue, less is earlier. Null for nobody. The old one may still be running when this returns.
+using OutputTap = void (*)(const std::int16_t* samples, int frames, int sampleRate, std::int64_t delay);
+void setOutputTap(OutputTap tap); // ax_driver.cpp
+
 } // namespace audio
 } // namespace monado
 

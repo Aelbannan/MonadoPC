@@ -54,6 +54,8 @@ STEP_KEYS = {
     "play_cutscene": set(),
     "open_tutorial": set(),
     "set_config": set(),
+    "record_start": {"height", "quality", "sound"},
+    "record_stop": set(),
 }
 CHARACTERS = range(1, 9)
 SCENARIO_KEYS = {"name", "description", "config", "save", "timeout_seconds", "steps"}
@@ -263,6 +265,25 @@ class Session:
         self.steps.append({"screenshot": name, **allowed})
         return reply
 
+    def start_recording(self, path, **options):
+        """Records the picture into an MP4 file. Options are height, quality ("normal" or "high") and sound.
+
+        Without sound the video has the speed of the Wii however fast the game runs, and leaves out the
+        time between two commands. With sound it shows what a player would see, so use realtime=True.
+        """
+        path = Path(path).resolve()
+        reply = self.request({"cmd": "record_start", "path": str(path), **options})
+        name = re.sub(r"[^A-Za-z0-9_-]+", "_", path.stem).lstrip("_-") or "video"
+        allowed = {k: v for k, v in options.items() if k in STEP_KEYS["record_start"]}
+        self.steps.append({"record_start": name, **allowed})
+        return reply
+
+    def stop_recording(self):
+        """Returns once the file is complete. Its path, seconds, pictures and lost are in ["recording"]."""
+        reply = self.request({"cmd": "record_stop"})
+        self.steps.append({"record_stop": True})
+        return reply
+
     def export(self, path, name=None, description=""):
         """Writes all that was done so far as a scenario."""
         default_name = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(path).stem).lstrip("_-") or "scenario"
@@ -445,6 +466,8 @@ def validate(scenario):
     expect(isinstance(steps, list) and steps, "steps has to be a list that is not empty")
 
     screenshots = set()
+    videos = set()
+    recording = False
     for number, step in enumerate(steps, 1):
         where = f"step {number}"
         expect(isinstance(step, dict), f"{where} has to be an object")
@@ -475,6 +498,21 @@ def validate(scenario):
             expect(isinstance(region, list) and len(region) == 4 and all(map(is_number, region))
                    and 0 <= region[0] < region[2] <= 1 and 0 <= region[1] < region[3] <= 1,
                    f"{where}: region has to be [left, top, right, bottom], from 0 to 1")
+        elif kind == "record_start":
+            expect(is_name(value), f"{where}: bad name of a video")
+            expect(value not in videos, f"{where}: there already is a video {value}")
+            expect(not recording, f"{where}: the last video has not ended")
+            videos.add(value)
+            recording = True
+            height = step.get("height", 720)
+            expect(isinstance(height, int) and not isinstance(height, bool) and 64 <= height <= 2304,
+                   f"{where}: height has to be a whole number from 64 to 2304")
+            expect(step.get("quality", "high") in ("normal", "high"), f"{where}: quality is normal or high")
+            expect(isinstance(step.get("sound", False), bool), f"{where}: sound is true or false")
+        elif kind == "record_stop":
+            expect(value is True, f"{where}: record_stop has to be true")
+            expect(recording, f"{where}: there is no video to stop")
+            recording = False
         elif kind == "set_party":
             expect(isinstance(value, list) and 1 <= len(value) <= 7
                    and all(isinstance(member, int) and not isinstance(member, bool)
@@ -545,6 +583,13 @@ def run_step(game, step, scenario, args, output):
         return f"frame {game.jump(step['jump'], **options)['frame']}"
     if "assert" in step:
         return f"holds at frame {game.check(step['assert'])['frame']}"
+    if "record_start" in step:
+        path = output / f"{step['record_start']}.mp4"
+        game.start_recording(path, **{k: step[k] for k in STEP_KEYS["record_start"] if k in step})
+        return f"to {path}"
+    if "record_stop" in step:
+        video = game.stop_recording()["recording"]
+        return f"saved {video['seconds']:.1f} s, {video['pictures']} pictures, {video['lost']} lost"
     for kind in ("set_party", "set_story_progress", "play_cutscene", "open_tutorial", "set_config"):
         if kind in step:
             return f"done at frame {getattr(game, kind)(step[kind])['frame']}"
@@ -608,6 +653,10 @@ def record(args):
                         reply = game.jump(**request)
                     elif command == "screenshot":
                         reply = game.screenshot(request.pop("path"), **request)
+                    elif command == "record_start":
+                        reply = game.start_recording(request.pop("path"), **request)
+                    elif command == "record_stop":
+                        reply = game.stop_recording()
                     elif command == "assert":
                         reply = game.check(request.pop("that"))
                     elif command == "set_party":

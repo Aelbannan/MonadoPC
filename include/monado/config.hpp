@@ -39,6 +39,8 @@ enum class AnisotropicFiltering { Off, X8, X16 };
 // How jagged edges are blended in the finished picture of the scene, before the menus are drawn over it.
 enum class AntiAliasing { Off, Fxaa, Smaa };
 
+enum class RecordingQuality { Normal, High };
+
 // Who steers the second member of the party. Off is the computer, as on the Wii. Gamepads is a second person
 // with a second gamepad; Keyboard one with the keyboard, while the first person has the only gamepad.
 enum class Coop { Off, Gamepads, Keyboard };
@@ -162,6 +164,10 @@ struct Config {
 
     float audioVolume = 1.0f; // 0 to 1
     bool audioMute = false;
+
+    // Of videos, which start with F9. No larger than the game's picture.
+    int recordingHeight = 1080; // 720, 1080 or 1440
+    RecordingQuality recordingQuality = RecordingQuality::Normal;
 
     // BTL_enelist1301 stores cnt_atk in 16 bits, of which the game reads the first byte. On the
     // Wii that is the high one, always 0, so these enemies never counter. True reads all 16 bits.
