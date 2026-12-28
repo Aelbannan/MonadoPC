@@ -3,6 +3,7 @@
 #include "aurora_host.hpp"
 #include "../../../include/monado/config.hpp"
 #include "ambient_occlusion.hpp"
+#include "button_prompts.hpp"
 #include "character_shadows.hpp"
 #include "fxaa.hpp"
 #include "picture_finish.hpp"
@@ -577,11 +578,15 @@ bool pollEvents() {
         } else if (event->type == AURORA_WINDOW_RESIZED) {
             s_window = {event->windowSize.native_fb_width, event->windowSize.native_fb_height};
             updateResolutionScale();
-        } else if (event->type == AURORA_SDL_EVENT && event->sdl.type == SDL_EVENT_KEY_DOWN) {
-            handleKey(event->sdl.key);
+        } else if (event->type == AURORA_SDL_EVENT) {
+            button_prompts::noteEvent(event->sdl);
+            if (event->sdl.type == SDL_EVENT_KEY_DOWN) {
+                handleKey(event->sdl.key);
+            }
         }
     }
     applySettings();
+    button_prompts::update();
     return open && !ui::wantsQuit();
 }
 

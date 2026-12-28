@@ -363,6 +363,12 @@ constexpr Choice kCorners[] = {{"Off", "off"},
                                {"Bottom-Right", "bottom-right"}};
 constexpr Choice kControllers[] = {{"Classic Controller", "classic"},
                                    {"Wii Remote + Nunchuk", "nunchuk"}};
+constexpr Choice kButtonPrompts[] = {{"Original (Vanilla)", "original"},
+                                     {"Automatic", "auto"},
+                                     {"Xbox", "xbox"},
+                                     {"PlayStation", "playstation"},
+                                     {"Switch", "switch"},
+                                     {"Keyboard", "keyboard"}};
 constexpr Choice kCoops[] = {{"Computer", "off"}, {"Second Gamepad", "gamepads"}, {"Keyboard", "keyboard"}};
 
 // monado.ini and the command line also take sizes that are not in the list.
@@ -700,6 +706,10 @@ void drawControls(const config::Config& c) {
     if (beginRows("controller")) {
         choiceRow("Controller Mode", "What the game believes is connected.", "controller",
                   kControllers, static_cast<int>(c.controller));
+        listRow("Button Prompts",
+                  "Whose buttons menus and hints show. Automatic follows the device that you used last. "
+                  "The pictures of the tutorials keep the buttons of the Wii.",
+                  "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
         choiceRow("Second Party Member",
                   "Lets a second person steer the second member of the party. With Keyboard the first "
                   "person needs a gamepad.",

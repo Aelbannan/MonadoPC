@@ -43,6 +43,10 @@ enum class AntiAliasing { Off, Fxaa, Smaa };
 // with a second gamepad; Keyboard one with the keyboard, while the first person has the only gamepad.
 enum class Coop { Off, Gamepads, Keyboard };
 
+// Whose buttons the game shows in its menus and hints. Original are those of the Wii, Automatic those of the
+// device that was used last.
+enum class ButtonPrompts { Original, Automatic, Xbox, PlayStation, Switch, Keyboard };
+
 enum class OverlayCorner { Off, TopLeft, TopRight, BottomLeft, BottomRight };
 
 // Changes to the finished picture of the scene, not to the menus. In percent.
@@ -144,6 +148,7 @@ struct Config {
 
     Controller controller = Controller::Classic;
     Coop coop = Coop::Off;
+    ButtonPrompts buttonPrompts = ButtonPrompts::Original;
     bool splitScreen = true; // while a second person plays
     int hudScale = 100; // in percent, 50 to 125: the size of the displays over the field
 
