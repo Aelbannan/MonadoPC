@@ -710,21 +710,21 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
             MenuEnemyPanel& p = mPanels[indices[i]];
             if (p.visible != 0 && p.inView != 0) {
                 if (p.isSelected != 0) {
-                    drawLayout(mInfoLayout, &drawInfo, 0, 1);
+                    drawLayout(mInfoLayout, &drawInfo, 0, 1, OutsideArea::Show);
                 }
                 {
                     int drawFlag = (p.isSelected == 0) ? 0 : 1;
                     drawFlag = (drawFlag == 0) ? 1 : 0;
-                    drawLayout(p.targetLayout, &drawInfo, drawFlag, 1);
+                    drawLayout(p.targetLayout, &drawInfo, drawFlag, 1, OutsideArea::Show);
                 }
                 if (!p.hideGauge) {
-                    drawLayout(p.gaugeLayout, &drawInfo, 0, 1);
+                    drawLayout(p.gaugeLayout, &drawInfo, 0, 1, OutsideArea::Show);
                 }
             }
         }
 
         if (mSelectCursor.mState != PC_CURSOR_CLOSED) {
-            drawLayout(mSelectCursor.mpLayout, &drawInfo, 0, 1);
+            drawLayout(mSelectCursor.mpLayout, &drawInfo, 0, 1, OutsideArea::Show);
         }
     }
 }

@@ -364,7 +364,7 @@ void CTalkWindow::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    drawLayout(mLayout, &drawInfo, 0, 1);
+    drawLayout(mLayout, &drawInfo, 0, 1, OutsideArea::Show);
 }
 
 // Creates a talk window for an object.

@@ -137,8 +137,8 @@ void CMenuLvUp::cbRenderBefore(CScn*) {
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
     for (u8 i = 0; i < 3; i++) {
-        drawLayout(mEntries[i].mLevelUpLayout, &drawInfo, 0, 1);
-        drawLayout(mEntries[i].mMarkLayout, &drawInfo, 0, 1);
+        drawLayout(mEntries[i].mLevelUpLayout, &drawInfo, 0, 1, OutsideArea::Show);
+        drawLayout(mEntries[i].mMarkLayout, &drawInfo, 0, 1, OutsideArea::Show);
     }
 }
 

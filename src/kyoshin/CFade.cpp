@@ -44,7 +44,7 @@ void CFade::Update() {
 void CFade::Draw(nw4r::lyt::DrawInfo* drawInfo) {
     if (mIsLoaded == 0) return;
     if (mFadeState == FADE_STATE_CLEAR) return;
-    drawLayout(mLayout, drawInfo, 0, 1);
+    drawLayout(mLayout, drawInfo, 0, 1, OutsideArea::Cover);
 }
 
 void CFade::Unload() {

@@ -226,7 +226,7 @@ void CMenuBattleDamage::cbRenderBefore(CScn*) {
         }
         nw4r::lyt::Layout* layout =
             (e.mIsNumber != 0) ? e.mDamageLayout : e.mBuffLayout;
-        drawLayout(layout, &drawInfo, 0, 1);
+        drawLayout(layout, &drawInfo, 0, 1, OutsideArea::Show);
     }
 }
 

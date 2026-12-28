@@ -674,7 +674,7 @@ void CMenuSymbolMark::cbRenderBefore(CScn*) {
         }
         SymbolMarkEntry& entry = mEntries[(u8)i];
         if (entry.visible) {
-            drawLayout(entry.layout, &drawInfo, entry.scaleByDistance, 1);
+            drawLayout(entry.layout, &drawInfo, entry.scaleByDistance, 1, OutsideArea::Show);
         }
     }
 }

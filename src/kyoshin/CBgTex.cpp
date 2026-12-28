@@ -117,7 +117,7 @@ void CBgTex::update() {
 void CBgTex::draw(nw4r::lyt::DrawInfo* drawInfo) {
     if (mLayoutReady == false)
         return;
-    drawLayout(mLayout, drawInfo, 0, 1);
+    drawLayout(mLayout, drawInfo, 0, 1, OutsideArea::Cover);
 }
 
 void CBgTex::release() {
