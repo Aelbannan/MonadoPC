@@ -7,6 +7,8 @@
 
 namespace monado {
 
+constexpr float CLOSE_RADIUS = 14.0f;
+
 // In the view space of the picture. The factors are those of GX: a lamp's light at a distance d is divided by
 // distance[0] + distance[1] * d + distance[2] * d * d, and multiplied by the same sum over `angle` with the cosine of
 // the angle to its direction.
@@ -17,6 +19,7 @@ struct Lamp {
     float direction[3];
     float distance[3];
     float angle[3];
+    float closeLight;  // how much more there is right next to it, in multiples of its color. It ends at CLOSE_RADIUS
     const void* row;   // which lamp it is, the same in every frame
     float place[3];    // its position in the world
     bool isFixed;      // never moves

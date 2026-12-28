@@ -20,7 +20,7 @@ struct Uniforms {
     host::ViewUniforms view;
     float ambient[4]; // and LampView::remaining
     float toWorld[3][4];
-    float faceProjection[4];
+    float faceProjection[4]; // and the most light
     uint32_t tiles[TILES_X * TILES_Y][MAX_LAMPS / 32];
     struct LampUniforms {
         float position[3], radius;
@@ -30,7 +30,7 @@ struct Uniforms {
         float shadow; // 0 to 1
         uint32_t firstLayer;
         uint32_t characterFaces;
-        float unused;
+        float closeLight;
     } lamps[MAX_LAMPS];
 };
 static_assert(MAX_LAMPS == 2 * 4 * 32);
@@ -65,13 +65,18 @@ wgpu::Texture s_faces; // a layer for each shadow map
 // painted light, and would get it twice.
 constexpr float HUE = 0.5f;
 
+// Of all light together, where the Wii has 1
+constexpr float BRIGHTEST = 1.25f, BRIGHTEST_CLOSE = 2.5f;
+
+static_assert(CLOSE_RADIUS == 14.0f); // in the shader too
+
 constexpr const char* kShader = R"(
 struct Lamp {
     position: vec3f, radius: f32,
     color: vec3f, distance0: f32,
     direction: vec3f, distance1: f32,
     angle: vec3f, distance2: f32,
-    shadow: f32, firstLayer: u32, characterFaces: u32,
+    shadow: f32, firstLayer: u32, characterFaces: u32, closeLight: f32,
 }
 struct Uniforms {
     rect: vec4f,
@@ -88,7 +93,7 @@ struct Uniforms {
 @group(0) @binding(3) var faces: texture_2d_array<f32>;
 
 const TILES = vec2f(16.0, 9.0);
-const BRIGHTEST = 1.25; // of all light together, where the Wii has 1
+const CLOSE_RADIUS = 14.0;
 const OWN_SIZE = 1.8;   // how far a lamp itself reaches from its middle, in meters
 const WRAP = 0.25;      // how far the light reaches around a surface, against hard edges between flat triangles
 
@@ -186,7 +191,11 @@ fn getLight(lamp: Lamp, point: vec3f, normal: vec3f) -> vec3f {
         let inWorld = vec3f(dot(u.toWorld[0].xyz, way), dot(u.toWorld[1].xyz, way), dot(u.toWorld[2].xyz, way));
         visibility = mix(1.0, getVisibility(lamp, inWorld), lamp.shadow);
     }
-    return lamp.color * (window * window * cone * facing * visibility / max(falloff, 0.001));
+    // Closer to white, as the painted light is there
+    let close = max(1.0 - distance / CLOSE_RADIUS, 0.0);
+    let white = vec3f(dot(lamp.color, vec3f(0.3, 0.6, 0.1))); // as bright as before to getBrightness
+    let color = lamp.color + mix(lamp.color, white, 0.8) * lamp.closeLight * close * close;
+    return color * (window * window * cone * facing * visibility / max(falloff, 0.001));
 }
 
 // How much of a pixel is the lamp itself, which stays bright in the dark: it is close to the middle, and has a bright
@@ -224,7 +233,7 @@ fn getOwnShare(lamp: Lamp, point: vec3f) -> f32 {
     }
     // The picture has the ambient light in it already
     let sum = u.ambient.rgb + light;
-    let factor = sum / u.ambient.rgb * min(BRIGHTEST / max(sum.r, max(sum.g, sum.b)), 1.0);
+    let factor = sum / u.ambient.rgb * min(u.faceProjection.w / max(sum.r, max(sum.g, sum.b)), 1.0);
     // Only what the lamps add: the shadows of the sun may be on the picture by now, and must not darken that
     return vec4f(color * max(factor - 1.0, vec3f(0.0)), 0.0);
 }
@@ -323,6 +332,7 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
         std::copy(std::begin(view.toWorld[row]), std::end(view.toWorld[row]), uniforms.toWorld[row]);
     }
     std::copy(std::begin(view.faceProjection), std::end(view.faceProjection), uniforms.faceProjection);
+    uniforms.faceProjection[3] = BRIGHTEST;
     static_assert(sizeof(uniforms.tiles) == sizeof(tiled.tiles));
     std::memcpy(uniforms.tiles, tiled.tiles.data(), sizeof(uniforms.tiles));
     for (size_t i = 0; i < tiled.lamps.size(); i++) {
@@ -336,6 +346,10 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
             to.angle[k] = lamp.angle[k];
         }
         to.radius = lamp.radius;
+        to.closeLight = lamp.closeLight;
+        if (lamp.closeLight > 0.0f) {
+            uniforms.faceProjection[3] = BRIGHTEST_CLOSE;
+        }
         to.shadow = lamp.shadow;
         to.firstLayer = lamp.slot * LAMP_LAYERS;
         to.characterFaces = lamp.characterFaces;

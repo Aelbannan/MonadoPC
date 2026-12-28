@@ -67,7 +67,9 @@ f32 getLight(const monado::Lamp& lamp, const ml::CVec3& way, const ml::CVec3& di
     const f32 along = way.x * direction.x + way.y * direction.y + way.z * direction.z;
     const f32 cosine = std::max(along / std::max(distance, 0.001f), 0.0f);
     const f32 cone = std::max(lamp.angle[0] + cosine * (lamp.angle[1] + cosine * lamp.angle[2]), 0.0f);
-    return character_shadows::getBrightness(lamp.color[0], lamp.color[1], lamp.color[2]) * window * window * cone /
+    const f32 close = std::max(1.0f - distance / monado::CLOSE_RADIUS, 0.0f);
+    return character_shadows::getBrightness(lamp.color[0], lamp.color[1], lamp.color[2]) *
+           (1.0f + lamp.closeLight * close * close) * window * window * cone /
            std::max(falloff, 0.001f);
 }
 
@@ -453,6 +455,7 @@ void draw(CScn* scene, const ml::DepthView& picture) {
         lamp.radius *= REACH;
         lamp.distance[1] /= REACH;
         lamp.distance[2] /= REACH * REACH;
+        lamp.closeLight = monado::maps::getCloseLight(monado::maps::s_current);
     }
     collectGlows(lamps, toView, scene->mLgtCtrl->mTime);
     const ml::CMat34& toWorld = *scene->getCameraMtx(-1);

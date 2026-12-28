@@ -57,6 +57,10 @@ constexpr bool hasSceneryLamps(int index) { return index >= 0 && (MAPS[index].id
 // How much darker it is inside the map together with its lamps, in percent, for them to stand out.
 constexpr int getLampDarkness(int index) { return index >= 0 && MAPS[index].id == 402 ? 30 : 0; }
 
+// How much more light the lamps of the map give right next to them, in multiples of theirs. The game's reach far and are
+// even, where the painted light has bright spots.
+constexpr float getCloseLight(int index) { return index >= 0 && MAPS[index].id == 402 ? 5.0f : 0.0f; }
+
 // Whether the sky shines into what the game has as indoors, so that it gets dark there at night.
 constexpr bool isIndoorsOpen(int index) { return index >= 0 && MAPS[index].id == 701; }
 
