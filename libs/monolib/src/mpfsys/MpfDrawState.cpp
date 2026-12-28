@@ -183,6 +183,8 @@ void mpfsys::MpfDrawState::initChains() {
     mPushInterval = 10.0f;
     mPushTimeLeft = 10.0f;
     mItemIndex = 0;
+    mGustTime = 0.0f;
+    mGustStrength = 0.0f;
     mWind = 0xA;
     mDirty = 0;
     memset(mHiddenParts, 0, sizeof(mHiddenParts));
@@ -332,6 +334,11 @@ void mpfsys::MpfDrawState::updateChains() {
         f32 u = (f32)(rand() % 20) / 20.0f;
         mPushScale = mPushScaleRange * u + mPushScaleMin;
     }
+
+    // PC version. The strength of the wind on average, and slowly, as the weather changes it at once
+    mGustTime += step;
+    const f32 strength = 0.45f * nw4r::math::FSqrt(mPushScaleMin + 0.5f * mPushScaleRange);
+    mGustStrength += (strength - mGustStrength) * (step < 25.0f ? 0.04f * step : 1.0f);
 
     // The second set swings slower.
     MpfSwayChain* chain = mChains[0];

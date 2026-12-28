@@ -4,6 +4,7 @@
 #include "monolib/mpfsys/MPFDrawDisplayList.hpp"
 #include "monolib/mpfsys/MpfDrawState.hpp"
 #include "monolib/mpfsys/GrassScale.hpp"
+#include "monolib/mpfsys/GrassShape.hpp"
 #include "monolib/coli/ColiQueryState.hpp"  // the passes and corner tables borrow its work area
 #include "monolib/math/Utility.hpp"
 
@@ -21,9 +22,9 @@
 #include "monado/config.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstring>
+#include <optional>
 
 namespace mpfsys {
 
@@ -52,43 +53,6 @@ static inline s32 getSquaresPerFrame() {
 // ---------------------------------------------------------------------------
 
 namespace {
-
-// A turn around the vertical axis.
-struct Turn {
-    f32 sin, cos;
-
-    ml::CVec3 rotate(const ml::CVec3& v) const { return ml::CVec3(cos * v.x + sin * v.z, v.y, cos * v.z - sin * v.x); }
-};
-
-// From 1 when the camera looks along the ground to 0 when it looks down. The billboards lean back there, and the straight
-// edge at their roots, which others hide otherwise, must not stand out.
-f32 getLevelView() {
-    const f32 lean = std::clamp((ml::math::abs(sMpfViewAxis.y) - 0.2f) / 0.5f, 0.0f, 1.0f);
-    return 1.0f - lean * lean * (3.0f - 2.0f * lean);
-}
-
-// How far the clumps turn away from the camera, which is always the same at one place.
-class Turns {
-public:
-    Turns() {
-        const f32 kMax = 25.0f * 3.14159265f / 180.0f;
-        const f32 max = kMax * getLevelView();
-        for (u32 i = 0; i < mTurns.size(); i++) {
-            const f32 angle = max * (2.0f * i / (mTurns.size() - 1) - 1.0f);
-            mTurns[i] = {std::sin(angle), std::cos(angle)};
-        }
-    }
-
-    const Turn& getAt(const ml::CVec3& pos) const {
-        u32 x, z;
-        std::memcpy(&x, &pos.x, sizeof(x));
-        std::memcpy(&z, &pos.z, sizeof(z));
-        return mTurns[(x * 0x9E3779B1u ^ z * 0x85EBCA77u) >> 27];
-    }
-
-private:
-    std::array<Turn, 32> mTurns;
-};
 
 // Multiplies the grass by a ramp from its roots to its tips, in a second TEV stage.
 class RootShade {
@@ -1307,8 +1271,10 @@ void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 
     MPFDrawSlot* slot = mSlotHead;
     f32 minFadeStart = sMpfsysDrawState->mNearFadeStart;
     BOOL canBeOpaque;
-    const bool isBetter = monado::config::getBetterGrass();
-    const Turns turns;
+    std::optional<GrassShape> shape; // PC version
+    if (monado::config::getBetterGrass()) {
+        shape.emplace();
+    }
     while (slot != nullptr) {
         if (slot->isInFront()) {
             u8 itemIndex = slot->item;
@@ -1351,10 +1317,14 @@ void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 
             f32 nearRange = item->nearRange;
             s32 count = slot->count;
             MPFDrawSprite* sprite = &slot->sprites[0];
+            if (shape) {
+                shape->setSlot(*item, *slot);
+            }
             for (s32 i = 0; i < count; i++, sprite++) {
                 ml::CVec3 diff;
                 ml::CVec3 side;
                 s32 alpha;
+                bool isNear = false;
                 if (slot->flags & MPFDrawSlot::FLAG_FADE_OUT) {
                     if (sprite->fade == 0) {
                         continue;
@@ -1406,6 +1376,7 @@ void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 
                                 continue;
                             }
                             alpha = 255.0f * (fadeScale * (nw4r::math::FSqrt(distSq) - fadeStart));
+                            isNear = true;
                         }
                     } else {
                         if (sprite->fade == 0) {
@@ -1426,6 +1397,17 @@ void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 
                         }
                         sprite->fade--;
                         alpha = sprite->fade * 17;
+                    }
+                }
+
+                f32 growth = 1.0f;
+                if (shape && canBeOpaque) { // PC version: instead of the fade far away, which has no depth for shadows
+                    growth = sprite->fade / 15.0f * shape->getGrowth(ml::CVec3::dot(diff, diff));
+                    if (growth < 0.02f) {
+                        continue;
+                    }
+                    if (!isNear) {
+                        alpha = 0xFF;
                     }
                 }
 
@@ -1461,23 +1443,26 @@ void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 
                     entry = translucent;
                 }
 
-                // GX_RGBA6 colour.
                 s32 red = sprite->color.r;
                 s32 green = sprite->color.g;
                 s32 blue = sprite->color.b;
-                // Word-aligned: retail stores the packed word and reads the bytes back.
-                nw4r::ut::Color color ALIGN(4) = (((alpha >> 2) << 8) | ((blue >> 2) << 14)) | (((red >> 2) << 26) | ((green >> 2) << 20));
                 s32 seed = blue + red + (green + i);
                 s32 variant = (variantMask & (seed % variantCount * 2)) + 2;
                 const ml::CVec3* ends[4] = {&corners[0], &corners[1], &corners[variant], &corners[variant + 1]};
-                ml::CVec3 turned[4];
-                if (isBetter) {
-                    const Turn& turn = turns.getAt(sprite->pos);
+                ml::CVec3 shaped[4];
+                if (shape) {
                     for (int k = 0; k < 4; k++) {
-                        turned[k] = turn.rotate(*ends[k]);
-                        ends[k] = &turned[k];
+                        shaped[k] = *ends[k];
+                        ends[k] = &shaped[k];
                     }
+                    const f32 light = shape->shape(sprite->pos, growth, shaped);
+                    red = std::min((s32)(red * light), 0xFF);
+                    green = std::min((s32)(green * light), 0xFF);
+                    blue = std::min((s32)(blue * light), 0xFF);
                 }
+                // GX_RGBA6 colour.
+                // Word-aligned: retail stores the packed word and reads the bytes back.
+                nw4r::ut::Color color ALIGN(4) = (((alpha >> 2) << 8) | ((blue >> 2) << 14)) | (((red >> 2) << 26) | ((green >> 2) << 20));
                 if (seed & 1) {
                     nw4r::math::VEC3Add(entry->nextPosition[3], sprite->pos, *ends[0]);
                     nw4r::math::VEC3Add(entry->nextPosition[0], sprite->pos, *ends[1]);

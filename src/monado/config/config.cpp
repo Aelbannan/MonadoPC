@@ -808,7 +808,8 @@ std::string toIni(const Config& config) {
     text += "grass_density = " + std::to_string(config.grassDensity) + "\n";
     text += "; How far away they grow, in multiples of the Wii's distance: 1 (default) to 3.\n";
     text += "grass_distance = " + std::to_string(config.grassDistance) + "\n";
-    text += "; Give them darker roots, turn each clump a little, and let real shadows fall on them as on the ground:\n"
+    text += "; Better grass: gusts of wind, grass that bends around characters and grows in far away instead of fading,\n"
+            "; clumps of different sizes and directions with darker roots, and real shadows on them as on the ground:\n"
             "; true or false (default).\n";
     text += std::string("better_grass = ") + boolName(config.betterGrass) + "\n";
     text += "\n"
