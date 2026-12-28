@@ -3,6 +3,8 @@
 #include "monolib/mpfsys/MPFDrawBillLayTex.hpp"
 #include "monolib/mpfsys/MpfDrawState.hpp"
 #include "monolib/mpfsys/MpfLayerDrawer.hpp"
+#include "monolib/mpfsys/GrassShape.hpp"
+#include "monolib/mpfsys/RootShade.hpp"
 #include "monolib/coli/ColiQueryState.hpp"
 
 #include <revolution/GX.h>
@@ -42,6 +44,31 @@ struct MPFDrawBillPairList {
     u32 count;
     MPFDrawBillPair pairs[1];
 };
+
+bool mpfsys::isSolidBillboard(const void* billboard) {
+    return !(static_cast<const MPFDrawBillData*>(billboard)->flags & MPFDrawBillData::FLAG_TRANSLUCENT);
+}
+
+// PC version. For the setting better_grass, before a list of billboards; null while it is off.
+static mpfsys::GrassShape* setupPlantShape(const MPFDrawBillData* billboard) {
+    mpfsys::GrassShape* shape = MpfLayerDrawer::getPlantShape();
+    if (shape != nullptr) {
+        const bool canLean = (billboard->flags & MPFDrawBillData::FLAG_SWAYS) && !(billboard->flags & MPFDrawBillData::FLAG_FLIP);
+        shape->setPlants(billboard->height, canLean, MpfLayerDrawer::getPlantRange());
+    }
+    return shape;
+}
+
+// Two corners at the top, with those below them.
+static void shapePlant(const mpfsys::GrassShape* shape, const ml::CVec3& pos, const nw4r::math::VEC3& root0,
+                       const nw4r::math::VEC3& root1, nw4r::math::VEC3& tip0, nw4r::math::VEC3& tip1) {
+    if (shape != nullptr) {
+        const mpfsys::GrassShape::Lean lean = shape->getPlantLean(pos);
+        const f32 growth = shape->getPlantGrowth(pos);
+        shape->shapeTip(lean, growth, root0, tip0);
+        shape->shapeTip(lean, growth, root1, tip1);
+    }
+}
 
 // Texture coordinates of the corners; every second billboard is mirrored.
 const u32 sBillCornerOrder[4] = {0, 1, 2, 3}; // name-guess
@@ -159,6 +186,7 @@ void calcBillCorners(MPFDrawBillData* billboard, ml::CVec3* positions) {
 }
 
 void drawBillIndexed(MPFDrawBillData* billboard, ml::CVec3* positions, MPFDrawBillIndexList* list) {
+    const mpfsys::GrassShape* shape = setupPlantShape(billboard);
     s32 mask = -1;
     s32 i;
     const u32* entry;
@@ -186,6 +214,7 @@ void drawBillIndexed(MPFDrawBillData* billboard, ml::CVec3* positions, MPFDrawBi
         nw4r::math::VEC3Add(&vertex1, *elementPos, positions[1]);
         nw4r::math::VEC3Add(&vertex2, *elementPos, (const nw4r::math::VEC3*)&positions[first]);
         nw4r::math::VEC3Add(&vertex3, *elementPos, (const nw4r::math::VEC3*)&positions[first + 1]);
+        shapePlant(shape, elementPosition, vertex0, vertex1, vertex2, vertex3);
 
         const u32* order = value & 1 ? sBillCornerOrderFlipped : sBillCornerOrder;
         GXPosition3f32(vertex0.x, vertex0.y, vertex0.z);
@@ -204,6 +233,7 @@ void drawBillIndexed(MPFDrawBillData* billboard, ml::CVec3* positions, MPFDrawBi
 }
 
 void drawBillPaired(MPFDrawBillData* billboard, ml::CVec3* positions, MPFDrawBillPairList* list) {
+    const mpfsys::GrassShape* shape = setupPlantShape(billboard);
     s32 mask = -1;
     if (!(billboard->flags & MPFDrawBillData::FLAG_SWAYS)) {
         bool flat = !billboard->heightSpread;
@@ -231,6 +261,7 @@ void drawBillPaired(MPFDrawBillData* billboard, ml::CVec3* positions, MPFDrawBil
         nw4r::math::VEC3Add(&vertex1, *elementPos, positions[1]);
         nw4r::math::VEC3Add(&vertex2, *elementPos, (const nw4r::math::VEC3*)&positions[first]);
         nw4r::math::VEC3Add(&vertex3, *elementPos, (const nw4r::math::VEC3*)&positions[first + 1]);
+        shapePlant(shape, elementPosition, vertex0, vertex1, vertex2, vertex3);
 
         GXBegin(GX_QUADS, GX_VTXFMT0, 4);
         GXPosition3f32(vertex0.x, vertex0.y, vertex0.z);
@@ -265,6 +296,8 @@ void mpfsys::MPFDrawBillboard::draw(void* billboardRaw, void* listRaw) {
     }
     mpfsys::MpfDrawState::enableZWrite();
     setupBillLight(billboard);
+    const mpfsys::RootShade rootShade(mpfsys::isSolidBillboard(billboard));
+    rootShade.setTexCoords(billboard->texCoords);
     drawBillIndexed(billboard, positions, list);
 }
 
@@ -281,6 +314,8 @@ void mpfsys::MPFDrawBillboard::drawPaired(void* billboardRaw, void* listRaw) {
     setupBillLight(billboard);
     mpfsys::MpfDrawState::disableZWrite();
     mpfsys::MpfDrawState::enableAlphaBlend();
+    const mpfsys::RootShade rootShade(mpfsys::isSolidBillboard(billboard));
+    rootShade.setTexCoords(billboard->texCoords);
     drawBillPaired(billboard, positions, list);
     mpfsys::MpfDrawState::resetKeyAlpha();
 }
@@ -380,6 +415,9 @@ void mpfsys::MPFDrawCross::draw(void* billboardRaw, void* listRaw) {
         sLastBillDrawData = billboardRaw;
     }
 
+    const mpfsys::GrassShape* shape = setupPlantShape(billboard);
+    const mpfsys::RootShade rootShade(mpfsys::isSolidBillboard(billboard));
+    rootShade.setTexCoords(billboard->texCoords);
     s32 mask = -1;
     if (!(billboard->flags & MPFDrawBillData::FLAG_SWAYS)) {
         bool flat = !billboard->heightSpread;
@@ -410,6 +448,15 @@ void mpfsys::MPFDrawCross::draw(void* billboardRaw, void* listRaw) {
         nw4r::math::VEC3Add(&vertex1, (const nw4r::math::VEC3*)elementPos, (const nw4r::math::VEC3*)&positions[first + 1]);
         nw4r::math::VEC3Add(&vertex2, (const nw4r::math::VEC3*)elementPos, (const nw4r::math::VEC3*)&positions[first + 2]);
         nw4r::math::VEC3Add(&vertex3, (const nw4r::math::VEC3*)elementPos, (const nw4r::math::VEC3*)&positions[first + 3]);
+        if (shape != nullptr) {
+            const f32 halfWidth = billboard->halfWidth;
+            const mpfsys::GrassShape::Lean lean = shape->getPlantLean(elementPosition);
+            const f32 growth = shape->getPlantGrowth(elementPosition);
+            shape->shapeTip(lean, growth, nw4r::math::VEC3(elementPos->x - halfWidth, elementPos->y, elementPos->z), vertex0);
+            shape->shapeTip(lean, growth, nw4r::math::VEC3(elementPos->x + halfWidth, elementPos->y, elementPos->z), vertex1);
+            shape->shapeTip(lean, growth, nw4r::math::VEC3(elementPos->x, elementPos->y, elementPos->z - halfWidth), vertex2);
+            shape->shapeTip(lean, growth, nw4r::math::VEC3(elementPos->x, elementPos->y, elementPos->z + halfWidth), vertex3);
+        }
 
         GXPosition3f32(elementPos->x - billboard->halfWidth, elementPos->y, elementPos->z);
         GXColor1u16(*color);
@@ -447,6 +494,9 @@ void mpfsys::MPFDrawCross::drawPaired(void* billboardRaw, void* listRaw) {
         sLastBillDrawData = billboardRaw;
     }
 
+    const mpfsys::GrassShape* shape = setupPlantShape(billboard);
+    const mpfsys::RootShade rootShade(mpfsys::isSolidBillboard(billboard));
+    rootShade.setTexCoords(billboard->texCoords);
     s32 mask = -1;
     if (!(billboard->flags & MPFDrawBillData::FLAG_SWAYS)) {
         bool flat = !billboard->heightSpread;
@@ -475,6 +525,15 @@ void mpfsys::MPFDrawCross::drawPaired(void* billboardRaw, void* listRaw) {
         nw4r::math::VEC3Add(&vertex1, *elementPos, (const nw4r::math::VEC3*)&positions[first + 1]);
         nw4r::math::VEC3Add(&vertex2, *elementPos, (const nw4r::math::VEC3*)&positions[first + 2]);
         nw4r::math::VEC3Add(&vertex3, *elementPos, (const nw4r::math::VEC3*)&positions[first + 3]);
+        if (shape != nullptr) {
+            const f32 halfWidth = billboard->halfWidth;
+            const mpfsys::GrassShape::Lean lean = shape->getPlantLean(elementPosition);
+            const f32 growth = shape->getPlantGrowth(elementPosition);
+            shape->shapeTip(lean, growth, nw4r::math::VEC3(elementPos->x - halfWidth, elementPos->y, elementPos->z), vertex0);
+            shape->shapeTip(lean, growth, nw4r::math::VEC3(elementPos->x + halfWidth, elementPos->y, elementPos->z), vertex1);
+            shape->shapeTip(lean, growth, nw4r::math::VEC3(elementPos->x, elementPos->y, elementPos->z - halfWidth), vertex2);
+            shape->shapeTip(lean, growth, nw4r::math::VEC3(elementPos->x, elementPos->y, elementPos->z + halfWidth), vertex3);
+        }
 
         GXBegin(GX_QUADS, GX_VTXFMT0, 8);
         GXPosition3f32(elementPos->x - billboard->halfWidth, elementPos->y, elementPos->z);
@@ -521,7 +580,11 @@ void mpfsys::MPFDrawBillLayTex::draw(void* billboardRaw, void* listRaw) {
     }
     mpfsys::MpfDrawState::enableZWrite();
     setupBillLight(billboard);
-    drawBillIndexed(billboard, positions, list);
+    {
+        const mpfsys::RootShade rootShade(mpfsys::isSolidBillboard(billboard));
+        rootShade.setTexCoords(billboard->texCoords);
+        drawBillIndexed(billboard, positions, list);
+    }
     if (MpfLayerDrawer::isMarkingPlants()) { // PC version: the second pass is not limited to what the first has drawn
         return;
     }
@@ -547,7 +610,11 @@ void mpfsys::MPFDrawBillLayTex::drawPaired(void* billboardRaw, void* listRaw) {
     setupBillLight(billboard);
     mpfsys::MpfDrawState::disableZWrite();
     mpfsys::MpfDrawState::enableAlphaBlend();
-    drawBillPaired(billboard, positions, list);
+    {
+        const mpfsys::RootShade rootShade(mpfsys::isSolidBillboard(billboard));
+        rootShade.setTexCoords(billboard->texCoords);
+        drawBillPaired(billboard, positions, list);
+    }
     setupSecondPass();
     drawBillPaired(billboard, positions, list);
     GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);

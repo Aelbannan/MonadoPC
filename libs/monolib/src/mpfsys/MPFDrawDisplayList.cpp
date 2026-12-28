@@ -5,6 +5,7 @@
 #include "monolib/mpfsys/MpfDrawState.hpp"
 #include "monolib/mpfsys/GrassScale.hpp"
 #include "monolib/mpfsys/GrassShape.hpp"
+#include "monolib/mpfsys/RootShade.hpp"
 #include "monolib/coli/ColiQueryState.hpp"  // the passes and corner tables borrow its work area
 #include "monolib/math/Utility.hpp"
 
@@ -47,90 +48,6 @@ static u32* getPlacedBits(s32 count) {
 static inline s32 getSquaresPerFrame() {
     return 20 * sGrassScale.distance * sGrassScale.distance;
 }
-
-// ---------------------------------------------------------------------------
-// PC version: the setting better_grass
-// ---------------------------------------------------------------------------
-
-namespace {
-
-// Multiplies the grass by a ramp from its roots to its tips, in a second TEV stage.
-class RootShade {
-public:
-    RootShade() : mIsOn(monado::config::getBetterGrass()) {
-        if (!mIsOn) {
-            return;
-        }
-        GXTexObj* ramp = getRamp();
-        GXLoadTexObj(ramp, GX_TEXMAP1);
-        GXSetNumTexGens(2);
-        GXSetTexCoordGen2(GX_TEXCOORD1, GX_TG_MTX2x4, GX_TG_TEX0, GX_TEXMTX0, GX_FALSE, GX_PTIDENTITY);
-        GXSetTevOrder(GX_TEVSTAGE1, GX_TEXCOORD1, GX_TEXMAP1, GX_COLOR_NULL);
-        GXSetTevColorIn(GX_TEVSTAGE1, GX_CC_ZERO, GX_CC_CPREV, GX_CC_TEXC, GX_CC_ZERO);
-        GXSetTevColorOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_2, GX_TRUE, GX_TEVPREV);
-        GXSetTevAlphaIn(GX_TEVSTAGE1, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
-        GXSetTevAlphaOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-        GXSetNumTevStages(2);
-    }
-
-    ~RootShade() {
-        if (mIsOn) {
-            GXSetNumTevStages(1);
-            GXSetTevOrder(GX_TEVSTAGE1, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
-            GXSetNumTexGens(1);
-        }
-    }
-
-    // Before the entries of an item. Its picture can be a part of a texture, and hang upside down.
-    void setItem(const MPFDrawItem& item) const {
-        if (!mIsOn) {
-            return;
-        }
-        // The first corner is at the roots, the second above it
-        const monado::be_f32* root = getTexCoord(item.texCoord[0]);
-        const monado::be_f32* tip = getTexCoord(item.texCoord[1]);
-        const f32 s = tip[0] - root[0], t = tip[1] - root[1];
-        const f32 lengthSq = s * s + t * t;
-        // Less of the ramp, around where it changes nothing
-        const f32 share = 0.15f + 0.85f * getLevelView();
-        const f32 scale = lengthSq > 0.0f ? share / lengthSq : 0.0f;
-        f32 mtx[2][4] = {{0.0f, 0.0f, 0.0f, 0.5f},
-                         {s * scale, t * scale, 0.0f, kNeutralHeight * (1.0f - share) - (root[0] * s + root[1] * t) * scale}};
-        GXLoadTexMtxImm(mtx, GX_TEXMTX0, GX_MTX_2x4);
-    }
-
-private:
-    static constexpr f32 kNeutralHeight = 0.45f;
-
-    static const monado::be_f32* getTexCoord(u8 index) {
-        return reinterpret_cast<const monado::be_f32*>(sMpfTexCoordArray + index * 8);
-    }
-
-    static GXTexObj* getRamp() {
-        const u32 kWidth = 8, kHeight = 32;
-        static u8 sPixels[kWidth * kHeight] ALIGN(32);
-        static GXTexObj sTexture;
-        static const bool sIsReady = [] {
-            for (u32 y = 0; y < kHeight; y++) {
-                // Darkest at the ground, and a little lighter at the tips
-                const f32 height = (y + 0.5f) / kHeight - kNeutralHeight;
-                const f32 depth = std::max(-height / kNeutralHeight, 0.0f);
-                const f32 shade = 1.0f - 0.38f * depth * depth + 0.1f * std::max(height, 0.0f);
-                std::memset(&sPixels[y * kWidth], (u8)std::lround(shade * 127.5f), kWidth);
-            }
-            // All pixels of a row are the same, so its 8x4 tiles look like rows
-            GXInitTexObj(&sTexture, sPixels, kWidth, kHeight, GX_TF_I8, GX_CLAMP, GX_CLAMP, GX_FALSE);
-            GXInitTexObjLOD(&sTexture, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
-            return true;
-        }();
-        (void)sIsReady;
-        return &sTexture;
-    }
-
-    const bool mIsOn;
-};
-
-} // namespace
 
 MPFDrawDisplayList* MPFDrawDisplayList::getInstance() {
     static MPFDrawDisplayList sInstance;
@@ -1519,7 +1436,7 @@ void MPFDrawDisplayList::drawTranslucent(MPFDrawHeader* node) {
 // Sets up the material of an entry and draws it.
 static inline void drawEntry(MPFDrawItem* items, MPFDispEntry* entry, u8* entries, u32 positions, u32 colors,
                              const RootShade& rootShade) { // name-guess
-    rootShade.setItem(items[entry->item]);
+    rootShade.setTexCoords(items[entry->item].texCoord);
     MpfDrawState::bindTexture(items[entry->item].texIndex, items[entry->item].lodBias);
     MpfDrawState::setFogIndex(items[entry->item].fogIndex);
     if (items[entry->item].flags & MPFDrawItem::FLAG_AMBIENT) {

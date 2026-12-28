@@ -1,5 +1,9 @@
 // The part of the map drawing that walks the layers.
 #include "monolib/mpfsys/MpfLayerDrawer.hpp"
+#include "monolib/mpfsys/GrassScale.hpp"
+#include "monolib/mpfsys/GrassShape.hpp"
+#include "monado/config.hpp"
+#include <optional>
 #include "monolib/math/CVec3.hpp"
 #include "monolib/mpfsys/MPFDrawBillboard.hpp"
 #include "monolib/mpfsys/MPFDrawBillLayTex.hpp"
@@ -47,16 +51,45 @@ static bool isPlant(u32 drawType) {
            object == mpfsys::MPFDrawBillLayTex::getInstance();
 }
 
-static void drawElements(u32 drawType, void* data, u32* list) {
-    if (!sIsMarkingPlants || isPlant(drawType)) {
-        sMpfDrawObjects[drawType]->draw(data, list);
+static std::optional<mpfsys::GrassShape> sPlantShape;
+static f32 sPlantRange = 0.0f;
+
+mpfsys::GrassShape* MpfLayerDrawer::getPlantShape() { return sPlantShape ? &*sPlantShape : nullptr; }
+f32 MpfLayerDrawer::getPlantRange() { return sPlantRange; }
+
+// Whether the elements grow at the end of their range instead of fading. Not if another level of detail follows there.
+static bool isGrowing(const MpfLayer& layer, const void* data) {
+    return sPlantShape && layer.mLevelCount == 0 && isPlant(layer.mDrawType) && mpfsys::isSolidBillboard(data);
+}
+
+// While this lives, for the view that is set up.
+class PlantShapeScope {
+public:
+    PlantShapeScope() {
+        if (monado::config::getBetterGrass()) {
+            sPlantShape.emplace();
+        }
+    }
+    ~PlantShapeScope() { sPlantShape.reset(); }
+};
+
+// How far away its elements are drawn, with the setting grass_distance. All levels of detail get the same factor.
+static f32 getRange(const MpfLayer& layer) { return layer.mMaxDistance * mpfsys::sGrassScale.distance; }
+
+static void drawElements(const MpfLayer& layer, void* data, u32* list) {
+    if (!sIsMarkingPlants || isPlant(layer.mDrawType)) {
+        sPlantRange = isGrowing(layer, data) ? getRange(layer) : 0.0f;
+        sMpfDrawObjects[layer.mDrawType]->draw(data, list);
+        sPlantRange = 0.0f;
     }
 }
 
 // The fading elements, which do not write depth.
-static void drawFadingElements(u32 drawType, void* data, u32* list) {
+static void drawFadingElements(const MpfLayer& layer, void* data, u32* list) {
     if (!sIsMarkingPlants) {
-        sMpfDrawObjects[drawType]->drawPaired(data, list);
+        sPlantRange = isGrowing(layer, data) ? getRange(layer) : 0.0f; // the range can end close to the camera
+        sMpfDrawObjects[layer.mDrawType]->drawPaired(data, list);
+        sPlantRange = 0.0f;
     }
 }
 
@@ -65,6 +98,7 @@ static void drawFadingElements(u32 drawType, void* data, u32* list) {
 void MpfLayerDrawer::mpfCullMarkLayers(const MpfLayerRun* run, u32 count) {
     f32 nearFadeEnd = sMpfsysDrawState->mNearFadeEnd;
     f32 nearFadeStart = sMpfsysDrawState->mNearFadeStart;
+    const f32 rangeScaleSq = mpfsys::sGrassScale.distance * mpfsys::sGrassScale.distance; // PC version
 
     for (int i = 0; i < (s32)count; i++) {
         MpfLayer* entry = &mLayers[run->mLayer];
@@ -106,7 +140,7 @@ void MpfLayerDrawer::mpfCullMarkLayers(const MpfLayerRun* run, u32 count) {
             }
 
             for (int k = 0; k <= n; k++) {
-                if (!(entry[k].mMaxDistanceSq > dist2)) continue;
+                if (!(entry[k].mMaxDistanceSq * rangeScaleSq > dist2)) continue;
                 if (dist2 < farDistSq) {
                     if (dist2 > nearDistSq) {
                         f32 fade = invRange * (nw4r::math::FSqrt(dist2) - nearDist);
@@ -116,22 +150,22 @@ void MpfLayerDrawer::mpfCullMarkLayers(const MpfLayerRun* run, u32 count) {
                         mark->alpha = fade;
                         list[0] += 2;
                         if (list[0] >= mMarks[0] - 2) {
-                            drawFadingElements(entry[k].mDrawType,
+                            drawFadingElements(entry[k],
                                 mDesc->getData<u8>(entry[k].mDataOffset), list);
                             list[0] = 1;
                         }
                     }
                 } else {
-                    f32 fadeStart = entry[k].mMaxDistance - 3.0f;
-                    if (dist2 > fadeStart * fadeStart) {
-                        f32 fade = (entry[k].mMaxDistance - nw4r::math::FSqrt(dist2)) * getCullFadeScale();
+                    f32 fadeStart = getRange(entry[k]) - 3.0f;
+                    if (dist2 > fadeStart * fadeStart && !isGrowing(entry[k], mDesc->getData<u8>(entry[k].mDataOffset))) {
+                        f32 fade = (getRange(entry[k]) - nw4r::math::FSqrt(dist2)) * getCullFadeScale();
                         u32* list = &mMarks[mMarks[0] * (run->mLayer + k + mLayerCount) + 1];
                         MpfCullMark* mark = (MpfCullMark*)&list[list[0]];
                         mark->element = run->mFirst + j;
                         mark->alpha = fade;
                         list[0] += 2;
                         if (list[0] >= mMarks[0] - 2) {
-                            drawFadingElements(entry[k].mDrawType,
+                            drawFadingElements(entry[k],
                                 mDesc->getData<u8>(entry[k].mDataOffset), list);
                             list[0] = 1;
                         }
@@ -140,7 +174,7 @@ void MpfLayerDrawer::mpfCullMarkLayers(const MpfLayerRun* run, u32 count) {
                         list[list[0]] = run->mFirst + j;
                         list[0] += 1;
                         if (list[0] >= mMarks[0]) {
-                            drawElements(entry[k].mDrawType,
+                            drawElements(entry[k],
                                 mDesc->getData<u8>(entry[k].mDataOffset), list);
                             list[0] = 1;
                         }
@@ -161,7 +195,7 @@ inline void MpfLayerDrawer::drawLayers(MpfFileHeader* desc) {
         if (list[0] > 1) {
             MpfLayer* e = &mLayers[i];
             if (!(e->mFlags & 1)) {
-                drawElements(e->mDrawType, mDesc->getData<u8>(e->mDataOffset), list);
+                drawElements(*e, mDesc->getData<u8>(e->mDataOffset), list);
             }
         }
     }
@@ -175,7 +209,7 @@ inline void MpfLayerDrawer::drawFlaggedLayers(MpfFileHeader* desc) {
         if (list[0] > 1) {
             MpfLayer* e = &mLayers[i];
             if (e->mFlags & 1) {
-                drawElements(e->mDrawType, mDesc->getData<u8>(e->mDataOffset), list);
+                drawElements(*e, mDesc->getData<u8>(e->mDataOffset), list);
             }
         }
     }
@@ -188,7 +222,7 @@ inline void MpfLayerDrawer::drawPairedLayers(MpfFileHeader* desc) {
         u32* list = getMarkList(i + count);
         if (list[0] > 1) {
             MpfLayer* e = &mLayers[i];
-            sMpfDrawObjects[e->mDrawType]->drawPaired(mDesc->getData<u8>(e->mDataOffset), list);
+            drawFadingElements(*e, mDesc->getData<u8>(e->mDataOffset), list);
         }
     }
 }
@@ -204,6 +238,7 @@ void MpfLayerDrawer::mpfDrawLayerOpa(
     mTexCoords = desc->getData<u8>(*desc->getData<monado::be_u32>(desc->ofsTexCoords));
     mpfsys::MpfDrawState::setupMapDraw(
         desc, resFile, camera, slotChain, drawCfg, grey, fovY);
+    const PlantShapeScope shapeScope; // PC version
     if (desc->hasLayers) {
         mMarks = marks;
         int layerCount = desc->layerCount;
@@ -214,7 +249,7 @@ void MpfLayerDrawer::mpfDrawLayerOpa(
         }
         MpfCullQuery::getInstance()->mpfRunDescQuery(
             mDesc,
-            &sMpfViewPos, &sMpfViewAxis, tables->mViewDistance);
+            &sMpfViewPos, &sMpfViewAxis, tables->mViewDistance * mpfsys::sGrassScale.distance);
         drawLayers(desc);
     }
     u32 dlNode = desc->ofsBillboards;
@@ -245,6 +280,7 @@ void MpfLayerDrawer::mpfDrawLayerXlu(
     mTexCoords = desc->getData<u8>(*desc->getData<monado::be_u32>(desc->ofsTexCoords));
     mpfsys::MpfDrawState::setupMapDraw(
         desc, resFile, camera, slotChain, drawCfg, grey, fovY);
+    const PlantShapeScope shapeScope; // PC version
     if (desc->hasLayers) {
         drawPairedLayers(desc);
     }

@@ -33,7 +33,7 @@ constexpr struct {
     {"map_distance",             {"1",        "1",        "2",        "3"}},
     {"character_distance",       {"1",        "1",        "2",        "4"}},
     {"grass_density",            {"1",        "1",        "2",        "4"}},
-    {"grass_distance",           {"1",        "1",        "2",        "3"}},
+    {"grass_distance",           {"1",        "1",        "2",        "5"}},
     {"better_grass",             {"false",    "false",    "true",     "true"}},
     // clang-format on
 };

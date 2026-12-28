@@ -307,6 +307,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/mpfsys/MpfDrawStateGX.cpp
     libs/monolib/src/mpfsys/MpfLayerDrawer.cpp
     libs/monolib/src/mpfsys/MpfMapPart.cpp
+    libs/monolib/src/mpfsys/RootShade.cpp
     libs/monolib/src/nand/CNBanner.cpp
     libs/monolib/src/nand/CNReqtask.cpp
     libs/monolib/src/nand/CNReqtaskCheck.cpp

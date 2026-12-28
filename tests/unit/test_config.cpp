@@ -48,7 +48,7 @@ const struct {
     {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
-    {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "3"},
+    {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "5"},
     {"better_grass", "true"},
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
@@ -127,7 +127,7 @@ void checkChanged(const Config& config) {
     CHECK(config.fixCntAtkBug);
     CHECK(config.checkForUpdates);
     CHECK(config.grassDensity == 8);
-    CHECK(config.grassDistance == 3);
+    CHECK(config.grassDistance == 5);
     CHECK(config.betterGrass);
 }
 
@@ -248,7 +248,7 @@ void testBadValues() {
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
         {"controller", "gamecube"}, {"coop", "2"}, {"button_prompts", "gamecube"}, {"split_screen", "half"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
         {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
-        {"grass_distance", "4"},
+        {"grass_distance", "6"},
         {"darkness_0402", "-1"}, {"darkness_0402", "71"}, {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},
         {"baked_shading_402", "50"}, {"baked_shading_ 402", "50"}, {"baked_shading_", "50"}, {"scenery_shadows_0402", "2"}, {"scenery_shadows_0403", "true"},
         {"scenery_lamps_0402", "2"}, {"scenery_lamps", "auto"},
@@ -542,6 +542,8 @@ void testDrawBufferScale() {
     CHECK(applyGraphicsPreset(config, 1));
     CHECK(getDrawBufferScale(config, 1) == 2 && getDrawBufferScale(config, 2) == 3);
     CHECK(applyGraphicsPreset(config, 3));
+    CHECK(getDrawBufferScale(config, 1) == 4 && getDrawBufferScale(config, 2) == 5);
+    config.grassDistance = 2;
     CHECK(getDrawBufferScale(config, 1) == 3 && getDrawBufferScale(config, 2) == 4);
 }
 

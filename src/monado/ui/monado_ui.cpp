@@ -339,7 +339,7 @@ constexpr Choice kResolutions[] = {
 constexpr Choice kGrassDensities[] = {
     {"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"},
     {"5x", "5"},           {"6x", "6"}, {"7x", "7"}, {"8x", "8"}};
-constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
+constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}, {"5x", "5"}};
 constexpr Choice kBakedShadings[] = {
     {"Vanilla", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
 // Of the current map
@@ -645,7 +645,7 @@ void drawGraphics(const config::Config& c) {
         listRow("Grass Density", "More of the grass and flowers that are scattered on the ground.",
                 "grass_density", kGrassDensities, c.grassDensity - 1);
         choiceRow("Grass Distance",
-                  "How far away they still grow. High values of both together cost the most.",
+                  "How far away grass, bushes and flowers still grow. High values together with a high density cost the most.",
                   "grass_distance", kGrassDistances, c.grassDistance - 1);
         toggleRow("Better Grass",
                   "Gusts of wind, grass that bends around characters and grows in far away instead of fading, clumps "

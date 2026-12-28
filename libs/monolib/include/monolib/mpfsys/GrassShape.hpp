@@ -7,16 +7,16 @@
 #include <array>
 #include <vector>
 
-// PC version. The setting better_grass, for the scatter billboards of MPFDrawDisplayList: each clump gets a size and a
-// turn of its own, gusts travel over the field, clumps lean away from characters, and grow out of the ground at the edge
-// of their range instead of fading in.
+// PC version. The setting better_grass. Gusts travel over the field, plants lean away from characters, and grow out of the
+// ground at the edge of their range instead of fading in. The scatter billboards of MPFDrawDisplayList, the clumps, also
+// get a size and a turn of their own; the plants that the maps have in fixed places keep theirs.
 namespace mpfsys {
 
 // From 1 when the camera looks along the ground to 0 when it looks down. The billboards lean back there, and the straight
 // edge at their roots, which others hide otherwise, must not stand out.
 f32 getLevelView();
 
-// For all clumps of one view. The game's random numbers stay as they are: all of it follows from the place of a clump.
+// For all plants of one view. The game's random numbers stay as they are: all of it follows from the place of a clump.
 class GrassShape {
 public:
     GrassShape();
@@ -30,6 +30,22 @@ public:
     // Returns how much lighter a gust makes it, as a factor.
     f32 shape(const ml::CVec3& pos, f32 growth, ml::CVec3 (&corners)[4]) const;
 
+    // How the wind and the characters push a plant to the side
+    struct Lean {
+        f32 x = 0.0f, z = 0.0f; // of its tips, in heights of it
+        f32 drop = 1.0f;        // what is left of its height
+        f32 light = 1.0f;       // how much lighter a gust makes it, as a factor
+
+        bool isNone() const { return drop == 1.0f; }
+    };
+
+    // The same for plants in fixed places, which are stiffer. `range` is how far away they end, or 0 if they do not grow.
+    void setPlants(f32 height, bool canLean, f32 range);
+    Lean getPlantLean(const ml::CVec3& pos) const;
+    f32 getPlantGrowth(const ml::CVec3& pos) const;
+    // Moves a corner above `root`, both in the world.
+    void shapeTip(const Lean& lean, f32 growth, const nw4r::math::VEC3& root, nw4r::math::VEC3& tip) const;
+
 private:
     struct Turn {
         f32 sin, cos;
@@ -41,6 +57,7 @@ private:
         f32 share; // less while it fades out
     };
 
+    Lean getLean(const ml::CVec3& pos, const std::vector<Walker>& walkers, f32 share) const;
     // From 0 to 1, for a place on the ground
     f32 getGust(const ml::CVec3& pos) const;
     void findWalkers();
