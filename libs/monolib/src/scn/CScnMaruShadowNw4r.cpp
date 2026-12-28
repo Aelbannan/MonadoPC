@@ -9,6 +9,7 @@
 #include "CharacterShadows.hpp"
 #include "CScnItemModelNw4r.hpp"
 #include "monolib/math/CAttrTransform.hpp"
+#include "monolib/work/PicturePair.hpp"
 #include <nw4r/g3d/res/g3d_resuser.h>
 #include <nw4r/g3d/res/g3d_resdict.h>
 #include <nw4r/g3d/res/g3d_resfile.h>
@@ -177,7 +178,10 @@ void CScnMaruShadowNw4r::draw(CScnItemModelNw4r* model) {
 
     f32 groundY;
     if (mFlags.test(FLAG_GROUND_SET)) {
-        mFlags.reset(FLAG_GROUND_SET);
+        // PC version: the second picture needs it as well
+        if (ml::picture_pair::gPicture != ml::picture_pair::Picture::First) {
+            mFlags.reset(FLAG_GROUND_SET);
+        }
         groundY = mGroundY;
     } else {
         if (!ScnColi_QueryVertical(&pos, -depth, 0.0f, SCN_COLI_SKIP_PC | SCN_COLI_WATER, 0, 0)) {
@@ -201,7 +205,9 @@ void CScnMaruShadowNw4r::draw(CScnItemModelNw4r* model) {
     }
 
     // Fade in or out by setFadeIn's step.
-    if (mFadeStep > 0.0f) {
+    if (ml::picture_pair::isSecond()) {
+        // PC version: no update before it
+    } else if (mFadeStep > 0.0f) {
         mFade += mFadeStep;
         if (mFade >= 1.0) {
             mFade = 1.0f;
@@ -219,6 +225,7 @@ void CScnMaruShadowNw4r::draw(CScnItemModelNw4r* model) {
         return;
     }
 
+    const bool isGroundFixed = mFlags.test(FLAG_GROUND_FIXED);
     f32 scale = model->mScale.x;
     f32 radius = mRadiusScale * scale;
     if (mFlags.test(FLAG_SCALE_TABLE)) {
@@ -238,6 +245,11 @@ void CScnMaruShadowNw4r::draw(CScnItemModelNw4r* model) {
         for (int i = 0; i < count; i++) {
             drawJoint(model, sMaruShadowJointNames[i], radius * MaruShadow_scaleTable[i], depth);
         }
+    }
+
+    // PC version: the first quad has used it up, and the second picture needs it as well
+    if (isGroundFixed && ml::picture_pair::gPicture == ml::picture_pair::Picture::First) {
+        mFlags.set(FLAG_GROUND_FIXED);
     }
 }
 

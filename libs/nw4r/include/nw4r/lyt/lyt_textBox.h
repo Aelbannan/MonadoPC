@@ -86,6 +86,8 @@ public:
     virtual u16 SetString(const wchar_t* pStr, u16 pos = 0);      // at 0x7C
     virtual u16 SetString(const wchar_t* pStr, u16 pos, u16 len); // at 0x80
 
+    virtual bool IsOutsideView(const DrawInfo& rInfo) const; // PC version
+
     ut::Rect GetTextDrawRect(const DrawInfo& rInfo) const;
     ut::Rect GetTextDrawRect(ut::WideTextWriter* pWriter) const;
 

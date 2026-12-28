@@ -19,6 +19,7 @@
 
 #include "monolib/util/FixStr.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/MarkerMotion.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 
@@ -128,6 +129,7 @@ void CMenuBattleDamage::Move() {
 
         ml::CVec3 screen(e.mScreenX, e.mScreenY, 0.0f);
         cf::CfObject* actor = findObjectById(e.mActorId);
+        ml::CVec3 anchor;
         if (actor != nullptr) {
             const ml::CMat34* bone = actor->getEffectPointMatrix(0xfa);
             ml::CVec3 world = bone != nullptr ? bone->getTranslation() : *actor->getPosVector();
@@ -137,6 +139,7 @@ void CMenuBattleDamage::Move() {
             CScnItemCamera* camera = mScn->findCamera(-1);
             CamMan_ProjectToScreen(&screen, camera, world);
             screenToLayoutPos(screen);
+            anchor = world;
             shiftSideways(screen, e);
             e.mScreenX = screen.x;
             // Only the horizontal position follows the actor.
@@ -154,6 +157,9 @@ void CMenuBattleDamage::Move() {
         }
 
         layout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+        if (actor != nullptr) {
+            marker_motion::follow(layout, e.mZOrder, anchor); // PC version
+        }
 
         if (e.mDelay >= 0.0f) {
             e.mDelay -= 1.0f;
@@ -220,7 +226,7 @@ void CMenuBattleDamage::cbRenderBefore(CScn*) {
         }
         nw4r::lyt::Layout* layout =
             (e.mIsNumber != 0) ? e.mDamageLayout : e.mBuffLayout;
-        drawLayout(layout, &drawInfo, 0, 1);
+        drawLayout(layout, &drawInfo, 0, 1, OutsideArea::Show);
     }
 }
 

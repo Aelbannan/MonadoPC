@@ -9,6 +9,7 @@
 #include "monolib/math/CMat34.hpp"
 #include "monolib/math/CQuat.hpp"
 #include "monolib/math/CVec3.hpp"
+#include "monolib/work/PicturePair.hpp"
 #include <revolution/GX.h>
 #include <revolution/mtx/vec.h>
 #include <revolution/os/OSCache.h>
@@ -56,6 +57,10 @@ void mpfsys::MpfDrawState::updateBillboards(
         CScnItemCamera* camera = mScene->findViewCamera(mView);
         f32 fovY = camera->mFovY;
         setupPlacement(desc, camera->mTransform.mLocalMat, slotChain, drawCfg, fovY);
+        // PC version: what fades in does so by the updates, so a second picture keeps the lists of the first
+        if (ml::picture_pair::isSecond() && !mDirty) {
+            return;
+        }
         MPFDrawDisplayList::getInstance()->updateItems(
             desc->getData<MPFDrawHeader>(desc->ofsBillboards), mDirty, place);
     }

@@ -30,6 +30,7 @@
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/reslist.hpp"
+#include "monolib/work/PicturePair.hpp"
 
 // Copies the description of a filter from the resource and finds its curves and weather rows.
 void CScnEnvLgtFilter::init(const CScnEnvLgtFilterDesc* src, const u8* resource) {
@@ -104,6 +105,9 @@ static inline void setLgtFilterBlend(T* out, int mode) { // name-guess
     }
 }
 
+// PC version: there is no update before the second picture of one
+static f32 getEaseSpeed() { return ml::picture_pair::isSecond() ? 0.0f : 0.1f; }
+
 // Gives the values to the blend filter, easing towards those for indoors or outdoors. Returns 0 when the
 // filter has nothing to draw.
 int CScnEnvLgtFilter::applyBlend(CScnBlend* out, int indoor) {
@@ -114,7 +118,7 @@ int CScnEnvLgtFilter::applyBlend(CScnBlend* out, int indoor) {
     f32* dst = mValues[ROW_OUT];
     if (mFlags & FLAG_CURVES) {
         for (int i = 0; i < mValueNum; i++) {
-            dst[i] += 0.1f * (mValues[indoor][i] - dst[i]);
+            dst[i] += getEaseSpeed() * (mValues[indoor][i] - dst[i]);
         }
         if (dst[3] <= 0.0f) {
             return 0;
@@ -136,7 +140,7 @@ int CScnEnvLgtFilter::applyBloom(CScnBloomBase* out, int indoor) {
     out->mFourTap = (u8)mFourTap;
     if (mFlags & FLAG_CURVES) {
         for (int i = 0; i < mValueNum; i++) {
-            dst[i] += 0.1f * (mValues[indoor][i] - dst[i]);
+            dst[i] += getEaseSpeed() * (mValues[indoor][i] - dst[i]);
         }
         if (dst[3] <= 0.0f) {
             return 0;

@@ -79,7 +79,7 @@ constexpr struct {
 // Values of the settings that are a choice, in the order of their enums.
 constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
 constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
-constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped"};
+constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped", "60", "60-blended"};
 constexpr const char* OCCLUSION_METHOD_NAMES[] = {"standard", "gtao"};
 constexpr const char* CHARACTER_SHADOW_NAMES[] = {"round", "real"};
 constexpr const char* ANISOTROPIC_FILTERING_NAMES[] = {"off", "8x", "16x"};
@@ -637,7 +637,9 @@ std::string toIni(const Config& config) {
     text += "aspect_ratio = " + getName(config.aspectMode, ASPECT_NAMES) + "\n";
     text += "; Wait for the screen, against tearing: true (default) or false.\n";
     text += std::string("vsync = ") + boolName(config.vsync) + "\n";
-    text += "; vanilla (default, 30 pictures a second) or uncapped, which speeds the whole game up.\n";
+    text += "; vanilla (default, 30 pictures a second), 60 or 60-blended (60 pictures at the same speed of\n"
+            "; the game: 60 reacts at once, 60-blended is a little later but never moves too far), or\n"
+            "; uncapped, which speeds the whole game up.\n";
     text += "fps_mode = " + getName(config.fpsMode, FPS_MODE_NAMES) + "\n";
     text += "; Frame rate display: off (default), top-left, top-right, bottom-left or bottom-right.\n";
     text += "fps_overlay = " + getName(config.fpsOverlay, CORNER_NAMES) + "\n";

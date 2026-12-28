@@ -3,6 +3,7 @@
 #include "monolib/core.hpp"
 #include "monolib/device.hpp"
 #include "monolib/scn.hpp"
+#include "monolib/work/PicturePair.hpp"
 #include <revolution/ARC.h>
 #include <cstring>
 
@@ -383,27 +384,30 @@ void CLibHbm::renderHbmstopIcon(){
 
     if(spInstance->mState < STATE_START) return;
 
+    //PC version: drawn without an update
+    const f32 elapsed = ml::picture_pair::isSecond() ? 0.0f : CDeviceVI::getSecPerFrame();
+
     switch(spInstance->mState){
         case STATE_START:
             spInstance->mIconTimer = 0;
             spInstance->mState++;
             //Fallthrough
         case STATE_FADE_IN:
-            spInstance->mIconTimer += CDeviceVI::getSecPerFrame();
+            spInstance->mIconTimer += elapsed;
             if(spInstance->mIconTimer >= 0.25f){
                 spInstance->mIconTimer = 0.25f;
                 spInstance->mState++;
             }
             break;
         case STATE_SHOW:
-            spInstance->mIconTimer += CDeviceVI::getSecPerFrame();
+            spInstance->mIconTimer += elapsed;
             if(spInstance->mIconTimer >= 1.25f){
                 spInstance->mIconTimer = 0.25f;
                 spInstance->setState(STATE_FADE_OUT);
             }
             break;
         case STATE_FADE_OUT:
-            spInstance->mIconTimer -= CDeviceVI::getSecPerFrame();
+            spInstance->mIconTimer -= elapsed;
             if(spInstance->mIconTimer <= 0){
                 spInstance->mIconTimer = 0;
                 spInstance->mState = STATE_NONE;

@@ -25,6 +25,7 @@
 #include <types.h>
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/MarkerMotion.hpp"
 #include "kyoshin/CScriptObjectTable.hpp"
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -673,7 +674,7 @@ void CMenuSymbolMark::cbRenderBefore(CScn*) {
         }
         SymbolMarkEntry& entry = mEntries[(u8)i];
         if (entry.visible) {
-            drawLayout(entry.layout, &drawInfo, entry.scaleByDistance, 1);
+            drawLayout(entry.layout, &drawInfo, entry.scaleByDistance, 1, OutsideArea::Show);
         }
     }
 }
@@ -765,6 +766,8 @@ void CMenuSymbolMark::place(SymbolMarkEntry* entry, const ml::CVec3& worldIn, ml
         }
         entry->layout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
     }
+    marker_motion::follow(entry->layout, entry->targetId + (entry->icon << 24), world, // PC version
+                          entry->scaleByDistance ? marker_motion::Space::World : marker_motion::Space::Screen);
 }
 
 // Follows the objects of the tracking marks and re-places every mark.

@@ -360,6 +360,18 @@ void TextBox::SetVtxColorElement(u32 idx, u8 value) {
         value;
 }
 
+// PC version. The text can be larger than the pane.
+bool TextBox::IsOutsideView(const DrawInfo& rInfo) const {
+    if (!Pane::IsOutsideView(rInfo)) {
+        return false;
+    }
+    if (mTextBuf == NULL || mpFont == NULL) {
+        return true;
+    }
+    ut::WideTextWriter writer;
+    return detail::IsOutside(GetGlobalRect(GetTextDrawRect(&writer)), rInfo.GetViewRect());
+}
+
 ut::Rect TextBox::GetTextDrawRect(const DrawInfo& rInfo) const {
     ut::WideTextWriter writer;
     ut::Rect rect = GetTextDrawRect(&writer);

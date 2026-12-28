@@ -39,8 +39,10 @@
 #include <new>
 #include <monolib/scn/CScnItemCameraNw4r.hpp>
 #include <monolib/scn/ICulling.hpp>
+#include "monolib/scn/DisplayMotion.hpp"
 #include <nw4r/g3d/g3d_scnmdlexpand.hpp>
 #include "monolib/scn/CScnVirtualLight.hpp"
+#include "monolib/work/PicturePair.hpp"
 #include "CScnEnvLgtCtrlResList.hpp"
 
 // User data key of the nodes that are drawn in the bloom pass, and the node that carries the
@@ -644,6 +646,11 @@ inline void CScnItemModelNw4r::syncHidden() {
 
 // Tests the model against the camera's view and the occluders.
 inline void CScnItemModelNw4r::updateCulled() {
+    // PC version: enemies and NPCs act by this, so the last test before an update is with the camera where
+    // the game has it
+    if (display_motion::isActive() && ml::picture_pair::isSecond()) {
+        return;
+    }
     u32 culled = mFlags.test(SCN_MODEL_CULLED);
     if (!mFlags2.test(SCN_MODEL2_NO_CULLING)) {
         mFlags.set(SCN_MODEL_CULLED, !mParent->findCamera(-1)->testSphere(&mBound));

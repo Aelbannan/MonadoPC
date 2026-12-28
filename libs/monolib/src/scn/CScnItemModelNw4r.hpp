@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include "monolib/scn/DisplayMotion.hpp"
 #include "CScnChrAnm.hpp"
 #include <revolution/MEM.h>
 #include <nw4r/math.h>
@@ -214,6 +215,7 @@ public:
     bool mIsDetailedFace;             // attached by it
     f32 mLidClosure;                  // of a detailed face: 0 open, 1 closed
     f32 mUpperLidDegrees;             // of a detailed face: how far they turn to close
+    ModelMotion mMotion; // PC version
 };
 
 // Set while the scene model of the next item is to come from the scene's other allocator.

@@ -185,6 +185,12 @@ void DrawQuad(const math::VEC2& rBase, const Size& rSize, u8 num,
 void DrawQuad(const math::VEC2& rBase, const Size& rSize, u8 num,
               const TexCoord* pCoords, const ut::Color* pColors, u8 alpha);
 
+// PC version. Have the two nothing in common? With y upwards.
+inline bool IsOutside(const ut::Rect& rRect, const ut::Rect& rView) {
+    return rRect.right <= rView.left || rRect.left >= rView.right || rRect.top <= rView.bottom ||
+           rRect.bottom >= rView.top;
+}
+
 } // namespace detail
 } // namespace lyt
 } // namespace nw4r

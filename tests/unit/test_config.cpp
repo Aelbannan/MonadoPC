@@ -214,7 +214,7 @@ void testBadValues() {
         {"resolution_scale", "0"}, {"resolution_scale", "5"},   {"resolution_scale", "2x"},
         {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
-        {"controller", "gamecube"}, {"fps_mode", "60"},         {"fps_overlay", "centre"},
+        {"controller", "gamecube"}, {"fps_mode", "59"},         {"fps_overlay", "centre"},
         {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
         {"grass_distance", "4"},
         {"darkness_0402", "-1"}, {"darkness_0402", "71"}, {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},
@@ -330,6 +330,11 @@ void testRuntimeChanges() {
     CHECK(getAmbientOcclusionMethod() == OcclusionMethod::Gtao);
     CHECK(change("character_shadows", "real"));
     CHECK(change("anti_aliasing", "fxaa"));
+    CHECK(change("fps_mode", "60"));
+    CHECK(get().fpsMode == FpsMode::Sixty);
+    CHECK(change("fps_mode", "60-blended"));
+    CHECK(get().fpsMode == FpsMode::SixtyBlended);
+    CHECK(change("fps_mode", "vanilla"));
     CHECK(change("map_distance", "2"));
     CHECK(change("character_distance", "4"));
     CHECK(getCharacterDistance() == 4);

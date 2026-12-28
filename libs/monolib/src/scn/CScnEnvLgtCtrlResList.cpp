@@ -32,6 +32,7 @@
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/reslist.hpp"
+#include "monolib/work/PicturePair.hpp"
 
 CScnEnvLgtCtrlResList::CScnEnvLgtCtrlResList(CScn* owner)
     : mOwner(owner), mCtrls() {
@@ -382,7 +383,7 @@ void CScnEnvLgtCtrlResList::updateBlend(int indoor) {
     static int fallStart = 18 * 3600 + 30 * 60;  // 18:30
     static int fallEnd = 19 * 3600;              // 19:00
 
-    f32 speed = 0.06f;
+    f32 speed = ml::picture_pair::isSecond() ? 0.0f : 0.06f; // PC version: no update before it
     f32 level = 0.5f;
     f32 tint;
     if (riseStart >= mTime || fallEnd <= mTime) {
@@ -426,7 +427,8 @@ void CScnEnvLgtCtrlResList::updateFilters() {
     CScnCameraMan* cam = mOwner->mCamWork;
     CScnItemCamera* camera = cam->findItem(cam->mCamId);
     bool indoor = false;
-    if (mFlags.test(FLAG_TEST_INDOOR)) {
+    const bool isUpdate = !ml::picture_pair::isSecond(); // PC version
+    if (mFlags.test(FLAG_TEST_INDOOR) && isUpdate) {
         if (mOwner->mVirtualLight->mEnabled) {
             ml::CVec3 pos = camera->mTransform.mPrevPos + ml::CVec3(0.0f, 1.0f, 0.0f);
             if (ScnColi_QueryVertical(&pos, -20.0f, 0.0f, SCN_COLI_SKIP_ALL | SCN_COLI_CLIMB, 0, 0)) {
@@ -466,7 +468,9 @@ void CScnEnvLgtCtrlResList::updateFilters() {
     indoor = isIndoor();
     bool hasBlend = false;
     bool hasBloom = false;
-    mOwner->mVirtualLight->blendIndoor(indoor);
+    if (isUpdate) {
+        mOwner->mVirtualLight->blendIndoor(indoor);
+    }
     u32 fog = 0;
     for (reslist<IScnEnvCtl*>::iterator it = mCtrls.begin(); it != mCtrls.end(); ++it) {
         if ((*it)->isRunning()) {

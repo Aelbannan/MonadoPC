@@ -22,8 +22,9 @@ enum class Controller { Classic, Nunchuk };
 enum class AspectMode { Vanilla, Auto, Ultrawide, Standard };
 
 // Uncapped runs the game as fast as the PC can. The game counts time in frames, so all of it
-// speeds up, not only the picture.
-enum class FpsMode { Vanilla, Uncapped };
+// speeds up, not only the picture. Sixty draws each update of the game twice, the second time with
+// everything moved on by half an update. SixtyBlended draws what is halfway to the new update first.
+enum class FpsMode { Vanilla, Uncapped, Sixty, SixtyBlended };
 
 // How ambient occlusion is found. Standard adds up what rises over a surface, Gtao (ground truth
 // ambient occlusion) measures how much of the sky each point sees.

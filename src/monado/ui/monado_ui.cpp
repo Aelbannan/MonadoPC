@@ -292,7 +292,7 @@ constexpr Choice kGrassDensities[] = {
     {"5x", "5"},           {"6x", "6"}, {"7x", "7"}, {"8x", "8"}};
 constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
 constexpr Choice kBakedShadings[] = {
-    {"100% (Vanilla)", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
+    {"Vanilla", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
 // Of the current map
 constexpr Choice kMapSwitch[] = {{"Auto", "auto"}, {"On", "true"}, {"Off", "false"}};
 constexpr Choice kMapBakedShadings[] = {{"Auto", "auto"}, {"100%", "100"}, {"75%", "75"},
@@ -311,7 +311,11 @@ constexpr Choice kMapDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "
 constexpr Choice kAspects[] = {
     {"Vanilla (16:9)", "vanilla"}, {"Auto (Window, Hor+)", "auto"},
     {"21:9 Ultrawide (Hor+)", "21:9"}, {"4:3", "4:3"}};
-constexpr Choice kFpsModes[] = {{"Vanilla 30 FPS", "vanilla"}, {"Uncapped / Fast", "uncapped"}};
+constexpr Choice kFpsModes[] = {
+    {"30 FPS (Vanilla)", "vanilla"},
+    {"Uncapped / Fast", "uncapped"},
+    {"60 FPS", "60"},
+    {"60 FPS Blended", "60-blended"}};
 constexpr Choice kCorners[] = {{"Off", "off"},
                                {"Top-Left", "top-left"},
                                {"Top-Right", "top-right"},
@@ -484,10 +488,11 @@ void drawGraphics(const config::Config& c) {
 
     heading("Frame Rate");
     if (beginRows("rate")) {
-        choiceRow("Frame Pacing",
-                  "Uncapped runs as fast as the PC and its screen allow. The game counts time in "
-                  "frames, so all of it speeds up.",
-                  "fps_mode", kFpsModes, static_cast<int>(c.fpsMode));
+        listRow("Frame Pacing",
+                "60 FPS is smoother at the same speed of the game, and reacts as fast as 30. Blended "
+                "never shows a movement that then does not happen, but is a 60th of a second later. "
+                "Uncapped runs as fast as the PC and its screen allow, and speeds the whole game up.",
+                "fps_mode", kFpsModes, static_cast<int>(c.fpsMode));
 
         listRow("FPS Overlay", "The game's frame rate and frame time, in a corner.", "fps_overlay",
                 kCorners, static_cast<int>(c.fpsOverlay));

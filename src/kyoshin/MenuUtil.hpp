@@ -113,8 +113,14 @@ void buildLayout(nw4r::lyt::Layout** ppLayout, nw4r::lyt::ArcResourceAccessor* a
                  const char* name);
 void bindLayoutAnimTransform(nw4r::lyt::Layout* layout, nw4r::lyt::AnimTransform** ppAnim,
                              nw4r::lyt::ArcResourceAccessor* accessor, const char* name);
+// PC version: what a layout does with the part of a window that the picture of the Wii does not have.
+enum class OutsideArea {
+    Hide,  // draws nothing that is completely in there: the menus put there what they do not show
+    Show,  // uses it, for what is put over places in the world
+    Cover, // is made larger until it covers it
+};
 void drawLayout(nw4r::lyt::Layout* layout, nw4r::lyt::DrawInfo* drawInfo, int useProjection,
-                int calcMtx);
+                int calcMtx, OutsideArea outside = OutsideArea::Hide);
 void SetWideLocAdjust(nw4r::lyt::DrawInfo* drawInfo);
 // name-guess: turns a place in screen pixels into one of a layout, whose origin is the middle, with y upwards.
 inline void screenToLayoutPos(ml::CVec3& pos) {

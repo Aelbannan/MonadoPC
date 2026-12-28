@@ -146,6 +146,10 @@ public:
     void RemoveChild(Pane* pChild);
 
     ut::Rect GetPaneRect(const DrawInfo& rInfo) const;
+    // PC version
+    ut::Rect GetGlobalRect() const;
+    ut::Rect GetGlobalRect(const ut::Rect& rRect) const;
+    virtual bool IsOutsideView(const DrawInfo& rInfo) const;
 
     void AddAnimationLink(AnimationLink* pAnimLink);
 

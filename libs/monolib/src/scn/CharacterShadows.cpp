@@ -10,6 +10,7 @@
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/util/MemManager.hpp"
+#include "monolib/work/PicturePair.hpp"
 #include "CScnItemModelNw4r.hpp"
 #include "CScnMaruShadowNw4r.hpp"
 #include <nw4r/g3d/g3d_calcview.h>
@@ -285,13 +286,17 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
     // Where the maps are, and from where the light comes. Not smoothly after a cut of the camera
     Vector light;
     findShadowLight(candidates[0].model, &light);
-    const bool isCut = !sLast.valid || getDistance(eye, sLast.eye) > 3.0f;
-    const f32 speed = isCut ? 1.0f : 0.1f;
+    const bool isSecond = ml::picture_pair::isSecond();
+    const bool isCut = !sLast.valid || (!isSecond && getDistance(eye, sLast.eye) > 3.0f);
+    // As fast at 60 pictures a second
+    const f32 speed = isCut ? 1.0f : isSecond ? 0.0f : 0.1f;
     const Vector& old = sLast.toLight;
     sLast.toLight = normalize({old.x + (light.x - old.x) * speed, old.y + (light.y - old.y) * speed,
                                old.z + (light.z - old.z) * speed});
     sLast.focus += (candidates[0].distance - sLast.focus) * speed;
-    sLast.eye = eye;
+    if (!isSecond || isCut) {
+        sLast.eye = eye;
+    }
     sLast.valid = true;
     const Vector toLight = sLast.toLight;
     const Vector center = {eye.x + ahead.x * sLast.focus, eye.y + ahead.y * sLast.focus,

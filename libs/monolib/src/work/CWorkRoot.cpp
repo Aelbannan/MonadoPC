@@ -13,6 +13,10 @@
 #include "monolib/device/CDeviceFontLayer.hpp"
 #include "monolib/device/CDeviceGX.hpp"
 #include "monolib/device/CDeviceVI.hpp"
+#include "monolib/work/PicturePace.hpp"
+#include "monolib/work/PicturePair.hpp"
+#include "monado/config.hpp"
+#include <chrono>
 
 // Used by other files.
 template reslist<CWorkThread*>::reslist();
@@ -191,7 +195,38 @@ bool CWorkRoot::isShutdownAll(){
     return hasChild(CWorkRootThread::spInstance) ? false : true;
 }
 
+// PC version. Decides what the next picture is, see PicturePair.hpp.
+static void advancePicture(){
+    using namespace ml::picture_pair;
+    using monado::config::FpsMode;
+
+    const FpsMode mode = monado::config::get().fpsMode;
+    const bool isDouble = (mode == FpsMode::Sixty || mode == FpsMode::SixtyBlended) &&
+        CDeviceVI::getInstance() != nullptr && !CDeviceVI::isNoRetraceWait() && CDeviceVI::getVisPerFrame() == 2;
+    static ml::PicturePace pace;
+
+    if(isDouble && gPicture == Picture::First){
+        gPicture = Picture::Second;
+    }else{
+        gPicture = Picture::Only;
+        if(!isDouble){
+            pace.reset();
+        }else if(pace.update(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count())){
+            gPicture = Picture::First;
+        }
+        gUpdateCount++;
+    }
+
+    if(mode == FpsMode::SixtyBlended){
+        gShift = gPicture == Picture::First ? -0.5f : 0.0f;
+    }else{
+        gShift = gPicture == Picture::Second ? 0.5f : 0.0f;
+    }
+}
+
 bool CWorkRoot::runSingle(){
+    advancePicture();
+
     //Trigger the start frame event in CDeviceClock
     if(CDeviceClock::getInstance() != nullptr){
         CDeviceClock::onStartFrame();
@@ -201,9 +236,11 @@ bool CWorkRoot::runSingle(){
         CDeviceVI::beginFrame();
     }
 
-    standbyWork();
-    //Update all threads, starting from the root thread
-    updateWork(CWorkRootThread::spInstance, false);
+    if(!ml::picture_pair::isSecond()){
+        standbyWork();
+        //Update all threads, starting from the root thread
+        updateWork(CWorkRootThread::spInstance, false);
+    }
     renderWork();
 
     if(CDeviceVI::getInstance() != nullptr){

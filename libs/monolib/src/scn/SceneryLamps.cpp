@@ -18,6 +18,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/SceneryLampHost.hpp"
+#include "monolib/work/PicturePair.hpp"
 #include <nw4r/g3d/g3d_init.h>
 
 namespace scenery_lamps {
@@ -99,14 +100,16 @@ void updateSlots(std::vector<monado::Lamp>& lamps, const ml::CMat34& toWorld) {
     if (strongest.size() > monado::LAMP_SHADOW_SLOTS) {
         strongest.resize(monado::LAMP_SHADOW_SLOTS);
     }
+    // As fast at 60 pictures a second
+    const f32 step = ml::picture_pair::isSecond() ? 0.0f : FADE;
     for (ShadowSlot& slot : s_slots) {
         const auto wanted = std::find_if(strongest.begin(), strongest.end(),
                                          [&](const monado::Lamp* lamp) { return lamp->row == slot.row; });
         if (wanted != strongest.end()) {
             strongest.erase(wanted);
-            slot.shadow = slot.faces == ALL_FACES ? std::min(slot.shadow + FADE, 1.0f) : 0.0f;
+            slot.shadow = slot.faces == ALL_FACES ? std::min(slot.shadow + step, 1.0f) : 0.0f;
         } else {
-            slot.shadow = std::max(slot.shadow - FADE, 0.0f);
+            slot.shadow = std::max(slot.shadow - step, 0.0f);
             if (slot.shadow == 0.0f) {
                 slot = ShadowSlot();
             }
@@ -535,7 +538,7 @@ void drawCharacterMaps(CScn* scene) {
 }
 
 void drawShadowMap(CScn* scene) {
-    if (!areOn(scene) || !monado::config::getSceneryLampShadows()) {
+    if (!areOn(scene) || !monado::config::getSceneryLampShadows() || ml::picture_pair::isSecond()) {
         return;
     }
     // One that is not complete, or else all of them in turns
