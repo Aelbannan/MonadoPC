@@ -212,6 +212,7 @@ set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/os/time.cpp
     src/monado/mem/frame_heap.cpp
     src/monado/config/config.cpp
+    src/monado/config/graphics_presets.cpp
     src/monado/fs/arc.cpp
     src/monado/fs/disc_nod.cpp
     src/monado/fs/dvd.cpp
@@ -308,6 +309,7 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/scenery_shadows.cpp
         src/monado/gfx_aurora/screenshot.cpp
         src/monado/gfx_aurora/picture_finish.cpp
+        src/monado/gfx_aurora/plant_marks.cpp
         src/monado/gfx_aurora/smaa.cpp
         src/monado/test_rpc/test_rpc.cpp
         src/monado/ui/monado_ui.cpp

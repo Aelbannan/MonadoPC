@@ -13,6 +13,7 @@
 
 #include "kyoshin/CMainMenu.hpp"
 #include "kyoshin/CTaskGame.hpp"
+#include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/cf/CTaskREvent.hpp"
 #include "kyoshin/cf/CTaskREvtSequence.hpp"
@@ -25,6 +26,7 @@
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "monolib/device/CDeviceFile.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
@@ -33,6 +35,7 @@
 #include "monolib/util/MemManager.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace monado {
@@ -212,6 +215,20 @@ std::string playCutscene(const std::string& name) {
     return "there is no cutscene '" + name + "'; see sCTaskREventNameSuffixes in CTaskREvent.cpp";
 }
 
+std::string openTutorial(uint32_t id) {
+    if (const char* reason = getBusyReason()) {
+        return reason;
+    }
+    // As in CTutorial::load, which does not expect a missing file
+    char path[0x40];
+    std::snprintf(path, sizeof(path), "menu/jp/tpl/%c_ttrl_%03u.arc",
+                  GameManager::isClassicController(-1) ? 'c' : 'r', static_cast<unsigned>(id));
+    if (CDeviceFile::getFileSize(path, 1) < 0) {
+        return "there is no tutorial " + std::to_string(id);
+    }
+    return CUICfManager::createTutorialMenu(id, nullptr, 1) != nullptr ? "" : "the game refused to open it";
+}
+
 void update() {
     if (s_requestedCutscene < 0) {
         return;
@@ -354,7 +371,7 @@ GameState getState() {
 } // namespace
 
 void connectGame() {
-    setGame({&update, &getState, &setParty, &setStoryProgress, &playCutscene, &startJump, &hasArrived,
+    setGame({&update, &getState, &setParty, &setStoryProgress, &playCutscene, &openTutorial, &startJump, &hasArrived,
              &cf::test_jump::cancel});
 }
 

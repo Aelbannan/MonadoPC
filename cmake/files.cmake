@@ -295,6 +295,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/math/MathConstants.cpp
     libs/monolib/src/math/Random.cpp
     libs/monolib/src/mpfsys/GrassScale.cpp
+    libs/monolib/src/mpfsys/GrassShape.cpp
     libs/monolib/src/mpfsys/MPFDrawBillLayTex.cpp
     libs/monolib/src/mpfsys/MPFDrawBillboard.cpp
     libs/monolib/src/mpfsys/MPFDrawCross.cpp
@@ -627,6 +628,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/CTutorial.cpp
     src/kyoshin/CTutorialFlags.cpp
     src/kyoshin/CTutorialList.cpp
+    src/kyoshin/TutorialButtons.cpp
     src/kyoshin/CUIBattleManager.cpp
     src/kyoshin/CUICfManager.cpp
     src/kyoshin/CUIErrMesWin.cpp

@@ -1,6 +1,7 @@
 // monado.ini, the environment, the command line and the changes at run time (src/monado/config).
 
 #include "monado/config.hpp"
+#include "monado/graphics_presets.hpp"
 #include "test_support.hpp"
 
 #include <cmath>
@@ -48,6 +49,7 @@ const struct {
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
     {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "3"},
+    {"better_grass", "true"},
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
@@ -126,6 +128,7 @@ void checkChanged(const Config& config) {
     CHECK(config.checkForUpdates);
     CHECK(config.grassDensity == 8);
     CHECK(config.grassDistance == 3);
+    CHECK(config.betterGrass);
 }
 
 // Runs first, before anything has called set().
@@ -181,6 +184,8 @@ void testDefaultsAreVanilla() {
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
     CHECK(config.grassDistance == 1);
+    CHECK(!config.betterGrass);
+    CHECK(!getBetterGrass());
 }
 
 void testIniRoundTrip() {
@@ -462,6 +467,8 @@ void testRuntimeChanges() {
     CHECK(getPixelLighting());
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
+    CHECK(change("better_grass", "true"));
+    CHECK(getBetterGrass());
     CHECK(change("glow", "100") && !change("glow", "101") && !change("sharpening", "-1"));
     CHECK(change("picture_contrast", "150") && !change("picture_contrast", "151") && !change("picture_saturation", "49"));
     CHECK(change("protect_dark_areas", "true") && getPictureFinish().protectDarkAreas);
@@ -501,6 +508,64 @@ void testRuntimeChanges() {
     CHECK(hasUnsavedChanges());
 }
 
+void testGraphicsPresets() {
+    Config config;
+    CHECK(findGraphicsPreset(config) == 0); // Vanilla has the defaults
+    CHECK(applySetting(config, "glow", "40"));
+    CHECK(applySetting(config, "resolution", "1920x1080"));
+    const std::string before = toIni(config);
+    for (int i = 0; i < GRAPHICS_PRESET_COUNT; i++) {
+        CHECK_NOTE(applyGraphicsPreset(config, i), getGraphicsPresetName(i)); // all names and values exist
+        CHECK_NOTE(findGraphicsPreset(config) == i, getGraphicsPresetName(i)); // no two are the same
+    }
+    CHECK(config.pictureFinish.glow == 40);
+    CHECK(config.resolutionScale == AUTO_RESOLUTION_SCALE);
+    config.mapDistance = 2;
+    CHECK(findGraphicsPreset(config) == -1);
+    CHECK(applyGraphicsPreset(config, 0));
+    CHECK(toIni(config) == before);
+
+    // In the file as well
+    set(Config{});
+    setFile("", Config{});
+    CHECK(changeToGraphicsPreset(2));
+    CHECK(findGraphicsPreset(get()) == 2);
+    CHECK(hasUnsavedChanges());
+    set(Config{});
+    setFile("", Config{});
+}
+
+void testDrawBufferScale() {
+    Config config;
+    CHECK(getDrawBufferScale(config, 1) == 1);
+    CHECK(getDrawBufferScale(config, 2) == 2);
+    CHECK(applyGraphicsPreset(config, 1));
+    CHECK(getDrawBufferScale(config, 1) == 2 && getDrawBufferScale(config, 2) == 3);
+    CHECK(applyGraphicsPreset(config, 3));
+    CHECK(getDrawBufferScale(config, 1) == 3 && getDrawBufferScale(config, 2) == 4);
+}
+
+void testResolutionScale() {
+    Config config;
+    CHECK(applySetting(config, "resolution_scale", "Auto"));
+    CHECK(config.resolutionScale == AUTO_RESOLUTION_SCALE);
+    Config read;
+    Warnings warnings;
+    applyIni(read, toIni(config), warnings);
+    CHECK(warnings.empty() && read.resolutionScale == AUTO_RESOLUTION_SCALE);
+
+    CHECK(getResolutionScale(3, 3840, 2160) == 3);
+    const auto automatic = [](int width, int height) { return getResolutionScale(AUTO_RESOLUTION_SCALE, width, height); };
+    CHECK(automatic(640, 480) == 4);
+    CHECK(automatic(1280, 720) == 3);
+    CHECK(automatic(1920, 1080) == 2);
+    CHECK(automatic(1920, 1200) == 2);
+    CHECK(automatic(2560, 1440) == 1);
+    CHECK(automatic(3440, 1440) == 1);
+    CHECK(automatic(7680, 4320) == 1);
+    CHECK(automatic(0, 0) >= 1); // before there is a window
+}
+
 } // namespace
 
 int main() {
@@ -511,5 +576,8 @@ int main() {
     testPrecedence();
     testCommandLine();
     testRuntimeChanges();
+    testGraphicsPresets();
+    testDrawBufferScale();
+    testResolutionScale();
     return test::finish("test_config");
 }

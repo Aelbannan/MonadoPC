@@ -1,6 +1,7 @@
 // See button_prompts.hpp. This file only sees Aurora's headers.
 
 #include "button_prompts.hpp"
+#include "../../../include/monado/button_prompts.hpp"
 #include "../../../include/monado/config.hpp"
 #include "../ui/monado_ui.hpp"
 #include "input_aurora.hpp"
@@ -170,6 +171,7 @@ const Pixels& getPixels(const Picture& picture) {
 void show(ButtonPrompts buttons, bool nunchuk) {
     aurora::texture::unregister_replacements(s_registered);
     s_registered = {};
+    gButtonsReplaced = buttons != ButtonPrompts::Original;
     const char* directory = buttons == ButtonPrompts::Xbox          ? "xbox/"
                             : buttons == ButtonPrompts::PlayStation ? "playstation/"
                             : buttons == ButtonPrompts::Switch      ? "switch/"

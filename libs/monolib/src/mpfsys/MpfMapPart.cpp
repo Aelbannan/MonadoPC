@@ -8,10 +8,13 @@
 #include "monolib/math/CVec3.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
+#include "monolib/device/CDeviceGX.hpp"
+#include "monolib/scn/PlantMarks.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 #include "monolib/util/MemManager.hpp"
 #include <algorithm>
 #include <cstring>
+#include <vector>
 #include <nw4r/math.h>
 #include <nw4r/g3d/g3d_obj.h>
 #include <nw4r/g3d/g3d_scnobj.h>
@@ -264,6 +267,9 @@ void MpfMapPart::clear() {
     }
 }
 
+// PC version: those that the opaque pass of the current scene has drawn, for markPlants.
+static std::vector<MpfMapPart*> sDrawnParts;
+
 // Draw callback of the scene node.
 void MpfMapPart::drawCallback(
     nw4r::g3d::ScnProc* proc, bool opa) {
@@ -294,6 +300,7 @@ void MpfMapPart::drawCallback(
             part->mDesc, part->mSlots,
             part->mDrawCfg, part->mMarks, &part->mResFile,
             cam->mTransform.mLocalMat, part->mFlags & FLAG_GREY, f);
+        sDrawnParts.push_back(part);
     } else {
         f32 f = cam->mFovY;
         MpfLayerDrawer::getInstance()->mpfDrawLayerXlu(
@@ -303,6 +310,43 @@ void MpfMapPart::drawCallback(
     }
     if (isSecond) {
         swapSecond(part);
+    }
+}
+
+void MpfMapPart::markPlants(bool areNeeded) {
+    if (areNeeded && !sDrawnParts.empty() && ml::gpPlantMarkHost != nullptr && ml::gpPlantMarkHost->begin()) {
+        // Only the alpha, which needs a format that has it
+        nw4r::g3d::G3DState::Invalidate();
+        GXSetPixelFmt(GX_PF_RGBA6_Z24, GX_ZC_LINEAR);
+        GXSetColorUpdate(GX_FALSE);
+        GXSetAlphaUpdate(GX_TRUE);
+        GXSetDstAlpha(GX_TRUE, 0xFF);
+        const CScnItemCamera* camera = CScn::getCurrentScene()->findViewCamera(CView::getCurrentView());
+        const bool isSecondHalf = CSplitScreen::getHalf() != 0;
+        for (MpfMapPart* part : sDrawnParts) {
+            const bool isSecond = isSecondHalf && prepareSecond(part);
+            if (isSecond) {
+                swapSecond(part);
+            }
+            sMpfsysDrawState = &part->mDrawState;
+            MpfLayerDrawer::getInstance()->drawPlantMarks(part->mDesc, part->mSlots, part->mDrawCfg, part->mMarks,
+                                                         &part->mResFile, camera->mTransform.mLocalMat, camera->mFovY);
+            if (isSecond) {
+                swapSecond(part);
+            }
+        }
+        GXSetDstAlpha(GX_FALSE, 0);
+        GXSetColorUpdate(GX_TRUE);
+        GXSetPixelFmt(CDeviceGX::getPixelFormat(), GX_ZC_LINEAR);
+        nw4r::g3d::G3DState::Invalidate();
+        ml::gpPlantMarkHost->end();
+    }
+}
+
+void MpfMapPart::forgetPlants() {
+    sDrawnParts.clear();
+    if (ml::gpPlantMarkHost != nullptr) {
+        ml::gpPlantMarkHost->forget();
     }
 }
 

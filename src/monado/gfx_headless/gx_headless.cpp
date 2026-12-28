@@ -474,6 +474,7 @@ void GXSetZTexture(GXZTexOp, GXTexFmt, u32) {}
 void GXSetBlendMode(GXBlendMode, GXBlendFactor, GXBlendFactor, GXLogicOp) {}
 void GXSetColorUpdate(GXBool) {}
 void GXSetAlphaUpdate(GXBool) {}
+void GXSetDstAlpha(GXBool, u8) {}
 void GXSetZMode(GXBool, GXCompare, GXBool) {}
 void GXSetZCompLoc(GXBool) {}
 void GXSetPixelFmt(GXPixelFmt, GXZFmt16) {}

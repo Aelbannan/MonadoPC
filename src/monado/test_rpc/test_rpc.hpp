@@ -18,6 +18,7 @@
 //   {"cmd": "set_party", "members": [1, 3, 4]}
 //   {"cmd": "set_story_progress", "value": 42}
 //   {"cmd": "play_cutscene", "name": "07160100"}
+//   {"cmd": "open_tutorial", "tutorial": 17}
 //   {"cmd": "set_config", "key": "detailed_faces", "value": "true"}
 //   {"cmd": "quit"}
 //
@@ -103,6 +104,7 @@ struct Game {
     std::string (*setParty)(const std::vector<int>& members);
     std::string (*setStoryProgress)(uint32_t value);
     std::string (*playCutscene)(const std::string& name);
+    std::string (*openTutorial)(uint32_t id);
     // Changes the map as soon as the game can.
     void (*startJump)(const Jump& jump);
     // Whether it is done. If not, `obstacle` is what it waits for.

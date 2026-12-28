@@ -20,6 +20,7 @@ class ArcResourceAccessor;
 
 class CEventFile;
 class CFileHandle;
+class CTutorialButtons;
 
 // The pages of one tutorial.
 class CTutorial : public IWorkEvent {
@@ -78,6 +79,7 @@ public:
     s8 mPage; // 0x50
     s8 mPageCount; // 0x51 name-guess
     bool mFinished; // 0x52 the last page was confirmed. name-guess
+    CTutorialButtons* mButtons; // PC version
     u8 mLoadsBdat; // 0x53 loads MNU_ttrl itself, otherwise the table is there already. name-guess
 
     // mState. name-guess

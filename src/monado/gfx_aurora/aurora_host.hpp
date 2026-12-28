@@ -48,6 +48,13 @@ void requestScreenshot();
 // Once a frame: saves the pictures that have arrived from the GPU.
 void saveScreenshots();
 
+// In pixels: the window, and the picture that the game draws for it (resolution_scale).
+struct PictureSize {
+    uint32_t windowWidth, windowHeight;
+    uint32_t width, height;
+};
+PictureSize getPictureSize();
+
 bool isFullscreen();
 // Takes effect with the next pollEvents.
 void requestFullscreen(bool fullscreen);
@@ -82,6 +89,11 @@ void drawSceneryLamps(const float (&projection)[4], float x, float y, float widt
 bool takeLampPicture();
 bool beginLampShadow();
 void endLampShadow(uint32_t layer);
+
+// See ml::PlantMarkHost.
+bool beginPlantMarks();
+void endPlantMarks();
+void forgetPlantMarks();
 
 // See ml::SceneryShadowHost.
 void startSceneryShadowScene();

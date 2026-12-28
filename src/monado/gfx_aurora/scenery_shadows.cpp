@@ -21,10 +21,13 @@ struct Uniforms {
     MapUniforms maps[SCENERY_SHADOW_MAPS];
     float toLight[3];
     float strength;
+    float up[3];
+    uint32_t hasMarks;
 };
 
 struct Frame {
     wgpu::TextureView pictureDepth;
+    wgpu::TextureView marks; // null without those of the plants
     wgpu::TextureView nearMap;
     uint32_t farMap;
     gfx::Range uniforms;
@@ -66,11 +69,14 @@ struct Uniforms {
     maps: array<SceneryMap, 2>,
     toLight: vec3f,
     strength: f32,
+    up: vec3f,
+    hasMarks: u32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var depthTexture: texture_2d<f32>;
 @group(0) @binding(2) var nearMap: texture_2d<f32>;
 @group(0) @binding(3) var farMap: texture_2d<f32>;
+@group(0) @binding(4) var marks: texture_2d<f32>; // its alpha is where plants are
 
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     let uv = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
@@ -87,7 +93,9 @@ struct Uniforms {
     if (raw <= 0.0) {
         return vec4f(0.0);
     }
-    let normal = slope / max(length(slope), 1e-20);
+    // Plants are flat and face the camera, so they get the shadows of the ground
+    let isPlant = u.hasMarks != 0u && textureLoad(marks, vec2i(position.xy), 0).a > 0.5;
+    let normal = select(slope / max(length(slope), 1e-20), u.up, isPlant);
     let facing = clamp(dot(normal, u.toLight), 0.0, 1.0);
     let shadow = findSceneryShadow(nearMap, farMap, u.maps, point, facing);
     // Only the light of the sun is missing. What faces away from it has none that could be.
@@ -126,7 +134,7 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
         s_layoutKey = context.layout.key;
     }
     const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
-    std::array<wgpu::BindGroupEntry, 4> entries;
+    std::array<wgpu::BindGroupEntry, 5> entries;
     entries[0].binding = 0;
     entries[0].buffer = context.uniformBuffer;
     entries[0].offset = frame.uniforms.offset;
@@ -137,6 +145,9 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
     entries[2].textureView = frame.nearMap;
     entries[3].binding = 3;
     entries[3].textureView = getFarMapView(context.device, frame.farMap);
+    entries[4].binding = 4;
+    // Something has to be there, even if the shader does not look at it
+    entries[4].textureView = frame.marks != nullptr ? frame.marks : frame.pictureDepth;
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -289,10 +300,13 @@ bool end(const host::NormalizedView& picture, const SceneryShadowView& view) {
     }
     std::memcpy(uniforms.toLight, view.toLight, sizeof(uniforms.toLight));
     uniforms.strength = view.strength;
+    std::memcpy(uniforms.up, view.up, sizeof(uniforms.up));
+    uniforms.hasMarks = scene.color != nullptr;
 
     const uint32_t index = s_nextFrame++ % s_frames.size();
     Frame& frame = s_frames[index];
     frame.pictureDepth = scene.depth;
+    frame.marks = scene.color;
     frame.nearMap = nearMap.depth;
     frame.farMap = view.farMap;
     frame.view = picture;

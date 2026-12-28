@@ -13,6 +13,7 @@
 #include <monolib/scn/AmbientOcclusion.hpp>
 #include <monolib/lod/MapDistance.hpp>
 #include <monolib/scn/CharacterShadows.hpp>
+#include <monolib/scn/PlantMarks.hpp>
 #include <monolib/scn/SceneryLampHost.hpp>
 #include <monolib/scn/ModelLighting.hpp>
 #include <monolib/scn/AntiAliasing.hpp>
@@ -227,6 +228,11 @@ static void endShadowMaps(const ml::DepthView& picture, const monado::ShadowView
 
 static const ml::ShadowMapHost s_shadowMapHost = {host::beginFarShadowMap, host::beginNearShadowMap, endShadowMaps};
 static const ml::ShadowMapHost* const s_shadowMaps = ml::gpShadowMapHost = &s_shadowMapHost;
+
+// For monolib/scn/PlantMarks.hpp
+static const ml::PlantMarkHost s_plantMarkHost = {host::beginPlantMarks, host::endPlantMarks,
+                                                    host::forgetPlantMarks};
+static const ml::PlantMarkHost* const s_plantMarks = ml::gpPlantMarkHost = &s_plantMarkHost;
 
 static void drawSceneryLamps(const ml::DepthView& picture, const monado::LampView& view) {
     host::drawSceneryLamps({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,

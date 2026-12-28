@@ -159,6 +159,10 @@ public:
     u8 mDirty;                // +0x2E10
     // Item that MPFDrawDisplayList places next; one a frame.
     s16 mItemIndex;           // +0x2E12 (name-guess)
+    // PC version, for the gusts of GrassShape: the time that has passed, in updates of 1/30 s, and how far they bend the
+    // grass, in heights of it.
+    f32 mGustTime;
+    f32 mGustStrength;
     // name-guess: retail numbers this read like a call result (writeDispList).
     f32 getNearFadeEnd() const { return mNearFadeEnd; }
     static void bindTexture(int texIndex, f32 lodBias);
