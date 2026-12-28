@@ -5,6 +5,7 @@
 #include "ambient_occlusion.hpp"
 #include "character_shadows.hpp"
 #include "fxaa.hpp"
+#include "picture_finish.hpp"
 #include "smaa.hpp"
 #include "overlay_pipeline.hpp"
 #include "scenery_lamps.hpp"
@@ -564,6 +565,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     scenery_lamps::start();
     fxaa::start();
     smaa::start();
+    picture_finish::start();
 }
 
 bool pollEvents() {
@@ -648,6 +650,7 @@ void shutdown() {
     scenery_lamps::shutdown();
     fxaa::shutdown();
     smaa::shutdown();
+    picture_finish::shutdown();
     s_sceneDepth = {};
     s_blits = {};
     s_uiImages = {};
@@ -866,6 +869,10 @@ void antiAlias(const float (&projection)[4], float x, float y, float width, floa
         smaa::draw(normalizeView(projection, x, y, width, height));
         break;
     }
+}
+
+void finishPicture(float x, float y, float width, float height) {
+    picture_finish::draw(normalizeView({0.0f, 0.0f, 0.0f, 0.0f}, x, y, width, height));
 }
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian) {

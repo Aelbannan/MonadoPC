@@ -97,6 +97,9 @@ void endShadowMaps(const float (&projection)[4], float x, float y, float width, 
 // Of what is drawn so far, if the setting is on. The parameters are as above.
 void antiAlias(const float (&projection)[4], float x, float y, float width, float height);
 
+// See ml::gpHostFinishPicture.
+void finishPicture(float x, float y, float width, float height);
+
 // How much of the memory for vertices, indices and such the last frames have used at most, from 0 to 1.
 float getDrawBufferShare();
 

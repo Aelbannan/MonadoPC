@@ -41,6 +41,24 @@ enum class AntiAliasing { Off, Fxaa, Smaa };
 
 enum class OverlayCorner { Off, TopLeft, TopRight, BottomLeft, BottomRight };
 
+// Changes to the finished picture of the scene, not to the menus. In percent.
+constexpr int MIN_PICTURE_LEVEL = 50;
+constexpr int MAX_PICTURE_LEVEL = 150;
+struct PictureFinish {
+    int glow = 0; // these from 0 to 100
+    int sharpening = 0;
+    int brightness = 100; // these from MIN_PICTURE_LEVEL to MAX_PICTURE_LEVEL
+    int contrast = 100;
+    int saturation = 100;
+    bool protectDarkAreas = false;   // from getting too dark by the brightness and contrast
+    bool protectVividColors = false; // from getting too strong by the saturation
+
+    // Both protections do nothing on their own.
+    bool isVanilla() const {
+        return glow == 0 && sharpening == 0 && brightness == 100 && contrast == 100 && saturation == 100;
+    }
+};
+
 // Of nightDarkness and indoorDarkness. The lamps brighten the picture of the scenery, which has too few shades beyond.
 constexpr int MAX_DARKNESS = 70;
 
@@ -98,6 +116,7 @@ struct Config {
     // How much darker the light of the sky is at night, and all light but that of lamps indoors. In percent up to
     // MAX_DARKNESS, 0 is as on the Wii.
     int nightDarkness = 0;
+    PictureFinish pictureFinish;
     int indoorDarkness = 0;
     MapValues mapDarkness; // in the place of both
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
@@ -215,6 +234,7 @@ bool getDetailedFaces();
 bool getPixelLighting();
 bool getSoftHighlights();
 bool getWideTargeting();
+PictureFinish getPictureFinish();
 AntiAliasing getAntiAliasing();
 int getMapDistance();
 int getCharacterDistance();

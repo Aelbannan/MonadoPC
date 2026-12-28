@@ -52,6 +52,8 @@ const struct {
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
     {"scenery_shadows", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
+    {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
+    {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
     {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
@@ -92,6 +94,12 @@ void checkChanged(const Config& config) {
     CHECK(config.sceneryLamps);
     CHECK(config.sceneryLampShadows);
     CHECK(config.nightDarkness == 55);
+    CHECK(config.pictureFinish.glow == 40);
+    CHECK(config.pictureFinish.sharpening == 30);
+    CHECK(config.pictureFinish.brightness == 110);
+    CHECK(config.pictureFinish.contrast == 120);
+    CHECK(config.pictureFinish.saturation == 90);
+    CHECK(config.pictureFinish.protectDarkAreas && config.pictureFinish.protectVividColors);
     CHECK(config.indoorDarkness == 25);
     CHECK(config.mapDarkness[monado::maps::find(402)] == 35 && config.mapDarkness[monado::maps::find(401)] == -1);
     CHECK(config.mapSceneryLamps[monado::maps::find(402)] == 1);
@@ -154,6 +162,8 @@ void testDefaultsAreVanilla() {
     CHECK(!config.texturePacks);
     CHECK(!config.wideTargeting);
     CHECK(!getWideTargeting());
+    CHECK(config.pictureFinish.isVanilla() && getPictureFinish().isVanilla());
+    CHECK(!config.pictureFinish.protectDarkAreas && !config.pictureFinish.protectVividColors);
     CHECK(!config.fixCntAtkBug);
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
@@ -426,6 +436,12 @@ void testRuntimeChanges() {
     CHECK(getPixelLighting());
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
+    CHECK(change("glow", "100") && !change("glow", "101") && !change("sharpening", "-1"));
+    CHECK(change("picture_contrast", "150") && !change("picture_contrast", "151") && !change("picture_saturation", "49"));
+    CHECK(change("protect_dark_areas", "true") && getPictureFinish().protectDarkAreas);
+    CHECK(!getPictureFinish().protectVividColors);
+    CHECK(change("protect_vivid_colors", "true") && getPictureFinish().protectVividColors);
+    CHECK(getPictureFinish().glow == 100 && getPictureFinish().contrast == 150);
     CHECK(change("wide_targeting", "true"));
     CHECK(getWideTargeting());
     resetToVanilla();
