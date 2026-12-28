@@ -891,7 +891,10 @@ cf::CfObjectMove* CMenuArtsSelect::getUser() const {
 }
 
 CPad* CMenuArtsSelect::getUserPad() const {
-    return isPartner() ? cf::player_two::getPad() : cf::CfGameManager::getCurrentPad();
+    if (isPartner()) {
+        return cf::player_two::getPad();
+    }
+    return cf::player_two::hasControls() ? CPadManager::getDummyPad() : cf::CfGameManager::getCurrentPad();
 }
 
 // The arrow over the enemy that the second player attacks, next to that of the leader over the same one.

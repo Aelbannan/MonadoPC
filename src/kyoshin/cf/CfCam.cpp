@@ -37,6 +37,7 @@
 #include "kyoshin/menu/CMenuBattleCommu.hpp"
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/SplitView.hpp"
 
 
@@ -3077,7 +3078,7 @@ CPad* cf::CfCamFollow::getActivePad() {
     if (this->testFlag(CAM_REMOTE_PAD) != 0) {
         return CDeviceRemotePad::getMainGCPad();
     }
-    return cf::CfGameManager::getCurrentPad();
+    return cf::player_two::hasControls() ? CPadManager::getDummyPad() : cf::CfGameManager::getCurrentPad(); // PC version
 }
 bool cf::CfCamFollow::isReadingPad() {
     return CfCamEventManager::isFollowType();

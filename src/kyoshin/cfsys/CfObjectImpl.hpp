@@ -172,6 +172,8 @@ public:
     int stepPartyTalk(int talkId, int hasPresetPartner);
     int stepExchangeTalk(int, int);
     void updateTboxOpening();
+    bool startTalkOf(CfObjectActor* talker, CfObject* person); // PC version
+    void endTalkOf();
 
     int mTalkId;  // 0x384 talk id being played (0 = none)
     int mTalkStep;  // 0x388 PartyTalkStep or ExchangeTalkStep, by FLAG_PARTY_TALK and FLAG_EXCHANGE_TALK
@@ -181,6 +183,9 @@ public:
     int mHasPresetPartner;  // 0x398 the partner is preset
     u8 mIsOpeningTbox; // 0x39C a chest is being opened (CfGameManager::mOpenTboxId)
     f32 mDownTimer; // 0x3A0 frames since the walker went down; game over after 60 seconds
+    u32 mTalkerId; // PC version: the member that talks in the place of the leader, 0 for the leader
+    u32 mTargetBeforeTalk; // of the leader
+    int mFramesAfterTalk;
 
     // name-guess: the steps of stepPartyTalk.
     enum PartyTalkStep {

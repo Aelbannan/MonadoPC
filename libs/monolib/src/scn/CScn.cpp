@@ -343,6 +343,7 @@ void CScn::Draw() {
             if (mStopped == 0) {
                 sCurrentScene = this;
 
+                CSplitScreen::useSecondCamera(this); // PC version
                 const bool isSplit = mDrawEnabled != 0 && CSplitScreen::isSplit(this); // PC version
                 if (isSplit) {
                     CSplitScreen::draw(this, view);

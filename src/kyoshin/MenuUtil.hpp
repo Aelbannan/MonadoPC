@@ -219,6 +219,8 @@ bool isTalkTextInstant();
 // non-zero skipFlagged leaves out characters whose CActorParam::mNamed is 1.
 void updatePartyList(int skipFlagged);
 u8 getPartyCount();
+// PC version: whether the second player has opened the menu and steers this character, whom the menu then shows first.
+bool isMemberOfMenuUser(u8 pcId);
 u8 getPartyPcId(u8 idx);
 u8 getPartyNpcCount();
 u8 getPartyNpcId(u32 idx); // row of the FLD_npclist

@@ -1,3 +1,4 @@
+#include "kyoshin/cf/CtrlPartner.hpp"
 #include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
@@ -402,6 +403,11 @@ void CMenuKeyAssign::cbRenderBefore(CScn*) {
     });
 }
 
+static int getPartnerTalkTargetId() {
+    const cf::CtrlPartner* partner = dynamic_cast<cf::CtrlPartner*>(cf::CfGameManager::getPlayer(1)->getController());
+    return partner != nullptr ? partner->getTalkTargetId() : 0;
+}
+
 // PC version: what the second player can do now. Move shows the rows of the leader again.
 void CMenuKeyAssign::showPartnerRows() {
     cf::CfObjectMove* member = cf::CfGameManager::getPlayer(1);
@@ -419,6 +425,11 @@ void CMenuKeyAssign::showPartnerRows() {
         } else {
             showRowSet(0x18, 1, 9, 0, 0, 1); // arts, next target, camera
         }
+    } else if (cf::CfObject* person = findObjectById(getPartnerTalkTargetId())) {
+        const int icon =
+            static_cast<cf::CfObjectNpc*>(static_cast<cf::CfObjectMove*>(person)->getNpc())->getIconType();
+        // Shop or talk. The exchange of items is only for the leader (startExchangeTalk).
+        showRows(icon == cf::CfObjectNpc::ICON_TYPE_SHOP ? 0x10 : 0xf, 1, 0);
     } else if (actor->getTargetId() != 0) {
         showRowSet(1, 9, 0, 0, 0, 1);
     } else {

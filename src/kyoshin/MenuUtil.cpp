@@ -4,6 +4,7 @@
 #include "monolib/core/CView.hpp"
 #include "monolib/core/CViewRoot.hpp"
 #include "monado/config.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfResReloadImpl.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
@@ -989,6 +990,10 @@ u8 getPartyPcId(u8 idx) {
 }
 
 u8 getPartyCount() { return gPartyCount; }
+
+bool isMemberOfMenuUser(u8 pcId) {
+    return cf::player_two::hasControls() && cf::CtrlObjectParamWork::getSlots()->ids.battle[1] == pcId;
+}
 
 u8 getPartyNpcId(u32 idx) {
     return gPartyNpcIds[(u8)idx];

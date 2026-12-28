@@ -894,6 +894,11 @@ void UI::CPassiveSkillLine::load() {
     mFriendLayout->UnbindAllAnimation();
 
     updatePartyList(1);
+    for (u8 i = 0; i < getPartyCount(); i++) { // PC version
+        if (isMemberOfMenuUser(getPartyPcId(i))) {
+            mPartyIndex = i;
+        }
+    }
     for (u8 row = 0; row < 5; row++) {
         for (u8 col = 0; col < 5; col++) {
             nw4r::lyt::Layout** layout = &cells[row][col].mpLayout;

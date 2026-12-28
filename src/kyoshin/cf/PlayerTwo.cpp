@@ -5,6 +5,8 @@
 #include "kyoshin/cf/CfPadTask.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
 
+#include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
@@ -19,6 +21,39 @@ namespace player_two {
 namespace {
 
 CPad sPad;
+CPad sMenuPad; // the input, while they have the controls
+bool sHasControls = false;
+int sIdleFrames = 0; // since nothing is open any more
+
+// Between two menus, and between a talk and the shop, nothing is open for a moment.
+constexpr int kIdleFrames = 5;
+
+void clearInput(CPad& pad) {
+    CPad empty;
+    std::memset(&empty, 0, sizeof(empty));
+    empty.mConnected = pad.mConnected;
+    empty.mPadType = pad.mPadType;
+    empty.mChannel = pad.mChannel;
+    pad = empty;
+}
+
+bool isAnythingOpen() {
+    return CMainMenu::isOpen() || (gmGameFlags & GAME_FLAG_TALK_EVENT) != 0 || CUIWindowManager::isBlocking(1);
+}
+
+void updateControls() {
+    if (!sHasControls) {
+        return;
+    }
+    sIdleFrames = isAnythingOpen() ? 0 : sIdleFrames + 1;
+    // A cutscene is for both, and the first person can skip it
+    if (!sPad.mConnected || sIdleFrames > kIdleFrames || CfGameManager::getInstance()->isEventRunning()) {
+        sHasControls = false;
+        return;
+    }
+    sMenuPad = sPad;
+    clearInput(sPad);
+}
 
 } // namespace
 
@@ -31,6 +66,7 @@ void updatePad(u32 enabledFlags) {
     // The masks of the buttons are those of the first controller, so both have to be of one kind
     if (pad == nullptr || !pad->mConnected || pad->mPadType != CfPadTask::getDetectedPadType()) {
         std::memset(&sPad, 0, sizeof(sPad));
+        updateControls();
         return;
     }
     sPad = *pad;
@@ -52,6 +88,27 @@ void updatePad(u32 enabledFlags) {
         sPad.mLStickY = 0;
         sPad.mLStickYRaw = 0;
     }
+    updateControls();
+}
+
+void takeControls() {
+    sHasControls = true;
+    sIdleFrames = 0;
+    // What is pressed now has opened the menu and does nothing in it
+    clearInput(sPad);
+    sMenuPad = sPad;
+    replaceCurrentPad();
+}
+
+bool hasControls() {
+    return sHasControls;
+}
+
+bool replaceCurrentPad() {
+    if (sHasControls) {
+        *CfGameManager::getCurrentPad() = sMenuPad;
+    }
+    return sHasControls;
 }
 
 bool isPresent() {

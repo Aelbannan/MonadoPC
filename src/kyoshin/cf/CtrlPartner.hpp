@@ -18,6 +18,9 @@ public:
     virtual CPad* getPad();
     virtual CScnItemCamera* getMoveCamera(CScn* scene);
 
+    // The person that the second player can talk to now, or 0.
+    u32 getTalkTargetId() const { return mIsSteered ? mTalkTargetId : 0; }
+
 private:
     void setHasPerson(bool hasPerson);
     void setSteered(bool isSteered);
@@ -31,6 +34,9 @@ private:
     void setDirectionFlags(CfObjectActor* target);
     void turnToTarget();
     void updateJump();
+    void updateTalkTarget();
+    bool startTalk();
+    void openMenu();
     void startPartyCommand();
     void useSelectedArts(CfObjectActor* leader);
     void useArtsOnAlly(int index);
@@ -41,6 +47,9 @@ private:
     bool mWasInBattle;
     u32 mEnemyId; // the last enemy that was the target
     int mFramesOnAlly; // since an art for a party member has ended
+    u32 mTalkTargetId;
+    ml::CVec3 mLeaderPos; // in the last frame
+    bool mHasLeaderJumped; // the game has moved the leader elsewhere
 };
 
 } // namespace cf

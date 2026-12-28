@@ -3,6 +3,8 @@
 
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/CfEnumListHolder.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/CArtsParam.hpp"
@@ -20,12 +22,14 @@
 #include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
+#include "kyoshin/cf/object/CfObjectNpc.hpp"
 #include "kyoshin/cf/object/CfObjectObj.hpp"
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 #include "kyoshin/cf/object/CfObjectSelectorObj.hpp"
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/menu/CMenuSkipTimer.hpp"
+#include "monado/config.hpp"
 #include "monolib/math/Utility.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 
@@ -37,7 +41,7 @@ constexpr f32 kLeash = 20.0f; // farther away the stick only leads back
 constexpr f32 kSplitLeash = 40.0f;
 constexpr f32 kWarpBeyondLeash = 12.0f;
 constexpr f32 kWarpHeight = 15.0f;
-constexpr f32 kSplitWarpHeight = 30.0f;
+constexpr f32 kLeaderJump = 4.0f; // on the ground, in one frame: something has moved the leader elsewhere
 constexpr f32 kTargetRange = 15.0f; // out of battle an enemy as near as this becomes the target
 constexpr f32 kSwitchRange = 20.0f; // as near as this the buttons reach
 constexpr f32 kKeepTargetRange = 25.0f;
@@ -46,9 +50,14 @@ f32 getFlatLengthSq(const ml::CVec3& v) {
     return v.x * v.x + v.z * v.z;
 }
 
+// Whether the member can be out of the leader's sight. Also while a menu or a talk of either person fills the screen.
+bool hasOwnView() {
+    return monado::config::isSplitScreen();
+}
+
 // Where the leader has less of the world loaded, the leash is shorter.
 f32 getLeash() {
-    if (!CSplitScreen::isActive()) {
+    if (!hasOwnView()) {
         return kLeash;
     }
     return ml::math::clamp(getEneDispRange() * 0.6f, kLeash, kSplitLeash);
@@ -60,7 +69,11 @@ f32 getStick(f32 value) { // as CtrlRemote::getStickX
 
 } // namespace
 
-cf::CtrlPartner::CtrlPartner(CfObjectMove* owner) : CtrlPc(owner, 0), mHasPerson(false), mIsSteered(false), mWasInBattle(false), mEnemyId(0), mFramesOnAlly(0) {}
+extern f32 sObjSelectorConeRange;
+extern f32 sObjSelectorConeAngle;
+
+cf::CtrlPartner::CtrlPartner(CfObjectMove* owner) : CtrlPc(owner, 0), mHasPerson(false), mIsSteered(false), mWasInBattle(false), mEnemyId(0), mFramesOnAlly(0), mTalkTargetId(0),
+    mHasLeaderJumped(false) {}
 
 bool cf::CtrlPartner::isMoveAngleAbsolute() {
     return !mIsSteered || player()->mImpl->hasAnyFlags(CfObjectImpl::FLAG_NO_CONTROL);
@@ -108,6 +121,11 @@ void cf::CtrlPartner::updateInput() {
     CfObjectActor* leader = static_cast<CfObjectActor*>(CfGameManager::getPlayer(0));
     followBattle(leader);
     updateTarget();
+    updateTalkTarget();
+    if (startTalk()) {
+        return;
+    }
+    openMenu();
     aim();
     steer();
     updateBattleState();
@@ -129,6 +147,10 @@ void cf::CtrlPartner::setHasPerson(bool hasPerson) {
 
 void cf::CtrlPartner::setSteered(bool isSteered) {
     mIsSteered = isSteered;
+    mHasLeaderJumped = false;
+    if (const CfObjectMove* leader = CfGameManager::getPlayer(0)) {
+        mLeaderPos = *const_cast<CfObjectMove*>(leader)->getPosVector();
+    }
     // Only the auto attack is left of what the computer would do, or all of it comes back
     getCfObjectPc(mMoveObj)->refreshActionTable();
     if (CActParamAnimGame* anim = player()->mTarget[0]) {
@@ -445,6 +467,50 @@ void cf::CtrlPartner::updateJump() {
 }
 
 // Helps the member that needs it (CtrlRemote::updatePromptButton).
+// As the leader's target selection finds one by itself: the nearest person in front (CfObjectSelectorData::frameUpdate).
+void cf::CtrlPartner::updateTalkTarget() {
+    mTalkTargetId = 0;
+    CfObjectActor* actor = player();
+    // A talk would close the window that the first person has open
+    if (isHeldStill() || CUIWindowManager::isBlocking(1) || actor->isDead() || actor->getTargetId() != 0 ||
+        !actor->hasActorStatus(ACTOR_STATE_IDLE) || CBattleManager::getInstance()->mActors.size() != 0) {
+        return;
+    }
+    CfEnumListHolder holder;
+    CfObjEnumList* list = holder.get();
+    list->startEnumObjects(CfObjEnumList::ENUM_NPC, CfObjEnumList::ENUM_OPT_VISIBLE | CfObjEnumList::ENUM_OPT_ALIVE);
+    list->filterInCone(actor->getPosVector(), 0, sObjSelectorConeRange, sObjSelectorConeAngle, actor->getRotY());
+    list->sortEntriesByDistance(actor->getPosVector());
+    for (u32 i = 0; i < list->mObjList.mCount && mTalkTargetId == 0; i++) {
+        CfObjectMove* person = static_cast<CfObjectMove*>(findObjectById(list->getObjectIdAt(i)));
+        // Nobody talks with those of type 9 (CfObjectImplWalker::onTalkRequested)
+        if (person != nullptr && static_cast<CfObjectNpc*>(person->getNpc())->getIconType() != 9) {
+            mTalkTargetId = person->getObjectId();
+        }
+    }
+}
+
+bool cf::CtrlPartner::startTalk() {
+    CfObject* person = mTalkTargetId != 0 ? findObjectById(static_cast<int>(mTalkTargetId)) : nullptr;
+    // Together with the camera button it zooms (CtrlRemote::interactTarget)
+    if (person == nullptr || isHeld(getPadConfigEntry(BUTTON_CAMERA)) || !isPressed(getPadConfigEntry(BUTTON_TALK))) {
+        return false;
+    }
+    CfObjectImplWalker* leader = dynamic_cast<CfObjectImplWalker*>(CfGameManager::getPlayer(0)->mImpl);
+    if (leader == nullptr || !leader->startTalkOf(player(), person)) {
+        return false;
+    }
+    player_two::takeControls();
+    return true;
+}
+
+void cf::CtrlPartner::openMenu() {
+    if (!isHeldStill() && !CUIWindowManager::isBlocking(1) && CBattleManager::getInstance()->mActors.size() == 0 &&
+        isPressed(getPadConfigEntry(BUTTON_MENU)) && CUICfManager::createMainMenu() != nullptr) {
+        player_two::takeControls();
+    }
+}
+
 void cf::CtrlPartner::startPartyCommand() {
     CfObjectActor* actor = player();
     CfObjectImplPc* impl = static_cast<CfObjectImplPc*>(actor->mImpl);
@@ -530,23 +596,30 @@ void cf::CtrlPartner::useArtsOnAlly(int index) {
     }
 }
 
-// Puts the member next to the leader when it has lost him or fallen off the map.
+// Puts the member next to the leader when it has fallen off the map or the game has moved the leader elsewhere. On a shared
+// screen also when it has lost him; with a view of its own the member stays where the person has left it.
 void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
     CfObjectActor* actor = player();
     CActParamAnimGame* anim = actor->mTarget[0];
     const ml::CVec3 way = *leader->getPosVector() - *actor->getPosVector();
-    const f32 warpDistance = getLeash() + kWarpBeyondLeash;
-    const bool isLost = getFlatLengthSq(way) > warpDistance * warpDistance ||
-                        ml::math::abs(way.y) > (CSplitScreen::isActive() ? kSplitWarpHeight : kWarpHeight) ||
+    constexpr f32 kWarpDistance = kLeash + kWarpBeyondLeash;
+    const bool isOutOfView = !hasOwnView() && (getFlatLengthSq(way) > kWarpDistance * kWarpDistance ||
+                                               ml::math::abs(way.y) > kWarpHeight);
+    if (getFlatLengthSq(*leader->getPosVector() - mLeaderPos) > kLeaderJump * kLeaderJump) {
+        mHasLeaderJumped = true;
+    }
+    mLeaderPos = *leader->getPosVector();
+    const bool isLost = isOutOfView || mHasLeaderJumped || mMovePc.isWarpRequested() ||
                         anim->mMoveFlags.test(CActParamAnimGame::MOVE_FATAL);
     const bool isInBattle = actor->hasActorStatus(ACTOR_STATE_IN_BATTLE);
     // Not into the air
     if (isLost && leader->mTarget[0] != nullptr && leader->mTarget[0]->mFlags.test(CActParamAnim::ANIM_ON_GROUND)) {
         mMovePc.requestWarp(0);
+        mHasLeaderJumped = false;
     } else if (!isInBattle) {
         return;
     }
-    mMovePc.updateBattle();
+    mMovePc.updateBattle(hasOwnView());
     if (!isInBattle) {
         anim->mMoveFlags.clear(CActParamAnimGame::MOVE_STOP_AT_EDGE | CActParamAnimGame::MOVE_HOLD_AT_EDGE |
                                CActParamAnimGame::MOVE_EDGE_GRACE | CActParamAnimGame::MOVE_FATAL);

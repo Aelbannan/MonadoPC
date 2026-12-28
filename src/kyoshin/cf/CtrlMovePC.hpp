@@ -33,7 +33,10 @@ public:
     bool checkShortStall();
     bool checkLongStall();
     void requestReposition();
-    void updateBattle(); // name-guess
+    // PC version: a member that `keepsPlace` is only put next to the leader when the game asks for it, and into the area of
+    // a fight that nobody may leave.
+    void updateBattle(bool keepsPlace = false); // name-guess
+    bool isWarpRequested() const { return (mMoveFlags & MOVE_WARP_REQUEST) != 0; } // PC version
     int updateWalk();
     int enterApproach();
     inline bool ensureLeaderWalker();

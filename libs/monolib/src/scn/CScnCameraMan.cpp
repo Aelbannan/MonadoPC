@@ -76,7 +76,7 @@ CWorkThread* CScnCameraMan::getViewThread(s32 id) {
     if (id < 0) {
         id = (s16)mCamId;
     }
-    if (CSplitScreen::isDrawing()) { // PC version: both halves are in the view of camera 0
+    if (CSplitScreen::isDrawing() || id == CSplitScreen::SECOND_CAMERA) { // PC version: is in the view of camera 0
         id = 0;
     }
 
@@ -131,7 +131,9 @@ CScnItemCamera* CScnCameraMan::findViewItem(CView* view) {
         CScnItemCamera* item = (CScnItemCamera*)*it;
         u32 viewId = mViews[item->mIndex];
         if (viewId == view->mWorkID) {
-            return item;
+            // PC version: the second camera is in the place of the first one
+            const bool isSecond = CSplitScreen::isSecondFull() && mCamId == CSplitScreen::SECOND_CAMERA;
+            return isSecond ? findItem(mCamId) : item;
         }
     }
     return nullptr;
@@ -146,7 +148,9 @@ CScnItemCamera* CScnCameraMan::findViewItem(CView* view) const {
         CScnItemCamera* item = (CScnItemCamera*)*it;
         u32 viewId = mViews[item->mIndex];
         if (viewId == view->mWorkID) {
-            return item;
+            // PC version: the second camera is in the place of the first one
+            const bool isSecond = CSplitScreen::isSecondFull() && mCamId == CSplitScreen::SECOND_CAMERA;
+            return isSecond ? findItem(mCamId) : item;
         }
     }
     return nullptr;

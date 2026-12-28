@@ -1370,6 +1370,21 @@ void CMiniMap::DrawForHalf(int half, nw4r::lyt::DrawInfo* drawInfo) {
         bool isVisible;
     };
     std::vector<Icon> icons;
+    // As UpdateMapIcons picks them, which reckons with the size of the bodies
+    CfEnumListHolder holder;
+    holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_ENE | cf::CfObjEnumList::ENUM_NPC |
+            cf::CfObjEnumList::ENUM_POINT, 0);
+    holder.get()->filterInRange(player->getPosVector(), 0, 36.0f * mMarkerScale);
+    const auto isInRange = [&](const nw4r::lyt::Pane* pane, f32 distance) {
+        u32 id = 0;
+        if (std::sscanf(pane->GetName(), "pic_obj%u", &id) != 1 && std::sscanf(pane->GetName(), "pic_point%u", &id) != 1) {
+            return distance <= 36.0f;
+        }
+        for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
+            if (holder.get()->getObjectIdAt(i) == id) return true;
+        }
+        return false;
+    };
     nw4r::lyt::Pane* map = mLayout->GetRootPane()->FindPaneByName("pic_map", true);
     for (u8 i = 0; sMiniMapGroupPaneNames[i] != nullptr; i++) {
         const std::string_view name = sMiniMapGroupPaneNames[i];
@@ -1389,7 +1404,7 @@ void CMiniMap::DrawForHalf(int half, nw4r::lyt::DrawInfo* drawInfo) {
                     place.x *= 60.0f / distance;
                     place.y *= 60.0f / distance;
                 }
-            } else if (distance > (name == "txt_land" || name == "txt_qst3" ? 45.0f : 36.0f)) {
+            } else if (name == "txt_land" || name == "txt_qst3" ? distance > 45.0f : !isInRange(pane, distance)) {
                 pane->SetVisible(false);
             }
             pane->SetTranslate(place);

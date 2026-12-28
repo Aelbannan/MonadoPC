@@ -22,6 +22,11 @@ public:
     static void setActive(bool isActive) { sIsActive = isActive; }
     static bool isActive() { return sIsActive; }
 
+    // One picture, but of the second camera. Also decided once a frame; not while the screen is split.
+    static void setSecondFull(bool isFull) { sIsSecondFull = isFull; }
+    static bool isSecondFull() { return sIsSecondFull; }
+    static void useSecondCamera(CScn* scene);
+
     // Between the begin and the end of a half
     static bool isDrawing() { return sIsDrawing; }
     // 0 for the left half and also for the full picture
@@ -36,6 +41,7 @@ private:
     static void drawHalf(CScn* scene);
 
     static inline bool sIsActive = false;
+    static inline bool sIsSecondFull = false;
     static inline bool sIsDrawing = false;
     static inline int sHalf = 0;
     static inline ml::CRect16 sRect;

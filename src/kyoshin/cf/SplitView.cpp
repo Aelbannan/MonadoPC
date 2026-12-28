@@ -72,10 +72,16 @@ bool isScreenTaken() {
            !(CfCamEventManager::isFollowType() || CfCamEventManager::isBattleType());
 }
 
-bool isWanted() {
+bool hasOwnCamera() {
     CfObjectMove* member = CfGameManager::getPlayer(1);
-    return monado::config::isSplitScreen() && player_two::isSteering(member) && !player_two::isLeftToComputer() &&
-           member->isReady() && CfGameManager::getFollowCamera() != nullptr && !isScreenTaken();
+    return monado::config::isSplitScreen() && player_two::isSteering(member) && member->isReady() &&
+           CfGameManager::getFollowCamera() != nullptr;
+}
+
+// The second player is in a menu or talks to somebody. The leader may be far away from there.
+bool isSecondWanted() {
+    return player_two::hasControls() && !CfGameManager::isEventRunning() &&
+           (CfCamEventManager::isFollowType() || CfCamEventManager::isBattleType());
 }
 
 void follow(CfObjectMove* member) {
@@ -103,8 +109,11 @@ void follow(CfObjectMove* member) {
 } // namespace
 
 void update() {
-    const bool isActive = isWanted();
-    if (isActive) {
+    // Between two menus of the second player nothing is open for a moment, and nobody can move yet
+    const bool isActive = hasOwnCamera() && !player_two::isLeftToComputer() && !isScreenTaken() &&
+                          !player_two::hasControls();
+    const bool isSecondFull = !isActive && hasOwnCamera() && isSecondWanted();
+    if (isActive || isSecondFull) {
         follow(CfGameManager::getPlayer(1));
         {
             SharedScope scope;
@@ -113,10 +122,12 @@ void update() {
         CfCamEventManager::applyShake(sCamera->mScnCamera);
     }
     CSplitScreen::setActive(isActive);
+    CSplitScreen::setSecondFull(isSecondFull);
 }
 
 void release() {
     CSplitScreen::setActive(false);
+    CSplitScreen::setSecondFull(false);
     if (sCamera) {
         SharedScope scope;
         sCamera.reset();
@@ -126,6 +137,7 @@ void release() {
 void forget(const CfObject* object) {
     if (sCamera && sCamera->getTarget() == object) {
         CSplitScreen::setActive(false);
+        CSplitScreen::setSecondFull(false);
         SharedScope scope;
         sCamera->setTarget(nullptr);
     }
@@ -172,7 +184,7 @@ f32 getCameraDistance(const ml::CVec3& pos) {
 f32 getNearestDistanceSq(const ml::CVec3& pos) {
     f32 nearest = (*CfGameManager::getPlayer(0)->getPosVector() - pos).lenSq();
     CfObjectMove* member = CfGameManager::getPlayer(1);
-    if (CSplitScreen::isActive() && member != nullptr) {
+    if ((CSplitScreen::isActive() || CSplitScreen::isSecondFull()) && member != nullptr) {
         const f32 distance = (*member->getPosVector() - pos).lenSq();
         nearest = distance < nearest ? distance : nearest;
     }

@@ -392,7 +392,7 @@ void CfPadTask::setButtonDisableTime(float time) {
 
         player_two::updatePad(enabledInputFlags); //PC version
 
-        if(anyPadActive){
+        if(player_two::replaceCurrentPad() || anyPadActive){
             updateCfPadData(CfGameManager::getCfPadData(),CfGameManager::getCurrentPad());
         }else{
             std::memset(CfGameManager::getCfPadData(), 0, sizeof(CfPadData));

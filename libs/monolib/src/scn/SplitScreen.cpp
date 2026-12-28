@@ -35,6 +35,18 @@ bool CSplitScreen::isSplit(const CScn* scene) {
     return sIsActive && scene->mHasDepthEffects != 0;
 }
 
+// It stays the current one until the next picture, so that the menus place themselves by it.
+void CSplitScreen::useSecondCamera(CScn* scene) {
+    if (!sIsSecondFull || scene->mHasDepthEffects == 0) {
+        return;
+    }
+    const CScnItemCamera* first = scene->findCamera(0);
+    CScnItemCamera* second = scene->findCamera(SECOND_CAMERA);
+    second->mNearZ = first->mNearZ;
+    second->mFarZ = first->mFarZ;
+    useCamera(scene, SECOND_CAMERA);
+}
+
 void CSplitScreen::drawHalf(CScn* scene) {
     // Each half finds out anew which models it shows
     for (CScnItemList::iterator it = getModels(scene)->begin(); it != getModels(scene)->end(); ++it) {
