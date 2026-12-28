@@ -127,6 +127,7 @@ namespace cf{
         void clearHateOf(cf::CfObjectActor* target);
         void endBattle();          // name-guess
         void onEnemiesGone();      // name-guess
+        void resetAfterFight(CfObjectActor* member); // PC version, see fights::update
         bool isBattleMember(cf::CfObjectActor* actor);
         void giveEndlessStatus(cf::CfObjectActor* actor, u16 id); // name-guess
         int getDefeatCount(int key);

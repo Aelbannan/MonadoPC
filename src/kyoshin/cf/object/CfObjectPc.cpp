@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
@@ -193,7 +194,7 @@ void cf::CfObjectPc::update() {
     bool busy = hasActorStatus(cf::ACTOR_STATE_IN_BATTLE) | hasActorStatus(cf::ACTOR_STATE_HURT_OUT_OF_BATTLE);
     busy |= applyDamageFloor(busy);
     if (!busy) {
-        if (cf::CBattleManager::getInstance()->mEnemyActors.size() == 0 &&
+        if (!cf::fights::hasEnemies(this) &&
             !this->isStatusActive(cf::BATTLE_STATUS_DOT) &&
             !this->isStatusActive(cf::BATTLE_STATUS_DOT_A) &&
             !this->isStatusActive(cf::BATTLE_STATUS_DOT_B) &&

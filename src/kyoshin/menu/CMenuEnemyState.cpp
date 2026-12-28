@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfPopManager.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/menu/CMenuEnemyState.hpp"
@@ -529,7 +530,7 @@ void CMenuEnemyState::placePanel(MenuEnemyPanel& panel, cf::CfObject* obj) {
         updateMarkerColor(&panel);
 
         if (panel.isPc != 0) {
-            panel.hideGauge = cf::CBattleManager::getInstance()->mActors.size() == 0;
+            panel.hideGauge = !cf::fights::isInBattle(actor);
         } else {
             u32 state = *actor->mObjectState->getObjState();
             panel.hideGauge = !testActorStatus(actor, &state, cf::ACTOR_STATE_IN_BATTLE);

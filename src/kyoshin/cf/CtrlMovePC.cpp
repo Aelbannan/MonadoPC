@@ -5,6 +5,7 @@
 #include "kyoshin/cf/CfSpawnPose.hpp"
 #include "kyoshin/cf/CtrlMoveBase.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "monolib/coli/ColiShape.hpp"
 
 #include "kyoshin/cf/CtrlMovePC.hpp"
@@ -224,7 +225,7 @@ int cf::CtrlMovePC::updateLeader() {
         }
     }
 
-    mLeader = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    mLeader = cf::fights::getFollowed(getObjectActor(mObject)); // PC version: or whom it helps
     if (mLeader != nullptr && mine != 0 && mObject->getMainAnimTarget() != nullptr && mLeader->getMainAnimTarget() != nullptr) {
         mPrevLeaderPos = mLeaderPos;
         mLeaderPos = *mLeader->getPosVector();
@@ -552,7 +553,7 @@ void cf::CtrlMovePC::requestReposition() {
 // Update in battle, where CtrlAct moves the member: tells the animation what to do at an edge, and puts the member next to
 // the leader when it is stuck far from him, too far away or asked to.
 void cf::CtrlMovePC::updateBattle(bool keepsPlace) {
-    mLeader = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    mLeader = cf::fights::getFollowed(getObjectActor(mObject)); // PC version: or whom it helps
 
     if (mMoveFlags & MOVE_INITIALIZED) {
         // --- one-shot reset ---

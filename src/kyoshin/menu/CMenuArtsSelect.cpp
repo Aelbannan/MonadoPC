@@ -2,6 +2,7 @@
 #include "monolib/work/CProcess.hpp"
 #include "monolib/work/IWorkEvent.hpp"
 #include "kyoshin/CUIBattleManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/object/IObjectInfo.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -634,8 +635,7 @@ void CMenuArtsSelect::Move() {
             }
 
             {
-                cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-                if (bm->mActors.size() == 0 && !isPartner()) { // PC version: the leader opens the menus
+                if (!isPartner() && !cf::fights::isInBattle(static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0)))) { // PC version: the leader opens the menus
                     CPad* pad = getUserPad();
                     u32 menu;
                     if (cf::CfGameManager::isClassicController(-1)) {
@@ -1213,9 +1213,12 @@ void CMenuArtsSelect::updateOpen() {
     if (up && !isTalentModeFixed(this)) {
         if (mSlot == SLOT_TALENT) {
             if (isPartner()) {
-                // PC version: how a battle ends, the lure and the chain attack are for the leader to choose
-                if (!actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
-                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? TALENT_MODE_BATTLE_START : TALENT_MODE_ARTS;
+                // PC version: the lure and the chain attack are for the leader to choose, and how a battle ends too unless
+                // the players fight on their own
+                const bool isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+                if (!isInBattle || cf::fights::areSeparate()) {
+                    const s32 battleMode = isInBattle ? TALENT_MODE_BATTLE_END : TALENT_MODE_BATTLE_START;
+                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? battleMode : TALENT_MODE_ARTS;
                     updateTalentIcon();
                     showTalentText();
                     playUISound(85);
@@ -1261,9 +1264,12 @@ void CMenuArtsSelect::updateOpen() {
     } else if (down && !isTalentModeFixed(this)) {
         if (mSlot == SLOT_TALENT) {
             if (isPartner()) {
-                // PC version: how a battle ends, the lure and the chain attack are for the leader to choose
-                if (!actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
-                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? TALENT_MODE_BATTLE_START : TALENT_MODE_ARTS;
+                // PC version: the lure and the chain attack are for the leader to choose, and how a battle ends too unless
+                // the players fight on their own
+                const bool isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+                if (!isInBattle || cf::fights::areSeparate()) {
+                    const s32 battleMode = isInBattle ? TALENT_MODE_BATTLE_END : TALENT_MODE_BATTLE_START;
+                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? battleMode : TALENT_MODE_ARTS;
                     updateTalentIcon();
                     showTalentText();
                     playUISound(85);

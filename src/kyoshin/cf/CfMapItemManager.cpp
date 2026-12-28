@@ -1,4 +1,5 @@
 #include "kyoshin/cf/Players.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfGimmick.hpp"
 #include "kyoshin/cf/CfMapMineManager.hpp"
@@ -466,11 +467,7 @@ void CfMapItemManager::pickUp(int index, int player) {
     if (CMainMenu::isAnyScreenOpen() != 0 || CMenuMapSelectSC::isCreated()) return;
 
     // Not in battle, and only while he stands, walks or jumps.
-    bool inBattle = false;
-    cf::CBattleManager* battle = cf::CBattleManager::getInstance();
-    if (battle != nullptr) {
-        inBattle = battle->mActors.size() != 0;
-    }
+    bool inBattle = cf::CBattleManager::getInstance() != nullptr && cf::fights::isInBattle(actor);
     bool canPickup = !inBattle && (actor->hasActorStatus(cf::ACTOR_STATE_IDLE) ||
         actor->hasActorStatus(cf::ACTOR_STATE_JUMP));
     if (!canPickup) return;

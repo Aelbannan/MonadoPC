@@ -1,5 +1,6 @@
 
 #include "kyoshin/CTaskGame.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CMenuPTGauge.hpp"
 
 #include "kyoshin/cf/object/CAIAction.hpp"
@@ -206,7 +207,11 @@ void CMenuPTGauge::cbRenderBefore(CScn*) {
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
     // PC version: with the displays of the party
-    drawHud(-320.0f, 224.0f, 0.62f, [&](int) { drawLayout(mLayout, &drawInfo, 0, 1); });
+    drawHud(-320.0f, 224.0f, 0.62f, [&](int half) {
+        if (cf::fights::isShownInHalf(half)) {
+            drawLayout(mLayout, &drawInfo, 0, 1);
+        }
+    });
 }
 
 CMenuPTGauge* CMenuPTGauge::create(CProcess* parent, CScn* scene) {

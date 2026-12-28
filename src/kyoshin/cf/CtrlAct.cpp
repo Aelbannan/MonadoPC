@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 #include "kyoshin/action/CActParamAnim.hpp"
@@ -280,6 +281,9 @@ void cf::CtrlAct::runNextAction() {
         return;
     }
     if (mActor->mActorFlags & cf::CActorParam::ACTOR_FLAG_NOT_LISTED) {
+        return;
+    }
+    if (cf::fights::areEnemiesHidden()) { // PC version: another player talks, and the fight waits for them
         return;
     }
 

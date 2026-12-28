@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include <types.h>
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -436,6 +437,7 @@ int cf::CAIAction::judgeAction(const cf::CAIActionEntry* e, cf::CAIActionSlot* o
             if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
                 sel = cf::CfObjEnumList::ENUM_BATTLE_ENE;
             h.get()->startEnumObjects(sel, cf::CfObjEnumList::ENUM_OPT_ALIVE);
+            cf::fights::filterInReach(h.get(), mOwner); // PC version
             switch (kinds[i]) {
             case cf::CAIActionEntry::AI_ACTION_COND_ALLY_COUNT:
                 if ((u32)values[i] != h.get()->mObjList.size())
@@ -459,6 +461,7 @@ int cf::CAIAction::judgeAction(const cf::CAIActionEntry* e, cf::CAIActionSlot* o
             if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
                 sel = cf::CfObjEnumList::ENUM_PC;
             h.get()->startEnumObjects(sel, cf::CfObjEnumList::ENUM_OPT_ALIVE);
+            cf::fights::filterInReach(h.get(), mOwner); // PC version
             switch (kinds[i]) {
             case cf::CAIActionEntry::AI_ACTION_COND_OPPONENT_COUNT:
                 if ((u32)values[i] != h.get()->mObjList.size())
@@ -1609,12 +1612,14 @@ u32 cf::CAIAction::selectTarget(cf::CAIActionSlot* q) {
         if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
             filter = cf::CfObjEnumList::ENUM_BATTLE_ENE;
         it.get()->startEnumObjects(filter, 0);
+        cf::fights::filterInReach(it.get(), mOwner); // PC version
     } else if (target == cf::CAIActionEntry::AI_ACTION_TARGET_OWN_SIDE_WITHOUT_SELF) {
         // All allies except this actor.
         u32 filter = cf::CfObjEnumList::ENUM_PC;
         if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
             filter = cf::CfObjEnumList::ENUM_BATTLE_ENE;
         it.get()->startEnumObjects(filter, 0);
+        cf::fights::filterInReach(it.get(), mOwner); // PC version
         for (u32 i = 0; i < it.get()->mObjList.mCount; i++) {
             cf::CfObjEnumList::sObjInfo* e = it.get()->getEntryAt(i);
             cf::CfObjectActor* obj = e ? getObjectActor(e->object) : nullptr;
@@ -1675,12 +1680,14 @@ u32 cf::CAIAction::selectTarget(cf::CAIActionSlot* q) {
                         if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
                             filter = cf::CfObjEnumList::ENUM_PC;
                         it.get()->startEnumObjects(filter, cf::CfObjEnumList::ENUM_OPT_ALIVE);
+                        cf::fights::filterInReach(it.get(), mOwner); // PC version
                     }
                 } else {
                     u32 filter = cf::CfObjEnumList::ENUM_BATTLE_ENE;
                     if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
                         filter = cf::CfObjEnumList::ENUM_PC;
                     it.get()->startEnumObjects(filter, cf::CfObjEnumList::ENUM_OPT_ALIVE);
+                    cf::fights::filterInReach(it.get(), mOwner); // PC version
                 }
             }
             break;
@@ -1704,19 +1711,20 @@ u32 cf::CAIAction::selectTarget(cf::CAIActionSlot* q) {
                 if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
                     filter = cf::CfObjEnumList::ENUM_PC;
                 it.get()->startEnumObjects(filter, cf::CfObjEnumList::ENUM_OPT_ALIVE);
+                cf::fights::filterInReach(it.get(), mOwner); // PC version
                 if (it.get()->mObjList.mCount == 0)
                     it.get()->appendObjectById(mOwner->getTargetId());
             }
             break;
 
         case cf::CAIActionEntry::AI_ACTION_TARGET_LEADER:
-            it.get()->startEnumObjects(cf::CfObjEnumList::ENUM_LEADER, 0);
+            cf::fights::appendLeader(it.get(), mOwner);
             break;
 
         case cf::CAIActionEntry::AI_ACTION_TARGET_TARGET_OF_LEADER: {
             // The target of the leader.
             CfEnumListHolder leaders;
-            leaders.get()->startEnumObjects(cf::CfObjEnumList::ENUM_LEADER, 0);
+            cf::fights::appendLeader(leaders.get(), mOwner);
             if (leaders.get()->mObjList.mCount != 0) {
                 cf::CfObjectActor* obj = static_cast<cf::CfObjectActor*>(leaders.get()->getObjectAt(0));
                 it.get()->appendObjectById(obj->getTargetId());
@@ -1731,6 +1739,7 @@ u32 cf::CAIAction::selectTarget(cf::CAIActionSlot* q) {
             if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
                 filter = cf::CfObjEnumList::ENUM_BATTLE_ENE;
             members.get()->startEnumObjects(filter, 0);
+            cf::fights::filterInReach(members.get(), mOwner); // PC version
             it.get()->appendObjectById(mOwner->getTargetId());
             for (u32 i = 0; i < members.get()->mObjList.mCount; i++) {
                 cf::CfObjectActor* obj = static_cast<cf::CfObjectActor*>(members.get()->getObjectAt(i));
@@ -1753,6 +1762,7 @@ u32 cf::CAIAction::selectTarget(cf::CAIActionSlot* q) {
             if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
                 filter = cf::CfObjEnumList::ENUM_PC;
             it.get()->startEnumObjects(filter, cf::CfObjEnumList::ENUM_OPT_ALIVE);
+            cf::fights::filterInReach(it.get(), mOwner); // PC version
             it.get()->filterActorStatus(cf::ACTOR_STATE_NOT_HIT_YET, 0);
             break;
         }
@@ -1780,7 +1790,7 @@ u32 cf::CAIAction::selectTarget(cf::CAIActionSlot* q) {
                 cf::CfObjectActor* obj = getObjectActor(findObjectById(id));
                 if ((obj != nullptr && obj->isDead()) || obj == nullptr) {
                     if (mOwner->mKindFlags & cf::CfObject::KIND_PC) {
-                        id = cf::CfGameManager::getPlayer(0)->getTargetId();
+                        id = cf::fights::getLeader(mOwner)->getTargetId();
                     }
                 }
             }
@@ -1800,7 +1810,7 @@ u32 cf::CAIAction::selectTarget(cf::CAIActionSlot* q) {
                 cf::CfObjectActor* obj = getObjectActor(findObjectById(id));
                 if ((obj != nullptr && obj->isDead()) || obj == nullptr) {
                     if (mOwner->mKindFlags & cf::CfObject::KIND_PC) {
-                        id = cf::CfGameManager::getPlayer(0)->getTargetId();
+                        id = cf::fights::getLeader(mOwner)->getTargetId();
                     }
                 }
             }
@@ -2223,6 +2233,7 @@ u32 cf::CAIAction::findCheckTarget(const cf::CAIActionSlot* cmd) {
             if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
                 filter = cf::CfObjEnumList::ENUM_PC;
             holder.get()->startEnumObjects(filter, cf::CfObjEnumList::ENUM_OPT_ALIVE);
+            cf::fights::filterInReach(holder.get(), mOwner); // PC version
             if (holder.get()->mObjList.mCount == 0)
                 holder.get()->appendObjectById(mOwner->getTargetId());
         }
@@ -2234,14 +2245,14 @@ u32 cf::CAIAction::findCheckTarget(const cf::CAIActionSlot* cmd) {
         break;
 
     case cf::CAIActionEntry::AI_ACTION_TARGET_LEADER:
-        holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_LEADER, 0);
+        cf::fights::appendLeader(holder.get(), mOwner);
         break;
 
     case cf::CAIActionEntry::AI_ACTION_TARGET_TARGET_OF_LEADER: {
         cf::CfObjectActor* obj;
         {
             CfEnumListHolder leaders;
-            leaders.get()->startEnumObjects(cf::CfObjEnumList::ENUM_LEADER, 0);
+            cf::fights::appendLeader(leaders.get(), mOwner);
             if (leaders.get()->mObjList.mCount != 0) {
                 obj = static_cast<cf::CfObjectActor*>(leaders.get()->getObjectAt(0));
                 holder.get()->appendObjectById(obj->getTargetId());
@@ -2256,6 +2267,7 @@ u32 cf::CAIAction::findCheckTarget(const cf::CAIActionSlot* cmd) {
         if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
             filter = cf::CfObjEnumList::ENUM_BATTLE_ENE;
         holder.get()->startEnumObjects(filter, 0);
+        cf::fights::filterInReach(holder.get(), mOwner); // PC version
         break;
     }
 
@@ -2264,6 +2276,7 @@ u32 cf::CAIAction::findCheckTarget(const cf::CAIActionSlot* cmd) {
         if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
             filter = cf::CfObjEnumList::ENUM_BATTLE_ENE;
         holder.get()->startEnumObjects(filter, 0);
+        cf::fights::filterInReach(holder.get(), mOwner); // PC version
         for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
             cf::CfObjEnumList::sObjInfo* slot = holder.get()->getEntryAt(i);
             cf::CfObjectActor* obj = slot ? getObjectActor(slot->object) : nullptr;
@@ -2285,6 +2298,7 @@ u32 cf::CAIAction::findCheckTarget(const cf::CAIActionSlot* cmd) {
                 if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
                     filter = cf::CfObjEnumList::ENUM_BATTLE_ENE;
                 members.get()->startEnumObjects(filter, 0);
+                cf::fights::filterInReach(members.get(), mOwner); // PC version
             }
             holder.get()->appendObjectById(mOwner->getTargetId());
             for (i = 0; i < members.get()->mObjList.mCount; i++) {
@@ -2342,6 +2356,7 @@ u32 cf::CAIAction::findCheckTarget(const cf::CAIActionSlot* cmd) {
         if (mOwner->mKindFlags & cf::CfObject::KIND_ENE)
             filter = cf::CfObjEnumList::ENUM_PC;
         holder.get()->startEnumObjects(filter, cf::CfObjEnumList::ENUM_OPT_ALIVE);
+        cf::fights::filterInReach(holder.get(), mOwner); // PC version
         holder.get()->filterActorStatus(cf::ACTOR_STATE_NOT_HIT_YET, 0);
         break;
     }
@@ -2409,7 +2424,7 @@ u32 cf::CAIAction::findCheckTarget(const cf::CAIActionSlot* cmd) {
                 cf::CfObjectActor* obj = getObjectActor(findObjectById(id));
                 if ((obj != nullptr && obj->isDead()) || obj == nullptr) {
                     if (mOwner->mKindFlags & cf::CfObject::KIND_PC)
-                        id = cf::CfGameManager::getPlayer(0)->getTargetId();
+                        id = cf::fights::getLeader(mOwner)->getTargetId();
                 }
             }
             holder.get()->appendObjectById(id);
@@ -2425,7 +2440,7 @@ u32 cf::CAIAction::findCheckTarget(const cf::CAIActionSlot* cmd) {
                 cf::CfObjectActor* obj = getObjectActor(findObjectById(id));
                 if ((obj != nullptr && obj->isDead()) || obj == nullptr) {
                     if (mOwner->mKindFlags & cf::CfObject::KIND_PC)
-                        id = cf::CfGameManager::getPlayer(0)->getTargetId();
+                        id = cf::fights::getLeader(mOwner)->getTargetId();
                 }
             }
             holder.get()->appendObjectById(id);

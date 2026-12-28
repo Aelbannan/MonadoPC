@@ -1,5 +1,6 @@
 // The points of the map where ether crystals are mined.
 #include "kyoshin/cf/CfCamBase.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
@@ -496,7 +497,7 @@ void CfMapMineManager::UpdateAll() {
     }
     MinePoint* selected[players::kMaxCount] = {};
     findSelectedPoints(selected);
-    if (cf::CfGameManager::isInBattle() || CUIWindowManager::isBlocking(1) || CMainMenu::isOpen() ||
+    if (cf::fights::isEverybodyInBattle() || CUIWindowManager::isBlocking(1) || CMainMenu::isOpen() ||
         cf::CfGameManager::isEventActive() || !cf::CfGameManager::isFadeInDone() ||
         (gmGameFlags & GAME_FLAG_PC_CTRL_OFF) != 0) {
         return;
@@ -504,7 +505,8 @@ void CfMapMineManager::UpdateAll() {
     for (int i = 0; i < count; i++) {
         // The leader's mining does not keep the others from it
         const u32 busy = i == 0 ? GAME_MASK_BUSY : GAME_MASK_BUSY & ~GAME_FLAG_MINING;
-        if (isWaiting[i] || selected[i] == nullptr || !selected[i]->canMine() || (gmGameFlags & busy) != 0) {
+        if (isWaiting[i] || selected[i] == nullptr || !selected[i]->canMine() || (gmGameFlags & busy) != 0 ||
+            (cf::fights::areSeparate() && cf::fights::isInBattle(players::get(i)))) {
             continue;
         }
         if (i == 0) {

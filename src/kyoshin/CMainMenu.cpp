@@ -1,4 +1,6 @@
 #include "kyoshin/menu/CMenuKizunagram.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
 #include "kyoshin/CUICfManager.hpp"
 #include <types.h>
 #include "monolib/lib/CLibLayout.hpp"
@@ -547,6 +549,7 @@ void CMainMenu::handleInput() {
 // name-guess: saving is not possible while a gimmick or the game forbids it, while the player is in the air, on a moving
 // volume such as a lift or on a floor that hurts, and from late in the story on.
 static inline bool isSaveLocked() {
+    if (cf::fights::isAnybodyElseInBattle()) return true; // PC version
     if (getGimmickGlobal() != nullptr && (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_SAVING)) return true;
     if (gmPauseFlags & PAUSE_FLAG_SAVE_DISABLED) return true;
     cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
@@ -775,7 +778,7 @@ void CMainMenu::openSubScreen() {
 // event or a gimmick forbids the menu. An open menu closes then.
 bool CMainMenu::isMenuForbidden() {
     cf::CfObjectActor* player =
-        static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+        cf::player_two::getMenuUser(); // PC version: the one who opens it
     if (player != nullptr) {
         float hp = player->getHp();
         if (0.0f == hp) return true;
@@ -791,7 +794,7 @@ bool CMainMenu::isMenuForbidden() {
         }
     }
     // A battle
-    if (cf::CBattleManager::getInstance()->mActors.size() != 0) return true;
+    if (cf::fights::isInBattle(player)) return true;
     if (hasQuestWindow()) return true;
     if (CSystemWindow::getInstance()) return true;
     if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_MENU) return true;
@@ -804,10 +807,11 @@ bool CMainMenu::isMenuForbidden() {
 
 // Finds out which entries are locked and shows it in the colour of their icons.
 void CMainMenu::updateLocks() {
+    const bool isOtherFighting = cf::fights::isAnybodyElseInBattle(); // PC version
     mItemLocked[0] = 0;
     mItemLocked[1] = 0;
     mItemLocked[2] = 0;
-    mItemLocked[3] = 0;
+    mItemLocked[3] = isOtherFighting;
     mItemLocked[4] = 0;
     mItemLocked[5] = 0;
     mItemLocked[6] = 0;
@@ -825,13 +829,13 @@ void CMainMenu::updateLocks() {
     mSubItemLocked[1] = locked;
 
     mSubItemLocked[2] = getGameFlag(FLAG_TUTORIAL_COLLEPEDIA) == 0 ? 1 : 0;
-    mSubItemLocked[3] = getGameFlag(FLAG_TUTORIAL_ARTS_SET) == 0 ? 1 : 0;
-    mSubItemLocked[4] = getGameFlag(FLAG_TUTORIAL_PASSIVE_SKILL) == 0 ? 1 : 0;
+    mSubItemLocked[3] = getGameFlag(FLAG_TUTORIAL_ARTS_SET) == 0 || isOtherFighting ? 1 : 0;
+    mSubItemLocked[4] = getGameFlag(FLAG_TUTORIAL_PASSIVE_SKILL) == 0 || isOtherFighting ? 1 : 0;
     mSubItemLocked[5] = getGameFlag(FLAG_TUTORIAL_QUEST_LOG) == 0 ? 1 : 0;
     mSubItemLocked[6] = getGameFlag(FLAG_TUTORIAL_KIZUNAGRAM) == 0 ? 1 : 0;
     mSubItemLocked[7] = getGameFlag(FLAG_TUTORIAL_KIZUNA_TALK) == 0 ? 1 : 0;
     mSubItemLocked[8] = 0;
-    mSubItemLocked[9] = 0;
+    mSubItemLocked[9] = isOtherFighting;
     mSubItemLocked[10] = 0;
 
     mSubItemLocked[11] = isSaveLocked();

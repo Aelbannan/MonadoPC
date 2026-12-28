@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CtrlMoveBase.hpp"
 #include "monolib/coli/ColiShape.hpp"
@@ -436,6 +437,10 @@ void cf::CtrlMoveEne::UpdateBattleAI() {
             }
 
             cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+            if (cf::fights::areSeparate()) { // PC version: the player that this enemy is after
+                cf::CfObjectActor* prey = getObjectActor(findObjectById(getObjectActor(mCtrl->mMoveObj)->getTargetId()));
+                player = prey != nullptr && prey->isKind(cf::CfObject::KIND_PC) ? cf::fights::getLeader(prey) : nullptr;
+            }
             if (player != nullptr && player->mTarget[0] != nullptr &&
                 (player->mTarget[0]->mClimbFlags & cf::CActParamAnimGame::CLIMB_ACTIVE) != 0) {
                 chasing = 0;
@@ -502,7 +507,7 @@ void cf::CtrlMoveEne::UpdateBattleAI() {
                         for (int i = 0; i < 3; i++) {
                             cf::CfObjectActor* member =
                                 static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(i));
-                            if (member != nullptr && member->getHp() > 0.0f) {
+                            if (member != nullptr && member->getHp() > 0.0f && !cf::fights::areApart(member, obj)) {
                                 diff.sub(*obj->getPosVector(), *member->getPosVector());
                                 if (diff.lenSq() < rangeSq) {
                                     inRange = 1;
@@ -515,7 +520,7 @@ void cf::CtrlMoveEne::UpdateBattleAI() {
                         for (int i = 0; i < 3; i++) {
                             cf::CfObjectActor* member =
                                 static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(i));
-                            if (member != nullptr && member->getHp() > 0.0f) {
+                            if (member != nullptr && member->getHp() > 0.0f && !cf::fights::areApart(member, obj)) {
                                 diff.sub(*obj->getPosVector(), *member->getPosVector());
                                 f32 distSq = diff.lenSq();
                                 if (distSq < sPartyRangeSq[0]) {

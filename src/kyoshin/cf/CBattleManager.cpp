@@ -123,6 +123,7 @@ CBattleManager* cf::CBattleManager::spInstance = nullptr;
 #include "kyoshin/cf/CArtsParam.hpp"
 #include "kyoshin/cf/CfResReloadImpl.hpp"
 #include "kyoshin/cf/CfPopManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/CSysWinBuff.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
@@ -136,15 +137,18 @@ s32 isFirstTargetMove(cf::CActorMove* move);
 
 // At the end of a battle: every member of the party loses its recasts and its statuses with a time limit, and the
 // tension goes back to its start.
+static inline void resetMemberAfterBattle(cf::CActorParam* actor) {
+    actor->clearRecasts();
+    actor->clearTimedStatuses();
+    actor->initTension();
+}
+
 static inline void resetPartyAfterBattle() {
     CfEnumListHolder holder;
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
 
     for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
-        cf::CActorParam* actor = getObjectActor(holder.get()->getObjectAt(i));
-        actor->clearRecasts();
-        actor->clearTimedStatuses();
-        actor->initTension();
+        resetMemberAfterBattle(getObjectActor(holder.get()->getObjectAt(i)));
     }
 }
 
@@ -583,6 +587,7 @@ void cf::CBattleManager::update() {
         gmGameFlags |= GAME_FLAG_VOICE_EVENT;
     }
 
+    fights::update(); // PC version
     mVision.update();
     mPartyGauge.tickDecay();
     mArtsCombo.updateTimer();
@@ -646,6 +651,12 @@ static inline void endBattleStance(cf::CfObjectActor* actor) { // name-guess
     actor->mObjectState->clearObjState(cf::ACTOR_STATE_START_EFFECTS_DONE);
     actor->setActorStatus(cf::ACTOR_STATE_NOT_ATTACKED_YET);
     actor->setActorStatus(cf::ACTOR_STATE_NOT_HIT_YET);
+}
+
+// PC version: the same for one member whose fight is over while others go on.
+void cf::CBattleManager::resetAfterFight(cf::CfObjectActor* member) {
+    endBattleStance(member);
+    resetMemberAfterBattle(member);
 }
 
 namespace cf {
@@ -748,6 +759,7 @@ void cf::CBattleManager::unregisterBattleActor(cf::CfObjectActor* target) {
     }else{
         return;
     }
+    fights::onLeave(target); // PC version
 
     target->mImpl->onLeaveBattle();
 
@@ -4461,7 +4473,7 @@ void cf::CBattleManager::broadcastHate(cf::CfObjectActor* target, s32 fixed, s32
         for (reslist<cf::CfObjectActor*>::iterator it = mEnemyActors.begin();
              it != mEnemyActors.end(); ++it) {
             cf::CfObjectActor* obj = *it;
-            if (obj != target && !obj->isDead()) {
+            if (obj != target && !obj->isDead() && !fights::areApart(obj, target)) {
                 if (checkId == 1) {
                     u32 targetId = obj->getTargetId();
                     if (targetId == id) {
@@ -4476,7 +4488,7 @@ void cf::CBattleManager::broadcastHate(cf::CfObjectActor* target, s32 fixed, s32
         for (reslist<cf::CfObjectActor*>::iterator it = mPartyActors.begin();
              it != mPartyActors.end(); ++it) {
             cf::CfObjectActor* obj = *it;
-            if (obj != target && !obj->isDead()) {
+            if (obj != target && !obj->isDead() && !fights::areApart(obj, target)) {
                 if (checkId == 1) {
                     u32 targetId = obj->getTargetId();
                     if (targetId == id) {
@@ -7169,6 +7181,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
                     chosen = 5;
                     continue;
                 }
+                fights::onTheft(giver); // PC version
                 message = 0;
             }
             CUICfManager::createBattleMessageMenu((u8)message);

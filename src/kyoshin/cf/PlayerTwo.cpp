@@ -6,10 +6,12 @@
 #include "kyoshin/cf/PlayerTwo.hpp"
 
 #include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "monado/config.hpp"
 #include "monolib/device.hpp"
@@ -23,6 +25,7 @@ namespace {
 CPad sPad;
 CPad sMenuPad; // the input, while they have the controls
 bool sHasControls = false;
+bool sIsAsking = false; // opens the main menu
 int sIdleFrames = 0; // since nothing is open any more
 
 // Between two menus, and between a talk and the shop, nothing is open for a moment.
@@ -98,6 +101,19 @@ void takeControls() {
     clearInput(sPad);
     sMenuPad = sPad;
     replaceCurrentPad();
+}
+
+void openMainMenu() {
+    sIsAsking = true; // whether it may open depends on who asks
+    const bool isOpened = CUICfManager::createMainMenu() != nullptr;
+    sIsAsking = false;
+    if (isOpened) {
+        takeControls();
+    }
+}
+
+CfObjectActor* getMenuUser() {
+    return static_cast<CfObjectActor*>(CfGameManager::getPlayer(sHasControls || sIsAsking ? 1 : 0));
 }
 
 bool hasControls() {

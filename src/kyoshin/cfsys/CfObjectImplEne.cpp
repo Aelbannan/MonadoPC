@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Fights.hpp" // PC version
 // cf::CfObjectImplEne: enemy move impl (CfObjectImplMove + private CScheduleChild).
 
 #include "kyoshin/cf/CActParamAnimGame.hpp"
@@ -232,6 +233,9 @@ int cf::CfObjectImplEne::callGroupToBattle() {
             if (cf::CBattleManager::getInstance()->isBattleMember(member)) continue;
             if (member->mModel == nullptr) continue;
             if (member->mTarget[0] == nullptr) continue;
+            if (cf::fights::areSeparate() && target != nullptr) { // PC version: against the same side
+                member->setTargetId(target->getObjectId());
+            }
             cf::CBattleManager::getInstance()->registerBattleActor(member);
             member->addHate(target, 1.0f, 0.0f, 0.0f);
             count++;

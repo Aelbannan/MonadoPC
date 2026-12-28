@@ -1,3 +1,5 @@
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "monolib/scn/SplitScreen.hpp" // PC version
 #include "kyoshin/menu/CMenuBattleMode.hpp"
 #include "kyoshin/CTaskGame.hpp"
 #include <types.h>
@@ -145,7 +147,16 @@ void CMenuBattleMode::cbRenderBefore(CScn*) {
     {
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
-        drawLayout(mLayout, &drawInfo, 0, 1);
+        if (CSplitScreen::isActive()) {
+            // PC version: one for each player who fights, in its full size so that the band reaches from side to side
+            drawHud(-320.0f, -224.0f, 1.0f / getHudScale(), [&](int half) {
+                if (cf::fights::isShownInHalf(half)) {
+                    drawLayout(mLayout, &drawInfo, 0, 1);
+                }
+            });
+        } else {
+            drawLayout(mLayout, &drawInfo, 0, 1);
+        }
     }
 }
 

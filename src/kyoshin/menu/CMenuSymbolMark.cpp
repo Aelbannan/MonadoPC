@@ -8,6 +8,8 @@
 // points at the place the story leads to.
 
 #include "kyoshin/menu/CMenuSymbolMark.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
 
 #include "monolib/core/CViewRoot.hpp"
 #include "monolib/device/CDeviceGX.hpp"
@@ -165,7 +167,8 @@ public:
         if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) {
             return;
         }
-        if (cf::CBattleManager::getInstance()->mActors.size() != 0) {
+        // PC version: this half's player
+        if (cf::fights::isInBattle(cf::players::get(CSplitScreen::getHalf()))) {
             return;
         }
         bool allDead = true;

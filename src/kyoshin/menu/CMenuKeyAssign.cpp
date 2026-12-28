@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CtrlPartner.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
@@ -186,7 +187,7 @@ void CMenuKeyAssign::Move() {
                 }
             }
         } else if (player != nullptr && player->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_CAN_INTERACT)) {
-            if (cf::CBattleManager::getInstance()->mActors.size() == 0) {
+            if (!cf::fights::isInBattle(getObjectActor(player))) {
                 int id = player->getTargetId();
                 if (id != 0) {
                     cf::CfObject* target = findObjectById(id);
@@ -303,7 +304,7 @@ void CMenuKeyAssign::Move() {
                 }
             }
         } else if (player != nullptr && player->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_CAN_INTERACT)) {
-            if (cf::CBattleManager::getInstance()->mActors.size() == 0) {
+            if (!cf::fights::isInBattle(getObjectActor(player))) {
                 int id = player->getTargetId();
                 if (id != 0) {
                     cf::CfObject* target = findObjectById(id);

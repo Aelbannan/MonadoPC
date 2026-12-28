@@ -7,6 +7,7 @@ struct CPad;
 namespace cf {
 
 class CfObject;
+class CfObjectActor;
 
 // PC version: with the setting coop a second person steers the second member of the party. The leader stays with
 // the first one. See CtrlPartner.
@@ -27,7 +28,10 @@ CPad* getPad();
 
 // The second person has just opened a menu or begun a talk.
 void takeControls();
+void openMainMenu();
 bool hasControls();
+// Whose menu it is: the one who has the controls
+CfObjectActor* getMenuUser();
 // Their controller in the place of the first one, once a frame after updatePad. Returns whether it is.
 bool replaceCurrentPad();
 

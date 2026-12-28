@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CArtsSelectState.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
@@ -77,8 +78,10 @@ void cf::CfObjectImplPc::updateBattle()
             }
         }
     } else if (id == cf::CHARA_REYN) {
-        if ((int)cf::CBattleManager::getInstance()->mPartyActors.size() == 1 &&
-            (int)cf::CBattleManager::getInstance()->mEnemyActors.size() == 0) {
+        if (((int)cf::CBattleManager::getInstance()->mPartyActors.size() == 1 &&
+             (int)cf::CBattleManager::getInstance()->mEnemyActors.size() == 0) ||
+            (cf::fights::areSeparate() && mActor->getTargetId() == 0 &&
+             !cf::fights::hasEnemies(mActor))) { // PC version: or its own fight is over
             if (mActor->isStatusActive(cf::BATTLE_STATUS_GUARD_STANCE)) {
                 mActor->clearStatusId(cf::BATTLE_STATUS_GUARD_STANCE);
             }
@@ -90,8 +93,10 @@ void cf::CfObjectImplPc::updateBattle()
             slot.setAction(cf::CAIActionEntry::AI_ACTION_TALENT_ARTS_1, 0, 0);
             mActor->pushActionFront(&slot);
         }
-        if ((int)cf::CBattleManager::getInstance()->mPartyActors.size() == 1 &&
-            (int)cf::CBattleManager::getInstance()->mEnemyActors.size() == 0) {
+        if (((int)cf::CBattleManager::getInstance()->mPartyActors.size() == 1 &&
+             (int)cf::CBattleManager::getInstance()->mEnemyActors.size() == 0) ||
+            (cf::fights::areSeparate() && mActor->getTargetId() == 0 &&
+             !cf::fights::hasEnemies(mActor))) { // PC version: or its own fight is over
             if (mActor->isStatusActive(cf::BATTLE_STATUS_RECAST_STANCE)) {
                 mActor->clearStatusId(cf::BATTLE_STATUS_RECAST_STANCE);
             }
@@ -160,11 +165,13 @@ void cf::CfObjectImplPc::updateBattle()
                 }
             }
             // Gets up again after the battle, together with the first player.
-            if (cf::CBattleManager::getInstance()->mEnemyActors.size() == 0 &&
+            // PC version: with separate fights after their own one, and a player without waiting for anybody.
+            cf::CfObjectActor* leader = cf::fights::getLeader(mActor);
+            if (!cf::fights::hasEnemies(mActor) &&
                 mActor != cf::CfGameManager::getPlayer(0) &&
                 mActor->mTarget[0] != nullptr && mActor->mTarget[0]->hasReachedEnd(0)) {
-                if ((getObjectActor(cf::CfGameManager::getPlayer(0))->hasActorStatus(cf::ACTOR_STATE_OUT_OF_BATTLE) ||
-                     getObjectActor(cf::CfGameManager::getPlayer(0))->hasActorStatus(cf::ACTOR_STATE_REVIVE)) &&
+                if ((leader == mActor || !cf::fights::canHelp(mActor) || leader->hasActorStatus(cf::ACTOR_STATE_OUT_OF_BATTLE) ||
+                     leader->hasActorStatus(cf::ACTOR_STATE_REVIVE)) &&
                     !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VOICE_EVENT) &&
                     !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_GAME_OVER)) {
                     CfEnumListHolder members;
@@ -294,6 +301,10 @@ void cf::CfObjectImplPc::updateTarget()
     if (gmScene->getFrameDelta() == 0.0f) {
         return;
     }
+    // PC version: while another player talks
+    if (cf::fights::areEnemiesHidden()) {
+        return;
+    }
     // mActor is read again at every use, a local changes the code.
     if (mActor->getTargetId() != 0) {
         // Drops a target that is gone or dead. A character of the party may be dead.
@@ -317,6 +328,7 @@ void cf::CfObjectImplPc::updateTarget()
 
     CfEnumListHolder holder;
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_BATTLE_ENE_2, 0);
+    cf::fights::filterInReach(holder.get(), mActor); // PC version
     ml::CVec3* startPos = getPosVector();
     holder.get()->sortEntriesByDistance(startPos);
     if (holder.get()->mObjList.mCount != 0) {
@@ -327,9 +339,9 @@ void cf::CfObjectImplPc::updateTarget()
                               0.0f);
     } else {
         // No enemy in reach: takes the target of the first player.
-        cf::CfObjectPc* player = getCfObjectPc(cf::CfGameManager::getPlayer(0));
+        cf::CfObjectPc* player = getCfObjectPc(cf::fights::getLeader(mActor));
         cf::CfObjectActor* tgt = getObjectActor(findObjectById(player->getTargetId()));
-        if (tgt != nullptr && !tgt->isDead() &&
+        if (tgt != nullptr && !tgt->isDead() && cf::fights::canHelp(mActor) &&
             tgt->hasActorStatus(cf::ACTOR_STATE_FIGHTS)) {
             changeTarget(player->getTargetId());
             if (!mActor->hasActorStatus(cf::ACTOR_STATE_ANY_CAST)) {
@@ -891,6 +903,7 @@ void cf::CfObjectImplPc::onJoinBattle()
     {
         CfEnumListHolder holder;
         holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_BATTLE_ENE_2, 0);
+        cf::fights::filterInReach(holder.get(), mActor); // PC version
         ml::CVec3* startPos = getPosVector();
         holder.get()->sortEntriesByDistance(startPos);
         u32 i = 0;
@@ -906,8 +919,8 @@ void cf::CfObjectImplPc::onJoinBattle()
         mActor->setTargetId(listId);
         if (mActor->getTargetId() == 0) {
             cf::CfObjectActor* pobj = getObjectActor(
-                findObjectById(getCfObjectPc(cf::CfGameManager::getPlayer(0))->getTargetId()));
-            if (pobj == nullptr || !pobj->hasActorStatus(cf::ACTOR_STATE_FIGHTS)) {
+                findObjectById(getCfObjectPc(cf::fights::getLeader(mActor))->getTargetId()));
+            if (pobj == nullptr || !pobj->hasActorStatus(cf::ACTOR_STATE_FIGHTS) || !cf::fights::canHelp(mActor)) {
                 return;
             }
             mActor->setTargetId(pobj->mObjectId);
@@ -1335,8 +1348,8 @@ void cf::CfObjectImplPc::onStatusEnd(const cf::CBattleStateEntry* entry)
             copy.mTimeLeft = 15.0f;
             cf::CBattleManager::getInstance()->runBattleEvent(mActor, &copy, nullptr);
             // Nobody is left to fight.
-            if (cf::CBattleManager::getInstance()->mEnemyActors.size() == 0) {
-                if (cf::CfGameManager::getPlayer(0) == mActor) {
+            if (!cf::fights::hasEnemies(mActor)) {
+                if (cf::fights::getLeader(mActor) == mActor) {
                     mActor->setObjFlags(cf::ACTOR_WANTS_BATTLE_END);
                 }
             }

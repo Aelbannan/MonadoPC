@@ -1,4 +1,5 @@
 #include "kyoshin/plugin/ocBdat.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfCam.hpp"
 #include "kyoshin/cf/IResInfo.hpp"  // isPauseFlagSet
 #include "kyoshin/cf/CfGeometry.hpp"
@@ -2425,7 +2426,8 @@ bool cf::CfCamFollow::trackSlope(ml::CVec3* lookat) {
         if (canLookAhead && cf::CfGameManager::isFadeInDone()) {
             isLookingAhead = 1;
         }
-        bool isInBattle = cf::CfGameManager::isInBattle();
+        bool isInBattle = cf::CfGameManager::isInBattle() && // PC version: one of the player it follows
+                          (!cf::fights::areSeparate() || cf::fights::isInBattle(actor));
         if (this->isPadFree()) {
             this->setFlag(CAM_PAD_FREE_LATELY, 1);
         } else if (speed >= 0.01f) {

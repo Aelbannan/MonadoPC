@@ -1,6 +1,8 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "kyoshin/cf/CfCamEvent.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/object/CfObjectModel.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -160,7 +162,8 @@ void CfCamEvent::update() {
     if (testGameFlag(GAME_FLAG_EVENT) || testGameFlag(GAME_FLAG_EVENT_STARTED)) {
         collides = 0;
         isBattle = false;
-    } else if (cf::CfGameManager::isInBattle()) {
+    } else if (cf::CfGameManager::isInBattle() && // PC version: one of the player it follows
+               (!cf::fights::areSeparate() || cf::fights::isInBattle(getObjectActor(target)))) {
         isBattle = true;
     }
 
