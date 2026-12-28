@@ -68,9 +68,8 @@ constexpr struct {
     {"MONADO_GRASS_DISTANCE", "grass_distance"},
     {"MONADO_BETTER_GRASS", "better_grass"},
     {"MONADO_CONTROLLER", "controller"},
-    {"MONADO_COOP", "coop"},
+    {"MONADO_SECOND_PLAYER", "second_player"},
     {"MONADO_BUTTON_PROMPTS", "button_prompts"},
-    {"MONADO_SPLIT_SCREEN", "split_screen"},
     {"MONADO_HUD_SCALE", "hud_scale"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
@@ -94,6 +93,7 @@ constexpr struct {
 
 // Values of the settings that are a choice, in the order of their enums.
 constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
+constexpr const char* RECORDING_QUALITY_NAMES[] = {"normal", "high"};
 constexpr const char* COOP_NAMES[] = {"off", "gamepads", "keyboard"};
 constexpr const char* BUTTON_PROMPT_NAMES[] = {"original", "auto", "xbox", "playstation", "switch",
                                                "keyboard"};
@@ -164,7 +164,6 @@ std::atomic<AntiAliasing> s_antiAliasing{Config{}.antiAliasing};
 std::atomic<int> s_mapDistance{Config{}.mapDistance};
 std::atomic<int> s_characterDistance{Config{}.characterDistance};
 std::atomic<Coop> s_coop{Config{}.coop};
-std::atomic<bool> s_splitScreen{Config{}.splitScreen};
 std::atomic<int> s_hudScale{Config{}.hudScale};
 
 std::string s_filePath;
@@ -211,7 +210,6 @@ void publish() {
     s_mapDistance.store(s_config.mapDistance, std::memory_order_relaxed);
     s_characterDistance.store(s_config.characterDistance, std::memory_order_relaxed);
     s_coop.store(s_config.coop, std::memory_order_relaxed);
-    s_splitScreen.store(s_config.splitScreen, std::memory_order_relaxed);
     s_hudScale.store(s_config.hudScale, std::memory_order_relaxed);
 }
 
@@ -346,12 +344,13 @@ void copyValues(Config& to, const Config& from) {
     to.grassDistance = from.grassDistance;
     to.betterGrass = from.betterGrass;
     to.controller = from.controller;
-    to.coop = from.coop;
+    // Not coop: it is no setting, somebody is playing
     to.buttonPrompts = from.buttonPrompts;
-    to.splitScreen = from.splitScreen;
     to.hudScale = from.hudScale;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
+    to.recordingHeight = from.recordingHeight;
+    to.recordingQuality = from.recordingQuality;
     to.fixCntAtkBug = from.fixCntAtkBug;
     to.checkForUpdates = from.checkForUpdates;
 }
@@ -576,14 +575,11 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "controller") {
         return parseName(value, CONTROLLER_NAMES, config.controller);
     }
-    if (key == "coop") {
+    if (key == "second_player") { // not in the file: people join in the settings window, each time anew
         return parseName(value, COOP_NAMES, config.coop);
     }
     if (key == "button_prompts") {
         return parseName(value, BUTTON_PROMPT_NAMES, config.buttonPrompts);
-    }
-    if (key == "split_screen") {
-        return parseBool(value, config.splitScreen);
     }
     if (key == "hud_scale") {
         return parseInt(value, 50, 125, config.hudScale);
@@ -593,6 +589,17 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "audio_mute") {
         return parseBool(value, config.audioMute);
+    }
+    if (key == "recording_height") {
+        int height;
+        if (!parseInt(value, 720, 1440, height) || (height != 720 && height != 1080 && height != 1440)) {
+            return false;
+        }
+        config.recordingHeight = height;
+        return true;
+    }
+    if (key == "recording_quality") {
+        return parseName(value, RECORDING_QUALITY_NAMES, config.recordingQuality);
     }
     if (key == "wide_targeting") {
         return parseBool(value, config.wideTargeting);
@@ -727,7 +734,8 @@ const char* getHelpText() {
            "\n"
            "Options override environment variables, which override monado.ini.\n"
            "\n"
-           "F1 opens the settings, F11 switches between window and fullscreen, F12 saves a screenshot.\n";
+           "F1 opens the settings, F9 starts and stops a video, F11 switches between window and\n"
+           "fullscreen, F12 saves a screenshot.\n";
 }
 
 std::string toIni(const Config& config) {
@@ -875,15 +883,10 @@ std::string toIni(const Config& config) {
             "[input]\n"
             "; Controller that the game sees: classic (default) or nunchuk.\n";
     text += "controller = " + getName(config.controller, CONTROLLER_NAMES) + "\n";
-    text += "; Who steers the second member of the party: off (default) is the computer, gamepads a second\n"
-            "; person with a second gamepad, keyboard one with the keyboard while the first has a gamepad.\n";
-    text += "coop = " + getName(config.coop, COOP_NAMES) + "\n";
     text += "; Buttons in menus and hints: original (default, those of the Wii), auto (of the device used last),\n"
             "; xbox, playstation, switch or keyboard. Screenshots in the tutorials keep those of the Wii.\n";
     text += "button_prompts = " + getName(config.buttonPrompts, BUTTON_PROMPT_NAMES) + "\n";
-    text += "; With a second person: true (default) gives each half of the screen and their own camera,\n"
-            "; false shows both with the camera of the first.\n";
-    text += std::string("split_screen = ") + boolName(config.splitScreen) + "\n";
+    text += "; Size of the displays over the field in percent, 50 to 125. 100 (default) is the original size.\n";
     text += "hud_scale = " + std::to_string(config.hudScale) + "\n";
     text += "\n"
             "[audio]\n"
@@ -891,6 +894,13 @@ std::string toIni(const Config& config) {
     text += std::string("audio_volume = ") + volume + "\n";
     text += "; true or false (default).\n";
     text += std::string("audio_mute = ") + boolName(config.audioMute) + "\n";
+    text += "\n"
+            "[recording]\n"
+            "; Lines of the videos that F9 starts and stops: 720, 1080 (default) or 1440. Never more than the\n"
+            "; picture of the game has.\n";
+    text += "recording_height = " + std::to_string(config.recordingHeight) + "\n";
+    text += "; normal (default) or high, with files twice as large.\n";
+    text += "recording_quality = " + getName(config.recordingQuality, RECORDING_QUALITY_NAMES) + "\n";
     text += "\n"
             "[fixes]\n"
             "; Bugs of the Wii version: true fixes them, false (default) keeps them.\n"
@@ -1169,10 +1179,6 @@ Coop getCoop() {
     return s_coop.load(std::memory_order_relaxed);
 }
 
-bool isSplitScreen() {
-    return s_splitScreen.load(std::memory_order_relaxed);
-}
-
 float getHudScale() {
     return static_cast<float>(s_hudScale.load(std::memory_order_relaxed)) / 100.0f;
 }
@@ -1195,6 +1201,9 @@ bool change(const std::string& key, const std::string& value) {
         return false;
     }
     publish();
+    if (key == "second_player") {
+        return true; // nothing to save
+    }
     applySetting(s_fileConfig, key, value);
     s_unsaved = true;
     return true;

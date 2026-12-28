@@ -10,7 +10,7 @@
 //
 //   {"cmd": "state"}
 //   {"cmd": "step", "frames": 8, "buttons": ["a"], "lstick": [0, 1], "rstick": [0, 0]}
-//   {"cmd": "step", "player2": {"buttons": ["a"], "lstick": [0, 1]}}    with coop = gamepads
+//   {"cmd": "step", "player2": {"buttons": ["a"], "lstick": [0, 1]}}    with second_player = gamepads
 //     The first of them plugs the second controller in, {"player2": {"connected": false}} pulls it out.
 //   {"cmd": "wait_until", "until": {"game.title_menu": true, "frame": {"ge": 100}}, "timeout_frames": 3600}
 //   {"cmd": "jump", "map": 4, "area": 1, "position": [0, 10, 0], "yaw": 90, "timeout_frames": 3600}
@@ -20,6 +20,8 @@
 //   {"cmd": "play_cutscene", "name": "07160100"}
 //   {"cmd": "open_tutorial", "tutorial": 17}
 //   {"cmd": "set_config", "key": "detailed_faces", "value": "true"}
+//   {"cmd": "record_start", "path": "/tmp/out.mp4", "height": 720, "quality": "high", "sound": false}
+//   {"cmd": "record_stop"}
 //   {"cmd": "quit"}
 //
 // Every reply has "ok", and "error" if that is false. An "id" in a request comes back in its reply.

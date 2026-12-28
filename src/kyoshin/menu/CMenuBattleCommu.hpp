@@ -10,9 +10,14 @@
 #include "monolib/scn/IScnRender.hpp"
 #include "monolib/lib/CLayoutRegion.hpp"
 #include "monolib/device/CDeviceFont.hpp"
+#include "monolib/scn/SplitScreen.hpp" // PC version
 
 class CScn;
 class CProcess;
+
+namespace cf {
+class CfObjectMove;
+}
 
 namespace nw4r {
 namespace lyt {
@@ -24,16 +29,18 @@ class Layout;
 // The button prompt of a battle commu.
 class CMenuBattleCommu : public IUIBattle, public IWorkEvent, public IScnRender {
 public:
-    CMenuBattleCommu(CScn* scene);
+    CMenuBattleCommu(CScn* scene, int slot);
     virtual ~CMenuBattleCommu();
     virtual void Init();
     virtual void Term();
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
 
-    static CMenuBattleCommu* create(CProcess* parent, CScn* scene);
-    static bool isActive();
-    static CMenuBattleCommu* sInstance;
+    // PC version: every player has one in their half of the screen. `slot` is the number of the player.
+    static CMenuBattleCommu* create(CProcess* parent, CScn* scene, int slot = 0);
+    static bool isActive(int slot = 0);
+    static CMenuBattleCommu* sInstances[CSplitScreen::COUNT];
+    cf::CfObjectMove* getUser() const;
     void show();
     void stepRippleLoop();
     void startRippleOut();
@@ -41,7 +48,7 @@ public:
     void showHelp(int row);
     void setMessage(const char* text);
 
-    static void brightOut();
+    static void brightOut(int slot = 0);
 
     CScn* mScene; // 0x60
     CLayoutRegion mMemRegion; // 0x64
@@ -63,6 +70,7 @@ public:
         BATTLE_COMMU_OUT = 5,
         BATTLE_COMMU_BRIGHT_OUT = 6
     };
+    const int mSlot; // PC version
 };
 
 class CProcess;

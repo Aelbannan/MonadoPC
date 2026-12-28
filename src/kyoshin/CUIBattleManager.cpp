@@ -15,6 +15,8 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/menu/CMenuBattleCommu.hpp"
+#include "kyoshin/cf/Players.hpp" // PC version
+#include <algorithm>
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "monolib/device/CDeviceFile.hpp"
@@ -313,6 +315,12 @@ void CUIBattleManager::Move() {
     // PC version: the palette of the second player
     if (mReady && CMenuArtsSelect::getPartnerSelectState() == nullptr && CMenuArtsSelect::isPartnerNeeded()) {
         mChildList.push_back(CMenuArtsSelect::createForPartner(mUiParent, mScene));
+    }
+    // PC version: the prompts of the other players
+    for (int i = 1; i < std::min<int>(cf::players::getCount(), CSplitScreen::COUNT); i++) {
+        if (CMenuBattleCommu::sInstances[0] != nullptr && CMenuBattleCommu::sInstances[i] == nullptr) {
+            mChildList.push_back(CMenuBattleCommu::create(mUiParent, mScene, i));
+        }
     }
 
     // One menu that wants to close closes them all.

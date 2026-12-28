@@ -14,7 +14,6 @@
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
-#include "monado/config.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/SplitScreen.hpp"
@@ -75,7 +74,7 @@ bool isScreenTaken() {
 
 bool hasOwnCamera() {
     CfObjectMove* member = CfGameManager::getPlayer(1);
-    return monado::config::isSplitScreen() && player_two::isSteering(member) && member->isReady() &&
+    return player_two::isSteering(member) && member->isReady() &&
            CfGameManager::getFollowCamera() != nullptr;
 }
 

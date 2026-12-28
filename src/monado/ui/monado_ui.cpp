@@ -8,6 +8,8 @@
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/graphics_presets.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
+#include "../gfx_aurora/input_aurora.hpp"
+#include "../recording/recorder.hpp"
 #include "../update/update_checker.hpp"
 
 #include <monado_version.h>
@@ -48,6 +50,9 @@ constexpr std::chrono::milliseconds kFpsUpdate{250};
 // The note of an update goes away by itself: without a mouse nobody could dismiss it
 constexpr std::chrono::seconds kBannerTime{20};
 
+// How long the end of a recording is shown
+constexpr std::chrono::seconds kRecordingNoteTime{6};
+
 constexpr float kTextSize = 17.0f;
 constexpr float kHeadingSize = 22.0f;
 constexpr float kControlWidth = 400.0f;
@@ -70,9 +75,12 @@ int s_firstTab = -1; // to select with the next frame
 bool s_updateDismissed = false;
 std::optional<Clock::time_point> s_bannerShown; // for the first time
 int s_lastFrame = -1; // of ImGui
+uint32_t s_recordingsEnded = 0;
+std::optional<Clock::time_point> s_recordingEnded; // while that is shown
 
 Clock::time_point s_lastChange;
 bool s_saveFailed = false;
+bool s_coopShown = false; // the tab, in this frame
 
 std::deque<Clock::time_point> s_gameFrames;
 Clock::time_point s_fpsUpdated;
@@ -123,10 +131,9 @@ void openUrl(const std::string& url) {
     }
 }
 
-void openTexturePackDir() {
-    const std::string directory = host::getTexturePackDir();
+void openDirectory(const std::string& directory) {
     if (directory.empty() || !SDL_CreateDirectory(directory.c_str())) {
-        std::fprintf(stderr, "[ui] no texture pack directory: %s\n", SDL_GetError());
+        std::fprintf(stderr, "[ui] no directory to open: %s\n", SDL_GetError());
         return;
     }
     std::error_code error;
@@ -380,7 +387,8 @@ constexpr Choice kButtonPrompts[] = {{"Original (Vanilla)", "original"},
                                      {"PlayStation", "playstation"},
                                      {"Switch", "switch"},
                                      {"Keyboard", "keyboard"}};
-constexpr Choice kCoops[] = {{"Computer", "off"}, {"Second Gamepad", "gamepads"}, {"Keyboard", "keyboard"}};
+constexpr Choice kRecordingHeights[] = {{"720p", "720"}, {"1080p", "1080"}, {"1440p", "1440"}};
+constexpr Choice kRecordingQualities[] = {{"Normal", "normal"}, {"High", "high"}};
 
 // monado.ini and the command line also take sizes that are not in the list.
 void windowSizeRow(const config::Config& c) {
@@ -689,7 +697,7 @@ void drawGraphics(const config::Config& c) {
         ImGui::PopStyleColor();
         ImGui::BeginDisabled(directory.empty());
         if (ImGui::Button("Open Folder")) {
-            openTexturePackDir();
+            openDirectory(host::getTexturePackDir());
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!c.texturePacks);
@@ -717,6 +725,35 @@ void drawAudio(const config::Config& c) {
     }
 }
 
+void drawRecordingSettings(const config::Config& c) {
+    heading("Video Recording");
+    if (!recording::isSupported()) {
+        ImGui::TextColored(kDim, "Not available on this system yet.");
+        return;
+    }
+    const recording::Status status = recording::getStatus();
+    if (beginRows("recording")) {
+        ImGui::BeginDisabled(status.state != recording::State::Idle);
+        choiceRow("Video Size", "Lines of the video. Never more than the game's picture has.", "recording_height",
+                  kRecordingHeights, c.recordingHeight == 720 ? 0 : c.recordingHeight == 1080 ? 1 : 2);
+        choiceRow("Video Quality", "High makes files twice as large.", "recording_quality", kRecordingQualities,
+                  static_cast<int>(c.recordingQuality));
+        ImGui::EndDisabled();
+        row("Record", "Picture and sound of the game, without this window. The volume and Mute do not change it.",
+            false);
+        ImGui::BeginDisabled(status.state == recording::State::Saving);
+        if (ImGui::Button(status.state == recording::State::Recording ? "Stop (F9)" : "Start (F9)")) {
+            host::toggleRecording();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Open Folder")) {
+            openDirectory(host::getRecordingDir());
+        }
+        endRows();
+    }
+}
+
 struct Mapping {
     const char* action;
     const char* keyboard;
@@ -737,7 +774,7 @@ constexpr Mapping kClassicMappings[] = {
     {"ZL / ZR", "1 / 3", "LB / RB"},
     {"+", "Space / Tab", "Menu"},
     {"-", "Minus / Left Shift", "View"},
-    {"HOME", "Escape", "Guide"},
+    {"HOME", "Escape", "-"},
 };
 constexpr Mapping kNunchukMappings[] = {
     {"Nunchuk Stick", "W A S D", "Left Stick"},
@@ -749,7 +786,7 @@ constexpr Mapping kNunchukMappings[] = {
     {"1 / 2", "1 / 2", "X / Y"},
     {"+", "Enter", "Menu"},
     {"-", "Tab", "View"},
-    {"HOME", "Escape", "Guide"},
+    {"HOME", "Escape", "-"},
     {"Shake Remote", "Middle Click", "B"},
     {"Shake Nunchuk", "Q", "RB"},
 };
@@ -778,7 +815,6 @@ void drawMappings(const Mapping (&mappings)[COUNT]) {
 }
 
 void drawControls(const config::Config& c) {
-    const config::Config vanilla;
     heading("Controller");
     if (beginRows("controller")) {
         choiceRow("Controller Mode", "What the game believes is connected.", "controller",
@@ -787,14 +823,6 @@ void drawControls(const config::Config& c) {
                   "Whose buttons menus and hints show. Automatic follows the device that you used last. "
                   "Screenshots in the tutorials keep the buttons of the Wii.",
                   "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
-        choiceRow("Second Party Member",
-                  "Lets a second person steer the second member of the party. With Keyboard the first "
-                  "person needs a gamepad.",
-                  "coop", kCoops, static_cast<int>(c.coop));
-        toggleRow("Split Screen",
-                  "Gives the second person half of the screen and their own camera. Menus, conversations "
-                  "and events fill the screen.",
-                  "split_screen", c.splitScreen, vanilla.splitScreen);
         endRows();
     }
     heading("Mapping");
@@ -804,8 +832,53 @@ void drawControls(const config::Config& c) {
         drawMappings(kClassicMappings);
     }
     ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextWrapped("F1 settings, F11 fullscreen, F12 screenshot. The game gets no input while "
-                       "this window is open.");
+    ImGui::TextWrapped("F1 or the Home button of a gamepad: settings, F9 video, F11 fullscreen, F12 screenshot. The game "
+                       "gets no input while this window is open.");
+    ImGui::PopStyleColor();
+}
+
+void drawCoop(const config::Config&) {
+    s_coopShown = true;
+    heading("Players");
+    if (beginRows("players")) {
+        row("Player 1", "Steers the leader of the party.", false);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextWrapped("%s", input_aurora::getDeviceName(0).c_str());
+
+        row("Player 2",
+            "Steers the second member of the party, once there is one, with half of the screen and a camera of their "
+            "own. Menus, conversations and events fill the screen.",
+            false);
+        if (input_aurora::isJoining()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kCyan);
+            ImGui::TextWrapped("Press a button on the gamepad or keyboard for Player 2");
+            ImGui::PopStyleColor();
+            if (input_aurora::isJoiningRefused()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, kRedHovered);
+                ImGui::TextWrapped("Player 1 has that one. Use another device.");
+                ImGui::PopStyleColor();
+            }
+            if (ImGui::Button("Cancel", {-1.0f, 0.0f})) {
+                input_aurora::cancelJoining();
+            }
+        } else if (input_aurora::hasSecondPlayer()) {
+            const std::string device = input_aurora::getDeviceName(1);
+            ImGui::AlignTextToFramePadding();
+            if (device.empty()) {
+                ImGui::TextWrapped("Not connected. The computer plays until the controller is back.");
+            } else {
+                ImGui::TextWrapped("%s", device.c_str());
+            }
+            if (ImGui::Button("Remove", {-1.0f, 0.0f})) {
+                s_changes.push_back(input_aurora::removeSecondPlayer);
+            }
+        } else if (ImGui::Button("Add Player", {-1.0f, 0.0f})) {
+            input_aurora::startJoining();
+        }
+        endRows();
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+    ImGui::TextWrapped("The game goes on when this window is closed. Player 2 joins anew after each start of the game.");
     ImGui::PopStyleColor();
 }
 
@@ -926,7 +999,8 @@ void drawSettings(float top) {
                 const bool select = index++ == s_firstTab;
                 if (ImGui::BeginTabItem(name, nullptr,
                                         select ? ImGuiTabItemFlags_SetSelected : 0)) {
-                    if (ImGui::BeginChild(name, {0.0f, -footer})) {
+                    // Flattened: gamepads and keys get from the tabs into it, and from there to the footer
+                    if (ImGui::BeginChild(name, {0.0f, -footer}, ImGuiChildFlags_NavFlattened)) {
                         drawTab(c);
                     }
                     ImGui::EndChild();
@@ -936,6 +1010,8 @@ void drawSettings(float top) {
             tab("Graphics", &drawGraphics);
             tab("Audio", &drawAudio);
             tab("Controls", &drawControls);
+            tab("Co-op", &drawCoop);
+            tab("Recording", &drawRecordingSettings);
             tab("Fixes & Enhancements", &drawFixes);
             tab("About & Updates", &drawAbout);
             s_firstTab = -1;
@@ -996,6 +1072,13 @@ float drawMenuBar() {
     }
     if (ImGui::MenuItem("Take Screenshot (F12)")) {
         host::requestScreenshot();
+    }
+    if (recording::isSupported()) {
+        const recording::State state = recording::getStatus().state;
+        if (ImGui::MenuItem(state == recording::State::Recording ? "Stop Recording (F9)" : "Record Video (F9)", nullptr,
+                            false, state != recording::State::Saving)) {
+            host::toggleRecording();
+        }
     }
     if (ImGui::MenuItem("Quit")) {
         s_quit = true;
@@ -1065,6 +1148,54 @@ void drawFps(config::OverlayCorner corner, float top) {
     }
     ImGui::End();
     ImGui::PopStyleVar(4);
+}
+
+// At the bottom, where the game shows the least. Not part of the video. False if there is nothing to tell.
+bool drawRecordingNote() {
+    const recording::Status status = recording::getStatus();
+    if (status.ended != s_recordingsEnded) {
+        s_recordingsEnded = status.ended;
+        s_recordingEnded = Clock::now();
+    }
+    if (s_recordingEnded && Clock::now() - *s_recordingEnded >= kRecordingNoteTime) {
+        s_recordingEnded.reset();
+    }
+    const bool idle = status.state == recording::State::Idle;
+    if (idle && !s_recordingEnded) {
+        return false;
+    }
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({display.x / 2.0f, display.y - 12.0f}, ImGuiCond_Always, {0.5f, 1.0f});
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12.0f, 5.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1.0f, 1.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    if (ImGui::Begin("##recording", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+                         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (status.state == recording::State::Recording) {
+            const int seconds = static_cast<int>(status.seconds);
+            ImGui::TextColored(kRedHovered, "REC");
+            ImGui::SameLine();
+            ImGui::Text("%d:%02d", seconds / 60, seconds % 60);
+            if (status.dropped != 0) {
+                ImGui::SameLine();
+                ImGui::TextColored(kDim, "%u frames lost", status.dropped);
+            }
+        } else if (status.state == recording::State::Saving) {
+            ImGui::TextUnformatted("Saving the video...");
+        } else if (status.error.empty()) {
+            const size_t slash = status.savedPath.find_last_of("/\\");
+            ImGui::Text("Saved %s", status.savedPath.c_str() + (slash == std::string::npos ? 0 : slash + 1));
+        } else {
+            ImGui::TextColored(kRedHovered, "Recording failed: %s", status.error.c_str());
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(4);
+    return true;
 }
 
 // Not while the settings are open, which show the same. False if there is nothing to tell.
@@ -1241,23 +1372,29 @@ void draw() {
     }
     s_lastFrame = ImGui::GetFrameCount();
 
-    // Only then: ImGui would take keys from the game
     constexpr ImGuiConfigFlags navigation =
         ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags = s_open ? io.ConfigFlags | navigation : io.ConfigFlags & ~navigation;
-
     s_menuBarShown = wantsMenuBar();
     const float top = s_menuBarShown ? drawMenuBar() : 0.0f;
+    s_coopShown = false;
     if (s_open) {
         drawSettings(top);
     }
+    if (!s_coopShown) {
+        input_aurora::cancelJoining(); // somebody went to another tab
+    }
+    // Only while the settings are open: ImGui would take keys from the game. Nor while the next button is that of a
+    // new player.
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags = s_open && !input_aurora::isJoining() ? io.ConfigFlags | navigation : io.ConfigFlags & ~navigation;
+
     const config::OverlayCorner corner = config::get().fpsOverlay;
     if (corner != config::OverlayCorner::Off) {
         drawFps(corner, top);
     }
     const bool banner = drawUpdateBanner(top);
-    s_visible = s_menuBarShown || s_open || banner || corner != config::OverlayCorner::Off;
+    const bool recordingNote = drawRecordingNote();
+    s_visible = s_menuBarShown || s_open || banner || recordingNote || corner != config::OverlayCorner::Off;
 
     if (config::hasUnsavedChanges() && Clock::now() - s_lastChange >= kSaveDelay) {
         save();
@@ -1280,6 +1417,7 @@ bool isOpen() { return s_open; }
 void toggle() {
     s_open = !s_open;
     if (!s_open) {
+        input_aurora::cancelJoining();
         save();
     }
 }

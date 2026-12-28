@@ -128,7 +128,6 @@ CPcSelectCursor::CPcSelectCursor()
     mCursorFPic03 = nullptr;
     mIdle = true;
     mState = PC_CURSOR_CLOSED;
-    mFollowed = nullptr;
 }
 
 CPcSelectCursor::~CPcSelectCursor() {
@@ -218,7 +217,7 @@ void CPcSelectCursor::updatePosition() {
 
     // In a battle the cursor has its two extra pictures.
     cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-    if (bm->mActors.size() != 0 && mFollowed == nullptr) { // PC version: an enemy has no HP bar at that place
+    if (bm->mActors.size() != 0) {
         mCursorPic02->SetVisible(true);
         mCursorPic03->SetVisible(true);
         mCursorFPic02->SetVisible(true);
@@ -226,10 +225,7 @@ void CPcSelectCursor::updatePosition() {
     }
 
     nw4r::lyt::Pane* arrow = mCursorPane;
-    cf::CfObject* target = mFollowed;
-    if (target == nullptr) {
-        target = findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[mTarget]);
-    }
+    cf::CfObject* target = findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[mTarget]);
     if (target != nullptr) {
         cf::CVisionSub* vision = cf::CBattleManager::getInstance()->getActiveVision();
         if (vision != nullptr && vision->mTargetId != 0 &&
@@ -274,7 +270,6 @@ CMenuEnemyState::CMenuEnemyState(CScn* scn)
       mEnemyGPane(nullptr), mGaugePic0(nullptr), mGaugePic1(nullptr), mDebuffPic(nullptr), mBuffPic(nullptr), mSensesPic(nullptr),
       mMarksPane(nullptr), mReady(0), mPcBarWidth(0.0f), mEnemyBarWidth(0.0f),
       mTargetBarWidth(0.0f), mLastTargetId(0), mTargetId(0), mPulseId(0), mPulseFalling(0), mPulseValue(0.5f) {
-    mSelectCursor = CPcSelectCursor();
 }
 
 CMenuEnemyState::~CMenuEnemyState() {
@@ -399,10 +394,7 @@ void CMenuEnemyState::Init() {
     mSensesPic = mInfoLayout->GetRootPane()->FindPaneByName("pic_sns", true);
     mMarksPane = mInfoLayout->GetRootPane()->FindPaneByName("nul_mkgr", true);
 
-    CScn* scn = mScene;
-    mSelectCursor.mArcResAcc = CUICfManager::getArcResourceAccessor();
-    mSelectCursor.mScene = scn;
-    mSelectCursor.build();
+    getSelectCursor(0);
 
     mReady = 1;
 
@@ -432,12 +424,14 @@ void CMenuEnemyState::Term() {
         delete mInfoLayout;
         mInfoLayout = nullptr;
     }
-    if (mSelectCursor.mpLayout != nullptr) {
-        delete mSelectCursor.mpLayout;
-        mSelectCursor.mpLayout = nullptr;
+    for (CPcSelectCursor& cursor : mSelectCursors) {
+        if (cursor.mpLayout != nullptr) {
+            delete cursor.mpLayout;
+            cursor.mpLayout = nullptr;
+            cursor.mMemRegion.deleteRegion();
+        }
     }
 
-    mSelectCursor.mMemRegion.deleteRegion();
     mMemRegion.deleteRegion();
     CMenuEnemyState::sInstance = nullptr;
 }
@@ -555,6 +549,16 @@ void CMenuEnemyState::placePanel(MenuEnemyPanel& panel, cf::CfObject* obj) {
         panel.sensesPic->SetVisible(false);
         panel.marksPane->SetVisible(false);
     }
+}
+
+CPcSelectCursor& CMenuEnemyState::getSelectCursor(int place) {
+    CPcSelectCursor& cursor = mSelectCursors[place];
+    if (cursor.mpLayout == nullptr) {
+        cursor.mArcResAcc = CUICfManager::getArcResourceAccessor();
+        cursor.mScene = mScene;
+        cursor.build();
+    }
+    return cursor;
 }
 
 // PC version: the target of the player whose half is being drawn.
@@ -722,7 +726,11 @@ void CMenuEnemyState::Move() {
     advanceAnimTransform(mInfoAnimLoop, 1.0f);
     mInfoLayout->Animate(0);
 
-    mSelectCursor.update();
+    for (CPcSelectCursor& cursor : mSelectCursors) {
+        if (cursor.mpLayout != nullptr) {
+            cursor.update();
+        }
+    }
     }
 }
 
@@ -804,13 +812,18 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
             }
         }
 
-        if (mSelectCursor.mState != PC_CURSOR_CLOSED && CSplitScreen::getHalf() == 0) {
+        for (int place = 0; place < CSplitScreen::COUNT; place++) {
+            CPcSelectCursor& cursor = mSelectCursors[place];
+            // PC version: each player has their own, in their half
+            if (cursor.mState == PC_CURSOR_CLOSED || place != CSplitScreen::getHalf()) {
+                continue;
+            }
             if (CSplitScreen::isDrawing()) {
                 const display_motion::CameraAtUpdate atUpdate;
-                mSelectCursor.updatePosition();
-                mSelectCursor.mpLayout->Animate(0);
+                cursor.updatePosition();
+                cursor.mpLayout->Animate(0);
             }
-            drawLayout(mSelectCursor.mpLayout, &drawInfo, 0, 1, OutsideArea::Show);
+            drawLayout(cursor.mpLayout, &drawInfo, 0, 1, OutsideArea::Show);
         }
 
         if (CSplitScreen::isDrawing()) {

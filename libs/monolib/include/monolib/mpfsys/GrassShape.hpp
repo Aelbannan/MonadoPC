@@ -7,9 +7,10 @@
 #include <array>
 #include <vector>
 
-// PC version. The setting better_grass. Gusts travel over the field, plants lean away from characters, and grow out of the
-// ground at the edge of their range instead of fading in. The scatter billboards of MPFDrawDisplayList, the clumps, also
-// get a size and a turn of their own; the plants that the maps have in fixed places keep theirs.
+// PC version. The setting better_grass. Gusts travel over the field, plants make way for characters and stay parted for a
+// moment where they went, and grow out of the ground at the edge of their range instead of fading in. The scatter
+// billboards of MPFDrawDisplayList, the clumps, also get a size and a turn of their own; the plants that the maps have in
+// fixed places keep theirs.
 namespace mpfsys {
 
 // From 1 when the camera looks along the ground to 0 when it looks down. The billboards lean back there, and the straight
@@ -50,24 +51,39 @@ private:
     struct Turn {
         f32 sin, cos;
     };
-    // Something that pushes the grass aside
-    struct Walker {
-        ml::CVec3 feet;
+    // A piece of the path of a character, which pushes the grass aside. The last one of each ends at the feet.
+    struct PathPiece {
+        ml::CVec3 from, to;
+        // Where the character went at both ends. The grass parts to the left and right of it
+        f32 fromAheadX, fromAheadZ, toAheadX, toAheadZ;
+        f32 fromShare, toShare; // of the push: less while the grass rises again, and while the character fades out
         f32 reach;
-        f32 share; // less while it fades out
+        u32 walker;             // the pieces of one follow each other
+    };
+    // How much of the gusts and of the pushes plants take on. Less for stiffer ones.
+    struct Softness {
+        f32 gust, push;
+        f32 reach; // added to that of the characters
+        f32 core;  // the push is full in the inner 1 - 1 / core of the reach
     };
 
-    Lean getLean(const ml::CVec3& pos, const std::vector<Walker>& walkers, f32 share) const;
+    Lean getLean(const ml::CVec3& pos, const std::vector<PathPiece>& paths, const Softness& softness) const;
+    // How the characters push at `pos`, to the side.
+    struct Push {
+        f32 x = 0.0f, z = 0.0f;
+    };
+    Push getPush(const ml::CVec3& pos, const std::vector<PathPiece>& paths, const Softness& softness) const;
     // From 0 to 1, for a place on the ground
     f32 getGust(const ml::CVec3& pos) const;
-    void findWalkers();
+    void findPaths();
 
     std::array<Turn, 32> mTurns;
-    std::vector<Walker> mWalkers;
+    std::vector<PathPiece> mPaths;
     // Of the current slot
-    std::vector<Walker> mNearWalkers;
+    std::vector<PathPiece> mNearPaths;
     f32 mHeight = 0.0f;
     f32 mSizeSpread = 0.0f;
+    f32 mPushShare = 1.0f;
     f32 mGrowStart = 0.0f;
     f32 mRange = 0.0f;
     bool mCanLean = false;

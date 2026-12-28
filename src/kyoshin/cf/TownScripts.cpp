@@ -63,7 +63,7 @@ CfObjectColl* findTownOf(CfObjectActor* player) {
 // The towns of the other players without that of the leader, each once.
 int findTowns(CfObjectColl* (&towns)[players::kMaxCount]) {
     int count = 0;
-    for (int i = 1; i < players::getPlaceCount(); i++) {
+    for (int i = 1; i < players::getCount(); i++) {
         CfObjectColl* town = findTownOf(players::get(i));
         bool isNew = town != nullptr && !(CfGameManager::isInTown() && town->mObjectId == gmAreaScriptId);
         for (int k = 0; k < count; k++) {
@@ -98,7 +98,7 @@ bool leave(u32 town, bool isDay) {
     if (isDay != CfGameManager::isDaytime() || freeSlot < 0) {
         return false;
     }
-    for (int i = 1; i < players::getPlaceCount(); i++) {
+    for (int i = 1; i < players::getCount(); i++) {
         const CfObjectColl* other = findTownOf(players::get(i));
         if (other != nullptr && other->mObjectId == town) {
             sEntries[CfScriptManager::getAreaSlot()] = {town, isDay};

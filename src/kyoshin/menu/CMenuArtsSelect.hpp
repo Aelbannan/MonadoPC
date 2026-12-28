@@ -74,8 +74,10 @@ public:
     cf::CfObjectMove* getUser() const;
     CPad* getUserPad() const;
     void resetTargetCursors();
+    bool canSelectMember(s32 row, bool isForOthers) const;
+    s32 findMemberToSelect(bool isForOthers) const;
+    bool isSelectionChecked() const;
     void placeLayouts();
-    void updateTargetMark();
     static CMenuArtsSelect* createForPartner(CProcess* parent, CScn* scn);
     static bool isPartnerNeeded();
 
@@ -86,9 +88,14 @@ public:
     static CMenuArtsSelect* getInstance();
     static bool isCreated();
     static bool isAvailable();
+    static bool isPartnerSelectingTarget(); // PC version: the same for the palette of the second player
     static bool isInteractable();
     static CArtsSelectState* getSelectState();
     static CArtsSelectState* getPartnerSelectState(); // PC version: of the second player
+    // PC version: the palette for the one whose turn it is in a chain attack or a warning (fights::getTurnSlot), otherwise
+    // that of the leader. isInteractable, setDisabled and playGlow are for it.
+    static CMenuArtsSelect* getTurnInstance();
+    static CArtsSelectState* getTurnSelectState();
     static void createGaugeEffect();
     static bool isGaugeEffectGone();
     static void playGlow();
@@ -153,7 +160,7 @@ public:
 
     s32 mTalentMode; // 0x328 what the talent slot does, a TalentMode
     u32 unk32C; // 0x32C
-    s32 mTargetIndex; // 0x330 (name-guess)
+    s32 mTargetIndex; // 0x330 row of the chosen party member (name-guess)
     bool mOpenMainMenu; // 0x334 the button for the main menu was pressed: the palette closes (name-guess)
     u8 mHasMonadoArts; // 0x335 Shulk's Monado arts are out (name-guess)
     bool mDisabled; // 0x336 set by CMenuArtsSelect::setDisabled: the palette closes (name-guess)
@@ -164,7 +171,6 @@ public:
     bool mIsHidden = false; // PC version: until it is removed
     int mUserId; // PC version: the character it was made for
     ArtsPalettePlace mShownPlace; // PC version
-    CPcSelectCursor mTargetMark; // PC version: over the target of the second player
     f32 mConfirmTimer; // 0x344 frames in ARTS_SELECT_CONFIRMED (name-guess)
     u8 mBattleStarted; // 0x348 ACTOR_STATE_IN_BATTLE has been seen (name-guess)
     // name-guess: bits of mDrawFlags.

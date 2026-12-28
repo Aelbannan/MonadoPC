@@ -2686,13 +2686,13 @@ void cf::CfGameManager::resetCameraTarget() {
 }
 
 
-void cf::CfGameManager::swapLeader(cf::CfObjectMove* player) {
+void cf::CfGameManager::swapLeader(cf::CfObjectMove* player, int slot) {
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
-    cf::CfObjectMove* previous = manager->mPlayers[0];
-    if (manager->mPlayers[0] != player) {
-        manager->mPlayers[0] = player;
-        for (s32 i = 1; i < 3; ++i) {
-            if (player == manager->mPlayers[i]) {
+    cf::CfObjectMove* previous = manager->mPlayers[slot];
+    if (manager->mPlayers[slot] != player) {
+        manager->mPlayers[slot] = player;
+        for (s32 i = 0; i < 3; ++i) {
+            if (i != slot && player == manager->mPlayers[i]) {
                 manager->mPlayers[i] = previous;
                 break;
             }

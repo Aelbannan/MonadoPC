@@ -77,7 +77,7 @@ struct MenuEnemyPanel {
     }
 };
 
-// Cursor over the party member that an art is aimed at. PC version: also over the target of the second player.
+// Cursor over the party member that an art is aimed at.
 class CPcSelectCursor {
 public:
     CPcSelectCursor();
@@ -98,7 +98,6 @@ public:
     bool mIdle; // +0x40 no animation runs
     u8 mTarget; // +0x41 row of the party member
     int mState; // +0x44 a PcCursorState
-    cf::CfObject* mFollowed; // PC version: what it points at instead of the party member, set in every frame
 
     // name-guesses
     void stepShow();
@@ -118,7 +117,8 @@ public:
 // The markers and HP bars over the objects, and the name and level of the target.
 class CMenuEnemyState : public IUICf, public IWorkEvent, public IScnRender {
 public:
-    void setSelectTarget(u8 target) { mSelectCursor.setTarget(target); }
+    // PC version: the cursor of the player with this place in the party. That of the second one is made when it is needed.
+    CPcSelectCursor& getSelectCursor(int place);
 
     // 0x060
     CScn* mScene;
@@ -172,7 +172,7 @@ public:
     u32 mPartnerTargetId = 0; // the one mStatusIcons[1] is for
     bool mIsPlacedForHalf = false; // PC version: the shared layout may still show the target of the second player
     // 0x7E4-0x82B  CPcSelectCursor (0x48 B)
-    CPcSelectCursor mSelectCursor;
+    CPcSelectCursor mSelectCursors[CSplitScreen::COUNT]; // PC version: one for each player
     // 0x82C
     u32 mTargetId;
     // 0x830

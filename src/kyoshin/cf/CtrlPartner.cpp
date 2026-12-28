@@ -21,6 +21,7 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/SplitView.hpp"
+#include "kyoshin/menu/CMenuBattleCommu.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/object/CfObjectNpc.hpp"
@@ -32,17 +33,11 @@
 #include "kyoshin/cf/object/CfObjectPoint.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/menu/CMenuSkipTimer.hpp"
-#include "monado/config.hpp"
 #include "monolib/math/Utility.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 
 namespace {
 
-// Distances to the leader on the ground and in height, in meters. Both have to fit the camera of the leader; a member
-// with a camera of their own may go anywhere, the world is loaded around them too (players::getPlaces).
-constexpr f32 kLeash = 20.0f; // farther away the stick only leads back
-constexpr f32 kWarpBeyondLeash = 12.0f;
-constexpr f32 kWarpHeight = 15.0f;
 constexpr f32 kLeaderJump = 4.0f; // on the ground, in one frame: something has moved the leader elsewhere
 constexpr f32 kLeaderNear = 8.0f; // on the ground: moved to this member
 constexpr f32 kTargetRange = 15.0f; // out of battle an enemy as near as this becomes the target
@@ -51,11 +46,6 @@ constexpr f32 kKeepTargetRange = 25.0f;
 
 f32 getFlatLengthSq(const ml::CVec3& v) {
     return v.x * v.x + v.z * v.z;
-}
-
-// Whether the member can be out of the leader's sight. Also while a menu or a talk of either person fills the screen.
-bool hasOwnView() {
-    return monado::config::isSplitScreen();
 }
 
 f32 getStick(f32 value) { // as CtrlRemote::getStickX
@@ -91,7 +81,7 @@ CPad* cf::CtrlPartner::getActivePad() const {
 }
 
 CPad* cf::CtrlPartner::getPad() {
-    return mIsSteered ? player_two::getPad() : CtrlPc::getPad();
+    return mIsSteered || fights::getPaletteSlot(mMoveObj) != 0 ? player_two::getPad() : CtrlPc::getPad();
 }
 
 CScnItemCamera* cf::CtrlPartner::getMoveCamera(CScn* scene) {
@@ -100,7 +90,9 @@ CScnItemCamera* cf::CtrlPartner::getMoveCamera(CScn* scene) {
 
 void cf::CtrlPartner::updateInput() {
     const bool hasPerson = player_two::isSteering(mMoveObj);
-    if (hasPerson != mHasPerson) {
+    // A turn in a chain attack or for a warning only lends the place in the party. What was picked in it stays queued.
+    const CBattleManager* battle = CBattleManager::getInstance();
+    if (hasPerson != mHasPerson && !battle->mChain.isRunning() && !battle->mVisionTell.isRunning()) {
         setHasPerson(hasPerson);
     }
     const bool isSteered = hasPerson && player()->mTarget[0] != nullptr && !player_two::isLeftToComputer();
@@ -114,7 +106,7 @@ void cf::CtrlPartner::updateInput() {
 
     mInputFlags = 0;
     CfObjectActor* leader = static_cast<CfObjectActor*>(CfGameManager::getPlayer(0));
-    followBattle(leader);
+    followBattle();
     updateTarget();
     updateObjectTarget();
     if (useObject()) {
@@ -127,7 +119,7 @@ void cf::CtrlPartner::updateInput() {
     updateJump();
     startPartyCommand();
     runNextAction();
-    useSelectedArts(leader);
+    useSelectedArts();
     keepNearLeader(leader);
 }
 
@@ -185,38 +177,12 @@ bool cf::CtrlPartner::isHeldStill() const {
            CfPadTask::isInputDisabled() || actor->mTarget[0]->isHeld();
 }
 
-// Goes into battle and out of it with the leader, as the computer does. While the leader is down the others fight on
-// (CfObjectImplWalker::updateBattle), and an enemy that attacks then is reason enough.
-void cf::CtrlPartner::followBattle(CfObjectActor* leader) {
+// Goes into battle when they attack or are hit, and out of it when no enemy of theirs is left (CfObjectImplPc::findTarget).
+void cf::CtrlPartner::followBattle() {
     CfObjectActor* actor = player();
-    if (fights::areSeparate()) {
-        // On their own: when they attack or are hit, until no enemy of theirs is left (CfObjectImplPc::findTarget)
-        if (actor->checkObjFlags(ACTOR_WANTS_BATTLE_END) != 0) {
-            mInputFlags |= INPUT_BATTLE_END;
-        } else if (actor->checkObjFlags(ACTOR_WANTS_BATTLE_START) != 0 && !actor->isDead()) {
-            mInputFlags |= INPUT_BATTLE_START;
-        }
-        return;
-    }
-    const bool isAlone = leader->isDead() && CBattleManager::getInstance()->mEnemyActors.size() != 0;
-    if ((actor->hasActorStatus(ACTOR_STATE_IDLE) || actor->hasActorStatus(ACTOR_STATE_JUMP)) && isAlone) {
-        actor->setObjFlags(ACTOR_WANTS_BATTLE_START);
-    }
-    if ((actor->hasActorStatus(ACTOR_STATE_IDLE) || actor->hasActorStatus(ACTOR_STATE_JUMP)) &&
-        leader->hasActorStatus(ACTOR_STATE_IN_BATTLE) && !leader->hasActorStatus(ACTOR_STATE_NO_TARGET) &&
-        CBattleManager::getInstance()->isBattleMember(leader)) {
-        actor->setObjFlags(ACTOR_WANTS_BATTLE_START);
-    }
-    if (actor->hasActorStatus(ACTOR_STATE_IN_BATTLE) && leader->hasActorStatus(ACTOR_STATE_OUT_OF_BATTLE) &&
-        !actor->hasActorStatus(ACTOR_STATE_ANY_HURT)) {
-        actor->setObjFlags(ACTOR_WANTS_BATTLE_END);
-    }
-
     if (actor->checkObjFlags(ACTOR_WANTS_BATTLE_END) != 0) {
         mInputFlags |= INPUT_BATTLE_END;
-    } else if (actor->checkObjFlags(ACTOR_WANTS_BATTLE_START) != 0 && !actor->isDead() &&
-               (isAlone || (leader->hasActorStatus(ACTOR_STATE_IN_BATTLE) &&
-                            !leader->hasActorStatus(ACTOR_STATE_COMMAND)))) {
+    } else if (actor->checkObjFlags(ACTOR_WANTS_BATTLE_START) != 0 && !actor->isDead()) {
         mInputFlags |= INPUT_BATTLE_START;
     }
 }
@@ -454,22 +420,9 @@ void cf::CtrlPartner::steer() {
         mMoveRate *= 0.81f;
     }
 
-    // At the end of the leash only the part of the way that does not lead farther off is left
-    f32 heading = ml::pi + split_view::getCamera(mMoveObj)->getDir()->y - mMoveAngle;
-    const ml::CVec3 fromLeader = *actor->getPosVector() - *CfGameManager::getPlayer(0)->getPosVector();
-    if (!hasOwnView() && getFlatLengthSq(fromLeader) > kLeash * kLeash) {
-        const f32 outward = ml::math::atan2Rad(fromLeader.x, fromLeader.z);
-        const f32 turned = wrapAnglePi(heading - outward);
-        if (ml::math::cos(turned) > 0.0f) {
-            const f32 aside = turned < 0.0f ? -ml::pi / 2.0f : ml::pi / 2.0f;
-            mMoveRate *= ml::math::abs(ml::math::sin(turned));
-            mMoveAngle = wrapAnglePi(mMoveAngle - (aside - turned));
-            heading = outward + aside;
-        }
-    }
     if (!actor->isVisible()) {
         // CfObjectMove::moveByController, which knows no camera
-        mMoveAngle = heading;
+        mMoveAngle = ml::pi + split_view::getCamera(mMoveObj)->getDir()->y - mMoveAngle;
     }
 }
 
@@ -572,6 +525,12 @@ void cf::CtrlPartner::startPartyCommand() {
     case PARTY_COMMAND_ENCOURAGE:
         type = CAIActionEntry::AI_ACTION_ENCOURAGE;
         break;
+    case PARTY_COMMAND_VISION_TELL:
+        if (impl->mPartyCommand.mVisionPick == 1 && CVisionTell::warn(actor, impl->mPartyCommand.mTarget)) {
+            actor->setObjFlags(ACTOR_WANTS_COMMAND);
+            CMenuBattleCommu::brightOut(1);
+        }
+        return;
     default:
         return;
     }
@@ -580,32 +539,22 @@ void cf::CtrlPartner::startPartyCommand() {
     actor->startAct(ACTION_IDLE, 0, -1, 1);
     actor->pushActionFront(&action);
     actor->setObjFlags(ACTOR_WANTS_COMMAND);
+    CMenuBattleCommu::brightOut(1);
 }
 
 // What was picked in the second arts palette.
-void cf::CtrlPartner::useSelectedArts(CfObjectActor* leader) {
+void cf::CtrlPartner::useSelectedArts() {
     CfObjectActor* actor = player();
     const CArtsSelectState* selection = CMenuArtsSelect::getPartnerSelectState();
     if (selection == nullptr || selection->mIndex == -1 || isHeldStill()) {
         return;
     }
-    if (!actor->hasActorStatus(ACTOR_STATE_IN_BATTLE) && fights::areSeparate()) {
+    if (!actor->hasActorStatus(ACTOR_STATE_IN_BATTLE)) {
+        // Whatever was picked begins the battle
         const CfObjectActor* enemy = getObjectActor(findObjectById(static_cast<int>(actor->getTargetId())));
         if (enemy != nullptr && enemy->isKind(CfObject::KIND_ENE) && actor->hasActorStatus(ACTOR_STATE_IDLE) &&
             !actor->isDead() && !actor->mTarget[0]->mMoveFlags.test(CActParamAnimGame::MOVE_IN_WATER)) {
             actor->setObjFlags(ACTOR_WANTS_BATTLE_START);
-        }
-        return;
-    }
-    if (!actor->hasActorStatus(ACTOR_STATE_IN_BATTLE)) {
-        // Whatever was picked, the leader begins the battle and the party follows. His own enemy goes first.
-        CfObjectSelectorData* selector = CfObjectSelectorData::getInstance();
-        const CfObject* target = findObjectById(static_cast<int>(selector->getTargetId()));
-        const bool hasEnemy = target != nullptr && target->isKind(CfObject::KIND_ENE);
-        if (leader->hasActorStatus(ACTOR_STATE_IDLE) && !leader->isDead() &&
-            (hasEnemy || (actor->getTargetId() != 0 &&
-                          selector->issueRequest(CfObjEnumList::ENUM_TARGET_ENE, 0, actor->getTargetId())))) {
-            leader->setObjFlags(ACTOR_WANTS_BATTLE_START);
         }
         return;
     }
@@ -615,50 +564,39 @@ void cf::CtrlPartner::useSelectedArts(CfObjectActor* leader) {
             return;
         }
         if (selection->mIndex == CArtsSelectState::COMMAND_BATTLE) {
-            // Only separate fights offer it
-            if (fights::areSeparate() && !actor->hasActorStatus(ACTOR_STATE_ANY_HURT)) {
+            if (!actor->hasActorStatus(ACTOR_STATE_ANY_HURT)) {
                 actor->setObjFlags(ACTOR_WANTS_BATTLE_END);
             }
             return;
         }
         queueCommand(selection->mIndex);
     } else if (actor->getArtsSet2()->getParamAt(selection->mIndex)->isForAllies()) {
-        useArtsOnAlly(selection->mIndex);
+        useArtsOnAlly(selection->mIndex, selection->mTarget);
     } else {
         queueArts(selection->mIndex, -1);
     }
 }
 
-// Goes to the member with the least health.
-void cf::CtrlPartner::useArtsOnAlly(int index) {
+// The member in this row of the party has been picked (CMenuArtsSelect::selectTarget).
+void cf::CtrlPartner::useArtsOnAlly(int index, int row) {
     CfObjectActor* actor = player();
-    const bool isForOthers = actor->getArtsSet2()->getParamAt(index)->isForOtherAllies();
-    CfObjectActor* target = nullptr;
-    for (int i = 0; i < 3; i++) {
-        CfObjectActor* member = getObjectActor(CfGameManager::getPlayer(i));
-        if (member != nullptr && !member->isDead() && !(isForOthers && member == actor) &&
-            (target == nullptr || member->getHpRatio() < target->getHpRatio())) {
-            target = member;
-        }
+    CfObjectActor* target = row >= 0 ? findPcByDataId(CtrlObjectParamWork::getSlots()->ids.battle[row]) : nullptr;
+    if (target == nullptr || target->isDead() || !fights::canReachAlly(actor, target)) {
+        return;
     }
-    if (target != nullptr) {
-        CAIActionSlot slot;
-        slot.setActionOn(target->getObjectId(),
-                         artsFlatIndex(actor->getArtsSet()->mActiveRow, index) + CAIActionEntry::AI_ACTION_ARTS_0, 0,
-                         CAIActionEntry::AI_ACTION_FLAG_ONE_TRY | CAIActionEntry::AI_ACTION_FLAG_SLOT_GIVEN, 0.0f);
-        actor->pushActionFront(&slot);
-    }
+    CAIActionSlot slot;
+    slot.setActionOn(target->getObjectId(),
+                     artsFlatIndex(actor->getArtsSet()->mActiveRow, index) + CAIActionEntry::AI_ACTION_ARTS_0, 0,
+                     CAIActionEntry::AI_ACTION_FLAG_ONE_TRY | CAIActionEntry::AI_ACTION_FLAG_SLOT_GIVEN, 0.0f);
+    actor->pushActionFront(&slot);
 }
 
-// Puts the member next to the leader when it has fallen off the map or the game has moved the leader elsewhere. On a shared
-// screen also when it has lost him; with a view of its own the member stays where the person has left it.
+// Puts the member next to the leader when it has fallen off the map or the game has moved the leader elsewhere. Otherwise it
+// stays where the person has left it, however far away: the world is loaded around both (players::getPlaces).
 void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
     CfObjectActor* actor = player();
     CActParamAnimGame* anim = actor->mTarget[0];
     const ml::CVec3 way = *leader->getPosVector() - *actor->getPosVector();
-    constexpr f32 kWarpDistance = kLeash + kWarpBeyondLeash;
-    const bool isOutOfView = !hasOwnView() && (getFlatLengthSq(way) > kWarpDistance * kWarpDistance ||
-                                               ml::math::abs(way.y) > kWarpHeight);
     // Not when the leader has come back to this member (CfObjectImplWalker::updateBattle)
     // Nor when a chain attack has made somebody else the leader for a turn
     if (leader == mLeader && getFlatLengthSq(*leader->getPosVector() - mLeaderPos) > kLeaderJump * kLeaderJump) {
@@ -669,7 +607,7 @@ void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
     }
     mLeader = leader;
     mLeaderPos = *leader->getPosVector();
-    const bool isLost = isOutOfView || mHasLeaderJumped || mMovePc.isWarpRequested() || mHasFallen;
+    const bool isLost = mHasLeaderJumped || mMovePc.isWarpRequested() || mHasFallen;
     const bool isInBattle = actor->hasActorStatus(ACTOR_STATE_IN_BATTLE);
     // Not into the air
     const bool canWarp =
@@ -680,7 +618,7 @@ void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
     } else if (!isInBattle) {
         return;
     }
-    mMovePc.updateBattle(hasOwnView());
+    mMovePc.updateBattle(true);
     if (canWarp && !mMovePc.isWarpRequested()) {
         mHasFallen = false; // it has been put there
     }

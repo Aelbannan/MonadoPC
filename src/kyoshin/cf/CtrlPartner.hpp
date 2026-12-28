@@ -29,7 +29,7 @@ private:
     void setHasPerson(bool hasPerson);
     void setSteered(bool isSteered);
     bool isHeldStill() const;
-    void followBattle(CfObjectActor* leader);
+    void followBattle();
     void updateTarget();
     void returnToEnemy();
     void pickTarget(int step); // -1 or 1 for the neighbour of the present one, 0 for the nearest
@@ -42,8 +42,8 @@ private:
     bool useObject();
     void openMenu();
     void startPartyCommand();
-    void useSelectedArts(CfObjectActor* leader);
-    void useArtsOnAlly(int index);
+    void useSelectedArts();
+    void useArtsOnAlly(int index, int row);
     void keepNearLeader(CfObjectActor* leader);
 
     bool mHasPerson; // a second person has taken over this member

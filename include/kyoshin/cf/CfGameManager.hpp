@@ -249,7 +249,7 @@ namespace cf{
     static bool isMapReady();
     void setMapRow(u32 mapId, u32 areaId);
     static void resetCameraTarget();
-    static void swapLeader(CfObjectMove* player);
+    static void swapLeader(CfObjectMove* player, int slot = 0); // PC version: or into another place of the party
     static void reorderPlayers();
     static void setFieldLeader(cf::CfObjectMove* player);
     static CfObjectMove* getLeader();

@@ -8,11 +8,11 @@ class CfObjEnumList;
 class CfObject;
 class CfObjectActor;
 
-// PC version: who fights whom while several players each have a view of their own. There is one battle in the game
+// PC version: who fights whom with several players. There is one battle in the game
 // (CBattleManager), and every player is in it or out of it on their own: they join when they attack or are hit, and
 // leave when no enemy of theirs is left. A member that the computer moves helps the nearest player who fights.
 //
-// Without a split screen all are in the battle of the leader, as in the original game, and the functions say so.
+// With a single player all are in the battle of the leader, as in the original game, and the functions say so.
 namespace fights {
 
 bool areSeparate();
@@ -26,6 +26,8 @@ CfObjectActor* getLeader(const CfObjectActor* member);
 CfObjectActor* getFollowed(const CfObjectActor* member);
 // Whether the computer may take this member into the battle of getLeader(), or keep it there. Not when that one is far.
 bool canHelp(const CfObjectActor* member);
+// Whether an art of `user` for allies can go to this member: only to those who are close.
+bool canReachAlly(const CfObjectActor* user, const CfObjectActor* member);
 
 // Whether an enemy in the battle has to do with this member: they aim at each other, or one of the same side is
 // involved, or it is close to somebody who already fights.
@@ -80,6 +82,20 @@ void onInterruptionEnd(Interruption kind);
 bool isLeftAlone(const CfObject* object);
 bool isAnybodyLeftAlone();
 void removeLeftAlone(CfObjEnumList* list);
+
+// A chain attack of the party, and the turn of a member that is warned, make the one whose turn it is the leader, and the
+// player picks an art for them. Each player picks for their own character; whoever has begun it picks for the members
+// that the computer moves.
+//
+// The place in the party that they take for their turn (CfGameManager::swapLeader), and so the arts palette that is for
+// them: 0, or that of the player who is there when the first one is left alone and goes on as the leader.
+int getTurnSlot();
+// The same for one of the party: the place whose palette and prompts are for them, or 0.
+int getPaletteSlot(const CfObject* member);
+// The player who picks now, by their number. 0 when there is no such turn.
+int getPicker();
+// Whether nobody is there to pick any more: the player whose palette it is has left.
+bool isPickerGone();
 // The halves of the screen that show it, or the last one of its kind: one bit for each.
 u32 getHalves(Interruption kind);
 u32 getHalves(); // of the present one
@@ -111,6 +127,8 @@ private:
 };
 // Whether `member` would be close enough to take part in a chain of `starter`.
 bool canChain(const CfObjectActor* member, const CfObjectActor* starter);
+// Whether `member` would be one of those whom the warning of `caller` about this attacker stops.
+bool canWarn(const CfObjectActor* member, CfObjectActor* caller, CfObjectActor* attacker);
 
 // A member has left the battle (CBattleManager::unregisterBattleActor).
 void onLeave(const CfObjectActor* member);

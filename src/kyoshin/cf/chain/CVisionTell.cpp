@@ -7,6 +7,7 @@
 #include "kyoshin/cf/chain/CChainEffect.hpp"
 
 #include "kyoshin/cf/CfMapItemManager.hpp"
+#include "kyoshin/cf/voice/CCharVoiceMan.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CArtsSet.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
@@ -61,6 +62,8 @@ void cf::CVisionTell::update() {
         mTargetId = 0;
         changed = 1;
     }
+
+    if (fights::isPickerGone()) changed = 1; // PC version
 
     if (changed) {
         setActive(0);
@@ -128,7 +131,7 @@ void cf::CVisionTell::advance() {
         this->mState++;
         break;
     case STATE_CHOOSE_ARTS: {
-        CArtsSelectState* state = CMenuArtsSelect::getSelectState();
+        CArtsSelectState* state = CMenuArtsSelect::getTurnSelectState();
         if (state == nullptr) break;
         if (state->mIndex == -1) break;
         removeChainEffects(0x7a, this->mActor);
@@ -211,7 +214,7 @@ void cf::CVisionTell::setActive(int active) {
         }
     }
     if (active != 0) {
-        cf::CfGameManager::swapLeader(static_cast<cf::CfObjectMove*>(this->mActor));
+        cf::CfGameManager::swapLeader(static_cast<cf::CfObjectMove*>(this->mActor), fights::getTurnSlot());
         CMenuArtsSelect::setDisabled();
         CMenuArtsSelect::playGlow();
     } else {
@@ -235,12 +238,7 @@ int cf::CVisionTell::start(cf::CfObjectActor* caller, cf::CfObjectActor* actor, 
     }
     if (ok == 0) return 0;
 
-    // PC version: the first player picks the art, so not when it would take them out of a fight elsewhere
-    fights::onInterruptionStart(fights::TELL, caller, getActor(targetId));
-    if (fights::isLeftAlone(cf::CfGameManager::getPlayer(0))) {
-        fights::onInterruptionEnd(fights::TELL);
-        return 0;
-    }
+    fights::onInterruptionStart(fights::TELL, caller, getActor(targetId)); // PC version
     mState = STATE_START;
     mCaller = caller;
     mActor = actor;
@@ -250,6 +248,15 @@ int cf::CVisionTell::start(cf::CfObjectActor* caller, cf::CfObjectActor* actor, 
     mChainTime.setTime(0.0f, 1);
     setActive(1);
     return 1;
+}
+
+bool cf::CVisionTell::warn(cf::CfObjectActor* caller, cf::CfObjectActor* actor) {
+    cf::CBattleManager* battle = cf::CBattleManager::getInstance();
+    if (battle->mVisionTell.start(caller, actor, battle->getActiveVision()->mActorId) == 0) return false;
+    CCharVoiceMan::enqueueVisionTellVoice(caller, actor);
+    battle->mVision.mIsTellUsed = 1;
+    battle->mPartyGauge.addClamped(-100);
+    return true;
 }
 
 // Whether the arts in one of the eight normal slots are of the reverse-cone range type
@@ -314,7 +321,7 @@ bool cf::CVisionTell::hasUsableArts(cf::CfObjectActor* obj, int needTp) {
     if (needTp) flags |= cf::CAttackParam::USE_NO_TP;
 
     if (this->mState == STATE_CHOOSE_ARTS) {
-        CMenuArtsSelect* menu = CMenuArtsSelect::getInstance();
+        CMenuArtsSelect* menu = CMenuArtsSelect::getTurnInstance();
         if (menu == nullptr) return true;
         for (int i = 0; i <= 8; i++) {
             if (menu->checkSlotBlocked(i) != 0) continue;

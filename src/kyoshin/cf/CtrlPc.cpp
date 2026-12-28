@@ -164,7 +164,8 @@ void cf::CtrlPc::handleMenuSelect() {
         return;
     }
     CMenuZeal* h = CMenuZeal::getInstance();
-    if (h != nullptr && h->mKind == CMenuZeal::KIND_TALENT_ARTS) {
+    const int slot = cf::fights::getPaletteSlot(player()); // PC version
+    if (h != nullptr && h->mKind == CMenuZeal::KIND_TALENT_ARTS && h->mSlot == slot) {
         if ((getPad()->mPressedButtonFlags & getPadConfigEntry(BUTTON_PROMPT)) == 0) {
             return;
         }
@@ -191,7 +192,7 @@ void cf::CtrlPc::handleMenuSelect() {
         }
         return;
     }
-    CArtsSelectState* sel = CMenuArtsSelect::getSelectState();
+    CArtsSelectState* sel = slot != 0 ? CMenuArtsSelect::getTurnSelectState() : CMenuArtsSelect::getSelectState();
     if (sel == nullptr) {
         return;
     }
@@ -257,7 +258,7 @@ bool cf::CtrlPc::canTakeOrders() {
     if (player() != nullptr) {
         owner = &static_cast<cf::CfObjectMove&>(*player());
     }
-    if (owner != cf::CfGameManager::getPlayer(0)) {
+    if (owner != cf::CfGameManager::getPlayer(cf::fights::getPaletteSlot(player()))) { // PC version
         return false;
     }
     if (CMainMenu::getInstance() != nullptr) {
@@ -303,7 +304,10 @@ void cf::CtrlPc::queueArts(char index, char target) {
         cf::CfObjEnumList* list = holder.get();
         list->mObjList.mCount = 0;
         list->mObjInfo.mCount = 0;
-        if (target == 0) {
+        if (cf::fights::getPaletteSlot(player()) != 0) { // PC version: the second palette gives the row of the member
+            const cf::CfObjectActor* member = findPcByDataId(CtrlObjectParamWork::getSlots()->ids.battle[target]);
+            holder.get()->appendObjectById(member != nullptr ? member->getObjectId() : player()->getObjectId());
+        } else if (target == 0) {
             holder.get()->appendObjectById(this->player()->mObjectId);
         } else if (target == 1) {
             holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_MEMBER_2, 0);
@@ -351,7 +355,7 @@ void cf::CtrlPc::queueCommand(s8 command) {
             this->player()->pushActionFront(&slot);
         }
     } else if (command == CArtsSelectState::COMMAND_CHAIN) {
-        cf::CBattleManager::getInstance()->mChain.tryActivate(nullptr);
+        cf::CBattleManager::getInstance()->mChain.tryActivate(player()); // PC version: any player, not only the leader
     } else if (command == CArtsSelectState::COMMAND_LURE) {
         cf::CfObjectImplPc* pc = dynamic_cast<cf::CfObjectImplPc*>(this->player()->mImpl);
         if (pc != nullptr) {

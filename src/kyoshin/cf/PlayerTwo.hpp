@@ -9,8 +9,8 @@ namespace cf {
 class CfObject;
 class CfObjectActor;
 
-// PC version: with the setting coop a second person steers the second member of the party. The leader stays with
-// the first one. See CtrlPartner.
+// PC version: a second person can steer the second member of the party. The leader stays with
+// the first one. Each has half of the screen (SplitView.hpp). See CtrlPartner.
 //
 // The menus, talks and shops are there once for both and read the current controller. Whoever opens one has it: for
 // the second person their controller takes the place of the first one, until all of it is closed. Neither character
@@ -32,7 +32,8 @@ void openMainMenu();
 bool hasControls();
 // Whose menu it is: the one who has the controls
 CfObjectActor* getMenuUser();
-// Their controller in the place of the first one, once a frame after updatePad. Returns whether it is.
+// Their controller in the place of the first one, once a frame after updatePad, for a menu or while they pick the arts in
+// a chain attack that both take part in (fights::getPicker). Returns whether it is.
 bool replaceCurrentPad();
 
 // Whether the second person steers this object.

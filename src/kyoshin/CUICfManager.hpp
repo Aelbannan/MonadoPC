@@ -184,7 +184,7 @@ public:
     static CMenuSkipTimer* createSkipTimerMenu();
     static CMenuItem* createItemMenu();
     static CMenuItem* createItemMenu(u32 category, CScn* scene, u32 loadBdatFiles);
-    static CMenuZeal* createZealMenu(u32 kind, f32 speed);
+    static CMenuZeal* createZealMenu(u32 kind, f32 speed, int slot = 0); // PC version: slot
     static CMenuShopBuy* createShopBuyMenu(u32 pageId);
     static CMenuShopSell* createShopSellMenu();
     static CMenuPTState* createPTStateMenu();

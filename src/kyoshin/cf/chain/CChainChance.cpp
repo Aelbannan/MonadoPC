@@ -12,6 +12,7 @@ namespace cf { class CfObjectActor; }
 #include "kyoshin/cf/chain/CChainCombo.hpp"
 #include "kyoshin/menu/CMenuBattleChain.hpp"
 #include "kyoshin/cf/CArtsSet.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "monolib/core/CPadManager.hpp"
@@ -101,7 +102,10 @@ void cf::CChainChance::tickCount() {
     }
     if (flag != 0) {
         float speed = sChainPromptSpeeds[mSpeedStep];
-        CUICfManager::createZealMenu(CMenuZeal::KIND_CHAIN, speed);
+        const CMenuZeal* menu = CUICfManager::createZealMenu(CMenuZeal::KIND_CHAIN, speed, cf::fights::getTurnSlot());
+        if (menu == nullptr && cf::fights::isAnybodyLeftAlone()) {
+            return; // PC version: somebody else has the prompt (readButton), so it does not count
+        }
         int nextB = mRollCount + 1;
         mSpeedStep++;
         mRollCount = nextB;
@@ -156,11 +160,15 @@ int cf::CChainChance::checkChanceRoll(cf::CfObjectActor* objA,
 int cf::CChainChance::readButton(u8* out){
     if (mWait.mFrames > 0) return 0;
     CMenuZeal* sel = CMenuZeal::getInstance();
+    if (sel != nullptr && sel->mKind != CMenuZeal::KIND_CHAIN && cf::fights::isAnybodyLeftAlone()) {
+        mWait.mFrames = 10; // PC version: there is one prompt for all, and somebody else has it. Later.
+        return 0;
+    }
     if (sel == nullptr) {
         *out = 0;
         return 1;
     }
-    CPad* pad = cf::CfGameManager::getCurrentPad();
+    CPad* pad = cf::fights::getTurnSlot() != 0 ? cf::player_two::getPad() : cf::CfGameManager::getCurrentPad(); // PC version
     u32 bit = (cf::CfGameManager::isClassicController(-1))
                   ? (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_B) & 1
                   : (pad->mPressedButtonFlags >> PAD_INPUT_CORE_B) & 1;
