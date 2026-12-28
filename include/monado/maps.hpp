@@ -54,6 +54,9 @@ constexpr int find(int id) {
 // Whether scenery_lamps is made for the map: its lamps are where the painted light of the scenery comes from.
 constexpr bool hasSceneryLamps(int index) { return index >= 0 && (MAPS[index].id == 402 || MAPS[index].id == 701); }
 
+// How much darker it is inside the map together with its lamps, in percent, for them to stand out.
+constexpr int getLampDarkness(int index) { return index >= 0 && MAPS[index].id == 402 ? 30 : 0; }
+
 // Whether the sky shines into what the game has as indoors, so that it gets dark there at night.
 constexpr bool isIndoorsOpen(int index) { return index >= 0 && MAPS[index].id == 701; }
 

@@ -18,7 +18,7 @@ namespace gfx = aurora::gfx;
 // The uniforms of the shader
 struct Uniforms {
     host::ViewUniforms view;
-    float ambient[4];
+    float ambient[4]; // and LampView::remaining
     float toWorld[3][4];
     float faceProjection[4];
     uint32_t tiles[TILES_X * TILES_Y][MAX_LAMPS / 32];
@@ -89,6 +89,7 @@ struct Uniforms {
 
 const TILES = vec2f(16.0, 9.0);
 const BRIGHTEST = 1.25; // of all light together, where the Wii has 1
+const OWN_SIZE = 1.8;   // how far a lamp itself reaches from its middle, in meters
 const WRAP = 0.25;      // how far the light reaches around a surface, against hard edges between flat triangles
 
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -188,6 +189,12 @@ fn getLight(lamp: Lamp, point: vec3f, normal: vec3f) -> vec3f {
     return lamp.color * (window * window * cone * facing * visibility / max(falloff, 0.001));
 }
 
+// How much of a pixel is the lamp itself, which stays bright in the dark: it is close to the middle, and has a bright
+// color of its own.
+fn getOwnShare(lamp: Lamp, point: vec3f) -> f32 {
+    return 1.0 - smoothstep(OWN_SIZE * 0.5, OWN_SIZE, length(lamp.position - point));
+}
+
 @fragment fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let pixel = vec2i(position.xy);
     let tile = vec2u(clamp((position.xy - u.rect.xy) / u.rect.zw * TILES, vec2f(0.0), TILES - 1.0));
@@ -198,13 +205,20 @@ fn getLight(lamp: Lamp, point: vec3f, normal: vec3f) -> vec3f {
     let point = getPosition(pixel);
     let normal = getNormal(point, pixel);
     var light = vec3f(0.0);
+    var own = 0.0;
     for (var word = 0u; word < 8u; word++) {
         var left = bits[word / 4u][word % 4u];
         while (left != 0u) {
-            light += getLight(u.lamps[word * 32u + firstTrailingBit(left)], point, normal);
+            let index = word * 32u + firstTrailingBit(left);
+            light += getLight(u.lamps[index], point, normal);
+            own = max(own, getOwnShare(u.lamps[index], point));
             left &= left - 1u;
         }
     }
+    let color = textureLoad(colorTexture, pixel, 0).rgb;
+    let full = color / u.ambient.w; // without the settings for darkness
+    own *= smoothstep(0.35, 0.7, max(full.r, max(full.g, full.b)));
+    light += u.ambient.rgb * (1.0 / u.ambient.w - 1.0) * own;
     if (all(light <= vec3f(0.0))) {
         return vec4f(0.0);
     }
@@ -212,7 +226,7 @@ fn getLight(lamp: Lamp, point: vec3f, normal: vec3f) -> vec3f {
     let sum = u.ambient.rgb + light;
     let factor = sum / u.ambient.rgb * min(BRIGHTEST / max(sum.r, max(sum.g, sum.b)), 1.0);
     // Only what the lamps add: the shadows of the sun may be on the picture by now, and must not darken that
-    return vec4f(textureLoad(colorTexture, pixel, 0).rgb * max(factor - 1.0, vec3f(0.0)), 0.0);
+    return vec4f(color * max(factor - 1.0, vec3f(0.0)), 0.0);
 }
 )";
 
@@ -304,6 +318,7 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
     for (int i = 0; i < 3; i++) {
         uniforms.ambient[i] = std::max(view.ambient[i], 0.02f);
     }
+    uniforms.ambient[3] = std::clamp(view.remaining, 0.02f, 1.0f);
     for (int row = 0; row < 3; row++) {
         std::copy(std::begin(view.toWorld[row]), std::end(view.toWorld[row]), uniforms.toWorld[row]);
     }

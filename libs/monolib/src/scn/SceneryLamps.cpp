@@ -465,7 +465,9 @@ void draw(CScn* scene, const ml::DepthView& picture) {
         return;
     }
     const ml::CCol4& ambient = scene->mLightMan->mLight->mEnv.mSlotColors[CLightEnv::SLOT_INDOOR];
-    monado::LampView view = {{ambient.r, ambient.g, ambient.b}, lamps.data(), (uint32_t)lamps.size()};
+    const f32 remaining = monado::config::getRemainingLight(monado::maps::s_current, scene->mLgtCtrl->isIndoor(),
+                                                            scene->mLgtCtrl->mTime);
+    monado::LampView view = {{ambient.r, ambient.g, ambient.b}, remaining, lamps.data(), (uint32_t)lamps.size()};
     for (int row = 0; row < 3; row++) {
         for (int column = 0; column < 3; column++) {
             view.toWorld[row][column] = toWorld.m[row][column];

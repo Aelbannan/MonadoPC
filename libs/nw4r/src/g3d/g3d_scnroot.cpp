@@ -279,6 +279,9 @@ void ScnRoot::CalcAnmScn() {
         for (u32 i = 0; i < numLoadableFog; i++) {
             Fog fog(&mFog[i]);
             mpAnmScn->GetFog(fog, i);
+#ifdef TARGET_PC
+            mHasFullFogColor[i] = false;
+#endif
         }
     }
 

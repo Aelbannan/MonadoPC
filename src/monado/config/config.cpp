@@ -108,7 +108,7 @@ struct MapValues {
         }
     }
     std::atomic<int>& operator[](int map) { return values[map]; }
-} s_mapBakedShading, s_mapSceneryShadows, s_mapSceneryLamps;
+} s_mapBakedShading, s_mapSceneryShadows, s_mapSceneryLamps, s_mapDarkness;
 std::atomic<int> s_grassDensity{Config{}.grassDensity};
 std::atomic<int> s_grassDistance{Config{}.grassDistance};
 std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
@@ -137,6 +137,7 @@ void publish() {
     s_bakedShading.store(s_config.bakedShading, std::memory_order_relaxed);
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         s_mapBakedShading[i].store(s_config.mapBakedShading[i], std::memory_order_relaxed);
+        s_mapDarkness[i].store(s_config.mapDarkness[i], std::memory_order_relaxed);
         s_mapSceneryShadows[i].store(s_config.mapSceneryShadows[i], std::memory_order_relaxed);
         s_mapSceneryLamps[i].store(s_config.mapSceneryLamps[i], std::memory_order_relaxed);
     }
@@ -269,6 +270,7 @@ void copyValues(Config& to, const Config& from) {
     to.sceneryLampShadows = from.sceneryLampShadows;
     to.nightDarkness = from.nightDarkness;
     to.indoorDarkness = from.indoorDarkness;
+    to.mapDarkness = from.mapDarkness;
     to.mapSceneryLamps = from.mapSceneryLamps;
     to.detailedFaces = from.detailedFaces;
     to.pixelLighting = from.pixelLighting;
@@ -299,6 +301,14 @@ int parseMapKey(const std::string& key, const std::string& prefix) {
 }
 
 // Of a map: -1 for auto, 0 or 1.
+bool parseMapPercent(const std::string& value, int most, int& to) {
+    if (toLower(value) == "auto") {
+        to = -1;
+        return true;
+    }
+    return parseInt(value, 0, most, to);
+}
+
 bool parseMapSwitch(const std::string& value, int& result) {
     bool enabled;
     if (toLower(value) == "auto") {
@@ -387,11 +397,10 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
         return parseInt(value, 0, 100, config.bakedShading);
     }
     if (const int map = parseMapKey(key, "baked_shading_"); map >= 0) {
-        if (toLower(value) == "auto") {
-            config.mapBakedShading[map] = -1;
-            return true;
-        }
-        return parseInt(value, 0, 100, config.mapBakedShading[map]);
+        return parseMapPercent(value, 100, config.mapBakedShading[map]);
+    }
+    if (const int map = parseMapKey(key, "darkness_"); map >= 0) {
+        return parseMapPercent(value, MAX_DARKNESS, config.mapDarkness[map]);
     }
     if (const int map = parseMapKey(key, "scenery_shadows_"); map >= 0) {
         return parseMapSwitch(value, config.mapSceneryShadows[map]);
@@ -691,13 +700,17 @@ std::string toIni(const Config& config) {
             "; auto has scenery_lamps on the maps that they are made for, true on this one too, false not; again\n"
             "; only while the setting for all is true.\n"
             "; auto has the baked_shading for all, but 0 where the map has scenery_shadows, and\n"
-            "; 0 indoors where it has scenery_lamps.\n";
+            "; 0 indoors where it has scenery_lamps.\n"
+            "; auto has the night_darkness and indoor_darkness for all, but at least 30 in Ether Mine where it\n"
+            "; has scenery_lamps; 0 to 70 is in the place of both.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
-        const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i], baked = config.mapBakedShading[i];
+        const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i],
+                  baked = config.mapBakedShading[i], darkness = config.mapDarkness[i];
         text += std::string("; ") + maps::MAPS[i].name + "\n";
         text += getMapKey("scenery_shadows", i) + " = " + (shadows < 0 ? "auto" : boolName(shadows)) + "\n";
         text += getMapKey("scenery_lamps", i) + " = " + (lamps < 0 ? "auto" : boolName(lamps)) + "\n";
         text += getMapKey("baked_shading", i) + " = " + (baked < 0 ? "auto" : std::to_string(baked)) + "\n";
+        text += getMapKey("darkness", i) + " = " + (darkness < 0 ? "auto" : std::to_string(darkness)) + "\n";
     }
     text += "\n"
             "[input]\n"
@@ -861,13 +874,21 @@ bool getSceneryLampShadows() {
 }
 
 float getRemainingLight(int map, bool isIndoors, int second) {
-    if (isIndoors && !maps::isIndoorsOpen(map)) {
-        return 1.0f - 0.01f * static_cast<float>(s_indoorDarkness.load(std::memory_order_relaxed));
+    const bool isClosed = isIndoors && !maps::isIndoorsOpen(map);
+    int percent = map >= 0 ? s_mapDarkness[map].load(std::memory_order_relaxed) : -1;
+    if (percent < 0) {
+        percent = (isClosed ? s_indoorDarkness : s_nightDarkness).load(std::memory_order_relaxed);
+        if (isClosed && getSceneryLamps(map)) {
+            percent = std::max(percent, maps::getLampDarkness(map));
+        }
+    }
+    const float darkness = 0.01f * static_cast<float>(percent);
+    if (isClosed) {
+        return 1.0f - darkness;
     }
     // Dusk is from 18 to 20 o'clock, dawn from 5 to 7
     const float hour = static_cast<float>(second) / 3600.0f;
     const float night = hour < 12.0f ? (7.0f - hour) / 2.0f : (hour - 18.0f) / 2.0f;
-    const float darkness = 0.01f * static_cast<float>(s_nightDarkness.load(std::memory_order_relaxed));
     return 1.0f - darkness * std::clamp(night, 0.0f, 1.0f);
 }
 

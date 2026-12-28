@@ -3,6 +3,7 @@
 #include "monado/config.hpp"
 #include "test_support.hpp"
 
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -50,7 +51,7 @@ const struct {
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
     {"scenery_shadows", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
-    {"night_darkness", "55"}, {"indoor_darkness", "25"},
+    {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"},
@@ -91,6 +92,7 @@ void checkChanged(const Config& config) {
     CHECK(config.sceneryLampShadows);
     CHECK(config.nightDarkness == 55);
     CHECK(config.indoorDarkness == 25);
+    CHECK(config.mapDarkness[monado::maps::find(402)] == 35 && config.mapDarkness[monado::maps::find(401)] == -1);
     CHECK(config.mapSceneryLamps[monado::maps::find(402)] == 1);
     CHECK(config.mapSceneryLamps[monado::maps::find(401)] == -1);
     CHECK(config.detailedFaces);
@@ -215,7 +217,7 @@ void testBadValues() {
         {"controller", "gamecube"}, {"fps_mode", "60"},         {"fps_overlay", "centre"},
         {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
         {"grass_distance", "4"},
-        {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},
+        {"darkness_0402", "-1"}, {"darkness_0402", "71"}, {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},
         {"baked_shading_402", "50"}, {"baked_shading_ 402", "50"}, {"baked_shading_", "50"}, {"scenery_shadows_0402", "2"}, {"scenery_shadows_0403", "true"},
         {"scenery_lamps_0402", "2"}, {"scenery_lamps", "auto"},
         {"baked_shading", "-1"},   {"baked_shading", "101"},    {"ambient_occlusion", "101"},
@@ -389,6 +391,20 @@ void testRuntimeChanges() {
     CHECK(getRemainingLight(village, true, 0) == 0.5f && getRemainingLight(village, true, 12 * hour) == 1.0f);
     CHECK(change("night_darkness", "70") && !change("night_darkness", "71") && !change("indoor_darkness", "71"));
     CHECK(getRemainingLight(map, false, 0) > 0.29f && getRemainingLight(map, true, 0) == 0.8f);
+    // The mine is darker with its lamps
+    const auto isNear = [](float value, float wanted) { return std::abs(value - wanted) < 0.001f; };
+    CHECK(getSceneryLamps(mine) && isNear(getRemainingLight(mine, true, 0), 0.7f) && getRemainingLight(mine, false, 12 * hour) == 1.0f);
+    CHECK(change("indoor_darkness", "40") && isNear(getRemainingLight(mine, true, 0), 0.6f));
+    CHECK(change("indoor_darkness", "20") && change("darkness_0402", "0") && getRemainingLight(mine, true, 0) == 1.0f);
+    CHECK(change("darkness_0402", "auto") && change("scenery_lamps", "false") && getRemainingLight(mine, true, 0) == 0.8f);
+    CHECK(change("scenery_lamps", "true"));
+    // A map's own value is in the place of both
+    CHECK(change("darkness_0301", "50") && !change("darkness_0301", "71"));
+    CHECK(getRemainingLight(map, true, 0) == 0.5f && getRemainingLight(map, false, 0) == 0.5f);
+    CHECK(getRemainingLight(map, false, 12 * hour) == 1.0f && getRemainingLight(other, true, 0) == 0.8f);
+    CHECK(getRemainingLight(-1, true, 0) == 0.8f);
+    CHECK(change("darkness_0301", "0") && getRemainingLight(map, true, 0) == 1.0f);
+    CHECK(change("darkness_0301", "auto") && getRemainingLight(map, true, 0) == 0.8f);
     CHECK(change("scenery_lamps_0701", "false"));
     CHECK(change("scenery_lamps_0301", "true"));
     CHECK(!getSceneryLamps(village) && getSceneryLamps(map));

@@ -297,6 +297,8 @@ constexpr Choice kBakedShadings[] = {
 constexpr Choice kMapSwitch[] = {{"Auto", "auto"}, {"On", "true"}, {"Off", "false"}};
 constexpr Choice kMapBakedShadings[] = {{"Auto", "auto"}, {"100%", "100"}, {"75%", "75"},
                                         {"50%", "50"},    {"25%", "25"},   {"0%", "0"}};
+constexpr Choice kMapDarknesses[] = {{"Auto", "auto"}, {"0%", "0"},   {"10%", "10"}, {"20%", "20"}, {"30%", "30"},
+                                     {"40%", "40"},   {"50%", "50"}, {"60%", "60"}, {"70%", "70"}};
 constexpr Choice kAmbientOcclusions[] = {
     {"Off (Vanilla)", "0"}, {"Low", "35"}, {"Medium", "60"}, {"High", "100"}};
 constexpr Choice kOcclusionMethods[] = {{"Standard", "standard"}, {"GTAO", "gtao"}};
@@ -437,7 +439,7 @@ void drawGraphics(const config::Config& c) {
         heading((std::string("Only on This Map: ") + maps::MAPS[map].name).c_str());
         if (beginRows("map")) {
             const int shadows = c.mapSceneryShadows[map], lamps = c.mapSceneryLamps[map],
-                      baked = c.mapBakedShading[map];
+                      baked = c.mapBakedShading[map], darkness = c.mapDarkness[map];
             const auto toChoice = [](int value) { return value < 0 ? 0 : value > 0 ? 1 : 2; };
             ImGui::BeginDisabled(!c.sceneryShadows);
             choiceRow("Scenery Shadows Here",
@@ -455,6 +457,11 @@ void drawGraphics(const config::Config& c) {
                       "indoors where it has Scenery Lamps.",
                       config::getMapKey("baked_shading", map).c_str(),
                       kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
+            choiceRow("Darkness Here",
+                      "Less light outdoors at night, and all day in caves and buildings. Auto has Darker Nights "
+                      "and Darker Indoors from above, but at least 30% in Ether Mine with Scenery Lamps.",
+                      config::getMapKey("darkness", map).c_str(), kMapDarknesses,
+                      darkness < 0 ? 0 : findChoice(kMapDarknesses, darkness));
             endRows();
         }
     }

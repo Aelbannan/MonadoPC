@@ -49,6 +49,30 @@ static void darken(CLight* light, f32 remaining) {
     }
 }
 
+// PC version. Darkens a scene fog and returns its new color. `full` is the one that it has without the settings for
+// darkness, or null for what the scene animation gave it. That does not come before each picture, so the root keeps it.
+static GXColor darkenFog(nw4r::g3d::ScnRoot* root, u32 id, const GXColor* full, f32 remaining) {
+    nw4r::g3d::Fog fog = root->GetFog(id);
+    GXColor color = {0, 0, 0, 0};
+    if (id >= nw4r::g3d::G3DState::NUM_FOG) {
+        return full != nullptr ? *full : color;
+    }
+    if (full != nullptr) {
+        color = *full;
+    } else if (root->mHasFullFogColor[id]) {
+        color = root->mFullFogColor[id];
+    } else {
+        fog.GetFog(nullptr, nullptr, nullptr, nullptr, nullptr, &color);
+    }
+    root->mFullFogColor[id] = color;
+    root->mHasFullFogColor[id] = remaining < 1.0f;
+    color.r = (u8)(color.r * remaining);
+    color.g = (u8)(color.g * remaining);
+    color.b = (u8)(color.b * remaining);
+    fog.SetFogColor(color);
+    return color;
+}
+
 CScnEnvLgtCtrl::CScnEnvLgtCtrl(CScnEnvLgtCtrlHeader* data, s32 lightCap) {
     const CScnEnvLgtElem* elem = data->mElems;
     mFlags = 0;
@@ -941,12 +965,8 @@ void CScnEnvLgtCtrl::importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome) {
         nw4r::g3d::Fog fog = root->GetFog(ent->mFogId);
         CScnEnvLgtFogState* state = &mFogStates[ent->mStateIndex];
         // PC version. Fog 0 is the one outdoors
-        const f32 remaining = getRemainingLight(ent->mFogId != 0, mTime);
-        GXColor color = state->mColor;
-        color.r = (u8)(color.r * remaining);
-        color.g = (u8)(color.g * remaining);
-        color.b = (u8)(color.b * remaining);
-        fog.SetFogColor(color);
+        const GXColor full = state->mColor;
+        darkenFog(root, ent->mFogId, &full, getRemainingLight(ent->mFogId != 0, mTime));
         f32 end = state->mEnd;
         f32 start = state->mStart;
         fog.SetZ(start, end);
@@ -963,6 +983,10 @@ void CScnEnvLgtCtrl::importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome) {
         nw4r::g3d::Fog indoorFog = root->GetFog(mFogCtl->mFogId);
         indoorFog.GetFog(&mFogs.mType[FOG_INDOOR], &mFogs.mStart[FOG_INDOOR], &mFogs.mEnd[FOG_INDOOR],
                          nullptr, nullptr, &mFogs.mColor[FOG_INDOOR]);
+        // PC version. This one can also come from the scene file, without a state above
+        if (mFogCtl->mFogId != 0) {
+            mFogs.mColor[FOG_INDOOR] = darkenFog(root, mFogCtl->mFogId, nullptr, getRemainingLight(true, mTime));
+        }
         nw4r::g3d::Fog outdoorFog = root->GetFog(0);
         outdoorFog.GetFog(&mFogs.mType[FOG_OUTDOOR], &mFogs.mStart[FOG_OUTDOOR], &mFogs.mEnd[FOG_OUTDOOR],
                           nullptr, nullptr, &mFogs.mColor[FOG_OUTDOOR]);

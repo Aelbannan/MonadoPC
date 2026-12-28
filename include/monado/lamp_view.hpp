@@ -36,6 +36,7 @@ constexpr uint32_t LAMP_FACE_SIZE = 512; // pixels in each direction
 
 struct LampView {
     float ambient[3]; // the light that the scenery is drawn with
+    float remaining;  // how much that is of what it would be without the settings for darkness, above 0 to 1
     const Lamp* lamps;
     uint32_t count;
     float toWorld[3][3];     // turns directions

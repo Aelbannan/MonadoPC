@@ -95,6 +95,7 @@ struct Config {
     // MAX_DARKNESS, 0 is as on the Wii.
     int nightDarkness = 0;
     int indoorDarkness = 0;
+    MapValues mapDarkness; // in the place of both
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
     bool detailedFaces = false;
     // Lights characters at each pixel, not at each corner of their triangles.
