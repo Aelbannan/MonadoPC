@@ -45,6 +45,7 @@
 #include <algorithm>
 #include <utility>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -148,14 +149,22 @@ struct Applied {
 std::optional<Applied> s_applied;
 bool s_samplersChanged = false; // since the last texture was loaded
 
+// Of the picture's size to the window's.
+double getPictureMultiple() {
+    const int wanted = config::getResolutionScale(config::get().resolutionScale, static_cast<int>(s_window.width),
+                                                  static_cast<int>(s_window.height));
+    return std::min<double>(wanted, static_cast<double>(kMaxFrameBufferSize) /
+                                        std::max<uint32_t>({s_window.width, s_window.height, 1}));
+}
+
 // Aurora's frame buffer has the size of the window unless it is given a scale, which is relative
 // to the render mode. So the scale depends on both, and has to follow their changes.
 void updateResolutionScale() {
-    const uint32_t wanted = static_cast<uint32_t>(config::get().resolutionScale);
+    const double multiple = getPictureMultiple();
     // Averages all the pixels of a larger picture. The bilinear filter reads 2x2 of them at most:
     // enough for 2x, but only the middle one counts at 3x, and 4 of 16 at 4x.
-    aurora_set_resampler(wanted > 1 ? SAMPLER_AREA : SAMPLER_BILINEAR);
-    if (wanted <= 1) {
+    aurora_set_resampler(multiple > 1.0 ? SAMPLER_AREA : SAMPLER_BILINEAR);
+    if (multiple == 1.0) {
         VISetFrameBufferScale(0.0f); // the size of the window
         return;
     }
@@ -163,9 +172,6 @@ void updateResolutionScale() {
         s_renderMode.height == 0) {
         return;
     }
-    const double limit =
-        static_cast<double>(kMaxFrameBufferSize) / std::max(s_window.width, s_window.height);
-    const double multiple = std::min<double>(wanted, limit);
     // Aurora scales the side that needs less, and derives the other from the window's aspect
     const double x = static_cast<double>(s_window.width) / s_renderMode.width;
     const double y = static_cast<double>(s_window.height) / s_renderMode.height;
@@ -203,10 +209,19 @@ uint8_t getLightOptions() {
            (config::getSoftHighlights() ? AURORA_LIGHT_SOFT_HIGHLIGHTS : 0);
 }
 
+std::atomic<uint32_t> s_players{1}; // that have a picture of their own
+
+void updateDrawBuffers() {
+    aurora_reserve_draw_buffers(static_cast<uint32_t>(
+        config::getDrawBufferScale(config::get(), static_cast<int>(s_players.load(std::memory_order_relaxed)))));
+}
+
 // Passes the settings that have changed on to Aurora and SDL. Those that are not here are read
 // where they matter.
 void applySettings() {
+    ui::applyChanges();
     const config::Config& config = config::get();
+    updateDrawBuffers();
     const Applied wanted = {config.resolutionScale, config.vsync && s_vsyncAllowed,
                             config.audioVolume, config.audioMute, config.texturePacks,
                             config.anisotropicFiltering,
@@ -611,7 +626,9 @@ float getDrawBufferShare() {
     return *std::max_element(s_drawBufferShares.begin(), s_drawBufferShares.end());
 }
 
-void reserveDrawBuffers(uint32_t players) { aurora_reserve_draw_buffers(players); }
+void reserveDrawBuffers(uint32_t players) {
+    s_players.store(players, std::memory_order_relaxed); // for updateDrawBuffers
+}
 
 bool beginFrame() {
     requestShaders(); // before the frame, which is where Aurora looks at it
@@ -684,6 +701,12 @@ void setScreenshotFrame(uint32_t frame, uint32_t frameLimit) {
 }
 
 void requestScreenshot() { s_screenshotRequested = true; }
+
+PictureSize getPictureSize() {
+    const double multiple = getPictureMultiple();
+    return {s_window.width, s_window.height, static_cast<uint32_t>(std::lround(s_window.width * multiple)),
+            static_cast<uint32_t>(std::lround(s_window.height * multiple))};
+}
 
 bool isFullscreen() { return VIGetWindowFullscreen(); }
 

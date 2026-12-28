@@ -212,6 +212,7 @@ set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/os/time.cpp
     src/monado/mem/frame_heap.cpp
     src/monado/config/config.cpp
+    src/monado/config/graphics_presets.cpp
     src/monado/fs/arc.cpp
     src/monado/fs/disc_nod.cpp
     src/monado/fs/dvd.cpp

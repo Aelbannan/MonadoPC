@@ -70,6 +70,9 @@ struct PictureFinish {
 // Of nightDarkness and indoorDarkness. The lamps brighten the picture of the scenery, which has too few shades beyond.
 constexpr int MAX_DARKNESS = 70;
 
+// Stands for the largest multiple with about as many pixels as 4K, see getResolutionScale.
+constexpr int AUTO_RESOLUTION_SCALE = 0;
+
 struct Config {
     // Settings of single maps, by the index in maps::MAPS. -1 stands for automatic.
     struct MapValues : std::array<int, maps::MAP_COUNT> {
@@ -83,7 +86,7 @@ struct Config {
     // Of the window when it is not fullscreen, in the units of the system.
     int windowWidth = 1280;
     int windowHeight = 720;
-    // Of the internal picture, in multiples of the window's size in pixels. 1 to 4.
+    // Of the internal picture, in multiples of the window's size in pixels. 1 to 4, or AUTO_RESOLUTION_SCALE.
     int resolutionScale = 1;
     AspectMode aspectMode = AspectMode::Vanilla;
     // With an aspectMode that shows more than the Wii: can targets be selected in all of the window? On the Wii,
@@ -209,6 +212,13 @@ Config load(const std::string& path, const CommandLine& commandLine, EnvLookup l
 // functions below, and those leave the paths alone.
 const Config& get();
 void set(const Config& config);
+
+// The multiple that a resolutionScale stands for in a window of this size in pixels, at least 1.
+int getResolutionScale(int resolutionScale, int windowWidth, int windowHeight);
+
+// How much memory for vertices, uniforms and such a frame can need with these settings, in multiples of what the Wii's
+// picture gets. The most is in the first picture of a map, which draws all shadow maps at once.
+int getDrawBufferScale(const Config& config, int players);
 
 // --- Wider and higher views ---
 

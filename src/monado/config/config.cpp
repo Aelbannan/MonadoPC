@@ -108,6 +108,10 @@ constexpr const char* CORNER_NAMES[] = {"off", "top-left", "top-right", "bottom-
 constexpr int kMinWindowSize = 320;
 constexpr int kMaxWindowSize = 16384;
 
+constexpr int kMaxResolutionScale = 4;
+// Of the picture with AUTO_RESOLUTION_SCALE: 4K, and an eighth more for windows that are a little higher than 16:9.
+constexpr double kMaxAutoPixels = 3840.0 * 2160.0 * 1.125;
+
 constexpr float kWiiAspect = 16.0f / 9.0f;
 constexpr float kUltrawideAspect = 21.0f / 9.0f;
 
@@ -422,7 +426,11 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
         return parseInt(value, kMinWindowSize, kMaxWindowSize, config.windowHeight);
     }
     if (key == "resolution_scale") {
-        return parseInt(value, 1, 4, config.resolutionScale);
+        if (toLower(value) == "auto") {
+            config.resolutionScale = AUTO_RESOLUTION_SCALE;
+            return true;
+        }
+        return parseInt(value, 1, kMaxResolutionScale, config.resolutionScale);
     }
     if (key == "aspect_ratio") {
         return parseName(value, ASPECT_NAMES, config.aspectMode);
@@ -691,7 +699,7 @@ const char* getHelpText() {
            "  --config <path>                 settings file to use instead of the default monado.ini\n"
            "  --resolution <WxH>              size of the window, like 1920x1080\n"
            "  --width <n>, --height <n>       the same, one at a time\n"
-           "  --res-scale <1..4>              internal resolution, in multiples of the window's\n"
+           "  --res-scale <1..4|auto>         internal resolution, in multiples of the window's\n"
            "  --fullscreen                    start in fullscreen\n"
            "  --controller <classic|nunchuk>  controller that the game sees\n"
            "  --fix-wii-bugs                  fix bugs of the Wii version\n"
@@ -722,8 +730,9 @@ std::string toIni(const Config& config) {
             "; Size of the window: 1280x720 (default), 1920x1080 or any other.\n";
     text += "resolution = " + std::to_string(config.windowWidth) + "x" +
             std::to_string(config.windowHeight) + "\n";
-    text += "; Internal resolution, in multiples of the window's: 1 (default), 2, 3 or 4.\n";
-    text += "resolution_scale = " + std::to_string(config.resolutionScale) + "\n";
+    text += "; Internal resolution, in multiples of the window's: 1 (default), 2, 3, 4, or auto for the largest\n"
+            "; that has no more pixels than about 4K.\n";
+    text += "resolution_scale = " + (config.resolutionScale == AUTO_RESOLUTION_SCALE ? "auto" : std::to_string(config.resolutionScale)) + "\n";
     text += "; Start in fullscreen: true or false (default). F11 switches while the game runs.\n";
     text += std::string("fullscreen = ") + boolName(config.fullscreen) + "\n";
     text += "; Shape of the picture: vanilla (default, 16:9), auto (fills the window), 21:9 or 4:3.\n"
@@ -755,15 +764,15 @@ std::string toIni(const Config& config) {
             getName(config.ambientOcclusionMethod, OCCLUSION_METHOD_NAMES) + "\n";
     text += "; Shadows of characters: round (default) or real, which have their shape.\n";
     text += "character_shadows = " + getName(config.characterShadows, CHARACTER_SHADOW_NAMES) + "\n";
-    text += "; Shadows of the scenery around the party, outdoors: true or false (default). A first trial. It\n"
+    text += "; Shadows of the scenery around the party, outdoors: true or false (default). It\n"
             "; has real sunlight in the place of the painted light there, see [maps].\n";
     text += std::string("scenery_shadows = ") + boolName(config.sceneryShadows) + "\n";
     text += "; With scenery_shadows, the sun and the moon move over the sky, and the shadows with them: true or\n"
             "; false (default). Not in cutscenes.\n";
     text += std::string("moving_sun = ") + boolName(config.movingSun) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away indoors: true or\n"
-            "; false (default). A first trial, only for Tephra Cave, Ether Mine, Frontier Village and\n"
-            "; Central Factory unless [maps] says otherwise.\n";
+            "; false (default). Only for Tephra Cave, Ether Mine, Frontier Village and Central Factory\n"
+            "; unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
@@ -913,6 +922,27 @@ const Config& get() {
 void set(const Config& config) {
     s_config = config;
     publish();
+}
+
+int getResolutionScale(int resolutionScale, int windowWidth, int windowHeight) {
+    if (resolutionScale != AUTO_RESOLUTION_SCALE) {
+        return resolutionScale;
+    }
+    const double pixels = static_cast<double>(windowWidth) * windowHeight;
+    int scale = 1;
+    while (scale < kMaxResolutionScale && pixels * (scale + 1) * (scale + 1) <= kMaxAutoPixels) {
+        scale++;
+    }
+    return scale;
+}
+
+int getDrawBufferScale(const Config& config, int players) {
+    // Measured in Frontier Village, in these multiples: Vanilla 0.1, Medium 0.7, Ultra 1.1, and Ultra in a split screen
+    // 1.7. Too little ends the game, so there is room for maps with more. Aurora has no more than 4 on most cards
+    int scale = 1;
+    scale += config.sceneryShadows || (config.sceneryLamps && config.sceneryLampShadows);
+    scale += config.mapDistance > 1;
+    return scale + (players > 1);
 }
 
 void setRuntimeAspect(float aspect) {

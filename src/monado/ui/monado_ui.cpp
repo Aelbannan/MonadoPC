@@ -6,6 +6,7 @@
 #include "monado_ui.hpp"
 
 #include "../../../include/monado/config.hpp"
+#include "../../../include/monado/graphics_presets.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
 #include "../update/update_checker.hpp"
 
@@ -24,9 +25,12 @@
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace host = monado::aurora_host;
 
@@ -84,8 +88,12 @@ ImVec4 withAlpha(ImVec4 color, float alpha) {
 // Settings
 // ---------------------------------------------------------------------------
 
+// Changes from the settings window, until applyChanges. The game draws the rest of this frame with the old values:
+// more memory for drawing is only there with the next one.
+std::vector<std::function<void()>> s_changes;
+
 void change(const char* key, const std::string& value) {
-    config::change(key, value);
+    s_changes.push_back([key = std::string(key), value] { config::change(key, value); });
     s_lastChange = Clock::now();
     s_saveFailed = false;
 }
@@ -98,7 +106,7 @@ void save() {
 }
 
 void reset() {
-    config::resetToVanilla();
+    s_changes.push_back(config::resetToVanilla);
     host::requestFullscreen(false);
     s_lastChange = Clock::now();
     s_saveFailed = false;
@@ -326,7 +334,8 @@ constexpr struct {
                     {"2560×1440 (1440p)", 2560, 1440},
                     {"3440×1440 (21:9 UW)", 3440, 1440},
                     {"3840×2160 (4K)", 3840, 2160}};
-constexpr Choice kResolutions[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}};
+constexpr Choice kResolutions[] = {
+    {"1x (Window Size)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}, {"Auto (Up to 4K)", "auto"}};
 constexpr Choice kGrassDensities[] = {
     {"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"},
     {"5x", "5"},           {"6x", "6"}, {"7x", "7"}, {"8x", "8"}};
@@ -375,8 +384,19 @@ constexpr Choice kCoops[] = {{"Computer", "off"}, {"Second Gamepad", "gamepads"}
 void windowSizeRow(const config::Config& c) {
     const config::Config vanilla;
     row("Window Resolution",
-        "The size of the window while it is not fullscreen.",
+        host::isFullscreen() ? "Fullscreen always has the size of the screen." : "The size of the window.",
         c.windowWidth != vanilla.windowWidth || c.windowHeight != vanilla.windowHeight);
+    if (host::isFullscreen()) {
+        const host::PictureSize size = host::getPictureSize();
+        char text[48];
+        std::snprintf(text, sizeof(text), "Fullscreen: %u×%u", size.windowWidth, size.windowHeight);
+        ImGui::BeginDisabled();
+        if (ImGui::BeginCombo("##resolution", text)) {
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        return;
+    }
     char current[48];
     std::snprintf(current, sizeof(current), "Custom (%d×%d)", c.windowWidth, c.windowHeight);
     for (const auto& size : kWindowSizes) {
@@ -396,12 +416,45 @@ void windowSizeRow(const config::Config& c) {
     }
 }
 
+void resolutionScaleRow(const config::Config& c) {
+    const host::PictureSize size = host::getPictureSize();
+    char help[200];
+    std::snprintf(help, sizeof(help),
+                  "Draws the scene in a multiple of the window's size, and shrinks it. More looks smoother and costs "
+                  "more. Now %u×%u for a window of %u×%u pixels.",
+                  size.width, size.height, size.windowWidth, size.windowHeight);
+    listRow("Internal Resolution", help, "resolution_scale", kResolutions,
+            c.resolutionScale == config::AUTO_RESOLUTION_SCALE ? static_cast<int>(std::size(kResolutions)) - 1
+                                                              : c.resolutionScale - 1);
+}
+
+void graphicsPresetRow(const config::Config& c) {
+    const int selected = config::findGraphicsPreset(c);
+    row(selected < 0 ? "Graphics Preset: Custom" : "Graphics Preset",
+        "Sets resolution, edges, distances, shadows, lamps and grass at once. Colors, glow, darkness, the window and the "
+        "frame rate stay as they are.",
+        selected != 0);
+    ImGui::PushID("graphics_preset");
+    const int pressed = buttonsRow(config::GRAPHICS_PRESET_COUNT, selected, config::getGraphicsPresetName);
+    if (pressed >= 0) {
+        s_changes.push_back([pressed] { config::changeToGraphicsPreset(pressed); });
+        s_lastChange = Clock::now();
+        s_saveFailed = false;
+    }
+    ImGui::PopID();
+}
+
 void drawGraphics(const config::Config& c) {
+    heading("Quality");
+    if (beginRows("quality")) {
+        graphicsPresetRow(c);
+        endRows();
+    }
+
     heading("Display");
     if (beginRows("display")) {
         windowSizeRow(c);
-        choiceRow("Internal Resolution", "In multiples of the window's size.", "resolution_scale",
-                  kResolutions, c.resolutionScale - 1);
+        resolutionScaleRow(c);
         listRow("Aspect Ratio",
                 "Vanilla is 16:9 as on the Wii, with black bars in other windows. Auto and 21:9 widen "
                 "the view of the scene without stretching it; menus stay 16:9 in the middle. 4:3 "
@@ -479,29 +532,29 @@ void drawGraphics(const config::Config& c) {
                   "Real Shape has the outline of the characters, and they also shade themselves and "
                   "each other. Those far away keep a round one.",
                   "character_shadows", kCharacterShadows, static_cast<int>(c.characterShadows));
-        toggleRow("Scenery Shadows (Trial)",
+        toggleRow("Scenery Shadows",
                   "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
                   "place of the painted light there.",
                   "scenery_shadows", c.sceneryShadows, false);
         ImGui::BeginDisabled(!c.sceneryShadows);
-        toggleRow("Moving Sun (Trial)",
+        toggleRow("Moving Sun",
                   "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
                   "They are long in the morning and evening. Cutscenes keep their own light.",
                   "moving_sun", c.movingSun, false);
         ImGui::EndDisabled();
-        toggleRow("Scenery Lamps (Trial)",
+        toggleRow("Scenery Lamps",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
-                  "For now only in Tephra Cave, Ether Mine, Frontier Village and Central Factory. The village also has Scenery Shadows "
+                  "Only in Tephra Cave, Ether Mine, Frontier Village and Central Factory. The village also has Scenery Shadows "
                   "inside then.",
                   "scenery_lamps", c.sceneryLamps, false);
         ImGui::BeginDisabled(!c.sceneryLamps);
-        toggleRow("Lamp Shadows (Trial)", "Characters, posts, crates and walls cast shadows from the strongest lamp nearby.",
+        toggleRow("Lamp Shadows", "Characters, posts, crates and walls cast shadows from the strongest lamp nearby.",
                   "scenery_lamp_shadows", c.sceneryLampShadows, false);
         ImGui::EndDisabled();
-        percentRow("Darker Nights (Trial)",
+        percentRow("Darker Nights",
                    "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top.",
                    "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
-        percentRow("Darker Indoors (Trial)", "Less light in caves and buildings, but not from lamps.",
+        percentRow("Darker Indoors", "Less light in caves and buildings, but not from lamps.",
                    "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
         endRows();
     }
@@ -1191,7 +1244,16 @@ void draw() {
     }
 }
 
-void shutdown() { save(); }
+void applyChanges() {
+    for (const std::function<void()>& apply : std::exchange(s_changes, {})) {
+        apply();
+    }
+}
+
+void shutdown() {
+    applyChanges();
+    save();
+}
 
 bool isOpen() { return s_open; }
 

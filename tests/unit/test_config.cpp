@@ -1,6 +1,7 @@
 // monado.ini, the environment, the command line and the changes at run time (src/monado/config).
 
 #include "monado/config.hpp"
+#include "monado/graphics_presets.hpp"
 #include "test_support.hpp"
 
 #include <cmath>
@@ -507,6 +508,64 @@ void testRuntimeChanges() {
     CHECK(hasUnsavedChanges());
 }
 
+void testGraphicsPresets() {
+    Config config;
+    CHECK(findGraphicsPreset(config) == 0); // Vanilla has the defaults
+    CHECK(applySetting(config, "glow", "40"));
+    CHECK(applySetting(config, "resolution", "1920x1080"));
+    const std::string before = toIni(config);
+    for (int i = 0; i < GRAPHICS_PRESET_COUNT; i++) {
+        CHECK_NOTE(applyGraphicsPreset(config, i), getGraphicsPresetName(i)); // all names and values exist
+        CHECK_NOTE(findGraphicsPreset(config) == i, getGraphicsPresetName(i)); // no two are the same
+    }
+    CHECK(config.pictureFinish.glow == 40);
+    CHECK(config.resolutionScale == AUTO_RESOLUTION_SCALE);
+    config.mapDistance = 2;
+    CHECK(findGraphicsPreset(config) == -1);
+    CHECK(applyGraphicsPreset(config, 0));
+    CHECK(toIni(config) == before);
+
+    // In the file as well
+    set(Config{});
+    setFile("", Config{});
+    CHECK(changeToGraphicsPreset(2));
+    CHECK(findGraphicsPreset(get()) == 2);
+    CHECK(hasUnsavedChanges());
+    set(Config{});
+    setFile("", Config{});
+}
+
+void testDrawBufferScale() {
+    Config config;
+    CHECK(getDrawBufferScale(config, 1) == 1);
+    CHECK(getDrawBufferScale(config, 2) == 2);
+    CHECK(applyGraphicsPreset(config, 1));
+    CHECK(getDrawBufferScale(config, 1) == 2 && getDrawBufferScale(config, 2) == 3);
+    CHECK(applyGraphicsPreset(config, 3));
+    CHECK(getDrawBufferScale(config, 1) == 3 && getDrawBufferScale(config, 2) == 4);
+}
+
+void testResolutionScale() {
+    Config config;
+    CHECK(applySetting(config, "resolution_scale", "Auto"));
+    CHECK(config.resolutionScale == AUTO_RESOLUTION_SCALE);
+    Config read;
+    Warnings warnings;
+    applyIni(read, toIni(config), warnings);
+    CHECK(warnings.empty() && read.resolutionScale == AUTO_RESOLUTION_SCALE);
+
+    CHECK(getResolutionScale(3, 3840, 2160) == 3);
+    const auto automatic = [](int width, int height) { return getResolutionScale(AUTO_RESOLUTION_SCALE, width, height); };
+    CHECK(automatic(640, 480) == 4);
+    CHECK(automatic(1280, 720) == 3);
+    CHECK(automatic(1920, 1080) == 2);
+    CHECK(automatic(1920, 1200) == 2);
+    CHECK(automatic(2560, 1440) == 1);
+    CHECK(automatic(3440, 1440) == 1);
+    CHECK(automatic(7680, 4320) == 1);
+    CHECK(automatic(0, 0) >= 1); // before there is a window
+}
+
 } // namespace
 
 int main() {
@@ -517,5 +576,8 @@ int main() {
     testPrecedence();
     testCommandLine();
     testRuntimeChanges();
+    testGraphicsPresets();
+    testDrawBufferScale();
+    testResolutionScale();
     return test::finish("test_config");
 }
