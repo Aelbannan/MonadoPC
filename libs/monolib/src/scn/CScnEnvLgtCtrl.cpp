@@ -34,6 +34,9 @@
 #include "monolib/scn/SceneryLampHost.hpp"
 #include "monado/config.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 // PC version. What the player leaves of the light in a slot at that second of the day. Not for lamps.
 static f32 getRemainingLight(bool isIndoors, int second) {
     return monado::config::getRemainingLight(monado::maps::s_current, isIndoors, second);
@@ -47,6 +50,35 @@ static void darken(CLight* light, f32 remaining) {
         color.b *= remaining;
         light->setColor(&color);
     }
+}
+
+// PC version. Lets a lamp shine more on models close to it, like closeLight on the scenery. But the lights of the Wii end
+// at 1, and this keeps the hue there. `share` is how much there is of the light while it fades, and `pos` and `radius` are
+// those of the model.
+static void addCloseLight(CLight* light, f32 share, const ml::CVec3& pos, f32 radius) {
+    const int map = monado::maps::s_current;
+    if (share <= 0.0f || !monado::config::getSceneryLamps(map)) {
+        return;
+    }
+    ml::CVec3 way;
+    way.sub(pos, light->mPos);
+    // From the side of a large model, but it is not all close to the lamp then
+    const f32 distance = std::max(std::sqrt(way.lenSq()) - std::min(radius, 5.0f), 0.0f);
+    const f32 close = std::max(1.0f - distance / monado::CLOSE_RADIUS, 0.0f);
+    const f32 more = monado::maps::getCloseLight(map) * close * close;
+    if (more <= 0.0f) {
+        return;
+    }
+    ml::CCol4 color = light->mColor;
+    const f32 white = 0.3f * color.r + 0.6f * color.g + 0.1f * color.b;
+    color.r += (0.2f * color.r + 0.8f * white) * more;
+    color.g += (0.2f * color.g + 0.8f * white) * more;
+    color.b += (0.2f * color.b + 0.8f * white) * more;
+    const f32 most = std::max({color.r / share, color.g / share, color.b / share, 1.0f});
+    color.r /= most;
+    color.g /= most;
+    color.b /= most;
+    light->setColor(&color);
 }
 
 // PC version. Darkens a scene fog and returns its new color. `full` is the one that it has without the settings for
@@ -1446,7 +1478,13 @@ u32 CScnEnvLgtCtrl::gatherLights(CLight* light, u32 layer, u32 otherLayers) {
                     scale = (row->mPoint.mOuterRadius + mRadius - dist) /
                             (row->mPoint.mOuterRadius - row->mPoint.mInnerRadius);
                 }
-                if (setupSpotLight(light, row, scale)) light++;
+                if (setupSpotLight(light, row, scale)) {
+                    if (otherLayers != 0) { // PC version. Only for a model, not around the camera
+                        const f32 fade = row->mPoint.mLight.mId == mFadeLightId ? mFadeWeight : 1.0f;
+                        addCloseLight(light, scale * fade, mPos, mRadius);
+                    }
+                    light++;
+                }
             } else {
                 const CScnEnvLgtPointLight* row = &points[mLightRow[i]];
                 f32 d2 = mLightDistSq[i];
@@ -1457,7 +1495,13 @@ u32 CScnEnvLgtCtrl::gatherLights(CLight* light, u32 layer, u32 otherLayers) {
                     scale = (row->mPoint.mOuterRadius + mRadius - dist) /
                             (row->mPoint.mOuterRadius - row->mPoint.mInnerRadius);
                 }
-                if (setupPointLight(light, row, scale)) light++;
+                if (setupPointLight(light, row, scale)) {
+                    if (otherLayers != 0) { // PC version. Only for a model, not around the camera
+                        const f32 fade = row->mPoint.mLight.mId == mFadeLightId ? mFadeWeight : 1.0f;
+                        addCloseLight(light, scale * fade, mPos, mRadius);
+                    }
+                    light++;
+                }
             }
         }
     }
