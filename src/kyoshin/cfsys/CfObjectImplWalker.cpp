@@ -66,6 +66,7 @@ void cf::CfObjectImplWalker::init() {
     mIsHighReply = 0;
     mTalkPartnerId = 0;
     mHasPresetPartner = 0;
+    mTboxOpenerId = 0;
     mIsOpeningTbox = 0;
     mDownTimer = 0.0f;
     mTalkerId = 0;
@@ -1162,25 +1163,28 @@ void cf::CfObjectImplWalker::changeTarget(u32 id) {
 
 // Opens the targeted chest, if there is no battle, no event and no window.
 void cf::CfObjectImplWalker::startTboxOpening() {
+    openTbox(getObjectActor(cf::CfGameManager::getPlayer(0)),
+             findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId()));
+}
+
+// Whether it begins to open.
+bool cf::CfObjectImplWalker::openTbox(cf::CfObjectActor* rec, cf::CfObject* found) {
     cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-    if (bm->mActors.size() != 0) return;
+    if (bm->mActors.size() != 0) return false;
     if (gmGameFlags & (GAME_MASK_EVENT_SCENE | GAME_FLAG_MAP_JUMP | GAME_FLAG_GIMMICK_JUMP | GAME_FLAG_TBOX_OPENING |
-                       GAME_FLAG_TALK_EVENT | GAME_FLAG_VISION_EVENT | GAME_FLAG_PARTY_TALK)) return;
-    if (CUIWindowManager::isBlocking(1)) return;
-    cf::CfObjectActor* rec = getObjectActor(
-        cf::CfGameManager::getPlayer(0));
+                       GAME_FLAG_TALK_EVENT | GAME_FLAG_VISION_EVENT | GAME_FLAG_PARTY_TALK)) return false;
+    if (CUIWindowManager::isBlocking(1)) return false;
     if (rec != nullptr) {
         if (rec->mTarget[0] != nullptr &&
             rec->mTarget[0]->mMoveFlags & (cf::CActParamAnimGame::MOVE_FALLING |
                 cf::CActParamAnimGame::MOVE_FALLING_DEEP)) {
-            return;
+            return false;
         }
-        if (rec->isDead()) return;
-        if (gmGameFlags & GAME_FLAG_EVENT) return;
+        if (rec->isDead()) return false;
+        if (gmGameFlags & GAME_FLAG_EVENT) return false;
     }
-    cf::CfObject* found = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
-    if (found == nullptr) return;
-    if ((found->mKindFlags & cf::CfObject::KIND_TBOX) == 0) return;
+    if (found == nullptr) return false;
+    if ((found->mKindFlags & cf::CfObject::KIND_TBOX) == 0) return false;
     cf::CfObjectTbox* actor = static_cast<cf::CfObjectTbox*>(found);
     CScnItemModel* sub = actor->mModel;
     if (sub != nullptr) {
@@ -1192,12 +1196,13 @@ void cf::CfObjectImplWalker::startTboxOpening() {
     gmGameFlags |= GAME_FLAG_TBOX_OPENING;
     cf::CfGameManager::getInstance()->mOpenTboxId = actor->mObjectId;
     mIsOpeningTbox = 1;
+    mTboxOpenerId = rec != nullptr ? rec->mObjectId : 0;
+    return true;
 }
 
 // name-guess: whether the player may open the chest (out of battle, input ready).
-static inline bool canOpenTbox(cf::CfObjectTbox* obj) {
+static inline bool canOpenTbox(cf::CfObjectTbox* obj, cf::CfObjectActor* rec) {
     bool ok = true;
-    cf::CfObjectActor* rec = getObjectActor(cf::CfGameManager::getPlayer(0));
     if (rec == nullptr || rec->isDead()) ok = false;
     else if (obj == nullptr) ok = false;
     else if (gmTestGameFlags(GAME_FLAG_EVENT)) ok = false;
@@ -1216,7 +1221,7 @@ void cf::CfObjectImplWalker::updateTboxOpening() {
     if (found == nullptr) return;
     if (!(found->mKindFlags & cf::CfObject::KIND_TBOX)) return;
     cf::CfObjectTbox* obj = static_cast<cf::CfObjectTbox*>(found);
-    if (!canOpenTbox(obj)) {
+    if (!canOpenTbox(obj, getObjectActor(findObjectById((int)mTboxOpenerId)))) {
         // Give up.
         mIsOpeningTbox = 0;
         if (obj != nullptr && obj->mModel != nullptr)

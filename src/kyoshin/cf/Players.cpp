@@ -45,12 +45,17 @@ int getCount() {
 }
 
 CfObjectActor* get(int index) {
+    const int slot = getSlot(index);
+    return slot >= 0 ? static_cast<CfObjectActor*>(CfGameManager::getPlayer(slot)) : nullptr;
+}
+
+int getSlot(int index) {
     for (int i = 0; i < kMaxCount; i++) {
         if (isPlayerSlot(i) && index-- == 0) {
-            return static_cast<CfObjectActor*>(CfGameManager::getPlayer(i));
+            return i;
         }
     }
-    return nullptr;
+    return -1;
 }
 
 CfObjectActor* findOther(CfObjectActor* actor, bool mayFall) {

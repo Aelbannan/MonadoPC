@@ -21,6 +21,8 @@ bool isPlayer(const CfObject* object);
 int getCount();
 // From 0, the leader first. Null from getCount() on, and when the leader is not there.
 CfObjectActor* get(int index);
+// The place in the party (CfGameManager::getPlayer) of the player with this index, or -1
+int getSlot(int index);
 
 // The nearest other player who is alive, or null. `mayFall`: also one that has fallen to their death and comes back.
 CfObjectActor* findOther(CfObjectActor* actor, bool mayFall);

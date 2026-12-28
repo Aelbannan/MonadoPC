@@ -18,8 +18,10 @@ public:
     virtual CPad* getPad();
     virtual CScnItemCamera* getMoveCamera(CScn* scene);
 
-    // The person that the second player can talk to now, or 0.
-    u32 getTalkTargetId() const { return mIsSteered ? mTalkTargetId : 0; }
+    // The person, chest or point with ether that the second player can use now, or 0.
+    u32 getObjectTargetId() const { return mIsSteered ? mObjectTargetId : 0; }
+    // They have just pressed the button for a point, see CfMapMineManager.
+    bool isUsingPoint() const { return mIsSteered && mIsUsingPoint; }
     // To their death, until the leader stands on something and the member is put next to them.
     bool hasFallen() const { return mHasFallen; }
 
@@ -36,8 +38,8 @@ private:
     void setDirectionFlags(CfObjectActor* target);
     void turnToTarget();
     void updateJump();
-    void updateTalkTarget();
-    bool startTalk();
+    void updateObjectTarget();
+    bool useObject();
     void openMenu();
     void startPartyCommand();
     void useSelectedArts(CfObjectActor* leader);
@@ -49,7 +51,8 @@ private:
     bool mWasInBattle;
     u32 mEnemyId; // the last enemy that was the target
     int mFramesOnAlly; // since an art for a party member has ended
-    u32 mTalkTargetId;
+    u32 mObjectTargetId;
+    bool mIsUsingPoint;
     ml::CVec3 mLeaderPos; // in the last frame
     bool mHasLeaderJumped; // the game has moved the leader elsewhere
     bool mHasFallen;

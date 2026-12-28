@@ -38,7 +38,7 @@ void clearInput(CPad& pad) {
 }
 
 bool isAnythingOpen() {
-    return CMainMenu::isOpen() || (gmGameFlags & GAME_FLAG_TALK_EVENT) != 0 || CUIWindowManager::isBlocking(1);
+    return CMainMenu::isOpen() || (gmGameFlags & (GAME_FLAG_TALK_EVENT | GAME_FLAG_TBOX_OPENING)) != 0 || CUIWindowManager::isBlocking(1);
 }
 
 void updateControls() {

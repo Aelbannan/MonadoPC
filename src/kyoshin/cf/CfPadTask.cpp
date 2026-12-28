@@ -219,6 +219,9 @@ void CfPadTask::setButtonDisableTime(float time) {
             }
         }
 
+        //PC version: only the leader's buttons rest after picking up an item
+        const u32 partnerInputFlags = enabledInputFlags;
+
         if(sButtonDisableTimer > 0.0f){
             enabledInputFlags &= ~(PAD_INPUT_FLAG_CORE_A | PAD_INPUT_FLAG_CORE_B | PAD_INPUT_FLAG_1 | PAD_INPUT_FLAG_2 | PAD_INPUT_FLAG_PLUS
             | PAD_INPUT_FLAG_MINUS | PAD_INPUT_FLAG_CLASSIC_A | PAD_INPUT_FLAG_CLASSIC_B);
@@ -390,7 +393,7 @@ void CfPadTask::setButtonDisableTime(float time) {
             cf::CfGameManager::setPad(i, &newPad, hasRemote);
         }
 
-        player_two::updatePad(enabledInputFlags); //PC version
+        player_two::updatePad(partnerInputFlags); //PC version
 
         if(player_two::replaceCurrentPad() || anyPadActive){
             updateCfPadData(CfGameManager::getCfPadData(),CfGameManager::getCurrentPad());

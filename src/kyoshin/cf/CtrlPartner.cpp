@@ -27,6 +27,8 @@
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 #include "kyoshin/cf/object/CfObjectSelectorObj.hpp"
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
+#include "kyoshin/cf/CfMapMineManager.hpp"
+#include "kyoshin/cf/object/CfObjectPoint.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/menu/CMenuSkipTimer.hpp"
 #include "monado/config.hpp"
@@ -64,7 +66,7 @@ f32 getStick(f32 value) { // as CtrlRemote::getStickX
 extern f32 sObjSelectorConeRange;
 extern f32 sObjSelectorConeAngle;
 
-cf::CtrlPartner::CtrlPartner(CfObjectMove* owner) : CtrlPc(owner, 0), mHasPerson(false), mIsSteered(false), mWasInBattle(false), mEnemyId(0), mFramesOnAlly(0), mTalkTargetId(0),
+cf::CtrlPartner::CtrlPartner(CfObjectMove* owner) : CtrlPc(owner, 0), mHasPerson(false), mIsSteered(false), mWasInBattle(false), mEnemyId(0), mFramesOnAlly(0), mObjectTargetId(0), mIsUsingPoint(false),
     mHasLeaderJumped(false), mHasFallen(false) {}
 
 bool cf::CtrlPartner::isMoveAngleAbsolute() {
@@ -113,8 +115,8 @@ void cf::CtrlPartner::updateInput() {
     CfObjectActor* leader = static_cast<CfObjectActor*>(CfGameManager::getPlayer(0));
     followBattle(leader);
     updateTarget();
-    updateTalkTarget();
-    if (startTalk()) {
+    updateObjectTarget();
+    if (useObject()) {
         return;
     }
     openMenu();
@@ -141,6 +143,8 @@ void cf::CtrlPartner::setSteered(bool isSteered) {
     mIsSteered = isSteered;
     mHasLeaderJumped = false;
     mHasFallen = false;
+    mObjectTargetId = 0;
+    mIsUsingPoint = false;
     if (const CfObjectMove* leader = CfGameManager::getPlayer(0)) {
         mLeaderPos = *const_cast<CfObjectMove*>(leader)->getPosVector();
     }
@@ -173,8 +177,8 @@ bool cf::CtrlPartner::isHeldStill() const {
            actor->isStatusActive(BATTLE_STATUS_SWAY) ||
            (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_CONTROL) != 0 || CMenuSkipTimer::isCreated() ||
            CMainMenu::getInstance() != nullptr ||
-           (gmGameFlags & (GAME_FLAG_PC_CTRL_OFF | GAME_FLAG_TBOX_OPENING | GAME_FLAG_MINING |
-                           GAME_FLAG_TALK_EVENT)) != 0 ||
+           (gmGameFlags & (GAME_FLAG_PC_CTRL_OFF | GAME_FLAG_TBOX_OPENING | GAME_FLAG_TALK_EVENT)) != 0 ||
+           CfMapMineManager::isMining(mMoveObj) ||
            gmTestPauseFlags(PAUSE_FLAG_WAIT_POP | PAUSE_FLAG_WAIT_NEAR_POP | PAUSE_FLAG_PAD_DISABLED) ||
            CfPadTask::isInputDisabled() || actor->mTarget[0]->isHeld();
 }
@@ -465,9 +469,10 @@ void cf::CtrlPartner::updateJump() {
 }
 
 // Helps the member that needs it (CtrlRemote::updatePromptButton).
-// As the leader's target selection finds one by itself: the nearest person in front (CfObjectSelectorData::frameUpdate).
-void cf::CtrlPartner::updateTalkTarget() {
-    mTalkTargetId = 0;
+// As the leader's target selection finds one by itself: the nearest in front, or for a chest at any side
+// (CfObjectSelectorData::frameUpdate). Of the points only those with ether.
+void cf::CtrlPartner::updateObjectTarget() {
+    mObjectTargetId = 0;
     CfObjectActor* actor = player();
     // A talk would close the window that the first person has open
     if (isHeldStill() || CUIWindowManager::isBlocking(1) || actor->isDead() || actor->getTargetId() != 0 ||
@@ -475,27 +480,48 @@ void cf::CtrlPartner::updateTalkTarget() {
         return;
     }
     CfEnumListHolder holder;
+    CfEnumListHolder chests;
     CfObjEnumList* list = holder.get();
-    list->startEnumObjects(CfObjEnumList::ENUM_NPC, CfObjEnumList::ENUM_OPT_VISIBLE | CfObjEnumList::ENUM_OPT_ALIVE);
+    list->startEnumObjects(CfObjEnumList::ENUM_NPC | CfObjEnumList::ENUM_POINT,
+                           CfObjEnumList::ENUM_OPT_VISIBLE | CfObjEnumList::ENUM_OPT_ALIVE);
     list->filterInCone(actor->getPosVector(), 0, sObjSelectorConeRange, sObjSelectorConeAngle, actor->getRotY());
+    chests.get()->startEnumObjects(CfObjEnumList::ENUM_TBOX, CfObjEnumList::ENUM_OPT_VISIBLE);
+    chests.get()->filterInRange(actor->getPosVector(), 0, sObjSelectorConeRange);
+    list->appendEnumEntries(chests.get());
     list->sortEntriesByDistance(actor->getPosVector());
-    for (u32 i = 0; i < list->mObjList.mCount && mTalkTargetId == 0; i++) {
-        CfObjectMove* person = static_cast<CfObjectMove*>(findObjectById(list->getObjectIdAt(i)));
-        // Nobody talks with those of type 9 (CfObjectImplWalker::onTalkRequested)
-        if (person != nullptr && static_cast<CfObjectNpc*>(person->getNpc())->getIconType() != 9) {
-            mTalkTargetId = person->getObjectId();
+    for (u32 i = 0; i < list->mObjList.mCount && mObjectTargetId == 0; i++) {
+        CfObject* object = findObjectById(list->getObjectIdAt(i));
+        if (object == nullptr) {
+            continue;
+        }
+        bool isUsable = object->isTboxKind();
+        if (object->isNpcKind()) {
+            // Nobody talks with those of type 9 (CfObjectImplWalker::onTalkRequested)
+            isUsable = static_cast<CfObjectNpc*>(static_cast<CfObjectMove*>(object)->getNpc())->getIconType() != 9;
+        } else if (object->isPointKind()) {
+            isUsable = static_cast<CfObjectPoint*>(object)->getKind() == 0xC; // CfMapMineManager::RespawnPoint
+        }
+        if (isUsable) {
+            mObjectTargetId = object->getObjectId();
         }
     }
 }
 
-bool cf::CtrlPartner::startTalk() {
-    CfObject* person = mTalkTargetId != 0 ? findObjectById(static_cast<int>(mTalkTargetId)) : nullptr;
+// Talks, opens a chest or mines. Returns whether this member does nothing else in this frame.
+bool cf::CtrlPartner::useObject() {
+    mIsUsingPoint = false;
+    CfObject* object = mObjectTargetId != 0 ? findObjectById(static_cast<int>(mObjectTargetId)) : nullptr;
     // Together with the camera button it zooms (CtrlRemote::interactTarget)
-    if (person == nullptr || isHeld(getPadConfigEntry(BUTTON_CAMERA)) || !isPressed(getPadConfigEntry(BUTTON_TALK))) {
+    if (object == nullptr || isHeld(getPadConfigEntry(BUTTON_CAMERA)) || !isPressed(getPadConfigEntry(BUTTON_TALK))) {
+        return false;
+    }
+    if (object->isPointKind()) {
+        mIsUsingPoint = true;
         return false;
     }
     CfObjectImplWalker* leader = dynamic_cast<CfObjectImplWalker*>(CfGameManager::getPlayer(0)->mImpl);
-    if (leader == nullptr || !leader->startTalkOf(player(), person)) {
+    if (leader == nullptr ||
+        !(object->isTboxKind() ? leader->openTbox(player(), object) : leader->startTalkOf(player(), object))) {
         return false;
     }
     player_two::takeControls();

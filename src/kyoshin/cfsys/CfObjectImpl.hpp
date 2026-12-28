@@ -172,6 +172,7 @@ public:
     int stepPartyTalk(int talkId, int hasPresetPartner);
     int stepExchangeTalk(int, int);
     void updateTboxOpening();
+    bool openTbox(CfObjectActor* opener, CfObject* chest); // PC version: of startTboxOpening, for any player
     bool startTalkOf(CfObjectActor* talker, CfObject* person); // PC version
     void endTalkOf();
 
@@ -181,6 +182,7 @@ public:
     int mIsHighReply;  // 0x390 the reply is the "high" one
     u32 mTalkPartnerId;  // 0x394 object id of the talk partner
     int mHasPresetPartner;  // 0x398 the partner is preset
+    u32 mTboxOpenerId; // PC version: who opens it
     u8 mIsOpeningTbox; // 0x39C a chest is being opened (CfGameManager::mOpenTboxId)
     f32 mDownTimer; // 0x3A0 frames since the walker went down; game over after 60 seconds
     u32 mTalkerId; // PC version: the member that talks in the place of the leader, 0 for the leader
