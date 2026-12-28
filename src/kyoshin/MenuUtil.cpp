@@ -411,6 +411,9 @@ void LayoutBindAnimResource(
     layout->BindAnimationAuto(*mem, accessor);
 }
 
+f32 getWindowLeft() { return 320.0f - 320.0f * monado::config::getViewExtent().x; }
+f32 getWindowTop() { return 224.0f - 224.0f * monado::config::getViewExtent().y; }
+
 // PC version. Is `rect` at least as large as `scale` times the view? With y upwards.
 static bool coversView(const nw4r::ut::Rect& rect, const nw4r::ut::Rect& view, f32 scaleX, f32 scaleY) {
     return rect.left <= view.left * scaleX && rect.right >= view.right * scaleX && rect.top >= view.top * scaleY &&

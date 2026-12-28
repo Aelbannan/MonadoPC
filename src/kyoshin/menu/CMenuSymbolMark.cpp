@@ -736,8 +736,8 @@ void CMenuSymbolMark::place(SymbolMarkEntry* entry, const ml::CVec3& worldIn, ml
         world.y += raised ? 1.3f : 1.0f;
     }
     ml::CVec3 screen;
-    CamMan_ProjectToScreen(&screen, camera, world);
-    if (screen.x <= 0.0f || screen.y <= 0.0f) {
+    const bool isInFront = CamMan_ProjectToScreen(&screen, camera, world);
+    if (!isInFront || screen.x <= getWindowLeft() || screen.y <= getWindowTop()) {
         entry->layout->GetRootPane()->SetVisible(false);
     } else {
         entry->layout->GetRootPane()->SetVisible(true);
@@ -759,10 +759,11 @@ void CMenuSymbolMark::place(SymbolMarkEntry* entry, const ml::CVec3& worldIn, ml
         entry->layout->GetRootPane()->SetScale(nw4r::math::VEC2(scaleX, scaleY));
     } else {
         screenToLayoutPos(screen);
-        if (screen.y + 32.0f > 224.0f) {
-            screen.y -= screen.y + 32.0f - 224.0f;
-        } else if (screen.y - 32.0f < -224.0f) {
-            screen.y += -224.0f - (screen.y - 32.0f);
+        const f32 top = 224.0f - getWindowTop(); // PC version: 224.0f on the Wii
+        if (screen.y + 32.0f > top) {
+            screen.y -= screen.y + 32.0f - top;
+        } else if (screen.y - 32.0f < -top) {
+            screen.y += -top - (screen.y - 32.0f);
         }
         entry->layout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
     }
