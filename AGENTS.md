@@ -6,3 +6,7 @@
 - **Fix clearly wrong identifiers**: If you come across a variable, function, or class name that is clearly wrong or misleading, rename it to something accurate.
 - **Cross-model review before committing**: Before committing new work, run a council review with two agents from a different model family than the implementation agents (e.g. `deepseek` and `neon` when implemented by Claude) and fix confirmed issues before committing.
 - **Look at the running game**: `tests/scenarios/README.md` explains how to steer the game, take screenshots and record videos from a script or an agent.
+- **Check the Mac build of a release**: A release (a `v*` tag) is published once Linux, Windows and Android have built, even when the macOS job in `.github/workflows/build.yml` fails or gets no runner. When the user asks for a versioned release, wait for that run to end. If there is no release, tell the user which job failed. If the release has no `MonadoPC-<tag>-macos-arm64.tar.gz`:
+  1. Build it on this Mac from a clean checkout of the tag with its submodules, following the steps of the `macos` job with all its options, and `-DMONADO_VERSION=<tag without v>`.
+  2. If it builds and the tests pass, rename the archive to `MonadoPC-<tag>-macos-arm64.tar.gz` and add it with `gh release upload <tag> <file>`. If not, upload nothing.
+  3. Tell the user what you did, and why GitHub's build failed.
