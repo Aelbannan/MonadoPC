@@ -43,6 +43,10 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `jump` | Goes to that map, its `area` and the `position` `[x, y, z]` there, facing `yaw` degrees. Waits until no event, talk, battle or menu is in the way, and until the party stands on the new map. Fails after `timeout_frames` (3600). |
 | `assert` | Fails unless all conditions hold now. |
 | `screenshot` | Saves the game's next picture. With `"golden": true` it is compared with `<goldens>/<scenario>/<screenshot>.png`. `min_ssim` is 0.95 by default. `region` is the part to compare, `[left, top, right, bottom]` from 0 to 1. |
+| `set_party` | Replaces the party, e.g. `[1, 3, 4]`. See below. |
+| `set_story_progress` | Moves the story to that step, from 0 to 999. |
+| `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
+| `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
 
 Every step can have a `comment`. A scenario can also have:
 
@@ -62,6 +66,32 @@ Advice:
 - **Compare a region that stands still.** On the title screen two good runs have an SSIM of only 0.90
   over the whole picture, because the grass sways, and a missing sword still has 0.97. With the
   sword's region it is 0.98 against 0.55.
+
+### Characters and cutscenes
+
+```json
+{"wait_until": {"game.busy": ""}},
+{"set_party": [1, 3, 4], "comment": "Shulk leads, with Fiora and Dunban"},
+{"wait_until": {"game.busy": ""}},
+{"play_cutscene": "07160100"},
+{"wait_until": {"game.cutscene": "07160100", "game.cutscene_frame": {"ge": 200}}},
+{"screenshot": "melia"}
+```
+
+The first three members are on the field, and the first one leads. The characters are 1 Shulk, 2 Reyn,
+3 Fiora, 4 Dunban, 5 Sharla, 6 Riki, 7 Melia and 8 Fiora as a Mechon. Those who join get their usual
+equipment. **The game has Fiora (3) only before step 42 of the story, and the Mechon (8) only from there
+on**; the wrong one would crash it. So for the Mechon, first take 3 out of the party, then use
+`set_story_progress`.
+
+The names of the cutscenes are in `sCTaskREventNameSuffixes` in `src/kyoshin/cf/CTaskREvent.cpp`. The game
+goes to the map of the cutscene by itself, and stays there afterwards. `game.cutscene` is empty until the
+cutscene has loaded. A cutscene with speech runs at the speed of its sound, also in a game that runs as
+fast as it can, and can skip frames to keep up: compare frames with `ge`, not with a number alone.
+
+These commands need a party that stands in the field. While `game.busy` has a text, which says why, they
+fail with that text and change nothing. They do not make the rest of the game fit: enemies, people and the
+state of quests stay as they were.
 
 ### Letting an agent record one
 
@@ -113,6 +143,10 @@ tests.
 | `{"cmd": "wait_until", "until": {"game.map": 1}, "timeout_frames": 3600}` | when it holds, or with an error |
 | `{"cmd": "jump", "map": 4, "area": 1, "position": [0, 10, 0], "yaw": 90, "timeout_frames": 3600}` | when the party stands there, or with an error that says what it waited for |
 | `{"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}` | when the file is written |
+| `{"cmd": "set_party", "members": [1, 3, 4]}` | at once; wait until `game.busy` is empty |
+| `{"cmd": "set_story_progress", "value": 42}` | at once |
+| `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
+| `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
 | `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |
 
 Buttons: `a b x y plus minus home l r zl zr up down left right`. Sticks are `[x, y]` from -1 to 1, with y up.
@@ -123,15 +157,17 @@ directory.
 ```json
 {"ok": true, "frame": 1908, "copy_count": 1650, "black": false, "ui_open": false, "draw_buffers": 0.1, "window": [1280, 720],
  "game": {"running": true, "boot_frames": 630, "title_menu": true, "mission_running": false,
-          "map": 0, "map_area": 0, "mission": "", "field_map": 0, "field_area": 0, "enemies": 0,
+          "map": 0, "map_area": 0, "mission": "", "busy": "no mission is running", "story_progress": 0,
+          "party": [], "cutscene": "", "cutscene_frame": 0, "cutscene_step": 0, "cutscene_step_frame": 0,
+          "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
           "free_memory": [0, 0, 0, 0, 0, 0]}}
 ```
 
 If `ok` is false there is an `error`. An `id` in the request comes back in the reply. `map`, `map_area` and
-`mission` are only set while `mission_running` is true. To add a field, extend `GameState` in
-`src/monado/test_rpc/test_rpc.hpp`, `getState` in `test_rpc.cpp` and `getGameState` in
-`src/monado/gfx_aurora/vi_aurora.cpp`.
+`mission` are only set while `mission_running` is true. `cutscene_step` is the shot, counted from 0, and
+`cutscene_step_frame` the frame of it. To add a field, extend `GameState` in
+`src/monado/test_rpc/test_rpc.hpp`, `getState` in `test_rpc.cpp` and `getState` in `game_commands.cpp`.
 
 ## Setting up CI
 

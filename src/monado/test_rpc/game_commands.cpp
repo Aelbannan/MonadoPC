@@ -1,0 +1,308 @@
+// The part of the test RPC that knows the game. See test_rpc.hpp.
+//
+// All of it runs between two frames, on the thread of the window, which is the game's main thread too.
+// A command first checks everything that the game itself takes for granted: a request that makes no
+// sense at this point has to end with an error, not with a crash.
+
+// First: the SDK headers would include it inside extern "C"
+#include <types.h>
+
+#include "game_commands.hpp"
+
+#include "test_rpc.hpp"
+
+#include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/CTaskGame.hpp"
+#include "kyoshin/CUIWindowManager.hpp"
+#include "kyoshin/cf/CTaskREvent.hpp"
+#include "kyoshin/cf/CTaskREvtSequence.hpp"
+#include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/CfRes.hpp"
+#include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/TestJump.hpp"
+#include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "monolib/scn/CScnNw4r.hpp"
+#include "monolib/scn/CScnRootNw4r.hpp"
+#include "monolib/util/MemManager.hpp"
+
+#include <algorithm>
+#include <cstring>
+
+namespace monado {
+namespace test_rpc {
+namespace {
+
+using GameManager = cf::CfGameManager;
+
+constexpr int kEventCount = 174; // of sCTaskREventNameSuffixes
+constexpr int kBattleMembers = 3;
+constexpr size_t kPartySize = 9; // what setParty reads
+// The game has no model for Fiora from this step of the story on, and none for the Mechon before it:
+// see CfGameManager::requestPartyResources. A party with the wrong one has a member that is never made.
+constexpr u32 kMechonStoryProgress = 42;
+
+int s_requestedCutscene = -1;
+
+bool isMissionRunning() {
+    const CTaskGame* game = CTaskGame::getInstance();
+    return game != nullptr && game->mFlags.test(CTaskGame::FLAG_MISSION_RUNNING) &&
+           GameManager::isManagerInitialized();
+}
+
+// Why the party cannot be replaced and no cutscene can start now. nullptr if both are possible.
+const char* getBusyReason() {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    if (GameManager::testGameFlags(GAME_FLAG_MAP_JUMP) || !GameManager::isFieldReady()) {
+        return "the map is loading";
+    }
+    if (s_requestedCutscene >= 0 || cf::CTaskREvent::isActiveSeq() ||
+        cf::CTaskREvtSequence::getInstance() != nullptr ||
+        GameManager::testGameFlags(GAME_MASK_REALTIME_EVENT)) {
+        return "a cutscene is loading or playing";
+    }
+    if (GameManager::testGameFlags(GAME_MASK_BUSY | GAME_MASK_EVENT_SCENE | GAME_FLAG_EVENT |
+                                   GAME_FLAG_EVENT_QUIT | GAME_FLAG_GAME_OVER)) {
+        return "an event, a talk or a treasure box is active";
+    }
+    if (GameManager::isInBattle()) {
+        return "a battle is on";
+    }
+    if (CMainMenu::isOpen() || CUIWindowManager::isBlocking(1) || GameManager::isSceneStopped() ||
+        !cf::CTaskREvent::isFullyIdle()) {
+        return "a menu or a window is open, or the game is paused";
+    }
+    const int* ids = cf::CtrlObjectParamWork::getSlots()->getIds();
+    for (int i = 0; i < kBattleMembers; i++) {
+        cf::CfObjectMove* player = GameManager::getPlayer(i);
+        if (player == nullptr ? i == 0 || ids[i] != 0 : !player->isReady()) {
+            return "the party is loading";
+        }
+    }
+    return nullptr;
+}
+
+// An empty string if the character can be in the party at that step of the story.
+std::string checkMember(int id, u32 storyProgress) {
+    if (id == cf::CHARA_FIORA && storyProgress >= kMechonStoryProgress) {
+        return "Fiora (3) only exists before step 42 of the story, which is at " +
+               std::to_string(storyProgress) + ": take 8";
+    }
+    if (id == cf::CHARA_FIORA_MECHON && storyProgress < kMechonStoryProgress) {
+        return "the Mechon Fiora (8) only exists from step 42 of the story on, which is at " +
+               std::to_string(storyProgress) + ": use set_story_progress first, or take 3";
+    }
+    return "";
+}
+
+// Whether each of those who fight can get one of the game's few slots for characters. People of a scene can hold
+// some, and the game does not check for a member that it could not make.
+bool hasSlots(const std::vector<int>& members) {
+    const size_t needed = std::min<size_t>(members.size(), kBattleMembers);
+    const auto isWanted = [&](int id) {
+        // Each Fiora takes over the slot of the other one
+        const int other = id == cf::CHARA_FIORA          ? cf::CHARA_FIORA_MECHON
+                          : id == cf::CHARA_FIORA_MECHON ? cf::CHARA_FIORA
+                                                         : id;
+        const auto end = members.begin() + needed;
+        return std::find_if(members.begin(), end, [&](int member) { return member == id || member == other; }) != end;
+    };
+    size_t usable = 0;
+    for (auto& slot : cf::CfRes::getInstance()->mPcSlots) {
+        usable += slot.getRefCount() == 0 || isWanted(slot.getId());
+    }
+    return usable >= needed;
+}
+
+std::string setParty(const std::vector<int>& members) {
+    if (const char* reason = getBusyReason()) {
+        return reason;
+    }
+    if (members.empty() || members.size() > 7) {
+        return "a party has 1 to 7 members";
+    }
+    const u32 storyProgress = GameManager::getStoryProgress();
+    for (size_t i = 0; i < members.size(); i++) {
+        if (members[i] < cf::CHARA_SHULK || members[i] > cf::CHARA_FIORA_MECHON) {
+            return "there is no character " + std::to_string(members[i]) + ", only 1 to 8";
+        }
+        for (size_t j = 0; j < i; j++) {
+            if (members[j] == members[i]) {
+                return "character " + std::to_string(members[i]) + " is there twice";
+            }
+        }
+        const std::string error = checkMember(members[i], storyProgress);
+        if (!error.empty()) {
+            return error;
+        }
+    }
+
+    if (!hasSlots(members)) {
+        return "other characters of the scene use the memory that the party needs";
+    }
+
+    ml::CVec3 positions[kBattleMembers];
+    float angles[kBattleMembers];
+    for (int i = 0; i < kBattleMembers; i++) {
+        // Those who are new stand where the leader is
+        cf::CfObjectMove* player = GameManager::getPlayer(i);
+        cf::CfObjectMove* place = player != nullptr ? player : GameManager::getPlayer(0);
+        positions[i] = *place->getPosVector();
+        angles[i] = place->getRotY();
+    }
+
+    // Like the script command that changes the party. This also gives those who join their equipment,
+    // without which a character has no weapon and the menus crash.
+    s16 list[kPartySize] = {};
+    for (size_t i = 0; i < members.size(); i++) {
+        list[i] = static_cast<s16>(members[i]);
+    }
+    GameManager::setParty(list, 1);
+    // Those who were there already keep their order, but the first one shall lead
+    int* ids = cf::CtrlObjectParamWork::getSlots()->getIds();
+    for (size_t i = 0; i < kPartySize; i++) {
+        ids[i] = list[i];
+    }
+    GameManager::changeLeader(static_cast<u16>(list[0]), 1);
+
+    for (int i = 0; i < kBattleMembers; i++) {
+        if (cf::CfObjectMove* player = GameManager::getPlayer(i)) {
+            player->setPos(&positions[i]);
+            player->setRotY(angles[i]);
+        }
+    }
+    return GameManager::getPlayer(0) != nullptr ? "" : "the game did not make the leader";
+}
+
+std::string setStoryProgress(uint32_t value) {
+    if (const char* reason = getBusyReason()) {
+        return reason;
+    }
+    const int* ids = cf::CtrlObjectParamWork::getSlots()->getIds();
+    for (size_t i = 0; i < kPartySize; i++) {
+        if (!checkMember(ids[i], value).empty()) {
+            return "character " + std::to_string(ids[i]) +
+                   " does not exist at that step of the story: use set_party first";
+        }
+    }
+    GameManager::setStoryProgress(value, true);
+    return "";
+}
+
+std::string playCutscene(const std::string& name) {
+    if (const char* reason = getBusyReason()) {
+        return reason;
+    }
+    for (int i = 0; i < kEventCount; i++) {
+        if (name == sCTaskREventNameSuffixes[i]) {
+            // The game's own list of all events. It goes to the right map first.
+            gEventMgr->mListIndex = i;
+            s_requestedCutscene = i;
+            return "";
+        }
+    }
+    return "there is no cutscene '" + name + "'; see sCTaskREventNameSuffixes in CTaskREvent.cpp";
+}
+
+void update() {
+    if (s_requestedCutscene < 0) {
+        return;
+    }
+    if (gEventMgr == nullptr) {
+        s_requestedCutscene = -1;
+    } else if (gEventMgr->mListIndex != s_requestedCutscene) {
+        // It was taken from the list, which would go on with the next one
+        gEventMgr->mListIndex = -1;
+        s_requestedCutscene = -1;
+    }
+}
+
+void startJump(const Jump& jump) {
+    cf::test_jump::request(jump.map, jump.area,
+                           ml::CVec3(jump.position[0], jump.position[1], jump.position[2]), jump.yaw);
+}
+
+bool hasArrived(std::string& obstacle) {
+    if (cf::test_jump::getState() == cf::test_jump::State::Arrived) {
+        return true;
+    }
+    obstacle = cf::test_jump::getObstacle();
+    if (obstacle.empty()) {
+        obstacle = "the game";
+    }
+    return false;
+}
+
+GameState getState() {
+    GameState state;
+    if (const CTaskGame* game = CTaskGame::getInstance()) {
+        state.running = true;
+        state.bootFrames = game->mBootFrames;
+        state.titleMenu = game->mMenuTitle != nullptr;
+        state.missionRunning = game->mFlags.test(CTaskGame::FLAG_MISSION_RUNNING);
+        if (state.missionRunning) {
+            state.map = game->mMapId;
+            state.mapArea = game->mMapSub;
+            state.mission = game->mMissionName.c_str();
+        }
+    }
+    state.fieldMap = gmMapId;
+    state.fieldArea = gmAreaId;
+    if (state.missionRunning) {
+        const auto countReady = [](reslist<cf::CfObject*>& list) {
+            uint32_t count = 0;
+            for (cf::CfObject* object : list) {
+                count += object->isReady() ? 1 : 0;
+            }
+            return count;
+        };
+        state.enemies = getEneObjList()->size();
+        state.enemiesReady = countReady(*getEneObjList());
+        state.npcsReady = countReady(*getNpcObjList());
+        state.inBattle = GameManager::isInBattle();
+        const auto getFree = [](u32 handle) { return mtl::MemManager::getMaxAllocSize(handle) / 1024; };
+        state.freeMemory[0] = getFree(mtl::MemManager::getHandleMEM1());
+        state.freeMemory[1] = getFree(mtl::MemManager::getHandleMEM2());
+        const auto* root = static_cast<CScnRootNw4r*>(CTaskGame::getInstance()->getScene()->getRoot());
+        for (u32 i = 0; i < 4; i++) {
+            state.freeMemory[2 + i] = getFree(root->getMemHandle(i));
+        }
+    }
+    const char* reason = getBusyReason();
+    state.busy = reason != nullptr ? reason : "";
+    if (isMissionRunning()) {
+        state.storyProgress = GameManager::getStoryProgress();
+        const int* ids = cf::CtrlObjectParamWork::getSlots()->getIds();
+        for (size_t i = 0; i < kPartySize; i++) {
+            if (ids[i] != 0) {
+                state.party.push_back(ids[i]);
+            }
+        }
+    }
+    if (cf::CTaskREvtSequence::isStarted()) {
+        const cf::CTaskREvtSequence* sequence = cf::CTaskREvtSequence::getInstance();
+        // "/ev/realtime/vs07160100.rev"
+        const char* path = sequence->mPath.c_str();
+        const char* slash = std::strrchr(path, '/');
+        std::string name = slash != nullptr ? slash + 1 : path;
+        name = name.substr(0, name.find('.'));
+        state.cutscene = name.compare(0, 2, "vs") == 0 ? name.substr(2) : name;
+        state.cutsceneFrame = sequence->mFrame;
+        state.cutsceneStep = sequence->mStep;
+        state.cutsceneStepFrame = sequence->mStepFrame;
+    }
+    return state;
+}
+
+} // namespace
+
+void connectGame() {
+    setGame({&update, &getState, &setParty, &setStoryProgress, &playCutscene, &startJump, &hasArrived,
+             &cf::test_jump::cancel});
+}
+
+} // namespace test_rpc
+} // namespace monado

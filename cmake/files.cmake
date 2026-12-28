@@ -360,6 +360,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/CScnRoot.cpp
     libs/monolib/src/scn/CScnRootNw4r.cpp
     libs/monolib/src/scn/CharacterShadows.cpp
+    libs/monolib/src/scn/DetailedFace.cpp
     libs/monolib/src/scn/DisplayMotion.cpp
     libs/monolib/src/scn/CScnTexWorkMan.cpp
     libs/monolib/src/scn/CScnUtilNw4r.cpp
@@ -665,6 +666,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CVision.cpp
     src/kyoshin/cf/CVisionSub.cpp
     src/kyoshin/cf/BakedShading.cpp
+    src/kyoshin/cf/DetailedFaces.cpp
     src/kyoshin/cf/CfAward.cpp
     src/kyoshin/cf/CfBdat.cpp
     src/kyoshin/cf/CfCam.cpp

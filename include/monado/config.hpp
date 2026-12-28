@@ -70,6 +70,13 @@ struct Config {
     // How far away enemies and NPCs appear, and how many at once, in multiples of the Wii's: 1 to 8.
     int characterDistance = 1;
 
+    // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
+    bool detailedFaces = false;
+    // Lights characters at each pixel, not at each corner of their triangles.
+    bool pixelLighting = false;
+    // Lets the light on characters level off towards white, where the Wii cuts it off.
+    bool softHighlights = false;
+
     // Replaces the game's textures with the .png and .dds files of a directory, which are named
     // as in Dolphin. An empty path stands for texture_packs in the directory of the user's files.
     bool texturePacks = false;
@@ -158,6 +165,9 @@ int getGrassDistance();
 int getAmbientOcclusion();
 OcclusionMethod getAmbientOcclusionMethod();
 CharacterShadows getCharacterShadows();
+bool getDetailedFaces();
+bool getPixelLighting();
+bool getSoftHighlights();
 AntiAliasing getAntiAliasing();
 int getMapDistance();
 int getCharacterDistance();

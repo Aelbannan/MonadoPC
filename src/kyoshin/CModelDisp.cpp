@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/DetailedFaces.hpp"
 #include "libs/monolib/src/scn/CMdlAnmEye.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/action/CActParamAnim.hpp"
@@ -305,6 +306,7 @@ void CModelDisp::refreshModels() {
         } else if (sub->mModel != nullptr && !isReady) {
             releaseSlot(sub);
         }
+        cf::detailed_faces::update(sub->mModel);
     }
 }
 

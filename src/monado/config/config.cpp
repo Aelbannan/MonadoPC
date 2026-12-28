@@ -39,6 +39,9 @@ constexpr struct {
     {"MONADO_AMBIENT_OCCLUSION", "ambient_occlusion"},
     {"MONADO_AMBIENT_OCCLUSION_METHOD", "ambient_occlusion_method"},
     {"MONADO_CHARACTER_SHADOWS", "character_shadows"},
+    {"MONADO_DETAILED_FACES", "detailed_faces"},
+    {"MONADO_PIXEL_LIGHTING", "pixel_lighting"},
+    {"MONADO_SOFT_HIGHLIGHTS", "soft_highlights"},
     {"MONADO_ANISOTROPIC_FILTERING", "anisotropic_filtering"},
     {"MONADO_ANTI_ALIASING", "anti_aliasing"},
     {"MONADO_MAP_DISTANCE", "map_distance"},
@@ -96,6 +99,9 @@ std::atomic<int> s_grassDistance{Config{}.grassDistance};
 std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
 std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
 std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
+std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
+std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
+std::atomic<bool> s_softHighlights{Config{}.softHighlights};
 std::atomic<AntiAliasing> s_antiAliasing{Config{}.antiAliasing};
 std::atomic<int> s_mapDistance{Config{}.mapDistance};
 std::atomic<int> s_characterDistance{Config{}.characterDistance};
@@ -113,6 +119,9 @@ void publish() {
     s_ambientOcclusion.store(s_config.ambientOcclusion, std::memory_order_relaxed);
     s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
     s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
+    s_detailedFaces.store(s_config.detailedFaces, std::memory_order_relaxed);
+    s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
+    s_softHighlights.store(s_config.softHighlights, std::memory_order_relaxed);
     s_antiAliasing.store(s_config.antiAliasing, std::memory_order_relaxed);
     s_mapDistance.store(s_config.mapDistance, std::memory_order_relaxed);
     s_characterDistance.store(s_config.characterDistance, std::memory_order_relaxed);
@@ -222,6 +231,9 @@ void copyValues(Config& to, const Config& from) {
     to.ambientOcclusion = from.ambientOcclusion;
     to.ambientOcclusionMethod = from.ambientOcclusionMethod;
     to.characterShadows = from.characterShadows;
+    to.detailedFaces = from.detailedFaces;
+    to.pixelLighting = from.pixelLighting;
+    to.softHighlights = from.softHighlights;
     to.anisotropicFiltering = from.anisotropicFiltering;
     to.antiAliasing = from.antiAliasing;
     to.mapDistance = from.mapDistance;
@@ -309,6 +321,15 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "character_shadows") {
         return parseName(value, CHARACTER_SHADOW_NAMES, config.characterShadows);
+    }
+    if (key == "detailed_faces") {
+        return parseBool(value, config.detailedFaces);
+    }
+    if (key == "pixel_lighting") {
+        return parseBool(value, config.pixelLighting);
+    }
+    if (key == "soft_highlights") {
+        return parseBool(value, config.softHighlights);
     }
     if (key == "anisotropic_filtering") {
         return parseName(value, ANISOTROPIC_FILTERING_NAMES, config.anisotropicFiltering);
@@ -525,6 +546,13 @@ std::string toIni(const Config& config) {
             getName(config.ambientOcclusionMethod, OCCLUSION_METHOD_NAMES) + "\n";
     text += "; Shadows of characters: round (default) or real, which have their shape.\n";
     text += "character_shadows = " + getName(config.characterShadows, CHARACTER_SHADOW_NAMES) + "\n";
+    text += "; The faces that the party has in cutscenes, all the time: true or false (default).\n";
+    text += std::string("detailed_faces = ") + boolName(config.detailedFaces) + "\n";
+    text += "; Light characters, enemies and objects at each pixel: true, or false (default) at each corner of\n"
+            "; their triangles.\n";
+    text += std::string("pixel_lighting = ") + boolName(config.pixelLighting) + "\n";
+    text += "; Keep the color of characters in strong light: true, or false (default) as on the Wii.\n";
+    text += std::string("soft_highlights = ") + boolName(config.softHighlights) + "\n";
     text += "; Sharper textures where they are seen at an angle: off (default), 8x or 16x.\n";
     text += "anisotropic_filtering = " + getName(config.anisotropicFiltering, ANISOTROPIC_FILTERING_NAMES) + "\n";
     text += "; Smooth the jagged edges of the scene: off (default), fxaa or smaa, which keeps more detail.\n";
@@ -663,6 +691,18 @@ OcclusionMethod getAmbientOcclusionMethod() {
 
 CharacterShadows getCharacterShadows() {
     return s_characterShadows.load(std::memory_order_relaxed);
+}
+
+bool getDetailedFaces() {
+    return s_detailedFaces.load(std::memory_order_relaxed);
+}
+
+bool getPixelLighting() {
+    return s_pixelLighting.load(std::memory_order_relaxed);
+}
+
+bool getSoftHighlights() {
+    return s_softHighlights.load(std::memory_order_relaxed);
 }
 
 AntiAliasing getAntiAliasing() {

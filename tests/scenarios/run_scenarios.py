@@ -49,7 +49,12 @@ STEP_KEYS = {
     "jump": {"area", "position", "yaw", "timeout_frames"},
     "assert": set(),
     "screenshot": {"golden", "min_ssim", "region", "timeout_frames"},
+    "set_party": set(),
+    "set_story_progress": set(),
+    "play_cutscene": set(),
+    "set_config": set(),
 }
+CHARACTERS = range(1, 9)
 SCENARIO_KEYS = {"name", "description", "config", "save", "timeout_seconds", "steps"}
 
 
@@ -194,6 +199,32 @@ class Session:
         reply = self.request({"cmd": "wait_until", "until": conditions, **options})
         allowed = {k: v for k, v in options.items() if k in STEP_KEYS["wait_until"]}
         self.steps.append({"wait_until": conditions, **allowed})
+        return reply
+
+    def set_party(self, members):
+        """Characters from 1 to 8, the leader first. They still have to load: wait for game.busy == ""."""
+        members = list(members)
+        reply = self.request({"cmd": "set_party", "members": members})
+        self.steps.append({"set_party": members})
+        return reply
+
+    def set_story_progress(self, value):
+        reply = self.request({"cmd": "set_story_progress", "value": value})
+        self.steps.append({"set_story_progress": value})
+        return reply
+
+    def play_cutscene(self, name):
+        """It still has to load: wait for game.cutscene to be the name."""
+        reply = self.request({"cmd": "play_cutscene", "name": name})
+        self.steps.append({"play_cutscene": name})
+        return reply
+
+    def set_config(self, settings):
+        """Changes settings while the game runs. `settings` is like {"detailed_faces": "true"}."""
+        reply = None
+        for key, value in settings.items():
+            reply = self.request({"cmd": "set_config", "key": key, "value": value})
+        self.steps.append({"set_config": dict(settings)})
         return reply
 
     def jump(self, map, area, position, **options):
@@ -437,6 +468,22 @@ def validate(scenario):
             expect(isinstance(region, list) and len(region) == 4 and all(map(is_number, region))
                    and 0 <= region[0] < region[2] <= 1 and 0 <= region[1] < region[3] <= 1,
                    f"{where}: region has to be [left, top, right, bottom], from 0 to 1")
+        elif kind == "set_party":
+            expect(isinstance(value, list) and 1 <= len(value) <= 7
+                   and all(isinstance(member, int) and not isinstance(member, bool)
+                           and member in CHARACTERS for member in value)
+                   and len(set(value)) == len(value),
+                   f"{where}: set_party needs 1 to 7 different characters from 1 to 8")
+        elif kind == "set_story_progress":
+            expect(isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 999,
+                   f"{where}: set_story_progress has to be a whole number from 0 to 999")
+        elif kind == "play_cutscene":
+            expect(isinstance(value, str) and re.fullmatch(r"\d{8}", value),
+                   f"{where}: play_cutscene needs a name of 8 digits")
+        elif kind == "set_config":
+            expect(isinstance(value, dict) and value
+                   and all(isinstance(setting, str) for setting in value.values()),
+                   f"{where}: set_config needs settings, whose values are strings")
         else:
             expect(isinstance(value, dict) and value, f"{where}: {kind} needs conditions")
             for condition in value.values():
@@ -488,6 +535,9 @@ def run_step(game, step, scenario, args, output):
         return f"frame {game.jump(step['jump'], **options)['frame']}"
     if "assert" in step:
         return f"holds at frame {game.check(step['assert'])['frame']}"
+    for kind in ("set_party", "set_story_progress", "play_cutscene", "set_config"):
+        if kind in step:
+            return f"done at frame {getattr(game, kind)(step[kind])['frame']}"
     return take_screenshot(game, step, scenario, args, output)
 
 
@@ -550,6 +600,14 @@ def record(args):
                         reply = game.screenshot(request.pop("path"), **request)
                     elif command == "assert":
                         reply = game.check(request.pop("that"))
+                    elif command == "set_party":
+                        reply = game.set_party(request["members"])
+                    elif command == "set_story_progress":
+                        reply = game.set_story_progress(request["value"])
+                    elif command == "play_cutscene":
+                        reply = game.play_cutscene(request["name"])
+                    elif command == "set_config":
+                        reply = game.set_config({request["key"]: request["value"]})
                     else:
                         reply = game.request({"cmd": command, **request})
                 except RpcError as error:

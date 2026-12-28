@@ -158,6 +158,10 @@ public:
     bool hasPoolSpace(u32 size) const;
     // Null when `size` bytes do not fit.
     void* allocPool(u32 size);
+    // Puts the face of the cutscenes (part 9 of a player character) on this model, its head, in place of the head's
+    // own face, or takes it off again. The head keeps the animation: see poseDetailedFace.
+    void attachDetailedFace(nw4r::g3d::ResFileData* data, f32 upperLidDegrees);
+    void detachDetailedFace();
     void showMatGroup(int show, u32 group);
     void addCallbackNode(u32 nodeId);
     void updateHiddenParts(u32 show, CScnItemModelNw4r* other);
@@ -207,6 +211,10 @@ public:
     /* 0x17C8 */ CMdlLook* mLook;
     /* 0x17CC */ resvector<u32> mCallbackNodes; // sorted ids of the nodes that need a callback
     /* 0x17DC */ CScnItemModelNw4rSwingNode mSwingNodes[2];
+    CScnItemModelNw4r* mDetailedFace; // that attachDetailedFace has attached, or null
+    bool mIsDetailedFace;             // attached by it
+    f32 mLidClosure;                  // of a detailed face: 0 open, 1 closed
+    f32 mUpperLidDegrees;             // of a detailed face: how far they turn to close
     ModelMotion mMotion; // PC version
 };
 

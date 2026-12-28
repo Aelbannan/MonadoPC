@@ -28,16 +28,8 @@
 #include "vi_aurora.hpp"
 
 #ifdef MONADO_HAS_TEST_RPC
+#include "../test_rpc/game_commands.hpp"
 #include "../test_rpc/test_rpc.hpp"
-#include <kyoshin/cf/TestJump.hpp>
-#include <monolib/scn/CScnNw4r.hpp>
-#include <monolib/scn/CScnRootNw4r.hpp>
-#include <monolib/util/MemManager.hpp>
-#include <kyoshin/cf/CfGameManager.hpp>
-#include <kyoshin/cf/CfObjectManager.hpp>
-#include <kyoshin/cf/object/CfObject.hpp>
-#include <kyoshin/cf/CfGameManagerData.hpp>
-#include "kyoshin/CTaskGame.hpp"
 #endif
 
 #include <atomic>
@@ -119,62 +111,6 @@ bool isFastForward() {
                 s_displayCopies, s_retraceCount.load());
     host::shutdownAndExit(0);
 }
-
-#ifdef MONADO_HAS_TEST_RPC
-monado::test_rpc::GameState getGameState() {
-    monado::test_rpc::GameState state;
-    if (const CTaskGame* game = CTaskGame::getInstance()) {
-        state.running = true;
-        state.bootFrames = game->mBootFrames;
-        state.titleMenu = game->mMenuTitle != nullptr;
-        state.missionRunning = game->mFlags.test(CTaskGame::FLAG_MISSION_RUNNING);
-        if (state.missionRunning) {
-            state.map = game->mMapId;
-            state.mapArea = game->mMapSub;
-            state.mission = game->mMissionName.c_str();
-        }
-    }
-    state.fieldMap = gmMapId;
-    state.fieldArea = gmAreaId;
-    if (state.missionRunning) {
-        const auto countReady = [](reslist<cf::CfObject*>& list) {
-            uint32_t count = 0;
-            for (cf::CfObject* object : list) {
-                count += object->isReady() ? 1 : 0;
-            }
-            return count;
-        };
-        state.enemies = getEneObjList()->size();
-        state.enemiesReady = countReady(*getEneObjList());
-        state.npcsReady = countReady(*getNpcObjList());
-        state.inBattle = cf::CfGameManager::isInBattle();
-        const auto getFree = [](u32 handle) { return mtl::MemManager::getMaxAllocSize(handle) / 1024; };
-        state.freeMemory[0] = getFree(mtl::MemManager::getHandleMEM1());
-        state.freeMemory[1] = getFree(mtl::MemManager::getHandleMEM2());
-        const auto* root = static_cast<CScnRootNw4r*>(CTaskGame::getInstance()->getScene()->getRoot());
-        for (u32 i = 0; i < 4; i++) {
-            state.freeMemory[2 + i] = getFree(root->getMemHandle(i));
-        }
-    }
-    return state;
-}
-
-void startJump(const monado::test_rpc::Jump& jump) {
-    cf::test_jump::request(jump.map, jump.area,
-                           ml::CVec3(jump.position[0], jump.position[1], jump.position[2]), jump.yaw);
-}
-
-bool hasArrived(std::string& obstacle) {
-    if (cf::test_jump::getState() == cf::test_jump::State::Arrived) {
-        return true;
-    }
-    obstacle = cf::test_jump::getObstacle();
-    if (obstacle.empty()) {
-        obstacle = "the game";
-    }
-    return false;
-}
-#endif
 
 void openFrame() {
     monado::input_aurora::update(s_frames);
@@ -270,7 +206,7 @@ void monado::vi_aurora::start() {
     s_displayThread = std::this_thread::get_id();
     s_nextRetrace = Clock::now() + kRetracePeriod;
 #ifdef MONADO_HAS_TEST_RPC
-    monado::test_rpc::setGame({&getGameState, &startJump, &hasArrived, &cf::test_jump::cancel});
+    monado::test_rpc::connectGame();
 #endif
     openFrame();
 }

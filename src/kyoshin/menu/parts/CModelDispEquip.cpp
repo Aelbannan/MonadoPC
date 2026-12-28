@@ -16,6 +16,7 @@
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 #include "kyoshin/cf/IResInfo.hpp"
 #include "kyoshin/cf/CfRes.hpp"
+#include "kyoshin/cf/DetailedFaces.hpp"
 #include "kyoshin/cf/IActParamEvent.hpp"
 #include "kyoshin/menu/parts/CModelDispEquip.hpp"
 #include <cstdlib>
@@ -79,6 +80,7 @@ void CModelDispEquip::InitCamera() {
 }
 
 void CModelDispEquip::Update() {
+    cf::detailed_faces::update(mHolder.mModel);
     switch (mState) {
     case MODEL_DISP_EQUIP_STATE_HIDDEN:
         if (mBuilt)

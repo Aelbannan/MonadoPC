@@ -13,6 +13,7 @@
 #include <monolib/scn/AmbientOcclusion.hpp>
 #include <monolib/lod/MapDistance.hpp>
 #include <monolib/scn/CharacterShadows.hpp>
+#include <monolib/scn/ModelLighting.hpp>
 #include <monolib/scn/AntiAliasing.hpp>
 #include <monolib/scn/VertexArray.hpp>
 
@@ -202,6 +203,9 @@ static const ml::SetVertexArrayFn s_setVertexArray = ml::gpHostSetVertexArray = 
 // For monolib/device/BlockingDraws.hpp
 static const ml::SetDrawsBlockingFn s_setDrawsBlocking = ml::gpHostSetDrawsBlocking =
     host::setDrawsBlocking;
+
+// For monolib/scn/ModelLighting.hpp
+static const ml::SetModelLightingFn s_setModelLighting = ml::gpHostSetModelLighting = host::setModelLighting;
 
 // For monolib/scn/AmbientOcclusion.hpp
 static void drawAmbientOcclusion(const ml::DepthView& view) {

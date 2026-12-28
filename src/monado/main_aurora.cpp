@@ -246,6 +246,7 @@ int main(int argc, char* argv[]) {
 #ifdef MONADO_HAS_TEST_RPC
     config.allowCpuAdapter = !testRpcEndpoint.empty(); // CI machines have no other
 #endif
+    monado::aurora_host::requestShaders();
     const AuroraInfo info = aurora_initialize(argc, argv, &config);
     monado::aurora_host::start(info.windowSize.native_fb_width, info.windowSize.native_fb_height,
                                dataPath);

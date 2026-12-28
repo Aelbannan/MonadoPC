@@ -14,6 +14,10 @@ namespace aurora_host {
 
 // --- Frames. Only for the thread that runs the window. ---
 
+// Tells Aurora which shaders the settings need, so that it compiles them in advance. Once before
+// aurora_initialize too: when it starts, Aurora deletes compiled shaders that nothing asked for.
+void requestShaders();
+
 // Once, after aurora_initialize: the size of the window in pixels, and the directory for the
 // user's files, with a separator at its end or null.
 void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir);
@@ -83,6 +87,8 @@ float getDrawBufferShare();
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian);
 void setDrawsBlocking(bool blocking);
+// See monolib/scn/ModelLighting.hpp.
+void setModelLighting(bool isModel);
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,
             const uint8_t (&rgba)[4]);
 

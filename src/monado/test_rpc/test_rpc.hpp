@@ -13,6 +13,10 @@
 //   {"cmd": "wait_until", "until": {"game.title_menu": true, "frame": {"ge": 100}}, "timeout_frames": 3600}
 //   {"cmd": "jump", "map": 4, "area": 1, "position": [0, 10, 0], "yaw": 90, "timeout_frames": 3600}
 //   {"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}
+//   {"cmd": "set_party", "members": [1, 3, 4]}
+//   {"cmd": "set_story_progress", "value": 42}
+//   {"cmd": "play_cutscene", "name": "07160100"}
+//   {"cmd": "set_config", "key": "detailed_faces", "value": "true"}
 //   {"cmd": "quit"}
 //
 // Every reply has "ok", and "error" if that is false. An "id" in a request comes back in its reply.
@@ -25,6 +29,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace monado {
 namespace test_rpc {
@@ -50,6 +55,14 @@ struct GameState {
     uint32_t map = 0; // of the running mission
     uint32_t mapArea = 0;
     std::string mission;
+    std::string busy; // why the commands of Game would be refused now; empty if they are not
+    uint32_t storyProgress = 0;
+    std::vector<int> party; // the characters, the leader first
+    // Of the cutscene that plays. Loading does not count yet.
+    std::string cutscene;
+    uint32_t cutsceneFrame = 0; // since it began
+    uint32_t cutsceneStep = 0;  // the shot, from 0
+    uint32_t cutsceneStepFrame = 0;
     uint32_t fieldMap = 0; // where the party is, or the map that is loading
     uint32_t fieldArea = 0;
     uint32_t enemies = 0; // on the map around the party
@@ -67,9 +80,13 @@ struct Jump {
     float yaw = 0.0f; // in degrees
 };
 
-// What the commands need of the game
+// Commands return an error, or an empty string if they succeeded.
 struct Game {
+    void (*update)(); // once a frame
     GameState (*getState)();
+    std::string (*setParty)(const std::vector<int>& members);
+    std::string (*setStoryProgress)(uint32_t value);
+    std::string (*playCutscene)(const std::string& name);
     // Changes the map as soon as the game can.
     void (*startJump)(const Jump& jump);
     // Whether it is done. If not, `obstacle` is what it waits for.
