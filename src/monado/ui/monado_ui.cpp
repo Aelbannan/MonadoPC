@@ -554,7 +554,7 @@ void drawGraphics(const config::Config& c) {
         ImGui::EndDisabled();
         toggleRow("Scenery Lamps",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
-                  "Only in Tephra Cave, Ether Mine, Makna Forest, Frontier Village and Central Factory. The village also has Scenery Shadows "
+                  "Only in Colony 9, Tephra Cave, Ether Mine, Makna Forest, Frontier Village and Central Factory. The village also has Scenery Shadows "
                   "inside then.",
                   "scenery_lamps", c.sceneryLamps, false);
         ImGui::BeginDisabled(!c.sceneryLamps);
@@ -609,7 +609,7 @@ void drawGraphics(const config::Config& c) {
             ImGui::EndDisabled();
             choiceRow("Baked Shading Here",
                       "Auto has the value above, but 0% where the map has Scenery Shadows, and "
-                      "at most 0 to 50% indoors where it has Scenery Lamps, depending on the map.",
+                      "at most 0 to 50% in caves and the like where it has Scenery Lamps, depending on the map.",
                       config::getMapKey("baked_shading", map).c_str(),
                       kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
             choiceRow("Darkness Here",

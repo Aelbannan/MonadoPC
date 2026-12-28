@@ -19,6 +19,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
+#include "monolib/scn/CScnVirtualLight.hpp"
 #include "monolib/scn/SceneryLampHost.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 #include "monolib/work/PicturePair.hpp"
@@ -29,6 +30,7 @@ namespace scenery_lamps {
 namespace {
 
 // In the units of the game, about a meter each
+constexpr f32 STREET_RADIUS = 30.0f; // of lamps on posts, and others that light a whole place
 constexpr f32 REACH = 1.5f;     // of the lamps, in multiples of what they have for characters
 constexpr f32 FACE_NEAR = 0.7f; // what is closer to the flame belongs to the lamp, and would darken all around it
 constexpr f32 FACE_FAR = 40.0f;
@@ -318,6 +320,12 @@ struct PanelType {
     f32 radius = WINDOW_RADIUS;
 };
 constexpr PanelType PANEL_TYPES[] = {
+    // Each window is an object of its own
+    {101, 23, {0.0f, 0.0f, 0.6f}, 0, 1, 0.6f, 1110, 30},
+    {101, 26, {0.0f, 0.0f, 0.6f}, 0, 1, 0.6f, 1110, 30},
+    {101, 29, {0.0f, 0.0f, 0.6f}, 0, 1, 0.6f, 1110, 30},
+    {101, 32, {0.0f, 0.0f, 0.6f}, 0, 1, 0.6f, 1110, 30},
+    {101, 66, {0.8f, 1.1f, 0.7f}, 0, 1, 0.6f, 1110, 90},
     {701, 6, {0.0f, 1.5f, 1.7f}, 0, 1, 0.6f, 330, 90},
     {701, 6, {-1.8f, 0.6f, 0.1f}, -1, 0, 0.5f, 330, 90},
     {701, 6, {1.8f, 1.2f, -0.1f}, 1, 0, 1.0f, 330, 90},
@@ -461,7 +469,7 @@ bool isGlowNear(const ml::CVec3& pos, f32 radius) {
 }
 
 // Those of setGlows
-void collectOtherGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, std::size_t othersEnd) {
+void collectOtherGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, f32 roomLight, std::size_t othersEnd) {
     for (const Glow& glow : s_glows) {
         ml::CVec3 pos;
         PSMTXMultVec(toView.mtx, glow.place, pos);
@@ -469,9 +477,9 @@ void collectOtherGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toVie
             continue;
         }
         monado::Lamp lamp = {{pos.x, pos.y, pos.z}, glow.radius};
-        lamp.color[0] = glow.color.r;
-        lamp.color[1] = glow.color.g;
-        lamp.color[2] = glow.color.b;
+        lamp.color[0] = glow.color.r * roomLight;
+        lamp.color[1] = glow.color.g * roomLight;
+        lamp.color[2] = glow.color.b * roomLight;
         lamp.distance[0] = 1.0f;
         lamp.distance[2] = glow.falloff;
         lamp.hue = 1.0f;
@@ -487,7 +495,7 @@ void collectOtherGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toVie
     }
 }
 
-void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, int second) {
+void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, int second, f32 roomLight) {
     static std::vector<MapGlow> glows;
     static const void* s_file = nullptr;
     static int s_glowMap = -1;
@@ -497,7 +505,7 @@ void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, in
         s_glowLights.clear();
     }
     const auto othersEnd = s_glowLights.size();
-    collectOtherGlows(lamps, toView, othersEnd);
+    collectOtherGlows(lamps, toView, roomLight, othersEnd);
     const LOD::LODManager* manager = CTaskLOD::spInstance != nullptr ? CTaskLOD::spInstance->mpActiveManager : nullptr;
     if (manager == nullptr || !(manager->mFlags & LOD::LODManager::FLAG_READY) || manager->mFile == nullptr ||
         manager->mBoxes == nullptr) {
@@ -516,7 +524,7 @@ void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, in
         if ((elem.mFlags & LODElem::FLAG_HIDDEN) || elem.mAlpha <= 0) {
             continue;
         }
-        f32 share = std::min<s32>(elem.mAlpha, 255) / 255.0f;
+        f32 share = roomLight * std::min<s32>(elem.mAlpha, 255) / 255.0f;
         ml::CVec3 place = desc.mPos;
         ml::CVec3 inWorld(0.0f, 0.0f, 0.0f), direction(0.0f, 0.0f, 0.0f);
         if (glow.panel != nullptr) {
@@ -669,6 +677,14 @@ ml::CCol3 getSceneryLight(const CScn* scene, bool isOutdoors) {
             sum.b += SUN_SHARE * light.mIntensity * light.mColor.b;
         }
     }
+    if (isOutdoors) {
+        // Inside of its houses, and in between at their doors
+        const ml::CCol4& inside = env.mSlotColors[CLightEnv::SLOT_INDOOR];
+        const f32 share = scene->mVirtualLight->mIndoorRate;
+        sum.r += share * (inside.r - sum.r);
+        sum.g += share * (inside.g - sum.g);
+        sum.b += share * (inside.b - sum.b);
+    }
     return sum;
 }
 
@@ -689,7 +705,11 @@ void draw(CScn* scene, const ml::DepthView& picture) {
         }
     }
     const monado::maps::LampLook look = monado::maps::getLampLook(monado::maps::s_current);
+    const f32 roomLight = look.isOutdoors ? 1.0f + scene->mVirtualLight->mIndoorRate * (look.roomLight - 1.0f) : 1.0f;
     for (monado::Lamp& lamp : lamps) {
+        for (f32& color : lamp.color) {
+            color *= lamp.radius >= STREET_RADIUS ? look.streetLight * roomLight : roomLight;
+        }
         lamp.radius *= REACH;
         lamp.distance[1] /= REACH;
         lamp.distance[2] /= REACH * REACH;
@@ -697,7 +717,7 @@ void draw(CScn* scene, const ml::DepthView& picture) {
         lamp.closeLight = look.closeLight;
         lamp.closeWhite = look.closeWhite;
     }
-    collectGlows(lamps, toView, scene->mLgtCtrl->mTime);
+    collectGlows(lamps, toView, scene->mLgtCtrl->mTime, roomLight);
     const ml::CMat34& toWorld = *scene->getCameraMtx(-1);
     if (monado::config::getSceneryLampShadows()) {
         updateSlots(lamps, toWorld, getFocus(scene, toView)); // also without any, to end the shadows
@@ -709,7 +729,13 @@ void draw(CScn* scene, const ml::DepthView& picture) {
     }
     const ml::CCol3 ambient = getSceneryLight(scene, look.isOutdoors);
     // That of the light above
-    const f32 remaining = monado::config::getRemainingLight(monado::maps::s_current, !look.isOutdoors, scene->mLgtCtrl->mTime);
+    const auto getRemaining = [&](bool isIndoors) {
+        return monado::config::getRemainingLight(monado::maps::s_current, isIndoors, scene->mLgtCtrl->mTime);
+    };
+    f32 remaining = getRemaining(!look.isOutdoors);
+    if (look.isOutdoors) {
+        remaining += scene->mVirtualLight->mIndoorRate * (getRemaining(true) - remaining);
+    }
     monado::LampView view = {{ambient.r, ambient.g, ambient.b}, remaining, lamps.data(), (uint32_t)lamps.size()};
     for (int row = 0; row < 3; row++) {
         for (int column = 0; column < 3; column++) {
