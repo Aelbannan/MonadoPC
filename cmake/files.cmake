@@ -673,6 +673,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfGameFlag.cpp
     src/kyoshin/cf/CfGameManager.cpp
     src/kyoshin/cf/PlayerTwo.cpp
+    src/kyoshin/cf/Players.cpp
     src/kyoshin/cf/SplitView.cpp
     src/kyoshin/cf/TestJump.cpp
     src/kyoshin/cf/CfGeometry.cpp

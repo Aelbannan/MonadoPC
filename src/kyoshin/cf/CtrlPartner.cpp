@@ -42,6 +42,7 @@ constexpr f32 kSplitLeash = 40.0f;
 constexpr f32 kWarpBeyondLeash = 12.0f;
 constexpr f32 kWarpHeight = 15.0f;
 constexpr f32 kLeaderJump = 4.0f; // on the ground, in one frame: something has moved the leader elsewhere
+constexpr f32 kLeaderNear = 8.0f; // on the ground: moved to this member
 constexpr f32 kTargetRange = 15.0f; // out of battle an enemy as near as this becomes the target
 constexpr f32 kSwitchRange = 20.0f; // as near as this the buttons reach
 constexpr f32 kKeepTargetRange = 25.0f;
@@ -73,7 +74,7 @@ extern f32 sObjSelectorConeRange;
 extern f32 sObjSelectorConeAngle;
 
 cf::CtrlPartner::CtrlPartner(CfObjectMove* owner) : CtrlPc(owner, 0), mHasPerson(false), mIsSteered(false), mWasInBattle(false), mEnemyId(0), mFramesOnAlly(0), mTalkTargetId(0),
-    mHasLeaderJumped(false) {}
+    mHasLeaderJumped(false), mHasFallen(false) {}
 
 bool cf::CtrlPartner::isMoveAngleAbsolute() {
     return !mIsSteered || player()->mImpl->hasAnyFlags(CfObjectImpl::FLAG_NO_CONTROL);
@@ -148,6 +149,7 @@ void cf::CtrlPartner::setHasPerson(bool hasPerson) {
 void cf::CtrlPartner::setSteered(bool isSteered) {
     mIsSteered = isSteered;
     mHasLeaderJumped = false;
+    mHasFallen = false;
     if (const CfObjectMove* leader = CfGameManager::getPlayer(0)) {
         mLeaderPos = *const_cast<CfObjectMove*>(leader)->getPosVector();
     }
@@ -186,9 +188,14 @@ bool cf::CtrlPartner::isHeldStill() const {
            CfPadTask::isInputDisabled() || actor->mTarget[0]->isHeld();
 }
 
-// Goes into battle and out of it with the leader, as the computer does.
+// Goes into battle and out of it with the leader, as the computer does. While the leader is down the others fight on
+// (CfObjectImplWalker::updateBattle), and an enemy that attacks then is reason enough.
 void cf::CtrlPartner::followBattle(CfObjectActor* leader) {
     CfObjectActor* actor = player();
+    const bool isAlone = leader->isDead() && CBattleManager::getInstance()->mEnemyActors.size() != 0;
+    if ((actor->hasActorStatus(ACTOR_STATE_IDLE) || actor->hasActorStatus(ACTOR_STATE_JUMP)) && isAlone) {
+        actor->setObjFlags(ACTOR_WANTS_BATTLE_START);
+    }
     if ((actor->hasActorStatus(ACTOR_STATE_IDLE) || actor->hasActorStatus(ACTOR_STATE_JUMP)) &&
         leader->hasActorStatus(ACTOR_STATE_IN_BATTLE) && !leader->hasActorStatus(ACTOR_STATE_NO_TARGET) &&
         CBattleManager::getInstance()->isBattleMember(leader)) {
@@ -202,7 +209,8 @@ void cf::CtrlPartner::followBattle(CfObjectActor* leader) {
     if (actor->checkObjFlags(ACTOR_WANTS_BATTLE_END) != 0) {
         mInputFlags |= INPUT_BATTLE_END;
     } else if (actor->checkObjFlags(ACTOR_WANTS_BATTLE_START) != 0 && !actor->isDead() &&
-               leader->hasActorStatus(ACTOR_STATE_IN_BATTLE) && !leader->hasActorStatus(ACTOR_STATE_COMMAND)) {
+               (isAlone || (leader->hasActorStatus(ACTOR_STATE_IN_BATTLE) &&
+                            !leader->hasActorStatus(ACTOR_STATE_COMMAND)))) {
         mInputFlags |= INPUT_BATTLE_START;
     }
 }
@@ -605,21 +613,29 @@ void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
     constexpr f32 kWarpDistance = kLeash + kWarpBeyondLeash;
     const bool isOutOfView = !hasOwnView() && (getFlatLengthSq(way) > kWarpDistance * kWarpDistance ||
                                                ml::math::abs(way.y) > kWarpHeight);
+    // Not when the leader has come back to this member (CfObjectImplWalker::updateBattle)
     if (getFlatLengthSq(*leader->getPosVector() - mLeaderPos) > kLeaderJump * kLeaderJump) {
-        mHasLeaderJumped = true;
+        mHasLeaderJumped = getFlatLengthSq(way) > kLeaderNear * kLeaderNear;
+    }
+    if (anim->mMoveFlags.test(CActParamAnimGame::MOVE_FATAL)) {
+        mHasFallen = true;
     }
     mLeaderPos = *leader->getPosVector();
-    const bool isLost = isOutOfView || mHasLeaderJumped || mMovePc.isWarpRequested() ||
-                        anim->mMoveFlags.test(CActParamAnimGame::MOVE_FATAL);
+    const bool isLost = isOutOfView || mHasLeaderJumped || mMovePc.isWarpRequested() || mHasFallen;
     const bool isInBattle = actor->hasActorStatus(ACTOR_STATE_IN_BATTLE);
     // Not into the air
-    if (isLost && leader->mTarget[0] != nullptr && leader->mTarget[0]->mFlags.test(CActParamAnim::ANIM_ON_GROUND)) {
+    const bool canWarp =
+        isLost && leader->mTarget[0] != nullptr && leader->mTarget[0]->mFlags.test(CActParamAnim::ANIM_ON_GROUND);
+    if (canWarp) {
         mMovePc.requestWarp(0);
         mHasLeaderJumped = false;
     } else if (!isInBattle) {
         return;
     }
     mMovePc.updateBattle(hasOwnView());
+    if (canWarp && !mMovePc.isWarpRequested()) {
+        mHasFallen = false; // it has been put there
+    }
     if (!isInBattle) {
         anim->mMoveFlags.clear(CActParamAnimGame::MOVE_STOP_AT_EDGE | CActParamAnimGame::MOVE_HOLD_AT_EDGE |
                                CActParamAnimGame::MOVE_EDGE_GRACE | CActParamAnimGame::MOVE_FATAL);

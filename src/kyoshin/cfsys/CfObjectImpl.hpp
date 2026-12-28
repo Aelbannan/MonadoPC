@@ -186,6 +186,8 @@ public:
     u32 mTalkerId; // PC version: the member that talks in the place of the leader, 0 for the leader
     u32 mTargetBeforeTalk; // of the leader
     int mFramesAfterTalk;
+    bool mIsComingBack; // PC version: from a deadly fall, to another player
+    ml::CVec3 mSafePos; // PC version: where the leader has last stood on good ground
 
     // name-guess: the steps of stepPartyTalk.
     enum PartyTalkStep {

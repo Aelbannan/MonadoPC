@@ -12,6 +12,8 @@
 #include "kyoshin/cf/CPartyGauge.hpp"
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
+#include "kyoshin/cf/CfSpawnPose.hpp"
+#include "kyoshin/cf/Players.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "libs/monolib/src/scn/CScnItemModel.hpp"
@@ -69,6 +71,8 @@ void cf::CfObjectImplWalker::init() {
     mTalkerId = 0;
     mTargetBeforeTalk = 0;
     mFramesAfterTalk = 0;
+    mIsComingBack = false;
+    mSafePos = ml::CVec3::zero;
 }
 
 // Per-frame update of the player: walk speed, talks, battle, target and what the controller asks for (talk, exchange
@@ -128,14 +132,62 @@ void cf::CfObjectImplWalker::update() {
 
 cf::CCharEffect* cf::CfObjectImplPc::getCharEffect() { return &mEffect; }
 
+static bool isLockedOut(const ml::CVec3& pos) {
+    ml::CVec3 place = pos;
+    return (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_LOCK_ACTIVE) && !getGimmickGlobal()->isInLockArea(&place);
+}
+
+static void warpLeader(cf::CfObjectActor* actor, const ml::CVec3& pos) {
+    actor->warp(&pos);
+    actor->mTarget[0]->setAnimVelocity(&ml::CVec3::zero);
+    actor->mTarget[0]->mDrift = ml::CVec3::zero;
+    actor->setTransparency(1.0f);
+    actor->fadeIn(20.0f);
+    cf::CfGameManager::getCamera()->resetView(0);
+}
+
+// PC version: puts the leader next to `other` as soon as that one stands on something. When a locked area keeps the
+// two apart, to `safePos` instead. Returns whether it has.
+static bool warpToPlayer(cf::CfObjectActor* actor, cf::CfObjectActor* other, const ml::CVec3& safePos) {
+    if (isLockedOut(*other->getPosVector()) && !isLockedOut(safePos)) {
+        warpLeader(actor, safePos);
+        return true;
+    }
+    cf::CActParamAnimGame* ground = other->mTarget[0];
+    if (!ground->mFlags.test(CActParamAnim::ANIM_ON_GROUND) && !ground->mMoveFlags.test(cf::CActParamAnimGame::MOVE_IN_WATER)) {
+        return false;
+    }
+    // As CtrlMovePC::updateBattle puts a member next to the leader. Where there is no room: to the same place.
+    const ml::CVec3 center = *other->getPosVector();
+    cf::CfSpawnPose pose(center, other->getRotY(), 1, (u16)ml::math::mtRand(), 2.0f, 4.0f);
+    const ml::CVec3 height(0.0f, 0.8f, 0.0f);
+    ml::CVec3 spot;
+    if (pose.place(&spot) == 0 || probeSegment(center + height, spot + height, SCN_COLI_SKIP_PC | SCN_COLI_WATER) != 0 ||
+        isLockedOut(spot)) {
+        spot = center;
+    }
+    warpLeader(actor, spot);
+    return true;
+}
+
 // Every frame: the game is over after a fall into the deep. While the player is down it gets up again when the battle
 // has ended; without help it is a game over.
 void cf::CfObjectImplWalker::updateBattle() {
     CfObjectImplPc::updateBattle();
     if (gmPauseFlags & PAUSE_FLAG_BIT_19) return;
 
+    // PC version: while another player stands the game goes on. MOVE_FATAL is only there for one frame, and the other one
+    // may be in the air (mIsComingBack).
+    const bool canGoOn = (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_GAME_OVER)) == 0;
+    cf::CfObjectActor* other = canGoOn ? cf::players::findOther(mActor, true) : nullptr;
+    if (cf::CActParamAnimGame* body = mActor->mTarget[0]) {
+        if (!mActor->isDead() && body->mFlags.test(CActParamAnim::ANIM_ON_GROUND) &&
+            !(body->mMoveFlags & (cf::CActParamAnimGame::MOVE_FATAL | cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR))) {
+            mSafePos = *mActor->getPosVector();
+        }
+    }
     if (mActor->mTarget[0] != nullptr && cf::CfGameManager::testDebugFlag(0x800) == 0 &&
-        (mActor->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_FATAL)) {
+        ((mActor->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_FATAL) || mIsComingBack)) {
         // The first fall is an award.
         cf::CfObjectActor* playerObj = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
         if (mActor == playerObj) {
@@ -144,15 +196,24 @@ void cf::CfObjectImplWalker::updateBattle() {
                 cf::CfGameManager::queueAward(AWARD_FALL_DEATH);
             }
         }
-        if (cf::CBattleManager::getInstance() != nullptr) {
+        if (cf::CBattleManager::getInstance() != nullptr && !mIsComingBack) {
             cf::CBattleManager::getInstance()->mPartyGauge.setClamped(0);
         }
-        cf::CfGameManager::beginGameOver(1);
+        cf::CfObjectActor* standing = canGoOn ? cf::players::findOther(mActor, false) : nullptr;
+        if (standing != nullptr) {
+            mIsComingBack = !warpToPlayer(mActor, standing, mSafePos);
+        } else {
+            mIsComingBack = mIsComingBack && (gmGameFlags & GAME_FLAG_EVENT) != 0; // goes on after the event
+            cf::CfGameManager::beginGameOver(1);
+        }
     }
     if (mActor->getMaxHp() == 0.0f) return;
 
+    if (other != nullptr) {
+        mDownTimer = 0.0f; // PC version: the time runs once nobody stands
+    }
     if (mActor->hasActorStatus(cf::ACTOR_STATE_DEFEATED)) {
-        if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+        if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) && other == nullptr) {
             // Game over after 60 seconds.
             mDownTimer = mDownTimer + gmScene->getFrameDelta();
             f32 frames = (f32)(CDeviceVI::getTargetFramerate() * 0x3c);
@@ -185,7 +246,27 @@ void cf::CfObjectImplWalker::updateBattle() {
             }
             if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
                 holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, cf::CfObjEnumList::ENUM_OPT_NOT_FALLEN);
-                if (dist > 5.0f) {
+                if (dist > 5.0f && other != nullptr) {
+                    // PC version: killed by the ground nobody could revive them, and they would lie there forever. With so
+                    // little HP not onto ground that hurts.
+                    const bool isOnBadGround =
+                        (mActor->mActorFlags & cf::CActorParam::ACTOR_FLAG_KILLED_BY_GROUND) ||
+                        (mActor->mTarget[0] != nullptr &&
+                         (mActor->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR));
+                    if (isOnBadGround && mActor->mTarget[0] != nullptr &&
+                        !(other->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR) &&
+                        warpToPlayer(mActor, other, mSafePos)) {
+                        const bool isInBattle = cf::CBattleManager::getInstance()->mEnemyActors.size() != 0;
+                        mActor->mActorFlags &= ~cf::CActorParam::ACTOR_FLAG_KILLED_BY_GROUND;
+                        mActor->addHp(1.0f);
+                        mActor->initTension();
+                        mActor->startAct(cf::ACTION_REVIVE, isInBattle ? 0 : 1, -1, 1);
+                        if (!isInBattle) {
+                            mActor->setObjFlags(cf::ACTOR_WANTS_BATTLE_END);
+                        }
+                        return;
+                    }
+                } else if (dist > 5.0f) {
                     // Nobody can revive the player: the party gauge is too
                     // low, no helper is left or the battle is over.
                     if (cf::CBattleManager::getInstance()->mPartyGauge.gaugeValue < 0x64 ||

@@ -20,6 +20,8 @@ public:
 
     // The person that the second player can talk to now, or 0.
     u32 getTalkTargetId() const { return mIsSteered ? mTalkTargetId : 0; }
+    // To their death, until the leader stands on something and the member is put next to them.
+    bool hasFallen() const { return mHasFallen; }
 
 private:
     void setHasPerson(bool hasPerson);
@@ -50,6 +52,7 @@ private:
     u32 mTalkTargetId;
     ml::CVec3 mLeaderPos; // in the last frame
     bool mHasLeaderJumped; // the game has moved the leader elsewhere
+    bool mHasFallen;
 };
 
 } // namespace cf
