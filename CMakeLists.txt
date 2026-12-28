@@ -292,6 +292,19 @@ if (MONADO_ENABLE_AURORA)
         DEPENDS ${MONADO_BUTTON_PROMPTS} ${MONADO_BUTTON_PROMPTS_LIST} cmake/embed_button_prompts.cmake
         VERBATIM)
 
+    # Embedded TeX Gyre Heros font for the settings UI (matches the HD UI font).
+    set(MONADO_UI_FONT_FILE ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/texgyreheros-regular.otf)
+    set(MONADO_UI_FONT_SOURCE ${MONADO_GENERATED_DIR}/ui_font_data.cpp)
+    add_custom_command(
+        OUTPUT ${MONADO_UI_FONT_SOURCE}
+        COMMAND ${CMAKE_COMMAND}
+            -DFONT_FILE=${MONADO_UI_FONT_FILE}
+            -DHEADER=${CMAKE_CURRENT_SOURCE_DIR}/src/monado/ui/ui_font.hpp
+            -DOUTPUT=${MONADO_UI_FONT_SOURCE}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_ui_font.cmake
+        DEPENDS ${MONADO_UI_FONT_FILE} cmake/embed_ui_font.cmake
+        VERBATIM)
+
     # What writes videos: src/monado/recording/encoder.hpp
     if (APPLE)
         # Both: with only OBJCXX the .m files of SDL would be compiled as Objective-C++ when it is built from source
@@ -323,15 +336,20 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/picture_finish.cpp
         src/monado/gfx_aurora/plant_marks.cpp
         src/monado/gfx_aurora/smaa.cpp
+        src/monado/gfx_aurora/ui_assets.cpp
         src/monado/gfx_aurora/video_capture.cpp
         src/monado/recording/recorder.cpp
         ${MONADO_VIDEO_ENCODER}
         src/monado/test_rpc/test_rpc.cpp
         src/monado/ui/monado_ui.cpp
+        ${MONADO_UI_FONT_SOURCE}
         src/monado/update/update_checker.cpp
     )
     target_compile_definitions(monado_aurora_host PUBLIC MONADO_HAS_TEST_RPC=1)
     target_include_directories(monado_aurora_host PRIVATE ${MONADO_GENERATED_DIR})
+    # Confine Aurora's internal lib/ header path solely to ui_assets.cpp until Aurora exposes a public GX->ImGui view API.
+    set_source_files_properties(src/monado/gfx_aurora/ui_assets.cpp PROPERTIES
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/extern/aurora/lib")
     set_target_properties(monado_aurora_host PROPERTIES CXX_STANDARD 20)
     # Not aurora::os, aurora::dvd and aurora::mtx: src/monado has its own
     target_link_libraries(monado_aurora_host PRIVATE

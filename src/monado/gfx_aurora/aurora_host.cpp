@@ -788,6 +788,11 @@ bool isFullscreen() { return VIGetWindowFullscreen(); }
 
 void requestFullscreen(bool fullscreen) { s_requestedFullscreen = fullscreen; }
 
+bool isHostHotkey(int scancode) {
+    return scancode == SDL_SCANCODE_F1 || scancode == SDL_SCANCODE_F9 ||
+           scancode == SDL_SCANCODE_F11 || scancode == SDL_SCANCODE_F12;
+}
+
 std::string getTexturePackDir() {
     const std::string& directory = config::get().texturePackDir;
     if (!directory.empty()) {

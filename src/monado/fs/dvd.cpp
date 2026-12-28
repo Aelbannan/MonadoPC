@@ -27,6 +27,7 @@
 #include <revolution/OS.h>
 
 #include "../os/os_internal.hpp"
+#include "../../../include/monado/disc_read.hpp"
 #include "disc_nod.hpp"
 #include "host_path.hpp"
 
@@ -546,3 +547,28 @@ u32 DVDGetTransferredSize(DVDCommandBlock* block) {
 }
 
 } // extern "C"
+
+namespace monado::fs {
+
+bool readDiscFile(const char* path, std::vector<uint8_t>& out) {
+    if (path == nullptr || path[0] == '\0') {
+        return false;
+    }
+    const s32 entrynum = DVDConvertPathToEntrynum(path);
+    if (entrynum < 0) {
+        return false;
+    }
+    const std::vector<Entry>& entries = getEntries();
+    const Entry& entry = entries[static_cast<size_t>(entrynum)];
+    if (entry.isFolder || entry.size == 0) {
+        return false;
+    }
+    out.resize(entry.size);
+    if (!readEntry(entry, out.data(), entry.size, 0)) {
+        out.clear();
+        return false;
+    }
+    return true;
+}
+
+} // namespace monado::fs
