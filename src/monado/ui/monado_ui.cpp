@@ -595,8 +595,9 @@ void drawGraphics(const config::Config& c) {
                   "How far away they still grow. High values of both together cost the most.",
                   "grass_distance", kGrassDistances, c.grassDistance - 1);
         toggleRow("Better Grass",
-                  "Darker roots, clumps that do not all face the same way, and shadows that fall on the "
-                  "grass as on the ground. The shadows are those of Character Shadows and Scenery Shadows.",
+                  "Gusts of wind, grass that bends around characters and grows in far away instead of fading, clumps "
+                  "of different sizes with darker roots, and shadows on the grass like on the ground. The shadows are "
+                  "those of Character Shadows and Scenery Shadows.",
                   "better_grass", c.betterGrass, false);
         endRows();
     }
