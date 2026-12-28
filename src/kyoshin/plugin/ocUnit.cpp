@@ -11,6 +11,7 @@
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/TownScripts.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/CScriptObjectTable.hpp"
 #include "kyoshin/plugin/ocUnit.hpp"
@@ -106,6 +107,7 @@ int unit(VMThread* pThread, int handle, u16 retType) {
             BdatHeader* file = CBdat::getInstance()->getFP("FLD_npclist");
             if (getBdatStringColumnValue(file, "remove", idx).b == 0) {
                 found->mKindFlags |= cf::CfObject::KIND_AREA_NPC;
+                found->mTown = cf::town_scripts::findTown(pThread->scriptData);
             }
         }
     } else if (strcmp(str, "BTL_enelist") == 0 || strcmp(str, "ene") == 0) {

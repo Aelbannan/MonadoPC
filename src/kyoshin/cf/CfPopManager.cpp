@@ -175,7 +175,7 @@ cf::CfPartyInfo* cf::CfPopManager::findParty(u32 serial) {
 }
 
 cf::CfPartyInfo* cf::CfPopManager::findFreeParty() {
-    for (u32 i = 0; i < character_distance::WII_PARTIES * character_distance::getScale(); i++) {
+    for (u32 i = 0; i < character_distance::WII_PARTIES * character_distance::getCountScale(); i++) {
         if ((mParties[i].mFlags & CfPartyInfo::FLAG_USED) == 0) {
             return &mParties[i];
         }
@@ -407,16 +407,24 @@ cf::CfObjectEne* cf::CfPopManager::spawnEnemy(u16 id, u16 row, u16 group, CfPopP
         BdatValue dir = getBdatStringColumnValue(bdat, "Dir", row);
         angle = dir.h;
     }
-    CfObjectMove* player = CfGameManager::getPlayer(0);
+    // PC version: near any player
+    ml::CVec3 places[players::kMaxCount];
+    const int placeCount = players::getPlaces(places);
+    if (placeCount == 0) {
+        return nullptr;
+    }
+    const ml::CVec3 playerPos = places[pickPlace(places, placeCount, 0, 10.0f + mDispRange, pos, 1,
+                                                 point->isFlag(CfPopPoint::FLAG_FAR),
+                                                 (point->mEneType & CfPopPoint::ENE_SAME_HEIGHT) != 0)];
     u8 blocked;
-    bool inRange = isInRangeFullY(10.0f + mDispRange, player->getPosVector(), &pos, 1,
+    bool inRange = isInRangeFullY(10.0f + mDispRange, &playerPos, &pos, 1,
                                 point->isFlag(CfPopPoint::FLAG_FAR), &dist, &blocked);
     u16 eneType = point->mEneType;
     if (eneType & CfPopPoint::ENE_ANY_DISTANCE) {
         inRange = true;
     } else if (eneType & CfPopPoint::ENE_SAME_HEIGHT) {
         f32 limit = 0.75f * sCurEneReleaseH;
-        inRange = ml::math::abs(player->getPosVector()->y - pos.y) < limit;
+        inRange = ml::math::abs(playerPos.y - pos.y) < limit;
     }
     if (!inRange) {
         return nullptr;
@@ -547,13 +555,17 @@ int cf::CfPopManager::removeInactiveEnemies() {
     return changed;
 }
 
-// Marks the points the player is near enough to, and lists those inside range. A point has its own range or the general
+// Marks the points a player is near enough to, and lists those inside range. A point has its own range or the general
 // one, which starts at the edge of its radius.
-void cf::CfPopManager::collectNearPoints(const ml::CVec3* pos, f32 scanRange) {
+void cf::CfPopManager::collectNearPoints(f32 scanRange) {
     int waitPop;
     u32 timeOfDay = getClockTimeOfDay();
     BdatHeader* bdat = CfGameManager::getPopSheet();
-    CfGameManager::getPlayer(0);
+    ml::CVec3 places[players::kMaxCount]; // PC version: near any player
+    const int placeCount = players::getPlaces(places);
+    if (placeCount == 0) {
+        return;
+    }
     waitPop = gmPauseFlags.test(PAUSE_FLAG_WAIT_POP);
     f32 scanRangeSq = ml::math::square(scanRange);
     mTimeOfDay = timeOfDay;
@@ -586,6 +598,8 @@ void cf::CfPopManager::collectNearPoints(const ml::CVec3* pos, f32 scanRange) {
             point->mFlags &= ~CfPopPoint::FLAG_FAR;
         }
         point->mScanRange = range;
+        const ml::CVec3* pos = &places[pickPlace(places, placeCount, 1, range, point->mPos, 1, isFar,
+                                                 (eneType & CfPopPoint::ENE_SAME_HEIGHT) != 0)];
         f32 dist;
         u8 blocked;
         bool hit = isInRangeLowY(range, pos, &point->mPos, 1, isFar, &dist, &blocked);
@@ -1022,7 +1036,7 @@ void cf::CfPopManager::update(f32 range) {
     mScanRange = range;
     if (mIsScanRequested != 0 || (sceneFrames & 3) == 0 || timeOfDay != mTimeOfDay || isWaiting || isAfterEvent || hasRangeChanged) {
         releaseEmptyParties();
-        collectNearPoints(player->getPosVector(), range);
+        collectNearPoints(range);
         if (!isWaiting && !isAfterEvent && mIsScanRequested == 0) {
             return;
         }
@@ -1032,7 +1046,7 @@ void cf::CfPopManager::update(f32 range) {
     if (timeOfDay != mTimeOfDay && !isAfterEvent) {
         return;
     }
-    if (getEneObjList()->size() >= character_distance::WII_ENEMIES * character_distance::getScale()) {
+    if (getEneObjList()->size() >= character_distance::WII_ENEMIES * character_distance::getCountScale()) {
         return;
     }
     std::sort(mNear.begin(), mNear.end(), CompareSortKey);
@@ -1083,7 +1097,7 @@ void cf::CfPopManager::spawnPending(f32 range) {
     BdatHeader* bdat = CfGameManager::getPopSheet();
     getClockTimeOfDay();
     u32 count = mNear.size();
-    const u32 maxPoints = 16 * character_distance::getScale(); // 16 on the Wii
+    const u32 maxPoints = 16 * character_distance::getCountScale(); // 16 on the Wii
     for (u32 i = 0; i < count && i < maxPoints; i++) {
         CfPartyInfoSortKey& key = mNear[i];
         CfPopPoint* point = key.mPoint;

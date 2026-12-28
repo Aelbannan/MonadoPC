@@ -43,9 +43,13 @@ struct SortEntry {
     float mValue;           // +0x04
 };
 
+// PC version
+int pickPlace(const ml::CVec3* places, int count, int lowLimit, float range, const ml::CVec3& pos, int isEnemy, int isFar,
+              bool byHeight);
+
 // Objects in range, collected by updateDispRange.
 // PC version: 0xE0 was the room for all enemies (0x60) and NPCs (0x80).
-const u32 MAX_SHOWN_OBJECTS = cf::character_distance::ENEMY_LIST_SIZE + 0x80;
+const u32 MAX_SHOWN_OBJECTS = cf::character_distance::ENEMY_LIST_SIZE + cf::character_distance::NPC_LIST_SIZE;
 typedef fixvector<SortEntry, MAX_SHOWN_OBJECTS> ShownObjectList;
 
 // The object manager: creates, lists and removes every cf::CfObject.
@@ -83,6 +87,7 @@ public:
     void advanceObjectSerial();
     void scanMapMines();
     void removeByKind(u32 mask);
+    void removePeople(u32 town); // PC version, see town_scripts
     void clearTbox();
     void removeAttrAreas(u32 areaParam);
     void removeEventAreas(const char* name);
@@ -167,7 +172,6 @@ bool isPopReady();
 bool isNearPopReady();
 // Range in which enemies are shown.
 void setMapDispRange(float range);
-float getEneDispRange(); // PC version
 // The ranges of the present map row.
 void loadMapDispRange();
 // Create the stored treasure boxes of the area again.

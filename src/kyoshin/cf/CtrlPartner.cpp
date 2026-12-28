@@ -35,10 +35,9 @@
 
 namespace {
 
-// Distances to the leader on the ground and in height, in meters. Both have to fit the camera of the leader. With a
-// camera of their own the member may go as far as the world around the leader is loaded.
+// Distances to the leader on the ground and in height, in meters. Both have to fit the camera of the leader; a member
+// with a camera of their own may go anywhere, the world is loaded around them too (players::getPlaces).
 constexpr f32 kLeash = 20.0f; // farther away the stick only leads back
-constexpr f32 kSplitLeash = 40.0f;
 constexpr f32 kWarpBeyondLeash = 12.0f;
 constexpr f32 kWarpHeight = 15.0f;
 constexpr f32 kLeaderJump = 4.0f; // on the ground, in one frame: something has moved the leader elsewhere
@@ -54,14 +53,6 @@ f32 getFlatLengthSq(const ml::CVec3& v) {
 // Whether the member can be out of the leader's sight. Also while a menu or a talk of either person fills the screen.
 bool hasOwnView() {
     return monado::config::isSplitScreen();
-}
-
-// Where the leader has less of the world loaded, the leash is shorter.
-f32 getLeash() {
-    if (!hasOwnView()) {
-        return kLeash;
-    }
-    return ml::math::clamp(getEneDispRange() * 0.6f, kLeash, kSplitLeash);
 }
 
 f32 getStick(f32 value) { // as CtrlRemote::getStickX
@@ -447,8 +438,7 @@ void cf::CtrlPartner::steer() {
     // At the end of the leash only the part of the way that does not lead farther off is left
     f32 heading = ml::pi + split_view::getCamera(mMoveObj)->getDir()->y - mMoveAngle;
     const ml::CVec3 fromLeader = *actor->getPosVector() - *CfGameManager::getPlayer(0)->getPosVector();
-    const f32 leash = getLeash();
-    if (getFlatLengthSq(fromLeader) > leash * leash) {
+    if (!hasOwnView() && getFlatLengthSq(fromLeader) > kLeash * kLeash) {
         const f32 outward = ml::math::atan2Rad(fromLeader.x, fromLeader.z);
         const f32 turned = wrapAnglePi(heading - outward);
         if (ml::math::cos(turned) > 0.0f) {

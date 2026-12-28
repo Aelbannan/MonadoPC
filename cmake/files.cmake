@@ -676,6 +676,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/Players.cpp
     src/kyoshin/cf/SplitView.cpp
     src/kyoshin/cf/TestJump.cpp
+    src/kyoshin/cf/TownScripts.cpp
     src/kyoshin/cf/CfGeometry.cpp
     src/kyoshin/cf/CfGimmick.cpp
     src/kyoshin/cf/CfGimmickElv.cpp

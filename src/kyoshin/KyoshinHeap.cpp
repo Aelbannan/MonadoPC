@@ -10,7 +10,9 @@
 // Bytes of the lists and regions. A region is created 0x200 bytes larger to
 // leave room for its alignment.
 #define HEAP_REGION_PAD 0x200
-#define MEM1_REGION_SIZE 0x3B1C00
+#define AREA_SCRIPT_SIZE 0x46800
+// PC version: with room for the script of a town for each player
+#define MEM1_REGION_SIZE (0x3B1C00 + (cf::players::kMaxCount - 1) * AREA_SCRIPT_SIZE)
 // PC version: with room for the files of more characters than the 8 blocks of the Wii
 #define MORE_RES_SIZE ((cf::character_distance::MAX_MODEL_BLOCKS - cf::character_distance::WII_MODEL_BLOCKS) * RES_UNIT_SIZE)
 #define MEM2_REGION_SIZE (0x2872000 + MORE_RES_SIZE)
@@ -66,6 +68,7 @@ inline void KyoshinHeap::clear() {
     mSeBuffer1 = nullptr;
     mTBoxBuffer = nullptr;
     memset(mScriptWork, 0, sizeof(mScriptWork));
+    memset(mMoreScriptWork, 0, sizeof(mMoreScriptWork));
     memset(mPcBuffers, 0, sizeof(mPcBuffers));
 }
 
@@ -159,9 +162,12 @@ void KyoshinHeap::CreateRegions() {
 
     mIdBuffer = sHeapRegionMem1.alloc(0x300000, 0);
     mScriptWork[0] = sHeapRegionMem1.alloc(0x51000, 0);
-    mScriptWork[1] = sHeapRegionMem1.alloc(0x46800, 0);
+    mScriptWork[1] = sHeapRegionMem1.alloc(AREA_SCRIPT_SIZE, 0);
     mScriptWork[2] = sHeapRegionMem1.alloc(0x10000, 0);
     mLgtEnvBuffer = sHeapRegionMem1.alloc(0xA000, 0);
+    for (void*& work : mMoreScriptWork) {
+        work = sHeapRegionMem1.alloc(AREA_SCRIPT_SIZE, 0);
+    }
 
     mEffectBuffer = sHeapRegionMem2.alloc(0xF4000, 0);
     mPcHeapBuffer = static_cast<u8*>(sHeapRegionMem2.alloc(
@@ -236,6 +242,10 @@ void* KyoshinHeap::getScriptWork1() {
 
 void* KyoshinHeap::getScriptWork2() {
     return getInstance()->mScriptWork[2];
+}
+
+void* KyoshinHeap::getMoreScriptWork(int index) {
+    return getInstance()->mMoreScriptWork[index];
 }
 
 u8* KyoshinHeap::getPcBufferPart6(int index) {
@@ -337,7 +347,7 @@ void KyoshinHeap::freeRes(void* block) {
 // PC version: what is left of the blocks that the setting allows, as the game waits and tidies up by it.
 static u32 getAllowedFreeRes() {
     const u32 notAllowed = (cf::character_distance::MAX_MODEL_BLOCKS -
-                            cf::character_distance::WII_MODEL_BLOCKS * cf::character_distance::getScale()) *
+                            cf::character_distance::WII_MODEL_BLOCKS * cf::character_distance::getCountScale()) *
                            RES_UNIT_SIZE;
     const u32 free = sResHeap.getTotalFreeSize();
     return free > notAllowed ? free - notAllowed : 0;

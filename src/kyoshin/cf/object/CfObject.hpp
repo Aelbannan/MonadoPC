@@ -152,6 +152,7 @@ namespace cf {
             mLoadFlags = 0;
             mResToken = 0;
             mObjectId = 0;
+            mTown = 0;
             mObjectName[0] = 0;
             mObjectNameLen = 0;
             mDataIndex = 0;
@@ -354,6 +355,7 @@ namespace cf {
         char mObjectName[0x10];     // 0x78-0x87 bdat/object name
         u32 mObjectNameLen;         // 0x88 name length
         u16 mDataIndex;             // 0x8C number of the character, or row in the npc or enemy table
+        u32 mTown;                  // PC version: of KIND_AREA_NPC, the town whose script made it (town_scripts) or 0
         u16 mUpdateStep; // 0x8E row of sUpdateFuncs that update calls (maps and effects)
     };
 

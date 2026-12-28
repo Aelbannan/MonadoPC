@@ -9,6 +9,7 @@
 #include "kyoshin/cf/CtrlPartner.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
+#include "monado/config.hpp"
 
 namespace cf {
 namespace players {
@@ -68,6 +69,21 @@ CfObjectActor* findOther(CfObjectActor* actor, bool mayFall) {
         }
     }
     return nearest;
+}
+
+int getPlaces(ml::CVec3 (&places)[kMaxCount]) {
+    if (CfGameManager::getPlayer(0) == nullptr) {
+        return 0;
+    }
+    const int count = getPlaceCount();
+    for (int i = 0; i < count; i++) {
+        places[i] = *get(i)->getPosVector();
+    }
+    return count;
+}
+
+int getPlaceCount() {
+    return monado::config::isSplitScreen() ? getCount() : 1;
 }
 
 } // namespace players

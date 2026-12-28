@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "kyoshin/KyoshinHeap.hpp"
+#include "kyoshin/cf/Players.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/util/FixStr.hpp"
 #include "monolib/vm/yvm2.h"
@@ -73,22 +74,33 @@ public:
 
 typedef void (cf::CfScript::*CfScriptPMF)();
 
-// Manages an array of up to 3 CfScript objects.
+// Manages an array of up to 3 CfScript objects. PC version: one more for each other player.
 // The array is embedded at offset 0. Singleton accessed via getInstance().
 class CfScriptManager {
 public:
+    // name-guess
+    enum Slot {
+        SLOT_MAP,
+        SLOT_AREA,
+        SLOT_EVENT,
+        SLOT_MORE_AREAS, // PC version: for the towns of the other players (town_scripts)
+        SLOT_COUNT = SLOT_MORE_AREAS + players::kMaxCount - 1
+    };
+
     CfScriptManager() { init(); }
     static CfScriptManager* getInstance();
     void init();
 
-    CfScript mScripts[3]; // 0x00, 0x58, 0xB0 (total 0x108)
+    CfScript mScripts[SLOT_COUNT]; // 0x00, 0x58, 0xB0
+    // PC version: which one has the script of the leader's area, SLOT_AREA or one of SLOT_MORE_AREAS
+    int mAreaSlot;
 
     // Load a script into one of the slots.
     bool loadSlot0(const char* name) {
         return mScripts[0].load(name);
     }
     bool loadSlot1(const char* name) {
-        CfScript* script = &mScripts[1];
+        CfScript* script = &mScripts[mAreaSlot];
         return script->load(name);
     }
     bool loadSlot2(const char* name) {
@@ -101,7 +113,7 @@ public:
         mScripts[0].mFlags |= CfScript::FLAG_MAY_START;
     }
     void setFlag1() {
-        mScripts[1].mFlags |= CfScript::FLAG_MAY_START;
+        mScripts[mAreaSlot].mFlags |= CfScript::FLAG_MAY_START;
     }
     void setFlag2() {
         mScripts[2].mFlags |= CfScript::FLAG_MAY_START;
@@ -137,25 +149,7 @@ public:
         script.mName[0] = '\0';
         script.mNameLen = 0;
     }
-    void clearSlot1() {
-        CfScript& script = mScripts[1];
-
-        if (script.mFileHandle != nullptr) {
-            CDeviceFile::cancel(script.mFileHandle);
-            script.mFileHandle = nullptr;
-        }
-
-        if (script.mFlags & CfScript::FLAG_RUNNING) {
-            if (script.mVmContext != nullptr) {
-                vmUnlink(script.mVmContext);
-            }
-        }
-
-        script.mStep = 0;
-        script.mFlags = 0;
-        script.mName[0] = '\0';
-        script.mNameLen = 0;
-    }
+    void clearSlot1() { clearSlot(mAreaSlot); }
     void clearSlot2() {
         CfScript& script = mScripts[2];
 
@@ -184,6 +178,15 @@ public:
         u32 result = script.mFlags & mask;
         return result != 0;
     }
+
+    // PC version: any slot by its number.
+    static bool isAreaSlot(int slot) { return slot == SLOT_AREA || slot >= SLOT_MORE_AREAS; }
+    static int getAreaSlot() { return getInstance()->mAreaSlot; }
+    static void setAreaSlot(int slot) { getInstance()->mAreaSlot = slot; }
+    static void startSlot(int slot, const char* name);
+    static void clearSlot(int slot);
+    // The slot with its file at this address, or -1.
+    static int findSlot(const void* script);
 
     // The same for the single instance, which all users outside this file go through. name-guess, all of them: slot 0
     // holds the script of the map, slot 1 the one of the area (day or night), slot 2 the one of the running event.

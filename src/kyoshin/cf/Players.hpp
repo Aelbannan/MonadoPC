@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include "monolib/math/CVec3.hpp"
 
 namespace cf {
 
@@ -23,6 +24,12 @@ CfObjectActor* get(int index);
 
 // The nearest other player who is alive, or null. `mayFall`: also one that has fallen to their death and comes back.
 CfObjectActor* findOther(CfObjectActor* actor, bool mayFall);
+
+// Where the world has to be there: around the leader, and around everybody else who has a view of their own and so may be
+// anywhere. Returns how many places there are, none without a leader.
+int getPlaces(ml::CVec3 (&places)[kMaxCount]);
+// The same number, but at least 1: what there may be at once of everything around a player goes by it.
+int getPlaceCount();
 
 } // namespace players
 } // namespace cf

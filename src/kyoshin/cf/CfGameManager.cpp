@@ -29,6 +29,7 @@
 #include "kyoshin/cf/object/CfObjectSelectorObj.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
 #include "kyoshin/cf/CfScript.hpp"
+#include "kyoshin/cf/TownScripts.hpp"
 #include "kyoshin/menu/MenuSnd.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 
@@ -3002,8 +3003,10 @@ void cf::CfGameManager::startAreaScript(const char* dayName, const char* nightNa
 
         if (!cf::CfGameManager::isInTown()) {
             gmAreaScriptId = scriptId;
-            cf::CfScriptManager::loadAreaScript(dayName);
-            cf::CfScriptManager::startAreaScript();
+            if (!town_scripts::enter(scriptId, isDaytime())) {
+                cf::CfScriptManager::loadAreaScript(dayName);
+                cf::CfScriptManager::startAreaScript();
+            }
             cf::CfGameManager::enableGameFlag(GAME_FLAG_RESTART_BGM);
         }
         setInTown();
@@ -3386,8 +3389,11 @@ void cf::CfGameManager::stopAreaScript() {
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
     u32 checkFlags = gmGameFlags;
     if (checkFlags & GAME_FLAG_IN_TOWN) {
-        cf::CfScriptManager::clearAreaScript();
-        ::getInstance()->removeByKind(cf::CfObject::KIND_AREA_NPC);
+        // PC version: the script and its people stay when another player is still in that town
+        if (!town_scripts::leave(gmAreaScriptId, manager->mAreaScriptPeriod == AREA_SCRIPT_DAY)) {
+            cf::CfScriptManager::clearSlot(cf::CfScriptManager::getAreaSlot());
+        }
+        ::getInstance()->removePeople(0);
         u32 flags = gmGameFlags;
         manager->mAreaScriptPeriod = 0;
         gmGameFlags = flags & ~GAME_FLAG_IN_TOWN;
