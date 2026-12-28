@@ -791,13 +791,14 @@ std::string toIni(const Config& config) {
             "; or false (default). Costs a lot of speed.\n";
     text += std::string("full_reflections = ") + boolName(config.fullReflections) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away in caves and the\n"
-            "; like: true or false (default). Only for Colony 9, Tephra Cave, Ether Mine, Makna Forest, Frontier Village and\n"
-            "; Central Factory unless [maps] says otherwise.\n";
+            "; like: true or false (default). Only for Colony 9, Tephra Cave, Ether Mine, Makna Forest, Frontier Village,\n"
+            "; Alcamoth and Central Factory unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
     text += "; Make nights darker, in percent: 0 (default) to 70. Not the light of lamps. Also inside\n"
-            "; Frontier Village, which is open at the top. Colony 9 has at least 50 with scenery_lamps.\n";
+            "; Frontier Village, which is open at the top. Colony 9 and\n"
+            "; Alcamoth have at least 50 with scenery_lamps.\n";
     text += "night_darkness = " + std::to_string(config.nightDarkness) + "\n";
     text += "; The same for caves and buildings, all day.\n";
     text += "indoor_darkness = " + std::to_string(config.indoorDarkness) + "\n";

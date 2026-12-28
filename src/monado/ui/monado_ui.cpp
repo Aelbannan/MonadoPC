@@ -554,7 +554,7 @@ void drawGraphics(const config::Config& c) {
         ImGui::EndDisabled();
         toggleRow("Scenery Lamps",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
-                  "Only in Colony 9, Tephra Cave, Ether Mine, Makna Forest, Frontier Village and Central Factory. The village also has Scenery Shadows "
+                  "Only in Colony 9, Tephra Cave, Ether Mine, Makna Forest, Frontier Village, Alcamoth and Central Factory. Frontier Village also has Scenery Shadows "
                   "inside then.",
                   "scenery_lamps", c.sceneryLamps, false);
         ImGui::BeginDisabled(!c.sceneryLamps);
@@ -562,7 +562,8 @@ void drawGraphics(const config::Config& c) {
                   "scenery_lamp_shadows", c.sceneryLampShadows, false);
         ImGui::EndDisabled();
         percentRow("Darker Nights",
-                   "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top.",
+                   "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top. "
+                   "At least 50% in Colony 9 and Alcamoth with Scenery Lamps.",
                    "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
         percentRow("Darker Indoors", "Less light in caves and buildings, but not from lamps.",
                    "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);

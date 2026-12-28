@@ -65,6 +65,8 @@ struct LampLook {
     bool isOutdoors = false; // the scenery has the light of the sun and the moon
     float streetLight = 1.0f; // how much is left of the light of the lamps that reach far, like those on posts
     float roomLight = 1.0f;   // how much is left of all of it inside the houses of a map that is outdoors
+    float smallLampColor[3] = {}; // in the place of theirs if the game has another one for characters than what one sees,
+                                  // for a brightness of 1. Not of those that reach far
 };
 
 // The maps that scenery_lamps is made for: their lamps are where the painted light of the scenery comes from.
@@ -74,6 +76,7 @@ constexpr LampLook LAMP_LOOKS[] = {
     {402, 30, 0, 5.0f, 0.5f, 0.8f},
     {601, 0, 100, 0.0f, 0.75f, 0.3f, true},
     {701, 25, 0, 2.0f, 0.75f, 0.3f},
+    {1101, 50, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 0.25f, {0.61f, 0.59f, 1.51f}}, // purple crystals, with yellow light
     {2001, 20, 30, 2.5f, 0.75f, 0.3f}, // its lamps do not reach far
 };
 

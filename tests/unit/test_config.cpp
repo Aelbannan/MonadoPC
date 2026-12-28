@@ -457,6 +457,7 @@ void testRuntimeChanges() {
     // Colony 9 at night, but not in its houses
     const int colony = monado::maps::find(101);
     CHECK(change("night_darkness", "0") && isNear(getRemainingLight(colony, false, 0), 0.5f));
+    CHECK(isNear(getRemainingLight(monado::maps::find(1101), false, 0), 0.5f));
     CHECK(getRemainingLight(colony, false, 12 * hour) == 1.0f && getRemainingLight(colony, true, 0) == 0.8f);
     CHECK(change("night_darkness", "70") && isNear(getRemainingLight(colony, false, 0), 0.3f));
     CHECK(change("darkness_0101", "0") && getRemainingLight(colony, false, 0) == 1.0f && change("darkness_0101", "auto"));
