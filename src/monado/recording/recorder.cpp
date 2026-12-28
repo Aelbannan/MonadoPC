@@ -52,6 +52,7 @@ struct Shared {
     std::deque<Sound> sounds;
     int soundRate = 0;
     bool stopping = false;
+    bool held = false; // endTime is set, only late pictures still come
     int64_t endTime = 0;
     std::string failure; // from fail()
     uint32_t pending = 0; // pictures that are not released yet
@@ -220,10 +221,13 @@ std::string encode(const Options& options) {
         }
         for (const Picture& picture : pictures) {
             if (error.empty()) {
-                encoder->addVideo(picture.frame, error);
-                lastPicture = picture.frame.time;
-                std::lock_guard<std::mutex> lock(s.mutex);
-                s.status.pictures++;
+                if (encoder->addVideo(picture.frame, error)) {
+                    lastPicture = picture.frame.time;
+                    std::lock_guard<std::mutex> lock(s.mutex);
+                    s.status.pictures++;
+                } else if (error.empty()) {
+                    error = "the encoder does not take a picture";
+                }
             }
             release(picture);
         }
@@ -261,6 +265,7 @@ void run(const Options& options) {
     std::error_code ignored;
     const uintmax_t size = std::filesystem::file_size(std::filesystem::u8path(path), ignored);
 
+    audio::setOutputTap(nullptr);
     Shared& s = shared();
     s.ready.store(false, std::memory_order_release);
     std::deque<Picture> late;
@@ -331,34 +336,45 @@ bool start(const Options& options) {
         s.sounds.clear();
         s.failure.clear();
         s.stopping = false;
+        s.held = false;
         s.endTime = 0;
         s.startTime.store(0, std::memory_order_release);
         s.session.fetch_add(1, std::memory_order_acq_rel);
     }
-    if (options.settings.audioBitRate != 0) {
-        audio::setOutputTap(&takeSound);
-    }
+    audio::setOutputTap(options.settings.audioBitRate != 0 ? &takeSound : nullptr);
     s_thread = std::thread(run, options);
     return true;
 }
 
-void stop(uint32_t frame) {
+void hold(uint32_t frame) {
     Shared& s = shared();
     {
         std::lock_guard<std::mutex> lock(s.mutex);
-        if (s.status.state != State::Recording) {
+        if (s.status.state != State::Recording || s.held) {
             return;
         }
+        s.held = true;
         const int64_t start = s.startTime.load(std::memory_order_acquire);
         if (s_timeSource == TimeSource::Frames) {
             s.endTime = s_firstFrame ? std::llround((frame - *s_firstFrame) * RETRACE_PERIOD) : 0;
         } else {
             s.endTime = start != 0 ? getNow() - start : 0;
         }
+    }
+    audio::setOutputTap(nullptr);
+}
+
+void stop(uint32_t frame) {
+    hold(frame);
+    Shared& s = shared();
+    {
+        std::lock_guard<std::mutex> lock(s.mutex);
+        if (s.status.state != State::Recording) {
+            return;
+        }
         s.stopping = true;
         s.status.state = State::Saving;
     }
-    audio::setOutputTap(nullptr);
     s.wake.notify_one();
 }
 
@@ -411,7 +427,7 @@ bool wantsVideo() {
         return false;
     }
     std::lock_guard<std::mutex> lock(s.mutex);
-    return s.status.state == State::Recording && !s.stopping;
+    return s.status.state == State::Recording && !s.stopping && !s.held;
 }
 
 std::optional<int64_t> placeVideo(uint32_t frame) {

@@ -11,7 +11,7 @@ using namespace monado::recording;
 
 namespace {
 
-constexpr double PERIOD = 1e9 * 1001 / 60000;
+constexpr double PERIOD = monado::RETRACE_PERIOD;
 
 // Pictures that come `every` so many retraces, a few milliseconds early or late, still get even times.
 void testPicturesAreEven(int every, double phase) {

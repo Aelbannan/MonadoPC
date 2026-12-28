@@ -56,6 +56,8 @@ Status getStatus();
 bool start(const Options& options);
 // `frame` counts the retraces, as in placeVideo.
 void stop(uint32_t frame);
+// The recording ends here, but still takes the pictures that are on their way, until stop().
+void hold(uint32_t frame);
 // Also completes the file, and waits for that.
 void shutdown(uint32_t frame);
 // Until the encoder has opened the file or failed.

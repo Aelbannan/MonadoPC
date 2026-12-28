@@ -62,7 +62,9 @@ void toggleRecording();
 // recording::TimeSource::Frames. 0 and null stand for the player's settings. Returns an error, or an
 // empty string.
 std::string startRecording(const std::string& path, int height, const bool* highQuality, bool sound);
-// Once a frame until it returns true: gets the last pictures and completes the file.
+// The video ends here. After that finishRecording once a frame until it returns true: it gets the last
+// pictures and completes the file.
+void holdRecording();
 bool finishRecording();
 void stopRecording();
 // Where they go. Empty if there is no directory for the user's files.

@@ -31,7 +31,7 @@ struct Request {
 // the request, and stays when the window changes. Returns an error, or an empty string.
 std::string startRecording(const Request& request, uint32_t width, uint32_t height);
 void stopRecording();
-// Takes no more pictures. Once isDrained(), stopRecording() loses none that the GPU still has, which
+// The video ends here. Once isDrained(), stopRecording() loses none that the GPU still has, which
 // needs some more frames of the game.
 void holdRecording();
 bool isDrained();

@@ -34,7 +34,8 @@ struct VideoFrame {
     int64_t time = 0; // in nanoseconds since the start, and larger than that of the frame before
 };
 
-// One file. All calls come from one thread, which may be blocked for a short time.
+// One file. All calls come from one thread, which may be blocked for a short time,
+// but not for good: the game can wait for it.
 class Encoder {
 public:
     virtual ~Encoder() = default;
@@ -42,10 +43,12 @@ public:
     // In UTF-8. The functions return false with an error that the player can read; after that the only
     // valid call is the destructor.
     virtual bool start(const std::string& path, const VideoSettings& settings, std::string& error) = 0;
+    // The frame's memory is used again after the call.
     virtual bool addVideo(const VideoFrame& frame, std::string& error) = 0;
     // Interleaved 16-bit samples that follow those of the last call without a gap. The first are at 0.
     virtual bool addAudio(const int16_t* samples, uint32_t frames, std::string& error) = 0;
-    // Completes the file. Its last picture stays until `endTime`.
+    // Completes the file. Its last picture stays until `endTime`; where the system cannot say
+    // that, the encoder has to add the picture again.
     virtual bool finish(int64_t endTime, std::string& error) = 0;
 };
 
@@ -55,7 +58,7 @@ struct EncoderLimits {
     uint32_t widthMultiple = 4; // at least
     uint32_t heightMultiple = 2; // at least
 };
-EncoderLimits getEncoderLimits();
+EncoderLimits getEncoderLimits(); // called with every frame, so look only once
 std::unique_ptr<Encoder> createEncoder(); // null if there is none
 
 } // namespace recording

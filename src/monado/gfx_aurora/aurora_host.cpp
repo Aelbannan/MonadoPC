@@ -530,11 +530,12 @@ std::string makePath(const char* subdirectory, const char* extension) {
     return directory + name;
 }
 
-// In pixels of the window.
+// Without the black around it, in pixels of the frame buffer: with resolution_scale more than in the window.
 Size getShownPictureSize() {
     const Rect rect = getPictureRect().value_or(kFullRect);
-    return {static_cast<uint32_t>(std::lround(rect.width * s_window.width)),
-            static_cast<uint32_t>(std::lround(rect.height * s_window.height))};
+    const double multiple = getPictureMultiple();
+    return {static_cast<uint32_t>(std::lround(rect.width * s_window.width * multiple)),
+            static_cast<uint32_t>(std::lround(rect.height * s_window.height * multiple))};
 }
 
 bool savePng(const std::string& path, uint32_t width, uint32_t height, std::vector<uint8_t>& rgba) {
@@ -721,11 +722,8 @@ void requestScreenshot() { s_screenshotRequested = true; }
 namespace {
 
 std::string startRecording(const video_capture::Request& request) {
-    // With resolution_scale the picture is larger than the window
     const Size size = getShownPictureSize();
-    const double multiple = getPictureMultiple();
-    return video_capture::startRecording(request, static_cast<uint32_t>(std::lround(size.width * multiple)),
-                                         static_cast<uint32_t>(std::lround(size.height * multiple)));
+    return video_capture::startRecording(request, size.width, size.height);
 }
 
 } // namespace
@@ -762,8 +760,9 @@ std::string startRecording(const std::string& path, int height, const bool* high
     return startRecording(request);
 }
 
+void holdRecording() { video_capture::holdRecording(); }
+
 bool finishRecording() {
-    video_capture::holdRecording();
     if (!video_capture::isDrained()) {
         return false;
     }
@@ -851,9 +850,7 @@ void copyDisplay(void* xfb, bool clear) {
     if (withVideo) {
         // Without the black around it, which `rect` adds
         const Size size = getShownPictureSize();
-        const double multiple = getPictureMultiple();
-        video_capture::capture(picture.color, static_cast<uint32_t>(std::lround(size.width * multiple)),
-                               static_cast<uint32_t>(std::lround(size.height * multiple)), s_black);
+        video_capture::capture(picture.color, size.width, size.height, s_black);
     }
     if (rect && picture.color != nullptr) {
         blit(picture.color, *rect, true);

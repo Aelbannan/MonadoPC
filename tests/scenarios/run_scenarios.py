@@ -251,16 +251,21 @@ class Session:
         self.steps.append({"assert": conditions})
         return state
 
-    def screenshot(self, path, **options):
-        path = Path(path).resolve()
-        reply = self.request({"cmd": "screenshot", "path": str(path), **options})
-        base = re.sub(r"[^A-Za-z0-9_-]+", "_", path.stem).lstrip("_-") or "screenshot"
-        used = {step["screenshot"] for step in self.steps if "screenshot" in step}
+    def _make_name(self, kind, path):
+        """For a step of this kind, from its file. No two have the same."""
+        base = re.sub(r"[^A-Za-z0-9_-]+", "_", path.stem).lstrip("_-") or kind
+        used = {step[kind] for step in self.steps if kind in step}
         name = base
         suffix = 2
         while name in used:
             name = f"{base}_{suffix}"
             suffix += 1
+        return name
+
+    def screenshot(self, path, **options):
+        path = Path(path).resolve()
+        reply = self.request({"cmd": "screenshot", "path": str(path), **options})
+        name = self._make_name("screenshot", path)
         allowed = {k: (list(v) if isinstance(v, tuple) else v)
                    for k, v in options.items() if k in STEP_KEYS["screenshot"]}
         self.steps.append({"screenshot": name, **allowed})
@@ -275,7 +280,7 @@ class Session:
         path = Path(path).resolve()
         reply = self.request({"cmd": "record_start", "path": str(path), **options})
         self._recording = True
-        name = re.sub(r"[^A-Za-z0-9_-]+", "_", path.stem).lstrip("_-") or "video"
+        name = self._make_name("record_start", path)
         allowed = {k: v for k, v in options.items() if k in STEP_KEYS["record_start"]}
         self.steps.append({"record_start": name, **allowed})
         return reply
@@ -283,7 +288,15 @@ class Session:
     def stop_recording(self):
         """Returns once the file is complete. Its path, seconds, pictures and lost are in ["recording"]."""
         self._recording = False
-        reply = self.request({"cmd": "record_stop"})
+        try:
+            reply = self.request({"cmd": "record_stop"})
+        except RpcError:
+            # There is no video, so its start does not belong into a scenario either
+            starts = [i for i, step in enumerate(self.steps) if "record_start" in step]
+            stops = [i for i, step in enumerate(self.steps) if "record_stop" in step]
+            if len(starts) > len(stops):
+                del self.steps[starts[-1]]
+            raise
         self.steps.append({"record_stop": True})
         return reply
 

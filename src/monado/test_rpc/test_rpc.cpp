@@ -994,13 +994,21 @@ void handle(const std::string& line) {
             reply("");
         }
     } else if (command == "record_stop") {
-        if (recording::getStatus().state != recording::State::Recording) {
-            // It can have failed on its own
-            const std::string failure = recording::getStatus().error;
-            error = s_isRecording && !failure.empty() ? "the recording failed: " + failure : "nothing is recorded now";
-            s_isRecording = false;
-        } else {
+        if (recording::getStatus().state == recording::State::Recording) {
+            aurora_host::holdRecording();
             startActivity(Activity::RecordStop, kMaxDrainFrames);
+        } else if (!s_isRecording) {
+            error = "nothing is recorded now";
+        } else {
+            // It has failed, or the player has ended it
+            recording::awaitEnd();
+            s_isRecording = false;
+            const std::string failure = recording::getStatus().error;
+            if (failure.empty()) {
+                reply("");
+            } else {
+                error = "the recording failed: " + failure;
+            }
         }
     } else if (command == "set_config") {
         const Json* key = request.find("key");

@@ -40,7 +40,12 @@ public:
 
     bool start(const std::string& path, const VideoSettings& settings, std::string& error) override {
         @autoreleasepool {
-            NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
+            NSString* name = [NSString stringWithUTF8String:path.c_str()];
+            if (name == nil) {
+                error = "the path is not UTF-8";
+                return false;
+            }
+            NSURL* url = [NSURL fileURLWithPath:name];
             NSError* problem = nil;
             mWriter = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeMPEG4 error:&problem];
             if (mWriter == nil) {

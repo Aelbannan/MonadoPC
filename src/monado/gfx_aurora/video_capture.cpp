@@ -123,8 +123,7 @@ struct Converter {
 enum class PipelineState { None, Compiling, Ready };
 std::atomic<PipelineState> s_pipelineState{PipelineState::None};
 
-bool s_waitsForPipeline = false; // the recording does
-bool s_held = false;
+std::atomic<bool> s_waitsForPipeline{false}; // the recording does
 gfx::EncoderTaskId s_compileTask = gfx::InvalidEncoderTask;
 
 wgpu::ComputePipelineDescriptor describePipeline(const wgpu::Device& device) {
@@ -142,14 +141,17 @@ void compile(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder&
         &descriptor, wgpu::CallbackMode::AllowProcessEvents,
         [](wgpu::CreatePipelineAsyncStatus status, wgpu::ComputePipeline pipeline, wgpu::StringView message) {
             const bool done = status == wgpu::CreatePipelineAsyncStatus::Success;
-            PipelineState expected = PipelineState::Compiling; // not after shutdown
-            if (!s_pipelineState.compare_exchange_strong(expected, PipelineState::None)) {
-                return;
+            if (s_pipelineState.load(std::memory_order_acquire) != PipelineState::Compiling) {
+                return; // after shutdown, or convert() was faster
             }
             if (done) {
                 s_converter.pipeline = std::move(pipeline);
                 s_pipelineState.store(PipelineState::Ready, std::memory_order_release);
             } else {
+                s_pipelineState.store(PipelineState::None, std::memory_order_release);
+                if (!s_waitsForPipeline) {
+                    return; // the recording that needed it has ended
+                }
                 recording::fail("the shader does not work: " +
                                 std::string(static_cast<std::string_view>(message)));
             }
@@ -176,6 +178,7 @@ void convert(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder&
     if (s_converter.pipeline == nullptr) {
         const wgpu::ComputePipelineDescriptor descriptor = describePipeline(context.device);
         s_converter.pipeline = context.device.CreateComputePipeline(&descriptor);
+        s_pipelineState.store(PipelineState::Ready, std::memory_order_release);
     }
     if (s_converter.sampler == nullptr) {
         wgpu::SamplerDescriptor sampler;
@@ -226,6 +229,7 @@ void receive(uint32_t index, wgpu::MapAsyncStatus status) {
     // Without a buffer after shutdown
     const void* mapped = status == wgpu::MapAsyncStatus::Success && slot.buffer != nullptr ? slot.buffer.GetConstMappedRange(0, size) : nullptr;
     if (mapped == nullptr) {
+        recording::noteDropped();
         release(index);
         return;
     }
@@ -312,13 +316,12 @@ std::string startRecording(const Request& request, uint32_t width, uint32_t heig
     s_width = settings.width;
     s_height = settings.height;
     s_waitsForPipeline = settings.realTime;
-    s_held = false;
     return "";
 }
 
 void stopRecording() { recording::stop(gfx::current_frame()); }
 
-void holdRecording() { s_held = true; }
+void holdRecording() { recording::hold(gfx::current_frame()); }
 
 bool isDrained() {
     return std::none_of(s_slots.begin(), s_slots.end(),
@@ -326,7 +329,7 @@ bool isDrained() {
 }
 
 bool wantsPicture() {
-    if (s_held || !recording::wantsVideo()) {
+    if (!recording::wantsVideo()) {
         return false;
     }
     PipelineState expected = PipelineState::None;
