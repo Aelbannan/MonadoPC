@@ -674,7 +674,8 @@ void CMenuBattlePlayerState::cbRenderBefore(CScn*) {
         GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
-
+        // PC version: in split screen smaller in the corner of each half, away from its middle
+        drawHud(-320.0f, 224.0f, 0.62f, [&](int) {
         for (u8 i = 0; i < 3; i++) {
             CMenuBattlePlayerStateSlot& slot = mSlots[i];
 
@@ -704,6 +705,7 @@ void CMenuBattlePlayerState::cbRenderBefore(CScn*) {
         if (mCursor.mState != PC_CURSOR_CLOSED) {
             drawLayout(mCursor.mLayout, &drawInfo, 0, 1);
         }
+        });
     }
 }
 

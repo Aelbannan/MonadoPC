@@ -3,6 +3,7 @@
 #include <types.h>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <vector>
 #include "SceneryLamps.hpp"
 #include "SceneryShadows.hpp"
@@ -19,6 +20,7 @@
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/SceneryLampHost.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/work/PicturePair.hpp"
 #include <nw4r/g3d/g3d_init.h>
 
@@ -61,8 +63,19 @@ struct ShadowSlot {
 };
 
 CScnItemModelNw4r* s_map = nullptr;
-ShadowSlot s_slots[monado::LAMP_SHADOW_SLOTS];
+// Those of each half of a split screen, or only the first ones
+struct ShadowSlots {
+    ShadowSlot slots[monado::LAMP_SHADOW_SLOTS];
+    u32 turn = 0;
+};
+ShadowSlots s_halves[CSplitScreen::COUNT];
+static_assert(std::size(s_halves) * monado::LAMP_SHADOW_SLOTS == monado::LAMP_SHADOW_SLOTS_IN_ALL);
 bool s_hasPicture = false;
+
+ShadowSlot (&getSlots())[monado::LAMP_SHADOW_SLOTS] { return s_halves[CSplitScreen::getViewer()].slots; }
+
+// The number of one of those among all of them
+u32 getSlotNumber(u32 index) { return CSplitScreen::getViewer() * monado::LAMP_SHADOW_SLOTS + index; }
 
 // Like getLight in the shader, for a surface that faces the lamp. `way` goes from the lamp to it, in the same space as
 // `direction`.
@@ -102,10 +115,11 @@ ml::CVec3 getFocus(CScn* scene, const ml::CMat34& toView) {
 // Gives slots to the strongest lamps, and those the shadows of their slots. A lamp that is not one any more loses its
 // shadows slowly before another one gets the slot.
 void updateSlots(std::vector<monado::Lamp>& lamps, const ml::CMat34& toWorld, const ml::CVec3& focus) {
+    auto& slots = getSlots();
     static std::vector<monado::Lamp*> strongest;
     strongest.clear();
     for (monado::Lamp& lamp : lamps) {
-        const bool hasSlot = std::any_of(std::begin(s_slots), std::end(s_slots),
+        const bool hasSlot = std::any_of(std::begin(slots), std::end(slots),
                                          [&](const ShadowSlot& slot) { return slot.row == lamp.row; });
         // Not back and forth between two that are as strong
         const ml::CVec3 way(focus.x - lamp.position[0], focus.y - lamp.position[1], focus.z - lamp.position[2]);
@@ -128,12 +142,12 @@ void updateSlots(std::vector<monado::Lamp>& lamps, const ml::CMat34& toWorld, co
         return std::any_of(list.begin(), list.end(), [&](const monado::Lamp* lamp) { return lamp->row == slot.row; });
     };
     const auto count = [&](auto condition) {
-        return std::count_if(std::begin(s_slots), std::end(s_slots), condition);
+        return std::count_if(std::begin(slots), std::end(slots), condition);
     };
     const auto newLamps = (std::ptrdiff_t)strongest.size() - count([&](const ShadowSlot& slot) { return isIn(strongest, slot); });
     const bool isWaiting = newLamps > count([](const ShadowSlot& slot) { return slot.row == nullptr; });
     const f32 endStep = isWaiting ? 3.0f * step : step;
-    for (ShadowSlot& slot : s_slots) {
+    for (ShadowSlot& slot : slots) {
         const auto wanted = std::find_if(strongest.begin(), strongest.end(),
                                          [&](const monado::Lamp* lamp) { return lamp->row == slot.row; });
         if (wanted != strongest.end()) {
@@ -148,7 +162,7 @@ void updateSlots(std::vector<monado::Lamp>& lamps, const ml::CMat34& toWorld, co
             }
         }
     }
-    for (ShadowSlot& slot : s_slots) {
+    for (ShadowSlot& slot : slots) {
         if (slot.row == nullptr && !strongest.empty()) {
             const monado::Lamp& lamp = *strongest.front();
             slot.row = lamp.row;
@@ -162,13 +176,13 @@ void updateSlots(std::vector<monado::Lamp>& lamps, const ml::CMat34& toWorld, co
         lamp.shadow = 0.0f;
         lamp.characterFaces = 0;
         for (u32 i = 0; i < monado::LAMP_SHADOW_SLOTS; i++) {
-            if (s_slots[i].row == lamp.row) {
-                lamp.shadow = s_slots[i].getShadow();
-                lamp.slot = i;
-                s_slots[i].lamp = lamp;
-                s_slots[i].direction =
+            if (slots[i].row == lamp.row) {
+                lamp.shadow = slots[i].getShadow();
+                lamp.slot = getSlotNumber(i);
+                slots[i].lamp = lamp;
+                slots[i].direction =
                     toWorld.rotate(ml::CVec3(lamp.direction[0], lamp.direction[1], lamp.direction[2]));
-                lamp.characterFaces = s_slots[i].characterFaces;
+                lamp.characterFaces = slots[i].characterFaces;
             }
         }
     }
@@ -390,7 +404,11 @@ void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, in
     static const void* s_file = nullptr;
     static int s_glowMap = -1;
     static s32 s_count = 0;
-    s_glowLights.clear();
+    // Both halves of a split screen add theirs
+    if (CSplitScreen::getHalf() == 0) {
+        s_glowLights.clear();
+    }
+    const auto othersEnd = s_glowLights.size();
     const LOD::LODManager* manager = CTaskLOD::spInstance != nullptr ? CTaskLOD::spInstance->mpActiveManager : nullptr;
     if (manager == nullptr || !(manager->mFlags & LOD::LODManager::FLAG_READY) || manager->mFile == nullptr ||
         manager->mBoxes == nullptr) {
@@ -460,7 +478,12 @@ void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, in
         lamp.place[1] = place.y;
         lamp.place[2] = place.z;
         lamps.push_back(lamp);
-        s_glowLights.push_back({lamp, inWorld});
+        const bool isKnown = std::any_of(s_glowLights.begin(), s_glowLights.begin() + othersEnd, [&](const GlowLight& other) {
+            return other.lamp.row == lamp.row && std::equal(lamp.place, lamp.place + 3, other.lamp.place);
+        });
+        if (!isKnown) {
+            s_glowLights.push_back({lamp, inWorld});
+        }
     }
 }
 
@@ -470,7 +493,7 @@ bool isMapLit() {
 }
 
 void forget() {
-    std::fill(std::begin(s_slots), std::end(s_slots), ShadowSlot());
+    std::fill(std::begin(s_halves), std::end(s_halves), ShadowSlots());
     s_glowLights.clear();
 }
 
@@ -484,7 +507,7 @@ f32 getShadowLampLight(const ml::CVec3& place) {
     if (!isMapLit() || !monado::config::getSceneryLampShadows()) {
         return strongest;
     }
-    for (const ShadowSlot& slot : s_slots) {
+    for (const ShadowSlot& slot : getSlots()) {
         if (slot.row != nullptr) {
             ml::CVec3 way;
             way.sub(place, slot.place);
@@ -542,7 +565,9 @@ bool getGlowLight(const ml::CVec3& place, ml::CCol3* color, ml::CVec3* toLight) 
 
 void draw(CScn* scene, const ml::DepthView& picture) {
     if (!s_hasPicture) {
-        s_glowLights.clear();
+        if (CSplitScreen::getHalf() == 0) {
+            s_glowLights.clear();
+        }
         return;
     }
     static std::vector<monado::Lamp> lamps;
@@ -567,7 +592,7 @@ void draw(CScn* scene, const ml::DepthView& picture) {
     if (monado::config::getSceneryLampShadows()) {
         updateSlots(lamps, toWorld, getFocus(scene, toView)); // also without any, to end the shadows
     } else {
-        std::fill(std::begin(s_slots), std::end(s_slots), ShadowSlot());
+        std::fill(std::begin(getSlots()), std::end(getSlots()), ShadowSlot());
     }
     if (lamps.empty()) {
         return;
@@ -597,12 +622,13 @@ void drawCharacterMaps(CScn* scene) {
     };
     std::vector<Wanted> wanted;
     std::vector<Character> characters[monado::LAMP_SHADOW_SLOTS];
+    auto& slots = getSlots();
     const ShadowSlot* strongest = std::max_element(
-        std::begin(s_slots), std::end(s_slots), [](const ShadowSlot& a, const ShadowSlot& b) {
+        std::begin(slots), std::end(slots), [](const ShadowSlot& a, const ShadowSlot& b) {
             return (a.fade > 0.0f ? a.light : -1.0f) < (b.fade > 0.0f ? b.light : -1.0f);
         });
     for (u32 i = 0; i < monado::LAMP_SHADOW_SLOTS; i++) {
-        ShadowSlot& slot = s_slots[i];
+        ShadowSlot& slot = slots[i];
         if (slot.row == nullptr || slot.fade == 0.0f) {
             slot.characterFaces = 0;
             continue;
@@ -638,7 +664,7 @@ void drawCharacterMaps(CScn* scene) {
         wanted.resize(MAX_CHARACTER_FACES);
     }
     for (const Wanted& next : wanted) {
-        ShadowSlot& slot = s_slots[next.slot];
+        ShadowSlot& slot = slots[next.slot];
         const ml::CMat34 view = makeLampFace(slot.place, next.face);
         if (!ml::gpSceneryLampHost->beginShadow()) {
             break;
@@ -654,7 +680,7 @@ void drawCharacterMaps(CScn* scene) {
                 }
             }
         }
-        ml::gpSceneryLampHost->endShadow(next.slot * monado::LAMP_LAYERS + monado::LAMP_FACES + next.face);
+        ml::gpSceneryLampHost->endShadow(getSlotNumber(next.slot) * monado::LAMP_LAYERS + monado::LAMP_FACES + next.face);
         slot.characterFaces |= 1 << next.face;
         slot.characterAges[next.face] = 0;
     }
@@ -669,25 +695,28 @@ void drawShadowMap(CScn* scene) {
     if (!areOn(scene) || !monado::config::getSceneryLampShadows() || ml::picture_pair::isSecond()) {
         return;
     }
+    auto& slots = getSlots();
     // One that is not complete, or else all of them in turns
-    static u32 s_turn = 0;
-    s_turn++;
-    u32 index = s_turn / REST % monado::LAMP_SHADOW_SLOTS;
+    u32& turn = s_halves[CSplitScreen::getViewer()].turn;
+    turn++;
+    // The halves of a split screen do not redraw theirs in the same picture
+    const u32 step = turn + CSplitScreen::getViewer() * REST / CSplitScreen::COUNT;
+    u32 index = step / REST % monado::LAMP_SHADOW_SLOTS;
     for (u32 i = 0; i < monado::LAMP_SHADOW_SLOTS; i++) {
-        if (s_slots[i].row != nullptr && s_slots[i].faces != ALL_FACES) {
+        if (slots[i].row != nullptr && slots[i].faces != ALL_FACES) {
             index = i;
             break;
         }
     }
-    ShadowSlot& slot = s_slots[index];
-    if (slot.row == nullptr || (slot.faces == ALL_FACES && s_turn % REST != 0) || !ml::gpSceneryLampHost->beginShadow()) {
+    ShadowSlot& slot = slots[index];
+    if (slot.row == nullptr || (slot.faces == ALL_FACES && step % REST != 0) || !ml::gpSceneryLampHost->beginShadow()) {
         return;
     }
     const u32 face = slot.nextFace;
     setProjection();
     const f32 reach = 1.1f * slot.radius;
     drawSceneryCasters(scene, makeLampFace(slot.place, face), *scene->getCameraMtx(-1), reach, reach, 0.0f);
-    ml::gpSceneryLampHost->endShadow(index * monado::LAMP_LAYERS + face);
+    ml::gpSceneryLampHost->endShadow(getSlotNumber(index) * monado::LAMP_LAYERS + face);
     slot.faces |= 1 << face;
     slot.nextFace = (face + 1) % monado::LAMP_FACES;
     GXInvalidateVtxCache();

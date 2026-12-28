@@ -2,6 +2,9 @@
 #include "kyoshin/CUIWindowManager.hpp"
 #include "monolib/lod/CTaskLOD.hpp"
 #include "monolib/core/CView.hpp"
+#include "monolib/core/CViewRoot.hpp"
+#include "monado/config.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfResReloadImpl.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
@@ -38,6 +41,7 @@
 #include "kyoshin/cf/CItem.hpp"
 #include "monolib/scn/CScnColiHandle.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "kyoshin/CTagProcessorBase.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -472,9 +476,22 @@ void drawLayout(
         f32 right = rect.right;
         f32 left = rect.left;
         f32 bottom = rect.bottom;
+        if (CSplitScreen::isDrawing()) {
+            // PC version: the half shows the middle of the layout, in the same size
+            left /= CSplitScreen::COUNT;
+            right /= CSplitScreen::COUNT;
+        }
+        f32 top = rect.top;
         Mtx44 ortho;
-        C_MTXOrtho(ortho, rect.top, bottom, left, right,
+        C_MTXOrtho(ortho, top, bottom, left, right,
                    -1000.0f, 1000.0f);
+        if (const LayoutZoom* zoom = LayoutZoom::getCurrent()) {
+            // Afterwards, C_MTXOrtho only fits what has its origin in the middle into a wide window
+            ortho[0][3] += ortho[0][0] * (zoom->mToX - zoom->mX * zoom->mScale);
+            ortho[1][3] += ortho[1][1] * (zoom->mY - zoom->mY * zoom->mScale);
+            ortho[0][0] *= zoom->mScale;
+            ortho[1][1] *= zoom->mScale;
+        }
         GXSetProjection(ortho, GX_ORTHOGRAPHIC);
 
         nw4r::math::MTX34 viewMtx = *ml::CMat34::identity;
@@ -494,6 +511,34 @@ void drawLayout(
         }
     }
     layout->Draw(*drawInfo);
+}
+
+f32 getHudScale() {
+    const f32 scale = monado::config::getHudScale();
+    return CSplitScreen::isActive() ? std::min(scale, 1.0f) : scale;
+}
+
+void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& draw) {
+    const f32 scale = getHudScale();
+    if (!CSplitScreen::isActive()) {
+        const LayoutZoom zoom(scale, x, y);
+        draw(0);
+        return;
+    }
+    const ml::CRect16 screen = CView::getCurrentView()->getScreenRect();
+    const s16 width = screen.mSize.x / CSplitScreen::COUNT;
+    for (int half = 0; half < CSplitScreen::COUNT; half++) {
+        // What comes in from the side does not cross the other half
+        const ml::CRect16 area(screen.mPos.x + half * width, screen.mPos.y, width, screen.mSize.y);
+        CViewRoot::pushScissorRects(screen, area, ml::CRect16(0, 0, screen.mSize.x, screen.mSize.y));
+        // In a wide window the layouts take the middle 16:9, but this is the middle of the half
+        const f32 middle = (half == 0 ? -160.0f : 160.0f) * monado::config::getViewExtent().x;
+        {
+            const LayoutZoom zoom(splitScale * scale, x, y, middle + x / CSplitScreen::COUNT);
+            draw(half);
+        }
+        CViewRoot::popScissorRects();
+    }
 }
 
 void SetWideLocAdjust(nw4r::lyt::DrawInfo* drawInfo) {
@@ -995,6 +1040,10 @@ u8 getPartyPcId(u8 idx) {
 }
 
 u8 getPartyCount() { return gPartyCount; }
+
+bool isMemberOfMenuUser(u8 pcId) {
+    return cf::player_two::hasControls() && cf::CtrlObjectParamWork::getSlots()->ids.battle[1] == pcId;
+}
 
 u8 getPartyNpcId(u32 idx) {
     return gPartyNpcIds[(u8)idx];

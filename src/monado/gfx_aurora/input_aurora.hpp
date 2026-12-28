@@ -25,10 +25,13 @@ struct Override {
     std::vector<std::string> buttons; // named as in MONADO_INPUT_SCRIPT
     float leftStick[2] = {0.0f, 0.0f}; // x to the right and y up, from -1 to 1
     float rightStick[2] = {0.0f, 0.0f}; // only on the Classic Controller
+    bool connected = true;             // only of the second player, whose controller is not plugged in at first
 };
 bool isButton(const std::string& name);
-// Held from the next update() on, until this is called again. Null for no input.
-void setOverride(const Override* input);
+constexpr int kPlayers = 2;
+// Of the player 0 or 1. Held from the next update() on, until this is called again. Null for no input;
+// the controller stays as it is then.
+void setOverride(int player, const Override* input);
 
 } // namespace input_aurora
 } // namespace monado

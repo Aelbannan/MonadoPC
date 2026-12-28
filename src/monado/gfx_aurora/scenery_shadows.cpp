@@ -26,6 +26,7 @@ struct Uniforms {
 struct Frame {
     wgpu::TextureView pictureDepth;
     wgpu::TextureView nearMap;
+    uint32_t farMap;
     gfx::Range uniforms;
     host::NormalizedView view;
 };
@@ -40,18 +41,23 @@ gfx::ResolvedTargets s_nearMap;
 gfx::DrawTypeId s_drawType = gfx::InvalidDrawType;
 
 // Far maps on their way from the textures that Aurora only lends for a frame. A ring too
-std::array<wgpu::Texture, 16> s_copies;
+struct FarMapCopy {
+    wgpu::Texture source;
+    uint32_t map;
+};
+std::array<FarMapCopy, 16> s_copies;
 uint32_t s_nextCopy = 0;
 gfx::EncoderTaskId s_copyTask = gfx::InvalidEncoderTask;
 
 // Only for the render thread, until shutdown
 wgpu::RenderPipeline s_pipeline;
 uint64_t s_layoutKey = 0;
-wgpu::Texture s_farMap; // stays for a few frames
+std::array<wgpu::Texture, FAR_SCENERY_SHADOW_MAPS> s_farMaps; // stay for a few frames
 
 // Of the last end(), until takeLast()
 MapUniforms s_lastMaps[SCENERY_SHADOW_MAPS];
 wgpu::TextureView s_lastNearMap;
+uint32_t s_lastFarMap = 0;
 
 constexpr const char* kShader = R"(
 struct Uniforms {
@@ -90,23 +96,24 @@ struct Uniforms {
 }
 )";
 
-const wgpu::Texture& getFarMap(const wgpu::Device& device) {
-    if (s_farMap == nullptr) {
+const wgpu::Texture& getFarMap(const wgpu::Device& device, uint32_t map) {
+    if (s_farMaps[map] == nullptr) {
         wgpu::TextureDescriptor descriptor;
         descriptor.label = "Far scenery shadow map";
         descriptor.usage = wgpu::TextureUsage::CopyDst | wgpu::TextureUsage::TextureBinding;
         descriptor.size = {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1};
         descriptor.format = wgpu::TextureFormat::R32Float;
-        s_farMap = device.CreateTexture(&descriptor);
+        s_farMaps[map] = device.CreateTexture(&descriptor);
     }
-    return s_farMap;
+    return s_farMaps[map];
 }
 
 void copyFarMap(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder& encoder, const void* payload,
                 size_t, void*) {
+    const FarMapCopy& copy = s_copies[*static_cast<const uint32_t*>(payload)];
     wgpu::TexelCopyTextureInfo from, to;
-    from.texture = s_copies[*static_cast<const uint32_t*>(payload)];
-    to.texture = getFarMap(context.device);
+    from.texture = copy.source;
+    to.texture = getFarMap(context.device, copy.map);
     const wgpu::Extent3D size = {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1};
     encoder.CopyTextureToTexture(&from, &to, &size);
 }
@@ -129,7 +136,7 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
     entries[2].binding = 2;
     entries[2].textureView = frame.nearMap;
     entries[3].binding = 3;
-    entries[3].textureView = getFarMapView(context.device);
+    entries[3].textureView = getFarMapView(context.device, frame.farMap);
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -200,13 +207,14 @@ fn findSceneryShadow(nearMap: texture_2d<f32>, farMap: texture_2d<f32>, maps: ar
 }
 )";
 
-bool takeLast(MapUniforms (&maps)[SCENERY_SHADOW_MAPS], wgpu::TextureView& nearMap) {
+bool takeLast(MapUniforms (&maps)[SCENERY_SHADOW_MAPS], wgpu::TextureView& nearMap, uint32_t& farMap) {
     std::memcpy(maps, s_lastMaps, sizeof(maps));
     nearMap = std::exchange(s_lastNearMap, {});
+    farMap = s_lastFarMap;
     return nearMap != nullptr;
 }
 
-wgpu::TextureView getFarMapView(const wgpu::Device& device) { return getFarMap(device).CreateView(); }
+wgpu::TextureView getFarMapView(const wgpu::Device& device, uint32_t map) { return getFarMap(device, map).CreateView(); }
 
 void start() {
     gfx::DrawTypeDescriptor draw;
@@ -224,7 +232,7 @@ void shutdown() {
     gfx::unregister_encoder_task_type(s_copyTask);
     s_frames = {};
     s_copies = {};
-    s_farMap = nullptr;
+    s_farMaps = {};
     s_scene = {};
     s_nearMap = {};
     s_lastNearMap = nullptr;
@@ -264,7 +272,7 @@ bool end(const host::NormalizedView& picture, const SceneryShadowView& view) {
         nearMap = last; // no beginFar()
     } else {
         const uint32_t copy = s_nextCopy++ % s_copies.size();
-        s_copies[copy] = last.depthTexture;
+        s_copies[copy] = {last.depthTexture, view.farMap};
         if (!gfx::push_encoder_task(s_copyTask, &copy, sizeof(copy))) {
             return false;
         }
@@ -286,12 +294,14 @@ bool end(const host::NormalizedView& picture, const SceneryShadowView& view) {
     Frame& frame = s_frames[index];
     frame.pictureDepth = scene.depth;
     frame.nearMap = nearMap.depth;
+    frame.farMap = view.farMap;
     frame.view = picture;
     frame.uniforms = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms));
     if (frame.uniforms.size != 0) {
         gfx::push_custom_draw(s_drawType, &index, sizeof(index));
         std::memcpy(s_lastMaps, uniforms.maps, sizeof(s_lastMaps));
         s_lastNearMap = frame.nearMap;
+        s_lastFarMap = frame.farMap;
     }
     return true;
 }

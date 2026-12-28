@@ -3,6 +3,7 @@
 
 #include "kyoshin/cf/CfScript.hpp"
 #include "kyoshin/cf/CfRes.hpp"
+#include "kyoshin/cf/TownScripts.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/plugin/pluginMain.hpp"
@@ -30,6 +31,7 @@ void CfScriptManager::initPath(int) {
 }
 
 void CfScriptManager::initInstance() {
+    town_scripts::clear();
     CfScriptManager* mgr = getInstance();
     mgr->init();
 }
@@ -87,6 +89,7 @@ void CfScriptManager::clearMapScript() {
 void CfScriptManager::clearAreaScript() {
     CfScriptManager* mgr = getInstance();
     mgr->clearSlot1();
+    town_scripts::clear();
 }
 
 void CfScriptManager::clearEventScript() {
@@ -107,6 +110,41 @@ void CfScriptManager::makeName(ml::FixStr<64>* dest, int mapId, int areaId, cons
 }
 
 #pragma dont_inline reset  // noinline-ok: closes the block above
+
+void CfScriptManager::clearSlot(int slot) {
+    CfScript& script = getInstance()->mScripts[slot];
+
+    if (script.mFileHandle != nullptr) {
+        CDeviceFile::cancel(script.mFileHandle);
+        script.mFileHandle = nullptr;
+    }
+
+    if (script.mFlags & CfScript::FLAG_RUNNING) {
+        if (script.mVmContext != nullptr) {
+            vmUnlink(script.mVmContext);
+        }
+    }
+
+    script.mStep = 0;
+    script.mFlags = 0;
+    script.mName[0] = '\0';
+    script.mNameLen = 0;
+}
+
+void CfScriptManager::startSlot(int slot, const char* name) {
+    CfScript& script = getInstance()->mScripts[slot];
+    script.load(name);
+    script.mFlags |= CfScript::FLAG_MAY_START;
+}
+
+int CfScriptManager::findSlot(const void* script) {
+    for (int i = 0; i < SLOT_COUNT; i++) {
+        if (getInstance()->mScripts[i].mVmContext == script) {
+            return i;
+        }
+    }
+    return -1;
+}
 
 // Main script loading function
 bool CfScript::load(const char* name) {
@@ -242,8 +280,9 @@ CfScriptManager* CfScriptManager::getInstance() {
 void CfScriptManager::init() {
     vmInit();
     pluginRegist();
+    mAreaSlot = SLOT_AREA;
 
-    for (u32 i = 0; i < 3; i++) {
+    for (u32 i = 0; i < SLOT_COUNT; i++) {
         CfScript& script = mScripts[i];
 
         u8* vmCtx = nullptr;
@@ -253,6 +292,8 @@ void CfScriptManager::init() {
             vmCtx = static_cast<u8*>(KyoshinHeap::getScriptWork1());
         } else if (i == 2) {
             vmCtx = static_cast<u8*>(KyoshinHeap::getScriptWork2());
+        } else {
+            vmCtx = static_cast<u8*>(KyoshinHeap::getMoreScriptWork(i - SLOT_MORE_AREAS));
         }
 
         script.mVmContext = vmCtx;
@@ -268,7 +309,7 @@ void CfScriptManager::init() {
 // Runs the state function of the slots until they are loaded, then the scripts, unless a menu or the state of the game
 // stops them.
 void CfScriptManager::updateScript() {
-    for (u32 i = 0; i < 3; i++) {
+    for (u32 i = 0; i < SLOT_COUNT; i++) {
         CfScript& script = mScripts[i];
 
         if (script.mStep >= 0 && (u32)script.mStep < 2) {
@@ -281,10 +322,11 @@ void CfScriptManager::updateScript() {
     }
 }
 
-// Clears the scripts of the map and the area and starts the script machine afresh.
+// Clears the scripts of the map and the areas and starts the script machine afresh.
 void CfScriptManager::resetScripts() {
     clearSlot0();
     clearSlot1();
+    town_scripts::clear();
 
     vmInit();
 }

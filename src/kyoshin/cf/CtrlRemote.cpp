@@ -440,10 +440,13 @@ void cf::CtrlRemote::updateJumpButton()
 void cf::CtrlRemote::updateAim()
 {
     cf::CfGameManager::getInstance();
-    cf::CfCam* camera = cf::CfGameManager::getCamera();
-    cf::CfObjectMove* target =
-        (cf::CfObjectMove*)findObjectById(CfObjectSelectorData::getInstance()->mPrimary.mResult);
+    aimCamera(cf::CfGameManager::getCamera(),
+              (cf::CfObjectMove*)findObjectById(CfObjectSelectorData::getInstance()->mPrimary.mResult));
+}
 
+// PC version: apart from updateAim, for the second player and their camera too.
+void cf::CtrlPc::aimCamera(cf::CfCam* camera, cf::CfObjectMove* target)
+{
     if (player()->hasActorStatus(cf::ACTOR_STATE_TALK) ||
         player()->hasActorStatus(2)) {
         return;

@@ -34,6 +34,8 @@ struct Lamp {
 // The scenery around a lamp, as it sees it: six square maps, each for a direction. Face 2 * i looks along the axis i of
 // the world, face 2 * i + 1 against it. See makeLampFace in SceneryLamps.cpp.
 constexpr uint32_t LAMP_SHADOW_SLOTS = 4;
+// Each half of a split screen has slots of its own.
+constexpr uint32_t LAMP_SHADOW_SLOTS_IN_ALL = 2 * LAMP_SHADOW_SLOTS;
 constexpr uint32_t LAMP_FACES = 6;
 // The scenery is in the first six layers of a slot, the characters in the ones after them.
 constexpr uint32_t LAMP_LAYERS = 2 * LAMP_FACES;

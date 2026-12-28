@@ -12,6 +12,7 @@ public:
     CScnIdMan(CScn* pScn);
     virtual ~CScnIdMan();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool isInWorld() const { return true; } // PC version
     // The scene has no CScnItemId.
     bool isEmpty() const;
 

@@ -37,6 +37,8 @@
 #include "kyoshin/menu/CMenuBattleCommu.hpp"
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 
 
 // Tuning values, named after what they are used for (name-guess). Several share a value, so they are separate
@@ -117,9 +119,11 @@ const char* cfCamHeightNames[3] = {"High", "Normal", "Low"};
 void cf::CfCam::reloadDefaults(int heightType, int resetAngles) {
     cfCamHeightType = heightType;
     int charaId = 1; // name-guess: the row
-    // The getter is called twice.
-    if (cf::CfGameManager::getFollowCamera() != nullptr) {
-        cf::CfCam* cam = cf::CfGameManager::getFollowCamera();
+    // PC version: the camera of the second player asks for itself
+    const bool isPartner = cf::split_view::getUpdatingPad() != nullptr;
+    cf::CfCam* followCam = isPartner ? cf::split_view::getCamera(nullptr) : cf::CfGameManager::getFollowCamera();
+    if (followCam != nullptr) {
+        cf::CfCam* cam = followCam;
         cf::CfObject* target = cam->getTarget();
         if (target != nullptr) {
             charaId = target->mDataIndex;
@@ -139,7 +143,7 @@ void cf::CfCam::reloadDefaults(int heightType, int resetAngles) {
     cfCamDefaultPitch = pitch;
 
     if (resetAngles != 0) {
-        cf::CfCam* cam = cf::CfGameManager::getCamera();
+        cf::CfCam* cam = isPartner ? followCam : cf::CfGameManager::getCamera();
         if (cam != nullptr) {
             cam->mFlags.mBits |= CAM_RESET_PITCH;
         }
@@ -526,6 +530,42 @@ void cf::CfCam::syncFollowDistance() {
     cfCamFollowDistanceMirror = cfCamFollowDistance;
     cfCamFollowAnglesMirror.x = cfCamFollowAngles.x;
 }
+// PC version. Gives the follow camera that works now another set of the globals.
+void cf::CfCam::swapShared(CfCamShared& other) {
+    CfCamShared now;
+    copyShared(now);
+    cfCamFollowAngles = other.mFollowAngles;
+    cfCamFollowAnglesMirror = other.mFollowAnglesMirror;
+    cfCamFollowDistance = other.mFollowDistance;
+    cfCamFollowDistanceMirror = other.mFollowDistanceMirror;
+    cfCamLookatOffset = other.mLookatOffset;
+    cfCamDefaultPitch = other.mDefaultPitch;
+    cfCamHeightType = other.mHeightType;
+    cfCamFov = other.mFov;
+    cfCamWaterBlend = other.mWaterBlend;
+    cfCamActiveInstance = other.mActiveInstance;
+    cfCamHitPos = other.mHitPos;
+    cfCamHitNormal = other.mHitNormal;
+    cfCamWaterPos = other.mWaterPos;
+    cfCamWaterNormal = other.mWaterNormal;
+    other = now;
+}
+void cf::CfCam::copyShared(CfCamShared& to) {
+    to.mFollowAngles = cfCamFollowAngles;
+    to.mFollowAnglesMirror = cfCamFollowAnglesMirror;
+    to.mFollowDistance = cfCamFollowDistance;
+    to.mFollowDistanceMirror = cfCamFollowDistanceMirror;
+    to.mLookatOffset = cfCamLookatOffset;
+    to.mDefaultPitch = cfCamDefaultPitch;
+    to.mHeightType = cfCamHeightType;
+    to.mFov = cfCamFov;
+    to.mWaterBlend = cfCamWaterBlend;
+    to.mActiveInstance = cfCamActiveInstance;
+    to.mHitPos = cfCamHitPos;
+    to.mHitNormal = cfCamHitNormal;
+    to.mWaterPos = cfCamWaterPos;
+    to.mWaterNormal = cfCamWaterNormal;
+}
 // Behind the target again, at the default pitch and distance (toDefault set) or at the last ones.
 void cf::CfCamFollow::resetView(int toDefault) {
     mAimPitch = 0.0f;
@@ -631,7 +671,7 @@ void cf::CfCamFollow::startTurn(ml::CVec3* lookat, int turnIn, int clearPitch, i
     mEndRot.y =
         newAim.getYaw();
     mEndRot.z = 0.0f;
-    CScnItemCamera* camera = mScnCamera->getParent()->findCamera(0);
+    CScnItemCamera* camera = mScnCamera; // PC version: was camera 0, which is the same for that of the leader
     mStartFov = camera != nullptr ? camera->getFovY() : cfCamFov;
     normalizeInPlace(&oldAim);
     normalizeInPlace(&newAim);
@@ -881,7 +921,7 @@ void cf::CfCamFollow::updateLiftOffset(ml::CVec3* lookat) {
             !isPauseFlagSet(PAUSE_FLAG_BIT_19) &&
             this->testFlag(0x20000) == 0 &&
             CfObjectSelectorData::getInstance() != nullptr) {
-            cf::CfObject* enemy = findObjectById(CfObjectSelectorData::getInstance()->getPrimaryResult());
+            cf::CfObject* enemy = findObjectById(static_cast<int>(getEnemyId()));
             if (enemy != nullptr) {
                 ml::CVec3 offset;
                 offset.setZero();
@@ -1421,8 +1461,7 @@ int cf::CfCamFollow::readPadInput(ml::CVec3* lookat, float* outYaw, float* outPi
     bool isBusy;
     int hasBattleMenu;
     int isFree = 0;
-    if (this->testFlag(0x20000) == 0 &&
-        !CfCamEventManager::isFollowType()) {
+    if (this->testFlag(0x20000) == 0 && !isReadingPad()) {
         return 0;
     }
     CPad* pad = getActivePad();
@@ -3039,10 +3078,20 @@ CPad* cf::CfCamFollow::getActivePad() {
     if (this->testFlag(CAM_REMOTE_PAD) != 0) {
         return CDeviceRemotePad::getMainGCPad();
     }
-    return cf::CfGameManager::getCurrentPad();
+    return cf::player_two::hasControls() ? CPadManager::getDummyPad() : cf::CfGameManager::getCurrentPad(); // PC version
+}
+bool cf::CfCamFollow::isReadingPad() {
+    return CfCamEventManager::isFollowType();
+}
+u32 cf::CfCamFollow::getEnemyId() {
+    return CfObjectSelectorData::getInstance()->getPrimaryResult();
 }
 bool cf::CfCamFollow::isClassicPad() {
-    return cf::CfGameManager::getCurrentPad()->mPadType == PAD_TYPE_CLASSIC;
+    const CPad* pad = cf::split_view::getUpdatingPad(); // PC version
+    if (pad == nullptr) {
+        pad = cf::CfGameManager::getCurrentPad();
+    }
+    return pad->mPadType == PAD_TYPE_CLASSIC;
 }
 // Whether a camera button (CamButton) is held. The remote pad has other bits for the first four.
 int cf::CfCamFollow::isCamButtonHeld(int button) {

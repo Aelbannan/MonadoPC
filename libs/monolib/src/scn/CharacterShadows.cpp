@@ -10,6 +10,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/PicturePair.hpp"
 #include "CScnItemModelNw4r.hpp"
@@ -53,7 +54,7 @@ struct {
     Vector toLight;
     f32 focus; // distance from the camera
     bool valid;
-} sLast;
+} sLasts[CSplitScreen::COUNT]; // of each half of a split screen
 
 Vector toVector(const ml::CVec3& v) { return {v.x, v.y, v.z}; }
 
@@ -243,10 +244,11 @@ f32 getRealShadowShare(const CScnItemModel* model) {
 }
 
 void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
+    auto& last = sLasts[CSplitScreen::getViewer()];
     sModelCount = 0;
     if (!scene->mHasDepthEffects || ml::gpShadowMapHost == nullptr ||
         monado::config::getCharacterShadows() != monado::config::CharacterShadows::Real) {
-        sLast.valid = false;
+        last.valid = false;
         return;
     }
 
@@ -286,7 +288,7 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
         return carriedA != carriedB ? carriedB : isCloser(a, b);
     });
     if (candidateCount == 0 || candidates[0].distance > kMaxDistance) {
-        sLast.valid = false;
+        last.valid = false;
         return;
     }
 
@@ -294,20 +296,20 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
     Vector light;
     findShadowLight(candidates[0].model, &light);
     const bool isSecond = ml::picture_pair::isSecond();
-    const bool isCut = !sLast.valid || (!isSecond && getDistance(eye, sLast.eye) > 3.0f);
+    const bool isCut = !last.valid || (!isSecond && getDistance(eye, last.eye) > 3.0f);
     // As fast at 60 pictures a second
     const f32 speed = isCut ? 1.0f : isSecond ? 0.0f : 0.1f;
-    const Vector& old = sLast.toLight;
-    sLast.toLight = normalize({old.x + (light.x - old.x) * speed, old.y + (light.y - old.y) * speed,
+    const Vector& old = last.toLight;
+    last.toLight = normalize({old.x + (light.x - old.x) * speed, old.y + (light.y - old.y) * speed,
                                old.z + (light.z - old.z) * speed});
-    sLast.focus += (candidates[0].distance - sLast.focus) * speed;
+    last.focus += (candidates[0].distance - last.focus) * speed;
     if (!isSecond || isCut) {
-        sLast.eye = eye;
+        last.eye = eye;
     }
-    sLast.valid = true;
-    const Vector toLight = sLast.toLight;
-    const Vector center = {eye.x + ahead.x * sLast.focus, eye.y + ahead.y * sLast.focus,
-                           eye.z + ahead.z * sLast.focus};
+    last.valid = true;
+    const Vector toLight = last.toLight;
+    const Vector center = {eye.x + ahead.x * last.focus, eye.y + ahead.y * last.focus,
+                           eye.z + ahead.z * last.focus};
 
     monado::ShadowView shadow;
     shadow.depthRange = 2.0f * kMapDepth;

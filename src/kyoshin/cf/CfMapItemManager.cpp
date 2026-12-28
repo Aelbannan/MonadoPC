@@ -1,5 +1,7 @@
+#include "kyoshin/cf/Players.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfGimmick.hpp"
+#include "kyoshin/cf/CfMapMineManager.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CfGeometry.hpp"
@@ -302,17 +304,19 @@ void CfMapItemManager::tickRespawn(CfMapItem* item) {
     }
 }
 
-// Runs the respawn times, places and takes away items by area, clock, story and season. Returns the index of an
-// item that can be picked up, 0 for none; when several are in reach it is the last one.
-int CfMapItemManager::updateMapItems(const ml::CVec3* pos) {
+// Runs the respawn times, places and takes away items by area, clock, story and season. found: for each place the index
+// of an item that can be picked up there, 0 for none; when several are in reach it is the last one.
+void CfMapItemManager::updateMapItems(const ml::CVec3* places, int count, int* found) {
     CBdat::getInstance();
     BdatHeader* table = getItemTable();
     u16 weather = getWeather();
     u16 timeOfDay = cf::CfGameManager::getTimeOfDay();
     u16 story = cf::CfGameManager::getStoryProgress();
     f32 farthest = 100.0f;
-    int found = 0;
     int farthestIndex = 0;
+    for (int k = 0; k < count; k++) {
+        found[k] = 0;
+    }
 
     for (u32 i = 1; i < mCount; i++) {
         CfMapItem* item = &mItems[i];
@@ -331,10 +335,21 @@ int CfMapItemManager::updateMapItems(const ml::CVec3* pos) {
         item->mQuestHidden = 0;
         item->mTimeHidden = 0;
 
-        ml::CVec3 diff = item->pos - *pos;
-        f32 height = ml::math::abs(diff.y);
-        f32 distSq = diff.x * diff.x + diff.z * diff.z;
-        if (distSq > 40000.0f || ml::math::abs(height) > 100.0f) {
+        // PC version: for any player. Each is judged alone, since the nearest on the ground can be on another floor
+        bool isNear = false;
+        bool isShown = false;
+        f32 distSq = 0.0f; // from the nearest of those for whom it is shown
+        for (int k = 0; k < count; k++) {
+            ml::CVec3 diff = item->pos - places[k];
+            const f32 height = ml::math::abs(diff.y);
+            const f32 flat = diff.x * diff.x + diff.z * diff.z;
+            isNear = isNear || !(flat > 40000.0f || height > 100.0f);
+            if (!(height > 50.0f || flat > 22500.0f) && (!isShown || flat < distSq)) {
+                isShown = true;
+                distSq = flat;
+            }
+        }
+        if (!isNear) {
             removeItem(&mItems[i]);
             continue;
         }
@@ -377,7 +392,7 @@ int CfMapItemManager::updateMapItems(const ml::CVec3* pos) {
         BdatValue storyMax = getBdatStringColumnValue(table, "S_FLG_MAX", row);
         if (story >= storyMin.h && story <= storyMax.h) {
             mItems[i].mInRange = 1;
-            if (height > 50.0f || distSq > 22500.0f) {
+            if (!isShown) {
                 removeItem(&mItems[i]);
                 continue;
             }
@@ -386,9 +401,18 @@ int CfMapItemManager::updateMapItems(const ml::CVec3* pos) {
 
             if (mItems[i].mSettleFrames <= 0) {
                 mItems[i].mReady = 1;
-                if (height < 1.5f && distSq < 2.25f) {
-                    found = i;
-                } else if (distSq > farthest) {
+                bool isReached = false;
+                for (int k = 0; k < count; k++) {
+                    ml::CVec3 diff = item->pos - places[k];
+                    if (ml::math::abs(diff.y) < 1.5f && diff.x * diff.x + diff.z * diff.z < 2.25f) {
+                        found[k] = i;
+                        isReached = true;
+                    }
+                }
+                if (isReached) {
+                    continue;
+                }
+                if (distSq > farthest) {
                     farthest = distSq;
                     farthestIndex = i;
                 }
@@ -400,29 +424,45 @@ int CfMapItemManager::updateMapItems(const ml::CVec3* pos) {
     }
 
     // Too many items are shown: drop the farthest one.
-    if (mShownCount > 50 && farthestIndex != 0) {
+    if (mShownCount > 50 * count && farthestIndex != 0) {
         removeItem(&mItems[farthestIndex]);
     }
-    return found;
 }
 
-// Pick up the item under the player, then empty its slot or arm its respawn.
+// Let every player pick up the item under them.
 void CfMapItemManager::tryPickupMapItem() {
     cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
     if (player == nullptr) return;
+    const int count = players::getCount();
+    // PC version: the leader's mining does not keep the others from picking up, see pickUp
+    const u32 busy = count > 1 ? GAME_MASK_BUSY & ~GAME_FLAG_MINING : GAME_MASK_BUSY;
     if ((gmGameFlags & GAME_FLAG_EVENT) || cf::CfGameManager::isEventActive() ||
-        (gmGameFlags & GAME_MASK_BUSY) || cf::CfGameManager::isFadeOutDone() ||
+        (gmGameFlags & busy) || cf::CfGameManager::isFadeOutDone() ||
         !cf::CfGameManager::isFadeInDone()) {
         return;
     }
 
-    ml::CVec3 pos = *player->getPosVector();
-    pos.y += 1.0f;
-    int index = updateMapItems(&pos);
-    if (index == 0) return;
-    if (!cf::CfGameManager::isPlayerFree(0)) return;
-    cf::CfObjectActor* actor = getObjectActor(player);
+    ml::CVec3 places[players::kMaxCount];
+    int found[players::kMaxCount];
+    for (int i = 0; i < count; i++) {
+        places[i] = *players::get(i)->getPosVector();
+        places[i].y += 1.0f;
+    }
+    updateMapItems(places, count, found);
+    for (int i = 0; i < count; i++) {
+        // Not one that another player has just taken
+        if (found[i] != 0 && mItems[found[i]].mItemId != 0) {
+            pickUp(found[i], i);
+        }
+    }
+}
+
+// Pick up an item, then empty its slot or arm its respawn.
+void CfMapItemManager::pickUp(int index, int player) {
+    if (!cf::CfGameManager::isPlayerFree(players::getSlot(player))) return;
+    cf::CfObjectActor* actor = players::get(player);
     if (actor == nullptr) return;
+    if (player == 0 ? (gmGameFlags & GAME_FLAG_MINING) != 0 : CfMapMineManager::isMining(actor)) return;
     if (CMainMenu::isAnyScreenOpen() != 0 || CMenuMapSelectSC::isCreated()) return;
 
     // Not in battle, and only while he stands, walks or jumps.
@@ -462,7 +502,9 @@ void CfMapItemManager::tryPickupMapItem() {
         }
     }
     CQuestData::reportToQuests(QUEST_GOAL_ITEM, itemId, 0);
-    cf::CfGameManager::disableButtons(6.0f);
+    if (player == 0) {
+        cf::CfGameManager::disableButtons(6.0f);
+    }
 }
 
 bool CfValueItemManager::isValueItemManager() { return true; }

@@ -27,6 +27,8 @@ struct CfCamFlags {
 };
 
 // Base of the cameras.
+struct CfCamShared;
+
 class CfCam {
 public:
     // name-guess: kinds of cameras. Those from BATTLE_FIRST to BATTLE_LAST are the shots of a battle, column "camType".
@@ -122,11 +124,35 @@ public:
     static void storeFollowDistance(const ml::CVec3* angles, f32 distance);
     static void seedFollowDistance();
     static void syncFollowDistance();
+    // PC version
+    static void swapShared(CfCamShared& other);
+    static void copyShared(CfCamShared& to);
 
     CfCamFlags mFlags;        // 0x04
     u32 mType;                // 0x08 CamType
     CScnItemCamera* mCamera;  // 0x0C scene camera (ctor arg)
     ml::CVec3 mLookatSrc;     // 0x10
+};
+
+class CfCamFollow;
+
+// PC version: what a follow camera keeps in globals beside its own members. The one of the second player has its own
+// (SplitView).
+struct CfCamShared {
+    ml::CVec3 mFollowAngles;
+    ml::CVec3 mFollowAnglesMirror;
+    f32 mFollowDistance;
+    f32 mFollowDistanceMirror;
+    ml::CVec3 mLookatOffset;
+    f32 mDefaultPitch;
+    u32 mHeightType;
+    f32 mFov;
+    f32 mWaterBlend;
+    CfCamFollow* mActiveInstance;
+    ml::CVec3 mHitPos;
+    ml::CVec3 mHitNormal;
+    ml::CVec3 mWaterPos;
+    ml::CVec3 mWaterNormal;
 };
 
 // Camera that follows an object.
@@ -267,6 +293,9 @@ public:
     virtual void setPosOfs(CfObject* src, ml::CVec3* pos, int sel); // 0x68
     virtual CPad* getActivePad();                                // 0x70
     virtual int isCamButtonHeld(int button);                        // 0x74
+    // PC version: for the camera of the second player.
+    virtual bool isReadingPad(); // the pad turns it, and not an event
+    virtual u32 getEnemyId(); // the target of who it follows
 
     // name-guess: buttons that move the camera, for isCamButtonHeld.
     enum CamButton {

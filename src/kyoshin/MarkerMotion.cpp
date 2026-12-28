@@ -2,6 +2,7 @@
 
 #include "kyoshin/MarkerMotion.hpp"
 #include "monolib/scn/DisplayMotion.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/work/PicturePair.hpp"
 #include <algorithm>
 #include <cmath>
@@ -25,12 +26,16 @@ struct Marker {
     const nw4r::lyt::Layout* layout;
     nw4r::lyt::Pane* pane;
     marker_motion::Space space;
+    int part; // of the screen, see getPart
     Place previous, current;
     f32 speed = 0.0f;     // in the last update
     f32 lastSpeed = 0.0f; // and in the one before
     bool isShifted = false;
 };
 std::vector<Marker> sMarkers;
+
+// A half of a split screen has places of its own, which the menus find out while it is drawn.
+int getPart() { return CSplitScreen::isDrawing() ? 1 + CSplitScreen::getHalf() : 0; }
 
 Place getPlace(const nw4r::lyt::Pane* pane) {
     Place place;
@@ -96,13 +101,15 @@ void marker_motion::follow(nw4r::lyt::Layout* layout, nw4r::lyt::Pane* pane, u32
                    sMarkers.end());
 
     auto marker = std::find_if(sMarkers.begin(), sMarkers.end(),
-                               [&](const Marker& other) { return other.layout == layout && other.pane == pane; });
+                               [&](const Marker& other) {
+                                   return other.layout == layout && other.pane == pane && other.part == getPart();
+                               });
     if (marker == sMarkers.end()) {
-        marker = sMarkers.insert(marker, Marker{layout, pane, space});
+        marker = sMarkers.insert(marker, Marker{layout, pane, space, getPart()});
     }
     // The places before were in other units
     if (marker->space != space) {
-        *marker = Marker{layout, pane, space};
+        *marker = Marker{layout, pane, space, getPart()};
     }
     // A menu may place the same one more than once in an update
     if (marker->current.update != gUpdateCount) {
@@ -121,7 +128,7 @@ marker_motion::Shift::Shift(const nw4r::lyt::Layout* layout) : mLayout(layout) {
         return;
     }
     for (Marker& marker : sMarkers) {
-        if (marker.layout != layout || !hasMoved(marker) || !hasPane(layout->GetRootPane(), marker.pane)) {
+        if (marker.layout != layout || marker.part != getPart() || !hasMoved(marker) || !hasPane(layout->GetRootPane(), marker.pane)) {
             continue;
         }
         const Place &a = marker.current, &b = marker.previous;

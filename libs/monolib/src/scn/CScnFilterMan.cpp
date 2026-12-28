@@ -2,6 +2,7 @@
 
 #include "CScnFilterMan.hpp"
 #include "monolib/scn/CScn.hpp"
+#include "monolib/scn/PictureFinish.hpp"
 #include "monolib/device/CGXCache.hpp"
 #include "monolib/device/CDeviceGX.hpp"
 #include "monolib/core/CViewRoot.hpp"
@@ -87,8 +88,16 @@ void CScnFilterMan::preRender() {
     }
 }
 
-void CScnFilterMan::cbRenderBefore(CScn*) {
+void CScnFilterMan::cbRenderBefore(CScn* scene) {
     preRender();
     CDeviceGX::getCacheInstance()->resetGXStateA();
     CViewRoot::updateViewRoot();
+    // PC version. Only the menus come after this. Not where DrawFrame has drawn nothing, as behind a movie
+    CGXCache* cache = (CGXCache*)CDeviceGX::getCacheInstance();
+    const bool isDrawn = scene->mDrawEnabled != 0 && scene->mModelDrawEnabled != 0 && cache->mScissor.mSize.x > 0 &&
+                         cache->mScissor.mSize.y > 0;
+    if (isDrawn && scene->mHasDepthEffects && ml::gpHostFinishPicture != nullptr) {
+        const ml::CRect16* rect = cache->getViewRectGX();
+        ml::gpHostFinishPicture(rect->mPos.x, rect->mPos.y, rect->mSize.x, rect->mSize.y);
+    }
 }

@@ -64,7 +64,7 @@ cf::CfHikariItemManager::~CfHikariItemManager() {
 // Adds a glint at `src`; nullptr when the table is full.
 CfHikariItemRecord* cf::CfHikariItemManager::addRecord(const ml::CVec3* src,
                                                u32 type) {
-    if (mRecordCount < 0x40) {
+    if (mRecordCount < kRecords * players::getCount()) {
         CfHikariItemRecord* record = new (CfRes::getAllocHandle()) CfHikariItemRecord(type);
         record->mPos = *src;
         records[mRecordCount++] = record;
@@ -105,7 +105,7 @@ void cf::CfHikariItemManager::requestAdvance() {
 }
 
 void cf::CfHikariItemManager::resetRecords() {
-    for (int i = 0; i < 0x40; i++) {
+    for (int i = 0; i < kMaxRecords; i++) {
         if (records[i] != nullptr) {
             if (records[i] != nullptr) {
                 delete records[i];

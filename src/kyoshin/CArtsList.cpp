@@ -251,6 +251,9 @@ void CArtsPcSelect::buildPcList() {
         u8 idx = mPcCount;
         mPcIds[idx] = pcId;
         mPcCount = idx + 1;
+        if (isMemberOfMenuUser(pcId)) {
+            mIndex = idx; // PC version
+        }
     }
 }
 

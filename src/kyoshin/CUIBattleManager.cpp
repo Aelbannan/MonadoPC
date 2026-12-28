@@ -310,6 +310,11 @@ void CUIBattleManager::Move() {
         }
     }
 
+    // PC version: the palette of the second player
+    if (mReady && CMenuArtsSelect::getPartnerSelectState() == nullptr && CMenuArtsSelect::isPartnerNeeded()) {
+        mChildList.push_back(CMenuArtsSelect::createForPartner(mUiParent, mScene));
+    }
+
     // One menu that wants to close closes them all.
     for (reslist<IUIBattle*>::iterator it = mChildList.begin(); it != mChildList.end(); ++it) {
         if ((*it)->mCloseRequest != 0 || mCloseAll != 0) {
@@ -505,6 +510,17 @@ void CUIBattleManager::releaseAll() {
         return;
     }
     spInstance->cancelPendingLoads();
+    // PC version: the palette of the second player can be open under the menu, and shows icons of these files
+    if (CMenuArtsSelect* palette = CMenuArtsSelect::spPartnerInstance) {
+        palette->mIsHidden = true;
+        for (reslist<IUIBattle*>::iterator it = spInstance->mChildList.begin(); it != spInstance->mChildList.end(); ++it) {
+            if (*it == palette) {
+                palette->SetRemove();
+                spInstance->mChildList.erase(it);
+                break;
+            }
+        }
+    }
     {
         CMenuBattlePlayerState* matchItem = CMenuBattlePlayerState::getInstance();
         if (matchItem != nullptr) {

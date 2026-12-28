@@ -44,6 +44,7 @@ struct Frame {
     wgpu::TextureView farMap;
     wgpu::TextureView nearMap;
     wgpu::TextureView nearSceneryMap; // null without shadows of the scenery
+    uint32_t farSceneryMap;
     gfx::Range uniforms;
     host::NormalizedView view;
 };
@@ -280,7 +281,7 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
     entries[4].binding = 4;
     entries[4].textureView = hasScenery ? frame.nearSceneryMap : frame.nearMap;
     entries[5].binding = 5;
-    entries[5].textureView = hasScenery ? scenery_shadows::getFarMapView(context.device) : frame.nearMap;
+    entries[5].textureView = hasScenery ? scenery_shadows::getFarMapView(context.device, frame.farSceneryMap) : frame.nearMap;
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -345,7 +346,7 @@ void end(const host::NormalizedView& picture, const ShadowView& view) {
 
     const uint32_t index = s_nextFrame++ % s_frames.size();
     Frame& frame = s_frames[index];
-    uniforms.hasScenery = scenery_shadows::takeLast(uniforms.scenery, frame.nearSceneryMap);
+    uniforms.hasScenery = scenery_shadows::takeLast(uniforms.scenery, frame.nearSceneryMap, frame.farSceneryMap);
     frame.pictureDepth = s_scene.depth;
     frame.farMap = s_farMap.depth;
     frame.nearMap = nearMap.depth;

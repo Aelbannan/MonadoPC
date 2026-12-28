@@ -1,6 +1,7 @@
 #pragma once
 
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/Players.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
 
 #include <types.h>
@@ -93,7 +94,7 @@ public:
         u32 mUnkFlag10 : 2;   // cleared when a save is loaded
         u32 mUnkFlag12 : 1;
         u32 mIsInStory : 1; // the story is between sflg1 and eflg1 of the row
-        u32 mIsNear : 1;  // the leader stands next to the point
+        u32 mIsNear : 1;  // a player stands next to the point
         u32 mIsRare : 1;     // mine_type 2: better crystals; its ore is a LOD group of the map
         u32 mCount : 8;   // times it can still be mined
         u32 mUnkFlag24 : 8;
@@ -107,7 +108,12 @@ public:
         mMsgs.clear();
         MineSoundTimer init;
         mSnd.fill(init);
-        mTime = 0.0f;
+        clearWaits();
+    }
+    void clearWaits() {
+        for (f32& wait : mTimes) {
+            wait = 0.0f;
+        }
     }
 
     // The point of a row of the mine list, or null.
@@ -134,9 +140,12 @@ public:
     void UpdateSounds();
     void UpdateAll();
     void ScanPoints();
-    reslist<MinePoint>::iterator findSelectedPoint(reslist<MinePoint>& points,
-                                                  const ml::CVec3& pos);
-    void PlayMineEffect(u32 element, const ml::CVec3* pos);
+    // For each player the point next to them that they have selected, or null.
+    void findSelectedPoints(MinePoint* (&selected)[players::kMaxCount]);
+    bool mine(MinePoint* point, int player);
+    void PlayMineEffect(u32 element, const ml::CVec3* pos, cf::CfObjectMove* player);
+    // PC version: whether this player is mining right now
+    static bool isMining(const cf::CfObject* player);
 
     static void resetAll();
     // Whether no rare point at this map object can be mined any more. name-guess
@@ -146,7 +155,7 @@ public:
 
     static CfMapMineManager* sInstance;
 
-    f32 mTime;                    // 0x000  until the next point can be mined
+    f32 mTimes[players::kMaxCount]; // 0x000  until each player can mine again
     reslist<MinePoint> mPoints;   // 0x004
     mtl::fixed_ring<MineMsg, 16> mMsgs; // 0x044
     mtl::fixed_array<MineSoundTimer, 16> mSnd; // 0x4D4

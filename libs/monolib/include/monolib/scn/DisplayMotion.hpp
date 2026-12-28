@@ -40,11 +40,25 @@ f32 getStep(const nw4r::math::MTX34& a, const nw4r::math::MTX34& b);
 void shiftRigid(nw4r::math::MTX34& out, const nw4r::math::MTX34& current, const nw4r::math::MTX34& previous);
 void shiftResized(nw4r::math::MTX34& out, const nw4r::math::MTX34& current, const nw4r::math::MTX34& previous);
 
-// Both around everything that draws the scene.
-void begin(CScn* scene);
+// Both around everything that draws the scene. In a split screen the cameras are left alone.
+void begin(CScn* scene, bool isSplit);
 void end(CScn* scene);
+// Around each half of a split screen, for the current camera.
+void beginCamera(CScn* scene);
+void endCamera();
 // Whether something is moved on now: not across a cut, and never outside of the drawing.
 bool isActive();
+
+// While this lives the camera is where the game has it, for menus that place something for one half: that is moved on
+// afterwards, see kyoshin/MarkerMotion.hpp.
+class CameraAtUpdate {
+public:
+    CameraAtUpdate();
+    ~CameraAtUpdate();
+    CameraAtUpdate(const CameraAtUpdate&) = delete;
+    CameraAtUpdate& operator=(const CameraAtUpdate&) = delete;
+};
+
 // How far something at `place`, which was at `previous` in the update before, is moved on the screen by all
 // of this. False while nothing is, or it is not in view.
 bool getScreenStep(ml::CVec3& step, const ml::CVec3& place, const ml::CVec3& previous);

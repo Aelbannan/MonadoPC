@@ -4,6 +4,7 @@
 #include "nw4r_g3d.mch"
 #include <types.h>
 #include "monolib/lod/LODManager.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "LODElemDraw.hpp"
 #include "LODObjectDraw.hpp"
 #include "monolib/lod/LODGXState.hpp"
@@ -12,6 +13,8 @@
 #include "monolib/core/CView.hpp"           // CView::getCurrentView
 #include "nw4r/g3d/g3d_obj.h"               // nw4r::g3d::G3dObj::Destroy
 #include <string.h>                         // strlen / strcpy
+#include <utility>
+#include <vector>
 #include <math.h>                           // tan
 #include "monolib/util/MemManager.hpp"      // mtl::MemManager::deallocate
 #include "monolib/math/Random.hpp"          // ml::math::mtRand
@@ -420,13 +423,47 @@ void LOD::LODManager::update() {
     }
 }
 
+// PC version: what is close to the camera of one half of a split screen, and faded out for it, is not in the other one.
+// Each element has the values of the half that was drawn last.
+static void useNearAlphas(const void* file, LODElem* elems, int count) {
+    static struct {
+        const void* file = nullptr;
+        const LODElem* elems = nullptr;
+        int half = 0;
+        std::vector<s16> others; // of the other half
+    } s_last;
+    const int half = CSplitScreen::getViewer();
+    if (s_last.file != file || s_last.elems != elems || static_cast<int>(s_last.others.size()) != count) {
+        if (half == 0) {
+            s_last.elems = nullptr;
+            return; // nothing to keep apart yet
+        }
+        s_last.file = file;
+        s_last.elems = elems;
+        s_last.half = 0;
+        s_last.others.resize(count);
+        for (int i = 0; i < count; i++) {
+            s_last.others[i] = elems[i].mNearAlpha;
+        }
+    }
+    if (half != s_last.half) {
+        for (int i = 0; i < count; i++) {
+            std::swap(elems[i].mNearAlpha, s_last.others[i]);
+        }
+        s_last.half = half;
+    }
+}
+
 // Per view: finds the elements to draw and links them into the draw chains.
 void LOD::LODManager::updateView(const nw4r::math::MTX34* viewMtx, f32 fovy) {
     if ((mFlags & FLAG_ENABLED) == 0) return;
     if ((mFlags & FLAG_UPDATED) == 0) return;
 
-    // PC version: a second picture has no update before it
-    f32 step = ml::picture_pair::isSecond() ? 0.0f : mFrameStep * mWeatherFadeSpeed;
+    // PC version: what goes on from frame to frame has done so with the first half of a split screen, and a second
+    // picture has no update before it
+    const bool isRepeat = CSplitScreen::isRepeat();
+    f32 step = isRepeat ? 0.0f : mFrameStep * mWeatherFadeSpeed;
+    useNearAlphas(mFile, mElems, mElemCount);
     if (mFlags & FLAG_WEATHER) {
         // Fade in the current weather and what both weathers show, and the other one out.
         for (int i = 0; i < 2; i++) {
@@ -482,7 +519,9 @@ void LOD::LODManager::updateView(const nw4r::math::MTX34* viewMtx, f32 fovy) {
         linkVisibleElements(mBoxes);
     }
     joinTypeChains(file->mTypeCount);
-    mG3dMgr.removeUnused(&mMemMan);
+    if (CSplitScreen::getHalf() == 0) { // PC version: the other half may still need them
+        mG3dMgr.removeUnused(&mMemMan);
+    }
 
     // Tell the scene when an element of the third chain needs the bloom pass.
     if (mDrawFlags & DRAW_BLOOM) {

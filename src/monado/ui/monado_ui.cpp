@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <string>
 
@@ -185,11 +186,11 @@ void row(const char* name, const char* description, bool changed) {
     ImGui::SetNextItemWidth(-1.0f);
 }
 
-// From 0, as on the Wii.
-void percentRow(const char* label, const char* help, const char* key, int value, int max) {
-    row(label, help, value != 0);
+void percentRow(const char* label, const char* help, const char* key, int value, int max, int min = 0,
+                int vanilla = 0) {
+    row(label, help, value != vanilla);
     ImGui::PushID(key);
-    if (ImGui::SliderInt("##percent", &value, 0, max, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+    if (ImGui::SliderInt("##percent", &value, min, max, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
         change(key, std::to_string(value));
     }
     ImGui::PopID();
@@ -211,17 +212,14 @@ struct Choice {
     const char* value; // in monado.ini
 };
 
-// A row of buttons, of which one is pressed. The first choice is the default.
-template <size_t COUNT>
-void choiceRow(const char* name, const char* description, const char* key,
-               const Choice (&choices)[COUNT], int selected) {
-    row(name, description, selected != 0);
-    ImGui::PushID(key);
+// Buttons side by side, of which `selected` is pressed. Returns another one that the player has just pressed, or -1.
+template <typename GetLabel>
+int buttonsRow(int count, int selected, const GetLabel& getLabel) {
     const float spacing = 4.0f;
-    const float width =
-        (ImGui::GetContentRegionAvail().x - spacing * static_cast<float>(COUNT - 1)) /
-        static_cast<float>(COUNT);
-    for (int i = 0; i < static_cast<int>(COUNT); i++) {
+    const float width = (ImGui::GetContentRegionAvail().x - spacing * static_cast<float>(count - 1)) /
+                        static_cast<float>(count);
+    int pressed = -1;
+    for (int i = 0; i < count; i++) {
         if (i > 0) {
             ImGui::SameLine(0.0f, spacing);
         }
@@ -229,12 +227,54 @@ void choiceRow(const char* name, const char* description, const char* key,
             ImGui::PushStyleColor(ImGuiCol_Button, kRed);
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kRedHovered);
         }
-        if (ImGui::Button(choices[i].label, {width, 0.0f}) && i != selected) {
-            change(key, choices[i].value);
+        if (ImGui::Button(getLabel(i), {width, 0.0f}) && i != selected) {
+            pressed = i;
         }
         if (i == selected) {
             ImGui::PopStyleColor(2);
         }
+    }
+    return pressed;
+}
+
+// A setting as a row of buttons. The first choice is the default.
+template <size_t COUNT>
+void choiceRow(const char* name, const char* description, const char* key,
+               const Choice (&choices)[COUNT], int selected) {
+    row(name, description, selected != 0);
+    ImGui::PushID(key);
+    const int pressed = buttonsRow(static_cast<int>(COUNT), selected, [&](int i) { return choices[i].label; });
+    if (pressed >= 0) {
+        change(key, choices[pressed].value);
+    }
+    ImGui::PopID();
+}
+
+// Brightness, contrast and color strength that go well together. The first is the default.
+constexpr struct {
+    const char* label;
+    int brightness, contrast, saturation;
+} COLOR_PRESETS[] = {{"Default", 100, 100, 100}, {"Soft", 90, 110, 105}, {"Rich", 85, 110, 110}, {"Bold", 80, 115, 115}};
+
+// Buttons for the presets. None is pressed when the sliders are set to something else.
+void colorPresetRow(const config::PictureFinish& finish) {
+    constexpr int COUNT = static_cast<int>(std::size(COLOR_PRESETS));
+    int selected = -1;
+    for (int i = 0; i < COUNT; i++) {
+        const auto& preset = COLOR_PRESETS[i];
+        if (finish.brightness == preset.brightness && finish.contrast == preset.contrast &&
+            finish.saturation == preset.saturation) {
+            selected = i;
+        }
+    }
+    row("Color Preset", "Sets the three sliders below: Brightness, Contrast and Color Strength.", selected != 0);
+    ImGui::PushID("color_preset");
+    const int pressed = buttonsRow(COUNT, selected, [](int i) { return COLOR_PRESETS[i].label; });
+    if (pressed >= 0) {
+        const auto& preset = COLOR_PRESETS[pressed];
+        change("picture_brightness", std::to_string(preset.brightness));
+        change("picture_contrast", std::to_string(preset.contrast));
+        change("picture_saturation", std::to_string(preset.saturation));
     }
     ImGui::PopID();
 }
@@ -323,6 +363,7 @@ constexpr Choice kCorners[] = {{"Off", "off"},
                                {"Bottom-Right", "bottom-right"}};
 constexpr Choice kControllers[] = {{"Classic Controller", "classic"},
                                    {"Wii Remote + Nunchuk", "nunchuk"}};
+constexpr Choice kCoops[] = {{"Computer", "off"}, {"Second Gamepad", "gamepads"}, {"Keyboard", "keyboard"}};
 
 // monado.ini and the command line also take sizes that are not in the list.
 void windowSizeRow(const config::Config& c) {
@@ -372,6 +413,14 @@ void drawGraphics(const config::Config& c) {
         row("Fullscreen", "F11 switches at any time.", fullscreen);
         if (ImGui::Checkbox(fullscreen ? "On###fullscreen" : "Off###fullscreen", &fullscreen)) {
             changeFullscreen(fullscreen);
+        }
+
+        row("HUD Size",
+            "Of the health, map, button help, arts and target displays. Split screen shows them at most at 100%.",
+            c.hudScale != 100);
+        int hudScale = c.hudScale;
+        if (ImGui::SliderInt("##hud_scale", &hudScale, 50, 125, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+            change("hud_scale", std::to_string(hudScale));
         }
 
         toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
@@ -448,6 +497,27 @@ void drawGraphics(const config::Config& c) {
                    "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
         percentRow("Darker Indoors (Trial)", "Less light in caves and buildings, but not from lamps.",
                    "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
+        endRows();
+    }
+
+    heading("Glow and Color");
+    if (beginRows("finish")) {
+        const config::PictureFinish& finish = c.pictureFinish;
+        percentRow("Glow", "Bloom: a soft glow around lamps, flames and other lights in dark places. None in bright daylight.", "glow", finish.glow, 100);
+        percentRow("Sharpening", "Brings out fine detail, also what anti-aliasing has softened.", "sharpening",
+                   finish.sharpening, 100);
+        const auto levelRow = [](const char* label, const char* help, const char* key, int value) {
+            percentRow(label, help, key, value, config::MAX_PICTURE_LEVEL, config::MIN_PICTURE_LEVEL, 100);
+        };
+        colorPresetRow(finish);
+        levelRow("Brightness", "Of the scene. Black and white stay as they are.", "picture_brightness", finish.brightness);
+        levelRow("Contrast", "Between the dark and the bright parts of the scene.", "picture_contrast", finish.contrast);
+        levelRow("Color Strength", "Paler or stronger colors.", "picture_saturation", finish.saturation);
+        toggleRow("Protect Dark Areas", "Keeps detail in shadows and at night when Brightness or Contrast darkens them.",
+                  "protect_dark_areas", finish.protectDarkAreas, false);
+        toggleRow("Protect Vivid Colors",
+                  "Color Strength above 100% then brings out dull colors more than those that are vivid already.",
+                  "protect_vivid_colors", finish.protectVividColors, false);
         endRows();
     }
 
@@ -625,10 +695,19 @@ void drawMappings(const Mapping (&mappings)[COUNT]) {
 }
 
 void drawControls(const config::Config& c) {
+    const config::Config vanilla;
     heading("Controller");
     if (beginRows("controller")) {
         choiceRow("Controller Mode", "What the game believes is connected.", "controller",
                   kControllers, static_cast<int>(c.controller));
+        choiceRow("Second Party Member",
+                  "Lets a second person steer the second member of the party. With Keyboard the first "
+                  "person needs a gamepad.",
+                  "coop", kCoops, static_cast<int>(c.coop));
+        toggleRow("Split Screen",
+                  "Gives the second person half of the screen and their own camera. Menus, conversations "
+                  "and events fill the screen.",
+                  "split_screen", c.splitScreen, vanilla.splitScreen);
         endRows();
     }
     heading("Mapping");

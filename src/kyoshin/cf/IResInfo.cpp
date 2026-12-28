@@ -946,7 +946,7 @@ ResInfoEntry* ResInfoTable::findOrTakeEntry(u32 id, u32* outNo, u32* outRow, int
 ResInfoEntry* ResInfoTable::findFieldEntry(u32 id, u32* outNo, u32* outRow) {
     ResInfoEntry* entry = findOrTakeEntry(
         id, outNo, outRow, ENTRY_FIELD, ENTRY_PRELOAD,
-        ENTRY_FIELD + cf::character_distance::WII_MODEL_BLOCKS * cf::character_distance::getScale());
+        ENTRY_FIELD + cf::character_distance::WII_MODEL_BLOCKS * cf::character_distance::getCountScale());
     if (entry == nullptr) orFlags(TABLE_NO_ROOM);
     return entry;
 }

@@ -185,7 +185,7 @@ public:
     void removeAll();
     CfPopPoint* findPointOfRow(u16 row); // name-guess, copy of findPoint that is inlined
     void loadPoints();
-    void collectNearPoints(const ml::CVec3* pos, f32 range);
+    void collectNearPoints(f32 range);
     // Takes away the enemies whose quest or scenario condition does not hold any more. Whether there were any.
     int removeInactiveEnemies();
     void updateTimers();

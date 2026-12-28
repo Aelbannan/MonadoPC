@@ -52,10 +52,13 @@ const struct {
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
     {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
+    {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
+    {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
     {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
-    {"character_distance", "8"},
+    {"character_distance", "8"}, {"coop", "keyboard"}, {"split_screen", "false"},
+    {"hud_scale", "70"},
 };
 
 Config makeChanged() {
@@ -93,6 +96,12 @@ void checkChanged(const Config& config) {
     CHECK(config.sceneryLamps);
     CHECK(config.sceneryLampShadows);
     CHECK(config.nightDarkness == 55);
+    CHECK(config.pictureFinish.glow == 40);
+    CHECK(config.pictureFinish.sharpening == 30);
+    CHECK(config.pictureFinish.brightness == 110);
+    CHECK(config.pictureFinish.contrast == 120);
+    CHECK(config.pictureFinish.saturation == 90);
+    CHECK(config.pictureFinish.protectDarkAreas && config.pictureFinish.protectVividColors);
     CHECK(config.indoorDarkness == 25);
     CHECK(config.mapDarkness[monado::maps::find(402)] == 35 && config.mapDarkness[monado::maps::find(401)] == -1);
     CHECK(config.mapSceneryLamps[monado::maps::find(402)] == 1);
@@ -106,6 +115,9 @@ void checkChanged(const Config& config) {
     CHECK(config.characterDistance == 8);
     CHECK(config.texturePacks);
     CHECK(config.controller == Controller::Nunchuk);
+    CHECK(config.coop == Coop::Keyboard);
+    CHECK(!config.splitScreen);
+    CHECK(config.hudScale == 70);
     CHECK(config.audioVolume == 0.3f); // to the last bit
     CHECK(config.audioMute);
     CHECK(config.wideTargeting);
@@ -124,6 +136,11 @@ void testDefaultsAreVanilla() {
     CHECK(config.aspectMode == AspectMode::Vanilla);
     CHECK(config.fpsMode == FpsMode::Vanilla);
     CHECK(config.controller == Controller::Classic);
+    CHECK(config.coop == Coop::Off);
+    CHECK(getCoop() == Coop::Off);
+    CHECK(config.splitScreen);
+    CHECK(config.hudScale == 100);
+    CHECK(getHudScale() == 1.0f);
     CHECK(config.audioVolume == 1.0f);
     CHECK(config.bakedShading == 100);
     CHECK(config.ambientOcclusion == 0);
@@ -156,6 +173,8 @@ void testDefaultsAreVanilla() {
     CHECK(!config.texturePacks);
     CHECK(!config.wideTargeting);
     CHECK(!getWideTargeting());
+    CHECK(config.pictureFinish.isVanilla() && getPictureFinish().isVanilla());
+    CHECK(!config.pictureFinish.protectDarkAreas && !config.pictureFinish.protectVividColors);
     CHECK(!config.fixCntAtkBug);
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
@@ -220,7 +239,7 @@ void testBadValues() {
         {"resolution_scale", "0"}, {"resolution_scale", "5"},   {"resolution_scale", "2x"},
         {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
-        {"controller", "gamecube"}, {"fps_mode", "59"},         {"fps_overlay", "centre"},
+        {"controller", "gamecube"}, {"coop", "2"}, {"split_screen", "half"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
         {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
         {"grass_distance", "4"},
         {"darkness_0402", "-1"}, {"darkness_0402", "71"}, {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},
@@ -435,6 +454,12 @@ void testRuntimeChanges() {
     CHECK(getPixelLighting());
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
+    CHECK(change("glow", "100") && !change("glow", "101") && !change("sharpening", "-1"));
+    CHECK(change("picture_contrast", "150") && !change("picture_contrast", "151") && !change("picture_saturation", "49"));
+    CHECK(change("protect_dark_areas", "true") && getPictureFinish().protectDarkAreas);
+    CHECK(!getPictureFinish().protectVividColors);
+    CHECK(change("protect_vivid_colors", "true") && getPictureFinish().protectVividColors);
+    CHECK(getPictureFinish().glow == 100 && getPictureFinish().contrast == 150);
     CHECK(change("wide_targeting", "true"));
     CHECK(getWideTargeting());
     resetToVanilla();

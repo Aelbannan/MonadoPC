@@ -23,6 +23,7 @@
 #include "kyoshin/cf/CfObjEnumList.hpp"
 #include "kyoshin/CUIBattleManager.hpp" // getObjectActor
 #include "kyoshin/cf/CtrlPc.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 
@@ -487,9 +488,11 @@ CPad* cf::CtrlPc::getActivePad() const {
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VOICE_EVENT)) {
         return CPadManager::getDummyPad();
     }
-    return mPad;
+    return cf::player_two::hasControls() ? CPadManager::getDummyPad() : mPad; // PC version
 }
 
-CPad* cf::CtrlPc::getPad() { return mPad; }
+CPad* cf::CtrlPc::getPad() {
+    return cf::player_two::hasControls() ? CPadManager::getDummyPad() : mPad; // PC version
+}
 
 bool cf::CtrlPc::isMoveAngleAbsolute() { return true; }

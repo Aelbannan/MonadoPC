@@ -46,6 +46,13 @@ constexpr struct {
     {"MONADO_SCENERY_LAMP_SHADOWS", "scenery_lamp_shadows"},
     {"MONADO_NIGHT_DARKNESS", "night_darkness"},
     {"MONADO_INDOOR_DARKNESS", "indoor_darkness"},
+    {"MONADO_GLOW", "glow"},
+    {"MONADO_SHARPENING", "sharpening"},
+    {"MONADO_PICTURE_BRIGHTNESS", "picture_brightness"},
+    {"MONADO_PICTURE_CONTRAST", "picture_contrast"},
+    {"MONADO_PICTURE_SATURATION", "picture_saturation"},
+    {"MONADO_PROTECT_DARK_AREAS", "protect_dark_areas"},
+    {"MONADO_PROTECT_VIVID_COLORS", "protect_vivid_colors"},
     {"MONADO_DETAILED_FACES", "detailed_faces"},
     {"MONADO_PIXEL_LIGHTING", "pixel_lighting"},
     {"MONADO_SOFT_HIGHLIGHTS", "soft_highlights"},
@@ -58,6 +65,9 @@ constexpr struct {
     {"MONADO_GRASS_DENSITY", "grass_density"},
     {"MONADO_GRASS_DISTANCE", "grass_distance"},
     {"MONADO_CONTROLLER", "controller"},
+    {"MONADO_COOP", "coop"},
+    {"MONADO_SPLIT_SCREEN", "split_screen"},
+    {"MONADO_HUD_SCALE", "hud_scale"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
@@ -80,6 +90,7 @@ constexpr struct {
 
 // Values of the settings that are a choice, in the order of their enums.
 constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
+constexpr const char* COOP_NAMES[] = {"off", "gamepads", "keyboard"};
 constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
 constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped", "60", "60-blended"};
 constexpr const char* OCCLUSION_METHOD_NAMES[] = {"standard", "gtao"};
@@ -127,9 +138,21 @@ std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
 std::atomic<bool> s_softHighlights{Config{}.softHighlights};
 std::atomic<bool> s_wideTargeting{Config{}.wideTargeting};
+struct {
+    std::atomic<int> glow{PictureFinish{}.glow};
+    std::atomic<int> sharpening{PictureFinish{}.sharpening};
+    std::atomic<int> brightness{PictureFinish{}.brightness};
+    std::atomic<int> contrast{PictureFinish{}.contrast};
+    std::atomic<int> saturation{PictureFinish{}.saturation};
+    std::atomic<bool> protectDarkAreas{PictureFinish{}.protectDarkAreas};
+    std::atomic<bool> protectVividColors{PictureFinish{}.protectVividColors};
+} s_pictureFinish;
 std::atomic<AntiAliasing> s_antiAliasing{Config{}.antiAliasing};
 std::atomic<int> s_mapDistance{Config{}.mapDistance};
 std::atomic<int> s_characterDistance{Config{}.characterDistance};
+std::atomic<Coop> s_coop{Config{}.coop};
+std::atomic<bool> s_splitScreen{Config{}.splitScreen};
+std::atomic<int> s_hudScale{Config{}.hudScale};
 
 std::string s_filePath;
 Config s_fileConfig;
@@ -160,9 +183,19 @@ void publish() {
     s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
     s_softHighlights.store(s_config.softHighlights, std::memory_order_relaxed);
     s_wideTargeting.store(s_config.wideTargeting, std::memory_order_relaxed);
+    s_pictureFinish.glow.store(s_config.pictureFinish.glow, std::memory_order_relaxed);
+    s_pictureFinish.sharpening.store(s_config.pictureFinish.sharpening, std::memory_order_relaxed);
+    s_pictureFinish.brightness.store(s_config.pictureFinish.brightness, std::memory_order_relaxed);
+    s_pictureFinish.contrast.store(s_config.pictureFinish.contrast, std::memory_order_relaxed);
+    s_pictureFinish.saturation.store(s_config.pictureFinish.saturation, std::memory_order_relaxed);
+    s_pictureFinish.protectDarkAreas.store(s_config.pictureFinish.protectDarkAreas, std::memory_order_relaxed);
+    s_pictureFinish.protectVividColors.store(s_config.pictureFinish.protectVividColors, std::memory_order_relaxed);
     s_antiAliasing.store(s_config.antiAliasing, std::memory_order_relaxed);
     s_mapDistance.store(s_config.mapDistance, std::memory_order_relaxed);
     s_characterDistance.store(s_config.characterDistance, std::memory_order_relaxed);
+    s_coop.store(s_config.coop, std::memory_order_relaxed);
+    s_splitScreen.store(s_config.splitScreen, std::memory_order_relaxed);
+    s_hudScale.store(s_config.hudScale, std::memory_order_relaxed);
 }
 
 std::string trim(const std::string& text) {
@@ -277,6 +310,7 @@ void copyValues(Config& to, const Config& from) {
     to.sceneryLamps = from.sceneryLamps;
     to.sceneryLampShadows = from.sceneryLampShadows;
     to.nightDarkness = from.nightDarkness;
+    to.pictureFinish = from.pictureFinish;
     to.indoorDarkness = from.indoorDarkness;
     to.mapDarkness = from.mapDarkness;
     to.mapSceneryLamps = from.mapSceneryLamps;
@@ -291,6 +325,9 @@ void copyValues(Config& to, const Config& from) {
     to.grassDensity = from.grassDensity;
     to.grassDistance = from.grassDistance;
     to.controller = from.controller;
+    to.coop = from.coop;
+    to.splitScreen = from.splitScreen;
+    to.hudScale = from.hudScale;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
     to.fixCntAtkBug = from.fixCntAtkBug;
@@ -443,6 +480,27 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "indoor_darkness") {
         return parseInt(value, 0, MAX_DARKNESS, config.indoorDarkness);
     }
+    if (key == "glow") {
+        return parseInt(value, 0, 100, config.pictureFinish.glow);
+    }
+    if (key == "sharpening") {
+        return parseInt(value, 0, 100, config.pictureFinish.sharpening);
+    }
+    if (key == "picture_brightness") {
+        return parseInt(value, MIN_PICTURE_LEVEL, MAX_PICTURE_LEVEL, config.pictureFinish.brightness);
+    }
+    if (key == "picture_contrast") {
+        return parseInt(value, MIN_PICTURE_LEVEL, MAX_PICTURE_LEVEL, config.pictureFinish.contrast);
+    }
+    if (key == "picture_saturation") {
+        return parseInt(value, MIN_PICTURE_LEVEL, MAX_PICTURE_LEVEL, config.pictureFinish.saturation);
+    }
+    if (key == "protect_dark_areas") {
+        return parseBool(value, config.pictureFinish.protectDarkAreas);
+    }
+    if (key == "protect_vivid_colors") {
+        return parseBool(value, config.pictureFinish.protectVividColors);
+    }
     if (key == "detailed_faces") {
         return parseBool(value, config.detailedFaces);
     }
@@ -479,6 +537,15 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "controller") {
         return parseName(value, CONTROLLER_NAMES, config.controller);
+    }
+    if (key == "coop") {
+        return parseName(value, COOP_NAMES, config.coop);
+    }
+    if (key == "split_screen") {
+        return parseBool(value, config.splitScreen);
+    }
+    if (key == "hud_scale") {
+        return parseInt(value, 50, 125, config.hudScale);
     }
     if (key == "audio_volume") {
         return parseFloat(value, 0.0f, 1.0f, config.audioVolume);
@@ -691,6 +758,18 @@ std::string toIni(const Config& config) {
     text += "night_darkness = " + std::to_string(config.nightDarkness) + "\n";
     text += "; The same for caves and buildings, all day.\n";
     text += "indoor_darkness = " + std::to_string(config.indoorDarkness) + "\n";
+    text += "; Soft glow (bloom) around lamps, flames and other lights in dark places, in percent: 0 (default) to 100.\n";
+    text += "glow = " + std::to_string(config.pictureFinish.glow) + "\n";
+    text += "; Sharpen the picture, in percent: 0 (default) to 100.\n";
+    text += "sharpening = " + std::to_string(config.pictureFinish.sharpening) + "\n";
+    text += "; Colors of the scene, not of the menus, in percent: 50 to 150, 100 is the default.\n";
+    text += "picture_brightness = " + std::to_string(config.pictureFinish.brightness) + "\n";
+    text += "picture_contrast = " + std::to_string(config.pictureFinish.contrast) + "\n";
+    text += "picture_saturation = " + std::to_string(config.pictureFinish.saturation) + "\n";
+    text += "; Keep detail in dark areas when the brightness or contrast darkens them: true or false (default).\n";
+    text += std::string("protect_dark_areas = ") + boolName(config.pictureFinish.protectDarkAreas) + "\n";
+    text += "; Strengthen dull colors more than vivid ones: true or false (default).\n";
+    text += std::string("protect_vivid_colors = ") + boolName(config.pictureFinish.protectVividColors) + "\n";
     text += "; The faces that the party has in cutscenes, all the time: true or false (default).\n";
     text += std::string("detailed_faces = ") + boolName(config.detailedFaces) + "\n";
     text += "; Light characters, enemies and objects at each pixel: true, or false (default) at each corner of\n"
@@ -738,6 +817,13 @@ std::string toIni(const Config& config) {
             "[input]\n"
             "; Controller that the game sees: classic (default) or nunchuk.\n";
     text += "controller = " + getName(config.controller, CONTROLLER_NAMES) + "\n";
+    text += "; Who steers the second member of the party: off (default) is the computer, gamepads a second\n"
+            "; person with a second gamepad, keyboard one with the keyboard while the first has a gamepad.\n";
+    text += "coop = " + getName(config.coop, COOP_NAMES) + "\n";
+    text += "; With a second person: true (default) gives each half of the screen and their own camera,\n"
+            "; false shows both with the camera of the first.\n";
+    text += std::string("split_screen = ") + boolName(config.splitScreen) + "\n";
+    text += "hud_scale = " + std::to_string(config.hudScale) + "\n";
     text += "\n"
             "[audio]\n"
             "; 0.0 to 1.0 (default).\n";
@@ -926,6 +1012,18 @@ bool getPixelLighting() {
     return s_pixelLighting.load(std::memory_order_relaxed);
 }
 
+PictureFinish getPictureFinish() {
+    PictureFinish finish;
+    finish.glow = s_pictureFinish.glow.load(std::memory_order_relaxed);
+    finish.sharpening = s_pictureFinish.sharpening.load(std::memory_order_relaxed);
+    finish.brightness = s_pictureFinish.brightness.load(std::memory_order_relaxed);
+    finish.contrast = s_pictureFinish.contrast.load(std::memory_order_relaxed);
+    finish.saturation = s_pictureFinish.saturation.load(std::memory_order_relaxed);
+    finish.protectDarkAreas = s_pictureFinish.protectDarkAreas.load(std::memory_order_relaxed);
+    finish.protectVividColors = s_pictureFinish.protectVividColors.load(std::memory_order_relaxed);
+    return finish;
+}
+
 bool getWideTargeting() {
     return s_wideTargeting.load(std::memory_order_relaxed);
 }
@@ -944,6 +1042,18 @@ int getMapDistance() {
 
 int getCharacterDistance() {
     return s_characterDistance.load(std::memory_order_relaxed);
+}
+
+Coop getCoop() {
+    return s_coop.load(std::memory_order_relaxed);
+}
+
+bool isSplitScreen() {
+    return s_splitScreen.load(std::memory_order_relaxed);
+}
+
+float getHudScale() {
+    return static_cast<float>(s_hudScale.load(std::memory_order_relaxed)) / 100.0f;
 }
 
 void setFile(const std::string& path, const Config& contents) {

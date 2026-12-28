@@ -32,6 +32,7 @@ public:
     virtual void Move();
     virtual void Draw();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool isInWorld() const { return true; } // PC version
 
     void moveToSpeaker();
     void layoutTalkPanes();
@@ -58,6 +59,7 @@ public:
     u32   mPos;                           // 0xA8 row of TalkWinPos, 0 at the speaker
     u32   mCloseWhenDone;               // 0xAC
     int   mWindowState;                     // 0xB0 a WindowState
+    bool  mIsPlacedForHalf = false;      // PC version: placed for one half of the split screen
     u8    mAnimateSpeaker;                     // 0xB4 the speaker moves its mouth and plays its talk animation
     u8    pad_B5[3];                    // 0xB5
 

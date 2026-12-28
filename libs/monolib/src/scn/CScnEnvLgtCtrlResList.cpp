@@ -34,6 +34,7 @@
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/reslist.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/work/PicturePair.hpp"
 #include "monolib/scn/MovingSunMath.hpp"
 #include "monado/config.hpp"
@@ -427,7 +428,7 @@ void CScnEnvLgtCtrlResList::updateBlend(int indoor) {
     static int fallStart = 18 * 3600 + 30 * 60;  // 18:30
     static int fallEnd = 19 * 3600;              // 19:00
 
-    f32 speed = ml::picture_pair::isSecond() ? 0.0f : 0.06f; // PC version: no update before it
+    f32 speed = CSplitScreen::isRepeat() ? 0.0f : 0.06f; // PC version: no update before it
     f32 level = 0.5f;
     f32 tint;
     if (riseStart >= mTime || fallEnd <= mTime) {
@@ -471,7 +472,7 @@ void CScnEnvLgtCtrlResList::updateFilters() {
     CScnCameraMan* cam = mOwner->mCamWork;
     CScnItemCamera* camera = cam->findItem(cam->mCamId);
     bool indoor = false;
-    const bool isUpdate = !ml::picture_pair::isSecond(); // PC version
+    const bool isUpdate = !CSplitScreen::isRepeat(); // PC version. In a split screen the first player decides
     if (mFlags.test(FLAG_TEST_INDOOR) && isUpdate) {
         if (mOwner->mVirtualLight->mEnabled) {
             ml::CVec3 pos = camera->mTransform.mPrevPos + ml::CVec3(0.0f, 1.0f, 0.0f);

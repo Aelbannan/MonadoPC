@@ -78,6 +78,7 @@ public:
     virtual void Term();
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool isInWorld() const { return true; } // PC version
 
     static CMenuSymbolMark* sInstance;
 

@@ -5,6 +5,7 @@
 #include <revolution/MTX.h>
 #include "monolib/scn/CamMan.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/device/CDeviceGX.hpp"
 #include "monolib/device/CDeviceVI.hpp"
 
@@ -46,6 +47,10 @@ BOOL CamMan_ProjectToScreen(ml::CVec3* out, CScnItemCamera* item, nw4r::math::VE
 
     out->x = (1.0f + (-out->x)) * (0.5f * (f32)(s16)item->mViewportWidth);
     out->y = (1.0f + out->y) * (0.5f * (f32)(s16)item->mViewportHeight);
+    if (CSplitScreen::isDrawing()) {
+        // PC version: the middle of the half is that of the screen
+        out->x += 0.5f * (f32)(CSplitScreen::COUNT - 1) * (f32)(s16)item->mViewportWidth;
+    }
     return TRUE;
 }
 

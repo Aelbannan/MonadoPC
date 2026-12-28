@@ -29,7 +29,7 @@ namespace cf {
         bool update();
         int checkForControllerError(bool noError);
 
-        void copyInputFlag(CPad* pPad, u32 srcFlag, u32 dstFlag);
+        static void copyInputFlag(CPad* pPad, u32 srcFlag, u32 dstFlag);
         static void setInputDisableTime(float time);
         static bool isInputDisabled();
         static void setButtonDisableTime(float time);

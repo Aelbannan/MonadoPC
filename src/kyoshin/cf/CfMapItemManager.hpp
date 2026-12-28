@@ -57,8 +57,10 @@ public:
     void clearMapItems();
     int placeMapItemPick(u32 row, CfMapItem* item, int pick);
     void setItemEnable(u32 enable);
-    int updateMapItems(const ml::CVec3* pos);
+    // PC version: for every player. found gets for each of them what the original returns.
+    void updateMapItems(const ml::CVec3* places, int count, int* found);
     void tryPickupMapItem();
+    void pickUp(int index, int player);
     // Take the glow of an item away; with expireItem it fades out.
     void removeItem(CfMapItem* item);
     void expireItem(CfMapItem* item);
