@@ -48,6 +48,7 @@ const struct {
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
     {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "3"},
+    {"better_grass", "true"},
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
@@ -125,6 +126,7 @@ void checkChanged(const Config& config) {
     CHECK(config.checkForUpdates);
     CHECK(config.grassDensity == 8);
     CHECK(config.grassDistance == 3);
+    CHECK(config.betterGrass);
 }
 
 // Runs first, before anything has called set().
@@ -179,6 +181,8 @@ void testDefaultsAreVanilla() {
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
     CHECK(config.grassDistance == 1);
+    CHECK(!config.betterGrass);
+    CHECK(!getBetterGrass());
 }
 
 void testIniRoundTrip() {
@@ -454,6 +458,8 @@ void testRuntimeChanges() {
     CHECK(getPixelLighting());
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
+    CHECK(change("better_grass", "true"));
+    CHECK(getBetterGrass());
     CHECK(change("glow", "100") && !change("glow", "101") && !change("sharpening", "-1"));
     CHECK(change("picture_contrast", "150") && !change("picture_contrast", "151") && !change("picture_saturation", "49"));
     CHECK(change("protect_dark_areas", "true") && getPictureFinish().protectDarkAreas);

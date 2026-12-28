@@ -22,6 +22,7 @@ struct ShadowView {
     float toShadowMap[3][4];
     float depthRange; // of the shadow maps, in the units of the game
     float toLight[3]; // in the view space of the picture, normalized
+    float up[3];      // the same
     uint32_t casterCount;
     ShadowCaster casters[MAX_SHADOW_CASTERS];
 };
@@ -39,6 +40,7 @@ struct SceneryShadowView {
         float pixelSize; // in the units of the game
     } maps[SCENERY_SHADOW_MAPS];
     float toLight[3];
+    float up[3];
     uint32_t farMap; // which of them, counted from 0
     float strength; // of the light on what faces it, relative to the light in the shade
 };

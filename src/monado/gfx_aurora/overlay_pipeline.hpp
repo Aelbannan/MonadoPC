@@ -20,11 +20,15 @@ inline wgpu::ShaderModule createShader(const wgpu::Device& device, const char* c
     return device.CreateShaderModule(&descriptor);
 }
 
+// What the shader of an overlay writes: over the colors, or the alpha of the frame buffer, which it replaces.
+enum class OverlayTarget { Colors, Alpha };
+
 // For the passes with the layout of `context`. The vertex shader is `vs`. Colors are premultiplied, the
-// frame buffer keeps its alpha, and depth is neither tested nor changed.
+// frame buffer keeps its alpha unless that is the target, and depth is neither tested nor changed.
 inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext& context,
                                                   const char* label, const char* code,
-                                                  const char* fragmentEntryPoint) {
+                                                  const char* fragmentEntryPoint,
+                                                  OverlayTarget target = OverlayTarget::Colors) {
     const wgpu::ShaderModule shader = createShader(context.device, code);
 
     wgpu::BlendState blend;
@@ -38,9 +42,13 @@ inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext
         targets[i].writeMask = wgpu::ColorWriteMask::None;
     }
     wgpu::ColorTargetState& scene = targets[aurora::gfx::SceneColorAttachmentIndex];
-    scene.blend = &blend;
-    scene.writeMask =
-        wgpu::ColorWriteMask::Red | wgpu::ColorWriteMask::Green | wgpu::ColorWriteMask::Blue;
+    if (target == OverlayTarget::Alpha) {
+        scene.writeMask = wgpu::ColorWriteMask::Alpha;
+    } else {
+        scene.blend = &blend;
+        scene.writeMask =
+            wgpu::ColorWriteMask::Red | wgpu::ColorWriteMask::Green | wgpu::ColorWriteMask::Blue;
+    }
 
     wgpu::FragmentState fragment;
     fragment.module = shader;

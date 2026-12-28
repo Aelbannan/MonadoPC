@@ -9,6 +9,8 @@
 #include "CharacterShadows.hpp"
 #include "SceneryLamps.hpp"
 #include "SceneryShadows.hpp"
+#include "monolib/mpfsys/MpfMapPart.hpp"
+#include "monado/config.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/CScnBloomView.hpp"
@@ -358,6 +360,15 @@ static void drawAmbientOcclusion(CScn* scene) {
     }
 }
 
+// PC version. For the shadows that come next, which find out by the depth buffer what they fall on.
+static void markPlants(CScn* scene, bool isForScenery, bool isForCharacters) {
+    const bool areNeeded =
+        scene->mHasDepthEffects && monado::config::getBetterGrass() &&
+        ((isForCharacters && monado::config::getCharacterShadows() == monado::config::CharacterShadows::Real) ||
+         (isForScenery && hasSceneryShadows(scene)));
+    MpfMapPart::markPlants(areNeeded);
+}
+
 // Phase 0 draws the scene, phase 1 redraws it when an item asks for it and applies the bloom.
 void CScnRootNw4r::DrawDispatch(int phase) {
     if (phase == 0) {
@@ -371,6 +382,7 @@ void CScnRootNw4r::DrawDispatch(int phase) {
             mScnRoot->DrawOpa(0, scenery_lamps::PRIORITY_SCENERY);
             scenery_lamps::takePicture();
             if (hasEarlyShadows) {
+                markPlants(mpScn, true, false);
                 drawSceneryShadows(mpScn, getDepthView(mpScn));
             }
             scenery_lamps::drawCharacterMaps(mpScn);
@@ -379,11 +391,13 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         } else {
             mScnRoot->DrawOpa();
         }
+        markPlants(mpScn, !hasEarlyShadows, true);
         drawAmbientOcclusion(mpScn);
         if (!hasEarlyShadows) {
             drawSceneryShadows(mpScn, getDepthView(mpScn));
         }
         drawCharacterShadows(mpScn, getDepthView(mpScn));
+        MpfMapPart::forgetPlants();
         scenery_lamps::drawShadowMap(mpScn);
         mScnRoot->DrawXlu();
 

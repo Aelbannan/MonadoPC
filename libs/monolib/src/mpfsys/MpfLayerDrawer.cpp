@@ -36,6 +36,30 @@ MpfLayerDrawer sMpfLayerDrawer;
 
 MpfLayerDrawer* MpfLayerDrawer::getInstance() { return &sMpfLayerDrawer; }
 
+// PC version, see drawPlantMarks.
+static bool sIsMarkingPlants = false;
+
+bool MpfLayerDrawer::isMarkingPlants() { return sIsMarkingPlants; }
+
+static bool isPlant(u32 drawType) {
+    const mpfsys::MPFDraw* object = sMpfDrawObjects[drawType];
+    return object == mpfsys::MPFDrawBillboard::getInstance() || object == mpfsys::MPFDrawCross::getInstance() ||
+           object == mpfsys::MPFDrawBillLayTex::getInstance();
+}
+
+static void drawElements(u32 drawType, void* data, u32* list) {
+    if (!sIsMarkingPlants || isPlant(drawType)) {
+        sMpfDrawObjects[drawType]->draw(data, list);
+    }
+}
+
+// The fading elements, which do not write depth.
+static void drawFadingElements(u32 drawType, void* data, u32* list) {
+    if (!sIsMarkingPlants) {
+        sMpfDrawObjects[drawType]->drawPaired(data, list);
+    }
+}
+
 // Marks the visible elements of the runs of a leaf in the list of their layer, or in its fading list. A full list
 // is drawn at once.
 void MpfLayerDrawer::mpfCullMarkLayers(const MpfLayerRun* run, u32 count) {
@@ -92,7 +116,7 @@ void MpfLayerDrawer::mpfCullMarkLayers(const MpfLayerRun* run, u32 count) {
                         mark->alpha = fade;
                         list[0] += 2;
                         if (list[0] >= mMarks[0] - 2) {
-                            sMpfDrawObjects[entry[k].mDrawType]->drawPaired(
+                            drawFadingElements(entry[k].mDrawType,
                                 mDesc->getData<u8>(entry[k].mDataOffset), list);
                             list[0] = 1;
                         }
@@ -107,7 +131,7 @@ void MpfLayerDrawer::mpfCullMarkLayers(const MpfLayerRun* run, u32 count) {
                         mark->alpha = fade;
                         list[0] += 2;
                         if (list[0] >= mMarks[0] - 2) {
-                            sMpfDrawObjects[entry[k].mDrawType]->drawPaired(
+                            drawFadingElements(entry[k].mDrawType,
                                 mDesc->getData<u8>(entry[k].mDataOffset), list);
                             list[0] = 1;
                         }
@@ -116,7 +140,7 @@ void MpfLayerDrawer::mpfCullMarkLayers(const MpfLayerRun* run, u32 count) {
                         list[list[0]] = run->mFirst + j;
                         list[0] += 1;
                         if (list[0] >= mMarks[0]) {
-                            sMpfDrawObjects[entry[k].mDrawType]->draw(
+                            drawElements(entry[k].mDrawType,
                                 mDesc->getData<u8>(entry[k].mDataOffset), list);
                             list[0] = 1;
                         }
@@ -137,7 +161,7 @@ inline void MpfLayerDrawer::drawLayers(MpfFileHeader* desc) {
         if (list[0] > 1) {
             MpfLayer* e = &mLayers[i];
             if (!(e->mFlags & 1)) {
-                sMpfDrawObjects[e->mDrawType]->draw(mDesc->getData<u8>(e->mDataOffset), list);
+                drawElements(e->mDrawType, mDesc->getData<u8>(e->mDataOffset), list);
             }
         }
     }
@@ -151,7 +175,7 @@ inline void MpfLayerDrawer::drawFlaggedLayers(MpfFileHeader* desc) {
         if (list[0] > 1) {
             MpfLayer* e = &mLayers[i];
             if (e->mFlags & 1) {
-                sMpfDrawObjects[e->mDrawType]->draw(mDesc->getData<u8>(e->mDataOffset), list);
+                drawElements(e->mDrawType, mDesc->getData<u8>(e->mDataOffset), list);
             }
         }
     }
@@ -201,6 +225,14 @@ void MpfLayerDrawer::mpfDrawLayerOpa(
     if (desc->hasLayers && (desc->flags & 1)) {
         drawFlaggedLayers(desc);
     }
+}
+
+void MpfLayerDrawer::drawPlantMarks(
+    MpfFileHeader* desc, MPFDrawSlot* slotChain, u8* drawCfg, u32* marks,
+    nw4r::g3d::ResFile* resFile, const ml::CMat34& camera, f32 fovY) {
+    sIsMarkingPlants = true;
+    mpfDrawLayerOpa(desc, slotChain, drawCfg, marks, resFile, camera, 0, fovY);
+    sIsMarkingPlants = false;
 }
 
 // Translucent pass: the fading elements.

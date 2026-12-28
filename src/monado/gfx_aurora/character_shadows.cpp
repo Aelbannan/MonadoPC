@@ -33,7 +33,9 @@ struct Uniforms {
     float depthRange;
     uint32_t casterCount;
     uint32_t hasScenery;
-    float padding[2];
+    uint32_t hasMarks;
+    float padding;
+    float up[4];
     Caster casters[MAX_SHADOW_CASTERS];
     scenery_shadows::MapUniforms scenery[SCENERY_SHADOW_MAPS];
 };
@@ -41,6 +43,7 @@ static_assert(MAX_SHADOW_CASTERS == 16, "the shader has this number too");
 
 struct Frame {
     wgpu::TextureView pictureDepth;
+    wgpu::TextureView marks; // null without those of the plants
     wgpu::TextureView farMap;
     wgpu::TextureView nearMap;
     wgpu::TextureView nearSceneryMap; // null without shadows of the scenery
@@ -69,7 +72,8 @@ struct Uniforms {
     toShadowMap: array<vec4f, 3>,
     toLight: vec3f,
     depthRange: f32,
-    casterCount: vec4u, // y is whether there are shadows of the scenery
+    casterCount: vec4u, // y is whether there are shadows of the scenery, z whether there are marks
+    up: vec4f,
     casters: array<array<vec4f, 2>, 16>, // x, y, radius, opacity; share of the light, reach
     scenery: array<SceneryMap, 2>,
 }
@@ -79,6 +83,7 @@ struct Uniforms {
 @group(0) @binding(3) var nearMap: texture_2d<f32>; // the side that the light shines on
 @group(0) @binding(4) var nearScenery: texture_2d<f32>;
 @group(0) @binding(5) var farScenery: texture_2d<f32>;
+@group(0) @binding(6) var marks: texture_2d<f32>; // its alpha is where plants are
 
 const STRENGTH = 0.5;    // of the shadow on the ground in full light
 // How far behind the map something must be, in the units of the game, about a meter each. Little for the ground
@@ -223,7 +228,9 @@ fn getRoundNormal(pixel: vec2f, raw: f32, distance: f32, flatNormal: vec3f) -> v
         return vec4f(0.0);
     }
 
-    let normal = slope / max(length(slope), 1e-20);
+    // Plants are flat and face the camera, so they get the shadows of the ground
+    let isPlant = u.casterCount.z != 0u && textureLoad(marks, vec2i(position.xy), 0).a > 0.5;
+    let normal = select(slope / max(length(slope), 1e-20), u.up.xyz, isPlant);
     let slant = dot(normal, u.toLight);
     let facing = smoothstep(0.05, 0.4, slant);
     let place = inMap.xy * size;
@@ -245,7 +252,11 @@ fn getRoundNormal(pixel: vec2f, raw: f32, distance: f32, flatNormal: vec3f) -> v
     }
     if (own > 0.0) {
         // The part of all light at this point that comes from there
-        let received = max(dot(getRoundNormal(position.xy, raw, distance, normal), u.toLight), 0.0) * lightShare;
+        var rounded = normal;
+        if (!isPlant) {
+            rounded = getRoundNormal(position.xy, raw, distance, normal);
+        }
+        let received = max(dot(rounded, u.toLight), 0.0) * lightShare;
         own *= received / max(1.0 - lightShare + received, 1e-6);
     }
     var shadow = mix(own, STRENGTH * opacity, ground);
@@ -265,7 +276,7 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
         s_layoutKey = context.layout.key;
     }
     const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
-    std::array<wgpu::BindGroupEntry, 6> entries;
+    std::array<wgpu::BindGroupEntry, 7> entries;
     entries[0].binding = 0;
     entries[0].buffer = context.uniformBuffer;
     entries[0].offset = frame.uniforms.offset;
@@ -282,6 +293,8 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
     entries[4].textureView = hasScenery ? frame.nearSceneryMap : frame.nearMap;
     entries[5].binding = 5;
     entries[5].textureView = hasScenery ? scenery_shadows::getFarMapView(context.device, frame.farSceneryMap) : frame.nearMap;
+    entries[6].binding = 6;
+    entries[6].textureView = frame.marks != nullptr ? frame.marks : frame.nearMap;
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -337,6 +350,8 @@ void end(const host::NormalizedView& picture, const ShadowView& view) {
     std::memcpy(uniforms.toShadowMap, view.toShadowMap, sizeof(uniforms.toShadowMap));
     std::memcpy(uniforms.toLight, view.toLight, sizeof(uniforms.toLight));
     uniforms.depthRange = view.depthRange;
+    std::memcpy(uniforms.up, view.up, sizeof(view.up));
+    uniforms.hasMarks = s_scene.color != nullptr;
     uniforms.casterCount = std::min(view.casterCount, MAX_SHADOW_CASTERS);
     for (uint32_t i = 0; i < uniforms.casterCount; i++) {
         const ShadowCaster& caster = view.casters[i];
@@ -348,6 +363,7 @@ void end(const host::NormalizedView& picture, const ShadowView& view) {
     Frame& frame = s_frames[index];
     uniforms.hasScenery = scenery_shadows::takeLast(uniforms.scenery, frame.nearSceneryMap, frame.farSceneryMap);
     frame.pictureDepth = s_scene.depth;
+    frame.marks = s_scene.color;
     frame.farMap = s_farMap.depth;
     frame.nearMap = nearMap.depth;
     frame.view = picture;

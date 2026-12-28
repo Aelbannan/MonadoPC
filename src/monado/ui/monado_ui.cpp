@@ -588,6 +588,10 @@ void drawGraphics(const config::Config& c) {
         choiceRow("Grass Distance",
                   "How far away they still grow. High values of both together cost the most.",
                   "grass_distance", kGrassDistances, c.grassDistance - 1);
+        toggleRow("Better Grass",
+                  "Darker roots, clumps that do not all face the same way, and shadows that fall on the "
+                  "grass as on the ground. The shadows are those of Character Shadows and Scenery Shadows.",
+                  "better_grass", c.betterGrass, false);
         endRows();
     }
 

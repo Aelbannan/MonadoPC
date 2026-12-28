@@ -64,6 +64,7 @@ constexpr struct {
     {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
     {"MONADO_GRASS_DENSITY", "grass_density"},
     {"MONADO_GRASS_DISTANCE", "grass_distance"},
+    {"MONADO_BETTER_GRASS", "better_grass"},
     {"MONADO_CONTROLLER", "controller"},
     {"MONADO_COOP", "coop"},
     {"MONADO_SPLIT_SCREEN", "split_screen"},
@@ -124,6 +125,7 @@ struct MapValues {
 } s_mapBakedShading, s_mapSceneryShadows, s_mapSceneryLamps, s_mapDarkness;
 std::atomic<int> s_grassDensity{Config{}.grassDensity};
 std::atomic<int> s_grassDistance{Config{}.grassDistance};
+std::atomic<bool> s_betterGrass{Config{}.betterGrass};
 std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
 std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
 std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
@@ -170,6 +172,7 @@ void publish() {
     }
     s_grassDensity.store(s_config.grassDensity, std::memory_order_relaxed);
     s_grassDistance.store(s_config.grassDistance, std::memory_order_relaxed);
+    s_betterGrass.store(s_config.betterGrass, std::memory_order_relaxed);
     s_ambientOcclusion.store(s_config.ambientOcclusion, std::memory_order_relaxed);
     s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
     s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
@@ -324,6 +327,7 @@ void copyValues(Config& to, const Config& from) {
     to.texturePacks = from.texturePacks;
     to.grassDensity = from.grassDensity;
     to.grassDistance = from.grassDistance;
+    to.betterGrass = from.betterGrass;
     to.controller = from.controller;
     to.coop = from.coop;
     to.splitScreen = from.splitScreen;
@@ -534,6 +538,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "grass_distance") {
         return parseInt(value, 1, 3, config.grassDistance);
+    }
+    if (key == "better_grass") {
+        return parseBool(value, config.betterGrass);
     }
     if (key == "controller") {
         return parseName(value, CONTROLLER_NAMES, config.controller);
@@ -794,6 +801,9 @@ std::string toIni(const Config& config) {
     text += "grass_density = " + std::to_string(config.grassDensity) + "\n";
     text += "; How far away they grow, in multiples of the Wii's distance: 1 (default) to 3.\n";
     text += "grass_distance = " + std::to_string(config.grassDistance) + "\n";
+    text += "; Give them darker roots, turn each clump a little, and let real shadows fall on them as on the ground:\n"
+            "; true or false (default).\n";
+    text += std::string("better_grass = ") + boolName(config.betterGrass) + "\n";
     text += "\n"
             "[maps]\n"
             "; Values for single maps. auto (default) has scenery_shadows only outdoors, true also indoors,\n"
@@ -939,6 +949,10 @@ int getGrassDensity() {
 
 int getGrassDistance() {
     return s_grassDistance.load(std::memory_order_relaxed);
+}
+
+bool getBetterGrass() {
+    return s_betterGrass.load(std::memory_order_relaxed);
 }
 
 int getAmbientOcclusion() {

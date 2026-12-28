@@ -6,6 +6,7 @@
 #include "character_shadows.hpp"
 #include "fxaa.hpp"
 #include "picture_finish.hpp"
+#include "plant_marks.hpp"
 #include "smaa.hpp"
 #include "overlay_pipeline.hpp"
 #include "scenery_lamps.hpp"
@@ -254,6 +255,7 @@ namespace gfx = aurora::gfx;
 
 // The depth buffer of what is drawn so far, for all effects that need it. Only until the picture is done.
 gfx::ResolvedTargets s_sceneDepth;
+bool s_hasPlantMarks = false; // for the next takeSceneDepth()
 gfx::ResolvedTargets s_lampPicture; // the scenery, without shadows and light of lamps
 
 // Of the frame buffer, from 0 to 1
@@ -566,6 +568,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     fxaa::start();
     smaa::start();
     picture_finish::start();
+    plant_marks::start();
 }
 
 bool pollEvents() {
@@ -646,6 +649,7 @@ void shutdown() {
     fxaa::shutdown();
     smaa::shutdown();
     picture_finish::shutdown();
+    plant_marks::shutdown();
     s_sceneDepth = {};
     s_blits = {};
     s_uiImages = {};
@@ -771,14 +775,15 @@ host::NormalizedView normalizeView(const float (&projection)[4], float x, float 
             x / fbWidth,   y / fbHeight,  width / fbWidth, height / fbHeight};
 }
 
-// Into s_sceneDepth. Not in an offscreen pass, which this would close.
+// Into s_sceneDepth, with the picture if its alpha has marks of the plants. Not in an offscreen pass, which this would close.
 bool takeSceneDepth() {
     s_sceneDepth = {};
     if (gfx::is_offscreen()) {
         return false;
     }
     GXFlush();
-    return gfx::resolve_pass({.color = false, .depth = true}, s_sceneDepth) && s_sceneDepth.depth != nullptr;
+    const bool hasMarks = std::exchange(s_hasPlantMarks, false);
+    return gfx::resolve_pass({.color = hasMarks, .depth = true}, s_sceneDepth) && s_sceneDepth.depth != nullptr;
 }
 
 } // namespace
@@ -828,6 +833,23 @@ void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float 
         ambient_occlusion::draw(normalizeView(projection, x, y, width, height), s_sceneDepth);
     }
 }
+
+bool beginPlantMarks() {
+    s_hasPlantMarks = false;
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    plant_marks::clear();
+    return true;
+}
+
+void endPlantMarks() {
+    GXFlush();
+    s_hasPlantMarks = true;
+}
+
+void forgetPlantMarks() { s_hasPlantMarks = false; }
 
 void startSceneryShadowScene() { scenery_shadows::startScene(); }
 

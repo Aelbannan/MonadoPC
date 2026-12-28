@@ -11,6 +11,8 @@ struct CMat34;
 
 // PC version. Shadows of the scenery around the party, onto what is drawn so far. Nothing happens while the setting is
 // off, or indoors. Leaves the projection, the viewport and the scissor of GX changed.
+// Whether drawSceneryShadows has something to do.
+bool hasSceneryShadows(CScn* scene);
 void drawSceneryShadows(CScn* scene, const ml::DepthView& picture);
 
 // Unlike isDrawnInScene, also for what is behind the camera or hidden by something else in the picture.
