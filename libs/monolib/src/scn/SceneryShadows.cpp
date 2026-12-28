@@ -56,7 +56,7 @@ bool findSun(const CScn* scene, Vector* toLight, f32* strength) {
         const f32 brightness = getBrightness(light.mColor.r, light.mColor.g, light.mColor.b) * light.mIntensity;
         if (light.isEnabled() && light.mType == CLight::TYPE_DIRECTIONAL && brightness > brightest) {
             brightest = brightness;
-            *toLight = limitSlant(toVector(light.mDir));
+            *toLight = getShadowDirection(scene, light);
         }
     }
     const ml::CCol4& shade = env.mSlotColors[CLightEnv::SLOT_MAP];
@@ -131,6 +131,9 @@ void drawSceneryCasters(CScn* scene, const ml::CMat34& view, const ml::CMat34& c
 }
 
 void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
+    if (ml::gpSceneryShadowHost != nullptr) {
+        ml::gpSceneryShadowHost->startScene();
+    }
     const int map = monado::maps::s_current;
     if (!scene->mHasDepthEffects || ml::gpSceneryShadowHost == nullptr || !monado::config::getSceneryShadows(map) ||
         (scene->mLgtCtrl->isIndoor() && !monado::config::hasSceneryShadowsIndoors(map))) {

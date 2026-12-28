@@ -422,6 +422,12 @@ void drawGraphics(const config::Config& c) {
                   "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
                   "place of the painted light there.",
                   "scenery_shadows", c.sceneryShadows, false);
+        ImGui::BeginDisabled(!c.sceneryShadows);
+        toggleRow("Moving Sun (Trial)",
+                  "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
+                  "They are long in the morning and evening. Cutscenes keep their own light.",
+                  "moving_sun", c.movingSun, false);
+        ImGui::EndDisabled();
         toggleRow("Scenery Lamps (Trial)",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
                   "For now only in Ether Mine and Frontier Village. The village also has Scenery Shadows "

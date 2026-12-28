@@ -21,8 +21,10 @@ struct ShadowMapHost {
 inline const ShadowMapHost* gpShadowMapHost = nullptr;
 
 // The same for the scenery. Its maps are both seen from the light: first the near one, then the far one. Without
-// beginFar the last far map stays. `end` returns whether there is one that can stay for the next picture.
+// beginFar the last far map stays. `end` returns whether there is one that can stay for the next picture. The shadows of
+// the characters look into these maps too. `startScene` comes first in any case, so that they never get older ones.
 struct SceneryShadowHost {
+    void (*startScene)();
     bool (*beginNear)();
     bool (*beginFar)();
     bool (*end)(const DepthView& picture, const monado::SceneryShadowView& view);

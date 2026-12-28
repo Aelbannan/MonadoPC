@@ -50,7 +50,7 @@ const struct {
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
-    {"scenery_shadows", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
+    {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
     {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
@@ -88,6 +88,7 @@ void checkChanged(const Config& config) {
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Gtao);
     CHECK(config.characterShadows == CharacterShadows::Real);
     CHECK(config.sceneryShadows);
+    CHECK(config.movingSun);
     CHECK(config.sceneryLamps);
     CHECK(config.sceneryLampShadows);
     CHECK(config.nightDarkness == 55);
@@ -128,6 +129,7 @@ void testDefaultsAreVanilla() {
     CHECK(config.characterShadows == CharacterShadows::Round);
     CHECK(!config.sceneryShadows);
     CHECK(!getSceneryShadows(0));
+    CHECK(!config.movingSun);
     CHECK(!config.sceneryLamps);
     CHECK(!config.sceneryLampShadows);
     CHECK(!getSceneryLampShadows());
@@ -346,6 +348,11 @@ void testRuntimeChanges() {
     CHECK(getBakedShading(map, false) == 40 && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
     CHECK(getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && !getSceneryShadows(-1));
+    // The sun moves only where the scenery casts shadows
+    CHECK(!getMovingSun(map) && change("moving_sun", "true") && getMovingSun(map) && !getMovingSun(-1));
+    CHECK(change("scenery_shadows_0301", "false") && !getMovingSun(map) && getMovingSun(other));
+    CHECK(change("scenery_shadows_0301", "auto") && change("scenery_shadows", "false") && !getMovingSun(map));
+    CHECK(change("scenery_shadows", "true") && change("moving_sun", "false") && !getMovingSun(map));
     CHECK(getBakedShading(map, false) == 0 && getBakedShading(map, true) == 40);
     CHECK(getBakedShading(-1, false) == 40);
     CHECK(change("scenery_shadows_0301", "true"));

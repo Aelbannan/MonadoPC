@@ -3,6 +3,7 @@
 
 #include "kyoshin/cf/CTaskEnvironment.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/CTaskREvent.hpp"
 #include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
 #include "monolib/math/CCol4.hpp"
 #include "monolib/math/CVec4.hpp"
@@ -79,7 +80,7 @@ CTaskEnvironment* CTaskEnvironment::getInstance() { return spTaskEnvironmentMana
 // Gives the scene the time of the clock at once, without Move: the light controllers and the ambient light of the map,
 // which is half as bright at midnight as at noon.
 void CTaskEnvironment::ApplyClock() {
-    mScene->getLgtCtrl()->setTime((int)((mMinute + mHour * 60) * 60 + mSecond));
+    mScene->getLgtCtrl()->setTime((int)((mMinute + mHour * 60) * 60 + mSecond), !cf::CTaskREvent::isSequenceRunning());
 
     float hoursFromNoon = ml::math::abs(mHour - 12 + getHourFraction());
     mScene->getVirtualLight()->setMapAmbient(&sAmbientColor, 1.0f - hoursFromNoon / 24.0f);
@@ -175,7 +176,8 @@ void CTaskEnvironment::Move() {
     mtx.addRotX(ml::math::degToRad(mSunRotX));
     mSunDir = mtx * ml::CVec3(0.0f, 0.0f, -1.0f);
 
-    mScene->getLgtCtrl()->setTime((int)((mMinute + mHour * 60) * 60 + mSecond));
+    // PC version: the sun does not move in cutscenes, which are made for the light of the Wii
+    mScene->getLgtCtrl()->setTime((int)((mMinute + mHour * 60) * 60 + mSecond), !cf::CTaskREvent::isSequenceRunning());
 
     if (mLightsFixed == 0 && !mScene->getLgtCtrl()->hasControllers()) {
         if (getHour() >= 6 && getHour() <= 16) {

@@ -390,7 +390,7 @@ public:
     virtual float getAnimTime();
     virtual void setAnimTime(float val);
     virtual float getAnimLength();
-    virtual void setTime(u32 val);
+    virtual void setTime(u32 val, bool canSunMove);
     virtual void exportAmbient(CLightEnv* env);
     virtual void exportLights(CLightEnv* env, const ml::CVec3* pos);
     virtual void importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome);
@@ -509,11 +509,13 @@ public:
     f32 mLightPriority[8];                   // +0x130 gathered lights: priority
     u16 mLightRow[8];                        // +0x150 gathered lights: row index
     u8 mLightIsSpot[8];                      // +0x160 gathered lights: 0 point light, else spot light
+    bool mCanSunMove;                        // PC version. See moving_sun
     bool isLightOff(int id) const { return (mOffBits[id >> 5] & (1 << (id & 31))) != 0; }
     void setLightOff(int id) { mOffBits[id >> 5] |= 1 << (id & 31); }
     void updateAnim(float f);
     void updateAmbient(CLightEnv* env);
     int setupDirLight(CLight* light, const CScnEnvLgtDirLight* row);
+    void moveSun(CLight* light, bool isIndoors) const; // PC version
     int setupPointLight(CLight* light, const CScnEnvLgtPointLight* row, float intensity);
     int setupSpotLight(CLight* light, const CScnEnvLgtSpotLight* row, float intensity);
     void gatherSlotLights(CLight* lights, int indoor);

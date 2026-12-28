@@ -33,6 +33,8 @@
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/reslist.hpp"
 #include "monolib/work/PicturePair.hpp"
+#include "monolib/scn/MovingSunMath.hpp"
+#include "monado/config.hpp"
 
 CScnEnvLgtCtrlResList::CScnEnvLgtCtrlResList(CScn* owner)
     : mOwner(owner), mCtrls() {
@@ -189,11 +191,22 @@ void CScnEnvLgtCtrlResList::exportToModel(CScnEnvLgtData* data, const ml::CVec3*
 }
 
 // Sets the time of day, in seconds.
-void CScnEnvLgtCtrlResList::setTime(u32 time) {
+void CScnEnvLgtCtrlResList::setTime(u32 time, bool canSunMove) {
     for (reslist<IScnEnvCtl*>::iterator it = mCtrls.begin(); it != mCtrls.end(); ++it) {
-        (*it)->setTime(time);
+        (*it)->setTime(time, canSunMove);
     }
     mTime = time;
+    mCanSunMove = canSunMove; // PC version
+}
+
+bool CScnEnvLgtCtrlResList::isSunMoving() const {
+    const int map = monado::maps::s_current;
+    return mCanSunMove && hasControllers() && monado::config::getMovingSun(map) &&
+           (!isIndoor() || monado::maps::isIndoorsOpen(map));
+}
+
+f32 CScnEnvLgtCtrlResList::getSunShare() const {
+    return isSunMoving() ? moving_sun::getPosition({0.0f, 1.0f, 0.0f}, mTime).share : 1.0f;
 }
 
 // Gives the fog states to the scene and starts with the outdoor fog.

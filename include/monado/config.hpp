@@ -86,6 +86,8 @@ struct Config {
     // The Wii only has painted ones there.
     bool sceneryShadows = false;
     MapValues mapSceneryShadows; // 0 or 1, see hasSceneryShadowsIndoors
+    // With sceneryShadows, moves the light of the sun and the moon over the sky with the time of day. The Wii's never moves.
+    bool movingSun = false;
     // Lights the scenery with the lamps of the map, at each pixel, and takes the light painted into it away indoors. On
     // the Wii they only light characters and objects.
     bool sceneryLamps = false;
@@ -196,6 +198,8 @@ int getBakedShading(int map, bool isIndoors);
 bool getSceneryShadows(int map);
 // Whether the map has them indoors too. Automatic: only where the sky shines in and the lamps give light in the shade.
 bool hasSceneryShadowsIndoors(int map);
+// Off everywhere while moving_sun is false, and where the map has no scenery_shadows.
+bool getMovingSun(int map);
 // Off everywhere while scenery_lamps is false.
 bool getSceneryLamps(int map);
 // For good, on a graphics card that cannot draw them: the map then keeps its painted light.

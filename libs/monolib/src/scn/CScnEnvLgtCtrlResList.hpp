@@ -43,6 +43,7 @@ struct CScnEnvLgtCtrlResList {
     f32 mBlendLevel;               // +0x38 eased by updateBlend
     int mTime;                     // +0x3C time of day, in seconds
     int mIndoorTestCount;             // +0x40 frames in a row whose test contradicts FLAG_INDOOR
+    bool mCanSunMove = false;         // PC version, see setTime
 
     IScnEnvCtl* createController(void* data, s32 lightCap);
     void removeController(IScnEnvCtl* target);
@@ -55,7 +56,11 @@ struct CScnEnvLgtCtrlResList {
     void showSceneBloom(int show);
     u32 advanceControllers();
     void exportToModel(CScnEnvLgtData* data, const ml::CVec3* pos, float radius);
-    void setTime(u32 time);
+    void setTime(u32 time, bool canSunMove); // PC version: canSunMove, see moving_sun
+    // PC version. Whether the sun moves where the camera is, and what is left of its light while it changes places with
+    // the moon.
+    bool isSunMoving() const;
+    f32 getSunShare() const;
     void importFogs();
     void loadModelLights(CScnEnvLgtData* lights);
     void loadSceneLights();

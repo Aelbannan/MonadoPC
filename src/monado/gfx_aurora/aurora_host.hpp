@@ -84,6 +84,7 @@ bool beginLampShadow();
 void endLampShadow(uint32_t layer);
 
 // See ml::SceneryShadowHost.
+void startSceneryShadowScene();
 bool beginNearSceneryShadows();
 bool beginFarSceneryShadows();
 bool endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,

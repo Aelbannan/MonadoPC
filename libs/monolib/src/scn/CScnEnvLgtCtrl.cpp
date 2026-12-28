@@ -31,6 +31,7 @@
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/reslist.hpp"
+#include "monolib/scn/MovingSunMath.hpp"
 #include "monolib/scn/SceneryLampHost.hpp"
 #include "monado/config.hpp"
 
@@ -50,6 +51,18 @@ static void darken(CLight* light, f32 remaining) {
         color.b *= remaining;
         light->setColor(&color);
     }
+}
+
+// PC version. Turns a directional light to where the sun or the moon is.
+void CScnEnvLgtCtrl::moveSun(CLight* light, bool isIndoors) const {
+    const int map = monado::maps::s_current;
+    if (!mCanSunMove || !monado::config::getMovingSun(map) || (isIndoors && !monado::maps::isIndoorsOpen(map))) {
+        return;
+    }
+    const moving_sun::Position sun = moving_sun::getPosition({light->mDir.x, light->mDir.y, light->mDir.z}, mTime);
+    const ml::CVec3 direction(sun.toLight.x, sun.toLight.y, sun.toLight.z);
+    light->setDir(&direction);
+    darken(light, sun.share);
 }
 
 // PC version. Lets a lamp shine more on models close to it, like closeLight on the scenery. But the lights of the Wii end
@@ -121,6 +134,7 @@ CScnEnvLgtCtrl::CScnEnvLgtCtrl(CScnEnvLgtCtrlHeader* data, s32 lightCap) {
     mAnimCtl = nullptr;
     mWeatherRows = nullptr;
     mTime = 0;
+    mCanSunMove = false;
     mResource = (const u8*)data;
     mWeatherArea = 0;
     mWeatherWeight = 0.0f;
@@ -486,6 +500,7 @@ int CScnEnvLgtCtrl::setupDirLight(CLight* light, const CScnEnvLgtDirLight* row) 
         light->setColor(&out);
         light->setDir(&static_cast<const ml::CVec3&>(row->mDir));
         light->setEnable(1);
+        moveSun(light, mLayerBit == 1 << CLightEnv::SLOT_INDOOR); // PC version. Not the animated ones, which events have
         return 1;
     }
     return 0;
@@ -1610,7 +1625,10 @@ bool CScnEnvLgtCtrl::isRunning() {
     return (mFlags & FLAG_ACTIVE) && !(mFlags & FLAG_SUSPENDED);
 }
 
-void CScnEnvLgtCtrl::setTime(u32 val) { mTime = (s32)val; }
+void CScnEnvLgtCtrl::setTime(u32 val, bool canSunMove) {
+    mTime = (s32)val;
+    mCanSunMove = canSunMove; // PC version
+}
 
 float CScnEnvLgtCtrl::getAnimLength() {
     const CScnEnvLgtAnimCtl* obj = mAnimCtl;

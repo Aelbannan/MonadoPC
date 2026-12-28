@@ -40,6 +40,7 @@ constexpr struct {
     {"MONADO_AMBIENT_OCCLUSION_METHOD", "ambient_occlusion_method"},
     {"MONADO_CHARACTER_SHADOWS", "character_shadows"},
     {"MONADO_SCENERY_SHADOWS", "scenery_shadows"},
+    {"MONADO_MOVING_SUN", "moving_sun"},
     {"MONADO_SCENERY_LAMPS", "scenery_lamps"},
     {"MONADO_SCENERY_LAMP_SHADOWS", "scenery_lamp_shadows"},
     {"MONADO_NIGHT_DARKNESS", "night_darkness"},
@@ -115,6 +116,7 @@ std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
 std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
 std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
 std::atomic<bool> s_sceneryShadows{Config{}.sceneryShadows};
+std::atomic<bool> s_movingSun{Config{}.movingSun};
 std::atomic<bool> s_sceneryLamps{Config{}.sceneryLamps};
 std::atomic<bool> s_canDrawSceneryLamps{true};
 std::atomic<bool> s_sceneryLampShadows{Config{}.sceneryLampShadows};
@@ -147,6 +149,7 @@ void publish() {
     s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
     s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
     s_sceneryShadows.store(s_config.sceneryShadows, std::memory_order_relaxed);
+    s_movingSun.store(s_config.movingSun, std::memory_order_relaxed);
     s_sceneryLamps.store(s_config.sceneryLamps, std::memory_order_relaxed);
     s_sceneryLampShadows.store(s_config.sceneryLampShadows, std::memory_order_relaxed);
     s_nightDarkness.store(s_config.nightDarkness, std::memory_order_relaxed);
@@ -266,6 +269,7 @@ void copyValues(Config& to, const Config& from) {
     to.characterShadows = from.characterShadows;
     to.sceneryShadows = from.sceneryShadows;
     to.mapSceneryShadows = from.mapSceneryShadows;
+    to.movingSun = from.movingSun;
     to.sceneryLamps = from.sceneryLamps;
     to.sceneryLampShadows = from.sceneryLampShadows;
     to.nightDarkness = from.nightDarkness;
@@ -419,6 +423,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "scenery_shadows") {
         return parseBool(value, config.sceneryShadows);
+    }
+    if (key == "moving_sun") {
+        return parseBool(value, config.movingSun);
     }
     if (key == "scenery_lamps") {
         return parseBool(value, config.sceneryLamps);
@@ -660,6 +667,9 @@ std::string toIni(const Config& config) {
     text += "; Shadows of the scenery around the party, outdoors: true or false (default). A first trial. It\n"
             "; has real sunlight in the place of the painted light there, see [maps].\n";
     text += std::string("scenery_shadows = ") + boolName(config.sceneryShadows) + "\n";
+    text += "; With scenery_shadows, the sun and the moon move over the sky, and the shadows with them: true or\n"
+            "; false (default). Not in cutscenes.\n";
+    text += std::string("moving_sun = ") + boolName(config.movingSun) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away indoors: true or\n"
             "; false (default). A first trial, only for Ether Mine and Frontier Village unless\n"
             "; [maps] says otherwise.\n";
@@ -857,6 +867,10 @@ bool getSceneryShadows(int map) {
 bool hasSceneryShadowsIndoors(int map) {
     return getSceneryShadows(map) && (s_mapSceneryShadows[map].load(std::memory_order_relaxed) > 0 ||
                                       (maps::isIndoorsOpen(map) && getSceneryLamps(map)));
+}
+
+bool getMovingSun(int map) {
+    return s_movingSun.load(std::memory_order_relaxed) && getSceneryShadows(map);
 }
 
 void disableSceneryLamps() {

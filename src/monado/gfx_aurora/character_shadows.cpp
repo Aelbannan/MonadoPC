@@ -2,6 +2,7 @@
 
 #include "character_shadows.hpp"
 #include "overlay_pipeline.hpp"
+#include "scenery_shadows.hpp"
 #include "shadow_map.hpp"
 
 #include <aurora/gfx.hpp>
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <string>
 #include <utility>
 
 namespace monado {
@@ -30,8 +32,10 @@ struct Uniforms {
     float toLight[3];
     float depthRange;
     uint32_t casterCount;
-    float padding[3];
+    uint32_t hasScenery;
+    float padding[2];
     Caster casters[MAX_SHADOW_CASTERS];
+    scenery_shadows::MapUniforms scenery[SCENERY_SHADOW_MAPS];
 };
 static_assert(MAX_SHADOW_CASTERS == 16, "the shader has this number too");
 
@@ -39,6 +43,7 @@ struct Frame {
     wgpu::TextureView pictureDepth;
     wgpu::TextureView farMap;
     wgpu::TextureView nearMap;
+    wgpu::TextureView nearSceneryMap; // null without shadows of the scenery
     gfx::Range uniforms;
     host::NormalizedView view;
 };
@@ -63,13 +68,16 @@ struct Uniforms {
     toShadowMap: array<vec4f, 3>,
     toLight: vec3f,
     depthRange: f32,
-    casterCount: vec4u, // only x
+    casterCount: vec4u, // y is whether there are shadows of the scenery
     casters: array<array<vec4f, 2>, 16>, // x, y, radius, opacity; share of the light, reach
+    scenery: array<SceneryMap, 2>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var depthTexture: texture_2d<f32>;
 @group(0) @binding(2) var farMap: texture_2d<f32>;  // the far side of the characters, seen towards the light
 @group(0) @binding(3) var nearMap: texture_2d<f32>; // the side that the light shines on
+@group(0) @binding(4) var nearScenery: texture_2d<f32>;
+@group(0) @binding(5) var farScenery: texture_2d<f32>;
 
 const STRENGTH = 0.5;    // of the shadow on the ground in full light
 // How far behind the map something must be, in the units of the game, about a meter each. Little for the ground
@@ -147,19 +155,25 @@ fn findShadow(map: texture_2d<f32>, place: vec2f, depth: f32, side: f32, bias: f
     if (facing > 0.0 && ground < 1.0) {
         own = findShadow(nearMap, vec2f(place.x, size.y - place.y), 1.0 - inMap.z, -1.0, BIAS_NEAR, reach);
     }
-    return vec4f(0.0, 0.0, 0.0,
-                 mix(own * facing * lightShare, STRENGTH * opacity, ground));
+    var shadow = mix(own * facing * lightShare, STRENGTH * opacity, ground);
+    if (u.casterCount.y != 0u && shadow > 0.0) {
+        // The scenery has taken its part of the light already
+        let slant = clamp(dot(normal, u.toLight), 0.0, 1.0);
+        shadow *= 1.0 - findSceneryShadow(nearScenery, farScenery, u.scenery, point, slant);
+    }
+    return vec4f(0.0, 0.0, 0.0, shadow);
 }
 )";
 
 void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass,
                  const void* payload, size_t, void*) {
     if (s_pipeline == nullptr || s_layoutKey != context.layout.key) {
-        s_pipeline = host::createOverlayPipeline(context, "Character shadows", kShader, "apply");
+        s_pipeline = host::createOverlayPipeline(context, "Character shadows",
+                                                 (std::string(scenery_shadows::kLookupShader) + kShader).c_str(), "apply");
         s_layoutKey = context.layout.key;
     }
     const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
-    std::array<wgpu::BindGroupEntry, 4> entries;
+    std::array<wgpu::BindGroupEntry, 6> entries;
     entries[0].binding = 0;
     entries[0].buffer = context.uniformBuffer;
     entries[0].offset = frame.uniforms.offset;
@@ -170,6 +184,12 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
     entries[2].textureView = frame.farMap;
     entries[3].binding = 3;
     entries[3].textureView = frame.nearMap;
+    // Something has to be there, even if the shader does not look at it
+    const bool hasScenery = frame.nearSceneryMap != nullptr;
+    entries[4].binding = 4;
+    entries[4].textureView = hasScenery ? frame.nearSceneryMap : frame.nearMap;
+    entries[5].binding = 5;
+    entries[5].textureView = hasScenery ? scenery_shadows::getFarMapView(context.device) : frame.nearMap;
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -234,6 +254,7 @@ void end(const host::NormalizedView& picture, const ShadowView& view) {
 
     const uint32_t index = s_nextFrame++ % s_frames.size();
     Frame& frame = s_frames[index];
+    uniforms.hasScenery = scenery_shadows::takeLast(uniforms.scenery, frame.nearSceneryMap);
     frame.pictureDepth = s_scene.depth;
     frame.farMap = s_farMap.depth;
     frame.nearMap = nearMap.depth;

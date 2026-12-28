@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstring>
+#include <string>
 #include <utility>
 
 namespace monado {
@@ -17,12 +18,7 @@ namespace gfx = aurora::gfx;
 // The uniforms of the shader
 struct Uniforms {
     host::ViewUniforms view;
-    struct Map {
-        float toShadowMap[3][4];
-        float depthRange;
-        float pixelSize;
-        float unused[2];
-    } maps[SCENERY_SHADOW_MAPS];
+    MapUniforms maps[SCENERY_SHADOW_MAPS];
     float toLight[3];
     float strength;
 };
@@ -53,16 +49,15 @@ wgpu::RenderPipeline s_pipeline;
 uint64_t s_layoutKey = 0;
 wgpu::Texture s_farMap; // stays for a few frames
 
+// Of the last end(), until takeLast()
+MapUniforms s_lastMaps[SCENERY_SHADOW_MAPS];
+wgpu::TextureView s_lastNearMap;
+
 constexpr const char* kShader = R"(
-struct Map {
-    toShadowMap: array<vec4f, 3>,
-    depthRange: f32,
-    pixelSize: f32,
-}
 struct Uniforms {
     rect: vec4f,
     projection: vec4f,
-    maps: array<Map, 2>,
+    maps: array<SceneryMap, 2>,
     toLight: vec3f,
     strength: f32,
 }
@@ -71,46 +66,9 @@ struct Uniforms {
 @group(0) @binding(2) var nearMap: texture_2d<f32>;
 @group(0) @binding(3) var farMap: texture_2d<f32>;
 
-// How much closer to the light than a point something must be, in pixels of the map. More where the light grazes the
-// surface.
-const BIAS = 1.8;
-const BIAS_GRAZING = 11.0;
-const BLUR = 2; // in pixels of the map, to each side
-
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     let uv = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
     return vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
-}
-
-// The average of the pixels around `place`, with those at the edge only in part, so that it changes smoothly.
-fn blur(map: texture_2d<f32>, place: vec2f, depth: f32, bias: f32) -> f32 {
-    let first = floor(place - 0.5);
-    let share = place - 0.5 - first;
-    let size = f32(2 * BLUR + 1);
-    var sum = 0.0;
-    for (var y = -BLUR; y <= BLUR + 1; y++) {
-        for (var x = -BLUR; x <= BLUR + 1; x++) {
-            let offset = vec2f(f32(x), f32(y));
-            let weight = clamp(vec2f(f32(BLUR) + 1.0) - abs(offset - share), vec2f(0.0), vec2f(1.0));
-            let caster = textureLoad(map, vec2i(first + offset), 0).r;
-            sum += select(0.0, weight.x * weight.y, caster - depth > bias);
-        }
-    }
-    return sum / (size * size);
-}
-
-// Its x is how much of the light of the sun is missing at a point in the view space, y how much the map knows of it:
-// that becomes less towards its edge.
-fn findShadow(map: texture_2d<f32>, info: Map, point: vec3f, facing: f32) -> vec2f {
-    let p = vec4f(point, 1.0);
-    let inMap = vec3f(dot(info.toShadowMap[0], p), dot(info.toShadowMap[1], p), dot(info.toShadowMap[2], p));
-    let edge = max(abs(inMap.x - 0.5), abs(inMap.y - 0.5));
-    if (edge >= 0.495 || inMap.z <= 0.0 || inMap.z >= 1.0) {
-        return vec2f(0.0);
-    }
-    let bias = mix(BIAS_GRAZING, BIAS, facing) * info.pixelSize / info.depthRange;
-    let shadow = blur(map, inMap.xy * vec2f(textureDimensions(map)), inMap.z, bias);
-    return vec2f(shadow, 1.0 - smoothstep(0.4, 0.495, edge));
 }
 
 @fragment fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -125,12 +83,7 @@ fn findShadow(map: texture_2d<f32>, info: Map, point: vec3f, facing: f32) -> vec
     }
     let normal = slope / max(length(slope), 1e-20);
     let facing = clamp(dot(normal, u.toLight), 0.0, 1.0);
-    let close = findShadow(nearMap, u.maps[0], point, facing);
-    var shadow = close.x * close.y;
-    if (close.y < 1.0) {
-        let far = findShadow(farMap, u.maps[1], point, facing);
-        shadow += far.x * far.y * (1.0 - close.y);
-    }
+    let shadow = findSceneryShadow(nearMap, farMap, u.maps, point, facing);
     // Only the light of the sun is missing. What faces away from it has none that could be.
     let sunlight = u.strength * facing;
     return vec4f(0.0, 0.0, 0.0, sunlight / (1.0 + sunlight) * shadow);
@@ -161,7 +114,8 @@ void copyFarMap(const gfx::EncoderTaskContext& context, const wgpu::CommandEncod
 void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass, const void* payload, size_t,
                  void*) {
     if (s_pipeline == nullptr || s_layoutKey != context.layout.key) {
-        s_pipeline = host::createOverlayPipeline(context, "Scenery shadows", kShader, "apply");
+        s_pipeline = host::createOverlayPipeline(context, "Scenery shadows",
+                                                  (std::string(kLookupShader) + kShader).c_str(), "apply");
         s_layoutKey = context.layout.key;
     }
     const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
@@ -175,7 +129,7 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
     entries[2].binding = 2;
     entries[2].textureView = frame.nearMap;
     entries[3].binding = 3;
-    entries[3].textureView = getFarMap(context.device).CreateView();
+    entries[3].textureView = getFarMapView(context.device);
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -189,6 +143,70 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
 }
 
 } // namespace
+
+const char* const kLookupShader = R"(struct SceneryMap {
+    toShadowMap: array<vec4f, 3>,
+    depthRange: f32,
+    pixelSize: f32,
+}
+
+// How much closer to the light than a point something must be, in pixels of the map. More where the light grazes the
+// surface.
+const SCENERY_BIAS = 1.8;
+const SCENERY_BIAS_GRAZING = 11.0;
+const SCENERY_BLUR = 2; // in pixels of the map, to each side
+
+// The average of the pixels around `place`, with those at the edge only in part, so that it changes smoothly.
+fn blurSceneryMap(map: texture_2d<f32>, place: vec2f, depth: f32, bias: f32) -> f32 {
+    let first = floor(place - 0.5);
+    let share = place - 0.5 - first;
+    let size = f32(2 * SCENERY_BLUR + 1);
+    var sum = 0.0;
+    for (var y = -SCENERY_BLUR; y <= SCENERY_BLUR + 1; y++) {
+        for (var x = -SCENERY_BLUR; x <= SCENERY_BLUR + 1; x++) {
+            let offset = vec2f(f32(x), f32(y));
+            let weight = clamp(vec2f(f32(SCENERY_BLUR) + 1.0) - abs(offset - share), vec2f(0.0), vec2f(1.0));
+            let caster = textureLoad(map, vec2i(first + offset), 0).r;
+            sum += select(0.0, weight.x * weight.y, caster - depth > bias);
+        }
+    }
+    return sum / (size * size);
+}
+
+// Its x is how much of the light of the sun is missing at a point in the view space, y how much the map knows of it:
+// that becomes less towards its edge.
+fn findInSceneryMap(map: texture_2d<f32>, info: SceneryMap, point: vec3f, facing: f32) -> vec2f {
+    let p = vec4f(point, 1.0);
+    let inMap = vec3f(dot(info.toShadowMap[0], p), dot(info.toShadowMap[1], p), dot(info.toShadowMap[2], p));
+    let edge = max(abs(inMap.x - 0.5), abs(inMap.y - 0.5));
+    if (edge >= 0.495 || inMap.z <= 0.0 || inMap.z >= 1.0) {
+        return vec2f(0.0);
+    }
+    let bias = mix(SCENERY_BIAS_GRAZING, SCENERY_BIAS, facing) * info.pixelSize / info.depthRange;
+    let shadow = blurSceneryMap(map, inMap.xy * vec2f(textureDimensions(map)), inMap.z, bias);
+    return vec2f(shadow, 1.0 - smoothstep(0.4, 0.495, edge));
+}
+
+// The same from both maps: the near one, and the far one where that ends.
+fn findSceneryShadow(nearMap: texture_2d<f32>, farMap: texture_2d<f32>, maps: array<SceneryMap, 2>, point: vec3f,
+                     facing: f32) -> f32 {
+    let close = findInSceneryMap(nearMap, maps[0], point, facing);
+    var shadow = close.x * close.y;
+    if (close.y < 1.0) {
+        let far = findInSceneryMap(farMap, maps[1], point, facing);
+        shadow += far.x * far.y * (1.0 - close.y);
+    }
+    return shadow;
+}
+)";
+
+bool takeLast(MapUniforms (&maps)[SCENERY_SHADOW_MAPS], wgpu::TextureView& nearMap) {
+    std::memcpy(maps, s_lastMaps, sizeof(maps));
+    nearMap = std::exchange(s_lastNearMap, {});
+    return nearMap != nullptr;
+}
+
+wgpu::TextureView getFarMapView(const wgpu::Device& device) { return getFarMap(device).CreateView(); }
 
 void start() {
     gfx::DrawTypeDescriptor draw;
@@ -209,8 +227,11 @@ void shutdown() {
     s_farMap = nullptr;
     s_scene = {};
     s_nearMap = {};
+    s_lastNearMap = nullptr;
     s_pipeline = nullptr;
 }
+
+void startScene() { s_lastNearMap = nullptr; }
 
 bool beginNear(const gfx::ResolvedTargets& scene) {
     if (!host::beginShadowMap()) {
@@ -269,6 +290,8 @@ bool end(const host::NormalizedView& picture, const SceneryShadowView& view) {
     frame.uniforms = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms));
     if (frame.uniforms.size != 0) {
         gfx::push_custom_draw(s_drawType, &index, sizeof(index));
+        std::memcpy(s_lastMaps, uniforms.maps, sizeof(s_lastMaps));
+        s_lastNearMap = frame.nearMap;
     }
     return true;
 }
