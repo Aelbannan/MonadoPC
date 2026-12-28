@@ -19,6 +19,7 @@
 #include "CScnItemModelNw4r.hpp"
 #include "CScnLightMan.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/PlantMarks.hpp"
 #include <stdlib.h>
 #include "CScnEnvLgtCtrlResList.hpp"
 
@@ -361,13 +362,10 @@ static void drawAmbientOcclusion(CScn* scene) {
     }
 }
 
-// PC version. For the shadows that come next, which find out by the depth buffer what they fall on.
-static void markPlants(CScn* scene, bool isForScenery, bool isForCharacters) {
-    const bool areNeeded =
-        scene->mHasDepthEffects && monado::config::getBetterGrass() &&
-        ((isForCharacters && monado::config::getCharacterShadows() == monado::config::CharacterShadows::Real) ||
-         (isForScenery && hasSceneryShadows(scene)));
-    MpfMapPart::markPlants(areNeeded);
+// PC version. For the light of the lamps and the shadows that come next, which find out by the depth buffer what they
+// fall on.
+static void markPlants(CScn* scene, bool areNeeded) {
+    MpfMapPart::markPlants(areNeeded && scene->mHasDepthEffects && monado::config::getBetterGrass());
 }
 
 // Phase 0 draws the scene, phase 1 redraws it when an item asks for it and applies the bloom.
@@ -381,18 +379,23 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         const bool hasEarlyShadows = hasLamps && mpScn->mLgtCtrl->isIndoor();
         if (hasLamps) {
             mScnRoot->DrawOpa(0, scenery_lamps::PRIORITY_SCENERY);
+            markPlants(mpScn, true);
             scenery_lamps::takePicture();
             if (hasEarlyShadows) {
-                markPlants(mpScn, true, false);
                 drawSceneryShadows(mpScn, getDepthView(mpScn));
             }
             scenery_lamps::drawCharacterMaps(mpScn);
             scenery_lamps::draw(mpScn, getDepthView(mpScn));
+            if (ml::gpPlantMarkHost != nullptr) {
+                ml::gpPlantMarkHost->forget();
+            }
             mScnRoot->DrawOpa(scenery_lamps::PRIORITY_SCENERY + 1, 0xFF);
         } else {
             mScnRoot->DrawOpa();
         }
-        markPlants(mpScn, !hasEarlyShadows, true);
+        // Again after lamps: characters may stand in front of the plants by now
+        markPlants(mpScn, monado::config::getCharacterShadows() == monado::config::CharacterShadows::Real ||
+                              (!hasEarlyShadows && hasSceneryShadows(mpScn)));
         drawAmbientOcclusion(mpScn);
         if (!hasEarlyShadows) {
             drawSceneryShadows(mpScn, getDepthView(mpScn));

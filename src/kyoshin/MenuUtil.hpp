@@ -299,6 +299,8 @@ void FetchRelatePair(u8* out1, u8* out2, int flag);
 
 // Shows the parts of Colony 6 that are built (script createCol6Init).
 void ShowCol6Parts();
+// PC version. For monado::maps::s_rebuilt, by the levels in the game flags.
+void UpdateCol6Rebuilt();
 
 // --- minimap: which cells the player has seen ---
 // Reveals a whole map, 1 to 29.

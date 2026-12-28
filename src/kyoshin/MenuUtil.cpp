@@ -4,6 +4,7 @@
 #include "monolib/core/CView.hpp"
 #include "monolib/core/CViewRoot.hpp"
 #include "monado/config.hpp"
+#include "monado/maps.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfResReloadImpl.hpp"
@@ -1234,7 +1235,17 @@ static inline void hideCol6Part(cf::CfObjectMap* map, int id) {
     map->mMpf.hidePart(id);
 }
 
+void UpdateCol6Rebuilt() {
+    const int CATEGORIES = 4, LEVELS = 5;
+    u32 levels = 0;
+    for (int i = 0; i < CATEGORIES; i++) {
+        levels += getGameFlag(FLAG_COL6_LEVEL + i);
+    }
+    monado::maps::s_rebuilt = std::min(levels / (f32)(CATEGORIES * LEVELS), 1.0f);
+}
+
 void ShowCol6Parts() {
+    UpdateCol6Rebuilt(); // PC version
     CBdat::getInstance()->getFP("CL6_uplist");
     cf::CfObjectMap* map = cf::CfGameManager::getMap();
     if (map == nullptr) return;

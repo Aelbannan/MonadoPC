@@ -290,6 +290,9 @@ struct GlowType {
     s16 start = 0, end = 0; // when there is light, in minutes. The same for all day
 };
 constexpr GlowType GLOW_TYPES[] = {
+    {501, 37, {0.50f, 1.30f, 1.90f}, 40.0f, 0.004f, true, 17.0f, 1075, 359},   // the glowing trees, too high for shadows
+    {501, 41, {0.64f, 1.70f, 2.50f}, 150.0f, 0.0003f, true, 85.0f, 1075, 359}, // the giant one
+    {501, 62, {1.40f, 0.90f, 0.40f}, 14.0f, 0.08f, false, 3.0f},               // the lamps of the machines
     {601, 86, {1.90f, 1.55f, 0.30f}, 20.0f, 0.05f, false},       // the round lanterns with yellow flowers
     {601, 88, {0.20f, 0.55f, 0.09f}, 6.0f, 0.40f, true, 1.2f},   // on the ropes of the bridges
     {601, 90, {0.20f, 0.55f, 0.09f}, 6.0f, 0.40f, true, 0.4f},   // the same on the low ones
@@ -330,6 +333,16 @@ constexpr PanelType PANEL_TYPES[] = {
     {101, 29, {0.0f, 0.0f, 0.6f}, 0, 1, 0.6f, 1110, 30},
     {101, 32, {0.0f, 0.0f, 0.6f}, 0, 1, 0.6f, 1110, 30},
     {101, 66, {0.8f, 1.1f, 0.7f}, 0, 1, 0.6f, 1110, 90},
+    // The same in Colony 6
+    {401, 34, {0.0f, 1.7f, 0.6f}, 0, 1, 0.6f, 1110, 0}, // in doors
+    {401, 36, {0.0f, 0.0f, 0.6f}, 0, 1, 0.6f, 1110, 30},
+    {401, 39, {0.0f, 0.0f, 0.6f}, 0, 1, 0.6f, 1110, 0},
+    {401, 80, {0.8f, 0.0f, 0.0f}, 1, 0, 0.8f, 1095, 330},
+    // One house with windows on all sides, which is turned a little
+    {401, 106, {7.3f, 0.9f, 7.7f}, 5, -1, 0.8f, 1110, 60},
+    {401, 106, {5.1f, 1.7f, 11.2f}, 1, 5, 0.6f, 1110, 60},
+    {401, 106, {1.4f, 1.5f, 7.5f}, -5, 1, 1.0f, 1110, 60},
+    {401, 106, {3.7f, 1.7f, 4.4f}, -1, -5, 1.0f, 1110, 60},
     {701, 6, {0.0f, 1.5f, 1.7f}, 0, 1, 0.6f, 330, 90},
     {701, 6, {-1.8f, 0.6f, 0.1f}, -1, 0, 0.5f, 330, 90},
     {701, 6, {1.8f, 1.2f, -0.1f}, 1, 0, 1.0f, 330, 90},

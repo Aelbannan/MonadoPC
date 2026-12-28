@@ -274,7 +274,8 @@ namespace gfx = aurora::gfx;
 
 // The depth buffer of what is drawn so far, for all effects that need it. Only until the picture is done.
 gfx::ResolvedTargets s_sceneDepth;
-bool s_hasPlantMarks = false; // for the next takeSceneDepth()
+bool s_hasPlantMarks = false; // for the next takeSceneDepth() or takeLampPicture()
+bool s_lampPictureHasMarks = false;
 gfx::ResolvedTargets s_lampPicture; // the scenery, without shadows and light of lamps
 
 // Of the frame buffer, from 0 to 1
@@ -919,15 +920,17 @@ bool takeLampPicture() {
         s_lampPicture = {};
         return false;
     }
+    s_lampPictureHasMarks = s_hasPlantMarks; // which the shadows of the scenery may need too
     return true;
 }
 
 void drawSceneryLamps(const float (&projection)[4], float x, float y, float width, float height,
                       const LampView& view) {
     const gfx::ResolvedTargets picture = std::exchange(s_lampPicture, {});
+    const bool hasMarks = std::exchange(s_lampPictureHasMarks, false);
     if (picture.color != nullptr) {
         GXFlush();
-        scenery_lamps::draw(normalizeView(projection, x, y, width, height), picture, view);
+        scenery_lamps::draw(normalizeView(projection, x, y, width, height), picture, view, hasMarks);
     }
 }
 
@@ -958,7 +961,10 @@ void endPlantMarks() {
     s_hasPlantMarks = true;
 }
 
-void forgetPlantMarks() { s_hasPlantMarks = false; }
+void forgetPlantMarks() {
+    s_hasPlantMarks = false;
+    s_lampPictureHasMarks = false;
+}
 
 void startSceneryShadowScene() { scenery_shadows::startScene(); }
 

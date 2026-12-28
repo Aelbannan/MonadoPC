@@ -3,6 +3,7 @@
 #include "kyoshin/cf/BakedShading.hpp"
 
 #include "kyoshin/cf/BakedShadingMath.hpp"
+#include "kyoshin/MenuUtil.hpp"
 #include "monado/config.hpp"
 #include "monolib/mpfsys/MPFDrawDisplayList.hpp"
 #include "monolib/mpfsys/MpfDrawState.hpp"
@@ -506,6 +507,7 @@ void setMap(u32 mapId, u32 areaId, void* map, MpfFileHeader* mpf, u32 mpfSize) {
     s_state.mpf = mpf;
     s_state.mpfSize = mpfSize;
     s_state.index = monado::maps::find((int)(mapId * 100 + areaId));
+    UpdateCol6Rebuilt();
     monado::maps::s_current = s_state.index;
 }
 

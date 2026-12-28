@@ -320,7 +320,7 @@ void MpfMapPart::markPlants(bool areNeeded) {
         GXSetPixelFmt(GX_PF_RGBA6_Z24, GX_ZC_LINEAR);
         GXSetColorUpdate(GX_FALSE);
         GXSetAlphaUpdate(GX_TRUE);
-        GXSetDstAlpha(GX_TRUE, 0xFF);
+        GXSetDstAlpha(GX_TRUE, ml::getPlantMarkAlpha());
         const CScnItemCamera* camera = CScn::getCurrentScene()->findViewCamera(CView::getCurrentView());
         const bool isSecondHalf = CSplitScreen::getHalf() != 0;
         for (MpfMapPart* part : sDrawnParts) {

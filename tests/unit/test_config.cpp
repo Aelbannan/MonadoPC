@@ -473,11 +473,24 @@ void testRuntimeChanges() {
     // Colony 9 at night, but not in its houses
     const int colony = monado::maps::find(101);
     CHECK(change("night_darkness", "0") && isNear(getRemainingLight(colony, false, 0), 0.5f));
-    // Makna Forest too, but its characters less
+    // Colony 6 gets there with its houses
+    const int ruins = monado::maps::find(401);
+    monado::maps::s_rebuilt = 0.0f;
+    CHECK(isNear(getRemainingLight(ruins, false, 0), 0.75f) && isNear(getRemainingModelLight(ruins, false, 0), 0.825f));
+    monado::maps::s_rebuilt = 0.5f;
+    CHECK(isNear(getRemainingLight(ruins, false, 0), 0.62f));
+    monado::maps::s_rebuilt = 1.0f;
+    // The characters are darkened less everywhere
+    for (const int id : {101, 401, 501, 601, 1101}) {
+        const int map = monado::maps::find(id);
+        CHECK(isNear(getRemainingLight(map, false, 0), 0.5f) && getRemainingLight(map, false, 12 * hour) == 1.0f);
+        CHECK(isNear(getRemainingModelLight(map, false, 0), 0.65f));
+    }
+    // Makna Forest and its characters
     const int forest = monado::maps::find(601);
     CHECK(isNear(getRemainingLight(forest, false, 0), 0.5f) && isNear(getRemainingModelLight(forest, false, 0), 0.65f));
     CHECK(getRemainingModelLight(forest, false, 12 * hour) == 1.0f && getRemainingModelLight(forest, true, 0) == 0.8f);
-    CHECK(isNear(getRemainingModelLight(colony, false, 0), 0.5f) && getRemainingModelLight(-1, true, 0) == 0.8f);
+    CHECK(isNear(getRemainingModelLight(colony, false, 0), 0.65f) && getRemainingModelLight(-1, true, 0) == 0.8f);
     CHECK(change("darkness_0601", "20") && isNear(getRemainingModelLight(forest, false, 0), 0.86f));
     CHECK(change("character_darkness_0601", "10") && !change("character_darkness_0601", "71"));
     CHECK(isNear(getRemainingLight(forest, false, 0), 0.8f) && isNear(getRemainingModelLight(forest, false, 0), 0.9f));
