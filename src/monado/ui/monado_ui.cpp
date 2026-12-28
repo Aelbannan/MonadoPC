@@ -564,7 +564,7 @@ void drawGraphics(const config::Config& c) {
         ImGui::EndDisabled();
         toggleRow("Scenery Lamps",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
-                  "Only in Colony 9, Tephra Cave, Colony 6, Ether Mine, Satorl Marsh, Makna Forest, Frontier Village, Alcamoth and Central Factory. Frontier Village also has Scenery Shadows "
+                  "Only in Colony 9, Tephra Cave, Colony 6, Ether Mine, Satorl Marsh, Makna Forest, Frontier Village, Alcamoth, Agniratha and Central Factory. Frontier Village also has Scenery Shadows "
                   "inside then.",
                   "scenery_lamps", c.sceneryLamps, false);
         ImGui::BeginDisabled(!c.sceneryLamps);
@@ -575,7 +575,8 @@ void drawGraphics(const config::Config& c) {
                    "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top. "
                    "At least 50% in Colony 9, Colony 6, Satorl Marsh, Makna Forest and Alcamoth with Scenery Lamps, but less in Colony 6 until it is rebuilt.",
                    "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
-        percentRow("Darker Indoors", "Less light in caves and buildings, but not from lamps.",
+        percentRow("Darker Indoors", "Less light in caves and buildings, but not from lamps. "
+                   "With Scenery Lamps at least 50% in Tephra Cave, and 20 to 30% on some other maps.",
                    "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
         endRows();
     }
@@ -630,7 +631,7 @@ void drawGraphics(const config::Config& c) {
                       config::getMapKey("darkness", map).c_str(), kMapDarknesses,
                       darkness < 0 ? 0 : findChoice(kMapDarknesses, darkness));
             choiceRow("Character Darkness Here",
-                      "The same for characters, enemies and objects only. Auto is as the scenery, but less outdoors on "
+                      "The same for characters, enemies and objects only. Auto is as the scenery, but less on "
                       "some maps with Scenery Lamps, so that they stay visible away from the lamps.",
                       config::getMapKey("character_darkness", map).c_str(), kMapCharacterDarknesses,
                       characterDarkness < 0 ? 0 : findChoice(kMapCharacterDarknesses, characterDarkness));

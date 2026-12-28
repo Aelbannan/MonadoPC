@@ -67,22 +67,24 @@ struct LampLook {
     float roomLight = 1.0f;   // how much is left of all of it inside the houses of a map that is outdoors
     float smallLampColor[3] = {}; // in the place of theirs if the game has another one for characters than what one sees,
                                   // for a brightness of 1. Not of those that reach far
-    int characterDarkness = -1; // in the place of `darkness` for characters and other models outdoors, for them to stay
+    int characterDarkness = -1; // in the place of `darkness` for characters and other models, for them to stay
                                 // visible away from the lamps. Below 0 it is the same
     int ruinDarkness = -1; // in the place of `darkness` while nothing of the map is rebuilt, since its lamps come with
                            // the houses. Below 0 it is the same. See s_rebuilt
+    float smallLight = 1.0f; // how much is left of the light of the lamps that do not reach far
 };
 
 // The maps that scenery_lamps is made for: their lamps are where the painted light of the scenery comes from.
 constexpr LampLook LAMP_LOOKS[] = {
     {101, 50, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f, {}, 35}, // some light of its lamps is painted on, and stays
-    {201, 25, 50, 0.0f, 0.75f, 0.3f}, // with glowing mushrooms and water, and several lamps on pale ground
+    {201, 50, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 35}, // with glowing mushrooms and water, and several lamps on pale ground
     {401, 50, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f, {}, 35, 25}, // the same lamps as in Colony 9
     {402, 30, 0, 5.0f, 0.5f, 0.8f},
     {501, 50, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 1.0f, {}, 35}, // its light is that of the glowing trees
     {601, 50, 100, 0.0f, 0.75f, 0.3f, true, 1.0f, 1.0f, {}, 35}, // large parts have no lamps
     {701, 25, 0, 2.0f, 0.75f, 0.3f},
     {1101, 50, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 0.25f, {0.61f, 0.59f, 1.51f}, 35}, // purple crystals, with yellow light
+    {1901, 30, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 20, -1, 0.45f}, // its lamps are in bright rooms
     {2001, 20, 30, 2.5f, 0.75f, 0.3f}, // its lamps do not reach far
 };
 

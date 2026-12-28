@@ -805,7 +805,7 @@ std::string toIni(const Config& config) {
     text += std::string("full_reflections = ") + boolName(config.fullReflections) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away in caves and the\n"
             "; like: true or false (default). Only for Colony 9, Tephra Cave, Colony 6, Ether Mine, Satorl Marsh,\n"
-            "; Makna Forest, Frontier Village, Alcamoth and Central Factory unless [maps] says otherwise.\n";
+            "; Makna Forest, Frontier Village, Alcamoth, Agniratha and Central Factory unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
@@ -866,8 +866,8 @@ std::string toIni(const Config& config) {
             "; auto has the night_darkness and indoor_darkness for all, but some maps are darker by\n"
             "; themselves where they have scenery_lamps; 0 to 70 is in the place of both.\n"
             "; character_darkness is the same for characters, enemies and objects: auto is as the darkness\n"
-            "; of the map, but less with scenery_lamps in Colony 9, Colony 6, Satorl Marsh, Makna Forest\n"
-            "; and Alcamoth.\n";
+            "; of the map, but less with scenery_lamps in Colony 9, Tephra Cave, Colony 6, Satorl Marsh,\n"
+            "; Makna Forest, Alcamoth and Agniratha.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i],
                   baked = config.mapBakedShading[i], darkness = config.mapDarkness[i],
@@ -1130,7 +1130,7 @@ float getRemainingModelLight(int map, bool isIndoors, int second) {
     }
     const float remaining = getRemainingLight(map, isIndoors, second);
     const maps::LampLook look = maps::getLampLook(map);
-    if (isIndoors || !look.isOutdoors || look.characterDarkness < 0 || look.darkness <= 0 || !getSceneryLamps(map)) {
+    if (isIndoors == look.isOutdoors || look.characterDarkness < 0 || look.darkness <= 0 || !getSceneryLamps(map)) {
         return remaining;
     }
     // In proportion, also when the player has another darkness for the scenery

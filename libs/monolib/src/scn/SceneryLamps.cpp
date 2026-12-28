@@ -299,6 +299,9 @@ constexpr GlowType GLOW_TYPES[] = {
     {1101, 27, {0.45f, 0.75f, 1.60f}, 28.0f, 0.015f, false, 13.0f, 1130, 330}, // the blue crystals on tall posts
     {1101, 67, {1.40f, 0.90f, 0.50f}, 7.0f, 0.40f, true, 2.2f, 1130, 330},     // the small lamps along the way to the Imperial Villa
     {1101, 96, {0.25f, 0.95f, 1.15f}, 14.0f, 0.08f, true, 1.0f, 1130, 330},    // the blue signs in the air
+    // The blue tubes in Agniratha: 8 short ones, and 28 others. Those of the Factory Transporter have lamps of the game
+    {1901, 86, {0.16f, 0.42f, 0.48f}, 11.0f, 0.10f, true, -0.7f},
+    {1901, 147, {0.20f, 0.53f, 0.60f}, 16.0f, 0.04f, false, 0.6f},
     {701, 168, {0.20f, 0.94f, 0.35f}, 9.0f, 0.30f, true},   // on the ropes of the lower bridges
     {701, 170, {0.56f, 0.30f, 1.19f}, 9.0f, 0.30f, true},   // at the hanging bridges
     {701, 172, {0.17f, 0.50f, 1.00f}, 9.0f, 0.30f, true},   // on the ropes of the railings
@@ -768,7 +771,7 @@ void draw(CScn* scene, const ml::DepthView& picture) {
             }
         }
         for (f32& color : lamp.color) {
-            color *= lamp.radius >= STREET_RADIUS ? look.streetLight * roomLight : roomLight;
+            color *= (lamp.radius >= STREET_RADIUS ? look.streetLight : look.smallLight) * roomLight;
         }
         lamp.radius *= REACH;
         lamp.distance[1] /= REACH;

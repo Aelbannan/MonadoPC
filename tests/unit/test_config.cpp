@@ -470,6 +470,21 @@ void testRuntimeChanges() {
     // The mine is darker with its lamps
     const auto isNear = [](float value, float wanted) { return std::abs(value - wanted) < 0.001f; };
     CHECK(getSceneryLamps(mine) && isNear(getRemainingLight(mine, true, 0), 0.7f) && getRemainingLight(mine, false, 12 * hour) == 1.0f);
+    // Two maps that are dark all day darken the characters less, the others the same
+    CHECK(change("indoor_darkness", "0"));
+    const int cavern = monado::maps::find(201), city = monado::maps::find(1901);
+    for (const int hours : {0, 12}) {
+        CHECK(isNear(getRemainingLight(cavern, true, hours * hour), 0.5f));
+        CHECK(isNear(getRemainingModelLight(cavern, true, hours * hour), 0.65f));
+        CHECK(isNear(getRemainingLight(city, true, hours * hour), 0.7f));
+        CHECK(isNear(getRemainingModelLight(city, true, hours * hour), 0.8f));
+    }
+    CHECK(getRemainingModelLight(cavern, false, 12 * hour) == 1.0f);
+    for (const int id : {402, 701, 2001}) {
+        const int same = monado::maps::find(id);
+        CHECK(getRemainingModelLight(same, true, 12 * hour) == getRemainingLight(same, true, 12 * hour));
+    }
+    CHECK(change("indoor_darkness", "20"));
     // Colony 9 at night, but not in its houses
     const int colony = monado::maps::find(101);
     CHECK(change("night_darkness", "0") && isNear(getRemainingLight(colony, false, 0), 0.5f));
