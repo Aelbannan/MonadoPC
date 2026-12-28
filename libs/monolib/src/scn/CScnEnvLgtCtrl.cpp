@@ -83,10 +83,11 @@ static void addCloseLight(CLight* light, f32 share, const ml::CVec3& pos, f32 ra
         return;
     }
     ml::CCol4 color = light->mColor;
-    const f32 white = 0.3f * color.r + 0.6f * color.g + 0.1f * color.b;
-    color.r += (0.2f * color.r + 0.8f * white) * more;
-    color.g += (0.2f * color.g + 0.8f * white) * more;
-    color.b += (0.2f * color.b + 0.8f * white) * more;
+    const f32 grey = 0.3f * color.r + 0.6f * color.g + 0.1f * color.b;
+    const f32 white = monado::maps::getCloseWhite(map);
+    color.r += (color.r + (grey - color.r) * white) * more;
+    color.g += (color.g + (grey - color.g) * white) * more;
+    color.b += (color.b + (grey - color.b) * white) * more;
     const f32 most = std::max({color.r / share, color.g / share, color.b / share, 1.0f});
     color.r /= most;
     color.g /= most;

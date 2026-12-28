@@ -35,6 +35,14 @@ struct Point {
     f32 x, y, z;
 };
 
+// The direction that a triangle is seen from when GX leaves out the backs: there its corners go clockwise. As long as
+// twice its area.
+inline Point getFront(const Point (&corners)[3]) {
+    const Point a = {corners[1].x - corners[0].x, corners[1].y - corners[0].y, corners[1].z - corners[0].z};
+    const Point b = {corners[2].x - corners[0].x, corners[2].y - corners[0].y, corners[2].z - corners[0].z};
+    return {b.y * a.z - b.z * a.y, b.z * a.x - b.x * a.z, b.x * a.y - b.y * a.x};
+}
+
 // The light of the sun on a surface with that normal, relative to its light in the shade. These are the values that
 // nearly all maps have for the day. In the evening and at night both change alike, so the time does not matter.
 inline f32 getSunlight(const Point& normal) {

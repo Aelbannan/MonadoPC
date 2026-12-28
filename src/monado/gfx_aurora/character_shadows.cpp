@@ -86,7 +86,14 @@ const STRENGTH = 0.5;    // of the shadow on the ground in full light
 const BIAS = 0.02;
 const BIAS_AWAY = 0.25;  // for what faces away from the light
 const BIAS_NEAR = 0.05;
+const MAX_RISE = 0.06;   // of a slanted surface with each pixel of the map, in the units of the game
 const BLUR = 3;          // in pixels of the map, to each side
+// Of a triangle to the light, as a cosine. Below that, the round surface does not face the light either.
+const MIN_SLANT = -0.5;
+// Of the area that getRoundNormal() looks at
+const ROUND_RADIUS = 0.04;       // in the units of the game
+const ROUND_STEPS = 3;           // to each side
+const MAX_ROUND_SPACING = 0.016; // of its steps, in widths of the picture
 
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     let uv = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
@@ -95,8 +102,9 @@ const BLUR = 3;          // in pixels of the map, to each side
 
 // How much of the light does not come to a point at `place` in the pixels of the map: the average of the pixels
 // around it, with those at the edge only in part, so that it changes smoothly. What is `side` times deeper than
-// the map by more than `bias` is in the shadow, up to `reach`.
-fn findShadow(map: texture_2d<f32>, place: vec2f, depth: f32, side: f32, bias: f32, reach: f32) -> f32 {
+// the map by more than `bias` is in the shadow, up to `reach`. `slope` is how much nearer to the light the surface itself
+// gets with each pixel of the map.
+fn findShadow(map: texture_2d<f32>, place: vec2f, depth: f32, side: f32, bias: f32, slope: vec2f, reach: f32) -> f32 {
     let first = floor(place - 0.5);
     let share = place - 0.5 - first;
     let size = f32(2 * BLUR + 1);
@@ -107,7 +115,9 @@ fn findShadow(map: texture_2d<f32>, place: vec2f, depth: f32, side: f32, bias: f
             let weight = clamp(vec2f(f32(BLUR) + 1.0) - abs(offset - share), vec2f(0.0), vec2f(1.0));
             let caster = textureLoad(map, vec2i(first + offset), 0).r;
             let behind = (depth - caster) * side * u.depthRange;
-            if (caster > 0.0 && behind > bias) {
+            // A slanted surface is itself nearer to the light at the pixels to one side
+            let itself = max(dot(slope, offset - share), 0.0);
+            if (caster > 0.0 && behind > bias + itself) {
                 sum += (1.0 - smoothstep(0.6 * reach, reach, behind)) * weight.x * weight.y;
             }
         }
@@ -115,18 +125,87 @@ fn findShadow(map: texture_2d<f32>, place: vec2f, depth: f32, side: f32, bias: f
     return sum / (size * size);
 }
 
+// Whether a point is on a character, 0 to 1: it is not behind the far side of the characters right there. The blur
+// alone does not tell, as it also sees the cheek beside a nose.
+fn isOnCharacter(place: vec2f, depth: f32, slope: vec2f) -> f32 {
+    let center = floor(place);
+    var result = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let texel = center + vec2f(f32(x), f32(y));
+            let far = textureLoad(farMap, vec2i(texel), 0).r;
+            if (far > 0.0) {
+                let itself = max(dot(slope, texel + 0.5 - place), 0.0);
+                result = max(result, 1.0 - smoothstep(BIAS, 2.0 * BIAS, (depth - far) * u.depthRange - itself));
+            }
+        }
+    }
+    return result;
+}
+
+fn getPoint(pixel: vec2f, raw: f32) -> vec3f {
+    let distance = u.projection.w / (u.projection.z - raw);
+    let ndc = (pixel - u.rect.xy) / u.rect.zw * 2.0 - 1.0;
+    return vec3f(ndc.x / u.projection.x, -ndc.y / u.projection.y, -1.0) * distance;
+}
+
+// The direction of the surface around a pixel. The models have few triangles, and the game lights them as if they
+// were round, so this must not change at the edge of a triangle. It is that of the plane which fits the depth
+// around the pixel best: the depth of a plane is linear in the picture. Where too little is there for a plane, it
+// is `flatNormal`, the direction of the triangle.
+fn getRoundNormal(pixel: vec2f, raw: f32, distance: f32, flatNormal: vec3f) -> vec3f {
+    let reach = ROUND_RADIUS * u.projection.x * u.rect.z * 0.5 / distance;
+    let spacing = clamp(round(reach / f32(ROUND_STEPS)), 1.0, max(MAX_ROUND_SPACING * u.rect.z, 1.0));
+    let limit = vec2i(textureDimensions(depthTexture)) - 1;
+    var sum = vec4f(0.0);     // weight, x, y, depth
+    var squares = vec3f(0.0); // xx, xy, yy
+    var products = vec2f(0.0);
+    for (var y = -ROUND_STEPS; y <= ROUND_STEPS; y++) {
+        for (var x = -ROUND_STEPS; x <= ROUND_STEPS; x++) {
+            let offset = vec2f(f32(x), f32(y));
+            let other = textureLoad(depthTexture, clamp(vec2i(pixel + offset * spacing), vec2i(0), limit), 0).r;
+            let away = abs(u.projection.w / (u.projection.z - other) - distance);
+            // Not what is in front of the surface or behind it
+            let weight = max(1.0 - length(offset) / (f32(ROUND_STEPS) + 1.0), 0.0) *
+                         (1.0 - smoothstep(ROUND_RADIUS, 2.0 * ROUND_RADIUS, away));
+            let depth = other - raw;
+            sum += weight * vec4f(1.0, offset, depth);
+            squares += weight * vec3f(offset.x * offset.x, offset.x * offset.y, offset.y * offset.y);
+            products += weight * offset * depth;
+        }
+    }
+    let mean = sum.yzw / sum.x;
+    let spread = squares / sum.x - vec3f(mean.x * mean.x, mean.x * mean.y, mean.y * mean.y);
+    let joint = products / sum.x - mean.xy * mean.z;
+    let determinant = spread.x * spread.z - spread.y * spread.y;
+    if (determinant < 0.01) {
+        return flatNormal;
+    }
+    let gradient = vec2f(spread.z * joint.x - spread.y * joint.y, spread.x * joint.y - spread.y * joint.x) /
+                   (determinant * spacing);
+    // How the point moves with each pixel, divided by its distance
+    let ray = getPoint(pixel, raw) / distance;
+    let further = gradient * distance / u.projection.w;
+    let across = ray * further.x + vec3f(2.0 / (u.rect.z * u.projection.x), 0.0, 0.0);
+    let down = ray * further.y - vec3f(0.0, 2.0 / (u.rect.w * u.projection.y), 0.0);
+    let slope = cross(down, across);
+    return slope / max(length(slope), 1e-20);
+}
+
 @fragment fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Aurora's depth is 1 at the near plane and 0 at the far one. Where nothing is drawn it is 0.
     let raw = textureLoad(depthTexture, vec2i(position.xy), 0).r;
     let distance = u.projection.w / (u.projection.z - raw);
-    let ndc = (position.xy - u.rect.xy) / u.rect.zw * 2.0 - 1.0;
-    let point = vec3f(ndc.x / u.projection.x, -ndc.y / u.projection.y, -1.0) * distance;
+    let point = getPoint(position.xy, raw);
     let slope = cross(dpdy(point), dpdx(point)); // towards the camera
+    let inMap = vec3f(dot(u.toShadowMap[0], vec4f(point, 1.0)), dot(u.toShadowMap[1], vec4f(point, 1.0)),
+                      dot(u.toShadowMap[2], vec4f(point, 1.0)));
+    let size = vec2f(textureDimensions(farMap));
+    let plane = cross(dpdx(vec3f(inMap.xy * size, inMap.z * u.depthRange)),
+                      dpdy(vec3f(inMap.xy * size, inMap.z * u.depthRange)));
     if (raw <= 0.0) {
         return vec4f(0.0);
     }
-    let inMap = vec3f(dot(u.toShadowMap[0], vec4f(point, 1.0)), dot(u.toShadowMap[1], vec4f(point, 1.0)),
-                      dot(u.toShadowMap[2], vec4f(point, 1.0)));
 
     // Whose shadow this can be
     var opacity = 0.0;
@@ -145,22 +224,34 @@ fn findShadow(map: texture_2d<f32>, place: vec2f, depth: f32, side: f32, bias: f
     }
 
     let normal = slope / max(length(slope), 1e-20);
-    let facing = smoothstep(0.05, 0.4, dot(normal, u.toLight));
-    let size = vec2f(textureDimensions(farMap));
+    let slant = dot(normal, u.toLight);
+    let facing = smoothstep(0.05, 0.4, slant);
     let place = inMap.xy * size;
+    // How much nearer to the light the surface gets with each pixel of the map
+    let rise = plane.xy * select(-1.0, 1.0, plane.z >= 0.0) /
+               max(max(abs(plane.z), length(plane.xy) / MAX_RISE), 1e-20);
     // What is behind all characters is the ground, or a wall
-    let ground = findShadow(farMap, place, inMap.z, 1.0, mix(BIAS_AWAY, BIAS, facing), reach);
+    let bias = mix(BIAS_AWAY, BIAS, facing);
+    var ground = findShadow(farMap, place, inMap.z, 1.0, bias, rise, reach);
+    if (ground > 0.0) {
+        ground *= 1.0 - isOnCharacter(place, inMap.z, rise);
+    }
     // On the characters only the light is missing that shines on them from there. The game has already left it out
     // where they face away from it. The other map is mirrored.
     var own = 0.0;
-    if (facing > 0.0 && ground < 1.0) {
-        own = findShadow(nearMap, vec2f(place.x, size.y - place.y), 1.0 - inMap.z, -1.0, BIAS_NEAR, reach);
+    if (ground < 1.0 && slant > MIN_SLANT) {
+        own = findShadow(nearMap, vec2f(place.x, size.y - place.y), 1.0 - inMap.z, -1.0, BIAS_NEAR,
+                         vec2f(rise.x, -rise.y), reach);
     }
-    var shadow = mix(own * facing * lightShare, STRENGTH * opacity, ground);
+    if (own > 0.0) {
+        // The part of all light at this point that comes from there
+        let received = max(dot(getRoundNormal(position.xy, raw, distance, normal), u.toLight), 0.0) * lightShare;
+        own *= received / max(1.0 - lightShare + received, 1e-6);
+    }
+    var shadow = mix(own, STRENGTH * opacity, ground);
     if (u.casterCount.y != 0u && shadow > 0.0) {
         // The scenery has taken its part of the light already
-        let slant = clamp(dot(normal, u.toLight), 0.0, 1.0);
-        shadow *= 1.0 - findSceneryShadow(nearScenery, farScenery, u.scenery, point, slant);
+        shadow *= 1.0 - findSceneryShadow(nearScenery, farScenery, u.scenery, point, clamp(slant, 0.0, 1.0));
     }
     return vec4f(0.0, 0.0, 0.0, shadow);
 }

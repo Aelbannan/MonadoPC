@@ -19,7 +19,9 @@ struct Lamp {
     float direction[3];
     float distance[3];
     float angle[3];
+    float hue;         // how much is left of the hue of `color`, 0 to 1
     float closeLight;  // how much more there is right next to it, in multiples of its color. It ends at CLOSE_RADIUS
+    float closeWhite;  // how much of the hue that part loses, 0 to 1
     const void* row;   // which lamp it is, the same in every frame
     float place[3];    // its position in the world
     bool isFixed;      // never moves
@@ -31,7 +33,7 @@ struct Lamp {
 
 // The scenery around a lamp, as it sees it: six square maps, each for a direction. Face 2 * i looks along the axis i of
 // the world, face 2 * i + 1 against it. See makeLampFace in SceneryLamps.cpp.
-constexpr uint32_t LAMP_SHADOW_SLOTS = 1;
+constexpr uint32_t LAMP_SHADOW_SLOTS = 4;
 // Each half of a split screen has slots of its own.
 constexpr uint32_t LAMP_SHADOW_SLOTS_IN_ALL = 2 * LAMP_SHADOW_SLOTS;
 constexpr uint32_t LAMP_FACES = 6;
