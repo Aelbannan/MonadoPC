@@ -458,6 +458,11 @@ void testRuntimeChanges() {
     // Colony 9 at night, but not in its houses
     const int colony = monado::maps::find(101);
     CHECK(change("night_darkness", "0") && isNear(getRemainingLight(colony, false, 0), 0.5f));
+    for (const int id : {401, 501}) {
+        const int map = monado::maps::find(id);
+        CHECK(isNear(getRemainingLight(map, false, 0), 0.5f) && getRemainingLight(map, false, 12 * hour) == 1.0f);
+        CHECK(isNear(getRemainingModelLight(map, false, 0), 0.5f));
+    }
     // Makna Forest too, but its characters less
     const int forest = monado::maps::find(601);
     CHECK(isNear(getRemainingLight(forest, false, 0), 0.5f) && isNear(getRemainingModelLight(forest, false, 0), 0.65f));

@@ -796,14 +796,14 @@ std::string toIni(const Config& config) {
             "; or false (default). Costs a lot of speed.\n";
     text += std::string("full_reflections = ") + boolName(config.fullReflections) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away in caves and the\n"
-            "; like: true or false (default). Only for Colony 9, Tephra Cave, Ether Mine, Makna Forest, Frontier Village,\n"
-            "; Alcamoth and Central Factory unless [maps] says otherwise.\n";
+            "; like: true or false (default). Only for Colony 9, Tephra Cave, Colony 6, Ether Mine, Satorl Marsh,\n"
+            "; Makna Forest, Frontier Village, Alcamoth and Central Factory unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
     text += "; Make nights darker, in percent: 0 (default) to 70. Not the light of lamps. Also inside\n"
-            "; Frontier Village, which is open at the top. Colony 9, Makna Forest\n"
-            "; and Alcamoth have at least 50 with scenery_lamps.\n";
+            "; Frontier Village, which is open at the top. Colony 9, Colony 6, Satorl Marsh,\n"
+            "; Makna Forest and Alcamoth have at least 50 with scenery_lamps.\n";
     text += "night_darkness = " + std::to_string(config.nightDarkness) + "\n";
     text += "; The same for caves and buildings, all day.\n";
     text += "indoor_darkness = " + std::to_string(config.indoorDarkness) + "\n";
@@ -844,7 +844,7 @@ std::string toIni(const Config& config) {
     text += "; How far away they and other small plants grow, in multiples of the Wii's distance: 1 (default) to 5.\n";
     text += "grass_distance = " + std::to_string(config.grassDistance) + "\n";
     text += "; Better grass: gusts of wind, grass that bends around characters and grows in far away instead of fading,\n"
-            "; clumps of different sizes and directions with darker roots, and real shadows on them as on the ground:\n"
+            "; clumps of different sizes and directions with darker roots, and real shadows and lamp light on them as on the ground:\n"
             "; true or false (default).\n";
     text += std::string("better_grass = ") + boolName(config.betterGrass) + "\n";
     text += "\n"

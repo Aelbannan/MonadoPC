@@ -26,7 +26,8 @@ struct Uniforms {
     float toWorld[3][4];
     float faceProjection[4]; // and the most light
     uint32_t squareSize;     // of the pixels that share their light, 1 for none
-    uint32_t squarePadding[3];
+    uint32_t hasMarks;       // whether the alpha of the picture is where plants are
+    uint32_t padding[2];
     uint32_t tiles[TILES_X * TILES_Y][MAX_LAMPS / 32];
     struct LampUniforms {
         float position[3], radius;
@@ -104,6 +105,7 @@ struct Uniforms {
     toWorld: array<vec4f, 3>,
     faceProjection: vec4f,
     squareSize: u32,
+    hasMarks: u32,
     tiles: array<array<vec4u, 2>, 144>,
     lamps: array<Lamp, 256>,
 }
@@ -145,7 +147,20 @@ fn getSlope(center: vec3f, pixel: vec2i, step: vec2i) -> vec3f {
     return select(after, before, abs(before.z) < abs(after.z));
 }
 
+fn isPlant(pixel: vec2i) -> bool {
+    return u.hasMarks != 0u && textureLoad(colorTexture, pixel, 0).a > 0.5;
+}
+
+// How much of the light gets to a pixel of a plant, see ml::getPlantMark
+fn getPlantShare(pixel: vec2i) -> f32 {
+    return clamp((textureLoad(colorTexture, pixel, 0).a - 0.55) / 0.45, 0.0, 1.0);
+}
+
 fn getNormal(center: vec3f, pixel: vec2i) -> vec3f {
+    // Plants are flat and face the camera, so they get the light of the ground
+    if (isPlant(pixel)) {
+        return u.toWorld[1].xyz; // up
+    }
     let slope = cross(getSlope(center, pixel, vec2i(1, 0)), getSlope(center, pixel, vec2i(0, 1)));
     let normal = slope / max(length(slope), 1e-20);
     return select(normal, -normal, dot(normal, center) > 0.0); // towards the camera
@@ -251,6 +266,9 @@ fn getLights(tile: array<vec4u, 2>, point: vec3f, normal: vec3f) -> vec4f {
 // What the lamps add to the picture.
 fn lightUp(pixel: vec2i, lights: vec4f) -> vec4f {
     var light = lights.rgb;
+    if (isPlant(pixel)) {
+        light *= getPlantShare(pixel);
+    }
     var own = lights.a;
     let color = textureLoad(colorTexture, pixel, 0).rgb;
     let full = color / u.ambient.w; // without the settings for darkness
@@ -368,8 +386,7 @@ void copyFace(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder
 
 // `squares` are for the draw that reads them.
 wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPipeline& pipeline,
-                                const wgpu::Buffer& uniformBuffer, const Frame& frame, bool needsColor,
-                                bool needsSquares) {
+                                const wgpu::Buffer& uniformBuffer, const Frame& frame, bool needsSquares) {
     wgpu::TextureViewDescriptor facesView;
     facesView.dimension = wgpu::TextureViewDimension::e2DArray;
     std::array<wgpu::BindGroupEntry, 6> entries;
@@ -383,9 +400,7 @@ wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPi
         entries[count++].textureView = view;
     };
     addTexture(1, frame.scene.depth);
-    if (needsColor) {
-        addTexture(2, frame.scene.color);
-    }
+    addTexture(2, frame.scene.color);
     addTexture(3, getFaces(device).CreateView(&facesView));
     if (needsSquares) {
         addTexture(4, s_squares.light);
@@ -448,7 +463,7 @@ void lightSquares(const gfx::EncoderTaskContext& context, const wgpu::CommandEnc
     descriptor.colorAttachments = attachments.data();
     const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
     pass.SetPipeline(s_squares.pipeline);
-    pass.SetBindGroup(0, createBindGroup(context.device, s_squares.pipeline, context.uniformBuffer, frame, false, false));
+    pass.SetBindGroup(0, createBindGroup(context.device, s_squares.pipeline, context.uniformBuffer, frame, false));
     pass.Draw(3);
     pass.End();
 }
@@ -467,7 +482,7 @@ void drawLamps(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
         layoutKey = context.layout.key;
     }
     pass.SetPipeline(pipeline);
-    pass.SetBindGroup(0, createBindGroup(context.device, pipeline, context.uniformBuffer, frame, true, isShared));
+    pass.SetBindGroup(0, createBindGroup(context.device, pipeline, context.uniformBuffer, frame, isShared));
     pass.Draw(3);
 }
 
@@ -508,7 +523,8 @@ void shutdown() {
     s_faces = nullptr;
 }
 
-void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene, const LampView& view) {
+void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene, const LampView& view,
+          bool hasMarks) {
     const TiledLamps tiled = sortIntoTiles(view, picture);
     if (tiled.lamps.empty()) {
         return;
@@ -526,6 +542,7 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
     std::copy(std::begin(view.faceProjection), std::end(view.faceProjection), uniforms.faceProjection);
     uniforms.faceProjection[3] = BRIGHTEST;
     uniforms.squareSize = getSquareSize(scene.width, scene.height);
+    uniforms.hasMarks = hasMarks;
     static_assert(sizeof(uniforms.tiles) == sizeof(tiled.tiles));
     std::memcpy(uniforms.tiles, tiled.tiles.data(), sizeof(uniforms.tiles));
     for (size_t i = 0; i < tiled.lamps.size(); i++) {

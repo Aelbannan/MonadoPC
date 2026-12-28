@@ -20,6 +20,7 @@ public:
 
 private:
     const bool mIsOn;
+    const bool mIsMark; // while the plants are marked, see monolib/scn/PlantMarks.hpp: the ramp goes into the marks
 };
 
 } // namespace mpfsys

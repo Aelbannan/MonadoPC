@@ -75,7 +75,9 @@ struct LampLook {
 constexpr LampLook LAMP_LOOKS[] = {
     {101, 50, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f}, // some light of its lamps is painted on, and stays
     {201, 25, 50, 0.0f, 0.75f, 0.3f}, // with glowing mushrooms and water, and several lamps on pale ground
+    {401, 50, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f}, // the same lamps as in Colony 9
     {402, 30, 0, 5.0f, 0.5f, 0.8f},
+    {501, 50, 100, 1.0f, 1.0f, 0.0f, true}, // its light is that of the glowing trees
     {601, 50, 100, 0.0f, 0.75f, 0.3f, true, 1.0f, 1.0f, {}, 35}, // large parts have no lamps
     {701, 25, 0, 2.0f, 0.75f, 0.3f},
     {1101, 50, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 0.25f, {0.61f, 0.59f, 1.51f}}, // purple crystals, with yellow light
