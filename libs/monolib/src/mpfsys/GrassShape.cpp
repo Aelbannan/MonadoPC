@@ -75,18 +75,6 @@ bool isWalker(const CScnItemModel* model) {
 // Of a model that is put together from two, only the inner one moves
 const ml::CAttrTransform& getTransform(const CScnItemModel* model) { return *const_cast<CScnItemModel*>(model)->getTransform(); }
 
-// CScnItemModel::mPos is at the hips, and stays behind while the model is out of view
-ml::CVec3 getFeet(const CScnItemModel* model) {
-    const ml::CVec3& root = getTransform(model).mPrevPos;
-    if (model->mFlags.test(SCN_MODEL_CULLED)) {
-        return root;
-    }
-    const f32 x = model->mPos.x - root.x, z = model->mPos.z - root.z, radius = model->mBound.mRadius;
-    // An animation can take the model far away from its root, as in cutscenes
-    const bool isAtRoot = x * x + z * z < 4.0f * radius * radius;
-    return ml::CVec3(model->mPos.x, isAtRoot ? root.y : model->mPos.y - 1.5f * radius, model->mPos.z);
-}
-
 // Where a character has been, the oldest place first
 struct Path {
     struct Step {

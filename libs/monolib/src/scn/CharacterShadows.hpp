@@ -24,6 +24,9 @@ bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMat
 u32 getMatrixSpace(const CScnItemModelNw4r* model);
 bool isDrawnInScene(const CScnItemModel* model);
 bool isCarried(const CScnItemModel* model);
+
+// The place of its feet. CScnItemModel::mPos is at the hips, and stays behind while the model is out of view.
+ml::CVec3 getFeet(const CScnItemModel* model);
 // Calls it for each model that this one carries.
 void forEachCarried(const CScnItemModel* model, const std::function<void(CScnItemModel*)>& function);
 // The direction towards a directional light, for its shadows. See limitSlant.

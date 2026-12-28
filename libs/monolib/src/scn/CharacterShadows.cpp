@@ -176,6 +176,18 @@ bool isCarried(const CScnItemModel* model) {
            model->mFlags2.test(SCN_MODEL2_COUPLED_TO_OWNER);
 }
 
+ml::CVec3 getFeet(const CScnItemModel* model) {
+    // Of a model that is put together from two, only the inner one moves
+    const ml::CVec3& root = const_cast<CScnItemModel*>(model)->getTransform()->mPrevPos;
+    if (model->mFlags.test(SCN_MODEL_CULLED)) {
+        return root;
+    }
+    const f32 x = model->mPos.x - root.x, z = model->mPos.z - root.z, radius = model->mBound.mRadius;
+    // An animation can take the model far away from its root, as in cutscenes
+    const bool isAtRoot = x * x + z * z < 4.0f * radius * radius;
+    return ml::CVec3(model->mPos.x, isAtRoot ? root.y : model->mPos.y - 1.5f * radius, model->mPos.z);
+}
+
 static f32 getLightBrightness(const CLight& light) { return getBrightness(light.mColor.r, light.mColor.g, light.mColor.b); }
 
 Vector getShadowDirection(const CScn* scene, const CLight& light) {

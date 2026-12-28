@@ -56,9 +56,12 @@ struct Uniforms {
     uint32_t rippleCount;
     uint32_t swimmerCount;
     float hasSurface; // 1 or 0
-    float hasSurf;
-    float hasPastSurf;
-    float unused[2];
+    float skyColor[3];
+    float dabs;
+    float surfRate;
+    float surfReach;
+    float rain;
+    float unused;
     float ripples[WATER_RIPPLES][4];
     float swimmers[WATER_SWIMMERS][4];
     Wave sea[SEA_WAVES];
@@ -68,7 +71,7 @@ struct Uniforms {
 struct Frame {
     wgpu::TextureView color, depth;
     wgpu::TextureView mirrorColor, mirrorDepth; // the same as the others without a mirrored picture
-    wgpu::TextureView surface, surf, pastSurf; // of the game itself, the same as color without one
+    wgpu::TextureView surface; // of the water of the game itself, the same as color without one
     gfx::Range uniforms, points;
     uint32_t count;
     host::NormalizedView view;
@@ -83,8 +86,7 @@ gfx::ResolvedTargets s_mirrorPicture;
 WaterMirror s_mirror;
 
 // Between beginOriginal() and the next draw()
-std::array<gfx::ResolvedTargets, WATER_PARTS> s_originalPictures;
-int s_originalPart = 0; // the one that is being drawn
+gfx::ResolvedTargets s_originalPicture;
 
 gfx::DrawTypeId s_drawType = gfx::InvalidDrawType;
 
@@ -127,8 +129,11 @@ struct Uniforms {
     rippleCount: u32,
     swimmerCount: u32,
     hasSurface: f32,
-    hasSurf: f32,
-    hasPastSurf: f32,
+    skyColor: vec3f,
+    dabs: f32,
+    surfRate: f32,
+    surfReach: f32,
+    rain: f32,
     ripples: array<vec4f, 40>,
     swimmers: array<vec4f, 8>,
     sea: array<Wave, 26>,
@@ -141,8 +146,6 @@ struct Uniforms {
 @group(0) @binding(4) var mirrorPicture: texture_2d<f32>;
 @group(0) @binding(5) var mirrorDepth: texture_2d<f32>;
 @group(0) @binding(6) var originalSurface: texture_2d<f32>;
-@group(0) @binding(7) var originalSurf: texture_2d<f32>;
-@group(0) @binding(8) var pastSurf: texture_2d<f32>;
 
 struct Point {
     @builtin(position) position: vec4f,
@@ -151,7 +154,7 @@ struct Point {
     @location(2) @interpolate(flat) added: f32, // see WaterPoint
 }
 
-const SURF_HEIGHT = 0.9; // that it runs up the beach
+const SURF_HEIGHT = 0.9; // more than any wave runs up the beach, see surfReach
 
 // How far the drawn sheet is above the middle of the waves: at their tops, or a bit below the camera. At least as high
 // as the surf runs up the beach.
@@ -318,14 +321,85 @@ fn getRipples(place: vec2f) -> vec3f {
     return sum;
 }
 
+// The rings of rain drops, `rate` a second in each square of `size` meters: height in x and slope in yz. For them to
+// repeat after WATER_PERIOD, `rate` has to be a multiple of 1/8.
+fn getDrops(place: vec2f, size: f32, rate: f32) -> vec3f {
+    let square = floor(place / size);
+    var seed = (vec2u(vec2i(square)) * vec2u(1597334677u, 3812015801u));
+    let start = f32(((seed.x ^ seed.y) * 1597334677u) >> 16u) / 65536.0;
+    let time = u.time * rate + start;
+    let number = u32(time) % 1024u;
+    let age = fract(time);
+    seed = (seed ^ vec2u((number + 1u) * 2654435769u)) * vec2u(1597334677u, 3812015801u);
+    let hash = (seed.x ^ seed.y ^ (seed.x >> 15u)) * 1597334677u;
+    // More drops the harder it rains
+    if (f32(hash & 255u) >= 200.0 * u.rain) {
+        return vec3f(0.0);
+    }
+    let shift = vec2f(f32((hash >> 8u) & 255u), f32((hash >> 16u) & 255u)) / 255.0 - 0.5;
+    // The ring stays in its square
+    let way = place - (square + 0.5 + 0.34 * shift) * size;
+    let far = length(way);
+    let along = (far - size * 0.27 * sqrt(age)) / (size * 0.045);
+    let bell = (1.0 - age) * (1.0 - age) * smoothstep(0.0, 0.06, age) * exp(-along * along);
+    return vec3f(bell, way / max(far, 0.001) * bell * -2.0 * along);
+}
+
 // Where a point of the view space is in the picture, in pixels, and how far in z.
 fn toPicture(point: vec3f) -> vec3f {
     let ndc = u.projection.xy * point.xy / -point.z;
     return vec3f(u.rect.xy + (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * u.rect.zw, -point.z);
 }
 
+// The pixel of the picture where a point of the world is.
+fn getPixel(place: vec3f) -> vec2i {
+    let p = vec4f(place, 1.0);
+    return vec2i(toPicture(vec3f(dot(u.toView[0], p), dot(u.toView[1], p), min(dot(u.toView[2], p), -0.05))).xy);
+}
+
+// Where the ground is that the picture shows there, turned like the world, with the camera as the origin.
+fn getGround(pixel: vec2i) -> vec3f {
+    let low = vec2i(u.rect.xy);
+    let place = clamp(pixel, low, low + vec2i(u.rect.zw) - 1);
+    let ndc = ((vec2f(place) + 0.5 - u.rect.xy) / u.rect.zw * 2.0 - 1.0) * vec2f(1.0, -1.0);
+    let seen = vec3f(ndc / u.projection.xy, -1.0) * getDistance(textureLoad(pictureDepth, place, 0).r);
+    return seen.x * u.toView[0].xyz + seen.y * u.toView[1].xyz + seen.z * u.toView[2].xyz;
+}
+
 fn isInPicture(place: vec2f) -> bool {
     return all(place >= u.rect.xy + 1.0) && all(place < u.rect.xy + u.rect.zw - 1.0);
+}
+
+// How much deeper the ground gets around a point of it for each meter, in x and z. `local` is the same at the point itself.
+fn getWideSlope(middle: vec3f, local: vec2f) -> vec2f {
+    // The plane through the point that fits best to those around it, also if some of them are hidden. A bit of `local` for where none is good
+    var xx = 0.05;
+    var xz = 0.0;
+    var zz = 0.05;
+    var right = -0.05 * local;
+    // Only one character can be so close that it matters
+    var swimmer = middle.xz + 100.0;
+    for (var i = 0u; i < u.swimmerCount; i++) {
+        if (distance(u.swimmers[i].xy, middle.xz) < distance(swimmer, middle.xz)) {
+            swimmer = u.swimmers[i].xy;
+        }
+    }
+    for (var i = 0; i < 6; i++) {
+        let angle = f32(i) * 1.0471976;
+        let offset = select(1.1, 1.8, i % 2 == 0) * vec3f(cos(angle), 0.0, sin(angle));
+        let there = u.eye + getGround(getPixel(middle + offset));
+        let way = there - middle;
+        // Not what stands on the ground
+        let uneven = way.y + dot(local, way.xz);
+        var share = (1.0 - smoothstep(0.08, 0.25, uneven)) * smoothstep(-0.60, -0.35, uneven);
+        share *= smoothstep(0.9, 1.5, length(there.xz - swimmer));
+        share *= 1.0 - smoothstep(3.0, 5.0, length(way.xz));
+        xx += share * way.x * way.x;
+        xz += share * way.x * way.z;
+        zz += share * way.z * way.z;
+        right += share * way.y * way.xz;
+    }
+    return -vec2f(zz * right.x - xz * right.y, xx * right.y - xz * right.x) / max(xx * zz - xz * xz, 1e-6);
 }
 
 // The colors around a place, `size` pixels to each side.
@@ -351,19 +425,6 @@ fn getOriginal(place: vec3f) -> vec3f {
     // Turned back at the edges, which the waves can reach over
     let inPicture = 1.0 - abs(1.0 - abs(vec2f(ndc.x, -ndc.y) * 0.5 + 0.5));
     return textureSampleLevel(originalSurface, pictureSampler, inPicture, 0.0).rgb;
-}
-
-const SURF_MARGIN = 1.3; // of its picture, see beginOriginal
-
-// The same for the surf. Its w is how much it covers.
-fn getSurf(surf: texture_2d<f32>, place: vec3f) -> vec4f {
-    let p = vec4f(place, 1.0);
-    let point = vec3f(dot(u.toView[0], p), dot(u.toView[1], p), dot(u.toView[2], p));
-    let ndc = u.projection.xy * point.xy / max(-point.z, 0.01) / SURF_MARGIN;
-    let toEdge = 1.0 - max(abs(ndc.x), abs(ndc.y));
-    let color = textureSampleLevel(surf, pictureSampler, vec2f(ndc.x, -ndc.y) * 0.5 + 0.5, 0.0);
-    // GX blends the alpha like the colors, which squares it
-    return vec4f(color.rgb, sqrt(color.a)) * smoothstep(0.0, 0.1, toEdge);
 }
 
 // What is mirrored along a direction from a point, both in the view space. Its w is how much of it the picture shows.
@@ -415,7 +476,7 @@ fn getMirrored(start: vec3f, direction: vec3f) -> vec4f {
     // Nothing ends suddenly at the edges of the picture
     let edge = min(place - u.rect.xy, u.rect.xy + u.rect.zw - place) / u.rect.zw;
     let share = smoothstep(0.0, 0.12, edge.y) * smoothstep(0.0, 0.05, edge.x);
-    let softness = u.rect.w * 0.016 * clamp(next / 20.0, 0.15, 1.0);
+    let softness = u.rect.w * 0.032 * clamp(next / 20.0, 0.15, 1.0);
     return vec4f(getSoftColor(place, softness), share);
 }
 
@@ -458,11 +519,12 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
         way = clamp(length(found - vec3f(dot(u.toMirror[0], origin), dot(u.toMirror[1], origin),
                                          dot(u.toMirror[2], origin))), 0.3, 2e5);
     }
-    let softness = size.y * 0.0065 * clamp(way / 20.0, 0.15, 1.0);
+    let softness = size.y * 0.0205 * clamp(way / 20.0, 0.15, 1.0);
     var sum = vec4f(0.0);
-    for (var i = 0; i < 8; i++) {
+    const SAMPLES = 12; // with fewer an edge would become some thin lines
+    for (var i = 0; i < SAMPLES; i++) {
         let angle = f32(i) * 2.3999632;
-        let offset = sqrt((f32(i) + 0.5) / 8.0) * softness * vec2f(cos(angle), sin(angle));
+        let offset = sqrt((f32(i) + 0.5) / f32(SAMPLES)) * softness * vec2f(cos(angle), sin(angle));
         let sample = clamp(place + offset, vec2f(0.5), size - 0.5);
         let away = getMirrorDistance(vec2i(sample), size);
         if (away < 1e6) {
@@ -471,7 +533,61 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
             sum += vec4f(mix(seen, u.fogColor, fog), 1.0);
         }
     }
-    return vec4f(sum.rgb / max(sum.a, 1.0), sum.a / 8.0);
+    return vec4f(sum.rgb / max(sum.a, 1.0), sum.a / f32(SAMPLES));
+}
+
+// Steps with soft edges, `count` for each 1
+fn getTones(x: f32, count: f32) -> f32 {
+    let t = x * count;
+    return (floor(t) + smoothstep(0.30, 0.70, fract(t))) / count;
+}
+
+// A color as if painted with a few tones of it. `uneven` moves the edges between them.
+fn getPainted(color: vec3f, uneven: f32) -> vec3f {
+    let bright = max(dot(color, vec3f(0.3, 0.59, 0.11)), 0.01);
+    let level = getTones(sqrt(bright) + uneven, 8.0);
+    return color * mix(1.0, clamp(level * level / bright, 0.55, 1.7), 0.9);
+}
+
+const RISE = 0.30; // the part of its time in which a wave runs up a beach
+
+// Of the highest one
+fn getWaveSize(number: f32) -> f32 {
+    let repeated = number - 256.0 * floor(number / 256.0); // WATER_PERIOD has a multiple of 256 waves
+    return 0.70 + 0.30 * fract(repeated * 0.61803399);
+}
+
+struct Run {
+    level: f32, // of the water of the wave, over that of the sea
+    wet: f32,   // how wet the ground is that it has left
+    fresh: f32, // 1 while it runs up, 0 when it is back
+}
+
+// The wave that runs up the beach and back, at a place that is so high over the sea.
+fn getRun(place: vec2f, high: f32) -> Run {
+    let shift = 0.45 * getWaves(place, 21.0, vec2f(0.8, 0.6), vec2f(0.0), 0.0).x;
+    let time = u.time * u.surfRate + shift + 16.0;
+    let number = floor(time);
+    let part = time - number;
+    let top = u.surfReach * getWaveSize(number);
+    var level = 0.0;
+    if (part < RISE) {
+        level = top * sin(1.5707963 * part / RISE);
+    } else {
+        level = top * (0.5 + 0.5 * cos(3.1415927 * (part - RISE) / (1.0 - RISE)));
+    }
+    // Since when the water is gone, of this wave and the one before it
+    var wet = 0.0;
+    for (var i = 0; i < 2; i++) {
+        let height = u.surfReach * getWaveSize(number - f32(i));
+        let left = RISE + (1.0 - RISE) * acos(clamp(2.0 * high / height - 1.0, -1.0, 1.0)) / 3.1415927;
+        let since = (part + f32(i) - left) / u.surfRate;
+        if (since > 0.0) {
+            wet = max(wet, (1.0 - smoothstep(1.0, 9.0, since)) * smoothstep(0.0, 0.12 * u.surfReach, height - high));
+        }
+    }
+    let fresh = smoothstep(0.0, 0.7 * RISE, part) * (1.0 - smoothstep(RISE, 0.95, part));
+    return Run(level, wet, fresh);
 }
 
 @fragment fn fs(in: Point) -> @location(0) vec4f {
@@ -496,11 +612,15 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
     let steepness = max(-ray.y, 1e-3);
     let ground = in.level - (u.eye.y + ray.y * behindSheet);
     let middleFar = sheetFar + sheetLift / steepness;
-    let groups = getWaves(in.world.xz, 45.0, vec2f(0.8, 0.6), vec2f(0.03125, 0.0), pixel).x;
+    let groups = getWaves(in.world.xz, 45.0, vec2f(0.8, 0.6), vec2f(0.0), pixel).x;
     let swell = u.swell * getCalm(u.eye.xz + ray.xz * middleFar, ground, middleFar) * (0.8 + 0.6 * groups);
     var far = middleFar;
-    if (swell > 0.004 && ray.y < 0.0) {
-        let first = max(sheetFar, middleFar - swell / steepness);
+    let first = max(sheetFar, middleFar - swell / steepness);
+    // Dry sand is in front of all waves
+    if (behindSheet < first && ground < -SURF_HEIGHT) {
+        discard;
+    }
+    if (swell > 0.004 && ray.y < 0.0 && behindSheet >= first) {
         let last = min(middleFar + swell / steepness, first + 90.0);
         var low = first;
         var high = last;
@@ -525,50 +645,54 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
         far = high;
     }
 
-    // The edge of the water on a beach would be a straight line, so it takes the depth from a place nearby. Only as far
-    // as the ground is flat: not at the sides of rocks and pillars
+    // The edge of the water on a beach would be a straight line. Below, `bend` makes it wander, but only as far as the
+    // ground is flat: not at the sides of rocks and pillars
     let shorePlace = select(u.eye.xz + ray.xz * middleFar, seenBelow.xz, behindSheet < middleFar);
-    var free = 1.0; // of swimmers, who get no foam on them
+    var clear = 1.0; // 0 around swimmers
+    var noLeg = 1.0; // 0 on the legs of those who stand in the water
     for (var i = 0u; i < u.swimmerCount; i++) {
-        free *= smoothstep(0.5, 1.1, length(shorePlace - u.swimmers[i].xy));
+        let swimmer = u.swimmers[i];
+        let away = length(shorePlace - swimmer.xy);
+        let around = mix(1.0, smoothstep(0.5, 1.1, away), swimmer.z);
+        clear *= around;
+        // What is higher than the feet and close to them is a leg
+        noLeg *= 1.0 - smoothstep(0.03, 0.10, seenBelow.y - swimmer.w) * (1.0 - smoothstep(0.5, 0.8, away));
     }
+    let free = clear * noLeg; // of foam
     var bend = vec2f(0.0);
     if (ground < 3.0 && ground > -1.0) {
         let wide = 3.6 * vec2f(getWaves(shorePlace, 8.3, vec2f(0.8, 0.6), vec2f(0.0, 0.03125), pixel).x,
                                getWaves(shorePlace, 9.1, vec2f(-0.28, 0.96), vec2f(0.03125, 0.0), pixel).x);
         let narrow = 0.9 * vec2f(getWaves(shorePlace + wide, 2.7, vec2f(0.6, -0.8), vec2f(0.03125, 0.03125), pixel).x,
                                  getWaves(shorePlace + wide, 3.1, vec2f(0.96, 0.28), vec2f(0.0, -0.03125), pixel).x);
-        bend = free * (wide + narrow);
+        bend = clear * (wide + narrow);
     }
-    // How much deeper the ground gets that way, for each meter
-    let deeper = groundSide.xz * sign(groundSide.y) / max(abs(groundSide.y), 1e-6);
-    let gone = flatness * clamp(0.03 * free - dot(deeper / max(1.0, 4.0 * length(deeper)), bend), -0.30, 0.48);
-
-    // The surf of the game itself, moved up and down the beach with that edge. It lies on the sand there
-    let surfHeight = clamp(-ground - dot(deeper, bend), 0.0, SURF_HEIGHT);
-    let surfPlace = vec3f(shorePlace.x + bend.x, in.level + surfHeight, shorePlace.y + bend.y);
-    var surf = vec4f(0.0); // its w is how much it covers
-    if (u.hasSurf > 0.0) {
-        surf = getSurf(originalSurf, surfPlace) * free * flatness;
+    // How much deeper the ground gets that way, for each meter. Measured over a few meters, so that the wave has no cuts
+    // where the flat pieces of the ground meet
+    var run = Run(0.0, 0.0, 0.0);
+    var deeper = vec2f(0.0);
+    var film = ground; // how deep the water is, that of the wave on the beach too
+    // Nothing runs up the sides of rocks
+    let beach = flatness * (1.0 - smoothstep(1.0, 1.8, ground));
+    if (beach > 0.0 && ground > -SURF_HEIGHT) {
+        let local = groundSide.xz / select(groundSide.y, 1e-6, abs(groundSide.y) < 1e-6);
+        deeper = getWideSlope(seenBelow, local);
+        let high = -ground + 0.95 * min(length(deeper), 0.12) * dot(bend, vec2f(0.7071));
+        run = getRun(shorePlace, high);
+        film = mix(ground, run.level - high, beach);
     }
-    // The sand is wet where the surf has just been, and dries slowly
-    var wet = 0.0;
-    if (u.hasPastSurf > 0.0 && flatness > 0.0 && ground > -SURF_HEIGHT && ground < 0.45) {
-        for (var i = 0; i < 6; i++) {
-            let angle = f32(i) * 2.3999632;
-            let offset = sqrt((f32(i) + 0.5) / 6.0) * 0.45 * vec2f(cos(angle), sin(angle));
-            wet += getSurf(pastSurf, surfPlace + vec3f(offset.x, 0.0, offset.y)).w / 6.0;
-        }
-        wet = smoothstep(0.02, 0.30, wet) * flatness * (1.0 - smoothstep(0.10, 0.45, ground));
-    }
-    let sandShade = mix(vec3f(1.0), vec3f(0.77, 0.74, 0.71), wet);
+    let wet = max(run.wet, smoothstep(-0.02, 0.0, film)) * flatness * (1.0 - smoothstep(0.10, 0.45, ground));
+    let sandShade = mix(vec3f(1.0), vec3f(0.80, 0.75, 0.70), wet);
     let shore = scenery * sandShade;
-    if (behindSheet < far) { // that is in front of the wave
-        if (surf.w + wet <= 0.0 || ground < -SURF_HEIGHT) {
-            discard;
+    let isOnSand = behindSheet < far; // that is in front of the middle of the waves
+    if (isOnSand) {
+        if (film <= 0.0 || ground < -SURF_HEIGHT || flatness <= 0.0) {
+            if (wet <= 0.0 || ground < -SURF_HEIGHT) {
+                discard;
+            }
+            return vec4f(shore, 1.0);
         }
-        let fogged = mix(surf.rgb, u.fogColor * surf.w, getFog(behindSheet * perMeter));
-        return vec4f(shore * (1.0 - surf.w) + fogged, 1.0);
+        far = behindSheet;
     }
     let world = u.eye + ray * far;
     let place = world.xz;
@@ -577,11 +701,18 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
 
     // Smaller waves on them, calmer in some places than in others
     let wind = 0.75 + 0.7 * groups;
-    let middle = getWaves(place, 3.7, vec2f(0.6, -0.8), vec2f(0.21875, -0.0625), pixel);
-    let lumps = getWaves(place, 9.0, vec2f(0.96, 0.28), vec2f(0.125, 0.03125), pixel);
+    let middle = getWaves(place, 3.7, vec2f(0.6, -0.8), vec2f(0.0625, 0.0), pixel);
+    let lumps = getWaves(place, 9.0, vec2f(0.96, 0.28), vec2f(0.03125, 0.0), pixel);
     // Painted water has no fine ripples
-    let sea = getSea(place + 0.8 * lumps.yz, max(pixel, 0.22));
-    let ripples = getRipples(place) * (1.0 - smoothstep(0.05, 0.25, pixel));
+    let sea = getSea(place + 0.8 * lumps.yz, max(pixel, 0.54));
+    var ripples = getRipples(place) * (1.0 - smoothstep(0.05, 0.25, pixel));
+    let dropsSeen = 1.0 - smoothstep(0.012, 0.045, pixel);
+    if (u.rain > 0.0 && dropsSeen > 0.0) {
+        let large = getDrops(place, 0.62, 1.25);
+        // Turned, so that the squares of both do not show
+        let small = getDrops(vec2f(0.8 * place.x - 0.6 * place.y, 0.6 * place.x + 0.8 * place.y), 0.41, 1.5);
+        ripples += dropsSeen * (0.8 * large + 0.6 * vec3f(small.x, 0.8 * small.y + 0.6 * small.z, 0.8 * small.z - 0.6 * small.y));
+    }
     let slope = 0.9 * large.yz + wind * (0.04 * lumps.yz + 0.06 * middle.yz + 0.085 * sea.yz) + 0.13 * ripples.yz;
     let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
 
@@ -590,8 +721,7 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
     let below = behind * abs(view.y);
     // Between the ground and the water of the game there can be a gap, with a black floor far below. That is water too
     let gap = in.added * smoothstep(3.0, 4.0, below) * (1.0 - smoothstep(0.06, 0.12, max(scenery.r, max(scenery.g, scenery.b))));
-    let opacity = max(1.0 - in.added * smoothstep(1.0, 1.6, below), gap);
-    let shoreDepth = below - gone;
+    let opacity = max(1.0 - in.added * smoothstep(2.2, 3.0, below), gap);
     if (opacity <= 0.0) {
         discard;
     }
@@ -600,28 +730,39 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
     let bending = 0.7 * large.yz + wind * (0.04 * lumps.yz + 0.10 * middle.yz) + 0.15 * wind * 0.085 * sea.yz +
                   0.08 * ripples.yz;
     let inView = vec2f(dot(u.toView[0].xz, bending), -dot(u.toView[1].xz, bending));
-    let refraction = inView * min(below, 2.0) * 0.35 * u.projection.xy * 0.5 * u.rect.zw / distance;
+    // Who swims stays whole and in clear water
+    var toSwimmer = 1e3;
+    for (var i = 0u; i < u.swimmerCount; i++) {
+        toSwimmer = min(toSwimmer, length(place - u.swimmers[i].xy) + 5.0 * (1.0 - u.swimmers[i].z));
+    }
+    let calm = mix(0.12, 1.0, smoothstep(1.5, 4.0, toSwimmer));
+    let murky = smoothstep(1.8, 4.5, toSwimmer) * noLeg;
+    let refraction = 0.19 * calm * inView * min(below, 2.0) * u.projection.xy * 0.5 * u.rect.zw / distance;
     var source = clamp(in.position.xy + refraction, u.rect.xy + 0.5, u.rect.xy + u.rect.zw - 0.5);
     var path = max(getDistance(textureLoad(pictureDepth, vec2i(source), 0).r) / perMeter - far, 0.0);
     if (path <= 0.02) { // that is in front of the water
         source = in.position.xy;
         path = behind;
     }
-    let depth = path * abs(view.y);
-    var bottom = textureSampleLevel(picture, pictureSampler, source / u.pictureSize, 0.0).rgb * sandShade;
+    // Also a thin wave has the color of the water
+    let depth = max(path * abs(view.y), max(film, 0.0)) + 0.65 * smoothstep(0.0, 0.22, film) * mix(0.3, 1.0, murky);
+    // Soft, as if painted through a layer of color
+    var bottom = getSoftColor(source, 0.007 * u.rect.w * smoothstep(0.0, 0.12, film) * murky) * sandShade;
     // The waves bundle the light into a net of lines on the ground
     let netPixel = pixel * (1.0 + path / far);
     let netShare = smoothstep(0.05, 0.5, depth) * exp(-0.35 * depth) * (1.0 - smoothstep(0.12, 0.45, netPixel / 1.3));
     if (netShare > 0.02) {
         let onGround = place - view.xz * path;
-        let netA = getWaves(onGround, 1.9, vec2f(0.8, 0.6), vec2f(0.21875, 0.09375), netPixel);
-        let netB = getWaves(onGround + 0.3 * netA.yz, 1.3, vec2f(-0.28, 0.96), vec2f(-0.15625, 0.25), netPixel);
+        let netA = getWaves(onGround, 1.9, vec2f(0.8, 0.6), vec2f(0.0625, 0.03125), netPixel);
+        let netB = getWaves(onGround + 0.3 * netA.yz, 1.3, vec2f(-0.28, 0.96), vec2f(-0.03125, 0.0625), netPixel);
         let net = pow(1.0 - smoothstep(0.0, 0.34, abs(netA.x + netB.x)), 2.0);
-        bottom *= 1.0 + (netShare - 0.02) * (0.55 * net - 0.09);
+        bottom *= 1.0 + (netShare - 0.02) * 0.15 * (net - 0.16);
     }
 
     // The sides of the waves are brighter towards one side, so that they also show from above
-    let shading = clamp(1.0 + 1.5 * dot(slope, vec2f(0.8, 0.6)), 0.65, 1.45);
+    let ringTilt = 1.5 * 0.13 * dot(ripples.yz, vec2f(0.8, 0.6)); // not in steps, they would look like contour lines
+    let tilt = 1.5 * dot(slope, vec2f(0.8, 0.6)) - ringTilt;
+    let shading = clamp(1.0 + ringTilt + mix(tilt, getTones(tilt + 0.25 * lumps.x, 5.0), 0.9), 0.65, 1.45);
     // Where the ground of the game ends the depth has no end, which must not make a line
     let shownDepth = mix(min(depth, 7.0), 1.0, gap);
     var tint = mix(u.shallow, u.deep, 1.0 - exp(-0.22 * shownDepth)) * shading;
@@ -631,7 +772,8 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
     // Light comes through the tops of the waves
     tint = mix(tint, u.shallow, 0.45 * smoothstep(0.25, 1.0, large.x / max(u.swell, 0.01)));
     let clearness = exp(-u.murk * (0.30 * depth + 0.035 * path) * vec3f(1.5, 0.95, 0.85));
-    var color = mix(tint * u.light, bottom, clearness);
+    let uneven = 0.030 * middle.x + 0.020 * lumps.x;
+    var color = mix(getPainted(tint * u.light, uneven), bottom, clearness);
 
     let grazing = 1.0 - clamp(dot(normal, view), 0.0, 1.0);
     let share = 0.05 + 0.50 * pow(grazing, 3.0);
@@ -640,7 +782,7 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
     let horizon = mix(u.fogColor, u.light * vec3f(0.80, 0.92, 1.0), 0.5);
     let zenith = u.light * vec3f(0.36, 0.60, 0.92);
     let clearSky = mix(horizon, zenith, smoothstep(0.0, 0.7, abs(mirrored.y)));
-    let sky = mix(clearSky, u.shallow * u.light, u.skyTint);
+    let sky = mix(clearSky, u.shallow * u.light, u.skyTint) * u.skyColor;
     // Flatter waves for the mirror, or it would be all streaks
     let mirrorSlope = select(0.30, 0.20, u.heightScale > 0.0) * slope;
     let mirrorNormal = normalize(vec3f(-mirrorSlope.x, 1.0, -mirrorSlope.y));
@@ -663,9 +805,9 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
     }
     // Painted reflections are a wash of the color of the water
     reflection = mix(reflection, sky * (0.35 + 0.65 * dot(reflection, vec3f(0.3, 0.6, 0.1)) / max(dot(sky, vec3f(0.3, 0.6, 0.1)), 0.05)),
-                     select(0.45, 0.10, isFull));
+                     select(0.55, 0.50, isFull));
     // Who wants all of the reflections also wants to see them
-    let shine = select(0.75 * share, 0.10 + 0.68 * pow(grazing, 2.0), isFull);
+    let shine = select(0.75 * share, 0.03 + 0.75 * pow(grazing, 2.2), isFull);
     color = mix(color, reflection, shine);
     // Light on the crests
     let crest = wind * (0.4 * lumps.x + 0.35 * middle.x + 0.5 * sea.x);
@@ -675,8 +817,8 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
     // Light that dances on the waves: thin lines of the same width everywhere, broken up. Far away it is even, as much
     // as it is on average
     let bent = place + 0.35 * sea.yz * 0.3 + 0.12 * middle.yz;
-    let wide = getWaves(bent, 2.6, vec2f(-0.6, 0.8), vec2f(0.1875, -0.15625), pixel);
-    let narrow = getWaves(bent, 1.1, vec2f(0.88, 0.47), vec2f(0.28125, 0.0625), pixel);
+    let wide = getWaves(bent, 2.6, vec2f(-0.6, 0.8), vec2f(0.0625, -0.03125), pixel);
+    let narrow = getWaves(bent, 1.1, vec2f(0.88, 0.47), vec2f(0.0625, 0.03125), pixel);
     let field = wide.x + 0.45 * narrow.x;
     let steep = length(wide.yz / 2.6 + 0.45 * narrow.yz / 1.1);
     let toLine = abs(field) / max(steep, 0.12); // in meters
@@ -705,13 +847,20 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
         let isThere = smoothstep(0.02, 0.10, usual);
         color *= mix(1.0, clamp(relative, 0.55, 1.35), 0.22 * isThere);
         // Only the brightest, in loose patches with calm water between them
-        let drift = getWaves(place, 23.0, vec2f(0.28, -0.96), vec2f(0.03125, 0.03125), pixel);
+        let drift = getWaves(place, 23.0, vec2f(0.28, -0.96), vec2f(0.0), pixel);
         let torn = place + 5.0 * drift.yz + 1.6 * lumps.yz;
-        let spots = getWaves(torn, 13.0, vec2f(-0.6, 0.8), vec2f(-0.03125, 0.0), pixel).x +
-                    0.6 * getWaves(torn, 5.3, vec2f(0.96, -0.28), vec2f(0.0625, -0.03125), pixel).x + 0.5 * drift.x;
-        let sparkling = mix(0.05, 1.0, smoothstep(-0.02, 0.42, spots));
+        let spots = getWaves(torn, 13.0, vec2f(-0.6, 0.8), vec2f(0.0), pixel).x +
+                    0.6 * getWaves(torn, 5.3, vec2f(0.96, -0.28), vec2f(0.03125, 0.0), pixel).x + 0.5 * drift.x;
+        let sparkling = mix(0.05, 1.0, smoothstep(-0.02, 0.42, spots)) * (1.0 - 0.85 * u.rain);
         let specks = max(here - 1.25 * around, vec3f(0.0)) * sparkling;
-        color += isThere * (0.95 * specks + 0.40 * dot(specks, toBrightness));
+        let strong = isThere * dot(specks, toBrightness);
+        let onCrest = smoothstep(-0.10, 0.30, 0.6 * large.x / max(u.swell, 0.01) + 0.8 * sea.x + 0.5 * middle.x);
+        // Soft light, or white dabs of paint with a glow of the water around them
+        let soft = (1.35 * isThere * specks + 0.60 * strong) * mix(0.22, 1.0, onCrest);
+        let share = strong * mix(0.45, 1.5, onCrest);
+        let white = min(2.2 * max(max(u.light.r, u.light.g), u.light.b), 1.0) * vec3f(0.97, 1.0, 1.0);
+        let glow = color + 0.35 * u.shallow * u.light * smoothstep(0.0, 0.05, share);
+        color = mix(color + soft, mix(glow, white, 0.92 * smoothstep(0.045, 0.12, share)), u.dabs);
         inSun = isThere * smoothstep(1.05, 1.6, relative);
     }
 
@@ -724,7 +873,7 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
     let glitterNormal = normalize(vec3f(-1.5 * slope.x, 1.0, -1.5 * slope.y));
     let facing = max(dot(glitterNormal, half), 0.0);
     // Only towards the horizon: right below the camera it would be a gray patch
-    color += u.sunLight * pow(facing, 40.0) * (0.22 + 1.3 * inSun) * (1.0 - smoothstep(0.10, 0.34, view.y));
+    color += u.sunLight * pow(facing, 40.0) * (0.22 + 1.3 * inSun) * (1.0 - 0.7 * u.rain) * (1.0 - smoothstep(0.10, 0.34, view.y));
 
     // Foam where the water ends: a seam, and lines that run to the shore
     let seen = 1.0 - smoothstep(0.05, 0.5, pixel);
@@ -735,35 +884,50 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
         // Torn by the noise at both sides
         let torn = 0.10 * lace.x + 0.07 * holes.x;
         let foamy = smoothstep(-0.30, 0.25, lace.x + 0.7 * holes.x);
-        let seam = smoothstep(0.0, 0.07, shoreDepth + torn) * (1.0 - smoothstep(0.07, 0.24, shoreDepth + 1.4 * torn));
-        let wash = sin(5.5 * shoreDepth + 0.98174770 * u.time + 3.0 * lace.x + 2.0 * middle.x); // 2 pi * 5 / 32 a second
-        let lines = smoothstep(0.80, 1.0, wash) * exp(-2.2 * shoreDepth) * smoothstep(0.03, 0.2, shoreDepth) *
+        let seam = smoothstep(0.0, 0.07, film + torn) * (1.0 - smoothstep(0.07, 0.24, film + 1.4 * torn));
+        let wash = sin(5.5 * film + 0.98174770 * u.time + 3.0 * lace.x + 2.0 * middle.x); // 2 pi * 5 / 32 a second
+        let lines = smoothstep(0.80, 1.0, wash) * exp(-2.2 * film) * smoothstep(0.03, 0.2, film) *
                     smoothstep(-0.2, 0.25, holes.x + 0.6 * lace.x);
         // Around what stands in the water
         let contact = (1.0 - smoothstep(0.03, 0.22 + 0.15 * lace.x, behind * length(view.xz))) * smoothstep(0.3, 0.8, ground);
-        // The surf of the game takes the place of those at a beach
-        let own = 1.0 - u.hasSurf * flatness;
+        // At a beach the foam of its wave takes the place of those
+        let own = 1.0 - flatness;
         foam = clamp(0.62 * max(seam * own, contact) * foamy + 0.5 * lines * own, 0.0, 0.8) * seen * free;
         color = mix(color, u.light * vec3f(1.75, 1.85, 1.9), foam);
+    }
+    // The foam of the wave: thick at its front, torn into a net behind it that gets thinner as the water runs back
+    if (beach > 0.0 && film > 0.0 && ground < 1.2) {
+        // It rides on the wave. Less where the ground is so flat that its direction is not clear
+        let onWave = shorePlace + 5.0 * run.level * deeper / max(length(deeper), 0.10);
+        let wide = getWaves(onWave + 0.3 * bend, 1.7, vec2f(0.6, 0.8), vec2f(0.03125, 0.0), pixel);
+        let fine = getWaves(onWave + 0.25 * wide.yz, 0.62, vec2f(0.96, -0.28), vec2f(0.0, 0.03125), pixel);
+        let toThread = abs(wide.x + 0.55 * fine.x);
+        let across = film / u.surfReach;
+        let front = 1.0 - smoothstep(0.05, 0.30, across + 0.20 * fine.x);
+        let behindFront = (1.0 - smoothstep(0.15, 1.5, across)) * run.fresh;
+        let threads = 1.0 - smoothstep(0.03 + 0.10 * behindFront, 0.08 + 0.14 * behindFront, toThread);
+        let white = max(front * (0.35 + 0.65 * run.fresh), 0.75 * threads * behindFront) * beach * free * seen;
+        foam = max(foam, white);
+        color = mix(color, u.light * vec3f(1.75, 1.85, 1.9), 0.9 * white);
     }
 
     let fog = getFog(distance);
     color = mix(color, u.fogColor, fog);
     // Without a hard line at the shore
-    let result = mix(shore, color, max(smoothstep(0.0, 0.15, shoreDepth), foam) * opacity);
-    return vec4f(result * (1.0 - surf.w) + mix(surf.rgb, u.fogColor * surf.w, fog), 1.0);
+    let result = mix(shore, color, max(smoothstep(0.0, mix(0.15, 0.03, flatness), film), foam) * opacity);
+    return vec4f(result, 1.0);
 }
 )";
 
-// Sets what of the waves is the same for all pixels.
-void setWaves(Uniforms& uniforms, double time) {
+// Sets what of the waves is the same for all pixels. `pace` is how fast they are, 1 for those of a real sea.
+void setWaves(Uniforms& uniforms, double time, double pace) {
     constexpr double TURN = 6.283185307179586;
     // Their ways spread to both sides of the wind, never twice the same
-    const auto setWave = [time](Wave& wave, int i, double length, double spread, double start, double speed, double shift) {
+    const auto setWave = [time, pace](Wave& wave, int i, double length, double spread, double start, double speed, double shift) {
         const double part = i * 0.61803399 + start;
         const double angle = 0.65 + spread * (part - std::floor(part) - 0.5);
         const double number = TURN / length;
-        const double turns = std::round(std::sqrt(9.81 * number) * speed / TURN * WATER_PERIOD) / WATER_PERIOD; // a second
+        const double turns = std::round(std::sqrt(9.81 * number) * speed * pace / TURN * WATER_PERIOD) / WATER_PERIOD; // a second
         wave.number[0] = static_cast<float>(std::cos(angle) * number);
         wave.number[1] = static_cast<float>(std::sin(angle) * number);
         wave.phase = static_cast<float>(i * shift - TURN * std::fmod(turns * time, 1.0));
@@ -824,7 +988,7 @@ void drawWater(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
         createPipeline(context);
     }
     const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
-    std::array<wgpu::BindGroupEntry, 9> entries;
+    std::array<wgpu::BindGroupEntry, 7> entries;
     entries[0].binding = 0;
     entries[0].buffer = context.uniformBuffer;
     entries[0].offset = frame.uniforms.offset;
@@ -841,10 +1005,6 @@ void drawWater(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
     entries[5].textureView = frame.mirrorDepth;
     entries[6].binding = 6;
     entries[6].textureView = frame.surface;
-    entries[7].binding = 7;
-    entries[7].textureView = frame.surf;
-    entries[8].binding = 8;
-    entries[8].textureView = frame.pastSurf;
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -900,22 +1060,18 @@ void endMirror() {
     }
 }
 
-bool beginOriginal(WaterPart part, float width, float height, const float (&projection)[4]) {
-    s_originalPart = static_cast<int>(part);
-    s_originalPictures[s_originalPart] = {};
+bool beginOriginal(float width, float height, const float (&projection)[4]) {
+    s_originalPicture = {};
     uint32_t pictureWidth = 0, pictureHeight = 0;
     AuroraGetRenderSize(&pictureWidth, &pictureHeight);
-    // The surf is also needed from outside of the picture, as it is moved
-    const float margin = part == WaterPart::Surface ? 1.0f : 1.3f; // SURF_MARGIN
-    const float detail = part == WaterPart::PastSurf ? 0.5f : 1.0f; // it is blurred
-    const uint32_t w = std::max(static_cast<uint32_t>(detail * margin * width * static_cast<float>(pictureWidth)), 16u);
-    const uint32_t h = std::max(static_cast<uint32_t>(detail * margin * height * static_cast<float>(pictureHeight)), 16u);
+    const uint32_t w = std::max(static_cast<uint32_t>(width * static_cast<float>(pictureWidth)), 16u);
+    const uint32_t h = std::max(static_cast<uint32_t>(height * static_cast<float>(pictureHeight)), 16u);
     if (!gfx::create_pass(w, h)) {
         return false;
     }
     float matrix[4][4] = {};
-    matrix[0][0] = projection[0] / margin;
-    matrix[1][1] = projection[1] / margin;
+    matrix[0][0] = projection[0];
+    matrix[1][1] = projection[1];
     matrix[2][2] = projection[2];
     matrix[2][3] = projection[3];
     matrix[3][2] = -1.0f;
@@ -925,20 +1081,19 @@ bool beginOriginal(WaterPart part, float width, float height, const float (&proj
 }
 
 void endOriginal() {
-    gfx::ResolvedTargets& target = s_originalPictures[s_originalPart];
-    if (!gfx::resolve_pass({.color = true}, target)) {
-        target = {};
+    if (!gfx::resolve_pass({.color = true}, s_originalPicture)) {
+        s_originalPicture = {};
     }
 }
 
 void forgetPictures() {
     s_mirrorPicture = {};
-    s_originalPictures = {};
+    s_originalPicture = {};
 }
 
 bool draw(const host::NormalizedView& picture, const WaterView& view, const WaterPoint* points, uint32_t count) {
     const gfx::ResolvedTargets mirror = std::exchange(s_mirrorPicture, {});
-    const auto [surface, surf, pastSurf] = std::exchange(s_originalPictures, {});
+    const gfx::ResolvedTargets surface = std::exchange(s_originalPicture, {});
     if (picture.isEmpty() || count == 0) {
         return true;
     }
@@ -970,10 +1125,13 @@ bool draw(const host::NormalizedView& picture, const WaterView& view, const Wate
         uniforms.heightScale = s_mirror.heightScale;
     }
     uniforms.hasSurface = surface.color != nullptr ? 1.0f : 0.0f;
-    uniforms.hasSurf = surf.color != nullptr ? 1.0f : 0.0f;
-    uniforms.hasPastSurf = pastSurf.color != nullptr ? 1.0f : 0.0f;
+    std::copy(std::begin(view.skyColor), std::end(view.skyColor), uniforms.skyColor);
+    uniforms.dabs = view.dabs;
+    uniforms.surfRate = view.surfRate;
+    uniforms.surfReach = view.surfReach;
+    uniforms.rain = view.rain;
     uniforms.time = view.time;
-    setWaves(uniforms, view.time);
+    setWaves(uniforms, view.time, view.pace);
     uniforms.fogStart = view.fogStart;
     uniforms.fogEnd = view.fogEnd;
     uniforms.fogType = static_cast<uint32_t>(view.fogType);
@@ -987,8 +1145,6 @@ bool draw(const host::NormalizedView& picture, const WaterView& view, const Wate
     frame.mirrorColor = mirror.color != nullptr ? mirror.color : scene.color;
     frame.mirrorDepth = mirror.color != nullptr ? mirror.depth : scene.depth;
     frame.surface = surface.color != nullptr ? surface.color : scene.color;
-    frame.surf = surf.color != nullptr ? surf.color : scene.color;
-    frame.pastSurf = pastSurf.color != nullptr ? pastSurf.color : scene.color;
     frame.view = picture;
     frame.count = count;
     frame.uniforms = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms));

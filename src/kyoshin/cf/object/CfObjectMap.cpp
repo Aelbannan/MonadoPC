@@ -322,6 +322,7 @@ void cf::CfObjectMap::updateFrame() {
     }
     CTaskLOD::setLODWeather(v, value);
     gmScene->mLgtCtrl->setWeather((u16)v, value);
+    better_water::setRain(getWeather() == WEATHER_RAIN, value == 0.0f); // PC version
     if (gmPauseFlags & PAUSE_FLAG_PAUSE_MODE) {
         v = 2;
     } else {

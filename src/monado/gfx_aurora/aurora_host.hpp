@@ -119,7 +119,7 @@ bool beginWaterMirror(float width, float height, const WaterMirror& mirror);
 void endWaterMirror();
 
 // See ml::gpHostBeginOriginalWater.
-bool beginOriginalWater(WaterPart part, const float (&projection)[4], float width, float height);
+bool beginOriginalWater(const float (&projection)[4], float width, float height);
 void endOriginalWater();
 void forgetWaterPictures();
 

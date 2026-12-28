@@ -17,8 +17,8 @@ inline bool (*gpHostDrawWater)(const DepthView& picture, const monado::WaterView
 inline bool (*gpHostBeginMirror)(const DepthView& picture, const monado::WaterMirror& mirror) = nullptr;
 inline void (*gpHostEndMirror)() = nullptr;
 
-// The same for the water of the game itself, on black: the next gpHostDrawWater takes the sparkle and the surf from it.
-inline bool (*gpHostBeginOriginalWater)(const DepthView& picture, monado::WaterPart part) = nullptr;
+// The same for the water of the game itself, on black: the next gpHostDrawWater takes the sparkle from it.
+inline bool (*gpHostBeginOriginalWater)(const DepthView& picture) = nullptr;
 inline void (*gpHostEndOriginalWater)() = nullptr;
 
 // Drops the pictures above that no gpHostDrawWater has taken. They are only good for the view they were drawn for.
