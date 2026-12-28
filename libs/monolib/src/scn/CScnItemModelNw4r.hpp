@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include "monolib/scn/DisplayMotion.hpp"
 #include "CScnChrAnm.hpp"
 #include <revolution/MEM.h>
 #include <nw4r/math.h>
@@ -206,6 +207,7 @@ public:
     /* 0x17C8 */ CMdlLook* mLook;
     /* 0x17CC */ resvector<u32> mCallbackNodes; // sorted ids of the nodes that need a callback
     /* 0x17DC */ CScnItemModelNw4rSwingNode mSwingNodes[2];
+    ModelMotion mMotion; // PC version
 };
 
 // Set while the scene model of the next item is to come from the scene's other allocator.

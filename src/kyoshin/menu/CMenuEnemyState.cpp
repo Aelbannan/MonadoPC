@@ -19,6 +19,7 @@
 #include "monolib/scn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/MarkerMotion.hpp"
 #include "monolib/device/CDeviceFont.hpp"
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -235,6 +236,7 @@ void CPcSelectCursor::updatePosition() {
         CScnItemCamera* camera = mScene->findCamera(-1);
         ml::CVec3 screen;
         CamMan_ProjectToScreen(&screen, camera, pos);
+        const ml::CVec3 anchor = pos;
 
         arrow->SetVisible(true);
         if (screen.x <= 0.0f) {
@@ -255,6 +257,7 @@ void CPcSelectCursor::updatePosition() {
             }
         }
         arrow->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+        marker_motion::follow(mpLayout, arrow, target->mObjectId, anchor, marker_motion::Space::Screen); // PC version
     }
 }
 
@@ -941,6 +944,15 @@ void CMenuEnemyState::positionPanel(MenuEnemyPanel* panel, ml::CVec3& pos, ml::C
     }
     if (panel->isSelected != 0) {
         mInfoLayout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+    }
+
+    // PC version
+    marker_motion::follow(panel->gaugeLayout, panel->actorId, pos);
+    if (panel->isSelected != 0) {
+        marker_motion::follow(panel->targetLayout, panel->actorId, pos);
+        marker_motion::follow(mInfoLayout, panel->actorId, pos);
+    } else {
+        marker_motion::follow(panel->targetLayout, panel->actorId, pos, marker_motion::Space::World);
     }
 }
 

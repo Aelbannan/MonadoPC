@@ -39,6 +39,7 @@
 #include "../scn/CScnItemLight.hpp"
 #include "monado/config.hpp"
 #include "monolib/lod/MapDistance.hpp"
+#include "monolib/work/PicturePair.hpp"
 
 using LOD::LODBlockSlot;
 using LOD::LODLightGroup;
@@ -417,7 +418,8 @@ void LOD::LODManager::updateView(const nw4r::math::MTX34* viewMtx, f32 fovy) {
     if ((mFlags & FLAG_ENABLED) == 0) return;
     if ((mFlags & FLAG_UPDATED) == 0) return;
 
-    f32 step = mFrameStep * mWeatherFadeSpeed;
+    // PC version: a second picture has no update before it
+    f32 step = ml::picture_pair::isSecond() ? 0.0f : mFrameStep * mWeatherFadeSpeed;
     if (mFlags & FLAG_WEATHER) {
         // Fade in the current weather and what both weathers show, and the other one out.
         for (int i = 0; i < 2; i++) {
@@ -1108,6 +1110,10 @@ void LOD::LODManager::setWind(int wind) {
 static f32 sDistanceScale = 1.0f;
 
 static void updateDistanceScale() {
+    // Both pictures of an update show the same
+    if (ml::picture_pair::isSecond()) {
+        return;
+    }
     const f32 wanted = monado::config::getMapDistance();
     const f32 share = ml::gpHostGetDrawBufferShare != nullptr ? ml::gpHostGetDrawBufferShare() : 0.0f;
     sDistanceScale = ml::moveMapDistance(sDistanceScale, wanted, share);
@@ -1432,6 +1438,15 @@ void LOD::LODManager::unlinkElement(LODElem* elem) {
     elem->mNextActive = sLodLinkSentinel[0];
 }
 
+// PC version: how much of a step per update this picture takes. The two pictures of an update share it.
+static s32 getPictureStep(s32 step) {
+    switch (ml::picture_pair::gPicture) {
+    case ml::picture_pair::Picture::First: return step / 2;
+    case ml::picture_pair::Picture::Second: return step - step / 2;
+    default: return step;
+    }
+}
+
 // Links an element into the draw chains of its type. `delta` is the way from the camera
 // to it: some types fade out close to the camera.
 void LOD::LODManager::linkElementToChains(
@@ -1452,7 +1467,7 @@ void LOD::LODManager::linkElementToChains(
         f32 dist2 = delta->x * delta->x + delta->z * delta->z;
         s32 t = elem->mNearAlpha;
         if (dist2 < desc->mFadeDistanceSq) {
-            t -= 26;
+            t -= getPictureStep(26);
             if (t < 0) {
                 t = 0;
             } else {
@@ -1460,7 +1475,7 @@ void LOD::LODManager::linkElementToChains(
                 faded = 1;
             }
         } else {
-            t += 51;
+            t += getPictureStep(51);
             if (t > 0xff) {
                 t = 0xff;
             } else {

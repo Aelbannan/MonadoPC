@@ -1,3 +1,4 @@
+#include "monolib/work/PicturePair.hpp"
 #include "monolib/device.hpp"
 #include "monolib/lib.hpp"
 #include "monolib/work.hpp"
@@ -374,8 +375,12 @@ void CDeviceVI::beginFrame(){
         return;
     }
 
-    //Call the frame begin callback
-    cb(CDeviceVICb::VI_CALLBACK_BEGIN_FRAME);
+    //Call the frame begin callback. These belong to an update, so a second picture (PC version) has none
+    if(!ml::picture_pair::isSecond()){
+        cb(CDeviceVICb::VI_CALLBACK_BEGIN_FRAME);
+    }else{
+        CDeviceGX::getCacheInstance()->resetGXStateA();
+    }
 
     //Switch to a new VIs/frame value if one is set. This doesn't get used in release.
     if(spInstance->mNewVisPerFrame != 0){
@@ -412,7 +417,9 @@ void CDeviceVI::endFrame(){
     }
 
     //Call the pre-draw done callback
-    cb(CDeviceVICb::VI_CALLBACK_BEFORE_DRAW_DONE);
+    if(!ml::picture_pair::isSecond()){
+        cb(CDeviceVICb::VI_CALLBACK_BEFORE_DRAW_DONE);
+    }
 
     CDeviceClock::onEndFrame();
 
@@ -424,9 +431,14 @@ void CDeviceVI::endFrame(){
     }
 
     //Call the post-draw done callback
-    cb(CDeviceVICb::VI_CALLBACK_AFTER_DRAW_DONE);
+    if(!ml::picture_pair::isSecond()){
+        cb(CDeviceVICb::VI_CALLBACK_AFTER_DRAW_DONE);
+    }
 
-    if(!isNoRetraceWait()){
+    //PC version: each of two pictures is shown for one retrace
+    const bool isPair = ml::picture_pair::gPicture != ml::picture_pair::Picture::Only;
+
+    if(!isNoRetraceWait() && !isPair){
         //Wait for remaining retraces
         while(VIGetRetraceCount() - spInstance->mLastRetraceCount < spInstance->mVisPerFrame - 1){
         }
@@ -442,8 +454,14 @@ void CDeviceVI::endFrame(){
 
     VIFlush();
 
-    if(!isNoRetraceWait()){
+    //VIFlush has already waited for the retrace that shows one of two pictures
+    if(!isNoRetraceWait() && !isPair){
         VIWaitForRetrace();
+    }
+
+    //The game counts the retraces of both pictures
+    if(ml::picture_pair::gPicture == ml::picture_pair::Picture::First){
+        return;
     }
 
     spInstance->mFrameRetraces = VIGetRetraceCount() - spInstance->mLastRetraceCount;

@@ -6,6 +6,7 @@
 #include "monolib/math/CVec4.hpp"
 #include "monolib/core/CLytBind.hpp"
 #include "monolib/util/reslist.hpp"
+#include <vector>
 
 struct CSchedule;
 struct CSchedEmitterParams;
@@ -108,6 +109,15 @@ public:
                      const ml::CVec4& texLength) {
         AppendPoint(&posA, &posB, &texOfs, &texLength);
     }
+
+    // PC version. All that addPoints changes, to take back a point that only one picture shows.
+    struct State {
+        std::vector<POINT> points;
+        ml::CVec4 texOfs, scale;
+        ml::CMat34 link0, link1;
+    };
+    State getState();
+    void setState(const State& state);
 
     reslist<POINT> m_points;  // 0x000
     STRIP m_strip;           // 0x038

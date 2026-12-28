@@ -63,6 +63,11 @@ target_link_libraries(monado_test_os PUBLIC monado_common Threads::Threads monad
 # ---------------------------------------------------------------------------
 # The tests
 # ---------------------------------------------------------------------------
+monado_add_unit_test(test_picture_pace SOURCES
+    unit/test_picture_pace.cpp
+)
+target_include_directories(test_picture_pace PRIVATE ${CMAKE_SOURCE_DIR}/libs/monolib/include)
+
 monado_add_unit_test(test_config SOURCES
     unit/test_config.cpp
     ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp

@@ -9,6 +9,7 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/CGameOption.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/MarkerMotion.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
 #include <nw4r/math/math_types.h>
 #include <nw4r/lyt/lyt_animation.h>
@@ -414,6 +415,7 @@ void drawLayout(
     int useProjection,
     int calcMtx) {
     if (layout == nullptr) return;
+    const marker_motion::Shift shift(layout); // PC version
 
     nw4r::ut::Rect rect = layout->GetLayoutRect();
 

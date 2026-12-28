@@ -248,6 +248,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/effect/EffCtl.cpp
     libs/monolib/src/effect/EffectDrawCtx.cpp
     libs/monolib/src/effect/EffectFog.cpp
+    libs/monolib/src/effect/EffectMotion.cpp
     libs/monolib/src/effect/EffectNode.cpp
     libs/monolib/src/effect/EffectNodeList.cpp
     libs/monolib/src/effect/EffectRoot.cpp
@@ -359,6 +360,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/CScnRoot.cpp
     libs/monolib/src/scn/CScnRootNw4r.cpp
     libs/monolib/src/scn/CharacterShadows.cpp
+    libs/monolib/src/scn/DisplayMotion.cpp
     libs/monolib/src/scn/CScnTexWorkMan.cpp
     libs/monolib/src/scn/CScnUtilNw4r.cpp
     libs/monolib/src/scn/CScnVirtualLight.cpp
@@ -630,6 +632,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/ErrMesData.cpp
     src/kyoshin/HeapBlockList.cpp
     src/kyoshin/KyoshinHeap.cpp
+    src/kyoshin/MarkerMotion.cpp
     src/kyoshin/MenuUtil.cpp
     src/kyoshin/ResToken.cpp
     src/kyoshin/Subtitles.cpp

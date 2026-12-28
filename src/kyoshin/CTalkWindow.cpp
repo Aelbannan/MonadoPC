@@ -21,6 +21,7 @@
 #include <new>
 #include <string.h>
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/MarkerMotion.hpp"
 #include "kyoshin/CTagProcessorBase.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/CUICfManager.hpp"
@@ -404,6 +405,7 @@ void CTalkWindow::moveToSpeaker() {
     ml::CVec3 windowPos;
     CamMan_ProjectToScreen(&windowPos, mScene->findCamera(-1), speakerPos);
     screenToLayoutPos(windowPos);
+    const ml::CVec3 anchor = speakerPos;
     speakerPos = windowPos;
 
     nw4r::lyt::Pane* window = mLayout->GetRootPane()->FindPaneByName(TalkWinPaneName[mType], 1);
@@ -433,6 +435,7 @@ void CTalkWindow::moveToSpeaker() {
         windowPos.y += 50.0f;
     }
     mLayout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(windowPos));
+    marker_motion::follow(mLayout, mObjectId, anchor); // PC version
 
     f32 offset = speakerPos.x - windowPos.x;
     if (-200.0f <= speakerPos.x && speakerPos.x <= 200.0f) {

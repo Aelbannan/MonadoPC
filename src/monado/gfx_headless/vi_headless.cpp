@@ -13,6 +13,7 @@
 
 #include <revolution/OS.h>
 #include <revolution/VI.h>
+#include "monolib/work/PicturePair.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -168,6 +169,10 @@ void VIConfigure(const GXRenderModeObj* rmo) {
 void VIFlush(void) {
     s_polls = 0;
     const u32 flushes = ++s_flushCount;
+    // As in vi_aurora.cpp, each of two pictures is shown for one retrace, and CDeviceVI does not wait for it
+    if (ml::picture_pair::gPicture != ml::picture_pair::Picture::Only && !t_inRetrace && isDisplayThread()) {
+        retrace();
+    }
     const s32 limit = frameLimit();
     if (limit > 0 && static_cast<s32>(flushes) >= limit && !s_exiting.test_and_set()) {
         std::printf("[monado] headless run finished: %d retraces, %u VI flushes "

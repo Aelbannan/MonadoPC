@@ -153,6 +153,7 @@ struct EffectNode {
     void renderChainStrip(CResEntry* res);
     // Draw one node of the type (CEffectObj::Type). name-guess
     void renderTrail(CResEntry* res);
+    void addTrailPoints();
     void renderViewWarp(CResEntry* res);
     void renderViewBlur(CResEntry* res);
     void renderViewZoom(CResEntry* res);
