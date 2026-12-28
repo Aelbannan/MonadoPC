@@ -50,6 +50,7 @@ namespace cf {
         void SweepDead();
         void UpdateAll();
         void PushBack(cf::CChainActor* p);
+        void startWith(const cf::CChainActor* first); // PC version
         // name-guess: the six below.
         int removeObject(cf::CfObjectActor* obj);
         void setChainModes(int enable);

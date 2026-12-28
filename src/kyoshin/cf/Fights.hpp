@@ -82,6 +82,20 @@ void onInterruptionEnd(Interruption kind);
 bool isLeftAlone(const CfObject* object);
 bool isAnybodyLeftAlone();
 void removeLeftAlone(CfObjEnumList* list);
+
+// A chain attack of the party, and the turn of a member that is warned, make the one whose turn it is the leader, and the
+// player picks an art for them. Each player picks for their own character; whoever has begun it picks for the members
+// that the computer moves.
+//
+// The place in the party that they take for their turn (CfGameManager::swapLeader), and so the arts palette that is for
+// them: 0, or that of the player who is there when the first one is left alone and goes on as the leader.
+int getTurnSlot();
+// The same for one of the party: the place whose palette and prompts are for them, or 0.
+int getPaletteSlot(const CfObject* member);
+// The player who picks now, by their number. 0 when there is no such turn.
+int getPicker();
+// Whether nobody is there to pick any more: the player whose palette it is has left.
+bool isPickerGone();
 // The halves of the screen that show it, or the last one of its kind: one bit for each.
 u32 getHalves(Interruption kind);
 u32 getHalves(); // of the present one
@@ -113,6 +127,8 @@ private:
 };
 // Whether `member` would be close enough to take part in a chain of `starter`.
 bool canChain(const CfObjectActor* member, const CfObjectActor* starter);
+// Whether `member` would be one of those whom the warning of `caller` about this attacker stops.
+bool canWarn(const CfObjectActor* member, CfObjectActor* caller, CfObjectActor* attacker);
 
 // A member has left the battle (CBattleManager::unregisterBattleActor).
 void onLeave(const CfObjectActor* member);

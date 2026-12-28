@@ -995,8 +995,6 @@ void cf::CtrlRemote::updateOrderButtons()
 void cf::CtrlRemote::updatePromptButton()
 {
     cf::CfObjectActor* target;
-    u32 visionActorId;
-    cf::CVision* vision;
     int isVisionPick;
     cf::CVisionSub* visionSub;
 
@@ -1096,13 +1094,8 @@ void cf::CtrlRemote::updatePromptButton()
             return;
         }
         {
-            vision = &cf::CBattleManager::getInstance()->mVision;
-            visionActorId = cf::CBattleManager::getInstance()->getActiveVision()->mActorId;
-            if (cf::CBattleManager::getInstance()->mVisionTell.start(
-                    player(), target, visionActorId) != 0) {
-                CCharVoiceMan::enqueueVisionTellVoice(player(), target);
-                vision->mIsTellUsed = 1;
-                cf::CBattleManager::getInstance()->mPartyGauge.addClamped(-100);
+            if (!cf::CVisionTell::warn(player(), target) && cf::fights::areSeparate()) {
+                return; // PC version: nothing has begun
             }
         }
         break;

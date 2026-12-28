@@ -17,13 +17,13 @@
 #include <types.h>
 #include "kyoshin/CUICfManager.hpp"
 
-CMenuZeal::CMenuZeal(CScn* scene, int kind, float speed)
+CMenuZeal::CMenuZeal(CScn* scene, int kind, float speed, int slot)
     : mScn(scene), mGaugeLayout(nullptr), mGaugeAnimIn(nullptr), mGaugeAnimGo(nullptr),
       mGaugeAnimVeryGood(nullptr), mGaugeAnimOut(nullptr), mPointerLayout(nullptr), mPointerAnimIn(nullptr),
       mPointerAnimGo(nullptr), mPointerAnimVeryGood(nullptr), mPointerAnimOut(nullptr), mHitLayout(nullptr),
       mHitAnimGlowIn(nullptr), mButtonTimer(100.0f), mFrame(0.0f), mEffectTimer(0.0f),
       mDrawHit(0), mPressed(0), mKind(kind), mPointerActive(1), mVisible(1),
-      mWaitEffect(0), mReplaced(0), mResultTimer(0.0f), mState(ZEAL_IN) {
+      mWaitEffect(0), mReplaced(0), mResultTimer(0.0f), mState(ZEAL_IN), mSlot(slot) {
     mSpeed = 5.0f * speed;
 }
 
@@ -308,7 +308,7 @@ void CMenuZeal::cbRenderBefore(CScn*) {
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
         const auto draw = [&](int half) {
-            if (half != 0) {
+            if (half != mSlot && CSplitScreen::isActive()) {
                 return;
             }
             drawLayout(mGaugeLayout, &drawInfo, 0, 1);
@@ -318,7 +318,7 @@ void CMenuZeal::cbRenderBefore(CScn*) {
             }
         };
         if (CSplitScreen::isActive()) {
-            drawHud(0.0f, 0.0f, 0.8f, draw, true); // PC version: it is the first player who has to press the button
+            drawHud(0.0f, 0.0f, 0.8f, draw, true); // PC version: only for the player who has to press the button
         } else {
             draw(0);
         }
@@ -328,7 +328,7 @@ void CMenuZeal::cbRenderBefore(CScn*) {
 CMenuZeal* CMenuZeal::sInstance;
 
 // Opens the prompt. An open one is replaced only while it is closing, its button was pressed or its effect still runs.
-CMenuZeal* CMenuZeal::create(CProcess* parent, CScn* scene, int kind, float speed) {
+CMenuZeal* CMenuZeal::create(CProcess* parent, CScn* scene, int kind, float speed, int slot) {
     if (sInstance != nullptr) {
         u8 flags = sInstance->mWaitEffect | sInstance->mRemoveRequest | sInstance->mPressed;
         if (flags == 0) {
@@ -337,7 +337,7 @@ CMenuZeal* CMenuZeal::create(CProcess* parent, CScn* scene, int kind, float spee
         sInstance->mReplaced = 1;
     }
 
-    CMenuZeal* menu = new (CWorkThreadSystem::getWorkMem()) CMenuZeal(scene, kind, speed);
+    CMenuZeal* menu = new (CWorkThreadSystem::getWorkMem()) CMenuZeal(scene, kind, speed, slot);
     sInstance = menu;
     menu->Regist(parent, false);
     return sInstance;

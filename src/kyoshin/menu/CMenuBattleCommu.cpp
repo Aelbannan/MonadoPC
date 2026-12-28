@@ -22,12 +22,14 @@
 #include "monolib/scn/CScn.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
 
-CMenuBattleCommu* CMenuBattleCommu::sInstance = nullptr;
+CMenuBattleCommu* CMenuBattleCommu::sInstances[CSplitScreen::COUNT] = {};
 
-CMenuBattleCommu::CMenuBattleCommu(CScn* scene)
+CMenuBattleCommu::CMenuBattleCommu(CScn* scene, int slot)
     : mScene(scene), mLayout(nullptr), mAnimIn(nullptr), mAnimRippleIn(nullptr), mAnimRippleLoop(nullptr),
-      mAnimRippleOut(nullptr), mAnimOut(nullptr), mAnimBrightOut(nullptr), mState(BATTLE_COMMU_HIDDEN) {}
+      mAnimRippleOut(nullptr), mAnimOut(nullptr), mAnimBrightOut(nullptr), mState(BATTLE_COMMU_HIDDEN), mSlot(slot) {}
 
 CMenuBattleCommu::~CMenuBattleCommu() {}
 
@@ -135,7 +137,7 @@ void CMenuBattleCommu::Term() {
     }
 
     mMemRegion.deleteRegion();
-    CMenuBattleCommu::sInstance = nullptr;
+    sInstances[mSlot] = nullptr;
 }
 
 void CMenuBattleCommu::Move() {
@@ -147,11 +149,11 @@ void CMenuBattleCommu::Move() {
     if (!isMenuEnabled()) {
         return;
     }
-    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(0)) { // PC version
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(mSlot)) { // PC version
         return;
     }
 
-    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* player = getUser();
     cf::CfObjectActor* actor = getObjectActor(player);
     if (actor != nullptr) {
         if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
@@ -263,14 +265,14 @@ void CMenuBattleCommu::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(0)) { // PC version
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(mSlot)) { // PC version
         return;
     }
     if (mState == BATTLE_COMMU_HIDDEN) {
         return;
     }
 
-    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* player = getUser();
     cf::CfObjectActor* actor = getObjectActor(player);
     if (actor != nullptr) {
         if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
@@ -285,25 +287,43 @@ void CMenuBattleCommu::cbRenderBefore(CScn*) {
     {
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
-        drawLayout(mLayout,
-                      &drawInfo, 0, 1);
+        // PC version: only for the player who can answer
+        const auto draw = [&](int half) {
+            if (half == mSlot) {
+                drawLayout(mLayout, &drawInfo, 0, 1);
+            }
+        };
+        if (CSplitScreen::isActive()) {
+            drawHud(0.0f, 0.0f, 0.8f, draw);
+        } else {
+            draw(0);
+        }
     }
 }
 
-CMenuBattleCommu* CMenuBattleCommu::create(CProcess* parent, CScn* scene) {
-    if (sInstance != nullptr) {
+CMenuBattleCommu* CMenuBattleCommu::create(CProcess* parent, CScn* scene, int slot) {
+    if (sInstances[slot] != nullptr) {
         return nullptr;
     }
 
-    CMenuBattleCommu* obj = new (CWorkThreadSystem::getWorkMem()) CMenuBattleCommu(scene);
-    CMenuBattleCommu::sInstance = obj;
+    CMenuBattleCommu* obj = new (CWorkThreadSystem::getWorkMem()) CMenuBattleCommu(scene, slot);
+    sInstances[slot] = obj;
     obj->Regist(parent, false);
-    return CMenuBattleCommu::sInstance;
+    return obj;
+}
+
+// PC version: null while nobody plays with this one, or another member has their place for a turn.
+cf::CfObjectMove* CMenuBattleCommu::getUser() const {
+    if (mSlot == 0) {
+        return cf::CfGameManager::getPlayer(0);
+    }
+    const bool isThere = mSlot < cf::players::getCount() && !cf::player_two::isLeftToComputer();
+    return isThere ? cf::players::get(mSlot) : nullptr;
 }
 
 // The bright animation ends the prompt.
-void CMenuBattleCommu::brightOut() {
-    CMenuBattleCommu* menu = CMenuBattleCommu::sInstance;
+void CMenuBattleCommu::brightOut(int slot) {
+    CMenuBattleCommu* menu = sInstances[slot];
     if (menu == nullptr) {
         return;
     }
@@ -318,15 +338,14 @@ void CMenuBattleCommu::brightOut() {
     menu->mLayout->SetAnimationEnable(menu->mAnimOut, false);
     menu->mLayout->SetAnimationEnable(menu->mAnimBrightOut, true);
     menu->mAnimBrightOut->SetFrame(0.0f);
-    // The original reads sInstance again here.
-    CMenuBattleCommu::sInstance->mState = CMenuBattleCommu::BATTLE_COMMU_BRIGHT_OUT;
+    menu->mState = CMenuBattleCommu::BATTLE_COMMU_BRIGHT_OUT;
     playUISound(0x3f);
 }
 
 // Whether the prompt is on the screen.
-bool CMenuBattleCommu::isActive() {
+bool CMenuBattleCommu::isActive(int slot) {
     bool ret = false;
-    if (sInstance != nullptr && sInstance->mState != BATTLE_COMMU_HIDDEN) {
+    if (sInstances[slot] != nullptr && sInstances[slot]->mState != BATTLE_COMMU_HIDDEN) {
         ret = true;
     }
     return ret;
@@ -334,7 +353,7 @@ bool CMenuBattleCommu::isActive() {
 
 // Shows the prompt for the party command that the player's character can answer.
 void CMenuBattleCommu::show() {
-    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* player = getUser();
     cf::CfObjectActor* actor = getObjectActor(player);
     if (actor == nullptr) {
         return;
@@ -450,7 +469,7 @@ void CMenuBattleCommu::stepRippleLoop() {
         return;
     }
 
-    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* player = getUser();
     cf::CfObjectActor* actor = getObjectActor(player);
     if (actor != nullptr) {
         if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {

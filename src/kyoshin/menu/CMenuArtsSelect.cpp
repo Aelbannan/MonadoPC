@@ -957,7 +957,8 @@ void CMenuArtsSelect::resetTargetCursors() {
 // The second person steers a member, which fights or has an enemy to fight.
 bool CMenuArtsSelect::isPartnerNeeded() {
     cf::CfObjectMove* user = cf::CfGameManager::getPlayer(1);
-    if (!cf::player_two::isSteering(user) || cf::player_two::isLeftToComputer() || CMainMenu::isOpen() ||
+    if (!cf::player_two::isSteering(user) || cf::player_two::isPartyMoved() ||
+        (cf::player_two::isLeftToComputer() && cf::fights::getTurnSlot() == 0) || CMainMenu::isOpen() ||
         cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) {
         return false;
     }
@@ -983,7 +984,12 @@ CMenuArtsSelect* CMenuArtsSelect::createForPartner(CProcess* parent, CScn* scn) 
     return spPartnerInstance;
 }
 
-void CMenuArtsSelect::setDisabled() { if (CMenuArtsSelect::spInstance != nullptr) CMenuArtsSelect::spInstance->mDisabled = true; }
+CMenuArtsSelect* CMenuArtsSelect::getTurnInstance() { return cf::fights::getTurnSlot() != 0 ? spPartnerInstance : spInstance; }
+CArtsSelectState* CMenuArtsSelect::getTurnSelectState() {
+    CMenuArtsSelect* menu = getTurnInstance();
+    return menu != nullptr ? &menu->mSelState : nullptr;
+}
+void CMenuArtsSelect::setDisabled() { if (getTurnInstance() != nullptr) getTurnInstance()->mDisabled = true; }
 bool CMenuArtsSelect::isFinished() { return false; }
 CMenuArtsSelect* CMenuArtsSelect::getInstance() { return CMenuArtsSelect::spInstance; }
 bool CMenuArtsSelect::isCreated() { return CMenuArtsSelect::spInstance != nullptr; }
@@ -999,7 +1005,7 @@ bool CMenuArtsSelect::isPartnerSelectingTarget() {
     return spPartnerInstance != nullptr && spPartnerInstance->mState >= ARTS_SELECT_TARGET_OPENING;
 }
 bool CMenuArtsSelect::isInteractable() {
-    CMenuArtsSelect* menu = CMenuArtsSelect::spInstance;
+    CMenuArtsSelect* menu = getTurnInstance();
     if (menu != nullptr) {
         int value = menu->mState;
         if (value != CMenuArtsSelect::ARTS_SELECT_OPENING && value != CMenuArtsSelect::ARTS_SELECT_CLOSING) return true;
@@ -1033,12 +1039,13 @@ bool CMenuArtsSelect::isGaugeEffectGone() {
 
 // Plays the glow of every slot that can be used.
 void CMenuArtsSelect::playGlow() {
-    if (CMenuArtsSelect::spInstance == nullptr) return;
+    CMenuArtsSelect* menu = getTurnInstance();
+    if (menu == nullptr) return;
     f32 zero = 0.0f;
     for (u32 i = 0; i < 9; i++) {
-        if (CMenuArtsSelect::spInstance->isSlotOutOfRange((u8)i)) continue;
-        if (CMenuArtsSelect::spInstance->checkSlotBlocked((u8)i) != 0) continue;
-        CMenuArtsSelect::spInstance->mKizunaAnim[(u8)i]->SetFrame(zero);
+        if (menu->isSlotOutOfRange((u8)i)) continue;
+        if (menu->checkSlotBlocked((u8)i) != 0) continue;
+        menu->mKizunaAnim[(u8)i]->SetFrame(zero);
     }
     playUISound(0x9e);
 }
@@ -1196,11 +1203,9 @@ void CMenuArtsSelect::updateOpen() {
 
     if (up && !isTalentModeFixed(this)) {
         if (mSlot == SLOT_TALENT) {
-            if (isPartner()) {
-                // PC version: the lure and the chain attack are for the leader to choose
-                const s32 battleMode =
-                    actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE) ? TALENT_MODE_BATTLE_END : TALENT_MODE_BATTLE_START;
-                mTalentMode = mTalentMode == TALENT_MODE_ARTS ? battleMode : TALENT_MODE_ARTS;
+            if (isPartner() && !actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+                // PC version: the lure is for the leader to choose
+                mTalentMode = mTalentMode == TALENT_MODE_ARTS ? TALENT_MODE_BATTLE_START : TALENT_MODE_ARTS;
                 updateTalentIcon();
                 showTalentText();
                 playUISound(85);
@@ -1244,11 +1249,9 @@ void CMenuArtsSelect::updateOpen() {
         }
     } else if (down && !isTalentModeFixed(this)) {
         if (mSlot == SLOT_TALENT) {
-            if (isPartner()) {
-                // PC version: the lure and the chain attack are for the leader to choose
-                const s32 battleMode =
-                    actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE) ? TALENT_MODE_BATTLE_END : TALENT_MODE_BATTLE_START;
-                mTalentMode = mTalentMode == TALENT_MODE_ARTS ? battleMode : TALENT_MODE_ARTS;
+            if (isPartner() && !actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+                // PC version: the lure is for the leader to choose
+                mTalentMode = mTalentMode == TALENT_MODE_ARTS ? TALENT_MODE_BATTLE_START : TALENT_MODE_ARTS;
                 updateTalentIcon();
                 showTalentText();
                 playUISound(85);
@@ -1648,7 +1651,7 @@ void CMenuArtsSelect::selectTarget() {
         }
 
         if (mSlot != SLOT_TALENT || mTalentMode != TALENT_MODE_7 ||
-            cf::CBattleManager::getInstance()->mChain.CheckActivateReady(nullptr) != 0) {
+            cf::CBattleManager::getInstance()->mChain.CheckActivateReady(getObjectActor(getUser())) != 0) {
             mState = ARTS_SELECT_CONFIRMED;
             if (CMenuEnemyState::getInstance() != nullptr) {
                 CMenuEnemyState::getInstance()->getSelectCursor(mPlace).decide();
@@ -2242,7 +2245,7 @@ int CMenuArtsSelect::checkSlotBlocked(s32 index) {
 
         if (mTalentMode == TALENT_MODE_CHAIN) {
             cf::CChain& chain = cf::CBattleManager::getInstance()->mChain;
-            if (cf::CBattleManager::getInstance()->mPartyGauge.gaugeValue != 300 || !chain.CheckActivateReady(nullptr)) {
+            if (cf::CBattleManager::getInstance()->mPartyGauge.gaugeValue != 300 || !chain.CheckActivateReady(actor)) {
                 return 1;
             }
         }

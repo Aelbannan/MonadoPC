@@ -43,6 +43,11 @@ static f32 getRemainingLight(bool isIndoors, int second) {
     return monado::config::getRemainingLight(monado::maps::s_current, isIndoors, second);
 }
 
+// PC version. The same for characters, enemies and objects.
+static f32 getRemainingModelLight(bool isIndoors, int second) {
+    return monado::config::getRemainingModelLight(monado::maps::s_current, isIndoors, second);
+}
+
 static void darken(CLight* light, f32 remaining) {
     if (remaining < 1.0f) {
         ml::CCol4 color = light->mColor;
@@ -444,6 +449,11 @@ void CScnEnvLgtCtrl::updateAmbient(CLightEnv* env) {
             }
         }
         const f32 remaining = getRemainingLight(layer == CLightEnv::SLOT_INDOOR, mTime); // PC version
+        if (layer == CLightEnv::SLOT_SUNLESS_MAP || layer == CLightEnv::SLOT_INDOOR) {
+            const bool isIndoors = layer == CLightEnv::SLOT_INDOOR;
+            const f32 modelRemaining = getRemainingModelLight(isIndoors, mTime);
+            mModelAmbients[isIndoors].set(sum.r * modelRemaining, sum.g * modelRemaining, sum.b * modelRemaining, 1.0f);
+        }
         sum.r *= remaining;
         sum.g *= remaining;
         sum.b *= remaining;
@@ -612,7 +622,7 @@ void CScnEnvLgtCtrl::gatherSlotLights(CLight* lights, int indoor) {
             ml::CCol4 color(slot->mColor, 1.0f);
             lightPtr->setColor(&color);
         }
-        darken(lightPtr, getRemainingLight(indoor != 0, mTime)); // PC version
+        darken(lightPtr, getRemainingModelLight(indoor != 0, mTime)); // PC version
         mLightPriority[mLightNum] = 0.0f;
         lightPtr->setEnable(1);
         mLightNum++;
@@ -1067,18 +1077,14 @@ bool CScnEnvLgtCtrl::getIndoorAmbient(ml::CCol4* out) const {
     return false;
 }
 
-// Ambient colour for a model, which stands indoors or outdoors.
+// Ambient colour for a model, which stands indoors or outdoors. PC version: the game takes mIndoorAmbient and mMapAmbient.
 void CScnEnvLgtCtrl::exportModelAmbient(CScnEnvLgtData* data) {
-    if (data->isFlag(CScnEnvLgtData::FLAG_INDOOR)) {
-        if (mFlags & FLAG_INDOOR_AMBIENT) {
-            data->mAmbient.x = mIndoorAmbient.r;
-            data->mAmbient.y = mIndoorAmbient.g;
-            data->mAmbient.z = mIndoorAmbient.b;
-        }
-    } else if (mFlags & FLAG_MAP_AMBIENT) {
-        data->mAmbient.x = mMapAmbient.r;
-        data->mAmbient.y = mMapAmbient.g;
-        data->mAmbient.z = mMapAmbient.b;
+    const bool isIndoors = data->isFlag(CScnEnvLgtData::FLAG_INDOOR);
+    if (mFlags & (isIndoors ? FLAG_INDOOR_AMBIENT : FLAG_MAP_AMBIENT)) {
+        const ml::CCol4& ambient = mModelAmbients[isIndoors];
+        data->mAmbient.x = ambient.r;
+        data->mAmbient.y = ambient.g;
+        data->mAmbient.z = ambient.b;
     }
 }
 
@@ -1468,7 +1474,9 @@ u32 CScnEnvLgtCtrl::gatherLights(CLight* light, u32 layer, u32 otherLayers) {
         if (isLightOff(id)) continue;
         if (!(dirLight->mLight.mFlags & mLayerBit)) continue;
         if (setupDirLight(light, dirLight)) {
-            darken(light, getRemainingLight(layer == CLightEnv::SLOT_INDOOR, mTime)); // PC version
+            // PC version. Only models have other layers
+            const bool isIndoors = layer == CLightEnv::SLOT_INDOOR;
+            darken(light, otherLayers != 0 ? getRemainingModelLight(isIndoors, mTime) : getRemainingLight(isIndoors, mTime));
             mLightPriority[mLightNum] = 0.0f;
             light++;
             mLightNum++;

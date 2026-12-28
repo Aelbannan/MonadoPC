@@ -150,9 +150,9 @@ void CChainActorPc::makeEffect() {
     chainStartActorEffect(0xb3, this);
 }
 
-// Whether this is the leader.
+// Whether this is the leader. PC version: or the one who has the turn in their place.
 bool CChainActorPc::isPrimary() const {
-    return static_cast<CfObjectMove*>(mObj) == CfGameManager::getPlayer(0);
+    return static_cast<CfObjectMove*>(mObj) == CfGameManager::getPlayer(fights::getPaletteSlot(mObj));
 }
 
 // Whether the party gauge is full.
@@ -216,7 +216,7 @@ bool CChainActorPc::isLocked() {
 // The leader also moves the target cursor.
 void CChainActorPc::setTargetId(int id) {
     mObj->setTargetId(id);
-    if (isPrimary() && id != 0) {
+    if (isPrimary() && id != 0 && fights::getPaletteSlot(mObj) == 0) { // PC version: the cursor is that of the first player
         CfObjectSelectorData::getInstance()->issueRequest(cf::CfObjEnumList::ENUM_TARGET_ENE, 0, id);
     }
 }

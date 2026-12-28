@@ -531,7 +531,7 @@ void cf::CfObjectImplPc::onRequest(CActParamAnim* src, const ActParamRequestRec*
             actor->clearObjFlags(~cf::ACTOR_WANTS_BATTLE_END);
 
             if (strcmp(rec->mName, "INPUT") == 0) {
-                if (mActor == cf::CfGameManager::getPlayer(0)) {
+                if (mActor == cf::CfGameManager::getPlayer(cf::fights::getPaletteSlot(mActor))) { // PC version
                     break;
                 }
                 // Only talent arts.
@@ -750,7 +750,8 @@ void cf::CfObjectImplPc::onRequest(CActParamAnim* src, const ActParamRequestRec*
         } while (0);
     }
     // The timing press for the talent arts of Dunban, when the first player holds him.
-    if (mActor != cf::CfGameManager::getPlayer(0)) {
+    // PC version: or whoever picks for him in a turn
+    if (mActor != cf::CfGameManager::getPlayer(cf::fights::getPaletteSlot(mActor))) {
         return;
     }
     if (rec->mMode != ActParamRequestRec::REQUEST_PC_COMMAND) {
@@ -777,7 +778,7 @@ void cf::CfObjectImplPc::onRequest(CActParamAnim* src, const ActParamRequestRec*
     if ((res->mFlags[0].flags & 0x62) != 0) {
         return;
     }
-    CUICfManager::createZealMenu(CMenuZeal::KIND_TALENT_ARTS, 1.0f);
+    CUICfManager::createZealMenu(CMenuZeal::KIND_TALENT_ARTS, 1.0f, cf::fights::getPaletteSlot(mActor));
 }
 
 // The action of the character has changed to `kind`. The weapons follow the body. After

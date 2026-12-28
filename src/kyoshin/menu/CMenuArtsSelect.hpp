@@ -92,6 +92,10 @@ public:
     static bool isInteractable();
     static CArtsSelectState* getSelectState();
     static CArtsSelectState* getPartnerSelectState(); // PC version: of the second player
+    // PC version: the palette for the one whose turn it is in a chain attack or a warning (fights::getTurnSlot), otherwise
+    // that of the leader. isInteractable, setDisabled and playGlow are for it.
+    static CMenuArtsSelect* getTurnInstance();
+    static CArtsSelectState* getTurnSelectState();
     static void createGaugeEffect();
     static bool isGaugeEffectGone();
     static void playGlow();

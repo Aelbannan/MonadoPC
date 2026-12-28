@@ -73,6 +73,11 @@ ml::CVec3 s_places[3];                   // where they and the one who has the v
 
 u32 s_halves[INTERRUPTION_COUNT] = {~0u, ~0u, ~0u, ~0u};
 
+// Of the last chain attack or warning: the members change their places in the party meanwhile
+int s_turnSlot = 0;
+int s_starter = 0;                         // the number of the player who has begun it
+u32 s_playerIds[players::kMaxCount] = {}; // by the number of the player
+
 bool isIdApart(u32 id) {
     return id != 0 && std::find(std::begin(s_apartIds), std::end(s_apartIds), id) != std::end(s_apartIds);
 }
@@ -433,6 +438,15 @@ void onInterruptionStart(Interruption kind, CfObjectActor* starter, CfObjectActo
     s_interruption = kind;
     s_isApart = false;
     s_halves[kind] = ~0u;
+    s_turnSlot = 0;
+    s_starter = 0;
+    for (int i = 0; i < players::kMaxCount; i++) {
+        const CfObjectActor* player = players::get(i);
+        s_playerIds[i] = player != nullptr ? player->getObjectId() : 0;
+        if (player != nullptr && player == starter) {
+            s_starter = i;
+        }
+    }
     if (!areSeparate() || isForAll) {
         return;
     }
@@ -452,6 +466,13 @@ void onInterruptionStart(Interruption kind, CfObjectActor* starter, CfObjectActo
             s_halves[kind] &= ~(1u << i);
         }
     }
+    if (starter->isKind(CfObject::KIND_PC) && (kind == CHAIN || kind == TELL)) {
+        for (int i = players::getCount() - 1; i >= 0; i--) {
+            if (s_halves[kind] >> i & 1) {
+                s_turnSlot = players::getSlot(i);
+            }
+        }
+    }
     s_concernedIds[0] = starter->getObjectId();
     s_concernedIds[1] = target != nullptr ? target->getObjectId() : 0;
     s_places[0] = *starter->getPosVector();
@@ -462,8 +483,30 @@ void onInterruptionStart(Interruption kind, CfObjectActor* starter, CfObjectActo
 void onInterruptionEnd(Interruption kind) {
     if (s_interruption == kind) {
         s_isApart = false;
+        s_turnSlot = 0;
     }
 }
+
+int getTurnSlot() { return s_turnSlot; }
+
+int getPaletteSlot(const CfObject* member) { return s_turnSlot != 0 && !isLeftAlone(member) ? s_turnSlot : 0; }
+
+int getPicker() {
+    const CBattleManager* battle = CBattleManager::getInstance();
+    if (!areSeparate() || battle == nullptr ||
+        !((battle->mChain.isRunning() && battle->mChain.mHead.mIsPcChain) || battle->mVisionTell.isRunning())) {
+        return 0;
+    }
+    const CfObjectActor* member = getMember(s_turnSlot);
+    for (int i = 0; member != nullptr && i < players::getCount(); i++) {
+        if (s_playerIds[i] == member->getObjectId()) {
+            return i;
+        }
+    }
+    return s_starter < players::getCount() ? s_starter : 0;
+}
+
+bool isPickerGone() { return s_turnSlot != 0 && !areSeparate(); }
 
 bool isLeftAlone(const CfObject* object) {
     if (!s_isApart || object == nullptr) {
@@ -565,6 +608,10 @@ bool canChain(const CfObjectActor* member, const CfObjectActor* starter) {
     const CfObjectActor* concerned = findSlot(member) == kNobody ? findTarget(member) : member;
     return findSlot(concerned) == kNobody ||
            isStopped(concerned, const_cast<CfObjectActor*>(starter), findTarget(starter));
+}
+
+bool canWarn(const CfObjectActor* member, CfObjectActor* caller, CfObjectActor* attacker) {
+    return !areSeparate() || attacker == nullptr || isStopped(member, caller, attacker);
 }
 
 void onLeave(const CfObjectActor* member) {
