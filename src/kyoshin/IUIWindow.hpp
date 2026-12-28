@@ -20,6 +20,9 @@ public:
 
     virtual ~IUIWindow() {}
     s32 getSelectNum();
+    // PC version: whether it can be in one half of the split screen (split_view::getTalkHalf). Otherwise what the game
+    // waits for takes the whole screen.
+    virtual bool fitsHalf() const { return false; }
 
     nw4r::lyt::Layout* mLayout; // 0x54 built in Init
     void* mField58;             // 0x58 nothing reads it

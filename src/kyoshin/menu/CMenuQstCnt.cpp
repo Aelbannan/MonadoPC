@@ -155,7 +155,7 @@ void CMenuQstCnt::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    drawLayout(mLayout, &drawInfo, 0, 1);
+    drawInTalkHalf(TALK_SPLIT_SCALE, [&] { drawLayout(mLayout, &drawInfo, 0, 1); }); // PC version
 }
 
 // Opens the message, or gives the open one another quest.

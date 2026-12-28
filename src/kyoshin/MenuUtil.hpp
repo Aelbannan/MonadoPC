@@ -114,7 +114,9 @@ void TextBoxSetColorsByName(nw4r::lyt::Layout* layout, const char* name, u32 top
 class LayoutZoom {
 public:
     LayoutZoom(f32 scale, f32 x, f32 y) : LayoutZoom(scale, x, y, x) {}
-    LayoutZoom(f32 scale, f32 x, f32 y, f32 toX) : mScale(scale), mX(x), mY(y), mToX(toX) { spCurrent = this; }
+    // fillsHeight: what covers the whole layout behind a window still does so when it shrinks
+    LayoutZoom(f32 scale, f32 x, f32 y, f32 toX, bool fillsHeight = false)
+        : mScale(scale), mX(x), mY(y), mToX(toX), mFillsHeight(fillsHeight) { spCurrent = this; }
     ~LayoutZoom() { spCurrent = nullptr; }
     LayoutZoom(const LayoutZoom&) = delete;
     LayoutZoom& operator=(const LayoutZoom&) = delete;
@@ -124,6 +126,7 @@ public:
     const f32 mX;
     const f32 mY;
     const f32 mToX;
+    const bool mFillsHeight;
 
 private:
     static inline const LayoutZoom* spCurrent = nullptr;
@@ -137,6 +140,12 @@ f32 getHudScale();
 // it is, the corner. draw gets the half, 0 for the leader's and for the whole screen. A half in which a vision is acted
 // out shows only what belongs to it.
 void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& draw, bool isOfVision = false);
+
+// PC version: draws a window of a talk or a shop, in the middle of the screen. In split screen only the half of the player
+// who talks shows it, `splitScale` times as large, or larger in a wide window. x: as in drawHud.
+constexpr f32 TALK_SPLIT_SCALE = 0.8f;
+constexpr f32 SHOP_SPLIT_SCALE = 0.5f;
+void drawInTalkHalf(f32 splitScale, const std::function<void()>& draw, f32 x = 0.0f);
 
 // --- layouts ---
 void buildLayout(nw4r::lyt::Layout** ppLayout, nw4r::lyt::ArcResourceAccessor* accessor,

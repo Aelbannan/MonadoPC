@@ -13,13 +13,16 @@ class CfObject;
 class CfObjectMove;
 
 // PC version: with a second player (PlayerTwo.hpp) each of the two has half of the screen, and the second one a
-// camera of their own. It is off while a menu, a conversation or an event takes the whole screen.
+// camera of their own. It is off while a menu or an event takes the whole screen.
 namespace split_view {
 
 // Decides for this frame whether the screen is split, and moves the camera of the second player.
 void update();
 // The scene or the characters go away.
 void release();
+// The half of the player who talks to somebody or is in a shop, while the other half goes on showing the world. -1: nobody
+// is, or it takes the whole screen.
+int getTalkHalf();
 // The camera no longer follows this object.
 void forget(const CfObject* object);
 

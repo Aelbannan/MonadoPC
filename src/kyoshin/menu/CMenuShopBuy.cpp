@@ -101,9 +101,12 @@ void CMenuShopBuy::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
-    mItemBoxLine.DrawLayout(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
+    // PC version: in split screen the background fills the half, and the rest shrinks to its width
+    drawInTalkHalf(1.0f, [&] { mBgTex.draw(&drawInfo); });
+    drawInTalkHalf(SHOP_SPLIT_SCALE, [&] {
+        mItemBoxLine.DrawLayout(&drawInfo);
+        mTitleAHelp.drawHelp(&drawInfo);
+    });
 }
 
 CMenuShopBuy* CMenuShopBuy::create(CProcess* parent, CScn* scene, u32 pageId) {

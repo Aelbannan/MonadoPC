@@ -26,6 +26,8 @@ public:
     virtual void Term();
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
+    static bool isCreated() { return sInstance != nullptr; } // PC version
+    virtual bool fitsHalf() const { return true; } // PC version
 
     static CMenuSelectShop* create(CProcess* parent, CScn* pScene, u32 id);
     static CMenuSelectShop* getInstance();

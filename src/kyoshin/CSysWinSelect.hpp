@@ -23,6 +23,7 @@ public:
     virtual void Term();
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool fitsHalf() const { return true; } // PC version
 
     CScn* mScene;      // 0x74 owning scene
     CSysWin mSysWin;   // 0x78

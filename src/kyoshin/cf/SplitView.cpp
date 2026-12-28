@@ -3,6 +3,7 @@
 #include "kyoshin/cf/SplitView.hpp"
 
 #include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfCamBase.hpp"
 #include "kyoshin/cf/CfCamEventManager.hpp"
@@ -14,6 +15,10 @@
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/menu/CMenuSelectShop.hpp"
+#include "kyoshin/menu/CMenuShopBuy.hpp"
+#include "kyoshin/menu/CMenuShopSell.hpp"
+#include "kyoshin/menu/CMenuTutorial.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/SplitScreen.hpp"
@@ -46,6 +51,10 @@ CfCamEventManager* sEvents = nullptr;
 CfCam* sCurrent = nullptr;
 bool sIsUpdating = false;
 
+enum class Talk { None, InHalf, Full };
+Talk sTalk = Talk::None; // decided once a frame, for all who draw
+int sTalkHalf = 0;
+
 void beginSecond() {
     CfCam::swapShared(sShared);
     CfGameManager::swapCameras(sCurrent, sEvents);
@@ -74,12 +83,28 @@ CScnItemCamera* findLeaderCamera() {
     return CfRes::getScene()->findCamera(CSplitScreen::isActive() ? 0 : -1);
 }
 
-// Something fills the screen, or shows the world with a camera of its own.
+// Something fills the screen, or shows the world with a camera of its own. A talk or a shop is up to decideTalk.
 bool isScreenTaken() {
-    return CMainMenu::getInstance() != nullptr || CMainMenu::isAnyMenuOpen() || fights::getBusyFlags() != 0 ||
-           (gmGameFlags & (GAME_FLAG_TALK_EVENT | GAME_FLAG_EVENT | GAME_FLAG_GAME_OVER)) != 0 ||
+    return CMainMenu::getInstance() != nullptr || CMainMenu::isAnyMenuOpen() || CMenuTutorial::isCreated() ||
+           (fights::getBusyFlags() & ~GAME_MASK_TALK) != 0 || (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_GAME_OVER)) != 0 ||
            isKizunaTalk() || isSimpleEvent() || CfGameManager::isEventRunning() ||
            !(CfCamEventManager::isFollowType() || CfCamEventManager::isBattleType());
+}
+
+bool isShopOpen() {
+    return CMenuSelectShop::isCreated() || CMenuShopBuy::isCreated() || CMenuShopSell::isCreated();
+}
+
+Talk decideTalk() {
+    if (isScreenTaken()) {
+        return player_two::hasControls() ? Talk::Full : Talk::None;
+    }
+    if ((gmGameFlags & GAME_MASK_TALK) != 0 || isShopOpen() ||
+        (player_two::hasControls() && CUIWindowManager::isBlocking(1))) {
+        return CUIWindowManager::fitsHalf() ? Talk::InHalf : Talk::Full;
+    }
+    // Between two menus, or a talk and its shop, nothing is open for a moment, and it stays as it was
+    return player_two::hasControls() ? (sTalk == Talk::InHalf ? Talk::InHalf : Talk::Full) : Talk::None;
 }
 
 bool hasOwnCamera() {
@@ -123,9 +148,9 @@ void follow(CfObjectMove* member) {
 } // namespace
 
 void update() {
-    // Between two menus of the second player nothing is open for a moment, and nobody can move yet
-    const bool isActive = hasOwnCamera() && !player_two::isPartyMoved() && !isScreenTaken() &&
-                          !player_two::hasControls();
+    sTalk = decideTalk();
+    sTalkHalf = player_two::hasControls() ? 1 : 0;
+    const bool isActive = hasOwnCamera() && !player_two::isPartyMoved() && !isScreenTaken() && sTalk != Talk::Full;
     const bool isSecondFull = !isActive && hasOwnCamera() && isSecondWanted();
     if (isActive || isSecondFull) {
         follow(CfGameManager::getPlayer(1));
@@ -144,7 +169,10 @@ void update() {
     CSplitScreen::setSecondFull(isSecondFull);
 }
 
+int getTalkHalf() { return CSplitScreen::isActive() && sTalk == Talk::InHalf ? sTalkHalf : -1; }
+
 void release() {
+    sTalk = Talk::None;
     CSplitScreen::setActive(false);
     CSplitScreen::setSecondFull(false);
     if (sCamera) {

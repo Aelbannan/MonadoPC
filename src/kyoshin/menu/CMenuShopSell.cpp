@@ -106,9 +106,12 @@ void CMenuShopSell::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
-    mItemBoxGrid.draw(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
+    // PC version: as in CMenuShopBuy
+    drawInTalkHalf(1.0f, [&] { mBgTex.draw(&drawInfo); });
+    drawInTalkHalf(SHOP_SPLIT_SCALE, [&] {
+        mItemBoxGrid.draw(&drawInfo);
+        mTitleAHelp.drawHelp(&drawInfo);
+    });
 }
 
 CMenuShopSell* CMenuShopSell::sInstance;
