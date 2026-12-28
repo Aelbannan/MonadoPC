@@ -5,6 +5,8 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/MarkerMotion.hpp"
+#include "monolib/scn/DisplayMotion.hpp"
 #include "monolib/scn/IScnRender.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/CWorkThreadSystem.hpp"
@@ -138,10 +140,12 @@ void CMenuLvUp::cbRenderBefore(CScn*) {
     SetWideLocAdjust(&drawInfo);
     for (u8 i = 0; i < 3; i++) {
         if (CSplitScreen::isDrawing()) {
-            placeEntry(&mEntries[i]); // PC version: for the camera of this half
+            // PC version: for the camera of this half
+            const display_motion::CameraAtUpdate atUpdate;
+            placeEntry(&mEntries[i]);
         }
-        drawLayout(mEntries[i].mLevelUpLayout, &drawInfo, 0, 1);
-        drawLayout(mEntries[i].mMarkLayout, &drawInfo, 0, 1);
+        drawLayout(mEntries[i].mLevelUpLayout, &drawInfo, 0, 1, OutsideArea::Show);
+        drawLayout(mEntries[i].mMarkLayout, &drawInfo, 0, 1, OutsideArea::Show);
     }
 }
 
@@ -319,10 +323,12 @@ void CMenuLvUp::placeEntry(CMenuLvUpEntry* entry) {
     screen.y = v;
     screen.z = v;
 
+    ml::CVec3 anchorPos;
     cf::CfObject* actor = findObjectById((int)entry->mActorId);
     if (actor != nullptr) {
         ml::CMat34* anchor = actor->getEffectPointMatrix(100);
         ml::CVec3 world = anchor != nullptr ? anchor->getTranslation() : *actor->getPosVector();
+        anchorPos = world;
         CScnItemCamera* camera = mScene->findCamera(-1);
         CamMan_ProjectToScreen(&screen, camera, world);
         screenToLayoutPos(screen);
@@ -338,6 +344,10 @@ void CMenuLvUp::placeEntry(CMenuLvUpEntry* entry) {
 
     entry->mLevelUpLayout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
     entry->mMarkLayout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+    if (actor != nullptr) {
+        marker_motion::follow(entry->mLevelUpLayout, entry->mActorId, anchorPos); // PC version
+        marker_motion::follow(entry->mMarkLayout, entry->mActorId, anchorPos);
+    }
 }
 
 // Frees the entry when its actor is gone.

@@ -185,6 +185,16 @@ void row(const char* name, const char* description, bool changed) {
     ImGui::SetNextItemWidth(-1.0f);
 }
 
+// From 0, as on the Wii.
+void percentRow(const char* label, const char* help, const char* key, int value, int max) {
+    row(label, help, value != 0);
+    ImGui::PushID(key);
+    if (ImGui::SliderInt("##percent", &value, 0, max, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+        change(key, std::to_string(value));
+    }
+    ImGui::PopID();
+}
+
 void toggleRow(const char* name, const char* description, const char* key, bool value,
                bool vanilla) {
     row(name, description, value != vanilla);
@@ -282,7 +292,13 @@ constexpr Choice kGrassDensities[] = {
     {"5x", "5"},           {"6x", "6"}, {"7x", "7"}, {"8x", "8"}};
 constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
 constexpr Choice kBakedShadings[] = {
-    {"100% (Vanilla)", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
+    {"Vanilla", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
+// Of the current map
+constexpr Choice kMapSwitch[] = {{"Auto", "auto"}, {"On", "true"}, {"Off", "false"}};
+constexpr Choice kMapBakedShadings[] = {{"Auto", "auto"}, {"100%", "100"}, {"75%", "75"},
+                                        {"50%", "50"},    {"25%", "25"},   {"0%", "0"}};
+constexpr Choice kMapDarknesses[] = {{"Auto", "auto"}, {"0%", "0"},   {"10%", "10"}, {"20%", "20"}, {"30%", "30"},
+                                     {"40%", "40"},   {"50%", "50"}, {"60%", "60"}, {"70%", "70"}};
 constexpr Choice kAmbientOcclusions[] = {
     {"Off (Vanilla)", "0"}, {"Low", "35"}, {"Medium", "60"}, {"High", "100"}};
 constexpr Choice kOcclusionMethods[] = {{"Standard", "standard"}, {"GTAO", "gtao"}};
@@ -295,7 +311,11 @@ constexpr Choice kMapDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "
 constexpr Choice kAspects[] = {
     {"Vanilla (16:9)", "vanilla"}, {"Auto (Window, Hor+)", "auto"},
     {"21:9 Ultrawide (Hor+)", "21:9"}, {"4:3", "4:3"}};
-constexpr Choice kFpsModes[] = {{"Vanilla 30 FPS", "vanilla"}, {"Uncapped / Fast", "uncapped"}};
+constexpr Choice kFpsModes[] = {
+    {"30 FPS (Vanilla)", "vanilla"},
+    {"Uncapped / Fast", "uncapped"},
+    {"60 FPS", "60"},
+    {"60 FPS Blended", "60-blended"}};
 constexpr Choice kCorners[] = {{"Off", "off"},
                                {"Top-Left", "top-left"},
                                {"Top-Right", "top-right"},
@@ -407,7 +427,56 @@ void drawGraphics(const config::Config& c) {
                   "Real Shape has the outline of the characters, and they also shade themselves and "
                   "each other. Those far away keep a round one.",
                   "character_shadows", kCharacterShadows, static_cast<int>(c.characterShadows));
+        toggleRow("Scenery Shadows (Trial)",
+                  "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
+                  "place of the painted light there.",
+                  "scenery_shadows", c.sceneryShadows, false);
+        toggleRow("Scenery Lamps (Trial)",
+                  "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
+                  "For now only in Ether Mine and Frontier Village. The village also has Scenery Shadows "
+                  "inside then.",
+                  "scenery_lamps", c.sceneryLamps, false);
+        ImGui::BeginDisabled(!c.sceneryLamps);
+        toggleRow("Lamp Shadows (Trial)", "Characters, posts, crates and walls cast shadows from the strongest lamp nearby.",
+                  "scenery_lamp_shadows", c.sceneryLampShadows, false);
+        ImGui::EndDisabled();
+        percentRow("Darker Nights (Trial)",
+                   "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top.",
+                   "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
+        percentRow("Darker Indoors (Trial)", "Less light in caves and buildings, but not from lamps.",
+                   "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
         endRows();
+    }
+
+    if (const int map = maps::s_current; map >= 0) {
+        heading((std::string("Only on This Map: ") + maps::MAPS[map].name).c_str());
+        if (beginRows("map")) {
+            const int shadows = c.mapSceneryShadows[map], lamps = c.mapSceneryLamps[map],
+                      baked = c.mapBakedShading[map], darkness = c.mapDarkness[map];
+            const auto toChoice = [](int value) { return value < 0 ? 0 : value > 0 ? 1 : 2; };
+            ImGui::BeginDisabled(!c.sceneryShadows);
+            choiceRow("Scenery Shadows Here",
+                      "Auto has them only outdoors, On also indoors. For while Scenery Shadows is on above.",
+                      config::getMapKey("scenery_shadows", map).c_str(), kMapSwitch,
+                      toChoice(shadows));
+            ImGui::EndDisabled();
+            ImGui::BeginDisabled(!c.sceneryLamps);
+            choiceRow("Scenery Lamps Here",
+                      "Auto has them only on the maps that they are made for. For while Scenery Lamps is on above.",
+                      config::getMapKey("scenery_lamps", map).c_str(), kMapSwitch, toChoice(lamps));
+            ImGui::EndDisabled();
+            choiceRow("Baked Shading Here",
+                      "Auto has the value above, but 0% where the map has Scenery Shadows, and "
+                      "indoors where it has Scenery Lamps.",
+                      config::getMapKey("baked_shading", map).c_str(),
+                      kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
+            choiceRow("Darkness Here",
+                      "Less light outdoors at night, and all day in caves and buildings. Auto has Darker Nights "
+                      "and Darker Indoors from above, but at least 30% in Ether Mine with Scenery Lamps.",
+                      config::getMapKey("darkness", map).c_str(), kMapDarknesses,
+                      darkness < 0 ? 0 : findChoice(kMapDarknesses, darkness));
+            endRows();
+        }
     }
 
     heading("Characters");
@@ -428,10 +497,11 @@ void drawGraphics(const config::Config& c) {
 
     heading("Frame Rate");
     if (beginRows("rate")) {
-        choiceRow("Frame Pacing",
-                  "Uncapped runs as fast as the PC and its screen allow. The game counts time in "
-                  "frames, so all of it speeds up.",
-                  "fps_mode", kFpsModes, static_cast<int>(c.fpsMode));
+        listRow("Frame Pacing",
+                "60 FPS is smoother at the same speed of the game, and reacts as fast as 30. Blended "
+                "never shows a movement that then does not happen, but is a 60th of a second later. "
+                "Uncapped runs as fast as the PC and its screen allow, and speeds the whole game up.",
+                "fps_mode", kFpsModes, static_cast<int>(c.fpsMode));
 
         listRow("FPS Overlay", "The game's frame rate and frame time, in a corner.", "fps_overlay",
                 kCorners, static_cast<int>(c.fpsOverlay));

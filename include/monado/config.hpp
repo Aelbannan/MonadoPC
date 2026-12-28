@@ -5,8 +5,11 @@
 //
 // Usable from every part of the project: only needs the standard library.
 
+#include <array>
 #include <string>
 #include <vector>
+
+#include "maps.hpp"
 
 namespace monado {
 namespace config {
@@ -19,8 +22,9 @@ enum class Controller { Classic, Nunchuk };
 enum class AspectMode { Vanilla, Auto, Ultrawide, Standard };
 
 // Uncapped runs the game as fast as the PC can. The game counts time in frames, so all of it
-// speeds up, not only the picture.
-enum class FpsMode { Vanilla, Uncapped };
+// speeds up, not only the picture. Sixty draws each update of the game twice, the second time with
+// everything moved on by half an update. SixtyBlended draws what is halfway to the new update first.
+enum class FpsMode { Vanilla, Uncapped, Sixty, SixtyBlended };
 
 // How ambient occlusion is found. Standard adds up what rises over a surface, Gtao (ground truth
 // ambient occlusion) measures how much of the sky each point sees.
@@ -41,7 +45,15 @@ enum class Coop { Off, Gamepads, Keyboard };
 
 enum class OverlayCorner { Off, TopLeft, TopRight, BottomLeft, BottomRight };
 
+// Of nightDarkness and indoorDarkness. The lamps brighten the picture of the scenery, which has too few shades beyond.
+constexpr int MAX_DARKNESS = 70;
+
 struct Config {
+    // Settings of single maps, by the index in maps::MAPS. -1 stands for automatic.
+    struct MapValues : std::array<int, maps::MAP_COUNT> {
+        MapValues() { fill(-1); }
+    };
+
     // Where the game's files and saves are. Empty: the places that the DVD and NAND code look in.
     std::string discPath;
     std::string saveDir;
@@ -60,8 +72,9 @@ struct Config {
     // waits for it: objects are then never missing from the picture, as on the Wii.
     bool asyncShaders = true;
     // How much is left of the light and shade that is painted into the colors of the maps, in
-    // percent. 100 is the picture of the Wii, 0 gives each surface one color.
+    // percent. 100 is the picture of the Wii, 0 gives each surface one brightness.
     int bakedShading = 100;
+    MapValues mapBakedShading; // see getBakedShading
     // Darkens corners, creases and the ground under things. In percent, 0 is off.
     int ambientOcclusion = 0;
     OcclusionMethod ambientOcclusionMethod = OcclusionMethod::Standard;
@@ -73,6 +86,21 @@ struct Config {
     // How far away enemies and NPCs appear, and how many at once, in multiples of the Wii's: 1 to 8.
     int characterDistance = 1;
 
+    // Shadows of the scenery outdoors, for a few hundred meters, and the light of the game's sun on the ground where its painted light is gone.
+    // The Wii only has painted ones there.
+    bool sceneryShadows = false;
+    MapValues mapSceneryShadows; // 0 or 1, see hasSceneryShadowsIndoors
+    // Lights the scenery with the lamps of the map, at each pixel, and takes the light painted into it away indoors. On
+    // the Wii they only light characters and objects.
+    bool sceneryLamps = false;
+    MapValues mapSceneryLamps; // 0 or 1. Automatic: only on maps::hasSceneryLamps
+    // Lets the scenery cast shadows from the strongest lamp of sceneryLamps.
+    bool sceneryLampShadows = false;
+    // How much darker the light of the sky is at night, and all light but that of lamps indoors. In percent up to
+    // MAX_DARKNESS, 0 is as on the Wii.
+    int nightDarkness = 0;
+    int indoorDarkness = 0;
+    MapValues mapDarkness; // in the place of both
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
     bool detailedFaces = false;
     // Lights characters at each pixel, not at each corner of their triangles.
@@ -123,6 +151,8 @@ struct CommandLine {
 using Warnings = std::vector<std::string>;
 using EnvLookup = const char* (*)(const char* name);
 
+// The name in monado.ini of a setting of one map: getMapKey("baked_shading", 4) is baked_shading_0402.
+std::string getMapKey(const std::string& setting, int map);
 // Sets one setting by its name in monado.ini. False if there is no such setting or if it does not
 // take this value, and then `config` stays as it was.
 bool applySetting(Config& config, const std::string& key, const std::string& value);
@@ -165,7 +195,21 @@ void setRuntimeAspect(float aspect);
 ViewExtent getViewExtent();
 
 // The settings of these names, for any thread.
-int getBakedShading();
+// These are for one map, by its index in maps::MAPS or -1. A map can have its own values.
+// Automatic: 0 on surfaces outdoors where the scenery casts shadows, and at most 50 indoors where it has the light of
+// lamps. The painted shade would come on top of them, and can contradict them.
+int getBakedShading(int map, bool isIndoors);
+// Off everywhere while scenery_shadows is false.
+bool getSceneryShadows(int map);
+// Whether the map has them indoors too. Automatic: only where the sky shines in and the lamps give light in the shade.
+bool hasSceneryShadowsIndoors(int map);
+// Off everywhere while scenery_lamps is false.
+bool getSceneryLamps(int map);
+// For good, on a graphics card that cannot draw them: the map then keeps its painted light.
+void disableSceneryLamps();
+bool getSceneryLampShadows();
+// What is left of the light of the sky, or indoors, at that second of the day.
+float getRemainingLight(int map, bool isIndoors, int second);
 int getGrassDensity();
 int getGrassDistance();
 int getAmbientOcclusion();

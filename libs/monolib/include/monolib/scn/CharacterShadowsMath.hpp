@@ -49,6 +49,30 @@ inline void makeView(f32 (&view)[3][4], const Vector& z, const Vector& center, f
     std::copy(&rows[0][0], &rows[0][0] + 12, &view[0][0]);
 }
 
+// When a coarse shadow map can stay for the next picture, instead of being drawn again.
+class KeptShadowMap {
+public:
+    static constexpr u32 PICTURES = 4;      // that use the same map
+    static constexpr f32 MAX_MOVE = 30.0f;  // of its center. Little next to its size, but a turn or jump is more
+    static constexpr f32 MAX_TURN = 0.002f; // of the light, in radians. The sun of a day of 24 minutes needs 14 pictures
+
+    // Counts the picture too.
+    bool canStay(const Vector& center, const Vector& toLight) {
+        return ++mPictures < PICTURES && getDistance(center, mCenter) <= MAX_MOVE &&
+               getDistance(toLight, mToLight) <= MAX_TURN;
+    }
+
+    void renew(const Vector& center, const Vector& toLight) {
+        mPictures = 0;
+        mCenter = center;
+        mToLight = toLight;
+    }
+
+private:
+    u32 mPictures = PICTURES; // since it was drawn
+    Vector mCenter = {}, mToLight = {};
+};
+
 // How much of its shadow has the real shape, the rest is round: 1 where the map has all of it with some room to
 // spare, 0 at the edge.
 inline f32 getRealShare(f32 distance, f32 radius, f32 mapRadius) {

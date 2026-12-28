@@ -2,9 +2,9 @@
 
 #include "character_shadows.hpp"
 #include "overlay_pipeline.hpp"
+#include "shadow_map.hpp"
 
 #include <aurora/gfx.hpp>
-#include <dolphin/gx.h>
 
 #include <algorithm>
 #include <array>
@@ -182,15 +182,6 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
     pass.Draw(3);
 }
 
-bool beginMap() {
-    if (!gfx::create_pass(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)) {
-        return false;
-    }
-    GXSetViewport(0.0f, 0.0f, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 0.0f, 1.0f);
-    // Not the scissor: the pass starts with all of it, and the registers of GX cannot hold this size
-    return true;
-}
-
 } // namespace
 
 void start() {
@@ -209,7 +200,7 @@ void shutdown() {
 }
 
 bool beginFar(gfx::ResolvedTargets scene) {
-    if (!beginMap()) {
+    if (!host::beginShadowMap()) {
         return false;
     }
     s_scene = std::move(scene);
@@ -219,7 +210,7 @@ bool beginFar(gfx::ResolvedTargets scene) {
 bool beginNear() {
     GXFlush();
     return gfx::resolve_pass({.color = false, .depth = true}, s_farMap) && s_farMap.depth != nullptr &&
-           beginMap();
+           host::beginShadowMap();
 }
 
 void end(const host::NormalizedView& picture, const ShadowView& view) {

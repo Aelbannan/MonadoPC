@@ -288,6 +288,8 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/character_shadows.cpp
         src/monado/gfx_aurora/fxaa.cpp
         src/monado/gfx_aurora/input_aurora.cpp
+        src/monado/gfx_aurora/scenery_lamps.cpp
+        src/monado/gfx_aurora/scenery_shadows.cpp
         src/monado/gfx_aurora/screenshot.cpp
         src/monado/gfx_aurora/smaa.cpp
         src/monado/test_rpc/test_rpc.cpp

@@ -2,6 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <map>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <types.h>
@@ -18,9 +22,28 @@ struct Color {
     Color operator*(f32 scale) const { return {r * scale, g * scale, b * scale}; }
 };
 
+inline f32 getBrightness(const Color& color) { return color.r * 0.299f + color.g * 0.587f + color.b * 0.114f; }
+
+// What brings a color to a brightness. The same for red, green and blue: the maps also have the colors
+// of sand, moss and the like painted into them, which have to stay.
+inline Color getChangeTo(f32 brightness, const Color& color) {
+    const f32 change = brightness - getBrightness(color);
+    return {change, change, change};
+}
+
 struct Point {
     f32 x, y, z;
 };
+
+// The light of the sun on a surface with that normal, relative to its light in the shade. These are the values that
+// nearly all maps have for the day. In the evening and at night both change alike, so the time does not matter.
+inline f32 getSunlight(const Point& normal) {
+    const Point toSun = {-0.5f, 0.71f, -0.5f};
+    return 0.7f * std::max(normal.x * toSun.x + normal.y * toSun.y + normal.z * toSun.z, 0.0f);
+}
+
+// How much of the painted ground is in the sun, about. The rest of it is in the shadows of the painting.
+constexpr f32 SUNNY_PART = 0.5f;
 
 enum class Format {
     RGBA6,  // 3 bytes, the vertex colors of maps
@@ -81,7 +104,9 @@ inline u32 addColor(u32 raw, Format format, const Color& change) {
 
 struct Triangle {
     Point corners[3];
-    Color changes[3]; // of the corners' colors
+    Color changes[3];      // of the corners' colors
+    Color sunlitChanges[3]; // the same with real sunlight
+    bool isIndoors = false;
 };
 
 inline f32 getArea(const Point (&p)[3]) {
@@ -91,6 +116,91 @@ inline f32 getArea(const Point (&p)[3]) {
     return 0.5f * std::sqrt(x * x + y * y + z * z);
 }
 
+// How bright the surfaces of a map are without its painted light. The average of each one alone would
+// show hard edges where two of them meet. They cannot be blended there, because the files use the same
+// color in many places. So surfaces that meet are drawn towards each other's average, the more the
+// longer their common edge is. Places apart from each other, like a cave, keep their brightness.
+class SurfaceBrightness {
+public:
+    // 0 keeps every average, high values make all surfaces that meet equally bright.
+    static constexpr f32 PULL = 20.0f;
+
+    // Returns the index of the surface.
+    u32 addSurface() {
+        mCornerCounts.push_back(0);
+        return (u32)mCornerCounts.size() - 1;
+    }
+
+    void addCorner(u32 surface, const Point& point, const Color& color) {
+        std::vector<Corner>& corners = mCorners[getKey(point)];
+        for (const Corner& corner : corners) {
+            if (corner.surface == surface) {
+                return;
+            }
+        }
+        corners.push_back({surface, color});
+        mCornerCounts[surface]++;
+    }
+
+    // The brightness of each surface, from the average of each one alone.
+    std::vector<f32> solve(const std::vector<f32>& averages, f32 pull = PULL) const {
+        // How many corners two surfaces share. Those with an edge in the painting do not count.
+        std::map<std::pair<u32, u32>, u32> shared;
+        for (const auto& [key, corners] : mCorners) {
+            for (size_t a = 0; a < corners.size(); a++) {
+                for (size_t b = a + 1; b < corners.size(); b++) {
+                    if (isSimilar(corners[a].color, corners[b].color)) {
+                        shared[std::minmax(corners[a].surface, corners[b].surface)]++;
+                    }
+                }
+            }
+        }
+        struct Neighbor {
+            u32 surface;
+            f32 weight;
+        };
+        std::vector<std::vector<Neighbor>> neighbors(averages.size());
+        for (const auto& [pair, count] : shared) {
+            neighbors[pair.first].push_back({pair.second, pull * (f32)count});
+            neighbors[pair.second].push_back({pair.first, pull * (f32)count});
+        }
+
+        std::vector<f32> levels = averages;
+        for (int step = 0; step < 300; step++) {
+            for (size_t i = 0; i < levels.size(); i++) {
+                f32 weight = (f32)std::max(mCornerCounts[i], 1u);
+                f32 sum = averages[i] * weight;
+                for (const Neighbor& neighbor : neighbors[i]) {
+                    sum += levels[neighbor.surface] * neighbor.weight;
+                    weight += neighbor.weight;
+                }
+                levels[i] = sum / weight;
+            }
+        }
+        return levels;
+    }
+
+private:
+    struct Corner {
+        u32 surface;
+        Color color;
+    };
+
+    // Corners at the same place, to a few centimeters
+    static u64 getKey(const Point& p) {
+        const auto round = [](f32 v) { return (u64)((s64)std::lround(v * 20.0f) & 0x1FFFFF); };
+        return round(p.x) << 42 | round(p.y) << 21 | round(p.z);
+    }
+
+    static bool isSimilar(const Color& a, const Color& b) {
+        const Color d = a - b;
+        return std::max({std::abs(d.r), std::abs(d.g), std::abs(d.b)}) <= 12.0f;
+    }
+
+    std::vector<u32> mCornerCounts; // of each surface
+    std::unordered_map<u64, std::vector<Corner>> mCorners;
+};
+
 // Finds the ground under many points at once. The points are sorted into squares, and each triangle
 // only looks at the squares that it covers.
 class GroundQuery {
@@ -99,7 +209,8 @@ public:
     static constexpr f32 MAX_DISTANCE = 3.0f;
 
     explicit GroundQuery(const std::vector<Point>& points)
-        : mPoints(points), mDistances(points.size(), MAX_DISTANCE), mChanges(points.size()) {
+        : mPoints(points), mDistances(points.size(), MAX_DISTANCE), mChanges(points.size()),
+          mSunlitChanges(points.size()), mIndoors(points.size()) {
         if (points.empty()) {
             return;
         }
@@ -142,6 +253,8 @@ public:
     bool isFound(u32 index) const { return mDistances[index] < MAX_DISTANCE; }
     // What the light and shade on the ground under this point changes by.
     const Color& getChange(u32 index) const { return mChanges[index]; }
+    const Color& getSunlitChange(u32 index) const { return mSunlitChanges[index]; }
+    bool isIndoors(u32 index) const { return mIndoors[index]; }
 
 private:
     static constexpr int SIDE = 128;
@@ -162,13 +275,17 @@ private:
         const f32 distance = std::abs(p[0].y * w + p[1].y * u + p[2].y * v - q.y);
         if (distance < mDistances[index]) {
             mDistances[index] = distance;
+            mIndoors[index] = t.isIndoors;
             mChanges[index] = t.changes[0] * w + t.changes[1] * u + t.changes[2] * v;
+            mSunlitChanges[index] = t.sunlitChanges[0] * w + t.sunlitChanges[1] * u + t.sunlitChanges[2] * v;
         }
     }
 
     const std::vector<Point>& mPoints;
     std::vector<f32> mDistances;
     std::vector<Color> mChanges;
+    std::vector<Color> mSunlitChanges;
+    std::vector<bool> mIndoors;
     std::vector<std::vector<u32>> mCells;
     f32 mMinX = 0.0f, mMinZ = 0.0f, mScale = 1.0f;
 };

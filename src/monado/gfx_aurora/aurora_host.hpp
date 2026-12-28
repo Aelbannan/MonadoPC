@@ -3,6 +3,7 @@
 // The calls into Aurora that need its own headers, in plain types. Neither the
 // game's SDK headers nor Aurora's are visible here: they declare the same names.
 
+#include "../../../include/monado/lamp_view.hpp"
 #include "../../../include/monado/shadow_view.hpp"
 
 #include <cstddef>
@@ -73,6 +74,20 @@ void copyDisplay(void* xfb, bool clear);
 // the one that it was drawn with, and the rectangle its viewport.
 void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height);
 
+// See ml::SceneryLampHost. The first five parameters of the second are as above.
+void getLampFactors(const void* light, Lamp& lamp);
+void drawSceneryLamps(const float (&projection)[4], float x, float y, float width, float height,
+                      const LampView& view);
+
+bool takeLampPicture();
+bool beginLampShadow();
+void endLampShadow(uint32_t layer);
+
+// See ml::SceneryShadowHost.
+bool beginNearSceneryShadows();
+bool beginFarSceneryShadows();
+bool endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,
+                       const SceneryShadowView& view);
 // See ml::ShadowMapHost. The first five of endShadowMaps are as above.
 bool beginFarShadowMap();
 bool beginNearShadowMap();
@@ -84,6 +99,8 @@ void antiAlias(const float (&projection)[4], float x, float y, float width, floa
 
 // How much of the memory for vertices, indices and such the last frames have used at most, from 0 to 1.
 float getDrawBufferShare();
+// Makes that memory large enough for a picture of each of these players, from the next frame on.
+void reserveDrawBuffers(uint32_t players);
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian);
 void setDrawsBlocking(bool blocking);

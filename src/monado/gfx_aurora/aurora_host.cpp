@@ -7,6 +7,8 @@
 #include "fxaa.hpp"
 #include "smaa.hpp"
 #include "overlay_pipeline.hpp"
+#include "scenery_lamps.hpp"
+#include "scenery_shadows.hpp"
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
 #include "screenshot.hpp"
@@ -52,6 +54,12 @@
 
 MONADO_CHECK_SHARED_ABI();
 static_assert(sizeof(GXTexObj) == 64 && sizeof(GXTlutObj) == 40 && sizeof(KPADStatus) == 132);
+
+// Aurora has these, but does not declare them
+extern "C" {
+void GXGetLightAttnA(const GXLightObj* light, float* a0, float* a1, float* a2);
+void GXGetLightAttnK(const GXLightObj* light, float* k0, float* k1, float* k2);
+}
 
 namespace monado {
 namespace audio {
@@ -245,6 +253,7 @@ namespace gfx = aurora::gfx;
 
 // The depth buffer of what is drawn so far, for all effects that need it. Only until the picture is done.
 gfx::ResolvedTargets s_sceneDepth;
+gfx::ResolvedTargets s_lampPicture; // the scenery, without shadows and light of lamps
 
 // Of the frame buffer, from 0 to 1
 struct Rect {
@@ -551,6 +560,8 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     s_uiImageTask = gfx::register_encoder_task_type(uiDescriptor);
     ambient_occlusion::start();
     character_shadows::start();
+    scenery_shadows::start();
+    scenery_lamps::start();
     fxaa::start();
     smaa::start();
 }
@@ -580,15 +591,8 @@ namespace {
 std::array<float, 4> s_drawBufferShares{};
 size_t s_nextDrawBufferShare = 0;
 
-// Of what Aurora has for each frame (lib/gfx/resources.hpp). It aborts when that is not enough.
 void noteDrawBufferShare() {
-    const AuroraStats& stats = *aurora_get_stats();
-    constexpr float kMegabyte = 1024.0f * 1024.0f;
-    s_drawBufferShares[s_nextDrawBufferShare++ % s_drawBufferShares.size()] =
-        std::max({static_cast<float>(stats.lastVertSize) / (8.0f * kMegabyte),
-                  static_cast<float>(stats.lastIndexSize) / (4.0f * kMegabyte),
-                  static_cast<float>(stats.lastStorageSize) / (16.0f * kMegabyte),
-                  static_cast<float>(stats.lastUniformSize) / (24.0f * kMegabyte)});
+    s_drawBufferShares[s_nextDrawBufferShare++ % s_drawBufferShares.size()] = aurora_get_stats()->drawBufferShare;
 }
 
 } // namespace
@@ -596,6 +600,8 @@ void noteDrawBufferShare() {
 float getDrawBufferShare() {
     return *std::max_element(s_drawBufferShares.begin(), s_drawBufferShares.end());
 }
+
+void reserveDrawBuffers(uint32_t players) { aurora_reserve_draw_buffers(players); }
 
 bool beginFrame() {
     requestShaders(); // before the frame, which is where Aurora looks at it
@@ -630,8 +636,11 @@ void shutdown() {
     gfx::synchronize();
     gfx::unregister_draw_type(s_blitType);
     gfx::unregister_encoder_task_type(s_uiImageTask);
+    s_lampPicture = {};
     ambient_occlusion::shutdown();
     character_shadows::shutdown();
+    scenery_shadows::shutdown();
+    scenery_lamps::shutdown();
     fxaa::shutdown();
     smaa::shutdown();
     s_sceneDepth = {};
@@ -771,12 +780,62 @@ bool takeSceneDepth() {
 
 } // namespace
 
+void getLampFactors(const void* light, Lamp& lamp) {
+    const GXLightObj* object = static_cast<const GXLightObj*>(light);
+    GXGetLightAttnK(object, &lamp.distance[0], &lamp.distance[1], &lamp.distance[2]);
+    GXGetLightAttnA(object, &lamp.angle[0], &lamp.angle[1], &lamp.angle[2]);
+}
+
+// In the middle of the scene: more is drawn after it, so nothing else can use its copy of the depth buffer.
+bool takeLampPicture() {
+    s_lampPicture = {};
+    s_sceneDepth = {}; // of an earlier scene. The shadows of the scenery may be next
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    if (!gfx::resolve_pass({.color = true, .depth = true}, s_lampPicture)) {
+        return false;
+    }
+    if (s_lampPicture.color == nullptr || s_lampPicture.depth == nullptr) {
+        config::disableSceneryLamps();
+        s_lampPicture = {};
+        return false;
+    }
+    return true;
+}
+
+void drawSceneryLamps(const float (&projection)[4], float x, float y, float width, float height,
+                      const LampView& view) {
+    const gfx::ResolvedTargets picture = std::exchange(s_lampPicture, {});
+    if (picture.color != nullptr) {
+        GXFlush();
+        scenery_lamps::draw(normalizeView(projection, x, y, width, height), picture, view);
+    }
+}
+
+bool beginLampShadow() { return scenery_lamps::beginShadow(); }
+
+void endLampShadow(uint32_t layer) { scenery_lamps::endShadow(layer); }
+
 // The first effect of a scene, so what an earlier one has left is not of use any more.
 void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height) {
     s_sceneDepth = {};
     if (config::getAmbientOcclusion() > 0 && takeSceneDepth()) {
         ambient_occlusion::draw(normalizeView(projection, x, y, width, height), s_sceneDepth);
     }
+}
+
+// Before the shadows of the characters, which can use the same copy of the depth buffer.
+bool beginNearSceneryShadows() {
+    return (s_sceneDepth.depth != nullptr || takeSceneDepth()) && scenery_shadows::beginNear(s_sceneDepth);
+}
+
+bool beginFarSceneryShadows() { return scenery_shadows::beginFar(); }
+
+bool endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,
+                       const SceneryShadowView& view) {
+    return scenery_shadows::end(normalizeView(projection, x, y, width, height), view);
 }
 
 bool beginFarShadowMap() {

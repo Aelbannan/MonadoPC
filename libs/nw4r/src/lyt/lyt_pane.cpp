@@ -5,6 +5,8 @@
 #include <revolution/GX.h>
 #include <revolution/MTX.h>
 
+#include <algorithm>
+#include <cfloat>
 #include <cstring>
 
 /******************************************************************************
@@ -153,6 +155,33 @@ ut::Rect Pane::GetPaneRect(const DrawInfo& rInfo) const {
     }
 
     return rect;
+}
+
+// PC version. What the pane covers where CalculateMtx has placed it, with y upwards.
+ut::Rect Pane::GetGlobalRect() const {
+    const math::VEC2 base = GetVtxPos();
+    return GetGlobalRect(ut::Rect(base.x, base.y, base.x + mSize.width, base.y - mSize.height));
+}
+
+// PC version. The same for a part of it.
+ut::Rect Pane::GetGlobalRect(const ut::Rect& rRect) const {
+    ut::Rect rect(FLT_MAX, -FLT_MAX, -FLT_MAX, FLT_MAX);
+    for (int i = 0; i < 4; i++) {
+        const f32 x = (i & 1) ? rRect.right : rRect.left;
+        const f32 y = (i & 2) ? rRect.bottom : rRect.top;
+        const f32 globalX = mGlbMtx._00 * x + mGlbMtx._01 * y + mGlbMtx._03;
+        const f32 globalY = mGlbMtx._10 * x + mGlbMtx._11 * y + mGlbMtx._13;
+        rect.left = std::min(rect.left, globalX);
+        rect.right = std::max(rect.right, globalX);
+        rect.top = std::max(rect.top, globalY);
+        rect.bottom = std::min(rect.bottom, globalY);
+    }
+    return rect;
+}
+
+// PC version
+bool Pane::IsOutsideView(const DrawInfo& rInfo) const {
+    return detail::IsOutside(GetGlobalRect(), rInfo.GetViewRect());
 }
 
 ut::Color Pane::GetVtxColor(u32 idx) const {
@@ -310,7 +339,9 @@ void Pane::Draw(const DrawInfo& rInfo) {
         return;
     }
 
-    DrawSelf(rInfo);
+    if (!rInfo.IsOutsideHidden() || !IsOutsideView(rInfo)) { // PC version
+        DrawSelf(rInfo);
+    }
     NW4R_UT_LINKLIST_FOREACH (it, mChildList, { it->Draw(rInfo); })
 }
 

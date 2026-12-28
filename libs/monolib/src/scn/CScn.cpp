@@ -2,6 +2,7 @@
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/IScnRender.hpp"
 #include "monolib/scn/CScn.hpp"
+#include "monolib/scn/DisplayMotion.hpp"
 #include "monolib/scn/CScnMem.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/CScnVirtualLight.hpp"
@@ -342,9 +343,10 @@ void CScn::Draw() {
         if (view == CView::getCurrentView()) {
             if (mStopped == 0) {
                 sCurrentScene = this;
-
-                CSplitScreen::useSecondCamera(this); // PC version
-                const bool isSplit = mDrawEnabled != 0 && CSplitScreen::isSplit(this); // PC version
+                // PC version
+                CSplitScreen::useSecondCamera(this);
+                const bool isSplit = mDrawEnabled != 0 && CSplitScreen::isSplit(this);
+                display_motion::begin(this, isSplit);
                 if (isSplit) {
                     CSplitScreen::draw(this, view);
                 } else if (mDrawEnabled != 0) {
@@ -362,6 +364,7 @@ void CScn::Draw() {
                     }
                 }
 
+                display_motion::end(this);
                 sCurrentScene = nullptr;
                 mCanAddModels = 1;
                 mRoot->AttachQueued();

@@ -13,8 +13,10 @@
 #include <monolib/scn/AmbientOcclusion.hpp>
 #include <monolib/lod/MapDistance.hpp>
 #include <monolib/scn/CharacterShadows.hpp>
+#include <monolib/scn/SceneryLampHost.hpp>
 #include <monolib/scn/ModelLighting.hpp>
 #include <monolib/scn/AntiAliasing.hpp>
+#include <monolib/scn/SplitScreen.hpp>
 #include <monolib/scn/VertexArray.hpp>
 
 #include <algorithm>
@@ -225,6 +227,24 @@ static void endShadowMaps(const ml::DepthView& picture, const monado::ShadowView
 static const ml::ShadowMapHost s_shadowMapHost = {host::beginFarShadowMap, host::beginNearShadowMap, endShadowMaps};
 static const ml::ShadowMapHost* const s_shadowMaps = ml::gpShadowMapHost = &s_shadowMapHost;
 
+static void drawSceneryLamps(const ml::DepthView& picture, const monado::LampView& view) {
+    host::drawSceneryLamps({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,
+                           picture.y, picture.width, picture.height, view);
+}
+
+static const ml::SceneryLampHost s_sceneryLampHost = {host::getLampFactors, host::takeLampPicture, drawSceneryLamps,
+                                                     host::beginLampShadow, host::endLampShadow};
+static const ml::SceneryLampHost* const s_sceneryLamps = ml::gpSceneryLampHost = &s_sceneryLampHost;
+
+static bool endSceneryShadows(const ml::DepthView& picture, const monado::SceneryShadowView& view) {
+    return host::endSceneryShadows({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,
+                            picture.y, picture.width, picture.height, view);
+}
+
+static const ml::SceneryShadowHost s_sceneryShadowHost = {host::beginNearSceneryShadows, host::beginFarSceneryShadows,
+                                                           endSceneryShadows};
+static const ml::SceneryShadowHost* const s_sceneryShadows = ml::gpSceneryShadowHost = &s_sceneryShadowHost;
+
 // For monolib/scn/AntiAliasing.hpp and monolib/lod/MapDistance.hpp
 static void antiAlias(const ml::DepthView& view) {
     host::antiAlias({view.scaleX, view.scaleY, view.depthScale, view.depthOffset}, view.x, view.y, view.width,
@@ -234,6 +254,7 @@ static void antiAlias(const ml::DepthView& view) {
 static const bool s_sceneHooks = [] {
     ml::gpHostAntiAlias = antiAlias;
     ml::gpHostGetDrawBufferShare = host::getDrawBufferShare;
+    ml::gpHostReserveDrawBuffers = host::reserveDrawBuffers;
     return true;
 }();
 

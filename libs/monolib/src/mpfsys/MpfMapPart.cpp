@@ -21,6 +21,7 @@
 #include "monolib/core/CView.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "../scn/SceneryLamps.hpp"
 
 MPFDrawSlot* MpfMapPart::spSharedBuffer;
 
@@ -136,6 +137,7 @@ int MpfMapPart::attach(MpfFileHeader* desc, CScn* cscn, CView* view) {
             &MpfMapPart::drawCallback, true, true, 0);
         mScnProc = proc;
         proc->SetUserData(this);
+        proc->SetPriorityDrawOpa(scenery_lamps::PRIORITY_SCENERY);
         nw4r::g3d::ScnObj* procCopy = mScnProc;
         nw4r::g3d::ScnGroup* group = getScnGroupChild(cscn, 8);
         group->PushBack(procCopy);

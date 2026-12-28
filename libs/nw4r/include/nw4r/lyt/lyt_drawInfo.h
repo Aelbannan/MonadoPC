@@ -77,6 +77,14 @@ public:
         mFlag.debugDrawMode = debug;
     }
 
+    // PC version: panes that are completely outside the view rect are not drawn.
+    bool IsOutsideHidden() const {
+        return mHidesOutside;
+    }
+    void SetOutsideHidden(bool hidden) {
+        mHidesOutside = hidden;
+    }
+
 protected:
     math::MTX34 mViewMtx;            // at 0x4
     ut::Rect mViewRect;              // at 0x34
@@ -90,6 +98,8 @@ protected:
         u8 invisiblePaneCalculateMtx : 1;
         u8 debugDrawMode : 1;
     } mFlag; // at 0x50
+
+    bool mHidesOutside = false; // PC version
 };
 
 } // namespace lyt

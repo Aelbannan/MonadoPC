@@ -17,6 +17,7 @@
 #include "monolib/math/CCol4.hpp"
 #include "monolib/math/CMat34.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/DisplayMotion.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 #include "monado/config.hpp"
 #include "monolib/scn/VertexArray.hpp"
@@ -27,6 +28,7 @@
 #include <types.h>
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/MarkerMotion.hpp"
 #include "kyoshin/CScriptObjectTable.hpp"
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -685,7 +687,9 @@ void CMenuSymbolMark::cbRenderBefore(CScn*) {
     if (gmGameFlags & GAME_MASK_BUSY) return;
     if (mEntryCount == 0) return;
     if (CSplitScreen::isDrawing()) {
-        refresh(); // PC version: for the camera of this half
+        // PC version: for the camera of this half
+        const display_motion::CameraAtUpdate atUpdate;
+        refresh();
     }
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
@@ -696,7 +700,7 @@ void CMenuSymbolMark::cbRenderBefore(CScn*) {
         }
         SymbolMarkEntry& entry = mEntries[(u8)i];
         if (entry.visible) {
-            drawLayout(entry.layout, &drawInfo, entry.scaleByDistance, 1);
+            drawLayout(entry.layout, &drawInfo, entry.scaleByDistance, 1, OutsideArea::Show);
         }
     }
 }
@@ -758,8 +762,8 @@ void CMenuSymbolMark::place(SymbolMarkEntry* entry, const ml::CVec3& worldIn, ml
         world.y += raised ? 1.3f : 1.0f;
     }
     ml::CVec3 screen;
-    CamMan_ProjectToScreen(&screen, camera, world);
-    if (screen.x <= 0.0f || screen.y <= 0.0f) {
+    const bool isInFront = CamMan_ProjectToScreen(&screen, camera, world);
+    if (!isInFront || screen.x <= getWindowLeft() || screen.y <= getWindowTop()) {
         entry->layout->GetRootPane()->SetVisible(false);
     } else {
         entry->layout->GetRootPane()->SetVisible(true);
@@ -781,13 +785,16 @@ void CMenuSymbolMark::place(SymbolMarkEntry* entry, const ml::CVec3& worldIn, ml
         entry->layout->GetRootPane()->SetScale(nw4r::math::VEC2(scaleX, scaleY));
     } else {
         screenToLayoutPos(screen);
-        if (screen.y + 32.0f > 224.0f) {
-            screen.y -= screen.y + 32.0f - 224.0f;
-        } else if (screen.y - 32.0f < -224.0f) {
-            screen.y += -224.0f - (screen.y - 32.0f);
+        const f32 top = 224.0f - getWindowTop(); // PC version: 224.0f on the Wii
+        if (screen.y + 32.0f > top) {
+            screen.y -= screen.y + 32.0f - top;
+        } else if (screen.y - 32.0f < -top) {
+            screen.y += -top - (screen.y - 32.0f);
         }
         entry->layout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
     }
+    marker_motion::follow(entry->layout, entry->targetId + (entry->icon << 24), world, // PC version
+                          entry->scaleByDistance ? marker_motion::Space::World : marker_motion::Space::Screen);
 }
 
 // Follows the objects of the tracking marks and re-places every mark.

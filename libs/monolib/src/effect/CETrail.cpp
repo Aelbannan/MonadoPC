@@ -427,3 +427,27 @@ void CETrail::AppendPoint(const ml::CVec3* posA, const ml::CVec3* posB,
         m_scale.w = 1.0f;
     }
 }
+
+CETrail::State CETrail::getState() {
+    State state;
+    state.points.reserve(m_points.size());
+    for (reslist<POINT>::iterator it = m_points.begin(); it != m_points.end(); ++it) {
+        state.points.push_back(*it);
+    }
+    state.texOfs = m_texOfs;
+    state.scale = m_scale;
+    state.link0 = m_link0.mMtx;
+    state.link1 = m_link1.mMtx;
+    return state;
+}
+
+void CETrail::setState(const State& state) {
+    m_points.clear();
+    for (const POINT& point : state.points) {
+        m_points.push_back(point);
+    }
+    m_texOfs = state.texOfs;
+    m_scale = state.scale;
+    m_link0.mMtx = state.link0;
+    m_link1.mMtx = state.link1;
+}

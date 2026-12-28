@@ -385,6 +385,7 @@ void CScnItemModel::restoreAmbient() {
 }
 
 void CScnItemModel::setFixedLight(u32 defaultMode, u32 keepState) {
+    mFlags2.set(SCN_MODEL2_CHARACTER, defaultMode <= 1);
     for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {

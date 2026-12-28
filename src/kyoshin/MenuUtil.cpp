@@ -12,6 +12,9 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/CGameOption.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/MarkerMotion.hpp"
+#include "monado/config.hpp"
+#include <algorithm>
 #include "kyoshin/cf/CfTFile.hpp"
 #include <nw4r/math/math_types.h>
 #include <nw4r/lyt/lyt_animation.h>
@@ -412,12 +415,51 @@ void LayoutBindAnimResource(
     layout->BindAnimationAuto(*mem, accessor);
 }
 
+f32 getWindowLeft() { return 320.0f - 320.0f * monado::config::getViewExtent().x; }
+f32 getWindowTop() { return 224.0f - 224.0f * monado::config::getViewExtent().y; }
+
+// PC version. Is `rect` at least as large as `scale` times the view? With y upwards.
+static bool coversView(const nw4r::ut::Rect& rect, const nw4r::ut::Rect& view, f32 scaleX, f32 scaleY) {
+    return rect.left <= view.left * scaleX && rect.right >= view.right * scaleX && rect.top >= view.top * scaleY &&
+           rect.bottom <= view.bottom * scaleY;
+}
+
+// PC version. What is behind everything else in a layout covers the picture of the Wii: the backdrop of the affinity
+// chart, and what darkens the picture behind message windows and tutorials. Makes that large enough for the window.
+static void enlargeBackdrop(nw4r::lyt::Layout* layout, const nw4r::ut::Rect& view,
+                            const monado::config::ViewExtent& extent) {
+    if (layout->GetRootPane() == nullptr) return;
+    for (const char* name : {"pic_bl", "pic_bl00", "pic_bg"}) {
+        nw4r::lyt::Pane* pane = layout->GetRootPane()->FindPaneByName(name, true);
+        // CalculateMtx leaves out what is not visible
+        bool isVisible = pane != nullptr;
+        for (const nw4r::lyt::Pane* it = pane; it != nullptr; it = it->GetParent()) {
+            isVisible = isVisible && it->IsVisible();
+        }
+        if (!isVisible) continue;
+        const nw4r::ut::Rect rect = pane->GetGlobalRect();
+        if (!coversView(rect, view, 1.0f, 1.0f) || coversView(rect, view, extent.x, extent.y)) continue;
+        const f32 scale = std::max(extent.x, extent.y);
+        nw4r::math::MTX34 mtx;
+        PSMTXScale(mtx, scale, scale, 1.0f);
+        nw4r::math::MTX34Mult(&mtx, &mtx, &pane->GetGlobalMtx());
+        pane->SetGlobalMtx(mtx);
+    }
+}
+
 void drawLayout(
     nw4r::lyt::Layout* layout,
     nw4r::lyt::DrawInfo* drawInfo,
     int useProjection,
-    int calcMtx) {
+    int calcMtx,
+    OutsideArea outside) {
     if (layout == nullptr) return;
+    // PC version
+    const monado::config::ViewExtent extent = monado::config::getViewExtent();
+    const f32 cover = std::max(extent.x, extent.y);
+    const bool hidesOutside = !useProjection && outside == OutsideArea::Hide && cover != 1.0f;
+    drawInfo->SetOutsideHidden(hidesOutside);
+    const marker_motion::Shift shift(layout); // PC version
 
     nw4r::ut::Rect rect = layout->GetLayoutRect();
 
@@ -452,13 +494,21 @@ void drawLayout(
         }
         GXSetProjection(ortho, GX_ORTHOGRAPHIC);
 
-        drawInfo->SetViewMtx(*ml::CMat34::identity);
+        nw4r::math::MTX34 viewMtx = *ml::CMat34::identity;
+        if (outside == OutsideArea::Cover) {
+            viewMtx._00 *= cover;
+            viewMtx._11 *= cover;
+        }
+        drawInfo->SetViewMtx(viewMtx);
         drawInfo->SetViewRect(rect);
         GXSetZMode(false, GX_NEVER, false);
     }
 
     if (calcMtx) {
         layout->CalculateMtx(*drawInfo);
+        if (hidesOutside) {
+            enlargeBackdrop(layout, rect, extent);
+        }
     }
     layout->Draw(*drawInfo);
 }

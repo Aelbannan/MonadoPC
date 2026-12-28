@@ -5,6 +5,7 @@
 #include "kyoshin/cf/object/CActorParam.hpp"
 
 #include "monolib/device/CDeviceVI.hpp"
+#include "monolib/scn/DisplayMotion.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/CProcess.hpp"
 #include "monolib/work/CWorkThreadSystem.hpp"
@@ -19,6 +20,7 @@
 
 #include "monolib/util/FixStr.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/MarkerMotion.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 
@@ -138,11 +140,13 @@ void CMenuBattleDamage::Move() {
 
         ml::CVec3 screen(e.mScreenX, e.mScreenY, 0.0f);
         cf::CfObject* actor = findObjectById(e.mActorId);
+        ml::CVec3 anchor;
         if (actor != nullptr) {
             ml::CVec3 world = getPopupPlace(actor);
             CScnItemCamera* camera = mScn->findCamera(-1);
             CamMan_ProjectToScreen(&screen, camera, world);
             screenToLayoutPos(screen);
+            anchor = world;
             shiftSideways(screen, e);
             e.mScreenX = screen.x;
             // Only the horizontal position follows the actor.
@@ -160,6 +164,9 @@ void CMenuBattleDamage::Move() {
         }
 
         layout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+        if (actor != nullptr) {
+            marker_motion::follow(layout, e.mZOrder, anchor); // PC version
+        }
 
         if (e.mDelay >= 0.0f) {
             e.mDelay -= 1.0f;
@@ -185,6 +192,7 @@ bool CMenuBattleDamage::placeForHalf(CMenuBattleDamageEntry& e, nw4r::lyt::Layou
     if (actor == nullptr) {
         return false;
     }
+    const display_motion::CameraAtUpdate atUpdate;
     CScnItemCamera* camera = mScn->findCamera(-1);
     ml::CVec3 world = getPopupPlace(actor);
     if (!CheckViewAngle60(camera->mTransform.mPrevPos, camera->mTarget, world)) {
@@ -203,6 +211,7 @@ bool CMenuBattleDamage::placeForHalf(CMenuBattleDamageEntry& e, nw4r::lyt::Layou
         screen.y = *e.mPartnerScreenY;
     }
     layout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+    marker_motion::follow(layout, e.mZOrder, world);
     layout->Animate(0);
     return true;
 }
@@ -257,7 +266,7 @@ void CMenuBattleDamage::cbRenderBefore(CScn*) {
         if (CSplitScreen::isDrawing() && !placeForHalf(e, layout)) { // PC version
             continue;
         }
-        drawLayout(layout, &drawInfo, 0, 1);
+        drawLayout(layout, &drawInfo, 0, 1, OutsideArea::Show);
     }
 }
 

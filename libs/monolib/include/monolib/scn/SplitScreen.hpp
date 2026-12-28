@@ -2,9 +2,17 @@
 
 #include <types.h>
 #include "monolib/math/CRect16.hpp"
+#include "monolib/work/PicturePair.hpp"
 
 class CScn;
 class CView;
+
+namespace ml {
+
+// Makes room for what is drawn for this many players, before it is. Null without a limit.
+inline void (*gpHostReserveDrawBuffers)(u32 players) = nullptr;
+
+} // namespace ml
 
 // PC version: the scene of the field drawn twice, side by side, for two players. Camera 0 of the scene shows the
 // left half and camera SECOND_CAMERA the right one. While a half is drawn that camera is the current one, the
@@ -19,7 +27,8 @@ public:
     static constexpr int SECOND_CAMERA = 1;
 
     // Holds from here on. The game decides it once a frame, before the menus move.
-    static void setActive(bool isActive) { sIsActive = isActive; }
+    // The first time it only makes room for the pictures, and the screen is split from the next time on.
+    static void setActive(bool isActive);
     static bool isActive() { return sIsActive; }
 
     // One picture, but of the second camera. Also decided once a frame; not while the screen is split.
@@ -31,6 +40,11 @@ public:
     static bool isDrawing() { return sIsDrawing; }
     // 0 for the left half and also for the full picture
     static int getHalf() { return sHalf; }
+    // Which player's view is being drawn, also in the full picture
+    static int getViewer() { return sIsDrawing ? sHalf : sIsSecondFull ? 1 : 0; }
+    // Whether what is drawn has been drawn before since the last update: in the other half, or in the first of two
+    // pictures. What moves on with each frame has done so then.
+    static bool isRepeat() { return sHalf != 0 || ml::picture_pair::isSecond(); }
     // The part of the screen that is being drawn
     static const ml::CRect16& getRect() { return sRect; }
 

@@ -22,6 +22,7 @@
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/cf/object/CfObjectMap.hpp"
 #include "kyoshin/CTalkWindow.hpp"
+#include "monolib/work/PicturePair.hpp"
 
 // Clock keys of the shuffled event list: the time of day the event starts at
 // (thousandths of an hour, 24000 and more on the next day) and the frames taken to reach it, -1 terminated.
@@ -737,6 +738,10 @@ void cf::CTaskREvent::Move() {
 }
 
 void cf::CTaskREvent::Draw() {
+    // PC version: these belong to an update
+    if (ml::picture_pair::isSecond()) {
+        return;
+    }
     updateKeepAwake(0);
     updateSceneLoading(0);
 }

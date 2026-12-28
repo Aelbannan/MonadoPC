@@ -19,8 +19,10 @@
 
 #include "monolib/scn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/DisplayMotion.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/MarkerMotion.hpp"
 #include "monolib/device/CDeviceFont.hpp"
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -240,10 +242,11 @@ void CPcSelectCursor::updatePosition() {
 
         CScnItemCamera* camera = mScene->findCamera(-1);
         ml::CVec3 screen;
-        CamMan_ProjectToScreen(&screen, camera, pos);
+        const bool isInFront = CamMan_ProjectToScreen(&screen, camera, pos);
+        const ml::CVec3 anchor = pos;
 
         arrow->SetVisible(true);
-        if (screen.x <= 0.0f) {
+        if (!isInFront || screen.x <= getWindowLeft()) {
             arrow->SetVisible(false);
         }
         // Keep the arrow on screen, but not above the target's own position.
@@ -261,6 +264,7 @@ void CPcSelectCursor::updatePosition() {
             }
         }
         arrow->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+        marker_motion::follow(mpLayout, arrow, target->mObjectId, anchor, marker_motion::Space::Screen); // PC version
     }
 }
 
@@ -578,6 +582,7 @@ void CMenuEnemyState::showTargetMarks(const MenuEnemyPanel& panel, cf::CfObject*
 // PC version: the panels as this half shows them.
 void CMenuEnemyState::placeForHalf() {
     mIsPlacedForHalf = true;
+    const display_motion::CameraAtUpdate atUpdate;
     for (MenuEnemyPanel& panel : mPanels) {
         cf::CfObject* obj = panel.visible != 0 ? findObjectById(static_cast<int>(panel.actorId)) : nullptr;
         if (obj == nullptr) {
@@ -785,25 +790,26 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
                 const nw4r::math::VEC3 place = p.gaugeLayout->GetRootPane()->GetTranslate();
                 const LayoutZoom zoom(getPanelScale(), place.x, place.y);
                 if (p.isSelected != 0) {
-                    drawLayout(mInfoLayout, &drawInfo, 0, 1);
+                    drawLayout(mInfoLayout, &drawInfo, 0, 1, OutsideArea::Show);
                 }
                 {
                     int drawFlag = (p.isSelected == 0) ? 0 : 1;
                     drawFlag = (drawFlag == 0) ? 1 : 0;
-                    drawLayout(p.targetLayout, &drawInfo, drawFlag, 1);
+                    drawLayout(p.targetLayout, &drawInfo, drawFlag, 1, OutsideArea::Show);
                 }
                 if (!p.hideGauge) {
-                    drawLayout(p.gaugeLayout, &drawInfo, 0, 1);
+                    drawLayout(p.gaugeLayout, &drawInfo, 0, 1, OutsideArea::Show);
                 }
             }
         }
 
         if (mSelectCursor.mState != PC_CURSOR_CLOSED && CSplitScreen::getHalf() == 0) {
             if (CSplitScreen::isDrawing()) {
+                const display_motion::CameraAtUpdate atUpdate;
                 mSelectCursor.updatePosition();
                 mSelectCursor.mpLayout->Animate(0);
             }
-            drawLayout(mSelectCursor.mpLayout, &drawInfo, 0, 1);
+            drawLayout(mSelectCursor.mpLayout, &drawInfo, 0, 1, OutsideArea::Show);
         }
 
         if (CSplitScreen::isDrawing()) {
@@ -942,12 +948,12 @@ void CMenuEnemyState::requestRemove() {
 void CMenuEnemyState::positionPanel(MenuEnemyPanel* panel, ml::CVec3& pos, ml::CVec3& basePos) {
     CScnItemCamera* camera = mScene->findCamera(-1);
     ml::CVec3 screen;
-    CamMan_ProjectToScreen(&screen, camera, pos);
+    const bool isInFront = CamMan_ProjectToScreen(&screen, camera, pos);
     panel->depth = screen.z;
 
     panel->gaugeLayout->GetRootPane()->SetVisible(true);
     panel->targetLayout->GetRootPane()->SetVisible(true);
-    if (screen.x <= 0.0f) {
+    if (!isInFront || screen.x <= getWindowLeft()) {
         panel->gaugeLayout->GetRootPane()->SetVisible(false);
         panel->targetLayout->GetRootPane()->SetVisible(false);
     }
@@ -1031,6 +1037,15 @@ void CMenuEnemyState::positionPanel(MenuEnemyPanel* panel, ml::CVec3& pos, ml::C
     }
     if (panel->isSelected != 0) {
         mInfoLayout->GetRootPane()->SetTranslate(*static_cast<nw4r::math::VEC3*>(screen));
+    }
+
+    // PC version
+    marker_motion::follow(panel->gaugeLayout, panel->actorId, pos);
+    if (panel->isSelected != 0) {
+        marker_motion::follow(panel->targetLayout, panel->actorId, pos);
+        marker_motion::follow(mInfoLayout, panel->actorId, pos);
+    } else {
+        marker_motion::follow(panel->targetLayout, panel->actorId, pos, marker_motion::Space::World);
     }
 }
 

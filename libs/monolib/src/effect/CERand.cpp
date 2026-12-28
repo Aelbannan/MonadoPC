@@ -20,6 +20,7 @@ void CERandomizerSimple::create(int seed) {
         seed1 = (u16)seed;
     }
     seed2 = seed1;
+    seedAfterExecute = seed1;
     age = 0.0f;
 }
 
@@ -34,6 +35,7 @@ void CERandomizerSimple::execute(float time) {
             rand();
         }
     }
+    seedAfterExecute = seed1;
 }
 
 // ---- CERand statics ----

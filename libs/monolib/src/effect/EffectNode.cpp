@@ -29,6 +29,9 @@
 #include "monolib/effect/CERandMtx.hpp"
 #include "monolib/core/CEffectPool.hpp"
 #include "monolib/core/CResEntry.hpp"
+#include "monolib/effect/EffectMotion.hpp"
+#include "monolib/scn/SplitScreen.hpp"
+#include "monolib/work/PicturePair.hpp"
 
 #include "monolib/math/FloatUtils.hpp"
 
@@ -294,6 +297,7 @@ void EffectNode::release() {
 }
 
 void EffectNode::init(const EffectNodeInit* src) {
+    effect_motion::forget(mPoolIndex); // PC version
     s32 type = EffFxType(src->mOwner);
     mParentIndex = src->mParentIndex;
     mStateFlags = 0;
@@ -1361,21 +1365,27 @@ void EffectNode::renderChainStrip(CResEntry* res) {
     }
 }
 
+// Brings the trail to where the node is now.
+inline void EffectNode::addTrailPoints() {
+    // Trails take the repeats less one as lengths, see CETrail::addPoints.
+    f32 w = (f32)(u8)CSchedTexScrollParams::getRepeatBY(this->mOwner->mTexScrollData) - 1.0f;
+    f32 z = (f32)(u8)CSchedTexScrollParams::getRepeatBX(this->mOwner->mTexScrollData) - 1.0f;
+    f32 y = (f32)(u8)CSchedTexScrollParams::getRepeatAY(this->mOwner->mTexScrollData) - 1.0f;
+    f32 x = (f32)(u8)CSchedTexScrollParams::getRepeatAX(this->mOwner->mTexScrollData) - 1.0f;
+    ml::CVec4 v(x, y, z, w);
+    this->mTrail->refreshBinds();
+    this->mTrail->addPoints(&this->mNodeMtx.mtx, &this->mTexScroll.mScroll, &v, this->mSize.mVec.x);
+}
+
 // Trails: feeds the trail with the position of the node, then draws it.
 void EffectNode::renderTrail(CResEntry* res) {
 
     if (!EffFxCanDraw(this)) return;
     if (this->mTrail == nullptr) return;
 
-    if (this->mTrail != nullptr && this->flags.mTrailDirty) {
-        // Trails take the repeats less one as lengths, see CETrail::addPoints.
-        f32 w = (f32)(u8)CSchedTexScrollParams::getRepeatBY(this->mOwner->mTexScrollData) - 1.0f;
-        f32 z = (f32)(u8)CSchedTexScrollParams::getRepeatBX(this->mOwner->mTexScrollData) - 1.0f;
-        f32 y = (f32)(u8)CSchedTexScrollParams::getRepeatAY(this->mOwner->mTexScrollData) - 1.0f;
-        f32 x = (f32)(u8)CSchedTexScrollParams::getRepeatAX(this->mOwner->mTexScrollData) - 1.0f;
-        ml::CVec4 v(x, y, z, w);
-        this->mTrail->refreshBinds();
-        this->mTrail->addPoints(&this->mNodeMtx.mtx, &this->mTexScroll.mScroll, &v, this->mSize.mVec.x);
+    // PC version: only the picture in which nothing is moved shows where the update has put it
+    if (this->mTrail != nullptr && this->flags.mTrailDirty && ml::picture_pair::gShift == 0.0f) {
+        this->addTrailPoints();
         this->flags.mTrailDirty = 0;
     }
 
@@ -1409,6 +1419,20 @@ void EffectNode::renderTrail(CResEntry* res) {
     }
 
     RenderNode* drawn = SchedNode_FetchRenderNode(this->mPoolIndex);
+    // PC version. The points are where the updates have put the node. In a picture between two of them the
+    // trail gets a tip for this picture alone.
+    const bool hasTip = ml::picture_pair::gShift != 0.0f && this->mTimeStep > 0.0f;
+    if (hasTip) {
+        const CETrail::State state = this->mTrail->getState();
+        this->addTrailPoints();
+        // It gets shorter if nothing moved
+        if (this->mTrail->m_points.size() < state.points.size()) {
+            this->mTrail->setState(state);
+        }
+        this->mTrail->drawStrip(texgens, &drawn->col.r);
+        this->mTrail->setState(state);
+        return;
+    }
     this->mTrail->drawStrip(texgens, &drawn->col.r);
 }
 void EffectNode::renderViewWarp(CResEntry* res) {
@@ -1493,8 +1517,36 @@ void EffectNode::renderViewZoom(CResEntry* res) {
     EffFxInitTexMtxSrc(this, &src, res);
     drawViewZoom(this->mSchedule->mScene, &pos, &this->mCurColor, width, step, halfRes, &src);
 }
+
+namespace {
+
+// PC version. A picture between two updates, or the other half of a split screen, may take fewer or more random numbers, as the streaks are elsewhere on
+// the screen. The next update must not see that.
+class RandomizerKeeper {
+public:
+    explicit RandomizerKeeper(CERandomizerSimple* randomizer)
+        : mRandomizer((ml::picture_pair::isSecond() && ml::picture_pair::gShift != 0.0f) || CSplitScreen::getHalf() != 0 ? randomizer : nullptr) {
+        if (mRandomizer != nullptr) {
+            mPosition = mRandomizer->getPosition();
+        }
+    }
+    ~RandomizerKeeper() {
+        if (mRandomizer != nullptr) {
+            mRandomizer->setPosition(mPosition);
+        }
+    }
+
+private:
+    CERandomizerSimple* mRandomizer;
+    u16 mPosition = 0;
+};
+
+} // namespace
+
 void EffectNode::renderViewStreaks(CResEntry* res) {
     if (!EffFxCanDraw(this)) return;
+
+    const RandomizerKeeper keeper(this->mRandomizer);
 
     // The streaks change with time; the z size is how many frames they stay.
     if (this->mRandomizer != nullptr && this->mOwner->mSizeData != nullptr) {
@@ -1502,7 +1554,13 @@ void EffectNode::renderViewStreaks(CResEntry* res) {
         if (0.0f < this->mSize.mVec.z) {
             step = step / this->mSize.mVec.z;
         }
-        this->mRandomizer->execute(step);
+        // PC version. No time has passed for the second picture of an update or the second half of a split screen, so
+        // they get the same streaks.
+        if (CSplitScreen::isRepeat()) {
+            this->mRandomizer->repeat();
+        } else {
+            this->mRandomizer->execute(step);
+        }
     }
 
     RenderNode* node = SchedNode_FetchRenderNode(this->mPoolIndex);

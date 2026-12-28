@@ -11,6 +11,7 @@
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScnRoot.hpp"
+#include "monolib/scn/DisplayMotion.hpp"
 #include "monolib/scn/IScnRender.hpp"
 #include <revolution/GX.h>
 
@@ -29,6 +30,16 @@ void useCamera(CScn* scene, int id) {
 }
 
 } // namespace
+
+void CSplitScreen::setActive(bool isActive) {
+    static bool s_hasRoom = false;
+    sIsActive = isActive && (s_hasRoom || ml::gpHostReserveDrawBuffers == nullptr);
+    if (isActive && !s_hasRoom && ml::gpHostReserveDrawBuffers != nullptr) {
+        // From the next picture on: the host has already begun this one
+        ml::gpHostReserveDrawBuffers(COUNT);
+        s_hasRoom = true;
+    }
+}
 
 // The scenes of the menus show their models as always. Only that of the field has the depth effects.
 bool CSplitScreen::isSplit(const CScn* scene) {
@@ -72,12 +83,21 @@ void CSplitScreen::draw(CScn* scene, CView* view) {
     second->mNearZ = first->mNearZ;
     second->mFarZ = first->mFarZ;
 
+    // A second picture must leave the culling as it was at the update, see CScnItemModelNw4r::updateCulled
+    const bool keepsCulling = display_motion::isActive() && ml::picture_pair::isSecond();
+    for (CScnItemList::iterator it = getModels(scene)->begin(); it != getModels(scene)->end(); ++it) {
+        CScnItemModel* model = static_cast<CScnItemModel*>(*it);
+        model->mFlags2.set(SCN_MODEL2_WAS_CULLED, model->mFlags.test(SCN_MODEL_CULLED));
+    }
+
     sIsDrawing = true;
     for (sHalf = 0; sHalf < COUNT; sHalf++) {
         sRect.set(full.mPos.x + sHalf * width, full.mPos.y, width, full.mSize.y);
         CViewRoot::pushScissorRects(sRect, sRect, ml::CRect16(0, 0, width, full.mSize.y));
         useCamera(scene, sHalf == 0 ? 0 : SECOND_CAMERA);
+        display_motion::beginCamera(scene); // useCamera puts it where the game has it
         drawHalf(scene);
+        display_motion::endCamera();
         if (sHalf == 0) {
             for (CScnItemList::iterator it = getModels(scene)->begin(); it != getModels(scene)->end(); ++it) {
                 CScnItemModel* model = static_cast<CScnItemModel*>(*it);
@@ -93,8 +113,11 @@ void CSplitScreen::draw(CScn* scene, CView* view) {
     // The game lets models rest that are not on the screen
     for (CScnItemList::iterator it = getModels(scene)->begin(); it != getModels(scene)->end(); ++it) {
         CScnItemModel* model = static_cast<CScnItemModel*>(*it);
-        if (model->mFlags2.test(SCN_MODEL2_IN_LEFT_HALF) && model->mFlags.test(SCN_MODEL_CULLED)) {
-            model->mFlags.reset(SCN_MODEL_CULLED);
+        const bool isCulled = model->mFlags.test(SCN_MODEL_CULLED);
+        const bool wanted = keepsCulling ? model->mFlags2.test(SCN_MODEL2_WAS_CULLED)
+                                         : isCulled && !model->mFlags2.test(SCN_MODEL2_IN_LEFT_HALF);
+        if (isCulled != wanted) {
+            model->mFlags.set(SCN_MODEL_CULLED, wanted);
             model->updateNodeVisibility(1);
         }
     }

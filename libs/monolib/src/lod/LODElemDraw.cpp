@@ -230,6 +230,27 @@ void LOD::LODElemDraw::drawBlockElement(u32 slot, u32 elemIndex, f32 scale) {
     LodDrawTable[1](block->getData<void>(block->mDrawObjOffset), &LodElemDescs[elemIndex]);
 }
 
+void LOD::LODElemDraw::drawForShadow(const LODElem& elem, u32 typeIndex, s32 block) {
+    LodNearAlpha = 255;
+    setLodElementAlpha(255);
+    if (block >= 0) {
+        drawBlockElement(block, elem.mIndex, 1.0f);
+        return;
+    }
+    const LODTypeDesc& type = LodTypeDescs[typeIndex];
+    LodStateFlags &= ~(LOD_STATE_NEW_OBJECT | LOD_STATE_GROUP_FADE | LOD_STATE_GROUP_FADING);
+    if (LodCurrentTypeData != type.mData) {
+        LodStateFlags |= LOD_STATE_NEW_OBJECT;
+        LodStateFlags &= ~LOD_STATE_ARRAYS;
+    }
+    LodElemIndex = elem.mIndex;
+    if (elem.mFlags & LODElem::FLAG_HAS_GROUPS) {
+        LodGroup = elem.mGroup;
+    }
+    LodDrawTable[type.mKind - 2](LodFile->getData<void>(type.mData), &LodElemDescs[elem.mIndex]);
+    LodCurrentTypeData = type.mData;
+}
+
 s32 LOD::LODElemDraw::isTypeShown(const LODTypeDesc* obj) {
     return LodShownTable[obj->mKind - 2](LodFile->getData<void>(obj->mData));
 }

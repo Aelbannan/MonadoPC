@@ -69,7 +69,9 @@ enum ScnModelFlag2 {
     SCN_MODEL2_CULL_TESTED = 0x400,
     SCN_MODEL2_COUPLED_TO_OWNER = 0x800, // is mCoupled of another model
     SCN_MODEL2_KEEP_DYNAMICS = 0x1000,   // the dynamics are not reset while nothing is drawn
-    SCN_MODEL2_IN_LEFT_HALF = 0x2000     // PC version: not culled in the left half of the split screen
+    SCN_MODEL2_CHARACTER = 0x2000,       // PC version: lit as a character or an enemy, see setFixedLight()
+    SCN_MODEL2_IN_LEFT_HALF = 0x4000,    // PC version: not culled in the left half of the split screen
+    SCN_MODEL2_WAS_CULLED = 0x8000       // PC version: before the split screen was drawn
 };
 
 // A bone of a scene model that has a bounding volume, with its visibility. The bone is drawn while

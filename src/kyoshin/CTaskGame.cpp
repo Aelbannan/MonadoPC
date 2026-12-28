@@ -45,6 +45,7 @@
 #include <revolution/VI.h>
 
 #include "kyoshin/cf/CTaskREvent.hpp"
+#include "monolib/work/PicturePair.hpp"
 #endif
 
 // Name of the game scene.
@@ -323,7 +324,10 @@ void CTaskGame::Draw() {
 #ifdef TARGET_PC
     traceStep(*this);
 #endif
-    updateStream();
+    // PC version: it counts the updates
+    if (!ml::picture_pair::isSecond()) {
+        updateStream();
+    }
 }
 
 // Ask for another mission. moveStartMission takes it over after the fade.
@@ -1022,7 +1026,8 @@ void CTaskGame::cbRenderBefore(CScn* scene) {
         return;
     }
 
-    if (!CLibHbm::isHbmActive()) {
+    const bool isUpdate = !ml::picture_pair::isSecond(); // PC version
+    if (!CLibHbm::isHbmActive() && isUpdate) {
         if (gLoadScreen != nullptr) {
             gLoadScreen->mDrawEnabled = (gCSaveLoadInstance == nullptr);
             if (gLoadStep == 0 && gLoadScreen->isLoaded()) {
@@ -1071,7 +1076,9 @@ void CTaskGame::cbRenderBefore(CScn* scene) {
         if (!CLibHbm::isHbmActive() && !cf::CfGameManager::isSceneStopped()) {
             if (CGame::getInstance() == nullptr ||
                 !CGame::getInstance()->isStopped()) {
-                gLoadScreen->update();
+                if (isUpdate) {
+                    gLoadScreen->update();
+                }
             }
         }
         if (!(scene->getFadeColor()->r == scene->getFadeColor()->g &&
@@ -1085,7 +1092,7 @@ void CTaskGame::cbRenderBefore(CScn* scene) {
     }
 
     // An empty battery is shown for 10 seconds every 10 minutes.
-    if (!CLibHbm::isHbmActive()) {
+    if (!CLibHbm::isHbmActive() && isUpdate) {
         if ((int)cf::CfPadTask::getWiimoteBattery() == 1 &&
             (gmGameFlags & (GAME_FLAG_EVENT_STARTED | GAME_FLAG_REALTIME_EVENT)) == 0) {
             gBatteryWarnWait++;
@@ -1127,7 +1134,7 @@ void CTaskGame::cbRenderBefore(CScn* scene) {
                 deleted = true;
             }
         }
-        if (gBatteryWarnFrames == 0 && gLoadScreen == nullptr) {
+        if (gBatteryWarnFrames == 0 && gLoadScreen == nullptr && isUpdate) {
             u32 fps3 = CDeviceVI::getTargetFramerate() * 3;
             gBatteryShownFrames++;
             if (gBatteryShownFrames >= fps3 || CMainMenu::isOpen() || CMenuArtsSelect::isCreated()) {
@@ -1147,7 +1154,9 @@ void CTaskGame::cbRenderBefore(CScn* scene) {
             if (!CLibHbm::isHbmActive() && !cf::CfGameManager::isSceneStopped()) {
                 if (CGame::getInstance() == nullptr ||
                     !CGame::getInstance()->isStopped()) {
-                    gBatteryDisplay->updateLayout();
+                    if (isUpdate) {
+                        gBatteryDisplay->updateLayout();
+                    }
                 }
             }
             gBatteryDisplay->mLayoutReady = (gCSaveLoadInstance == nullptr);

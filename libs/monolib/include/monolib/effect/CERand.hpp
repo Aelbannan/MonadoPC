@@ -59,11 +59,17 @@ public:
 
     void create(int);
     void execute(float);
+    // PC version: gives the numbers again that came after the last call of execute
+    void repeat() { seed1 = seedAfterExecute; }
+    // PC version: where the numbers of the next update go on, which a moved picture must not change
+    u16 getPosition() const { return seed1; }
+    void setPosition(u16 position) { seed1 = position; }
 
 private:
     u16 seed1; //0x4
     u16 seed2; //0x6
     float age; //0x8
+    u16 seedAfterExecute; // PC version
 };
 
 class CERand {

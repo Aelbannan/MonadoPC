@@ -130,7 +130,7 @@ void CMenuFade::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    drawLayout(mLayout, &drawInfo, 0, 1);
+    drawLayout(mLayout, &drawInfo, 0, 1, OutsideArea::Cover);
 }
 
 // Opens the fade, or lets the running one fade out.
