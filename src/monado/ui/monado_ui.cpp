@@ -8,6 +8,7 @@
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/graphics_presets.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
+#include "../gfx_aurora/input_aurora.hpp"
 #include "../update/update_checker.hpp"
 
 #include <monado_version.h>
@@ -73,6 +74,7 @@ int s_lastFrame = -1; // of ImGui
 
 Clock::time_point s_lastChange;
 bool s_saveFailed = false;
+bool s_coopShown = false; // the tab, in this frame
 
 std::deque<Clock::time_point> s_gameFrames;
 Clock::time_point s_fpsUpdated;
@@ -380,7 +382,6 @@ constexpr Choice kButtonPrompts[] = {{"Original (Vanilla)", "original"},
                                      {"PlayStation", "playstation"},
                                      {"Switch", "switch"},
                                      {"Keyboard", "keyboard"}};
-constexpr Choice kCoops[] = {{"Computer", "off"}, {"Second Gamepad", "gamepads"}, {"Keyboard", "keyboard"}};
 
 // monado.ini and the command line also take sizes that are not in the list.
 void windowSizeRow(const config::Config& c) {
@@ -737,7 +738,7 @@ constexpr Mapping kClassicMappings[] = {
     {"ZL / ZR", "1 / 3", "LB / RB"},
     {"+", "Space / Tab", "Menu"},
     {"-", "Minus / Left Shift", "View"},
-    {"HOME", "Escape", "Guide"},
+    {"HOME", "Escape", "-"},
 };
 constexpr Mapping kNunchukMappings[] = {
     {"Nunchuk Stick", "W A S D", "Left Stick"},
@@ -749,7 +750,7 @@ constexpr Mapping kNunchukMappings[] = {
     {"1 / 2", "1 / 2", "X / Y"},
     {"+", "Enter", "Menu"},
     {"-", "Tab", "View"},
-    {"HOME", "Escape", "Guide"},
+    {"HOME", "Escape", "-"},
     {"Shake Remote", "Middle Click", "B"},
     {"Shake Nunchuk", "Q", "RB"},
 };
@@ -786,11 +787,6 @@ void drawControls(const config::Config& c) {
                   "Whose buttons menus and hints show. Automatic follows the device that you used last. "
                   "Screenshots in the tutorials keep the buttons of the Wii.",
                   "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
-        choiceRow("Second Party Member",
-                  "Lets a second person steer the second member of the party, with half of the screen and a "
-                  "camera of their own. Menus, conversations and events fill the screen. With Keyboard the "
-                  "first person needs a gamepad.",
-                  "coop", kCoops, static_cast<int>(c.coop));
         endRows();
     }
     heading("Mapping");
@@ -800,8 +796,53 @@ void drawControls(const config::Config& c) {
         drawMappings(kClassicMappings);
     }
     ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextWrapped("F1 settings, F11 fullscreen, F12 screenshot. The game gets no input while "
-                       "this window is open.");
+    ImGui::TextWrapped("F1 or the Home button of a gamepad: settings, F11 fullscreen, F12 screenshot. The game gets no "
+                       "input while this window is open.");
+    ImGui::PopStyleColor();
+}
+
+void drawCoop(const config::Config&) {
+    s_coopShown = true;
+    heading("Players");
+    if (beginRows("players")) {
+        row("Player 1", "Steers the leader of the party.", false);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextWrapped("%s", input_aurora::getDeviceName(0).c_str());
+
+        row("Player 2",
+            "Steers the second member of the party, once there is one, with half of the screen and a camera of their "
+            "own. Menus, conversations and events fill the screen.",
+            false);
+        if (input_aurora::isJoining()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kCyan);
+            ImGui::TextWrapped("Press a button on the gamepad or keyboard for Player 2");
+            ImGui::PopStyleColor();
+            if (input_aurora::isJoiningRefused()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, kRedHovered);
+                ImGui::TextWrapped("Player 1 has that one. Use another device.");
+                ImGui::PopStyleColor();
+            }
+            if (ImGui::Button("Cancel", {-1.0f, 0.0f})) {
+                input_aurora::cancelJoining();
+            }
+        } else if (input_aurora::hasSecondPlayer()) {
+            const std::string device = input_aurora::getDeviceName(1);
+            ImGui::AlignTextToFramePadding();
+            if (device.empty()) {
+                ImGui::TextWrapped("Not connected. The computer plays until the controller is back.");
+            } else {
+                ImGui::TextWrapped("%s", device.c_str());
+            }
+            if (ImGui::Button("Remove", {-1.0f, 0.0f})) {
+                s_changes.push_back(input_aurora::removeSecondPlayer);
+            }
+        } else if (ImGui::Button("Add Player", {-1.0f, 0.0f})) {
+            input_aurora::startJoining();
+        }
+        endRows();
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+    ImGui::TextWrapped("The game goes on when this window is closed. Player 2 joins anew after each start of the game.");
     ImGui::PopStyleColor();
 }
 
@@ -922,7 +963,8 @@ void drawSettings(float top) {
                 const bool select = index++ == s_firstTab;
                 if (ImGui::BeginTabItem(name, nullptr,
                                         select ? ImGuiTabItemFlags_SetSelected : 0)) {
-                    if (ImGui::BeginChild(name, {0.0f, -footer})) {
+                    // Flattened: gamepads and keys get from the tabs into it, and from there to the footer
+                    if (ImGui::BeginChild(name, {0.0f, -footer}, ImGuiChildFlags_NavFlattened)) {
                         drawTab(c);
                     }
                     ImGui::EndChild();
@@ -932,6 +974,7 @@ void drawSettings(float top) {
             tab("Graphics", &drawGraphics);
             tab("Audio", &drawAudio);
             tab("Controls", &drawControls);
+            tab("Co-op", &drawCoop);
             tab("Fixes & Enhancements", &drawFixes);
             tab("About & Updates", &drawAbout);
             s_firstTab = -1;
@@ -1237,17 +1280,22 @@ void draw() {
     }
     s_lastFrame = ImGui::GetFrameCount();
 
-    // Only then: ImGui would take keys from the game
     constexpr ImGuiConfigFlags navigation =
         ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags = s_open ? io.ConfigFlags | navigation : io.ConfigFlags & ~navigation;
-
     s_menuBarShown = wantsMenuBar();
     const float top = s_menuBarShown ? drawMenuBar() : 0.0f;
+    s_coopShown = false;
     if (s_open) {
         drawSettings(top);
     }
+    if (!s_coopShown) {
+        input_aurora::cancelJoining(); // somebody went to another tab
+    }
+    // Only while the settings are open: ImGui would take keys from the game. Nor while the next button is that of a
+    // new player.
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags = s_open && !input_aurora::isJoining() ? io.ConfigFlags | navigation : io.ConfigFlags & ~navigation;
+
     const config::OverlayCorner corner = config::get().fpsOverlay;
     if (corner != config::OverlayCorner::Off) {
         drawFps(corner, top);
@@ -1276,6 +1324,7 @@ bool isOpen() { return s_open; }
 void toggle() {
     s_open = !s_open;
     if (!s_open) {
+        input_aurora::cancelJoining();
         save();
     }
 }

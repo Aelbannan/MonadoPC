@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+union SDL_Event;
+
 namespace monado {
 namespace input_aurora {
 
@@ -19,11 +21,28 @@ namespace input_aurora {
 void init();
 // Once a frame, before the events are handled.
 void update(uint32_t frame);
+// Gives both players their devices. After the events of a frame, and before anything looks at them.
+void updatePlayers();
 
 // Whether the first player has this key (an SDL_Scancode) for something in the game.
 bool isFirstPlayersKey(int scancode);
 // Whether all keys belong to the second player.
 bool isKeyboardLent();
+
+// A second person joins in the settings window: somebody asks for it, and the device on which something is pressed next
+// is theirs. Not the one that the first player has, unless they have another one too. It stays theirs until they leave,
+// also while it is unplugged.
+void startJoining();
+void cancelJoining();
+bool isJoining();
+// Somebody pressed something on the only device of the first player.
+bool isJoiningRefused();
+bool hasSecondPlayer();
+void removeSecondPlayer();
+// Of the player 0 or 1. Empty if there is none now.
+std::string getDeviceName(int player);
+// The Home button of a gamepad opens and closes the settings.
+void noteEvent(const SDL_Event& event);
 
 // Input for test_rpc, on top of what the devices report.
 struct Override {

@@ -68,7 +68,7 @@ constexpr struct {
     {"MONADO_GRASS_DISTANCE", "grass_distance"},
     {"MONADO_BETTER_GRASS", "better_grass"},
     {"MONADO_CONTROLLER", "controller"},
-    {"MONADO_COOP", "coop"},
+    {"MONADO_SECOND_PLAYER", "second_player"},
     {"MONADO_BUTTON_PROMPTS", "button_prompts"},
     {"MONADO_HUD_SCALE", "hud_scale"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
@@ -343,7 +343,7 @@ void copyValues(Config& to, const Config& from) {
     to.grassDistance = from.grassDistance;
     to.betterGrass = from.betterGrass;
     to.controller = from.controller;
-    to.coop = from.coop;
+    // Not coop: it is no setting, somebody is playing
     to.buttonPrompts = from.buttonPrompts;
     to.hudScale = from.hudScale;
     to.audioVolume = from.audioVolume;
@@ -572,7 +572,7 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "controller") {
         return parseName(value, CONTROLLER_NAMES, config.controller);
     }
-    if (key == "coop") {
+    if (key == "second_player") { // not in the file: people join in the settings window, each time anew
         return parseName(value, COOP_NAMES, config.coop);
     }
     if (key == "button_prompts") {
@@ -868,9 +868,6 @@ std::string toIni(const Config& config) {
             "[input]\n"
             "; Controller that the game sees: classic (default) or nunchuk.\n";
     text += "controller = " + getName(config.controller, CONTROLLER_NAMES) + "\n";
-    text += "; Who steers the second member of the party: off (default) is the computer, gamepads a second\n"
-            "; person with a second gamepad, keyboard one with the keyboard while the first has a gamepad.\n";
-    text += "coop = " + getName(config.coop, COOP_NAMES) + "\n";
     text += "; Buttons in menus and hints: original (default, those of the Wii), auto (of the device used last),\n"
             "; xbox, playstation, switch or keyboard. Screenshots in the tutorials keep those of the Wii.\n";
     text += "button_prompts = " + getName(config.buttonPrompts, BUTTON_PROMPT_NAMES) + "\n";
@@ -1182,6 +1179,9 @@ bool change(const std::string& key, const std::string& value) {
         return false;
     }
     publish();
+    if (key == "second_player") {
+        return true; // nothing to save
+    }
     applySetting(s_fileConfig, key, value);
     s_unsaved = true;
     return true;

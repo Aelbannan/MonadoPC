@@ -5,11 +5,14 @@
 #include "../../../include/monado/config.hpp"
 #include "../ui/monado_ui.hpp"
 
+#include <aurora/input.hpp>
 #include <aurora/pad.hpp>
 #include <aurora/wpad.h>
 #include <aurora/wpad.hpp>
 #include <dolphin/pad.h>
 
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_scancode.h>
 
 #include <algorithm>
@@ -29,6 +32,7 @@ namespace {
 using aurora::binding::Binding;
 using aurora::binding::ControlId;
 using aurora::binding::PhysicalInput;
+using aurora::input::SourceId;
 
 struct Press {
     ControlId classic;
@@ -58,6 +62,14 @@ bool s_initialized = false;
 std::optional<config::Controller> s_controller; // that the game sees
 config::Coop s_coop = config::Coop::Off; // that the ports are set up for
 bool s_isKeyboardLent = false; // to the second player
+
+SourceId s_secondGamepad = aurora::input::kInvalidSourceId; // that they have joined with
+std::optional<aurora::pad::ControllerIdentity> s_secondIdentity;
+SourceId s_firstGamepad = aurora::input::kInvalidSourceId; // of the first player while that one is there
+bool s_isJoining = false;
+bool s_isJoiningRefused = false;
+SourceId s_lastGamepad = aurora::input::kInvalidSourceId; // used last; none for the keyboard or the mouse
+SourceId s_askingGamepad = aurora::input::kInvalidSourceId; // the same for who has asked to add a player
 
 Binding bindKey(ControlId target, SDL_Scancode key, float scale = 1.0f) {
     Binding binding;
@@ -111,6 +123,21 @@ void bindKeyboard() {
     aurora::pad::set_default_keyboard_bindings(0, std::move(keys));
 }
 
+// The Home button of a gamepad opens the settings, so it is not that of the Wii as well. A default of Aurora can only be
+// replaced, hence one that never gives anything.
+void freeHomeButton() {
+    const aurora::wpad::Controls& c = aurora::wpad::controls();
+    std::vector<Binding> bindings;
+    for (const ControlId target : {c.home, c.cl.home}) {
+        Binding binding;
+        binding.input.control = PhysicalInput::GamepadButton{SDL_GAMEPAD_BUTTON_GUIDE};
+        binding.target = target;
+        binding.scale = 0.0f;
+        bindings.push_back(binding);
+    }
+    aurora::pad::set_default_controller_bindings(std::move(bindings));
+}
+
 // All keys go to the second player, or come back.
 void lendKeyboard(bool isLent) {
     using aurora::pad::ProfileTarget;
@@ -138,28 +165,74 @@ void lendKeyboard(bool isLent) {
     s_isKeyboardLent = isLent;
 }
 
+void giveSecondGamepad(SourceId gamepad) {
+    s_secondGamepad = gamepad;
+    s_secondIdentity = aurora::pad::controller_identity(gamepad);
+    aurora::pad::set_port_controller(1, gamepad);
+    aurora::pad::set_port_auto(0); // the first player may have had it
+}
+
+// When the second player's gamepad is unplugged Aurora would give them another one of the same kind, even that of the
+// first player. Only one that is plugged in after that is theirs again.
+void followSecondGamepad() {
+    if (s_coop != config::Coop::Gamepads || !s_secondIdentity) {
+        return;
+    }
+    if (aurora::pad::controller_identity(s_secondGamepad)) {
+        if (aurora::pad::port_controller(1) == s_secondGamepad) { // Aurora may move the others before it has removed theirs
+            s_firstGamepad = aurora::pad::port_controller(0);
+        }
+        return;
+    }
+    for (const aurora::input::InputSource& source : aurora::input::sources()) {
+        if (source.id != s_firstGamepad && aurora::pad::controller_identity(source.id) == s_secondIdentity) {
+            giveSecondGamepad(source.id);
+            return;
+        }
+    }
+    if (aurora::pad::port_preference(1).state != aurora::pad::PortAssignment::None) {
+        aurora::pad::clear_port(1);
+        aurora::pad::set_port_auto(0);
+    }
+}
+
+} // namespace
+
 // Port 1 belongs to the second player.
-void updateCoop() {
+void updatePlayers() {
+    if (!s_initialized) {
+        return;
+    }
     const config::Coop coop = config::get().coop;
     if (s_coop != coop) {
         const bool wasOff = s_coop == config::Coop::Off;
         s_coop = coop;
         if (coop == config::Coop::Gamepads) {
-            aurora::pad::set_port_auto(1);
+            if (aurora::pad::controller_identity(s_secondGamepad)) {
+                giveSecondGamepad(s_secondGamepad);
+            } else if (!s_secondIdentity) {
+                aurora::pad::set_port_auto(1); // nobody has joined, it comes from the environment or a test: any
+            }
         } else {
+            s_secondGamepad = aurora::input::kInvalidSourceId;
+            s_secondIdentity.reset();
             aurora::pad::clear_port(1);
+            aurora::pad::set_port_auto(0);
         }
         if (wasOff) {
             // The game has switched it off (CfPadTask::update)
             aurora_wpad_reconnect(1);
         }
     }
+    followSecondGamepad();
     // Without a gamepad the first player keeps the keyboard
     const bool isLent = coop == config::Coop::Keyboard && aurora::pad::port_controller(0) != 0;
     if (s_isKeyboardLent != isLent) {
         lendKeyboard(isLent);
     }
 }
+
+namespace {
 
 const std::array<Button, 15>& getButtons() {
     static const std::array<Button, 15> buttons = [] {
@@ -271,6 +344,88 @@ bool isFirstPlayersKey(int scancode) {
 
 bool isKeyboardLent() { return s_isKeyboardLent; }
 
+void startJoining() {
+    s_isJoining = true;
+    s_isJoiningRefused = false;
+    s_askingGamepad = s_lastGamepad;
+}
+
+void cancelJoining() { s_isJoining = false; }
+
+bool isJoining() { return s_isJoining; }
+
+bool isJoiningRefused() { return s_isJoiningRefused; }
+
+bool hasSecondPlayer() { return config::get().coop != config::Coop::Off; }
+
+void removeSecondPlayer() { config::change("second_player", "off"); }
+
+std::string getDeviceName(int player) {
+    const SourceId gamepad = aurora::pad::port_controller(player);
+    if (gamepad != aurora::input::kInvalidSourceId) {
+        const auto identity = aurora::pad::controller_identity(gamepad);
+        const std::string name = identity && !identity->name.empty() ? identity->name : "Gamepad";
+        return player == 0 && !s_isKeyboardLent ? name + " or keyboard" : name;
+    }
+    const bool hasKeyboard = s_isKeyboardLent ? player == 1 : player == 0;
+    return hasKeyboard ? "Keyboard" : "";
+}
+
+namespace {
+
+void join(SourceId gamepad) {
+    const bool isKeyboard = gamepad == aurora::input::kInvalidSourceId;
+    // The keyboard is free while the first player has a gamepad, and that gamepad while they do not use it
+    s_isJoiningRefused = isKeyboard ? aurora::pad::port_controller(0) == aurora::input::kInvalidSourceId
+                                    : gamepad == s_askingGamepad;
+    if (s_isJoiningRefused) {
+        return;
+    }
+    s_isJoining = false;
+    s_secondGamepad = gamepad;
+    s_secondIdentity = aurora::pad::controller_identity(gamepad); // it may be gone before updatePlayers
+    config::change("second_player", isKeyboard ? "keyboard" : "gamepads");
+}
+
+} // namespace
+
+void noteEvent(const SDL_Event& event) {
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+        if (event.key.repeat || (event.key.scancode >= SDL_SCANCODE_F1 && event.key.scancode <= SDL_SCANCODE_F12)) {
+            return;
+        }
+        s_lastGamepad = aurora::input::kInvalidSourceId;
+        if (s_isJoining && event.key.scancode == SDL_SCANCODE_ESCAPE) {
+            cancelJoining();
+        } else if (s_isJoining) {
+            join(aurora::input::kInvalidSourceId);
+        }
+        return;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        s_lastGamepad = aurora::input::kInvalidSourceId;
+        return;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+        const SourceId gamepad = aurora::input::source_for_gamepad(event.gbutton.which);
+        if (gamepad == aurora::input::kInvalidSourceId) { // unplugged since
+            return;
+        }
+        s_lastGamepad = gamepad;
+        // Also closes them while somebody is to join, unless it is the first press of another gamepad
+        if (event.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE && (!s_isJoining || gamepad == s_askingGamepad)) {
+            ui::toggle();
+        } else if (s_isJoining && gamepad == s_askingGamepad && event.gbutton.button == SDL_GAMEPAD_BUTTON_EAST) {
+            cancelJoining();
+        } else if (s_isJoining) {
+            join(gamepad);
+        }
+        return;
+    }
+    default:
+        return;
+    }
+}
+
 bool isButton(const std::string& name) {
     const auto& buttons = getButtons();
     return std::any_of(buttons.begin(), buttons.end(),
@@ -298,6 +453,7 @@ void init() {
     s_initialized = true;
 
     bindKeyboard();
+    freeHomeButton();
     updateController();
     parseScript();
 }
@@ -307,7 +463,6 @@ void update(uint32_t frame) {
         return;
     }
     updateController();
-    updateCoop();
     // Aurora lets go of what is held, and does not report it again until it is pressed anew.
     // This also blocks MONADO_INPUT_SCRIPT and test_rpc.
     PADBlockInput(ui::isOpen());

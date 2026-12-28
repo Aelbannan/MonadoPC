@@ -59,7 +59,7 @@ const struct {
     {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"}, {"character_darkness_0402", "15"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
-    {"character_distance", "8"}, {"coop", "keyboard"}, {"button_prompts", "playstation"},
+    {"character_distance", "8"}, {"button_prompts", "playstation"},
     {"hud_scale", "70"},
 };
 
@@ -120,7 +120,6 @@ void checkChanged(const Config& config) {
     CHECK(config.characterDistance == 8);
     CHECK(config.texturePacks);
     CHECK(config.controller == Controller::Nunchuk);
-    CHECK(config.coop == Coop::Keyboard);
     CHECK(config.buttonPrompts == ButtonPrompts::PlayStation);
     CHECK(config.hudScale == 70);
     CHECK(config.audioVolume == 0.3f); // to the last bit
@@ -202,6 +201,11 @@ void testIniRoundTrip() {
     checkChanged(parsed);
     CHECK(toIni(parsed) == toIni(changed));
 
+    // Who plays along is for one session only
+    applyIni(parsed, "second_player = keyboard\n", warnings);
+    CHECK(warnings.empty() && parsed.coop == Coop::Keyboard);
+    CHECK(toIni(parsed) == toIni(changed));
+
     Config defaults = changed;
     applyIni(defaults, toIni(Config{}), warnings);
     CHECK(warnings.empty());
@@ -251,7 +255,7 @@ void testBadValues() {
         {"resolution_scale", "0"}, {"resolution_scale", "5"},   {"resolution_scale", "2x"},
         {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
-        {"controller", "gamecube"}, {"coop", "2"}, {"button_prompts", "gamecube"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
+        {"controller", "gamecube"}, {"second_player", "2"}, {"button_prompts", "gamecube"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
         {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
         {"grass_distance", "6"},
         {"darkness_0402", "-1"}, {"darkness_0402", "71"}, {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},
@@ -346,6 +350,15 @@ void testRuntimeChanges() {
     CHECK(get().texturePackDir == "packs");
     CHECK(!hasUnsavedChanges());
     CHECK(isVanilla());
+
+    // Who plays along is not saved, and stays when the settings are reset
+    CHECK(change("second_player", "gamepads"));
+    CHECK(get().coop == Coop::Gamepads);
+    CHECK(!hasUnsavedChanges());
+    CHECK(isVanilla());
+    resetToVanilla();
+    CHECK(get().coop == Coop::Gamepads);
+    CHECK(change("second_player", "off"));
 
     // Every other setting counts
     for (const auto& entry : CHANGES) {

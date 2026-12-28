@@ -94,7 +94,7 @@ These commands need a party that stands in the field. While `game.busy` has a te
 fail with that text and change nothing. They do not make the rest of the game fit: enemies, people and the
 state of quests stay as they were.
 
-The second player needs the setting `"coop": "gamepads"`. The first `step` with `player2` plugs in their
+The second player needs the setting `"second_player": "gamepads"`. The first `step` with `player2` plugs in their
 controller, `{"connected": false}` pulls it out. `game.members` has the party from the leader on, with `id`,
 `position`, `target`, `hp`, `hp_ratio`, `action` and `in_battle`. `game.nearest_enemy` and `game.nearest_npc`
 are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the

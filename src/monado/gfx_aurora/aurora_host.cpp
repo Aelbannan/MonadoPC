@@ -600,12 +600,14 @@ bool pollEvents() {
             updateResolutionScale();
         } else if (event->type == AURORA_SDL_EVENT) {
             button_prompts::noteEvent(event->sdl);
+            input_aurora::noteEvent(event->sdl);
             if (event->sdl.type == SDL_EVENT_KEY_DOWN) {
                 handleKey(event->sdl.key);
             }
         }
     }
     applySettings();
+    input_aurora::updatePlayers();
     button_prompts::update();
     return open && !ui::wantsQuit();
 }
