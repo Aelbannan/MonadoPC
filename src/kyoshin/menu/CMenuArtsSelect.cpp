@@ -2,6 +2,7 @@
 #include "monolib/work/CProcess.hpp"
 #include "monolib/work/IWorkEvent.hpp"
 #include "kyoshin/CUIBattleManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/object/IObjectInfo.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -478,7 +479,8 @@ void CMenuArtsSelect::Move() {
         return;
     }
 
-    if ((gmGameFlags & GAME_MASK_BUSY) || cf::CfGameManager::isSceneStopped() || CMenuSelectShop::getInstance() ||
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(isPartner() ? 1 : 0) || // PC version
+        cf::CfGameManager::isSceneStopped() || CMenuSelectShop::getInstance() ||
         getQuestWindowCount() || CSysWinBuff::getInstance() != nullptr || CMenuEnemyState::getInstance() == nullptr ||
         CMenuBattlePlayerState::getInstance() == nullptr) {
         return;
@@ -634,8 +636,7 @@ void CMenuArtsSelect::Move() {
             }
 
             {
-                cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-                if (bm->mActors.size() == 0 && !isPartner()) { // PC version: the leader opens the menus
+                if (!isPartner() && !cf::fights::isInBattle(static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0)))) { // PC version: the leader opens the menus
                     CPad* pad = getUserPad();
                     u32 menu;
                     if (cf::CfGameManager::isClassicController(-1)) {
@@ -759,7 +760,7 @@ void CMenuArtsSelect::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(isPartner() ? 1 : 0)) { // PC version
         return;
     }
     if (CMenuSelectShop::getInstance()) {
@@ -1062,8 +1063,8 @@ void CMenuArtsSelect::playGlow() {
 // name-guess: isTalentModeFixed. The talent art is the only mode during the tell of a vision, during a chain attack and
 // while the player is down.
 static inline bool isTalentModeFixed(const CMenuArtsSelect* menu) {
-    if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return true;
-    if (cf::CBattleManager::getInstance()->mChain.isRunning()) return true;
+    if (cf::CBattleManager::isVisionTellRunningFor(menu->getUser())) return true;
+    if (cf::CBattleManager::getInstance()->mChain.isRunningFor(menu->getUser())) return true;
     cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(menu->getUser());
     if (actor != nullptr && actor->getHp() <= 0.0f) return true;
     return false;
@@ -1213,9 +1214,12 @@ void CMenuArtsSelect::updateOpen() {
     if (up && !isTalentModeFixed(this)) {
         if (mSlot == SLOT_TALENT) {
             if (isPartner()) {
-                // PC version: how a battle ends, the lure and the chain attack are for the leader to choose
-                if (!actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
-                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? TALENT_MODE_BATTLE_START : TALENT_MODE_ARTS;
+                // PC version: the lure and the chain attack are for the leader to choose, and how a battle ends too unless
+                // the players fight on their own
+                const bool isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+                if (!isInBattle || cf::fights::areSeparate()) {
+                    const s32 battleMode = isInBattle ? TALENT_MODE_BATTLE_END : TALENT_MODE_BATTLE_START;
+                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? battleMode : TALENT_MODE_ARTS;
                     updateTalentIcon();
                     showTalentText();
                     playUISound(85);
@@ -1261,9 +1265,12 @@ void CMenuArtsSelect::updateOpen() {
     } else if (down && !isTalentModeFixed(this)) {
         if (mSlot == SLOT_TALENT) {
             if (isPartner()) {
-                // PC version: how a battle ends, the lure and the chain attack are for the leader to choose
-                if (!actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
-                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? TALENT_MODE_BATTLE_START : TALENT_MODE_ARTS;
+                // PC version: the lure and the chain attack are for the leader to choose, and how a battle ends too unless
+                // the players fight on their own
+                const bool isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+                if (!isInBattle || cf::fights::areSeparate()) {
+                    const s32 battleMode = isInBattle ? TALENT_MODE_BATTLE_END : TALENT_MODE_BATTLE_START;
+                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? battleMode : TALENT_MODE_ARTS;
                     updateTalentIcon();
                     showTalentText();
                     playUISound(85);
@@ -2322,7 +2329,7 @@ int CMenuArtsSelect::checkRecast() {
         cf::CBattleManager* battleManager = cf::CBattleManager::getInstance();
         if (param->mStType != 0 && actor->mHeldStatusId != 0) {
             s32 isFixed;
-            if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) {
+            if (cf::CBattleManager::isVisionTellRunningFor(actor)) {
                 isFixed = 1;
             } else {
                 u8 chainState = cf::CBattleManager::getInstance()->mChain.mHead.mState;
@@ -2330,7 +2337,7 @@ int CMenuArtsSelect::checkRecast() {
                 if (1 <= chainState) {
                     if (chainState <= 24) inRange = 1;
                 }
-                if (inRange) {
+                if (inRange && !cf::fights::isLeftAlone(actor)) { // PC version
                     isFixed = 1;
                 } else {
                     cf::CfObjectMove* player = getUser();
@@ -2344,7 +2351,7 @@ int CMenuArtsSelect::checkRecast() {
                     }
                 }
             }
-            if (!isFixed && battleManager->mVisionTell.mState == cf::CVisionTell::STATE_IDLE && param->mArtsId != 0x53 &&
+            if (!isFixed && !battleManager->mVisionTell.isRunningFor(actor) && param->mArtsId != 0x53 &&
                 param->mStType == actor->mHeldStatusId) {
                 return 0;
             }

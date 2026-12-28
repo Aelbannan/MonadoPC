@@ -293,6 +293,11 @@ void DrawResMdlLoop(const ResMdl mdl, const u8 *pByteCode, u32 drawMode) {
 
         if (node.IsVisible() && shp.IsVisible()) {
             mat = mdl.GetResMat(pDrawCmd->matIdHi << 8 | pDrawCmd->matIdLo);
+#ifdef TARGET_PC
+            if (gpDrawInPlaceOf != NULL && gpDrawInPlaceOf(mat, shp)) {
+                continue;
+            }
+#endif
 
             Draw1Mat1ShpDirectly(
                 mat, shp, NULL, NULL, mat == prevMat ? ctrl | RESMDL_DRAWMODE_NOPPCSYNC : ctrl, NULL,
@@ -342,6 +347,11 @@ void DrawResMdlLoop(const ResMdl mdl, const u8 *pByteCode, DrawResMdlReplacement
 
         if (visible && shp.IsVisible()) {
             mat = mdl.GetResMat(pDrawCmd->matIdHi << 8 | pDrawCmd->matIdLo);
+#ifdef TARGET_PC
+            if (gpDrawInPlaceOf != NULL && gpDrawInPlaceOf(mat, shp)) {
+                continue;
+            }
+#endif
 
             SetupDraw1Mat1ShpSwap(&swap, pReplacement, mat.GetID());
 
@@ -380,6 +390,11 @@ void DrawResMdlLoop(const ResMdl mdl, const detail::workmem::MdlZ *pMdlZArray, u
         shp = mdl.GetResShp(rMdlZ.shpID);
         if (shp.IsVisible()) {
             mat = mdl.GetResMat(rMdlZ.matID);
+#ifdef TARGET_PC
+            if (gpDrawInPlaceOf != NULL && gpDrawInPlaceOf(mat, shp)) {
+                continue;
+            }
+#endif
             node = mdl.GetResNode(rMdlZ.nodeID);
 
             Draw1Mat1ShpDirectly(
@@ -421,6 +436,11 @@ void DrawResMdlLoop(
         shp = mdl.GetResShp(rMdlZ.shpID);
         if (shp.IsVisible()) {
             mat = mdl.GetResMat(rMdlZ.matID);
+#ifdef TARGET_PC
+            if (gpDrawInPlaceOf != NULL && gpDrawInPlaceOf(mat, shp)) {
+                continue;
+            }
+#endif
             node = mdl.GetResNode(rMdlZ.nodeID);
 
             SetupDraw1Mat1ShpSwap(&swap, pReplacement, mat.GetID());

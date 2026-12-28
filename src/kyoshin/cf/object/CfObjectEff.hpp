@@ -43,6 +43,7 @@ public:
     u8 _padB5[0xB8 - 0xB5];
     IEffectAct* mParkedAct;    // 0xB8 - parked partner (parkEffectAct)
     CScn* mSceneOverride;          // 0xBC - scene for the effect in place of the game's (createEffect), never set
+    u32 mHalves = ~0u; // PC version
 
     void setResEntry(ResInfoEntry* source) { mResEntry = source; } // name-guess
 
@@ -91,6 +92,9 @@ public:
 
     // Settings of the schedule.
     void setSignal(s8 val);
+    // PC version: see CSchedule::mHalves. Kept here too, as the schedule begins only when the file is there.
+    void setHalves(u32 halves);
+    bool isInAllHalves() const { return mHalves == ~0u; }
     void setStepIntervals(float first, float second);
     void setPlaySpeed(float v);
     void setColor(const ml::CCol4* src);

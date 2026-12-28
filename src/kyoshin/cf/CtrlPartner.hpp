@@ -53,7 +53,8 @@ private:
     int mFramesOnAlly; // since an art for a party member has ended
     u32 mObjectTargetId;
     bool mIsUsingPoint;
-    ml::CVec3 mLeaderPos; // in the last frame
+    const CfObjectMove* mLeader; // in the last frame, not to be used otherwise
+    ml::CVec3 mLeaderPos;
     bool mHasLeaderJumped; // the game has moved the leader elsewhere
     bool mHasFallen;
 };

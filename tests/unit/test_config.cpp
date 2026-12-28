@@ -53,7 +53,7 @@ const struct {
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
-    {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
+    {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"better_water", "true"}, {"full_reflections", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
     {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
     {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
     {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"},
@@ -95,6 +95,8 @@ void checkChanged(const Config& config) {
     CHECK(config.characterShadows == CharacterShadows::Real);
     CHECK(config.sceneryShadows);
     CHECK(config.movingSun);
+    CHECK(config.betterWater);
+    CHECK(config.fullReflections);
     CHECK(config.sceneryLamps);
     CHECK(config.sceneryLampShadows);
     CHECK(config.nightDarkness == 55);
@@ -154,6 +156,10 @@ void testDefaultsAreVanilla() {
     CHECK(!config.sceneryShadows);
     CHECK(!getSceneryShadows(0));
     CHECK(!config.movingSun);
+    CHECK(!config.betterWater);
+    CHECK(!config.fullReflections);
+    CHECK(!getFullReflections());
+    CHECK(!getBetterWater(monado::maps::find(101)));
     CHECK(!config.sceneryLamps);
     CHECK(!config.sceneryLampShadows);
     CHECK(!getSceneryLampShadows());
@@ -403,6 +409,10 @@ void testRuntimeChanges() {
     CHECK(change("scenery_shadows", "false"));
     CHECK(change("scenery_lamps", "true"));
     CHECK(getSceneryLamps(village) && !getSceneryLamps(map) && !getSceneryLamps(-1));
+    CHECK(change("better_water", "true"));
+    CHECK(getBetterWater(monado::maps::find(101)) && getBetterWater(monado::maps::find(1001)));
+    CHECK(!getBetterWater(village) && !getBetterWater(-1));
+    CHECK(change("better_water", "false"));
     CHECK(getBakedShading(village, true) == 0 && getBakedShading(village, false) == 40);
     CHECK(change("baked_shading", "100"));
     CHECK(getBakedShading(village, true) == 0 && getBakedShading(village, false) == 100);

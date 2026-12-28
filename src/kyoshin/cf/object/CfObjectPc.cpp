@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
@@ -193,7 +194,7 @@ void cf::CfObjectPc::update() {
     bool busy = hasActorStatus(cf::ACTOR_STATE_IN_BATTLE) | hasActorStatus(cf::ACTOR_STATE_HURT_OUT_OF_BATTLE);
     busy |= applyDamageFloor(busy);
     if (!busy) {
-        if (cf::CBattleManager::getInstance()->mEnemyActors.size() == 0 &&
+        if (!cf::fights::hasEnemies(this) &&
             !this->isStatusActive(cf::BATTLE_STATUS_DOT) &&
             !this->isStatusActive(cf::BATTLE_STATUS_DOT_A) &&
             !this->isStatusActive(cf::BATTLE_STATUS_DOT_B) &&
@@ -307,8 +308,8 @@ void cf::CfObjectPc::gainExpApSp(u32 exp, u32 ap, u32 sp) {
     }
     if (levelled != 0) {
         CMenuLvUp::showLevelUp(mObjectId, this->learnLevelArts());
-        if (!cf::CBattleManager::getInstance()->isChainActive() &&
-            cf::CBattleManager::getInstance()->mVisionTell.mState == cf::CVisionTell::STATE_IDLE) {
+        if (!cf::CBattleManager::getInstance()->mChain.isRunningFor(this) &&
+            !cf::CBattleManager::isVisionTellRunningFor(this)) {
             if (hasActorStatus(cf::ACTOR_STATE_BATTLE) ||
                 hasActorStatus(cf::ACTOR_STATE_ATTACK)) {
                 startAct(cf::ACTION_COMMAND, 0, cf::COMMAND_BRANCH_CHEER, 1);
@@ -357,13 +358,13 @@ int cf::CfObjectPc::applyDamageFloor(int flag) {
         }
         if ((this->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR) != 0 &&
             !this->isDead()) {
-            if (cf::CBattleManager::getInstance()->mChain.isRunning()) {
+            if (cf::CBattleManager::getInstance()->mChain.isRunningFor(this)) {
                 return 0;
             }
             if (cf::CBattleManager::getInstance()->mSuddenCommu.isActive()) {
                 return 0;
             }
-            if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) {
+            if (cf::CBattleManager::isVisionTellRunningFor(this)) {
                 return 0;
             }
             s32 floorAttr = this->mTarget[0]->mDamageFloorAttr;

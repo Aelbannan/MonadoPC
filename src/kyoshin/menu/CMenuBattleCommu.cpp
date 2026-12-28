@@ -21,6 +21,7 @@
 #include <revolution/GX.h>
 #include "monolib/scn/CScn.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 
 CMenuBattleCommu* CMenuBattleCommu::sInstance = nullptr;
 
@@ -146,7 +147,7 @@ void CMenuBattleCommu::Move() {
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(0)) { // PC version
         return;
     }
 
@@ -262,7 +263,7 @@ void CMenuBattleCommu::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(0)) { // PC version
         return;
     }
     if (mState == BATTLE_COMMU_HIDDEN) {

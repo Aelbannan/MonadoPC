@@ -69,6 +69,7 @@ void cf::CChain::reset() {
     mChainMenu.trackChainPlayer();
     mCamera.clear();
     discardChainVoice();
+    fights::onInterruptionEnd(fights::CHAIN); // PC version
 }
 // Per-frame update: drops dead actors, links the rest again and advances a running chain.
 void cf::CChain::UpdatePerFrame() {
@@ -84,6 +85,13 @@ void cf::CChain::UpdatePerFrame() {
         this->mChainChance.tickCount();
         this->tick();
         this->mChainTime.tick();
+        // PC version: those who come into a battle meanwhile, or whom an enemy turns to
+        if (mChainActorList.mIsMoveLocked && fights::isAnybodyLeftAlone()) {
+            mChainActorList.setMoveLocks(1);
+        }
+        if (!isRunning()) {
+            fights::onInterruptionEnd(fights::CHAIN); // PC version: before the last voices, as visions may begin again
+        }
         mChainMenu.runRequests();
         updateChainVoice();
     }
@@ -150,7 +158,8 @@ void cf::CChain::onHit(cf::CfObjectActor* attacker) {
 }
 // Adds damage done to an enemy to the total of the party's chain, up to 9999999.
 void cf::CChain::addDamage(cf::CfObjectActor* target, float damage) {
-    if (mHead.mIsPcChain != 0 && (target->mKindFlags & cf::CfObject::KIND_ENE) != 0) {
+    if (mHead.mIsPcChain != 0 && (target->mKindFlags & cf::CfObject::KIND_ENE) != 0 &&
+        !fights::isLeftAlone(target)) { // PC version
         if ((int)damage > 0) {
             if (!isActing()) return;
             cf::CChainChance* chance = &mChainChance;
@@ -206,7 +215,9 @@ void cf::CChain::tick() {
         }
         mChainMember.setTargetIds(getCurrentActor()->getTargetId());
         gCfTPlayClockFlags |= PLAY_CLOCK_PAUSED;
-        mChainMenu.requestGaugeEffect();
+        if (!fights::isLeftAlone(CfGameManager::getPlayer(0))) { // PC version
+            mChainMenu.requestGaugeEffect();
+        }
         getCurrentActor()->mObj->startAct(cf::ACTION_COMMAND, 0, cf::COMMAND_BRANCH_CHAIN_START, 1);
         cf::CBattleManager::getInstance()->applyTensionEvent(getCurrentActor()->mObj, nullptr, cf::CBattleManager::TENSION_EVENT_BATTLE_START_BEST, 0);
         mChainChance.reset();
@@ -551,7 +562,11 @@ void cf::CChain::waitArtsEnd() {
 }
 // Starts a chain of `starter`, the leader when 0. Returns whether it could.
 int cf::CChain::tryActivate(cf::CfObjectActor* starter) {
-    if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return 0;
+    // PC version
+    if (cf::CBattleManager::getInstance()->mVision.isPlaying() ||
+        (fights::isAnybodyLeftAlone() && cf::CBattleManager::isVisionState(&cf::CVision::carryOut))) {
+        return 0;
+    }
     if (starter != nullptr && (starter->cf::CfObject::mKindFlags & cf::CfObject::KIND_ENE) != 0) {
         if (cf::CBattleManager::getInstance()->getActiveVision() != nullptr) return 0;
     }
@@ -560,6 +575,7 @@ int cf::CChain::tryActivate(cf::CfObjectActor* starter) {
     }
     if (starter == nullptr) return 0;
     if (CheckActivateReady(starter) == 0) return 0;
+    fights::onInterruptionStart(fights::CHAIN, starter); // PC version
     mChainActorList.CollectChainable(&mChainMember, starter);
     mChainMember.setTargetIds(starter->getTargetId());
     mChainMember.setChainModes(1);
@@ -642,7 +658,7 @@ bool cf::CChain::canAct(cf::CfObjectActor* obj) {
 // Whether the player cannot choose arts now: the chain waits for them only in one state. Sharla's talent art stays
 // blocked there too.
 bool cf::CChain::isArtsBlocked(cf::CfObjectActor* actor, int isTalent) {
-    if (isRunning()) {
+    if (isRunningFor(actor)) {
         if (mHead.mState != cf::CHAIN_STATE_PC_SELECT) return true;
         if (actor->mDataIndex == cf::CHARA_SHARLA && isTalent != 0) return true;
     }

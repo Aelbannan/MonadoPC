@@ -73,6 +73,8 @@ struct CSchedule {
     f32 mSkipStep;           // 0x94 in steps of this length
     s16 mHandles[32];        // 0x98 of the items, -1 = none
     u8 mEntryCount;          // 0xd8
+    // PC version: the halves of a split screen that show it, one bit for each (CSplitScreen::getHalf)
+    u32 mHalves = ~0u;
     s8 mActiveCount;         // 0xd9 items active in the last step
     CScheduleChild* mChildren[4]; // 0xdc told when the schedule is deleted
 

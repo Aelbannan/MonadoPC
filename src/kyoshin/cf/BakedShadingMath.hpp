@@ -10,6 +10,8 @@
 
 #include <types.h>
 
+#include "monolib/scn/MapPoint.hpp"
+
 // What BakedShading.cpp computes, without the game's files. For the PC version only.
 namespace cf {
 namespace baked_shading {
@@ -31,9 +33,7 @@ inline Color getChangeTo(f32 brightness, const Color& color) {
     return {change, change, change};
 }
 
-struct Point {
-    f32 x, y, z;
-};
+using map_mesh::Point;
 
 // The direction that a triangle is seen from when GX leaves out the backs: there its corners go clockwise. As long as
 // twice its area.

@@ -1,6 +1,7 @@
 
 #include "kyoshin/cf/chain/CChainActorPc.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/chain/CChainTimer.hpp"
 #include "kyoshin/cf/CPartyGauge.hpp"
@@ -226,6 +227,7 @@ void CChainActorPc::setTargetId(int id) {
 int cf::CChainActorPc::findNearestEnemyId() {
     CfEnumListHolder holder;
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_BATTLE_ENE_2, 0);
+    fights::removeLeftAlone(holder.get()); // PC version
     ml::CVec3* pos = mObj->getPosVector();
     holder.get()->sortEntriesByDistance(pos);
     if (holder.get()->mObjList.mCount == 0) {

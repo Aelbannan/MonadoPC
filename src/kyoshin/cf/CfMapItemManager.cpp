@@ -1,4 +1,5 @@
 #include "kyoshin/cf/Players.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfGimmick.hpp"
 #include "kyoshin/cf/CfMapMineManager.hpp"
@@ -435,9 +436,9 @@ void CfMapItemManager::tryPickupMapItem() {
     if (player == nullptr) return;
     const int count = players::getCount();
     // PC version: the leader's mining does not keep the others from picking up, see pickUp
-    const u32 busy = count > 1 ? GAME_MASK_BUSY & ~GAME_FLAG_MINING : GAME_MASK_BUSY;
+    const u32 busy = cf::fights::getBusyFlags() & (count > 1 ? ~GAME_FLAG_MINING : ~0u);
     if ((gmGameFlags & GAME_FLAG_EVENT) || cf::CfGameManager::isEventActive() ||
-        (gmGameFlags & busy) || cf::CfGameManager::isFadeOutDone() ||
+        busy != 0 || cf::CfGameManager::isFadeOutDone() ||
         !cf::CfGameManager::isFadeInDone()) {
         return;
     }
@@ -466,11 +467,7 @@ void CfMapItemManager::pickUp(int index, int player) {
     if (CMainMenu::isAnyScreenOpen() != 0 || CMenuMapSelectSC::isCreated()) return;
 
     // Not in battle, and only while he stands, walks or jumps.
-    bool inBattle = false;
-    cf::CBattleManager* battle = cf::CBattleManager::getInstance();
-    if (battle != nullptr) {
-        inBattle = battle->mActors.size() != 0;
-    }
+    bool inBattle = cf::CBattleManager::getInstance() != nullptr && cf::fights::isInBattle(actor);
     bool canPickup = !inBattle && (actor->hasActorStatus(cf::ACTOR_STATE_IDLE) ||
         actor->hasActorStatus(cf::ACTOR_STATE_JUMP));
     if (!canPickup) return;

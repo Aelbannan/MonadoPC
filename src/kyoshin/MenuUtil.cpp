@@ -47,6 +47,7 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/object/CfObjectMap.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "kyoshin/cf/Fights.hpp"
 
 char gTplNameBuffer[0x80];
 char gIconNameBuffer[0x80];
@@ -518,7 +519,7 @@ f32 getHudScale() {
     return CSplitScreen::isActive() ? std::min(scale, 1.0f) : scale;
 }
 
-void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& draw) {
+void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& draw, bool isOfVision) {
     const f32 scale = getHudScale();
     if (!CSplitScreen::isActive()) {
         const LayoutZoom zoom(scale, x, y);
@@ -528,6 +529,9 @@ void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& 
     const ml::CRect16 screen = CView::getCurrentView()->getScreenRect();
     const s16 width = screen.mSize.x / CSplitScreen::COUNT;
     for (int half = 0; half < CSplitScreen::COUNT; half++) {
+        if (!isOfVision && cf::fights::isHalfInVision(half)) {
+            continue;
+        }
         // What comes in from the side does not cross the other half
         const ml::CRect16 area(screen.mPos.x + half * width, screen.mPos.y, width, screen.mSize.y);
         CViewRoot::pushScissorRects(screen, area, ml::CRect16(0, 0, screen.mSize.x, screen.mSize.y));

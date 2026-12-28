@@ -75,7 +75,7 @@ static bool hasMatrices() {
 }
 
 // Unlike by G3dProc, neither the model nor its callbacks notice.
-bool drawForShadow(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, bool withTransparent) {
+bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, bool withTransparent) {
     if (!hasMatrices() || firstMatrix + getMatrixSpace(model) > kMaxMatrices) {
         return false;
     }
@@ -108,7 +108,7 @@ void drawMap(const f32 (&view)[3][4]) {
     const ml::CMat34 viewMtx = toMatrix(view);
     u32 matrix = 0;
     for (u32 i = 0; i < sModelCount; i++) {
-        drawForShadow(sModels[i].model, viewMtx, matrix, true);
+        drawFromView(sModels[i].model, viewMtx, matrix, true);
         matrix += getMatrixSpace(sModels[i].model);
     }
 }

@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/action/CActInput.hpp"
 #include "kyoshin/cf/SplitView.hpp"
@@ -416,6 +417,7 @@ void cf::CfObjectImplMove::updateTarget() {
             mActor->hasActorStatus(cf::ACTOR_STATE_NO_TARGET))) {
         CfEnumListHolder holder;
         holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, cf::CfObjEnumList::ENUM_OPT_ALIVE);
+        cf::fights::filterInReach(holder.get(), mActor); // PC version
         ml::CVec3* pos = getPosVector();
         holder.get()->sortEntriesByDistance(pos);
         if (holder.get()->mObjList.mCount != 0) {
@@ -806,7 +808,7 @@ void cf::CfObjectImplMove::onRequest(CActParamAnim* src, const ActParamRequestRe
     case ActParamRequestRec::REQUEST_EFFECT_MONADO_ARTS: {
         // Not while one member warns another of a vision.
         if (cf::CBattleManager::getInstance() != nullptr &&
-            cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) {
+            cf::CBattleManager::isVisionTellRunningFor(mMoveObject)) {
             break;
         }
         int digit = rec->getNumber(-1);
@@ -1164,6 +1166,7 @@ void cf::CfObjectImplMove::onJoinBattle() {
     mActor->mObjectState->clearObjState(cf::ACTOR_STATE_NO_TARGET);
     CfEnumListHolder holder;
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
+    cf::fights::filterOpponents(holder.get(), mActor); // PC version
     ml::CVec3* pos = getPosVector();
     holder.get()->sortEntriesByDistance(pos);
     if (holder.get()->mObjList.mCount != 0) {

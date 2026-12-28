@@ -13,6 +13,7 @@
 #include "monolib/core/CView.hpp"           // CView::getCurrentView
 #include "nw4r/g3d/g3d_obj.h"               // nw4r::g3d::G3dObj::Destroy
 #include <string.h>                         // strlen / strcpy
+#include <algorithm>
 #include <utility>
 #include <vector>
 #include <math.h>                           // tan
@@ -576,6 +577,32 @@ void LOD::LODManager::beginElements(const nw4r::math::MTX34* viewMtx) {
     setLodWeatherAlphas(mWeather, mWeatherAlphas[0], mWeatherAlphas[1], mWeatherAlphas[2]);
 }
 
+// While a translucent chain is drawn. Only looks at draw objects, up to their first billboards.
+bool LOD::LODManager::isFilteredOut(const LODElem& elem) const {
+    if (sTextureFilter.texture == nullptr) {
+        return false;
+    }
+    const LODTypeDesc& type = mTypes[elem.mSlot];
+    if (type.mKind == LODTypeDesc::KIND_DRAW_OBJECT) {
+        LodDrawObject* object = mFile->getData<LodDrawObject>(type.mData);
+        const LodCommand* command = object->getData<LodCommand>(object->mCommandOffsets[1]);
+        for (int i = 0; i < object->mCommandCounts[1] && (command->mType == 0 || command->mType == 3); i++) {
+            const LodStateRec& state = LodStateRecords[static_cast<const LodBatchCommand*>(command)->mStateIndex];
+            for (int k = 0; k < state.mTexCount; k++) {
+                const LodTexSel& texture = LodTexSelRecords[state.mTexSelIndex + k];
+                if ((texture.mFlags & (LodTexSel::FLAG_NAMED | LodTexSel::FLAG_ANIMATED)) == 0 &&
+                    strcmp(nw4r::g3d::ResFile(mResFile).GetResTex((int)texture.mTexIndex).GetName(),
+                           sTextureFilter.texture) == 0) {
+                    return !sTextureFilter.isOnly;
+                }
+            }
+            command = command->mType == 0 ? static_cast<const LodCommand*>(static_cast<const LodNodeBatchCommand*>(command) + 1)
+                                          : static_cast<const LodSwingBatchCommand*>(command) + 1;
+        }
+    }
+    return sTextureFilter.isOnly;
+}
+
 // Draws one chain. During the bloom pass that is chain 2 (opaque pass only), with
 // the elements of fadeElements at their fade alpha; otherwise the opaque pass draws
 // chain 0 and the other one chain 1.
@@ -619,14 +646,24 @@ void LOD::LODManager::draw(const nw4r::math::MTX34* viewMtx, int opaque) {
 
     beginElements(viewMtx);
 
+    const bool isPast = chain == 1 && sTextureFilter.texture != nullptr && sTextureFilter.isOnly; // PC version
     if (mFileChains[chain] != nullptr) {
         if (mFileChains[chain] != nullptr) {
             LodDrawChain = chain;
             int idx = mFileChains[chain]->mIndex;
             while (idx != sLodLinkSentinel[0]) {
                 LODElem* elem = &mElems[idx];
-                if (!(elem->mFlags & (LODElem::FLAG_SKIP_OPAQUE << chain))) {
+                if (!(elem->mFlags & (LODElem::FLAG_SKIP_OPAQUE << chain)) &&
+                    !(chain == 1 && isFilteredOut(*elem))) { // PC version
                     f32 frame = elem->mFrame;
+                    const s16 alpha = elem->mAlpha;
+                    if (isPast) {
+                        frame -= sTextureFilter.age;
+                        if (frame < 0.0f) {
+                            frame = std::max(frame + elem->mEndFrame, 0.0f);
+                        }
+                        elem->mAlpha = (s16)(alpha * sTextureFilter.alpha);
+                    }
                     sLodFrame = frame;
                     sLodFrameInt = (s16)frame;
                     if (elem->mFlags & (0x200 << chain)) {
@@ -639,12 +676,13 @@ void LOD::LODManager::draw(const nw4r::math::MTX34* viewMtx, int opaque) {
                     } else {
                         LOD::LODElemDraw::drawElement(elem);
                     }
+                    elem->mAlpha = alpha;
                 }
                 idx = (u16)elem->mLinks[chain];
             }
         }
     }
-    if (mBlockChains[chain] != nullptr) {
+    if (mBlockChains[chain] != nullptr && !isPast) {
         LodDrawChain = chain;
         int idx = mBlockChains[chain]->mIndex;
         while (idx != sLodLinkSentinel[0]) {
@@ -1290,8 +1328,7 @@ void LOD::LODManager::findShadowCasters(const LODBoxElem* box, bool isRoot, cons
         ml::CVec3 place = desc.mPos;
         PSMTXMultVec(toLight, place, place);
         const f32 radius = desc.mRadius;
-        if (radius >= range.minCaster && ml::math::abs(place.x) < range.width + radius &&
-            ml::math::abs(place.y) < range.width + radius && ml::math::abs(place.z) < range.depth + radius) {
+        if (range.contains(place, radius)) {
             casters.push_back({entry.mElem, entry.mType, block});
         }
     }

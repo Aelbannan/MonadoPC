@@ -1,4 +1,6 @@
 #include "kyoshin/cf/CfGameFlag.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "monolib/device/CDeviceFontInfoExt.hpp"
@@ -1342,7 +1344,7 @@ void CUICfManager::setKeepRequestOrder(u8 value) {
 int CUICfManager::checkMenuAllowed() {
     if (cf::CfGameManager::isFadeOutDone()) return MENU_REFUSED;
     if (getGameFlag(FLAG_GAME_CLEAR) != 0 && getGameFlag(FLAG_SCENARIO) <= 4) return MENU_REFUSED;
-    if (cf::CBattleManager::getInstance()->mActors.size() != 0) return MENU_REFUSED_WITH_SOUND;
+    if (cf::fights::isOccupied(cf::player_two::getMenuUser())) return MENU_REFUSED_WITH_SOUND;
     {
         // Somebody of the party has to be alive and out of battle.
         CfEnumListHolder holder(cf::CfObjEnumList::ENUM_PC, cf::CfObjEnumList::ENUM_OPT_ALIVE);
@@ -1353,7 +1355,7 @@ int CUICfManager::checkMenuAllowed() {
     if (gmTestGameFlags(GAME_MASK_BUSY | GAME_FLAG_EVENT)) return MENU_REFUSED;
     if (gmTestGameFlags(GAME_FLAG_MAP_JUMP) || cf::CfGameManager::isEventActive()) return MENU_REFUSED;
 
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = cf::player_two::getMenuUser(); // PC version: the one who opens it
     if (actor != nullptr) {
         if (actor->getHp() == 0.0f) return MENU_REFUSED_WITH_SOUND;
         cf::CActParamAnimGame* anim = actor->mTarget[0];

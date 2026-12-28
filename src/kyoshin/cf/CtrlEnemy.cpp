@@ -1,4 +1,6 @@
 #include "kyoshin/cf/CBattleManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/Players.hpp"
 #include "kyoshin/cf/CtrlMoveBase.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
@@ -218,7 +220,9 @@ int cf::CtrlEnemy::pickNoticedMember() {
         if (obj->mTarget[0] != nullptr && (obj->mTarget[0]->mClimbFlags & cf::CActParamAnimGame::CLIMB_ACTIVE)) {
             continue;
         }
-        if (obj != cf::CfGameManager::getPlayer(0) && obj->hasActorStatus(cf::ACTOR_STATE_OUT_OF_BATTLE)) {
+        // PC version: with separate fights every player is noticed like the leader
+        const bool isNoticed = cf::fights::areSeparate() ? cf::players::isPlayer(obj) : obj == cf::CfGameManager::getPlayer(0);
+        if (!isNoticed && obj->hasActorStatus(cf::ACTOR_STATE_OUT_OF_BATTLE)) {
             continue;
         }
         // Enemies without a name ignore anyone six or more levels above them.

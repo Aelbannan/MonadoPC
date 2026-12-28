@@ -20,6 +20,7 @@
 #include <monolib/scn/PictureFinish.hpp>
 #include <monolib/scn/SplitScreen.hpp>
 #include <monolib/scn/VertexArray.hpp>
+#include <monolib/scn/WaterHost.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -252,13 +253,30 @@ static const ml::SceneryShadowHost s_sceneryShadowHost = {host::startSceneryShad
                                                            host::beginFarSceneryShadows, endSceneryShadows};
 static const ml::SceneryShadowHost* const s_sceneryShadows = ml::gpSceneryShadowHost = &s_sceneryShadowHost;
 
-// For monolib/scn/AntiAliasing.hpp, monolib/scn/PictureFinish.hpp and monolib/lod/MapDistance.hpp
+// For monolib/scn/AntiAliasing.hpp, monolib/scn/PictureFinish.hpp, monolib/scn/WaterHost.hpp and monolib/lod/MapDistance.hpp
 static void antiAlias(const ml::DepthView& view) {
     host::antiAlias({view.scaleX, view.scaleY, view.depthScale, view.depthOffset}, view.x, view.y, view.width,
                       view.height);
 }
 
+static bool drawWater(const ml::DepthView& picture, const monado::WaterView& view,
+                      const monado::WaterPoint* points, u32 count) {
+    return host::drawWater({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,
+                           picture.y, picture.width, picture.height, view, points, count);
+}
+
 static const bool s_sceneHooks = [] {
+    ml::gpHostDrawWater = drawWater;
+    ml::gpHostBeginMirror = [](const ml::DepthView& picture, const monado::WaterMirror& mirror) {
+        return host::beginWaterMirror(picture.width, picture.height, mirror);
+    };
+    ml::gpHostEndMirror = host::endWaterMirror;
+    ml::gpHostBeginOriginalWater = [](const ml::DepthView& picture, monado::WaterPart part) {
+        return host::beginOriginalWater(part, {picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset},
+                                        picture.width, picture.height);
+    };
+    ml::gpHostEndOriginalWater = host::endOriginalWater;
+    ml::gpHostForgetWaterPictures = host::forgetWaterPictures;
     ml::gpHostAntiAlias = antiAlias;
     ml::gpHostFinishPicture = host::finishPicture;
     ml::gpHostGetDrawBufferShare = host::getDrawBufferShare;

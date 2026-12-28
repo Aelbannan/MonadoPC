@@ -366,6 +366,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/DisplayMotion.cpp
     libs/monolib/src/scn/SceneryLamps.cpp
     libs/monolib/src/scn/SceneryShadows.cpp
+    libs/monolib/src/scn/Water.cpp
     libs/monolib/src/scn/CScnTexWorkMan.cpp
     libs/monolib/src/scn/CScnUtilNw4r.cpp
     libs/monolib/src/scn/CScnVirtualLight.cpp
@@ -681,6 +682,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfGameFlag.cpp
     src/kyoshin/cf/CfGameManager.cpp
     src/kyoshin/cf/PlayerTwo.cpp
+    src/kyoshin/cf/Fights.cpp
     src/kyoshin/cf/Players.cpp
     src/kyoshin/cf/SplitView.cpp
     src/kyoshin/cf/TestJump.cpp

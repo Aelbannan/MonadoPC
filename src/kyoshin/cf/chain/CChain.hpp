@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "kyoshin/cf/chain/CChainActorList.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/chain/CChainMember.hpp"
 #include "kyoshin/cf/chain/CChainTimer.hpp"
 #include "kyoshin/cf/chain/CChainTime.hpp"
@@ -58,6 +59,8 @@ namespace cf {
             if (CHAIN_STATE_START <= mHead.mState && mHead.mState <= CHAIN_STATE_END_VOICES) ok = true;
             return ok;
         }
+        // PC version: the same for one of those that take part in battles. Who is far away goes on meanwhile.
+        bool isRunningFor(const CfObject* object) const { return isRunning() && !fights::isLeftAlone(object); }
         // name-guess
         bool isSelectingArts() const {
             if (isRunning() && mHead.mState == CHAIN_STATE_PC_SELECT) return true;

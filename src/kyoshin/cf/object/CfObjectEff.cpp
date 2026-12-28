@@ -153,6 +153,12 @@ void cf::CfObjectEff::setSignal(s8 val) {
         mSchedule->mChannel = val;
 }
 
+void cf::CfObjectEff::setHalves(u32 halves) {
+    mHalves = halves;
+    if (mSchedule != nullptr)
+        mSchedule->mHalves = halves;
+}
+
 void cf::CfObjectEff::setStepIntervals(float first, float second) {
     if (mSchedule != nullptr)
         return mSchedule->setSkip(first, second);
@@ -371,6 +377,7 @@ void CfObjectEff::createEffect() {
         }
         this->mResData = file;
         if (this->mSchedule != nullptr) {
+            this->setHalves(this->mHalves); // PC version
             this->setPos(
                 &this->mPos);
             this->setRot(&this->mRot);

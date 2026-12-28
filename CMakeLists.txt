@@ -307,6 +307,7 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/input_aurora.cpp
         src/monado/gfx_aurora/scenery_lamps.cpp
         src/monado/gfx_aurora/scenery_shadows.cpp
+        src/monado/gfx_aurora/water.cpp
         src/monado/gfx_aurora/screenshot.cpp
         src/monado/gfx_aurora/picture_finish.cpp
         src/monado/gfx_aurora/plant_marks.cpp

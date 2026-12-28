@@ -24,6 +24,7 @@
 #include "kyoshin/CUIBattleManager.hpp" // getObjectActor
 #include "kyoshin/cf/CtrlPc.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 
@@ -45,7 +46,7 @@ cf::CtrlPc::~CtrlPc() {
 // leader otherwise.
 void cf::CtrlPc::updateInput() {
     mInputFlags = 0;
-    cf::CfObjectPc* obj = getCfObjectPc(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectPc* obj = getCfObjectPc(cf::fights::getLeader(player())); // PC version: or whom it helps
     if (((gmGameFlags & GAME_FLAG_REALTIME_EVENT) | (gmGameFlags & GAME_FLAG_EVENT_SEQUENCE)) != 0) {
         return;
     }
@@ -55,12 +56,13 @@ void cf::CtrlPc::updateInput() {
         !player()->isStatusActive(cf::BATTLE_STATUS_BIND) &&
         !player()->isStatusActive(cf::BATTLE_STATUS_NO_MOVE) &&
         obj->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE) && !obj->hasActorStatus(cf::ACTOR_STATE_NO_TARGET) &&
+        cf::fights::canHelp(player()) &&
         cf::CBattleManager::getInstance()->isBattleMember(obj)) {
         player()->setObjFlags(cf::ACTOR_WANTS_BATTLE_START);
     }
 
     if (player()->checkObjFlags(cf::ACTOR_WANTS_BATTLE_START) != 0 && obj->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE) &&
-        !obj->hasActorStatus(cf::ACTOR_STATE_COMMAND) && !player()->isDead()) {
+        !obj->hasActorStatus(cf::ACTOR_STATE_COMMAND) && !player()->isDead() && cf::fights::canHelp(player())) {
         mInputFlags |= INPUT_BATTLE_START;
     }
 
@@ -115,7 +117,7 @@ void cf::CtrlPc::decideAction() {
         return;
     }
 
-    cf::CfObjectPc* obj = getCfObjectPc(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectPc* obj = getCfObjectPc(cf::fights::getLeader(player())); // PC version: or whom it helps
     if (player()->checkObjFlags(cf::ACTOR_WANTS_BATTLE_END) != 0) {
         mInputFlags |= INPUT_BATTLE_END;
     } else if (player()->checkObjFlags(cf::ACTOR_WANTS_BATTLE_START) != 0 &&
@@ -134,7 +136,7 @@ void cf::CtrlPc::decideAction() {
     if (player()->hasActorStatus(cf::ACTOR_STATE_LOST_TARGET)) {
         mMoveRate = 0.0f;
     } else if (!player()->hasActorStatus(cf::ACTOR_STATE_ANY_HURT)) {
-        if (obj->hasActorStatus(cf::ACTOR_STATE_OUT_OF_BATTLE)) {
+        if (obj->hasActorStatus(cf::ACTOR_STATE_OUT_OF_BATTLE) || !cf::fights::canHelp(player())) {
             player()->setObjFlags(cf::ACTOR_WANTS_BATTLE_END);
             return;
         }
@@ -220,8 +222,8 @@ void cf::CtrlPc::handleMenuSelect() {
 // No drifting during a chain attack or while a vision gives a turn; keeps out of deep water in battle.
 void cf::CtrlPc::updateBattleState() {
     if (player()->mTarget[0] != nullptr) {
-        if (cf::CBattleManager::getInstance()->mChain.isRunning() ||
-            cf::CBattleManager::getInstance()->mVisionTell.isRunning()) {
+        if (cf::CBattleManager::getInstance()->mChain.isRunningFor(player()) ||
+            cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player())) {
             player()->mTarget[0]->mMoveFlags |= cf::CActParamAnimGame::MOVE_NO_DRIFT;
         } else {
             player()->mTarget[0]->mMoveFlags &= ~cf::CActParamAnimGame::MOVE_NO_DRIFT;
@@ -242,10 +244,11 @@ void cf::CtrlPc::emptyHook() {}
 bool cf::CtrlPc::canTakeOrders() {
     u32 chainState = cf::CBattleManager::getInstance()->mChain.mHead.mState;
     int inChain = 0;
-    if (chainState >= cf::CHAIN_STATE_START && cf::CHAIN_STATE_END_VOICES >= chainState) {
+    if (chainState >= cf::CHAIN_STATE_START && cf::CHAIN_STATE_END_VOICES >= chainState &&
+        !fights::isLeftAlone(player())) { // PC version
         inChain = 1;
     }
-    u32 tellRunning = cf::CBattleManager::getInstance()->mVisionTell.isRunning();
+    u32 tellRunning = cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player());
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
         return false;
     }
@@ -290,7 +293,7 @@ void cf::CtrlPc::queueArts(char index, char target) {
 
     u16 artsBase = this->player()->getArtsSet()->mActiveRow;
     int artsIdx = artsFlatIndex(artsBase, index) + cf::CAIActionEntry::AI_ACTION_ARTS_0;
-    u16 mask = cf::CBattleManager::getInstance()->mVisionTell.isRunning() ?
+    u16 mask = cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player()) ?
         cf::CAIActionEntry::AI_ACTION_FLAG_SLOT_GIVEN |
         cf::CAIActionEntry::AI_ACTION_FLAG_VISION_TELL : cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY |
         cf::CAIActionEntry::AI_ACTION_FLAG_SLOT_GIVEN;
@@ -323,7 +326,7 @@ void cf::CtrlPc::queueArts(char index, char target) {
 void cf::CtrlPc::queueCommand(s8 command) {
     if (command == CArtsSelectState::COMMAND_TALENT_ART) {
         cf::CAIActionSlot slot;
-        u16 mask = cf::CBattleManager::getInstance()->mVisionTell.isRunning() ?
+        u16 mask = cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player()) ?
             cf::CAIActionEntry::AI_ACTION_FLAG_VISION_TELL : cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY;
         if (this->player()->mDataIndex == cf::CHARA_DUNBAN) {
             if (this->player()->getActionNo() >= 7 &&
@@ -368,6 +371,7 @@ u32 cf::CtrlPc::findNearEnemyId() {
     f32 radius = 10.0f;
     CfEnumListHolder holder;
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_BATTLE_ENE_2, 0);
+    cf::fights::filterInReach(holder.get(), player());
     holder.get()->filterInRange(this->player()->getPosVector(), 0, radius);
     u32 id;
     for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {

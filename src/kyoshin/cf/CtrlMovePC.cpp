@@ -5,6 +5,7 @@
 #include "kyoshin/cf/CfSpawnPose.hpp"
 #include "kyoshin/cf/CtrlMoveBase.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "monolib/coli/ColiShape.hpp"
 
 #include "kyoshin/cf/CtrlMovePC.hpp"
@@ -130,7 +131,8 @@ void cf::CtrlMovePC::update() {
 
     // The bool is needed, a direct test changes the code.
     int chainState = cf::CBattleManager::getInstance()->mChain.mHead.mState;
-    bool chainRuns = (u32)chainState >= cf::CHAIN_STATE_START && (u32)chainState <= cf::CHAIN_STATE_END_VOICES;
+    bool chainRuns = (u32)chainState >= cf::CHAIN_STATE_START && (u32)chainState <= cf::CHAIN_STATE_END_VOICES &&
+                     !fights::isLeftAlone(mObject); // PC version
     if (chainRuns) {
         return;
     }
@@ -224,7 +226,7 @@ int cf::CtrlMovePC::updateLeader() {
         }
     }
 
-    mLeader = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    mLeader = cf::fights::getFollowed(getObjectActor(mObject)); // PC version: or whom it helps
     if (mLeader != nullptr && mine != 0 && mObject->getMainAnimTarget() != nullptr && mLeader->getMainAnimTarget() != nullptr) {
         mPrevLeaderPos = mLeaderPos;
         mLeaderPos = *mLeader->getPosVector();
@@ -495,7 +497,7 @@ int cf::CtrlMovePC::updateLeader() {
         }
 
         if (!(gmPauseFlags & PAUSE_FLAG_TIME_SKIP)
-            && cf::CBattleManager::getInstance()->mVisionTell.mState == cf::CVisionTell::STATE_IDLE
+            && !cf::CBattleManager::isVisionTellRunningFor(mObject)
             && !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)
             && !mObject->hasActorStatus(cf::ACTOR_STATE_BATTLE_END)
             && mObject->getHp() > 0.0f) {
@@ -552,7 +554,7 @@ void cf::CtrlMovePC::requestReposition() {
 // Update in battle, where CtrlAct moves the member: tells the animation what to do at an edge, and puts the member next to
 // the leader when it is stuck far from him, too far away or asked to.
 void cf::CtrlMovePC::updateBattle(bool keepsPlace) {
-    mLeader = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    mLeader = cf::fights::getFollowed(getObjectActor(mObject)); // PC version: or whom it helps
 
     if (mMoveFlags & MOVE_INITIALIZED) {
         // --- one-shot reset ---
@@ -651,8 +653,8 @@ void cf::CtrlMovePC::updateBattle(bool keepsPlace) {
 
     // --- nobody moves during a vision or a chain ---
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)
-        || cf::CBattleManager::getInstance()->mChain.isRunning()
-        || cf::CBattleManager::isVisionTellRunning()) {
+        || cf::CBattleManager::getInstance()->mChain.isRunningFor(mObject)
+        || cf::CBattleManager::isVisionTellRunningFor(mObject)) {
         mStillPos = *mObject->getPosVector();
         mBattleStillTicks = 0;
         return;

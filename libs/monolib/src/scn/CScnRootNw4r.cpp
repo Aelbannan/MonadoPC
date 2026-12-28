@@ -9,6 +9,7 @@
 #include "CharacterShadows.hpp"
 #include "SceneryLamps.hpp"
 #include "SceneryShadows.hpp"
+#include "Water.hpp"
 #include "monolib/mpfsys/MpfMapPart.hpp"
 #include "monado/config.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -399,7 +400,10 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         drawCharacterShadows(mpScn, getDepthView(mpScn));
         MpfMapPart::forgetPlants();
         scenery_lamps::drawShadowMap(mpScn);
-        mScnRoot->DrawXlu();
+        {
+            const better_water::Replacement water(mpScn, getDepthView(mpScn));
+            mScnRoot->DrawXlu();
+        }
 
         CScnItemList* list = mpScn->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);
         CDeviceGX::getCacheInstance()->resetGXStateA();

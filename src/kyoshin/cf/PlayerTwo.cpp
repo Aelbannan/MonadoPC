@@ -3,13 +3,16 @@
 #include <types.h>
 
 #include "kyoshin/cf/CfPadTask.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerTwo.hpp"
 
 #include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "monado/config.hpp"
 #include "monolib/device.hpp"
@@ -23,6 +26,7 @@ namespace {
 CPad sPad;
 CPad sMenuPad; // the input, while they have the controls
 bool sHasControls = false;
+bool sIsAsking = false; // opens the main menu
 int sIdleFrames = 0; // since nothing is open any more
 
 // Between two menus, and between a talk and the shop, nothing is open for a moment.
@@ -100,6 +104,19 @@ void takeControls() {
     replaceCurrentPad();
 }
 
+void openMainMenu() {
+    sIsAsking = true; // whether it may open depends on who asks
+    const bool isOpened = CUICfManager::createMainMenu() != nullptr;
+    sIsAsking = false;
+    if (isOpened) {
+        takeControls();
+    }
+}
+
+CfObjectActor* getMenuUser() {
+    return static_cast<CfObjectActor*>(CfGameManager::getPlayer(sHasControls || sIsAsking ? 1 : 0));
+}
+
 bool hasControls() {
     return sHasControls;
 }
@@ -123,12 +140,20 @@ bool isSteering(const CfObject* object) {
     return object != nullptr && isPresent() && object == static_cast<CfObject*>(CfGameManager::getPlayer(1));
 }
 
-bool isLeftToComputer() {
+bool isPartyMoved() {
     const CBattleManager* battle = CBattleManager::getInstance();
     return CfGameManager::getPlayer(0) == nullptr ||
-           (gmGameFlags & (GAME_FLAG_REALTIME_EVENT | GAME_FLAG_EVENT_SEQUENCE | GAME_FLAG_VISION_EVENT |
-                           GAME_FLAG_EVENT_SCRIPT | GAME_FLAG_GIMMICK_JUMP | GAME_FLAG_VOICE_EVENT)) != 0 ||
-           battle->mChain.isRunning() || battle->mVisionTell.isRunning();
+           (gmGameFlags & (GAME_FLAG_REALTIME_EVENT | GAME_FLAG_EVENT_SEQUENCE | GAME_FLAG_EVENT_SCRIPT |
+                           GAME_FLAG_GIMMICK_JUMP | GAME_FLAG_VOICE_EVENT)) != 0 ||
+           (!fights::isAnybodyLeftAlone() &&
+            (battle->mChain.isRunning() || battle->mVision.isPlaying() || battle->mVisionTell.isRunning()));
+}
+
+bool isLeftToComputer() {
+    const CBattleManager* battle = CBattleManager::getInstance();
+    const CfObject* member = CfGameManager::getPlayer(1);
+    return isPartyMoved() || battle->mChain.isRunningFor(member) || battle->mVisionTell.isRunningFor(member) ||
+           fights::isInVision(member);
 }
 
 bool isSteeredByPerson(const CfObject* object) {

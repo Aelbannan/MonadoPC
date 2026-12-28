@@ -1,4 +1,5 @@
 #include "kyoshin/WritableStr.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include <cstdio>
 #include <cstring>
@@ -172,7 +173,9 @@ void cf::CfGimmick::updatePartyState(const cf::CfObjectPoint* touched, s32 skipP
 
     if (gmGameFlags & (GAME_FLAG_EVENT_STARTED | GAME_FLAG_REALTIME_EVENT | GAME_FLAG_BIT_29))
         gGimmickPartyFlags |= GIMMICK_PARTY_EVENT;
-    if (!cf::CfGameManager::isInBattle())
+    // PC version: gimmicks are for the leader
+    if (!(cf::fights::areSeparate() ? cf::fights::isInBattle(static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0)))
+                                    : cf::CfGameManager::isInBattle()))
         gGimmickPartyFlags |= GIMMICK_PARTY_NOT_IN_BATTLE;
 }
 

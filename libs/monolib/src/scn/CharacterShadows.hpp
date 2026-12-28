@@ -16,11 +16,11 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture);
 // How much of the model's shadow that has drawn, from 0 to 1. The rest is for its round one.
 f32 getRealShadowShare(const CScnItemModel* model);
 
-// What the shadows of the scenery (SceneryShadows.hpp) need too:
+// What the shadows of the scenery (SceneryShadows.hpp) and the reflections of water (Water.hpp) need too:
 
-// Draws it into a shadow map with that view. Several take matrices one after the other, getMatrixSpace() each, and GX
+// Draws it into a shadow map or a reflection with that view. Several take matrices one after the other, getMatrixSpace() each, and GX
 // has to be done with them before the next map. False if there is no room.
-bool drawForShadow(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, bool withTransparent);
+bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, bool withTransparent);
 u32 getMatrixSpace(const CScnItemModelNw4r* model);
 bool isDrawnInScene(const CScnItemModel* model);
 bool isCarried(const CScnItemModel* model);

@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfPopManager.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/menu/CMenuEnemyState.hpp"
@@ -529,7 +530,7 @@ void CMenuEnemyState::placePanel(MenuEnemyPanel& panel, cf::CfObject* obj) {
         updateMarkerColor(&panel);
 
         if (panel.isPc != 0) {
-            panel.hideGauge = cf::CBattleManager::getInstance()->mActors.size() == 0;
+            panel.hideGauge = !cf::fights::isInBattle(actor);
         } else {
             u32 state = *actor->mObjectState->getObjState();
             panel.hideGauge = !testActorStatus(actor, &state, cf::ACTOR_STATE_IN_BATTLE);
@@ -609,7 +610,7 @@ void CMenuEnemyState::Move() {
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0) { // PC version
         return;
     }
     if (cf::CfGameManager::isFadeOutDone()) {
@@ -738,7 +739,7 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(CSplitScreen::getHalf())) { // PC version
         return;
     }
 

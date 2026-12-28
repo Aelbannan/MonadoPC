@@ -420,7 +420,7 @@ void cf::CActorParam::updateStatusEntries(float dt) {
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VOICE_EVENT)) return;
 
     bool frozen = true;
-    if (cf::CBattleManager::getInstance()->mVisionTell.mState == cf::CVisionTell::STATE_IDLE && !cf::CBattleManager::getInstance()->isChainActive()) {
+    if (!cf::CBattleManager::isVisionTellRunningFor(getOwner()) && !cf::CBattleManager::getInstance()->mChain.isRunningFor(getOwner())) {
         frozen = false;
     }
     noteEnemyDeadBefore(this);
@@ -1280,7 +1280,7 @@ void cf::CActorParam::updateHateEntries(float frames) {
 // Lets the cast and recast times of all arts run down. The statuses CAST_x and RECAST_x change the two speeds by up to
 // 50 and 100 percent, the skills change them further. The times stand still during a chain attack.
 void cf::CActorParam::updateRecasts(float step) {
-    if (cf::CBattleManager::getInstance()->isChainActive()) return;
+    if (cf::CBattleManager::getInstance()->mChain.isRunningFor(getOwner())) return;
     int castSlow = 0;
     int recastSlow = 0;
     for (int i = 0; i < 0x68; i++) {

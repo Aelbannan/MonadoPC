@@ -134,8 +134,9 @@ f32 getHudScale();
 
 // PC version: draws a display that belongs to a corner or an edge of the screen, in the size of the setting hud_scale.
 // In split screen both halves show it, `splitScale` times as large. x and y: the place in the layout that stays where
-// it is, the corner. draw gets the half, 0 for the leader's and for the whole screen.
-void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& draw);
+// it is, the corner. draw gets the half, 0 for the leader's and for the whole screen. A half in which a vision is acted
+// out shows only what belongs to it.
+void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& draw, bool isOfVision = false);
 
 // --- layouts ---
 void buildLayout(nw4r::lyt::Layout** ppLayout, nw4r::lyt::ArcResourceAccessor* accessor,
