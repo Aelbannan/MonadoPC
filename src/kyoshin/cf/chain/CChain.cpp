@@ -176,6 +176,7 @@ void cf::CChain::discardVoice() { discardChainVoice(); }
 // An event runs, there is no member or no target, or a member is gone. name-guess
 inline bool cf::CChain::isChainBroken() {
     if ((gmGameFlags & GAME_FLAG_EVENT) != 0) return true;
+    if (fights::isPickerGone()) return true; // PC version
     if (getCurrentActor() == nullptr) return true;
     if (getCurrentActor()->getTargetId() == 0) return true;
     return mChainMember.mIsMemberRemoved;
@@ -470,9 +471,14 @@ void cf::CChain::startPcTurn() {
     mChainTimer1.mFrames = 150;
     mChainMember.setTargetIds(actor->getTargetId());
     actor->mObj->clearStatusId(cf::BATTLE_STATUS_GUARD_STANCE);
-    cf::CfGameManager::swapLeader(static_cast<cf::CfObjectMove*>(actor->mObj));
-    if (mHead.mLastMemberIndex != -1) {
+    // PC version: when another player has begun it, the palette already changes for the first turn
+    const int slot = fights::getTurnSlot();
+    const bool isNewUser = cf::CfGameManager::getPlayer(slot) != static_cast<cf::CfObjectMove*>(actor->mObj);
+    cf::CfGameManager::swapLeader(static_cast<cf::CfObjectMove*>(actor->mObj), slot);
+    if (mHead.mLastMemberIndex != -1 || isNewUser) {
         mChainMenu.reinitChainPlayer();
+    }
+    if (mHead.mLastMemberIndex != -1) {
         actor->speak(CHAIN_VOICE_TURN, nullptr);
         emitChainCountEvents(actor->mObj);
     }
@@ -577,6 +583,9 @@ int cf::CChain::tryActivate(cf::CfObjectActor* starter) {
     if (CheckActivateReady(starter) == 0) return 0;
     fights::onInterruptionStart(fights::CHAIN, starter); // PC version
     mChainActorList.CollectChainable(&mChainMember, starter);
+    if (fights::areSeparate() && (starter->cf::CfObject::mKindFlags & cf::CfObject::KIND_PC) != 0) {
+        mChainMember.startWith(mChainMember.findActor(starter)); // PC version: the leader is the first one anyway
+    }
     mChainMember.setTargetIds(starter->getTargetId());
     mChainMember.setChainModes(1);
     mChainActorList.setMoveLocks(1);
@@ -633,7 +642,7 @@ int cf::CChainActor::getCharaId() {
 // Whether the actor is the leader and uses its talent art in this turn. name-guess
 inline bool cf::CChain::isLeaderTalentTurn(cf::CfObjectActor* obj) {
     if (!isRunning()) return false;
-    if (obj != cf::CfGameManager::getPlayer(0)) return false;
+    if (obj != cf::CfGameManager::getPlayer(fights::getPaletteSlot(obj))) return false; // PC version
     return mHead.mIsTalentTurn;
 }
 

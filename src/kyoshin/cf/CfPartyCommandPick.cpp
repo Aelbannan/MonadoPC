@@ -4,6 +4,7 @@
 #include "kyoshin/cf/CfPartyCommandPick.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/CfMapEffectManager.hpp" // PC version: getObjectActor
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CVision.hpp"
 #include "kyoshin/cf/CfObjEnumList.hpp"
@@ -158,7 +159,6 @@ int pickPartyCommand(CfPartyCommandPick* result, cf::CfObjectActor* actor, int m
         cf::CVision* vision = cf::CBattleManager::getInstance()->getVision();
         cf::CVisionSub* sub = cf::CBattleManager::getInstance()->getActiveVision();
         bool ready = isVisionFree(sub, vision) && cf::fights::isVisionOf(actor) && // PC version
-                     cf::fights::canChain(static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0)), actor) &&
                      cf::CBattleManager::getInstance()->mPartyGauge.gaugeValue >= 100 &&
                      cf::CBattleManager::isVisionState(&cf::CVision::watchChanges);
         if (ready) {
@@ -166,11 +166,12 @@ int pickPartyCommand(CfPartyCommandPick* result, cf::CfObjectActor* actor, int m
                 result->mCommand = cf::PARTY_COMMAND_NONE;
                 return 0;
             }
+            cf::CfObjectActor* attacker = getObjectActor(findObjectById((int)sub->mActorId)); // PC version
             cf::CfObjectActor* cand;
             for (int k = 0; k < count; k++) {
                 cand = cands[k];
                 if (!cand->isDead() &&
-                    !(dists[k] > getPartyCommandRange()) &&
+                    !(dists[k] > getPartyCommandRange()) && cf::fights::canWarn(cand, actor, attacker) &&
                     !cand->ring.testFlag(cf::CAIActionRing::RING_MARKED) &&
                     cf::CBattleManager::getInstance()->mVisionTell.canStart(cand)) {
                     result->mTarget = cand;

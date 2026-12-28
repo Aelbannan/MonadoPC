@@ -1507,7 +1507,11 @@ int cf::CfCamFollow::readPadInput(ml::CVec3* lookat, float* outYaw, float* outPi
         isBusy = ((int)cf::CfGameManager::isInPresentation() | cf::CfGameManager::isEventRunning() |
                      cf::CfGameManager::isPaused()) != 0;
         hasBattleMenu = 1;
-        if (!CMenuBattleCommu::isActive() && CMenuZeal::getInstance() == nullptr) {
+        // PC version: the prompt of the player whose camera it is
+        const int user = split_view::getUpdatingPad() != nullptr ? 1 : 0;
+        const CMenuZeal* zeal = CMenuZeal::getInstance();
+        const bool isZealOpen = zeal != nullptr && (zeal->mSlot == user || !cf::fights::isAnybodyLeftAlone());
+        if (!CMenuBattleCommu::isActive(user) && !isZealOpen) {
             hasBattleMenu = 0;
         }
         if (this->testFlag(CAM_BLEND_DISTANCE) == 0 && !isBusy &&

@@ -17,6 +17,7 @@ namespace cf { class CfObjectActor; }
 #include "monolib/core/CPadManager.hpp"
 #include "monolib/math/Random.hpp"
 #include <new>
+#include <algorithm>
 #include <cstring>
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/chain/CChainActorInline.hpp"
@@ -74,6 +75,13 @@ void cf::CChainMember::PushBack(cf::CChainActor* p) {
     mActors[mCount++] = p;
 }
 
+
+
+// PC version: this one has the first turn. The order stays the same otherwise.
+void cf::CChainMember::startWith(const cf::CChainActor* first) {
+    cf::CChainActor** end = mActors + mCount;
+    std::rotate(mActors, std::find(mActors, end, first), end);
+}
 
 
 // Removes the member of object `obj`. Returns whether there was one.

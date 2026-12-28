@@ -181,7 +181,7 @@ bool cf::CChainActor::isDead() {
 int cf::CChainActor::checkArtsUsable(int menuGated) {
     if ((mFlags & CHAIN_ACTOR_IN_CHAIN) != 0) {
         if (menuGated != 0) {
-            CMenuArtsSelect* menu = CMenuArtsSelect::getInstance();
+            CMenuArtsSelect* menu = CMenuArtsSelect::getTurnInstance();
             if (menu == nullptr) return 1;
             for (int i = 0; i <= 8; i++) {
                 if ((!isEnabled() || menu->checkSlotBlocked(i) == 0) && checkArts(i, 0) == 0) return 1;

@@ -21,6 +21,7 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/SplitView.hpp"
+#include "kyoshin/menu/CMenuBattleCommu.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/object/CfObjectNpc.hpp"
@@ -80,7 +81,7 @@ CPad* cf::CtrlPartner::getActivePad() const {
 }
 
 CPad* cf::CtrlPartner::getPad() {
-    return mIsSteered ? player_two::getPad() : CtrlPc::getPad();
+    return mIsSteered || fights::getPaletteSlot(mMoveObj) != 0 ? player_two::getPad() : CtrlPc::getPad();
 }
 
 CScnItemCamera* cf::CtrlPartner::getMoveCamera(CScn* scene) {
@@ -89,7 +90,9 @@ CScnItemCamera* cf::CtrlPartner::getMoveCamera(CScn* scene) {
 
 void cf::CtrlPartner::updateInput() {
     const bool hasPerson = player_two::isSteering(mMoveObj);
-    if (hasPerson != mHasPerson) {
+    // A turn in a chain attack or for a warning only lends the place in the party. What was picked in it stays queued.
+    const CBattleManager* battle = CBattleManager::getInstance();
+    if (hasPerson != mHasPerson && !battle->mChain.isRunning() && !battle->mVisionTell.isRunning()) {
         setHasPerson(hasPerson);
     }
     const bool isSteered = hasPerson && player()->mTarget[0] != nullptr && !player_two::isLeftToComputer();
@@ -522,6 +525,12 @@ void cf::CtrlPartner::startPartyCommand() {
     case PARTY_COMMAND_ENCOURAGE:
         type = CAIActionEntry::AI_ACTION_ENCOURAGE;
         break;
+    case PARTY_COMMAND_VISION_TELL:
+        if (impl->mPartyCommand.mVisionPick == 1 && CVisionTell::warn(actor, impl->mPartyCommand.mTarget)) {
+            actor->setObjFlags(ACTOR_WANTS_COMMAND);
+            CMenuBattleCommu::brightOut(1);
+        }
+        return;
     default:
         return;
     }
@@ -530,6 +539,7 @@ void cf::CtrlPartner::startPartyCommand() {
     actor->startAct(ACTION_IDLE, 0, -1, 1);
     actor->pushActionFront(&action);
     actor->setObjFlags(ACTOR_WANTS_COMMAND);
+    CMenuBattleCommu::brightOut(1);
 }
 
 // What was picked in the second arts palette.

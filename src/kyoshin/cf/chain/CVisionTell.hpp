@@ -31,6 +31,8 @@ namespace cf {
         void advance();
         void setActive(int active);
         int start(CfObjectActor* caller, CfObjectActor* actor, u32 targetId);
+        // PC version: what a player does for the present vision (CtrlRemote::updatePromptButton). Returns whether they could.
+        static bool warn(CfObjectActor* caller, CfObjectActor* actor);
         bool isArtsBlocked(CfObjectActor* obj, int isTalent, int slot) const;
         bool canStart(CfObjectActor* obj);
         bool isUsable(CfObjectActor* obj);

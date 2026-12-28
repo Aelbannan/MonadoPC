@@ -12,7 +12,7 @@ class CScn;
 // Zeal (collective) menu screen controller.
 class CMenuZeal : public IUICf, public IWorkEvent, public IScnRender {
 public:
-    CMenuZeal(CScn* scene, int kind, float speed);
+    CMenuZeal(CScn* scene, int kind, float speed, int slot);
     virtual ~CMenuZeal();
 
     virtual void Init();
@@ -20,7 +20,7 @@ public:
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
 
-    static CMenuZeal* create(CProcess* parent, CScn* scene, int kind, float speed);
+    static CMenuZeal* create(CProcess* parent, CScn* scene, int kind, float speed, int slot);
 
     // Per-tick step for the gauge, the button blink and the go/verrygood/out
     // animations (5x the creation speed).
@@ -56,6 +56,7 @@ public:
     /* 0xBF */ u8 mReplaced; // a new instance took over: Term keeps sInstance (name-guess)
     /* 0xC0 */ f32 mResultTimer; // name-guess
     /* 0xC4 */ int mState; // a State
+    int mSlot; // PC version: the place in the party of the player who has to press the button
 
     // Named after the animation that runs (name-guess).
     enum State {

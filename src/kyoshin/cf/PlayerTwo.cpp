@@ -122,10 +122,12 @@ bool hasControls() {
 }
 
 bool replaceCurrentPad() {
-    if (sHasControls) {
-        *CfGameManager::getCurrentPad() = sMenuPad;
+    // With a palette of their own the first one keeps their controller
+    const bool isPicking = fights::getPicker() == 1 && fights::getTurnSlot() == 0;
+    if (sHasControls || isPicking) {
+        *CfGameManager::getCurrentPad() = sHasControls ? sMenuPad : sPad;
     }
-    return sHasControls;
+    return sHasControls || isPicking;
 }
 
 bool isPresent() {

@@ -417,10 +417,13 @@ void CMenuKeyAssign::showPartnerRows() {
         showRows(0, 0, 0);
         return;
     }
-    if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+    if (cf::CBattleManager::getInstance()->mChain.isRunningFor(member)) {
+        showRows(CMenuArtsSelect::isPartnerSelectingTarget() ? 0x19 : 0x18, 1, 0);
+    } else if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
         const int command = static_cast<cf::CfObjectImplPc*>(member->mImpl)->mPartyCommand.mCommand;
         if (command == cf::PARTY_COMMAND_REVIVE || command == cf::PARTY_COMMAND_WAKE ||
-            command == cf::PARTY_COMMAND_HELP_UP || command == cf::PARTY_COMMAND_ENCOURAGE) {
+            command == cf::PARTY_COMMAND_HELP_UP || command == cf::PARTY_COMMAND_ENCOURAGE ||
+            command == cf::PARTY_COMMAND_VISION_TELL) {
             int handled = 0;
             showCommandHelp(member, handled);
         } else if (CMenuArtsSelect::isPartnerSelectingTarget()) {

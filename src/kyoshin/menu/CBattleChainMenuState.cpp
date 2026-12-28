@@ -5,11 +5,12 @@
 
 #include "kyoshin/menu/CMenuBattleChain.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version: getTurnSlot, the leader in the original
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 
 // Follow the current player and drop both requests.
 void CBattleChainMenuState::trackChainPlayer() {
-    mPlayer = cf::CfGameManager::getPlayer(0);
+    mPlayer = cf::CfGameManager::getPlayer(cf::fights::getTurnSlot());
     mGaugeEffectAsked = 0;
     mGlowAsked = 0;
 }
@@ -31,7 +32,7 @@ void CBattleChainMenuState::runRequests() {
 // Disable the arts-select menu, then (re)track the current player.
 void CBattleChainMenuState::reinitChainPlayer() {
     CMenuArtsSelect::setDisabled();
-    mPlayer = cf::CfGameManager::getPlayer(0);
+    mPlayer = cf::CfGameManager::getPlayer(cf::fights::getTurnSlot());
     mGaugeEffectAsked = 0;
     mGlowAsked = 0;
 }
@@ -39,17 +40,17 @@ void CBattleChainMenuState::reinitChainPlayer() {
 // Disable the arts-select menu only when the tracked player changed, then
 // (re)track the current player.
 void CBattleChainMenuState::updateChainPlayer() {
-    if (mPlayer != cf::CfGameManager::getPlayer(0)) {
+    if (mPlayer != cf::CfGameManager::getPlayer(cf::fights::getTurnSlot())) {
         CMenuArtsSelect::setDisabled();
     }
-    mPlayer = cf::CfGameManager::getPlayer(0);
+    mPlayer = cf::CfGameManager::getPlayer(cf::fights::getTurnSlot());
     mGaugeEffectAsked = 0;
     mGlowAsked = 0;
 }
 
 // Whether an art is selected, and whether it is the talent art.
 bool CBattleChainMenuState::isArtSelected(u8* isTalentArt) {
-    CArtsSelectState* sel = CMenuArtsSelect::getSelectState();
+    CArtsSelectState* sel = CMenuArtsSelect::getTurnSelectState();
     if (sel == nullptr)
         return false;
     s8 sub = sel->mIndex;

@@ -881,11 +881,11 @@ CMenuItem* CUICfManager::createItemMenu(u32 category, CScn* scene, u32 loadBdatF
 }
 
 // Zeal menu.
-CMenuZeal* CUICfManager::createZealMenu(u32 kind, f32 speed) {
+CMenuZeal* CUICfManager::createZealMenu(u32 kind, f32 speed, int slot) {
     if (spInstance == nullptr) {
         return nullptr;
     }
-    CMenuZeal* menu = CMenuZeal::create(spInstance->mMenuParent, spInstance->mScene, kind, speed);
+    CMenuZeal* menu = CMenuZeal::create(spInstance->mMenuParent, spInstance->mScene, kind, speed, slot);
     if (menu == nullptr) {
         return nullptr;
     }
