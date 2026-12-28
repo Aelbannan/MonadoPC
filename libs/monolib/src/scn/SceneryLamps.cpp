@@ -287,11 +287,15 @@ struct GlowType {
     f32 falloff;  // with the square of the distance
     bool isSmall; // too many for shadows
     f32 height = 0.0f; // of the light above the place of the object
+    s16 start = 0, end = 0; // when there is light, in minutes. The same for all day
 };
 constexpr GlowType GLOW_TYPES[] = {
     {601, 86, {1.90f, 1.55f, 0.30f}, 20.0f, 0.05f, false},       // the round lanterns with yellow flowers
     {601, 88, {0.20f, 0.55f, 0.09f}, 6.0f, 0.40f, true, 1.2f},   // on the ropes of the bridges
     {601, 90, {0.20f, 0.55f, 0.09f}, 6.0f, 0.40f, true, 0.4f},   // the same on the low ones
+    {1101, 27, {0.45f, 0.75f, 1.60f}, 28.0f, 0.015f, false, 13.0f, 1130, 330}, // the blue crystals on tall posts
+    {1101, 67, {1.40f, 0.90f, 0.50f}, 7.0f, 0.40f, true, 2.2f, 1130, 330},     // the small lamps along the way to the Imperial Villa
+    {1101, 96, {0.25f, 0.95f, 1.15f}, 14.0f, 0.08f, true, 1.0f, 1130, 330},    // the blue signs in the air
     {701, 168, {0.20f, 0.94f, 0.35f}, 9.0f, 0.30f, true},   // on the ropes of the lower bridges
     {701, 170, {0.56f, 0.30f, 1.19f}, 9.0f, 0.30f, true},   // at the hanging bridges
     {701, 172, {0.17f, 0.50f, 1.00f}, 9.0f, 0.30f, true},   // on the ropes of the railings
@@ -546,6 +550,10 @@ void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, in
             direction = toView.rotate(inWorld);
         }
         if (glow.type != nullptr) {
+            share *= monado::getShareAtTime(glow.type->start, glow.type->end, second);
+            if (share <= 0.0f) {
+                continue;
+            }
             place.y += glow.type->height;
         }
         const f32 radius = glow.panel != nullptr ? glow.panel->radius : glow.type->radius;
@@ -688,6 +696,35 @@ ml::CCol3 getSceneryLight(const CScn* scene, bool isOutdoors) {
     return sum;
 }
 
+// Alcamoth has two of the same lamp in each of its crystals. As one they look the same and take only one of the shadow
+// slots.
+void mergeSameLamps(std::vector<monado::Lamp>& lamps) {
+    const auto areSame = [](const monado::Lamp& a, const monado::Lamp& b) {
+        return a.radius == b.radius && a.isFixed == b.isFixed && std::equal(a.place, a.place + 3, b.place) &&
+               std::equal(a.color, a.color + 3, b.color) && std::equal(a.distance, a.distance + 3, b.distance) &&
+               std::equal(a.angle, a.angle + 3, b.angle) && std::equal(a.direction, a.direction + 3, b.direction);
+    };
+    static std::vector<monado::Lamp> single;
+    static std::vector<int> counts;
+    single.clear();
+    counts.clear();
+    for (const monado::Lamp& lamp : lamps) {
+        const auto known = std::find_if(single.begin(), single.end(), [&](const monado::Lamp& other) { return areSame(lamp, other); });
+        if (known != single.end()) {
+            counts[known - single.begin()]++;
+        } else {
+            single.push_back(lamp);
+            counts.push_back(1);
+        }
+    }
+    for (std::size_t i = 0; i < single.size(); i++) {
+        for (f32& color : single[i].color) {
+            color *= static_cast<f32>(counts[i]);
+        }
+    }
+    lamps.swap(single);
+}
+
 void draw(CScn* scene, const ml::DepthView& picture) {
     if (!s_hasPicture) {
         if (CSplitScreen::getHalf() == 0) {
@@ -705,8 +742,18 @@ void draw(CScn* scene, const ml::DepthView& picture) {
         }
     }
     const monado::maps::LampLook look = monado::maps::getLampLook(monado::maps::s_current);
+    mergeSameLamps(lamps);
+    const bool hasSmallLampColor = std::any_of(std::begin(look.smallLampColor), std::end(look.smallLampColor),
+                                               [](f32 color) { return color > 0.0f; });
     const f32 roomLight = look.isOutdoors ? 1.0f + scene->mVirtualLight->mIndoorRate * (look.roomLight - 1.0f) : 1.0f;
     for (monado::Lamp& lamp : lamps) {
+        if (hasSmallLampColor && lamp.radius < STREET_RADIUS) {
+            // Still fades with the one of the game
+            const f32 brightness = character_shadows::getBrightness(lamp.color[0], lamp.color[1], lamp.color[2]);
+            for (int i = 0; i < 3; i++) {
+                lamp.color[i] = look.smallLampColor[i] * brightness;
+            }
+        }
         for (f32& color : lamp.color) {
             color *= lamp.radius >= STREET_RADIUS ? look.streetLight * roomLight : roomLight;
         }

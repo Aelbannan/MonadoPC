@@ -56,7 +56,7 @@ const struct {
     {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"better_water", "true"}, {"full_reflections", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
     {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
     {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
-    {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"},
+    {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"}, {"character_darkness_0402", "15"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"}, {"coop", "keyboard"}, {"button_prompts", "playstation"},
@@ -107,6 +107,7 @@ void checkChanged(const Config& config) {
     CHECK(config.pictureFinish.saturation == 90);
     CHECK(config.pictureFinish.protectDarkAreas && config.pictureFinish.protectVividColors);
     CHECK(config.indoorDarkness == 25);
+    CHECK(config.mapCharacterDarkness[monado::maps::find(402)] == 15 && config.mapCharacterDarkness[monado::maps::find(401)] == -1);
     CHECK(config.mapDarkness[monado::maps::find(402)] == 35 && config.mapDarkness[monado::maps::find(401)] == -1);
     CHECK(config.mapSceneryLamps[monado::maps::find(402)] == 1);
     CHECK(config.mapSceneryLamps[monado::maps::find(401)] == -1);
@@ -455,6 +456,23 @@ void testRuntimeChanges() {
     // Colony 9 at night, but not in its houses
     const int colony = monado::maps::find(101);
     CHECK(change("night_darkness", "0") && isNear(getRemainingLight(colony, false, 0), 0.5f));
+    // Makna Forest too, but its characters less
+    const int forest = monado::maps::find(601);
+    CHECK(isNear(getRemainingLight(forest, false, 0), 0.5f) && isNear(getRemainingModelLight(forest, false, 0), 0.65f));
+    CHECK(getRemainingModelLight(forest, false, 12 * hour) == 1.0f && getRemainingModelLight(forest, true, 0) == 0.8f);
+    CHECK(isNear(getRemainingModelLight(colony, false, 0), 0.5f) && getRemainingModelLight(-1, true, 0) == 0.8f);
+    CHECK(change("darkness_0601", "20") && isNear(getRemainingModelLight(forest, false, 0), 0.86f));
+    CHECK(change("character_darkness_0601", "10") && !change("character_darkness_0601", "71"));
+    CHECK(isNear(getRemainingLight(forest, false, 0), 0.8f) && isNear(getRemainingModelLight(forest, false, 0), 0.9f));
+    CHECK(isNear(getRemainingModelLight(forest, true, 0), 0.9f) && getRemainingLight(forest, true, 0) == 0.8f);
+    CHECK(change("darkness_0601", "auto") && change("character_darkness_0601", "auto"));
+    CHECK(change("scenery_lamps_0601", "false") && getRemainingModelLight(forest, false, 0) == 1.0f);
+    CHECK(change("scenery_lamps_0601", "auto"));
+    // A map's own value for characters is only for them, with or without lamps
+    CHECK(change("character_darkness_0402", "0") && getRemainingModelLight(mine, true, 0) == 1.0f);
+    CHECK(isNear(getRemainingLight(mine, true, 0), 0.7f) && change("character_darkness_0402", "auto"));
+    CHECK(isNear(getRemainingModelLight(mine, true, 0), 0.7f));
+    CHECK(isNear(getRemainingLight(monado::maps::find(1101), false, 0), 0.5f));
     CHECK(getRemainingLight(colony, false, 12 * hour) == 1.0f && getRemainingLight(colony, true, 0) == 0.8f);
     CHECK(change("night_darkness", "70") && isNear(getRemainingLight(colony, false, 0), 0.3f));
     CHECK(change("darkness_0101", "0") && getRemainingLight(colony, false, 0) == 1.0f && change("darkness_0101", "auto"));

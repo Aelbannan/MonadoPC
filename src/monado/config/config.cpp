@@ -130,7 +130,7 @@ struct MapValues {
         }
     }
     std::atomic<int>& operator[](int map) { return values[map]; }
-} s_mapBakedShading, s_mapSceneryShadows, s_mapSceneryLamps, s_mapDarkness;
+} s_mapBakedShading, s_mapSceneryShadows, s_mapSceneryLamps, s_mapDarkness, s_mapCharacterDarkness;
 std::atomic<int> s_grassDensity{Config{}.grassDensity};
 std::atomic<int> s_grassDistance{Config{}.grassDistance};
 std::atomic<bool> s_betterGrass{Config{}.betterGrass};
@@ -176,6 +176,7 @@ void publish() {
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         s_mapBakedShading[i].store(s_config.mapBakedShading[i], std::memory_order_relaxed);
         s_mapDarkness[i].store(s_config.mapDarkness[i], std::memory_order_relaxed);
+        s_mapCharacterDarkness[i].store(s_config.mapCharacterDarkness[i], std::memory_order_relaxed);
         s_mapSceneryShadows[i].store(s_config.mapSceneryShadows[i], std::memory_order_relaxed);
         s_mapSceneryLamps[i].store(s_config.mapSceneryLamps[i], std::memory_order_relaxed);
     }
@@ -328,6 +329,7 @@ void copyValues(Config& to, const Config& from) {
     to.pictureFinish = from.pictureFinish;
     to.indoorDarkness = from.indoorDarkness;
     to.mapDarkness = from.mapDarkness;
+    to.mapCharacterDarkness = from.mapCharacterDarkness;
     to.mapSceneryLamps = from.mapSceneryLamps;
     to.detailedFaces = from.detailedFaces;
     to.pixelLighting = from.pixelLighting;
@@ -466,6 +468,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (const int map = parseMapKey(key, "darkness_"); map >= 0) {
         return parseMapPercent(value, MAX_DARKNESS, config.mapDarkness[map]);
+    }
+    if (const int map = parseMapKey(key, "character_darkness_"); map >= 0) {
+        return parseMapPercent(value, MAX_DARKNESS, config.mapCharacterDarkness[map]);
     }
     if (const int map = parseMapKey(key, "scenery_shadows_"); map >= 0) {
         return parseMapSwitch(value, config.mapSceneryShadows[map]);
@@ -784,13 +789,14 @@ std::string toIni(const Config& config) {
             "; or false (default). Costs a lot of speed.\n";
     text += std::string("full_reflections = ") + boolName(config.fullReflections) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away in caves and the\n"
-            "; like: true or false (default). Only for Colony 9, Tephra Cave, Ether Mine, Makna Forest, Frontier Village and\n"
-            "; Central Factory unless [maps] says otherwise.\n";
+            "; like: true or false (default). Only for Colony 9, Tephra Cave, Ether Mine, Makna Forest, Frontier Village,\n"
+            "; Alcamoth and Central Factory unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
     text += "; Make nights darker, in percent: 0 (default) to 70. Not the light of lamps. Also inside\n"
-            "; Frontier Village, which is open at the top. Colony 9 has at least 50 with scenery_lamps.\n";
+            "; Frontier Village, which is open at the top. Colony 9, Makna Forest\n"
+            "; and Alcamoth have at least 50 with scenery_lamps.\n";
     text += "night_darkness = " + std::to_string(config.nightDarkness) + "\n";
     text += "; The same for caves and buildings, all day.\n";
     text += "indoor_darkness = " + std::to_string(config.indoorDarkness) + "\n";
@@ -843,15 +849,20 @@ std::string toIni(const Config& config) {
             "; auto has the baked_shading for all, but 0 where the map has scenery_shadows, and\n"
             "; 0 to 50 indoors on most maps with scenery_lamps.\n"
             "; auto has the night_darkness and indoor_darkness for all, but some maps are darker by\n"
-            "; themselves where they have scenery_lamps; 0 to 70 is in the place of both.\n";
+            "; themselves where they have scenery_lamps; 0 to 70 is in the place of both.\n"
+            "; character_darkness is the same for characters, enemies and objects: auto is as the darkness\n"
+            "; of the map, but less in Makna Forest with scenery_lamps.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i],
-                  baked = config.mapBakedShading[i], darkness = config.mapDarkness[i];
+                  baked = config.mapBakedShading[i], darkness = config.mapDarkness[i],
+                  characterDarkness = config.mapCharacterDarkness[i];
         text += std::string("; ") + maps::MAPS[i].name + "\n";
         text += getMapKey("scenery_shadows", i) + " = " + (shadows < 0 ? "auto" : boolName(shadows)) + "\n";
         text += getMapKey("scenery_lamps", i) + " = " + (lamps < 0 ? "auto" : boolName(lamps)) + "\n";
         text += getMapKey("baked_shading", i) + " = " + (baked < 0 ? "auto" : std::to_string(baked)) + "\n";
         text += getMapKey("darkness", i) + " = " + (darkness < 0 ? "auto" : std::to_string(darkness)) + "\n";
+        text += getMapKey("character_darkness", i) + " = " +
+                (characterDarkness < 0 ? "auto" : std::to_string(characterDarkness)) + "\n";
     }
     text += "\n"
             "[input]\n"
@@ -1053,9 +1064,10 @@ bool getSceneryLampShadows() {
     return s_sceneryLampShadows.load(std::memory_order_relaxed);
 }
 
-float getRemainingLight(int map, bool isIndoors, int second) {
+// `own` is in the place of the settings for all maps and of what the map has with its lamps, below 0 for none.
+static float getRemainingLight(int map, bool isIndoors, int second, int own) {
     const bool isClosed = isIndoors && !maps::isIndoorsOpen(map);
-    int percent = map >= 0 ? s_mapDarkness[map].load(std::memory_order_relaxed) : -1;
+    int percent = own;
     int lampPercent = 0; // at any time of the day
     if (percent < 0) {
         percent = (isClosed ? s_indoorDarkness : s_nightDarkness).load(std::memory_order_relaxed);
@@ -1075,6 +1087,25 @@ float getRemainingLight(int map, bool isIndoors, int second) {
         share = std::clamp(hour < 12.0f ? (7.0f - hour) / 2.0f : (hour - 18.0f) / 2.0f, 0.0f, 1.0f);
     }
     return 1.0f - 0.01f * std::max(static_cast<float>(percent) * share, static_cast<float>(lampPercent));
+}
+
+float getRemainingLight(int map, bool isIndoors, int second) {
+    return getRemainingLight(map, isIndoors, second,
+                             map >= 0 ? s_mapDarkness[map].load(std::memory_order_relaxed) : -1);
+}
+
+float getRemainingModelLight(int map, bool isIndoors, int second) {
+    const int own = map >= 0 ? s_mapCharacterDarkness[map].load(std::memory_order_relaxed) : -1;
+    if (own >= 0) {
+        return getRemainingLight(map, isIndoors, second, own);
+    }
+    const float remaining = getRemainingLight(map, isIndoors, second);
+    const maps::LampLook look = maps::getLampLook(map);
+    if (isIndoors || !look.isOutdoors || look.characterDarkness < 0 || look.darkness <= 0 || !getSceneryLamps(map)) {
+        return remaining;
+    }
+    // In proportion, also when the player has another darkness for the scenery
+    return 1.0f - (1.0f - remaining) * static_cast<float>(look.characterDarkness) / static_cast<float>(look.darkness);
 }
 
 bool getDetailedFaces() {
