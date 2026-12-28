@@ -120,9 +120,7 @@ const char* cfCamHeightNames[3] = {"High", "Normal", "Low"};
 void cf::CfCam::reloadDefaults(int heightType, int resetAngles) {
     cfCamHeightType = heightType;
     int charaId = 1; // name-guess: the row
-    // PC version: the camera of the second player asks for itself
-    const bool isPartner = cf::split_view::getUpdatingPad() != nullptr;
-    cf::CfCam* followCam = isPartner ? cf::split_view::getCamera(nullptr) : cf::CfGameManager::getFollowCamera();
+    cf::CfCam* followCam = cf::CfGameManager::getFollowCamera();
     if (followCam != nullptr) {
         cf::CfCam* cam = followCam;
         cf::CfObject* target = cam->getTarget();
@@ -144,7 +142,7 @@ void cf::CfCam::reloadDefaults(int heightType, int resetAngles) {
     cfCamDefaultPitch = pitch;
 
     if (resetAngles != 0) {
-        cf::CfCam* cam = isPartner ? followCam : cf::CfGameManager::getCamera();
+        cf::CfCam* cam = cf::CfGameManager::getCamera();
         if (cam != nullptr) {
             cam->mFlags.mBits |= CAM_RESET_PITCH;
         }

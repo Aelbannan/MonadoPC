@@ -1,6 +1,6 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
-#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/SplitView.hpp" // PC version
 
 #include "kyoshin/CUIErrMesWin.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
@@ -11,9 +11,6 @@
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/CWorkThreadSystem.hpp"
 #include <revolution/gx/GXPixel.h>
-
-// PC version: whether the chain is far from the first player, who keeps their camera.
-static bool isLeaderApart() { return cf::fights::isLeftAlone(cf::CfGameManager::getPlayer(0)); }
 
 void CChainCamera::clear() {
     mOwnerId = 0;
@@ -27,12 +24,14 @@ void CChainCamera::updateBlockers() {
     if (mIsPc != 0 && mState == 2) {
         flag = 1;
     }
-    mBlockers.update(flag);
+    const cf::split_view::ShotScope shot; // PC version
+    mBlockers.update(shot.isShown() ? flag : 0);
 }
 
 // A new owner gets camera 0x29, or 0x24 if it is no playable character.
 void CChainCamera::startWaitCamera(cf::CfObjectActor* owner) {
-    if (isLeaderApart()) {
+    const cf::split_view::ShotScope shot; // PC version
+    if (!shot.isShown()) {
         return;
     }
     int flag;
@@ -55,7 +54,8 @@ void CChainCamera::startWaitCamera(cf::CfObjectActor* owner) {
 
 // A new playable owner gets camera 0x27, or 0x11 when its target is smaller than size 4.
 void CChainCamera::startSelectCamera(cf::CfObjectActor* owner) {
-    if (isLeaderApart()) {
+    const cf::split_view::ShotScope shot; // PC version
+    if (!shot.isShown()) {
         return;
     }
     int flag;
@@ -87,7 +87,8 @@ void CChainCamera::startSelectCamera(cf::CfObjectActor* owner) {
 
 // A new playable owner gets camera 0x28, or 0x12 when its target is smaller than size 4; any other owner camera 0x25.
 void CChainCamera::startActionCamera(cf::CfObjectActor* owner) {
-    if (isLeaderApart()) {
+    const cf::split_view::ShotScope shot; // PC version
+    if (!shot.isShown()) {
         return;
     }
     int flag;
@@ -120,7 +121,8 @@ void CChainCamera::startActionCamera(cf::CfObjectActor* owner) {
 }
 
 void CChainCamera::restoreFollowCamera() {
-    if (!isLeaderApart()) {
+    const cf::split_view::ShotScope shot; // PC version
+    if (shot.isShown()) {
         cf::CfGameManager::createFollowCamera(0, 0, 0);
     }
     mOwnerId = 0;

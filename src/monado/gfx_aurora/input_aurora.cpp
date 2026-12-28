@@ -357,8 +357,11 @@ void cancelJoining() { s_isJoining = false; }
 bool isJoining() { return s_isJoining; }
 
 bool isJoiningButtonHeld() {
-    return s_heldButton && (s_heldButton->first == aurora::input::kInvalidSourceId ||
-                            aurora::pad::controller_identity(s_heldButton->first));
+    if (s_heldButton && s_heldButton->first != aurora::input::kInvalidSourceId &&
+        !aurora::pad::controller_identity(s_heldButton->first)) {
+        s_heldButton.reset(); // unplugged
+    }
+    return s_heldButton.has_value();
 }
 
 bool isJoiningRefused() { return s_isJoiningRefused; }

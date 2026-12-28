@@ -1391,6 +1391,7 @@ void draw() {
     }
     if (!s_coopShown) {
         input_aurora::cancelJoining(); // somebody went to another tab
+        s_wasJoining = false;
     }
     // Only while the settings are open: ImGui would take keys from the game. Nor while somebody joins.
     ImGuiIO& io = ImGui::GetIO();

@@ -31,7 +31,6 @@ public:
     using CfCamFollow::CfCamFollow;
 
     virtual CPad* getActivePad() { return player_two::getPad(); }
-    virtual bool isReadingPad() { return true; }
     virtual u32 getEnemyId() {
         CfObjectActor* actor = getObjectActor(getTarget());
         return actor != nullptr ? actor->getTargetId() : 0;
@@ -40,18 +39,29 @@ public:
 
 std::optional<PartnerCamera> sCamera;
 CfCamShared sShared;
+// Of the second player: what runs the shots of chain attacks and visions, with sCamera as its follow camera, and the
+// one of its cameras that is in use. Inside of a SharedScope those of the leader.
+std::optional<CfCamEventManager> sShots;
+CfCamEventManager* sEvents = nullptr;
+CfCam* sCurrent = nullptr;
 bool sIsUpdating = false;
+
+void beginSecond() {
+    CfCam::swapShared(sShared);
+    CfGameManager::swapCameras(sCurrent, sEvents);
+    sIsUpdating = true;
+}
+
+void endSecond() {
+    sIsUpdating = false;
+    CfGameManager::swapCameras(sCurrent, sEvents);
+    CfCam::swapShared(sShared);
+}
 
 class SharedScope {
 public:
-    SharedScope() {
-        CfCam::swapShared(sShared);
-        sIsUpdating = true;
-    }
-    ~SharedScope() {
-        sIsUpdating = false;
-        CfCam::swapShared(sShared);
-    }
+    SharedScope() { beginSecond(); }
+    ~SharedScope() { endSecond(); }
 };
 
 CScnItemCamera* findSceneCamera() {
@@ -91,8 +101,12 @@ void follow(CfObjectMove* member) {
     }
     if (!sCamera) {
         CfCam::copyShared(sShared);
+        sShots.emplace(CSplitScreen::SECOND_CAMERA);
+        sEvents = &*sShots;
         SharedScope scope;
         sCamera.emplace(member, sceneCamera);
+        sShots->slots[CfCamEventManager::SLOT_FOLLOW] = &*sCamera;
+        CfGameManager::getInstance()->mCamera = &*sCamera;
         sCamera->setFlag(CfCam::CAM_ACTIVE_SLOT, 1);
         sCamera->setTarget(member); // with the height for this character
         sCamera->resetView(0);
@@ -117,9 +131,14 @@ void update() {
         follow(CfGameManager::getPlayer(1));
         {
             SharedScope scope;
-            sCamera->update();
+            if (CfCamEventManager::isBattleType() && !fights::isAnybodyLeftAlone()) {
+                CfGameManager::createFollowCamera(0, 0, 0); // it has been broken off
+            }
+            sShots->update();
         }
-        CfCamEventManager::applyShake(sCamera->mScnCamera);
+        if (!CfCamEventManager::isBattleType()) { // those of a shot are for the leader only
+            CfCamEventManager::applyShake(sCamera->mScnCamera);
+        }
     }
     CSplitScreen::setActive(isActive);
     CSplitScreen::setSecondFull(isSecondFull);
@@ -129,12 +148,23 @@ void release() {
     CSplitScreen::setActive(false);
     CSplitScreen::setSecondFull(false);
     if (sCamera) {
-        SharedScope scope;
-        sCamera.reset();
+        {
+            SharedScope scope;
+            sShots->releaseAllSlots();
+            sShots->slots[CfCamEventManager::SLOT_FOLLOW] = nullptr;
+            sCamera.reset();
+        }
+        sShots.reset();
+        sEvents = nullptr;
+        sCurrent = nullptr;
     }
 }
 
 void forget(const CfObject* object) {
+    CfCam* shot = sShots ? sShots->getSlot(CfCamEventManager::SLOT_EVENT) : nullptr;
+    if (shot != nullptr && shot->getTarget() == object) {
+        shot->setTarget(nullptr);
+    }
     if (sCamera && sCamera->getTarget() == object) {
         CSplitScreen::setActive(false);
         CSplitScreen::setSecondFull(false);
@@ -148,11 +178,38 @@ bool isOwnCamera(const CfObject* object) {
 }
 
 CfCam* getCamera(const CfObject* object) {
-    return isOwnCamera(object) || (sIsUpdating && sCamera) ? &*sCamera : CfGameManager::getCamera();
+    return isOwnCamera(object) && !sIsUpdating ? sCurrent : CfGameManager::getCamera();
 }
 
 CScnItemCamera* getSceneCamera(const CfObject* object) {
     return isOwnCamera(object) ? sCamera->mScnCamera : findLeaderCamera();
+}
+
+ShotScope::ShotScope()
+    : mIsSecond(false), mIsShown(!fights::isLeftAlone(CfGameManager::getPlayer(0))) {
+    if (!mIsShown && !sIsUpdating && sCamera && (fights::getHalves() >> 1 & 1) != 0) {
+        mIsSecond = mIsShown = true;
+        beginSecond();
+    }
+}
+
+ShotScope::~ShotScope() {
+    if (mIsSecond) {
+        endSecond();
+    }
+}
+
+int getCameraSlot() { return sIsUpdating ? 1 : 0; }
+
+CScnItemCamera* getShotCamera() { return sIsUpdating ? sCamera->mScnCamera : CfRes::getScene()->findCamera(-1); }
+
+bool isCloseToSecondShot(CfObjectMove* object) {
+    if (!CSplitScreen::isActive() || sIsUpdating || !sCamera || sCurrent == &*sCamera) {
+        return false;
+    }
+    // As CfObjectMove::isNearCamera does for that of the leader
+    const f32 distance = object == sCurrent->getTarget() ? 0.4f : 1.8f;
+    return object->mColi.hitSphere(sCamera->mScnCamera->mTransform.mPrevPos, distance, 1, nullptr);
 }
 
 CPad* getUpdatingPad() {
