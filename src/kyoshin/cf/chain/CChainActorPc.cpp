@@ -227,7 +227,7 @@ void CChainActorPc::setTargetId(int id) {
 int cf::CChainActorPc::findNearestEnemyId() {
     CfEnumListHolder holder;
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_BATTLE_ENE_2, 0);
-    fights::keepInChain(holder.get()); // PC version
+    fights::removeLeftAlone(holder.get()); // PC version
     ml::CVec3* pos = mObj->getPosVector();
     holder.get()->sortEntriesByDistance(pos);
     if (holder.get()->mObjList.mCount == 0) {

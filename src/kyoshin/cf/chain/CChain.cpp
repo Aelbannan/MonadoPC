@@ -69,7 +69,7 @@ void cf::CChain::reset() {
     mChainMenu.trackChainPlayer();
     mCamera.clear();
     discardChainVoice();
-    fights::onChainEnd(); // PC version
+    fights::onInterruptionEnd(fights::CHAIN); // PC version
 }
 // Per-frame update: drops dead actors, links the rest again and advances a running chain.
 void cf::CChain::UpdatePerFrame() {
@@ -86,11 +86,11 @@ void cf::CChain::UpdatePerFrame() {
         this->tick();
         this->mChainTime.tick();
         // PC version: those who come into a battle meanwhile, or whom an enemy turns to
-        if (mChainActorList.mIsMoveLocked && fights::isAnybodyApartFromChain()) {
+        if (mChainActorList.mIsMoveLocked && fights::isAnybodyLeftAlone()) {
             mChainActorList.setMoveLocks(1);
         }
         if (!isRunning()) {
-            fights::onChainEnd(); // PC version: before the last voices, as visions may begin again
+            fights::onInterruptionEnd(fights::CHAIN); // PC version: before the last voices, as visions may begin again
         }
         mChainMenu.runRequests();
         updateChainVoice();
@@ -159,7 +159,7 @@ void cf::CChain::onHit(cf::CfObjectActor* attacker) {
 // Adds damage done to an enemy to the total of the party's chain, up to 9999999.
 void cf::CChain::addDamage(cf::CfObjectActor* target, float damage) {
     if (mHead.mIsPcChain != 0 && (target->mKindFlags & cf::CfObject::KIND_ENE) != 0 &&
-        !fights::isApartFromChain(target)) { // PC version
+        !fights::isLeftAlone(target)) { // PC version
         if ((int)damage > 0) {
             if (!isActing()) return;
             cf::CChainChance* chance = &mChainChance;
@@ -215,7 +215,7 @@ void cf::CChain::tick() {
         }
         mChainMember.setTargetIds(getCurrentActor()->getTargetId());
         gCfTPlayClockFlags |= PLAY_CLOCK_PAUSED;
-        if (!fights::isApartFromChain(CfGameManager::getPlayer(0))) { // PC version
+        if (!fights::isLeftAlone(CfGameManager::getPlayer(0))) { // PC version
             mChainMenu.requestGaugeEffect();
         }
         getCurrentActor()->mObj->startAct(cf::ACTION_COMMAND, 0, cf::COMMAND_BRANCH_CHAIN_START, 1);
@@ -562,7 +562,11 @@ void cf::CChain::waitArtsEnd() {
 }
 // Starts a chain of `starter`, the leader when 0. Returns whether it could.
 int cf::CChain::tryActivate(cf::CfObjectActor* starter) {
-    if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return 0;
+    // PC version
+    if (cf::CBattleManager::getInstance()->mVision.isPlaying() ||
+        (fights::isAnybodyLeftAlone() && cf::CBattleManager::isVisionState(&cf::CVision::carryOut))) {
+        return 0;
+    }
     if (starter != nullptr && (starter->cf::CfObject::mKindFlags & cf::CfObject::KIND_ENE) != 0) {
         if (cf::CBattleManager::getInstance()->getActiveVision() != nullptr) return 0;
     }
@@ -571,7 +575,7 @@ int cf::CChain::tryActivate(cf::CfObjectActor* starter) {
     }
     if (starter == nullptr) return 0;
     if (CheckActivateReady(starter) == 0) return 0;
-    fights::onChainStart(starter); // PC version
+    fights::onInterruptionStart(fights::CHAIN, starter); // PC version
     mChainActorList.CollectChainable(&mChainMember, starter);
     mChainMember.setTargetIds(starter->getTargetId());
     mChainMember.setChainModes(1);

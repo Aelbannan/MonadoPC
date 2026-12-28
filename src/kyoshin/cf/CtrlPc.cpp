@@ -223,7 +223,7 @@ void cf::CtrlPc::handleMenuSelect() {
 void cf::CtrlPc::updateBattleState() {
     if (player()->mTarget[0] != nullptr) {
         if (cf::CBattleManager::getInstance()->mChain.isRunningFor(player()) ||
-            cf::CBattleManager::getInstance()->mVisionTell.isRunning()) {
+            cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player())) {
             player()->mTarget[0]->mMoveFlags |= cf::CActParamAnimGame::MOVE_NO_DRIFT;
         } else {
             player()->mTarget[0]->mMoveFlags &= ~cf::CActParamAnimGame::MOVE_NO_DRIFT;
@@ -245,10 +245,10 @@ bool cf::CtrlPc::canTakeOrders() {
     u32 chainState = cf::CBattleManager::getInstance()->mChain.mHead.mState;
     int inChain = 0;
     if (chainState >= cf::CHAIN_STATE_START && cf::CHAIN_STATE_END_VOICES >= chainState &&
-        !fights::isApartFromChain(player())) { // PC version
+        !fights::isLeftAlone(player())) { // PC version
         inChain = 1;
     }
-    u32 tellRunning = cf::CBattleManager::getInstance()->mVisionTell.isRunning();
+    u32 tellRunning = cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player());
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
         return false;
     }
@@ -293,7 +293,7 @@ void cf::CtrlPc::queueArts(char index, char target) {
 
     u16 artsBase = this->player()->getArtsSet()->mActiveRow;
     int artsIdx = artsFlatIndex(artsBase, index) + cf::CAIActionEntry::AI_ACTION_ARTS_0;
-    u16 mask = cf::CBattleManager::getInstance()->mVisionTell.isRunning() ?
+    u16 mask = cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player()) ?
         cf::CAIActionEntry::AI_ACTION_FLAG_SLOT_GIVEN |
         cf::CAIActionEntry::AI_ACTION_FLAG_VISION_TELL : cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY |
         cf::CAIActionEntry::AI_ACTION_FLAG_SLOT_GIVEN;
@@ -326,7 +326,7 @@ void cf::CtrlPc::queueArts(char index, char target) {
 void cf::CtrlPc::queueCommand(s8 command) {
     if (command == CArtsSelectState::COMMAND_TALENT_ART) {
         cf::CAIActionSlot slot;
-        u16 mask = cf::CBattleManager::getInstance()->mVisionTell.isRunning() ?
+        u16 mask = cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player()) ?
             cf::CAIActionEntry::AI_ACTION_FLAG_VISION_TELL : cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY;
         if (this->player()->mDataIndex == cf::CHARA_DUNBAN) {
             if (this->player()->getActionNo() >= 7 &&

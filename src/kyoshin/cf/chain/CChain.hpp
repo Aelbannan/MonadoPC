@@ -60,7 +60,7 @@ namespace cf {
             return ok;
         }
         // PC version: the same for one of those that take part in battles. Who is far away goes on meanwhile.
-        bool isRunningFor(const CfObject* object) const { return isRunning() && !fights::isApartFromChain(object); }
+        bool isRunningFor(const CfObject* object) const { return isRunning() && !fights::isLeftAlone(object); }
         // name-guess
         bool isSelectingArts() const {
             if (isRunning() && mHead.mState == CHAIN_STATE_PC_SELECT) return true;

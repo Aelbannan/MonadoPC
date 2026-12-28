@@ -436,9 +436,9 @@ void CfMapItemManager::tryPickupMapItem() {
     if (player == nullptr) return;
     const int count = players::getCount();
     // PC version: the leader's mining does not keep the others from picking up, see pickUp
-    const u32 busy = count > 1 ? GAME_MASK_BUSY & ~GAME_FLAG_MINING : GAME_MASK_BUSY;
+    const u32 busy = cf::fights::getBusyFlags() & (count > 1 ? ~GAME_FLAG_MINING : ~0u);
     if ((gmGameFlags & GAME_FLAG_EVENT) || cf::CfGameManager::isEventActive() ||
-        (gmGameFlags & busy) || cf::CfGameManager::isFadeOutDone() ||
+        busy != 0 || cf::CfGameManager::isFadeOutDone() ||
         !cf::CfGameManager::isFadeInDone()) {
         return;
     }

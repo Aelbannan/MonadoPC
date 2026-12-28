@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include <vector>
 #include "monolib/util/fixed_ring.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
@@ -196,6 +197,25 @@ namespace cf{
             CHANGE_DEAD = 5 // the attacker
         };
 
+        // PC version: whether the attack is acted out, as long as GAME_FLAG_VISION_EVENT is set. Not while the vision can
+        // be changed and when it is carried out.
+        bool isPlaying() const {
+            return mState != nullptr && mState != &CVision::watchChanges && mState != &CVision::carryOut;
+        }
+
+        // PC version: whether the one that acts now is left alone by the vision that is acted out, and `target` is one of
+        // those that will be put back to how they were. The moves against them are kept for then (keepForLater) and carried
+        // out in their order, and so is what else happens to their HP. Statuses without a move do not reach them.
+        bool isFromOutside(const CfObject* target) const;
+        void keepForLater(const CfObjectActor* attacker, const CActorMove& move);
+        // Whether moves that were kept are carried out now
+        bool isLandingMoves() const { return mIsLandingMoves; }
+        bool isWaiting(const CfObject* object) const;
+        // Returns false when it is not from outside.
+        bool keepForLater(CfObjectActor* target, float hp, DamageType type, int direction);
+        // Whether HP that were kept take effect now. The numbers have been shown before.
+        bool isLandingKept() const { return mIsLandingKept; }
+
         void applyChange(CVisionSub* slot, int mode, int voiceEnabled, cf::CfObjectActor* voiceActor);
         void update();
         // The vision that is shown, nullptr when there is none.
@@ -227,6 +247,14 @@ namespace cf{
         void checkChanges(cf::CfObjectActor* actor, const cf::CBattleStateEntry* entry);
         void carryOut(); // the foreseen attack comes at once
 
+        // PC version
+        void landKept();
+        void tryLateStart();
+        void endWithoutActor();
+        CVisionSlot* findSaved(const CfObjectActor* actor);
+        bool isLateBlocked() const;
+        void addLate(const CfObjectActor* enemy);
+
         void reset();
 
         // name-guess: setState. Switches the state and starts its clock.
@@ -234,6 +262,7 @@ namespace cf{
             mState = state;
             mStateTime = 0.0f;
             mStateStart = mTime;
+            mClockRate = 1.0f; // PC version
             if (state) {
             }
         }
@@ -264,6 +293,27 @@ namespace cf{
         u16 mNextMoveSerial; // 0x26234 CActorMove::mSerial of the next move
         u8 pad_26236[2]; //0x26236
         f32 mCleanUpTimer; // 0x26238 seconds since CBattleManager::update last removed actors that left
+
+        // PC version: HP that those whom the vision leaves alone have taken from the others or given to them
+        struct KeptHp {
+            u32 mId;
+            f32 mHp;
+        };
+        KeptHp mKept[8] = {}; // free where mHp is 0
+        bool mIsLandingKept = false;
+        bool mIsLandingMoves = false;
+        struct KeptMove {
+            u32 mAttackerId;
+            int mMoveIndex; // CActorParam::mMoveIndex
+            CActorMove mMove;
+            CActorMove mLive;   // the attacker's own at that time
+            CActorMove mParent; // of a copy for another target
+            bool mHasParent;
+        };
+        std::vector<KeptMove> mKeptMoves;
+        f32 mClockRate = 1.0f; // slower where the original game slows the whole scene down, which goes on for somebody
+        u32 mSavedIds[8] = {}; // whose state is in mSlots and has not been put back
+        std::vector<u32> mLateActorIds; // enemies whose fatal art could not be shown at once, see tryLateStart
     };
 
 }

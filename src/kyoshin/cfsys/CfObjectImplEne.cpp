@@ -157,6 +157,12 @@ void cf::CfObjectImplEne::updateBattle() {
     } else if (mActor->getHp() <= 0.0f && !mActor->hasActorStatus(cf::ACTOR_STATE_DEFEATED) &&
                !mActor->hasActorStatus(cf::ACTOR_STATE_BLOWN_AWAY) && !mActor->hasActorStatus(cf::ACTOR_STATE_KNOCK_BACK)) {
         // Out of HP and not dying yet.
+        // PC version: beaten by somebody whom a vision leaves alone. The reward has to wait for its end.
+        const cf::CVisionSub* shown = cf::CBattleManager::getInstance()->getActiveVision();
+        if (cf::fights::isAnybodyLeftAlone() && cf::fights::isInVision(mActor) && shown != nullptr &&
+            shown->mActorId != mActor->mObjectId && shown->mTargetId != mActor->mObjectId) {
+            return;
+        }
         if (mActor->hasActorStatus(cf::ACTOR_STATE_HP_GONE)) {
             mActor->startAct(cf::ACTION_DEFEATED, 0, -1, 1);
             if (mActor->mTarget[0] == nullptr) mActor->setActorStatus(cf::ACTOR_STATE_DEFEATED);

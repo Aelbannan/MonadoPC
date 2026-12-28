@@ -13,6 +13,7 @@
 #include "kyoshin/cf/IResInfo.hpp"
 #include "libs/monolib/src/scn/CScnEnvLgtCtrl.hpp"  // IScnEnvCtl map controller + CScnEnvLgtCtrlResList (CScn::mLgtCtrl)
 #include "kyoshin/cf/CTaskCulling.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "libs/monolib/src/scn/CScnItemModel.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
 #include "libs/monolib/src/scn/SceneryLamps.hpp"
@@ -296,7 +297,7 @@ void cf::CfObjectMap::updateEvents() {
 void cf::CfObjectMap::updateFrame() {
     float scale = gmScene->getFrameDelta();
     float value = this->mPlaySpeed * scale;
-    if (gmGameFlags & GAME_FLAG_VISION_EVENT) {
+    if ((gmGameFlags & GAME_FLAG_VISION_EVENT) && !fights::isAnybodyLeftAlone()) { // PC version
         value = 0.0f;
     }
     if (&this->mMpf != nullptr) {

@@ -303,7 +303,7 @@ int cf::CAttackParam::checkUse(cf::CfObjectActor* actor, int flags) {
                 }
             }
         } else {
-            if (!cf::CBattleManager::isVisionTellRunning()) {
+            if (!cf::CBattleManager::isVisionTellRunningFor(owner)) {
                 // Object kinds to enumerate, by mTargetType and caster side.
                 u32 targetKinds[12][2] = {
                     {0, 0}, {cf::CfObjEnumList::ENUM_ENE, cf::CfObjEnumList::ENUM_PC},

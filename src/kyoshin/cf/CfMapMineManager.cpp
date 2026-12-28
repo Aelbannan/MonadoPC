@@ -504,9 +504,9 @@ void CfMapMineManager::UpdateAll() {
     }
     for (int i = 0; i < count; i++) {
         // The leader's mining does not keep the others from it
-        const u32 busy = i == 0 ? GAME_MASK_BUSY : GAME_MASK_BUSY & ~GAME_FLAG_MINING;
-        if (isWaiting[i] || selected[i] == nullptr || !selected[i]->canMine() || (gmGameFlags & busy) != 0 ||
-            (cf::fights::areSeparate() && cf::fights::isInBattle(players::get(i)))) {
+        const u32 busy = cf::fights::getBusyFlags() & (i == 0 ? ~0u : ~GAME_FLAG_MINING);
+        if (isWaiting[i] || selected[i] == nullptr || !selected[i]->canMine() || busy != 0 ||
+            cf::fights::isInVision(players::get(i)) || (cf::fights::areSeparate() && cf::fights::isInBattle(players::get(i)))) {
             continue;
         }
         if (i == 0) {

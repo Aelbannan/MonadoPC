@@ -255,6 +255,8 @@ void CfObjectActor::applyDamage(float value, DamageType type, int dir, int flags
         return;
     }
 
+    if (cf::CBattleManager::getInstance()->mVision.keepForLater(this, f, type, dir)) return; // PC version
+
     flags &= 0x3FFFFFFF;
     if (f > 0.0f) {
         CMenuBattleDamage::setCritical((flags & (cf::CActorMove::RESULT_SET |
@@ -327,7 +329,9 @@ void CfObjectActor::applyDamage(float value, DamageType type, int dir, int flags
     }
     CMenuBattleDamage::setDamageType(type);
     CMenuBattleDamage::setDamageDir(dir);
-    if (f <= 0.0f) {
+    if (cf::CBattleManager::getInstance()->mVision.isLandingKept()) {
+        // PC version: shown when it was dealt
+    } else if (f <= 0.0f) {
         CMenuBattleDamage::showNumber(mObjectId, (u32)(s32)-f);
         (*(&cf::CBattleManager::getInstance()->mChain)).addDamage(this, -f);
     } else {

@@ -75,7 +75,7 @@ void cf::CChainActorList::ClearAll() {
 // Holds the listed actors in place, or lets them go. PC version: not those who are far from the chain.
 void cf::CChainActorList::setMoveLocks(int lock) {
     for (reslist<cf::CChainActor*>::iterator it = mChainActorList.begin(); it != mChainActorList.end(); ++it) {
-        (*it)->setMoveLock(lock && !fights::isApartFromChain((*it)->mObj));
+        (*it)->setMoveLock(lock && !fights::isLeftAlone((*it)->mObj));
     }
     mIsMoveLocked = lock;
 }
@@ -147,7 +147,7 @@ void cf::CChainActorList::FindOrCreateActor(cf::CfObjectActor* obj) {
     if (findActor(obj) == nullptr) {
         cf::CChainActor* newActor = mPool.allocActor(obj);
         InsertOrdered(newActor);
-        if (mIsMoveLocked && !fights::isApartFromChain(obj)) { // PC version
+        if (mIsMoveLocked && !fights::isLeftAlone(obj)) { // PC version
             newActor->setMoveLock(1);
         }
     }
@@ -256,7 +256,7 @@ int cf::CChainActorList::CheckActivatable(cf::CfObjectActor* starter) {
 // Whether one of the listed actors is still in an action, so that the chain has to wait. name-guess
 bool cf::CChainActorList::isAnyActing() {
     for (reslist<cf::CChainActor*>::iterator it = mChainActorList.begin(); it != mChainActorList.end(); ++it) {
-        if (fights::isApartFromChain((*it)->mObj)) { // PC version: need not be waited for
+        if (fights::isLeftAlone((*it)->mObj)) { // PC version: need not be waited for
             continue;
         }
         if (!(*it)->mObj->isStatusActive(0x10c) && !(*it)->mObj->isStatusActive(cf::BATTLE_STATUS_PLAY_DEAD)) {

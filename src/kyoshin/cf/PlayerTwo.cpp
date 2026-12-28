@@ -143,13 +143,17 @@ bool isSteering(const CfObject* object) {
 bool isPartyMoved() {
     const CBattleManager* battle = CBattleManager::getInstance();
     return CfGameManager::getPlayer(0) == nullptr ||
-           (gmGameFlags & (GAME_FLAG_REALTIME_EVENT | GAME_FLAG_EVENT_SEQUENCE | GAME_FLAG_VISION_EVENT |
-                           GAME_FLAG_EVENT_SCRIPT | GAME_FLAG_GIMMICK_JUMP | GAME_FLAG_VOICE_EVENT)) != 0 ||
-           (battle->mChain.isRunning() && !fights::isAnybodyApartFromChain()) || battle->mVisionTell.isRunning();
+           (gmGameFlags & (GAME_FLAG_REALTIME_EVENT | GAME_FLAG_EVENT_SEQUENCE | GAME_FLAG_EVENT_SCRIPT |
+                           GAME_FLAG_GIMMICK_JUMP | GAME_FLAG_VOICE_EVENT)) != 0 ||
+           (!fights::isAnybodyLeftAlone() &&
+            (battle->mChain.isRunning() || battle->mVision.isPlaying() || battle->mVisionTell.isRunning()));
 }
 
 bool isLeftToComputer() {
-    return isPartyMoved() || CBattleManager::getInstance()->mChain.isRunningFor(CfGameManager::getPlayer(1));
+    const CBattleManager* battle = CBattleManager::getInstance();
+    const CfObject* member = CfGameManager::getPlayer(1);
+    return isPartyMoved() || battle->mChain.isRunningFor(member) || battle->mVisionTell.isRunningFor(member) ||
+           fights::isInVision(member);
 }
 
 bool isSteeredByPerson(const CfObject* object) {

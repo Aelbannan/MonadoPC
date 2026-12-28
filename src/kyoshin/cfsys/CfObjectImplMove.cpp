@@ -808,7 +808,7 @@ void cf::CfObjectImplMove::onRequest(CActParamAnim* src, const ActParamRequestRe
     case ActParamRequestRec::REQUEST_EFFECT_MONADO_ARTS: {
         // Not while one member warns another of a vision.
         if (cf::CBattleManager::getInstance() != nullptr &&
-            cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) {
+            cf::CBattleManager::isVisionTellRunningFor(mMoveObject)) {
             break;
         }
         int digit = rec->getNumber(-1);

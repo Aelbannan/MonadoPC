@@ -96,7 +96,7 @@ void CMenuPTGauge::Move() {
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0) { // PC version
         return;
     }
 
@@ -199,7 +199,7 @@ void CMenuPTGauge::cbRenderBefore(CScn*) {
     if (mPhase == PHASE_WAIT) { // gauge not initialised yet
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) { // UI suppress composite mask (event/talk/vision)
+    if (cf::fights::getBusyFlags() != 0) {  // UI suppress composite mask (event/talk/vision)
         return;
     }
 

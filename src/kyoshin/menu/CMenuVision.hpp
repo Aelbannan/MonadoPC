@@ -79,6 +79,8 @@ public:
     };
     static bool isPictureShown(u32 flags);
     static bool isAnyShown();
+    // PC version: whether this half of the screen shows them, or the whole screen (half 0).
+    static bool isShownInHalf(int half);
     static void requestClose();
     static void breakPictures(int flags);
     static void showPictures(int flags);

@@ -486,7 +486,7 @@ void cf::CfObjectEne::applyDamageFloor() {
     if (cf::CBattleManager::getInstance()->mChain.isRunningFor(this)) return;
     if (cf::CBattleManager::getInstance()->mSuddenCommu.isActive()) return;
     cf::CBattleManager* battle = cf::CBattleManager::getInstance();
-    if (battle->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return;
+    if (battle->mVisionTell.isRunningFor(this)) return;
     s32 floorAttr = mTarget[0]->mDamageFloorAttr;
     int mapNo = gmMapId * 100 + gmAreaId;
     CBdat::getInstance();

@@ -69,7 +69,7 @@ void CMenuBattleMode::Move() {
     if (!isMenuEnabled()) {
         return;
     }
-    if (cf::CfGameManager::getInstance()->testGameFlags(GAME_MASK_BUSY)) {
+    if (cf::fights::getBusyFlags() != 0) { // PC version
         return;
     }
 
@@ -136,7 +136,7 @@ void CMenuBattleMode::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (cf::CfGameManager::getInstance()->testGameFlags(GAME_MASK_BUSY)) {
+    if (cf::fights::getBusyFlags() != 0) { // PC version
         return;
     }
     if (mState == BATTLE_MODE_STATE_IDLE) {

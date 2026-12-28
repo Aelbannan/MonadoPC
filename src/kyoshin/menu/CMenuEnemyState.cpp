@@ -610,7 +610,7 @@ void CMenuEnemyState::Move() {
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0) { // PC version
         return;
     }
     if (cf::CfGameManager::isFadeOutDone()) {
@@ -739,7 +739,7 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(CSplitScreen::getHalf())) { // PC version
         return;
     }
 

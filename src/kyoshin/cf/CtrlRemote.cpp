@@ -168,7 +168,7 @@ void cf::CtrlRemote::decideAction()
     cf::CfObjectMove* target = (cf::CfObjectMove*)findObjectById(CfObjectSelectorData::getInstance()->mPrimary.mResult);
     u32 hasNoControl = player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_NO_CONTROL);
     int chainRunning = cf::CBattleManager::getInstance()->mChain.isRunningFor(player());
-    int tellRunning = cf::CBattleManager::getInstance()->mVisionTell.isRunning();
+    int tellRunning = cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player());
     bool blownAway = player()->hasActorStatus(cf::ACTOR_STATE_BLOWN_AWAY);
 
     {
@@ -887,7 +887,7 @@ void cf::CtrlRemote::updateOrderButtons()
     if (cf::CBattleManager::getInstance()->mChain.isRunningFor(player())) {
         return;
     }
-    if (cf::CBattleManager::getInstance()->mVisionTell.isRunning()) {
+    if (cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player())) {
         return;
     }
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {

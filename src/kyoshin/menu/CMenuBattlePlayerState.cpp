@@ -458,7 +458,7 @@ void CMenuBattlePlayerState::Move() {
     if (mSkipRender != 0) {
         return;
     }
-    if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT)) {
+    if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & GAME_FLAG_EVENT) != 0) { // PC version
         return;
     }
     if (cf::CfGameManager::isSceneStopped()) {
@@ -667,7 +667,7 @@ void CMenuBattlePlayerState::cbRenderBefore(CScn*) {
     if (mSkipRender != 0) {
         return;
     }
-    if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT)) {
+    if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & GAME_FLAG_EVENT) != 0) { // PC version
         return;
     }
 

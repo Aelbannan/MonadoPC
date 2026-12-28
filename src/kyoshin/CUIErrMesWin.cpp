@@ -13,7 +13,7 @@
 #include <revolution/gx/GXPixel.h>
 
 // PC version: whether the chain is far from the first player, who keeps their camera.
-static bool isLeaderApart() { return cf::fights::isApartFromChain(cf::CfGameManager::getPlayer(0)); }
+static bool isLeaderApart() { return cf::fights::isLeftAlone(cf::CfGameManager::getPlayer(0)); }
 
 void CChainCamera::clear() {
     mOwnerId = 0;

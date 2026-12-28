@@ -41,9 +41,9 @@ int pickPartyCommand(CfPartyCommandPick* result, cf::CfObjectActor* actor, int m
     if (actor->hasActorStatus(cf::ACTOR_STATE_TURNS)) return 0;
     if (actor->hasActorStatus(cf::ACTOR_STATE_ANY_CAST)) return 0;
     bool chainIdle = cf::CBattleManager::getInstance()->mChain.mHead.mState == 0;
-    bool chainActive = !chainIdle && !cf::fights::isApartFromChain(actor); // PC version
+    bool chainActive = !chainIdle && !cf::fights::isLeftAlone(actor); // PC version
     if (chainActive) return 0;
-    if (cf::CBattleManager::isVisionTellRunning()) return 0;
+    if (cf::CBattleManager::isVisionTellRunningFor(actor)) return 0;
 
     if (actor->mTarget[0] != nullptr && actor->mTarget[0]->mMoveState == CActParamAnim::MOVE_STATE_NORMAL) {
         return 0;
@@ -157,7 +157,8 @@ int pickPartyCommand(CfPartyCommandPick* result, cf::CfObjectActor* actor, int m
     if (mode == cf::PARTY_COMMAND_NONE || mode == cf::PARTY_COMMAND_VISION_TELL) {
         cf::CVision* vision = cf::CBattleManager::getInstance()->getVision();
         cf::CVisionSub* sub = cf::CBattleManager::getInstance()->getActiveVision();
-        bool ready = isVisionFree(sub, vision) &&
+        bool ready = isVisionFree(sub, vision) && cf::fights::isVisionOf(actor) && // PC version
+                     cf::fights::canChain(static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0)), actor) &&
                      cf::CBattleManager::getInstance()->mPartyGauge.gaugeValue >= 100 &&
                      cf::CBattleManager::isVisionState(&cf::CVision::watchChanges);
         if (ready) {

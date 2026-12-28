@@ -318,7 +318,7 @@ void CMenuZeal::cbRenderBefore(CScn*) {
             }
         };
         if (CSplitScreen::isActive()) {
-            drawHud(0.0f, 0.0f, 0.8f, draw); // PC version: it is the first player who has to press the button
+            drawHud(0.0f, 0.0f, 0.8f, draw, true); // PC version: it is the first player who has to press the button
         } else {
             draw(0);
         }

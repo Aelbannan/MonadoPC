@@ -420,7 +420,7 @@ void cf::CActorParam::updateStatusEntries(float dt) {
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VOICE_EVENT)) return;
 
     bool frozen = true;
-    if (cf::CBattleManager::getInstance()->mVisionTell.mState == cf::CVisionTell::STATE_IDLE && !cf::CBattleManager::getInstance()->mChain.isRunningFor(getOwner())) {
+    if (!cf::CBattleManager::isVisionTellRunningFor(getOwner()) && !cf::CBattleManager::getInstance()->mChain.isRunningFor(getOwner())) {
         frozen = false;
     }
     noteEnemyDeadBefore(this);

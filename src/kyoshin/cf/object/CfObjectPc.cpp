@@ -309,7 +309,7 @@ void cf::CfObjectPc::gainExpApSp(u32 exp, u32 ap, u32 sp) {
     if (levelled != 0) {
         CMenuLvUp::showLevelUp(mObjectId, this->learnLevelArts());
         if (!cf::CBattleManager::getInstance()->mChain.isRunningFor(this) &&
-            cf::CBattleManager::getInstance()->mVisionTell.mState == cf::CVisionTell::STATE_IDLE) {
+            !cf::CBattleManager::isVisionTellRunningFor(this)) {
             if (hasActorStatus(cf::ACTOR_STATE_BATTLE) ||
                 hasActorStatus(cf::ACTOR_STATE_ATTACK)) {
                 startAct(cf::ACTION_COMMAND, 0, cf::COMMAND_BRANCH_CHEER, 1);
@@ -364,7 +364,7 @@ int cf::CfObjectPc::applyDamageFloor(int flag) {
             if (cf::CBattleManager::getInstance()->mSuddenCommu.isActive()) {
                 return 0;
             }
-            if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) {
+            if (cf::CBattleManager::isVisionTellRunningFor(this)) {
                 return 0;
             }
             s32 floorAttr = this->mTarget[0]->mDamageFloorAttr;

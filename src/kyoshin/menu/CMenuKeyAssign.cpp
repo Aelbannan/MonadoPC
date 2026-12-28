@@ -125,7 +125,7 @@ void CMenuKeyAssign::Move() {
     if (!isKeyAssignShown()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0) { // PC version
         return;
     }
     if (cf::CfGameManager::isSceneStopped()) {
@@ -140,7 +140,7 @@ void CMenuKeyAssign::Move() {
     if (cf::CfGameManager::isClassicController(-1)) {
         // ---- classic controller ----
         cf::CVisionTell* visionTell = &cf::CBattleManager::getInstance()->mVisionTell;
-        bool inVisionTell = visionTell != nullptr && visionTell->mState != 0;
+        bool inVisionTell = visionTell != nullptr && visionTell->isRunningFor(cf::CfGameManager::getPlayer(0)); // PC version
         cf::CChain* chain = &cf::CBattleManager::getInstance()->mChain;
         if (chain != nullptr && chain->isRunningFor(cf::CfGameManager::getPlayer(0))) {
             if (CMenuArtsSelect::isAvailable()) {
@@ -260,7 +260,7 @@ void CMenuKeyAssign::Move() {
     } else {
         // ---- Wii remote ----
         cf::CVisionTell* visionTell = &cf::CBattleManager::getInstance()->mVisionTell;
-        bool inVisionTell = visionTell != nullptr && visionTell->mState != 0;
+        bool inVisionTell = visionTell != nullptr && visionTell->isRunningFor(cf::CfGameManager::getPlayer(0)); // PC version
         cf::CChain* chain = &cf::CBattleManager::getInstance()->mChain;
         if (chain != nullptr && chain->isRunningFor(cf::CfGameManager::getPlayer(0))) {
             if (CMenuArtsSelect::isAvailable()) {
@@ -384,7 +384,7 @@ void CMenuKeyAssign::cbRenderBefore(CScn*) {
     if (!isKeyAssignShown()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0) { // PC version
         return;
     }
     if (cf::CfGameManager::isSceneStopped()) {

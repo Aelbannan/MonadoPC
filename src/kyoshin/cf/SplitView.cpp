@@ -13,6 +13,7 @@
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "monado/config.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
@@ -66,7 +67,7 @@ CScnItemCamera* findLeaderCamera() {
 
 // Something fills the screen, or shows the world with a camera of its own.
 bool isScreenTaken() {
-    return CMainMenu::getInstance() != nullptr || CMainMenu::isAnyMenuOpen() || (gmGameFlags & GAME_MASK_BUSY) != 0 ||
+    return CMainMenu::getInstance() != nullptr || CMainMenu::isAnyMenuOpen() || fights::getBusyFlags() != 0 ||
            (gmGameFlags & (GAME_FLAG_TALK_EVENT | GAME_FLAG_EVENT | GAME_FLAG_GAME_OVER)) != 0 ||
            isKizunaTalk() || isSimpleEvent() || CfGameManager::isEventRunning() ||
            !(CfCamEventManager::isFollowType() || CfCamEventManager::isBattleType());

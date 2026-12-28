@@ -36,6 +36,7 @@ void cf::CVisionTell::reset() {
         mWave.clear();
     }
     mState = STATE_IDLE;
+    fights::onInterruptionEnd(fights::TELL); // PC version
     mCaller = nullptr;
     mActor = nullptr;
     mTargetId = 0;
@@ -153,6 +154,7 @@ void cf::CVisionTell::advance() {
         gCfTPlayClockFlags &= (u8)~PLAY_CLOCK_PAUSED;
         mChainTime.setTime(1.0f, 0);
         this->mState = STATE_IDLE;
+        fights::onInterruptionEnd(fights::TELL); // PC version
         break;
     }
 }
@@ -233,6 +235,12 @@ int cf::CVisionTell::start(cf::CfObjectActor* caller, cf::CfObjectActor* actor, 
     }
     if (ok == 0) return 0;
 
+    // PC version: the first player picks the art, so not when it would take them out of a fight elsewhere
+    fights::onInterruptionStart(fights::TELL, caller, getActor(targetId));
+    if (fights::isLeftAlone(cf::CfGameManager::getPlayer(0))) {
+        fights::onInterruptionEnd(fights::TELL);
+        return 0;
+    }
     mState = STATE_START;
     mCaller = caller;
     mActor = actor;
@@ -272,7 +280,7 @@ static inline int checkSlotArts(cf::CfObjectActor* obj, int slot, int flags) {
 // Whether the turn blocks the art in the slot: every art until the menu is open (STATE_CHOOSE_ARTS), and except for the
 // talent art those that have to be used from behind.
 bool cf::CVisionTell::isArtsBlocked(cf::CfObjectActor* obj, int isTalent, int slot) const {
-    if (mState != STATE_IDLE) {
+    if (isRunningFor(obj)) { // PC version
         if (isTalent == 0) {
             if (isConeReverseArts(obj, slot)) return true;
         }

@@ -240,6 +240,20 @@ void SchedList_AddToDrawListBoth(CScn* scene) {
     }
 }
 
+bool SchedList_IsAnyForHalves() {
+    for (SLList* list : {sMainScheduleList, sAlternateScheduleList}) {
+        if (list == nullptr) {
+            continue;
+        }
+        for (reslist<CSchedule*>::iterator it = list->mRes.begin(); it != list->mRes.end(); ++it) {
+            if ((*it)->mHalves != ~0u) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 CSchedule* SchedList_RouteAddReq(ScheduleEntry* entries, u8* data, CResEntry* resource, u32 autoDelete, u32 mainList, CScn* scene) {
     SLList* list;
     u32 useAlternate = 0;

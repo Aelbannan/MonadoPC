@@ -220,10 +220,8 @@ namespace cf{
         }
 
         // name-guess: whether a member has the turn that a vision gives, tested as not idle.
-        static bool isVisionTellRunning() {
-            bool idle = getInstance()->mVisionTell.mState == cf::CVisionTell::STATE_IDLE;
-            return !idle;
-        }
+        // PC version: and does not leave this one alone.
+        static bool isVisionTellRunningFor(const CfObject* object) { return getInstance()->mVisionTell.isRunningFor(object); }
 
         reslist<CfObjectActor*> mActors; //0x4 all actors of the battle
         reslist<CfObjectActor*> mPartyActors; //0x24

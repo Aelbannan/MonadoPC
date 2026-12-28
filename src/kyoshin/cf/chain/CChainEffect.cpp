@@ -10,16 +10,16 @@
 
 // PC version: an effect without an owner lies over the screen. While somebody goes on beside the chain, only the halves
 // of the others show it.
-static void limitToChainHalves(cf::CfObjectEff* effect, const cf::CfObjectActor* owner) {
-    if (effect != nullptr && owner == nullptr && cf::fights::isAnybodyApartFromChain()) {
-        effect->setHalves(cf::fights::getChainHalves());
+static void limitHalves(cf::CfObjectEff* effect, const cf::CfObjectActor* owner) {
+    if (effect != nullptr && owner == nullptr && cf::fights::isAnybodyLeftAlone()) {
+        effect->setHalves(cf::fights::getHalves());
     }
 }
 
 // Starts effect `cls` on the actor.
 cf::CfObjectEff* chainStartEffect(u32 cls, cf::CfObjectActor* actor) {
     cf::CfObjectEff* effect = CTaskGameEff::createCasterEffect(cls, static_cast<cf::CfObjectMove*>(actor));
-    limitToChainHalves(effect, actor); // PC version
+    limitHalves(effect, actor); // PC version
     return effect;
 }
 
@@ -79,7 +79,7 @@ void cf::CChainEffect::bindLink(int on, int effectId, CChainActor* from, CChainA
         cf::CfObjectActor* owner = (from != nullptr) ? from->mObj : nullptr;
         cf::CfObjectEff* obj = CTaskGameEff::createCasterEffect(effectId, static_cast<cf::CfObjectMove*>(owner));
         mEffect = obj;
-        limitToChainHalves(obj, owner); // PC version
+        limitHalves(obj, owner); // PC version
         if (obj != nullptr) {
             obj->mListener = this;
         }

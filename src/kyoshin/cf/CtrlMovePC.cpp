@@ -132,7 +132,7 @@ void cf::CtrlMovePC::update() {
     // The bool is needed, a direct test changes the code.
     int chainState = cf::CBattleManager::getInstance()->mChain.mHead.mState;
     bool chainRuns = (u32)chainState >= cf::CHAIN_STATE_START && (u32)chainState <= cf::CHAIN_STATE_END_VOICES &&
-                     !fights::isApartFromChain(mObject); // PC version
+                     !fights::isLeftAlone(mObject); // PC version
     if (chainRuns) {
         return;
     }
@@ -497,7 +497,7 @@ int cf::CtrlMovePC::updateLeader() {
         }
 
         if (!(gmPauseFlags & PAUSE_FLAG_TIME_SKIP)
-            && cf::CBattleManager::getInstance()->mVisionTell.mState == cf::CVisionTell::STATE_IDLE
+            && !cf::CBattleManager::isVisionTellRunningFor(mObject)
             && !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)
             && !mObject->hasActorStatus(cf::ACTOR_STATE_BATTLE_END)
             && mObject->getHp() > 0.0f) {
@@ -654,7 +654,7 @@ void cf::CtrlMovePC::updateBattle(bool keepsPlace) {
     // --- nobody moves during a vision or a chain ---
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)
         || cf::CBattleManager::getInstance()->mChain.isRunningFor(mObject)
-        || cf::CBattleManager::isVisionTellRunning()) {
+        || cf::CBattleManager::isVisionTellRunningFor(mObject)) {
         mStillPos = *mObject->getPosVector();
         mBattleStillTicks = 0;
         return;

@@ -147,8 +147,9 @@ void cf::CfObjectImplPc::updateBattle()
     if (mActor->getMaxHp() != 0.0f) {
         if (mActor->hasActorStatus(cf::ACTOR_STATE_DEFEATED)) {
             mActor->getAttackTimer();
+            // PC version: with isPlaying, as those left alone do not see the flag
             if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) &&
-                findEneByDataId(0x9c5)) {
+                !cf::CBattleManager::getInstance()->mVision.isPlaying() && findEneByDataId(0x9c5)) {
                 CfEnumListHolder members;
                 members.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, cf::CfObjEnumList::ENUM_OPT_ALIVE);
                 if (members.get()->mObjList.mCount == 0) {

@@ -55,20 +55,60 @@ bool areApart(const CfObjectActor* a, const CfObjectActor* b);
 // The leader for the actions of the computer: that of the member's side, or of the one that an enemy is after.
 void appendLeader(CfObjEnumList* list, const CfObjectActor* member);
 
-// Whether the member has no time for a menu, a talk or a chest: in battle, or while there is a chain attack.
+// Whether the member has no time for a menu, a talk or a chest: in battle, or while something stops the time.
 bool isOccupied(CfObjectActor* member);
 
-// A chain attack stops only those who are close to it: players who are not, with the members that help them and the
-// enemies that are after them, go on. It is decided when the chain begins, and who goes on then does so to its end,
-// wherever they go. CChain::isRunningFor asks for the state of the chain too.
-void onChainStart(CfObjectActor* starter);
-void onChainEnd();
-bool isApartFromChain(const CfObject* object);
-bool isAnybodyApartFromChain();
-// Keeps the ones that the chain concerns.
-void keepInChain(CfObjEnumList* list);
-// The halves of the screen that show the chain, or the last one: one bit for each.
-u32 getChainHalves();
+// What stops the time, or slows it down, one of them after the other.
+enum Interruption {
+    CHAIN,    // CChain
+    VISION,   // CVision: while it acts out the attack, and when the enemy carries it out
+    TELL,     // CVisionTell: the turn of the member that is warned
+    SLOWDOWN, // when a vision has been changed
+    INTERRUPTION_COUNT
+};
+
+// It stops only those who are close to it: players who are not, with the members that help them and the enemies that are
+// after them, are left alone and go on. That is decided when it begins, and who goes on then does so to its end, wherever
+// they go. `target`: null for the one that `starter` is after.
+//
+// Visions are Shulk's: while he is on the field they are for him, for players close to him and for the target. An attack
+// far from him is not foreseen (canForesee). Without him it goes by the distance to the attack, like the others.
+bool canForesee(const CfObjectActor* attacker, const CfObjectActor* target);
+void onInterruptionStart(Interruption kind, CfObjectActor* starter, CfObjectActor* target = nullptr, bool isForAll = false);
+void onInterruptionEnd(Interruption kind);
+// Whether something stops the time now and leaves this one alone. The isRunningFor functions ask for its state too.
+bool isLeftAlone(const CfObject* object);
+bool isAnybodyLeftAlone();
+void removeLeftAlone(CfObjEnumList* list);
+// The halves of the screen that show it, or the last one of its kind: one bit for each.
+u32 getHalves(Interruption kind);
+u32 getHalves(); // of the present one
+
+// Whether a vision stops this one now, or holds it for its attack: the vision itself goes on in time (CVision::isPlaying).
+bool isInVision(const CfObject* object);
+// The same for the display of the battle in a half of the screen, while the other one goes on.
+bool isHalfInVision(int half);
+// Whether the last vision concerns this player, who may then warn others of it.
+bool isVisionOf(const CfObjectActor* player);
+// GAME_MASK_BUSY of the game flags, without the vision while it leaves somebody alone.
+u32 getBusyFlags();
+
+// While one that a vision leaves alone is updated, there is none for it: the game asks for GAME_FLAG_VISION_EVENT in
+// some hundred places. What it does to those of the vision must not count twice or be lost with what the vision puts
+// back, see CVision::isFromOutside.
+class LeftAloneScope {
+public:
+    explicit LeftAloneScope(const CfObject* object);
+    ~LeftAloneScope();
+    LeftAloneScope(const LeftAloneScope&) = delete;
+    LeftAloneScope& operator=(const LeftAloneScope&) = delete;
+
+    static bool isActive() { return sIsActive; }
+
+private:
+    static inline bool sIsActive = false;
+    bool mIsActive;
+};
 // Whether `member` would be close enough to take part in a chain of `starter`.
 bool canChain(const CfObjectActor* member, const CfObjectActor* starter);
 

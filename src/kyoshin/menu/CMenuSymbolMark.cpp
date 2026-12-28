@@ -161,7 +161,7 @@ public:
         if (!isSymbolMarkShown()) {
             return;
         }
-        if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_GAME_OVER)) {
+        if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & GAME_FLAG_GAME_OVER) != 0) { // PC version
             return;
         }
         if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) {
@@ -647,7 +647,7 @@ void CMenuSymbolMark::Move() {
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0) { // PC version
         if (mTimer <= 30.0f) {
             mTimer = 60.0f;
             clearEntries();
@@ -687,7 +687,7 @@ void CMenuSymbolMark::cbRenderBefore(CScn*) {
     if (mMarkerFP == nullptr) return;
     if (!isMenuEnabled()) return;
     if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) return;
-    if (gmGameFlags & GAME_MASK_BUSY) return;
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(CSplitScreen::getHalf())) return; // PC version
     if (mEntryCount == 0) return;
     if (CSplitScreen::isDrawing()) {
         // PC version: for the camera of this half

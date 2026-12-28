@@ -479,7 +479,8 @@ void CMenuArtsSelect::Move() {
         return;
     }
 
-    if ((gmGameFlags & GAME_MASK_BUSY) || cf::CfGameManager::isSceneStopped() || CMenuSelectShop::getInstance() ||
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(isPartner() ? 1 : 0) || // PC version
+        cf::CfGameManager::isSceneStopped() || CMenuSelectShop::getInstance() ||
         getQuestWindowCount() || CSysWinBuff::getInstance() != nullptr || CMenuEnemyState::getInstance() == nullptr ||
         CMenuBattlePlayerState::getInstance() == nullptr) {
         return;
@@ -759,7 +760,7 @@ void CMenuArtsSelect::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & GAME_MASK_BUSY) {
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(isPartner() ? 1 : 0)) { // PC version
         return;
     }
     if (CMenuSelectShop::getInstance()) {
@@ -1062,7 +1063,7 @@ void CMenuArtsSelect::playGlow() {
 // name-guess: isTalentModeFixed. The talent art is the only mode during the tell of a vision, during a chain attack and
 // while the player is down.
 static inline bool isTalentModeFixed(const CMenuArtsSelect* menu) {
-    if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return true;
+    if (cf::CBattleManager::isVisionTellRunningFor(menu->getUser())) return true;
     if (cf::CBattleManager::getInstance()->mChain.isRunningFor(menu->getUser())) return true;
     cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(menu->getUser());
     if (actor != nullptr && actor->getHp() <= 0.0f) return true;
@@ -2328,7 +2329,7 @@ int CMenuArtsSelect::checkRecast() {
         cf::CBattleManager* battleManager = cf::CBattleManager::getInstance();
         if (param->mStType != 0 && actor->mHeldStatusId != 0) {
             s32 isFixed;
-            if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) {
+            if (cf::CBattleManager::isVisionTellRunningFor(actor)) {
                 isFixed = 1;
             } else {
                 u8 chainState = cf::CBattleManager::getInstance()->mChain.mHead.mState;
@@ -2336,7 +2337,7 @@ int CMenuArtsSelect::checkRecast() {
                 if (1 <= chainState) {
                     if (chainState <= 24) inRange = 1;
                 }
-                if (inRange && !cf::fights::isApartFromChain(actor)) { // PC version
+                if (inRange && !cf::fights::isLeftAlone(actor)) { // PC version
                     isFixed = 1;
                 } else {
                     cf::CfObjectMove* player = getUser();
@@ -2350,7 +2351,7 @@ int CMenuArtsSelect::checkRecast() {
                     }
                 }
             }
-            if (!isFixed && battleManager->mVisionTell.mState == cf::CVisionTell::STATE_IDLE && param->mArtsId != 0x53 &&
+            if (!isFixed && !battleManager->mVisionTell.isRunningFor(actor) && param->mArtsId != 0x53 &&
                 param->mStType == actor->mHeldStatusId) {
                 return 0;
             }

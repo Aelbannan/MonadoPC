@@ -183,6 +183,9 @@ void cf::CfObjectImplWalker::updateBattle() {
     // may be in the air (mIsComingBack).
     const bool canGoOn = (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_GAME_OVER)) == 0;
     cf::CfObjectActor* other = canGoOn ? cf::players::findOther(mActor, true) : nullptr;
+    // The others may only be down in a vision that leaves this one alone
+    const bool isVisionPlaying = cf::fights::isLeftAlone(mActor) && cf::CBattleManager::getInstance() != nullptr &&
+                                 cf::CBattleManager::getInstance()->mVision.isPlaying();
     if (cf::CActParamAnimGame* body = mActor->mTarget[0]) {
         if (!mActor->isDead() && body->mFlags.test(CActParamAnim::ANIM_ON_GROUND) &&
             !(body->mMoveFlags & (cf::CActParamAnimGame::MOVE_FATAL | cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR))) {
@@ -205,6 +208,8 @@ void cf::CfObjectImplWalker::updateBattle() {
         cf::CfObjectActor* standing = canGoOn ? cf::players::findOther(mActor, false) : nullptr;
         if (standing != nullptr) {
             mIsComingBack = !warpToPlayer(mActor, standing, mSafePos);
+        } else if (isVisionPlaying) {
+            mIsComingBack = true; // later
         } else {
             mIsComingBack = mIsComingBack && (gmGameFlags & GAME_FLAG_EVENT) != 0; // goes on after the event
             cf::CfGameManager::beginGameOver(1);
@@ -216,7 +221,7 @@ void cf::CfObjectImplWalker::updateBattle() {
         mDownTimer = 0.0f; // PC version: the time runs once nobody stands
     }
     if (mActor->hasActorStatus(cf::ACTOR_STATE_DEFEATED)) {
-        if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) && other == nullptr) {
+        if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) && !isVisionPlaying && other == nullptr) {
             // Game over after 60 seconds.
             mDownTimer = mDownTimer + gmScene->getFrameDelta();
             f32 frames = (f32)(CDeviceVI::getTargetFramerate() * 0x3c);
@@ -247,7 +252,7 @@ void cf::CfObjectImplWalker::updateBattle() {
                 cf::CfGameManager::cancelGameOver();
                 return;
             }
-            if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+            if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) && !isVisionPlaying) {
                 holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, cf::CfObjEnumList::ENUM_OPT_NOT_FALLEN);
                 if (dist > 5.0f && other != nullptr) {
                     // PC version: killed by the ground nobody could revive them, and they would lie there forever. With so
@@ -347,7 +352,7 @@ void cf::CfObjectImplWalker::updateTarget() {
             if (!mActor->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_NO_CONTROL) ||
                 (cf::CBattleManager::getInstance()->mChain.isRunningFor(mActor) &&
                  mActor->getMove()->mTargetId != 0) ||
-                (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE &&
+                (cf::CBattleManager::isVisionTellRunningFor(mActor) &&
                  mActor->getMove()->mTargetId != 0)) {
                 changeTarget(CfObjectSelectorData::getInstance()->getTargetId());
             }

@@ -111,7 +111,7 @@ void CMenuBattleEnd::cbRenderBefore(CScn*) {
     if (CSplitScreen::isActive()) {
         // PC version: where the chain is
         drawHud(320.0f, 0.0f, 0.7f, [&](int half) {
-            if (cf::fights::getChainHalves() >> half & 1) {
+            if (cf::fights::getHalves(cf::fights::CHAIN) >> half & 1) {
                 drawLayout(mLayout, &drawInfo, 0, 1);
             }
         });

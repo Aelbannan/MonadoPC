@@ -670,7 +670,7 @@ int cf::CtrlAct::runArtsAttack(cf::CAIActionSlot* entry) {
         if (this->mActor->mHeldStatusId != 0) {
             u8 v = cf::CBattleManager::getInstance()->mChain.mHead.mState;
             bool chaining = cf::CHAIN_STATE_START <= v && v <= cf::CHAIN_STATE_END_VOICES &&
-                            !fights::isApartFromChain(this->mActor); // PC version
+                            !fights::isLeftAlone(this->mActor); // PC version
             if (!chaining &&
                 (this->mActor->mCurrentAction.entry.flags & cf::CAIActionEntry::AI_ACTION_FLAG_VISION_TELL) == 0) {
                 if (this->mActor->mHeldStatusId == atk->mStType) {

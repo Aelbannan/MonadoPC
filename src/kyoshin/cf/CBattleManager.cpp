@@ -606,14 +606,19 @@ void cf::CBattleManager::update() {
         }
     }
 
-    if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+    // PC version: also while a vision leaves somebody alone, but not those of the vision
+    if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) || fights::isAnybodyLeftAlone()) {
         // Once per second, drops actors that left the field and unregisters a dead one.
         // One per pass: unregistering changes the list.
         mVision.mCleanUpTimer += delta;
         if (mVision.mCleanUpTimer >= 1.0f) {
             for (reslist<cf::CfObjectActor*>::iterator it = mActors.begin(); it != mActors.end(); ++it) {
                 cf::CfObjectActor* obj = *it;
-                if (!cf::CfGameManager::isObjectAlive(obj)) {
+                const bool isAlive = cf::CfGameManager::isObjectAlive(obj);
+                if (isAlive && fights::isInVision(obj)) { // PC version
+                    continue;
+                }
+                if (!isAlive) {
                     mActors.remove(obj);
                     for (reslist<cf::CfObjectActor*>::iterator it = mPartyActors.begin(); it != mPartyActors.end(); ++it) {
                         cf::CfObjectActor* item = *it;
@@ -704,7 +709,7 @@ namespace cf {
 }
 
 void cf::CBattleManager::registerBattleActor(cf::CfObjectActor* actor) {
-    if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return;
+    if (fights::isInVision(actor)) return; // PC version
 
     if (actor->mActorFlags & cf::CActorParam::ACTOR_FLAG_OUT_OF_BATTLE) return;
     if (actor->mActorFlags & cf::CActorParam::ACTOR_FLAG_NOT_LISTED) return;
@@ -744,7 +749,7 @@ void cf::CBattleManager::registerBattleActor(cf::CfObjectActor* actor) {
 }
 
 void cf::CBattleManager::unregisterBattleActor(cf::CfObjectActor* target) {
-    if(cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return;
+    if(fights::isInVision(target)) return; // PC version
 
     // Only actors that take part in the battle can be removed.
     if(mActors.find(target) != mActors.end()){
@@ -808,7 +813,7 @@ bool cf::CBattleManager::isBattleMember(cf::CfObjectActor* actor) {
 
 void cf::CBattleManager::startMove(cf::CfObjectActor* actor, u32 param) {
     // Not while the battle is put back after a vision.
-    if (mVision.isState(sVisionRestoreBattle)) {
+    if (mVision.isState(sVisionRestoreBattle) && !fights::isLeftAlone(actor)) { // PC version
         return;
     }
 
@@ -2754,6 +2759,7 @@ void cf::CBattleManager::hitTargets(cf::CfObjectActor* actor) {
         // An art with a fatal vision was not prevented: the whole party falls.
         if (!target->isDead() &&
             !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) &&
+            !mVision.isPlaying() && // PC version: the flag hides from those left alone
             (arts->mFlags & cf::CAttackParam::ARTS_FLAG_FATAL_VISION)) {
             CfEnumListHolder holder;
             holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
@@ -2880,6 +2886,8 @@ void cf::CBattleManager::clearFlags(u32 mask) {
     mFlags &= ~mask;
 }
 
+static inline s32 getAttackerKind(cf::CfObjectActor* attacker);
+
 // Carries a finished move out: passes it on by its type and then applies the statuses
 // that follow it.
 void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActor* target, cf::CActorMove* move) {
@@ -2892,7 +2900,14 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
 
     cf::CAttackParam* sub = move->mArts;
     if (sub == nullptr) return;
+
     if (sub->mFlags & cf::CAttackParam::ARTS_FLAG_FATAL_VISION) return;
+
+    // PC version: it reaches those of a vision when that is over
+    if (mVision.isFromOutside(target)) {
+        mVision.keepForLater(actor, *move);
+        return;
+    }
 
     if (checkFlag(BATTLE_FLAG_VOICE_EVENT)) return;
     actor->addTpForAttack(move);
@@ -2959,7 +2974,8 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
                 // The combo stays until the last hit.
             } else {
                 cf::CBattleStateEntry* entry = actor->findStatusEntry(cf::BATTLE_STATUS_COMBO);
-                if (entry->mSourceArts != sub) {
+                // PC version: a move that lands late may be older than the combo
+                if (entry->mSourceArts != sub && !mVision.isLandingMoves()) {
                     actor->clearStatusId(cf::BATTLE_STATUS_COMBO);
                 }
             }
@@ -3231,7 +3247,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
 
             const auto chainDamage = mChain.mChainChance.mTotalDamage.mValue;
             target->applyDamage((f32)-appliedDamage, mvType, attackerKind, move->mFlags[0].flags);
-            if (fights::isApartFromChain(attacker)) { // PC version: only the chain's own hits count for its total
+            if (fights::isLeftAlone(attacker)) { // PC version: only the chain's own hits count for its total
                 mChain.mChainChance.mTotalDamage.mValue = chainDamage;
             }
             CCharVoiceMan::enqueueDamageVoice(target, attacker, -appliedDamage);
@@ -4574,6 +4590,7 @@ void cf::CBattleManager::setTimeScale(float scale, float time, unsigned long tar
 void cf::CBattleManager::resetTimeScale() {
     mTimeScaleLeft = 0.0f;
     applyTimeScale(1.0f, mTimeScaleTargets);
+    fights::onInterruptionEnd(fights::SLOWDOWN); // PC version
 }
 
 void cf::CBattleManager::applyTimeScale(f32 value, int flags) {
@@ -4581,8 +4598,10 @@ void cf::CBattleManager::applyTimeScale(f32 value, int flags) {
         gmScene->setTimeScale(value);
     }
 
-    // PC version: a chain attack leaves alone who is far from it
-    const auto getScale = [&](const cf::CfObject* object) { return fights::isApartFromChain(object) ? 1.0f : value; };
+    // PC version: those far from what stops the time go on
+    const auto getScale = [&](const cf::CfObject* object) {
+        return mVision.isWaiting(object) ? 0.0f : fights::isLeftAlone(object) ? 1.0f : value;
+    };
 
     CfEnumListHolder objects;
     {
@@ -4624,7 +4643,7 @@ void cf::CBattleManager::applyTimeScale(f32 value, int flags) {
             }
         }
 
-        if ((flags & TIME_SCALE_EFFECT_TASK) && fights::isAnybodyApartFromChain()) {
+        if ((flags & TIME_SCALE_EFFECT_TASK) && fights::isAnybodyLeftAlone()) {
             // PC version: the one clock of all effects goes on, so each of them has to be as slow as it would make them
             CTaskGameEff::getInstance()->mSpeed = 1.0f;
             effects.get()->startEnumObjects(cf::CfObjEnumList::ENUM_EFFECT, 0);
@@ -4634,8 +4653,7 @@ void cf::CBattleManager::applyTimeScale(f32 value, int flags) {
                     const f32 scale = getScale(effect->mCaster);
                     effect->setActSpeed(scale * scale);
                 } else {
-                    // Those over the screen, in some of its halves, belong to the chain and have no place.
-                    effect->setActSpeed(effect->isInAllHalves() ? getScale(effect) : value);
+                    effect->setActSpeed(getScale(effect));
                 }
             }
         } else if (flags & TIME_SCALE_EFFECT_TASK) {
@@ -5302,6 +5320,12 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
     }
 
     if (target->mActorFlags & cf::CActorParam::ACTOR_FLAG_OUT_OF_BATTLE) {
+        return 0;
+    }
+
+    // PC version: nothing goes from a vision to those it leaves alone, or the other way
+    if (mVision.isFromOutside(target) ||
+        (mVision.isPlaying() && !fights::LeftAloneScope::isActive() && fights::isLeftAlone(target))) {
         return 0;
     }
 
