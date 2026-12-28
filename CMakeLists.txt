@@ -212,6 +212,7 @@ set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/os/time.cpp
     src/monado/mem/frame_heap.cpp
     src/monado/config/config.cpp
+    src/monado/config/graphics_presets.cpp
     src/monado/fs/arc.cpp
     src/monado/fs/disc_nod.cpp
     src/monado/fs/dvd.cpp
@@ -277,6 +278,20 @@ if (MONADO_ENABLE_AURORA)
     set(AURORA_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
     add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
 
+    # The pictures of buttons, as arrays in a source file.
+    file(GLOB MONADO_BUTTON_PROMPTS CONFIGURE_DEPENDS assets/button_prompts/*/*.png)
+    set(MONADO_BUTTON_PROMPTS_SOURCE ${MONADO_GENERATED_DIR}/button_prompt_pictures.cpp)
+    # Changes when a picture is added or taken away, which the times of the others do not show
+    set(MONADO_BUTTON_PROMPTS_LIST ${MONADO_GENERATED_DIR}/button_prompt_pictures.txt)
+    file(CONFIGURE OUTPUT ${MONADO_BUTTON_PROMPTS_LIST} CONTENT "${MONADO_BUTTON_PROMPTS}" @ONLY)
+    add_custom_command(
+        OUTPUT ${MONADO_BUTTON_PROMPTS_SOURCE}
+        COMMAND ${CMAKE_COMMAND} -DDIRECTORY=${CMAKE_CURRENT_SOURCE_DIR}/assets/button_prompts
+            -DOUTPUT=${MONADO_BUTTON_PROMPTS_SOURCE}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_button_prompts.cmake
+        DEPENDS ${MONADO_BUTTON_PROMPTS} ${MONADO_BUTTON_PROMPTS_LIST} cmake/embed_button_prompts.cmake
+        VERBATIM)
+
     # The only sources that see Aurora's headers. Those declare the same names as
     # libs/RVL_SDK, down to file names that differ only in case, so the two sets
     # of include directories must not meet in one target.
@@ -285,12 +300,17 @@ if (MONADO_ENABLE_AURORA)
         src/monado/audio/output_sdl3.cpp
         src/monado/gfx_aurora/ambient_occlusion.cpp
         src/monado/gfx_aurora/aurora_host.cpp
+        src/monado/gfx_aurora/button_prompts.cpp
+        ${MONADO_BUTTON_PROMPTS_SOURCE}
         src/monado/gfx_aurora/character_shadows.cpp
         src/monado/gfx_aurora/fxaa.cpp
         src/monado/gfx_aurora/input_aurora.cpp
         src/monado/gfx_aurora/scenery_lamps.cpp
         src/monado/gfx_aurora/scenery_shadows.cpp
+        src/monado/gfx_aurora/water.cpp
         src/monado/gfx_aurora/screenshot.cpp
+        src/monado/gfx_aurora/picture_finish.cpp
+        src/monado/gfx_aurora/plant_marks.cpp
         src/monado/gfx_aurora/smaa.cpp
         src/monado/test_rpc/test_rpc.cpp
         src/monado/ui/monado_ui.cpp

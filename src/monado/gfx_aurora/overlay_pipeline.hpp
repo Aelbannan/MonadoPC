@@ -20,11 +20,18 @@ inline wgpu::ShaderModule createShader(const wgpu::Device& device, const char* c
     return device.CreateShaderModule(&descriptor);
 }
 
+// What the shader of an overlay writes: over the colors, or the alpha of the frame buffer, which it replaces.
+enum class OverlayTarget { Colors, Alpha };
+
 // For the passes with the layout of `context`. The vertex shader is `vs`. Colors are premultiplied, the
-// frame buffer keeps its alpha, and depth is neither tested nor changed.
+// frame buffer keeps its alpha unless that is the target, and depth is not changed. It is not tested either,
+// unless `depthCompare` says so.
 inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext& context,
                                                   const char* label, const char* code,
-                                                  const char* fragmentEntryPoint) {
+                                                  const char* fragmentEntryPoint,
+                                                  OverlayTarget target = OverlayTarget::Colors,
+                                                  const wgpu::VertexBufferLayout* vertices = nullptr,
+                                                  wgpu::CompareFunction depthCompare = wgpu::CompareFunction::Always) {
     const wgpu::ShaderModule shader = createShader(context.device, code);
 
     wgpu::BlendState blend;
@@ -38,9 +45,13 @@ inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext
         targets[i].writeMask = wgpu::ColorWriteMask::None;
     }
     wgpu::ColorTargetState& scene = targets[aurora::gfx::SceneColorAttachmentIndex];
-    scene.blend = &blend;
-    scene.writeMask =
-        wgpu::ColorWriteMask::Red | wgpu::ColorWriteMask::Green | wgpu::ColorWriteMask::Blue;
+    if (target == OverlayTarget::Alpha) {
+        scene.writeMask = wgpu::ColorWriteMask::Alpha;
+    } else {
+        scene.blend = &blend;
+        scene.writeMask =
+            wgpu::ColorWriteMask::Red | wgpu::ColorWriteMask::Green | wgpu::ColorWriteMask::Blue;
+    }
 
     wgpu::FragmentState fragment;
     fragment.module = shader;
@@ -51,12 +62,14 @@ inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext
     wgpu::DepthStencilState depth;
     depth.format = context.layout.depthStencilFormat;
     depth.depthWriteEnabled = wgpu::OptionalBool::False;
-    depth.depthCompare = wgpu::CompareFunction::Always;
+    depth.depthCompare = depthCompare;
 
     wgpu::RenderPipelineDescriptor descriptor;
     descriptor.label = label;
     descriptor.vertex.module = shader;
     descriptor.vertex.entryPoint = "vs";
+    descriptor.vertex.bufferCount = vertices != nullptr ? 1 : 0;
+    descriptor.vertex.buffers = vertices;
     descriptor.fragment = &fragment;
     if (depth.format != wgpu::TextureFormat::Undefined) {
         descriptor.depthStencil = &depth;

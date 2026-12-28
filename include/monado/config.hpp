@@ -43,10 +43,35 @@ enum class AntiAliasing { Off, Fxaa, Smaa };
 // with a second gamepad; Keyboard one with the keyboard, while the first person has the only gamepad.
 enum class Coop { Off, Gamepads, Keyboard };
 
+// Whose buttons the game shows in its menus and hints. Original are those of the Wii, Automatic those of the
+// device that was used last.
+enum class ButtonPrompts { Original, Automatic, Xbox, PlayStation, Switch, Keyboard };
+
 enum class OverlayCorner { Off, TopLeft, TopRight, BottomLeft, BottomRight };
+
+// Changes to the finished picture of the scene, not to the menus. In percent.
+constexpr int MIN_PICTURE_LEVEL = 50;
+constexpr int MAX_PICTURE_LEVEL = 150;
+struct PictureFinish {
+    int glow = 0; // these from 0 to 100
+    int sharpening = 0;
+    int brightness = 100; // these from MIN_PICTURE_LEVEL to MAX_PICTURE_LEVEL
+    int contrast = 100;
+    int saturation = 100;
+    bool protectDarkAreas = false;   // from getting too dark by the brightness and contrast
+    bool protectVividColors = false; // from getting too strong by the saturation
+
+    // Both protections do nothing on their own.
+    bool isVanilla() const {
+        return glow == 0 && sharpening == 0 && brightness == 100 && contrast == 100 && saturation == 100;
+    }
+};
 
 // Of nightDarkness and indoorDarkness. The lamps brighten the picture of the scenery, which has too few shades beyond.
 constexpr int MAX_DARKNESS = 70;
+
+// Stands for the largest multiple with about as many pixels as 4K, see getResolutionScale.
+constexpr int AUTO_RESOLUTION_SCALE = 0;
 
 struct Config {
     // Settings of single maps, by the index in maps::MAPS. -1 stands for automatic.
@@ -61,7 +86,7 @@ struct Config {
     // Of the window when it is not fullscreen, in the units of the system.
     int windowWidth = 1280;
     int windowHeight = 720;
-    // Of the internal picture, in multiples of the window's size in pixels. 1 to 4.
+    // Of the internal picture, in multiples of the window's size in pixels. 1 to 4, or AUTO_RESOLUTION_SCALE.
     int resolutionScale = 1;
     AspectMode aspectMode = AspectMode::Vanilla;
     // With an aspectMode that shows more than the Wii: can targets be selected in all of the window? On the Wii,
@@ -95,6 +120,10 @@ struct Config {
     MapValues mapSceneryShadows; // 0 or 1, see hasSceneryShadowsIndoors
     // With sceneryShadows, moves the light of the sun and the moon over the sky with the time of day. The Wii's never moves.
     bool movingSun = false;
+    // Draws the lakes and seas anew, with ripples and depth. Neither the game's textures nor those of a pack are in it.
+    bool betterWater = false;
+    // With betterWater, draws the scenery a second time for its reflections. Without, they only have what the picture shows.
+    bool fullReflections = false;
     // Lights the scenery with the lamps of the map, at each pixel, and takes the light painted into it away indoors. On
     // the Wii they only light characters and objects.
     bool sceneryLamps = false;
@@ -104,6 +133,7 @@ struct Config {
     // How much darker the light of the sky is at night, and all light but that of lamps indoors. In percent up to
     // MAX_DARKNESS, 0 is as on the Wii.
     int nightDarkness = 0;
+    PictureFinish pictureFinish;
     int indoorDarkness = 0;
     MapValues mapDarkness; // in the place of both
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
@@ -122,9 +152,12 @@ struct Config {
     // how many there are on the same ground (1 to 8), and how far away they still grow (1 to 3).
     int grassDensity = 1;
     int grassDistance = 1;
+    // Gives that grass darker roots, clumps that do not all face the same way, and real shadows like the ground's.
+    bool betterGrass = false;
 
     Controller controller = Controller::Classic;
     Coop coop = Coop::Off;
+    ButtonPrompts buttonPrompts = ButtonPrompts::Original;
     bool splitScreen = true; // while a second person plays
     int hudScale = 100; // in percent, 50 to 125: the size of the displays over the field
 
@@ -184,6 +217,13 @@ Config load(const std::string& path, const CommandLine& commandLine, EnvLookup l
 const Config& get();
 void set(const Config& config);
 
+// The multiple that a resolutionScale stands for in a window of this size in pixels, at least 1.
+int getResolutionScale(int resolutionScale, int windowWidth, int windowHeight);
+
+// How much memory for vertices, uniforms and such a frame can need with these settings, in multiples of what the Wii's
+// picture gets. The most is in the first picture of a map, which draws all shadow maps at once.
+int getDrawBufferScale(const Config& config, int players);
+
 // --- Wider and higher views ---
 
 // How much more of the scene the picture shows than the Wii's 16:9 one, in each direction. One of
@@ -219,13 +259,18 @@ bool getSceneryLampShadows();
 float getRemainingLight(int map, bool isIndoors, int second);
 int getGrassDensity();
 int getGrassDistance();
+bool getBetterGrass();
 int getAmbientOcclusion();
 OcclusionMethod getAmbientOcclusionMethod();
 CharacterShadows getCharacterShadows();
 bool getDetailedFaces();
 bool getPixelLighting();
 bool getSoftHighlights();
+// Off everywhere while better_water is false, and on maps that it is not made for.
+bool getBetterWater(int map);
+bool getFullReflections();
 bool getWideTargeting();
+PictureFinish getPictureFinish();
 AntiAliasing getAntiAliasing();
 int getMapDistance();
 int getCharacterDistance();

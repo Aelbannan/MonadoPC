@@ -71,6 +71,7 @@ target_include_directories(test_picture_pace PRIVATE ${CMAKE_SOURCE_DIR}/libs/mo
 monado_add_unit_test(test_config SOURCES
     unit/test_config.cpp
     ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
+    ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
 )
 target_include_directories(test_config PRIVATE ${CMAKE_SOURCE_DIR}/include)
 

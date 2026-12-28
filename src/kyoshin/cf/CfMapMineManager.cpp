@@ -12,6 +12,13 @@
 #include "kyoshin/cf/object/CfObjectPoint.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
 #include "monolib/scn/CScn.hpp"
+#include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "monolib/scn/SceneryGlows.hpp"
+#include "monado/config.hpp"
+#include "monado/maps.hpp"
+#include "kyoshin/cf/object/CBattleState.hpp"
+#include <algorithm>
+#include <vector>
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CtrlPartner.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
@@ -66,12 +73,14 @@ CfMapMineManager::CfMapMineManager() : mTimes(), mMsgs() {
 CfMapMineManager::~CfMapMineManager() {
     mPoints.destroy();
     sInstance = nullptr;
+    scenery_lamps::setGlows({});
 }
 
 // Forgets all points.
 void cf::CfMapMineManager::resetAll() {
     if (CfMapMineManager::sInstance != nullptr) {
         CfMapMineManager::sInstance->mPoints.clear();
+        scenery_lamps::setGlows({});
         MineSoundTimer init;
         CfMapMineManager::sInstance->mMsgs.clear();
         CfMapMineManager::sInstance->clearWaits();
@@ -113,6 +122,10 @@ int CfMapMineManager::FillPointFromRow(u32 rowId, MinePoint* pt, int isNew) {
         pt->mMapId = gmMapId;
         pt->mAreaId = gmAreaId;
         pt->mSelectDelay = 0;
+        u16 kind;
+        u16 kindRow;
+        BdatHeader* table = getItemKindBdat(item.h, &kind, &kindRow);
+        pt->mElement = kind == ITEM_KIND_CRYSTAL ? getBdatStringColumnValue(table, "atr_type", kindRow).b : 0;
         if (isNew) {
             pt->mCount = rollCount(rowId);
             pt->mResetTimer = 0.0f;
@@ -463,6 +476,111 @@ inline void CfMapMineManager::UpdateSounds() {
             }
         }
     }
+}
+
+static ml::CCol3 getElementColor(u32 element) {
+    switch (element) {
+    case cf::ELEMENT_FIRE: return ml::CCol3(2.9f, 0.77f, 0.34f);
+    case cf::ELEMENT_WATER: return ml::CCol3(0.42f, 1.0f, 2.9f);
+    case cf::ELEMENT_ELECTRIC: return ml::CCol3(2.7f, 2.4f, 0.68f);
+    case cf::ELEMENT_ICE: return ml::CCol3(1.4f, 2.2f, 2.7f);
+    case cf::ELEMENT_WIND: return ml::CCol3(0.59f, 2.5f, 0.94f);
+    case cf::ELEMENT_EARTH: return ml::CCol3(2.5f, 1.7f, 0.59f);
+    default: return ml::CCol3(2.0f, 2.0f, 2.0f);
+    }
+}
+
+// The insides of the large deposits, whose points are at their edges: from there, they do not light themselves. Long ones
+// have several.
+struct LargeDeposit {
+    int map; // id of monado::maps
+    u16 mapObjId;
+    f32 place[3];
+};
+static constexpr LargeDeposit LARGE_DEPOSITS[] = {
+    {402, 1, {102.0f, -24.5f, 100.5f}},
+    {402, 2, {120.5f, -25.5f, 153.0f}},
+    {601, 4, {920.0f, -41.0f, -810.0f}},
+    {601, 4, {908.0f, -27.0f, -806.0f}},
+    {601, 4, {886.0f, -20.0f, -812.0f}},
+    {601, 4, {862.0f, -22.0f, -820.0f}},
+    {601, 5, {2344.0f, -103.0f, 319.0f}},
+    {601, 5, {2350.0f, -85.0f, 328.0f}},
+    {601, 5, {2352.0f, -60.0f, 333.0f}},
+};
+
+void CfMapMineManager::updateLights() {
+    std::vector<scenery_lamps::Glow> glows;
+    if (!monado::config::getSceneryLamps(monado::maps::s_current)) {
+        for (MineIter it = mPoints.begin(); it != mPoints.end(); ++it) {
+            it->mLight = -1.0f;
+        }
+        scenery_lamps::setGlows(glows);
+        return;
+    }
+    const f32 step = cf::CfRes::getScene()->getFrameDelta() / 30.0f; // a second
+    // During some events: the large deposits are a part of the map of the game
+    const bool isOtherMapShown = CTaskLOD::spInstance != nullptr &&
+                                 CTaskLOD::spInstance->mpActiveManager != &CTaskLOD::spInstance->mManager;
+    for (MineIter it = mPoints.begin(); it != mPoints.end(); ++it) {
+        if (it->mMapId != gmMapId || it->mAreaId != gmAreaId || it->mMapObjId == 0) {
+            it->mLight = -1.0f;
+            continue;
+        }
+        bool isFull = it->mCount != 0 && it->mResetTimer <= 0.0f;
+        ml::CVec3 place = it->mPos;
+        const CScnItemModel* model = nullptr;
+        if (it->mIsRare) {
+            // The large ones have several points, but one light
+            bool isFirst = true;
+            f32 count = 0.0f;
+            place = ml::CVec3(0.0f, 0.0f, 0.0f);
+            for (MineIter other = mPoints.begin(); other != mPoints.end(); ++other) {
+                if (other->mIsRare && other->mMapObjId == it->mMapObjId && other->mMapId == it->mMapId &&
+                    other->mAreaId == it->mAreaId) {
+                    isFirst = isFirst && (count > 0.0f || &*other == &*it);
+                    count += 1.0f;
+                    place.x += other->mPos.x;
+                    place.y += other->mPos.y;
+                    place.z += other->mPos.z;
+                }
+            }
+            if (!isFirst) {
+                continue;
+            }
+            place = ml::CVec3(place.x / count, place.y / count, place.z / count);
+            isFull = !isRareOreGone(it->mMapObjId, it->mMapId, it->mAreaId) &&
+                     (isOtherMapShown || CTaskLOD::isLODVisible(it->mMapObjId));
+        } else {
+            cf::CfObjectObj* object = cf::CfMapObjList::getEntry(it->mMapObjId);
+            isFull = isFull && object != nullptr && object->isVisible();
+            model = object != nullptr ? object->getSubModel() : nullptr;
+            place.y += 1.5f;
+        }
+        if (it->mLight < 0.0f) {
+            it->mLight = isFull ? 1.0f : 0.0f;
+        }
+        it->mLight = std::clamp(it->mLight + (isFull ? step : -step), 0.0f, 1.0f);
+        if (it->mLight > 0.0f) {
+            const f32 share = it->mIsRare ? 1.5f * it->mLight : it->mLight;
+            const ml::CCol3 color = getElementColor(it->mElement);
+            const auto add = [&](const void* key, const ml::CVec3& from) {
+                glows.push_back({key, model, from, ml::CCol3(color.r * share, color.g * share, color.b * share),
+                                 it->mIsRare ? 26.0f : 16.0f, it->mIsRare ? 0.03f : 0.08f});
+            };
+            bool hasPlaces = false;
+            for (const LargeDeposit& deposit : LARGE_DEPOSITS) {
+                if (it->mIsRare && deposit.map == gmMapId * 100 + gmAreaId && deposit.mapObjId == it->mMapObjId) {
+                    hasPlaces = true;
+                    add(&deposit, ml::CVec3(deposit.place[0], deposit.place[1], deposit.place[2]));
+                }
+            }
+            if (!hasPlaces) {
+                add(&*it, place);
+            }
+        }
+    }
+    scenery_lamps::setGlows(glows);
 }
 
 void CfMapMineManager::UpdateAll() {

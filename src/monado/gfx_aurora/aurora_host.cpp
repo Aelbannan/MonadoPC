@@ -3,12 +3,16 @@
 #include "aurora_host.hpp"
 #include "../../../include/monado/config.hpp"
 #include "ambient_occlusion.hpp"
+#include "button_prompts.hpp"
 #include "character_shadows.hpp"
 #include "fxaa.hpp"
+#include "picture_finish.hpp"
+#include "plant_marks.hpp"
 #include "smaa.hpp"
 #include "overlay_pipeline.hpp"
 #include "scenery_lamps.hpp"
 #include "scenery_shadows.hpp"
+#include "water.hpp"
 #include "aurora_abi.hpp"
 #include "input_aurora.hpp"
 #include "screenshot.hpp"
@@ -42,6 +46,7 @@
 #include <algorithm>
 #include <utility>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -145,14 +150,22 @@ struct Applied {
 std::optional<Applied> s_applied;
 bool s_samplersChanged = false; // since the last texture was loaded
 
+// Of the picture's size to the window's.
+double getPictureMultiple() {
+    const int wanted = config::getResolutionScale(config::get().resolutionScale, static_cast<int>(s_window.width),
+                                                  static_cast<int>(s_window.height));
+    return std::min<double>(wanted, static_cast<double>(kMaxFrameBufferSize) /
+                                        std::max<uint32_t>({s_window.width, s_window.height, 1}));
+}
+
 // Aurora's frame buffer has the size of the window unless it is given a scale, which is relative
 // to the render mode. So the scale depends on both, and has to follow their changes.
 void updateResolutionScale() {
-    const uint32_t wanted = static_cast<uint32_t>(config::get().resolutionScale);
+    const double multiple = getPictureMultiple();
     // Averages all the pixels of a larger picture. The bilinear filter reads 2x2 of them at most:
     // enough for 2x, but only the middle one counts at 3x, and 4 of 16 at 4x.
-    aurora_set_resampler(wanted > 1 ? SAMPLER_AREA : SAMPLER_BILINEAR);
-    if (wanted <= 1) {
+    aurora_set_resampler(multiple > 1.0 ? SAMPLER_AREA : SAMPLER_BILINEAR);
+    if (multiple == 1.0) {
         VISetFrameBufferScale(0.0f); // the size of the window
         return;
     }
@@ -160,9 +173,6 @@ void updateResolutionScale() {
         s_renderMode.height == 0) {
         return;
     }
-    const double limit =
-        static_cast<double>(kMaxFrameBufferSize) / std::max(s_window.width, s_window.height);
-    const double multiple = std::min<double>(wanted, limit);
     // Aurora scales the side that needs less, and derives the other from the window's aspect
     const double x = static_cast<double>(s_window.width) / s_renderMode.width;
     const double y = static_cast<double>(s_window.height) / s_renderMode.height;
@@ -200,10 +210,19 @@ uint8_t getLightOptions() {
            (config::getSoftHighlights() ? AURORA_LIGHT_SOFT_HIGHLIGHTS : 0);
 }
 
+std::atomic<uint32_t> s_players{1}; // that have a picture of their own
+
+void updateDrawBuffers() {
+    aurora_reserve_draw_buffers(static_cast<uint32_t>(
+        config::getDrawBufferScale(config::get(), static_cast<int>(s_players.load(std::memory_order_relaxed)))));
+}
+
 // Passes the settings that have changed on to Aurora and SDL. Those that are not here are read
 // where they matter.
 void applySettings() {
+    ui::applyChanges();
     const config::Config& config = config::get();
+    updateDrawBuffers();
     const Applied wanted = {config.resolutionScale, config.vsync && s_vsyncAllowed,
                             config.audioVolume, config.audioMute, config.texturePacks,
                             config.anisotropicFiltering,
@@ -253,6 +272,7 @@ namespace gfx = aurora::gfx;
 
 // The depth buffer of what is drawn so far, for all effects that need it. Only until the picture is done.
 gfx::ResolvedTargets s_sceneDepth;
+bool s_hasPlantMarks = false; // for the next takeSceneDepth()
 gfx::ResolvedTargets s_lampPicture; // the scenery, without shadows and light of lamps
 
 // Of the frame buffer, from 0 to 1
@@ -561,9 +581,12 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     ambient_occlusion::start();
     character_shadows::start();
     scenery_shadows::start();
+    water::start();
     scenery_lamps::start();
     fxaa::start();
     smaa::start();
+    picture_finish::start();
+    plant_marks::start();
 }
 
 bool pollEvents() {
@@ -575,11 +598,15 @@ bool pollEvents() {
         } else if (event->type == AURORA_WINDOW_RESIZED) {
             s_window = {event->windowSize.native_fb_width, event->windowSize.native_fb_height};
             updateResolutionScale();
-        } else if (event->type == AURORA_SDL_EVENT && event->sdl.type == SDL_EVENT_KEY_DOWN) {
-            handleKey(event->sdl.key);
+        } else if (event->type == AURORA_SDL_EVENT) {
+            button_prompts::noteEvent(event->sdl);
+            if (event->sdl.type == SDL_EVENT_KEY_DOWN) {
+                handleKey(event->sdl.key);
+            }
         }
     }
     applySettings();
+    button_prompts::update();
     return open && !ui::wantsQuit();
 }
 
@@ -601,7 +628,9 @@ float getDrawBufferShare() {
     return *std::max_element(s_drawBufferShares.begin(), s_drawBufferShares.end());
 }
 
-void reserveDrawBuffers(uint32_t players) { aurora_reserve_draw_buffers(players); }
+void reserveDrawBuffers(uint32_t players) {
+    s_players.store(players, std::memory_order_relaxed); // for updateDrawBuffers
+}
 
 bool beginFrame() {
     requestShaders(); // before the frame, which is where Aurora looks at it
@@ -640,9 +669,12 @@ void shutdown() {
     ambient_occlusion::shutdown();
     character_shadows::shutdown();
     scenery_shadows::shutdown();
+    water::shutdown();
     scenery_lamps::shutdown();
     fxaa::shutdown();
     smaa::shutdown();
+    picture_finish::shutdown();
+    plant_marks::shutdown();
     s_sceneDepth = {};
     s_blits = {};
     s_uiImages = {};
@@ -672,6 +704,12 @@ void setScreenshotFrame(uint32_t frame, uint32_t frameLimit) {
 }
 
 void requestScreenshot() { s_screenshotRequested = true; }
+
+PictureSize getPictureSize() {
+    const double multiple = getPictureMultiple();
+    return {s_window.width, s_window.height, static_cast<uint32_t>(std::lround(s_window.width * multiple)),
+            static_cast<uint32_t>(std::lround(s_window.height * multiple))};
+}
 
 bool isFullscreen() { return VIGetWindowFullscreen(); }
 
@@ -768,14 +806,15 @@ host::NormalizedView normalizeView(const float (&projection)[4], float x, float 
             x / fbWidth,   y / fbHeight,  width / fbWidth, height / fbHeight};
 }
 
-// Into s_sceneDepth. Not in an offscreen pass, which this would close.
+// Into s_sceneDepth, with the picture if its alpha has marks of the plants. Not in an offscreen pass, which this would close.
 bool takeSceneDepth() {
     s_sceneDepth = {};
     if (gfx::is_offscreen()) {
         return false;
     }
     GXFlush();
-    return gfx::resolve_pass({.color = false, .depth = true}, s_sceneDepth) && s_sceneDepth.depth != nullptr;
+    const bool hasMarks = std::exchange(s_hasPlantMarks, false);
+    return gfx::resolve_pass({.color = hasMarks, .depth = true}, s_sceneDepth) && s_sceneDepth.depth != nullptr;
 }
 
 } // namespace
@@ -826,6 +865,23 @@ void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float 
     }
 }
 
+bool beginPlantMarks() {
+    s_hasPlantMarks = false;
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    plant_marks::clear();
+    return true;
+}
+
+void endPlantMarks() {
+    GXFlush();
+    s_hasPlantMarks = true;
+}
+
+void forgetPlantMarks() { s_hasPlantMarks = false; }
+
 void startSceneryShadowScene() { scenery_shadows::startScene(); }
 
 // Before the shadows of the characters, which can use the same copy of the depth buffer.
@@ -839,6 +895,62 @@ bool endSceneryShadows(const float (&projection)[4], float x, float y, float wid
                        const SceneryShadowView& view) {
     return scenery_shadows::end(normalizeView(projection, x, y, width, height), view);
 }
+
+bool drawWater(const float (&projection)[4], float x, float y, float width, float height, const WaterView& view,
+               const WaterPoint* points, uint32_t count) {
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    return water::draw(normalizeView(projection, x, y, width, height), view, points, count);
+}
+
+namespace {
+bool s_isFogOff = false;
+}
+
+bool beginWaterMirror(float width, float height, const WaterMirror& mirror) {
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    if (!water::beginMirror(width / static_cast<float>(s_renderMode.width),
+                            height / static_cast<float>(s_renderMode.height), mirror)) {
+        return false;
+    }
+    // Its depth is not the distance, which fog needs
+    GXSetFog(GX_FOG_NONE, 0.0f, 1.0f, 0.1f, 1.0f, GXColor{0, 0, 0, 0});
+    s_isFogOff = true;
+    return true;
+}
+
+void endWaterMirror() {
+    s_isFogOff = false;
+    GXFlush();
+    water::endMirror();
+}
+
+bool beginOriginalWater(WaterPart part, const float (&projection)[4], float width, float height) {
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    if (!water::beginOriginal(part, width / static_cast<float>(s_renderMode.width),
+                              height / static_cast<float>(s_renderMode.height), projection)) {
+        return false;
+    }
+    GXSetFog(GX_FOG_NONE, 0.0f, 1.0f, 0.1f, 1.0f, GXColor{0, 0, 0, 0});
+    s_isFogOff = true;
+    return true;
+}
+
+void endOriginalWater() {
+    s_isFogOff = false;
+    GXFlush();
+    water::endOriginal();
+}
+
+void forgetWaterPictures() { water::forgetPictures(); }
 
 bool beginFarShadowMap() {
     return (s_sceneDepth.depth != nullptr || takeSceneDepth()) &&
@@ -863,6 +975,10 @@ void antiAlias(const float (&projection)[4], float x, float y, float width, floa
         smaa::draw(normalizeView(projection, x, y, width, height));
         break;
     }
+}
+
+void finishPicture(float x, float y, float width, float height) {
+    picture_finish::draw(normalizeView({0.0f, 0.0f, 0.0f, 0.0f}, x, y, width, height));
 }
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian) {
@@ -892,6 +1008,9 @@ void setModelLighting(bool isModel) {
 
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,
             const uint8_t (&rgba)[4]) {
+    if (s_isFogOff) {
+        type = GX_FOG_NONE;
+    }
     GXSetFog(static_cast<GXFogType>(type), startZ, endZ, nearZ, farZ,
              GXColor{rgba[0], rgba[1], rgba[2], rgba[3]});
 }

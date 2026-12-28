@@ -20,6 +20,11 @@ void init();
 // Once a frame, before the events are handled.
 void update(uint32_t frame);
 
+// Whether the first player has this key (an SDL_Scancode) for something in the game.
+bool isFirstPlayersKey(int scancode);
+// Whether all keys belong to the second player.
+bool isKeyboardLent();
+
 // Input for test_rpc, on top of what the devices report.
 struct Override {
     std::vector<std::string> buttons; // named as in MONADO_INPUT_SCRIPT

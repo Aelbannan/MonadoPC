@@ -42,10 +42,19 @@ constexpr struct {
     {"MONADO_CHARACTER_SHADOWS", "character_shadows"},
     {"MONADO_SCENERY_SHADOWS", "scenery_shadows"},
     {"MONADO_MOVING_SUN", "moving_sun"},
+    {"MONADO_BETTER_WATER", "better_water"},
+    {"MONADO_FULL_REFLECTIONS", "full_reflections"},
     {"MONADO_SCENERY_LAMPS", "scenery_lamps"},
     {"MONADO_SCENERY_LAMP_SHADOWS", "scenery_lamp_shadows"},
     {"MONADO_NIGHT_DARKNESS", "night_darkness"},
     {"MONADO_INDOOR_DARKNESS", "indoor_darkness"},
+    {"MONADO_GLOW", "glow"},
+    {"MONADO_SHARPENING", "sharpening"},
+    {"MONADO_PICTURE_BRIGHTNESS", "picture_brightness"},
+    {"MONADO_PICTURE_CONTRAST", "picture_contrast"},
+    {"MONADO_PICTURE_SATURATION", "picture_saturation"},
+    {"MONADO_PROTECT_DARK_AREAS", "protect_dark_areas"},
+    {"MONADO_PROTECT_VIVID_COLORS", "protect_vivid_colors"},
     {"MONADO_DETAILED_FACES", "detailed_faces"},
     {"MONADO_PIXEL_LIGHTING", "pixel_lighting"},
     {"MONADO_SOFT_HIGHLIGHTS", "soft_highlights"},
@@ -57,8 +66,10 @@ constexpr struct {
     {"MONADO_TEXTURE_PACK_DIR", "texture_pack_dir"},
     {"MONADO_GRASS_DENSITY", "grass_density"},
     {"MONADO_GRASS_DISTANCE", "grass_distance"},
+    {"MONADO_BETTER_GRASS", "better_grass"},
     {"MONADO_CONTROLLER", "controller"},
     {"MONADO_COOP", "coop"},
+    {"MONADO_BUTTON_PROMPTS", "button_prompts"},
     {"MONADO_SPLIT_SCREEN", "split_screen"},
     {"MONADO_HUD_SCALE", "hud_scale"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
@@ -84,6 +95,8 @@ constexpr struct {
 // Values of the settings that are a choice, in the order of their enums.
 constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
 constexpr const char* COOP_NAMES[] = {"off", "gamepads", "keyboard"};
+constexpr const char* BUTTON_PROMPT_NAMES[] = {"original", "auto", "xbox", "playstation", "switch",
+                                               "keyboard"};
 constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
 constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped", "60", "60-blended"};
 constexpr const char* OCCLUSION_METHOD_NAMES[] = {"standard", "gtao"};
@@ -96,6 +109,10 @@ constexpr const char* CORNER_NAMES[] = {"off", "top-left", "top-right", "bottom-
 // Of a window. The upper one is what graphics cards can draw to.
 constexpr int kMinWindowSize = 320;
 constexpr int kMaxWindowSize = 16384;
+
+constexpr int kMaxResolutionScale = 4;
+// Of the picture with AUTO_RESOLUTION_SCALE: 4K, and an eighth more for windows that are a little higher than 16:9.
+constexpr double kMaxAutoPixels = 3840.0 * 2160.0 * 1.125;
 
 constexpr float kWiiAspect = 16.0f / 9.0f;
 constexpr float kUltrawideAspect = 21.0f / 9.0f;
@@ -117,11 +134,14 @@ struct MapValues {
 } s_mapBakedShading, s_mapSceneryShadows, s_mapSceneryLamps, s_mapDarkness;
 std::atomic<int> s_grassDensity{Config{}.grassDensity};
 std::atomic<int> s_grassDistance{Config{}.grassDistance};
+std::atomic<bool> s_betterGrass{Config{}.betterGrass};
 std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
 std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
 std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
 std::atomic<bool> s_sceneryShadows{Config{}.sceneryShadows};
 std::atomic<bool> s_movingSun{Config{}.movingSun};
+std::atomic<bool> s_betterWater{Config{}.betterWater};
+std::atomic<bool> s_fullReflections{Config{}.fullReflections};
 std::atomic<bool> s_sceneryLamps{Config{}.sceneryLamps};
 std::atomic<bool> s_canDrawSceneryLamps{true};
 std::atomic<bool> s_sceneryLampShadows{Config{}.sceneryLampShadows};
@@ -131,6 +151,15 @@ std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
 std::atomic<bool> s_softHighlights{Config{}.softHighlights};
 std::atomic<bool> s_wideTargeting{Config{}.wideTargeting};
+struct {
+    std::atomic<int> glow{PictureFinish{}.glow};
+    std::atomic<int> sharpening{PictureFinish{}.sharpening};
+    std::atomic<int> brightness{PictureFinish{}.brightness};
+    std::atomic<int> contrast{PictureFinish{}.contrast};
+    std::atomic<int> saturation{PictureFinish{}.saturation};
+    std::atomic<bool> protectDarkAreas{PictureFinish{}.protectDarkAreas};
+    std::atomic<bool> protectVividColors{PictureFinish{}.protectVividColors};
+} s_pictureFinish;
 std::atomic<AntiAliasing> s_antiAliasing{Config{}.antiAliasing};
 std::atomic<int> s_mapDistance{Config{}.mapDistance};
 std::atomic<int> s_characterDistance{Config{}.characterDistance};
@@ -154,11 +183,14 @@ void publish() {
     }
     s_grassDensity.store(s_config.grassDensity, std::memory_order_relaxed);
     s_grassDistance.store(s_config.grassDistance, std::memory_order_relaxed);
+    s_betterGrass.store(s_config.betterGrass, std::memory_order_relaxed);
     s_ambientOcclusion.store(s_config.ambientOcclusion, std::memory_order_relaxed);
     s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
     s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
     s_sceneryShadows.store(s_config.sceneryShadows, std::memory_order_relaxed);
     s_movingSun.store(s_config.movingSun, std::memory_order_relaxed);
+    s_betterWater.store(s_config.betterWater, std::memory_order_relaxed);
+    s_fullReflections.store(s_config.fullReflections, std::memory_order_relaxed);
     s_sceneryLamps.store(s_config.sceneryLamps, std::memory_order_relaxed);
     s_sceneryLampShadows.store(s_config.sceneryLampShadows, std::memory_order_relaxed);
     s_nightDarkness.store(s_config.nightDarkness, std::memory_order_relaxed);
@@ -167,6 +199,13 @@ void publish() {
     s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
     s_softHighlights.store(s_config.softHighlights, std::memory_order_relaxed);
     s_wideTargeting.store(s_config.wideTargeting, std::memory_order_relaxed);
+    s_pictureFinish.glow.store(s_config.pictureFinish.glow, std::memory_order_relaxed);
+    s_pictureFinish.sharpening.store(s_config.pictureFinish.sharpening, std::memory_order_relaxed);
+    s_pictureFinish.brightness.store(s_config.pictureFinish.brightness, std::memory_order_relaxed);
+    s_pictureFinish.contrast.store(s_config.pictureFinish.contrast, std::memory_order_relaxed);
+    s_pictureFinish.saturation.store(s_config.pictureFinish.saturation, std::memory_order_relaxed);
+    s_pictureFinish.protectDarkAreas.store(s_config.pictureFinish.protectDarkAreas, std::memory_order_relaxed);
+    s_pictureFinish.protectVividColors.store(s_config.pictureFinish.protectVividColors, std::memory_order_relaxed);
     s_antiAliasing.store(s_config.antiAliasing, std::memory_order_relaxed);
     s_mapDistance.store(s_config.mapDistance, std::memory_order_relaxed);
     s_characterDistance.store(s_config.characterDistance, std::memory_order_relaxed);
@@ -284,9 +323,12 @@ void copyValues(Config& to, const Config& from) {
     to.sceneryShadows = from.sceneryShadows;
     to.mapSceneryShadows = from.mapSceneryShadows;
     to.movingSun = from.movingSun;
+    to.betterWater = from.betterWater;
+    to.fullReflections = from.fullReflections;
     to.sceneryLamps = from.sceneryLamps;
     to.sceneryLampShadows = from.sceneryLampShadows;
     to.nightDarkness = from.nightDarkness;
+    to.pictureFinish = from.pictureFinish;
     to.indoorDarkness = from.indoorDarkness;
     to.mapDarkness = from.mapDarkness;
     to.mapSceneryLamps = from.mapSceneryLamps;
@@ -300,8 +342,10 @@ void copyValues(Config& to, const Config& from) {
     to.texturePacks = from.texturePacks;
     to.grassDensity = from.grassDensity;
     to.grassDistance = from.grassDistance;
+    to.betterGrass = from.betterGrass;
     to.controller = from.controller;
     to.coop = from.coop;
+    to.buttonPrompts = from.buttonPrompts;
     to.splitScreen = from.splitScreen;
     to.hudScale = from.hudScale;
     to.audioVolume = from.audioVolume;
@@ -390,7 +434,11 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
         return parseInt(value, kMinWindowSize, kMaxWindowSize, config.windowHeight);
     }
     if (key == "resolution_scale") {
-        return parseInt(value, 1, 4, config.resolutionScale);
+        if (toLower(value) == "auto") {
+            config.resolutionScale = AUTO_RESOLUTION_SCALE;
+            return true;
+        }
+        return parseInt(value, 1, kMaxResolutionScale, config.resolutionScale);
     }
     if (key == "aspect_ratio") {
         return parseName(value, ASPECT_NAMES, config.aspectMode);
@@ -441,6 +489,12 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "scenery_shadows") {
         return parseBool(value, config.sceneryShadows);
     }
+    if (key == "better_water") {
+        return parseBool(value, config.betterWater);
+    }
+    if (key == "full_reflections") {
+        return parseBool(value, config.fullReflections);
+    }
     if (key == "moving_sun") {
         return parseBool(value, config.movingSun);
     }
@@ -455,6 +509,27 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "indoor_darkness") {
         return parseInt(value, 0, MAX_DARKNESS, config.indoorDarkness);
+    }
+    if (key == "glow") {
+        return parseInt(value, 0, 100, config.pictureFinish.glow);
+    }
+    if (key == "sharpening") {
+        return parseInt(value, 0, 100, config.pictureFinish.sharpening);
+    }
+    if (key == "picture_brightness") {
+        return parseInt(value, MIN_PICTURE_LEVEL, MAX_PICTURE_LEVEL, config.pictureFinish.brightness);
+    }
+    if (key == "picture_contrast") {
+        return parseInt(value, MIN_PICTURE_LEVEL, MAX_PICTURE_LEVEL, config.pictureFinish.contrast);
+    }
+    if (key == "picture_saturation") {
+        return parseInt(value, MIN_PICTURE_LEVEL, MAX_PICTURE_LEVEL, config.pictureFinish.saturation);
+    }
+    if (key == "protect_dark_areas") {
+        return parseBool(value, config.pictureFinish.protectDarkAreas);
+    }
+    if (key == "protect_vivid_colors") {
+        return parseBool(value, config.pictureFinish.protectVividColors);
     }
     if (key == "detailed_faces") {
         return parseBool(value, config.detailedFaces);
@@ -488,13 +563,19 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
         return parseInt(value, 1, 8, config.grassDensity);
     }
     if (key == "grass_distance") {
-        return parseInt(value, 1, 3, config.grassDistance);
+        return parseInt(value, 1, 5, config.grassDistance);
+    }
+    if (key == "better_grass") {
+        return parseBool(value, config.betterGrass);
     }
     if (key == "controller") {
         return parseName(value, CONTROLLER_NAMES, config.controller);
     }
     if (key == "coop") {
         return parseName(value, COOP_NAMES, config.coop);
+    }
+    if (key == "button_prompts") {
+        return parseName(value, BUTTON_PROMPT_NAMES, config.buttonPrompts);
     }
     if (key == "split_screen") {
         return parseBool(value, config.splitScreen);
@@ -632,7 +713,7 @@ const char* getHelpText() {
            "  --config <path>                 settings file to use instead of the default monado.ini\n"
            "  --resolution <WxH>              size of the window, like 1920x1080\n"
            "  --width <n>, --height <n>       the same, one at a time\n"
-           "  --res-scale <1..4>              internal resolution, in multiples of the window's\n"
+           "  --res-scale <1..4|auto>         internal resolution, in multiples of the window's\n"
            "  --fullscreen                    start in fullscreen\n"
            "  --controller <classic|nunchuk>  controller that the game sees\n"
            "  --fix-wii-bugs                  fix bugs of the Wii version\n"
@@ -663,8 +744,9 @@ std::string toIni(const Config& config) {
             "; Size of the window: 1280x720 (default), 1920x1080 or any other.\n";
     text += "resolution = " + std::to_string(config.windowWidth) + "x" +
             std::to_string(config.windowHeight) + "\n";
-    text += "; Internal resolution, in multiples of the window's: 1 (default), 2, 3 or 4.\n";
-    text += "resolution_scale = " + std::to_string(config.resolutionScale) + "\n";
+    text += "; Internal resolution, in multiples of the window's: 1 (default), 2, 3, 4, or auto for the largest\n"
+            "; that has no more pixels than about 4K.\n";
+    text += "resolution_scale = " + (config.resolutionScale == AUTO_RESOLUTION_SCALE ? "auto" : std::to_string(config.resolutionScale)) + "\n";
     text += "; Start in fullscreen: true or false (default). F11 switches while the game runs.\n";
     text += std::string("fullscreen = ") + boolName(config.fullscreen) + "\n";
     text += "; Shape of the picture: vanilla (default, 16:9), auto (fills the window), 21:9 or 4:3.\n"
@@ -696,15 +778,21 @@ std::string toIni(const Config& config) {
             getName(config.ambientOcclusionMethod, OCCLUSION_METHOD_NAMES) + "\n";
     text += "; Shadows of characters: round (default) or real, which have their shape.\n";
     text += "character_shadows = " + getName(config.characterShadows, CHARACTER_SHADOW_NAMES) + "\n";
-    text += "; Shadows of the scenery around the party, outdoors: true or false (default). A first trial. It\n"
+    text += "; Shadows of the scenery around the party, outdoors: true or false (default). It\n"
             "; has real sunlight in the place of the painted light there, see [maps].\n";
     text += std::string("scenery_shadows = ") + boolName(config.sceneryShadows) + "\n";
     text += "; With scenery_shadows, the sun and the moon move over the sky, and the shadows with them: true or\n"
             "; false (default). Not in cutscenes.\n";
     text += std::string("moving_sun = ") + boolName(config.movingSun) + "\n";
+    text += "; Clear water with waves and reflections, in the place of the game's and that\n"
+            "; of texture packs: true or false (default). A first trial, only for Colony 9 and Eryth Sea.\n";
+    text += std::string("better_water = ") + boolName(config.betterWater) + "\n";
+    text += "; With better_water, reflections of the scenery outside of the picture too, by drawing it a second time: true\n"
+            "; or false (default). Costs a lot of speed.\n";
+    text += std::string("full_reflections = ") + boolName(config.fullReflections) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away indoors: true or\n"
-            "; false (default). A first trial, only for Ether Mine and Frontier Village unless\n"
-            "; [maps] says otherwise.\n";
+            "; false (default). Only for Tephra Cave, Ether Mine, Makna Forest, Frontier Village and\n"
+            "; Central Factory unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
@@ -713,6 +801,18 @@ std::string toIni(const Config& config) {
     text += "night_darkness = " + std::to_string(config.nightDarkness) + "\n";
     text += "; The same for caves and buildings, all day.\n";
     text += "indoor_darkness = " + std::to_string(config.indoorDarkness) + "\n";
+    text += "; Soft glow (bloom) around lamps, flames and other lights in dark places, in percent: 0 (default) to 100.\n";
+    text += "glow = " + std::to_string(config.pictureFinish.glow) + "\n";
+    text += "; Sharpen the picture, in percent: 0 (default) to 100.\n";
+    text += "sharpening = " + std::to_string(config.pictureFinish.sharpening) + "\n";
+    text += "; Colors of the scene, not of the menus, in percent: 50 to 150, 100 is the default.\n";
+    text += "picture_brightness = " + std::to_string(config.pictureFinish.brightness) + "\n";
+    text += "picture_contrast = " + std::to_string(config.pictureFinish.contrast) + "\n";
+    text += "picture_saturation = " + std::to_string(config.pictureFinish.saturation) + "\n";
+    text += "; Keep detail in dark areas when the brightness or contrast darkens them: true or false (default).\n";
+    text += std::string("protect_dark_areas = ") + boolName(config.pictureFinish.protectDarkAreas) + "\n";
+    text += "; Strengthen dull colors more than vivid ones: true or false (default).\n";
+    text += std::string("protect_vivid_colors = ") + boolName(config.pictureFinish.protectVividColors) + "\n";
     text += "; The faces that the party has in cutscenes, all the time: true or false (default).\n";
     text += std::string("detailed_faces = ") + boolName(config.detailedFaces) + "\n";
     text += "; Light characters, enemies and objects at each pixel: true, or false (default) at each corner of\n"
@@ -735,8 +835,12 @@ std::string toIni(const Config& config) {
     text += "texture_pack_dir = " + quotePath(config.texturePackDir) + "\n";
     text += "; Amount of scattered grass and flowers, in multiples of the Wii's: 1 (default) to 8.\n";
     text += "grass_density = " + std::to_string(config.grassDensity) + "\n";
-    text += "; How far away they grow, in multiples of the Wii's distance: 1 (default) to 3.\n";
+    text += "; How far away they and other small plants grow, in multiples of the Wii's distance: 1 (default) to 5.\n";
     text += "grass_distance = " + std::to_string(config.grassDistance) + "\n";
+    text += "; Better grass: gusts of wind, grass that bends around characters and grows in far away instead of fading,\n"
+            "; clumps of different sizes and directions with darker roots, and real shadows on them as on the ground:\n"
+            "; true or false (default).\n";
+    text += std::string("better_grass = ") + boolName(config.betterGrass) + "\n";
     text += "\n"
             "[maps]\n"
             "; Values for single maps. auto (default) has scenery_shadows only outdoors, true also indoors,\n"
@@ -744,9 +848,9 @@ std::string toIni(const Config& config) {
             "; auto has scenery_lamps on the maps that they are made for, true on this one too, false not; again\n"
             "; only while the setting for all is true.\n"
             "; auto has the baked_shading for all, but 0 where the map has scenery_shadows, and\n"
-            "; 0 indoors where it has scenery_lamps.\n"
-            "; auto has the night_darkness and indoor_darkness for all, but at least 30 in Ether Mine where it\n"
-            "; has scenery_lamps; 0 to 70 is in the place of both.\n";
+            "; 0 to 50 indoors on most maps with scenery_lamps.\n"
+            "; auto has the night_darkness and indoor_darkness for all, but some maps are darker by\n"
+            "; themselves where they have scenery_lamps; 0 to 70 is in the place of both.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i],
                   baked = config.mapBakedShading[i], darkness = config.mapDarkness[i];
@@ -763,6 +867,9 @@ std::string toIni(const Config& config) {
     text += "; Who steers the second member of the party: off (default) is the computer, gamepads a second\n"
             "; person with a second gamepad, keyboard one with the keyboard while the first has a gamepad.\n";
     text += "coop = " + getName(config.coop, COOP_NAMES) + "\n";
+    text += "; Buttons in menus and hints: original (default, those of the Wii), auto (of the device used last),\n"
+            "; xbox, playstation, switch or keyboard. Screenshots in the tutorials keep those of the Wii.\n";
+    text += "button_prompts = " + getName(config.buttonPrompts, BUTTON_PROMPT_NAMES) + "\n";
     text += "; With a second person: true (default) gives each half of the screen and their own camera,\n"
             "; false shows both with the camera of the first.\n";
     text += std::string("split_screen = ") + boolName(config.splitScreen) + "\n";
@@ -838,6 +945,28 @@ void set(const Config& config) {
     publish();
 }
 
+int getResolutionScale(int resolutionScale, int windowWidth, int windowHeight) {
+    if (resolutionScale != AUTO_RESOLUTION_SCALE) {
+        return resolutionScale;
+    }
+    const double pixels = static_cast<double>(windowWidth) * windowHeight;
+    int scale = 1;
+    while (scale < kMaxResolutionScale && pixels * (scale + 1) * (scale + 1) <= kMaxAutoPixels) {
+        scale++;
+    }
+    return scale;
+}
+
+int getDrawBufferScale(const Config& config, int players) {
+    // Measured in Frontier Village, in these multiples: Vanilla 0.1, Medium 0.7, Ultra 1.1, and Ultra in a split screen
+    // 1.7. Too little ends the game, so there is room for maps with more. Aurora has no more than 4 on most cards
+    int scale = 1;
+    scale += config.sceneryShadows || (config.sceneryLamps && config.sceneryLampShadows);
+    scale += config.mapDistance > 1;
+    scale += config.grassDensity * config.grassDistance * config.grassDistance > 32; // see GrassScale::scaleListSize
+    return scale + (players > 1);
+}
+
 void setRuntimeAspect(float aspect) {
     if (std::isfinite(aspect) && aspect > 0.0f) {
         s_runtimeAspect.store(aspect, std::memory_order_relaxed);
@@ -870,10 +999,11 @@ int getBakedShading(int map, bool isIndoors) {
         }
     }
     // Real light takes the place of the painted one
-    if (isIndoors ? hasSceneryShadowsIndoors(map) || getSceneryLamps(map) : getSceneryShadows(map)) {
+    if (isIndoors ? hasSceneryShadowsIndoors(map) : getSceneryShadows(map)) {
         return 0;
     }
-    return s_bakedShading.load(std::memory_order_relaxed);
+    const int forAll = s_bakedShading.load(std::memory_order_relaxed);
+    return isIndoors && getSceneryLamps(map) ? std::min(forAll, maps::getLampLook(map).paintedLight) : forAll;
 }
 
 int getGrassDensity() {
@@ -882,6 +1012,10 @@ int getGrassDensity() {
 
 int getGrassDistance() {
     return s_grassDistance.load(std::memory_order_relaxed);
+}
+
+bool getBetterGrass() {
+    return s_betterGrass.load(std::memory_order_relaxed);
 }
 
 int getAmbientOcclusion() {
@@ -931,20 +1065,20 @@ bool getSceneryLampShadows() {
 float getRemainingLight(int map, bool isIndoors, int second) {
     const bool isClosed = isIndoors && !maps::isIndoorsOpen(map);
     int percent = map >= 0 ? s_mapDarkness[map].load(std::memory_order_relaxed) : -1;
+    int lampPercent = 0; // at any time of the day
     if (percent < 0) {
         percent = (isClosed ? s_indoorDarkness : s_nightDarkness).load(std::memory_order_relaxed);
-        if (isClosed && getSceneryLamps(map)) {
-            percent = std::max(percent, maps::getLampDarkness(map));
+        if (isIndoors && getSceneryLamps(map)) {
+            lampPercent = maps::getLampLook(map).darkness;
         }
     }
-    const float darkness = 0.01f * static_cast<float>(percent);
-    if (isClosed) {
-        return 1.0f - darkness;
+    float share = 1.0f;
+    if (!isClosed) {
+        // Dusk is from 18 to 20 o'clock, dawn from 5 to 7
+        const float hour = static_cast<float>(second) / 3600.0f;
+        share = std::clamp(hour < 12.0f ? (7.0f - hour) / 2.0f : (hour - 18.0f) / 2.0f, 0.0f, 1.0f);
     }
-    // Dusk is from 18 to 20 o'clock, dawn from 5 to 7
-    const float hour = static_cast<float>(second) / 3600.0f;
-    const float night = hour < 12.0f ? (7.0f - hour) / 2.0f : (hour - 18.0f) / 2.0f;
-    return 1.0f - darkness * std::clamp(night, 0.0f, 1.0f);
+    return 1.0f - 0.01f * std::max(static_cast<float>(percent) * share, static_cast<float>(lampPercent));
 }
 
 bool getDetailedFaces() {
@@ -955,8 +1089,28 @@ bool getPixelLighting() {
     return s_pixelLighting.load(std::memory_order_relaxed);
 }
 
+PictureFinish getPictureFinish() {
+    PictureFinish finish;
+    finish.glow = s_pictureFinish.glow.load(std::memory_order_relaxed);
+    finish.sharpening = s_pictureFinish.sharpening.load(std::memory_order_relaxed);
+    finish.brightness = s_pictureFinish.brightness.load(std::memory_order_relaxed);
+    finish.contrast = s_pictureFinish.contrast.load(std::memory_order_relaxed);
+    finish.saturation = s_pictureFinish.saturation.load(std::memory_order_relaxed);
+    finish.protectDarkAreas = s_pictureFinish.protectDarkAreas.load(std::memory_order_relaxed);
+    finish.protectVividColors = s_pictureFinish.protectVividColors.load(std::memory_order_relaxed);
+    return finish;
+}
+
 bool getWideTargeting() {
     return s_wideTargeting.load(std::memory_order_relaxed);
+}
+
+bool getBetterWater(int map) {
+    return s_betterWater.load(std::memory_order_relaxed) && maps::hasBetterWater(map);
+}
+
+bool getFullReflections() {
+    return s_fullReflections.load(std::memory_order_relaxed);
 }
 
 bool getSoftHighlights() {

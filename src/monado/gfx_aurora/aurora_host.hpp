@@ -5,6 +5,7 @@
 
 #include "../../../include/monado/lamp_view.hpp"
 #include "../../../include/monado/shadow_view.hpp"
+#include "../../../include/monado/water_view.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -48,6 +49,13 @@ void requestScreenshot();
 // Once a frame: saves the pictures that have arrived from the GPU.
 void saveScreenshots();
 
+// In pixels: the window, and the picture that the game draws for it (resolution_scale).
+struct PictureSize {
+    uint32_t windowWidth, windowHeight;
+    uint32_t width, height;
+};
+PictureSize getPictureSize();
+
 bool isFullscreen();
 // Takes effect with the next pollEvents.
 void requestFullscreen(bool fullscreen);
@@ -83,6 +91,24 @@ bool takeLampPicture();
 bool beginLampShadow();
 void endLampShadow(uint32_t layer);
 
+// See ml::PlantMarkHost.
+bool beginPlantMarks();
+void endPlantMarks();
+void forgetPlantMarks();
+
+// See ml::gpHostDrawWater.
+bool drawWater(const float (&projection)[4], float x, float y, float width, float height, const WaterView& view,
+               const WaterPoint* points, uint32_t count);
+
+// See ml::gpHostBeginMirror. The size is that of the picture in the frame buffer of the game.
+bool beginWaterMirror(float width, float height, const WaterMirror& mirror);
+void endWaterMirror();
+
+// See ml::gpHostBeginOriginalWater.
+bool beginOriginalWater(WaterPart part, const float (&projection)[4], float width, float height);
+void endOriginalWater();
+void forgetWaterPictures();
+
 // See ml::SceneryShadowHost.
 void startSceneryShadowScene();
 bool beginNearSceneryShadows();
@@ -97,6 +123,9 @@ void endShadowMaps(const float (&projection)[4], float x, float y, float width, 
 
 // Of what is drawn so far, if the setting is on. The parameters are as above.
 void antiAlias(const float (&projection)[4], float x, float y, float width, float height);
+
+// See ml::gpHostFinishPicture.
+void finishPicture(float x, float y, float width, float height);
 
 // How much of the memory for vertices, indices and such the last frames have used at most, from 0 to 1.
 float getDrawBufferShare();

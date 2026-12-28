@@ -16,6 +16,8 @@ void initStyle(float scale);
 void start();
 // Once a frame, right after it began.
 void draw();
+// Before a frame begins: makes what the player has changed in the settings window take effect.
+void applyChanges();
 // Saves settings that are still unsaved.
 void shutdown();
 

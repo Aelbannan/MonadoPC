@@ -155,7 +155,7 @@ void drawSceneryCasters(CScn* scene, const ml::CMat34& view, const ml::CMat34& c
         // Characters have a shadow of their own, and so does what they carry
         const bool isScenery = item->mPolyShadow == nullptr && !item->mFlags2.test(SCN_MODEL2_CHARACTER) &&
                                !isCarried(item) && isInScene(item) && isInMap(item, view, width, depth, minCaster);
-        if (isScenery && drawForShadow(model, view, matrix, false)) {
+        if (isScenery && drawFromView(model, view, matrix, false)) {
             matrix += getMatrixSpace(model);
         }
     }
@@ -169,17 +169,28 @@ void drawSceneryCasters(CScn* scene, const ml::CMat34& view, const ml::CMat34& c
     }
 }
 
+// Whether the settings want them in this scene.
+static bool areOn(CScn* scene) {
+    const int map = monado::maps::s_current;
+    return scene->mHasDepthEffects && ml::gpSceneryShadowHost != nullptr && monado::config::getSceneryShadows(map) &&
+           (!scene->mLgtCtrl->isIndoor() || monado::config::hasSceneryShadowsIndoors(map));
+}
+
+bool hasSceneryShadows(CScn* scene) {
+    Vector toLight;
+    f32 strength;
+    return areOn(scene) && findSun(scene, &toLight, &strength);
+}
+
 void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
     if (ml::gpSceneryShadowHost != nullptr) {
         ml::gpSceneryShadowHost->startScene();
     }
-    const int map = monado::maps::s_current;
     FarMap& far = s_farMaps[CSplitScreen::getViewer()];
     if (CSplitScreen::getHalf() == 0) {
         s_isFarMapTaken = false;
     }
-    if (!scene->mHasDepthEffects || ml::gpSceneryShadowHost == nullptr || !monado::config::getSceneryShadows(map) ||
-        (scene->mLgtCtrl->isIndoor() && !monado::config::hasSceneryShadowsIndoors(map))) {
+    if (!areOn(scene)) {
         far = FarMap();
         return;
     }
@@ -254,6 +265,10 @@ void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
     shadow.toLight[0] = inView.x;
     shadow.toLight[1] = inView.y;
     shadow.toLight[2] = inView.z;
+    const ml::CVec3 up = scene->getCameraMtxInv(-1)->rotate(ml::CVec3(0.0f, 1.0f, 0.0f));
+    shadow.up[0] = up.x;
+    shadow.up[1] = up.y;
+    shadow.up[2] = up.z;
     if (!isComplete || !ml::gpSceneryShadowHost->end(picture, shadow)) {
         far = FarMap();
     }

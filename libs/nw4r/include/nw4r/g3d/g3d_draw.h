@@ -48,6 +48,11 @@ void DrawResMdlDirectly(const ResMdl mdl, const math::MTX34* pViewPosMtxArray,
                         const u8* pByteCodeOpa, const u8* pByteCodeXlu,
                         DrawResMdlReplacement* pReplacement, u32 drawMode);
 
+#ifdef TARGET_PC
+// Asked before a shape of a model is drawn. If it returns true it has drawn something in its place.
+inline bool (*gpDrawInPlaceOf)(const ResMat mat, const ResShp shp) = nullptr;
+#endif
+
 } // namespace g3d
 } // namespace nw4r
 

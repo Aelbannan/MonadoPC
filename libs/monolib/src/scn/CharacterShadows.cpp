@@ -75,7 +75,7 @@ static bool hasMatrices() {
 }
 
 // Unlike by G3dProc, neither the model nor its callbacks notice.
-bool drawForShadow(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, bool withTransparent) {
+bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, bool withTransparent) {
     if (!hasMatrices() || firstMatrix + getMatrixSpace(model) > kMaxMatrices) {
         return false;
     }
@@ -108,7 +108,7 @@ void drawMap(const f32 (&view)[3][4]) {
     const ml::CMat34 viewMtx = toMatrix(view);
     u32 matrix = 0;
     for (u32 i = 0; i < sModelCount; i++) {
-        drawForShadow(sModels[i].model, viewMtx, matrix, true);
+        drawFromView(sModels[i].model, viewMtx, matrix, true);
         matrix += getMatrixSpace(sModels[i].model);
     }
 }
@@ -383,6 +383,10 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
         shadow.toLight[0] = inView.x;
         shadow.toLight[1] = inView.y;
         shadow.toLight[2] = inView.z;
+        const ml::CVec3 up = scene->getCameraMtxInv(-1)->rotate(ml::CVec3(0.0f, 1.0f, 0.0f));
+        shadow.up[0] = up.x;
+        shadow.up[1] = up.y;
+        shadow.up[2] = up.z;
         ml::gpShadowMapHost->end(picture, shadow);
     } else {
         sModelCount = 0;

@@ -1,0 +1,27 @@
+#pragma once
+
+#include <types.h>
+#include "monolib/scn/DepthView.hpp"
+
+class CScn;
+class CScnItemModelNw4r;
+
+// PC version. Draws the lakes and seas of a map anew, in the place of the game's scrolling textures. Only with
+// better_water, see config::getBetterWater.
+namespace better_water {
+
+// The map whose water this is, null before it is freed.
+void setMap(CScnItemModelNw4r* map);
+// Moves the waves on, once for each update of the game.
+void update();
+
+// While one of these exists, what the game draws of the water is replaced.
+class Replacement {
+public:
+    Replacement(CScn* scene, const ml::DepthView& picture);
+    ~Replacement();
+    Replacement(const Replacement&) = delete;
+    Replacement& operator=(const Replacement&) = delete;
+};
+
+} // namespace better_water

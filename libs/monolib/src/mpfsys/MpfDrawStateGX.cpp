@@ -2,6 +2,9 @@
 // monolib/src/mpfsys/MpfDrawStateGX: second half of the MpfDrawState
 
 #include "monolib/mpfsys/MpfDrawState.hpp"
+#include "monolib/mpfsys/GrassShape.hpp"
+#include "monolib/mpfsys/MpfLayerDrawer.hpp"
+#include "monolib/math/CQuat.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/mpfsys/MPFDrawDisplayList.hpp"
 #include "monolib/math/CMat34.hpp"
@@ -487,6 +490,16 @@ static inline u32 getVariant(u32 element) {
     return element & MpfVariantIndexMask;
 }
 
+// PC version. Turns the y axis on towards a side; the length of that is less than 1.
+static void addLean(ml::CMat34& mtx, f32 x, f32 z) {
+    ml::CQuat quat;
+    quat.setFromTo(ml::CVec3::unitY, ml::CVec3(x, nw4r::math::FSqrt(1.0f - x * x - z * z), z));
+    ml::CMat34 turn;
+    turn.setUnit();
+    turn.setRotQuat(quat);
+    ml::CMat34::mul(mtx, mtx, turn);
+}
+
 // Matrix of the model of an element, as position matrix 1. With `swayOffset` the matrices for its middle and its tip
 // follow in 2 and 3. The offset is added to the element number to choose the variant.
 void mpfsys::MpfDrawState::loadModelMatrix(int element, s32 swayOffset, f32 scale, u8 chainSet) {
@@ -509,10 +522,19 @@ void mpfsys::MpfDrawState::loadModelMatrix(int element, s32 swayOffset, f32 scal
     GXLoadPosMtxImm(out.mtx, GX_PNMTX1);
     if (swayOffset != 0) {
         MpfSwayChain* chain = &sMpfsysDrawState->getChains(chainSet)[getVariant(element + swayOffset)];
-        ml::CMat34::mul(out, chain->mMiddleMtx, model);
+        ml::CMat34 middle = chain->mMiddleMtx, tip = chain->mTipMtx;
+        if (GrassShape* shape = MpfLayerDrawer::getPlantShape()) { // PC version
+            shape->setPlants(1.0f, true, 0.0f);
+            const GrassShape::Lean lean = shape->getPlantLean(pos);
+            if (!lean.isNone()) {
+                addLean(middle, 0.5f * lean.x, 0.5f * lean.z);
+                addLean(tip, lean.x, lean.z);
+            }
+        }
+        ml::CMat34::mul(out, middle, model);
         ml::CMat34::mul(out, out, sMpfViewMatrix);
         GXLoadPosMtxImm(out.mtx, GX_PNMTX2);
-        ml::CMat34::mul(out, chain->mTipMtx, model);
+        ml::CMat34::mul(out, tip, model);
         ml::CMat34::mul(out, out, sMpfViewMatrix);
         GXLoadPosMtxImm(out.mtx, GX_PNMTX3);
     }

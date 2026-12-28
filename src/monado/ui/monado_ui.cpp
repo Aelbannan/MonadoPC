@@ -6,6 +6,7 @@
 #include "monado_ui.hpp"
 
 #include "../../../include/monado/config.hpp"
+#include "../../../include/monado/graphics_presets.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
 #include "../update/update_checker.hpp"
 
@@ -24,8 +25,12 @@
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
+#include <functional>
+#include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace host = monado::aurora_host;
 
@@ -83,8 +88,12 @@ ImVec4 withAlpha(ImVec4 color, float alpha) {
 // Settings
 // ---------------------------------------------------------------------------
 
+// Changes from the settings window, until applyChanges. The game draws the rest of this frame with the old values:
+// more memory for drawing is only there with the next one.
+std::vector<std::function<void()>> s_changes;
+
 void change(const char* key, const std::string& value) {
-    config::change(key, value);
+    s_changes.push_back([key = std::string(key), value] { config::change(key, value); });
     s_lastChange = Clock::now();
     s_saveFailed = false;
 }
@@ -97,7 +106,7 @@ void save() {
 }
 
 void reset() {
-    config::resetToVanilla();
+    s_changes.push_back(config::resetToVanilla);
     host::requestFullscreen(false);
     s_lastChange = Clock::now();
     s_saveFailed = false;
@@ -185,11 +194,11 @@ void row(const char* name, const char* description, bool changed) {
     ImGui::SetNextItemWidth(-1.0f);
 }
 
-// From 0, as on the Wii.
-void percentRow(const char* label, const char* help, const char* key, int value, int max) {
-    row(label, help, value != 0);
+void percentRow(const char* label, const char* help, const char* key, int value, int max, int min = 0,
+                int vanilla = 0) {
+    row(label, help, value != vanilla);
     ImGui::PushID(key);
-    if (ImGui::SliderInt("##percent", &value, 0, max, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+    if (ImGui::SliderInt("##percent", &value, min, max, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
         change(key, std::to_string(value));
     }
     ImGui::PopID();
@@ -211,17 +220,14 @@ struct Choice {
     const char* value; // in monado.ini
 };
 
-// A row of buttons, of which one is pressed. The first choice is the default.
-template <size_t COUNT>
-void choiceRow(const char* name, const char* description, const char* key,
-               const Choice (&choices)[COUNT], int selected) {
-    row(name, description, selected != 0);
-    ImGui::PushID(key);
+// Buttons side by side, of which `selected` is pressed. Returns another one that the player has just pressed, or -1.
+template <typename GetLabel>
+int buttonsRow(int count, int selected, const GetLabel& getLabel) {
     const float spacing = 4.0f;
-    const float width =
-        (ImGui::GetContentRegionAvail().x - spacing * static_cast<float>(COUNT - 1)) /
-        static_cast<float>(COUNT);
-    for (int i = 0; i < static_cast<int>(COUNT); i++) {
+    const float width = (ImGui::GetContentRegionAvail().x - spacing * static_cast<float>(count - 1)) /
+                        static_cast<float>(count);
+    int pressed = -1;
+    for (int i = 0; i < count; i++) {
         if (i > 0) {
             ImGui::SameLine(0.0f, spacing);
         }
@@ -229,12 +235,54 @@ void choiceRow(const char* name, const char* description, const char* key,
             ImGui::PushStyleColor(ImGuiCol_Button, kRed);
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kRedHovered);
         }
-        if (ImGui::Button(choices[i].label, {width, 0.0f}) && i != selected) {
-            change(key, choices[i].value);
+        if (ImGui::Button(getLabel(i), {width, 0.0f}) && i != selected) {
+            pressed = i;
         }
         if (i == selected) {
             ImGui::PopStyleColor(2);
         }
+    }
+    return pressed;
+}
+
+// A setting as a row of buttons. The first choice is the default.
+template <size_t COUNT>
+void choiceRow(const char* name, const char* description, const char* key,
+               const Choice (&choices)[COUNT], int selected) {
+    row(name, description, selected != 0);
+    ImGui::PushID(key);
+    const int pressed = buttonsRow(static_cast<int>(COUNT), selected, [&](int i) { return choices[i].label; });
+    if (pressed >= 0) {
+        change(key, choices[pressed].value);
+    }
+    ImGui::PopID();
+}
+
+// Brightness, contrast and color strength that go well together. The first is the default.
+constexpr struct {
+    const char* label;
+    int brightness, contrast, saturation;
+} COLOR_PRESETS[] = {{"Default", 100, 100, 100}, {"Soft", 90, 110, 105}, {"Rich", 85, 110, 110}, {"Bold", 80, 115, 115}};
+
+// Buttons for the presets. None is pressed when the sliders are set to something else.
+void colorPresetRow(const config::PictureFinish& finish) {
+    constexpr int COUNT = static_cast<int>(std::size(COLOR_PRESETS));
+    int selected = -1;
+    for (int i = 0; i < COUNT; i++) {
+        const auto& preset = COLOR_PRESETS[i];
+        if (finish.brightness == preset.brightness && finish.contrast == preset.contrast &&
+            finish.saturation == preset.saturation) {
+            selected = i;
+        }
+    }
+    row("Color Preset", "Sets the three sliders below: Brightness, Contrast and Color Strength.", selected != 0);
+    ImGui::PushID("color_preset");
+    const int pressed = buttonsRow(COUNT, selected, [](int i) { return COLOR_PRESETS[i].label; });
+    if (pressed >= 0) {
+        const auto& preset = COLOR_PRESETS[pressed];
+        change("picture_brightness", std::to_string(preset.brightness));
+        change("picture_contrast", std::to_string(preset.contrast));
+        change("picture_saturation", std::to_string(preset.saturation));
     }
     ImGui::PopID();
 }
@@ -286,11 +334,12 @@ constexpr struct {
                     {"2560×1440 (1440p)", 2560, 1440},
                     {"3440×1440 (21:9 UW)", 3440, 1440},
                     {"3840×2160 (4K)", 3840, 2160}};
-constexpr Choice kResolutions[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}};
+constexpr Choice kResolutions[] = {
+    {"1x (Window Size)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}, {"Auto (Up to 4K)", "auto"}};
 constexpr Choice kGrassDensities[] = {
     {"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"},
     {"5x", "5"},           {"6x", "6"}, {"7x", "7"}, {"8x", "8"}};
-constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
+constexpr Choice kGrassDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}, {"5x", "5"}};
 constexpr Choice kBakedShadings[] = {
     {"Vanilla", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}, {"0%", "0"}};
 // Of the current map
@@ -323,14 +372,31 @@ constexpr Choice kCorners[] = {{"Off", "off"},
                                {"Bottom-Right", "bottom-right"}};
 constexpr Choice kControllers[] = {{"Classic Controller", "classic"},
                                    {"Wii Remote + Nunchuk", "nunchuk"}};
+constexpr Choice kButtonPrompts[] = {{"Original (Vanilla)", "original"},
+                                     {"Automatic", "auto"},
+                                     {"Xbox", "xbox"},
+                                     {"PlayStation", "playstation"},
+                                     {"Switch", "switch"},
+                                     {"Keyboard", "keyboard"}};
 constexpr Choice kCoops[] = {{"Computer", "off"}, {"Second Gamepad", "gamepads"}, {"Keyboard", "keyboard"}};
 
 // monado.ini and the command line also take sizes that are not in the list.
 void windowSizeRow(const config::Config& c) {
     const config::Config vanilla;
     row("Window Resolution",
-        "The size of the window while it is not fullscreen.",
+        host::isFullscreen() ? "Fullscreen always has the size of the screen." : "The size of the window.",
         c.windowWidth != vanilla.windowWidth || c.windowHeight != vanilla.windowHeight);
+    if (host::isFullscreen()) {
+        const host::PictureSize size = host::getPictureSize();
+        char text[48];
+        std::snprintf(text, sizeof(text), "Fullscreen: %u×%u", size.windowWidth, size.windowHeight);
+        ImGui::BeginDisabled();
+        if (ImGui::BeginCombo("##resolution", text)) {
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        return;
+    }
     char current[48];
     std::snprintf(current, sizeof(current), "Custom (%d×%d)", c.windowWidth, c.windowHeight);
     for (const auto& size : kWindowSizes) {
@@ -350,12 +416,45 @@ void windowSizeRow(const config::Config& c) {
     }
 }
 
+void resolutionScaleRow(const config::Config& c) {
+    const host::PictureSize size = host::getPictureSize();
+    char help[200];
+    std::snprintf(help, sizeof(help),
+                  "Draws the scene in a multiple of the window's size, and shrinks it. More looks smoother and costs "
+                  "more. Now %u×%u for a window of %u×%u pixels.",
+                  size.width, size.height, size.windowWidth, size.windowHeight);
+    listRow("Internal Resolution", help, "resolution_scale", kResolutions,
+            c.resolutionScale == config::AUTO_RESOLUTION_SCALE ? static_cast<int>(std::size(kResolutions)) - 1
+                                                              : c.resolutionScale - 1);
+}
+
+void graphicsPresetRow(const config::Config& c) {
+    const int selected = config::findGraphicsPreset(c);
+    row(selected < 0 ? "Graphics Preset: Custom" : "Graphics Preset",
+        "Sets resolution, edges, distances, shadows, lamps and grass at once. Colors, glow, darkness, the window and the "
+        "frame rate stay as they are.",
+        selected != 0);
+    ImGui::PushID("graphics_preset");
+    const int pressed = buttonsRow(config::GRAPHICS_PRESET_COUNT, selected, config::getGraphicsPresetName);
+    if (pressed >= 0) {
+        s_changes.push_back([pressed] { config::changeToGraphicsPreset(pressed); });
+        s_lastChange = Clock::now();
+        s_saveFailed = false;
+    }
+    ImGui::PopID();
+}
+
 void drawGraphics(const config::Config& c) {
+    heading("Quality");
+    if (beginRows("quality")) {
+        graphicsPresetRow(c);
+        endRows();
+    }
+
     heading("Display");
     if (beginRows("display")) {
         windowSizeRow(c);
-        choiceRow("Internal Resolution", "In multiples of the window's size.", "resolution_scale",
-                  kResolutions, c.resolutionScale - 1);
+        resolutionScaleRow(c);
         listRow("Aspect Ratio",
                 "Vanilla is 16:9 as on the Wii, with black bars in other windows. Auto and 21:9 widen "
                 "the view of the scene without stretching it; menus stay 16:9 in the middle. 4:3 "
@@ -433,30 +532,61 @@ void drawGraphics(const config::Config& c) {
                   "Real Shape has the outline of the characters, and they also shade themselves and "
                   "each other. Those far away keep a round one.",
                   "character_shadows", kCharacterShadows, static_cast<int>(c.characterShadows));
-        toggleRow("Scenery Shadows (Trial)",
+        toggleRow("Scenery Shadows",
                   "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
                   "place of the painted light there.",
                   "scenery_shadows", c.sceneryShadows, false);
         ImGui::BeginDisabled(!c.sceneryShadows);
-        toggleRow("Moving Sun (Trial)",
+        toggleRow("Moving Sun",
                   "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
                   "They are long in the morning and evening. Cutscenes keep their own light.",
                   "moving_sun", c.movingSun, false);
         ImGui::EndDisabled();
-        toggleRow("Scenery Lamps (Trial)",
+        toggleRow("Better Water",
+                  "Clear water with waves, foam and reflections. Replaces the game's water and that "
+                  "of texture packs. Only in Colony 9 and Eryth Sea.",
+                  "better_water", c.betterWater, false);
+        ImGui::BeginDisabled(!c.betterWater);
+        toggleRow("Full Reflections",
+                  "Better Water also mirrors what is outside of the picture. Draws the scenery a second time, which "
+                  "costs a lot of speed.",
+                  "full_reflections", c.fullReflections, false);
+        ImGui::EndDisabled();
+        toggleRow("Scenery Lamps",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
-                  "For now only in Ether Mine and Frontier Village. The village also has Scenery Shadows "
+                  "Only in Tephra Cave, Ether Mine, Makna Forest, Frontier Village and Central Factory. The village also has Scenery Shadows "
                   "inside then.",
                   "scenery_lamps", c.sceneryLamps, false);
         ImGui::BeginDisabled(!c.sceneryLamps);
-        toggleRow("Lamp Shadows (Trial)", "Characters, posts, crates and walls cast shadows from the strongest lamp nearby.",
+        toggleRow("Lamp Shadows", "Characters, posts, crates and walls cast shadows from the strongest lamp nearby.",
                   "scenery_lamp_shadows", c.sceneryLampShadows, false);
         ImGui::EndDisabled();
-        percentRow("Darker Nights (Trial)",
+        percentRow("Darker Nights",
                    "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top.",
                    "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
-        percentRow("Darker Indoors (Trial)", "Less light in caves and buildings, but not from lamps.",
+        percentRow("Darker Indoors", "Less light in caves and buildings, but not from lamps.",
                    "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
+        endRows();
+    }
+
+    heading("Glow and Color");
+    if (beginRows("finish")) {
+        const config::PictureFinish& finish = c.pictureFinish;
+        percentRow("Glow", "Bloom: a soft glow around lamps, flames and other lights in dark places. None in bright daylight.", "glow", finish.glow, 100);
+        percentRow("Sharpening", "Brings out fine detail, also what anti-aliasing has softened.", "sharpening",
+                   finish.sharpening, 100);
+        const auto levelRow = [](const char* label, const char* help, const char* key, int value) {
+            percentRow(label, help, key, value, config::MAX_PICTURE_LEVEL, config::MIN_PICTURE_LEVEL, 100);
+        };
+        colorPresetRow(finish);
+        levelRow("Brightness", "Of the scene. Black and white stay as they are.", "picture_brightness", finish.brightness);
+        levelRow("Contrast", "Between the dark and the bright parts of the scene.", "picture_contrast", finish.contrast);
+        levelRow("Color Strength", "Paler or stronger colors.", "picture_saturation", finish.saturation);
+        toggleRow("Protect Dark Areas", "Keeps detail in shadows and at night when Brightness or Contrast darkens them.",
+                  "protect_dark_areas", finish.protectDarkAreas, false);
+        toggleRow("Protect Vivid Colors",
+                  "Color Strength above 100% then brings out dull colors more than those that are vivid already.",
+                  "protect_vivid_colors", finish.protectVividColors, false);
         endRows();
     }
 
@@ -479,12 +609,12 @@ void drawGraphics(const config::Config& c) {
             ImGui::EndDisabled();
             choiceRow("Baked Shading Here",
                       "Auto has the value above, but 0% where the map has Scenery Shadows, and "
-                      "indoors where it has Scenery Lamps.",
+                      "at most 0 to 50% indoors where it has Scenery Lamps, depending on the map.",
                       config::getMapKey("baked_shading", map).c_str(),
                       kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
             choiceRow("Darkness Here",
                       "Less light outdoors at night, and all day in caves and buildings. Auto has Darker Nights "
-                      "and Darker Indoors from above, but at least 30% in Ether Mine with Scenery Lamps.",
+                      "and Darker Indoors from above, but with Scenery Lamps some maps get darker by themselves.",
                       config::getMapKey("darkness", map).c_str(), kMapDarknesses,
                       darkness < 0 ? 0 : findChoice(kMapDarknesses, darkness));
             endRows();
@@ -525,8 +655,13 @@ void drawGraphics(const config::Config& c) {
         listRow("Grass Density", "More of the grass and flowers that are scattered on the ground.",
                 "grass_density", kGrassDensities, c.grassDensity - 1);
         choiceRow("Grass Distance",
-                  "How far away they still grow. High values of both together cost the most.",
+                  "How far away grass, bushes and flowers still grow. High values together with a high density cost the most.",
                   "grass_distance", kGrassDistances, c.grassDistance - 1);
+        toggleRow("Better Grass",
+                  "Gusts of wind, grass that bends around characters and grows in far away instead of fading, clumps "
+                  "of different sizes with darker roots, and shadows on the grass like on the ground. The shadows are "
+                  "those of Character Shadows and Scenery Shadows.",
+                  "better_grass", c.betterGrass, false);
         endRows();
     }
 
@@ -639,6 +774,10 @@ void drawControls(const config::Config& c) {
     if (beginRows("controller")) {
         choiceRow("Controller Mode", "What the game believes is connected.", "controller",
                   kControllers, static_cast<int>(c.controller));
+        listRow("Button Prompts",
+                  "Whose buttons menus and hints show. Automatic follows the device that you used last. "
+                  "Screenshots in the tutorials keep the buttons of the Wii.",
+                  "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
         choiceRow("Second Party Member",
                   "Lets a second person steer the second member of the party. With Keyboard the first "
                   "person needs a gamepad.",
@@ -1116,7 +1255,16 @@ void draw() {
     }
 }
 
-void shutdown() { save(); }
+void applyChanges() {
+    for (const std::function<void()>& apply : std::exchange(s_changes, {})) {
+        apply();
+    }
+}
+
+void shutdown() {
+    applyChanges();
+    save();
+}
 
 bool isOpen() { return s_open; }
 

@@ -295,6 +295,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/math/MathConstants.cpp
     libs/monolib/src/math/Random.cpp
     libs/monolib/src/mpfsys/GrassScale.cpp
+    libs/monolib/src/mpfsys/GrassShape.cpp
     libs/monolib/src/mpfsys/MPFDrawBillLayTex.cpp
     libs/monolib/src/mpfsys/MPFDrawBillboard.cpp
     libs/monolib/src/mpfsys/MPFDrawCross.cpp
@@ -306,6 +307,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/mpfsys/MpfDrawStateGX.cpp
     libs/monolib/src/mpfsys/MpfLayerDrawer.cpp
     libs/monolib/src/mpfsys/MpfMapPart.cpp
+    libs/monolib/src/mpfsys/RootShade.cpp
     libs/monolib/src/nand/CNBanner.cpp
     libs/monolib/src/nand/CNReqtask.cpp
     libs/monolib/src/nand/CNReqtaskCheck.cpp
@@ -364,6 +366,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/DisplayMotion.cpp
     libs/monolib/src/scn/SceneryLamps.cpp
     libs/monolib/src/scn/SceneryShadows.cpp
+    libs/monolib/src/scn/Water.cpp
     libs/monolib/src/scn/CScnTexWorkMan.cpp
     libs/monolib/src/scn/CScnUtilNw4r.cpp
     libs/monolib/src/scn/CScnVirtualLight.cpp
@@ -627,6 +630,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/CTutorial.cpp
     src/kyoshin/CTutorialFlags.cpp
     src/kyoshin/CTutorialList.cpp
+    src/kyoshin/TutorialButtons.cpp
     src/kyoshin/CUIBattleManager.cpp
     src/kyoshin/CUICfManager.cpp
     src/kyoshin/CUIErrMesWin.cpp

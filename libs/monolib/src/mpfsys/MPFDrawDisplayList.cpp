@@ -4,6 +4,8 @@
 #include "monolib/mpfsys/MPFDrawDisplayList.hpp"
 #include "monolib/mpfsys/MpfDrawState.hpp"
 #include "monolib/mpfsys/GrassScale.hpp"
+#include "monolib/mpfsys/GrassShape.hpp"
+#include "monolib/mpfsys/RootShade.hpp"
 #include "monolib/coli/ColiQueryState.hpp"  // the passes and corner tables borrow its work area
 #include "monolib/math/Utility.hpp"
 
@@ -18,6 +20,12 @@
 #include <string.h>
 #include <vector>
 #include "monolib/util/FastCastGQR5.hpp"
+#include "monado/config.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <optional>
 
 namespace mpfsys {
 
@@ -1180,6 +1188,10 @@ void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 
     MPFDrawSlot* slot = mSlotHead;
     f32 minFadeStart = sMpfsysDrawState->mNearFadeStart;
     BOOL canBeOpaque;
+    std::optional<GrassShape> shape; // PC version
+    if (monado::config::getBetterGrass()) {
+        shape.emplace();
+    }
     while (slot != nullptr) {
         if (slot->isInFront()) {
             u8 itemIndex = slot->item;
@@ -1222,10 +1234,14 @@ void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 
             f32 nearRange = item->nearRange;
             s32 count = slot->count;
             MPFDrawSprite* sprite = &slot->sprites[0];
+            if (shape) {
+                shape->setSlot(*item, *slot);
+            }
             for (s32 i = 0; i < count; i++, sprite++) {
                 ml::CVec3 diff;
                 ml::CVec3 side;
                 s32 alpha;
+                bool isNear = false;
                 if (slot->flags & MPFDrawSlot::FLAG_FADE_OUT) {
                     if (sprite->fade == 0) {
                         continue;
@@ -1277,6 +1293,7 @@ void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 
                                 continue;
                             }
                             alpha = 255.0f * (fadeScale * (nw4r::math::FSqrt(distSq) - fadeStart));
+                            isNear = true;
                         }
                     } else {
                         if (sprite->fade == 0) {
@@ -1297,6 +1314,17 @@ void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 
                         }
                         sprite->fade--;
                         alpha = sprite->fade * 17;
+                    }
+                }
+
+                f32 growth = 1.0f;
+                if (shape && canBeOpaque) { // PC version: instead of the fade far away, which has no depth for shadows
+                    growth = sprite->fade / 15.0f * shape->getGrowth(ml::CVec3::dot(diff, diff));
+                    if (growth < 0.02f) {
+                        continue;
+                    }
+                    if (!isNear) {
+                        alpha = 0xFF;
                     }
                 }
 
@@ -1332,24 +1360,36 @@ void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 
                     entry = translucent;
                 }
 
-                // GX_RGBA6 colour.
                 s32 red = sprite->color.r;
                 s32 green = sprite->color.g;
                 s32 blue = sprite->color.b;
-                // Word-aligned: retail stores the packed word and reads the bytes back.
-                nw4r::ut::Color color ALIGN(4) = (((alpha >> 2) << 8) | ((blue >> 2) << 14)) | (((red >> 2) << 26) | ((green >> 2) << 20));
                 s32 seed = blue + red + (green + i);
                 s32 variant = (variantMask & (seed % variantCount * 2)) + 2;
+                const ml::CVec3* ends[4] = {&corners[0], &corners[1], &corners[variant], &corners[variant + 1]};
+                ml::CVec3 shaped[4];
+                if (shape) {
+                    for (int k = 0; k < 4; k++) {
+                        shaped[k] = *ends[k];
+                        ends[k] = &shaped[k];
+                    }
+                    const f32 light = shape->shape(sprite->pos, growth, shaped);
+                    red = std::min((s32)(red * light), 0xFF);
+                    green = std::min((s32)(green * light), 0xFF);
+                    blue = std::min((s32)(blue * light), 0xFF);
+                }
+                // GX_RGBA6 colour.
+                // Word-aligned: retail stores the packed word and reads the bytes back.
+                nw4r::ut::Color color ALIGN(4) = (((alpha >> 2) << 8) | ((blue >> 2) << 14)) | (((red >> 2) << 26) | ((green >> 2) << 20));
                 if (seed & 1) {
-                    nw4r::math::VEC3Add(entry->nextPosition[3], sprite->pos, corners[0]);
-                    nw4r::math::VEC3Add(entry->nextPosition[0], sprite->pos, corners[1]);
-                    nw4r::math::VEC3Add(entry->nextPosition[2], sprite->pos, (const nw4r::math::VEC3*)&corners[variant]);
-                    nw4r::math::VEC3Add(entry->nextPosition[1], sprite->pos, (const nw4r::math::VEC3*)&corners[variant + 1]);
+                    nw4r::math::VEC3Add(entry->nextPosition[3], sprite->pos, *ends[0]);
+                    nw4r::math::VEC3Add(entry->nextPosition[0], sprite->pos, *ends[1]);
+                    nw4r::math::VEC3Add(entry->nextPosition[2], sprite->pos, *ends[2]);
+                    nw4r::math::VEC3Add(entry->nextPosition[1], sprite->pos, *ends[3]);
                 } else {
-                    nw4r::math::VEC3Add(entry->nextPosition[0], sprite->pos, corners[0]);
-                    nw4r::math::VEC3Add(entry->nextPosition[3], sprite->pos, corners[1]);
-                    nw4r::math::VEC3Add(entry->nextPosition[1], sprite->pos, (const nw4r::math::VEC3*)&corners[variant]);
-                    nw4r::math::VEC3Add(entry->nextPosition[2], sprite->pos, (const nw4r::math::VEC3*)&corners[variant + 1]);
+                    nw4r::math::VEC3Add(entry->nextPosition[0], sprite->pos, *ends[0]);
+                    nw4r::math::VEC3Add(entry->nextPosition[3], sprite->pos, *ends[1]);
+                    nw4r::math::VEC3Add(entry->nextPosition[1], sprite->pos, *ends[2]);
+                    nw4r::math::VEC3Add(entry->nextPosition[2], sprite->pos, *ends[3]);
                 }
                 entry->nextPosition += 4;
                 entry->nextColor->r = color.r;
@@ -1394,7 +1434,9 @@ void MPFDrawDisplayList::drawTranslucent(MPFDrawHeader* node) {
 }
 
 // Sets up the material of an entry and draws it.
-static inline void drawEntry(MPFDrawItem* items, MPFDispEntry* entry, u8* entries, u32 positions, u32 colors) { // name-guess
+static inline void drawEntry(MPFDrawItem* items, MPFDispEntry* entry, u8* entries, u32 positions, u32 colors,
+                             const RootShade& rootShade) { // name-guess
+    rootShade.setTexCoords(items[entry->item].texCoord);
     MpfDrawState::bindTexture(items[entry->item].texIndex, items[entry->item].lodBias);
     MpfDrawState::setFogIndex(items[entry->item].fogIndex);
     if (items[entry->item].flags & MPFDrawItem::FLAG_AMBIENT) {
@@ -1430,6 +1472,7 @@ void MPFDrawDisplayList::drawOpaqueEntries() {
     MpfDrawState::setupGfxMode5();
     MpfDrawState::disableAlphaBlend();
     MpfDrawState::enableZWrite();
+    const RootShade rootShade;
 
     for (i = 0, offset = 0; i < count; offset += sizeof(MPFDispEntry), i++) {
         MPFDispEntry* entry = (MPFDispEntry*)(entries + offset);
@@ -1437,7 +1480,7 @@ void MPFDrawDisplayList::drawOpaqueEntries() {
         positions = offset + offsetof(MPFDispEntry, positions);
         colors = positions + ROUND_UP(sizeof(entry->positions), 32);
         if (!(entry->flags & MPFDispEntry::FLAG_TRANSLUCENT)) {
-            drawEntry(items, entry, entries, positions, colors);
+            drawEntry(items, entry, entries, positions, colors, rootShade);
         }
     }
 }
@@ -1466,6 +1509,7 @@ void MPFDrawDisplayList::drawTranslucentEntries() {
     MpfDrawState::enableAlphaBlend();
     MpfDrawState::disableZWrite();
     GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_RASA, GX_CA_TEXA, GX_CA_ZERO);
+    const RootShade rootShade;
 
     for (i = 0, offset = 0; i < count; offset += sizeof(MPFDispEntry), i++) {
         MPFDispEntry* entry = (MPFDispEntry*)(entries + offset);
@@ -1473,7 +1517,7 @@ void MPFDrawDisplayList::drawTranslucentEntries() {
         positions = offset + offsetof(MPFDispEntry, positions);
         colors = positions + ROUND_UP(sizeof(entry->positions), 32);
         if (entry->flags & MPFDispEntry::FLAG_TRANSLUCENT) {
-            drawEntry(items, entry, entries, positions, colors);
+            drawEntry(items, entry, entries, positions, colors, rootShade);
         }
     }
 }

@@ -6,11 +6,15 @@
 #include "monado/config.hpp"
 #include "monolib/mpfsys/MPFDrawDisplayList.hpp"
 #include "monolib/mpfsys/MpfDrawState.hpp"
+#include "monolib/scn/MapMesh.hpp"
 #include "monolib/scn/ScnColi.hpp"
 
 #include <nw4r/g3d.h>
 
 #include <algorithm>
+#include <array>
+#include <cstring>
+#include <map>
 #include <set>
 
 namespace cf {
@@ -18,6 +22,7 @@ namespace baked_shading {
 namespace {
 
 using namespace nw4r;
+using namespace map_mesh;
 
 // One color of the files.
 struct Entry {
@@ -36,6 +41,13 @@ enum LightSet : s8 {
     LIGHTS_INDOORS = 3
 };
 
+// A normal of the map's model that points into its surface. The Wii never lights the ground with these.
+struct WrongNormal {
+    u8* data;
+    u32 size;
+    std::array<u8, 12> raw, turned; // as on the disc, and the other way around
+};
+
 struct {
     void* map = nullptr;
     int index = -1; // in maps::MAPS
@@ -46,6 +58,7 @@ struct {
     bool prepared = false;
     bool isSunny = false; // whether these have LIGHTS_SUN instead of LIGHTS_NO_SUN
     std::vector<s8*> sunnyMaterials;
+    std::vector<WrongNormal> wrongNormals; // turned while isSunny
     std::vector<Entry> entries;
 } s_state;
 
@@ -57,165 +70,12 @@ void addEntry(u8* data, Format format, const Color& change, const Color& sunlitC
 // The model of the map
 // ---------------------------------------------------------------------------
 
-struct Vertex {
-    u16 position, normal, color;
-};
-const u16 kNoNormal = 0xFFFF;
+// The index of an array of normals, and that of a normal in it
+using NormalId = std::pair<int, u32>;
 
-// The vertices of the triangles of a shape, three for each. Empty if it is not made of triangles with
-// indexed positions and colors.
-std::vector<Vertex> readTriangles(const g3d::ResShp& shape) {
-    std::vector<Vertex> triangles;
-
-    const u8* descriptor = shape.GetResShpPrePrim().ref().dl.vtxDescv;
-    const u32 low = *reinterpret_cast<const be_u32*>(descriptor + 2);
-    const u32 high = *reinterpret_cast<const be_u32*>(descriptor + GX_CP_CMD_SZ + 2);
-    const u32 sizes[] = {0, 0, 1, 2}; // by GXAttrType; direct ones are not supported
-
-    u32 stride = 0;
-    for (int i = 0; i < 9; i++) {
-        stride += low >> i & 1; // matrix indices
-    }
-    const u32 positionType = low >> 9 & 3;
-    const u32 normalType = low >> 11 & 3;
-    const u32 colorType = low >> 13 & 3;
-    const u32 positionOffset = stride;
-    const u32 normalOffset = positionOffset + sizes[positionType];
-    u32 colorOffset = 0;
-    for (int shift = 9; shift <= 15; shift += 2) {
-        if (shift == 13) {
-            colorOffset = stride;
-        }
-        if ((low >> shift & 3) == GX_DIRECT) {
-            return triangles;
-        }
-        stride += sizes[low >> shift & 3];
-    }
-    for (int shift = 0; shift < 16; shift += 2) {
-        if ((high >> shift & 3) == GX_DIRECT) {
-            return triangles;
-        }
-        stride += sizes[high >> shift & 3];
-    }
-    if (positionType < GX_INDEX8 || colorType < GX_INDEX8) {
-        return triangles;
-    }
-
-    const g3d::ResTagDL tag = shape.GetPrimDLTag();
-    const u8* data = tag.GetDL();
-    const u8* const end = data + tag.GetCmdSize();
-    std::vector<Vertex> vertices;
-    while (data < end) {
-        const u8 opcode = *data;
-        if (opcode == 0) {
-            data++;
-            continue;
-        }
-        if (opcode >= 0x20 && opcode < 0x40) { // loads a matrix
-            data += 5;
-            continue;
-        }
-        if (opcode < 0x80 || opcode >= 0xC0 || end - data < 3) {
-            break;
-        }
-        const u32 count = data[1] << 8 | data[2];
-        data += 3;
-        if ((u32)(end - data) < count * stride) {
-            break;
-        }
-        const auto read = [&](u32 type, u32 offset) -> u16 {
-            return type == GX_INDEX8 ? data[offset] : (u16)(data[offset] << 8 | data[offset + 1]);
-        };
-        vertices.clear();
-        for (u32 i = 0; i < count; i++, data += stride) {
-            vertices.push_back({read(positionType, positionOffset),
-                                normalType != GX_NONE ? read(normalType, normalOffset) : kNoNormal,
-                                read(colorType, colorOffset)});
-        }
-        const auto add = [&](u32 a, u32 b, u32 c) {
-            triangles.insert(triangles.end(), {vertices[a], vertices[b], vertices[c]});
-        };
-        switch (opcode & 0xF8) {
-        case GX_TRIANGLES:
-            for (u32 i = 0; i + 2 < count; i += 3) {
-                add(i, i + 1, i + 2);
-            }
-            break;
-        case GX_TRIANGLESTRIP:
-            for (u32 i = 0; i + 2 < count; i++) {
-                add(i, i + 1, i + 2);
-            }
-            break;
-        case GX_TRIANGLEFAN:
-            for (u32 i = 1; i + 1 < count; i++) {
-                add(0, i, i + 1);
-            }
-            break;
-        case GX_QUADS:
-            for (u32 i = 0; i + 3 < count; i += 4) {
-                add(i, i + 1, i + 2);
-                add(i, i + 2, i + 3);
-            }
-            break;
-        }
-    }
-    return triangles;
-}
-
-// Where a shape is in the world, for the pose of the file. False if it has no node of its own.
-bool findMatrix(const g3d::ResMdl& model, const g3d::ResShp& shape, math::MTX34* matrix) {
-    const int matrixId = shape.ref().curMtxIdx;
-    if (matrixId < 0 || matrixId >= (int)model.GetResMdlInfo().GetNumPosNrmMtx()) {
-        return false;
-    }
-    const int nodeId = model.GetResMdlInfo().GetNodeIDFromMtxID((u32)matrixId);
-    if (nodeId < 0) {
-        return false;
-    }
-    *matrix = model.GetResNode(nodeId).ref().modelMtx;
-    return true;
-}
-
-f32 readNumber(const u8* data, GXCompType type, int index) {
-    switch (type) {
-    case GX_F32:
-        return (f32) reinterpret_cast<const be_f32*>(data)[index];
-    case GX_S16:
-        return (f32)(s16) reinterpret_cast<const be_s16*>(data)[index];
-    default: // GX_S8
-        return (f32) reinterpret_cast<const s8*>(data)[index];
-    }
-}
-
-// The positions of a shape in the world. Empty if they have another format.
-std::vector<Point> readPositions(const g3d::ResMdl& model, const g3d::ResShp& shape, const math::MTX34& matrix) {
-    std::vector<Point> points;
-    const int index = shape.ref().idVtxPosition;
-    if (index < 0) {
-        return points;
-    }
-    const g3d::ResVtxPos positions = model.GetResVtxPos(index);
-    const g3d::ResVtxPosData& info = positions.ref();
-    const GXCompType type = info.tp;
-    if ((type != GX_F32 && type != GX_S16) || info.cmpcnt != GX_POS_XYZ) {
-        return points;
-    }
-    const f32 scale = type == GX_S16 ? 1.0f / (f32)(1 << info.frac) : 1.0f;
-    const u8* data = static_cast<const u8*>(positions.GetData());
-    points.reserve(positions.GetNumVtxPos());
-    for (u32 i = 0; i < positions.GetNumVtxPos(); i++, data += info.stride) {
-        const f32 x = readNumber(data, type, 0) * scale, y = readNumber(data, type, 1) * scale,
-                  z = readNumber(data, type, 2) * scale;
-        const auto row = [&](int r) {
-            return matrix.m[r][0] * x + matrix.m[r][1] * y + matrix.m[r][2] * z + matrix.m[r][3];
-        };
-        points.push_back({row(0), row(1), row(2)});
-    }
-    return points;
-}
-
-// The normals of a shape in the world. Empty if it has none, or in another format.
-std::vector<Point> readNormals(const g3d::ResMdl& model, const g3d::ResShp& shape, const math::MTX34& matrix) {
+// The normals of a shape in the world, with the wrong ones turned. Empty if it has none, or in another format.
+std::vector<Point> readNormals(const g3d::ResMdl& model, const g3d::ResShp& shape, const math::MTX34& matrix,
+                               const std::set<NormalId>& wrong) {
     std::vector<Point> normals;
     const int index = shape.ref().idVtxNormal;
     if (index < 0) {
@@ -233,23 +93,11 @@ std::vector<Point> readNormals(const g3d::ResMdl& model, const g3d::ResShp& shap
         const f32 x = readNumber(data, type, 0), y = readNumber(data, type, 1), z = readNumber(data, type, 2);
         const auto row = [&](int r) { return matrix.m[r][0] * x + matrix.m[r][1] * y + matrix.m[r][2] * z; };
         const Point n = {row(0), row(1), row(2)};
-        const f32 length = std::max(std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z), 1e-6f);
+        const f32 size = std::max(std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z), 1e-6f);
+        const f32 length = wrong.count({index, i}) != 0 ? -size : size;
         normals.push_back({n.x / length, n.y / length, n.z / length});
     }
     return normals;
-}
-
-// Every shape with its material, in the order of a drawing list of the model.
-template <typename Function>
-void forEachDraw(const g3d::ResMdl& model, const char* list, Function function) {
-    const u8* code = model.GetResByteCode(list);
-    if (code == nullptr) {
-        return;
-    }
-    for (; *code != g3d::ResByteCodeData::END; code += sizeof(g3d::ResByteCodeData::DrawParams)) {
-        const auto* draw = reinterpret_cast<const g3d::ResByteCodeData::DrawParams*>(code);
-        function((u32)(draw->matIdHi << 8 | draw->matIdLo), (u32)(draw->shpIdHi << 8 | draw->shpIdLo));
-    }
 }
 
 // Glows, skies and the like are not lit: their colors are no shade.
@@ -264,6 +112,72 @@ bool isLitByVertexColor(const g3d::ResMdl& model, u32 material) {
 s8* getLightSet(const g3d::ResMdl& model, u32 material) {
     const g3d::ResMatMisc misc = model.GetResMat(material).GetResMatMisc();
     return const_cast<s8*>(&misc.ref().light_set_idx);
+}
+
+// The normals that most of their triangles show the back of, by the side that these are drawn from.
+std::set<NormalId> findWrongNormals(const g3d::ResMdl& model) {
+    struct Areas {
+        f32 right = 0.0f, wrong = 0.0f;
+    };
+    std::map<NormalId, Areas> areas;
+    forEachDraw(model, "DrawOpa", [&](u32 material, u32 id) {
+        const GXCullMode cull = model.GetResMat(material).GetResGenMode().GXGetCullMode();
+        const g3d::ResShp shape = model.GetResShp(id);
+        math::MTX34 matrix;
+        if ((cull != GX_CULL_BACK && cull != GX_CULL_FRONT) || !isLitByVertexColor(model, material) ||
+            !findMatrix(model, shape, &matrix)) {
+            return;
+        }
+        const std::vector<Point> normals = readNormals(model, shape, matrix, {});
+        const std::vector<Point> points = readPositions(model, shape, matrix);
+        const std::vector<Vertex> vertices = readTriangles(shape);
+        for (size_t i = 0; i + 2 < vertices.size() && !normals.empty(); i += 3) {
+            const Vertex* corners = &vertices[i];
+            if (std::any_of(corners, corners + 3, [&](const Vertex& v) { return v.position >= points.size(); })) {
+                continue;
+            }
+            const Point triangle[3] = {points[corners[0].position], points[corners[1].position],
+                                       points[corners[2].position]};
+            const Point front = getFront(triangle);
+            for (int k = 0; k < 3; k++) {
+                if (corners[k].normal < normals.size()) {
+                    const Point& n = normals[corners[k].normal];
+                    const f32 along = (front.x * n.x + front.y * n.y + front.z * n.z) * (cull == GX_CULL_BACK ? 1 : -1);
+                    Areas& sum = areas[{shape.ref().idVtxNormal, corners[k].normal}];
+                    (along >= 0.0f ? sum.right : sum.wrong) += std::abs(along);
+                }
+            }
+        }
+    });
+    std::set<NormalId> wrong;
+    for (const auto& [id, sum] : areas) {
+        if (sum.wrong > 2.0f * sum.right) { // some belong to both kinds
+            wrong.insert(id);
+        }
+    }
+    return wrong;
+}
+
+void addWrongNormal(const g3d::ResMdl& model, const NormalId& id) {
+    const g3d::ResVtxNrm resource = model.GetResVtxNrm(id.first);
+    const GXCompType type = resource.ref().tp;
+    WrongNormal normal = {};
+    normal.data = const_cast<u8*>(static_cast<const u8*>(resource.GetData())) + id.second * resource.ref().stride;
+    normal.size = type == GX_F32 ? 12 : type == GX_S16 ? 6 : 3;
+    std::memcpy(normal.raw.data(), normal.data, normal.size);
+    for (int i = 0; i < 3; i++) {
+        const f32 value = -readNumber(normal.raw.data(), type, i);
+        if (type == GX_F32) {
+            const be_f32 turned = value;
+            std::memcpy(&normal.turned[i * 4], &turned, 4);
+        } else if (type == GX_S16) {
+            const be_s16 turned = (s16)std::min(value, 32767.0f);
+            std::memcpy(&normal.turned[i * 2], &turned, 2);
+        } else {
+            normal.turned[i] = (u8)(s8)std::min(value, 127.0f);
+        }
+    }
+    s_state.wrongNormals.push_back(normal);
 }
 
 struct Surface {
@@ -289,6 +203,10 @@ struct ShadedSurface {
 // the sunlight. `otherMaterials` gets the light sets of the materials whose surfaces keep their paint.
 void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground, std::vector<ShadedSurface>& shaded,
                std::set<const s8*>& otherMaterials, SurfaceBrightness& brightness) {
+    const std::set<NormalId> wrongNormals = findWrongNormals(model);
+    for (const NormalId& id : wrongNormals) {
+        addWrongNormal(model, id);
+    }
     // The shapes that share colors are one surface
     std::vector<Surface> surfaces(model.GetResVtxClrNumEntries());
     const auto addShape = [&](u32 material, u32 shape, bool isShaded) {
@@ -329,7 +247,7 @@ void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground, std::vec
                 continue;
             }
             const std::vector<Point> points = readPositions(model, shape, matrix);
-            const std::vector<Point> normals = readNormals(model, shape, matrix);
+            const std::vector<Point> normals = readNormals(model, shape, matrix, wrongNormals);
             const std::vector<Vertex> vertices = readTriangles(shape);
             for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
                 Triangle triangle;
@@ -610,6 +528,9 @@ bool update(const void* map) {
     }
     for (s8* lights : s_state.sunnyMaterials) {
         *lights = isSunny ? LIGHTS_SUN : LIGHTS_NO_SUN;
+    }
+    for (const WrongNormal& normal : s_state.wrongNormals) {
+        std::memcpy(normal.data, isSunny ? normal.turned.data() : normal.raw.data(), normal.size);
     }
     s_state.isSunny = isSunny;
     std::copy(percent, percent + 2, s_state.percent);

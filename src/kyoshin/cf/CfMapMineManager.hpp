@@ -98,6 +98,9 @@ public:
         u32 mIsRare : 1;     // mine_type 2: better crystals; its ore is a LOD group of the map
         u32 mCount : 8;   // times it can still be mined
         u32 mUnkFlag24 : 8;
+        // PC version: its light
+        u8 mElement = 0;     // of the crystals, Element
+        f32 mLight = -1.0f; // 0 to 1, or -1 if it has not been updated
     };
 
     CfMapMineManager();
@@ -137,6 +140,8 @@ public:
     int MakeCrystal(MinePoint* pt, CItemData* item, u8* isGood);
     void UpdatePoint(MinePoint* pt);
     void UpdateMsgRing();
+    // PC version: gives the points that can be mined to the lights of the scenery
+    void updateLights();
     void UpdateSounds();
     void UpdateAll();
     void ScanPoints();

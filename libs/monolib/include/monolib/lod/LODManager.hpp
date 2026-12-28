@@ -154,10 +154,36 @@ public:
     void updateView(const nw4r::math::MTX34* viewMtx, f32 fovy);
     void beginElements(const nw4r::math::MTX34* viewMtx);
     void draw(const nw4r::math::MTX34* viewMtx, int opaque);
+    // PC version. While it has a texture, the transparent pass of draw() leaves out the elements with it, or draws only
+    // those.
+    struct TextureFilter {
+        const char* texture; // null: draws all
+        bool isOnly;
+        // For those only: as they were so many frames ago, if they loop, and with this share of their alpha
+        f32 age, alpha;
+    };
+    static inline TextureFilter sTextureFilter = {};
+    bool isFilteredOut(const LODElem& elem) const;
     // PC version. `lightMtx` is the matrix of the camera, in the world, and `range` half the size of what it sees.
     struct ShadowRange {
         f32 width, depth;
         f32 minCaster; // radius of the smallest elements
+        // For a view in perspective: half of what it sees in a distance of 1, and `depth` is how far it sees
+        f32 slantX = 0.0f, slantY = 0.0f;
+
+        bool contains(const ml::CVec3& place, f32 radius) const {
+            if (radius < minCaster) {
+                return false;
+            }
+            if (slantX > 0.0f) {
+                const f32 ahead = -place.z;
+                return ahead > -radius && ahead < depth + radius &&
+                       ml::math::abs(place.x) < ahead * slantX + radius * (1.0f + slantX) &&
+                       ml::math::abs(place.y) < ahead * slantY + radius * (1.0f + slantY);
+            }
+            return ml::math::abs(place.x) < width + radius && ml::math::abs(place.y) < width + radius &&
+                   ml::math::abs(place.z) < depth + radius;
+        }
     };
     void drawShadowCasters(const nw4r::math::MTX34& lightMtx, const nw4r::math::MTX34& cameraMtx,
                            const ShadowRange& range);

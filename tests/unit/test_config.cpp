@@ -1,6 +1,7 @@
 // monado.ini, the environment, the command line and the changes at run time (src/monado/config).
 
 #include "monado/config.hpp"
+#include "monado/graphics_presets.hpp"
 #include "test_support.hpp"
 
 #include <cmath>
@@ -47,15 +48,18 @@ const struct {
     {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
-    {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "3"},
+    {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "5"},
+    {"better_grass", "true"},
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
-    {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
+    {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"better_water", "true"}, {"full_reflections", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
+    {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
+    {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
     {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
-    {"character_distance", "8"}, {"coop", "keyboard"}, {"split_screen", "false"},
+    {"character_distance", "8"}, {"coop", "keyboard"}, {"button_prompts", "playstation"}, {"split_screen", "false"},
     {"hud_scale", "70"},
 };
 
@@ -91,9 +95,17 @@ void checkChanged(const Config& config) {
     CHECK(config.characterShadows == CharacterShadows::Real);
     CHECK(config.sceneryShadows);
     CHECK(config.movingSun);
+    CHECK(config.betterWater);
+    CHECK(config.fullReflections);
     CHECK(config.sceneryLamps);
     CHECK(config.sceneryLampShadows);
     CHECK(config.nightDarkness == 55);
+    CHECK(config.pictureFinish.glow == 40);
+    CHECK(config.pictureFinish.sharpening == 30);
+    CHECK(config.pictureFinish.brightness == 110);
+    CHECK(config.pictureFinish.contrast == 120);
+    CHECK(config.pictureFinish.saturation == 90);
+    CHECK(config.pictureFinish.protectDarkAreas && config.pictureFinish.protectVividColors);
     CHECK(config.indoorDarkness == 25);
     CHECK(config.mapDarkness[monado::maps::find(402)] == 35 && config.mapDarkness[monado::maps::find(401)] == -1);
     CHECK(config.mapSceneryLamps[monado::maps::find(402)] == 1);
@@ -108,6 +120,7 @@ void checkChanged(const Config& config) {
     CHECK(config.texturePacks);
     CHECK(config.controller == Controller::Nunchuk);
     CHECK(config.coop == Coop::Keyboard);
+    CHECK(config.buttonPrompts == ButtonPrompts::PlayStation);
     CHECK(!config.splitScreen);
     CHECK(config.hudScale == 70);
     CHECK(config.audioVolume == 0.3f); // to the last bit
@@ -116,7 +129,8 @@ void checkChanged(const Config& config) {
     CHECK(config.fixCntAtkBug);
     CHECK(config.checkForUpdates);
     CHECK(config.grassDensity == 8);
-    CHECK(config.grassDistance == 3);
+    CHECK(config.grassDistance == 5);
+    CHECK(config.betterGrass);
 }
 
 // Runs first, before anything has called set().
@@ -129,6 +143,7 @@ void testDefaultsAreVanilla() {
     CHECK(config.fpsMode == FpsMode::Vanilla);
     CHECK(config.controller == Controller::Classic);
     CHECK(config.coop == Coop::Off);
+    CHECK(config.buttonPrompts == ButtonPrompts::Original);
     CHECK(getCoop() == Coop::Off);
     CHECK(config.splitScreen);
     CHECK(config.hudScale == 100);
@@ -141,6 +156,10 @@ void testDefaultsAreVanilla() {
     CHECK(!config.sceneryShadows);
     CHECK(!getSceneryShadows(0));
     CHECK(!config.movingSun);
+    CHECK(!config.betterWater);
+    CHECK(!config.fullReflections);
+    CHECK(!getFullReflections());
+    CHECK(!getBetterWater(monado::maps::find(101)));
     CHECK(!config.sceneryLamps);
     CHECK(!config.sceneryLampShadows);
     CHECK(!getSceneryLampShadows());
@@ -165,10 +184,14 @@ void testDefaultsAreVanilla() {
     CHECK(!config.texturePacks);
     CHECK(!config.wideTargeting);
     CHECK(!getWideTargeting());
+    CHECK(config.pictureFinish.isVanilla() && getPictureFinish().isVanilla());
+    CHECK(!config.pictureFinish.protectDarkAreas && !config.pictureFinish.protectVividColors);
     CHECK(!config.fixCntAtkBug);
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
     CHECK(config.grassDistance == 1);
+    CHECK(!config.betterGrass);
+    CHECK(!getBetterGrass());
 }
 
 void testIniRoundTrip() {
@@ -229,9 +252,9 @@ void testBadValues() {
         {"resolution_scale", "0"}, {"resolution_scale", "5"},   {"resolution_scale", "2x"},
         {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
-        {"controller", "gamecube"}, {"coop", "2"}, {"split_screen", "half"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
+        {"controller", "gamecube"}, {"coop", "2"}, {"button_prompts", "gamecube"}, {"split_screen", "half"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
         {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
-        {"grass_distance", "4"},
+        {"grass_distance", "6"},
         {"darkness_0402", "-1"}, {"darkness_0402", "71"}, {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},
         {"baked_shading_402", "50"}, {"baked_shading_ 402", "50"}, {"baked_shading_", "50"}, {"scenery_shadows_0402", "2"}, {"scenery_shadows_0403", "true"},
         {"scenery_lamps_0402", "2"}, {"scenery_lamps", "auto"},
@@ -357,7 +380,7 @@ void testRuntimeChanges() {
     CHECK(getMapDistance() == 2);
     CHECK(getCharacterShadows() == CharacterShadows::Real);
     // Where the scenery casts shadows there is no painted light
-    const int map = monado::maps::find(301), other = monado::maps::find(201);
+    const int map = monado::maps::find(301), other = monado::maps::find(501);
     CHECK(getBakedShading(map, false) == 40 && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
     CHECK(getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && !getSceneryShadows(-1));
@@ -386,6 +409,10 @@ void testRuntimeChanges() {
     CHECK(change("scenery_shadows", "false"));
     CHECK(change("scenery_lamps", "true"));
     CHECK(getSceneryLamps(village) && !getSceneryLamps(map) && !getSceneryLamps(-1));
+    CHECK(change("better_water", "true"));
+    CHECK(getBetterWater(monado::maps::find(101)) && getBetterWater(monado::maps::find(1001)));
+    CHECK(!getBetterWater(village) && !getBetterWater(-1));
+    CHECK(change("better_water", "false"));
     CHECK(getBakedShading(village, true) == 0 && getBakedShading(village, false) == 40);
     CHECK(change("baked_shading", "100"));
     CHECK(getBakedShading(village, true) == 0 && getBakedShading(village, false) == 100);
@@ -397,6 +424,12 @@ void testRuntimeChanges() {
     const int mine = monado::maps::find(402);
     CHECK(getSceneryLamps(mine) && getBakedShading(mine, true) == 0);
     CHECK(getSceneryShadows(mine) && !hasSceneryShadowsIndoors(mine)); // the sky does not shine in
+    // Not all of the painted light of this cave is from its lamps
+    const int cave = monado::maps::find(201);
+    CHECK(getSceneryLamps(cave) && getBakedShading(cave, true) == 50 && getBakedShading(cave, false) == 0);
+    CHECK(change("baked_shading", "20") && getBakedShading(cave, true) == 20); // never more than for all
+    CHECK(change("baked_shading", "100") && change("scenery_shadows_0201", "true") && getBakedShading(cave, true) == 0);
+    CHECK(change("scenery_shadows_0201", "auto"));
     CHECK(change("scenery_lamps", "false"));
     CHECK(!hasSceneryShadowsIndoors(village));
     CHECK(change("scenery_lamps", "true"));
@@ -413,7 +446,9 @@ void testRuntimeChanges() {
     CHECK(getRemainingLight(map, false, 0) == 0.5f && getRemainingLight(map, false, 12 * hour) == 1.0f);
     CHECK(getRemainingLight(map, false, 19 * hour) == 0.75f && getRemainingLight(map, false, 6 * hour) == 0.75f);
     CHECK(getRemainingLight(map, true, 0) == 0.8f && getRemainingLight(map, true, 12 * hour) == 0.8f);
-    CHECK(getRemainingLight(village, true, 0) == 0.5f && getRemainingLight(village, true, 12 * hour) == 1.0f);
+    // The village is also darker by day with its lamps, except at its top
+    CHECK(getRemainingLight(village, true, 0) == 0.5f && getRemainingLight(village, true, 12 * hour) == 0.75f);
+    CHECK(getRemainingLight(village, false, 12 * hour) == 1.0f);
     CHECK(change("night_darkness", "70") && !change("night_darkness", "71") && !change("indoor_darkness", "71"));
     CHECK(getRemainingLight(map, false, 0) > 0.29f && getRemainingLight(map, true, 0) == 0.8f);
     // The mine is darker with its lamps
@@ -442,6 +477,14 @@ void testRuntimeChanges() {
     CHECK(getPixelLighting());
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
+    CHECK(change("better_grass", "true"));
+    CHECK(getBetterGrass());
+    CHECK(change("glow", "100") && !change("glow", "101") && !change("sharpening", "-1"));
+    CHECK(change("picture_contrast", "150") && !change("picture_contrast", "151") && !change("picture_saturation", "49"));
+    CHECK(change("protect_dark_areas", "true") && getPictureFinish().protectDarkAreas);
+    CHECK(!getPictureFinish().protectVividColors);
+    CHECK(change("protect_vivid_colors", "true") && getPictureFinish().protectVividColors);
+    CHECK(getPictureFinish().glow == 100 && getPictureFinish().contrast == 150);
     CHECK(change("wide_targeting", "true"));
     CHECK(getWideTargeting());
     resetToVanilla();
@@ -475,6 +518,66 @@ void testRuntimeChanges() {
     CHECK(hasUnsavedChanges());
 }
 
+void testGraphicsPresets() {
+    Config config;
+    CHECK(findGraphicsPreset(config) == 0); // Vanilla has the defaults
+    CHECK(applySetting(config, "glow", "40"));
+    CHECK(applySetting(config, "resolution", "1920x1080"));
+    const std::string before = toIni(config);
+    for (int i = 0; i < GRAPHICS_PRESET_COUNT; i++) {
+        CHECK_NOTE(applyGraphicsPreset(config, i), getGraphicsPresetName(i)); // all names and values exist
+        CHECK_NOTE(findGraphicsPreset(config) == i, getGraphicsPresetName(i)); // no two are the same
+    }
+    CHECK(config.pictureFinish.glow == 40);
+    CHECK(config.resolutionScale == AUTO_RESOLUTION_SCALE);
+    config.mapDistance = 2;
+    CHECK(findGraphicsPreset(config) == -1);
+    CHECK(applyGraphicsPreset(config, 0));
+    CHECK(toIni(config) == before);
+
+    // In the file as well
+    set(Config{});
+    setFile("", Config{});
+    CHECK(changeToGraphicsPreset(2));
+    CHECK(findGraphicsPreset(get()) == 2);
+    CHECK(hasUnsavedChanges());
+    set(Config{});
+    setFile("", Config{});
+}
+
+void testDrawBufferScale() {
+    Config config;
+    CHECK(getDrawBufferScale(config, 1) == 1);
+    CHECK(getDrawBufferScale(config, 2) == 2);
+    CHECK(applyGraphicsPreset(config, 1));
+    CHECK(getDrawBufferScale(config, 1) == 2 && getDrawBufferScale(config, 2) == 3);
+    CHECK(applyGraphicsPreset(config, 3));
+    CHECK(getDrawBufferScale(config, 1) == 4 && getDrawBufferScale(config, 2) == 5);
+    config.grassDistance = 2;
+    CHECK(getDrawBufferScale(config, 1) == 3 && getDrawBufferScale(config, 2) == 4);
+}
+
+void testResolutionScale() {
+    Config config;
+    CHECK(applySetting(config, "resolution_scale", "Auto"));
+    CHECK(config.resolutionScale == AUTO_RESOLUTION_SCALE);
+    Config read;
+    Warnings warnings;
+    applyIni(read, toIni(config), warnings);
+    CHECK(warnings.empty() && read.resolutionScale == AUTO_RESOLUTION_SCALE);
+
+    CHECK(getResolutionScale(3, 3840, 2160) == 3);
+    const auto automatic = [](int width, int height) { return getResolutionScale(AUTO_RESOLUTION_SCALE, width, height); };
+    CHECK(automatic(640, 480) == 4);
+    CHECK(automatic(1280, 720) == 3);
+    CHECK(automatic(1920, 1080) == 2);
+    CHECK(automatic(1920, 1200) == 2);
+    CHECK(automatic(2560, 1440) == 1);
+    CHECK(automatic(3440, 1440) == 1);
+    CHECK(automatic(7680, 4320) == 1);
+    CHECK(automatic(0, 0) >= 1); // before there is a window
+}
+
 } // namespace
 
 int main() {
@@ -485,5 +588,8 @@ int main() {
     testPrecedence();
     testCommandLine();
     testRuntimeChanges();
+    testGraphicsPresets();
+    testDrawBufferScale();
+    testResolutionScale();
     return test::finish("test_config");
 }
