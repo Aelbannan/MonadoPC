@@ -659,10 +659,10 @@ bool getGlowLight(const ml::CVec3& place, ml::CCol3* color, ml::CVec3* toLight) 
 // surface gets that is not turned to them, since nobody knows how each pixel is.
 ml::CCol3 getSceneryLight(const CScn* scene, bool isOutdoors) {
     const CLightEnv& env = scene->mLightMan->mLight->mEnv;
-    const ml::CCol4& ambient = env.mSlotColors[isOutdoors ? CLightEnv::SLOT_MAP_AMBIENT : CLightEnv::SLOT_INDOOR];
+    const ml::CCol4& ambient = env.mSlotColors[isOutdoors ? CLightEnv::SLOT_SUNLESS_MAP : CLightEnv::SLOT_INDOOR];
     ml::CCol3 sum(ambient.r, ambient.g, ambient.b);
-    for (u32 i = 0; isOutdoors && i < env.mSlotMax[CLightEnv::SLOT_MAP]; i++) {
-        const CLight& light = env.mSlotPtrs[CLightEnv::SLOT_MAP][i];
+    for (u32 i = 0; isOutdoors && i < env.mSlotMax[CLightEnv::SLOT_SUNLIT_MAP]; i++) {
+        const CLight& light = env.mSlotPtrs[CLightEnv::SLOT_SUNLIT_MAP][i];
         if (light.isEnabled() && light.mType == CLight::TYPE_DIRECTIONAL) {
             sum.r += SUN_SHARE * light.mIntensity * light.mColor.r;
             sum.g += SUN_SHARE * light.mIntensity * light.mColor.g;

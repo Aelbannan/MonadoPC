@@ -482,7 +482,7 @@ public:
     const CScnEnvLgtFilterCtl* mFilterCtl;   // +0x48
     const CScnEnvLgtAnimCtl* mAnimCtl;       // +0x4C
     const monado::be_f32* mWeatherRows;                 // +0x50 colours of the weather areas
-    ml::CCol4 mMapAmbient;                   // +0x54 ambient light of CLightEnv::SLOT_MAP_AMBIENT
+    ml::CCol4 mMapAmbient;                   // +0x54 ambient light of CLightEnv::SLOT_SUNLESS_MAP
     ml::CCol4 mIndoorAmbient;                // +0x64 ambient light of CLightEnv::SLOT_INDOOR
     f32 mWeights[7];                           // +0x74 always 1, never read (name-guess)
     ml::CCol3 mModelSunColor;                // +0x90 colour of the sun on models outdoors: grey at its first key
