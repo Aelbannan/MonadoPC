@@ -235,11 +235,11 @@ void CPcSelectCursor::updatePosition() {
 
         CScnItemCamera* camera = mScene->findCamera(-1);
         ml::CVec3 screen;
-        CamMan_ProjectToScreen(&screen, camera, pos);
+        const bool isInFront = CamMan_ProjectToScreen(&screen, camera, pos);
         const ml::CVec3 anchor = pos;
 
         arrow->SetVisible(true);
-        if (screen.x <= 0.0f) {
+        if (!isInFront || screen.x <= getWindowLeft()) {
             arrow->SetVisible(false);
         }
         // Keep the arrow on screen, but not above the target's own position.
@@ -856,12 +856,12 @@ void CMenuEnemyState::requestRemove() {
 void CMenuEnemyState::positionPanel(MenuEnemyPanel* panel, ml::CVec3& pos, ml::CVec3& basePos) {
     CScnItemCamera* camera = mScene->findCamera(-1);
     ml::CVec3 screen;
-    CamMan_ProjectToScreen(&screen, camera, pos);
+    const bool isInFront = CamMan_ProjectToScreen(&screen, camera, pos);
     panel->depth = screen.z;
 
     panel->gaugeLayout->GetRootPane()->SetVisible(true);
     panel->targetLayout->GetRootPane()->SetVisible(true);
-    if (screen.x <= 0.0f) {
+    if (!isInFront || screen.x <= getWindowLeft()) {
         panel->gaugeLayout->GetRootPane()->SetVisible(false);
         panel->targetLayout->GetRootPane()->SetVisible(false);
     }

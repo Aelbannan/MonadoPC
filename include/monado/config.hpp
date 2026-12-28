@@ -60,6 +60,9 @@ struct Config {
     // Of the internal picture, in multiples of the window's size in pixels. 1 to 4.
     int resolutionScale = 1;
     AspectMode aspectMode = AspectMode::Vanilla;
+    // With an aspectMode that shows more than the Wii: can targets be selected in all of the window? On the Wii,
+    // and by default, only in its picture.
+    bool wideTargeting = false;
     bool fullscreen = false;
     bool vsync = true;
     FpsMode fpsMode = FpsMode::Vanilla;
@@ -215,6 +218,7 @@ CharacterShadows getCharacterShadows();
 bool getDetailedFaces();
 bool getPixelLighting();
 bool getSoftHighlights();
+bool getWideTargeting();
 AntiAliasing getAntiAliasing();
 int getMapDistance();
 int getCharacterDistance();
