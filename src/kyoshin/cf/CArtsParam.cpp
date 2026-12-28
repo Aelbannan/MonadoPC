@@ -303,7 +303,7 @@ int cf::CAttackParam::checkUse(cf::CfObjectActor* actor, int flags) {
                 }
             }
         } else {
-            if (!cf::CBattleManager::isVisionTellRunning()) {
+            if (!cf::CBattleManager::isVisionTellRunningFor(owner)) {
                 // Object kinds to enumerate, by mTargetType and caster side.
                 u32 targetKinds[12][2] = {
                     {0, 0}, {cf::CfObjEnumList::ENUM_ENE, cf::CfObjEnumList::ENUM_PC},
@@ -350,7 +350,7 @@ int cf::CAttackParam::checkUse(cf::CfObjectActor* actor, int flags) {
                     if (height) {
                         radius = nw4r::math::FSqrt(height * height + radius * radius);
                     }
-                    if (cf::CBattleManager::getInstance()->isChainActive()) {
+                    if (cf::CBattleManager::getInstance()->mChain.isRunningFor(owner)) {
                         pos = *owner->getPosVector();
                     }
 

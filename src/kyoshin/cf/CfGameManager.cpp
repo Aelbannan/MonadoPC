@@ -192,6 +192,7 @@ cf::CfObject* createObjectFromRecord(
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/menu/CMenuItemExchange.hpp"
 #include "kyoshin/menu/CMenuMapSelectSC.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 
 
 namespace cf { class CfObjectPc; }
@@ -503,7 +504,9 @@ int cf::CfGameManager::runFrame() {
         }
         this->updateLeaderInside();
     }
-    if ((gmGameFlags & GAME_MASK_BUSY) == 0 ||
+    // PC version: also for a leader whom a vision leaves alone
+    const u32 busy = fights::isInVision(getPlayer(0)) ? gmGameFlags & GAME_MASK_BUSY : fights::getBusyFlags();
+    if (busy == 0 ||
         (gmPauseFlags & PAUSE_FLAG_PAUSE_MODE) != 0) {
         CfObjectSelectorData::getInstance()->frameUpdate();
         if (cf::CfGameManager::isMapReady()) {
@@ -2813,7 +2816,7 @@ bool cf::CfGameManager::isLeaderFree(int) {
     bool result = false;
     cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(
         cf::CfGameManager::getLeader());
-    if (cf::CfGameManager::testGameFlags(GAME_FLAG_VISION_EVENT)) {
+    if (fights::isInVision(actor)) { // PC version
         return false;
     }
     if (actor != nullptr &&
@@ -2841,6 +2844,9 @@ bool cf::CfGameManager::isPlayerFree(int playerIndex) {
     bool result = false;
     cf::CfObjectActor* actor =
         static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(playerIndex));
+    if (fights::isInVision(actor)) { // PC version
+        return false;
+    }
     if (actor != nullptr &&
         static_cast<cf::CfObjectMove&>(*actor).cf::CfObjectMove::isReady() &&
         static_cast<cf::CfObjectMove&>(*actor).testFlags(cf::CfObject::OBJ_VISIBLE)) {

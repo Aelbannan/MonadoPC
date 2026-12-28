@@ -1,5 +1,6 @@
 
 #include <types.h>
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/core/ScheduleList.hpp"
 #include "monolib/core/CSchedule.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -93,7 +94,8 @@ void ScheduleList::updateNodes() {
 void ScheduleList::addToDrawList(CScn* scene) {
     if (mRes.size() != 0) {
         for (reslist<CSchedule*>::iterator it = mRes.begin(); it != mRes.end(); ++it) {
-            if (scene == (*it)->mScene) {
+            const bool isInHalf = ((*it)->mHalves >> CSplitScreen::getHalf() & 1) != 0; // PC version
+            if (scene == (*it)->mScene && (isInHalf || !CSplitScreen::isDrawing())) {
                 (*it)->AddToDrawList();
             }
         }
@@ -236,6 +238,20 @@ void SchedList_AddToDrawListBoth(CScn* scene) {
     if (b != nullptr) {
         b->addToDrawList(scene);
     }
+}
+
+bool SchedList_IsAnyForHalves() {
+    for (SLList* list : {sMainScheduleList, sAlternateScheduleList}) {
+        if (list == nullptr) {
+            continue;
+        }
+        for (reslist<CSchedule*>::iterator it = list->mRes.begin(); it != list->mRes.end(); ++it) {
+            if ((*it)->mHalves != ~0u) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 CSchedule* SchedList_RouteAddReq(ScheduleEntry* entries, u8* data, CResEntry* resource, u32 autoDelete, u32 mainList, CScn* scene) {

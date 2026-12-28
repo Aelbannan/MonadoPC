@@ -69,6 +69,7 @@ const char* sMiniMapMarkerListNames[28] = {
 #include "kyoshin/menu/CMenuMapSelectSC.hpp"
 #include "kyoshin/menu/CMenuSymbolMark.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 
 CMenuMiniMap2* spMiniMap2;
 float sClockFrameStep = 0.2f;                               // clock-hand frames per game minute
@@ -1462,7 +1463,7 @@ void CMenuMiniMap2::Move() {
     switch (mDisplayState) {
     case DISPLAY_STATE_HIDDEN: {
         // Fades in.
-        if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT)) break;
+        if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT)) != 0) break; // PC version
         if (mClock.mReady == 0) break;
         if ((mMiniMap.mSub.mReady != 0 ? mMiniMap.mReady : 0) == 0) break;
         TPLPalette* res = mMiniMap.mSub.mData;
@@ -1518,8 +1519,8 @@ void CMenuMiniMap2::Move() {
 
     mClock.Move();
     mMiniMap.UpdateSubobject();
-    if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT)) return;
-    if (CMenuVision::isAnyShown()) return;
+    if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT)) != 0) return; // PC version
+    if (CMenuVision::isShownInHalf(0)) return; // PC version
     // Minus, or 1 on the Wii Remote, opens the map of the area.
     if (mDisplayState == DISPLAY_STATE_VISIBLE) {
         CPad* pad = cf::CfGameManager::getCurrentPad();
@@ -1541,14 +1542,16 @@ void CMenuMiniMap2::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) return;
     if (!isMiniMapShown()) return;
     if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) return;
-    if (gmGameFlags & GAME_MASK_BUSY) return;
-    if (CMenuVision::isAnyShown()) return;
+    if (cf::fights::getBusyFlags() != 0) return; // PC version
 
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
     // PC version: each half of the split screen shows the map around its player
     drawHud(320.0f, 224.0f, 0.62f, [&](int half) {
+        if (CMenuVision::isShownInHalf(half)) {
+            return;
+        }
         if (mClock.mLayout != nullptr) {
             drawLayout(mClock.mLayout, &drawInfo, 0, 1);
         }

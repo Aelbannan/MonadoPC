@@ -1,5 +1,6 @@
 // See CtrlPartner.hpp. The code follows CtrlRemote, the controller of the leader.
 #include "kyoshin/cf/CtrlPartner.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/CMainMenu.hpp"
@@ -67,7 +68,7 @@ extern f32 sObjSelectorConeRange;
 extern f32 sObjSelectorConeAngle;
 
 cf::CtrlPartner::CtrlPartner(CfObjectMove* owner) : CtrlPc(owner, 0), mHasPerson(false), mIsSteered(false), mWasInBattle(false), mEnemyId(0), mFramesOnAlly(0), mObjectTargetId(0), mIsUsingPoint(false),
-    mHasLeaderJumped(false), mHasFallen(false) {}
+    mLeader(nullptr), mHasLeaderJumped(false), mHasFallen(false) {}
 
 bool cf::CtrlPartner::isMoveAngleAbsolute() {
     return !mIsSteered || player()->mImpl->hasAnyFlags(CfObjectImpl::FLAG_NO_CONTROL);
@@ -146,6 +147,7 @@ void cf::CtrlPartner::setSteered(bool isSteered) {
     mObjectTargetId = 0;
     mIsUsingPoint = false;
     if (const CfObjectMove* leader = CfGameManager::getPlayer(0)) {
+        mLeader = leader;
         mLeaderPos = *const_cast<CfObjectMove*>(leader)->getPosVector();
     }
     // Only the auto attack is left of what the computer would do, or all of it comes back
@@ -187,6 +189,15 @@ bool cf::CtrlPartner::isHeldStill() const {
 // (CfObjectImplWalker::updateBattle), and an enemy that attacks then is reason enough.
 void cf::CtrlPartner::followBattle(CfObjectActor* leader) {
     CfObjectActor* actor = player();
+    if (fights::areSeparate()) {
+        // On their own: when they attack or are hit, until no enemy of theirs is left (CfObjectImplPc::findTarget)
+        if (actor->checkObjFlags(ACTOR_WANTS_BATTLE_END) != 0) {
+            mInputFlags |= INPUT_BATTLE_END;
+        } else if (actor->checkObjFlags(ACTOR_WANTS_BATTLE_START) != 0 && !actor->isDead()) {
+            mInputFlags |= INPUT_BATTLE_START;
+        }
+        return;
+    }
     const bool isAlone = leader->isDead() && CBattleManager::getInstance()->mEnemyActors.size() != 0;
     if ((actor->hasActorStatus(ACTOR_STATE_IDLE) || actor->hasActorStatus(ACTOR_STATE_JUMP)) && isAlone) {
         actor->setObjFlags(ACTOR_WANTS_BATTLE_START);
@@ -222,9 +233,13 @@ void cf::CtrlPartner::pickTarget(int step) {
                                CfObjEnumList::ENUM_OPT_VISIBLE | CfObjEnumList::ENUM_OPT_ALIVE);
         list->filterInRange(actor->getPosVector(), 0, step == 0 ? kTargetRange : kSwitchRange);
     }
+    if (actor->hasActorStatus(ACTOR_STATE_IN_BATTLE) && step == 0) {
+        fights::filterInReach(list, actor);
+    }
     // By their numbers, so that each button press leads to another one until all had their turn
     if (list->mObjList.mCount == 0 && step != 0 && actor->hasActorStatus(ACTOR_STATE_IN_BATTLE)) {
         list->startEnumObjects(CfObjEnumList::ENUM_BATTLE_ENE_2, 0); // all are farther away
+        fights::filterInReach(list, actor);
     }
     const u32 present = actor->getTargetId();
     u32 nearest = 0, lowest = 0, highest = 0, before = 0, after = 0;
@@ -476,7 +491,7 @@ void cf::CtrlPartner::updateObjectTarget() {
     CfObjectActor* actor = player();
     // A talk would close the window that the first person has open
     if (isHeldStill() || CUIWindowManager::isBlocking(1) || actor->isDead() || actor->getTargetId() != 0 ||
-        !actor->hasActorStatus(ACTOR_STATE_IDLE) || CBattleManager::getInstance()->mActors.size() != 0) {
+        !actor->hasActorStatus(ACTOR_STATE_IDLE) || fights::isOccupied(actor)) {
         return;
     }
     CfEnumListHolder holder;
@@ -529,9 +544,9 @@ bool cf::CtrlPartner::useObject() {
 }
 
 void cf::CtrlPartner::openMenu() {
-    if (!isHeldStill() && !CUIWindowManager::isBlocking(1) && CBattleManager::getInstance()->mActors.size() == 0 &&
-        isPressed(getPadConfigEntry(BUTTON_MENU)) && CUICfManager::createMainMenu() != nullptr) {
-        player_two::takeControls();
+    if (!isHeldStill() && !CUIWindowManager::isBlocking(1) && !fights::isOccupied(player()) &&
+        isPressed(getPadConfigEntry(BUTTON_MENU))) {
+        player_two::openMainMenu();
     }
 }
 
@@ -574,6 +589,14 @@ void cf::CtrlPartner::useSelectedArts(CfObjectActor* leader) {
     if (selection == nullptr || selection->mIndex == -1 || isHeldStill()) {
         return;
     }
+    if (!actor->hasActorStatus(ACTOR_STATE_IN_BATTLE) && fights::areSeparate()) {
+        const CfObjectActor* enemy = getObjectActor(findObjectById(static_cast<int>(actor->getTargetId())));
+        if (enemy != nullptr && enemy->isKind(CfObject::KIND_ENE) && actor->hasActorStatus(ACTOR_STATE_IDLE) &&
+            !actor->isDead() && !actor->mTarget[0]->mMoveFlags.test(CActParamAnimGame::MOVE_IN_WATER)) {
+            actor->setObjFlags(ACTOR_WANTS_BATTLE_START);
+        }
+        return;
+    }
     if (!actor->hasActorStatus(ACTOR_STATE_IN_BATTLE)) {
         // Whatever was picked, the leader begins the battle and the party follows. His own enemy goes first.
         CfObjectSelectorData* selector = CfObjectSelectorData::getInstance();
@@ -589,6 +612,13 @@ void cf::CtrlPartner::useSelectedArts(CfObjectActor* leader) {
     if (selection->mKind == CArtsSelectState::KIND_COMMAND) {
         // Not between the parts of Dunban's talent art (CtrlPc::handleMenuSelect)
         if (actor->mDataIndex == CHARA_DUNBAN && actor->getActionNo() >= 7 && actor->getActionNo() <= 0xA) {
+            return;
+        }
+        if (selection->mIndex == CArtsSelectState::COMMAND_BATTLE) {
+            // Only separate fights offer it
+            if (fights::areSeparate() && !actor->hasActorStatus(ACTOR_STATE_ANY_HURT)) {
+                actor->setObjFlags(ACTOR_WANTS_BATTLE_END);
+            }
             return;
         }
         queueCommand(selection->mIndex);
@@ -630,12 +660,14 @@ void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
     const bool isOutOfView = !hasOwnView() && (getFlatLengthSq(way) > kWarpDistance * kWarpDistance ||
                                                ml::math::abs(way.y) > kWarpHeight);
     // Not when the leader has come back to this member (CfObjectImplWalker::updateBattle)
-    if (getFlatLengthSq(*leader->getPosVector() - mLeaderPos) > kLeaderJump * kLeaderJump) {
+    // Nor when a chain attack has made somebody else the leader for a turn
+    if (leader == mLeader && getFlatLengthSq(*leader->getPosVector() - mLeaderPos) > kLeaderJump * kLeaderJump) {
         mHasLeaderJumped = getFlatLengthSq(way) > kLeaderNear * kLeaderNear;
     }
     if (anim->mMoveFlags.test(CActParamAnimGame::MOVE_FATAL)) {
         mHasFallen = true;
     }
+    mLeader = leader;
     mLeaderPos = *leader->getPosVector();
     const bool isLost = isOutOfView || mHasLeaderJumped || mMovePc.isWarpRequested() || mHasFallen;
     const bool isInBattle = actor->hasActorStatus(ACTOR_STATE_IN_BATTLE);

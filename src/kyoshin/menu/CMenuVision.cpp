@@ -28,6 +28,8 @@ cf::CfObject* sVisionBreakEffects[6];
 
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "monolib/scn/SplitScreen.hpp"
 
 static inline void menuVisionCopyQuad(GXColorS10& dst, const GXColorS10& src) {
     dst.r = src.r;
@@ -378,10 +380,24 @@ void CMenuVision::cbRenderBefore(CScn*) {
 
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
+    const u32 halves = cf::fights::getHalves(cf::fights::VISION);
+    if (CSplitScreen::isActive() && halves != ~0u) {
+        // PC version: only for those whom it concerns
+        drawHud(0.0f, 0.0f, 0.5f, [&](int half) {
+            for (u8 i = 0; i < 6 && (halves >> half & 1) != 0; i++) {
+                drawLayout(mEntries[i].mLayout, &drawInfo, 0, 1);
+            }
+        }, true);
+        return;
+    }
     for (u8 i = 0; i < 6; i++) {
         drawLayout(mEntries[i].mLayout,
                       &drawInfo, 0, 1);
     }
+}
+
+bool CMenuVision::isShownInHalf(int half) {
+    return isAnyShown() && (cf::fights::getHalves(cf::fights::VISION) >> half & 1) != 0;
 }
 
 CMenuVision* CMenuVision::create(CProcess* parent, CScn* scn) {

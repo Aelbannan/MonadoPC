@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfCamBase.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/CGimmickGlobal.hpp"
@@ -2297,6 +2298,10 @@ void CFloorMap::Confirm() {
 
     u16 landmark = mCursor.GetCurRowId();
     if (!landmark) return;
+    if (cf::fights::isAnybodyElseInBattle()) { // PC version
+        playUISound(5);
+        return;
+    }
 
     if (mCursor.IsCurRowLocked()) {
         // The landmark is locked: the message depends on the scenario.

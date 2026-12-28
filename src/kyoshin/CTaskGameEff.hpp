@@ -7,6 +7,7 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 
 // Effect-system singleton (gEffectSystem) and its lifecycle/render passes.
+#include "monolib/core/ScheduleList.hpp"
 #include "monolib/effect/EffectRoot.hpp"
 
 #include "kyoshin/cfsys/CfObjectImplMove.hpp"
@@ -24,6 +25,8 @@ public:
     class CEffRenderHighPrio : public IScnRender {
     public:
         virtual void cbRenderBefore(CScn* scene);
+        // PC version: over the whole screen, unless an effect is only for some halves of it
+        virtual bool isInWorld() const { return SchedList_IsAnyForHalves(); }
     };
 
     enum Flag {

@@ -27,6 +27,7 @@
 #include "kyoshin/cfsys/CfObjectImplMove.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 
 
 // Constants and tables of this unit; the names come from their only readers.
@@ -387,7 +388,7 @@ void CSuddenCommu::tryStart(int playerIdx, int type, cf::CfObjectActor* player, 
     static u8 sType2Thresholds[8] = { 20, 15, 5, 10 };
     static u8 sType3Thresholds[8] = { 0, 10, 15, 50 };
 
-    if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return;
+    if (cf::CBattleManager::getInstance()->mVision.isPlaying()) return; // PC version
     int chance = ml::math::mtRand(100) - bonus;
     if (chance < 0) chance = 0;
     mType = type;

@@ -1,6 +1,8 @@
 #include <nw4r/lyt/lyt_drawInfo.h>
 #include "monolib/scn/CScn.hpp"
 
+#include "monolib/scn/SplitScreen.hpp" // PC version
+#include "kyoshin/cf/Fights.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "monolib/lib/CLayoutRegion.hpp"
 #include "monolib/scn/IScnRender.hpp"
@@ -106,6 +108,15 @@ void CMenuBattleEnd::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
+    if (CSplitScreen::isActive()) {
+        // PC version: where the chain is
+        drawHud(320.0f, 0.0f, 0.7f, [&](int half) {
+            if (cf::fights::getHalves(cf::fights::CHAIN) >> half & 1) {
+                drawLayout(mLayout, &drawInfo, 0, 1);
+            }
+        });
+        return;
+    }
     drawLayout(mLayout, &drawInfo, 0, 1);
 }
 

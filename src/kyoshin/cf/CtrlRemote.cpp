@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/action/CActParamAnim.hpp"
 #include "kyoshin/menu/CMenuSkipTimer.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
@@ -166,8 +167,8 @@ void cf::CtrlRemote::decideAction()
     cf::CfCam* camera = cf::CfGameManager::getCamera();
     cf::CfObjectMove* target = (cf::CfObjectMove*)findObjectById(CfObjectSelectorData::getInstance()->mPrimary.mResult);
     u32 hasNoControl = player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_NO_CONTROL);
-    int chainRunning = cf::CBattleManager::getInstance()->mChain.isRunning();
-    int tellRunning = cf::CBattleManager::getInstance()->mVisionTell.isRunning();
+    int chainRunning = cf::CBattleManager::getInstance()->mChain.isRunningFor(player());
+    int tellRunning = cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player());
     bool blownAway = player()->hasActorStatus(cf::ACTOR_STATE_BLOWN_AWAY);
 
     {
@@ -883,10 +884,10 @@ void cf::CtrlRemote::updateOrderButtons()
     if (!pl->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
         return;
     }
-    if (cf::CBattleManager::getInstance()->mChain.isRunning()) {
+    if (cf::CBattleManager::getInstance()->mChain.isRunningFor(player())) {
         return;
     }
-    if (cf::CBattleManager::getInstance()->mVisionTell.isRunning()) {
+    if (cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player())) {
         return;
     }
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
@@ -918,6 +919,7 @@ void cf::CtrlRemote::updateOrderButtons()
             cf::CfObjEnumList* list = holder1.get();
             list->clear();
             holder1.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
+            cf::fights::keepSide(holder1.get(), player()); // PC version
             for (s32 i = 0;
                  i < holder1.get()->mObjList.mCount;
                  i++) {
@@ -941,6 +943,7 @@ void cf::CtrlRemote::updateOrderButtons()
                 cf::CfObjEnumList* list2 = holder2.get();
                 list2->clear();
                 holder2.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
+                cf::fights::keepSide(holder2.get(), player()); // PC version
                 for (s32 i = 0;
                      i < holder2.get()->mObjList.mCount;
                      i++) {
@@ -968,6 +971,7 @@ void cf::CtrlRemote::updateOrderButtons()
                     cf::CfObjEnumList* list3 = holder3.get();
                     list3->clear();
                     holder3.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
+                    cf::fights::keepSide(holder3.get(), player()); // PC version
                     for (s32 i = 0;
                          i < holder3.get()->mObjList.mCount;
                          i++) {

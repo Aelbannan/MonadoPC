@@ -1,5 +1,6 @@
 
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CMenuBattlePlayerState.hpp"
 #include "kyoshin/cf/CVision.hpp"
 #include "kyoshin/cf/CSuddenCommu.hpp"
@@ -457,7 +458,7 @@ void CMenuBattlePlayerState::Move() {
     if (mSkipRender != 0) {
         return;
     }
-    if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT)) {
+    if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & GAME_FLAG_EVENT) != 0) { // PC version
         return;
     }
     if (cf::CfGameManager::isSceneStopped()) {
@@ -666,7 +667,7 @@ void CMenuBattlePlayerState::cbRenderBefore(CScn*) {
     if (mSkipRender != 0) {
         return;
     }
-    if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT)) {
+    if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & GAME_FLAG_EVENT) != 0) { // PC version
         return;
     }
 
@@ -675,7 +676,10 @@ void CMenuBattlePlayerState::cbRenderBefore(CScn*) {
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
         // PC version: in split screen smaller in the corner of each half, away from its middle
-        drawHud(-320.0f, 224.0f, 0.62f, [&](int) {
+        drawHud(-320.0f, 224.0f, 0.62f, [&](int half) {
+        if (!cf::fights::isShownInHalf(half)) {
+            return;
+        }
         for (u8 i = 0; i < 3; i++) {
             CMenuBattlePlayerStateSlot& slot = mSlots[i];
 

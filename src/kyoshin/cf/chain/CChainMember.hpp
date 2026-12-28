@@ -58,12 +58,4 @@ namespace cf {
         int hasActorStatus(int state, int all);
         void linkEffects(int on, int index);
     };
-
-    // name-guess: locks or frees every listed actor and keeps the state.
-    inline void CChainActorList::setMoveLocks(int lock) {
-        for (reslist<CChainActor*>::iterator it = mChainActorList.begin(); it != mChainActorList.end(); ++it) {
-            (*it)->setMoveLock(lock);
-        }
-        mIsMoveLocked = lock;
-    }
 }

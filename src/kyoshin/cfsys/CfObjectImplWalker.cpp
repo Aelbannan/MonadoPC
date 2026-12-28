@@ -1,6 +1,8 @@
 #include "monolib/core/CView.hpp"
 
 #include "kyoshin/cf/CfCamBase.hpp"
+#include "kyoshin/cf/object/CfObjectEff.hpp" // PC version
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/object/CfObjectColl.hpp"
 #include "kyoshin/cf/object/CfObjectTbox.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -181,6 +183,9 @@ void cf::CfObjectImplWalker::updateBattle() {
     // may be in the air (mIsComingBack).
     const bool canGoOn = (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_GAME_OVER)) == 0;
     cf::CfObjectActor* other = canGoOn ? cf::players::findOther(mActor, true) : nullptr;
+    // The others may only be down in a vision that leaves this one alone
+    const bool isVisionPlaying = cf::fights::isLeftAlone(mActor) && cf::CBattleManager::getInstance() != nullptr &&
+                                 cf::CBattleManager::getInstance()->mVision.isPlaying();
     if (cf::CActParamAnimGame* body = mActor->mTarget[0]) {
         if (!mActor->isDead() && body->mFlags.test(CActParamAnim::ANIM_ON_GROUND) &&
             !(body->mMoveFlags & (cf::CActParamAnimGame::MOVE_FATAL | cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR))) {
@@ -203,6 +208,8 @@ void cf::CfObjectImplWalker::updateBattle() {
         cf::CfObjectActor* standing = canGoOn ? cf::players::findOther(mActor, false) : nullptr;
         if (standing != nullptr) {
             mIsComingBack = !warpToPlayer(mActor, standing, mSafePos);
+        } else if (isVisionPlaying) {
+            mIsComingBack = true; // later
         } else {
             mIsComingBack = mIsComingBack && (gmGameFlags & GAME_FLAG_EVENT) != 0; // goes on after the event
             cf::CfGameManager::beginGameOver(1);
@@ -214,7 +221,7 @@ void cf::CfObjectImplWalker::updateBattle() {
         mDownTimer = 0.0f; // PC version: the time runs once nobody stands
     }
     if (mActor->hasActorStatus(cf::ACTOR_STATE_DEFEATED)) {
-        if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) && other == nullptr) {
+        if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) && !isVisionPlaying && other == nullptr) {
             // Game over after 60 seconds.
             mDownTimer = mDownTimer + gmScene->getFrameDelta();
             f32 frames = (f32)(CDeviceVI::getTargetFramerate() * 0x3c);
@@ -236,7 +243,7 @@ void cf::CfObjectImplWalker::updateBattle() {
                 !(mActor->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR) &&
                     !(mActor->mActorFlags & cf::CActorParam::ACTOR_FLAG_KILLED_BY_GROUND) &&
                 !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_GAME_OVER) &&
-                cf::CBattleManager::getInstance()->mEnemyActors.size() == 0 &&
+                !cf::fights::hasEnemies(mActor) &&
                 holder.get()->mObjList.mCount != 0) {
                 mActor->addHp(1.0f);
                 mActor->initTension();
@@ -245,7 +252,7 @@ void cf::CfObjectImplWalker::updateBattle() {
                 cf::CfGameManager::cancelGameOver();
                 return;
             }
-            if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+            if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) && !isVisionPlaying) {
                 holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, cf::CfObjEnumList::ENUM_OPT_NOT_FALLEN);
                 if (dist > 5.0f && other != nullptr) {
                     // PC version: killed by the ground nobody could revive them, and they would lie there forever. With so
@@ -257,7 +264,7 @@ void cf::CfObjectImplWalker::updateBattle() {
                     if (isOnBadGround && mActor->mTarget[0] != nullptr &&
                         !(other->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR) &&
                         warpToPlayer(mActor, other, mSafePos)) {
-                        const bool isInBattle = cf::CBattleManager::getInstance()->mEnemyActors.size() != 0;
+                        const bool isInBattle = cf::fights::hasEnemies(mActor);
                         mActor->mActorFlags &= ~cf::CActorParam::ACTOR_FLAG_KILLED_BY_GROUND;
                         mActor->addHp(1.0f);
                         mActor->initTension();
@@ -322,6 +329,7 @@ void cf::CfObjectImplWalker::updateTarget() {
          (actor != nullptr && !(actor->mKindFlags & cf::CfObject::KIND_ENE) && !(actor->mKindFlags & cf::CfObject::KIND_PC)))) {
         CfEnumListHolder holder;
         holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_BATTLE_ENE_2, 0);
+        cf::fights::filterInReach(holder.get(), mActor); // PC version
         holder.get()->sortEntriesByDistance(getPosVector());
         if (holder.get()->mObjList.mCount != 0) {
             if (CfObjectSelectorData::getInstance()->issueRequest(cf::CfObjEnumList::ENUM_TARGET_ENE, 0,
@@ -342,9 +350,9 @@ void cf::CfObjectImplWalker::updateTarget() {
             !mActor->isStatusActive(cf::BATTLE_STATUS_TARGET_LOCK)) {
             // Without control of the player only during a chain attack.
             if (!mActor->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_NO_CONTROL) ||
-                (cf::CBattleManager::getInstance()->isChainActive() &&
+                (cf::CBattleManager::getInstance()->mChain.isRunningFor(mActor) &&
                  mActor->getMove()->mTargetId != 0) ||
-                (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE &&
+                (cf::CBattleManager::isVisionTellRunningFor(mActor) &&
                  mActor->getMove()->mTargetId != 0)) {
                 changeTarget(CfObjectSelectorData::getInstance()->getTargetId());
             }
@@ -600,19 +608,22 @@ void cf::CfObjectImplWalker::onJoinBattle() {
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, cf::CfObjEnumList::ENUM_OPT_NOT_READY);
     for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
         cf::CfObject* obj = findObjectById(holder.get()->getObjectIdAt(i));
-        if (obj != cf::CfGameManager::getPlayer(0)) {
+        // PC version: with separate fights the other players are left out, and the rest comes when it is close (CtrlPc)
+        if (obj != cf::CfGameManager::getPlayer(0) && !cf::fights::areSeparate()) {
             (getObjectActor(obj))->setObjFlags(cf::ACTOR_WANTS_BATTLE_START);
         }
     }
     // name-guess: the first enemy: the timing press for the start of the battle, unless arts opened it.
-    cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-    if (bm->mEnemyActors.size() == 0) {
+    if (!cf::fights::hasEnemies(mActor)) { // PC version: or none of this player
         if (!(mActor->getSelectedMove()->mFlags[1].flags & (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS))) {
             {
                 bool off = getGameFlag(FLAG_TUTORIAL_SUDDEN_COMMU) == 0;
                 if (!off) {
                     CUICfManager::createZealMenu(CMenuZeal::KIND_BATTLE_START, 1.0f);
-                    CTaskGameEff::createCasterEffect(0xC3, nullptr);
+                    cf::CfObjectEff* effect = CTaskGameEff::createCasterEffect(0xC3, nullptr);
+                    if (effect != nullptr) {
+                        effect->setHalves(1); // PC version: the button is for the leader (CMenuZeal)
+                    }
                 }
             }
         }
@@ -655,8 +666,8 @@ static inline void moveToPrevPos(cf::CfObjectMove& move) {
 // The player asks to talk: outside of a battle and of the minutes around 6:00 and 18:00, starts the talk with the
 // selected NPC, or touches the selected point. During a talk it goes on to the next line.
 void cf::CfObjectImplWalker::onTalkRequested() {
-    cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-    if (bm->mActors.size() != 0) return;
+    // PC version: only a battle of the one who talks
+    if (cf::fights::isOccupied(mTalkerId != 0 ? getObjectActor(findObjectById((int)mTalkerId)) : mActor)) return;
     if (gmGameFlags & GAME_FLAG_TALK_EVENT) {
         hideOtherNpcs();
         return;
@@ -964,8 +975,7 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
 // The player asks for an exchange of items: starts the talk with the selected NPC when it is one who exchanges, not
 // in a battle, an event or the minutes around 6:00 and 18:00. stepExchangeTalk goes on with it.
 void cf::CfObjectImplWalker::startExchangeTalk() {
-    cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-    if (bm->mActors.size() != 0) return;
+    if (cf::fights::isOccupied(mActor)) return;
     if (gmGameFlags & (GAME_MASK_EVENT_SCENE | GAME_FLAG_TALK_EVENT | GAME_FLAG_PARTY_TALK)) return;
     cf::CfObject* actor = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
     if (actor == nullptr) return;
@@ -1169,8 +1179,7 @@ void cf::CfObjectImplWalker::startTboxOpening() {
 
 // Whether it begins to open.
 bool cf::CfObjectImplWalker::openTbox(cf::CfObjectActor* rec, cf::CfObject* found) {
-    cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-    if (bm->mActors.size() != 0) return false;
+    if (cf::fights::isOccupied(rec)) return false;
     if (gmGameFlags & (GAME_MASK_EVENT_SCENE | GAME_FLAG_MAP_JUMP | GAME_FLAG_GIMMICK_JUMP | GAME_FLAG_TBOX_OPENING |
                        GAME_FLAG_TALK_EVENT | GAME_FLAG_VISION_EVENT | GAME_FLAG_PARTY_TALK)) return false;
     if (CUIWindowManager::isBlocking(1)) return false;

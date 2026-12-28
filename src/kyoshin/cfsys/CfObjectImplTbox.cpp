@@ -1,4 +1,5 @@
 #include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 
 #include "kyoshin/cfsys/CfObjectImplMove.hpp"
 #include "kyoshin/cf/object/CfObjectEff.hpp"
@@ -53,7 +54,7 @@ void playTboxSplash(cf::CfObjectImplTbox* impl, const ml::CVec3* pos) {
 
 // Starts the glow of the box, not during a battle.
 inline void cf::CfObjectImplTbox::startGlow() {
-    if (cf::CfGameManager::isInBattle()) {
+    if (cf::fights::isEverybodyInBattle()) {
         return;
     }
     if (mGlow != nullptr) {
@@ -153,7 +154,7 @@ void cf::CfObjectImplTbox::update() {
     }
 
     if (visible) {
-        if (cf::CfGameManager::isInBattle()) {
+        if (cf::fights::isEverybodyInBattle()) {
             setGlowSignal(1);
         } else {
             setGlowSignal(2);

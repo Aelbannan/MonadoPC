@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <functional>
 #include "kyoshin/action/CActParamAnim.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/Players.hpp"
@@ -1609,7 +1610,7 @@ void CfObjectManager::updateDispRange(cf::CfObjectMove* player) {
     int chainAttack = 0;
     cf::CBattleManager* battle;
     if (!cf::CfGameManager::isEventRunning() && (battle = cf::CBattleManager::getInstance()) != nullptr) {
-        chainAttack = battle->getChain()->isRunning();
+        chainAttack = battle->getChain()->isRunning() && !cf::fights::isAnybodyLeftAlone(); // PC version
     }
     if (chainAttack == 0) {
         ShownObjectList shown;
@@ -2078,7 +2079,11 @@ s32 CfObjectManager::updateAreas(cf::CfObjectMove* player) {
                     }
                 }
             }
-            if (chainActive) {
+            // PC version: a player who goes on beside the chain is still pushed out of where they may not go
+            const bool onlyPushes = area->mAreaParam == 0 && area->mAreaType != cf::CfObjectColl::AREA_TOWN &&
+                                    area->mAreaType != cf::CfObjectColl::AREA_LANDMARK &&
+                                    (area->mObjectFlags & cf::CfObject::OBJ_AREA_PUSHES) != 0;
+            if (chainActive && !(onlyPushes && cf::fights::isLeftAlone(player))) {
                 keep = false;
             }
             // The original makes this test for rejected objects too.
@@ -2268,7 +2273,10 @@ void CfObjectManager::updateObjects(cf::CfObjectMove* player, int skipEnemies) {
             u32 objectFlags = object->mObjectFlags;
             if ((objectFlags & cf::CfObject::OBJ_REMOVE) == 0) {
                 if ((object->mKindFlags & cf::CfObject::KIND_ENE) == 0 || skipEnemies == 0) {
-                    object->update();
+                    {
+                        const cf::fights::LeftAloneScope scope(object); // PC version
+                        object->update();
+                    }
                     // The update has removed the next object: go on from this one.
                     if (nextId != 0 && findObject((int)nextId) == nullptr) {
                         it = ++current;

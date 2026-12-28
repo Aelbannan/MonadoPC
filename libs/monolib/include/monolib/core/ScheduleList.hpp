@@ -17,6 +17,8 @@ void SchedList_StepBoth(f32 dt);
 void SchedList_UpdateNodesBoth(); // name-guess
 // Adds the schedules of `scene` to the draw list.
 void SchedList_AddToDrawListBoth(CScn* scene); // name-guess
+// PC version: whether an effect belongs to only some halves of the split screen (CSchedule::mHalves)
+bool SchedList_IsAnyForHalves();
 CSchedule* SchedList_RouteAddReq(ScheduleEntry* entries, u8* data, CResEntry* resource, u32 autoDelete, u32 mainList, CScn* scene);
 void SchedList_DropBoth(CSchedule* sched);
 u32 SchedList_TallyBoth();

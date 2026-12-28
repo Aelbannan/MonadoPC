@@ -9,6 +9,9 @@
 #include "kyoshin/CTaskGameEff.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include <types.h>
+#include <algorithm>
+#include <utility>
+#include <iterator>
 #include "monolib/scn/CScn.hpp"
 #include <PowerPC_EABI_Support/Runtime/MWCPlusLib.h>
 #include <new>
@@ -35,9 +38,20 @@
 #include "kyoshin/CQuestData.hpp"
 #include "kyoshin/menu/CMenuGetItemMulti.hpp"
 #include "kyoshin/menu/CMenuVision.hpp"
+#include "kyoshin/menu/CMenuBattleDamage.hpp"
+#include "kyoshin/cf/Fights.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 
 using namespace cf;
+
+// PC version: the camera calls below move that of the first player, who may go on beside the vision.
+static bool isLeaderLeftAlone() { return fights::isLeftAlone(cf::CfGameManager::getPlayer(0)); }
+
+// PC version: whether the vision takes the colour out of the object. The map is there for both halves of the screen.
+static bool isGreyed(const cf::CfObject* object) {
+    return !fights::isAnybodyLeftAlone() ||
+           (!object->isKind(cf::CfObject::KIND_MAP) && !fights::isLeftAlone(object));
+}
 
 // name-guess: CVisionClassTableEntry. [first, last] effect-id pair.
 struct CVisionClassTableEntry { u32 mFirst; u32 mLast; };
@@ -109,6 +123,13 @@ void cf::CVision::reset() {
     for (int i = 0; i < 8; i++) {
         this->mSlots[i].reset();
     }
+    // PC version
+    std::fill(std::begin(mKept), std::end(mKept), KeptHp());
+    mKeptMoves.clear();
+    std::fill(std::begin(mSavedIds), std::end(mSavedIds), 0u);
+    mLateActorIds.clear();
+    fights::onInterruptionEnd(fights::VISION);
+    fights::onInterruptionEnd(fights::SLOWDOWN);
 }
 
 // name-guess: share of the cast time that is left. Inlined into start, the copy here is stripped. Evidence: its -1.0f
@@ -120,6 +141,7 @@ f32 getVisionCastRate(CAttackParam* ref) {
 // Every frame: turns the tiles whose time is up, then runs the state function and the two clocks of the state. Without
 // a vision it only cleans up.
 void CVision::update() {
+    tryLateStart(); // PC version
     CVisionSub* sub = getActiveSub();
     if (sub == nullptr) {
         if (!mTileTimers.empty()) {
@@ -133,6 +155,13 @@ void CVision::update() {
     }
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_EVENT_STARTED) ||
         cf::CfGameManager::getInstance()->isEventRunning()) {
+        return;
+    }
+    // PC version: those left alone play on, and what they do can take an actor of the vision off the map
+    if (mState && !isState(&CVision::watchChanges) &&
+        (getObjectActor(findObjectById(sub->mActorId)) == nullptr ||
+         getObjectActor(findObjectById(sub->mTargetId)) == nullptr)) {
+        endWithoutActor();
         return;
     }
     for (u32 i = 0; i < mTileTimers.size(); i++) {
@@ -153,6 +182,7 @@ void CVision::update() {
 
     if (mState) {
         f32 step = (1.0f / 30.0f) * gmScene->getFrameDelta();
+        step *= mClockRate; // PC version
         mPrevTime = mTime;
         mTime += step;
         (this->*mState)();
@@ -186,14 +216,18 @@ void CVision::update() {
 
 // Shows the still picture of the vision: no colour, muffled sound, no voices.
 inline void CVision::showStill() { // name-guess
-    if (CTaskEnvironment::getInstance() != nullptr) {
+    // PC version: the picture and the sound of whom the vision leaves alone stay as they are
+    const bool isForAll = !fights::isAnybodyLeftAlone();
+    if (isForAll && CTaskEnvironment::getInstance() != nullptr) {
         CTaskEnvironment* env = CTaskEnvironment::getInstance();
         env->mMonochrome = 1;
     }
     this->createEffect(1);
-    cf::CfSoundMan::applyFxSendAll(0, FxSoundSlot::FX_DELAY, 0.5f);
-    cf::CfSoundMan::applyFxSendAll(1, FxSoundSlot::FX_REVERB, 0.5f);
-    cf::CCharVoiceMan::setVoicePause(1);
+    if (isForAll) {
+        cf::CfSoundMan::applyFxSendAll(0, FxSoundSlot::FX_DELAY, 0.5f);
+        cf::CfSoundMan::applyFxSendAll(1, FxSoundSlot::FX_REVERB, 0.5f);
+        cf::CCharVoiceMan::setVoicePause(1);
+    }
     setState(&CVision::showAttacker);
 }
 
@@ -208,7 +242,9 @@ void CVision::stopTime() {
     // Testing mStateTime directly, here and in the states below, changes the code.
     bool atBase = mStateTime == 0.0f;
     if (atBase) {
-        cf::CfCamFollow::saveFollowState(nullptr);
+        if (!isLeaderLeftAlone()) { // PC version
+            cf::CfCamFollow::saveFollowState(nullptr);
+        }
         CBattleManager::getInstance()->resetTimeScale();
     }
     if (isStateTimeReached(0.0f)) {
@@ -236,7 +272,7 @@ void CVision::stopTime() {
                     return;
                 }
                 u32 id = obj->mObjectId;
-                if (sub->mActorId != id && sub->mTargetId != id) {
+                if (sub->mActorId != id && sub->mTargetId != id && isGreyed(obj)) {
                     obj->setMono(1);
                 }
                 i++;
@@ -310,7 +346,9 @@ void CVision::stopTimeAfterZeal() {
     if (isStateTimeReached(0.5f)) {
         this->createEffect(0);
         cf::CfSoundMan::playSound(cf::CfSoundMan::RECORD_COMMON, 0x1be, 0, 0, 0.6f);
-        cf::CfGameManager::createFollowCamera(0, 0, 0);
+        if (!isLeaderLeftAlone()) { // PC version
+            cf::CfGameManager::createFollowCamera(0, 0, 0);
+        }
     }
     if (isStateTimeReached(getFrameTime(25.0f))) {
         {
@@ -325,7 +363,7 @@ void CVision::stopTimeAfterZeal() {
                     return;
                 }
                 u32 id = obj->mObjectId;
-                if (sub->mActorId != id && sub->mTargetId != id) {
+                if (sub->mActorId != id && sub->mTargetId != id && isGreyed(obj)) {
                     obj->setMono(1);
                 }
                 i++;
@@ -348,7 +386,7 @@ void CVision::failZeal() {
         mtl::ALLOC_HANDLE mem = mtl::MemManager::getHandleMEM2();
         CTaskGame::playVoice(1, 0x130, 0.9f, (u32)mem, 2, 1);
     }
-    if (isStateTimeReached(0.5f)) {
+    if (isStateTimeReached(0.5f) && !isLeaderLeftAlone()) { // PC version
         cf::CfGameManager::createFollowCamera(0, 0, 0);
         cf::CfCamFollow::restoreFollowState(nullptr);
     }
@@ -378,7 +416,8 @@ void CVision::showAttacker() {
         } else {
             sub->mArts->mCastLeft = 2.0f;
         }
-        if (sub->mFlags & cf::CVisionSub::VISION_FATAL) {
+        // PC version: not in a half of the screen
+        if ((sub->mFlags & cf::CVisionSub::VISION_FATAL) && !fights::isAnybodyLeftAlone()) {
             cf::CfGameManager::createPlayerCamera(0x26, 0);
         }
         cf::CfSoundMan::playSound(cf::CfSoundMan::RECORD_COMMON, 0x1bf, 0, 0, 0.6f);
@@ -532,7 +571,12 @@ void CVision::showDamage() {
     int isLastHit = hitCount <= hitIndex;
 
     if (isStateTimeReached(0.0f)) {
-        if (isLastHit) {
+        if (isLastHit && fights::isAnybodyLeftAlone()) {
+            // PC version: only the two and the clock of this state, until it stops them
+            mClockRate = 0.25f;
+            CBattleManager::getInstance()->applyTimeScale(mClockRate, cf::CBattleManager::TIME_SCALE_VISION |
+                cf::CBattleManager::TIME_SCALE_VISION_EFFECTS);
+        } else if (isLastHit) {
             CBattleManager::getInstance()->setTimeScale(0.25f, 0.415f, CBattleManager::TIME_SCALE_SCENE);
         }
     }
@@ -625,8 +669,10 @@ void CVision::restoreBattle() {
         }
         this->restoreActors();
         this->clearEffect(1);
-        cf::CfGameManager::createFollowCamera(0, 0, 0);
-        cf::CfCamFollow::restoreFollowState(nullptr);
+        if (!isLeaderLeftAlone()) { // PC version
+            cf::CfGameManager::createFollowCamera(0, 0, 0);
+            cf::CfCamFollow::restoreFollowState(nullptr);
+        }
     }
     if (isStateTimeReached(getFrameTime(20.0f))) {
         setState(&CVision::resumeBattle);
@@ -691,6 +737,8 @@ void CVision::carryOut() {
 
     bool atBase = mStateTime == 0.0f;
     if (atBase) {
+        // PC version
+        fights::onInterruptionStart(fights::VISION, visionActor, nullptr, (sub->mFlags & cf::CVisionSub::VISION_FATAL) != 0);
         CBattleManager::getInstance()->applyTimeScale(0.0f, cf::CBattleManager::TIME_SCALE_MAP_OBJECTS |
             cf::CBattleManager::TIME_SCALE_ACTORS | cf::CBattleManager::TIME_SCALE_EFFECT_TASK);
         sub->mFlags |= cf::CVisionSub::VISION_CARRIED_OUT;
@@ -709,6 +757,7 @@ void CVision::carryOut() {
             visionActor->clearHoldFlags();
             CBattleManager::getInstance()->applyTimeScale(1.0f, cf::CBattleManager::TIME_SCALE_MAP_OBJECTS |
                 cf::CBattleManager::TIME_SCALE_ACTORS | cf::CBattleManager::TIME_SCALE_EFFECT_TASK);
+            fights::onInterruptionEnd(fights::VISION); // PC version
             setState(&CVision::watchChanges);
             return;
         }
@@ -748,6 +797,7 @@ void CVision::carryOut() {
     if (isStateTimeReached(2.5f)) {
         CBattleManager::getInstance()->applyTimeScale(1.0f, cf::CBattleManager::TIME_SCALE_MAP_OBJECTS |
             cf::CBattleManager::TIME_SCALE_ACTORS | cf::CBattleManager::TIME_SCALE_EFFECT_TASK);
+        fights::onInterruptionEnd(fights::VISION); // PC version
         setState(&CVision::watchChanges);
     }
 }
@@ -777,6 +827,11 @@ int CVision::tryCarryOut(cf::CfObjectActor* obj) {
     if ((sub->mFlags & cf::CVisionSub::VISION_CHANGED) == 0) {
         return 0;
     }
+    // PC version: not beside something else that stops the time for others
+    if (fights::isAnybodyLeftAlone() && (CBattleManager::getInstance()->isChainActive() ||
+                                         CBattleManager::getInstance()->mVisionTell.isRunning())) {
+        return 0;
+    }
     setState(&CVision::carryOut);
     return 1;
 }
@@ -793,6 +848,13 @@ int CVision::tryStart(cf::CfObjectActor* obj, cf::CActorMove* move) {
         return 0;
     }
     if (CActParamAnim::isVisionForbidden() != 0) {
+        return 0;
+    }
+    // PC version: an enemy that goes on while something else stops the time. What it does cannot be foreseen now, but
+    // of an art that ends the game the players must know.
+    if (fights::isLeftAlone(obj) && move->mArts != nullptr &&
+        (move->mArts->mFlags & cf::CAttackParam::ARTS_FLAG_FATAL_VISION)) {
+        addLate(obj);
         return 0;
     }
     if (CBattleManager::getInstance()->isChainActive()) {
@@ -897,12 +959,66 @@ int CVision::tryStart(cf::CfObjectActor* obj, cf::CActorMove* move) {
             }
         }
     }
+    // PC version: a fatal art is for everybody
+    if (!(arts->mFlags & cf::CAttackParam::ARTS_FLAG_FATAL_VISION) && !fights::canForesee(obj, target)) {
+        return 0;
+    }
     if (isDangerous != 0) {
         if (this->start(obj, target) == 0) {
             return 0;
         }
     }
     return 1;
+}
+
+// PC version
+void CVision::addLate(const cf::CfObjectActor* enemy) {
+    if (std::find(std::begin(mLateActorIds), std::end(mLateActorIds), enemy->mObjectId) != std::end(mLateActorIds)) {
+        return;
+    }
+    mLateActorIds.push_back(enemy->mObjectId);
+}
+
+// PC version: whether something else runs now that keeps the late visions waiting
+bool CVision::isLateBlocked() const {
+    CBattleManager* battle = CBattleManager::getInstance();
+    return fights::isAnybodyLeftAlone() || isPlaying() || battle->isChainActive() || battle->mVisionTell.isRunning() ||
+           cf::CfGameManager::getInstance()->isEventRunning();
+}
+
+// PC version: whether this enemy stands still until its vision can start. Not in a chain for everybody, which sets the
+// speed of its target itself.
+bool CVision::isWaiting(const cf::CfObject* object) const {
+    return std::find(std::begin(mLateActorIds), std::end(mLateActorIds), object->getObjectId()) != std::end(mLateActorIds) &&
+           (fights::isLeftAlone(object) || isPlaying());
+}
+
+// PC version: the visions of fatal arts that had to wait, see tryStart. Until then the enemy stands still, as nobody could
+// survive its art. One after the other: each of them stops the next one again.
+void CVision::tryLateStart() {
+    for (u32& id : mLateActorIds) {
+        cf::CfObjectActor* actor = id != 0 ? getObjectActor(findObjectById(id)) : nullptr;
+        // A hit interrupts the movements of the cast, but not the cast.
+        const bool isCasting = actor != nullptr && !actor->isDead() &&
+                               (actor->hasActorStatus(cf::ACTOR_STATE_ANY_CAST) ||
+                                (actor->mCurrentAction.entry.flags & cf::CAIActionEntry::AI_ACTION_FLAG_CASTING));
+        if (!isCasting) {
+            if (actor != nullptr) {
+                actor->setActSpeed(1.0f);
+            }
+            id = 0;
+        } else if (isLateBlocked()) {
+            if (isWaiting(actor)) {
+                actor->setActSpeed(0.0f);
+            }
+        } else {
+            actor->setActSpeed(1.0f);
+            if (tryStart(actor, actor->getSelectedMove()) != 0) {
+                id = 0;
+            }
+        }
+    }
+    mLateActorIds.erase(std::remove(mLateActorIds.begin(), mLateActorIds.end(), 0u), mLateActorIds.end());
 }
 
 int CVision::start(cf::CfObjectActor* visionActor, cf::CfObjectActor* target) {
@@ -955,20 +1071,27 @@ int CVision::start(cf::CfObjectActor* visionActor, cf::CfObjectActor* target) {
             sub->mFlags |= cf::CVisionSub::VISION_ZEAL;
         }
     }
+    // PC version: what a fatal art does, it does to everybody, wherever they are
+    fights::onInterruptionStart(fights::VISION, visionActor, target, (sub->mFlags & cf::CVisionSub::VISION_FATAL) != 0);
     arts->mCastLeft = arts->mCast;
     visionActor->saveToVision(&this->mSlots[0]);
     if (target != nullptr && visionActor != target) {
         target->saveToVision(&this->mSlots[1]);
     }
+    std::fill(std::begin(mSavedIds), std::end(mSavedIds), 0u); // PC version
+    // PC version
+    mSavedIds[0] = visionActor->mObjectId;
+    mSavedIds[1] = target != nullptr && visionActor != target ? target->mObjectId : 0;
     // Save the other party members too.
     {
         CfEnumListHolder vdlist;
         vdlist.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
         for (u32 i = 0; i < vdlist.get()->mObjList.mCount; i++) {
             cf::CfObjectActor* actor = dynamic_cast<cf::CfObjectActor*>(vdlist.get()->getObjectAt(i));
-            if (actor != visionActor && actor != target) {
+            if (actor != visionActor && actor != target && !fights::isLeftAlone(actor)) { // PC version
                 actor->ring.mFlags &= ~cf::CAIActionRing::RING_MARKED;
                 actor->saveToVision(&this->mSlots[i + 2]);
+                mSavedIds[i + 2] = actor->mObjectId; // PC version
             }
         }
     }
@@ -978,7 +1101,8 @@ int CVision::start(cf::CfObjectActor* visionActor, cf::CfObjectActor* target) {
     gCfTPlayClockFlags |= PLAY_CLOCK_PAUSED;
     gmGameFlags |= GAME_FLAG_VISION_EVENT;
     cf::CCharVoiceMan::enqueueVisionStartVoice(visionActor, target);
-    if (sub->mFlags & cf::CVisionSub::VISION_ZEAL) {
+    // PC version: it is the first player who would have to press the button
+    if ((sub->mFlags & cf::CVisionSub::VISION_ZEAL) && !isLeaderLeftAlone()) {
         setState(&CVision::waitZeal);
     } else {
         setState(&CVision::stopTime);
@@ -1018,6 +1142,9 @@ void CVision::endState() {
         i++;
     } while (i < 3);
     setState(&CVision::watchChanges);
+    // PC version
+    fights::onInterruptionEnd(fights::VISION);
+    landKept();
 }
 
 
@@ -1049,13 +1176,19 @@ void CVision::restoreActors() {
         vdlist.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
         for (u32 i = 0; i < vdlist.get()->mObjList.mCount; i++) {
             cf::CfObjectActor* obj = dynamic_cast<cf::CfObjectActor*>(vdlist.get()->getObjectAt(i));
-            if (obj == visionActor || obj == target) {
+            if (obj == visionActor || obj == target || fights::isLeftAlone(obj)) { // PC version
                 continue;
             }
-            obj->restoreFromVision(&this->mSlots[i + 2]);
+            // PC version: by id, as the list may have changed since
+            CVisionSlot* slot = findSaved(obj);
+            if (slot == nullptr) {
+                continue;
+            }
+            obj->restoreFromVision(slot);
             obj->setActorSubStatus(cf::ACTOR_STATE_ORDER_NONE);
         }
     }
+    std::fill(std::begin(mSavedIds), std::end(mSavedIds), 0u); // PC version
     CBattleManager::getInstance()->applyTimeScale(0.0f, cf::CBattleManager::TIME_SCALE_MAP_OBJECTS |
         cf::CBattleManager::TIME_SCALE_ACTORS);
 
@@ -1096,6 +1229,27 @@ void CVision::restoreActors() {
 
 
 
+// PC version: what was saved of this one, null when nothing was or it has been put back
+cf::CVisionSlot* CVision::findSaved(const cf::CfObjectActor* actor) {
+    const u32* id = std::find(std::begin(mSavedIds), std::end(mSavedIds), actor->mObjectId);
+    return id != std::end(mSavedIds) ? &mSlots[id - std::begin(mSavedIds)] : nullptr;
+}
+
+// PC version: breaks off a vision that has lost its attacker or target. Those who are left get back what only the vision
+// has taken from them.
+void CVision::endWithoutActor() {
+    for (const u32 id : mSavedIds) {
+        cf::CfObjectActor* actor = id != 0 ? getObjectActor(findObjectById(id)) : nullptr;
+        if (actor != nullptr) {
+            actor->clearEntriesByMask(cf::CBattleStateEntry::FLAG_VISION);
+            actor->restoreFromVision(findSaved(actor));
+            actor->setActorSubStatus(cf::ACTOR_STATE_ORDER_NONE);
+        }
+    }
+    std::fill(std::begin(mSavedIds), std::end(mSavedIds), 0u);
+    end(1);
+}
+
 void CVision::end(int releaseFx) {
     CVisionSub* sub = getActiveSub();
     CfEnumListHolder vdlist;
@@ -1114,7 +1268,7 @@ void CVision::end(int releaseFx) {
         env->mMonochrome = 0;
     }
     this->clearEffect(1);
-    if (releaseFx != 0) {
+    if (releaseFx != 0 && !isLeaderLeftAlone()) { // PC version
         cf::CfGameManager::createFollowCamera(1, 0, 0);
         cf::CfCamFollow::restoreFollowState(nullptr);
     }
@@ -1137,6 +1291,9 @@ void CVision::end(int releaseFx) {
     vdlist.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
     for (u32 i = 0; i < vdlist.get()->mObjList.mCount; i++) {
         cf::CfObjectActor* actor = dynamic_cast<cf::CfObjectActor*>(vdlist.get()->getObjectAt(i));
+        if (fights::isLeftAlone(actor)) { // PC version
+            continue;
+        }
         actor->ring.mFlags &= ~cf::CAIActionRing::RING_STOPPED;
         actor->mObjectState->clearObjState(cf::ACTOR_STATE_HELD);
     }
@@ -1147,6 +1304,75 @@ void CVision::end(int releaseFx) {
     gCfTPlayClockFlags &= ~PLAY_CLOCK_PAUSED;
     gmGameFlags &= ~GAME_FLAG_VISION_EVENT;
     setState(nullptr);
+    // PC version
+    fights::onInterruptionEnd(fights::VISION);
+    landKept();
+}
+
+bool cf::CVision::isFromOutside(const cf::CfObject* target) const {
+    return fights::LeftAloneScope::isActive() && isPlaying() && !fights::isLeftAlone(target) &&
+           (target->isKind(cf::CfObject::KIND_PC) || sub[0].isOwner(target->mObjectId) ||
+            sub[0].mTargetId == target->mObjectId);
+}
+
+bool cf::CVision::keepForLater(cf::CfObjectActor* target, float hp, DamageType type, int direction) {
+    if (!isFromOutside(target)) {
+        return false;
+    }
+    KeptHp* entry = std::find_if(std::begin(mKept), std::end(mKept),
+                                 [&](const KeptHp& kept) { return kept.mHp != 0.0f && kept.mId == target->mObjectId; });
+    if (entry == std::end(mKept)) {
+        entry = std::find_if(std::begin(mKept), std::end(mKept), [](const KeptHp& kept) { return kept.mHp == 0.0f; });
+    }
+    if (entry != std::end(mKept)) {
+        entry->mId = target->mObjectId;
+        entry->mHp += hp;
+        CMenuBattleDamage::setDamageType(type);
+        CMenuBattleDamage::setDamageDir(direction);
+        CMenuBattleDamage::showNumber(target->mObjectId, static_cast<u32>(std::abs(hp)));
+    }
+    return true;
+}
+
+void cf::CVision::keepForLater(const cf::CfObjectActor* attacker, const cf::CActorMove& move) {
+    KeptMove kept = {attacker->mObjectId, const_cast<cf::CfObjectActor*>(attacker)->getMoveIndex(), move,
+                     *const_cast<cf::CfObjectActor*>(attacker)->getMove(), {}, move.mParent != nullptr};
+    if (kept.mHasParent) {
+        kept.mParent = *move.mParent;
+        kept.mParent.mParent = nullptr;
+    }
+    kept.mLive.mParent = nullptr;
+    kept.mMove.mParent = nullptr; // set when it lands
+    mKeptMoves.push_back(kept);
+}
+
+void cf::CVision::landKept() {
+    mIsLandingMoves = true;
+    for (KeptMove& kept : std::exchange(mKeptMoves, {})) {
+        cf::CfObjectActor* attacker = getObjectActor(findObjectById(static_cast<int>(kept.mAttackerId)));
+        cf::CfObjectActor* target = getObjectActor(findObjectById(static_cast<int>(kept.mMove.mTargetId)));
+        // Not of an attacker who has died since: what comes back to them from a blow would stir them
+        if (attacker != nullptr && !attacker->isDead() && target != nullptr && !target->isDead()) {
+            const int index = std::exchange(attacker->mMoveIndex, kept.mMoveIndex); // which hit of the art it was
+            const cf::CActorMove live = *attacker->getMove(); // some of what follows asks for it
+            *attacker->getMove() = kept.mLive;
+            kept.mMove.mParent = kept.mHasParent ? &kept.mParent : nullptr;
+            CBattleManager::getInstance()->carryOutMove(attacker, target, &kept.mMove);
+            *attacker->getMove() = live;
+            attacker->mMoveIndex = index;
+        }
+    }
+    mIsLandingMoves = false;
+    mIsLandingKept = true;
+    for (KeptHp& entry : mKept) {
+        const KeptHp kept = entry;
+        entry = KeptHp();
+        cf::CfObjectActor* actor = kept.mHp != 0.0f ? getObjectActor(findObjectById(kept.mId)) : nullptr;
+        if (actor != nullptr && !actor->isDead()) {
+            actor->addHp(kept.mHp);
+        }
+    }
+    mIsLandingKept = false;
 }
 
 
@@ -1171,6 +1397,10 @@ void CVision::createEffect(int index) {
     *slot = eff;
     if (eff != nullptr) {
         eff->mListener = this;
+        // PC version: over the halves of the screen that show the vision
+        if (fights::isAnybodyLeftAlone()) {
+            eff->setHalves(fights::getHalves(fights::VISION));
+        }
     }
 }
 
@@ -1312,8 +1542,17 @@ void CVision::applyChange(CVisionSub* slot, int mode, int voiceEnabled, cf::CfOb
             CBattleManager::getInstance()->applyTensionEvent(visionActor, nullptr, cf::CBattleManager::TENSION_EVENT_VISION_DOWN, 0);
         }
         {
-            CBattleManager::getInstance()->setTimeScale(0.1f, 0.5f * mode, cf::CBattleManager::TIME_SCALE_MAP_OBJECTS |
-                cf::CBattleManager::TIME_SCALE_ACTORS | cf::CBattleManager::TIME_SCALE_EFFECT_TASK);
+            // PC version: not for who is far from it. In a chain or a warning that leaves somebody alone there is none, as
+            // it could go on after that and would then be for everybody.
+            const bool isOther = CBattleManager::getInstance()->mChain.isRunning() ||
+                                 CBattleManager::getInstance()->mVisionTell.isRunning();
+            if (!isOther) {
+                fights::onInterruptionStart(fights::SLOWDOWN, visionActor);
+            }
+            if (!isOther || !fights::isAnybodyLeftAlone()) {
+                CBattleManager::getInstance()->setTimeScale(0.1f, 0.5f * mode, cf::CBattleManager::TIME_SCALE_MAP_OBJECTS |
+                    cf::CBattleManager::TIME_SCALE_ACTORS | cf::CBattleManager::TIME_SCALE_EFFECT_TASK);
+            }
         }
         if (mode < CHANGE_STOPPED) {
             mTileTimers.push_back(CVisionTileTimer(5, 0.5f * tiles + 1.0f, 0));
@@ -1357,7 +1596,8 @@ void updateVision(cf::CfObjectActor* actor, const cf::CBattleStateEntry* entry) 
 // changed since (attacker dead, stopped, other target).
 void CVision::checkChanges(cf::CfObjectActor* actor, const cf::CBattleStateEntry* entry) {
     if (actor != nullptr) {
-        if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+        if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) ||
+            cf::CBattleManager::getInstance()->mVision.isPlaying()) { // PC version: the flag hides from those left alone
             return;
         }
         CVisionSub* sub = cf::CBattleManager::getInstance()->getActiveVision();

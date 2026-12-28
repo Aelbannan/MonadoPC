@@ -5,6 +5,7 @@
 #include "kyoshin/cf/chain/CChainTime.hpp"
 #include "kyoshin/cf/chain/CChainTimer.hpp"
 #include "kyoshin/cf/util/Flusher.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 
 namespace cf {
     class CfObjectActor;
@@ -37,6 +38,8 @@ namespace cf {
 
         // name-guess: whether such a turn is running.
         bool isRunning() const { return mState != 0; }
+        // PC version: whether it stops the time for this one.
+        bool isRunningFor(const CfObject* object) const { return isRunning() && !fights::isLeftAlone(object); }
 
         s16 mState;                   // 0x0 0 idle, 1 start, 2 choosing the art, 3 end
         u8 pad_02[2];                 // 0x2

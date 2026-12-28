@@ -7,6 +7,7 @@ struct CPad;
 namespace cf {
 
 class CfObject;
+class CfObjectActor;
 
 // PC version: with the setting coop a second person steers the second member of the party. The leader stays with
 // the first one. See CtrlPartner.
@@ -27,13 +28,18 @@ CPad* getPad();
 
 // The second person has just opened a menu or begun a talk.
 void takeControls();
+void openMainMenu();
 bool hasControls();
+// Whose menu it is: the one who has the controls
+CfObjectActor* getMenuUser();
 // Their controller in the place of the first one, once a frame after updatePad. Returns whether it is.
 bool replaceCurrentPad();
 
 // Whether the second person steers this object.
 bool isSteering(const CfObject* object);
-// For now: events, chain attacks and visions move the whole party, also the member of the second person.
+// Events, visions and a chain attack that everybody is close to move the whole party.
+bool isPartyMoved();
+// The member of the second person moves without them: with the party, or in a chain attack that only they are close to.
 bool isLeftToComputer();
 // Whether a person steers it right now and not the computer: the leader, or the second member.
 bool isSteeredByPerson(const CfObject* object);

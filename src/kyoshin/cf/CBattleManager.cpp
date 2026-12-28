@@ -123,6 +123,7 @@ CBattleManager* cf::CBattleManager::spInstance = nullptr;
 #include "kyoshin/cf/CArtsParam.hpp"
 #include "kyoshin/cf/CfResReloadImpl.hpp"
 #include "kyoshin/cf/CfPopManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/CSysWinBuff.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
@@ -136,15 +137,18 @@ s32 isFirstTargetMove(cf::CActorMove* move);
 
 // At the end of a battle: every member of the party loses its recasts and its statuses with a time limit, and the
 // tension goes back to its start.
+static inline void resetMemberAfterBattle(cf::CActorParam* actor) {
+    actor->clearRecasts();
+    actor->clearTimedStatuses();
+    actor->initTension();
+}
+
 static inline void resetPartyAfterBattle() {
     CfEnumListHolder holder;
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
 
     for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
-        cf::CActorParam* actor = getObjectActor(holder.get()->getObjectAt(i));
-        actor->clearRecasts();
-        actor->clearTimedStatuses();
-        actor->initTension();
+        resetMemberAfterBattle(getObjectActor(holder.get()->getObjectAt(i)));
     }
 }
 
@@ -583,6 +587,7 @@ void cf::CBattleManager::update() {
         gmGameFlags |= GAME_FLAG_VOICE_EVENT;
     }
 
+    fights::update(); // PC version
     mVision.update();
     mPartyGauge.tickDecay();
     mArtsCombo.updateTimer();
@@ -601,14 +606,19 @@ void cf::CBattleManager::update() {
         }
     }
 
-    if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+    // PC version: also while a vision leaves somebody alone, but not those of the vision
+    if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) || fights::isAnybodyLeftAlone()) {
         // Once per second, drops actors that left the field and unregisters a dead one.
         // One per pass: unregistering changes the list.
         mVision.mCleanUpTimer += delta;
         if (mVision.mCleanUpTimer >= 1.0f) {
             for (reslist<cf::CfObjectActor*>::iterator it = mActors.begin(); it != mActors.end(); ++it) {
                 cf::CfObjectActor* obj = *it;
-                if (!cf::CfGameManager::isObjectAlive(obj)) {
+                const bool isAlive = cf::CfGameManager::isObjectAlive(obj);
+                if (isAlive && fights::isInVision(obj)) { // PC version
+                    continue;
+                }
+                if (!isAlive) {
                     mActors.remove(obj);
                     for (reslist<cf::CfObjectActor*>::iterator it = mPartyActors.begin(); it != mPartyActors.end(); ++it) {
                         cf::CfObjectActor* item = *it;
@@ -646,6 +656,12 @@ static inline void endBattleStance(cf::CfObjectActor* actor) { // name-guess
     actor->mObjectState->clearObjState(cf::ACTOR_STATE_START_EFFECTS_DONE);
     actor->setActorStatus(cf::ACTOR_STATE_NOT_ATTACKED_YET);
     actor->setActorStatus(cf::ACTOR_STATE_NOT_HIT_YET);
+}
+
+// PC version: the same for one member whose fight is over while others go on.
+void cf::CBattleManager::resetAfterFight(cf::CfObjectActor* member) {
+    endBattleStance(member);
+    resetMemberAfterBattle(member);
 }
 
 namespace cf {
@@ -693,7 +709,7 @@ namespace cf {
 }
 
 void cf::CBattleManager::registerBattleActor(cf::CfObjectActor* actor) {
-    if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return;
+    if (fights::isInVision(actor)) return; // PC version
 
     if (actor->mActorFlags & cf::CActorParam::ACTOR_FLAG_OUT_OF_BATTLE) return;
     if (actor->mActorFlags & cf::CActorParam::ACTOR_FLAG_NOT_LISTED) return;
@@ -733,7 +749,7 @@ void cf::CBattleManager::registerBattleActor(cf::CfObjectActor* actor) {
 }
 
 void cf::CBattleManager::unregisterBattleActor(cf::CfObjectActor* target) {
-    if(cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return;
+    if(fights::isInVision(target)) return; // PC version
 
     // Only actors that take part in the battle can be removed.
     if(mActors.find(target) != mActors.end()){
@@ -748,6 +764,7 @@ void cf::CBattleManager::unregisterBattleActor(cf::CfObjectActor* target) {
     }else{
         return;
     }
+    fights::onLeave(target); // PC version
 
     target->mImpl->onLeaveBattle();
 
@@ -796,7 +813,7 @@ bool cf::CBattleManager::isBattleMember(cf::CfObjectActor* actor) {
 
 void cf::CBattleManager::startMove(cf::CfObjectActor* actor, u32 param) {
     // Not while the battle is put back after a vision.
-    if (mVision.isState(sVisionRestoreBattle)) {
+    if (mVision.isState(sVisionRestoreBattle) && !fights::isLeftAlone(actor)) { // PC version
         return;
     }
 
@@ -890,7 +907,7 @@ void cf::CBattleManager::startMove(cf::CfObjectActor* actor, u32 param) {
         }
 
         f32 facing = actor->getAdjustedFacing();
-        if (cf::CBattleManager::spInstance->mChain.isRunning()) {
+        if (cf::CBattleManager::spInstance->mChain.isRunningFor(actor)) {
             origin = *actor->getPosVector();
         }
 
@@ -2742,6 +2759,7 @@ void cf::CBattleManager::hitTargets(cf::CfObjectActor* actor) {
         // An art with a fatal vision was not prevented: the whole party falls.
         if (!target->isDead() &&
             !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) &&
+            !mVision.isPlaying() && // PC version: the flag hides from those left alone
             (arts->mFlags & cf::CAttackParam::ARTS_FLAG_FATAL_VISION)) {
             CfEnumListHolder holder;
             holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
@@ -2868,6 +2886,8 @@ void cf::CBattleManager::clearFlags(u32 mask) {
     mFlags &= ~mask;
 }
 
+static inline s32 getAttackerKind(cf::CfObjectActor* attacker);
+
 // Carries a finished move out: passes it on by its type and then applies the statuses
 // that follow it.
 void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActor* target, cf::CActorMove* move) {
@@ -2880,7 +2900,14 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
 
     cf::CAttackParam* sub = move->mArts;
     if (sub == nullptr) return;
+
     if (sub->mFlags & cf::CAttackParam::ARTS_FLAG_FATAL_VISION) return;
+
+    // PC version: it reaches those of a vision when that is over
+    if (mVision.isFromOutside(target)) {
+        mVision.keepForLater(actor, *move);
+        return;
+    }
 
     if (checkFlag(BATTLE_FLAG_VOICE_EVENT)) return;
     actor->addTpForAttack(move);
@@ -2947,7 +2974,8 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
                 // The combo stays until the last hit.
             } else {
                 cf::CBattleStateEntry* entry = actor->findStatusEntry(cf::BATTLE_STATUS_COMBO);
-                if (entry->mSourceArts != sub) {
+                // PC version: a move that lands late may be older than the combo
+                if (entry->mSourceArts != sub && !mVision.isLandingMoves()) {
                     actor->clearStatusId(cf::BATTLE_STATUS_COMBO);
                 }
             }
@@ -3217,7 +3245,11 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
 
             cf::DamageType mvType = move->getDamageType();
 
+            const auto chainDamage = mChain.mChainChance.mTotalDamage.mValue;
             target->applyDamage((f32)-appliedDamage, mvType, attackerKind, move->mFlags[0].flags);
+            if (fights::isLeftAlone(attacker)) { // PC version: only the chain's own hits count for its total
+                mChain.mChainChance.mTotalDamage.mValue = chainDamage;
+            }
             CCharVoiceMan::enqueueDamageVoice(target, attacker, -appliedDamage);
             CCharVoiceMan::clearPlayerMisses(attacker);
             awardHit(attacker, appliedDamage, move);
@@ -3264,7 +3296,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
 
                 if (target->isDead()) {
                     if (!(move->mFlags[1].flags & cf::CActorMove::MOVE_SPREAD)) attacker->setActorStatus(cf::ACTOR_STATE_TARGET_DEFEATED);
-                    if (mChain.isRunning()) {
+                    if (mChain.isRunningFor(attacker)) {
                         mPartyGauge.addClamped(0x64);
                     }
                     awardEnemyBeaten(target, attacker);
@@ -3353,7 +3385,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                             cat = getBuffElement(cf::BATTLE_STATUS_SPIKE_D);
                             break;
                         case cf::BATTLE_STATUS_SPIKE_STATUS: case cf::BATTLE_STATUS_SPIKE_AURA_STATUS:
-                            if (!mChain.isRunning()) {
+                            if (!mChain.isRunningFor(attacker)) {
                                 if (st->mValue2 == 0 ||
                                     PSVECMag(ml::CVec3::difference(*attacker->getPosVector(), *target->getPosVector())) <= (f32)st->mValue2) {
                                     cf::CBattleStateEntry ev;
@@ -3471,7 +3503,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                             } else {
                                 static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mKnockBackRotY = nw4r::math::Atan2Rad(d.x, d.z);
                             }
-                            if (!mChain.isRunning()) {
+                            if (!mChain.isRunningFor(attacker)) {
                                 static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mKnockBackSpeed = sub->getKnockBackSpeed();
                             } else {
                                 static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mKnockBackSpeed = 0.0f;
@@ -3487,7 +3519,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                             } else {
                                 static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mBlowRotY = nw4r::math::Atan2Rad(d.x, d.z);
                             }
-                            if (!mChain.isRunning()) {
+                            if (!mChain.isRunningFor(attacker)) {
                                 static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->setLaunchSpeed(sub->getBlowSpeed(),
                                     sub->getBlowSpeedUp());
                             } else {
@@ -3734,7 +3766,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
                         cat = getBuffElement(cf::BATTLE_STATUS_SPIKE_D);
                         break;
                     case cf::BATTLE_STATUS_SPIKE_STATUS: case cf::BATTLE_STATUS_SPIKE_AURA_STATUS:
-                        if (!mChain.isRunning()) {
+                        if (!mChain.isRunningFor(actor)) {
                             if (st->mValue2 == 0 ||
                                 PSVECMag(ml::CVec3::difference(*actor->getPosVector(), *target->getPosVector())) <= (f32)st->mValue2) {
                                 cf::CBattleStateEntry ev;
@@ -4057,7 +4089,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
                 } else {
                     static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mKnockBackRotY = nw4r::math::Atan2Rad(d.x, d.z);
                 }
-                if (!mChain.isRunning()) {
+                if (!mChain.isRunningFor(actor)) {
                     static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mKnockBackSpeed = sub->getKnockBackSpeed();
                 } else {
                     target->mTarget[0]->mKnockBackSpeed = 0.0f;
@@ -4071,7 +4103,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
                 } else {
                     static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->mBlowRotY = nw4r::math::Atan2Rad(d.x, d.z);
                 }
-                if (!mChain.isRunning()) {
+                if (!mChain.isRunningFor(actor)) {
                     static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->setLaunchSpeed(sub->getBlowSpeed(), sub->getBlowSpeedUp());
                 } else {
                     static_cast<cf::CActParamAnimGame*>(target->mTarget[0])->setLaunchSpeed(0.0f,
@@ -4461,7 +4493,7 @@ void cf::CBattleManager::broadcastHate(cf::CfObjectActor* target, s32 fixed, s32
         for (reslist<cf::CfObjectActor*>::iterator it = mEnemyActors.begin();
              it != mEnemyActors.end(); ++it) {
             cf::CfObjectActor* obj = *it;
-            if (obj != target && !obj->isDead()) {
+            if (obj != target && !obj->isDead() && !fights::areApart(obj, target)) {
                 if (checkId == 1) {
                     u32 targetId = obj->getTargetId();
                     if (targetId == id) {
@@ -4476,7 +4508,7 @@ void cf::CBattleManager::broadcastHate(cf::CfObjectActor* target, s32 fixed, s32
         for (reslist<cf::CfObjectActor*>::iterator it = mPartyActors.begin();
              it != mPartyActors.end(); ++it) {
             cf::CfObjectActor* obj = *it;
-            if (obj != target && !obj->isDead()) {
+            if (obj != target && !obj->isDead() && !fights::areApart(obj, target)) {
                 if (checkId == 1) {
                     u32 targetId = obj->getTargetId();
                     if (targetId == id) {
@@ -4558,12 +4590,18 @@ void cf::CBattleManager::setTimeScale(float scale, float time, unsigned long tar
 void cf::CBattleManager::resetTimeScale() {
     mTimeScaleLeft = 0.0f;
     applyTimeScale(1.0f, mTimeScaleTargets);
+    fights::onInterruptionEnd(fights::SLOWDOWN); // PC version
 }
 
 void cf::CBattleManager::applyTimeScale(f32 value, int flags) {
     if (flags & TIME_SCALE_SCENE) {
         gmScene->setTimeScale(value);
     }
+
+    // PC version: those far from what stops the time go on
+    const auto getScale = [&](const cf::CfObject* object) {
+        return mVision.isWaiting(object) ? 0.0f : fights::isLeftAlone(object) ? 1.0f : value;
+    };
 
     CfEnumListHolder objects;
     {
@@ -4574,7 +4612,7 @@ void cf::CBattleManager::applyTimeScale(f32 value, int flags) {
             for (u32 i = 0; i < objects.get()->mObjList.mCount; i++) {
                 cf::CfObject* o = objects.get()->getObjectAt(i);
                 cf::CfObjectModel* c = dynamic_cast<cf::CfObjectModel*>(o);
-                (c)->setActSpeed((float)value);
+                (c)->setActSpeed(getScale(o));
             }
         }
 
@@ -4585,26 +4623,40 @@ void cf::CBattleManager::applyTimeScale(f32 value, int flags) {
             for (u32 i = 0; i < objects.get()->mObjList.mCount; i++) {
                 cf::CfObject* o = objects.get()->getObjectAt(i);
                 cf::CfObjectModel* actorObj = dynamic_cast<cf::CfObjectModel*>(o);
-                (actorObj)->setActSpeed((float)value);
+                const f32 scale = getScale(o);
+                (actorObj)->setActSpeed(scale);
                 for (u32 j = 0; j < effects.get()->mObjList.mCount; j++) {
                     cf::CfObject* effectObj = effects.get()->getObjectAt(j);
                     cf::CfObjectEff* typeObj = dynamic_cast<cf::CfObjectEff*>(effectObj);
                     if (typeObj->mCaster == actorObj)
-                        typeObj->setActSpeed((float)value);
+                        typeObj->setActSpeed(scale);
                     cf::CfObjectActor* a = getObjectActor(findObjectById((s32)(uintptr_t)actorObj));
                     if (a != nullptr) {
                         u32 b = a->mPartnerId;
                         if (b != 0) {
                             cf::CfObjectMove* c = (getObjectActor(findObjectById((s32)(uintptr_t)b)));
                             if (typeObj->mCaster == c)
-                                typeObj->setActSpeed((float)value);
+                                typeObj->setActSpeed(scale);
                         }
                     }
                 }
             }
         }
 
-        if (flags & TIME_SCALE_EFFECT_TASK) {
+        if ((flags & TIME_SCALE_EFFECT_TASK) && fights::isAnybodyLeftAlone()) {
+            // PC version: the one clock of all effects goes on, so each of them has to be as slow as it would make them
+            CTaskGameEff::getInstance()->mSpeed = 1.0f;
+            effects.get()->startEnumObjects(cf::CfObjEnumList::ENUM_EFFECT, 0);
+            for (u32 i = 0; i < effects.get()->mObjList.mCount; i++) {
+                cf::CfObjectEff* effect = dynamic_cast<cf::CfObjectEff*>(effects.get()->getObjectAt(i));
+                if (effect->mCaster != nullptr) {
+                    const f32 scale = getScale(effect->mCaster);
+                    effect->setActSpeed(scale * scale);
+                } else {
+                    effect->setActSpeed(getScale(effect));
+                }
+            }
+        } else if (flags & TIME_SCALE_EFFECT_TASK) {
             CTaskGameEff::getInstance()->mSpeed = value;
         }
 
@@ -4755,7 +4807,7 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
             if (type == 4) threshold += 50;
             if (type == 5) threshold += 50;
             if (target->mActorFlags & cf::CActorParam::ACTOR_FLAG_FLIES) threshold += 30;
-            if (mChain.isRunning()) threshold = 0;
+            if (mChain.isRunningFor(target)) threshold = 0;
         }
         if (move != nullptr) {
             if ((s32)move->mRolls[cf::CActorMove::ROLL_STATUS] % 100 < threshold) goto resisted;
@@ -5271,6 +5323,12 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
         return 0;
     }
 
+    // PC version: nothing goes from a vision to those it leaves alone, or the other way
+    if (mVision.isFromOutside(target) ||
+        (mVision.isPlaying() && !fights::LeftAloneScope::isActive() && fights::isLeftAlone(target))) {
+        return 0;
+    }
+
     // While the game waits for a vision only the vision's own events count.
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
         bool isIgnored = false;
@@ -5349,7 +5407,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
                 resistanceChance += 0x1E;
             }
 
-            if (mChain.isRunning()) resistanceChance = 0;
+            if (mChain.isRunningFor(target)) resistanceChance = 0;
         }
 
         if (move != nullptr) {
@@ -7169,6 +7227,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
                     chosen = 5;
                     continue;
                 }
+                fights::onTheft(giver); // PC version
                 message = 0;
             }
             CUICfManager::createBattleMessageMenu((u8)message);
