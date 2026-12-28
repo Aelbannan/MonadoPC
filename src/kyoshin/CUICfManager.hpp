@@ -40,6 +40,7 @@ struct CUICfRequest {
 
     CUICfRequest() {
         mKind = KIND_NONE;
+        mWaitsForTalk = false;
         mTutorialId = 0;
         mItems.mCount = 0;
         mItemIds[0] = 0;
@@ -53,7 +54,9 @@ struct CUICfRequest {
         mText2.mString[0] = 0;
     }
     CUICfRequest(const CUICfRequest& other);
+    bool isHeldBack() const;
 
+    bool mWaitsForTalk; // PC version: comes from the player beside a talk
     u8 mKind;          // 0x000
     u8 mTutorialId;    // 0x001
     CItemFour mItems;  // 0x004

@@ -534,7 +534,7 @@ void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& 
     const ml::CRect16 screen = CView::getCurrentView()->getScreenRect();
     const s16 width = screen.mSize.x / CSplitScreen::COUNT;
     for (int half = 0; half < CSplitScreen::COUNT; half++) {
-        if (!isOfVision && cf::fights::isHalfInVision(half)) {
+        if (!isOfVision && cf::fights::isHalfBusy(half)) {
             continue;
         }
         // What comes in from the side does not cross the other half

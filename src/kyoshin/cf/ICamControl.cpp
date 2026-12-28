@@ -13,7 +13,7 @@
 // the controls. Null: the pad of the leader.
 static CPad* findPadOfView() {
     CPad* pad = cf::split_view::getUpdatingPad();
-    return pad == nullptr && cf::player_two::hasControls() ? CPadManager::getDummyPad() : pad;
+    return pad == nullptr && cf::player_two::hasControls() ? cf::player_two::getLeaderPad() : pad;
 }
 
 CPad* cf::ICamControl::fetchPad() {

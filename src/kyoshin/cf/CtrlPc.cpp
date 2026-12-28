@@ -496,11 +496,11 @@ CPad* cf::CtrlPc::getActivePad() const {
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VOICE_EVENT)) {
         return CPadManager::getDummyPad();
     }
-    return cf::player_two::hasControls() ? CPadManager::getDummyPad() : mPad; // PC version
+    return cf::player_two::hasControls() ? cf::player_two::getLeaderPad() : mPad; // PC version
 }
 
 CPad* cf::CtrlPc::getPad() {
-    return cf::player_two::hasControls() ? CPadManager::getDummyPad() : mPad; // PC version
+    return cf::player_two::hasControls() ? cf::player_two::getLeaderPad() : mPad; // PC version
 }
 
 bool cf::CtrlPc::isMoveAngleAbsolute() { return true; }

@@ -1,6 +1,7 @@
 // CSystemWindow and CSysWinSelect are one file: their thunks stand together behind the code of both.
 
 #include <nw4r/lyt/lyt_drawInfo.h>
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/CSysWin.hpp"
 #include "kyoshin/CSystemWindow.hpp"
 #include "kyoshin/cf/CfPadData.hpp"
@@ -33,7 +34,8 @@ CSystemWindow::CSystemWindow(CScn* scene, u32 kind, const char* str1, const char
 CSystemWindow::~CSystemWindow() {}
 
 void CSystemWindow::Init() {
-    mWasTimeStopped = (gmGameFlags & GAME_FLAG_TIME_STOP) != 0;
+    // PC version: beside a talk the others play on
+    mWasTimeStopped = (gmGameFlags & GAME_FLAG_TIME_STOP) != 0 || cf::talks::isApart();
     if (mWasTimeStopped == 0)
         cf::CfGameManager::setTimeStop(true);
 

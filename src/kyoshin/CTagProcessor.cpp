@@ -1,3 +1,5 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
@@ -637,7 +639,10 @@ int CTagProcessor::stepMessage(nw4r::lyt::TextBox* textBox,
     if (speaker != nullptr) {
         model = speaker->mModel;
     }
-    player = getMoveObject(cf::CfGameManager::getPlayer(0));
+    player = cf::talks::getTalker(); // PC version: any player
+    if (player == nullptr) {
+        player = getMoveObject(cf::CfGameManager::getPlayer(0));
+    }
 
     for (int i = 0;; i++) {
         const TagTableEntry* entry = &s_tagTable[i];

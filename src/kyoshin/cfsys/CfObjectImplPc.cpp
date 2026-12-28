@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CArtsSelectState.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
@@ -302,8 +303,8 @@ void cf::CfObjectImplPc::updateTarget()
     if (gmScene->getFrameDelta() == 0.0f) {
         return;
     }
-    // PC version: while another player talks
-    if (cf::fights::areEnemiesHidden()) {
+    // PC version: while another player talks, and whoever talks keeps the partner as the target
+    if (cf::fights::areEnemiesHidden() || cf::talks::isTalker(mActor)) {
         return;
     }
     // mActor is read again at every use, a local changes the code.

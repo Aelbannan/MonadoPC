@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
 #include "kyoshin/cf/CfCamEventManager.hpp"
 #include "kyoshin/cf/TestJump.hpp"
@@ -401,6 +402,7 @@ void cf::CfGameManager::resetManagerState() {
     manager->mCamera = nullptr;
     manager->mCamEvents = nullptr;
     split_view::release(); // PC version
+    talks::clear();
     manager->mBattleUiFrames = 0;
     memset(&manager->mPlayers[0], 0, sizeof(manager->mPlayers));
     CfResBuffer* commands = manager->mResBuffer;
@@ -506,8 +508,16 @@ int cf::CfGameManager::runFrame() {
         this->updateLeaderInside();
     }
     // PC version: also for a leader whom a vision leaves alone
-    const u32 busy = fights::isInVision(getPlayer(0)) ? gmGameFlags & GAME_MASK_BUSY : fights::getBusyFlags();
-    if (busy == 0 ||
+    const u32 busy = fights::isInVision(getPlayer(0)) ? talks::getBusyFlags() : fights::getBusyFlags();
+    // Beside the talk of another player the leader can choose a target, but the time of day stands still
+    if (busy == 0 && talks::isApart()) {
+        if (!talks::isBusy(getPlayer(0))) {
+            CfObjectSelectorData::getInstance()->frameUpdate();
+        }
+        if (cf::CfGameManager::isMapReady() && (gmGameFlags & GAME_FLAG_MAP_OBJ_LOADED)) {
+            updateMapLodRows();
+        }
+    } else if (busy == 0 ||
         (gmPauseFlags & PAUSE_FLAG_PAUSE_MODE) != 0) {
         CfObjectSelectorData::getInstance()->frameUpdate();
         if (cf::CfGameManager::isMapReady()) {
@@ -793,7 +803,7 @@ void cf::CfGameManager::updateBattleBgm() {
     if (gmTestGameFlags(GAME_FLAG_MAP_JUMP)) {
         return;
     }
-    if (gmTestGameFlags(GAME_MASK_BUSY)) {
+    if (talks::getBusyFlags() != 0) { // PC version
         return;
     }
     if (!gmTestGameFlags(GAME_FLAG_FIELD_READY)) {
@@ -1816,6 +1826,7 @@ void cf::CfGameManager::updateField() {
         manager->mCamEvents->update();
     }
     split_view::update(); // PC version
+    talks::update();
     if (manager->mMap != nullptr && manager->mMap->isReady()) {
         if ((gmGameFlags & GAME_FLAG_EVENT) == 0) {
             manager->updateBattleBgm();

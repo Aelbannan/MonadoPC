@@ -174,7 +174,11 @@ public:
     void updateTboxOpening();
     bool openTbox(CfObjectActor* opener, CfObject* chest); // PC version: of startTboxOpening, for any player
     bool startTalkOf(CfObjectActor* talker, CfObject* person); // PC version
-    void endTalkOf();
+    void updateTalk();
+    void startTalk(CfObjectActor* talker, CfObject* person);
+    CfObjectActor* getTalker();
+    u32 getTalkTargetId();
+    u32 pickAnswerer();
 
     int mTalkId;  // 0x384 talk id being played (0 = none)
     int mTalkStep;  // 0x388 PartyTalkStep or ExchangeTalkStep, by FLAG_PARTY_TALK and FLAG_EXCHANGE_TALK
@@ -185,9 +189,6 @@ public:
     u32 mTboxOpenerId; // PC version: who opens it
     u8 mIsOpeningTbox; // 0x39C a chest is being opened (CfGameManager::mOpenTboxId)
     f32 mDownTimer; // 0x3A0 frames since the walker went down; game over after 60 seconds
-    u32 mTalkerId; // PC version: the member that talks in the place of the leader, 0 for the leader
-    u32 mTargetBeforeTalk; // of the leader
-    int mFramesAfterTalk;
     bool mIsComingBack; // PC version: from a deadly fall, to another player
     ml::CVec3 mSafePos; // PC version: where the leader has last stood on good ground
 

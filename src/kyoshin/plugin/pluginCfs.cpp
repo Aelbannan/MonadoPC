@@ -1,4 +1,5 @@
 // Translation unit for kyoshin/plugin/pluginCfs
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfAward.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/object/CfObjectColl.hpp"
@@ -586,6 +587,11 @@ int isMainParty(VMThread* pThread) {
     out[1] = -1;
     cf::CtrlObjectParamSlots* data = cf::CtrlObjectParamWork::getSlots();
     data->findGroupIndex(charId, &out[0], &out[1]);
+    // PC version: in a talk it asks whether they have something to say
+    if (out[0] == 1 && cf::talks::isThread(pThread) &&
+        !cf::talks::canWeighIn(static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(out[1])))) {
+        out[0] = 0;
+    }
     
     ret.type = (out[0] != 1) + VM_TYPE_TRUE;
     vmRetValSet(pThread, &ret);

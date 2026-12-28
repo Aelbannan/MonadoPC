@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/menu/CMenuBattleDamage.hpp"
@@ -2766,6 +2767,7 @@ void cf::CBattleManager::hitTargets(cf::CfObjectActor* actor) {
             for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
                 cf::CActorParam* o = getObjectActor(
                     holder.get()->getObjectAt(i));
+                if (talks::isUntouchable(holder.get()->getObjectAt(i))) continue; // PC version
                 o->setHp(0.0f);
             }
             return;
@@ -2893,6 +2895,7 @@ static inline s32 getAttackerKind(cf::CfObjectActor* attacker);
 void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActor* target, cf::CActorMove* move) {
 
     if (target == nullptr) return;
+    if (actor->isKind(cf::CfObject::KIND_ENE) && talks::isUntouchable(target)) return; // PC version
 
     if (!(move->mFlags[1].flags & cf::CActorMove::MOVE_WORKED_OUT)) {
         workOutMove(actor, target, move);
@@ -5320,6 +5323,10 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
     }
 
     if (target->mActorFlags & cf::CActorParam::ACTOR_FLAG_OUT_OF_BATTLE) {
+        return 0;
+    }
+
+    if (giver != nullptr && giver->isKind(cf::CfObject::KIND_ENE) && talks::isUntouchable(target)) { // PC version
         return 0;
     }
 

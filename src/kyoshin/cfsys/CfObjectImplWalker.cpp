@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "monolib/core/CView.hpp"
 
 #include "kyoshin/cf/CfCamBase.hpp"
@@ -71,11 +72,30 @@ void cf::CfObjectImplWalker::init() {
     mTboxOpenerId = 0;
     mIsOpeningTbox = 0;
     mDownTimer = 0.0f;
-    mTalkerId = 0;
-    mTargetBeforeTalk = 0;
-    mFramesAfterTalk = 0;
     mIsComingBack = false;
     mSafePos = ml::CVec3::zero;
+}
+
+// The windows of the talk that runs, and what is left to do when it is over. PC version: also for another player, and then
+// while the leader stands still (CfObjectPc::update).
+void cf::CfObjectImplWalker::updateTalk() {
+    const cf::talks::HostScope host;
+    updateTalkWindow();
+    if (gmGameFlags & GAME_FLAG_BIT_23) {
+        if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) {
+            getTalker()->lookAtNode(nullptr, "JUhead");
+            getTalker()->setActorStatus(cf::ACTOR_STATE_IDLE);
+            gmGameFlags &= ~GAME_FLAG_BIT_23;
+        }
+    }
+    if (gmGameFlags & GAME_FLAG_PARTY_TALK) {
+        if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) {
+            getTalker()->lookAtNode(nullptr, "JUhead");
+            getTalker()->setActorStatus(cf::ACTOR_STATE_IDLE);
+            gmGameFlags &= ~GAME_FLAG_PARTY_TALK;
+            CQuestData::reportToQuests(QUEST_GOAL_ITEM, 0, 0);
+        }
+    }
 }
 
 // Per-frame update of the player: walk speed, talks, battle, target and what the controller asks for (talk, exchange
@@ -89,37 +109,13 @@ void cf::CfObjectImplWalker::update() {
     }
     if (static_cast<cf::CfObjectMove*>(mObject)->isReady()) {
         if (mActor != nullptr) {
-            updateTalkWindow();
-            if (mTalkerId != 0) { // PC version
-                // The scripts still ask for the target when they see that the talk is over
-                mFramesAfterTalk = (gmGameFlags & GAME_FLAG_TALK_EVENT) ? 0 : mFramesAfterTalk + 1;
-                if (mFramesAfterTalk > 3) {
-                    endTalkOf();
-                }
-            }
-            if (gmGameFlags & GAME_FLAG_BIT_23) {
-                if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) {
-                    mActor->lookAtNode(nullptr, "JUhead");
-                    mActor->setActorStatus(cf::ACTOR_STATE_IDLE);
-                    gmGameFlags &= ~GAME_FLAG_BIT_23;
-                }
-            }
-            if (gmGameFlags & GAME_FLAG_PARTY_TALK) {
-                if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) {
-                    mActor->lookAtNode(nullptr, "JUhead");
-                    mActor->setActorStatus(cf::ACTOR_STATE_IDLE);
-                    gmGameFlags &= ~GAME_FLAG_PARTY_TALK;
-                    CQuestData::reportToQuests(QUEST_GOAL_ITEM, 0, 0);
-                }
-            }
+            updateTalk();
             updateBattle();
             updateTargetSelection();
             updateTarget();
             cf::CtrlBase* cast = dynamic_cast<cf::CtrlBase*>(mActor->getController());
             if (cast != nullptr) {
-                // PC version: not in the moment after the talk of another member, which still has the target
-                const bool isAfterTalkOf = mTalkerId != 0 && !(gmGameFlags & GAME_FLAG_TALK_EVENT);
-                if (cast->isTalkRequested() && !isAfterTalkOf) onTalkRequested();
+                if (cast->isTalkRequested()) onTalkRequested();
                 if (cast->isExchangeRequested()) startExchangeTalk();
                 if (cast->isTboxRequested()) startTboxOpening();
                 if (gmGameFlags & GAME_FLAG_TBOX_OPENING) updateTboxOpening();
@@ -301,7 +297,6 @@ void cf::CfObjectImplWalker::updateBattle() {
 // the target selection.
 void cf::CfObjectImplWalker::updateTarget() {
     if (gmGameFlags & (GAME_FLAG_TALK_EVENT | GAME_FLAG_VISION_EVENT)) return;
-    if (mTalkerId != 0) return; // PC version: the target is that of another member's talk
     if (gmScene->getFrameDelta() == 0.0f) return;
     u32 targetId = CfObjectSelectorData::getInstance()->getTargetId();
     cf::CfObjectMove* actor =
@@ -438,14 +433,16 @@ void cf::CfObjectImplWalker::updateTalkWindow() {
 
     if (!(gmGameFlags & GAME_FLAG_TALK_EVENT)) return;
 
-    if (!(mActor->mTarget[0]->mFlags.test(CActParamAnim::ANIM_ON_GROUND)) &&
-        !(mActor->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_IN_WATER)) {
+    cf::CfObjectActor* talker = getTalker(); // PC version: any player
+    if (talker->mTarget[0] == nullptr) return;
+    if (!(talker->mTarget[0]->mFlags.test(CActParamAnim::ANIM_ON_GROUND)) &&
+        !(talker->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_IN_WATER)) {
         // The player lost the ground under its feet: ends the talk.
         CUIWindowManager::closeAll(1, 0);
-        mActor->lookAtNode(nullptr, "JUhead");
-        mActor->setActorStatus(cf::ACTOR_STATE_IDLE);
+        talker->lookAtNode(nullptr, "JUhead");
+        talker->setActorStatus(cf::ACTOR_STATE_IDLE);
         gmGameFlags &= ~GAME_FLAG_TALK_EVENT;
-        cf::CfObject* actor = findObjectById((int)(mTalkerId != 0 ? mActor->getTargetId() : CfObjectSelectorData::getInstance()->getTargetId()));
+        cf::CfObject* actor = findObjectById((int)getTalkTargetId());
         if (actor != nullptr) {
             actor->clearObjFlags(cf::ACTOR_WANTS_TALK);
             actor->setObjState(cf::ACTOR_STATE_IDLE);
@@ -473,7 +470,7 @@ void cf::CfObjectImplWalker::updateTalkWindow() {
     cf::CfObject* src;
     for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
         src = findObjectById(holder.get()->getObjectIdAt(i));
-        if (mActor != src &&
+        if (talker != src &&
             (src->checkObjFlags(cf::ACTOR_WANTS_TALK) != 0 || src->checkObjFlags(cf::ACTOR_KEEPS_TALK) != 0 || src->checkObjState(cf::ACTOR_STATE_TALK) != 0)) {
             busy = 1;
             break;
@@ -481,13 +478,13 @@ void cf::CfObjectImplWalker::updateTalkWindow() {
     }
     if (busy == 0 && !CUIWindowManager::isBlocking(1)) {
         holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_ENE | cf::CfObjEnumList::ENUM_NPC, 0);
-        for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
+        for (u32 i = 0; cf::talks::hidesOthers() && i < holder.get()->mObjList.mCount; i++) {
             cf::CfObjectMove* src = getMoveObject(findObjectById(holder.get()->getObjectIdAt(i)));
             if (src->mObjectFlags & cf::CfObject::OBJ_VISIBLE) {
                 src->fadeIn(20.0f);
             }
         }
-        cf::CfObject* actor = findObjectById((int)mActor->getTargetId());
+        cf::CfObject* actor = findObjectById((int)talker->getTargetId());
         if (actor != nullptr) {
             if (!hasAnyFlags(cf::CfObjectImpl::FLAG_QUEST_REPORTED) && !(gmGameFlags & GAME_FLAG_PARTY_TALK)) {
                 CQuestData* quest = CQuestData::loadAcceptedOf(actor->mDataIndex);
@@ -525,11 +522,7 @@ void cf::CfObjectImplWalker::updateTalkWindow() {
                     awardNpcsMet();
                 }
                 if (!(gmGameFlags & GAME_FLAG_PARTY_TALK)) {
-                    int memberId = mActor->mDataIndex;
-                    // PC version
-                    if (const cf::CfObject* talker = mTalkerId != 0 ? findObjectById((int)mTalkerId) : nullptr) {
-                        memberId = talker->mDataIndex;
-                    }
+                    int memberId = talker->mDataIndex;
                     if (memberId == cf::CHARA_FIORA_MECHON) memberId = cf::CHARA_FIORA;
                     CQuestData::reportToQuests(QUEST_GOAL_TALK, actor->mDataIndex, memberId);
                 }
@@ -538,10 +531,22 @@ void cf::CfObjectImplWalker::updateTalkWindow() {
                 CQuestData::reportToQuests(QUEST_GOAL_TALK_ENEMY, actor->mDataIndex, 0);
             }
         }
-        mActor->lookAtNode(nullptr, "JUhead");
-        mActor->setActorStatus(cf::ACTOR_STATE_IDLE);
+        talker->lookAtNode(nullptr, "JUhead");
+        talker->setActorStatus(cf::ACTOR_STATE_IDLE);
         gmGameFlags &= ~GAME_FLAG_TALK_EVENT;
     }
+}
+
+// PC version: the player whose talk it is, or the leader.
+cf::CfObjectActor* cf::CfObjectImplWalker::getTalker() {
+    cf::CfObjectActor* talker = cf::talks::getTalker();
+    return talker != nullptr ? talker : mActor;
+}
+
+// PC version: whom they talk to. Only the leader has the target selection.
+u32 cf::CfObjectImplWalker::getTalkTargetId() {
+    cf::CfObjectActor* talker = getTalker();
+    return talker == mActor ? CfObjectSelectorData::getInstance()->getTargetId() : talker->getTargetId();
 }
 
 // The move of the player hits its target.
@@ -638,7 +643,8 @@ void cf::CfObjectImplWalker::onLeaveBattle() {
 
 // Fades out the NPCs around the one that is the target.
 void cf::CfObjectImplWalker::hideOtherNpcs() {
-    cf::CfObject* v = mTalkerId != 0 ? nullptr : findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
+    if (!cf::talks::hidesOthers()) return; // PC version
+    cf::CfObject* v = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
     if (v == nullptr) {
         v = findObjectById((int)mActor->getTargetId());
     }
@@ -666,25 +672,26 @@ static inline void moveToPrevPos(cf::CfObjectMove& move) {
 // The player asks to talk: outside of a battle and of the minutes around 6:00 and 18:00, starts the talk with the
 // selected NPC, or touches the selected point. During a talk it goes on to the next line.
 void cf::CfObjectImplWalker::onTalkRequested() {
-    // PC version: only a battle of the one who talks
-    if (cf::fights::isOccupied(mTalkerId != 0 ? getObjectActor(findObjectById((int)mTalkerId)) : mActor)) return;
-    if (gmGameFlags & GAME_FLAG_TALK_EVENT) {
-        hideOtherNpcs();
+    if (cf::fights::isOccupied(mActor)) return;
+    if (cf::talks::isRunning()) {
+        if (cf::talks::isTalker(mActor)) hideOtherNpcs();
         return;
     }
+    cf::CfObject* actor = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
+    if (actor == nullptr) {
+        actor = findObjectById((int)mActor->getTargetId());
+    }
+    if (actor != nullptr) startTalk(mActor, actor);
+}
+
+// PC version: the second part of onTalkRequested, for any player.
+void cf::CfObjectImplWalker::startTalk(cf::CfObjectActor* talker, cf::CfObject* actor) {
+    if (!cf::talks::canBegin(talker)) return;
     u16 h = cf::CfGameManager::getClockHour();
     u16 m = cf::CfGameManager::getClockMinute();
     u32 t = (u32)m + (u32)h * 60;
     if ((0x167 <= t && t <= 0x169) || (0x437 <= t && t <= 0x439)) return;
     if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_TOUCH_WAIT) return;
-    // PC version: a member that talks (startTalkOf) has the target only here
-    cf::CfObject* actor = mTalkerId != 0 ? nullptr : findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
-    if (actor == nullptr) {
-        actor = findObjectById((int)mActor->getTargetId());
-    }
-    if (actor == nullptr) return;
-    cf::CfObjectActor* talker = mTalkerId != 0 ? getObjectActor(findObjectById((int)mTalkerId)) : mActor;
-    if (talker == nullptr) return;
     if (CMenuQstCnt::isCreated()) return;
     cf::CActParamAnimGame* bf = talker->mTarget[0];
     if (bf != nullptr) {
@@ -719,7 +726,7 @@ void cf::CfObjectImplWalker::onTalkRequested() {
             }
             if (blocked != 0) return;
         }
-        if (mActor->checkObjFlags(cf::ACTOR_WANTS_TALK) == 0) {
+        if (talker->checkObjFlags(cf::ACTOR_WANTS_TALK) == 0) {
             CUIWindowManager::closeAll(1, 1);
         }
         CMenuUpdate::requestRemove();
@@ -743,6 +750,8 @@ void cf::CfObjectImplWalker::onTalkRequested() {
             moveToPrevPos(*talker);
         }
         gmGameFlags |= GAME_FLAG_TALK_EVENT;
+        cf::talks::begin(this, talker, mgr); // PC version
+        cf::talks::addSpeaker(actor);
         if (static_cast<cf::CfObjectMove*>(actor)->mTarget[0] != nullptr) {
             talker->lookAtNode(actor, "JUhead");
         }
@@ -754,7 +763,7 @@ void cf::CfObjectImplWalker::onTalkRequested() {
                 cf::CfObjectMove* src = getMoveObject(
                     findObjectById(holder.get()->getObjectIdAt(i)));
                 if (src != mgr) {
-                    if (src->isVisible()) {
+                    if (cf::talks::hidesOthers() && src->isVisible()) {
                         src->fadeOut(20.0f);
                     }
                 }
@@ -776,6 +785,7 @@ void cf::CfObjectImplWalker::onTalkRequested() {
         CMenuUpdate::requestRemove();
         point->setObjFlags(cf::ACTOR_WANTS_TALK);
         gmGameFlags |= GAME_FLAG_TALK_EVENT;
+        cf::talks::begin(this, talker, actor); // PC version
         {
             CfEnumListHolder holder;
             holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_ENE | cf::CfObjEnumList::ENUM_NPC, 0);
@@ -783,7 +793,7 @@ void cf::CfObjectImplWalker::onTalkRequested() {
                 cf::CfObjectMove* talk =
                     getMoveObject(findObjectById(
                         holder.get()->getObjectIdAt(i)));
-                if (talk->isVisible()) {
+                if (cf::talks::hidesOthers() && talk->isVisible()) {
                     talk->fadeOut(20.0f);
                 }
             }
@@ -792,41 +802,35 @@ void cf::CfObjectImplWalker::onTalkRequested() {
         return;
     }
     CUIWindowManager::clearSelectNum();
-    mActor->clearObjFlags(cf::ACTOR_WANTS_TALK);
-    mActor->setActorStatus(cf::ACTOR_STATE_TALK);
-    mActor->clearAttackTimer();
+    talker->clearObjFlags(cf::ACTOR_WANTS_TALK);
+    talker->setActorStatus(cf::ACTOR_STATE_TALK);
+    talker->clearAttackTimer();
 }
 
-// PC version: another member of the party, whom the second person steers, talks to somebody. The rest of the game looks
-// for the partner of the talk at the leader, so the leader has the target meanwhile. Returns whether the talk begins.
+// PC version: another player talks to somebody. Returns whether the talk begins.
 bool cf::CfObjectImplWalker::startTalkOf(cf::CfObjectActor* talker, cf::CfObject* person) {
-    cf::CActParamAnimGame* body = mActor->mTarget[0];
-    // A leader in the air would end the talk at once
-    if ((gmGameFlags & GAME_FLAG_TALK_EVENT) || mTalkerId != 0 || mActor->isDead() || !mActor->hasActorStatus(cf::ACTOR_STATE_IDLE) ||
-        body == nullptr || (body->mClimbFlags & cf::CActParamAnimGame::CLIMB_ACTIVE) ||
-        !(body->mFlags.test(CActParamAnim::ANIM_ON_GROUND) || (body->mMoveFlags & cf::CActParamAnimGame::MOVE_IN_WATER))) {
+    if (cf::talks::isRunning() || cf::fights::isOccupied(talker)) {
         return false;
     }
-    mTalkerId = talker->mObjectId;
-    mFramesAfterTalk = 0;
-    mTargetBeforeTalk = mActor->getTargetId();
-    mActor->setTargetId(person->mObjectId);
-    onTalkRequested();
-    if (!(gmGameFlags & GAME_FLAG_TALK_EVENT)) {
-        endTalkOf();
+    startTalk(talker, person);
+    if (!cf::talks::isTalker(talker) || !cf::talks::isRunning()) {
         return false;
     }
+    talker->setTargetId(person->mObjectId);
     return true;
 }
 
-// PC version: after the talk that startTalkOf began.
-void cf::CfObjectImplWalker::endTalkOf() {
-    cf::CfObjectActor* talker = getObjectActor(findObjectById((int)mTalkerId));
-    mTalkerId = 0;
-    mActor->setTargetId(mTargetBeforeTalk);
-    if (talker != nullptr) {
-        talker->lookAtNode(nullptr, "JUhead");
+// PC version: with several players one of those who are close to the talk answers, or nobody (0).
+u32 cf::CfObjectImplWalker::pickAnswerer() {
+    u32 ids[cf::players::kMaxCount] = {};
+    int count = 0;
+    for (int i = 0; i < cf::players::kMaxCount; i++) {
+        cf::CfObjectActor* member = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(i));
+        if (member != nullptr && member != getTalker() && cf::talks::canWeighIn(member)) {
+            ids[count++] = member->mObjectId;
+        }
     }
+    return count != 0 ? ids[rand() % count] : 0;
 }
 
 // Party talk in three steps: the walker opens it, a party member answers (well or
@@ -834,6 +838,7 @@ void cf::CfObjectImplWalker::endTalkOf() {
 // The lines come from the pctalk tables. Returns 1 when a line was started, 0
 // when the talk is over.
 int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
+    cf::CfObjectActor* talker = getTalker(); // PC version: any player
     const char* tbl[3] = {"pctalk_01", "pctalk_02", "pctalk_02"};
     CBdat* bdat = CBdat::getInstance();
     if (talkId != 0 && mTalkStep != PARTY_TALK_END) {
@@ -848,7 +853,7 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
             switch (mTalkStep) {
             case PARTY_TALK_START: {
                 mHasPresetPartner = hasPresetPartner;
-                cf::CfObject* obj = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
+                cf::CfObject* obj = findObjectById((int)getTalkTargetId());
                 if (obj != nullptr) {
                     obj->setObjState(cf::ACTOR_STATE_TALK);
                 }
@@ -858,13 +863,13 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
                     if (cKind.b == talkId) {
                         BdatValue cType = getBdatStringColumnValue(fp, "server", idx);
                         int speakerId;
-                        int memberId = mActor->mDataIndex;
+                        int memberId = talker->mDataIndex;
                         speakerId = cType.b;
                         if (memberId == cf::CHARA_FIORA_MECHON) memberId = cf::CHARA_FIORA;
                         if (memberId == speakerId) {
                             char* col3 =
                                 getBdatStringColumnValue(fp, "message", idx).str;
-                            CUIWindowManager::createTalk(mActor->mObjectId, col3, 1);
+                            CUIWindowManager::createTalk(talker->mObjectId, col3, 1);
                             mTalkStep++;
                             return 1;
                         }
@@ -882,9 +887,13 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
                     } else {
                         mask = 0;
                     }
-                    CfEnumListHolder holder;
-                    holder.get()->startEnumObjects(mask, 0);
-                    mTalkPartnerId = holder.get()->findFirstUnmarkedId();
+                    if (cf::fights::areSeparate()) { // PC version
+                        mTalkPartnerId = mask != 0 ? pickAnswerer() : 0;
+                    } else {
+                        CfEnumListHolder holder;
+                        holder.get()->startEnumObjects(mask, 0);
+                        mTalkPartnerId = holder.get()->findFirstUnmarkedId();
+                    }
                 }
                 cf::CfObjectMove* talk =
                     getMoveObject(findObjectById((int)mTalkPartnerId));
@@ -897,7 +906,7 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
                     if (cKind.b == talkId) {
                         BdatValue cType = getBdatStringColumnValue(fp, "server", idx);
                         int speakerId;
-                        int memberId = mActor->mDataIndex;
+                        int memberId = talker->mDataIndex;
                         speakerId = cType.b;
                         if (memberId == cf::CHARA_FIORA_MECHON) memberId = cf::CHARA_FIORA;
                         if (memberId == speakerId) {
@@ -923,8 +932,12 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
                                 CUIWindowManager::createTalk(talk->mObjectId, col5, 1);
                                 mTalkRow = idx;
                                 mTalkStep++;
-                                talk->lookAtNode(mActor, "JUhead");
-                                talk->setObjState(cf::ACTOR_STATE_TALK);
+                                // PC version: another player answers, but goes on with what they do
+                                if (!cf::players::isPlayer(talk)) {
+                                    talk->lookAtNode(talker, "JUhead");
+                                    talk->setObjState(cf::ACTOR_STATE_TALK);
+                                    cf::talks::addSpeaker(talk);
+                                }
                                 awardCountReply();
                                 return 1;
                             }
@@ -937,11 +950,11 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
                 if (mIsHighReply == 0) break;
                 char* col = getBdatStringColumnValue(
                     fp, "high_server", mTalkRow).str;
-                CUIWindowManager::createTalk(mActor->mObjectId, col, 1);
+                CUIWindowManager::createTalk(talker->mObjectId, col, 1);
                 cf::CfObjectMove* talk =
                     getMoveObject(findObjectById((int)mTalkPartnerId));
                 if (talk != nullptr) {
-                    mActor->lookAtNode(talk, "JUhead");
+                    talker->lookAtNode(talk, "JUhead");
                 }
                 mTalkStep++;
                 return 1;
@@ -953,15 +966,16 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
     // The talk is over or could not go on: everyone looks away again.
     cf::CfObjectMove* talk =
         getMoveObject(findObjectById((int)mTalkPartnerId));
-    if (talk != nullptr) {
+    // PC version: not one who has been attacked meanwhile, or another player
+    if (talk != nullptr && (!cf::fights::areSeparate() || talk->checkObjState(cf::ACTOR_STATE_TALK) != 0)) {
         talk->lookAtNode(nullptr, "JUhead");
         talk->setObjState(cf::ACTOR_STATE_IDLE);
     }
     cf::CfObjectMove* talk2 =
         getMoveObject(
-            findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId()));
+            findObjectById((int)getTalkTargetId()));
     if (talk2 != nullptr) {
-        mActor->lookAtNode(talk2, "JUhead");
+        talker->lookAtNode(talk2, "JUhead");
     }
     mTalkId = 0;
     mTalkStep = PARTY_TALK_START;
@@ -976,6 +990,7 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
 // in a battle, an event or the minutes around 6:00 and 18:00. stepExchangeTalk goes on with it.
 void cf::CfObjectImplWalker::startExchangeTalk() {
     if (cf::fights::isOccupied(mActor)) return;
+    if (cf::talks::isRunning() || !cf::talks::canBegin(mActor)) return; // PC version
     if (gmGameFlags & (GAME_MASK_EVENT_SCENE | GAME_FLAG_TALK_EVENT | GAME_FLAG_PARTY_TALK)) return;
     cf::CfObject* actor = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
     if (actor == nullptr) return;
@@ -1001,6 +1016,8 @@ void cf::CfObjectImplWalker::startExchangeTalk() {
         mgr->setTargetId(mActor->mObjectId);
         setFlags(cf::CfObjectImpl::FLAG_EXCHANGE_TALK, true);
         gmGameFlags |= GAME_FLAG_TALK_EVENT | GAME_FLAG_PARTY_TALK;
+        cf::talks::begin(this, mActor, mgr); // PC version
+        cf::talks::addSpeaker(actor);
         mActor->lookAtNode(actor, "JUhead");
 
         // The others fade out, see hideOtherNpcs.
@@ -1010,7 +1027,7 @@ void cf::CfObjectImplWalker::startExchangeTalk() {
             cf::CfObjectMove* src = getMoveObject(
                 findObjectById(holder.get()->getObjectIdAt(i)));
             if (src == mgr) continue;
-            if (!src->isVisible()) continue;
+            if (!cf::talks::hidesOthers() || !src->isVisible()) continue;
             src->fadeOut(20.0f);
         }
         mActor->setActorStatus(cf::ACTOR_STATE_TALK);
@@ -1180,6 +1197,7 @@ void cf::CfObjectImplWalker::startTboxOpening() {
 // Whether it begins to open.
 bool cf::CfObjectImplWalker::openTbox(cf::CfObjectActor* rec, cf::CfObject* found) {
     if (cf::fights::isOccupied(rec)) return false;
+    if (cf::talks::isRunning() || !cf::talks::canBegin(rec)) return false; // PC version
     if (gmGameFlags & (GAME_MASK_EVENT_SCENE | GAME_FLAG_MAP_JUMP | GAME_FLAG_GIMMICK_JUMP | GAME_FLAG_TBOX_OPENING |
                        GAME_FLAG_TALK_EVENT | GAME_FLAG_VISION_EVENT | GAME_FLAG_PARTY_TALK)) return false;
     if (CUIWindowManager::isBlocking(1)) return false;

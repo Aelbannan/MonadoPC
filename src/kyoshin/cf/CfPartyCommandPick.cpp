@@ -1,6 +1,7 @@
 // Picks the partner a battle command goes to. A file of its own: its data and constants start again at an 8-byte
 // boundary.
 
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfPartyCommandPick.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -32,7 +33,7 @@ int pickPartyCommand(CfPartyCommandPick* result, cf::CfObjectActor* actor, int m
 
     if (actor->hasActorStatus(cf::ACTOR_STATE_OUT_OF_BATTLE)) return 0;
     if (actor->hasActorStatus(cf::ACTOR_STATE_TALK)) return 0;
-    if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) return 0;
+    if (cf::talks::isBusy(actor)) return 0; // PC version
     bool noTutorial = getGameFlag(FLAG_TUTORIAL_SUDDEN_COMMU) == 0;
     if (noTutorial) return 0;
     if (CMenuZeal::getInstance() != nullptr) return 0;

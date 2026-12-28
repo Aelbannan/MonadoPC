@@ -1,4 +1,5 @@
 // See CtrlPartner.hpp. The code follows CtrlRemote, the controller of the leader.
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CtrlPartner.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 
@@ -127,7 +128,7 @@ void cf::CtrlPartner::setHasPerson(bool hasPerson) {
     mHasPerson = hasPerson;
     // What the computer had planned, or the person
     player()->ring.queue.clear();
-    if (!hasPerson && !player()->hasActorStatus(ACTOR_STATE_IN_BATTLE)) {
+    if (!hasPerson && !player()->hasActorStatus(ACTOR_STATE_IN_BATTLE) && !talks::isTalker(player())) {
         player()->setTargetId(0);
     }
 }
@@ -443,7 +444,7 @@ void cf::CtrlPartner::updateObjectTarget() {
     mObjectTargetId = 0;
     CfObjectActor* actor = player();
     // A talk would close the window that the first person has open
-    if (isHeldStill() || CUIWindowManager::isBlocking(1) || actor->isDead() || actor->getTargetId() != 0 ||
+    if (isHeldStill() || CUIWindowManager::isBlocking(1) || !talks::canBegin(actor) || actor->isDead() || actor->getTargetId() != 0 ||
         !actor->hasActorStatus(ACTOR_STATE_IDLE) || fights::isOccupied(actor)) {
         return;
     }
@@ -497,7 +498,7 @@ bool cf::CtrlPartner::useObject() {
 }
 
 void cf::CtrlPartner::openMenu() {
-    if (!isHeldStill() && !CUIWindowManager::isBlocking(1) && !fights::isOccupied(player()) &&
+    if (!isHeldStill() && !CUIWindowManager::isBlocking(1) && talks::canBegin(player()) && !fights::isOccupied(player()) &&
         isPressed(getPadConfigEntry(BUTTON_MENU))) {
         player_two::openMainMenu();
     }
@@ -607,6 +608,10 @@ void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
     }
     mLeader = leader;
     mLeaderPos = *leader->getPosVector();
+    if (talks::isTalker(actor)) {
+        mHasLeaderJumped = false; // stays there
+        return;
+    }
     const bool isLost = mHasLeaderJumped || mMovePc.isWarpRequested() || mHasFallen;
     const bool isInBattle = actor->hasActorStatus(ACTOR_STATE_IN_BATTLE);
     // Not into the air

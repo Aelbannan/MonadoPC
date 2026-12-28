@@ -1,3 +1,5 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
 #include "kyoshin/menu/CMenuFade.hpp"
@@ -211,7 +213,10 @@ void CUIWindowManager::FlagEvent1(int id, int value, int oldValue) {
     case FLAG_RELATE + 1 ... FLAG_RELATE + 399: {
         // Only during a talk; the person is remembered.
         if ((gmGameFlags & GAME_FLAG_TALK_EVENT) != 0) {
-            cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+            cf::CfObjectMove* player = cf::talks::getTalker(); // PC version: any player
+            if (player == nullptr) {
+                player = cf::CfGameManager::getPlayer(0);
+            }
             if (player != nullptr) {
                 int sel = player->getTargetId();
                 if (sel != 0) {

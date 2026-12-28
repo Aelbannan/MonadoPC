@@ -1,3 +1,5 @@
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 #include <types.h>
@@ -598,7 +600,7 @@ int CSuddenCommu::updateActive() {
             ended = 1;
         }
         if (isRunning != 0) {
-            if ((gmGameFlags & GAME_MASK_BUSY) != 0 || getFadeRate() < 1.0f) {
+            if (cf::talks::getBusyFlags() != 0 || getFadeRate() < 1.0f) { // PC version
                 // An event starts or the screen fades out.
                 resumeActors();
                 finish();
@@ -630,7 +632,7 @@ int CSuddenCommu::updateActive() {
                 int result = 0;
                 CMenuZeal* zeal = CMenuZeal::getInstance();
                 if (zeal != nullptr) {
-                    CPad* pad = cf::CfGameManager::getCurrentPad();
+                    CPad* pad = cf::player_two::getLeaderPad(); // PC version
                     if (cf::CfGameManager::isClassicController(-1)) {
                         isPressed = (pad->mHeldButtonFlags >> PAD_INPUT_CLASSIC_B) & 1;
                     } else {

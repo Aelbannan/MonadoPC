@@ -1,5 +1,7 @@
 
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/CSelShopWin.hpp"
 
@@ -140,7 +142,10 @@ bool CSelShopWin::OnFileEvent(CEventFile* pEventFile) {
         info->SetVisible(false);
 
         const char* text = nullptr;
-        cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+        cf::CfObjectMove* player = cf::talks::getTalker(); // PC version: any player
+        if (player == nullptr) {
+            player = cf::CfGameManager::getPlayer(0);
+        }
         if (player != nullptr) {
             int actorId = player->getTargetId();
             if (actorId != 0) {

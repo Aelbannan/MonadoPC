@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -225,7 +226,7 @@ void cf::CfObjectPc::update() {
         mTarget[0]->mMoveFlags |= cf::CActParamAnimGame::MOVE_SET_DOWN;
     }
 
-    if (this == cf::CfGameManager::getPlayer(0)) {
+    if (this == cf::CfGameManager::getPlayer(0) || cf::talks::isTalker(this)) { // PC version: or another player
         if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) {
             if (active == 0 && this->checkObjFlags(cf::ACTOR_WANTS_TALK) == 0) {
                 if (mModel != nullptr) {
@@ -233,6 +234,13 @@ void cf::CfObjectPc::update() {
                 }
                 this->updateResource();
                 this->updateFade();
+                // PC version: the leader runs the talk of another player, whose windows take the whole screen now
+                if (!cf::talks::isTalker(this) && cf::talks::getTalker() != nullptr) {
+                    CfObjectImplWalker* host = cf::talks::getHost();
+                    if (host != nullptr && host->mActor == this) {
+                        host->updateTalk();
+                    }
+                }
                 return;
             }
         } else {

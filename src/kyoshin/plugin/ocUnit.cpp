@@ -1,6 +1,7 @@
 // Script class "unit" and its relatives obj, point, effect and attr: what scripts can do
 // with an object of the field.
 
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/object/CfObjectModel.hpp"
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/cf/object/CfObjectSelectorObj.hpp"
@@ -116,10 +117,8 @@ int unit(VMThread* pThread, int handle, u16 retType) {
     } else if (strcmp(str, "BTL_pclist") == 0 || strcmp(str, "pc") == 0) {
         found = cf::CfGameManager::createPc("BTL_pclist", (u16)idx, 1, 0);
     } else if (strcmp(str, "player") == 0) {
-        if (idx > 0) {
-            idx--;
-        }
-        found = cf::CfGameManager::getPlayer(idx);
+        // PC version: without a number it is whoever talks
+        found = idx > 0 ? cf::CfGameManager::getPlayer(idx - 1) : cf::talks::getScriptPlayer(pThread);
     }
 
     setScriptSpawnFlag(savedFlag);
@@ -544,6 +543,9 @@ int onEvent(VMThread* pThread, uintptr_t handle) {
     if ((flags & cf::CfObject::KIND_NPC) || (flags & cf::CfObject::KIND_PC) || (flags & cf::CfObject::KIND_POINT) || (flags & cf::CfObject::KIND_ATTR)) {
         if (obj->isObjStateChanged(cf::ACTOR_STATE_TALK, 1) || obj->isObjStateChanged(2, 1)) {
             if ((gmGameFlags & GAME_FLAG_PARTY_TALK) == 0) {
+                if (cf::talks::isTalker(obj) || cf::talks::isSpeaker(obj)) { // PC version: what follows is the talk
+                    cf::talks::noteThread(pThread);
+                }
                 retVal.type = VM_TYPE_TRUE;
             } else {
                 retVal.type = VM_TYPE_FALSE;
@@ -589,7 +591,14 @@ static int winTalk(VMThread* pThread, uintptr_t handle) {
     const char* str = vmArgStringGet(2, vmArgPtrGet(pThread, 1));
     cf::CfObject* obj = getOCObject(handle);
     if (!obj) return 0;
-    cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* player = cf::talks::getScriptPlayer(pThread); // PC version
+    // Only the leader starts a talk by what its controller asks for. That of another player is going on.
+    if (cf::talks::isThread(pThread)) {
+        cf::talks::addSpeaker(obj);
+        if (player != cf::CfGameManager::getPlayer(0) && !player->hasActorStatus(cf::ACTOR_STATE_TALK)) {
+            player->setActorStatus(cf::ACTOR_STATE_TALK);
+        }
+    }
     CUIWindowManager::createTalk(obj->mObjectId, str, 1);
     u32 flags = obj->mKindFlags;
     if (flags & cf::CfObject::KIND_NPC) {

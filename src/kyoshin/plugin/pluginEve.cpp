@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -162,13 +163,20 @@ int waitRealtimeEvent(VMThread* pThread) {
     return 0;
 }
 
+// PC version: any player, or the leader.
+static cf::CfObjectActor* getTalker() {
+    cf::CfObjectActor* talker = cf::talks::getTalker();
+    return talker != nullptr ? talker : dynamic_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+}
+
 int onTalk(VMThread* pThread) {
     // Whether the leader has begun to talk in this frame.
-    cf::CfObjectActor* actor = dynamic_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = getTalker();
     VMArg ret;
     // PC version: there is none during a change of the map
     if (actor != nullptr && (actor->isObjStateChanged(cf::ACTOR_STATE_TALK, 1) ||
                              actor->isObjStateChanged(2, 1))) {
+        cf::talks::noteThread(pThread);
         ret.type = VM_TYPE_TRUE;
     } else {
         ret.type = VM_TYPE_FALSE;
@@ -179,11 +187,12 @@ int onTalk(VMThread* pThread) {
 
 int onTalkEnd(VMThread* pThread) {
     // Whether the leader has stopped talking in this frame.
-    cf::CfObjectActor* actor = dynamic_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = getTalker();
     VMArg ret;
     // PC version: there is none during a change of the map
     if (actor != nullptr && (actor->isObjStateChanged(cf::ACTOR_STATE_TALK, 0) ||
                              actor->isObjStateChanged(2, 0))) {
+        cf::talks::noteThread(pThread);
         ret.type = VM_TYPE_TRUE;
     } else {
         ret.type = VM_TYPE_FALSE;

@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CharacterDistance.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
@@ -1522,7 +1523,7 @@ void CMenuMiniMap2::Move() {
     if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT)) != 0) return; // PC version
     if (CMenuVision::isShownInHalf(0)) return; // PC version
     // Minus, or 1 on the Wii Remote, opens the map of the area.
-    if (mDisplayState == DISPLAY_STATE_VISIBLE) {
+    if (mDisplayState == DISPLAY_STATE_VISIBLE && !cf::talks::isRunning()) { // PC version
         CPad* pad = cf::CfGameManager::getCurrentPad();
         int btn;
         if (cf::CfGameManager::isClassicController(-1)) {

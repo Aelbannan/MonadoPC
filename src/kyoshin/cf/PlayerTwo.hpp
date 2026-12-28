@@ -14,7 +14,7 @@ class CfObjectActor;
 //
 // The menus, talks and shops are there once for both and read the current controller. Whoever opens one has it: for
 // the second person their controller takes the place of the first one, until all of it is closed. Neither character
-// moves meanwhile.
+// moves meanwhile, except beside a talk (Talks.hpp).
 namespace player_two {
 
 // Takes over the second controller, once a frame. `enabledFlags`: the inputs that the game listens to.
@@ -35,6 +35,10 @@ CfObjectActor* getMenuUser();
 // Their controller in the place of the first one, once a frame after updatePad, for a menu or while they pick the arts in
 // a chain attack that both take part in (fights::getPicker). Returns whether it is.
 bool replaceCurrentPad();
+// What the first person plays with, and nothing while a menu of the second one stops the game.
+CPad* getLeaderPad();
+// The buttons that either of them has just pressed, for a window that is for both.
+u32 getPressesOfBoth();
 
 // Whether the second person steers this object.
 bool isSteering(const CfObject* object);

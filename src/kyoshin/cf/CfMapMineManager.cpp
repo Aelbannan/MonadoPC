@@ -1,4 +1,5 @@
 // The points of the map where ether crystals are mined.
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfCamBase.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfObjectManager.hpp"
@@ -615,7 +616,7 @@ void CfMapMineManager::UpdateAll() {
     }
     MinePoint* selected[players::kMaxCount] = {};
     findSelectedPoints(selected);
-    if (cf::fights::isEverybodyInBattle() || CUIWindowManager::isBlocking(1) || CMainMenu::isOpen() ||
+    if (cf::talks::isRunning() || cf::fights::isEverybodyInBattle() || CUIWindowManager::isBlocking(1) || CMainMenu::isOpen() ||
         cf::CfGameManager::isEventActive() || !cf::CfGameManager::isFadeInDone() ||
         (gmGameFlags & GAME_FLAG_PC_CTRL_OFF) != 0) {
         return;

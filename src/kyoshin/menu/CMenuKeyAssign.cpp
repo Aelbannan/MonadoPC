@@ -1,5 +1,6 @@
 #include "kyoshin/cf/CtrlPartner.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
 #include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
@@ -135,7 +136,7 @@ void CMenuKeyAssign::Move() {
     // Pick the help for the current state: chain, arts select, then the target.
     cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
     cf::CfObjectActor* actor = getObjectActor(player);
-    CPad* pad = cf::CfGameManager::getCurrentPad();
+    CPad* pad = cf::player_two::getLeaderPad(); // PC version
 
     if (cf::CfGameManager::isClassicController(-1)) {
         // ---- classic controller ----

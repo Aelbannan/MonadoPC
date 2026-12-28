@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CArtsParam.hpp"
@@ -1806,6 +1807,7 @@ bool cf::CActorParam::isDead() {
 void cf::CActorParam::addHate(cf::CfObjectActor* target, float fixed, float timed1, float timed2) {
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return;
     if (target == nullptr) return;
+    if (this->getOwner() != nullptr && this->getOwner()->isKind(cf::CfObject::KIND_ENE) && talks::isUntouchable(target)) return; // PC version
     u32 actorId = target->mObjectId;
     int firstFree = -1;
     if (this->isStatusActive(cf::BATTLE_STATUS_FAINT)) return;

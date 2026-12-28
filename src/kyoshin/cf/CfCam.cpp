@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfCam.hpp"
@@ -1502,7 +1503,8 @@ int cf::CfCamFollow::readPadInput(ml::CVec3* lookat, float* outYaw, float* outPi
                 }
             }
         }
-        isBusy = ((int)cf::CfGameManager::isInPresentation() | cf::CfGameManager::isEventRunning() |
+        isBusy = ((int)(cf::talks::getBusyFlags() != 0 || cf::talks::isBusy(mTargetObj)) | // PC version
+                     cf::CfGameManager::isEventRunning() |
                      cf::CfGameManager::isPaused()) != 0;
         hasBattleMenu = 1;
         // PC version: the prompt of the player whose camera it is
@@ -1532,7 +1534,7 @@ int cf::CfCamFollow::readPadInput(ml::CVec3* lookat, float* outYaw, float* outPi
                 }
             }
         }
-        isBusy = ((int)cf::CfGameManager::testGameFlags(GAME_MASK_BUSY & ~GAME_FLAG_VISION_EVENT) |
+        isBusy = ((int)((cf::talks::getBusyFlags() & ~GAME_FLAG_VISION_EVENT) != 0 || cf::talks::isBusy(mTargetObj)) | // PC version
                 cf::CfGameManager::isEventRunning() |
                 cf::CfGameManager::isPaused()) != 0;
         if (this->testFlag(CAM_AIM | CAM_BLEND_DISTANCE | CAM_TRANSITION) == 0 && hasBattleMenu == 0) {
@@ -3082,7 +3084,7 @@ CPad* cf::CfCamFollow::getActivePad() {
     if (this->testFlag(CAM_REMOTE_PAD) != 0) {
         return CDeviceRemotePad::getMainGCPad();
     }
-    return cf::player_two::hasControls() ? CPadManager::getDummyPad() : cf::CfGameManager::getCurrentPad(); // PC version
+    return cf::player_two::getLeaderPad(); // PC version
 }
 bool cf::CfCamFollow::isReadingPad() {
     return CfCamEventManager::isFollowType();

@@ -747,7 +747,7 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(CSplitScreen::getHalf())) { // PC version
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfBusy(CSplitScreen::getHalf())) { // PC version
         return;
     }
 

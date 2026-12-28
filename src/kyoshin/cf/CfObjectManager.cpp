@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <functional>
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/action/CActParamAnim.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CActParamAnimGame.hpp"
@@ -1489,7 +1490,7 @@ void CfObjectManager::collectShownObjects(cf::CfObjectMove* anchor, reslist<cf::
             // Fade the model out over the last two metres of its range.
             if (obj->testObjectFlags(cf::CfObject::OBJ_FADE_IN | cf::CfObject::OBJ_FADE_OUT) == 0 &&
                 obj->testObjectFlags(cf::CfObject::OBJ_VISIBLE) != 0 &&
-                !cf::CfGameManager::testGameFlags(GAME_MASK_TALK)) {
+                (cf::talks::isApart() || !cf::CfGameManager::testGameFlags(GAME_MASK_TALK))) {
                 float remaining = fadeRange - dist;
                 if (battleEnded != 0 && obj->isEneKind() && obj->isReady()) {
                     obj->fadeIn(20.0f);
@@ -1640,7 +1641,8 @@ void CfObjectManager::hideInArea(cf::CfObject* target, reslist<cf::CfObject*>* l
     while (it != list->end()) {
         cf::CfObject* obj = *it;
         it++;
-        if (!obj->isEventObject() && !cf::CfGameManager::testGameFlags(GAME_FLAG_TALK_EVENT)) {
+        if (!obj->isEventObject() &&
+            (cf::talks::isApart() || !cf::CfGameManager::testGameFlags(GAME_FLAG_TALK_EVENT))) {
             bool collides = true;
             if (enable == 0) {
                 if (obj->testObjectFlags(cf::CfObject::OBJ_VISIBLE) != 0 && obj->getAppearAlpha() > 0.0f) {
@@ -2275,6 +2277,7 @@ void CfObjectManager::updateObjects(cf::CfObjectMove* player, int skipEnemies) {
                 if ((object->mKindFlags & cf::CfObject::KIND_ENE) == 0 || skipEnemies == 0) {
                     {
                         const cf::fights::LeftAloneScope scope(object); // PC version
+                        const cf::talks::OthersScope talkScope(object);
                         object->update();
                     }
                     // The update has removed the next object: go on from this one.

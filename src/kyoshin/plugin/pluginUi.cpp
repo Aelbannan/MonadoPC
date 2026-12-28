@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/menu/CMenuFade.hpp"
@@ -38,8 +39,7 @@ static int winTalk(VMThread* pThread) {
 
 // name-guess
 static inline cf::CfObjectImplWalker* getPlayerImpl() {
-    cf::CfObjectPc* player = dynamic_cast<cf::CfObjectPc*>(cf::CfGameManager::getPlayer(0));
-    return static_cast<cf::CfObjectImplWalker*>(player->mImpl);
+    return cf::talks::getHost(); // PC version: a chain attack beside the talk changes the leader
 }
 
 // pcTalk(kind): starts a conversation between party members (bdat pctalk_01, pctalk_02).

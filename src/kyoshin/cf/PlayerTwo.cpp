@@ -2,6 +2,7 @@
 
 #include <types.h>
 
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfPadTask.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerTwo.hpp"
@@ -25,6 +26,7 @@ namespace {
 
 CPad sPad;
 CPad sMenuPad; // the input, while they have the controls
+CPad sLeaderPad; // that of the first controller, which it replaces
 bool sHasControls = false;
 bool sIsAsking = false; // opens the main menu
 int sIdleFrames = 0; // since nothing is open any more
@@ -66,6 +68,7 @@ bool isEnabled() {
 }
 
 void updatePad(u32 enabledFlags) {
+    sLeaderPad = *CfGameManager::getCurrentPad();
     const CPad* pad = isEnabled() ? CDeviceRemotePad::getPadData(1) : nullptr;
     // The masks of the buttons are those of the first controller, so both have to be of one kind
     if (pad == nullptr || !pad->mConnected || pad->mPadType != CfPadTask::getDetectedPadType()) {
@@ -128,6 +131,17 @@ bool replaceCurrentPad() {
         *CfGameManager::getCurrentPad() = sHasControls ? sMenuPad : sPad;
     }
     return sHasControls || isPicking;
+}
+
+CPad* getLeaderPad() {
+    if (!sHasControls) {
+        return CfGameManager::getCurrentPad();
+    }
+    return talks::isApart() ? &sLeaderPad : CPadManager::getDummyPad();
+}
+
+u32 getPressesOfBoth() {
+    return CfGameManager::getCurrentPad()->mPressedButtonFlags | sLeaderPad.mPressedButtonFlags | sPad.mPressedButtonFlags;
 }
 
 bool isPresent() {

@@ -1,5 +1,6 @@
 // See SplitView.hpp.
 
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/SplitView.hpp"
 
 #include "kyoshin/CMainMenu.hpp"
@@ -149,7 +150,10 @@ void follow(CfObjectMove* member) {
 
 void update() {
     sTalk = decideTalk();
-    sTalkHalf = player_two::hasControls() ? 1 : 0;
+    sTalkHalf = std::max(talks::getOwner(), 0);
+    if (talks::getOwner() < 0 && player_two::hasControls()) {
+        sTalkHalf = 1;
+    }
     const bool isActive = hasOwnCamera() && !player_two::isPartyMoved() && !isScreenTaken() && sTalk != Talk::Full;
     const bool isSecondFull = !isActive && hasOwnCamera() && isSecondWanted();
     if (isActive || isSecondFull) {
