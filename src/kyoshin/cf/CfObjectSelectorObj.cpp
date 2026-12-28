@@ -10,6 +10,7 @@
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "monolib/util/reslist.hpp"
 #include <nw4r/math.h>
+#include "monado/config.hpp"
 #include "monolib/util/MemManager.hpp"
 class CScn;
 
@@ -58,7 +59,7 @@ void cf::CfObjectSelectorObj::runRequest() {
         mList.removeMarked();
     }
 
-    mList.filterOnScreen(mScene, 1);
+    mList.filterOnScreen(mScene, 1, monado::config::getWideTargeting());
     if (mResult == 0) {
         ml::CVec3* spot = mSource->getPosVector();
         mList.sortEntriesByDistance(spot);

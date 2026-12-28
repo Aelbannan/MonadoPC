@@ -360,6 +360,12 @@ void drawGraphics(const config::Config& c) {
                 "the view of the scene without stretching it; menus stay 16:9 in the middle. 4:3 "
                 "squeezes the picture.",
                 "aspect_ratio", kAspects, static_cast<int>(c.aspectMode));
+        ImGui::BeginDisabled(c.aspectMode != config::AspectMode::Auto && c.aspectMode != config::AspectMode::Ultrawide);
+        toggleRow("Target in the Whole Window",
+                  "With Auto or 21:9, enemies and people at the sides can be selected as well. Off, only those in the "
+                  "part that the Wii shows.",
+                  "wide_targeting", c.wideTargeting, false);
+        ImGui::EndDisabled();
 
         // The window decides, since F11 and the system switch it as well
         bool fullscreen = host::isFullscreen();

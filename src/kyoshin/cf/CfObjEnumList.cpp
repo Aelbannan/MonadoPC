@@ -1,5 +1,6 @@
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfObjEnumList.hpp"
+#include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/object/CfObjectSelectorObj.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CfObject.hpp"
@@ -715,7 +716,7 @@ void cf::CfObjEnumList::sortEntriesByHp() {
 
 // Keeps the objects that the camera sees. Two points of each are tried, its middle and a lower one: one of them has to
 // be on the screen, or up to 20 pixels outside, with neither the ground nor a collision object in front of it.
-void cf::CfObjEnumList::filterOnScreen(CScn* scene, u32 options) {
+void cf::CfObjEnumList::filterOnScreen(CScn* scene, u32 options, bool isWholeWindow) {
     mScene = scene;
     u32 count = mObjList.mCount;
     if (count == 0) {
@@ -723,6 +724,9 @@ void cf::CfObjEnumList::filterOnScreen(CScn* scene, u32 options) {
     }
     CScnItemCamera* camera = scene->findCamera(0);
     CView* view = scene->getView(0);
+    // PC version. How far the window goes past the picture of the Wii, on each side.
+    const f32 extraX = isWholeWindow ? -getWindowLeft() : 0.0f;
+    const f32 extraY = isWholeWindow ? -getWindowTop() : 0.0f;
     OBJ_LIST entries = mObjList;
 
     mObjList.mCount = 0;
@@ -752,8 +756,8 @@ void cf::CfObjEnumList::filterOnScreen(CScn* scene, u32 options) {
                 rect.mPos.x = -20;
                 rect.mSize.x += 40;
                 rect.mSize.y += 40;
-                if (screenPos.x < rect.getLeft() || rect.getRight() < screenPos.x ||
-                    screenPos.y < rect.getTop() || rect.getBottom() < screenPos.y) {
+                if (screenPos.x < rect.getLeft() - extraX || rect.getRight() + extraX < screenPos.x ||
+                    screenPos.y < rect.getTop() - extraY || rect.getBottom() + extraY < screenPos.y) {
                     visible = false;
                 }
             }

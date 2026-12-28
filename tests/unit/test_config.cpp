@@ -43,6 +43,7 @@ const struct {
     const char* value;
 } CHANGES[] = {
     {"resolution_scale", "3"}, {"aspect_ratio", "21:9"},   {"fullscreen", "true"},
+    {"wide_targeting", "true"},
     {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
@@ -106,6 +107,7 @@ void checkChanged(const Config& config) {
     CHECK(config.controller == Controller::Nunchuk);
     CHECK(config.audioVolume == 0.3f); // to the last bit
     CHECK(config.audioMute);
+    CHECK(config.wideTargeting);
     CHECK(config.fixCntAtkBug);
     CHECK(config.checkForUpdates);
     CHECK(config.grassDensity == 8);
@@ -150,6 +152,8 @@ void testDefaultsAreVanilla() {
     CHECK(getBakedShading(-1, false) == 100);
     CHECK(getAmbientOcclusion() == 0);
     CHECK(!config.texturePacks);
+    CHECK(!config.wideTargeting);
+    CHECK(!getWideTargeting());
     CHECK(!config.fixCntAtkBug);
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
@@ -422,6 +426,8 @@ void testRuntimeChanges() {
     CHECK(getPixelLighting());
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
+    CHECK(change("wide_targeting", "true"));
+    CHECK(getWideTargeting());
     resetToVanilla();
     CHECK(!getDetailedFaces());
     CHECK(!getPixelLighting());
