@@ -385,6 +385,7 @@ BOOL vmUnlink(u8* pData){
         }
 
         package->scriptDataPtr = NULL;
+        package->name = NULL;
         return TRUE;
     }
 
@@ -428,10 +429,10 @@ int vmCodeExec(VMThread* pThread){
     int result = func(pThread, code);
 
     if (result == VMC_RESULT_WAIT) {
-        pThread->flags = VM_THREAD_WAITING;
+        pThread->flags |= VM_THREAD_WAITING;
         pThread->reg.pc = pc;
     }else {
-        pThread->flags = 0;
+        pThread->flags &= ~VM_THREAD_WAITING;
         vmWkIdxSet(pThread, 0);
     }
 
@@ -475,17 +476,17 @@ void vmThreadExec(VMThread* pThread){
         result = vmcOpcodeFuncs[code](pThread, code);
 
         if (result == VMC_RESULT_WAIT) {
-            pThread->flags = VM_THREAD_WAITING;
+            pThread->flags |= VM_THREAD_WAITING;
             pThread->reg.pc = pc;
         }else {
-            pThread->flags = 0;
+            pThread->flags &= ~VM_THREAD_WAITING;
             vmWkIdxSet(pThread, 0);
         }
 
         if (pThread->scriptData == NULL) {
           result = VMC_RESULT_EXIT;
         }
-    }while(result == VMC_RESULT_CONTINUE);
+    }while(result == VMC_RESULT_CONTINUE && (pThread->flags & VM_THREAD_ASLEEP) == 0);
 
     if(result == VMC_RESULT_EXIT) vmThreadRemove(pThread->id); //Search for the thread we already have... :)
 }
@@ -1066,9 +1067,9 @@ u32 vmFuncFarSearch(const char* pPackageName, const char* pFuncName){
     int j;
     for(i = 0; i < MAX_PACKAGES; i++){
         const char* name = vmState.packages[i].name;
+        SBHeader* header = vmState.packages[i].scriptDataPtr;
         //Check if the package name matches
-        if(name != NULL && strcmp(name, pPackageName) == 0){
-            SBHeader* header = vmState.packages[i].scriptDataPtr;
+        if(header != NULL && name != NULL && strcmp(name, pPackageName) == 0){
             SBSectionHeader* funcPool = sbSection(header, header->functionPoolOfs);
             entries = getSectionEntriesPtr(funcPool);
 
@@ -1337,7 +1338,7 @@ static BOOL getArray(VMThread* pThread, VMArg* pArg, int index, void** pArray){
         return FALSE;
     }
 
-    if(index >= pArg->aux){
+    if(index < 0 || index >= pArg->aux){
         saveArg(pThread, pArg, 0);
         pThread->exceptionArgs[1].type = VM_TYPE_INT;
         pThread->exceptionArgs[1].value.intVal = index;
@@ -1378,7 +1379,7 @@ static BOOL setArray(VMThread* pThread, VMArg* pArg, int index, VMArg* value){
         return FALSE;
     }
 
-    if(index >= pArg->aux){
+    if(index < 0 || index >= pArg->aux){
         saveArg(pThread, pArg, 0);
         pThread->exceptionArgs[1].type = VM_TYPE_INT;
         pThread->exceptionArgs[1].value.intVal = index;
@@ -2115,7 +2116,7 @@ int vmc_getter(VMThread* pThread, u8 code){
 
     OCGetSetFunc func = ocData->properties[propertyIndex].getFunc;
     if(func != NULL){
-        func(pThread, arg->value.intVal, ocData);
+        func(pThread, (uintptr_t)arg->value.pointerVal, ocData);
     }else{
         saveArg(pThread, arg, 0);
         vmExceptionThrow(pThread,VM_EXCEPTION_INVALID_GETSET_FUNC);
@@ -2152,7 +2153,7 @@ int vmc_setter(VMThread* pThread, u8 code){
     OCGetSetFunc func = ocData->properties[propertyIndex].setFunc;
 
     if(func != NULL){
-        func(pThread, arg->value.intVal, ocData);
+        func(pThread, (uintptr_t)arg->value.pointerVal, ocData);
     }else{
         saveArg(pThread, arg, 0);
         vmExceptionThrow(pThread,VM_EXCEPTION_INVALID_GETSET_FUNC);
@@ -2165,7 +2166,7 @@ int vmc_setter(VMThread* pThread, u8 code){
 }
 
 //SEND dispatches through a 3-arg selector entry (thread, stack arg, target OC)
-typedef int (*OCSelectorSendFunc)(VMThread* pThread, int val, OCData* ocData);
+typedef int (*OCSelectorSendFunc)(VMThread* pThread, uintptr_t val, OCData* ocData);
 
 int vmc_send(VMThread* pThread, u8 code){
     int pc = pThread->reg.pc;
@@ -2204,7 +2205,7 @@ int vmc_send(VMThread* pThread, u8 code){
     }
 
     pThread->waitMode = FALSE;
-    int ret = func(pThread, arg->value.intVal, ocData);
+    int ret = func(pThread, (uintptr_t)arg->value.pointerVal, ocData);
     int result = vmc_plugin_sub(pThread, code, argCnt, ret);
 
     if(result == VMC_RESULT_WAIT) pThread->reg.sp++;

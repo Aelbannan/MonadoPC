@@ -326,6 +326,7 @@ void CfScriptManager::updateScript() {
 void CfScriptManager::resetScripts() {
     clearSlot0();
     clearSlot1();
+    clearSlot2();
     town_scripts::clear();
 
     vmInit();

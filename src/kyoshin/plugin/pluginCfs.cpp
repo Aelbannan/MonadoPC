@@ -618,8 +618,7 @@ int addParty(VMThread* pThread) {
     out[1] = -1;
     cf::CtrlObjectParamWork::getSlots()->findGroupIndex(charId, &out[0], &out[1]);
 
-    int inReserve = out[0] == 2;
-    if (inReserve != 1 && inReserve != 2) {
+    if (out[0] != 1 && out[0] != 2) {
         cf::CtrlObjectParamSlots* party = cf::CtrlObjectParamWork::getSlots();
         int replaced = 0; // the other id of the same character leaves
 
