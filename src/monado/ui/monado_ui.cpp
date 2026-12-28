@@ -363,6 +363,12 @@ constexpr Choice kCorners[] = {{"Off", "off"},
                                {"Bottom-Right", "bottom-right"}};
 constexpr Choice kControllers[] = {{"Classic Controller", "classic"},
                                    {"Wii Remote + Nunchuk", "nunchuk"}};
+constexpr Choice kButtonPrompts[] = {{"Original (Vanilla)", "original"},
+                                     {"Automatic", "auto"},
+                                     {"Xbox", "xbox"},
+                                     {"PlayStation", "playstation"},
+                                     {"Switch", "switch"},
+                                     {"Keyboard", "keyboard"}};
 constexpr Choice kCoops[] = {{"Computer", "off"}, {"Second Gamepad", "gamepads"}, {"Keyboard", "keyboard"}};
 
 // monado.ini and the command line also take sizes that are not in the list.
@@ -485,7 +491,7 @@ void drawGraphics(const config::Config& c) {
         ImGui::EndDisabled();
         toggleRow("Scenery Lamps (Trial)",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
-                  "For now only in Ether Mine and Frontier Village. The village also has Scenery Shadows "
+                  "For now only in Tephra Cave, Ether Mine, Frontier Village and Central Factory. The village also has Scenery Shadows "
                   "inside then.",
                   "scenery_lamps", c.sceneryLamps, false);
         ImGui::BeginDisabled(!c.sceneryLamps);
@@ -540,12 +546,12 @@ void drawGraphics(const config::Config& c) {
             ImGui::EndDisabled();
             choiceRow("Baked Shading Here",
                       "Auto has the value above, but 0% where the map has Scenery Shadows, and "
-                      "indoors where it has Scenery Lamps.",
+                      "at most 0 to 50% indoors where it has Scenery Lamps, depending on the map.",
                       config::getMapKey("baked_shading", map).c_str(),
                       kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
             choiceRow("Darkness Here",
                       "Less light outdoors at night, and all day in caves and buildings. Auto has Darker Nights "
-                      "and Darker Indoors from above, but at least 30% in Ether Mine with Scenery Lamps.",
+                      "and Darker Indoors from above, but with Scenery Lamps some maps get darker by themselves.",
                       config::getMapKey("darkness", map).c_str(), kMapDarknesses,
                       darkness < 0 ? 0 : findChoice(kMapDarknesses, darkness));
             endRows();
@@ -704,6 +710,10 @@ void drawControls(const config::Config& c) {
     if (beginRows("controller")) {
         choiceRow("Controller Mode", "What the game believes is connected.", "controller",
                   kControllers, static_cast<int>(c.controller));
+        listRow("Button Prompts",
+                  "Whose buttons menus and hints show. Automatic follows the device that you used last. "
+                  "The pictures of the tutorials keep the buttons of the Wii.",
+                  "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
         choiceRow("Second Party Member",
                   "Lets a second person steer the second member of the party. With Keyboard the first "
                   "person needs a gamepad.",

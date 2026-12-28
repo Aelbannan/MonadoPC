@@ -461,7 +461,7 @@ void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, in
         }
         lamp.distance[0] = 1.0f;
         lamp.distance[2] = glow.window != nullptr ? WINDOW_FALLOFF : glow.type->falloff;
-        lamp.hue = glow.window != nullptr ? monado::maps::getLampHue(monado::maps::s_current) : 1.0f;
+        lamp.hue = glow.window != nullptr ? monado::maps::getLampLook(monado::maps::s_current).hue : 1.0f;
         if (glow.window != nullptr) {
             lamp.angle[0] = 0.3f; // more to the front than to the sides
             lamp.angle[1] = 0.7f;
@@ -579,20 +579,21 @@ void draw(CScn* scene, const ml::DepthView& picture) {
             (*it)->collectLamps(lamps, toView);
         }
     }
+    const monado::maps::LampLook look = monado::maps::getLampLook(monado::maps::s_current);
     for (monado::Lamp& lamp : lamps) {
         lamp.radius *= REACH;
         lamp.distance[1] /= REACH;
         lamp.distance[2] /= REACH * REACH;
-        lamp.hue = monado::maps::getLampHue(monado::maps::s_current);
-        lamp.closeLight = monado::maps::getCloseLight(monado::maps::s_current);
-        lamp.closeWhite = monado::maps::getCloseWhite(monado::maps::s_current);
+        lamp.hue = look.hue;
+        lamp.closeLight = look.closeLight;
+        lamp.closeWhite = look.closeWhite;
     }
     collectGlows(lamps, toView, scene->mLgtCtrl->mTime);
     const ml::CMat34& toWorld = *scene->getCameraMtx(-1);
     if (monado::config::getSceneryLampShadows()) {
         updateSlots(lamps, toWorld, getFocus(scene, toView)); // also without any, to end the shadows
     } else {
-        std::fill(std::begin(getSlots()), std::end(getSlots()), ShadowSlot());
+        std::fill(std::begin(s_halves), std::end(s_halves), ShadowSlots());
     }
     if (lamps.empty()) {
         return;
@@ -701,15 +702,25 @@ void drawShadowMap(CScn* scene) {
     turn++;
     // The halves of a split screen do not redraw theirs in the same picture
     const u32 step = turn + CSplitScreen::getViewer() * REST / CSplitScreen::COUNT;
-    u32 index = step / REST % monado::LAMP_SHADOW_SLOTS;
+    u32 used[monado::LAMP_SHADOW_SLOTS];
+    u32 usedCount = 0;
     for (u32 i = 0; i < monado::LAMP_SHADOW_SLOTS; i++) {
-        if (slots[i].row != nullptr && slots[i].faces != ALL_FACES) {
-            index = i;
+        if (slots[i].row != nullptr) {
+            used[usedCount++] = i;
+        }
+    }
+    if (usedCount == 0) {
+        return;
+    }
+    u32 index = used[step / REST % usedCount];
+    for (u32 i = 0; i < usedCount; i++) {
+        if (slots[used[i]].faces != ALL_FACES) {
+            index = used[i];
             break;
         }
     }
     ShadowSlot& slot = slots[index];
-    if (slot.row == nullptr || (slot.faces == ALL_FACES && step % REST != 0) || !ml::gpSceneryLampHost->beginShadow()) {
+    if ((slot.faces == ALL_FACES && step % REST != 0) || !ml::gpSceneryLampHost->beginShadow()) {
         return;
     }
     const u32 face = slot.nextFace;

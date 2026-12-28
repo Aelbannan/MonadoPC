@@ -67,6 +67,7 @@ constexpr struct {
     {"MONADO_BETTER_GRASS", "better_grass"},
     {"MONADO_CONTROLLER", "controller"},
     {"MONADO_COOP", "coop"},
+    {"MONADO_BUTTON_PROMPTS", "button_prompts"},
     {"MONADO_SPLIT_SCREEN", "split_screen"},
     {"MONADO_HUD_SCALE", "hud_scale"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
@@ -92,6 +93,8 @@ constexpr struct {
 // Values of the settings that are a choice, in the order of their enums.
 constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
 constexpr const char* COOP_NAMES[] = {"off", "gamepads", "keyboard"};
+constexpr const char* BUTTON_PROMPT_NAMES[] = {"original", "auto", "xbox", "playstation", "switch",
+                                               "keyboard"};
 constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
 constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped", "60", "60-blended"};
 constexpr const char* OCCLUSION_METHOD_NAMES[] = {"standard", "gtao"};
@@ -330,6 +333,7 @@ void copyValues(Config& to, const Config& from) {
     to.betterGrass = from.betterGrass;
     to.controller = from.controller;
     to.coop = from.coop;
+    to.buttonPrompts = from.buttonPrompts;
     to.splitScreen = from.splitScreen;
     to.hudScale = from.hudScale;
     to.audioVolume = from.audioVolume;
@@ -548,6 +552,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "coop") {
         return parseName(value, COOP_NAMES, config.coop);
     }
+    if (key == "button_prompts") {
+        return parseName(value, BUTTON_PROMPT_NAMES, config.buttonPrompts);
+    }
     if (key == "split_screen") {
         return parseBool(value, config.splitScreen);
     }
@@ -755,8 +762,8 @@ std::string toIni(const Config& config) {
             "; false (default). Not in cutscenes.\n";
     text += std::string("moving_sun = ") + boolName(config.movingSun) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away indoors: true or\n"
-            "; false (default). A first trial, only for Ether Mine and Frontier Village unless\n"
-            "; [maps] says otherwise.\n";
+            "; false (default). A first trial, only for Tephra Cave, Ether Mine, Frontier Village and\n"
+            "; Central Factory unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
@@ -811,9 +818,9 @@ std::string toIni(const Config& config) {
             "; auto has scenery_lamps on the maps that they are made for, true on this one too, false not; again\n"
             "; only while the setting for all is true.\n"
             "; auto has the baked_shading for all, but 0 where the map has scenery_shadows, and\n"
-            "; 0 indoors where it has scenery_lamps.\n"
-            "; auto has the night_darkness and indoor_darkness for all, but at least 30 in Ether Mine where it\n"
-            "; has scenery_lamps; 0 to 70 is in the place of both.\n";
+            "; 0 to 50 indoors where it has scenery_lamps.\n"
+            "; auto has the night_darkness and indoor_darkness for all, but some maps are darker by\n"
+            "; themselves where they have scenery_lamps; 0 to 70 is in the place of both.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i],
                   baked = config.mapBakedShading[i], darkness = config.mapDarkness[i];
@@ -830,6 +837,9 @@ std::string toIni(const Config& config) {
     text += "; Who steers the second member of the party: off (default) is the computer, gamepads a second\n"
             "; person with a second gamepad, keyboard one with the keyboard while the first has a gamepad.\n";
     text += "coop = " + getName(config.coop, COOP_NAMES) + "\n";
+    text += "; Buttons in menus and hints: original (default, those of the Wii), auto (of the device used last),\n"
+            "; xbox, playstation, switch or keyboard. The pictures of the tutorials keep those of the Wii.\n";
+    text += "button_prompts = " + getName(config.buttonPrompts, BUTTON_PROMPT_NAMES) + "\n";
     text += "; With a second person: true (default) gives each half of the screen and their own camera,\n"
             "; false shows both with the camera of the first.\n";
     text += std::string("split_screen = ") + boolName(config.splitScreen) + "\n";
@@ -937,10 +947,11 @@ int getBakedShading(int map, bool isIndoors) {
         }
     }
     // Real light takes the place of the painted one
-    if (isIndoors ? hasSceneryShadowsIndoors(map) || getSceneryLamps(map) : getSceneryShadows(map)) {
+    if (isIndoors ? hasSceneryShadowsIndoors(map) : getSceneryShadows(map)) {
         return 0;
     }
-    return s_bakedShading.load(std::memory_order_relaxed);
+    const int forAll = s_bakedShading.load(std::memory_order_relaxed);
+    return isIndoors && getSceneryLamps(map) ? std::min(forAll, maps::getLampLook(map).paintedLight) : forAll;
 }
 
 int getGrassDensity() {
@@ -1006,7 +1017,7 @@ float getRemainingLight(int map, bool isIndoors, int second) {
     if (percent < 0) {
         percent = (isClosed ? s_indoorDarkness : s_nightDarkness).load(std::memory_order_relaxed);
         if (isIndoors && getSceneryLamps(map)) {
-            lampPercent = maps::getLampDarkness(map);
+            lampPercent = maps::getLampLook(map).darkness;
         }
     }
     float share = 1.0f;

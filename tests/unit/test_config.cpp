@@ -58,7 +58,7 @@ const struct {
     {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
-    {"character_distance", "8"}, {"coop", "keyboard"}, {"split_screen", "false"},
+    {"character_distance", "8"}, {"coop", "keyboard"}, {"button_prompts", "playstation"}, {"split_screen", "false"},
     {"hud_scale", "70"},
 };
 
@@ -117,6 +117,7 @@ void checkChanged(const Config& config) {
     CHECK(config.texturePacks);
     CHECK(config.controller == Controller::Nunchuk);
     CHECK(config.coop == Coop::Keyboard);
+    CHECK(config.buttonPrompts == ButtonPrompts::PlayStation);
     CHECK(!config.splitScreen);
     CHECK(config.hudScale == 70);
     CHECK(config.audioVolume == 0.3f); // to the last bit
@@ -139,6 +140,7 @@ void testDefaultsAreVanilla() {
     CHECK(config.fpsMode == FpsMode::Vanilla);
     CHECK(config.controller == Controller::Classic);
     CHECK(config.coop == Coop::Off);
+    CHECK(config.buttonPrompts == ButtonPrompts::Original);
     CHECK(getCoop() == Coop::Off);
     CHECK(config.splitScreen);
     CHECK(config.hudScale == 100);
@@ -243,7 +245,7 @@ void testBadValues() {
         {"resolution_scale", "0"}, {"resolution_scale", "5"},   {"resolution_scale", "2x"},
         {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
-        {"controller", "gamecube"}, {"coop", "2"}, {"split_screen", "half"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
+        {"controller", "gamecube"}, {"coop", "2"}, {"button_prompts", "gamecube"}, {"split_screen", "half"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
         {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
         {"grass_distance", "4"},
         {"darkness_0402", "-1"}, {"darkness_0402", "71"}, {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},
@@ -371,7 +373,7 @@ void testRuntimeChanges() {
     CHECK(getMapDistance() == 2);
     CHECK(getCharacterShadows() == CharacterShadows::Real);
     // Where the scenery casts shadows there is no painted light
-    const int map = monado::maps::find(301), other = monado::maps::find(201);
+    const int map = monado::maps::find(301), other = monado::maps::find(501);
     CHECK(getBakedShading(map, false) == 40 && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
     CHECK(getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && !getSceneryShadows(-1));
@@ -411,6 +413,12 @@ void testRuntimeChanges() {
     const int mine = monado::maps::find(402);
     CHECK(getSceneryLamps(mine) && getBakedShading(mine, true) == 0);
     CHECK(getSceneryShadows(mine) && !hasSceneryShadowsIndoors(mine)); // the sky does not shine in
+    // Not all of the painted light of this cave is from its lamps
+    const int cave = monado::maps::find(201);
+    CHECK(getSceneryLamps(cave) && getBakedShading(cave, true) == 50 && getBakedShading(cave, false) == 0);
+    CHECK(change("baked_shading", "20") && getBakedShading(cave, true) == 20); // never more than for all
+    CHECK(change("baked_shading", "100") && change("scenery_shadows_0201", "true") && getBakedShading(cave, true) == 0);
+    CHECK(change("scenery_shadows_0201", "auto"));
     CHECK(change("scenery_lamps", "false"));
     CHECK(!hasSceneryShadowsIndoors(village));
     CHECK(change("scenery_lamps", "true"));
