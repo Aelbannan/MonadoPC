@@ -96,6 +96,7 @@ class Session:
         self._socket = None
         self._process = None
         self._received = b""
+        self._recording = False
         self._timeout = timeout
         self._config = {**DEFAULT_CONFIG, **(config or {})}
         self._directory = tempfile.TemporaryDirectory(prefix="monado_scenario_")
@@ -273,6 +274,7 @@ class Session:
         """
         path = Path(path).resolve()
         reply = self.request({"cmd": "record_start", "path": str(path), **options})
+        self._recording = True
         name = re.sub(r"[^A-Za-z0-9_-]+", "_", path.stem).lstrip("_-") or "video"
         allowed = {k: v for k, v in options.items() if k in STEP_KEYS["record_start"]}
         self.steps.append({"record_start": name, **allowed})
@@ -280,6 +282,7 @@ class Session:
 
     def stop_recording(self):
         """Returns once the file is complete. Its path, seconds, pictures and lost are in ["recording"]."""
+        self._recording = False
         reply = self.request({"cmd": "record_stop"})
         self.steps.append({"record_stop": True})
         return reply
@@ -310,6 +313,13 @@ class Session:
             raise ScenarioFailure(f"the game ended with code {code}\n{self.log_tail()}")
 
     def close(self):
+        if self._recording and self._socket is not None and self._process.poll() is None:
+            # After a failure: its end is what one wants to see
+            self._socket.settimeout(10)
+            try:
+                self.stop_recording()
+            except (ScenarioError, ScenarioFailure, ValueError, OSError):
+                pass
         if self._socket is not None:
             self._socket.close()
             self._socket = None
