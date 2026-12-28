@@ -68,7 +68,7 @@ constexpr LampLook LAMP_LOOKS[] = {
     {201, 25, 50, 0.0f, 0.75f, 0.3f}, // with glowing mushrooms and water, and several lamps on pale ground
     {402, 30, 0, 5.0f, 0.5f, 0.8f},
     {701, 25, 0, 2.0f, 0.75f, 0.3f},
-    {2001, 0, 30, 2.5f, 0.75f, 0.3f}, // its lamps do not reach far
+    {2001, 20, 30, 2.5f, 0.75f, 0.3f}, // its lamps do not reach far
 };
 
 constexpr const LampLook* findLampLook(int index) {
