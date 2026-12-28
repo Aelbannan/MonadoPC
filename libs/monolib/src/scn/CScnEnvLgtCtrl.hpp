@@ -509,6 +509,7 @@ public:
     f32 mLightPriority[8];                   // +0x130 gathered lights: priority
     u16 mLightRow[8];                        // +0x150 gathered lights: row index
     u8 mLightIsSpot[8];                      // +0x160 gathered lights: 0 point light, else spot light
+    ml::CCol4 mModelAmbients[2];             // PC version. mMapAmbient and mIndoorAmbient for models
     bool mCanSunMove;                        // PC version. See moving_sun
     bool isLightOff(int id) const { return (mOffBits[id >> 5] & (1 << (id & 31))) != 0; }
     void setLightOff(int id) { mOffBits[id >> 5] |= 1 << (id & 31); }

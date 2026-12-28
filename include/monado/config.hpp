@@ -136,6 +136,7 @@ struct Config {
     PictureFinish pictureFinish;
     int indoorDarkness = 0;
     MapValues mapDarkness; // in the place of both
+    MapValues mapCharacterDarkness; // the same for characters, enemies and objects only
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
     bool detailedFaces = false;
     // Lights characters at each pixel, not at each corner of their triangles.
@@ -257,6 +258,8 @@ void disableSceneryLamps();
 bool getSceneryLampShadows();
 // What is left of the light of the sky, or indoors, at that second of the day.
 float getRemainingLight(int map, bool isIndoors, int second);
+// The same for characters, enemies and objects, which can be darkened less than the scenery.
+float getRemainingModelLight(int map, bool isIndoors, int second);
 int getGrassDensity();
 int getGrassDistance();
 bool getBetterGrass();

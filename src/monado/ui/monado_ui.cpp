@@ -348,6 +348,8 @@ constexpr Choice kMapBakedShadings[] = {{"Auto", "auto"}, {"100%", "100"}, {"75%
                                         {"50%", "50"},    {"25%", "25"},   {"0%", "0"}};
 constexpr Choice kMapDarknesses[] = {{"Auto", "auto"}, {"0%", "0"},   {"10%", "10"}, {"20%", "20"}, {"30%", "30"},
                                      {"40%", "40"},   {"50%", "50"}, {"60%", "60"}, {"70%", "70"}};
+constexpr Choice kMapCharacterDarknesses[] = {{"Auto", "auto"}, {"0%", "0"},   {"15%", "15"}, {"25%", "25"},
+                                              {"35%", "35"},   {"50%", "50"}, {"60%", "60"}, {"70%", "70"}};
 constexpr Choice kAmbientOcclusions[] = {
     {"Off (Vanilla)", "0"}, {"Low", "35"}, {"Medium", "60"}, {"High", "100"}};
 constexpr Choice kOcclusionMethods[] = {{"Standard", "standard"}, {"GTAO", "gtao"}};
@@ -563,7 +565,7 @@ void drawGraphics(const config::Config& c) {
         ImGui::EndDisabled();
         percentRow("Darker Nights",
                    "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top. "
-                   "At least 50% in Colony 9 and Alcamoth with Scenery Lamps.",
+                   "At least 50% in Colony 9, Makna Forest and Alcamoth with Scenery Lamps.",
                    "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
         percentRow("Darker Indoors", "Less light in caves and buildings, but not from lamps.",
                    "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
@@ -595,7 +597,8 @@ void drawGraphics(const config::Config& c) {
         heading((std::string("Only on This Map: ") + maps::MAPS[map].name).c_str());
         if (beginRows("map")) {
             const int shadows = c.mapSceneryShadows[map], lamps = c.mapSceneryLamps[map],
-                      baked = c.mapBakedShading[map], darkness = c.mapDarkness[map];
+                      baked = c.mapBakedShading[map], darkness = c.mapDarkness[map],
+                      characterDarkness = c.mapCharacterDarkness[map];
             const auto toChoice = [](int value) { return value < 0 ? 0 : value > 0 ? 1 : 2; };
             ImGui::BeginDisabled(!c.sceneryShadows);
             choiceRow("Scenery Shadows Here",
@@ -618,6 +621,11 @@ void drawGraphics(const config::Config& c) {
                       "and Darker Indoors from above, but with Scenery Lamps some maps get darker by themselves.",
                       config::getMapKey("darkness", map).c_str(), kMapDarknesses,
                       darkness < 0 ? 0 : findChoice(kMapDarknesses, darkness));
+            choiceRow("Character Darkness Here",
+                      "The same for characters, enemies and objects only. Auto is as the scenery, but less in Makna "
+                      "Forest with Scenery Lamps, so that they stay visible away from the lamps.",
+                      config::getMapKey("character_darkness", map).c_str(), kMapCharacterDarknesses,
+                      characterDarkness < 0 ? 0 : findChoice(kMapCharacterDarknesses, characterDarkness));
             endRows();
         }
     }
