@@ -66,9 +66,14 @@ bool hasPane(nw4r::lyt::Pane* parent, const nw4r::lyt::Pane* pane) {
     if (parent == nullptr || parent == pane) {
         return parent != nullptr;
     }
+    // Not std::any_of: the iterators of this list lack what the library of Linux wants
     nw4r::lyt::PaneList& children = parent->GetChildList();
-    return std::any_of(children.GetBeginIter(), children.GetEndIter(),
-                       [&](nw4r::lyt::Pane& child) { return hasPane(&child, pane); });
+    for (auto it = children.GetBeginIter(); it != children.GetEndIter(); ++it) {
+        if (hasPane(&*it, pane)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 f32 shiftValue(f32 current, f32 previous) { return current + gShift * (current - previous); }
