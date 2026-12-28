@@ -60,7 +60,9 @@ void testArea() {
 }
 
 Triangle makeTriangle(f32 y, f32 change0, f32 change1, f32 change2) {
-    return {{{0, y, 0}, {10, y, 0}, {0, y, 10}}, {{change0, 0, 0}, {change1, 0, 0}, {change2, 0, 0}}};
+    return {{{0, y, 0}, {10, y, 0}, {0, y, 10}},
+            {{change0, 0, 0}, {change1, 0, 0}, {change2, 0, 0}},
+            {{0, change0, 0}, {0, change1, 0}, {0, change2, 0}}};
 }
 
 void testGroundQuery() {
@@ -76,6 +78,7 @@ void testGroundQuery() {
     query.add(makeTriangle(0.0f, 10.0f, 20.0f, 40.0f));
     CHECK(query.isFound(0) && isNear(query.getChange(0).r, 10.0f));
     CHECK(query.isFound(1) && isNear(query.getChange(1).r, 10.0f * 0.25f + 20.0f * 0.25f + 40.0f * 0.5f));
+    CHECK(isNear(query.getSunlitChange(1).g, query.getChange(1).r) && isNear(query.getSunlitChange(1).r, 0.0f));
     CHECK(!query.isFound(2));
     CHECK(query.isFound(3));
     CHECK(!query.isFound(4));
@@ -118,10 +121,17 @@ void testChangeTo() {
     CHECK(isNear(result.r - result.b, 80.0f) && isNear(result.r - result.g, 20.0f)); // still sand
 }
 
+void testSunlight() {
+    CHECK(isNear(getSunlight({-0.5f, 0.71f, -0.5f}), 0.7f)); // faces the sun
+    CHECK(isNear(getSunlight({0, 1, 0}), 0.5f));
+    CHECK(isNear(getSunlight({0, -1, 0}), 0.0f));
+}
+
 void testSurfaceBrightness() {
     SurfaceBrightness surfaces;
-    const u32 a = surfaces.addSurface(40), b = surfaces.addSurface(200);
-    const u32 cave = surfaces.addSurface(40), sign = surfaces.addSurface(200);
+    const u32 a = surfaces.addSurface(), b = surfaces.addSurface();
+    const u32 cave = surfaces.addSurface(), sign = surfaces.addSurface();
+    const std::vector<f32> averages = {40, 200, 40, 200};
     for (int i = 0; i < 10; i++) {
         const Point p = {(f32)i, 0, -5};
         surfaces.addCorner(a, p, {90, 90, 90});
@@ -129,13 +139,13 @@ void testSurfaceBrightness() {
         surfaces.addCorner(sign, p, {200, 0, 0});               // but it has one of its own here
         surfaces.addCorner(cave, {p.x, -50, p.z}, {90, 90, 90});
     }
-    const std::vector<f32> kept = surfaces.solve(0.0f);
+    const std::vector<f32> kept = surfaces.solve(averages, 0.0f);
     CHECK(kept.size() == 4 && isNear(kept[a], 40.0f) && isNear(kept[b], 200.0f));
-    const std::vector<f32> levels = surfaces.solve();
+    const std::vector<f32> levels = surfaces.solve(averages);
     CHECK(isNear(levels[a], levels[b], 5.0f));
     CHECK(isNear(levels[a] + levels[b], 240.0f, 0.5f)); // no light is lost
     CHECK(isNear(levels[cave], 40.0f) && isNear(levels[sign], 200.0f));
-    CHECK(SurfaceBrightness().solve().empty());
+    CHECK(SurfaceBrightness().solve({}).empty());
 }
 
 } // namespace
@@ -147,6 +157,7 @@ int main() {
     testArea();
     testGroundQuery();
     testChangeTo();
+    testSunlight();
     testSurfaceBrightness();
     return test::finish("test_baked_shading");
 }

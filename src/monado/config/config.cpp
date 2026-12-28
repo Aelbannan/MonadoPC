@@ -608,7 +608,7 @@ std::string toIni(const Config& config) {
     text += "; Shadows of characters: round (default) or real, which have their shape.\n";
     text += "character_shadows = " + getName(config.characterShadows, CHARACTER_SHADOW_NAMES) + "\n";
     text += "; Shadows of the scenery around the party, outdoors: true or false (default). A first trial. It\n"
-            "; takes the painted light away there, see [maps].\n";
+            "; has real sunlight in the place of the painted light there, see [maps].\n";
     text += std::string("scenery_shadows = ") + boolName(config.sceneryShadows) + "\n";
     text += "; The faces that the party has in cutscenes, all the time: true or false (default).\n";
     text += std::string("detailed_faces = ") + boolName(config.detailedFaces) + "\n";

@@ -1160,7 +1160,8 @@ void LOD::LODManager::linkVisibleElements(LODBoxElem* root) {
 
 // PC version. Draws the opaque elements around the camera of the picture as something that looks along the light sees
 // them, for a shadow map. The picture does not have all of them. Changes nothing that its other passes need.
-void LOD::LODManager::drawShadowCasters(const nw4r::math::MTX34& lightMtx, const ShadowRange& range) {
+void LOD::LODManager::drawShadowCasters(const nw4r::math::MTX34& lightMtx, const nw4r::math::MTX34& cameraMtx,
+                                        const ShadowRange& range) {
     const u32 kNeeded = FLAG_ENABLED | FLAG_DRAW | FLAG_UPDATED;
     if ((mFlags & kNeeded) != kNeeded || (mFlags & FLAG_PAUSED) || mBoxes == nullptr) {
         return;
@@ -1191,6 +1192,7 @@ void LOD::LODManager::drawShadowCasters(const nw4r::math::MTX34& lightMtx, const
     }
     LOD::LODBillboard::resetTevSwap();
     OSSetGQR5(OS_GQR_TYPE_S16, 0);
+    collectLights(&cameraMtx); // draw() does not do it again for what is transparent
 }
 
 // The same choice as linkBox and linkBoxElements make, but for what is in the shadow map instead of in the picture.
@@ -1232,6 +1234,7 @@ void LOD::LODManager::findShadowCasters(const LODBoxElem* box, bool isRoot, cons
             }
         }
         seen[entry.mElem] = true;
+        // What fades out because the camera is right in front of it still casts its shadow.
         // Models of their own are not drawn here, and what moves has a matrix only while it is in the picture
         if (type.mKind == 1 || !(type.mFlags & LODTypeDesc::FLAG_OPAQUE) || (elem.mFlags & LODElem::FLAG_HIDDEN) ||
             elem.mAlpha < 128 || (desc.mFlags & LODElemDesc::FLAG_MOVING)) {

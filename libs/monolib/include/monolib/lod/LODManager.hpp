@@ -158,7 +158,8 @@ public:
     struct ShadowRange {
         f32 width, depth;
     };
-    void drawShadowCasters(const nw4r::math::MTX34& lightMtx, const ShadowRange& range);
+    void drawShadowCasters(const nw4r::math::MTX34& lightMtx, const nw4r::math::MTX34& cameraMtx,
+                           const ShadowRange& range);
     struct ShadowCaster {
         u16 elem, type;
         s16 block; // its slot, or -1

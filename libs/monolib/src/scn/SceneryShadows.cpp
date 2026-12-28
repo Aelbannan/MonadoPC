@@ -1,10 +1,14 @@
 // PC version. See SceneryShadows.hpp and monolib/scn/CharacterShadows.hpp.
 
 #include <types.h>
+#include <algorithm>
 #include "SceneryShadows.hpp"
 #include "CharacterShadows.hpp"
+#include "CLightEnv.hpp"
 #include "CScnEnvLgtCtrlResList.hpp"
+#include "CScnItemLight.hpp"
 #include "CScnItemModelNw4r.hpp"
+#include "CScnLightMan.hpp"
 #include "monado/config.hpp"
 #include "monolib/lod/CTaskLOD.hpp"
 #include "monolib/scn/CScn.hpp"
@@ -39,23 +43,22 @@ bool isInMap(const CScnItemModel* model, const ml::CMat34& view) {
            ml::math::abs(center.z) < kMapDepth + radius;
 }
 
-// The light of the character that is closest to the camera
-bool findSun(CScn* scene, const Vector& eye, Vector* toLight) {
-    f32 closest = 60.0f;
-    bool found = false;
-    CScnItemList* list = scene->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);
-    for (CScnItemList::iterator it = list->begin(); it != list->end(); ++it) {
-        const CScnItemModel* model = static_cast<CScnItemModel*>(*it);
-        const f32 distance = getDistance(toVector(model->mBound.mCenter), eye);
-        Vector light;
-        if (model->mFlags2.test(SCN_MODEL2_CHARACTER) && !isCarried(model) && distance < closest && isInScene(model) &&
-            findShadowLight(model, &light)) {
-            closest = distance;
-            *toLight = light;
-            found = true;
+// The brightest directional light that the scenery gets. `strength` is its brightness on a surface that faces it,
+// relative to the light in the shade.
+bool findSun(const CScn* scene, Vector* toLight, f32* strength) {
+    const CLightEnv& env = scene->mLightMan->mLight->mEnv;
+    f32 brightest = 0.0f;
+    for (u32 i = 0; i < env.mSlotMax[CLightEnv::SLOT_MAP]; i++) {
+        const CLight& light = env.mSlotPtrs[CLightEnv::SLOT_MAP][i];
+        const f32 brightness = getBrightness(light.mColor.r, light.mColor.g, light.mColor.b) * light.mIntensity;
+        if (light.isEnabled() && light.mType == CLight::TYPE_DIRECTIONAL && brightness > brightest) {
+            brightest = brightness;
+            *toLight = limitSlant(toVector(light.mDir));
         }
     }
-    return found;
+    const ml::CCol4& shade = env.mSlotColors[CLightEnv::SLOT_MAP];
+    *strength = brightest / std::max(getBrightness(shade.r, shade.g, shade.b), 0.01f);
+    return brightest > 0.0f;
 }
 
 } // namespace
@@ -69,7 +72,8 @@ void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
     const ml::CMat34& camera = *scene->getCameraMtx(-1);
     const Vector eye = toVector(camera.getTranslation());
     Vector toLight;
-    if (!findSun(scene, eye, &toLight)) {
+    f32 strength;
+    if (!findSun(scene, &toLight, &strength)) {
         return;
     }
     const Vector center = {eye.x - camera.m[0][2] * kFocus, eye.y - camera.m[1][2] * kFocus,
@@ -105,13 +109,15 @@ void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
     CTaskLOD* scenery = CTaskLOD::spInstance;
     if (scenery != nullptr && scenery->mpActiveManager != nullptr) {
         nw4r::g3d::G3dReset();
-        nw4r::math::MTX34 lightMtx;
+        nw4r::math::MTX34 lightMtx, cameraMtx;
+        PSMTXCopy(camera.mtx, cameraMtx);
         PSMTXInverse(view.mtx, lightMtx);
-        scenery->mpActiveManager->drawShadowCasters(lightMtx, {kMapRadius, kMapDepth});
+        scenery->mpActiveManager->drawShadowCasters(lightMtx, cameraMtx, {kMapRadius, kMapDepth});
     }
 
     monado::SceneryShadowView shadow;
     shadow.depthRange = 2.0f * kMapDepth;
+    shadow.strength = strength;
     const ml::CMat34 toMap = view * camera;
     for (int i = 0; i < 4; i++) {
         const f32 middle = i == 3 ? 0.5f : 0.0f;

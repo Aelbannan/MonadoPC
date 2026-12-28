@@ -19,6 +19,8 @@ struct Uniforms {
     float toShadowMap[3][4];
     float toLight[3];
     float depthRange;
+    float strength;
+    float unused[3];
 };
 
 struct Frame {
@@ -46,12 +48,12 @@ struct Uniforms {
     toShadowMap: array<vec4f, 3>,
     toLight: vec3f,
     depthRange: f32,
+    strength: f32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var depthTexture: texture_2d<f32>;
 @group(0) @binding(2) var map: texture_2d<f32>;
 
-const STRENGTH = 0.5;
 // How much closer to the light than a point something must be, in the units of the game, about a meter each. More
 // where the light grazes the surface.
 const BIAS = 0.08;
@@ -99,7 +101,9 @@ fn findShadow(place: vec2f, depth: f32, bias: f32) -> f32 {
     let normal = slope / max(length(slope), 1e-20);
     let facing = clamp(dot(normal, u.toLight), 0.0, 1.0);
     let shadow = findShadow(inMap.xy * vec2f(textureDimensions(map)), inMap.z, mix(BIAS_GRAZING, BIAS, facing));
-    return vec4f(0.0, 0.0, 0.0, STRENGTH * shadow * (1.0 - smoothstep(0.4, 0.495, edge)));
+    // Only the light of the sun is missing. What faces away from it has none that could be.
+    let sunlight = u.strength * facing;
+    return vec4f(0.0, 0.0, 0.0, sunlight / (1.0 + sunlight) * shadow * (1.0 - smoothstep(0.4, 0.495, edge)));
 }
 )";
 
@@ -166,6 +170,7 @@ void end(const host::NormalizedView& picture, const SceneryShadowView& view) {
     std::memcpy(uniforms.toShadowMap, view.toShadowMap, sizeof(uniforms.toShadowMap));
     std::memcpy(uniforms.toLight, view.toLight, sizeof(uniforms.toLight));
     uniforms.depthRange = view.depthRange;
+    uniforms.strength = view.strength;
 
     const uint32_t index = s_nextFrame++ % s_frames.size();
     Frame& frame = s_frames[index];

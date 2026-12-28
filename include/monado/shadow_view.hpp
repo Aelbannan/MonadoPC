@@ -31,6 +31,7 @@ struct SceneryShadowView {
     float toShadowMap[3][4]; // as above
     float depthRange;
     float toLight[3];
+    float strength; // of the light on what faces it, relative to the light in the shade
 };
 
 } // namespace monado

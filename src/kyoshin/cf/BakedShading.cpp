@@ -10,6 +10,9 @@
 
 #include <nw4r/g3d.h>
 
+#include <algorithm>
+#include <set>
+
 namespace cf {
 namespace baked_shading {
 namespace {
@@ -21,8 +24,16 @@ struct Entry {
     u8* data;
     u32 raw; // as on the disc
     Format format;
-    Color change; // to the brightness of the surface
+    Color change;       // to the brightness of the surface
+    Color sunlitChange; // the same with real sunlight
     bool isIndoors;
+};
+
+// The lights of a map that a material can have. See CLightEnv::Slot.
+enum LightSet : s8 {
+    LIGHTS_NO_SUN = 1, // most of the ground outdoors, which has its sun painted
+    LIGHTS_SUN = 2,
+    LIGHTS_INDOORS = 3
 };
 
 struct {
@@ -33,11 +44,13 @@ struct {
 
     int percent[2] = {100, 100}; // that the colors have now, outdoors and indoors
     bool prepared = false;
+    bool isSunny = false; // whether these have LIGHTS_SUN instead of LIGHTS_NO_SUN
+    std::vector<s8*> sunnyMaterials;
     std::vector<Entry> entries;
 } s_state;
 
-void addEntry(u8* data, Format format, const Color& change, bool isIndoors) {
-    s_state.entries.push_back({data, readRaw(data, format), format, change, isIndoors});
+void addEntry(u8* data, Format format, const Color& change, const Color& sunlitChange, bool isIndoors) {
+    s_state.entries.push_back({data, readRaw(data, format), format, change, sunlitChange, isIndoors});
 }
 
 // ---------------------------------------------------------------------------
@@ -45,8 +58,9 @@ void addEntry(u8* data, Format format, const Color& change, bool isIndoors) {
 // ---------------------------------------------------------------------------
 
 struct Vertex {
-    u16 position, color;
+    u16 position, normal, color;
 };
+const u16 kNoNormal = 0xFFFF;
 
 // The vertices of the triangles of a shape, three for each. Empty if it is not made of triangles with
 // indexed positions and colors.
@@ -63,8 +77,10 @@ std::vector<Vertex> readTriangles(const g3d::ResShp& shape) {
         stride += low >> i & 1; // matrix indices
     }
     const u32 positionType = low >> 9 & 3;
+    const u32 normalType = low >> 11 & 3;
     const u32 colorType = low >> 13 & 3;
     const u32 positionOffset = stride;
+    const u32 normalOffset = positionOffset + sizes[positionType];
     u32 colorOffset = 0;
     for (int shift = 9; shift <= 15; shift += 2) {
         if (shift == 13) {
@@ -112,7 +128,9 @@ std::vector<Vertex> readTriangles(const g3d::ResShp& shape) {
         };
         vertices.clear();
         for (u32 i = 0; i < count; i++, data += stride) {
-            vertices.push_back({read(positionType, positionOffset), read(colorType, colorOffset)});
+            vertices.push_back({read(positionType, positionOffset),
+                                normalType != GX_NONE ? read(normalType, normalOffset) : kNoNormal,
+                                read(colorType, colorOffset)});
         }
         const auto add = [&](u32 a, u32 b, u32 c) {
             triangles.insert(triangles.end(), {vertices[a], vertices[b], vertices[c]});
@@ -144,21 +162,38 @@ std::vector<Vertex> readTriangles(const g3d::ResShp& shape) {
     return triangles;
 }
 
-// Where the positions of a shape are in the world, for the pose of the file. Empty if they have
-// another format, or no node of their own.
-std::vector<Point> readPositions(const g3d::ResMdl& model, const g3d::ResShp& shape) {
-    std::vector<Point> points;
-    const int index = shape.ref().idVtxPosition;
+// Where a shape is in the world, for the pose of the file. False if it has no node of its own.
+bool findMatrix(const g3d::ResMdl& model, const g3d::ResShp& shape, math::MTX34* matrix) {
     const int matrixId = shape.ref().curMtxIdx;
-    if (index < 0 || matrixId < 0 || matrixId >= (int)model.GetResMdlInfo().GetNumPosNrmMtx()) {
-        return points;
+    if (matrixId < 0 || matrixId >= (int)model.GetResMdlInfo().GetNumPosNrmMtx()) {
+        return false;
     }
     const int nodeId = model.GetResMdlInfo().GetNodeIDFromMtxID((u32)matrixId);
     if (nodeId < 0) {
+        return false;
+    }
+    *matrix = model.GetResNode(nodeId).ref().modelMtx;
+    return true;
+}
+
+f32 readNumber(const u8* data, GXCompType type, int index) {
+    switch (type) {
+    case GX_F32:
+        return (f32) reinterpret_cast<const be_f32*>(data)[index];
+    case GX_S16:
+        return (f32)(s16) reinterpret_cast<const be_s16*>(data)[index];
+    default: // GX_S8
+        return (f32) reinterpret_cast<const s8*>(data)[index];
+    }
+}
+
+// The positions of a shape in the world. Empty if they have another format.
+std::vector<Point> readPositions(const g3d::ResMdl& model, const g3d::ResShp& shape, const math::MTX34& matrix) {
+    std::vector<Point> points;
+    const int index = shape.ref().idVtxPosition;
+    if (index < 0) {
         return points;
     }
-    const math::MTX34 matrix = model.GetResNode(nodeId).ref().modelMtx;
-
     const g3d::ResVtxPos positions = model.GetResVtxPos(index);
     const g3d::ResVtxPosData& info = positions.ref();
     const GXCompType type = info.tp;
@@ -169,17 +204,39 @@ std::vector<Point> readPositions(const g3d::ResMdl& model, const g3d::ResShp& sh
     const u8* data = static_cast<const u8*>(positions.GetData());
     points.reserve(positions.GetNumVtxPos());
     for (u32 i = 0; i < positions.GetNumVtxPos(); i++, data += info.stride) {
-        f32 v[3];
-        for (int k = 0; k < 3; k++) {
-            v[k] = type == GX_F32 ? (f32) reinterpret_cast<const be_f32*>(data)[k]
-                                  : (f32)(s16) reinterpret_cast<const be_s16*>(data)[k] * scale;
-        }
+        const f32 x = readNumber(data, type, 0) * scale, y = readNumber(data, type, 1) * scale,
+                  z = readNumber(data, type, 2) * scale;
         const auto row = [&](int r) {
-            return matrix.m[r][0] * v[0] + matrix.m[r][1] * v[1] + matrix.m[r][2] * v[2] + matrix.m[r][3];
+            return matrix.m[r][0] * x + matrix.m[r][1] * y + matrix.m[r][2] * z + matrix.m[r][3];
         };
         points.push_back({row(0), row(1), row(2)});
     }
     return points;
+}
+
+// The normals of a shape in the world. Empty if it has none, or in another format.
+std::vector<Point> readNormals(const g3d::ResMdl& model, const g3d::ResShp& shape, const math::MTX34& matrix) {
+    std::vector<Point> normals;
+    const int index = shape.ref().idVtxNormal;
+    if (index < 0) {
+        return normals;
+    }
+    const g3d::ResVtxNrm resource = model.GetResVtxNrm(index);
+    const g3d::ResVtxNrmData& info = resource.ref();
+    const GXCompType type = info.tp;
+    if ((type != GX_F32 && type != GX_S16 && type != GX_S8) || info.cmpcnt != GX_NRM_XYZ) {
+        return normals;
+    }
+    const u8* data = static_cast<const u8*>(resource.GetData());
+    normals.reserve(info.numNrm);
+    for (u32 i = 0; i < info.numNrm; i++, data += info.stride) {
+        const f32 x = readNumber(data, type, 0), y = readNumber(data, type, 1), z = readNumber(data, type, 2);
+        const auto row = [&](int r) { return matrix.m[r][0] * x + matrix.m[r][1] * y + matrix.m[r][2] * z; };
+        const Point n = {row(0), row(1), row(2)};
+        const f32 length = std::max(std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z), 1e-6f);
+        normals.push_back({n.x / length, n.y / length, n.z / length});
+    }
+    return normals;
 }
 
 // Every shape with its material, in the order of a drawing list of the model.
@@ -204,8 +261,14 @@ bool isLitByVertexColor(const g3d::ResMdl& model, u32 material) {
     return enabled && source == GX_SRC_VTX;
 }
 
+s8* getLightSet(const g3d::ResMdl& model, u32 material) {
+    const g3d::ResMatMisc misc = model.GetResMat(material).GetResMatMisc();
+    return const_cast<s8*>(&misc.ref().light_set_idx);
+}
+
 struct Surface {
     std::vector<u32> shapes;
+    std::vector<u32> materials; // of these
     bool isShaded = true; // for all of its shapes
 };
 
@@ -214,31 +277,41 @@ struct ShadedSurface {
     u8* data;
     std::vector<Color> colors;
     size_t firstTriangle, endTriangle;
+    f32 average;                      // brightness of its area
+    f32 sunlight = 0.0f;              // average of its area if it was all in the sun, see getSunlight
+    std::vector<s8*> sunlessMaterials; // the light sets of those with LIGHTS_NO_SUN
     bool isIndoors = false;
+
+    bool canBeSunny() const { return !isIndoors && !sunlessMaterials.empty(); }
 };
 
-// Until finishSurfaces the triangles have their colors in the place of the changes.
+// Until finishSurfaces the triangles have their colors in the place of the changes. In that of the sunlit ones is
+// the sunlight. `otherMaterials` gets the light sets of the materials whose surfaces keep their paint.
 void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground, std::vector<ShadedSurface>& shaded,
-               SurfaceBrightness& brightness) {
+               std::set<const s8*>& otherMaterials, SurfaceBrightness& brightness) {
     // The shapes that share colors are one surface
     std::vector<Surface> surfaces(model.GetResVtxClrNumEntries());
-    const auto addShape = [&](u32 shape, bool isShaded) {
+    const auto addShape = [&](u32 material, u32 shape, bool isShaded) {
         const int colors = model.GetResShp(shape).ref().idVtxColor[0];
         if (colors >= 0 && colors < (int)surfaces.size()) {
             surfaces[colors].shapes.push_back(shape);
+            surfaces[colors].materials.push_back(material);
             surfaces[colors].isShaded &= isShaded;
         }
     };
     forEachDraw(model, "DrawOpa", [&](u32 material, u32 shape) {
-        addShape(shape, isLitByVertexColor(model, material));
+        addShape(material, shape, isLitByVertexColor(model, material));
     });
-    forEachDraw(model, "DrawXlu", [&](u32, u32 shape) { addShape(shape, false); });
+    forEachDraw(model, "DrawXlu", [&](u32 material, u32 shape) { addShape(material, shape, false); });
 
     for (u32 index = 0; index < surfaces.size(); index++) {
         const Surface& surface = surfaces[index];
         const g3d::ResVtxClr resource = model.GetResVtxClr(index);
         const GXCompType type = resource.ref().tp;
         if (surface.shapes.empty() || !surface.isShaded || type != GX_RGBA6) {
+            for (u32 material : surface.materials) {
+                otherMaterials.insert(getLightSet(model, material));
+            }
             continue;
         }
         u8* data = const_cast<u8*>(static_cast<const u8*>(resource.GetData()));
@@ -247,13 +320,16 @@ void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground, std::vec
             colors.push_back(decode(readRaw(data + i * 3, Format::RGBA6), Format::RGBA6));
         }
 
-        // The average brightness of its area
-        f32 sum = 0.0f;
-        f32 area = 0.0f;
+        f32 sum = 0.0f, sunlight = 0.0f, area = 0.0f;
         const size_t first = ground.size();
         for (u32 id : surface.shapes) {
             const g3d::ResShp shape = model.GetResShp(id);
-            const std::vector<Point> points = readPositions(model, shape);
+            math::MTX34 matrix;
+            if (!findMatrix(model, shape, &matrix)) {
+                continue;
+            }
+            const std::vector<Point> points = readPositions(model, shape, matrix);
+            const std::vector<Point> normals = readNormals(model, shape, matrix);
             const std::vector<Vertex> vertices = readTriangles(shape);
             for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
                 Triangle triangle;
@@ -264,6 +340,9 @@ void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground, std::vec
                     if (isValid) {
                         triangle.corners[k] = points[vertex.position];
                         triangle.changes[k] = colors[vertex.color]; // the change is known below
+                        const Point up = {0.0f, 1.0f, 0.0f};
+                        triangle.sunlitChanges[k].r =
+                            getSunlight(vertex.normal < normals.size() ? normals[vertex.normal] : up);
                     }
                 }
                 if (!isValid) {
@@ -271,6 +350,8 @@ void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground, std::vec
                 }
                 const f32 size = getArea(triangle.corners);
                 sum += getBrightness(triangle.changes[0] + triangle.changes[1] + triangle.changes[2]) * (size / 3.0f);
+                const Color(&light)[3] = triangle.sunlitChanges;
+                sunlight += (light[0].r + light[1].r + light[2].r) * (size / 3.0f);
                 area += size;
                 ground.push_back(triangle);
             }
@@ -279,23 +360,37 @@ void readModel(const g3d::ResMdl& model, std::vector<Triangle>& ground, std::vec
             ground.resize(first);
             continue;
         }
-        const u32 id = brightness.addSurface(sum / area);
+        const u32 id = brightness.addSurface();
         for (size_t i = first; i < ground.size(); i++) {
             for (int k = 0; k < 3; k++) {
                 brightness.addCorner(id, ground[i].corners[k], ground[i].changes[k]);
             }
         }
-        shaded.push_back({data, std::move(colors), first, ground.size()});
+        ShadedSurface result = {data, std::move(colors), first, ground.size(), sum / area, sunlight / area};
+        result.isIndoors = true;
+        for (u32 material : surface.materials) {
+            s8* const lights = getLightSet(model, material);
+            result.isIndoors &= *lights == LIGHTS_INDOORS;
+            if (*lights == LIGHTS_NO_SUN) {
+                result.sunlessMaterials.push_back(lights);
+            }
+        }
+        shaded.push_back(std::move(result));
     }
 }
 
-// The game marks the ground that is indoors for the light. Nearly every surface has only one kind of ground
-// under it. What has none, like the hills far away, counts as most others do.
+// Those with the lights for indoors already are known. The game also marks the ground that is indoors, for the light
+// of the characters. Nearly every surface has only one kind of ground under it. What has none, like the hills far
+// away, counts as most others do.
 void findIndoors(std::vector<ShadedSurface>& shaded, const std::vector<Triangle>& ground) {
     const size_t kMaxSamples = 64; // of each surface
     std::vector<ShadedSurface*> unknown;
     size_t indoorSurfaces = 0;
     for (ShadedSurface& surface : shaded) {
+        if (surface.isIndoors) {
+            indoorSurfaces++;
+            continue;
+        }
         const size_t step = (surface.endTriangle - surface.firstTriangle) / kMaxSamples + 1;
         f32 known = 0.0f, indoors = 0.0f;
         for (size_t i = surface.firstTriangle; i < surface.endTriangle; i += step) {
@@ -320,19 +415,51 @@ void findIndoors(std::vector<ShadedSurface>& shaded, const std::vector<Triangle>
     }
 }
 
-void finishSurfaces(const std::vector<ShadedSurface>& shaded, const std::vector<f32>& targets,
+// A material that also draws something with its paint cannot have the sun, which would come on top of that.
+void leaveOutShared(std::vector<ShadedSurface>& shaded, std::set<const s8*>& otherMaterials) {
+    for (const ShadedSurface& surface : shaded) {
+        if (surface.isIndoors) {
+            otherMaterials.insert(surface.sunlessMaterials.begin(), surface.sunlessMaterials.end());
+        }
+    }
+    for (ShadedSurface& surface : shaded) {
+        std::vector<s8*>& materials = surface.sunlessMaterials;
+        materials.erase(std::remove_if(materials.begin(), materials.end(),
+                                       [&](const s8* lights) { return otherMaterials.count(lights) != 0; }),
+                        materials.end());
+    }
+}
+
+void finishSurfaces(const std::vector<ShadedSurface>& shaded, const SurfaceBrightness& brightness,
                     std::vector<Triangle>& ground) {
+    std::vector<f32> averages, sunlitAverages;
+    for (const ShadedSurface& surface : shaded) {
+        averages.push_back(surface.average);
+        // The painting has the light of the sun in it already
+        const f32 painted = surface.canBeSunny() ? 1.0f + surface.sunlight * SUNNY_PART : 1.0f;
+        sunlitAverages.push_back(surface.average / painted);
+    }
+    const std::vector<f32> levels = brightness.solve(averages), sunlitLevels = brightness.solve(sunlitAverages);
     for (size_t index = 0; index < shaded.size(); index++) {
         const ShadedSurface& surface = shaded[index];
+        const f32 level = levels[index], sunlitLevel = sunlitLevels[index];
         for (size_t i = surface.firstTriangle; i < surface.endTriangle; i++) {
-            ground[i].isIndoors = surface.isIndoors;
-            for (Color& color : ground[i].changes) {
-                color = getChangeTo(targets[index], color);
+            Triangle& triangle = ground[i];
+            triangle.isIndoors = surface.isIndoors;
+            for (int k = 0; k < 3; k++) {
+                // For the plants on it, which the sun does not shine on itself
+                const f32 light = surface.canBeSunny() ? 1.0f + triangle.sunlitChanges[k].r : 1.0f;
+                triangle.sunlitChanges[k] = getChangeTo(sunlitLevel * light, triangle.changes[k]);
+                triangle.changes[k] = getChangeTo(level, triangle.changes[k]);
             }
         }
         for (size_t i = 0; i < surface.colors.size(); i++) {
-            addEntry(surface.data + i * 3, Format::RGBA6, getChangeTo(targets[index], surface.colors[i]),
-                     surface.isIndoors);
+            addEntry(surface.data + i * 3, Format::RGBA6, getChangeTo(level, surface.colors[i]),
+                     getChangeTo(sunlitLevel, surface.colors[i]), surface.isIndoors);
+        }
+        if (surface.canBeSunny()) {
+            s_state.sunnyMaterials.insert(s_state.sunnyMaterials.end(), surface.sunlessMaterials.begin(),
+                                          surface.sunlessMaterials.end());
         }
     }
 }
@@ -425,13 +552,15 @@ void prepare() {
     s_state.prepared = true;
     std::vector<Triangle> ground;
     std::vector<ShadedSurface> shaded;
+    std::set<const s8*> otherMaterials;
     SurfaceBrightness brightness;
     const g3d::ResFile file(s_state.map);
     for (u32 i = 0; i < file.GetResMdlNumEntries(); i++) {
-        readModel(file.GetResMdl(i), ground, shaded, brightness);
+        readModel(file.GetResMdl(i), ground, shaded, otherMaterials, brightness);
     }
     findIndoors(shaded, ground);
-    finishSurfaces(shaded, brightness.solve(), ground);
+    leaveOutShared(shaded, otherMaterials);
+    finishSurfaces(shaded, brightness, ground);
     if (s_state.mpf == nullptr) {
         return;
     }
@@ -445,7 +574,8 @@ void prepare() {
     }
     for (u32 i = 0; i < plants.size(); i++) {
         if (query.isFound(i)) {
-            addEntry(plants[i].color, plants[i].format, query.getChange(i), query.isIndoors(i));
+            addEntry(plants[i].color, plants[i].format, query.getChange(i), query.getSunlitChange(i),
+                     query.isIndoors(i));
         }
     }
 }
@@ -464,7 +594,9 @@ void setMap(u32 mapId, u32 areaId, void* map, MpfFileHeader* mpf, u32 mpfSize) {
 bool update(const void* map) {
     const int percent[2] = {monado::config::getBakedShading(s_state.index, false),
                             monado::config::getBakedShading(s_state.index, true)};
-    if (std::equal(percent, percent + 2, s_state.percent) || map == nullptr || map != s_state.map) {
+    // Instead of the painted one, not on top of it
+    const bool isSunny = percent[0] == 0 && monado::config::getSceneryShadows(s_state.index);
+    if ((std::equal(percent, percent + 2, s_state.percent) && isSunny == s_state.isSunny) || map == nullptr || map != s_state.map) {
         return false;
     }
     if (!s_state.prepared) {
@@ -473,9 +605,13 @@ bool update(const void* map) {
     for (const Entry& entry : s_state.entries) {
         const int left = percent[entry.isIndoors];
         const f32 share = (f32)(100 - left) / 100.0f;
-        const u32 raw = left == 100 ? entry.raw : addColor(entry.raw, entry.format, entry.change * share);
+        const u32 raw = left == 100 ? entry.raw : addColor(entry.raw, entry.format, (isSunny && !entry.isIndoors ? entry.sunlitChange : entry.change) * share);
         writeRaw(entry.data, entry.format, raw);
     }
+    for (s8* lights : s_state.sunnyMaterials) {
+        *lights = isSunny ? LIGHTS_SUN : LIGHTS_NO_SUN;
+    }
+    s_state.isSunny = isSunny;
     std::copy(percent, percent + 2, s_state.percent);
     return true;
 }

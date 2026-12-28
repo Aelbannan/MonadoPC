@@ -403,7 +403,8 @@ void drawGraphics(const config::Config& c) {
                   "each other. Those far away keep a round one.",
                   "character_shadows", kCharacterShadows, static_cast<int>(c.characterShadows));
         toggleRow("Scenery Shadows (Trial)",
-                  "Buildings, trees and cliffs around the party cast shadows outdoors. The painted light goes away there.",
+                  "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
+                  "place of the painted light there.",
                   "scenery_shadows", c.sceneryShadows, false);
         endRows();
     }

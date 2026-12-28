@@ -78,7 +78,8 @@ struct Config {
     // How far away enemies and NPCs appear, and how many at once, in multiples of the Wii's: 1 to 8.
     int characterDistance = 1;
 
-    // Shadows of the scenery outdoors, from the light that shines on the characters. The Wii only has painted ones.
+    // Shadows of the scenery outdoors, and the light of the game's sun on the ground where its painted light is gone.
+    // The Wii only has painted ones there.
     bool sceneryShadows = false;
     MapValues mapSceneryShadows; // 0 or 1, see areSceneryShadowsForced
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
