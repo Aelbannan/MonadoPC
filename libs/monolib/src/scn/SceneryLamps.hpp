@@ -3,6 +3,7 @@
 #include "monolib/math/CCol3.hpp"
 #include "monolib/math/CVec3.hpp"
 #include "monolib/scn/DepthView.hpp"
+#include "monolib/scn/SceneryGlows.hpp"
 
 class CScn;
 class CScnItemModelNw4r;

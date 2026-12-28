@@ -474,6 +474,10 @@ void gmSetMapItemEnable(u32 enable) {
 void CfObjectManager::updateManagers() {
     cf::CfObjectMap* map = cf::CfGameManager::getMap();
     cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    // PC version: also during events
+    if (mMapMineManager != nullptr && map != nullptr && map->isReady()) {
+        mMapMineManager->updateLights();
+    }
     if (CfRes_isInRealtimeEvent()) {
         cf::CfPopManager::requestScan(1);
         cf::CfGameManager::disableGameFlag(GAME_FLAG_MINING);

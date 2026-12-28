@@ -26,6 +26,8 @@ struct Lamp {
     float place[3];    // its position in the world
     bool isFixed;      // never moves
     bool isSmall;      // is left out first where there are too many
+    bool isInObject;   // only characters cast shadows in its light, or the object around it would block all of it
+    const void* object; // the model of that, if it has one that counts as a character
     float shadow;      // how much of its shadows there is, 0 to 1
     uint32_t slot;     // of its shadow maps, while `shadow` is not 0
     uint32_t characterFaces; // a bit for each face that has characters in this frame
