@@ -80,7 +80,7 @@ struct {
     wgpu::RenderPipeline pipeline;
     uint32_t width = 0, height = 0;
     wgpu::TextureView light;   // and how much of a lamp itself it is
-    wgpu::TextureView normals; // 0 where nothing is
+    wgpu::TextureView normals; // 0 where nothing is, and whether it is a plant
 } s_squares;
 wgpu::Texture s_faces; // a layer for each shadow map
 
@@ -120,6 +120,7 @@ const TILES = vec2f(16.0, 9.0);
 const CLOSE_RADIUS = 14.0;
 const OWN_SIZE = 1.8;   // how far a lamp itself reaches from its middle, in meters
 const SURFACE_GREY = 0.65; // how much of its hue a surface loses in light without red
+const PLANT_FACING = 0.85; // how much plants face a lamp: their leaves point everywhere, wherever it is
 const WRAP = 0.25;      // how far the light reaches around a surface, against hard edges between flat triangles
 
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -157,7 +158,7 @@ fn getPlantShare(pixel: vec2i) -> f32 {
 }
 
 fn getNormal(center: vec3f, pixel: vec2i) -> vec3f {
-    // Plants are flat and face the camera, so they get the light of the ground
+    // Plants are flat and face the camera. For the shadows of the lamps they are a part of the ground
     if (isPlant(pixel)) {
         return u.toWorld[1].xyz; // up
     }
@@ -208,7 +209,7 @@ fn getVisibility(lamp: Lamp, way: vec3f) -> f32 {
     return sum / (width * width);
 }
 
-fn getLight(lamp: Lamp, point: vec3f, normal: vec3f) -> vec3f {
+fn getLight(lamp: Lamp, point: vec3f, normal: vec3f, isOnPlant: bool) -> vec3f {
     let to = lamp.position - point;
     let distance = length(to);
     if (distance >= lamp.radius) {
@@ -221,7 +222,7 @@ fn getLight(lamp: Lamp, point: vec3f, normal: vec3f) -> vec3f {
     let cosine = max(dot(direction, lamp.direction), 0.0);
     let cone = max(lamp.angle.x + cosine * (lamp.angle.y + cosine * lamp.angle.z), 0.0);
     let falloff = lamp.distance0 + distance * (lamp.distance1 + distance * lamp.distance2);
-    let facing = max((dot(normal, direction) + WRAP) / (1.0 + WRAP), 0.0);
+    let facing = select(max((dot(normal, direction) + WRAP) / (1.0 + WRAP), 0.0), PLANT_FACING, isOnPlant);
     let close = max(1.0 - distance / CLOSE_RADIUS, 0.0);
     let color = lamp.color + lamp.closeColor.rgb * close * close;
     let light = color * (window * window * cone * facing / max(falloff, 0.001));
@@ -247,7 +248,7 @@ fn getTile(position: vec2f) -> array<vec4u, 2> {
 }
 
 // The light of all lamps, and how much of the point is a lamp itself.
-fn getLights(tile: array<vec4u, 2>, point: vec3f, normal: vec3f) -> vec4f {
+fn getLights(tile: array<vec4u, 2>, point: vec3f, normal: vec3f, isOnPlant: bool) -> vec4f {
     var bits = tile;
     var light = vec3f(0.0);
     var own = 0.0;
@@ -255,7 +256,7 @@ fn getLights(tile: array<vec4u, 2>, point: vec3f, normal: vec3f) -> vec4f {
         var left = bits[word / 4u][word % 4u];
         while (left != 0u) {
             let index = word * 32u + firstTrailingBit(left);
-            light += getLight(u.lamps[index], point, normal);
+            light += getLight(u.lamps[index], point, normal, isOnPlant);
             own = max(own, getOwnShare(u.lamps[index], point));
             left &= left - 1u;
         }
@@ -295,7 +296,7 @@ fn lightUp(pixel: vec2i, lights: vec4f) -> vec4f {
         return vec4f(0.0);
     }
     let point = getPosition(pixel);
-    return lightUp(pixel, getLights(tile, point, getNormal(point, pixel)));
+    return lightUp(pixel, getLights(tile, point, getNormal(point, pixel), isPlant(pixel)));
 }
 
 // --- Squares that share their light ---
@@ -308,7 +309,7 @@ fn getSquarePixel(square: vec2i) -> vec2i {
 
 struct Square {
     @location(0) light: vec4f,
-    @location(1) normal: vec4f,
+    @location(1) normal: vec4f, // and 1 for plants
 }
 
 @fragment fn lightSquare(@builtin(position) position: vec4f) -> Square {
@@ -320,7 +321,8 @@ struct Square {
     }
     let point = getPosition(pixel);
     let normal = getNormal(point, pixel);
-    return Square(getLights(getTile(place), point, normal), vec4f(normal, 0.0));
+    let isOnPlant = isPlant(pixel);
+    return Square(getLights(getTile(place), point, normal, isOnPlant), vec4f(normal, select(0.0, 1.0, isOnPlant)));
 }
 
 const LEAST_SHARE = 0.35; // of the squares around a pixel that have to be on its surface
@@ -333,6 +335,7 @@ const LEAST_SHARE = 0.35; // of the squares around a pixel that have to be on it
     }
     let point = getPosition(pixel);
     let normal = getNormal(point, pixel);
+    let isOnPlant = isPlant(pixel);
     let size = i32(u.squareSize);
     let place = vec2f(pixel - size / 2) / f32(size);
     let first = floor(place);
@@ -346,7 +349,11 @@ const LEAST_SHARE = 0.35; // of the squares around a pixel that have to be on it
         let corner = vec2i(i & 1, i >> 1u);
         let square = clamp(vec2i(first) + corner, vec2i(0), limits);
         let near = select(1.0 - share, share, corner == vec2i(1));
-        let other = textureLoad(squareNormals, square, 0).xyz;
+        let surface = textureLoad(squareNormals, square, 0);
+        if ((surface.w > 0.5) != isOnPlant) {
+            continue;
+        }
+        let other = surface.xyz;
         let gap = getPosition(getSquarePixel(square)) - point;
         let offPlane = max(abs(dot(gap, normal)), abs(dot(gap, other)));
         let weight = near.x * near.y * smoothstep(0.85, 0.97, dot(other, normal)) *
@@ -355,7 +362,7 @@ const LEAST_SHARE = 0.35; // of the squares around a pixel that have to be on it
         weights += weight;
     }
     if (weights < LEAST_SHARE) {
-        return lightUp(pixel, getLights(tile, point, normal));
+        return lightUp(pixel, getLights(tile, point, normal, isOnPlant));
     }
     return lightUp(pixel, sum / weights);
 }
