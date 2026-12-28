@@ -791,8 +791,8 @@ std::string toIni(const Config& config) {
             "; or false (default). Costs a lot of speed.\n";
     text += std::string("full_reflections = ") + boolName(config.fullReflections) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away indoors: true or\n"
-            "; false (default). Only for Tephra Cave, Ether Mine, Frontier Village and Central Factory\n"
-            "; unless [maps] says otherwise.\n";
+            "; false (default). Only for Tephra Cave, Ether Mine, Makna Forest, Frontier Village and\n"
+            "; Central Factory unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
@@ -848,7 +848,7 @@ std::string toIni(const Config& config) {
             "; auto has scenery_lamps on the maps that they are made for, true on this one too, false not; again\n"
             "; only while the setting for all is true.\n"
             "; auto has the baked_shading for all, but 0 where the map has scenery_shadows, and\n"
-            "; 0 to 50 indoors where it has scenery_lamps.\n"
+            "; 0 to 50 indoors on most maps with scenery_lamps.\n"
             "; auto has the night_darkness and indoor_darkness for all, but some maps are darker by\n"
             "; themselves where they have scenery_lamps; 0 to 70 is in the place of both.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
