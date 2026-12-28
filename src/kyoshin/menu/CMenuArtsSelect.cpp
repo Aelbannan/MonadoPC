@@ -50,9 +50,18 @@
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/menu/CMenuPTGauge.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/object/CfObjectSelectorObj.hpp"
 
 CMenuArtsSelect* CMenuArtsSelect::spInstance;
+CMenuArtsSelect* CMenuArtsSelect::spPartnerInstance;
 cf::CfObjectEff* CMenuArtsSelect::spGaugeEffect;
+
+// PC version: the place of the second player's palette on the screen, which is always a wide one.
+static const f32 kPartnerScale = 0.6f;
+static const f32 kPartnerX = 170.0f;
+static const f32 kPartnerY = 10.0f;
 
 // Cursor position and scale for each slot; slot 4 is the talent art.
 static const s16 sCursorPosX[9] = {-214, -164, -114, -64, 0, 64, 114, 164, 214};
@@ -70,13 +79,13 @@ static const s16 sModeTextIds[5] = {1, 2, 3, 4, 1};
 #include "kyoshin/menu/CMenuTutorial.hpp"
 #include "kyoshin/menu/CMenuSelectShop.hpp"
 
-CMenuArtsSelect::CMenuArtsSelect(CScn* scn)
+CMenuArtsSelect::CMenuArtsSelect(CScn* scn, int place)
     : mScn(scn), mAccessor(nullptr), mSelState(), mBaseLayout(nullptr),
       mBaseAnimIn(nullptr), mBaseAnimOut(nullptr), mCursorLayout(nullptr), mCursorAnimOn(nullptr), mCursorAnimLoop(nullptr),
       mTalentGaugeLayout(nullptr), mTalentGaugeAnimFull(nullptr), mTalentGaugeAnimFullIn(nullptr), unk288(0), mTalentArtRuns(0),
       mTagProcessor(nullptr), mState(ARTS_SELECT_WAIT), mTalentGaugeState(ARTS_SELECT_GAUGE_FILL), mSlot(SLOT_TALENT),
       mTalentMode(TALENT_MODE_BATTLE_START), unk32C(0),
-      mTargetIndex(0), mOpenMainMenu(false), mHasMonadoArts(0), mDisabled(false), mMonadoArtsId(0), mConfirmTimer(0.0f),
+      mTargetIndex(0), mOpenMainMenu(false), mHasMonadoArts(0), mDisabled(false), mMonadoArtsId(0), mPlace(place), mUserId(0), mConfirmTimer(0.0f),
       mBattleStarted(0) {
     for (u8 i = 0; i < 9; i++) {
         if (i < 8) {
@@ -110,7 +119,9 @@ CMenuArtsSelect::CMenuArtsSelect(CScn* scn)
         mRefPanes[i] = nullptr;
     }
     mSelState.set(-1, -1, -1);
-    CMenuArtsSelect::spGaugeEffect = nullptr;
+    if (!isPartner()) { // PC version: the effect is that of the leader's palette
+        CMenuArtsSelect::spGaugeEffect = nullptr;
+    }
     mPartyCount = 0;
     mHoldMode = 0;
 }
@@ -130,6 +141,11 @@ inline void CMenuArtsSelect::placeCursor(nw4r::lyt::Pane* pane) {
 }
 
 void CMenuArtsSelect::Init() {
+    if (isPartner()) { // PC version
+        mTargetMark.mArcResAcc = CUICfManager::getArcResourceAccessor();
+        mTargetMark.mScene = mScn;
+        mTargetMark.build();
+    }
     mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x17a00, "CMenuArtsSelect", 0);
     CLayoutRegionScope regionGuard(&mMemRegion);
 
@@ -303,6 +319,9 @@ void CMenuArtsSelect::Init() {
     mKizunaFlags = 0;
     mDrawFlags = DRAW_GAUGE_FIRST;
 
+    if (isPartner()) { // PC version
+        placePartnerLayouts();
+    }
     findPanes();
     updatePartyList(0);
     mPartyCount = getPartyCount();
@@ -313,7 +332,7 @@ void CMenuArtsSelect::Init() {
 }
 
 void CMenuArtsSelect::Term() {
-    if (CMenuArtsSelect::spGaugeEffect != nullptr) {
+    if (!isPartner() && CMenuArtsSelect::spGaugeEffect != nullptr) {
         CMenuArtsSelect::spGaugeEffect->mListener = nullptr;
         CMenuArtsSelect::spGaugeEffect->mObjectFlags |= cf::CfObject::OBJ_REMOVE;
         CMenuArtsSelect::spGaugeEffect = nullptr;
@@ -362,15 +381,15 @@ void CMenuArtsSelect::Term() {
     }
 
     mMemRegion.deleteRegion();
-
-    CMenuArtsSelect::spInstance = nullptr;
-
-    if (CMenuEnemyState::getInstance() != nullptr) {
-        CMenuEnemyState::getInstance()->mSelectCursor.reset();
+    if (mTargetMark.mpLayout != nullptr) { // PC version
+        delete mTargetMark.mpLayout;
+        mTargetMark.mpLayout = nullptr;
+        mTargetMark.mMemRegion.deleteRegion();
     }
-    if (CMenuBattlePlayerState::getInstance() != nullptr) {
-        CMenuBattlePlayerState::getInstance()->mCursor.reset();
-    }
+
+    (isPartner() ? spPartnerInstance : spInstance) = nullptr;
+
+    resetTargetCursors();
     if (mOpenMainMenu) {
         CUICfManager::createMainMenu();
     }
@@ -386,7 +405,7 @@ void CMenuArtsSelect::showModeText() {
 
 // Name and help text of the player's selected art.
 void CMenuArtsSelect::showArtText() {
-    cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(getUser());
     if (player != nullptr) {
         cf::CArtsSet* arts = player->getArtsSet2();
         s32 index = mSlot;
@@ -411,7 +430,7 @@ static inline s32 getPaneIndex(s32 slot) {
 // Name-guess: ARTS_SELECT_GAUGE_FULL_IN of a slot, next to updateSlotGauge and updateSlotHighlight.
 inline void CMenuArtsSelect::updateSlotRecast(s32 i) {
     mGaugeFlags |= (1 << i) | (1 << (i + 9));
-    cf::CfObjectActor* player = getObjectActor(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* player = getObjectActor(getUser());
     // The recast effect is cut short once the player's arts are
     // silenced or the art starts to recharge.
     bool stop = false;
@@ -445,12 +464,23 @@ void CMenuArtsSelect::Move() {
 
     mSelState.set(-1, -1, -1);
 
+    // PC version: another member has come to this place
+    if (isPartner() && (getUser() == nullptr || getUser()->mDataIndex != mUserId)) {
+        mTargetMark.reset();
+        mTargetMark.mFollowed = nullptr;
+        mRemoveRequest = 1;
+        return;
+    }
+
     if ((gmGameFlags & GAME_MASK_BUSY) || cf::CfGameManager::isSceneStopped() || CMenuSelectShop::getInstance() ||
         getQuestWindowCount() || CSysWinBuff::getInstance() != nullptr || CMenuEnemyState::getInstance() == nullptr ||
         CMenuBattlePlayerState::getInstance() == nullptr) {
         return;
     }
 
+    if (isPartner()) { // PC version
+        updateTargetMark();
+    }
     updateArts();
 
     {
@@ -465,7 +495,7 @@ void CMenuArtsSelect::Move() {
     }
 
     if (mState >= ARTS_SELECT_OPEN) {
-        cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+        cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
         if (actor != nullptr) {
             if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
                 if (mBattleStarted == 0) {
@@ -518,7 +548,11 @@ void CMenuArtsSelect::Move() {
         if (mDrawFlags & DRAW_GAUGE) {
             f32 frame = mBaseAnimOut->GetFrame();
             nw4r::lyt::Pane* rootPane = mTalentGaugeLayout->GetRootPane();
-            rootPane->SetTranslate(nw4r::math::VEC2(0.0f, -80.0f * frame));
+            if (isPartner()) { // PC version
+                rootPane->SetTranslate(nw4r::math::VEC2(kPartnerX, kPartnerY - 80.0f * kPartnerScale * frame));
+            } else {
+                rootPane->SetTranslate(nw4r::math::VEC2(0.0f, -80.0f * frame));
+            }
             mDrawFlags |= DRAW_GAUGE_ANIMATE;
         }
         break;
@@ -557,7 +591,7 @@ void CMenuArtsSelect::Move() {
     }
 
     if (mState != ARTS_SELECT_WAIT) {
-        cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+        cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
         if (actor != nullptr) {
             if (mState >= ARTS_SELECT_OPEN && !(mDrawFlags & DRAW_CLOSING)) {
                 if (mTalentMode == TALENT_MODE_ARTS) {
@@ -595,8 +629,8 @@ void CMenuArtsSelect::Move() {
 
             {
                 cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-                if (bm->mActors.size() == 0) {
-                    CPad* pad = cf::CfGameManager::getCurrentPad();
+                if (bm->mActors.size() == 0 && !isPartner()) { // PC version: the leader opens the menus
+                    CPad* pad = getUserPad();
                     u32 menu;
                     if (cf::CfGameManager::isClassicController(-1)) {
                         menu = (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_X) & 1;
@@ -711,6 +745,7 @@ void CMenuArtsSelect::Move() {
 }
 
 void CMenuArtsSelect::cbRenderBefore(CScn*) {
+    if (mIsHidden) return; // PC version
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
         return;
@@ -821,6 +856,10 @@ void CMenuArtsSelect::cbRenderBefore(CScn*) {
             }
         }
         drawLayout(mCursorLayout, &drawInfo, 0, 1);
+        // PC version
+        if (isPartner() && mTargetMark.mState != PC_CURSOR_CLOSED) {
+            drawLayout(mTargetMark.mpLayout, &drawInfo, 0, 1);
+        }
     }
 }
 
@@ -839,6 +878,94 @@ CMenuArtsSelect* CMenuArtsSelect::create(CProcess* parent, CScn* scn) {
     CMenuArtsSelect::spInstance = obj;
     obj->Regist(parent, false);
     return CMenuArtsSelect::spInstance;
+}
+
+cf::CfObjectMove* CMenuArtsSelect::getUser() const {
+    return cf::CfGameManager::getPlayer(mPlace);
+}
+
+CPad* CMenuArtsSelect::getUserPad() const {
+    return isPartner() ? cf::player_two::getPad() : cf::CfGameManager::getCurrentPad();
+}
+
+// The arrow over the enemy that the second player attacks, next to that of the leader over the same one.
+void CMenuArtsSelect::updateTargetMark() {
+    const u32 id = getObjectActor(getUser())->getTargetId();
+    cf::CfObject* target = findObjectById(static_cast<int>(id));
+    if (mState == ARTS_SELECT_CLOSING || target == nullptr || !target->isKind(cf::CfObject::KIND_ENE)) {
+        mTargetMark.reset();
+        return;
+    }
+    mTargetMark.mFollowed = target;
+    mTargetMark.activate();
+    mTargetMark.update();
+    if (cf::CfObjectSelectorData::getInstance()->getTargetId() == id) {
+        nw4r::math::VEC3 position = mTargetMark.mCursorPane->GetTranslate();
+        position.x += 30.0f;
+        mTargetMark.mCursorPane->SetTranslate(position);
+        mTargetMark.mpLayout->Animate(0);
+    }
+}
+
+// Smaller, on the right, where the battle screen is empty.
+void CMenuArtsSelect::placePartnerLayouts() {
+    const auto place = [](nw4r::lyt::Layout* layout) {
+        layout->GetRootPane()->SetScale(nw4r::math::VEC2(kPartnerScale, kPartnerScale));
+        layout->GetRootPane()->SetTranslate(nw4r::math::VEC2(kPartnerX, kPartnerY));
+    };
+    place(mBaseLayout);
+    place(mCursorLayout);
+    place(mTalentGaugeLayout);
+    for (int i = 0; i < 9; i++) {
+        if (i < 8) {
+            place(mGaugeLayouts[i]);
+        }
+        place(mLockLayouts[i]);
+        place(mRangeLayouts[i]);
+        place(mKizunaLayouts[i]);
+    }
+}
+
+// The cursors over the party members are those of the leader.
+void CMenuArtsSelect::resetTargetCursors() {
+    if (isPartner()) {
+        return;
+    }
+    if (CMenuEnemyState::getInstance() != nullptr) {
+        CMenuEnemyState::getInstance()->mSelectCursor.reset();
+    }
+    if (CMenuBattlePlayerState::getInstance() != nullptr) {
+        CMenuBattlePlayerState::getInstance()->mCursor.reset();
+    }
+}
+
+// The second person steers a member, which fights or has an enemy to fight.
+bool CMenuArtsSelect::isPartnerNeeded() {
+    cf::CfObjectMove* user = cf::CfGameManager::getPlayer(1);
+    if (!cf::player_two::isSteering(user) || cf::player_two::isLeftToComputer() || CMainMenu::isOpen() ||
+        cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) {
+        return false;
+    }
+    cf::CfObjectActor* actor = getObjectActor(user);
+    if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+        return true;
+    }
+    const cf::CActParamAnimGame* anim = actor->mTarget[0];
+    if (anim == nullptr || (anim->mClimbFlags & cf::CActParamAnimGame::CLIMB_ACTIVE) != 0) {
+        return false;
+    }
+    const cf::CfObject* target = findObjectById(static_cast<int>(actor->getTargetId()));
+    return target != nullptr && (target->mKindFlags & cf::CfObject::KIND_ENE) != 0;
+}
+
+CMenuArtsSelect* CMenuArtsSelect::createForPartner(CProcess* parent, CScn* scn) {
+    if (spPartnerInstance != nullptr) {
+        return nullptr;
+    }
+    spPartnerInstance = new (CWorkThreadSystem::getWorkMem()) CMenuArtsSelect(scn, 1);
+    spPartnerInstance->mUserId = spPartnerInstance->getUser()->mDataIndex;
+    spPartnerInstance->Regist(parent, false);
+    return spPartnerInstance;
 }
 
 void CMenuArtsSelect::setDisabled() { if (CMenuArtsSelect::spInstance != nullptr) CMenuArtsSelect::spInstance->mDisabled = true; }
@@ -864,6 +991,10 @@ bool CMenuArtsSelect::isInteractable() {
 CArtsSelectState* CMenuArtsSelect::getSelectState() {
     if (CMenuArtsSelect::spInstance == nullptr) return nullptr;
     return &CMenuArtsSelect::spInstance->mSelState;
+}
+
+CArtsSelectState* CMenuArtsSelect::getPartnerSelectState() {
+    return spPartnerInstance != nullptr ? &spPartnerInstance->mSelState : nullptr;
 }
 
 // The effect 0xB5 that belongs to the talent gauge; it tells the menu when it ends.
@@ -896,17 +1027,17 @@ void CMenuArtsSelect::playGlow() {
 
 // name-guess: isTalentModeFixed. The talent art is the only mode during the tell of a vision, during a chain attack and
 // while the player is down.
-static inline bool isTalentModeFixed() {
+static inline bool isTalentModeFixed(const CMenuArtsSelect* menu) {
     if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return true;
     if (cf::CBattleManager::getInstance()->mChain.isRunning()) return true;
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(menu->getUser());
     if (actor != nullptr && actor->getHp() <= 0.0f) return true;
     return false;
 }
 
 // Shulk's Monado arts are out.
-static inline bool hasMonadoArts() {
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+static inline bool hasMonadoArts(const CMenuArtsSelect* menu) {
+    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(menu->getUser());
     if (actor->mDataIndex == cf::CHARA_SHULK) {
         for (int i = 0; i < 104; i++) {
             if (actor->getEntryByIndex(i)->mId == cf::BATTLE_STATUS_MONADO_ARTS) return true;
@@ -918,7 +1049,7 @@ static inline bool hasMonadoArts() {
 // The talent art needs a full talent gauge, except for Sharla and Melia.
 inline bool CMenuArtsSelect::isTalentGaugeReady() {
     if (mSlot != SLOT_TALENT || mTalentMode != TALENT_MODE_ARTS) return true;
-    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* player = getUser();
     if (player != nullptr) {
         u8 id = player->mDataIndex;
         if (id == cf::CHARA_SHARLA || id == cf::CHARA_MELIA) return true;
@@ -928,18 +1059,17 @@ inline bool CMenuArtsSelect::isTalentGaugeReady() {
 }
 
 // Whether the glow of every slot has played to its end.
-static inline bool isKizunaAnimEnd() {
-    if (CMenuArtsSelect::spInstance == nullptr) return true;
+static inline bool isKizunaAnimEnd(const CMenuArtsSelect* menu) {
     for (int i = 0; i < 9; i++) {
-        nw4r::lyt::AnimTransform* anim = CMenuArtsSelect::spInstance->mKizunaAnim[i];
+        nw4r::lyt::AnimTransform* anim = menu->mKizunaAnim[i];
         if (anim->GetFrame() != anim->GetFrameSize() - 1.0f) return false;
     }
     return true;
 }
 
-static inline void endKizunaAnim() {
+static inline void endKizunaAnim(CMenuArtsSelect* menu) {
     for (u8 i = 0; i < 9; i++) {
-        CMenuArtsSelect::spInstance->mKizunaAnim[i]->SetFrame(CMenuArtsSelect::spInstance->mKizunaAnim[i]->GetFrameSize() - 1.0f);
+        menu->mKizunaAnim[i]->SetFrame(menu->mKizunaAnim[i]->GetFrameSize() - 1.0f);
     }
 }
 
@@ -982,26 +1112,26 @@ void CMenuArtsSelect::updateOpen() {
         mState = ARTS_SELECT_CLOSING;
     }
 
-    if (isTalentModeFixed()) {
+    if (isTalentModeFixed(this)) {
         mTalentMode = TALENT_MODE_ARTS;
         updateTalentIcon();
         if (mSlot == SLOT_TALENT) showTalentArtText();
     }
 
     if (mHasMonadoArts == 0) {
-        if (hasMonadoArts()) mHasMonadoArts = 1;
+        if (hasMonadoArts(this)) mHasMonadoArts = 1;
     } else {
-        if (!hasMonadoArts()) mHasMonadoArts = 0;
+        if (!hasMonadoArts(this)) mHasMonadoArts = 0;
     }
 
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
     if (actor == nullptr) return;
 
     if (mHoldMode != 0) {
         if (!actor->hasActorStatus(cf::ACTOR_STATE_COMMAND)) mHoldMode = 0;
     }
 
-    cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(getUser());
     if (player != nullptr && mHoldMode == 0 && player->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
         bool keep = true;
         if (mSlot == SLOT_TALENT && mTalentMode == TALENT_MODE_BATTLE_START) {
@@ -1017,7 +1147,7 @@ void CMenuArtsSelect::updateOpen() {
         }
     }
 
-    CPad* pad = cf::CfGameManager::getCurrentPad();
+    CPad* pad = getUserPad();
     // Another menu's shortcut buttons are held down.
     if (cf::CfGameManager::isClassicController(-1)) {
         if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) ||
@@ -1046,9 +1176,17 @@ void CMenuArtsSelect::updateOpen() {
         if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CORE_B) confirm = 0;
     }
 
-    if (up && !isTalentModeFixed()) {
+    if (up && !isTalentModeFixed(this)) {
         if (mSlot == SLOT_TALENT) {
-            // The mode can't be switched while the player is unable to act.
+            if (isPartner()) {
+                // PC version: how a battle ends, the lure and the chain attack are for the leader to choose
+                if (!actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? TALENT_MODE_BATTLE_START : TALENT_MODE_ARTS;
+                    updateTalentIcon();
+                    showTalentText();
+                    playUISound(85);
+                }
+            } else // The mode can't be switched while the player is unable to act.
             if (!actor->hasActorStatus(cf::ACTOR_STATE_TALENT_ARTS) &&
                 (cf::CBattleManager::getInstance()->isBattleMember(actor) ||
                 !actor->hasActorStatus(cf::ACTOR_STATE_DODGE))) {
@@ -1086,9 +1224,17 @@ void CMenuArtsSelect::updateOpen() {
             mCursorLayout->GetRootPane()->FindPaneByName("pic_arrow_o00", true)->SetVisible(true);
             mCursorLayout->GetRootPane()->FindPaneByName("pic_arrow_u00", true)->SetVisible(true);
         }
-    } else if (down && !isTalentModeFixed()) {
+    } else if (down && !isTalentModeFixed(this)) {
         if (mSlot == SLOT_TALENT) {
-            // The mode can't be switched while the player is unable to act.
+            if (isPartner()) {
+                // PC version: how a battle ends, the lure and the chain attack are for the leader to choose
+                if (!actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? TALENT_MODE_BATTLE_START : TALENT_MODE_ARTS;
+                    updateTalentIcon();
+                    showTalentText();
+                    playUISound(85);
+                }
+            } else // The mode can't be switched while the player is unable to act.
             if (!actor->hasActorStatus(cf::ACTOR_STATE_TALENT_ARTS) &&
                 (cf::CBattleManager::getInstance()->isBattleMember(actor) ||
                 !actor->hasActorStatus(cf::ACTOR_STATE_DODGE))) {
@@ -1167,7 +1313,8 @@ void CMenuArtsSelect::updateOpen() {
             s32 index = mSlot;
             if (index > SLOT_TALENT) index--;
             cf::CArtsParam* param = arts->getParamAt(index);
-            if (mSlot != SLOT_TALENT && param->isForAllies()) {
+            // PC version: the art of the second player finds its target by itself (CtrlPartner)
+            if (mSlot != SLOT_TALENT && param->isForAllies() && !isPartner()) {
                 // The art goes to a party member: pick a target first.
                 mTargetIndex = 0;
                 if (param->isForOtherAllies()) {
@@ -1208,7 +1355,7 @@ void CMenuArtsSelect::updateOpen() {
                         CMenuPTGauge::startDrain();
                     }
                     if (mTalentMode == TALENT_MODE_LURE) mBattleStarted = 1;
-                    if (mTalentMode == TALENT_MODE_ARTS && !isKizunaAnimEnd()) endKizunaAnim();
+                    if (mTalentMode == TALENT_MODE_ARTS && !isKizunaAnimEnd(this)) endKizunaAnim(this);
                 } else {
                     s32 artIndex = mSlot;
                     if (artIndex > SLOT_TALENT) artIndex--;
@@ -1231,7 +1378,7 @@ void CMenuArtsSelect::updateOpen() {
 
 void CMenuArtsSelect::stepConfirmAnim() {
     // In battle the talent slot goes back to the talent art, unless mHoldMode keeps it.
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
     if (actor != nullptr) {
         if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
             if (mSlot == SLOT_TALENT) {
@@ -1307,7 +1454,7 @@ void CMenuArtsSelect::selectTarget() {
         cancelSelect();
     }
 
-    CPad* pad = cf::CfGameManager::getCurrentPad();
+    CPad* pad = getUserPad();
     // Another menu's shortcut buttons are held down.
     if (cf::CfGameManager::isClassicController(-1)) {
         if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) return;
@@ -1339,7 +1486,7 @@ void CMenuArtsSelect::selectTarget() {
 
     if (up || down || left || right) {
         // Move the target cursor over the living party members, in screen order.
-        cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+        cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(getUser());
         if (mPartyCount <= 1) return;
         if (player == nullptr) return;
 
@@ -1479,7 +1626,7 @@ void CMenuArtsSelect::stepConfirmed() {
         mConfirmTimer = 0.0f;
     }
 
-    cf::CfObjectMove* move = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* move = getUser();
     cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(move);
     if (actor != nullptr) {
         if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
@@ -1489,7 +1636,7 @@ void CMenuArtsSelect::stepConfirmed() {
                     mTalentMode = TALENT_MODE_ARTS;
                     updateTalentIcon();
                     if (mode == TALENT_MODE_BATTLE_START) {
-                        cf::CfObjectMove* pl = cf::CfGameManager::getPlayer(0);
+                        cf::CfObjectMove* pl = getUser();
                         cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(pl);
                         if (actor != nullptr) {
                             cf::CArtsSet* arts = actor->getArtsSet2();
@@ -1517,7 +1664,7 @@ void CMenuArtsSelect::stepGaugeFill() {
     // ARTS_SELECT_GAUGE_FILL: the gauge follows the player's talent gauge.
     mDrawFlags |= DRAW_GAUGE;
 
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
     if (actor != nullptr) {
         f32 frameLimit = static_cast<f32>(mTalentGaugeAnimFull->GetFrameSize()) - 1.0f;
         f32 frame = frameLimit * actor->getTpRatio();
@@ -1577,7 +1724,7 @@ void CMenuArtsSelect::stepGaugeFull() {
     // ARTS_SELECT_GAUGE_FULL: back to filling once the gauge drops.
     mDrawFlags &= ~(DRAW_GAUGE_ANIMATE | DRAW_GAUGE);
 
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
     if (actor != nullptr) {
         f32 frameLimit = mTalentGaugeAnimFull->GetFrameMax() - 1.0f;
         f32 frame = frameLimit * actor->getTpRatio();
@@ -1636,7 +1783,7 @@ void CMenuArtsSelect::updateSlotGauge(s32 index) {
     u32 mask = drawBit | animateBit;
     mGaugeFlags &= ~mask;
 
-    cf::CfObjectMove* move = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* move = getUser();
     cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(move);
     if (actor != nullptr) {
         cf::CArtsSet* arts = actor->getArtsSet2();
@@ -1691,9 +1838,9 @@ void CMenuArtsSelect::updateSlotGauge(s32 index) {
     }
 }
 // Whether the action of the slot's art is running.
-static inline bool isArtRunning(s32 index) {
+static inline bool isArtRunning(const CMenuArtsSelect* menu, s32 index) {
     if (index < 8) {
-        cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+        cf::CfObjectMove* player = menu->getUser();
         if (player != nullptr) {
             cf::CfObjectActor* actor = getObjectActor(player);
             cf::CArtsParam* param = actor->getArtsSet2()->getParamAt(index);
@@ -1704,11 +1851,11 @@ static inline bool isArtRunning(s32 index) {
     return false;
 }
 void CMenuArtsSelect::updateSlotHighlight(s32 index) {
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
     if (actor == nullptr) return;
     cf::CArtsSet* arts = actor->getArtsSet2();
 
-    if (isArtRunning(index)) {
+    if (isArtRunning(this, index)) {
         // Light the slot up.
         mGaugeFlags |= (1 << index) | (1 << (index + 9));
         CColorS10 back = PaneGetTevColorByName(mGaugeLayouts[index], "pic_gage", 1);
@@ -1842,7 +1989,7 @@ static inline void getTalentArtId(u16 memberId, u32& artsId) {
 
 // Name and help text of the talent art.
 void CMenuArtsSelect::showTalentArtText() {
-    cf::CfObjectMove* move = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* move = getUser();
     cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(move);
 
     if (actor != nullptr) {
@@ -1866,7 +2013,7 @@ void CMenuArtsSelect::showTalentArtText() {
 
 // The textures of the talent slot for the current talent mode.
 void CMenuArtsSelect::updateTalentIcon() {
-    cf::CfObjectMove* move = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* move = getUser();
 
     if (move == nullptr) {
         return;
@@ -1909,8 +2056,9 @@ void CMenuArtsSelect::updateTalentIcon() {
 // CMenuArtsSelect::setDisabled.
 bool CMenuArtsSelect::shouldClose() {
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VOICE_EVENT)) return true;
+    if (isPartner() && !isPartnerNeeded()) return true; // PC version
 
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
     if (actor != nullptr) {
         if (!actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
             cf::CActParamAnimGame* subObj = actor->mTarget[0];
@@ -1928,7 +2076,7 @@ bool CMenuArtsSelect::shouldClose() {
 
 // Shows the range mark on the slot: the target is too far away, or there is none (name-guess).
 bool CMenuArtsSelect::isSlotOutOfRange(s32 index) {
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
     if (actor == nullptr) return false;
 
     if (actor->mTarget[0] != nullptr && actor->mTarget[0]->mLatchedActionNo != 0) return true;
@@ -1970,7 +2118,7 @@ int CMenuArtsSelect::checkSlotBlocked(s32 index) {
 
     if (index < 8) {
         cf::CArtsParam* param;
-        cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+        cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
         if (actor != nullptr) {
             param = actor->getArtsSet2()->getParamAt(index);
             if (param->mIconBase == 0) return 1;
@@ -1995,7 +2143,7 @@ int CMenuArtsSelect::checkSlotBlocked(s32 index) {
         }
     } else {
         // The talent slot.
-        cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+        cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
         if (actor != nullptr) {
             if (mTalentMode == TALENT_MODE_ARTS) {
                 cf::CArtsParam* param = actor->getArtsSet2()->getArtsParamRC(2, 0);
@@ -2056,7 +2204,7 @@ void CMenuArtsSelect::updateArts() {
     // The loop also shows the icon of every slot that holds an art.
     mDrawFlags &= ~DRAW_BASE_CHANGED;
 
-    cf::CfObjectActor* actor = getObjectActor(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = getObjectActor(getUser());
     cf::CArtsSet* arts = actor->getArtsSet2();
 
     for (u8 i = 0; i < 8; i++) {
@@ -2071,12 +2219,7 @@ void CMenuArtsSelect::updateArts() {
                     } else {
                         showArtText();
                     }
-                    if (CMenuEnemyState::getInstance() != nullptr) {
-                        CMenuEnemyState::getInstance()->mSelectCursor.reset();
-                    }
-                    if (CMenuBattlePlayerState::getInstance() != nullptr) {
-                        CMenuBattlePlayerState::getInstance()->mCursor.reset();
-                    }
+                    resetTargetCursors();
                     mCursorLayout->GetRootPane()->SetVisible(true);
                     mState = ARTS_SELECT_OPEN;
                     mCursorLayout->SetAnimationEnable(mCursorAnimOn, false);
@@ -2085,12 +2228,7 @@ void CMenuArtsSelect::updateArts() {
                     mCursorLayout->Animate(0);
                 }
             } else if (!(3 <= artId && artId <= 10)) {
-                if (CMenuEnemyState::getInstance() != nullptr) {
-                    CMenuEnemyState::getInstance()->mSelectCursor.reset();
-                }
-                if (CMenuBattlePlayerState::getInstance() != nullptr) {
-                    CMenuBattlePlayerState::getInstance()->mCursor.reset();
-                }
+                resetTargetCursors();
                 mCursorLayout->GetRootPane()->SetVisible(true);
                 mCursorLayout->SetAnimationEnable(mCursorAnimOn, false);
                 mCursorLayout->SetAnimationEnable(mCursorAnimLoop, true);
@@ -2140,7 +2278,7 @@ int CMenuArtsSelect::checkRecast() {
     if (idx == SLOT_TALENT) return 0;
     if (idx >= SLOT_TALENT) idx--;
 
-    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(getUser());
     if (actor != nullptr) {
         cf::CArtsParam* param = actor->getArtsSet2()->getParamAt(idx);
         if (actor->isStatusActive(cf::BATTLE_STATUS_GUARD_STANCE) && param->mArtsId == 0x16) {
@@ -2161,7 +2299,7 @@ int CMenuArtsSelect::checkRecast() {
                 if (inRange) {
                     isFixed = 1;
                 } else {
-                    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+                    cf::CfObjectMove* player = getUser();
                     cf::CfObjectActor* actor = static_cast<cf::CfObjectActor*>(player);
                     if (actor != nullptr &&
                         actor->getHp() <=
@@ -2194,7 +2332,7 @@ int CMenuArtsSelect::checkRecast() {
 // Melia's talent art needs an element that waits to be fired.
 int CMenuArtsSelect::checkTalentUse() {
     if (mSlot != SLOT_TALENT || mTalentMode != TALENT_MODE_ARTS) return 1;
-    cf::CfObjectPc* actor = getCfObjectPc(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectPc* actor = getCfObjectPc(getUser());
     if (actor != nullptr) {
         if ((u8)actor->mDataIndex != cf::CHARA_MELIA) return 1;
         cf::CActParamAnimGame* sub = actor->mTarget[0];

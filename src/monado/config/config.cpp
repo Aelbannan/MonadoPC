@@ -51,6 +51,7 @@ constexpr struct {
     {"MONADO_GRASS_DENSITY", "grass_density"},
     {"MONADO_GRASS_DISTANCE", "grass_distance"},
     {"MONADO_CONTROLLER", "controller"},
+    {"MONADO_COOP", "coop"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
@@ -73,6 +74,7 @@ constexpr struct {
 
 // Values of the settings that are a choice, in the order of their enums.
 constexpr const char* CONTROLLER_NAMES[] = {"classic", "nunchuk"};
+constexpr const char* COOP_NAMES[] = {"off", "gamepads", "keyboard"};
 constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
 constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped"};
 constexpr const char* OCCLUSION_METHOD_NAMES[] = {"standard", "gtao"};
@@ -105,6 +107,7 @@ std::atomic<bool> s_softHighlights{Config{}.softHighlights};
 std::atomic<AntiAliasing> s_antiAliasing{Config{}.antiAliasing};
 std::atomic<int> s_mapDistance{Config{}.mapDistance};
 std::atomic<int> s_characterDistance{Config{}.characterDistance};
+std::atomic<Coop> s_coop{Config{}.coop};
 
 std::string s_filePath;
 Config s_fileConfig;
@@ -125,6 +128,7 @@ void publish() {
     s_antiAliasing.store(s_config.antiAliasing, std::memory_order_relaxed);
     s_mapDistance.store(s_config.mapDistance, std::memory_order_relaxed);
     s_characterDistance.store(s_config.characterDistance, std::memory_order_relaxed);
+    s_coop.store(s_config.coop, std::memory_order_relaxed);
 }
 
 std::string trim(const std::string& text) {
@@ -242,6 +246,7 @@ void copyValues(Config& to, const Config& from) {
     to.grassDensity = from.grassDensity;
     to.grassDistance = from.grassDistance;
     to.controller = from.controller;
+    to.coop = from.coop;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
     to.fixCntAtkBug = from.fixCntAtkBug;
@@ -358,6 +363,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "controller") {
         return parseName(value, CONTROLLER_NAMES, config.controller);
+    }
+    if (key == "coop") {
+        return parseName(value, COOP_NAMES, config.coop);
     }
     if (key == "audio_volume") {
         return parseFloat(value, 0.0f, 1.0f, config.audioVolume);
@@ -572,6 +580,9 @@ std::string toIni(const Config& config) {
             "[input]\n"
             "; Controller that the game sees: classic (default) or nunchuk.\n";
     text += "controller = " + getName(config.controller, CONTROLLER_NAMES) + "\n";
+    text += "; Who steers the second member of the party: off (default) is the computer, gamepads a second\n"
+            "; person with a second gamepad, keyboard one with the keyboard while the first has a gamepad.\n";
+    text += "coop = " + getName(config.coop, COOP_NAMES) + "\n";
     text += "\n"
             "[audio]\n"
             "; 0.0 to 1.0 (default).\n";
@@ -713,6 +724,10 @@ int getMapDistance() {
 
 int getCharacterDistance() {
     return s_characterDistance.load(std::memory_order_relaxed);
+}
+
+Coop getCoop() {
+    return s_coop.load(std::memory_order_relaxed);
 }
 
 void setFile(const std::string& path, const Config& contents) {

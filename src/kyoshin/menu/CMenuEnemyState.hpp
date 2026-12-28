@@ -76,7 +76,7 @@ struct MenuEnemyPanel {
     }
 };
 
-// Cursor over the party member that an art is aimed at.
+// Cursor over the party member that an art is aimed at. PC version: also over the target of the second player.
 class CPcSelectCursor {
 public:
     CPcSelectCursor();
@@ -97,6 +97,7 @@ public:
     bool mIdle; // +0x40 no animation runs
     u8 mTarget; // +0x41 row of the party member
     int mState; // +0x44 a PcCursorState
+    cf::CfObject* mFollowed; // PC version: what it points at instead of the party member, set in every frame
 
     // name-guesses
     void stepShow();

@@ -1,5 +1,6 @@
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/CfPadTask.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/CGame.hpp"
 #include "kyoshin/CErrMes.hpp"
@@ -198,6 +199,11 @@ void CfPadTask::setButtonDisableTime(float time) {
         CDeviceRemotePad::getInstance();
         CPad* mainPad = CPadManager::getMainPad();
 
+        //PC version: the second player's controller never takes the place of the first one
+        if(player_two::isEnabled() && mainPad == CDeviceRemotePad::getPadData(1)){
+            mainPad = CDeviceRemotePad::getPadData(0);
+        }
+
         if(mainPad->mPadType == PAD_TYPE_GC){
             sIsRemoteMissing = true;
             mainPad = nullptr;
@@ -229,6 +235,7 @@ void CfPadTask::setButtonDisableTime(float time) {
                 sWpadDisconnectTimer++;
                 if(sWpadDisconnectTimer % 32u == 0){
                     for(u32 i = 1; i < WPAD_MAX_CONTROLLERS; i++){
+                        if(i == 1 && player_two::isEnabled()) continue; //PC version
                         CPad* pad = CDeviceRemotePad::getPadData(i);
                         if(pad != nullptr && pad->mConnected){
                             WPADDisconnect(i);
@@ -382,6 +389,8 @@ void CfPadTask::setButtonDisableTime(float time) {
 
             cf::CfGameManager::setPad(i, &newPad, hasRemote);
         }
+
+        player_two::updatePad(enabledInputFlags); //PC version
 
         if(anyPadActive){
             updateCfPadData(CfGameManager::getCfPadData(),CfGameManager::getCurrentPad());

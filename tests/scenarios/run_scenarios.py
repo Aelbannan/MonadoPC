@@ -42,7 +42,7 @@ DEFAULT_CONFIG = {
     "check_for_updates": "false",
 }
 
-INPUT_KEYS = {"buttons", "lstick", "rstick"}
+INPUT_KEYS = {"buttons", "lstick", "rstick", "player2"}
 STEP_KEYS = {
     "step": INPUT_KEYS,
     "wait_until": {"timeout_frames"},
@@ -189,7 +189,7 @@ class Session:
         return self.request({"cmd": "state"})
 
     def step(self, frames=1, **controls):
-        """`controls` are buttons, lstick and rstick. They are held for all of the frames."""
+        """`controls` are buttons, lstick, rstick, and player2 with a dict of these. They are held for all of the frames."""
         reply = self.request({"cmd": "step", "frames": frames, **controls})
         allowed = {k: v for k, v in controls.items() if k in STEP_KEYS["step"]}
         self.steps.append({"step": frames, **allowed})

@@ -35,6 +35,10 @@ enum class AnisotropicFiltering { Off, X8, X16 };
 // How jagged edges are blended in the finished picture of the scene, before the menus are drawn over it.
 enum class AntiAliasing { Off, Fxaa, Smaa };
 
+// Who steers the second member of the party. Off is the computer, as on the Wii. Gamepads is a second person
+// with a second gamepad; Keyboard one with the keyboard, while the first person has the only gamepad.
+enum class Coop { Off, Gamepads, Keyboard };
+
 enum class OverlayCorner { Off, TopLeft, TopRight, BottomLeft, BottomRight };
 
 struct Config {
@@ -87,6 +91,7 @@ struct Config {
     int grassDistance = 1;
 
     Controller controller = Controller::Classic;
+    Coop coop = Coop::Off;
 
     float audioVolume = 1.0f; // 0 to 1
     bool audioMute = false;
@@ -170,6 +175,7 @@ bool getSoftHighlights();
 AntiAliasing getAntiAliasing();
 int getMapDistance();
 int getCharacterDistance();
+Coop getCoop();
 
 // --- Changes while the game runs ---
 

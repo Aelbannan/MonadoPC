@@ -122,6 +122,7 @@ CPcSelectCursor::CPcSelectCursor()
     mCursorFPic03 = nullptr;
     mIdle = true;
     mState = PC_CURSOR_CLOSED;
+    mFollowed = nullptr;
 }
 
 CPcSelectCursor::~CPcSelectCursor() {
@@ -211,7 +212,7 @@ void CPcSelectCursor::updatePosition() {
 
     // In a battle the cursor has its two extra pictures.
     cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-    if (bm->mActors.size() != 0) {
+    if (bm->mActors.size() != 0 && mFollowed == nullptr) { // PC version: an enemy has no HP bar at that place
         mCursorPic02->SetVisible(true);
         mCursorPic03->SetVisible(true);
         mCursorFPic02->SetVisible(true);
@@ -219,8 +220,10 @@ void CPcSelectCursor::updatePosition() {
     }
 
     nw4r::lyt::Pane* arrow = mCursorPane;
-    cf::CfObjectMove* target =
-        findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[mTarget]);
+    cf::CfObject* target = mFollowed;
+    if (target == nullptr) {
+        target = findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[mTarget]);
+    }
     if (target != nullptr) {
         cf::CVisionSub* vision = cf::CBattleManager::getInstance()->getActiveVision();
         if (vision != nullptr && vision->mTargetId != 0 &&

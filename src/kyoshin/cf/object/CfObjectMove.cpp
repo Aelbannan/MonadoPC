@@ -17,6 +17,7 @@
 #include "kyoshin/cf/object/CfObjectEne.hpp"
 #include "kyoshin/cf/CtrlNpc.hpp"
 #include "kyoshin/cf/CtrlPc.hpp"
+#include "kyoshin/cf/CtrlPartner.hpp"
 
 #include "monolib/math.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -753,7 +754,8 @@ void cf::CfObjectMove::createController(int kind) {
     } else if (kind == CONTROLLER_NPC) {
         obj = new (CfRes::getAllocHandle()) cf::CtrlNpc(this);
     } else if (kind == CONTROLLER_PC) {
-        obj = new (CfRes::getHeapHandle()) cf::CtrlPc(this, 0);
+        // PC version: CtrlPc on the Wii
+        obj = new (CfRes::getHeapHandle()) cf::CtrlPartner(this);
     } else {
         float f = this->getRotY();
         if (CONTROLLER_REMOTE <= kind && kind <= CONTROLLER_REMOTE_LAST) {

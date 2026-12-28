@@ -22,6 +22,8 @@
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/TestJump.hpp"
+#include "kyoshin/cf/CfMapEffectManager.hpp"
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
@@ -279,6 +281,39 @@ GameState getState() {
         for (size_t i = 0; i < kPartySize; i++) {
             if (ids[i] != 0) {
                 state.party.push_back(ids[i]);
+            }
+        }
+        for (int i = 0; i < 3; i++) {
+            cf::CfObjectActor* actor = getObjectActor(cf::CfGameManager::getPlayer(i));
+            if (actor == nullptr) {
+                break;
+            }
+            MemberState member;
+            const ml::CVec3& position = *actor->getPosVector();
+            member.position[0] = position.x;
+            member.position[1] = position.y;
+            member.position[2] = position.z;
+            member.id = actor->mDataIndex;
+            member.target = actor->getTargetId();
+            member.hp = actor->getHp();
+            member.hpRatio = actor->getHpRatio();
+            member.action = actor->getActionNo();
+            member.isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+            state.members.push_back(member);
+        }
+        if (cf::CfObjectMove* leader = cf::CfGameManager::getPlayer(0)) {
+            float best = 0.0f;
+            for (cf::CfObject* object : *getEneObjList()) {
+                cf::CfObjectActor* enemy = getObjectActor(object);
+                if (enemy == nullptr || enemy->isDead()) {
+                    continue;
+                }
+                const ml::CVec3 position = *enemy->getPosVector();
+                const float distance = (position - *leader->getPosVector()).lenSq();
+                if (state.nearestEnemy.empty() || distance < best) {
+                    best = distance;
+                    state.nearestEnemy = {position.x, position.y, position.z};
+                }
             }
         }
     }

@@ -10,6 +10,8 @@
 //
 //   {"cmd": "state"}
 //   {"cmd": "step", "frames": 8, "buttons": ["a"], "lstick": [0, 1], "rstick": [0, 0]}
+//   {"cmd": "step", "player2": {"buttons": ["a"], "lstick": [0, 1]}}    with coop = gamepads
+//     The first of them plugs the second controller in, {"player2": {"connected": false}} pulls it out.
 //   {"cmd": "wait_until", "until": {"game.title_menu": true, "frame": {"ge": 100}}, "timeout_frames": 3600}
 //   {"cmd": "jump", "map": 4, "area": 1, "position": [0, 10, 0], "yaw": 90, "timeout_frames": 3600}
 //   {"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}
@@ -47,6 +49,16 @@ struct Host {
 };
 
 // What needs the game's headers
+struct MemberState {
+    int id = 0;
+    float position[3] = {};
+    uint32_t target = 0; // 0: none
+    float hp = 0.0f;
+    float hpRatio = 0.0f;
+    int action = 0;
+    bool isInBattle = false;
+};
+
 struct GameState {
     bool running = false;   // the game's main task exists
     uint32_t bootFrames = 0;
@@ -58,6 +70,8 @@ struct GameState {
     std::string busy; // why the commands of Game would be refused now; empty if they are not
     uint32_t storyProgress = 0;
     std::vector<int> party; // the characters, the leader first
+    std::vector<MemberState> members; // those on the field, the leader first
+    std::vector<float> nearestEnemy; // its position; empty without enemies
     // Of the cutscene that plays. Loading does not count yet.
     std::string cutscene;
     uint32_t cutsceneFrame = 0; // since it began
