@@ -1334,6 +1334,7 @@ void CCol6System::rebuild() {
 
     u32 level = getGameFlag(FLAG_COL6_LEVEL + mCursorRow);
     setGameFlag(FLAG_COL6_LEVEL + mCursorRow, level + 1);
+    UpdateCol6Rebuilt(); // PC version
     u32 row = level + mCursorRow * 5 + 1;
     u32 points = BdatGetU8ByTableKey("CL6_uplist", "rev_LV", row);
     u32 total = getGameFlag(FLAG_COL6_POINTS);

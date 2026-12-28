@@ -573,7 +573,7 @@ void drawGraphics(const config::Config& c) {
         ImGui::EndDisabled();
         percentRow("Darker Nights",
                    "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top. "
-                   "At least 50% in Colony 9, Colony 6, Satorl Marsh, Makna Forest and Alcamoth with Scenery Lamps.",
+                   "At least 50% in Colony 9, Colony 6, Satorl Marsh, Makna Forest and Alcamoth with Scenery Lamps, but less in Colony 6 until it is rebuilt.",
                    "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
         percentRow("Darker Indoors", "Less light in caves and buildings, but not from lamps.",
                    "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
@@ -630,8 +630,8 @@ void drawGraphics(const config::Config& c) {
                       config::getMapKey("darkness", map).c_str(), kMapDarknesses,
                       darkness < 0 ? 0 : findChoice(kMapDarknesses, darkness));
             choiceRow("Character Darkness Here",
-                      "The same for characters, enemies and objects only. Auto is as the scenery, but less in Makna "
-                      "Forest with Scenery Lamps, so that they stay visible away from the lamps.",
+                      "The same for characters, enemies and objects only. Auto is as the scenery, but less outdoors on "
+                      "some maps with Scenery Lamps, so that they stay visible away from the lamps.",
                       config::getMapKey("character_darkness", map).c_str(), kMapCharacterDarknesses,
                       characterDarkness < 0 ? 0 : findChoice(kMapCharacterDarknesses, characterDarkness));
             endRows();

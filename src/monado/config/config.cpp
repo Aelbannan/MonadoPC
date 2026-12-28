@@ -811,7 +811,7 @@ std::string toIni(const Config& config) {
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
     text += "; Make nights darker, in percent: 0 (default) to 70. Not the light of lamps. Also inside\n"
             "; Frontier Village, which is open at the top. Colony 9, Colony 6, Satorl Marsh,\n"
-            "; Makna Forest and Alcamoth have at least 50 with scenery_lamps.\n";
+            "; Makna Forest and Alcamoth have at least 50 with scenery_lamps, and Colony 6 less until it is rebuilt.\n";
     text += "night_darkness = " + std::to_string(config.nightDarkness) + "\n";
     text += "; The same for caves and buildings, all day.\n";
     text += "indoor_darkness = " + std::to_string(config.indoorDarkness) + "\n";
@@ -866,7 +866,8 @@ std::string toIni(const Config& config) {
             "; auto has the night_darkness and indoor_darkness for all, but some maps are darker by\n"
             "; themselves where they have scenery_lamps; 0 to 70 is in the place of both.\n"
             "; character_darkness is the same for characters, enemies and objects: auto is as the darkness\n"
-            "; of the map, but less in Makna Forest with scenery_lamps.\n";
+            "; of the map, but less with scenery_lamps in Colony 9, Colony 6, Satorl Marsh, Makna Forest\n"
+            "; and Alcamoth.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i],
                   baked = config.mapBakedShading[i], darkness = config.mapDarkness[i],
@@ -1083,6 +1084,15 @@ bool getSceneryLampShadows() {
     return s_sceneryLampShadows.load(std::memory_order_relaxed);
 }
 
+// Of a map that is outdoors, with its lamps.
+static int getNightDarkness(const maps::LampLook& look) {
+    if (look.ruinDarkness < 0) {
+        return look.darkness;
+    }
+    const float more = static_cast<float>(look.darkness - look.ruinDarkness);
+    return look.ruinDarkness + static_cast<int>(more * maps::s_rebuilt.load(std::memory_order_relaxed) + 0.5f);
+}
+
 // `own` is in the place of the settings for all maps and of what the map has with its lamps, below 0 for none.
 static float getRemainingLight(int map, bool isIndoors, int second, int own) {
     const bool isClosed = isIndoors && !maps::isIndoorsOpen(map);
@@ -1093,7 +1103,7 @@ static float getRemainingLight(int map, bool isIndoors, int second, int own) {
         if (getSceneryLamps(map)) {
             const maps::LampLook look = maps::getLampLook(map);
             if (look.isOutdoors && !isIndoors) {
-                percent = std::max(percent, look.darkness);
+                percent = std::max(percent, getNightDarkness(look));
             } else if (!look.isOutdoors && isIndoors) {
                 lampPercent = look.darkness;
             }
