@@ -627,6 +627,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/CTutorial.cpp
     src/kyoshin/CTutorialFlags.cpp
     src/kyoshin/CTutorialList.cpp
+    src/kyoshin/TutorialButtons.cpp
     src/kyoshin/CUIBattleManager.cpp
     src/kyoshin/CUICfManager.cpp
     src/kyoshin/CUIErrMesWin.cpp

@@ -52,6 +52,7 @@ STEP_KEYS = {
     "set_party": set(),
     "set_story_progress": set(),
     "play_cutscene": set(),
+    "open_tutorial": set(),
     "set_config": set(),
 }
 CHARACTERS = range(1, 9)
@@ -217,6 +218,12 @@ class Session:
         """It still has to load: wait for game.cutscene to be the name."""
         reply = self.request({"cmd": "play_cutscene", "name": name})
         self.steps.append({"play_cutscene": name})
+        return reply
+
+    def open_tutorial(self, tutorial):
+        """Opens the pages of a tutorial, by its row in MNU_ttrl."""
+        reply = self.request({"cmd": "open_tutorial", "tutorial": tutorial})
+        self.steps.append({"open_tutorial": tutorial})
         return reply
 
     def set_config(self, settings):
@@ -480,6 +487,9 @@ def validate(scenario):
         elif kind == "play_cutscene":
             expect(isinstance(value, str) and re.fullmatch(r"\d{8}", value),
                    f"{where}: play_cutscene needs a name of 8 digits")
+        elif kind == "open_tutorial":
+            expect(isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 255,
+                   f"{where}: open_tutorial has to be a whole number from 1 to 255")
         elif kind == "set_config":
             expect(isinstance(value, dict) and value
                    and all(isinstance(setting, str) for setting in value.values()),
@@ -535,7 +545,7 @@ def run_step(game, step, scenario, args, output):
         return f"frame {game.jump(step['jump'], **options)['frame']}"
     if "assert" in step:
         return f"holds at frame {game.check(step['assert'])['frame']}"
-    for kind in ("set_party", "set_story_progress", "play_cutscene", "set_config"):
+    for kind in ("set_party", "set_story_progress", "play_cutscene", "open_tutorial", "set_config"):
         if kind in step:
             return f"done at frame {getattr(game, kind)(step[kind])['frame']}"
     return take_screenshot(game, step, scenario, args, output)
@@ -606,6 +616,8 @@ def record(args):
                         reply = game.set_story_progress(request["value"])
                     elif command == "play_cutscene":
                         reply = game.play_cutscene(request["name"])
+                    elif command == "open_tutorial":
+                        reply = game.open_tutorial(request["tutorial"])
                     elif command == "set_config":
                         reply = game.set_config({request["key"]: request["value"]})
                     else:

@@ -708,7 +708,7 @@ void drawControls(const config::Config& c) {
                   kControllers, static_cast<int>(c.controller));
         listRow("Button Prompts",
                   "Whose buttons menus and hints show. Automatic follows the device that you used last. "
-                  "The pictures of the tutorials keep the buttons of the Wii.",
+                  "Screenshots in the tutorials keep the buttons of the Wii.",
                   "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
         choiceRow("Second Party Member",
                   "Lets a second person steer the second member of the party. With Keyboard the first "

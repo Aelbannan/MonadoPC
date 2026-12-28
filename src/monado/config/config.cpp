@@ -828,7 +828,7 @@ std::string toIni(const Config& config) {
             "; person with a second gamepad, keyboard one with the keyboard while the first has a gamepad.\n";
     text += "coop = " + getName(config.coop, COOP_NAMES) + "\n";
     text += "; Buttons in menus and hints: original (default, those of the Wii), auto (of the device used last),\n"
-            "; xbox, playstation, switch or keyboard. The pictures of the tutorials keep those of the Wii.\n";
+            "; xbox, playstation, switch or keyboard. Screenshots in the tutorials keep those of the Wii.\n";
     text += "button_prompts = " + getName(config.buttonPrompts, BUTTON_PROMPT_NAMES) + "\n";
     text += "; With a second person: true (default) gives each half of the screen and their own camera,\n"
             "; false shows both with the camera of the first.\n";

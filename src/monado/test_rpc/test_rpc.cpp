@@ -782,6 +782,16 @@ bool isWhole(const Json& value, double min, double max) {
 bool changeGame(const std::string& command, const Json& request, std::string& error) {
     const bool isParty = command == "set_party", isStory = command == "set_story_progress";
     const bool isCutscene = command == "play_cutscene";
+    if (command == "open_tutorial") {
+        const Json* id = request.find("tutorial");
+        if (id == nullptr || !isWhole(*id, 1, 255)) {
+            error = "tutorial has to be a whole number from 1 to 255";
+        } else {
+            error = s_game.openTutorial != nullptr ? s_game.openTutorial(static_cast<uint32_t>(id->number))
+                                                   : "the game has not started";
+        }
+        return true;
+    }
     if (!isParty && !isStory && !isCutscene) {
         return false;
     }

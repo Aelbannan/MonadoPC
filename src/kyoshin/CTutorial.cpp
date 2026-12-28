@@ -17,6 +17,7 @@ BdatHeader* gTutorialBdatTable;
 #include <nw4r/lyt.h>
 
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/TutorialButtons.hpp"
 #include "kyoshin/CUICfManager.hpp"
 
 CTutorial::CTutorial(u8 tutorialId, u8 loadsBdat) {
@@ -38,6 +39,7 @@ CTutorial::CTutorial(u8 tutorialId, u8 loadsBdat) {
     mPageCount = 0;
     mFinished = false;
     mLoadsBdat = loadsBdat;
+    mButtons = nullptr;
 }
 
 CTutorial::~CTutorial() {}
@@ -106,6 +108,8 @@ void CTutorial::teardown() {
         delete mpLayout;
         mpLayout = nullptr;
     }
+    delete mButtons;
+    mButtons = nullptr;
     releaseArcResourceAccessor(mArcResAcc);
     mArcResAcc = nullptr;
     releaseArcResourceAccessor(mTexArcResAcc);
@@ -227,7 +231,8 @@ void CTutorial::refreshPage() {
     setLayoutTextBoxNumber(mpLayout, "txt_pg00", mPage + 1);
     setLayoutTextBoxNumber(mpLayout, "txt_pg01", mPageCount);
     char buf[0x20];
-    if (cf::CfGameManager::isClassicController(-1)) {
+    const bool isClassic = cf::CfGameManager::isClassicController(-1);
+    if (isClassic) {
         sprintf(buf, "cttrl_i%03d_%02d.tpl", mTutorialId, mPage + 1);
     } else {
         sprintf(buf, "rttrl_i%03d_%02d.tpl", mTutorialId, mPage + 1);
@@ -235,6 +240,9 @@ void CTutorial::refreshPage() {
     TPLPalette* tex = static_cast<TPLPalette*>(mTexArcResAcc->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, buf, nullptr));
     if (tex != nullptr) {
         PaneSetTexPaletteByName(mpLayout, "pic_cap", static_cast<TPLPalette*>(tex));
+        if (mButtons != nullptr) {
+            mButtons->setPage(mTutorialId, mPage, isClassic);
+        }
     }
 }
 
@@ -268,6 +276,11 @@ bool CTutorial::OnFileEvent(CEventFile* pEventFile) {
         mpLayout->SetAnimationEnable(mAnimInfoIn, false);
         mpLayout->SetAnimationEnable(mAnimIn, true);
         mpLayout->Animate(0);
+        if (nw4r::lyt::Pane* picture = rootPane->FindPaneByName("pic_cap", true)) {
+            // Not in the constructor: the tutorial is copied by value after that
+            mButtons = new CTutorialButtons();
+            picture->AppendChild(mButtons);
+        }
 
         mArcFile = nullptr;
         mMemRegion.validateHeap();
