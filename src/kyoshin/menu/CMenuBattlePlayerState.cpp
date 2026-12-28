@@ -710,7 +710,7 @@ void CMenuBattlePlayerState::cbRenderBefore(CScn*) {
 
         for (int place = 0; place < CSplitScreen::COUNT; place++) {
             // PC version: each player has their own, in their half
-            if (mCursors[place].mState != PC_CURSOR_CLOSED && (!CSplitScreen::isActive() || place == half)) {
+            if (mCursors[place].mState != PC_CURSOR_CLOSED && place == half) {
                 drawLayout(mCursors[place].mLayout, &drawInfo, 0, 1);
             }
         }

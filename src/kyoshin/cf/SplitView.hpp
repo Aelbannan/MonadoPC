@@ -11,7 +11,7 @@ namespace cf {
 class CfCam;
 class CfObject;
 
-// PC version: with the setting split_screen each of the two players has half of the screen, and the second one a
+// PC version: with a second player (PlayerTwo.hpp) each of the two has half of the screen, and the second one a
 // camera of their own. It is off while a menu, a conversation or an event takes the whole screen.
 namespace split_view {
 

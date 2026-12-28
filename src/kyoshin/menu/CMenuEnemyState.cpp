@@ -128,7 +128,6 @@ CPcSelectCursor::CPcSelectCursor()
     mCursorFPic03 = nullptr;
     mIdle = true;
     mState = PC_CURSOR_CLOSED;
-    mFollowed = nullptr;
 }
 
 CPcSelectCursor::~CPcSelectCursor() {
@@ -218,7 +217,7 @@ void CPcSelectCursor::updatePosition() {
 
     // In a battle the cursor has its two extra pictures.
     cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-    if (bm->mActors.size() != 0 && mFollowed == nullptr) { // PC version: an enemy has no HP bar at that place
+    if (bm->mActors.size() != 0) {
         mCursorPic02->SetVisible(true);
         mCursorPic03->SetVisible(true);
         mCursorFPic02->SetVisible(true);
@@ -226,10 +225,7 @@ void CPcSelectCursor::updatePosition() {
     }
 
     nw4r::lyt::Pane* arrow = mCursorPane;
-    cf::CfObject* target = mFollowed;
-    if (target == nullptr) {
-        target = findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[mTarget]);
-    }
+    cf::CfObject* target = findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[mTarget]);
     if (target != nullptr) {
         cf::CVisionSub* vision = cf::CBattleManager::getInstance()->getActiveVision();
         if (vision != nullptr && vision->mTargetId != 0 &&
@@ -819,7 +815,7 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
         for (int place = 0; place < CSplitScreen::COUNT; place++) {
             CPcSelectCursor& cursor = mSelectCursors[place];
             // PC version: each player has their own, in their half
-            if (cursor.mState == PC_CURSOR_CLOSED || (CSplitScreen::isDrawing() && place != CSplitScreen::getHalf())) {
+            if (cursor.mState == PC_CURSOR_CLOSED || place != CSplitScreen::getHalf()) {
                 continue;
             }
             if (CSplitScreen::isDrawing()) {

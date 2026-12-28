@@ -10,7 +10,7 @@ class CfObject;
 class CfObjectActor;
 
 // PC version: with the setting coop a second person steers the second member of the party. The leader stays with
-// the first one. See CtrlPartner.
+// the first one. Each has half of the screen (SplitView.hpp). See CtrlPartner.
 //
 // The menus, talks and shops are there once for both and read the current controller. Whoever opens one has it: for
 // the second person their controller takes the place of the first one, until all of it is closed. Neither character

@@ -59,13 +59,10 @@ CMenuArtsSelect* CMenuArtsSelect::spInstance;
 CMenuArtsSelect* CMenuArtsSelect::spPartnerInstance;
 cf::CfObjectEff* CMenuArtsSelect::spGaugeEffect;
 
-// PC version: that of the leader is as on the Wii, the second player's is smaller, on the right, where the battle screen
-// is empty. In split screen each half has its palette at the bottom. The screen is always a wide one.
+// PC version: in split screen each half has its palette at the bottom, otherwise there is only that of the leader, as on the
+// Wii. The screen is always a wide one.
 static const ArtsPalettePlace kPalettePlace = {1.0f, 0.0f, 0.0f};
-static const ArtsPalettePlace kPartnerPalettePlace = {0.6f, 170.0f, 10.0f};
 static const f32 kSplitPaletteScale = 0.68f;
-static const f32 kPaletteHalfWidth = 207.0f;
-static const f32 kPaletteHeight = 100.0f;
 static const f32 kSplitPaletteX = 160.0f;
 static const f32 kSplitPaletteY = -69.0f;
 
@@ -150,11 +147,6 @@ inline void CMenuArtsSelect::placeCursor(nw4r::lyt::Pane* pane) {
 }
 
 void CMenuArtsSelect::Init() {
-    if (isPartner()) { // PC version
-        mTargetMark.mArcResAcc = CUICfManager::getArcResourceAccessor();
-        mTargetMark.mScene = mScn;
-        mTargetMark.build();
-    }
     mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x17a00, "CMenuArtsSelect", 0);
     CLayoutRegionScope regionGuard(&mMemRegion);
 
@@ -388,11 +380,6 @@ void CMenuArtsSelect::Term() {
     }
 
     mMemRegion.deleteRegion();
-    if (mTargetMark.mpLayout != nullptr) { // PC version
-        delete mTargetMark.mpLayout;
-        mTargetMark.mpLayout = nullptr;
-        mTargetMark.mMemRegion.deleteRegion();
-    }
 
     (isPartner() ? spPartnerInstance : spInstance) = nullptr;
 
@@ -473,8 +460,6 @@ void CMenuArtsSelect::Move() {
 
     // PC version: another member has come to this place
     if (isPartner() && (getUser() == nullptr || getUser()->mDataIndex != mUserId)) {
-        mTargetMark.reset();
-        mTargetMark.mFollowed = nullptr;
         mRemoveRequest = 1;
         return;
     }
@@ -488,9 +473,6 @@ void CMenuArtsSelect::Move() {
 
     // PC version
     placeLayouts();
-    if (isPartner()) {
-        updateTargetMark();
-    }
     updateArts();
 
     {
@@ -752,7 +734,8 @@ void CMenuArtsSelect::Move() {
 }
 
 void CMenuArtsSelect::cbRenderBefore(CScn*) {
-    if (mIsHidden) return; // PC version
+    // PC version: while something else fills the screen there is no half for the second player
+    if (mIsHidden || (isPartner() && !CSplitScreen::isActive())) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
         return;
@@ -863,10 +846,6 @@ void CMenuArtsSelect::cbRenderBefore(CScn*) {
             }
         }
         drawLayout(mCursorLayout, &drawInfo, 0, 1);
-        // PC version
-        if (isPartner() && mTargetMark.mState != PC_CURSOR_CLOSED) {
-            drawLayout(mTargetMark.mpLayout, &drawInfo, 0, 1);
-        }
     }
 }
 
@@ -898,38 +877,14 @@ CPad* CMenuArtsSelect::getUserPad() const {
     return cf::player_two::hasControls() ? CPadManager::getDummyPad() : cf::CfGameManager::getCurrentPad();
 }
 
-// The arrow over the enemy that the second player attacks, next to that of the leader over the same one.
-void CMenuArtsSelect::updateTargetMark() {
-    const u32 id = getObjectActor(getUser())->getTargetId();
-    cf::CfObject* target = findObjectById(static_cast<int>(id));
-    // In split screen the target has its name over it in the half of the player (CMenuEnemyState)
-    if (CSplitScreen::isActive() || mState == ARTS_SELECT_CLOSING || target == nullptr || !target->isKind(cf::CfObject::KIND_ENE)) {
-        mTargetMark.reset();
-        return;
-    }
-    mTargetMark.mFollowed = target;
-    mTargetMark.activate();
-    mTargetMark.update();
-    if (cf::CfObjectSelectorData::getInstance()->getTargetId() == id) {
-        nw4r::math::VEC3 position = mTargetMark.mCursorPane->GetTranslate();
-        position.x += 30.0f;
-        mTargetMark.mCursorPane->SetTranslate(position);
-        mTargetMark.mpLayout->Animate(0);
-    }
-}
-
 // Moves the palette when the split screen begins or ends.
 void CMenuArtsSelect::placeLayouts() {
-    ArtsPalettePlace now = isPartner() ? kPartnerPalettePlace : kPalettePlace;
+    ArtsPalettePlace now = kPalettePlace;
     const f32 hudScale = getHudScale();
     if (CSplitScreen::isActive()) {
         // The middle of the half, also in a wide window (drawHud)
         const f32 x = kSplitPaletteX * monado::config::getViewExtent().x;
         now = {kSplitPaletteScale, isPartner() ? x : -x, kSplitPaletteY};
-    } else if (isPartner()) {
-        // Stays above the palette of the leader and at the right
-        now.x -= kPaletteHalfWidth * now.scale * (hudScale - 1.0f);
-        now.y += kPaletteHeight * (hudScale - 1.0f);
     }
     // Around the lower edge of the screen
     now.y += 224.0f * now.scale * (hudScale - 1.0f);
@@ -1242,16 +1197,13 @@ void CMenuArtsSelect::updateOpen() {
     if (up && !isTalentModeFixed(this)) {
         if (mSlot == SLOT_TALENT) {
             if (isPartner()) {
-                // PC version: the lure and the chain attack are for the leader to choose, and how a battle ends too unless
-                // the players fight on their own
-                const bool isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
-                if (!isInBattle || cf::fights::areSeparate()) {
-                    const s32 battleMode = isInBattle ? TALENT_MODE_BATTLE_END : TALENT_MODE_BATTLE_START;
-                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? battleMode : TALENT_MODE_ARTS;
-                    updateTalentIcon();
-                    showTalentText();
-                    playUISound(85);
-                }
+                // PC version: the lure and the chain attack are for the leader to choose
+                const s32 battleMode =
+                    actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE) ? TALENT_MODE_BATTLE_END : TALENT_MODE_BATTLE_START;
+                mTalentMode = mTalentMode == TALENT_MODE_ARTS ? battleMode : TALENT_MODE_ARTS;
+                updateTalentIcon();
+                showTalentText();
+                playUISound(85);
             } else // The mode can't be switched while the player is unable to act.
             if (!actor->hasActorStatus(cf::ACTOR_STATE_TALENT_ARTS) &&
                 (cf::CBattleManager::getInstance()->isBattleMember(actor) ||
@@ -1293,16 +1245,13 @@ void CMenuArtsSelect::updateOpen() {
     } else if (down && !isTalentModeFixed(this)) {
         if (mSlot == SLOT_TALENT) {
             if (isPartner()) {
-                // PC version: the lure and the chain attack are for the leader to choose, and how a battle ends too unless
-                // the players fight on their own
-                const bool isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
-                if (!isInBattle || cf::fights::areSeparate()) {
-                    const s32 battleMode = isInBattle ? TALENT_MODE_BATTLE_END : TALENT_MODE_BATTLE_START;
-                    mTalentMode = mTalentMode == TALENT_MODE_ARTS ? battleMode : TALENT_MODE_ARTS;
-                    updateTalentIcon();
-                    showTalentText();
-                    playUISound(85);
-                }
+                // PC version: the lure and the chain attack are for the leader to choose
+                const s32 battleMode =
+                    actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE) ? TALENT_MODE_BATTLE_END : TALENT_MODE_BATTLE_START;
+                mTalentMode = mTalentMode == TALENT_MODE_ARTS ? battleMode : TALENT_MODE_ARTS;
+                updateTalentIcon();
+                showTalentText();
+                playUISound(85);
             } else // The mode can't be switched while the player is unable to act.
             if (!actor->hasActorStatus(cf::ACTOR_STATE_TALENT_ARTS) &&
                 (cf::CBattleManager::getInstance()->isBattleMember(actor) ||

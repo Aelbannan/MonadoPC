@@ -78,7 +78,6 @@ public:
     s32 findMemberToSelect(bool isForOthers) const;
     bool isSelectionChecked() const;
     void placeLayouts();
-    void updateTargetMark();
     static CMenuArtsSelect* createForPartner(CProcess* parent, CScn* scn);
     static bool isPartnerNeeded();
 
@@ -168,7 +167,6 @@ public:
     bool mIsHidden = false; // PC version: until it is removed
     int mUserId; // PC version: the character it was made for
     ArtsPalettePlace mShownPlace; // PC version
-    CPcSelectCursor mTargetMark; // PC version: over the target of the second player
     f32 mConfirmTimer; // 0x344 frames in ARTS_SELECT_CONFIRMED (name-guess)
     u8 mBattleStarted; // 0x348 ACTOR_STATE_IN_BATTLE has been seen (name-guess)
     // name-guess: bits of mDrawFlags.

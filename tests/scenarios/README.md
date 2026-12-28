@@ -98,7 +98,7 @@ The second player needs the setting `"coop": "gamepads"`. The first `step` with 
 controller, `{"connected": false}` pulls it out. `game.members` has the party from the leader on, with `id`,
 `position`, `target`, `hp`, `hp_ratio`, `action` and `in_battle`. `game.nearest_enemy` and `game.nearest_npc`
 are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
-place of the camera and three for what it looks at, and in split screen six more for the second player.
+place of the camera and three for what it looks at, and with a second player six more for theirs.
 
 ### Letting an agent record one
 

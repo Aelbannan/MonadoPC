@@ -769,7 +769,6 @@ void drawMappings(const Mapping (&mappings)[COUNT]) {
 }
 
 void drawControls(const config::Config& c) {
-    const config::Config vanilla;
     heading("Controller");
     if (beginRows("controller")) {
         choiceRow("Controller Mode", "What the game believes is connected.", "controller",
@@ -779,13 +778,10 @@ void drawControls(const config::Config& c) {
                   "Screenshots in the tutorials keep the buttons of the Wii.",
                   "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
         choiceRow("Second Party Member",
-                  "Lets a second person steer the second member of the party. With Keyboard the first "
-                  "person needs a gamepad.",
+                  "Lets a second person steer the second member of the party, with half of the screen and a "
+                  "camera of their own. Menus, conversations and events fill the screen. With Keyboard the "
+                  "first person needs a gamepad.",
                   "coop", kCoops, static_cast<int>(c.coop));
-        toggleRow("Split Screen",
-                  "Gives the second person half of the screen and their own camera. Menus, conversations "
-                  "and events fill the screen.",
-                  "split_screen", c.splitScreen, vanilla.splitScreen);
         endRows();
     }
     heading("Mapping");

@@ -8,11 +8,11 @@ class CfObjEnumList;
 class CfObject;
 class CfObjectActor;
 
-// PC version: who fights whom while several players each have a view of their own. There is one battle in the game
+// PC version: who fights whom with several players. There is one battle in the game
 // (CBattleManager), and every player is in it or out of it on their own: they join when they attack or are hit, and
 // leave when no enemy of theirs is left. A member that the computer moves helps the nearest player who fights.
 //
-// Without a split screen all are in the battle of the leader, as in the original game, and the functions say so.
+// With a single player all are in the battle of the leader, as in the original game, and the functions say so.
 namespace fights {
 
 bool areSeparate();

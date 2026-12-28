@@ -15,7 +15,6 @@
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectEff.hpp"
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
-#include "monado/config.hpp"
 
 namespace cf {
 namespace fights {
@@ -217,7 +216,7 @@ void dropForeignTarget(CfObjectActor* member) {
 
 } // namespace
 
-bool areSeparate() { return monado::config::isSplitScreen() && players::getCount() > 1; }
+bool areSeparate() { return players::getCount() > 1; }
 
 void update() {
     s_hiddenFrames = CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT) ? kHiddenFrames

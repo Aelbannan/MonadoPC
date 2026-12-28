@@ -70,7 +70,6 @@ constexpr struct {
     {"MONADO_CONTROLLER", "controller"},
     {"MONADO_COOP", "coop"},
     {"MONADO_BUTTON_PROMPTS", "button_prompts"},
-    {"MONADO_SPLIT_SCREEN", "split_screen"},
     {"MONADO_HUD_SCALE", "hud_scale"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
@@ -164,7 +163,6 @@ std::atomic<AntiAliasing> s_antiAliasing{Config{}.antiAliasing};
 std::atomic<int> s_mapDistance{Config{}.mapDistance};
 std::atomic<int> s_characterDistance{Config{}.characterDistance};
 std::atomic<Coop> s_coop{Config{}.coop};
-std::atomic<bool> s_splitScreen{Config{}.splitScreen};
 std::atomic<int> s_hudScale{Config{}.hudScale};
 
 std::string s_filePath;
@@ -210,7 +208,6 @@ void publish() {
     s_mapDistance.store(s_config.mapDistance, std::memory_order_relaxed);
     s_characterDistance.store(s_config.characterDistance, std::memory_order_relaxed);
     s_coop.store(s_config.coop, std::memory_order_relaxed);
-    s_splitScreen.store(s_config.splitScreen, std::memory_order_relaxed);
     s_hudScale.store(s_config.hudScale, std::memory_order_relaxed);
 }
 
@@ -346,7 +343,6 @@ void copyValues(Config& to, const Config& from) {
     to.controller = from.controller;
     to.coop = from.coop;
     to.buttonPrompts = from.buttonPrompts;
-    to.splitScreen = from.splitScreen;
     to.hudScale = from.hudScale;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
@@ -576,9 +572,6 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "button_prompts") {
         return parseName(value, BUTTON_PROMPT_NAMES, config.buttonPrompts);
-    }
-    if (key == "split_screen") {
-        return parseBool(value, config.splitScreen);
     }
     if (key == "hud_scale") {
         return parseInt(value, 50, 125, config.hudScale);
@@ -870,9 +863,7 @@ std::string toIni(const Config& config) {
     text += "; Buttons in menus and hints: original (default, those of the Wii), auto (of the device used last),\n"
             "; xbox, playstation, switch or keyboard. Screenshots in the tutorials keep those of the Wii.\n";
     text += "button_prompts = " + getName(config.buttonPrompts, BUTTON_PROMPT_NAMES) + "\n";
-    text += "; With a second person: true (default) gives each half of the screen and their own camera,\n"
-            "; false shows both with the camera of the first.\n";
-    text += std::string("split_screen = ") + boolName(config.splitScreen) + "\n";
+    text += "; Size of the displays over the field in percent, 50 to 125. 100 (default) is the original size.\n";
     text += "hud_scale = " + std::to_string(config.hudScale) + "\n";
     text += "\n"
             "[audio]\n"
@@ -1131,10 +1122,6 @@ int getCharacterDistance() {
 
 Coop getCoop() {
     return s_coop.load(std::memory_order_relaxed);
-}
-
-bool isSplitScreen() {
-    return s_splitScreen.load(std::memory_order_relaxed);
 }
 
 float getHudScale() {

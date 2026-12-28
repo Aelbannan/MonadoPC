@@ -32,7 +32,7 @@ inline u32 getScale() { return monado::config::getCharacterDistance(); }
 // How many of everything there may be: as many times the Wii's for each place that has to be filled (players::getPlaces),
 // as far as the lists have room.
 inline u32 getCountScale() {
-    const u32 scale = getScale() * players::getPlaceCount();
+    const u32 scale = getScale() * players::getCount();
     return scale < MAX_SCALE ? scale : MAX_SCALE;
 }
 
