@@ -150,8 +150,8 @@ void mpfsys::MpfDrawState::hidePart(int index) {
 // Reads two slot colours of the scene's light as opaque GX colours.
 void mpfsys::MpfDrawState::getAmbientColors(GXColor* out0, GXColor* out1) {
     CScnItemLight* light = mScene->mLightMan->mLight;
-    *out0 = light->mEnv.mSlotColors[1];
-    *out1 = light->mEnv.mSlotColors[3];
+    *out0 = light->mEnv.mSlotColors[CLightEnv::SLOT_SUNLESS_MAP];
+    *out1 = light->mEnv.mSlotColors[CLightEnv::SLOT_INDOOR];
     out0->a = 0xFF;
     out1->a = 0xFF;
 }

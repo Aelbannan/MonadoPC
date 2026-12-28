@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <utility>
 
@@ -17,6 +18,17 @@ namespace water {
 namespace {
 
 namespace gfx = aurora::gfx;
+
+// One of the many waves that run with the wind, for the shader. They are the same for all pixels of a picture.
+struct Wave {
+    float number[2]; // 2 pi / length, along its way
+    float phase;     // at the middle of the world
+    float share;     // of the height of all
+    float slope[2];  // along its way
+    float push[2];   // of the smaller waves, along its way
+};
+constexpr int SEA_WAVES = 26;
+constexpr int SWELL_WAVES = 7;
 
 // The uniforms of the shader
 struct Uniforms {
@@ -49,6 +61,8 @@ struct Uniforms {
     float unused[2];
     float ripples[WATER_RIPPLES][4];
     float swimmers[WATER_SWIMMERS][4];
+    Wave sea[SEA_WAVES];
+    Wave swells[SWELL_WAVES];
 };
 
 struct Frame {
@@ -80,6 +94,13 @@ wgpu::Sampler s_sampler;
 uint64_t s_layoutKey = 0;
 
 constexpr const char* kShader = R"(
+struct Wave { // see above
+    number: vec2f,
+    phase: f32,
+    share: f32,
+    slope: vec2f,
+    push: vec2f,
+}
 struct Uniforms {
     rect: vec4f,
     projection: vec4f,
@@ -110,6 +131,8 @@ struct Uniforms {
     hasPastSurf: f32,
     ripples: array<vec4f, 40>,
     swimmers: array<vec4f, 8>,
+    sea: array<Wave, 26>,
+    swells: array<Wave, 7>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var picture: texture_2d<f32>;
@@ -199,9 +222,6 @@ fn getWaves(place: vec2f, length: f32, turn: vec2f, speed: vec2f, pixel: f32) ->
     return strength * vec3f(bumps.x, bumps.y * turn - bumps.z * vec2f(turn.y, -turn.x));
 }
 
-const WAVE_COUNT = 26;
-const PERIOD = 8192.0; // WATER_PERIOD
-
 // Many waves that run with the wind, from 11 meters down to 5 centimeters long, with pointed crests. The height of all
 // together is in x, about -1 to 1, and their slope in yz.
 fn getSea(start: vec2f, pixel: f32) -> vec3f {
@@ -209,23 +229,18 @@ fn getSea(start: vec2f, pixel: f32) -> vec3f {
     var sum = vec3f(0.0);
     var length = 11.0;
     var weight = 0.0;
-    for (var i = 0; i < WAVE_COUNT; i++) {
+    for (var i = 0; i < 26; i++) {
         let strength = 1.0 - smoothstep(0.15, 0.5, pixel / length);
         if (strength <= 0.0) {
             break;
         }
-        // Spread to both sides of the wind, never twice the same
-        let angle = 0.65 + 2.4 * (fract(f32(i) * 0.61803399 + 0.31) - 0.5);
-        let way = vec2f(cos(angle), sin(angle));
-        let number = 6.2831853 / length;
-        let turns = round(sqrt(9.81 * number) * 0.8 / 6.2831853 * PERIOD) / PERIOD; // a second
-        let phase = dot(place, way) * number - 6.2831853 * fract(turns * u.time) + f32(i) * 1.7;
+        let wave = u.sea[i];
+        let phase = dot(place, wave.number) + wave.phase;
         let height = exp(sin(phase) - 1.0);
         let slope = height * cos(phase);
-        let share = pow(length / 11.0, 0.65);
-        sum += strength * vec3f(share * (height * 2.0 - 0.9), slope * way * pow(length / 11.0, 0.32));
-        weight += share;
-        place -= way * slope * length * 0.035; // they push each other around
+        sum += strength * vec3f(wave.share * (height * 2.0 - 0.9), slope * wave.slope);
+        weight += wave.share;
+        place -= slope * wave.push; // they push each other around
         length *= 0.81;
     }
     return vec3f(sum.x / max(weight, 1.0) * 2.0, sum.yz);
@@ -247,29 +262,31 @@ fn getFog(distance: f32) -> f32 {
     }
 }
 
-const SWELL_COUNT = 7;
 const SWELL_END = 420.0; // where the sea is flat, in meters from the camera
 
 // The large waves, which have a real height: that is in x, from -1 to 1, and its slope in yz, for each meter of swell.
 // They come in groups.
 fn getSwell(place: vec2f, groups: f32) -> vec3f {
     var sum = vec3f(0.0);
-    var length = 31.0;
-    var total = 0.0;
-    for (var i = 0; i < SWELL_COUNT; i++) {
-        let angle = 0.65 + 1.5 * (fract(f32(i) * 0.61803399 + 0.13) - 0.5);
-        let way = vec2f(cos(angle), sin(angle));
-        let number = 6.2831853 / length;
-        let turns = round(sqrt(9.81 * number) * 0.7 / 6.2831853 * PERIOD) / PERIOD;
-        let phase = dot(place, way) * number - 6.2831853 * fract(turns * u.time) + f32(i) * 2.3 + groups * 2.0;
+    for (var i = 0; i < 7; i++) {
+        let wave = u.swells[i];
+        let phase = dot(place, wave.number) + wave.phase + groups * 2.0;
         // Pointed at the top and wide below
-        let wave = exp(1.3 * (sin(phase) - 1.0));
-        let share = pow(length / 31.0, 0.85);
-        sum += share * vec3f(2.0 * wave - 0.9, 2.6 * wave * cos(phase) * number * way);
-        total += share;
-        length *= 0.72;
+        let height = exp(1.3 * (sin(phase) - 1.0));
+        sum += vec3f(wave.share * (2.0 * height - 0.9), height * cos(phase) * wave.slope);
     }
-    return sum * 1.7 / total;
+    return sum;
+}
+
+// Only its height
+fn getSwellHeight(place: vec2f, groups: f32) -> f32 {
+    var sum = 0.0;
+    for (var i = 0; i < 7; i++) {
+        let wave = u.swells[i];
+        let phase = dot(place, wave.number) + wave.phase + groups * 2.0;
+        sum += wave.share * (2.0 * exp(1.3 * (sin(phase) - 1.0)) - 0.9);
+    }
+    return sum;
 }
 
 // How much of the swell there is: little where the ground is close, around swimmers, and far away.
@@ -490,7 +507,7 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
         for (var i = 1; i <= 18; i++) {
             let next = mix(first, last, f32(i) / 18.0);
             let p = u.eye + ray * next;
-            if (p.y < in.level + swell * getSwell(p.xz, groups).x) {
+            if (p.y < in.level + swell * getSwellHeight(p.xz, groups)) {
                 high = next;
                 break;
             }
@@ -499,7 +516,7 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
         for (var i = 0; i < 6; i++) {
             let half = 0.5 * (low + high);
             let p = u.eye + ray * half;
-            if (p.y < in.level + swell * getSwell(p.xz, groups).x) {
+            if (p.y < in.level + swell * getSwellHeight(p.xz, groups)) {
                 high = half;
             } else {
                 low = half;
@@ -738,6 +755,48 @@ fn getFullMirrored(start: vec3f, direction: vec3f) -> vec4f {
 }
 )";
 
+// Sets what of the waves is the same for all pixels.
+void setWaves(Uniforms& uniforms, double time) {
+    constexpr double TURN = 6.283185307179586;
+    // Their ways spread to both sides of the wind, never twice the same
+    const auto setWave = [time](Wave& wave, int i, double length, double spread, double start, double speed, double shift) {
+        const double part = i * 0.61803399 + start;
+        const double angle = 0.65 + spread * (part - std::floor(part) - 0.5);
+        const double number = TURN / length;
+        const double turns = std::round(std::sqrt(9.81 * number) * speed / TURN * WATER_PERIOD) / WATER_PERIOD; // a second
+        wave.number[0] = static_cast<float>(std::cos(angle) * number);
+        wave.number[1] = static_cast<float>(std::sin(angle) * number);
+        wave.phase = static_cast<float>(i * shift - TURN * std::fmod(turns * time, 1.0));
+        return std::array{std::cos(angle), std::sin(angle)};
+    };
+    double length = 11.0;
+    for (int i = 0; i < SEA_WAVES; i++) {
+        Wave& wave = uniforms.sea[i];
+        const auto way = setWave(wave, i, length, 2.4, 0.31, 0.8, 1.7);
+        wave.share = static_cast<float>(std::pow(length / 11.0, 0.65));
+        for (int k = 0; k < 2; k++) {
+            wave.slope[k] = static_cast<float>(way[k] * std::pow(length / 11.0, 0.32));
+            wave.push[k] = static_cast<float>(way[k] * length * 0.035);
+        }
+        length *= 0.81;
+    }
+    double total = 0.0;
+    for (int i = 0; i < SWELL_WAVES; i++) {
+        total += std::pow(std::pow(0.72, i), 0.85);
+    }
+    length = 31.0;
+    for (int i = 0; i < SWELL_WAVES; i++) {
+        Wave& wave = uniforms.swells[i];
+        const auto way = setWave(wave, i, length, 1.5, 0.13, 0.7, 2.3);
+        const double share = std::pow(length / 31.0, 0.85) * 1.7 / total;
+        wave.share = static_cast<float>(share);
+        for (int k = 0; k < 2; k++) {
+            wave.slope[k] = static_cast<float>(share * 2.6 * way[k] * TURN / length);
+        }
+        length *= 0.72;
+    }
+}
+
 void createPipeline(const gfx::DrawContext& context) {
     wgpu::VertexAttribute position;
     position.format = wgpu::VertexFormat::Float32x4;
@@ -914,6 +973,7 @@ bool draw(const host::NormalizedView& picture, const WaterView& view, const Wate
     uniforms.hasSurf = surf.color != nullptr ? 1.0f : 0.0f;
     uniforms.hasPastSurf = pastSurf.color != nullptr ? 1.0f : 0.0f;
     uniforms.time = view.time;
+    setWaves(uniforms, view.time);
     uniforms.fogStart = view.fogStart;
     uniforms.fogEnd = view.fogEnd;
     uniforms.fogType = static_cast<uint32_t>(view.fogType);

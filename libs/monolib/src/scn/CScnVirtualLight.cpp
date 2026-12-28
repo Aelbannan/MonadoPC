@@ -29,8 +29,8 @@ CScnVirtualLight::CScnVirtualLight(CScn* scene)
     : mScene(scene), mRegion(mtl::INVALID_HANDLE), mEnabled(1), mGroundRange(5.0f) {
     mRegion = mtl::MemManager::create(scene->getRoot()->getBaseHandle(), 0x10000, "VLGT Mem");
     mModelLights.reserve(mRegion, 8);
-    mMapLights.reserve(mRegion, 8);
-    mMapAmbientLights.reserve(mRegion, 8);
+    mSunlitMapLights.reserve(mRegion, 8);
+    mSunlessMapLights.reserve(mRegion, 8);
     mIndoorLights.reserve(mRegion, 2);
     mCLights = new (mRegion) CLight[LIGHT_MAX];
     mLightObjs = new (mRegion) nw4r::g3d::LightObj[LIGHT_MAX];
@@ -46,8 +46,8 @@ CScnVirtualLight::CScnVirtualLight(CScn* scene)
 CScnVirtualLight::~CScnVirtualLight() {
     reset(nullptr);
     mModelLights.destroy();
-    mMapAmbientLights.destroy();
-    mMapLights.destroy();
+    mSunlessMapLights.destroy();
+    mSunlitMapLights.destroy();
     mIndoorLights.destroy();
     if (mCLights != nullptr) {
         delete[] mCLights;
@@ -70,20 +70,20 @@ void CScnVirtualLight::reset(CVirtualLightObj* light) {
             }
         }
         mModelLights.clear();
-        for (reslist<CVirtualLightObj*>::iterator it = mMapLights.begin(); it != mMapLights.end(); ++it) {
+        for (reslist<CVirtualLightObj*>::iterator it = mSunlitMapLights.begin(); it != mSunlitMapLights.end(); ++it) {
             if (*it != nullptr) {
                 delete *it;
                 *it = nullptr;
             }
         }
-        mMapLights.clear();
-        for (reslist<CVirtualLightObj*>::iterator it = mMapAmbientLights.begin(); it != mMapAmbientLights.end(); ++it) {
+        mSunlitMapLights.clear();
+        for (reslist<CVirtualLightObj*>::iterator it = mSunlessMapLights.begin(); it != mSunlessMapLights.end(); ++it) {
             if (*it != nullptr) {
                 delete *it;
                 *it = nullptr;
             }
         }
-        mMapAmbientLights.clear();
+        mSunlessMapLights.clear();
         for (reslist<CVirtualLightObj*>::iterator it = mIndoorLights.begin(); it != mIndoorLights.end(); ++it) {
             if (*it != nullptr) {
                 delete *it;
@@ -107,23 +107,23 @@ void CScnVirtualLight::reset(CVirtualLightObj* light) {
         return;
     }
 
-    found = std::find(mMapLights.begin(), mMapLights.end(), light);
-    if (found != mMapLights.end()) {
+    found = std::find(mSunlitMapLights.begin(), mSunlitMapLights.end(), light);
+    if (found != mSunlitMapLights.end()) {
         if (*found != nullptr) {
             delete *found;
             *found = nullptr;
         }
-        mMapLights.erase(found);
+        mSunlitMapLights.erase(found);
         return;
     }
 
-    found = std::find(mMapAmbientLights.begin(), mMapAmbientLights.end(), light);
-    if (found != mMapAmbientLights.end()) {
+    found = std::find(mSunlessMapLights.begin(), mSunlessMapLights.end(), light);
+    if (found != mSunlessMapLights.end()) {
         if (*found != nullptr) {
             delete *found;
             *found = nullptr;
         }
-        mMapAmbientLights.erase(found);
+        mSunlessMapLights.erase(found);
         return;
     }
 
@@ -147,8 +147,8 @@ void CScnVirtualLight::initLights() {
     addModelLight(ml::CCol4(0.0f, 0.0f, 0.0f, 1.0f), ml::CVec3(4.0f, 4.0f, 4.0f), 1.0f);
     addModelLight(ml::CCol4(0.0f, 0.0f, 0.0f, 1.0f), ml::CVec3(4.0f, 4.0f, 4.0f), 1.0f);
     addModelLight(ml::CCol4(0.0f, 0.0f, 0.0f, 1.0f), ml::CVec3(4.0f, 4.0f, 4.0f), 1.0f);
-    addMapAmbientLight(sDefaultAmbient, 1.0f);
-    addMapAmbient(sDefaultAmbient, 1.0f);
+    addSunlessMapAmbient(sDefaultAmbient, 1.0f);
+    addSunlitMapAmbient(sDefaultAmbient, 1.0f);
     addMapLight(ml::CCol4(0.4f, 87 / 255.0f, 75 / 255.0f, 1.0f), ml::CVec3(-3.0f, 5.0f, -3.0f), 1.0f);
     addIndoorAmbient(sDefaultAmbient, 1.0f);
     mMapAmbient = mIndoorAmbient = mAmbient = ml::CCol4(0.5f, 0.5f, 0.5f, 1.0f);
@@ -163,16 +163,16 @@ void CScnVirtualLight::addModelLight(const ml::CCol4& color, const ml::CVec3& di
     createDir(&mModelLights, color, &dir, intensity);
 }
 
-void CScnVirtualLight::addMapAmbientLight(const ml::CCol4& color, f32 intensity) {
-    createAmbient(&mMapAmbientLights, color, intensity);
+void CScnVirtualLight::addSunlessMapAmbient(const ml::CCol4& color, f32 intensity) {
+    createAmbient(&mSunlessMapLights, color, intensity);
 }
 
-void CScnVirtualLight::addMapAmbient(const ml::CCol4& color, f32 intensity) {
-    createAmbient(&mMapLights, color, intensity);
+void CScnVirtualLight::addSunlitMapAmbient(const ml::CCol4& color, f32 intensity) {
+    createAmbient(&mSunlitMapLights, color, intensity);
 }
 
 void CScnVirtualLight::addMapLight(const ml::CCol4& color, const ml::CVec3& dir, f32 intensity) {
-    createDir(&mMapLights, color, &dir, intensity);
+    createDir(&mSunlitMapLights, color, &dir, intensity);
 }
 
 void CScnVirtualLight::addIndoorAmbient(const ml::CCol4& color, f32 intensity) {
@@ -196,8 +196,8 @@ void CScnVirtualLight::initLights2() {
              ml::CVec3(0.554256f, 0.578181f, -0.598755f) * 4.0f,
              1.0f);
     addModelLight(ml::CCol4(0.1f, 0.1f, 0.1f, 1.0f), ml::CVec3(0.001649f, -0.8954f, 0.445259f) * 4.0f, 1.0f);
-    addMapAmbientLight(sDefaultAmbient, 1.0f);
-    addMapAmbient(sDefaultAmbient, 1.0f);
+    addSunlessMapAmbient(sDefaultAmbient, 1.0f);
+    addSunlitMapAmbient(sDefaultAmbient, 1.0f);
     addMapLight(ml::CCol4(0.4f, 87 / 255.0f, 75 / 255.0f, 1.0f), ml::CVec3(-3.0f, 5.0f, -3.0f), 1.0f);
     addIndoorAmbient(sDefaultAmbient, 1.0f);
     mMapAmbient = mIndoorAmbient = mAmbient = ml::CCol4(0.5f, 0.5f, 0.5f, 1.0f);
@@ -235,7 +235,7 @@ CVirtualLightDir* CScnVirtualLight::createDir(reslist<CVirtualLightObj*>* list, 
 }
 
 void CScnVirtualLight::setMapAmbient(const ml::CCol4* color, f32 intensity) {
-    for (reslist<CVirtualLightObj*>::const_iterator it = mMapAmbientLights.begin(); it != mMapAmbientLights.end(); ++it) {
+    for (reslist<CVirtualLightObj*>::const_iterator it = mSunlessMapLights.begin(); it != mSunlessMapLights.end(); ++it) {
         if ((*it)->getType() == CVirtualLightObj::TYPE_AMBIENT) {
             (*it)->setColor(*color);
             (*it)->setIntensity(intensity);
@@ -270,13 +270,13 @@ void CScnVirtualLight::pushFrame(CLightEnv* env) {
             dispatchNode(env, it);
         }
         env->resetSlotIndex();
-        env->selectSlot(CLightEnv::SLOT_MAP_AMBIENT);
-        for (reslist<CVirtualLightObj*>::iterator it = mMapAmbientLights.begin(); it != mMapAmbientLights.end(); ++it) {
+        env->selectSlot(CLightEnv::SLOT_SUNLESS_MAP);
+        for (reslist<CVirtualLightObj*>::iterator it = mSunlessMapLights.begin(); it != mSunlessMapLights.end(); ++it) {
             dispatchNode(env, it);
         }
         env->resetSlotIndex();
-        env->selectSlot(CLightEnv::SLOT_MAP);
-        for (reslist<CVirtualLightObj*>::iterator it = mMapLights.begin(); it != mMapLights.end(); ++it) {
+        env->selectSlot(CLightEnv::SLOT_SUNLIT_MAP);
+        for (reslist<CVirtualLightObj*>::iterator it = mSunlitMapLights.begin(); it != mSunlitMapLights.end(); ++it) {
             dispatchNode(env, it);
         }
         env->resetSlotIndex();

@@ -222,8 +222,8 @@ void findSunLight(monado::WaterView& view) {
     const f32 day = std::clamp(std::min(hour - moving_sun::SUNRISE, moving_sun::SUNSET - hour) / 0.5f, 0.0f, 1.0f);
     const CLightEnv& env = s_scene->mLightMan->mLight->mEnv;
     f32 brightest = 0.0f;
-    for (u32 i = 0; i < env.mSlotMax[CLightEnv::SLOT_MAP]; i++) {
-        const CLight& light = env.mSlotPtrs[CLightEnv::SLOT_MAP][i];
+    for (u32 i = 0; i < env.mSlotMax[CLightEnv::SLOT_SUNLIT_MAP]; i++) {
+        const CLight& light = env.mSlotPtrs[CLightEnv::SLOT_SUNLIT_MAP][i];
         const f32 brightness = (light.mColor.r + light.mColor.g + light.mColor.b) * light.mIntensity;
         if (light.isEnabled() && light.mType == CLight::TYPE_DIRECTIONAL && brightness > brightest) {
             brightest = brightness;
@@ -251,7 +251,7 @@ bool draw() {
     view.eye[2] = eye.z;
     const f64 time = std::fmod(s_time + ml::picture_pair::gShift * s_step, (f64)monado::WATER_PERIOD);
     view.time = (f32)(time < 0.0 ? time + monado::WATER_PERIOD : time);
-    const ml::CCol4& light = s_scene->mLightMan->mLight->mEnv.mSlotColors[CLightEnv::SLOT_MAP_AMBIENT];
+    const ml::CCol4& light = s_scene->mLightMan->mLight->mEnv.mSlotColors[CLightEnv::SLOT_SUNLESS_MAP];
     view.light[0] = light.r;
     view.light[1] = light.g;
     view.light[2] = light.b;

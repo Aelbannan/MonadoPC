@@ -451,7 +451,7 @@ void CScnEnvLgtCtrl::updateAmbient(CLightEnv* env) {
         env->selectSlot(layer);
         env->blendSlotAmbient(&sum);
         env->resetSlotIndex();
-        if (layer == CLightEnv::SLOT_MAP_AMBIENT) {
+        if (layer == CLightEnv::SLOT_SUNLESS_MAP) {
             mFlags |= FLAG_MAP_AMBIENT;
             mMapAmbient = sum;
         }

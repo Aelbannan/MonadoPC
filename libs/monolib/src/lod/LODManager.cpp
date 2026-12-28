@@ -1893,8 +1893,9 @@ void LOD::LODManager::collectLights(const nw4r::math::MTX34* viewMtx) {
     CLightEnv& env = mScene->mLightMan->mLight->mEnv;
     for (int g = 0; g < 3; g++) {
         sLodAttnFnTable[g] = GX_AF_NONE;
-        CLight* d = env.mSlotPtrs[g + 1];
-        s32 count = env.mSlotMax[g + 1];
+        const int slot = CLightEnv::SLOT_SUNLESS_MAP + g;
+        CLight* d = env.mSlotPtrs[slot];
+        s32 count = env.mSlotMax[slot];
         int seen = 0;
         for (int i = 0; i < count; i++, d++) {
             if (d->isEnabled()) {

@@ -18,14 +18,17 @@ void SetLightObj(const LightObj& rLightObj, int idx);
 }
 }
 
-// The lights of a scene, in four slots of eight.
+// The lights of a scene, in four slots of eight. Each slot is for one kind of thing that they shine
+// on, and has an ambient color too.
 class CLightEnv {
 public:
     // name-guess
     enum Slot {
         SLOT_MODEL = 0,
-        SLOT_MAP_AMBIENT = 1,
-        SLOT_MAP = 2,
+        // Outdoors. All scenery that is made of LOD objects or map parts has the ambient color of SLOT_SUNLESS_MAP, even
+        // if it has the lights of SLOT_SUNLIT_MAP. In the data of the maps both have the same one.
+        SLOT_SUNLESS_MAP = 1, // most of the ground, whose sunlight is painted on it
+        SLOT_SUNLIT_MAP = 2,
         SLOT_INDOOR = 3, // models and map, whatever the time of the day
         SLOT_NUM = 4
     };
