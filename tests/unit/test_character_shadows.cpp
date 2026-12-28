@@ -75,6 +75,25 @@ void testRealShare() {
     CHECK(getRealShare(0.0f, 13.0f, 12.0f) == 0.0f); // larger than the map
 }
 
+void testKeptMap() {
+    const Vector center = {10.0f, 5.0f, 3.0f}, sun = normalize({0.5f, 0.7f, 0.5f});
+    KeptShadowMap map;
+    CHECK(!map.canStay(center, sun)); // never drawn
+    for (int round = 0; round < 3; round++) {
+        map.renew(center, sun);
+        for (u32 i = 1; i < KeptShadowMap::PICTURES; i++) {
+            CHECK(map.canStay(center, sun));
+        }
+        CHECK(!map.canStay(center, sun));
+    }
+    map.renew(center, sun);
+    CHECK(map.canStay({center.x + 29.0f, center.y, center.z}, sun));
+    CHECK(!map.canStay({center.x + 31.0f, center.y, center.z}, sun));
+    map.renew(center, sun);
+    CHECK(map.canStay(center, normalize({0.501f, 0.7f, 0.5f})));
+    CHECK(!map.canStay(center, normalize({0.51f, 0.7f, 0.5f})));
+}
+
 void testSunlight() {
     CHECK(getSunlight(0.5f) == 1.0f); // neutral ground
     CHECK(getSunlight(1.0f) == 1.0f);
@@ -94,6 +113,7 @@ int main() {
     testView();
     testViewMovesByPixels();
     testRealShare();
+    testKeptMap();
     testSunlight();
     return test::finish("test_character_shadows");
 }

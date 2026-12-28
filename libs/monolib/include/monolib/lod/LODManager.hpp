@@ -9,6 +9,8 @@
 #include "monolib/lod/LODMemMan.hpp"
 #include "monolib/lod/LODSwing.hpp"
 
+#include <vector>
+
 class CLight;
 class CScn;
 class CScnItem;
@@ -87,6 +89,7 @@ public:
 
 
     int showModel(CScn* scene, u32 mdlIdx, u32 elem, const LODElemDesc* desc);
+    s16 findBlock(s32 id) const;
     s32 acquireBlock(LODMemMan* memMan, s32 id, s32* outSlot);
     int showModelInSlot(CScn* scene, nw4r::g3d::ResFile* resFile, u32 id,
                         int mdlIdx, const LODElemDesc* desc);
@@ -149,7 +152,21 @@ public:
     void closeFile(int forgetFile);
     void update();
     void updateView(const nw4r::math::MTX34* viewMtx, f32 fovy);
+    void beginElements(const nw4r::math::MTX34* viewMtx);
     void draw(const nw4r::math::MTX34* viewMtx, int opaque);
+    // PC version. `lightMtx` is the matrix of the camera, in the world, and `range` half the size of what it sees.
+    struct ShadowRange {
+        f32 width, depth;
+        f32 minCaster; // radius of the smallest elements
+    };
+    void drawShadowCasters(const nw4r::math::MTX34& lightMtx, const nw4r::math::MTX34& cameraMtx,
+                           const ShadowRange& range);
+    struct ShadowCaster {
+        u16 elem, type;
+        s16 block; // its slot, or -1
+    };
+    void findShadowCasters(const LODBoxElem* box, bool isRoot, const nw4r::math::MTX34& toLight,
+                           const ShadowRange& range, std::vector<bool>& seen, std::vector<ShadowCaster>& casters) const;
     void setRunning(int running);
     void setPaletteModel(CScnItem* item);
     void setColiLeadFrames(float frames);

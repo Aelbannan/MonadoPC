@@ -31,6 +31,79 @@
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/reslist.hpp"
+#include "monolib/scn/SceneryLampHost.hpp"
+#include "monado/config.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+// PC version. What the player leaves of the light in a slot at that second of the day. Not for lamps.
+static f32 getRemainingLight(bool isIndoors, int second) {
+    return monado::config::getRemainingLight(monado::maps::s_current, isIndoors, second);
+}
+
+static void darken(CLight* light, f32 remaining) {
+    if (remaining < 1.0f) {
+        ml::CCol4 color = light->mColor;
+        color.r *= remaining;
+        color.g *= remaining;
+        color.b *= remaining;
+        light->setColor(&color);
+    }
+}
+
+// PC version. Lets a lamp shine more on models close to it, like closeLight on the scenery. But the lights of the Wii end
+// at 1, and this keeps the hue there. `share` is how much there is of the light while it fades, and `pos` and `radius` are
+// those of the model.
+static void addCloseLight(CLight* light, f32 share, const ml::CVec3& pos, f32 radius) {
+    const int map = monado::maps::s_current;
+    if (share <= 0.0f || !monado::config::getSceneryLamps(map)) {
+        return;
+    }
+    ml::CVec3 way;
+    way.sub(pos, light->mPos);
+    // From the side of a large model, but it is not all close to the lamp then
+    const f32 distance = std::max(std::sqrt(way.lenSq()) - std::min(radius, 5.0f), 0.0f);
+    const f32 close = std::max(1.0f - distance / monado::CLOSE_RADIUS, 0.0f);
+    const f32 more = monado::maps::getCloseLight(map) * close * close;
+    if (more <= 0.0f) {
+        return;
+    }
+    ml::CCol4 color = light->mColor;
+    const f32 white = 0.3f * color.r + 0.6f * color.g + 0.1f * color.b;
+    color.r += (0.2f * color.r + 0.8f * white) * more;
+    color.g += (0.2f * color.g + 0.8f * white) * more;
+    color.b += (0.2f * color.b + 0.8f * white) * more;
+    const f32 most = std::max({color.r / share, color.g / share, color.b / share, 1.0f});
+    color.r /= most;
+    color.g /= most;
+    color.b /= most;
+    light->setColor(&color);
+}
+
+// PC version. Darkens a scene fog and returns its new color. `full` is the one that it has without the settings for
+// darkness, or null for what the scene animation gave it. That does not come before each picture, so the root keeps it.
+static GXColor darkenFog(nw4r::g3d::ScnRoot* root, u32 id, const GXColor* full, f32 remaining) {
+    nw4r::g3d::Fog fog = root->GetFog(id);
+    GXColor color = {0, 0, 0, 0};
+    if (id >= nw4r::g3d::G3DState::NUM_FOG) {
+        return full != nullptr ? *full : color;
+    }
+    if (full != nullptr) {
+        color = *full;
+    } else if (root->mHasFullFogColor[id]) {
+        color = root->mFullFogColor[id];
+    } else {
+        fog.GetFog(nullptr, nullptr, nullptr, nullptr, nullptr, &color);
+    }
+    root->mFullFogColor[id] = color;
+    root->mHasFullFogColor[id] = remaining < 1.0f;
+    color.r = (u8)(color.r * remaining);
+    color.g = (u8)(color.g * remaining);
+    color.b = (u8)(color.b * remaining);
+    fog.SetFogColor(color);
+    return color;
+}
 
 CScnEnvLgtCtrl::CScnEnvLgtCtrl(CScnEnvLgtCtrlHeader* data, s32 lightCap) {
     const CScnEnvLgtElem* elem = data->mElems;
@@ -355,6 +428,10 @@ void CScnEnvLgtCtrl::updateAmbient(CLightEnv* env) {
                 sum.b += item->mLight.mColor.b * item->mLight.mIntensity;
             }
         }
+        const f32 remaining = getRemainingLight(layer == CLightEnv::SLOT_INDOOR, mTime); // PC version
+        sum.r *= remaining;
+        sum.g *= remaining;
+        sum.b *= remaining;
         sum.a = 1.0f;
         env->selectSlot(layer);
         env->blendSlotAmbient(&sum);
@@ -519,6 +596,7 @@ void CScnEnvLgtCtrl::gatherSlotLights(CLight* lights, int indoor) {
             ml::CCol4 color(slot->mColor, 1.0f);
             lightPtr->setColor(&color);
         }
+        darken(lightPtr, getRemainingLight(indoor != 0, mTime)); // PC version
         mLightPriority[mLightNum] = 0.0f;
         lightPtr->setEnable(1);
         mLightNum++;
@@ -918,7 +996,9 @@ void CScnEnvLgtCtrl::importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome) {
     for (int i = 0; i < count; i++, ent++) {
         nw4r::g3d::Fog fog = root->GetFog(ent->mFogId);
         CScnEnvLgtFogState* state = &mFogStates[ent->mStateIndex];
-        fog.SetFogColor(state->mColor);
+        // PC version. Fog 0 is the one outdoors
+        const GXColor full = state->mColor;
+        darkenFog(root, ent->mFogId, &full, getRemainingLight(ent->mFogId != 0, mTime));
         f32 end = state->mEnd;
         f32 start = state->mStart;
         fog.SetZ(start, end);
@@ -935,6 +1015,10 @@ void CScnEnvLgtCtrl::importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome) {
         nw4r::g3d::Fog indoorFog = root->GetFog(mFogCtl->mFogId);
         indoorFog.GetFog(&mFogs.mType[FOG_INDOOR], &mFogs.mStart[FOG_INDOOR], &mFogs.mEnd[FOG_INDOOR],
                          nullptr, nullptr, &mFogs.mColor[FOG_INDOOR]);
+        // PC version. This one can also come from the scene file, without a state above
+        if (mFogCtl->mFogId != 0) {
+            mFogs.mColor[FOG_INDOOR] = darkenFog(root, mFogCtl->mFogId, nullptr, getRemainingLight(true, mTime));
+        }
         nw4r::g3d::Fog outdoorFog = root->GetFog(0);
         outdoorFog.GetFog(&mFogs.mType[FOG_OUTDOOR], &mFogs.mStart[FOG_OUTDOOR], &mFogs.mEnd[FOG_OUTDOOR],
                           nullptr, nullptr, &mFogs.mColor[FOG_OUTDOOR]);
@@ -1368,6 +1452,7 @@ u32 CScnEnvLgtCtrl::gatherLights(CLight* light, u32 layer, u32 otherLayers) {
         if (isLightOff(id)) continue;
         if (!(dirLight->mLight.mFlags & mLayerBit)) continue;
         if (setupDirLight(light, dirLight)) {
+            darken(light, getRemainingLight(layer == CLightEnv::SLOT_INDOOR, mTime)); // PC version
             mLightPriority[mLightNum] = 0.0f;
             light++;
             mLightNum++;
@@ -1393,7 +1478,13 @@ u32 CScnEnvLgtCtrl::gatherLights(CLight* light, u32 layer, u32 otherLayers) {
                     scale = (row->mPoint.mOuterRadius + mRadius - dist) /
                             (row->mPoint.mOuterRadius - row->mPoint.mInnerRadius);
                 }
-                if (setupSpotLight(light, row, scale)) light++;
+                if (setupSpotLight(light, row, scale)) {
+                    if (otherLayers != 0) { // PC version. Only for a model, not around the camera
+                        const f32 fade = row->mPoint.mLight.mId == mFadeLightId ? mFadeWeight : 1.0f;
+                        addCloseLight(light, scale * fade, mPos, mRadius);
+                    }
+                    light++;
+                }
             } else {
                 const CScnEnvLgtPointLight* row = &points[mLightRow[i]];
                 f32 d2 = mLightDistSq[i];
@@ -1404,7 +1495,13 @@ u32 CScnEnvLgtCtrl::gatherLights(CLight* light, u32 layer, u32 otherLayers) {
                     scale = (row->mPoint.mOuterRadius + mRadius - dist) /
                             (row->mPoint.mOuterRadius - row->mPoint.mInnerRadius);
                 }
-                if (setupPointLight(light, row, scale)) light++;
+                if (setupPointLight(light, row, scale)) {
+                    if (otherLayers != 0) { // PC version. Only for a model, not around the camera
+                        const f32 fade = row->mPoint.mLight.mId == mFadeLightId ? mFadeWeight : 1.0f;
+                        addCloseLight(light, scale * fade, mPos, mRadius);
+                    }
+                    light++;
+                }
             }
         }
     }
@@ -1529,3 +1626,52 @@ void CScnEnvLgtCtrl::setAnimTime(float val) { mAnimTime = val; }
 float CScnEnvLgtCtrl::getAnimSpeed() { return mSpeed; }
 
 void CScnEnvLgtCtrl::setAnimSpeed(float val) { mSpeed = val; }
+
+// PC version. For the scenery, see SceneryLamps.hpp.
+static bool isLitLamp(const CScnEnvLgtLight& light, const CScnEnvLgtAnimLight* animLights) {
+    // An animated one that is off keeps its color
+    const bool isOff = (light.mFlags & CScnEnvLgtLight::FLAG_ANIM) &&
+                       (animLights[light.mAnimIndex].mFlags & CScnEnvLgtAnimLight::FLAG_OFF);
+    return !isOff && (light.mFlags & CScnEnvLgtLight::FLAG_LAYERS) == 1 << CLightEnv::SLOT_MODEL;
+}
+
+static monado::Lamp makeLamp(const CLight& light, const CScnEnvLgtPosLight& row, const ml::CMat34& toView) {
+    ml::CVec3 pos;
+    PSMTXMultVec(toView.mtx, light.mPos, pos);
+    monado::Lamp lamp = {{pos.x, pos.y, pos.z}, row.mOuterRadius, {light.mColor.r, light.mColor.g, light.mColor.b}};
+    lamp.row = &row;
+    lamp.place[0] = light.mPos.x;
+    lamp.place[1] = light.mPos.y;
+    lamp.place[2] = light.mPos.z;
+    lamp.isFixed = !(row.mLight.mFlags & CScnEnvLgtLight::FLAG_ANIM);
+    ml::gpSceneryLampHost->getFactors(static_cast<const GXLightObj*>(*light.mpLightObj), lamp);
+    if (light.mType == CLight::TYPE_SPOT) {
+        ml::CVec3 dir = toView.rotate(light.mDir);
+        dir.normalizeSub();
+        lamp.direction[0] = dir.x;
+        lamp.direction[1] = dir.y;
+        lamp.direction[2] = dir.z;
+    }
+    return lamp;
+}
+
+void CScnEnvLgtCtrl::collectLamps(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView) {
+    if (mLightCtl == nullptr) {
+        return;
+    }
+    nw4r::g3d::LightObj obj;
+    CLight light;
+    light.setObj(&obj);
+    const CScnEnvLgtPointLight* points = getPointLights();
+    for (u32 i = 0; i < mLightCtl->mPointNum; i++) {
+        if (isLitLamp(points[i].mPoint.mLight, mAnimLights) && setupPointLight(&light, &points[i], 1.0f)) {
+            lamps.push_back(makeLamp(light, points[i].mPoint, toView));
+        }
+    }
+    const CScnEnvLgtSpotLight* spots = getSpotLights();
+    for (u32 i = 0; i < mLightCtl->mSpotNum; i++) {
+        if (isLitLamp(spots[i].mPoint.mLight, mAnimLights) && setupSpotLight(&light, &spots[i], 1.0f)) {
+            lamps.push_back(makeLamp(light, spots[i].mPoint, toView));
+        }
+    }
+}

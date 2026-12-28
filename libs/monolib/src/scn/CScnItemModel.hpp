@@ -68,7 +68,8 @@ enum ScnModelFlag2 {
     SCN_MODEL2_TEX_OWN_SPEED = 0x200, // the texture animations follow mAnimSpeed
     SCN_MODEL2_CULL_TESTED = 0x400,
     SCN_MODEL2_COUPLED_TO_OWNER = 0x800, // is mCoupled of another model
-    SCN_MODEL2_KEEP_DYNAMICS = 0x1000    // the dynamics are not reset while nothing is drawn
+    SCN_MODEL2_KEEP_DYNAMICS = 0x1000,   // the dynamics are not reset while nothing is drawn
+    SCN_MODEL2_CHARACTER = 0x2000        // PC version: lit as a character or an enemy, see setFixedLight()
 };
 
 // A bone of a scene model that has a bounding volume, with its visibility. The bone is drawn while

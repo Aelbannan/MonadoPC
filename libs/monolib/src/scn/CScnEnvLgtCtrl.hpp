@@ -421,6 +421,7 @@ public:
                                int endMinute, int fadeMinutes);
     virtual void clearSlotWindow(int indoor, int index);
     virtual void pickSunLight(int enable);
+    virtual void collectLamps(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView);
 
     enum Flag {
         FLAG_BLEND = 0x1,              // has a blend filter

@@ -20,4 +20,14 @@ struct ShadowMapHost {
 // Null for a host without them.
 inline const ShadowMapHost* gpShadowMapHost = nullptr;
 
+// The same for the scenery. Its maps are both seen from the light: first the near one, then the far one. Without
+// beginFar the last far map stays. `end` returns whether there is one that can stay for the next picture.
+struct SceneryShadowHost {
+    bool (*beginNear)();
+    bool (*beginFar)();
+    bool (*end)(const DepthView& picture, const monado::SceneryShadowView& view);
+};
+
+inline const SceneryShadowHost* gpSceneryShadowHost = nullptr;
+
 } // namespace ml

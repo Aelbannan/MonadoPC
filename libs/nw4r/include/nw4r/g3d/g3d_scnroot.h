@@ -70,6 +70,10 @@ public:
     void GatherDrawScnObj();
     void ZSort();
     void DrawOpa();
+#ifdef TARGET_PC
+    // Only the objects with these draw priorities, in the same order as DrawOpa
+    void DrawOpa(int minPriority, int maxPriority);
+#endif
     void DrawXlu();
 
     u32 TestScnRootFlag(ScnRootFlag flag) const {
@@ -105,6 +109,12 @@ public:
     FogData mFog[G3DState::NUM_FOG];          // at 0x2278
     LightSetting mLightSetting;               // at 0x2878
     AnmScn* mpAnmScn;                         // at 0x2888
+#ifdef TARGET_PC
+    // The colors of the fogs without the settings for darkness, until the scene animation sets them again. See
+    // darkenFog in CScnEnvLgtCtrl.cpp
+    GXColor mFullFogColor[G3DState::NUM_FOG];
+    bool mHasFullFogColor[G3DState::NUM_FOG] = {};
+#endif
 
     NW4R_G3D_RTTI_DECL_DERIVED(ScnRoot, ScnGroup);
 };
@@ -131,6 +141,9 @@ public:
 
     virtual void DrawOpa(ResMdlDrawMode* pForceMode); // at 0x20
     virtual void DrawXlu(ResMdlDrawMode* pForceMode); // at 0x24
+#ifdef TARGET_PC
+    virtual void DrawOpa(ResMdlDrawMode* pForceMode, int minPriority, int maxPriority);
+#endif
 
     virtual u32 CheckScnObj(ScnObj* pObj); // at 0x28
 

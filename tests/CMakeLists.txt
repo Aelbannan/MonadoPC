@@ -89,6 +89,9 @@ target_link_libraries(test_baked_shading PRIVATE monado_common)
 monado_add_unit_test(test_character_shadows SOURCES unit/test_character_shadows.cpp)
 target_link_libraries(test_character_shadows PRIVATE monado_common)
 
+monado_add_unit_test(test_scenery_lamps SOURCES unit/test_scenery_lamps.cpp)
+target_link_libraries(test_scenery_lamps PRIVATE monado_common)
+
 monado_add_unit_test(test_map_distance SOURCES unit/test_map_distance.cpp)
 target_link_libraries(test_map_distance PRIVATE monado_common)
 
