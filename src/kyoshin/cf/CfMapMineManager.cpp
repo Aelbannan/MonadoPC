@@ -489,7 +489,8 @@ static ml::CCol3 getElementColor(u32 element) {
     }
 }
 
-// The middle of the large deposits, whose points are at their edges: from inside, they do not light themselves.
+// The insides of the large deposits, whose points are at their edges: from there, they do not light themselves. Long ones
+// have several.
 struct LargeDeposit {
     int map; // id of monado::maps
     u16 mapObjId;
@@ -498,6 +499,13 @@ struct LargeDeposit {
 static constexpr LargeDeposit LARGE_DEPOSITS[] = {
     {402, 1, {102.0f, -24.5f, 100.5f}},
     {402, 2, {120.5f, -25.5f, 153.0f}},
+    {601, 4, {920.0f, -41.0f, -810.0f}},
+    {601, 4, {908.0f, -27.0f, -806.0f}},
+    {601, 4, {886.0f, -20.0f, -812.0f}},
+    {601, 4, {862.0f, -22.0f, -820.0f}},
+    {601, 5, {2344.0f, -103.0f, 319.0f}},
+    {601, 5, {2350.0f, -85.0f, 328.0f}},
+    {601, 5, {2352.0f, -60.0f, 333.0f}},
 };
 
 void CfMapMineManager::updateLights() {
@@ -540,11 +548,6 @@ void CfMapMineManager::updateLights() {
                 continue;
             }
             place = ml::CVec3(place.x / count, place.y / count, place.z / count);
-            for (const LargeDeposit& deposit : LARGE_DEPOSITS) {
-                if (deposit.map == gmMapId * 100 + gmAreaId && deposit.mapObjId == it->mMapObjId) {
-                    place = ml::CVec3(deposit.place[0], deposit.place[1], deposit.place[2]);
-                }
-            }
             isFull = !isRareOreGone(it->mMapObjId, it->mMapId, it->mAreaId) &&
                      (isOtherMapShown || CTaskLOD::isLODVisible(it->mMapObjId));
         } else {
@@ -560,8 +563,20 @@ void CfMapMineManager::updateLights() {
         if (it->mLight > 0.0f) {
             const f32 share = it->mIsRare ? 1.5f * it->mLight : it->mLight;
             const ml::CCol3 color = getElementColor(it->mElement);
-            glows.push_back({&*it, model, place, ml::CCol3(color.r * share, color.g * share, color.b * share),
-                             it->mIsRare ? 26.0f : 16.0f, it->mIsRare ? 0.03f : 0.08f});
+            const auto add = [&](const void* key, const ml::CVec3& from) {
+                glows.push_back({key, model, from, ml::CCol3(color.r * share, color.g * share, color.b * share),
+                                 it->mIsRare ? 26.0f : 16.0f, it->mIsRare ? 0.03f : 0.08f});
+            };
+            bool hasPlaces = false;
+            for (const LargeDeposit& deposit : LARGE_DEPOSITS) {
+                if (it->mIsRare && deposit.map == gmMapId * 100 + gmAreaId && deposit.mapObjId == it->mMapObjId) {
+                    hasPlaces = true;
+                    add(&deposit, ml::CVec3(deposit.place[0], deposit.place[1], deposit.place[2]));
+                }
+            }
+            if (!hasPlaces) {
+                add(&*it, place);
+            }
         }
     }
     scenery_lamps::setGlows(glows);

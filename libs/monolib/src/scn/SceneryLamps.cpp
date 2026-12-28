@@ -284,8 +284,12 @@ struct GlowType {
     f32 radius;
     f32 falloff;  // with the square of the distance
     bool isSmall; // too many for shadows
+    f32 height = 0.0f; // of the light above the place of the object
 };
 constexpr GlowType GLOW_TYPES[] = {
+    {601, 86, {1.90f, 1.55f, 0.30f}, 20.0f, 0.05f, false},       // the round lanterns with yellow flowers
+    {601, 88, {0.20f, 0.55f, 0.09f}, 6.0f, 0.40f, true, 1.2f},   // on the ropes of the bridges
+    {601, 90, {0.20f, 0.55f, 0.09f}, 6.0f, 0.40f, true, 0.4f},   // the same on the low ones
     {701, 168, {0.20f, 0.94f, 0.35f}, 9.0f, 0.30f, true},   // on the ropes of the lower bridges
     {701, 170, {0.56f, 0.30f, 1.19f}, 9.0f, 0.30f, true},   // at the hanging bridges
     {701, 172, {0.17f, 0.50f, 1.00f}, 9.0f, 0.30f, true},   // on the ropes of the railings
@@ -392,6 +396,7 @@ std::vector<Glow> s_glows;
 constexpr f32 GLOW_ON_CHARACTERS = 0.4f; // of their light: only a tint, or faces look painted
 constexpr f32 MOST_ON_CHARACTERS = 2.0f; // of the color before that: large panels have more for the scenery
 
+constexpr f32 SUN_SHARE = 0.5f; // of what a surface gets that faces it
 constexpr f32 GLOW_DISTANCE = 90.0f; // from the camera to what it lights
 
 struct MapGlow {
@@ -532,6 +537,9 @@ void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, in
             inWorld.normalizeSub(); // some objects are larger than others
             direction = toView.rotate(inWorld);
         }
+        if (glow.type != nullptr) {
+            place.y += glow.type->height;
+        }
         const f32 radius = glow.panel != nullptr ? glow.panel->radius : glow.type->radius;
         ml::CVec3 pos;
         PSMTXMultVec(toView.mtx, place, pos);
@@ -647,6 +655,23 @@ bool getGlowLight(const ml::CVec3& place, ml::CCol3* color, ml::CVec3* toLight) 
     return true;
 }
 
+// The light that the scenery is drawn with: what the lamps add is relative to that. Of the sun and the moon about what a
+// surface gets that is not turned to them, since nobody knows how each pixel is.
+ml::CCol3 getSceneryLight(const CScn* scene, bool isOutdoors) {
+    const CLightEnv& env = scene->mLightMan->mLight->mEnv;
+    const ml::CCol4& ambient = env.mSlotColors[isOutdoors ? CLightEnv::SLOT_MAP_AMBIENT : CLightEnv::SLOT_INDOOR];
+    ml::CCol3 sum(ambient.r, ambient.g, ambient.b);
+    for (u32 i = 0; isOutdoors && i < env.mSlotMax[CLightEnv::SLOT_MAP]; i++) {
+        const CLight& light = env.mSlotPtrs[CLightEnv::SLOT_MAP][i];
+        if (light.isEnabled() && light.mType == CLight::TYPE_DIRECTIONAL) {
+            sum.r += SUN_SHARE * light.mIntensity * light.mColor.r;
+            sum.g += SUN_SHARE * light.mIntensity * light.mColor.g;
+            sum.b += SUN_SHARE * light.mIntensity * light.mColor.b;
+        }
+    }
+    return sum;
+}
+
 void draw(CScn* scene, const ml::DepthView& picture) {
     if (!s_hasPicture) {
         if (CSplitScreen::getHalf() == 0) {
@@ -682,9 +707,9 @@ void draw(CScn* scene, const ml::DepthView& picture) {
     if (lamps.empty()) {
         return;
     }
-    const ml::CCol4& ambient = scene->mLightMan->mLight->mEnv.mSlotColors[CLightEnv::SLOT_INDOOR];
-    // That of the ambient light above
-    const f32 remaining = monado::config::getRemainingLight(monado::maps::s_current, true, scene->mLgtCtrl->mTime);
+    const ml::CCol3 ambient = getSceneryLight(scene, look.isOutdoors);
+    // That of the light above
+    const f32 remaining = monado::config::getRemainingLight(monado::maps::s_current, !look.isOutdoors, scene->mLgtCtrl->mTime);
     monado::LampView view = {{ambient.r, ambient.g, ambient.b}, remaining, lamps.data(), (uint32_t)lamps.size()};
     for (int row = 0; row < 3; row++) {
         for (int column = 0; column < 3; column++) {

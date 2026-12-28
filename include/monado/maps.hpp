@@ -61,12 +61,14 @@ struct LampLook {
     float hue;        // how much is left of theirs: their colors are made for characters, and the scenery is painted in
                       // them already
     float closeWhite; // how white the light right next to them is, 0 to 1
+    bool isOutdoors = false; // the scenery has the light of the sun and the moon
 };
 
 // The maps that scenery_lamps is made for: their lamps are where the painted light of the scenery comes from.
 constexpr LampLook LAMP_LOOKS[] = {
     {201, 25, 50, 0.0f, 0.75f, 0.3f}, // with glowing mushrooms and water, and several lamps on pale ground
     {402, 30, 0, 5.0f, 0.5f, 0.8f},
+    {601, 0, 100, 0.0f, 0.75f, 0.3f, true},
     {701, 25, 0, 2.0f, 0.75f, 0.3f},
     {2001, 20, 30, 2.5f, 0.75f, 0.3f}, // its lamps do not reach far
 };

@@ -544,7 +544,7 @@ void drawGraphics(const config::Config& c) {
         ImGui::EndDisabled();
         toggleRow("Scenery Lamps",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
-                  "Only in Tephra Cave, Ether Mine, Frontier Village and Central Factory. The village also has Scenery Shadows "
+                  "Only in Tephra Cave, Ether Mine, Makna Forest, Frontier Village and Central Factory. The village also has Scenery Shadows "
                   "inside then.",
                   "scenery_lamps", c.sceneryLamps, false);
         ImGui::BeginDisabled(!c.sceneryLamps);
