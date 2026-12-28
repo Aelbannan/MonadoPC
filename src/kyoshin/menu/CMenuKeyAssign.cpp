@@ -423,6 +423,8 @@ void CMenuKeyAssign::showPartnerRows() {
             command == cf::PARTY_COMMAND_HELP_UP || command == cf::PARTY_COMMAND_ENCOURAGE) {
             int handled = 0;
             showCommandHelp(member, handled);
+        } else if (CMenuArtsSelect::isPartnerSelectingTarget()) {
+            showRows(0x19, 1, 0);
         } else {
             showRowSet(0x18, 1, 9, 0, 0, 1); // arts, next target, camera
         }

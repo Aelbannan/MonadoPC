@@ -118,7 +118,8 @@ public:
 // The markers and HP bars over the objects, and the name and level of the target.
 class CMenuEnemyState : public IUICf, public IWorkEvent, public IScnRender {
 public:
-    void setSelectTarget(u8 target) { mSelectCursor.setTarget(target); }
+    // PC version: the cursor of the player with this place in the party. That of the second one is made when it is needed.
+    CPcSelectCursor& getSelectCursor(int place);
 
     // 0x060
     CScn* mScene;
@@ -172,7 +173,7 @@ public:
     u32 mPartnerTargetId = 0; // the one mStatusIcons[1] is for
     bool mIsPlacedForHalf = false; // PC version: the shared layout may still show the target of the second player
     // 0x7E4-0x82B  CPcSelectCursor (0x48 B)
-    CPcSelectCursor mSelectCursor;
+    CPcSelectCursor mSelectCursors[CSplitScreen::COUNT]; // PC version: one for each player
     // 0x82C
     u32 mTargetId;
     // 0x830

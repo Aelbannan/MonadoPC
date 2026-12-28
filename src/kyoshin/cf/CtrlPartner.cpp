@@ -623,31 +623,24 @@ void cf::CtrlPartner::useSelectedArts(CfObjectActor* leader) {
         }
         queueCommand(selection->mIndex);
     } else if (actor->getArtsSet2()->getParamAt(selection->mIndex)->isForAllies()) {
-        useArtsOnAlly(selection->mIndex);
+        useArtsOnAlly(selection->mIndex, selection->mTarget);
     } else {
         queueArts(selection->mIndex, -1);
     }
 }
 
-// Goes to the member with the least health.
-void cf::CtrlPartner::useArtsOnAlly(int index) {
+// The member in this row of the party has been picked (CMenuArtsSelect::selectTarget).
+void cf::CtrlPartner::useArtsOnAlly(int index, int row) {
     CfObjectActor* actor = player();
-    const bool isForOthers = actor->getArtsSet2()->getParamAt(index)->isForOtherAllies();
-    CfObjectActor* target = nullptr;
-    for (int i = 0; i < 3; i++) {
-        CfObjectActor* member = getObjectActor(CfGameManager::getPlayer(i));
-        if (member != nullptr && !member->isDead() && !(isForOthers && member == actor) &&
-            (target == nullptr || member->getHpRatio() < target->getHpRatio())) {
-            target = member;
-        }
+    CfObjectActor* target = row >= 0 ? findPcByDataId(CtrlObjectParamWork::getSlots()->ids.battle[row]) : nullptr;
+    if (target == nullptr || target->isDead() || !fights::canReachAlly(actor, target)) {
+        return;
     }
-    if (target != nullptr) {
-        CAIActionSlot slot;
-        slot.setActionOn(target->getObjectId(),
-                         artsFlatIndex(actor->getArtsSet()->mActiveRow, index) + CAIActionEntry::AI_ACTION_ARTS_0, 0,
-                         CAIActionEntry::AI_ACTION_FLAG_ONE_TRY | CAIActionEntry::AI_ACTION_FLAG_SLOT_GIVEN, 0.0f);
-        actor->pushActionFront(&slot);
-    }
+    CAIActionSlot slot;
+    slot.setActionOn(target->getObjectId(),
+                     artsFlatIndex(actor->getArtsSet()->mActiveRow, index) + CAIActionEntry::AI_ACTION_ARTS_0, 0,
+                     CAIActionEntry::AI_ACTION_FLAG_ONE_TRY | CAIActionEntry::AI_ACTION_FLAG_SLOT_GIVEN, 0.0f);
+    actor->pushActionFront(&slot);
 }
 
 // Puts the member next to the leader when it has fallen off the map or the game has moved the leader elsewhere. On a shared

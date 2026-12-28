@@ -570,8 +570,8 @@ void CMenuArtsSelect::Move() {
     case ARTS_SELECT_TARGET_OPENING:
         if (CMenuEnemyState::getInstance() != nullptr) {
             if (CMenuBattlePlayerState::getInstance() != nullptr) {
-                if (CMenuEnemyState::getInstance()->mSelectCursor.isIdle()) {
-                    if (CMenuBattlePlayerState::getInstance()->mCursor.isIdle()) {
+                if (CMenuEnemyState::getInstance()->getSelectCursor(mPlace).isIdle()) {
+                    if (CMenuBattlePlayerState::getInstance()->getCursor(mPlace).isIdle()) {
                         mState = ARTS_SELECT_TARGET_SELECT;
                     }
                 }
@@ -584,8 +584,8 @@ void CMenuArtsSelect::Move() {
     case ARTS_SELECT_TARGET_CLOSING:
         if (CMenuEnemyState::getInstance() != nullptr) {
             if (CMenuBattlePlayerState::getInstance() != nullptr) {
-                if (CMenuEnemyState::getInstance()->mSelectCursor.isIdle()) {
-                    if (CMenuBattlePlayerState::getInstance()->mCursor.isIdle()) {
+                if (CMenuEnemyState::getInstance()->getSelectCursor(mPlace).isIdle()) {
+                    if (CMenuBattlePlayerState::getInstance()->getCursor(mPlace).isIdle()) {
                         mCursorLayout->GetRootPane()->SetVisible(true);
                         mState = ARTS_SELECT_OPEN;
                     }
@@ -961,16 +961,41 @@ void CMenuArtsSelect::placeLayouts() {
     mRangeFlags &= ~drawn;
 }
 
-// The cursors over the party members are those of the leader.
+// Whether the art can go to the party member of this row.
+bool CMenuArtsSelect::canSelectMember(s32 row, bool isForOthers) const {
+    cf::CfObjectActor* user = getObjectActor(getUser());
+    cf::CfObjectActor* member = findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[row]);
+    return user != nullptr && member != nullptr && member->getHp() > 0.0f && !(isForOthers && member == user) &&
+           cf::fights::canReachAlly(user, member);
+}
+
+// The row for the cursor to begin with, or -1: that of the leader, for the second player their own, or else the next one.
+s32 CMenuArtsSelect::findMemberToSelect(bool isForOthers) const {
+    const s32 first = isPartner() ? mPlace : 0;
+    for (s32 i = 0; i < 3; i++) {
+        const s32 row = (first + i) % 3;
+        if (canSelectMember(row, isForOthers)) {
+            return row;
+        }
+    }
+    return -1;
+}
+
+// The original game does not ask it for a single player: the cursor may begin at a member without health.
+bool CMenuArtsSelect::isSelectionChecked() const {
+    return isPartner() || cf::fights::areSeparate();
+}
+
+// The cursors of this player over the party members.
 void CMenuArtsSelect::resetTargetCursors() {
-    if (isPartner()) {
-        return;
+    // PC version: that of the second player may not have been made
+    CMenuEnemyState* enemyState = CMenuEnemyState::getInstance();
+    if (enemyState != nullptr && enemyState->mSelectCursors[mPlace].mpLayout != nullptr) {
+        enemyState->mSelectCursors[mPlace].reset();
     }
-    if (CMenuEnemyState::getInstance() != nullptr) {
-        CMenuEnemyState::getInstance()->mSelectCursor.reset();
-    }
-    if (CMenuBattlePlayerState::getInstance() != nullptr) {
-        CMenuBattlePlayerState::getInstance()->mCursor.reset();
+    CMenuBattlePlayerState* playerState = CMenuBattlePlayerState::getInstance();
+    if (playerState != nullptr && playerState->mCursors[mPlace].mLayout != nullptr) {
+        playerState->mCursors[mPlace].reset();
     }
 }
 
@@ -1014,6 +1039,9 @@ bool CMenuArtsSelect::isAvailable() {
         return true;
     }
     return false;
+}
+bool CMenuArtsSelect::isPartnerSelectingTarget() {
+    return spPartnerInstance != nullptr && spPartnerInstance->mState >= ARTS_SELECT_TARGET_OPENING;
 }
 bool CMenuArtsSelect::isInteractable() {
     CMenuArtsSelect* menu = CMenuArtsSelect::spInstance;
@@ -1354,11 +1382,17 @@ void CMenuArtsSelect::updateOpen() {
             s32 index = mSlot;
             if (index > SLOT_TALENT) index--;
             cf::CArtsParam* param = arts->getParamAt(index);
-            // PC version: the art of the second player finds its target by itself (CtrlPartner)
-            if (mSlot != SLOT_TALENT && param->isForAllies() && !isPartner()) {
+            const bool isForMember = mSlot != SLOT_TALENT && param->isForAllies() &&
+                                     // PC version: before the battle any art of the second player only begins it (CtrlPartner)
+                                     (!isPartner() || actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE));
+            if (isForMember && isSelectionChecked() && findMemberToSelect(param->isForOtherAllies()) < 0) { // PC version
+                playUISound(5);
+            } else if (isForMember) {
                 // The art goes to a party member: pick a target first.
                 mTargetIndex = 0;
-                if (param->isForOtherAllies()) {
+                if (isSelectionChecked()) { // PC version
+                    mTargetIndex = findMemberToSelect(param->isForOtherAllies());
+                } else if (param->isForOtherAllies()) {
                     cf::CtrlObjectParamSlots* slots = cf::CtrlObjectParamWork::getSlots();
                     for (s32 i = 0; i < 3; i++) {
                         s32 id = slots->ids.battle[i];
@@ -1373,12 +1407,12 @@ void CMenuArtsSelect::updateOpen() {
                 playUISound(95);
                 mState = ARTS_SELECT_TARGET_OPENING;
                 if (CMenuEnemyState::getInstance() != nullptr) {
-                    CMenuEnemyState::getInstance()->setSelectTarget(mTargetIndex);
-                    CMenuEnemyState::getInstance()->mSelectCursor.activate();
+                    CMenuEnemyState::getInstance()->getSelectCursor(mPlace).setTarget(mTargetIndex);
+                    CMenuEnemyState::getInstance()->getSelectCursor(mPlace).activate();
                 }
                 if (CMenuBattlePlayerState::getInstance() != nullptr) {
-                    CMenuBattlePlayerState::getInstance()->setSelectTarget(mTargetIndex);
-                    CMenuBattlePlayerState::getInstance()->mCursor.activate();
+                    CMenuBattlePlayerState::getInstance()->getCursor(mPlace).setTarget(mTargetIndex);
+                    CMenuBattlePlayerState::getInstance()->getCursor(mPlace).activate();
                 }
             } else {
                 if (mSlot == SLOT_TALENT) {
@@ -1469,10 +1503,10 @@ inline void CMenuArtsSelect::cancelSelect() {
     playUISound(6);
     mState = ARTS_SELECT_TARGET_CLOSING;
     if (CMenuEnemyState::getInstance() != nullptr) {
-        CMenuEnemyState::getInstance()->mSelectCursor.close();
+        CMenuEnemyState::getInstance()->getSelectCursor(mPlace).close();
     }
     if (CMenuBattlePlayerState::getInstance() != nullptr) {
-        CMenuBattlePlayerState::getInstance()->mCursor.close();
+        CMenuBattlePlayerState::getInstance()->getCursor(mPlace).close();
     }
 }
 
@@ -1493,6 +1527,27 @@ void CMenuArtsSelect::selectTarget() {
     if (checkSlotBlocked(slot) != 0) {
         mCursorLayout->GetRootPane()->SetVisible(true);
         cancelSelect();
+    }
+
+    // PC version: the member may have fallen or gone too far away meanwhile
+    cf::CfObjectActor* user = getObjectActor(getUser());
+    if (mState == ARTS_SELECT_TARGET_SELECT && isSelectionChecked() && slot < 8 && user != nullptr) {
+        const bool isForOthers = user->getArtsSet2()->getParamAt(slot)->isForOtherAllies();
+        if (!canSelectMember(mTargetIndex, isForOthers)) {
+            const s32 row = findMemberToSelect(isForOthers);
+            if (row < 0) {
+                cancelSelect();
+                return;
+            }
+            mTargetIndex = row;
+            CMenuEnemyState::getInstance()->getSelectCursor(mPlace).setTarget(mTargetIndex);
+            CMenuBattlePlayerState::getInstance()->getCursor(mPlace).setTarget(mTargetIndex);
+            playUISound(0x54);
+            return; // so that nobody confirms one they have not seen
+        }
+    }
+    if (mState != ARTS_SELECT_TARGET_SELECT && isSelectionChecked()) { // PC version: cancelled above
+        return;
     }
 
     CPad* pad = getUserPad();
@@ -1532,7 +1587,9 @@ void CMenuArtsSelect::selectTarget() {
         if (player == nullptr) return;
 
         s32 count = 0;
-        CScnItemCamera* camera = mScn->findCamera(-1);
+        // PC version: in the order that this player sees
+        CScnItemCamera* camera =
+            mScn->findCamera(isPartner() && CSplitScreen::isActive() ? CSplitScreen::SECOND_CAMERA : -1);
         cf::CtrlObjectParamSlots* slots = cf::CtrlObjectParamWork::getSlots();
         bool excludeSelf = false;
         s32 artsIdx = mSlot;
@@ -1552,14 +1609,12 @@ void CMenuArtsSelect::selectTarget() {
         for (s32 i = 0; i < 3; i++) {
             s32 id = slots->ids.battle[i];
             cf::CfObjectMove* member = findPcByDataId(id);
-            if (member != nullptr && static_cast<cf::CfObjectActor*>(member)->getHp() > 0.0f) {
-                if (!excludeSelf || id != player->mDataIndex) {
-                    ml::CVec3 screen;
-                    CamMan_ProjectToScreen(&screen, camera, *member->getPosVector());
-                    screenX[count] = screen.x;
-                    order[count] = i;
-                    count++;
-                }
+            if (canSelectMember(i, excludeSelf)) { // PC version: also close enough
+                ml::CVec3 screen;
+                CamMan_ProjectToScreen(&screen, camera, *member->getPosVector());
+                screenX[i] = screen.x; // PC version: was [count], but the sorting below reads it by row
+                order[count] = i;
+                count++;
             }
         }
 
@@ -1599,10 +1654,10 @@ void CMenuArtsSelect::selectTarget() {
         }
         if (moved) {
             if (CMenuEnemyState::getInstance() != nullptr) {
-                CMenuEnemyState::getInstance()->setSelectTarget(mTargetIndex);
+                CMenuEnemyState::getInstance()->getSelectCursor(mPlace).setTarget(mTargetIndex);
             }
             if (CMenuBattlePlayerState::getInstance() != nullptr) {
-                CMenuBattlePlayerState::getInstance()->setSelectTarget(mTargetIndex);
+                CMenuBattlePlayerState::getInstance()->getCursor(mPlace).setTarget(mTargetIndex);
             }
             playUISound(0x54);
         }
@@ -1619,7 +1674,9 @@ void CMenuArtsSelect::selectTarget() {
         } else {
             mScn->findCamera(-1);
             u8 target = 0;
-            cf::CfObjectMove* member = findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[mTargetIndex]);
+            // PC version: CtrlPartner goes by the row
+            cf::CfObjectMove* member =
+                isPartner() ? nullptr : findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[mTargetIndex]);
             if (member != nullptr) {
                 // Which party enumeration does the chosen member come first in?
                 CfEnumListHolder holder;
@@ -1638,17 +1695,17 @@ void CMenuArtsSelect::selectTarget() {
             }
             s32 artsIdx = mSlot;
             if (artsIdx > SLOT_TALENT) artsIdx--;
-            mSelState.set(CArtsSelectState::KIND_ARTS, artsIdx, target);
+            mSelState.set(CArtsSelectState::KIND_ARTS, artsIdx, isPartner() ? mTargetIndex : target);
         }
 
         if (mSlot != SLOT_TALENT || mTalentMode != TALENT_MODE_7 ||
             cf::CBattleManager::getInstance()->mChain.CheckActivateReady(nullptr) != 0) {
             mState = ARTS_SELECT_CONFIRMED;
             if (CMenuEnemyState::getInstance() != nullptr) {
-                CMenuEnemyState::getInstance()->mSelectCursor.decide();
+                CMenuEnemyState::getInstance()->getSelectCursor(mPlace).decide();
             }
             if (CMenuBattlePlayerState::getInstance() != nullptr) {
-                CMenuBattlePlayerState::getInstance()->mCursor.decide();
+                CMenuBattlePlayerState::getInstance()->getCursor(mPlace).decide();
             }
         }
         playUISound(0x5f);
@@ -2170,6 +2227,9 @@ int CMenuArtsSelect::checkSlotBlocked(s32 index) {
                 if ((flags & cf::CActParamAnimGame::MOVE_IN_WATER) || (flags & cf::CActParamAnimGame::MOVE_FALLING_DEEP)) return 1;
             }
             if (mPartyCount == 1 && param->isForOtherAllies()) return 1;
+            // PC version: nobody is near. Before the battle the art of the second player only begins it.
+            if (param->isForOtherAllies() && isSelectionChecked() && findMemberToSelect(true) < 0 &&
+                (!isPartner() || actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE))) return 1;
             if (cf::CBattleManager::getInstance()->mChain.isArtsBlocked(actor, 0)) return 1;
             if (cf::CBattleManager::getInstance()->mVisionTell.isArtsBlocked(actor, 0, index)) return 1;
 

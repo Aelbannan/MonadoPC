@@ -326,6 +326,10 @@ bool isShownInHalf(int half) {
     return !areSeparate() || players::get(half) == nullptr || s_isShown[half];
 }
 
+bool canReachAlly(const CfObjectActor* user, const CfObjectActor* member) {
+    return !areSeparate() || user == member || isWithin(user, member, kReach);
+}
+
 void filterInReach(CfObjEnumList* list, const CfObjectActor* member) {
     if (!areSeparate() || member == nullptr) {
         return;

@@ -361,10 +361,7 @@ void CMenuBattlePlayerState::Init() {
 
         }
 
-        mCursor = CPcSelectCursor01();
-
-        mCursor.mAccessor = CUICfManager::getArcResourceAccessor();
-        mCursor.build();
+        getCursor(0);
 
         cf::CfObjectActor* actors[3] = {nullptr, nullptr, nullptr};
         cf::CtrlObjectParamSlots* party = cf::CtrlObjectParamWork::getSlots();
@@ -437,12 +434,13 @@ void CMenuBattlePlayerState::Term() {
         }
     }
 
-    if (mCursor.mLayout != nullptr) {
-        delete mCursor.mLayout;
-        mCursor.mLayout = nullptr;
+    for (CPcSelectCursor01& cursor : mCursors) {
+        if (cursor.mLayout != nullptr) {
+            delete cursor.mLayout;
+            cursor.mLayout = nullptr;
+            cursor.mMemRegion.deleteRegion();
+        }
     }
-
-    mCursor.mMemRegion.deleteRegion();
     mMemRegion.deleteRegion();
     spBpsState = nullptr;
 }
@@ -638,7 +636,11 @@ void CMenuBattlePlayerState::Move() {
             }
         }
 
-        mCursor.update();
+        for (CPcSelectCursor01& cursor : mCursors) {
+            if (cursor.mLayout != nullptr) {
+                cursor.update();
+            }
+        }
 
         // The gauges go when nobody has needed them for a while.
         if (static_cast<int>(idleCount) == static_cast<int>(memberCount)) {
@@ -706,8 +708,11 @@ void CMenuBattlePlayerState::cbRenderBefore(CScn*) {
             }
         }
 
-        if (mCursor.mState != PC_CURSOR_CLOSED) {
-            drawLayout(mCursor.mLayout, &drawInfo, 0, 1);
+        for (int place = 0; place < CSplitScreen::COUNT; place++) {
+            // PC version: each player has their own, in their half
+            if (mCursors[place].mState != PC_CURSOR_CLOSED && (!CSplitScreen::isActive() || place == half)) {
+                drawLayout(mCursors[place].mLayout, &drawInfo, 0, 1);
+            }
         }
         });
     }
@@ -722,6 +727,15 @@ CMenuBattlePlayerState* CMenuBattlePlayerState::create(CProcess* parent, CScn* s
     spBpsState = obj;
     obj->Regist(parent, false);
     return spBpsState;
+}
+
+CPcSelectCursor01& CMenuBattlePlayerState::getCursor(int place) {
+    CPcSelectCursor01& cursor = mCursors[place];
+    if (cursor.mLayout == nullptr) {
+        cursor.mAccessor = CUICfManager::getArcResourceAccessor();
+        cursor.build();
+    }
+    return cursor;
 }
 
 CMenuBattlePlayerState* CMenuBattlePlayerState::getInstance() { return spBpsState; }

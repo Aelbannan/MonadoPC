@@ -43,7 +43,7 @@ private:
     void openMenu();
     void startPartyCommand();
     void useSelectedArts(CfObjectActor* leader);
-    void useArtsOnAlly(int index);
+    void useArtsOnAlly(int index, int row);
     void keepNearLeader(CfObjectActor* leader);
 
     bool mHasPerson; // a second person has taken over this member

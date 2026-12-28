@@ -74,6 +74,9 @@ public:
     cf::CfObjectMove* getUser() const;
     CPad* getUserPad() const;
     void resetTargetCursors();
+    bool canSelectMember(s32 row, bool isForOthers) const;
+    s32 findMemberToSelect(bool isForOthers) const;
+    bool isSelectionChecked() const;
     void placeLayouts();
     void updateTargetMark();
     static CMenuArtsSelect* createForPartner(CProcess* parent, CScn* scn);
@@ -86,6 +89,7 @@ public:
     static CMenuArtsSelect* getInstance();
     static bool isCreated();
     static bool isAvailable();
+    static bool isPartnerSelectingTarget(); // PC version: the same for the palette of the second player
     static bool isInteractable();
     static CArtsSelectState* getSelectState();
     static CArtsSelectState* getPartnerSelectState(); // PC version: of the second player
@@ -153,7 +157,7 @@ public:
 
     s32 mTalentMode; // 0x328 what the talent slot does, a TalentMode
     u32 unk32C; // 0x32C
-    s32 mTargetIndex; // 0x330 (name-guess)
+    s32 mTargetIndex; // 0x330 row of the chosen party member (name-guess)
     bool mOpenMainMenu; // 0x334 the button for the main menu was pressed: the palette closes (name-guess)
     u8 mHasMonadoArts; // 0x335 Shulk's Monado arts are out (name-guess)
     bool mDisabled; // 0x336 set by CMenuArtsSelect::setDisabled: the palette closes (name-guess)

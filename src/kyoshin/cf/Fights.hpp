@@ -26,6 +26,8 @@ CfObjectActor* getLeader(const CfObjectActor* member);
 CfObjectActor* getFollowed(const CfObjectActor* member);
 // Whether the computer may take this member into the battle of getLeader(), or keep it there. Not when that one is far.
 bool canHelp(const CfObjectActor* member);
+// Whether an art of `user` for allies can go to this member: only to those who are close.
+bool canReachAlly(const CfObjectActor* user, const CfObjectActor* member);
 
 // Whether an enemy in the battle has to do with this member: they aim at each other, or one of the same side is
 // involved, or it is close to somebody who already fights.

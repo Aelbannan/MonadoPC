@@ -28,5 +28,5 @@ struct CArtsSelectState {
 
     s8 mKind;   // 0x0: a Kind
     s8 mIndex;  // 0x1: a Command or an art; -1 = none
-    s8 mTarget; // 0x2: chosen party target, or -1
+    s8 mTarget; // 0x2: chosen party target, or -1. PC version: for the second player the row of the member
 };

@@ -11,6 +11,7 @@
 #include "monolib/lib/CLayoutRegion.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/IScnRender.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/work/IWorkEvent.hpp"
 
 #include <nw4r/lyt.h>
@@ -227,8 +228,9 @@ public:
     f32 mIdleTimer; // 0x7C4 frames without a battle, a target or lost HP
     u8 mHideAll; // 0x7C8 that lasted 6 seconds: the slots close
     u8 mSkipRender; // 0x7C9 neither moves nor draws any more
-    CPcSelectCursor01 mCursor; // 0x7cc
-    void setSelectTarget(u8 target) { mCursor.setTarget(target); }
+    CPcSelectCursor01 mCursors[CSplitScreen::COUNT]; // 0x7cc. PC version: one for each player
+    // PC version: the cursor of the player with this place in the party. That of the second one is made when it is needed.
+    CPcSelectCursor01& getCursor(int place);
     void updateStatusIcons(cf::CfObjectActor* actor, CMenuBattlePlayerStateSlot* slot);
     void openSlot(CMenuBattlePlayerStateSlot* slot, u32 index);
     void updateSlot(CMenuBattlePlayerStateSlot* slot);
