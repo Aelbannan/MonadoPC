@@ -1,6 +1,7 @@
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfObjEnumList.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "kyoshin/cf/object/CfObjectSelectorObj.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CfObject.hpp"
@@ -725,7 +726,11 @@ void cf::CfObjEnumList::filterOnScreen(CScn* scene, u32 options, bool isWholeWin
     CScnItemCamera* camera = scene->findCamera(0);
     CView* view = scene->getView(0);
     // PC version. How far the window goes past the picture of the Wii, on each side.
-    const f32 extraX = isWholeWindow ? -getWindowLeft() : 0.0f;
+    f32 extraX = isWholeWindow ? -getWindowLeft() : 0.0f;
+    if (CSplitScreen::isActive()) {
+        // A half shows only the middle of what this camera sees
+        extraX = (320.0f + extraX) / CSplitScreen::COUNT - 320.0f;
+    }
     const f32 extraY = isWholeWindow ? -getWindowTop() : 0.0f;
     OBJ_LIST entries = mObjList;
 

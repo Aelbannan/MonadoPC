@@ -36,6 +36,7 @@ public:
     void setText(char* text, int place);
     void showPartyHelp();
     void showRows(int row, int count, int wide);
+    void showPartnerRows(); // PC version
     void showRowPicture(const char* column, int row, int place);
     void showRowText(int row, int place);
     void showCommandHelp(cf::CfObjectMove* player, int& handled);

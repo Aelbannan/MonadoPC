@@ -84,6 +84,7 @@ bool beginLampShadow();
 void endLampShadow(uint32_t layer);
 
 // See ml::SceneryShadowHost.
+void startSceneryShadowScene();
 bool beginNearSceneryShadows();
 bool beginFarSceneryShadows();
 bool endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,
@@ -102,6 +103,8 @@ void finishPicture(float x, float y, float width, float height);
 
 // How much of the memory for vertices, indices and such the last frames have used at most, from 0 to 1.
 float getDrawBufferShare();
+// Makes that memory large enough for a picture of each of these players, from the next frame on.
+void reserveDrawBuffers(uint32_t players);
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian);
 void setDrawsBlocking(bool blocking);

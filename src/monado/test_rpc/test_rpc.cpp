@@ -525,6 +525,33 @@ Json getState() {
         party.items.emplace_back(static_cast<double>(id));
     }
     game.add("party", std::move(party));
+    Json members = Json::array();
+    for (const MemberState& memberState : state.members) {
+        Json position = Json::array();
+        for (const float value : memberState.position) {
+            position.items.emplace_back(static_cast<double>(value));
+        }
+        Json member = Json::object();
+        member.add("id", Json(static_cast<double>(memberState.id)));
+        member.add("position", std::move(position));
+        member.add("target", Json(memberState.target));
+        member.add("hp", Json(static_cast<double>(memberState.hp)));
+        member.add("hp_ratio", Json(static_cast<double>(memberState.hpRatio)));
+        member.add("action", Json(static_cast<double>(memberState.action)));
+        member.add("in_battle", Json(memberState.isInBattle));
+        members.items.push_back(std::move(member));
+    }
+    game.add("members", std::move(members));
+    const auto toArray = [](const std::vector<float>& values) {
+        Json array = Json::array();
+        for (const float value : values) {
+            array.items.emplace_back(static_cast<double>(value));
+        }
+        return array;
+    };
+    game.add("cameras", toArray(state.cameras));
+    game.add("nearest_enemy", toArray(state.nearestEnemy));
+    game.add("nearest_npc", toArray(state.nearestNpc));
     game.add("cutscene", Json(state.cutscene));
     game.add("cutscene_frame", Json(state.cutsceneFrame));
     game.add("cutscene_step", Json(state.cutsceneStep));
@@ -552,6 +579,12 @@ Json getState() {
     return result;
 }
 
+void releaseInput() {
+    for (int player = 0; player < input_aurora::kPlayers; player++) {
+        input_aurora::setOverride(player, nullptr);
+    }
+}
+
 void disconnect() {
     if (s_activity == Activity::Screenshot && s_capture == CaptureStep::Started) {
         s_hostCalls.cancelCapture();
@@ -560,7 +593,7 @@ void disconnect() {
         s_game.cancelJump();
     }
     s_activity = Activity::None;
-    input_aurora::setOverride(nullptr);
+    releaseInput();
     if (s_client != kNoSocket) {
         closeSocket(s_client);
         s_client = kNoSocket;
@@ -596,7 +629,7 @@ void finish(const std::string& error) {
     s_activity = Activity::None;
     // Lets go with the next frame, unless another step comes before it. So a button can stay down over
     // several steps.
-    input_aurora::setOverride(nullptr);
+    releaseInput();
     reply(error);
 }
 
@@ -730,6 +763,9 @@ bool readInput(const Json& request, input_aurora::Override& out, std::string& er
             out.buttons.push_back(button.string);
         }
     }
+    if (const Json* connected = request.find("connected")) {
+        out.connected = connected->type != Json::Type::Bool || connected->boolean;
+    }
     return readStick(request, "lstick", out.leftStick, error) &&
            readStick(request, "rstick", out.rightStick, error);
 }
@@ -850,8 +886,14 @@ void handle(const std::string& line) {
         reply("");
     } else if (command == "step") {
         input_aurora::Override input;
-        if (readFrames(request, "frames", 1, frames, error) && readInput(request, input, error)) {
-            input_aurora::setOverride(&input);
+        input_aurora::Override partnerInput;
+        const Json* partner = request.find("player2");
+        if (partner != nullptr && partner->type != Json::Type::Object) {
+            error = "player2 has to be an object";
+        } else if (readFrames(request, "frames", 1, frames, error) && readInput(request, input, error) &&
+                   (partner == nullptr || readInput(*partner, partnerInput, error))) {
+            input_aurora::setOverride(0, &input);
+            input_aurora::setOverride(1, partner != nullptr ? &partnerInput : nullptr);
             startActivity(Activity::Step, frames);
         }
     } else if (command == "wait_until") {

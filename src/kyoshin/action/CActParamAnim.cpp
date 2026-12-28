@@ -17,6 +17,11 @@
 #include "libs/monolib/src/scn/CScnItemModel.hpp"
 #include "libs/monolib/src/scn/CScnItemAnim.hpp"
 
+// PC version
+CScnItemCamera* CActInput::getMoveCamera(CScn* scene) {
+    return scene->findCamera(-1);
+}
+
 CActParamAnim::CActParamAnim() {}
 
 CActParamAnim::~CActParamAnim() {}
@@ -599,8 +604,9 @@ void CActParamAnim::updateInputMove() {
         }
     } else if (!isInputStopped()) {
         // Take the heading from the horizontal direction the camera looks in.
-        CScnItemCamera* eye = this->mModel->mParent->findCamera(-1);
-        CScnItemCamera* aim = this->mModel->mParent->findCamera(-1);
+        // PC version: the second player has a camera of their own in split screen
+        CScnItemCamera* eye = this->mInput->getMoveCamera(this->mModel->mParent);
+        CScnItemCamera* aim = eye;
         ml::CVec3 dir = aim->mTarget - eye->mTransform.mPrevPos;
         dir.y = 0.0f;
         if (!dir.isZero()) {

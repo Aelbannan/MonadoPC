@@ -8,6 +8,7 @@
 #include "kyoshin/menu/PcCursorState.hpp"
 #include "monolib/work/IWorkEvent.hpp"
 #include "monolib/scn/IScnRender.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 
 namespace cf { class CfObject; class CfObjectActor; }
 
@@ -76,7 +77,7 @@ struct MenuEnemyPanel {
     }
 };
 
-// Cursor over the party member that an art is aimed at.
+// Cursor over the party member that an art is aimed at. PC version: also over the target of the second player.
 class CPcSelectCursor {
 public:
     CPcSelectCursor();
@@ -97,6 +98,7 @@ public:
     bool mIdle; // +0x40 no animation runs
     u8 mTarget; // +0x41 row of the party member
     int mState; // +0x44 a PcCursorState
+    cf::CfObject* mFollowed; // PC version: what it points at instead of the party member, set in every frame
 
     // name-guesses
     void stepShow();
@@ -160,12 +162,15 @@ public:
     f32 mTargetBarWidth;
     // 0x7D4
     u32 mLastTargetId; // name-guess
-    // 0x7D8
-    f32 mStatusTimer; // name-guess
-    // 0x7DC
-    u32 mDebuffIndex;
-    // 0x7E0
-    u32 mBuffIndex;
+    // 0x7D8-0x7E3. PC version: two, for the targets of both players
+    struct StatusIcons {
+        f32 timer = 0.0f; // name-guess
+        u32 debuffIndex = 0;
+        u32 buffIndex = 0;
+    };
+    StatusIcons mStatusIcons[CSplitScreen::COUNT];
+    u32 mPartnerTargetId = 0; // the one mStatusIcons[1] is for
+    bool mIsPlacedForHalf = false; // PC version: the shared layout may still show the target of the second player
     // 0x7E4-0x82B  CPcSelectCursor (0x48 B)
     CPcSelectCursor mSelectCursor;
     // 0x82C
@@ -188,6 +193,14 @@ public:
     virtual void Term();
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool isInWorld() const { return true; } // PC version
+    // PC version
+    u32 getShownTargetId();
+    void placePanel(MenuEnemyPanel& panel, cf::CfObject* obj);
+    void placeForHalf();
+    void showTargetSenses(cf::CfObjectActor* actor);
+    void showTargetMarks(const MenuEnemyPanel& panel, cf::CfObject* obj);
+
     void positionPanel(MenuEnemyPanel* panel, ml::CVec3& pos, ml::CVec3& basePos);
     void updateTargetInfo(MenuEnemyPanel* panel);
     void showBar(MenuEnemyPanel* panel, int which);

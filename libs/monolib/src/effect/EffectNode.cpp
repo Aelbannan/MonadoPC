@@ -30,6 +30,7 @@
 #include "monolib/core/CEffectPool.hpp"
 #include "monolib/core/CResEntry.hpp"
 #include "monolib/effect/EffectMotion.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/work/PicturePair.hpp"
 
 #include "monolib/math/FloatUtils.hpp"
@@ -1519,12 +1520,12 @@ void EffectNode::renderViewZoom(CResEntry* res) {
 
 namespace {
 
-// PC version. A picture between two updates may take fewer or more random numbers, as the streaks are elsewhere on
+// PC version. A picture between two updates, or the other half of a split screen, may take fewer or more random numbers, as the streaks are elsewhere on
 // the screen. The next update must not see that.
 class RandomizerKeeper {
 public:
     explicit RandomizerKeeper(CERandomizerSimple* randomizer)
-        : mRandomizer(ml::picture_pair::isSecond() && ml::picture_pair::gShift != 0.0f ? randomizer : nullptr) {
+        : mRandomizer((ml::picture_pair::isSecond() && ml::picture_pair::gShift != 0.0f) || CSplitScreen::getHalf() != 0 ? randomizer : nullptr) {
         if (mRandomizer != nullptr) {
             mPosition = mRandomizer->getPosition();
         }
@@ -1553,8 +1554,9 @@ void EffectNode::renderViewStreaks(CResEntry* res) {
         if (0.0f < this->mSize.mVec.z) {
             step = step / this->mSize.mVec.z;
         }
-        // PC version. No time has passed for the second picture of an update, so it gets the same streaks.
-        if (ml::picture_pair::isSecond()) {
+        // PC version. No time has passed for the second picture of an update or the second half of a split screen, so
+        // they get the same streaks.
+        if (CSplitScreen::isRepeat()) {
             this->mRandomizer->repeat();
         } else {
             this->mRandomizer->execute(step);

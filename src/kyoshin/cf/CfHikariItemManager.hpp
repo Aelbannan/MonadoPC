@@ -6,6 +6,7 @@
 #include "monolib/math/CVec3.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/CfHikariItem.hpp"
+#include "kyoshin/cf/Players.hpp"
 
 class CScn;
 
@@ -20,9 +21,14 @@ public:
         FLAG_ADVANCE = 0x2 // the glints move on in the next frame
     };
 
+    // PC version: as many as in the original for each player
+    static constexpr int kRecords = 0x40;
+    static constexpr int kMaxRecords = kRecords * players::kMaxCount;
+
     CfHikariItemManager();
     virtual ~CfHikariItemManager();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool isInWorld() const { return true; } // PC version
     void setVisible(u32 visible);
 
     // Hikari manager singleton, published by its constructor.
@@ -34,7 +40,7 @@ public:
     void spawnParticle(const ml::CVec3* pos, f32 spread, f32 rise, s16 type);
 
     /* 0x0000 vptr (IScnRender) */
-    /* 0x0004 */ CfHikariItemRecord* records[0x40];
+    /* 0x0004 */ CfHikariItemRecord* records[kMaxRecords];
     /* 0x0104 */ CfHikariParticle mParticles[0x80]; // ring
     /* 0x1104 */ u32 mActiveSlotBits[4];            // live particles, one bit each
     /* 0x1114 */ GXTexObj mTexObjs[4];

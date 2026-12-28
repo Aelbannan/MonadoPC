@@ -7,6 +7,11 @@
 #include "kyoshin/CMiniMap.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
+#include "monolib/scn/SplitScreen.hpp"
+#include "kyoshin/cf/SplitView.hpp"
+#include <cmath>
+#include <string_view>
+#include <vector>
 #include "monolib/core/CPadManager.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/device/CDeviceVI.hpp"
@@ -85,6 +90,19 @@ static inline nw4r::lyt::Pane* MiniMapCreatePicture(u32 iconId, const char* name
     PaneSetVtxColorAll(pane, color);
     pane->SetVisible(true);
     return pane;
+}
+
+// PC version: how much farther than around the leader the icons for both halves of the split screen reach.
+static f32 getExtraReach() {
+    cf::CfObjectMove* member = CSplitScreen::isActive() ? cf::CfGameManager::getPlayer(1) : nullptr;
+    if (member == nullptr) return 0.0f;
+    return (*member->getPosVector() - *cf::CfGameManager::getPlayer(0)->getPosVector()).length();
+}
+
+// Where the marks stay that are farther away. PC version: in split screen each half has an edge of its own, see
+// CMiniMap::DrawForHalf.
+static f32 getEdgeRadius(f32 scale) {
+    return CSplitScreen::isActive() ? 1000000.0f : 60.0f * scale;
 }
 
 // Pull a marker offset back to the edge of the visible circle.
@@ -180,7 +198,7 @@ void MiniMapTable::PlaceMarkers(u32 row) {
         }
     }
 
-    f32 range = 45.0f * mScale;
+    f32 range = 45.0f * mScale + getExtraReach();
     f32 rangeSq = range * range;
     for (u8 j = 0; j < 15; j++) {
         u16 markerId = mMarkerIds[j];
@@ -299,8 +317,9 @@ void CMiniMapGimmickData::UpdateGimmickRows() {
     if (player == nullptr) return;
 
     ml::CVec3 ppos = *player->getPosVector();
-    f32 radius = 60.0f * mScale;
-    f32 rangeSq = (45.0f * mScale) * (45.0f * mScale);
+    f32 radius = getEdgeRadius(mScale);
+    f32 range = 45.0f * mScale + getExtraReach();
+    f32 rangeSq = range * range;
 
     for (s32 i = 0; i < mMarkCount; i++) {
         ml::CVec3 diff = ppos - mRowPositions[i];
@@ -807,7 +826,7 @@ void CMiniMap::UpdateSubobject() {
     }
 
     UpdateMapIcons();
-    UpdateMapView();
+    UpdateMapView(cf::CfGameManager::getPlayer(0));
     mLayout->Animate(0);
 }
 
@@ -912,7 +931,7 @@ void CMiniMap::UpdateMapIcons() {
     CfEnumListHolder holder;
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_ENE | cf::CfObjEnumList::ENUM_NPC |
             cf::CfObjEnumList::ENUM_POINT, 0);
-    holder.get()->filterInRange(cf::CfGameManager::getPlayer(0)->getPosVector(), 0, 36.0f * mMarkerScale);
+    holder.get()->filterInRange(cf::CfGameManager::getPlayer(0)->getPosVector(), 0, 36.0f * mMarkerScale + getExtraReach());
 
     if (sMiniMapFrameCounter++ > 30) {
         sMiniMapFrameCounter = 0;
@@ -931,7 +950,7 @@ void CMiniMap::UpdateMapIcons() {
         u8 mapRow = gCurFldMapRow;
         u8 goalMap = BdatGetU8Direct(mMarkerListTable, "map", scenario);
         if (goalMap == mapRow) {
-            f32 radius = 60.0f * mMarkerScale;
+            f32 radius = getEdgeRadius(mMarkerScale);
             u8 type = BdatGetU8Direct(mMarkerListTable, "type", scenario);
             u16 id = BdatGetU16Direct(mMarkerListTable, "marker", scenario);
             if (id == 0) {
@@ -1231,7 +1250,7 @@ void CMiniMap::UpdateMapIcons() {
         cf::CfObject* o = *it;
         if (!MiniMapIsOnPlayerFloor(o->getPosVector()->y)) continue;
 
-        f32 range = 36.0f * mMarkerScale;
+        f32 range = 36.0f * mMarkerScale + getExtraReach();
         ml::CVec3 diff = ml::CVec3::difference(*obj->getPosVector(), static_cast<cf::CfObjectColl*>(o)->getCenterPos());
         if (diff.lenSq() > range * range) continue;
 
@@ -1255,7 +1274,8 @@ void CMiniMap::UpdateMapIcons() {
 }
 
 // Scrolls the picture to the player and turns the arrow, the map and the icons as the option "rotate map" says.
-void CMiniMap::UpdateMapView() {
+void CMiniMap::UpdateMapView(cf::CfObjectMove* player) {
+    cf::CfCam* view = cf::split_view::getCamera(player); // PC version: also that of the second player
     nw4r::lyt::Pane* map = mLayout->GetRootPane()->FindPaneByName("pic_map", true);
     nw4r::lyt::Material* material = map->GetMaterial();
     nw4r::lyt::TexSRT srt = material->GetTexSRT(0);
@@ -1263,7 +1283,6 @@ void CMiniMap::UpdateMapView() {
     nw4r::lyt::Size size = texture.GetSize();
 
     f32 heading = 0.0f;
-    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
     ml::CVec3 pos;
     if (player != nullptr) {
         pos = *player->getPosVector();
@@ -1298,7 +1317,7 @@ void CMiniMap::UpdateMapView() {
             }
         }
     } else {
-        f32 angle = 180.0f * cf::CfGameManager::getInstance()->getCamera()->getDir()->y / ml::pi;
+        f32 angle = 180.0f * view->getDir()->y / ml::pi;
         arrow->SetRotate(nw4r::math::VEC3(0.0f, 0.0f, rot.z - angle + 180.0f));
         rot.z = -angle;
         map->SetRotate(rot);
@@ -1315,8 +1334,8 @@ void CMiniMap::UpdateMapView() {
 
     // The camera marker keeps pointing where the camera looks.
     nw4r::lyt::Pane* camera = mLayout->GetRootPane()->FindPaneByName("txt_rot", true);
-    if (camera != nullptr && cf::CfGameManager::getInstance()->getCamera() != nullptr) {
-        f32 angle = 180.0f * cf::CfGameManager::getInstance()->getCamera()->getDir()->y / ml::pi;
+    if (camera != nullptr && view != nullptr) {
+        f32 angle = 180.0f * view->getDir()->y / ml::pi;
         camera->SetRotate(nw4r::math::VEC3(0.0f, 0.0f, angle));
     }
 
@@ -1324,6 +1343,83 @@ void CMiniMap::UpdateMapView() {
         mIsMapVisible = 1;
     } else {
         mIsMapVisible = 0;
+    }
+}
+
+// PC version: one that stays at the edge of the map
+bool CMiniMap::IsStoryMark(const nw4r::lyt::Pane* pane) const {
+    for (s32 i = 0; i < mGimmickData.mMarkCount; i++) {
+        if (mGimmickData.mMarkerPanes[i] == pane) {
+            return mGimmickData.mIsStoryMark[i] != 0;
+        }
+    }
+    return false;
+}
+
+// PC version: the icons are placed around the leader, and in split screen also those that only the second player has
+// in range. A half moves them to its player and leaves out what is too far away.
+void CMiniMap::DrawForHalf(int half, nw4r::lyt::DrawInfo* drawInfo) {
+    cf::CfObjectMove* leader = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(half);
+    if (leader == nullptr || player == nullptr) return;
+    const ml::CVec3 way = *player->getPosVector() - *leader->getPosVector();
+
+    struct Icon {
+        nw4r::lyt::Pane* pane;
+        nw4r::math::VEC3 place;
+        bool isVisible;
+    };
+    std::vector<Icon> icons;
+    // As UpdateMapIcons picks them, which reckons with the size of the bodies
+    CfEnumListHolder holder;
+    holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_ENE | cf::CfObjEnumList::ENUM_NPC |
+            cf::CfObjEnumList::ENUM_POINT, 0);
+    holder.get()->filterInRange(player->getPosVector(), 0, 36.0f * mMarkerScale);
+    const auto isInRange = [&](const nw4r::lyt::Pane* pane, f32 distance) {
+        u32 id = 0;
+        if (std::sscanf(pane->GetName(), "pic_obj%u", &id) != 1 && std::sscanf(pane->GetName(), "pic_point%u", &id) != 1) {
+            return distance <= 36.0f;
+        }
+        for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
+            if (holder.get()->getObjectIdAt(i) == id) return true;
+        }
+        return false;
+    };
+    nw4r::lyt::Pane* map = mLayout->GetRootPane()->FindPaneByName("pic_map", true);
+    for (u8 i = 0; sMiniMapGroupPaneNames[i] != nullptr; i++) {
+        const std::string_view name = sMiniMapGroupPaneNames[i];
+        nw4r::lyt::Pane* group = map->FindPaneByName(name.data(), true);
+        if (group == nullptr) continue;
+        nw4r::lyt::PaneList& list = group->GetChildList();
+        for (nw4r::lyt::PaneList::Iterator it = list.GetBeginIter(); it != list.GetEndIter(); ++it) {
+            nw4r::lyt::Pane* pane = &*it;
+            nw4r::math::VEC3 place = pane->GetTranslate();
+            icons.push_back({pane, place, pane->IsVisible()});
+            place.x -= way.x / mMarkerScale;
+            place.y += way.z / mMarkerScale;
+            const f32 distance = std::sqrt(place.x * place.x + place.y * place.y);
+            // The ranges of UpdateMapIcons, PlaceMarkers and UpdateGimmickRows
+            if (name == "txt_scene" || IsStoryMark(pane)) {
+                if (distance > 60.0f) {
+                    place.x *= 60.0f / distance;
+                    place.y *= 60.0f / distance;
+                }
+            } else if (name == "txt_land" || name == "txt_qst3" ? distance > 45.0f : !isInRange(pane, distance)) {
+                pane->SetVisible(false);
+            }
+            pane->SetTranslate(place);
+        }
+    }
+    if (half != 0) {
+        UpdateMapView(player);
+    }
+    drawLayout(mLayout, drawInfo, 0, 1);
+    for (const Icon& icon : icons) {
+        icon.pane->SetTranslate(icon.place);
+        icon.pane->SetVisible(icon.isVisible);
+    }
+    if (half != 0) {
+        UpdateMapView(leader);
     }
 }
 
@@ -1451,12 +1547,19 @@ void CMenuMiniMap2::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    if (mClock.mLayout != nullptr) {
-        drawLayout(mClock.mLayout, &drawInfo, 0, 1);
-    }
-    if (mMiniMap.mLayout != nullptr && mMiniMap.mIsMapVisible != 0) {
-        drawLayout(mMiniMap.mLayout, &drawInfo, 0, 1);
-    }
+    // PC version: each half of the split screen shows the map around its player
+    drawHud(320.0f, 224.0f, 0.62f, [&](int half) {
+        if (mClock.mLayout != nullptr) {
+            drawLayout(mClock.mLayout, &drawInfo, 0, 1);
+        }
+        if (mMiniMap.mLayout != nullptr && mMiniMap.mIsMapVisible != 0) {
+            if (CSplitScreen::isActive()) {
+                mMiniMap.DrawForHalf(half, &drawInfo);
+            } else {
+                drawLayout(mMiniMap.mLayout, &drawInfo, 0, 1);
+            }
+        }
+    });
 }
 
 CMenuMiniMap2::CMenuMiniMap2(CScn* scn) : mScn(scn), mDisplayState(DISPLAY_STATE_HIDDEN) {}

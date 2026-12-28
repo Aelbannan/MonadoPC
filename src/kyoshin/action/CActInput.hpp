@@ -4,6 +4,9 @@
 
 // What a character is told to do: the controllers (cf::CtrlBase and those derived from it) fill it in and the action
 // system asks it. The names of the functions are guesses by use, vfuncXX gives the vtable offset.
+class CScn;
+class CScnItemCamera;
+
 class CActInput {
 public:
     // name-guess: bits of mInputFlags.
@@ -25,6 +28,8 @@ public:
 
     virtual ~CActInput() {}            // 0x08
     virtual void updateInput() = 0;    // 0x0C
+    // PC version: what mMoveAngle is relative to
+    virtual CScnItemCamera* getMoveCamera(CScn* scene);
     virtual bool isMoveAngleAbsolute() = 0; // 0x10 0: mMoveAngle is relative to the camera
     virtual bool isTurnAllowed() = 0;   // 0x14
     virtual bool isTargetRequested() { return false; } // 0x18

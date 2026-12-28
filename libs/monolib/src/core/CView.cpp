@@ -1,6 +1,7 @@
 #include <types.h>
 
 #include "monolib/core.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/core/CViewRectDataCore.hpp"
 #include "monolib/core/CSplitFrame.hpp"
 #include "monolib/device.hpp"
@@ -441,6 +442,9 @@ ml::CRect16 CView::getScreenRect() const {
 
 // Client area of this view on the screen.
 ml::CRect16 CView::getScreenClientRect() const {
+    if (CSplitScreen::isDrawing() && this == sCurrentView) { // PC version
+        return CSplitScreen::getRect();
+    }
     ml::CPnt16 viewPos = mFrame.getFrame2ViewPos(getScreenFramePos());
     s16 x = viewPos.x + mRectData.mInsetLeft;
     s16 y = viewPos.y + mRectData.mInsetTop;
@@ -453,6 +457,9 @@ ml::CRect16 CView::getScreenClientRect() const {
 
 // Client area of this view: its size without the insets, with a zero origin.
 ml::CRect16 CView::getClientRect() const {
+    if (CSplitScreen::isDrawing() && this == sCurrentView) { // PC version
+        return ml::CRect16(0, 0, CSplitScreen::getRect().mSize.x, CSplitScreen::getRect().mSize.y);
+    }
     s16 w = mRectData.mViewSize.x - mRectData.mInsetLeft - mRectData.mInsetRight;
     s16 h = mRectData.mViewSize.y - mRectData.mInsetTop - mRectData.mInsetBottom;
     return ml::CRect16(0, 0, w, h);

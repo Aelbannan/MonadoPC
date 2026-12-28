@@ -3,6 +3,8 @@
 #include "kyoshin/action/CActParamAnim.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/CfRes.hpp"
+#include "kyoshin/cf/Players.hpp"
+#include "kyoshin/cf/TownScripts.hpp"
 #include "kyoshin/cf/CfCamBase.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
@@ -42,6 +44,7 @@
 #include <kyoshin/cf/CfGameManager.hpp>
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CfPopManager.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/object/CfObjectEne.hpp"
 
 #include "kyoshin/cf/CfMapMineManager.hpp"
@@ -288,7 +291,7 @@ void CfObjectManager::initManager() {
     allocFactoryPool(&mMapList, 2);
     allocFactoryPool(&mPcList, 9);
     allocFactoryPool(&mEneList, cf::character_distance::ENEMY_LIST_SIZE);
-    allocFactoryPool(&mNpcList, 0x80);
+    allocFactoryPool(&mNpcList, cf::character_distance::NPC_LIST_SIZE);
     allocFactoryPool(&mObjKindList, 0x40);
     allocFactoryPool(&mEffectList, cf::character_distance::EFFECT_LIST_SIZE);
     allocFactoryPool(&mAreaList, 0x80);
@@ -916,6 +919,7 @@ void CfObjectManager::removeObject(cf::CfObject* obj) {
         cf::CfGameManager::getCamera()->getTarget() == obj) {
         cf::CfGameManager::getCamera()->setTarget(nullptr);
     }
+    cf::split_view::forget(obj); // PC version
     CfCamEventManager* camMgr = CfCamEventManager::getInstance();
     if (camMgr != nullptr) {
         for (int i = 0; i < 3; i++) {
@@ -992,6 +996,18 @@ void CfObjectManager::removeByKind(u32 mask) {
         cf::CfObject* data = *it;
         ++it;
         if (mask & data->mKindFlags) {
+            removeObject(data);
+        }
+    }
+}
+
+// PC version: remove the people that the script of a town made. With 0 all whose script does not go on for another player.
+void CfObjectManager::removePeople(u32 town) {
+    for (reslist<cf::CfObject*>::iterator it = mObjList.begin(); it != mObjList.end();) {
+        cf::CfObject* data = *it;
+        ++it;
+        if (data->isKind(cf::CfObject::KIND_AREA_NPC) &&
+            (town != 0 ? data->mTown == town : !cf::town_scripts::isKept(data->mTown))) {
             removeObject(data);
         }
     }
@@ -1131,6 +1147,34 @@ bool isInDispRange(int lowLimit, float range, const ml::CVec3& posA, const ml::C
     return *outDist < range * (blocked != 0 ? rate : 1.0f);
 }
 
+// PC version: from which of the places (players::getPlaces) an object at `pos` counts: the nearest one that has it in
+// range with a free line of sight, or else the nearest in range, or else the nearest one. With `byHeight`: the one that is
+// closest in height. The one place of a single player needs no test.
+int pickPlace(const ml::CVec3* places, int count, int lowLimit, float range, const ml::CVec3& pos, int isEnemy, int isFar,
+              bool byHeight) {
+    int picked = 0;
+    int pickedRank = 0;
+    float pickedDistance = 0.0f;
+    for (int i = 0; count > 1 && i < count; i++) {
+        float distance;
+        int rank = 0;
+        if (byHeight) {
+            distance = ml::math::abs(places[i].y - pos.y);
+        } else {
+            u8 blocked = 0;
+            if (isInDispRange(lowLimit, range, places[i], pos, isEnemy, isFar, &distance, &blocked)) {
+                rank = blocked != 0 ? 1 : 2;
+            }
+        }
+        if (i == 0 || rank > pickedRank || (rank == pickedRank && distance < pickedDistance)) {
+            picked = i;
+            pickedRank = rank;
+            pickedDistance = distance;
+        }
+    }
+    return picked;
+}
+
 // Whether the object is an actor of the named kinds 4 to 8.
 bool isNamedEneObject(cf::CfObjectMove* obj) {
     bool result = false;
@@ -1206,7 +1250,7 @@ s32 killFallenEnemy(cf::CfObjectEne* obj) {
 
 // name-guess: the size budget of loadNearestObjects, in the units of getSizeUnits.
 static u32 getMaxSizeUnits() {
-    return cf::character_distance::WII_MODEL_BLOCKS * cf::character_distance::getScale();
+    return cf::character_distance::WII_MODEL_BLOCKS * cf::character_distance::getCountScale();
 }
 
 // Sort the collected objects by weight and load the nearest ones until the size budget is used; the others are
@@ -1269,6 +1313,9 @@ void CfObjectManager::collectShownObjects(cf::CfObjectMove* anchor, reslist<cf::
         return;
     }
 
+    // PC version: around every player (players::getPlaces) and not only around `anchor`, the leader
+    ml::CVec3 places[cf::players::kMaxCount];
+    const int placeCount = anchor != nullptr ? cf::players::getPlaces(places) : 0;
     ml::CVec3 basePos;
     if (anchor != nullptr) {
         basePos = *anchor->getPosVector();
@@ -1381,6 +1428,10 @@ void CfObjectManager::collectShownObjects(cf::CfObjectMove* anchor, reslist<cf::
         bool special = anyDistance || sameHeight;
         float testRange = special ? baseRange : curRange;
         float dist;
+        if (placeCount > 0) {
+            basePos = places[pickPlace(places, placeCount, 0, testRange, *obj->getPosVector(), obj->isEneKind(), isFar,
+                                       sameHeight)];
+        }
         bool inRange = isInDispRange(0, testRange, basePos, *obj->getPosVector(),
                                            obj->isEneKind(), isFar, &dist, nullptr);
         if (anyDistance) {
@@ -2154,6 +2205,9 @@ s32 CfObjectManager::updateAreas(cf::CfObjectMove* player) {
         if (wasInTown) {
             gmGameFlags |= GAME_FLAG_RESTART_BGM;
         }
+    }
+    if (!eligible) {
+        cf::town_scripts::update();
     }
     return inAnyArea;
 }

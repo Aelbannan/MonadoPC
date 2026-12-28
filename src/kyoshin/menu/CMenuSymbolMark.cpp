@@ -17,6 +17,9 @@
 #include "monolib/math/CCol4.hpp"
 #include "monolib/math/CMat34.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/DisplayMotion.hpp"
+#include "monolib/scn/SplitScreen.hpp"
+#include "monado/config.hpp"
 #include "monolib/scn/VertexArray.hpp"
 #include "monolib/util.hpp"
 #include "monolib/work/CWorkThreadSystem.hpp"
@@ -30,6 +33,7 @@
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CfPopManager.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
@@ -135,6 +139,8 @@ public:
 
     virtual void Move() {}
 
+    virtual bool isInWorld() const { return true; } // PC version
+
     // Draws the arrow in front of the camera, turned from the player towards mPos, then the name plate.
     virtual void cbRenderBefore(CScn* scene) {
         if (CTaskGame::getInstance()->isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) {
@@ -174,9 +180,13 @@ public:
             return;
         }
         if (mHasTarget) {
-            cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+            // PC version: in split screen from the player of this half
+            cf::CfObjectMove* player = cf::CfGameManager::getPlayer(CSplitScreen::getHalf());
             if (player == nullptr) {
                 return;
+            }
+            if (CSplitScreen::isDrawing()) {
+                mMarkLayout.setDistance((mPos - *player->getPosVector()).length());
             }
             CScnItemCamera* camera = scene->findCamera(-1);
             ml::CVec3 dir = *player->getPosVector() - mPos;
@@ -207,8 +217,16 @@ public:
             }
 
             CDeviceGX::getCacheInstance()->resetGXStateA();
+            if (CSplitScreen::isDrawing()) {
+                CViewRoot::updateViewRoot(); // PC version: back to the area of the half
+            }
             Mtx44 proj;
             CDeviceGX::getCacheInstance()->makePerspProj(proj, 1.0f, 0.1f, 1000.0f);
+            // PC version: smaller or larger around the middle of the upper edge
+            const f32 hudScale = getHudScale();
+            proj[0][0] *= hudScale;
+            proj[1][1] *= hudScale;
+            proj[1][2] = proj[1][2] * hudScale - (1.0f - hudScale) / monado::config::getViewExtent().y;
             GXSetProjection(proj, GX_PERSPECTIVE);
             const float* viewPos = CDeviceSC::isWideAspectRatio() ? sArrowViewPos[0] : sArrowViewPos[1];
             ml::CMat34 mtx;
@@ -291,7 +309,13 @@ public:
         }
         CDeviceGX::getCacheInstance()->resetGXStateA();
         CViewRoot::updateViewRoot();
+        const LayoutZoom zoom(getHudScale(), 0.0f, 224.0f); // PC version
         mMarkLayout.draw();
+        cf::CfObjectMove* leader = cf::CfGameManager::getPlayer(0);
+        if (CSplitScreen::getHalf() != 0 && mHasTarget && leader != nullptr) {
+            // PC version: that of the leader again, for when the screen is no longer split
+            mMarkLayout.setDistance((mPos - *leader->getPosVector()).length());
+        }
     }
 
     virtual ~CArrow3D() {}
@@ -546,10 +570,7 @@ void CMenuSymbolMark::Term() {
 
 // Is the point inside the camera's view cone?
 inline bool CMenuSymbolMark::isInView(const ml::CVec3& pos) const {
-    CScnItemCamera* camera = mScn->findCamera(-1);
-    ml::CVec3 eye = camera->mTransform.mPrevPos;
-    ml::CVec3 target = camera->mTarget;
-    return CheckViewAngle60(eye, target, pos);
+    return cf::split_view::isInAnyView(pos); // PC version: of either player in split screen
 }
 
 inline cf::CfObject* CMenuSymbolMark::getNpc(u32 i) const {
@@ -565,7 +586,7 @@ inline void CMenuSymbolMark::storeNear(u32 icon, const ml::CVec3& pos, ml::CMat3
     if (player == nullptr) {
         return;
     }
-    if ((*player->getPosVector() - pos).lenSq() < 900.0f) {
+    if (cf::split_view::getNearestDistanceSq(pos) < 900.0f) { // PC version
         store(icon, pos, anchorMtx, trackObject, false);
     }
 }
@@ -665,6 +686,11 @@ void CMenuSymbolMark::cbRenderBefore(CScn*) {
     if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) return;
     if (gmGameFlags & GAME_MASK_BUSY) return;
     if (mEntryCount == 0) return;
+    if (CSplitScreen::isDrawing()) {
+        // PC version: for the camera of this half
+        const display_motion::CameraAtUpdate atUpdate;
+        refresh();
+    }
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);

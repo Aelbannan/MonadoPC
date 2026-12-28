@@ -39,6 +39,10 @@ enum class AnisotropicFiltering { Off, X8, X16 };
 // How jagged edges are blended in the finished picture of the scene, before the menus are drawn over it.
 enum class AntiAliasing { Off, Fxaa, Smaa };
 
+// Who steers the second member of the party. Off is the computer, as on the Wii. Gamepads is a second person
+// with a second gamepad; Keyboard one with the keyboard, while the first person has the only gamepad.
+enum class Coop { Off, Gamepads, Keyboard };
+
 enum class OverlayCorner { Off, TopLeft, TopRight, BottomLeft, BottomRight };
 
 // Changes to the finished picture of the scene, not to the menus. In percent.
@@ -107,6 +111,8 @@ struct Config {
     // The Wii only has painted ones there.
     bool sceneryShadows = false;
     MapValues mapSceneryShadows; // 0 or 1, see hasSceneryShadowsIndoors
+    // With sceneryShadows, moves the light of the sun and the moon over the sky with the time of day. The Wii's never moves.
+    bool movingSun = false;
     // Lights the scenery with the lamps of the map, at each pixel, and takes the light painted into it away indoors. On
     // the Wii they only light characters and objects.
     bool sceneryLamps = false;
@@ -137,6 +143,9 @@ struct Config {
     int grassDistance = 1;
 
     Controller controller = Controller::Classic;
+    Coop coop = Coop::Off;
+    bool splitScreen = true; // while a second person plays
+    int hudScale = 100; // in percent, 50 to 125: the size of the displays over the field
 
     float audioVolume = 1.0f; // 0 to 1
     bool audioMute = false;
@@ -218,6 +227,8 @@ int getBakedShading(int map, bool isIndoors);
 bool getSceneryShadows(int map);
 // Whether the map has them indoors too. Automatic: only where the sky shines in and the lamps give light in the shade.
 bool hasSceneryShadowsIndoors(int map);
+// Off everywhere while moving_sun is false, and where the map has no scenery_shadows.
+bool getMovingSun(int map);
 // Off everywhere while scenery_lamps is false.
 bool getSceneryLamps(int map);
 // For good, on a graphics card that cannot draw them: the map then keeps its painted light.
@@ -238,6 +249,9 @@ PictureFinish getPictureFinish();
 AntiAliasing getAntiAliasing();
 int getMapDistance();
 int getCharacterDistance();
+Coop getCoop();
+bool isSplitScreen();
+float getHudScale(); // 1 is the Wii's
 
 // --- Changes while the game runs ---
 

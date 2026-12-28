@@ -35,6 +35,7 @@ public:
     virtual CPad* getPad();                                                // 0xA0
 
     bool canTakeOrders();
+    void aimCamera(CfCam* camera, CfObjectMove* target);
     void queueArts(char index, char target);
     void queueCommand(s8 command);
     u32 findNearEnemyId();

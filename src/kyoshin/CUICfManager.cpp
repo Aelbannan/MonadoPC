@@ -12,6 +12,7 @@
 #include "kyoshin/cf/CfObjEnumList.hpp"
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/MenuUtil.hpp"
 
@@ -61,6 +62,7 @@ const char* sUICfArcPath = "menu/jp/common.arc";
 
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 
 #include "kyoshin/cf/CfObjectManager.hpp"
 
@@ -537,16 +539,14 @@ void CUICfManager::Move() {
         CfEnumListHolder holder;
         holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_LEADER | cf::CfObjEnumList::ENUM_PC |
                 cf::CfObjEnumList::ENUM_ENE, 0);
-        holder.get()->filterInRange(cf::CfGameManager::getPlayer(0)->getPosVector(), 0, 100.0f);
+        holder.get()->filterInRange(cf::CfGameManager::getPlayer(0)->getPosVector(), 0,
+                                   CSplitScreen::isActive() ? 160.0f : 100.0f); // PC version: also around the second player
 
-        CScnItemCamera* camera = mScene->findCamera(-1);
-        ml::CVec3 camPos = camera->mTransform.mPrevPos;
-        ml::CVec3 camTarget = camera->mTarget;
         for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
             cf::CfObject* obj = holder.get()->getEntryAt(i)->object;
             if (obj == nullptr || !obj->isVisible() || !isLiveObject(obj)) continue;
             ml::CVec3 pos = *holder.get()->getEntryAt(i)->object->getPosVector();
-            if (CheckViewAngle60(camPos, camTarget, pos)) {
+            if (cf::split_view::isInAnyView(pos) && cf::split_view::getNearestDistanceSq(pos) <= 10000.0f) {
                 CMenuEnemyState::create(mMenuParent, mScene, holder.get()->getObjectIdAt(i));
             }
         }

@@ -22,9 +22,14 @@
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/TestJump.hpp"
+#include "kyoshin/cf/CfMapEffectManager.hpp"
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "monolib/scn/CScn.hpp"
+#include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/util/MemManager.hpp"
 
 #include <algorithm>
@@ -236,6 +241,25 @@ bool hasArrived(std::string& obstacle) {
     return false;
 }
 
+// The position of the living object of the list that is nearest to a place; empty without one.
+std::vector<float> getNearest(reslist<cf::CfObject*>* list, const ml::CVec3& place) {
+    std::vector<float> nearest;
+    float best = 0.0f;
+    for (cf::CfObject* object : *list) {
+        cf::CfObjectActor* actor = getObjectActor(object);
+        if (!object->isVisible() || (actor != nullptr && actor->isDead())) {
+            continue;
+        }
+        const ml::CVec3 position = *object->getPosVector();
+        const float distance = (position - place).lenSq();
+        if (nearest.empty() || distance < best) {
+            best = distance;
+            nearest = {position.x, position.y, position.z};
+        }
+    }
+    return nearest;
+}
+
 GameState getState() {
     GameState state;
     if (const CTaskGame* game = CTaskGame::getInstance()) {
@@ -280,6 +304,36 @@ GameState getState() {
             if (ids[i] != 0) {
                 state.party.push_back(ids[i]);
             }
+        }
+        for (int i = 0; i < 3; i++) {
+            cf::CfObjectActor* actor = getObjectActor(cf::CfGameManager::getPlayer(i));
+            if (actor == nullptr) {
+                break;
+            }
+            MemberState member;
+            const ml::CVec3& position = *actor->getPosVector();
+            member.position[0] = position.x;
+            member.position[1] = position.y;
+            member.position[2] = position.z;
+            member.id = actor->mDataIndex;
+            member.target = actor->getTargetId();
+            member.hp = actor->getHp();
+            member.hpRatio = actor->getHpRatio();
+            member.action = actor->getActionNo();
+            member.isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+            state.members.push_back(member);
+        }
+        CScn* scene = cf::CfRes::getScene();
+        for (int i = 0; scene != nullptr && i < (CSplitScreen::isActive() ? CSplitScreen::COUNT : 1); i++) {
+            const CScnItemCamera* camera = scene->findCamera(i);
+            for (const ml::CVec3& point : {camera->mTransform.mPrevPos, camera->mTarget}) {
+                state.cameras.insert(state.cameras.end(), {point.x, point.y, point.z});
+            }
+        }
+        if (cf::CfObjectMove* leader = cf::CfGameManager::getPlayer(0)) {
+            const ml::CVec3 place = *leader->getPosVector();
+            state.nearestEnemy = getNearest(getEneObjList(), place);
+            state.nearestNpc = getNearest(getNpcObjList(), place);
         }
     }
     if (cf::CTaskREvtSequence::isStarted()) {

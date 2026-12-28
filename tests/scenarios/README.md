@@ -38,7 +38,7 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 
 | Step | Meaning |
 | --- | --- |
-| `step` | Lets that many frames pass. `buttons`, `lstick` and `rstick` are held meanwhile. |
+| `step` | Lets that many frames pass. `buttons`, `lstick` and `rstick` are held meanwhile. `player2` has those of the second player, e.g. `{"lstick": [0, 1]}`. See below. |
 | `wait_until` | Lets frames pass until all conditions hold. Fails after `timeout_frames` (3600). |
 | `jump` | Goes to that map, its `area` and the `position` `[x, y, z]` there, facing `yaw` degrees. Waits until no event, talk, battle or menu is in the way, and until the party stands on the new map. Fails after `timeout_frames` (3600). |
 | `assert` | Fails unless all conditions hold now. |
@@ -92,6 +92,12 @@ fast as it can, and can skip frames to keep up: compare frames with `ge`, not wi
 These commands need a party that stands in the field. While `game.busy` has a text, which says why, they
 fail with that text and change nothing. They do not make the rest of the game fit: enemies, people and the
 state of quests stay as they were.
+
+The second player needs the setting `"coop": "gamepads"`. The first `step` with `player2` plugs in their
+controller, `{"connected": false}` pulls it out. `game.members` has the party from the leader on, with `id`,
+`position`, `target`, `hp`, `hp_ratio`, `action` and `in_battle`. `game.nearest_enemy` and `game.nearest_npc`
+are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
+place of the camera and three for what it looks at, and in split screen six more for the second player.
 
 ### Letting an agent record one
 
@@ -161,6 +167,7 @@ directory.
           "party": [], "cutscene": "", "cutscene_frame": 0, "cutscene_step": 0, "cutscene_step_frame": 0,
           "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
+          "members": [], "cameras": [], "nearest_enemy": [], "nearest_npc": [],
           "free_memory": [0, 0, 0, 0, 0, 0]}}
 ```
 

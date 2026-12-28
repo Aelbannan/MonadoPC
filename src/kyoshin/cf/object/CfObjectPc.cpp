@@ -19,6 +19,7 @@
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
 #include "kyoshin/menu/CMenuBattlePlayerState.hpp"
 #include "kyoshin/menu/CMenuLvUp.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
 
 // Gravity (32.2 ft/s^2). CfResPcImpl reads it by name, the uses below as a number.
 const float gCharacterGravity = 32.2f;
@@ -146,7 +147,8 @@ void cf::CfObjectPc::learnArts(int artsId) {
 }
 
 void cf::CfObjectPc::refreshActionTable() {
-    if (this == cf::CfGameManager::getPlayer(0)) {
+    // PC version: only the leader on the Wii
+    if (cf::player_two::isSteeredByPerson(this)) {
         this->resetActionTable();
     } else {
         this->setupActionTable();

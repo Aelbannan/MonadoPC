@@ -30,6 +30,7 @@
 #include "monolib/scn/CScnEnvLgtData.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/reslist.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/work/PicturePair.hpp"
 
 // Copies the description of a filter from the resource and finds its curves and weather rows.
@@ -106,7 +107,7 @@ static inline void setLgtFilterBlend(T* out, int mode) { // name-guess
 }
 
 // PC version: there is no update before the second picture of one
-static f32 getEaseSpeed() { return ml::picture_pair::isSecond() ? 0.0f : 0.1f; }
+static f32 getEaseSpeed() { return CSplitScreen::isRepeat() ? 0.0f : 0.1f; }
 
 // Gives the values to the blend filter, easing towards those for indoors or outdoors. Returns 0 when the
 // filter has nothing to draw.

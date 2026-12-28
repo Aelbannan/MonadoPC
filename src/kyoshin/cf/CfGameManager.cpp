@@ -2,6 +2,7 @@
 #include "kyoshin/cf/CfCamEventManager.hpp"
 #include "kyoshin/cf/TestJump.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/CfCamUtil.hpp"
 #include "kyoshin/CMiniMap.hpp"
 #include "kyoshin/cf/CfRes.hpp"
@@ -28,6 +29,7 @@
 #include "kyoshin/cf/object/CfObjectSelectorObj.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
 #include "kyoshin/cf/CfScript.hpp"
+#include "kyoshin/cf/TownScripts.hpp"
 #include "kyoshin/menu/MenuSnd.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 
@@ -370,6 +372,7 @@ cf::CfGameManager::~CfGameManager() {
     }
     if (mCamEvents != nullptr) {
         mCamEvents->releaseAllSlots();
+        split_view::release(); // PC version
     }
     mCamera = nullptr;
     gmScene = nullptr;
@@ -395,6 +398,7 @@ void cf::CfGameManager::resetManagerState() {
     }
     manager->mCamera = nullptr;
     manager->mCamEvents = nullptr;
+    split_view::release(); // PC version
     manager->mBattleUiFrames = 0;
     memset(&manager->mPlayers[0], 0, sizeof(manager->mPlayers));
     CfResBuffer* commands = manager->mResBuffer;
@@ -1251,6 +1255,7 @@ void cf::CfGameManager::teardown() {
     }
     if (manager->mCamEvents != nullptr) {
         manager->mCamEvents->releaseAllSlots();
+        split_view::release(); // PC version
     }
     manager->mCamera = nullptr;
     if (manager->mMapSounds != nullptr) {
@@ -1806,6 +1811,7 @@ void cf::CfGameManager::updateField() {
     if (manager->mCamEvents != nullptr) {
         manager->mCamEvents->update();
     }
+    split_view::update(); // PC version
     if (manager->mMap != nullptr && manager->mMap->isReady()) {
         if ((gmGameFlags & GAME_FLAG_EVENT) == 0) {
             manager->updateBattleBgm();
@@ -2997,8 +3003,10 @@ void cf::CfGameManager::startAreaScript(const char* dayName, const char* nightNa
 
         if (!cf::CfGameManager::isInTown()) {
             gmAreaScriptId = scriptId;
-            cf::CfScriptManager::loadAreaScript(dayName);
-            cf::CfScriptManager::startAreaScript();
+            if (!town_scripts::enter(scriptId, isDaytime())) {
+                cf::CfScriptManager::loadAreaScript(dayName);
+                cf::CfScriptManager::startAreaScript();
+            }
             cf::CfGameManager::enableGameFlag(GAME_FLAG_RESTART_BGM);
         }
         setInTown();
@@ -3381,8 +3389,11 @@ void cf::CfGameManager::stopAreaScript() {
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
     u32 checkFlags = gmGameFlags;
     if (checkFlags & GAME_FLAG_IN_TOWN) {
-        cf::CfScriptManager::clearAreaScript();
-        ::getInstance()->removeByKind(cf::CfObject::KIND_AREA_NPC);
+        // PC version: the script and its people stay when another player is still in that town
+        if (!town_scripts::leave(gmAreaScriptId, manager->mAreaScriptPeriod == AREA_SCRIPT_DAY)) {
+            cf::CfScriptManager::clearSlot(cf::CfScriptManager::getAreaSlot());
+        }
+        ::getInstance()->removePeople(0);
         u32 flags = gmGameFlags;
         manager->mAreaScriptPeriod = 0;
         gmGameFlags = flags & ~GAME_FLAG_IN_TOWN;

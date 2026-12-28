@@ -593,15 +593,8 @@ namespace {
 std::array<float, 4> s_drawBufferShares{};
 size_t s_nextDrawBufferShare = 0;
 
-// Of what Aurora has for each frame (lib/gfx/resources.hpp). It aborts when that is not enough.
 void noteDrawBufferShare() {
-    const AuroraStats& stats = *aurora_get_stats();
-    constexpr float kMegabyte = 1024.0f * 1024.0f;
-    s_drawBufferShares[s_nextDrawBufferShare++ % s_drawBufferShares.size()] =
-        std::max({static_cast<float>(stats.lastVertSize) / (8.0f * kMegabyte),
-                  static_cast<float>(stats.lastIndexSize) / (4.0f * kMegabyte),
-                  static_cast<float>(stats.lastStorageSize) / (16.0f * kMegabyte),
-                  static_cast<float>(stats.lastUniformSize) / (24.0f * kMegabyte)});
+    s_drawBufferShares[s_nextDrawBufferShare++ % s_drawBufferShares.size()] = aurora_get_stats()->drawBufferShare;
 }
 
 } // namespace
@@ -609,6 +602,8 @@ void noteDrawBufferShare() {
 float getDrawBufferShare() {
     return *std::max_element(s_drawBufferShares.begin(), s_drawBufferShares.end());
 }
+
+void reserveDrawBuffers(uint32_t players) { aurora_reserve_draw_buffers(players); }
 
 bool beginFrame() {
     requestShaders(); // before the frame, which is where Aurora looks at it
@@ -833,6 +828,8 @@ void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float 
         ambient_occlusion::draw(normalizeView(projection, x, y, width, height), s_sceneDepth);
     }
 }
+
+void startSceneryShadowScene() { scenery_shadows::startScene(); }
 
 // Before the shadows of the characters, which can use the same copy of the depth buffer.
 bool beginNearSceneryShadows() {

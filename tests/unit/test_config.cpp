@@ -51,13 +51,14 @@ const struct {
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
-    {"scenery_shadows", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
+    {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
     {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
     {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
     {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
-    {"character_distance", "8"},
+    {"character_distance", "8"}, {"coop", "keyboard"}, {"split_screen", "false"},
+    {"hud_scale", "70"},
 };
 
 Config makeChanged() {
@@ -91,6 +92,7 @@ void checkChanged(const Config& config) {
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Gtao);
     CHECK(config.characterShadows == CharacterShadows::Real);
     CHECK(config.sceneryShadows);
+    CHECK(config.movingSun);
     CHECK(config.sceneryLamps);
     CHECK(config.sceneryLampShadows);
     CHECK(config.nightDarkness == 55);
@@ -113,6 +115,9 @@ void checkChanged(const Config& config) {
     CHECK(config.characterDistance == 8);
     CHECK(config.texturePacks);
     CHECK(config.controller == Controller::Nunchuk);
+    CHECK(config.coop == Coop::Keyboard);
+    CHECK(!config.splitScreen);
+    CHECK(config.hudScale == 70);
     CHECK(config.audioVolume == 0.3f); // to the last bit
     CHECK(config.audioMute);
     CHECK(config.wideTargeting);
@@ -131,6 +136,11 @@ void testDefaultsAreVanilla() {
     CHECK(config.aspectMode == AspectMode::Vanilla);
     CHECK(config.fpsMode == FpsMode::Vanilla);
     CHECK(config.controller == Controller::Classic);
+    CHECK(config.coop == Coop::Off);
+    CHECK(getCoop() == Coop::Off);
+    CHECK(config.splitScreen);
+    CHECK(config.hudScale == 100);
+    CHECK(getHudScale() == 1.0f);
     CHECK(config.audioVolume == 1.0f);
     CHECK(config.bakedShading == 100);
     CHECK(config.ambientOcclusion == 0);
@@ -138,6 +148,7 @@ void testDefaultsAreVanilla() {
     CHECK(config.characterShadows == CharacterShadows::Round);
     CHECK(!config.sceneryShadows);
     CHECK(!getSceneryShadows(0));
+    CHECK(!config.movingSun);
     CHECK(!config.sceneryLamps);
     CHECK(!config.sceneryLampShadows);
     CHECK(!getSceneryLampShadows());
@@ -228,7 +239,7 @@ void testBadValues() {
         {"resolution_scale", "0"}, {"resolution_scale", "5"},   {"resolution_scale", "2x"},
         {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
-        {"controller", "gamecube"}, {"fps_mode", "59"},         {"fps_overlay", "centre"},
+        {"controller", "gamecube"}, {"coop", "2"}, {"split_screen", "half"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
         {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
         {"grass_distance", "4"},
         {"darkness_0402", "-1"}, {"darkness_0402", "71"}, {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},
@@ -360,6 +371,11 @@ void testRuntimeChanges() {
     CHECK(getBakedShading(map, false) == 40 && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
     CHECK(getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && !getSceneryShadows(-1));
+    // The sun moves only where the scenery casts shadows
+    CHECK(!getMovingSun(map) && change("moving_sun", "true") && getMovingSun(map) && !getMovingSun(-1));
+    CHECK(change("scenery_shadows_0301", "false") && !getMovingSun(map) && getMovingSun(other));
+    CHECK(change("scenery_shadows_0301", "auto") && change("scenery_shadows", "false") && !getMovingSun(map));
+    CHECK(change("scenery_shadows", "true") && change("moving_sun", "false") && !getMovingSun(map));
     CHECK(getBakedShading(map, false) == 0 && getBakedShading(map, true) == 40);
     CHECK(getBakedShading(-1, false) == 40);
     CHECK(change("scenery_shadows_0301", "true"));

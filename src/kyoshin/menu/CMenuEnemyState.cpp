@@ -14,10 +14,13 @@
 #include "kyoshin/cf/object/CfObjectObj.hpp"
 
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 
 #include "monolib/scn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/DisplayMotion.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/MarkerMotion.hpp"
 #include "monolib/device/CDeviceFont.hpp"
@@ -65,6 +68,7 @@ CColorS10 sMarkerPointWhite(70, 180, 255, 0);
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "monado/config.hpp"
 
 // The steps of update(); each finishes its animation and moves to the next state.
 void CPcSelectCursor::stepShow() {
@@ -123,6 +127,7 @@ CPcSelectCursor::CPcSelectCursor()
     mCursorFPic03 = nullptr;
     mIdle = true;
     mState = PC_CURSOR_CLOSED;
+    mFollowed = nullptr;
 }
 
 CPcSelectCursor::~CPcSelectCursor() {
@@ -212,7 +217,7 @@ void CPcSelectCursor::updatePosition() {
 
     // In a battle the cursor has its two extra pictures.
     cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-    if (bm->mActors.size() != 0) {
+    if (bm->mActors.size() != 0 && mFollowed == nullptr) { // PC version: an enemy has no HP bar at that place
         mCursorPic02->SetVisible(true);
         mCursorPic03->SetVisible(true);
         mCursorFPic02->SetVisible(true);
@@ -220,8 +225,10 @@ void CPcSelectCursor::updatePosition() {
     }
 
     nw4r::lyt::Pane* arrow = mCursorPane;
-    cf::CfObjectMove* target =
-        findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[mTarget]);
+    cf::CfObject* target = mFollowed;
+    if (target == nullptr) {
+        target = findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[mTarget]);
+    }
     if (target != nullptr) {
         cf::CVisionSub* vision = cf::CBattleManager::getInstance()->getActiveVision();
         if (vision != nullptr && vision->mTargetId != 0 &&
@@ -265,8 +272,7 @@ CMenuEnemyState::CMenuEnemyState(CScn* scn)
     : mScene(scn), mInfoLayout(nullptr), mInfoAnimLoop(nullptr), mNpcPane(nullptr), mEnemyPane(nullptr), mEnemySPane(nullptr),
       mEnemyGPane(nullptr), mGaugePic0(nullptr), mGaugePic1(nullptr), mDebuffPic(nullptr), mBuffPic(nullptr), mSensesPic(nullptr),
       mMarksPane(nullptr), mReady(0), mPcBarWidth(0.0f), mEnemyBarWidth(0.0f),
-      mTargetBarWidth(0.0f), mLastTargetId(0), mStatusTimer(0.0f), mDebuffIndex(0),
-      mBuffIndex(0), mTargetId(0), mPulseId(0), mPulseFalling(0), mPulseValue(0.5f) {
+      mTargetBarWidth(0.0f), mLastTargetId(0), mTargetId(0), mPulseId(0), mPulseFalling(0), mPulseValue(0.5f) {
     mSelectCursor = CPcSelectCursor();
 }
 
@@ -474,6 +480,127 @@ inline void CMenuEnemyState::pulseTarget(cf::CfObject* obj, u32 targetId) {
     model->setAmbientColor(&pulse.x);
 }
 
+// PC version: apart from Move, because in split screen each half places the panels for its own camera and player.
+void CMenuEnemyState::placePanel(MenuEnemyPanel& panel, cf::CfObject* obj) {
+    cf::CfObjectActor* actor = getObjectActor(obj);
+    if (panel.isSelected == 0) {
+        if (panel.isEnemy != 0) {
+            if (actor != nullptr) {
+                panel.bsPic->SetVisible(true);
+                panel.sensesPic->SetVisible(false);
+
+                switch (*actor->getDetects()) {
+                case cf::CActorParam::DETECT_SIGHT:
+                case cf::CActorParam::DETECT_SOUND:
+                case cf::CActorParam::DETECT_ARTS:
+                case cf::CActorParam::DETECT_LOW_HP:
+                    panel.sensesPic->SetVisible(true);
+                    break;
+                }
+
+                panel.marksPane->SetVisible(actor->isAssist());
+            }
+        } else {
+            panel.bsPic->SetVisible(false);
+            panel.sensesPic->SetVisible(false);
+            panel.marksPane->SetVisible(false);
+        }
+    }
+
+    updateTargetInfo(&panel);
+
+    {
+        ml::CMat34* headMtx = obj->getEffectPointMatrix(100);
+        ml::CVec3 headPos = headMtx != nullptr ? headMtx->getTranslation() : *obj->getPosVector();
+        ml::CVec3 footPos = *obj->getPosVector();
+
+        if (obj->isKind(cf::CfObject::KIND_POINT) || obj->isKind(cf::CfObject::KIND_ATTR)) {
+            // Map icons sit one unit higher.
+            if (obj != nullptr
+                && static_cast<cf::CfObjectPoint*>(obj)->getKind() == cf::CfObjectPoint::CF_OBJECT_POINT_KIND_MAP_ICON) {
+                headPos.y += 1.0f;
+            }
+        }
+
+        positionPanel(&panel, headPos, footPos);
+    }
+
+    if (panel.isPoint == 0 && actor != nullptr) {
+        updateMarkerColor(&panel);
+
+        if (panel.isPc != 0) {
+            panel.hideGauge = cf::CBattleManager::getInstance()->mActors.size() == 0;
+        } else {
+            u32 state = *actor->mObjectState->getObjState();
+            panel.hideGauge = !testActorStatus(actor, &state, cf::ACTOR_STATE_IN_BATTLE);
+        }
+
+        if (!panel.hideGauge) {
+            updateBars(&panel, actor->getHp(), actor->getMaxHp());
+            updateVisionDamage(&panel, actor->getHp(), actor->getMaxHp());
+
+            updateDebuffMark(&panel, actor);
+        }
+    }
+
+    if (panel.isSelected == 0) {
+        if (!isEnemyIconShown()) {
+            panel.bsPic->SetVisible(false);
+            panel.sensesPic->SetVisible(false);
+            panel.marksPane->SetVisible(false);
+        }
+    } else {
+        panel.bsPic->SetVisible(false);
+        panel.sensesPic->SetVisible(false);
+        panel.marksPane->SetVisible(false);
+    }
+}
+
+// PC version: the target of the player whose half is being drawn.
+u32 CMenuEnemyState::getShownTargetId() {
+    if (CSplitScreen::getHalf() == 0) {
+        return cf::CfObjectSelectorData::getInstance()->mPrimary.mResult;
+    }
+    cf::CfObjectActor* member = getObjectActor(cf::CfGameManager::getPlayer(1));
+    return member != nullptr ? member->getTargetId() : 0;
+}
+
+// PC version: the marks of the layout that both halves share, as updateTargetPanel sets them for a new target.
+void CMenuEnemyState::showTargetMarks(const MenuEnemyPanel& panel, cf::CfObject* obj) {
+    mSensesPic->SetVisible(false);
+    mMarksPane->SetVisible(false);
+    cf::CfObjectActor* actor = panel.isPoint == 0 ? getObjectActor(obj) : nullptr;
+    if (actor != nullptr) {
+        showTargetSenses(actor);
+    }
+    if (panel.isEnemy == 0) { // updateStatusIcons shows those of an enemy
+        mDebuffPic->SetVisible(false);
+        mBuffPic->SetVisible(false);
+    }
+}
+
+// PC version: the panels as this half shows them.
+void CMenuEnemyState::placeForHalf() {
+    mIsPlacedForHalf = true;
+    const display_motion::CameraAtUpdate atUpdate;
+    for (MenuEnemyPanel& panel : mPanels) {
+        cf::CfObject* obj = panel.visible != 0 ? findObjectById(static_cast<int>(panel.actorId)) : nullptr;
+        if (obj == nullptr) {
+            panel.inView = 0;
+            continue;
+        }
+        panel.isSelected = panel.actorId == getShownTargetId();
+        placePanel(panel, obj);
+        if (panel.isSelected != 0) {
+            showTargetMarks(panel, obj);
+        }
+        if (panel.isPoint != 0 && panel.isSelected == 0) {
+            panel.inView = 0; // only a target of the leader
+        }
+    }
+    mInfoLayout->Animate(0);
+}
+
 void CMenuEnemyState::Move() {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
@@ -518,6 +645,12 @@ void CMenuEnemyState::Move() {
     }
 
     updateTargetPanel();
+    if (mIsPlacedForHalf && !CSplitScreen::isActive()) { // PC version: back to the target of the leader
+        cf::CfObject* target = findObjectById(static_cast<int>(mTargetId));
+        if (mPanels[23].visible != 0 && target != nullptr) {
+            showTargetMarks(mPanels[23], target);
+        }
+    }
 
     cf::CfObjectPc* pc =
         getCfObjectPc(cf::CfGameManager::getPlayer(0));
@@ -556,92 +689,22 @@ void CMenuEnemyState::Move() {
 
         // No panel beyond 100 m or outside the view.
         if (panel.isSelected == 0 && pc != nullptr) {
-            if ((*pc->getPosVector() - *obj->getPosVector()).lenSq() > 10000.0f) {
+            // PC version: of either player in split screen
+            if (cf::split_view::getNearestDistanceSq(*obj->getPosVector()) > 10000.0f) {
                 panel.visible = 0;
                 continue;
             }
 
-            CScnItemCamera* camera = mScene->findCamera(-1);
-            ml::CVec3 eye = camera->mTransform.mPrevPos;
-            ml::CVec3 target = camera->mTarget;
-            ml::CVec3 pos = *obj->getPosVector();
-            if (!CheckViewAngle60(eye, target, pos)) {
+            if (!cf::split_view::isInAnyView(*obj->getPosVector())) {
                 panel.visible = 0;
                 continue;
             }
         }
 
-        if (panel.isSelected == 0) {
-            if (panel.isEnemy != 0) {
-                if (actor != nullptr) {
-                    panel.bsPic->SetVisible(true);
-                    panel.sensesPic->SetVisible(false);
-
-                    switch (*actor->getDetects()) {
-                    case cf::CActorParam::DETECT_SIGHT:
-                    case cf::CActorParam::DETECT_SOUND:
-                    case cf::CActorParam::DETECT_ARTS:
-                    case cf::CActorParam::DETECT_LOW_HP:
-                        panel.sensesPic->SetVisible(true);
-                        break;
-                    }
-
-                    panel.marksPane->SetVisible(actor->isAssist());
-                }
-            } else {
-                panel.bsPic->SetVisible(false);
-                panel.sensesPic->SetVisible(false);
-                panel.marksPane->SetVisible(false);
-            }
-        }
-
-        updateTargetInfo(&panel);
-
-        {
-            ml::CMat34* headMtx = obj->getEffectPointMatrix(100);
-            ml::CVec3 headPos = headMtx != nullptr ? headMtx->getTranslation() : *obj->getPosVector();
-            ml::CVec3 footPos = *obj->getPosVector();
-
-            if (obj->isKind(cf::CfObject::KIND_POINT) || obj->isKind(cf::CfObject::KIND_ATTR)) {
-                // Map icons sit one unit higher.
-                if (obj != nullptr
-                    && static_cast<cf::CfObjectPoint*>(obj)->getKind() == cf::CfObjectPoint::CF_OBJECT_POINT_KIND_MAP_ICON) {
-                    headPos.y += 1.0f;
-                }
-            }
-
-            positionPanel(&panel, headPos, footPos);
-        }
-
-        if (panel.isPoint == 0 && actor != nullptr) {
-            updateMarkerColor(&panel);
-
-            if (panel.isPc != 0) {
-                panel.hideGauge = cf::CBattleManager::getInstance()->mActors.size() == 0;
-            } else {
-                u32 state = *actor->mObjectState->getObjState();
-                panel.hideGauge = !testActorStatus(actor, &state, cf::ACTOR_STATE_IN_BATTLE);
-            }
-
-            if (!panel.hideGauge) {
-                updateBars(&panel, actor->getHp(), actor->getMaxHp());
-                updateVisionDamage(&panel, actor->getHp(), actor->getMaxHp());
-
-                updateDebuffMark(&panel, actor);
-            }
-        }
-
-        if (panel.isSelected == 0) {
-            if (!isEnemyIconShown()) {
-                panel.bsPic->SetVisible(false);
-                panel.sensesPic->SetVisible(false);
-                panel.marksPane->SetVisible(false);
-            }
-        } else {
-            panel.bsPic->SetVisible(false);
-            panel.sensesPic->SetVisible(false);
-            panel.marksPane->SetVisible(false);
-        }
+        placePanel(panel, obj);
+    }
+    if (!CSplitScreen::isActive()) {
+        mIsPlacedForHalf = false; // PC version: updateStatusIcons has shown those of the leader again
     }
 
     if (mPanels[23].visible != 0) {
@@ -662,6 +725,11 @@ void CMenuEnemyState::Move() {
     }
 }
 
+// PC version: between the other displays of a half they are smaller.
+static f32 getPanelScale() {
+    return getHudScale() * (CSplitScreen::isDrawing() ? 0.8f : 1.0f);
+}
+
 void CMenuEnemyState::cbRenderBefore(CScn*) {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
@@ -675,6 +743,15 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
     }
 
     {
+        // PC version
+        u8 selectedForLeader[24];
+        if (CSplitScreen::isDrawing()) {
+            for (u8 i = 0; i < 24; i++) {
+                selectedForLeader[i] = mPanels[i].isSelected;
+            }
+            placeForHalf();
+        }
+
         GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
@@ -709,6 +786,9 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
         for (u8 i = 0; i < 0x18; i++) {
             MenuEnemyPanel& p = mPanels[indices[i]];
             if (p.visible != 0 && p.inView != 0) {
+                // PC version: around the place of the panel
+                const nw4r::math::VEC3 place = p.gaugeLayout->GetRootPane()->GetTranslate();
+                const LayoutZoom zoom(getPanelScale(), place.x, place.y);
                 if (p.isSelected != 0) {
                     drawLayout(mInfoLayout, &drawInfo, 0, 1, OutsideArea::Show);
                 }
@@ -723,8 +803,20 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
             }
         }
 
-        if (mSelectCursor.mState != PC_CURSOR_CLOSED) {
+        if (mSelectCursor.mState != PC_CURSOR_CLOSED && CSplitScreen::getHalf() == 0) {
+            if (CSplitScreen::isDrawing()) {
+                const display_motion::CameraAtUpdate atUpdate;
+                mSelectCursor.updatePosition();
+                mSelectCursor.mpLayout->Animate(0);
+            }
             drawLayout(mSelectCursor.mpLayout, &drawInfo, 0, 1, OutsideArea::Show);
+        }
+
+        if (CSplitScreen::isDrawing()) {
+            // Move goes by these
+            for (u8 i = 0; i < 24; i++) {
+                mPanels[i].isSelected = selectedForLeader[i];
+            }
         }
     }
 }
@@ -880,7 +972,8 @@ void CMenuEnemyState::positionPanel(MenuEnemyPanel* panel, ml::CVec3& pos, ml::C
         float toDegrees = 180.0f / ml::pi;
         panel->targetLayout->GetRootPane()->SetRotate(
             *static_cast<const nw4r::math::VEC3*>(camera->mTransform.mPrevRot * toDegrees));
-        panel->targetLayout->GetRootPane()->SetScale(nw4r::math::VEC2(scaleX, scaleY));
+        panel->targetLayout->GetRootPane()->SetScale(
+            nw4r::math::VEC2(scaleX * getPanelScale(), scaleY * getPanelScale()));
     } else {
         panel->targetLayout->GetRootPane()->SetRotate(*static_cast<const nw4r::math::VEC3*>(ml::CVec3::zero));
         panel->targetLayout->GetRootPane()->SetScale(nw4r::math::VEC2(1.0f, 1.0f));
@@ -969,12 +1062,11 @@ void CMenuEnemyState::updateTargetInfo(MenuEnemyPanel* panel) {
     }
     showBar(panel, panel->isPc ? BAR_PC : BAR_ENEMY);
 
-    u32 targetId = cf::CfObjectSelectorData::getInstance()->mPrimary.mResult;
+    u32 targetId = getShownTargetId();
     if (targetId != panel->actorId) {
         return;
     }
-    cf::CfObject* target = findObjectById(
-        static_cast<int>(cf::CfObjectSelectorData::getInstance()->mPrimary.mResult));
+    cf::CfObject* target = findObjectById(static_cast<int>(targetId));
     if (target == nullptr) return;
 
     u32 targetObjectId = target->getObjectId();
@@ -1237,7 +1329,7 @@ void CMenuEnemyState::updateVisionDamage(MenuEnemyPanel* panel, f32 hp, f32 maxH
 void CMenuEnemyState::updateMarkerColor(MenuEnemyPanel* panel) {
     if (panel->isEnemy == 0) return;
 
-    cf::CfObjectPc* pc = getCfObjectPc(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectPc* pc = getCfObjectPc(cf::CfGameManager::getPlayer(CSplitScreen::getHalf()));
     if (pc == nullptr) return;
     s32 levelDiff = (s32)pc->getLevel();
 
@@ -1299,7 +1391,7 @@ void CMenuEnemyState::updateMarkerColor(MenuEnemyPanel* panel) {
 
     // A mark when the enemy belongs to the party of the selected one.
     panel->samePartyPic->SetVisible(false);
-    u32 targetId = cf::CfObjectSelectorData::getInstance()->mPrimary.mResult;
+    u32 targetId = getShownTargetId();
     cf::CfObject* target =
         findObjectById(static_cast<int>(targetId));
     if (target != nullptr) {
@@ -1322,10 +1414,23 @@ void CMenuEnemyState::updateMarkerColor(MenuEnemyPanel* panel) {
 
 // The debuff icon and the buff icon change once a second, through all that the actor has.
 void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
-    mStatusTimer += 1.0f;
-    if (mStatusTimer > 60.0f) {
-        mStatusTimer = 0.0f;
-        u8 debuffIndex = (u8)(mDebuffIndex + 1);
+    // PC version: the two halves of the split screen share the layout, so each of them has to show its icons again.
+    // The time goes on once a frame: for the leader in Move.
+    StatusIcons& icons = mStatusIcons[CSplitScreen::getHalf()];
+    if (CSplitScreen::getHalf() != 0 && mPartnerTargetId != actor->getObjectId()) {
+        mPartnerTargetId = actor->getObjectId();
+        icons = {60.0f, 0, 0};
+    }
+    if (!CSplitScreen::isDrawing() || CSplitScreen::getHalf() != 0) {
+        icons.timer += 1.0f;
+    }
+    const bool isNext = icons.timer > 60.0f;
+    if (isNext || CSplitScreen::isDrawing() || (mIsPlacedForHalf && !CSplitScreen::isActive())) {
+        if (isNext) {
+            icons.timer = 0.0f;
+        }
+        u8 debuffIndex = (u8)(icons.debuffIndex + (isNext ? 1 : 0));
+        int triesLeft = 0x20;
         for (;;) {
             if (debuffIndex >= 0x20) {
                 debuffIndex = 0;
@@ -1345,12 +1450,12 @@ void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
                     if (tex != nullptr) {
                         debuffPic->SetVisible(true);
                         PaneSetTexPalette(debuffPic, tex);
-                        mDebuffIndex = debuffIndex;
+                        icons.debuffIndex = debuffIndex;
                         break;
                     }
                 }
             }
-            if ((s32)(u8)debuffIndex == (s32)mDebuffIndex) {
+            if (--triesLeft == 0) {
                 break;
             }
             debuffIndex++;
@@ -1364,7 +1469,8 @@ void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
             }
             ids[0x20] = (u16)actor->mHeldStatusId;
 
-            u8 buffIndex = (u8)(mBuffIndex + 1);
+            u8 buffIndex = (u8)(icons.buffIndex + (isNext ? 1 : 0));
+            triesLeft = 0x21;
             for (;;) {
                 if (buffIndex >= 0x21) {
                     buffIndex = 0;
@@ -1381,7 +1487,7 @@ void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
                         if (tex != nullptr) {
                             buffPic->SetVisible(true);
                             PaneSetTexPalette(buffPic, tex);
-                            mBuffIndex = buffIndex;
+                            icons.buffIndex = buffIndex;
                             break;
                         }
                     } else {
@@ -1395,19 +1501,30 @@ void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
                             if (tex != nullptr) {
                                 buffPic->SetVisible(true);
                                 PaneSetTexPalette(buffPic, tex);
-                                mBuffIndex = buffIndex;
+                                icons.buffIndex = buffIndex;
                                 break;
                             }
                         }
                     }
                 }
-                if ((s32)(u8)buffIndex == (s32)mBuffIndex) {
+                if (--triesLeft == 0) {
                     break;
                 }
                 buffIndex++;
             }
         }
     }
+}
+
+// How the target notices the player.
+void CMenuEnemyState::showTargetSenses(cf::CfObjectActor* actor) {
+    TPLPalette* tex = nullptr;
+    getDetectTexture(tex, actor);
+    if (tex != nullptr) {
+        PaneSetTexPalette(mSensesPic, tex);
+    }
+    mSensesPic->SetVisible(tex != nullptr);
+    mMarksPane->SetVisible(actor->isAssist());
 }
 
 // The last panel belongs to the target: it changes when the player selects something else.
@@ -1469,8 +1586,7 @@ void CMenuEnemyState::updateTargetPanel() {
         PaneSetTevColors(panel->cursorPic, &black, &white);
 
         panel->hideMarks();
-        nw4r::lyt::Pane* sensesPic = mSensesPic;
-        sensesPic->SetVisible(false);
+        mSensesPic->SetVisible(false);
         mMarksPane->SetVisible(false);
 
         if (panel->isPoint == 0) {
@@ -1482,25 +1598,14 @@ void CMenuEnemyState::updateTargetPanel() {
 
                 showBar(panel, panel->isPc ? BAR_PC : BAR_ENEMY);
 
-                // How it notices the player.
-                TPLPalette* tex = nullptr;
-                getDetectTexture(tex, actor);
-                if (tex != nullptr) {
-                    PaneSetTexPalette(sensesPic, tex);
-                    sensesPic->SetVisible(true);
-                }
-
-                nw4r::lyt::Pane* visiblePane = mMarksPane;
-                visiblePane->SetVisible(actor->isAssist());
+                showTargetSenses(actor);
             }
         }
 
         // The icons of the new target come at once.
         mDebuffPic->SetVisible(false);
         mBuffPic->SetVisible(false);
-        mStatusTimer = 60.0f;
-        mDebuffIndex = 0;
-        mBuffIndex = 0;
+        mStatusIcons[0] = {60.0f, 0, 0};
         playUISound(0x59);
     } else {
         // The target has a panel now: its ordinary one goes.
@@ -1550,8 +1655,7 @@ void CMenuEnemyState::updateTargetPanel() {
         PaneSetTevColors(panel->cursorPic, &black, &white);
 
         panel->hideMarks();
-        nw4r::lyt::Pane* sensesPic = mSensesPic;
-        sensesPic->SetVisible(false);
+        mSensesPic->SetVisible(false);
         mMarksPane->SetVisible(false);
 
         if (panel->isPoint == 0) {
@@ -1563,25 +1667,14 @@ void CMenuEnemyState::updateTargetPanel() {
 
                 showBar(panel, panel->isPc ? BAR_PC : BAR_ENEMY);
 
-                // How it notices the player.
-                TPLPalette* tex = nullptr;
-                getDetectTexture(tex, actor);
-                if (tex != nullptr) {
-                    PaneSetTexPalette(sensesPic, tex);
-                    sensesPic->SetVisible(true);
-                }
-
-                nw4r::lyt::Pane* visiblePane = mMarksPane;
-                visiblePane->SetVisible(actor->isAssist());
+                showTargetSenses(actor);
             }
         }
 
         // The icons of the new target come at once.
         mDebuffPic->SetVisible(false);
         mBuffPic->SetVisible(false);
-        mStatusTimer = 60.0f;
-        mDebuffIndex = 0;
-        mBuffIndex = 0;
+        mStatusIcons[0] = {60.0f, 0, 0};
         playUISound(0x57);
     }
 }

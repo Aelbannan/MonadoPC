@@ -1,5 +1,6 @@
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/action/CActInput.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CfObjectEff.hpp"
@@ -863,9 +864,7 @@ void cf::CfObjectImplMove::onCamShake(CActParamAnim* src, ActParamCamShakeRec* r
         return;
     }
 
-    CScnItemCamera* pose = gmScene->findCamera(-1);
-
-    f32 dist = ml::CVec3::difference(src->mPos, pose->mTransform.mPrevPos).length();
+    f32 dist = cf::split_view::getCameraDistance(src->mPos); // PC version: to the nearer camera in split screen
 
     f32 thresh = rec->mRange;
     if (0.0f == thresh) {

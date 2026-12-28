@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "CharacterShadows.hpp"
+#include "CScnEnvLgtCtrlResList.hpp"
 #include "SceneryLamps.hpp"
 #include "monado/config.hpp"
 #include "monolib/scn/CharacterShadows.hpp"
@@ -9,6 +10,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/PicturePair.hpp"
 #include "CScnItemModelNw4r.hpp"
@@ -52,7 +54,7 @@ struct {
     Vector toLight;
     f32 focus; // distance from the camera
     bool valid;
-} sLast;
+} sLasts[CSplitScreen::COUNT]; // of each half of a split screen
 
 Vector toVector(const ml::CVec3& v) { return {v.x, v.y, v.z}; }
 
@@ -176,6 +178,12 @@ bool isCarried(const CScnItemModel* model) {
 
 static f32 getLightBrightness(const CLight& light) { return getBrightness(light.mColor.r, light.mColor.g, light.mColor.b); }
 
+Vector getShadowDirection(const CScn* scene, const CLight& light) {
+    // The moving sun has a limit of its own, below which other lights can be
+    const f32 rise = scene->mLgtCtrl->isSunMoving() ? 0.3f : 0.7f;
+    return limitSlant({light.mDir.x, light.mDir.y, light.mDir.z}, rise);
+}
+
 bool findShadowLight(const CScnItemModel* model, Vector* toLight, f32* brightestOut) {
     const CScnEnvLgtData& env = model->mEnvLight;
     f32 brightest = 0.0f;
@@ -184,7 +192,7 @@ bool findShadowLight(const CScnItemModel* model, Vector* toLight, f32* brightest
         const f32 brightness = getLightBrightness(light);
         if (light.mType == CLight::TYPE_DIRECTIONAL && brightness > brightest) {
             brightest = brightness;
-            *toLight = limitSlant(toVector(light.mDir));
+            *toLight = getShadowDirection(model->getParent(), light);
         }
     }
     if (brightestOut != nullptr) {
@@ -217,7 +225,7 @@ f32 getLightShare(const CScnItemModel* model, const Vector& toLight) {
         const CLight& light = env.mLights[i];
         const f32 brightness = getLightBrightness(light);
         sum += brightness;
-        if (light.mType == CLight::TYPE_DIRECTIONAL && dot(limitSlant(toVector(light.mDir)), toLight) > 0.9f) {
+        if (light.mType == CLight::TYPE_DIRECTIONAL && dot(getShadowDirection(model->getParent(), light), toLight) > 0.9f) {
             fromThere += brightness;
         }
     }
@@ -236,10 +244,11 @@ f32 getRealShadowShare(const CScnItemModel* model) {
 }
 
 void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
+    auto& last = sLasts[CSplitScreen::getViewer()];
     sModelCount = 0;
     if (!scene->mHasDepthEffects || ml::gpShadowMapHost == nullptr ||
         monado::config::getCharacterShadows() != monado::config::CharacterShadows::Real) {
-        sLast.valid = false;
+        last.valid = false;
         return;
     }
 
@@ -279,7 +288,7 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
         return carriedA != carriedB ? carriedB : isCloser(a, b);
     });
     if (candidateCount == 0 || candidates[0].distance > kMaxDistance) {
-        sLast.valid = false;
+        last.valid = false;
         return;
     }
 
@@ -287,23 +296,24 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
     Vector light;
     findShadowLight(candidates[0].model, &light);
     const bool isSecond = ml::picture_pair::isSecond();
-    const bool isCut = !sLast.valid || (!isSecond && getDistance(eye, sLast.eye) > 3.0f);
+    const bool isCut = !last.valid || (!isSecond && getDistance(eye, last.eye) > 3.0f);
     // As fast at 60 pictures a second
     const f32 speed = isCut ? 1.0f : isSecond ? 0.0f : 0.1f;
-    const Vector& old = sLast.toLight;
-    sLast.toLight = normalize({old.x + (light.x - old.x) * speed, old.y + (light.y - old.y) * speed,
+    const Vector& old = last.toLight;
+    last.toLight = normalize({old.x + (light.x - old.x) * speed, old.y + (light.y - old.y) * speed,
                                old.z + (light.z - old.z) * speed});
-    sLast.focus += (candidates[0].distance - sLast.focus) * speed;
+    last.focus += (candidates[0].distance - last.focus) * speed;
     if (!isSecond || isCut) {
-        sLast.eye = eye;
+        last.eye = eye;
     }
-    sLast.valid = true;
-    const Vector toLight = sLast.toLight;
-    const Vector center = {eye.x + ahead.x * sLast.focus, eye.y + ahead.y * sLast.focus,
-                           eye.z + ahead.z * sLast.focus};
+    last.valid = true;
+    const Vector toLight = last.toLight;
+    const Vector center = {eye.x + ahead.x * last.focus, eye.y + ahead.y * last.focus,
+                           eye.z + ahead.z * last.focus};
 
     monado::ShadowView shadow;
     shadow.depthRange = 2.0f * kMapDepth;
+    const f32 sunShare = scene->mLgtCtrl->getSunShare();
     // The first map looks towards the light
     f32 farView[3][4];
     makeView(farView, {-toLight.x, -toLight.y, -toLight.z}, center, kPixelSize);
@@ -338,7 +348,7 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
         caster.x = project(0) * 0.5f / kMapRadius + 0.5f;
         caster.y = project(1) * -0.5f / kMapRadius + 0.5f;
         caster.radius = radius * 0.5f / kMapRadius;
-        caster.opacity = opacity * getSunlight(getBrightness(env.mTint.x, env.mTint.y, env.mTint.z));
+        caster.opacity = opacity * sunShare * getSunlight(getBrightness(env.mTint.x, env.mTint.y, env.mTint.z));
         caster.lightShare = opacity * getLightShare(model, toLight);
         // From its head to its feet along the light, and some more for a jump
         caster.reach = 2.0f * radius / toLight.y + 1.0f;

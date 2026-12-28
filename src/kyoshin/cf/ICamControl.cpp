@@ -4,11 +4,21 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/ICamControl.hpp"
 #include "kyoshin/cf/CfCamBase.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "monolib/core/CPadManager.hpp"
 
 
+// PC version: the pad of the second player for their camera, and none for that of the leader while the second player has
+// the controls. Null: the pad of the leader.
+static CPad* findPadOfView() {
+    CPad* pad = cf::split_view::getUpdatingPad();
+    return pad == nullptr && cf::player_two::hasControls() ? CPadManager::getDummyPad() : pad;
+}
+
 CPad* cf::ICamControl::fetchPad() {
-    return cf::CfGameManager::getCurrentPad();
+    CPad* pad = findPadOfView();
+    return pad != nullptr ? pad : cf::CfGameManager::getCurrentPad();
 }
 
 bool cf::ICamControl::isZoomInHeld(CfCam* cam) {
@@ -99,7 +109,8 @@ bool ICamControlGc::isRightHeld(CfCam* cam) {
 } // namespace cf
 
 CPad* cf::ICamControlClassic::fetchPad() {
-    return cf::CfGameManager::getPad(0);
+    CPad* pad = findPadOfView();
+    return pad != nullptr ? pad : cf::CfGameManager::getPad(0);
 }
 
 bool cf::ICamControlClassic::isModifierPressed() {

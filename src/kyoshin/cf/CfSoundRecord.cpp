@@ -8,6 +8,8 @@
 #include <math.h>
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/SplitView.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "kyoshin/cf/object/CfObjectModel.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
 #include "kyoshin/menu/CMenuPause.hpp"
@@ -127,6 +129,9 @@ void CfSoundSlot::updateSlot() {
         if (camMan != nullptr) {
             readSlotPosition(&mPos);
             CScnItemCamera* cam = camMan->mCamera;
+            if (CSplitScreen::isActive()) { // PC version: heard by the closer player
+                cam = split_view::getNearestCamera(mPos);
+            }
             ml::CVec3 diff = mPos - cam->mTransform.mPrevPos;
             f32 distSq = diff.x * diff.x + diff.z * diff.z;
             f32 len = nw4r::math::FSqrt(distSq);
@@ -147,7 +152,7 @@ void CfSoundSlot::updateSlot() {
                     mHandle.SetVolume(0.0f, 15);
                 } else {
                     CScn* scn = cf::CfRes::getScene();
-                    CScnItemCamera* camera = scn->findCamera(-1);
+                    CScnItemCamera* camera = CSplitScreen::isActive() ? cam : scn->findCamera(-1); // PC version
                     f32 pan;
                     f32 vol;
                     CamMan_ComputeViewFalloff(&pan, &vol, camera,

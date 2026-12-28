@@ -9,6 +9,7 @@
 #include "CharacterShadows.hpp"
 #include "CScnItemModelNw4r.hpp"
 #include "monolib/math/CAttrTransform.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/work/PicturePair.hpp"
 #include <nw4r/g3d/res/g3d_resuser.h>
 #include <nw4r/g3d/res/g3d_resdict.h>
@@ -149,6 +150,14 @@ inline void CScnMaruShadowNw4r::drawJoint(CScnItemModelNw4r* model, const char* 
     }
 }
 
+void CScnMaruShadowNw4r::forgetUsedGround() {
+    if (mIsGroundUsed) {
+        mFlags.reset(FLAG_GROUND_SET);
+        mFlags.reset(FLAG_GROUND_FIXED);
+        mIsGroundUsed = false;
+    }
+}
+
 void CScnMaruShadowNw4r::draw(CScnItemModelNw4r* model) {
     if (!isActive()) {
         return;
@@ -162,6 +171,13 @@ void CScnMaruShadowNw4r::draw(CScnItemModelNw4r* model) {
     bool drawn = model->isShown() && !model->mFlags.test(SCN_MODEL_CULLED);
     if (!drawn) {
         return;
+    }
+
+    // PC version: an update can be drawn in two pictures and in two halves of the screen, or in only one of them
+    const bool isNewUpdate = mDrawnUpdate != ml::picture_pair::gUpdateCount;
+    mDrawnUpdate = ml::picture_pair::gUpdateCount;
+    if (isNewUpdate) {
+        forgetUsedGround();
     }
 
     f32 depth = 2.0f * model->mBound.mRadius;
@@ -178,10 +194,7 @@ void CScnMaruShadowNw4r::draw(CScnItemModelNw4r* model) {
 
     f32 groundY;
     if (mFlags.test(FLAG_GROUND_SET)) {
-        // PC version: the second picture needs it as well
-        if (ml::picture_pair::gPicture != ml::picture_pair::Picture::First) {
-            mFlags.reset(FLAG_GROUND_SET);
-        }
+        mIsGroundUsed = true;
         groundY = mGroundY;
     } else {
         if (!ScnColi_QueryVertical(&pos, -depth, 0.0f, SCN_COLI_SKIP_PC | SCN_COLI_WATER, 0, 0)) {
@@ -205,8 +218,8 @@ void CScnMaruShadowNw4r::draw(CScnItemModelNw4r* model) {
     }
 
     // Fade in or out by setFadeIn's step.
-    if (ml::picture_pair::isSecond()) {
-        // PC version: no update before it
+    if (!isNewUpdate) {
+        // PC version: it has done so
     } else if (mFadeStep > 0.0f) {
         mFade += mFadeStep;
         if (mFade >= 1.0) {
@@ -247,13 +260,15 @@ void CScnMaruShadowNw4r::draw(CScnItemModelNw4r* model) {
         }
     }
 
-    // PC version: the first quad has used it up, and the second picture needs it as well
-    if (isGroundFixed && ml::picture_pair::gPicture == ml::picture_pair::Picture::First) {
+    // PC version: the first quad has used it up, but not for the other pictures of this update
+    if (isGroundFixed && !mFlags.test(FLAG_GROUND_FIXED)) {
         mFlags.set(FLAG_GROUND_FIXED);
+        mIsGroundUsed = true;
     }
 }
 
 void CScnMaruShadowNw4r::setGroundPos(const ml::CVec3* pos) {
+    forgetUsedGround();
     mFlags.set(FLAG_GROUND_SET);
     mGroundY = pos->y;
 }
@@ -422,5 +437,6 @@ void CScnMaruShadowNw4r::setSlopeLimit(u32 enable, float v) {
 }
 
 void CScnMaruShadowNw4r::setLevelGround(u32 enable) {
+    forgetUsedGround();
     mFlags.set(FLAG_GROUND_FIXED, enable);
 }

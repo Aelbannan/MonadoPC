@@ -363,6 +363,7 @@ constexpr Choice kCorners[] = {{"Off", "off"},
                                {"Bottom-Right", "bottom-right"}};
 constexpr Choice kControllers[] = {{"Classic Controller", "classic"},
                                    {"Wii Remote + Nunchuk", "nunchuk"}};
+constexpr Choice kCoops[] = {{"Computer", "off"}, {"Second Gamepad", "gamepads"}, {"Keyboard", "keyboard"}};
 
 // monado.ini and the command line also take sizes that are not in the list.
 void windowSizeRow(const config::Config& c) {
@@ -412,6 +413,14 @@ void drawGraphics(const config::Config& c) {
         row("Fullscreen", "F11 switches at any time.", fullscreen);
         if (ImGui::Checkbox(fullscreen ? "On###fullscreen" : "Off###fullscreen", &fullscreen)) {
             changeFullscreen(fullscreen);
+        }
+
+        row("HUD Size",
+            "Of the health, map, button help, arts and target displays. Split screen shows them at most at 100%.",
+            c.hudScale != 100);
+        int hudScale = c.hudScale;
+        if (ImGui::SliderInt("##hud_scale", &hudScale, 50, 125, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+            change("hud_scale", std::to_string(hudScale));
         }
 
         toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
@@ -468,6 +477,12 @@ void drawGraphics(const config::Config& c) {
                   "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
                   "place of the painted light there.",
                   "scenery_shadows", c.sceneryShadows, false);
+        ImGui::BeginDisabled(!c.sceneryShadows);
+        toggleRow("Moving Sun (Trial)",
+                  "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
+                  "They are long in the morning and evening. Cutscenes keep their own light.",
+                  "moving_sun", c.movingSun, false);
+        ImGui::EndDisabled();
         toggleRow("Scenery Lamps (Trial)",
                   "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
                   "For now only in Ether Mine and Frontier Village. The village also has Scenery Shadows "
@@ -680,10 +695,19 @@ void drawMappings(const Mapping (&mappings)[COUNT]) {
 }
 
 void drawControls(const config::Config& c) {
+    const config::Config vanilla;
     heading("Controller");
     if (beginRows("controller")) {
         choiceRow("Controller Mode", "What the game believes is connected.", "controller",
                   kControllers, static_cast<int>(c.controller));
+        choiceRow("Second Party Member",
+                  "Lets a second person steer the second member of the party. With Keyboard the first "
+                  "person needs a gamepad.",
+                  "coop", kCoops, static_cast<int>(c.coop));
+        toggleRow("Split Screen",
+                  "Gives the second person half of the screen and their own camera. Menus, conversations "
+                  "and events fill the screen.",
+                  "split_screen", c.splitScreen, vanilla.splitScreen);
         endRows();
     }
     heading("Mapping");

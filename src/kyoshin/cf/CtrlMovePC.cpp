@@ -4,6 +4,7 @@
 #include "kyoshin/cf/CfPopManager.hpp"
 #include "kyoshin/cf/CfSpawnPose.hpp"
 #include "kyoshin/cf/CtrlMoveBase.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
 #include "monolib/coli/ColiShape.hpp"
 
 #include "kyoshin/cf/CtrlMovePC.hpp"
@@ -550,7 +551,7 @@ void cf::CtrlMovePC::requestReposition() {
 
 // Update in battle, where CtrlAct moves the member: tells the animation what to do at an edge, and puts the member next to
 // the leader when it is stuck far from him, too far away or asked to.
-void cf::CtrlMovePC::updateBattle() {
+void cf::CtrlMovePC::updateBattle(bool keepsPlace) {
     mLeader = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
 
     if (mMoveFlags & MOVE_INITIALIZED) {
@@ -574,7 +575,7 @@ void cf::CtrlMovePC::updateBattle() {
                         MOVE_DETOUR_ALL);
 
         // Too far from the leader and from his target: warp.
-        if (mLeader != nullptr) {
+        if (mLeader != nullptr && !keepsPlace) {
             ml::CVec3 diff;
             diff.sub(*mLeader->getPosVector(), *mObject->getPosVector());
             if (400.0f <= diff.lenSq() || 8.0f <= ml::math::abs(diff.y)) {
@@ -593,6 +594,15 @@ void cf::CtrlMovePC::updateBattle() {
                     mMoveFlags |= MOVE_BATTLE_WARP;
                 }
             }
+        }
+    }
+
+    // PC version: the reset above needs updateLeader, which does not run for a member that a person steers. The next
+    // locked area has to be looked at anew.
+    if (player_two::isSteering(mObject) && !(getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_LOCK_ACTIVE)) {
+        mMoveFlags &= ~MOVE_IN_LOCK_AREA;
+        if (keepsPlace) {
+            mMoveFlags &= ~MOVE_BATTLE_WARP;
         }
     }
 
@@ -675,7 +685,8 @@ void cf::CtrlMovePC::updateBattle() {
 
     // --- warp next to the leader when stuck, too far away or asked to ---
     diff.sub(mLeaderPos, *mObject->getPosVector());
-    if (mBattleStillTicks >= 210 || diff.lenSq() >= 10000.0f || (mMoveFlags & (MOVE_BATTLE_WARP | MOVE_WARP_REQUEST))) {
+    const bool isLost = !keepsPlace && (mBattleStillTicks >= 210 || diff.lenSq() >= 10000.0f);
+    if (isLost || (mMoveFlags & (MOVE_BATTLE_WARP | MOVE_WARP_REQUEST))) {
         if (mObject->getHp() <= 0.0f) {
             return;
         }

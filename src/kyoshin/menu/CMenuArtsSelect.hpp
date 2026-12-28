@@ -12,8 +12,20 @@ struct CTagProcessor;
 #include "kyoshin/cf/object/IObjectInfo.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/menu/CArtsSelectState.hpp"
+#include "kyoshin/menu/CMenuEnemyState.hpp"
 
-namespace cf { class CfObjectEff; }
+namespace cf {
+class CfObjectEff;
+class CfObjectMove;
+}
+struct CPad;
+
+// PC version: where a palette is on the screen.
+struct ArtsPalettePlace {
+    f32 scale;
+    f32 x;
+    f32 y;
+};
 
 // The arts palette of the battle screen: eight arts and the talent slot in the middle.
 class CMenuArtsSelect : public IUIBattle,
@@ -21,7 +33,7 @@ class CMenuArtsSelect : public IUIBattle,
                         public IScnRender,
                         public cf::IObjectInfo {
 public:
-    CMenuArtsSelect(CScn* scn);
+    CMenuArtsSelect(CScn* scn, int place = 0);
     virtual ~CMenuArtsSelect();
     virtual void Init();
     virtual void Term();
@@ -57,6 +69,16 @@ public:
     int checkRecast();
     int checkTalentUse();
 
+    // PC version: the palette can also belong to the member that a second person steers (cf/PlayerTwo.hpp).
+    bool isPartner() const { return mPlace != 0; }
+    cf::CfObjectMove* getUser() const;
+    CPad* getUserPad() const;
+    void resetTargetCursors();
+    void placeLayouts();
+    void updateTargetMark();
+    static CMenuArtsSelect* createForPartner(CProcess* parent, CScn* scn);
+    static bool isPartnerNeeded();
+
     static void clearGaugeEffect();
     static CMenuArtsSelect* create(CProcess* parent, CScn* scn);
     static void setDisabled();
@@ -66,6 +88,7 @@ public:
     static bool isAvailable();
     static bool isInteractable();
     static CArtsSelectState* getSelectState();
+    static CArtsSelectState* getPartnerSelectState(); // PC version: of the second player
     static void createGaugeEffect();
     static bool isGaugeEffectGone();
     static void playGlow();
@@ -137,6 +160,11 @@ public:
     u8 mSlotRecharged[0x340 - 0x337]; // name-guess
     u16 mMonadoArtsId; // 0x340 the art of Shulk whose Monado arts are shown (name-guess)
     u8 pad_342[0x344 - 0x342];
+    int mPlace; // PC version: the user's place in the party, 0 for the leader
+    bool mIsHidden = false; // PC version: until it is removed
+    int mUserId; // PC version: the character it was made for
+    ArtsPalettePlace mShownPlace; // PC version
+    CPcSelectCursor mTargetMark; // PC version: over the target of the second player
     f32 mConfirmTimer; // 0x344 frames in ARTS_SELECT_CONFIRMED (name-guess)
     u8 mBattleStarted; // 0x348 ACTOR_STATE_IN_BATTLE has been seen (name-guess)
     // name-guess: bits of mDrawFlags.
@@ -180,6 +208,7 @@ public:
     enum { SLOT_TALENT = 4 };
 
     static CMenuArtsSelect* spInstance;
+    static CMenuArtsSelect* spPartnerInstance; // PC version: the palette of the second player
     // The gauge effect while it lives.
     static cf::CfObjectEff* spGaugeEffect;
 };

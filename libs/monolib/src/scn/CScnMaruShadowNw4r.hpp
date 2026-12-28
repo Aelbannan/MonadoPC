@@ -76,6 +76,11 @@ public:
     /* 0x0C */ f32 mFadeStart;   // camera distance
     /* 0x10 */ f32 mFadeEnd;
     /* 0x14 */ f32 mGroundY;
+    // PC version: the update that has last drawn it, which can be more than once
+    u32 mDrawnUpdate = 0;
+    bool mIsGroundUsed = false; // the ground was for that update
+
+    void forgetUsedGround();
     /* 0x18 */ f32 mFade;
     /* 0x1C */ f32 mFadeStep;
     /* 0x20 */ f32 mHeightFade;

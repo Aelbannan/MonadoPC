@@ -17,6 +17,7 @@
 #include <monolib/scn/ModelLighting.hpp>
 #include <monolib/scn/AntiAliasing.hpp>
 #include <monolib/scn/PictureFinish.hpp>
+#include <monolib/scn/SplitScreen.hpp>
 #include <monolib/scn/VertexArray.hpp>
 
 #include <algorithm>
@@ -241,8 +242,8 @@ static bool endSceneryShadows(const ml::DepthView& picture, const monado::Scener
                             picture.y, picture.width, picture.height, view);
 }
 
-static const ml::SceneryShadowHost s_sceneryShadowHost = {host::beginNearSceneryShadows, host::beginFarSceneryShadows,
-                                                           endSceneryShadows};
+static const ml::SceneryShadowHost s_sceneryShadowHost = {host::startSceneryShadowScene, host::beginNearSceneryShadows,
+                                                           host::beginFarSceneryShadows, endSceneryShadows};
 static const ml::SceneryShadowHost* const s_sceneryShadows = ml::gpSceneryShadowHost = &s_sceneryShadowHost;
 
 // For monolib/scn/AntiAliasing.hpp, monolib/scn/PictureFinish.hpp and monolib/lod/MapDistance.hpp
@@ -255,6 +256,7 @@ static const bool s_sceneHooks = [] {
     ml::gpHostAntiAlias = antiAlias;
     ml::gpHostFinishPicture = host::finishPicture;
     ml::gpHostGetDrawBufferShare = host::getDrawBufferShare;
+    ml::gpHostReserveDrawBuffers = host::reserveDrawBuffers;
     return true;
 }();
 

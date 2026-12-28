@@ -12,6 +12,8 @@
 #include "kyoshin/cf/CfSoundMan.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/CtrlPartner.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
 
 #include <types.h>
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
@@ -54,7 +56,7 @@ inline void MinePoint::show(u32 full) const {
 
 CfMapMineManager* CfMapMineManager::sInstance;
 
-CfMapMineManager::CfMapMineManager() : mTime(0.0f), mMsgs() {
+CfMapMineManager::CfMapMineManager() : mTimes(), mMsgs() {
     sInstance = this;
     mPoints.reserve(cf::CfRes::getAllocHandle(), 150);
     resetAll();
@@ -71,7 +73,7 @@ void cf::CfMapMineManager::resetAll() {
         CfMapMineManager::sInstance->mPoints.clear();
         MineSoundTimer init;
         CfMapMineManager::sInstance->mMsgs.clear();
-        CfMapMineManager::sInstance->mTime = 0.0f;
+        CfMapMineManager::sInstance->clearWaits();
         CfMapMineManager::sInstance->mSnd.fill(init);
     }
 }
@@ -320,19 +322,34 @@ void CfMapMineManager::UpdatePoint(MinePoint* pt) {
     }
 }
 
-// Updates the points and returns the one that stands at `pos` and is the target of the player.
-reslist<MinePoint>::iterator CfMapMineManager::findSelectedPoint(reslist<MinePoint>& points,
-                                                                const ml::CVec3& pos) {
+// What the player has selected.
+static u32 getSelectedId(int player) {
+    if (player == 0) {
+        cf::CfObjectSelectorData* selector = cf::CfObjectSelectorData::getInstance();
+        return selector != nullptr ? selector->getTargetId() : 0;
+    }
+    const cf::CtrlPartner* partner = dynamic_cast<cf::CtrlPartner*>(cf::players::get(player)->getController());
+    return partner != nullptr ? partner->getObjectTargetId() : 0;
+}
+
+// Updates the points and finds those that the players stand at and have as target.
+void CfMapMineManager::findSelectedPoints(MinePoint* (&selected)[players::kMaxCount]) {
     u32 mapId;
     u32 areaId;
     BdatHeader* file = cf::CfBdat::getCurMineList();
     mapId = gmMapId;
     areaId = gmAreaId;
     u16 progress = cf::CfGameManager::getStoryProgress();
-    MineIter selected(nullptr);
-    u32 targetId = cf::CfObjectSelectorData::getInstance() != nullptr ? cf::CfObjectSelectorData::getInstance()->getTargetId() : 0;
+    const int count = players::getCount();
+    ml::CVec3 places[players::kMaxCount];
+    u32 targetIds[players::kMaxCount];
+    for (int i = 0; i < count; i++) {
+        places[i] = *players::get(i)->getPosVector();
+        places[i].y += 1.0f;
+        targetIds[i] = getSelectedId(i);
+    }
 
-    for (MineIter it = points.begin(); it != points.end(); ++it) {
+    for (MineIter it = mPoints.begin(); it != mPoints.end(); ++it) {
         it->mIsInStory = 0;
         it->mIsNear = 0;
         if (it->mResetTimer > 0.0f || it->mCount == 0) {
@@ -342,24 +359,26 @@ reslist<MinePoint>::iterator CfMapMineManager::findSelectedPoint(reslist<MinePoi
             BdatValue last = getBdatStringColumnValue(file, "eflg1", it->mRow);
             if (progress >= first.h && progress <= last.h) {
                 it->mIsInStory = 1;
-                ml::CVec3 diff = it->mPos - pos;
-                f32 height = ml::math::abs(diff.y);
-                f32 distSq = diff.x * diff.x + diff.z * diff.z;
-                if (height > 50.0f || distSq > 40000.0f) {
+                bool isFar = true;
+                for (int i = 0; i < count; i++) {
+                    ml::CVec3 diff = it->mPos - places[i];
+                    isFar = isFar && (ml::math::abs(diff.y) > 50.0f || diff.x * diff.x + diff.z * diff.z > 40000.0f);
+                }
+                if (isFar) {
                     if (it->mEffect != nullptr) {
                         it->mEffect->mObjectFlags |= cf::CfObject::OBJ_REMOVE;
                         it->mEffect = nullptr;
                     }
-                } else {
-                    if (it->mEffect != nullptr && it->mSelectDelay > 0) {
-                        it->mSelectDelay--;
-                    }
-                    if (it->mSelectDelay <= 0 && height < 2.5f && distSq < 6.25f &&
-                        it->mPointObject != nullptr) {
+                } else if (it->mEffect != nullptr && it->mSelectDelay > 0) {
+                    it->mSelectDelay--;
+                }
+                for (int i = 0; i < count && !isFar; i++) {
+                    ml::CVec3 diff = it->mPos - places[i];
+                    if (it->mSelectDelay <= 0 && ml::math::abs(diff.y) < 2.5f &&
+                        diff.x * diff.x + diff.z * diff.z < 6.25f && it->mPointObject != nullptr) {
                         it->mIsNear = 1;
-                        u32 id = it->mPointObject->getObjectId();
-                        if (id == targetId) {
-                            selected = it;
+                        if (it->mPointObject->getObjectId() == targetIds[i]) {
+                            selected[i] = &*it;
                         }
                     }
                 }
@@ -369,7 +388,6 @@ reslist<MinePoint>::iterator CfMapMineManager::findSelectedPoint(reslist<MinePoi
             }
         }
     }
-    return selected;
 }
 
 // Announces a mined crystal when its time has come.
@@ -454,42 +472,67 @@ void CfMapMineManager::UpdateAll() {
 
     UpdateMsgRing();
     UpdateSounds();
-    ml::CVec3 pos(*player->getPosVector());
-    pos.y += 1.0f;
 
-    if (mTime > 0.0f) {
-        mTime -= cf::CfRes::getScene()->getFrameDelta();
-        if (mTime < 0.0f) {
-            mTime = 0.0f;
+    // PC version: each player waits after their own crystal
+    const int count = players::getCount();
+    bool isWaiting[players::kMaxCount];
+    bool isAnyFree = false;
+    for (int i = 0; i < players::kMaxCount; i++) {
+        isWaiting[i] = mTimes[i] > 0.0f;
+        if (isWaiting[i]) {
+            mTimes[i] -= cf::CfRes::getScene()->getFrameDelta();
+            if (mTimes[i] < 0.0f) {
+                mTimes[i] = 0.0f;
+            }
         }
+        isAnyFree = isAnyFree || (i < count && !isWaiting[i]);
+    }
+    if (!isAnyFree) {
         return;
     }
 
-    gmGameFlags &= ~GAME_FLAG_MINING;
-    MineIter point = findSelectedPoint(mPoints, pos);
-    if (point == MineIter(nullptr) || cf::CfGameManager::isInBattle() || !point->canMine() ||
-        CUIWindowManager::isBlocking(1) || CMainMenu::isOpen() || (gmGameFlags & GAME_MASK_BUSY) != 0 ||
-        cf::CfGameManager::isEventActive()) {
+    if (!isWaiting[0]) {
+        gmGameFlags &= ~GAME_FLAG_MINING;
+    }
+    MinePoint* selected[players::kMaxCount] = {};
+    findSelectedPoints(selected);
+    if (cf::CfGameManager::isInBattle() || CUIWindowManager::isBlocking(1) || CMainMenu::isOpen() ||
+        cf::CfGameManager::isEventActive() || !cf::CfGameManager::isFadeInDone() ||
+        (gmGameFlags & GAME_FLAG_PC_CTRL_OFF) != 0) {
         return;
     }
-    cf::CfCam* cam = cf::CfGameManager::getCamera();
-    if ((cam != nullptr && cam->testFlag(cf::CfCam::CAM_PAD_FREE) != 0) ||
-        !cf::CfGameManager::isFadeInDone() || (gmGameFlags & GAME_FLAG_PC_CTRL_OFF) != 0) {
-        return;
+    for (int i = 0; i < count; i++) {
+        // The leader's mining does not keep the others from it
+        const u32 busy = i == 0 ? GAME_MASK_BUSY : GAME_MASK_BUSY & ~GAME_FLAG_MINING;
+        if (isWaiting[i] || selected[i] == nullptr || !selected[i]->canMine() || (gmGameFlags & busy) != 0) {
+            continue;
+        }
+        if (i == 0) {
+            cf::CfCam* cam = cf::CfGameManager::getCamera();
+            if ((cam != nullptr && cam->testFlag(cf::CfCam::CAM_PAD_FREE) != 0) ||
+                (cf::CfGameManager::getCurrentPad()->mPressedButtonFlags & PAD_INPUT_FLAG_CORE_A) == 0) {
+                continue;
+            }
+        } else if (!static_cast<cf::CtrlPartner*>(players::get(i)->getController())->isUsingPoint()) {
+            continue;
+        }
+        if (!mine(selected[i], i)) {
+            break; // one window for all
+        }
     }
-    if ((cf::CfGameManager::getCurrentPad()->mPressedButtonFlags & PAD_INPUT_FLAG_CORE_A) == 0) {
-        return;
-    }
+}
 
+// Gives the party a crystal from a point. Returns false when the bag is full.
+bool CfMapMineManager::mine(MinePoint* point, int player) {
     CItemData item;
     u8 good;
-    if (!MakeCrystal(&*point, &item, &good)) {
-        return;
+    if (!MakeCrystal(point, &item, &good)) {
+        return true;
     }
     if (item.addToItemBlock(nullptr)) {
-        minePoint(&*point);
-        mTime = 60.0f;
-        PlayMineEffect(item.mAttr.mAtr, &point->mPos);
+        minePoint(point);
+        mTimes[player] = 60.0f;
+        PlayMineEffect(item.mAttr.mAtr, &point->mPos, players::get(player));
         cf::CfSoundMan::playSound(cf::CfSoundMan::RECORD_COMMON, 60, 0, 0, 0.6f);
 
         delaySound(70 + (good != 0));
@@ -525,15 +568,23 @@ void CfMapMineManager::UpdateAll() {
                 cf::CfGameManager::queueAward(AWARD_GOOD_MINED_77);
             }
         }
-        gmGameFlags |= GAME_FLAG_MINING;
+        if (player == 0) {
+            gmGameFlags |= GAME_FLAG_MINING; // PC version: the others stand still by isMining
+        }
     } else {
-        CUIWindowManager::createSystemWindow(
+        // It can also have to wait for another window, and then opens for the leader
+        const IUIWindow* window = CUIWindowManager::createSystemWindow(
             getBdatStringColumnValue(CBdat::getFP("MNU_sysmes"), "name", 0x1B).str, nullptr, 0);
+        if (window != nullptr && player != 0) {
+            player_two::takeControls();
+        }
+        return false;
     }
+    return true;
 }
 
 // Shows an effect at a point in the colour of the element of the crystal.
-void CfMapMineManager::PlayMineEffect(u32 element, const ml::CVec3* pos) {
+void CfMapMineManager::PlayMineEffect(u32 element, const ml::CVec3* pos, cf::CfObjectMove* player) {
     int effectId = 0;
     if (element == 4) effectId = 0xB;
     else if (element == 5) effectId = 0xC;
@@ -542,13 +593,21 @@ void CfMapMineManager::PlayMineEffect(u32 element, const ml::CVec3* pos) {
     else if (element == 8) effectId = 0xF;
     else if (element == 9) effectId = 0x10;
 
-    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
     if (player == nullptr) return;
     cf::CfObjectEff* effect =
         static_cast<cf::CfObjectEff*>(cf::CfGameManager::createCommonEffect(effectId));
     if (effect == nullptr) return;
     effect->setCaster(player, nullptr);
     effect->setPos(pos);
+}
+
+bool cf::CfMapMineManager::isMining(const cf::CfObject* player) {
+    for (int i = 0; i < players::getCount(); i++) {
+        if (sInstance != nullptr && player != nullptr && player == static_cast<cf::CfObject*>(players::get(i))) {
+            return sInstance->mTimes[i] > 0.0f;
+        }
+    }
+    return false;
 }
 
 bool cf::CfMapMineManager::isRareOreGone(u32 mapObjId, int mapId, int areaId) {

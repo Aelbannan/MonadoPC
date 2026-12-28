@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include "kyoshin/cf/Players.hpp"
 #include "monolib/util/MemManager.hpp"
 
 // The game's heap regions (CF_MEM1 / CF_MEM2 / CF_BDAT), the fixed buffers cut
@@ -26,6 +27,7 @@ public:
     static void* getScriptWork0();  // VM memory of the three script slots
     static void* getScriptWork1();
     static void* getScriptWork2();
+    static void* getMoreScriptWork(int index); // PC version: for the town of each other player
     static void* getEffectBuffer();   // IResInfoEffect
     static void* getTBoxBuffer();     // IResInfoTBox
     static void* getSeBuffer0();      // IResInfoSe, sound records 0 and 1
@@ -111,6 +113,7 @@ private:
     u8* mPcEffectBuffers;   // 0x98: three
     void* mResHeapBuffer;   // 0x9C
     void* mScriptWork[3];   // 0xA0
+    void* mMoreScriptWork[cf::players::kMaxCount - 1];
     void* mEffectBuffer;    // 0xAC
     int mObjBufferSize;     // 0xB0: size argument of the last allocObjBuffer
 };

@@ -32,7 +32,7 @@ public:
     virtual float getAnimTime() = 0; // slot  7 (+0x1C)
     virtual void setAnimTime(float val) = 0; // slot  8 (+0x20)
     virtual float getAnimLength() = 0; // slot  9 (+0x24)
-    virtual void setTime(u32 val) = 0; // slot 10 (+0x28)
+    virtual void setTime(u32 val, bool canSunMove) = 0; // slot 10 (+0x28)
     virtual void exportAmbient(CLightEnv* env) = 0; // slot 11 (+0x2C)
     virtual void exportLights(CLightEnv* env, const ml::CVec3* pos) = 0; // slot 12 (+0x30)
     virtual void importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome) = 0; // slot 13 (+0x34)

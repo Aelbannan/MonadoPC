@@ -52,7 +52,7 @@ struct FaceCopy {
     wgpu::Texture source;
     uint32_t layer;
 };
-std::array<FaceCopy, 32> s_copies; // a ring too
+std::array<FaceCopy, 64> s_copies; // a ring too
 uint32_t s_nextCopy = 0;
 gfx::EncoderTaskId s_copyTask = gfx::InvalidEncoderTask;
 
@@ -244,7 +244,7 @@ const wgpu::Texture& getFaces(const wgpu::Device& device) {
         wgpu::TextureDescriptor descriptor;
         descriptor.label = "Lamp shadow maps";
         descriptor.usage = wgpu::TextureUsage::CopyDst | wgpu::TextureUsage::TextureBinding;
-        descriptor.size = {LAMP_FACE_SIZE, LAMP_FACE_SIZE, LAMP_SHADOW_SLOTS * LAMP_LAYERS};
+        descriptor.size = {LAMP_FACE_SIZE, LAMP_FACE_SIZE, LAMP_SHADOW_SLOTS_IN_ALL * LAMP_LAYERS};
         descriptor.format = wgpu::TextureFormat::R32Float;
         s_faces = device.CreateTexture(&descriptor);
     }

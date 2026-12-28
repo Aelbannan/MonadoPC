@@ -1,4 +1,5 @@
 #include "libs/monolib/src/scn/CScnItemAnim.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 
@@ -17,6 +18,7 @@
 #include "kyoshin/cf/object/CfObjectEne.hpp"
 #include "kyoshin/cf/CtrlNpc.hpp"
 #include "kyoshin/cf/CtrlPc.hpp"
+#include "kyoshin/cf/CtrlPartner.hpp"
 
 #include "monolib/math.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -326,6 +328,10 @@ bool cf::CfObjectMove::isNearCamera() {
                 result = this->mColi.hitSphere(res->mTransform.mPrevPos, dist, 1, nullptr);
             }
         }
+    }
+    if (!result && split_view::isOwnCamera(this)) {
+        // PC version: the second player's own camera, as above for that of the leader
+        result = this->mColi.hitSphere(split_view::getSceneCamera(this)->mTransform.mPrevPos, 0.4f, 1, nullptr);
     }
     return result;
 }
@@ -753,7 +759,8 @@ void cf::CfObjectMove::createController(int kind) {
     } else if (kind == CONTROLLER_NPC) {
         obj = new (CfRes::getAllocHandle()) cf::CtrlNpc(this);
     } else if (kind == CONTROLLER_PC) {
-        obj = new (CfRes::getHeapHandle()) cf::CtrlPc(this, 0);
+        // PC version: CtrlPc on the Wii
+        obj = new (CfRes::getHeapHandle()) cf::CtrlPartner(this);
     } else {
         float f = this->getRotY();
         if (CONTROLLER_REMOTE <= kind && kind <= CONTROLLER_REMOTE_LAST) {

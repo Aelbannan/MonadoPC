@@ -6,6 +6,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCameraNw4r.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/work/PicturePair.hpp"
 #include "CScnItemModelNw4r.hpp"
 #include <nw4r/g3d/g3d_calcworld.h>
@@ -39,9 +40,16 @@ CameraMotion* findMotion(const CScnItemCamera* camera) {
     return it != sCameras.end() ? &*it : nullptr;
 }
 
-bool sIsActive = false;
+// Of a camera that has moved on in the last update, and not been put elsewhere
+const CameraMotion* findValidMotion(const CScnItemCamera* camera) {
+    const CameraMotion* motion = findMotion(camera);
+    return motion != nullptr && motion->update == gUpdateCount && motion->isValid ? motion : nullptr;
+}
 
-// What the game gets back when the scene is drawn
+bool sIsActive = false;
+CScnItemCamera* sDrawnCamera = nullptr; // while things are moved on
+
+// What the game gets back when the scene, or a half of it, is drawn
 struct {
     CScnItemCameraNw4r* camera = nullptr;
     ml::CMat34 matrix;
@@ -317,25 +325,48 @@ void display_motion::shiftResized(MTX34& out, const MTX34& current, const MTX34&
     }
 }
 
-void display_motion::begin(CScn* scene) {
+void display_motion::begin(CScn* scene, bool isSplit) {
     if (gPicture == Picture::Only) {
         return;
     }
-    CScnItemCamera* camera = scene->findCamera(-1);
     if (gPicture == Picture::First) {
-        recordCamera(camera);
+        if (isSplit) {
+            recordCamera(scene->findCamera(0));
+            recordCamera(scene->findCamera(CSplitScreen::SECOND_CAMERA));
+        } else {
+            recordCamera(scene->findCamera(-1));
+        }
         forEachModel(scene, recordModel);
         effect_motion::record();
     }
     // Nothing is known about how things move across a cut
-    const CameraMotion* motion = findMotion(camera);
-    if (gShift == 0.0f || motion == nullptr || motion->update != gUpdateCount || !motion->isValid) {
+    const bool canMove = isSplit ? findValidMotion(scene->findCamera(0)) != nullptr ||
+                                       findValidMotion(scene->findCamera(CSplitScreen::SECOND_CAMERA)) != nullptr
+                                 : findValidMotion(scene->findCamera(-1)) != nullptr;
+    if (gShift == 0.0f || !canMove) {
         return;
     }
     sIsActive = true;
-    shiftCamera(*motion);
+    if (!isSplit) {
+        beginCamera(scene);
+    }
     forEachModel(scene, shiftModel);
     effect_motion::shift();
+}
+
+void display_motion::beginCamera(CScn* scene) {
+    if (!sIsActive) {
+        return;
+    }
+    sDrawnCamera = scene->findCamera(-1);
+    if (const CameraMotion* motion = findValidMotion(sDrawnCamera)) {
+        shiftCamera(*motion);
+    }
+}
+
+void display_motion::endCamera() {
+    sDrawnCamera = nullptr;
+    restoreCamera();
 }
 
 void display_motion::end(CScn* scene) {
@@ -344,7 +375,7 @@ void display_motion::end(CScn* scene) {
     }
     sIsActive = false;
     effect_motion::restore();
-    restoreCamera();
+    endCamera();
     forEachModel(scene, [](CScnItemModelNw4r* model) {
         ModelMotion& motion = model->mMotion;
         if (motion.isShifted) {
@@ -356,18 +387,27 @@ void display_motion::end(CScn* scene) {
 
 bool display_motion::isActive() { return sIsActive; }
 
+static void swapCamera() {
+    if (sSaved.camera != nullptr) {
+        std::swap(sSaved.camera->mTransform.mLocalMat, sSaved.matrix);
+        std::swap(sSaved.camera->mTransform.mLocalMatInv, sSaved.inverse);
+    }
+}
+
+display_motion::CameraAtUpdate::CameraAtUpdate() { swapCamera(); }
+display_motion::CameraAtUpdate::~CameraAtUpdate() { swapCamera(); }
+
 bool display_motion::getScreenStep(ml::CVec3& step, const ml::CVec3& place, const ml::CVec3& previous) {
-    CScnItemCameraNw4r* camera = sSaved.camera;
-    if (!sIsActive || camera == nullptr) {
+    CScnItemCamera* camera = sDrawnCamera;
+    if (camera == nullptr) {
         return false;
     }
     ml::CVec3 before, after;
     if (!camera->projectToScreen(after, place + (place - previous) * gShift)) {
         return false;
     }
-    std::swap(camera->mTransform.mLocalMatInv, sSaved.inverse);
+    const CameraAtUpdate atUpdate;
     const bool wasInView = camera->projectToScreen(before, place);
-    std::swap(camera->mTransform.mLocalMatInv, sSaved.inverse);
     step = after - before;
     return wasInView;
 }

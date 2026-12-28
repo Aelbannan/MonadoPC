@@ -345,7 +345,7 @@ void CPartyState::refreshPanel() {
         refreshMembers();
         mIsLoaded = true;
         mPanelActive = 1;
-        mPartySelectIndex = 0;
+        mPartySelectIndex = getPartyCount() > 1 && isMemberOfMenuUser(getPartyPcId(1)) ? 1 : 0; // PC version
     }
 }
 

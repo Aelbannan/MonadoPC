@@ -6,6 +6,7 @@
 #include "../ui/monado_ui.hpp"
 
 #include <aurora/pad.hpp>
+#include <aurora/wpad.h>
 #include <aurora/wpad.hpp>
 #include <dolphin/pad.h>
 
@@ -40,9 +41,12 @@ struct Press {
 std::vector<Press> s_script;
 aurora::binding::ProducerId s_producer = aurora::binding::kInvalidProducerId;
 
-Override s_override;
-bool s_overrideChanged = false;
-aurora::binding::ProducerId s_overrideProducer = aurora::binding::kInvalidProducerId;
+struct PlayerOverride {
+    Override input;
+    bool changed = false;
+    aurora::binding::ProducerId producer = aurora::binding::kInvalidProducerId;
+};
+PlayerOverride s_overrides[kPlayers];
 
 struct Button {
     std::string_view name;
@@ -52,6 +56,8 @@ struct Button {
 
 bool s_initialized = false;
 std::optional<config::Controller> s_controller; // that the game sees
+config::Coop s_coop = config::Coop::Off; // that the ports are set up for
+bool s_isKeyboardLent = false; // to the second player
 
 Binding bindKey(ControlId target, SDL_Scancode key, float scale = 1.0f) {
     Binding binding;
@@ -103,6 +109,56 @@ void bindKeyboard() {
         bindKey(c.home, SDL_SCANCODE_ESCAPE),
     };
     aurora::pad::set_default_keyboard_bindings(0, std::move(keys));
+}
+
+// All keys go to the second player, or come back.
+void lendKeyboard(bool isLent) {
+    using aurora::pad::ProfileTarget;
+    static aurora::pad::Profile s_ownKeys;
+    const ProfileTarget first = ProfileTarget::keyboard(0);
+    const ProfileTarget second = ProfileTarget::keyboard(1);
+    if (isLent) {
+        s_ownKeys = *aurora::pad::profile(first);
+        std::vector<Binding> keys;
+        for (ControlId control = 1; aurora::binding::describe_control(control) != nullptr; control++) {
+            for (Binding& key : aurora::pad::bindings_for_control(first, control)) {
+                keys.push_back(std::move(key));
+            }
+        }
+        aurora::pad::reset_to_defaults(second);
+        aurora::pad::set_default_keyboard_bindings(1, std::move(keys));
+        aurora::pad::clear_bindings(first);
+    } else {
+        aurora::pad::clear_bindings(second);
+        aurora::pad::reset_to_defaults(first);
+        for (const auto& [control, keys] : s_ownKeys.bindings) {
+            aurora::pad::set_binding(first, control, keys);
+        }
+    }
+    s_isKeyboardLent = isLent;
+}
+
+// Port 1 belongs to the second player.
+void updateCoop() {
+    const config::Coop coop = config::get().coop;
+    if (s_coop != coop) {
+        const bool wasOff = s_coop == config::Coop::Off;
+        s_coop = coop;
+        if (coop == config::Coop::Gamepads) {
+            aurora::pad::set_port_auto(1);
+        } else {
+            aurora::pad::clear_port(1);
+        }
+        if (wasOff) {
+            // The game has switched it off (CfPadTask::update)
+            aurora_wpad_reconnect(1);
+        }
+    }
+    // Without a gamepad the first player keeps the keyboard
+    const bool isLent = coop == config::Coop::Keyboard && aurora::pad::port_controller(0) != 0;
+    if (s_isKeyboardLent != isLent) {
+        lendKeyboard(isLent);
+    }
 }
 
 const std::array<Button, 15>& getButtons() {
@@ -159,33 +215,43 @@ void updateController() {
     }
 }
 
-void updateOverride() {
-    const bool isEmpty = s_override.buttons.empty() && s_override.leftStick[0] == 0.0f &&
-                         s_override.leftStick[1] == 0.0f && s_override.rightStick[0] == 0.0f &&
-                         s_override.rightStick[1] == 0.0f;
-    if (isEmpty && !s_overrideChanged) {
+void updateOverride(int player) {
+    PlayerOverride& override = s_overrides[player];
+    const Override& input = override.input;
+    const bool isEmpty = input.buttons.empty() && input.leftStick[0] == 0.0f && input.leftStick[1] == 0.0f &&
+                         input.rightStick[0] == 0.0f && input.rightStick[1] == 0.0f;
+    if (player != 0 && override.changed) {
+        // Keeps the controller plugged in while nothing is held
+        static const PADStatus sIdle = {};
+        if (input.connected) {
+            PADSetVirtualStatus(player, &sIdle);
+        } else {
+            PADClearVirtualStatus(player);
+        }
+    }
+    if (isEmpty && !override.changed) {
         return;
     }
-    s_overrideChanged = false;
+    override.changed = false;
 
-    aurora::binding::State& state = aurora::pad::gameplay_state(0);
-    if (s_overrideProducer == aurora::binding::kInvalidProducerId) {
-        s_overrideProducer = state.add_producer();
+    aurora::binding::State& state = aurora::pad::gameplay_state(player);
+    if (override.producer == aurora::binding::kInvalidProducerId) {
+        override.producer = state.add_producer();
     }
     // Every frame, because Aurora forgets the values when something blocks the input
     for (const Button& button : getButtons()) {
-        const bool down = std::find(s_override.buttons.begin(), s_override.buttons.end(),
-                                    button.name) != s_override.buttons.end();
-        state.set_value(s_overrideProducer, button.classic, down ? 1.0f : 0.0f);
-        state.set_value(s_overrideProducer, button.core, down ? 1.0f : 0.0f);
+        const bool down = std::find(input.buttons.begin(), input.buttons.end(), button.name) !=
+                          input.buttons.end();
+        state.set_value(override.producer, button.classic, down ? 1.0f : 0.0f);
+        state.set_value(override.producer, button.core, down ? 1.0f : 0.0f);
     }
     const aurora::wpad::Controls& c = aurora::wpad::controls();
-    state.set_value(s_overrideProducer, c.cl.leftX, s_override.leftStick[0]);
-    state.set_value(s_overrideProducer, c.cl.leftY, s_override.leftStick[1]);
-    state.set_value(s_overrideProducer, c.fs.stickX, s_override.leftStick[0]);
-    state.set_value(s_overrideProducer, c.fs.stickY, s_override.leftStick[1]);
-    state.set_value(s_overrideProducer, c.cl.rightX, s_override.rightStick[0]);
-    state.set_value(s_overrideProducer, c.cl.rightY, s_override.rightStick[1]);
+    state.set_value(override.producer, c.cl.leftX, input.leftStick[0]);
+    state.set_value(override.producer, c.cl.leftY, input.leftStick[1]);
+    state.set_value(override.producer, c.fs.stickX, input.leftStick[0]);
+    state.set_value(override.producer, c.fs.stickY, input.leftStick[1]);
+    state.set_value(override.producer, c.cl.rightX, input.rightStick[0]);
+    state.set_value(override.producer, c.cl.rightY, input.rightStick[1]);
 }
 
 } // namespace
@@ -196,9 +262,18 @@ bool isButton(const std::string& name) {
                        [&](const Button& button) { return button.name == name; });
 }
 
-void setOverride(const Override* input) {
-    s_override = input != nullptr ? *input : Override();
-    s_overrideChanged = true;
+void setOverride(int player, const Override* input) {
+    PlayerOverride& override = s_overrides[player];
+    // The second controller stays unplugged until a test uses it
+    if (player != 0 && input == nullptr && override.producer == aurora::binding::kInvalidProducerId) {
+        return;
+    }
+    const bool wasConnected = override.input.connected;
+    override.input = input != nullptr ? *input : Override();
+    if (input == nullptr) {
+        override.input.connected = wasConnected;
+    }
+    override.changed = true;
 }
 
 void init() {
@@ -217,10 +292,13 @@ void update(uint32_t frame) {
         return;
     }
     updateController();
+    updateCoop();
     // Aurora lets go of what is held, and does not report it again until it is pressed anew.
     // This also blocks MONADO_INPUT_SCRIPT and test_rpc.
     PADBlockInput(ui::isOpen());
-    updateOverride();
+    for (int player = 0; player < kPlayers; player++) {
+        updateOverride(player);
+    }
 
     if (s_script.empty()) {
         return;

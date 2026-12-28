@@ -378,6 +378,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/ExtendedTexObj.cpp
     libs/monolib/src/scn/ScnColi.cpp
     libs/monolib/src/scn/ScnColiHits.cpp
+    libs/monolib/src/scn/SplitScreen.cpp
     libs/monolib/src/util/CChildListNode.cpp
     libs/monolib/src/util/CDoubleListNode.cpp
     libs/monolib/src/util/CErrorWii.cpp
@@ -676,7 +677,11 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfCamEventManager.cpp
     src/kyoshin/cf/CfGameFlag.cpp
     src/kyoshin/cf/CfGameManager.cpp
+    src/kyoshin/cf/PlayerTwo.cpp
+    src/kyoshin/cf/Players.cpp
+    src/kyoshin/cf/SplitView.cpp
     src/kyoshin/cf/TestJump.cpp
+    src/kyoshin/cf/TownScripts.cpp
     src/kyoshin/cf/CfGeometry.cpp
     src/kyoshin/cf/CfGimmick.cpp
     src/kyoshin/cf/CfGimmickElv.cpp
@@ -725,6 +730,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CtrlObjectParam.cpp
     src/kyoshin/cf/CtrlPad.cpp
     src/kyoshin/cf/CtrlPc.cpp
+    src/kyoshin/cf/CtrlPartner.cpp
     src/kyoshin/cf/CtrlRemote.cpp
     src/kyoshin/cf/FxSoundSlot.cpp
     src/kyoshin/cf/ICamControl.cpp

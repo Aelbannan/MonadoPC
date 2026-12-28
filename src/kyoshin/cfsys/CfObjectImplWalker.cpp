@@ -12,6 +12,8 @@
 #include "kyoshin/cf/CPartyGauge.hpp"
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
+#include "kyoshin/cf/CfSpawnPose.hpp"
+#include "kyoshin/cf/Players.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "libs/monolib/src/scn/CScnItemModel.hpp"
@@ -64,8 +66,14 @@ void cf::CfObjectImplWalker::init() {
     mIsHighReply = 0;
     mTalkPartnerId = 0;
     mHasPresetPartner = 0;
+    mTboxOpenerId = 0;
     mIsOpeningTbox = 0;
     mDownTimer = 0.0f;
+    mTalkerId = 0;
+    mTargetBeforeTalk = 0;
+    mFramesAfterTalk = 0;
+    mIsComingBack = false;
+    mSafePos = ml::CVec3::zero;
 }
 
 // Per-frame update of the player: walk speed, talks, battle, target and what the controller asks for (talk, exchange
@@ -80,6 +88,13 @@ void cf::CfObjectImplWalker::update() {
     if (static_cast<cf::CfObjectMove*>(mObject)->isReady()) {
         if (mActor != nullptr) {
             updateTalkWindow();
+            if (mTalkerId != 0) { // PC version
+                // The scripts still ask for the target when they see that the talk is over
+                mFramesAfterTalk = (gmGameFlags & GAME_FLAG_TALK_EVENT) ? 0 : mFramesAfterTalk + 1;
+                if (mFramesAfterTalk > 3) {
+                    endTalkOf();
+                }
+            }
             if (gmGameFlags & GAME_FLAG_BIT_23) {
                 if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) {
                     mActor->lookAtNode(nullptr, "JUhead");
@@ -100,7 +115,9 @@ void cf::CfObjectImplWalker::update() {
             updateTarget();
             cf::CtrlBase* cast = dynamic_cast<cf::CtrlBase*>(mActor->getController());
             if (cast != nullptr) {
-                if (cast->isTalkRequested()) onTalkRequested();
+                // PC version: not in the moment after the talk of another member, which still has the target
+                const bool isAfterTalkOf = mTalkerId != 0 && !(gmGameFlags & GAME_FLAG_TALK_EVENT);
+                if (cast->isTalkRequested() && !isAfterTalkOf) onTalkRequested();
                 if (cast->isExchangeRequested()) startExchangeTalk();
                 if (cast->isTboxRequested()) startTboxOpening();
                 if (gmGameFlags & GAME_FLAG_TBOX_OPENING) updateTboxOpening();
@@ -116,14 +133,62 @@ void cf::CfObjectImplWalker::update() {
 
 cf::CCharEffect* cf::CfObjectImplPc::getCharEffect() { return &mEffect; }
 
+static bool isLockedOut(const ml::CVec3& pos) {
+    ml::CVec3 place = pos;
+    return (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_LOCK_ACTIVE) && !getGimmickGlobal()->isInLockArea(&place);
+}
+
+static void warpLeader(cf::CfObjectActor* actor, const ml::CVec3& pos) {
+    actor->warp(&pos);
+    actor->mTarget[0]->setAnimVelocity(&ml::CVec3::zero);
+    actor->mTarget[0]->mDrift = ml::CVec3::zero;
+    actor->setTransparency(1.0f);
+    actor->fadeIn(20.0f);
+    cf::CfGameManager::getCamera()->resetView(0);
+}
+
+// PC version: puts the leader next to `other` as soon as that one stands on something. When a locked area keeps the
+// two apart, to `safePos` instead. Returns whether it has.
+static bool warpToPlayer(cf::CfObjectActor* actor, cf::CfObjectActor* other, const ml::CVec3& safePos) {
+    if (isLockedOut(*other->getPosVector()) && !isLockedOut(safePos)) {
+        warpLeader(actor, safePos);
+        return true;
+    }
+    cf::CActParamAnimGame* ground = other->mTarget[0];
+    if (!ground->mFlags.test(CActParamAnim::ANIM_ON_GROUND) && !ground->mMoveFlags.test(cf::CActParamAnimGame::MOVE_IN_WATER)) {
+        return false;
+    }
+    // As CtrlMovePC::updateBattle puts a member next to the leader. Where there is no room: to the same place.
+    const ml::CVec3 center = *other->getPosVector();
+    cf::CfSpawnPose pose(center, other->getRotY(), 1, (u16)ml::math::mtRand(), 2.0f, 4.0f);
+    const ml::CVec3 height(0.0f, 0.8f, 0.0f);
+    ml::CVec3 spot;
+    if (pose.place(&spot) == 0 || probeSegment(center + height, spot + height, SCN_COLI_SKIP_PC | SCN_COLI_WATER) != 0 ||
+        isLockedOut(spot)) {
+        spot = center;
+    }
+    warpLeader(actor, spot);
+    return true;
+}
+
 // Every frame: the game is over after a fall into the deep. While the player is down it gets up again when the battle
 // has ended; without help it is a game over.
 void cf::CfObjectImplWalker::updateBattle() {
     CfObjectImplPc::updateBattle();
     if (gmPauseFlags & PAUSE_FLAG_BIT_19) return;
 
+    // PC version: while another player stands the game goes on. MOVE_FATAL is only there for one frame, and the other one
+    // may be in the air (mIsComingBack).
+    const bool canGoOn = (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_GAME_OVER)) == 0;
+    cf::CfObjectActor* other = canGoOn ? cf::players::findOther(mActor, true) : nullptr;
+    if (cf::CActParamAnimGame* body = mActor->mTarget[0]) {
+        if (!mActor->isDead() && body->mFlags.test(CActParamAnim::ANIM_ON_GROUND) &&
+            !(body->mMoveFlags & (cf::CActParamAnimGame::MOVE_FATAL | cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR))) {
+            mSafePos = *mActor->getPosVector();
+        }
+    }
     if (mActor->mTarget[0] != nullptr && cf::CfGameManager::testDebugFlag(0x800) == 0 &&
-        (mActor->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_FATAL)) {
+        ((mActor->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_FATAL) || mIsComingBack)) {
         // The first fall is an award.
         cf::CfObjectActor* playerObj = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
         if (mActor == playerObj) {
@@ -132,15 +197,24 @@ void cf::CfObjectImplWalker::updateBattle() {
                 cf::CfGameManager::queueAward(AWARD_FALL_DEATH);
             }
         }
-        if (cf::CBattleManager::getInstance() != nullptr) {
+        if (cf::CBattleManager::getInstance() != nullptr && !mIsComingBack) {
             cf::CBattleManager::getInstance()->mPartyGauge.setClamped(0);
         }
-        cf::CfGameManager::beginGameOver(1);
+        cf::CfObjectActor* standing = canGoOn ? cf::players::findOther(mActor, false) : nullptr;
+        if (standing != nullptr) {
+            mIsComingBack = !warpToPlayer(mActor, standing, mSafePos);
+        } else {
+            mIsComingBack = mIsComingBack && (gmGameFlags & GAME_FLAG_EVENT) != 0; // goes on after the event
+            cf::CfGameManager::beginGameOver(1);
+        }
     }
     if (mActor->getMaxHp() == 0.0f) return;
 
+    if (other != nullptr) {
+        mDownTimer = 0.0f; // PC version: the time runs once nobody stands
+    }
     if (mActor->hasActorStatus(cf::ACTOR_STATE_DEFEATED)) {
-        if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+        if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) && other == nullptr) {
             // Game over after 60 seconds.
             mDownTimer = mDownTimer + gmScene->getFrameDelta();
             f32 frames = (f32)(CDeviceVI::getTargetFramerate() * 0x3c);
@@ -173,7 +247,27 @@ void cf::CfObjectImplWalker::updateBattle() {
             }
             if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
                 holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, cf::CfObjEnumList::ENUM_OPT_NOT_FALLEN);
-                if (dist > 5.0f) {
+                if (dist > 5.0f && other != nullptr) {
+                    // PC version: killed by the ground nobody could revive them, and they would lie there forever. With so
+                    // little HP not onto ground that hurts.
+                    const bool isOnBadGround =
+                        (mActor->mActorFlags & cf::CActorParam::ACTOR_FLAG_KILLED_BY_GROUND) ||
+                        (mActor->mTarget[0] != nullptr &&
+                         (mActor->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR));
+                    if (isOnBadGround && mActor->mTarget[0] != nullptr &&
+                        !(other->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_DAMAGE_FLOOR) &&
+                        warpToPlayer(mActor, other, mSafePos)) {
+                        const bool isInBattle = cf::CBattleManager::getInstance()->mEnemyActors.size() != 0;
+                        mActor->mActorFlags &= ~cf::CActorParam::ACTOR_FLAG_KILLED_BY_GROUND;
+                        mActor->addHp(1.0f);
+                        mActor->initTension();
+                        mActor->startAct(cf::ACTION_REVIVE, isInBattle ? 0 : 1, -1, 1);
+                        if (!isInBattle) {
+                            mActor->setObjFlags(cf::ACTOR_WANTS_BATTLE_END);
+                        }
+                        return;
+                    }
+                } else if (dist > 5.0f) {
                     // Nobody can revive the player: the party gauge is too
                     // low, no helper is left or the battle is over.
                     if (cf::CBattleManager::getInstance()->mPartyGauge.gaugeValue < 0x64 ||
@@ -200,6 +294,7 @@ void cf::CfObjectImplWalker::updateBattle() {
 // the target selection.
 void cf::CfObjectImplWalker::updateTarget() {
     if (gmGameFlags & (GAME_FLAG_TALK_EVENT | GAME_FLAG_VISION_EVENT)) return;
+    if (mTalkerId != 0) return; // PC version: the target is that of another member's talk
     if (gmScene->getFrameDelta() == 0.0f) return;
     u32 targetId = CfObjectSelectorData::getInstance()->getTargetId();
     cf::CfObjectMove* actor =
@@ -342,7 +437,7 @@ void cf::CfObjectImplWalker::updateTalkWindow() {
         mActor->lookAtNode(nullptr, "JUhead");
         mActor->setActorStatus(cf::ACTOR_STATE_IDLE);
         gmGameFlags &= ~GAME_FLAG_TALK_EVENT;
-        cf::CfObject* actor = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
+        cf::CfObject* actor = findObjectById((int)(mTalkerId != 0 ? mActor->getTargetId() : CfObjectSelectorData::getInstance()->getTargetId()));
         if (actor != nullptr) {
             actor->clearObjFlags(cf::ACTOR_WANTS_TALK);
             actor->setObjState(cf::ACTOR_STATE_IDLE);
@@ -423,6 +518,10 @@ void cf::CfObjectImplWalker::updateTalkWindow() {
                 }
                 if (!(gmGameFlags & GAME_FLAG_PARTY_TALK)) {
                     int memberId = mActor->mDataIndex;
+                    // PC version
+                    if (const cf::CfObject* talker = mTalkerId != 0 ? findObjectById((int)mTalkerId) : nullptr) {
+                        memberId = talker->mDataIndex;
+                    }
                     if (memberId == cf::CHARA_FIORA_MECHON) memberId = cf::CHARA_FIORA;
                     CQuestData::reportToQuests(QUEST_GOAL_TALK, actor->mDataIndex, memberId);
                 }
@@ -528,7 +627,7 @@ void cf::CfObjectImplWalker::onLeaveBattle() {
 
 // Fades out the NPCs around the one that is the target.
 void cf::CfObjectImplWalker::hideOtherNpcs() {
-    cf::CfObject* v = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
+    cf::CfObject* v = mTalkerId != 0 ? nullptr : findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
     if (v == nullptr) {
         v = findObjectById((int)mActor->getTargetId());
     }
@@ -567,13 +666,16 @@ void cf::CfObjectImplWalker::onTalkRequested() {
     u32 t = (u32)m + (u32)h * 60;
     if ((0x167 <= t && t <= 0x169) || (0x437 <= t && t <= 0x439)) return;
     if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_TOUCH_WAIT) return;
-    cf::CfObject* actor = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
+    // PC version: a member that talks (startTalkOf) has the target only here
+    cf::CfObject* actor = mTalkerId != 0 ? nullptr : findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
     if (actor == nullptr) {
         actor = findObjectById((int)mActor->getTargetId());
     }
     if (actor == nullptr) return;
+    cf::CfObjectActor* talker = mTalkerId != 0 ? getObjectActor(findObjectById((int)mTalkerId)) : mActor;
+    if (talker == nullptr) return;
     if (CMenuQstCnt::isCreated()) return;
-    cf::CActParamAnimGame* bf = mActor->mTarget[0];
+    cf::CActParamAnimGame* bf = talker->mTarget[0];
     if (bf != nullptr) {
         if (bf->mClimbFlags & cf::CActParamAnimGame::CLIMB_ACTIVE) return;
         if (!(bf->mMoveFlags & cf::CActParamAnimGame::MOVE_ON_GROUND) &&
@@ -593,7 +695,7 @@ void cf::CfObjectImplWalker::onTalkRequested() {
             CMenuKizunagram::isCreated() ||
             CMenuTutorialList::isCreated() ||
             CSysWinBuff::getInstance() != nullptr) return;
-        cf::CfObjectMove& move = *mActor;
+        cf::CfObjectMove& move = *talker;
         cf::CActParamAnimGame* bsub = move.mTarget[0];
         if (!(bsub->mMoveFlags & cf::CActParamAnimGame::MOVE_IN_WATER)) {
             // Not without ground or water under the player.
@@ -611,7 +713,7 @@ void cf::CfObjectImplWalker::onTalkRequested() {
         }
         CMenuUpdate::requestRemove();
         mgr->setObjFlags(cf::ACTOR_WANTS_TALK);
-        mgr->setTargetId(mActor->mObjectId);
+        mgr->setTargetId(talker->mObjectId);
         cf::CActParamAnimGame* sub = mgr->mTarget[0];
         if (sub != nullptr) {
             if (!sub->mData.mMain.mFlags.test(ACT_FLAG_NO_TALK_VOICE)) {
@@ -625,13 +727,13 @@ void cf::CfObjectImplWalker::onTalkRequested() {
                 }
             }
         }
-        if (mActor->mTarget[0] != nullptr) {
-            mActor->mTarget[0]->mMoveFlags |= cf::CActParamAnimGame::MOVE_SET_DOWN;
-            moveToPrevPos(*mActor);
+        if (talker->mTarget[0] != nullptr) {
+            talker->mTarget[0]->mMoveFlags |= cf::CActParamAnimGame::MOVE_SET_DOWN;
+            moveToPrevPos(*talker);
         }
         gmGameFlags |= GAME_FLAG_TALK_EVENT;
         if (static_cast<cf::CfObjectMove*>(actor)->mTarget[0] != nullptr) {
-            mActor->lookAtNode(actor, "JUhead");
+            talker->lookAtNode(actor, "JUhead");
         }
         // The others fade out, see hideOtherNpcs.
         {
@@ -682,6 +784,38 @@ void cf::CfObjectImplWalker::onTalkRequested() {
     mActor->clearObjFlags(cf::ACTOR_WANTS_TALK);
     mActor->setActorStatus(cf::ACTOR_STATE_TALK);
     mActor->clearAttackTimer();
+}
+
+// PC version: another member of the party, whom the second person steers, talks to somebody. The rest of the game looks
+// for the partner of the talk at the leader, so the leader has the target meanwhile. Returns whether the talk begins.
+bool cf::CfObjectImplWalker::startTalkOf(cf::CfObjectActor* talker, cf::CfObject* person) {
+    cf::CActParamAnimGame* body = mActor->mTarget[0];
+    // A leader in the air would end the talk at once
+    if ((gmGameFlags & GAME_FLAG_TALK_EVENT) || mTalkerId != 0 || mActor->isDead() || !mActor->hasActorStatus(cf::ACTOR_STATE_IDLE) ||
+        body == nullptr || (body->mClimbFlags & cf::CActParamAnimGame::CLIMB_ACTIVE) ||
+        !(body->mFlags.test(CActParamAnim::ANIM_ON_GROUND) || (body->mMoveFlags & cf::CActParamAnimGame::MOVE_IN_WATER))) {
+        return false;
+    }
+    mTalkerId = talker->mObjectId;
+    mFramesAfterTalk = 0;
+    mTargetBeforeTalk = mActor->getTargetId();
+    mActor->setTargetId(person->mObjectId);
+    onTalkRequested();
+    if (!(gmGameFlags & GAME_FLAG_TALK_EVENT)) {
+        endTalkOf();
+        return false;
+    }
+    return true;
+}
+
+// PC version: after the talk that startTalkOf began.
+void cf::CfObjectImplWalker::endTalkOf() {
+    cf::CfObjectActor* talker = getObjectActor(findObjectById((int)mTalkerId));
+    mTalkerId = 0;
+    mActor->setTargetId(mTargetBeforeTalk);
+    if (talker != nullptr) {
+        talker->lookAtNode(nullptr, "JUhead");
+    }
 }
 
 // Party talk in three steps: the walker opens it, a party member answers (well or
@@ -1029,25 +1163,28 @@ void cf::CfObjectImplWalker::changeTarget(u32 id) {
 
 // Opens the targeted chest, if there is no battle, no event and no window.
 void cf::CfObjectImplWalker::startTboxOpening() {
+    openTbox(getObjectActor(cf::CfGameManager::getPlayer(0)),
+             findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId()));
+}
+
+// Whether it begins to open.
+bool cf::CfObjectImplWalker::openTbox(cf::CfObjectActor* rec, cf::CfObject* found) {
     cf::CBattleManager* bm = cf::CBattleManager::getInstance();
-    if (bm->mActors.size() != 0) return;
+    if (bm->mActors.size() != 0) return false;
     if (gmGameFlags & (GAME_MASK_EVENT_SCENE | GAME_FLAG_MAP_JUMP | GAME_FLAG_GIMMICK_JUMP | GAME_FLAG_TBOX_OPENING |
-                       GAME_FLAG_TALK_EVENT | GAME_FLAG_VISION_EVENT | GAME_FLAG_PARTY_TALK)) return;
-    if (CUIWindowManager::isBlocking(1)) return;
-    cf::CfObjectActor* rec = getObjectActor(
-        cf::CfGameManager::getPlayer(0));
+                       GAME_FLAG_TALK_EVENT | GAME_FLAG_VISION_EVENT | GAME_FLAG_PARTY_TALK)) return false;
+    if (CUIWindowManager::isBlocking(1)) return false;
     if (rec != nullptr) {
         if (rec->mTarget[0] != nullptr &&
             rec->mTarget[0]->mMoveFlags & (cf::CActParamAnimGame::MOVE_FALLING |
                 cf::CActParamAnimGame::MOVE_FALLING_DEEP)) {
-            return;
+            return false;
         }
-        if (rec->isDead()) return;
-        if (gmGameFlags & GAME_FLAG_EVENT) return;
+        if (rec->isDead()) return false;
+        if (gmGameFlags & GAME_FLAG_EVENT) return false;
     }
-    cf::CfObject* found = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
-    if (found == nullptr) return;
-    if ((found->mKindFlags & cf::CfObject::KIND_TBOX) == 0) return;
+    if (found == nullptr) return false;
+    if ((found->mKindFlags & cf::CfObject::KIND_TBOX) == 0) return false;
     cf::CfObjectTbox* actor = static_cast<cf::CfObjectTbox*>(found);
     CScnItemModel* sub = actor->mModel;
     if (sub != nullptr) {
@@ -1059,12 +1196,13 @@ void cf::CfObjectImplWalker::startTboxOpening() {
     gmGameFlags |= GAME_FLAG_TBOX_OPENING;
     cf::CfGameManager::getInstance()->mOpenTboxId = actor->mObjectId;
     mIsOpeningTbox = 1;
+    mTboxOpenerId = rec != nullptr ? rec->mObjectId : 0;
+    return true;
 }
 
 // name-guess: whether the player may open the chest (out of battle, input ready).
-static inline bool canOpenTbox(cf::CfObjectTbox* obj) {
+static inline bool canOpenTbox(cf::CfObjectTbox* obj, cf::CfObjectActor* rec) {
     bool ok = true;
-    cf::CfObjectActor* rec = getObjectActor(cf::CfGameManager::getPlayer(0));
     if (rec == nullptr || rec->isDead()) ok = false;
     else if (obj == nullptr) ok = false;
     else if (gmTestGameFlags(GAME_FLAG_EVENT)) ok = false;
@@ -1083,7 +1221,7 @@ void cf::CfObjectImplWalker::updateTboxOpening() {
     if (found == nullptr) return;
     if (!(found->mKindFlags & cf::CfObject::KIND_TBOX)) return;
     cf::CfObjectTbox* obj = static_cast<cf::CfObjectTbox*>(found);
-    if (!canOpenTbox(obj)) {
+    if (!canOpenTbox(obj, getObjectActor(findObjectById((int)mTboxOpenerId)))) {
         // Give up.
         mIsOpeningTbox = 0;
         if (obj != nullptr && obj->mModel != nullptr)
