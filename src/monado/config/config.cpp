@@ -748,8 +748,8 @@ std::string toIni(const Config& config) {
             "; false (default). Not in cutscenes.\n";
     text += std::string("moving_sun = ") + boolName(config.movingSun) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away indoors: true or\n"
-            "; false (default). A first trial, only for Ether Mine and Frontier Village unless\n"
-            "; [maps] says otherwise.\n";
+            "; false (default). A first trial, only for Tephra Cave, Ether Mine, Frontier Village and\n"
+            "; Central Factory unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
@@ -801,9 +801,9 @@ std::string toIni(const Config& config) {
             "; auto has scenery_lamps on the maps that they are made for, true on this one too, false not; again\n"
             "; only while the setting for all is true.\n"
             "; auto has the baked_shading for all, but 0 where the map has scenery_shadows, and\n"
-            "; 0 indoors where it has scenery_lamps.\n"
-            "; auto has the night_darkness and indoor_darkness for all, but at least 30 in Ether Mine where it\n"
-            "; has scenery_lamps; 0 to 70 is in the place of both.\n";
+            "; 0 to 50 indoors where it has scenery_lamps.\n"
+            "; auto has the night_darkness and indoor_darkness for all, but some maps are darker by\n"
+            "; themselves where they have scenery_lamps; 0 to 70 is in the place of both.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i],
                   baked = config.mapBakedShading[i], darkness = config.mapDarkness[i];
@@ -927,10 +927,11 @@ int getBakedShading(int map, bool isIndoors) {
         }
     }
     // Real light takes the place of the painted one
-    if (isIndoors ? hasSceneryShadowsIndoors(map) || getSceneryLamps(map) : getSceneryShadows(map)) {
+    if (isIndoors ? hasSceneryShadowsIndoors(map) : getSceneryShadows(map)) {
         return 0;
     }
-    return s_bakedShading.load(std::memory_order_relaxed);
+    const int forAll = s_bakedShading.load(std::memory_order_relaxed);
+    return isIndoors && getSceneryLamps(map) ? std::min(forAll, maps::getLampLook(map).paintedLight) : forAll;
 }
 
 int getGrassDensity() {
@@ -992,7 +993,7 @@ float getRemainingLight(int map, bool isIndoors, int second) {
     if (percent < 0) {
         percent = (isClosed ? s_indoorDarkness : s_nightDarkness).load(std::memory_order_relaxed);
         if (isIndoors && getSceneryLamps(map)) {
-            lampPercent = maps::getLampDarkness(map);
+            lampPercent = maps::getLampLook(map).darkness;
         }
     }
     float share = 1.0f;

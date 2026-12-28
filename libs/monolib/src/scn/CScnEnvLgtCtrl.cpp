@@ -78,13 +78,13 @@ static void addCloseLight(CLight* light, f32 share, const ml::CVec3& pos, f32 ra
     // From the side of a large model, but it is not all close to the lamp then
     const f32 distance = std::max(std::sqrt(way.lenSq()) - std::min(radius, 5.0f), 0.0f);
     const f32 close = std::max(1.0f - distance / monado::CLOSE_RADIUS, 0.0f);
-    const f32 more = monado::maps::getCloseLight(map) * close * close;
+    const f32 more = monado::maps::getLampLook(map).closeLight * close * close;
     if (more <= 0.0f) {
         return;
     }
     ml::CCol4 color = light->mColor;
     const f32 grey = 0.3f * color.r + 0.6f * color.g + 0.1f * color.b;
-    const f32 white = monado::maps::getCloseWhite(map);
+    const f32 white = monado::maps::getLampLook(map).closeWhite;
     color.r += (color.r + (grey - color.r) * white) * more;
     color.g += (color.g + (grey - color.g) * white) * more;
     color.b += (color.b + (grey - color.b) * white) * more;

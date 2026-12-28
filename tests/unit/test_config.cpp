@@ -367,7 +367,7 @@ void testRuntimeChanges() {
     CHECK(getMapDistance() == 2);
     CHECK(getCharacterShadows() == CharacterShadows::Real);
     // Where the scenery casts shadows there is no painted light
-    const int map = monado::maps::find(301), other = monado::maps::find(201);
+    const int map = monado::maps::find(301), other = monado::maps::find(501);
     CHECK(getBakedShading(map, false) == 40 && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
     CHECK(getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && !getSceneryShadows(-1));
@@ -407,6 +407,12 @@ void testRuntimeChanges() {
     const int mine = monado::maps::find(402);
     CHECK(getSceneryLamps(mine) && getBakedShading(mine, true) == 0);
     CHECK(getSceneryShadows(mine) && !hasSceneryShadowsIndoors(mine)); // the sky does not shine in
+    // Not all of the painted light of this cave is from its lamps
+    const int cave = monado::maps::find(201);
+    CHECK(getSceneryLamps(cave) && getBakedShading(cave, true) == 50 && getBakedShading(cave, false) == 0);
+    CHECK(change("baked_shading", "20") && getBakedShading(cave, true) == 20); // never more than for all
+    CHECK(change("baked_shading", "100") && change("scenery_shadows_0201", "true") && getBakedShading(cave, true) == 0);
+    CHECK(change("scenery_shadows_0201", "auto"));
     CHECK(change("scenery_lamps", "false"));
     CHECK(!hasSceneryShadowsIndoors(village));
     CHECK(change("scenery_lamps", "true"));
