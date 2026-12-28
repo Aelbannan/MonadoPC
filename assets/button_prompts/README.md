@@ -14,3 +14,6 @@ python3 assets/button_prompts/build.py <unpacked directory of the prompts>
 
 Each has the shape of the texture that it replaces, four times as large, because the game draws it at the
 size of its own texture.
+
+The buttons painted in the tutorials are covered with the same pictures. Where they are is in
+`src/kyoshin/TutorialButtonsTables.inc`, for the English pages of the Classic Controller and the Nunchuk.

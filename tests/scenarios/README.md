@@ -46,6 +46,7 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `set_party` | Replaces the party, e.g. `[1, 3, 4]`. See below. |
 | `set_story_progress` | Moves the story to that step, from 0 to 999. |
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
+| `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
 
 Every step can have a `comment`. A scenario can also have:
@@ -152,6 +153,7 @@ tests.
 | `{"cmd": "set_party", "members": [1, 3, 4]}` | at once; wait until `game.busy` is empty |
 | `{"cmd": "set_story_progress", "value": 42}` | at once |
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
+| `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
 | `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |
 
