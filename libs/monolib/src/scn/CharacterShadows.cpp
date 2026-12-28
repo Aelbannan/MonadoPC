@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "CharacterShadows.hpp"
+#include "SceneryLamps.hpp"
 #include "monado/config.hpp"
 #include "monolib/scn/CharacterShadows.hpp"
 #include "monolib/scn/CharacterShadowsMath.hpp"
@@ -116,6 +117,22 @@ bool isDrawnInScene(const CScnItemModel* model) {
     return model->isDrawn() && !model->mFlags.test(SCN_MODEL_TAKEN_OUT) && model->mFlags.test(SCN_MODEL_MTX_READY);
 }
 
+void forEachCarried(const CScnItemModel* model, const std::function<void(CScnItemModel*)>& function) {
+    // The arrays can have empty places
+    const auto visit = [&](CScnItemModel* carried) {
+        if (carried != nullptr) {
+            function(carried);
+        }
+    };
+    visit(model->mCoupled);
+    for (CScnItemModel* attached : model->mAttached) {
+        visit(attached);
+    }
+    for (CScnItemModel* linked : model->mNodeLinked) {
+        visit(linked);
+    }
+}
+
 namespace {
 
 bool isAdded(const CScnItemModel* model) {
@@ -129,7 +146,7 @@ bool isAdded(const CScnItemModel* model) {
 
 // With what it carries. `radius` becomes that of a sphere around `center` with all of it.
 void addTree(CScnItemModel* item, u32 caster, const Vector& center, f32& radius, u32& matrixCount) {
-    if (item == nullptr || !isDrawnInScene(item) || isAdded(item)) {
+    if (!isDrawnInScene(item) || isAdded(item)) {
         return;
     }
     CScnItemModelNw4r* model = static_cast<CScnItemModelNw4r*>(item);
@@ -140,13 +157,7 @@ void addTree(CScnItemModel* item, u32 caster, const Vector& center, f32& radius,
     matrixCount += space;
     sModels[sModelCount++] = {model, caster};
     radius = std::max(radius, getDistance(toVector(item->mBound.mCenter), center) + item->mBound.mRadius);
-    addTree(item->mCoupled, caster, center, radius, matrixCount);
-    for (CScnItemModel* attached : item->mAttached) {
-        addTree(attached, caster, center, radius, matrixCount);
-    }
-    for (CScnItemModel* linked : item->mNodeLinked) {
-        addTree(linked, caster, center, radius, matrixCount);
-    }
+    forEachCarried(item, [&](CScnItemModel* carried) { addTree(carried, caster, center, radius, matrixCount); });
 }
 
 bool castsShadow(const CScnItemModel* model) {
@@ -164,8 +175,7 @@ bool isCarried(const CScnItemModel* model) {
 
 static f32 getLightBrightness(const CLight& light) { return getBrightness(light.mColor.r, light.mColor.g, light.mColor.b); }
 
-// The direction towards the brightest directional light that the game shines on the model. False if there is none.
-bool findShadowLight(const CScnItemModel* model, Vector* toLight) {
+bool findShadowLight(const CScnItemModel* model, Vector* toLight, f32* brightestOut) {
     const CScnEnvLgtData& env = model->mEnvLight;
     f32 brightest = 0.0f;
     for (int i = 0; i < 8 && env.mLights[i].isEnabled(); i++) {
@@ -176,10 +186,26 @@ bool findShadowLight(const CScnItemModel* model, Vector* toLight) {
             *toLight = limitSlant(toVector(light.mDir));
         }
     }
+    if (brightestOut != nullptr) {
+        *brightestOut = brightest;
+    }
     return brightest > 0.0f;
 }
 
 namespace {
+
+// How much of the shadow is left next to a lamp: only the stronger light has one, but it changes slowly.
+f32 getShareNextToLamp(const CScnItemModel* model) {
+    const f32 lamp = scenery_lamps::getShadowLampLight(model->mBound.mCenter);
+    if (lamp <= 0.0f) {
+        return 1.0f;
+    }
+    Vector unused;
+    f32 light = 0.0f;
+    findShadowLight(model, &unused, &light);
+    const f32 t = std::clamp((light / std::max(light + lamp, 0.001f) - 0.35f) / 0.3f, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
 
 // How much of the model's brightness is from directional lights that come from about there.
 f32 getLightShare(const CScnItemModel* model, const Vector& toLight) {
@@ -298,7 +324,8 @@ void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
         sRealShares[casterCount] = realShare;
         const CScnEnvLgtData& env = model->mEnvLight;
         // Not mFade of the round shadow: the game hides that in high grass and water, where a flat one looks wrong
-        const f32 opacity = realShare * std::clamp(1.0f - model->getTransparency(), 0.0f, 1.0f);
+        const f32 opacity =
+            realShare * std::clamp(1.0f - model->getTransparency(), 0.0f, 1.0f) * getShareNextToLamp(model);
         monado::ShadowCaster& caster = shadow.casters[casterCount++];
         const auto project = [&](int row) {
             return dot({farView[row][0], farView[row][1], farView[row][2]}, middle) + farView[row][3];

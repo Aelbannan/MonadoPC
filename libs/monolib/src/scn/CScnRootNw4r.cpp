@@ -363,16 +363,28 @@ void CScnRootNw4r::DrawDispatch(int phase) {
     if (phase == 0) {
         mInBloomPass = 0;
         nw4r::g3d::G3dReset();
-        if (scenery_lamps::areOn(mpScn)) {
+        // Indoors the shadows of the scenery come before the light of the lamps, which reaches into them. The characters
+        // have their own light there. Outdoors they are in those shadows too
+        const bool hasLamps = scenery_lamps::areOn(mpScn);
+        const bool hasEarlyShadows = hasLamps && mpScn->mLgtCtrl->isIndoor();
+        if (hasLamps) {
             mScnRoot->DrawOpa(0, scenery_lamps::PRIORITY_SCENERY);
+            scenery_lamps::takePicture();
+            if (hasEarlyShadows) {
+                drawSceneryShadows(mpScn, getDepthView(mpScn));
+            }
+            scenery_lamps::drawCharacterMaps(mpScn);
             scenery_lamps::draw(mpScn, getDepthView(mpScn));
             mScnRoot->DrawOpa(scenery_lamps::PRIORITY_SCENERY + 1, 0xFF);
         } else {
             mScnRoot->DrawOpa();
         }
         drawAmbientOcclusion(mpScn);
-        drawSceneryShadows(mpScn, getDepthView(mpScn));
+        if (!hasEarlyShadows) {
+            drawSceneryShadows(mpScn, getDepthView(mpScn));
+        }
         drawCharacterShadows(mpScn, getDepthView(mpScn));
+        scenery_lamps::drawShadowMap(mpScn);
         mScnRoot->DrawXlu();
 
         CScnItemList* list = mpScn->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);

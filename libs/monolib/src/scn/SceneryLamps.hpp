@@ -1,5 +1,6 @@
 #pragma once
 
+#include "monolib/math/CVec3.hpp"
 #include "monolib/scn/DepthView.hpp"
 
 class CScn;
@@ -18,7 +19,18 @@ void setMap(CScnItemModelNw4r* map);
 // Whether the scene has any. False while the setting is off, and while a cutscene shows another map in the place of
 // this one: that keeps its painted light.
 bool areOn(CScn* scene);
-// Lights what is drawn so far, which should be only the scenery.
+// Takes what is drawn so far, which should be only the scenery, for `draw`.
+void takePicture();
+// Adds the light of the lamps to that.
 void draw(CScn* scene, const ml::DepthView& picture);
+// Draws the characters near the strongest lamp into its shadow maps, before `draw` of the same frame. Leaves as much of GX
+// changed as drawShadowMap.
+void drawCharacterMaps(CScn* scene);
+// Draws one of the shadow maps of the closest lamps, for the next frames. Only one: they hardly change, and all of them
+// in each frame would be a lot of drawing. Leaves the projection, the viewport and the scissor of GX changed.
+void drawShadowMap(CScn* scene);
+
+// How bright the lamp with shadows shines on that place, on the scale of the colors of lights. 0 if there is none.
+f32 getShadowLampLight(const ml::CVec3& place);
 
 } // namespace scenery_lamps

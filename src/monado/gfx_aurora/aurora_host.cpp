@@ -253,6 +253,7 @@ namespace gfx = aurora::gfx;
 
 // The depth buffer of what is drawn so far, for all effects that need it. Only until the picture is done.
 gfx::ResolvedTargets s_sceneDepth;
+gfx::ResolvedTargets s_lampPicture; // the scenery, without shadows and light of lamps
 
 // Of the frame buffer, from 0 to 1
 struct Rect {
@@ -640,6 +641,7 @@ void shutdown() {
     gfx::synchronize();
     gfx::unregister_draw_type(s_blitType);
     gfx::unregister_encoder_task_type(s_uiImageTask);
+    s_lampPicture = {};
     ambient_occlusion::shutdown();
     character_shadows::shutdown();
     scenery_shadows::shutdown();
@@ -790,22 +792,36 @@ void getLampFactors(const void* light, Lamp& lamp) {
 }
 
 // In the middle of the scene: more is drawn after it, so nothing else can use its copy of the depth buffer.
-void drawSceneryLamps(const float (&projection)[4], float x, float y, float width, float height,
-                      const LampView& view) {
+bool takeLampPicture() {
+    s_lampPicture = {};
+    s_sceneDepth = {}; // of an earlier scene. The shadows of the scenery may be next
     if (gfx::is_offscreen()) {
-        return;
+        return false;
     }
     GXFlush();
-    gfx::ResolvedTargets scene;
-    if (!gfx::resolve_pass({.color = true, .depth = true}, scene)) {
-        return;
+    if (!gfx::resolve_pass({.color = true, .depth = true}, s_lampPicture)) {
+        return false;
     }
-    if (scene.color == nullptr || scene.depth == nullptr) {
+    if (s_lampPicture.color == nullptr || s_lampPicture.depth == nullptr) {
         config::disableSceneryLamps();
-        return;
+        s_lampPicture = {};
+        return false;
     }
-    scenery_lamps::draw(normalizeView(projection, x, y, width, height), scene, view);
+    return true;
 }
+
+void drawSceneryLamps(const float (&projection)[4], float x, float y, float width, float height,
+                      const LampView& view) {
+    const gfx::ResolvedTargets picture = std::exchange(s_lampPicture, {});
+    if (picture.color != nullptr) {
+        GXFlush();
+        scenery_lamps::draw(normalizeView(projection, x, y, width, height), picture, view);
+    }
+}
+
+bool beginLampShadow() { return scenery_lamps::beginShadow(); }
+
+void endLampShadow(uint32_t layer) { scenery_lamps::endShadow(layer); }
 
 // The first effect of a scene, so what an earlier one has left is not of use any more.
 void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height) {
@@ -822,9 +838,9 @@ bool beginNearSceneryShadows() {
 
 bool beginFarSceneryShadows() { return scenery_shadows::beginFar(); }
 
-void endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,
+bool endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,
                        const SceneryShadowView& view) {
-    scenery_shadows::end(normalizeView(projection, x, y, width, height), view);
+    return scenery_shadows::end(normalizeView(projection, x, y, width, height), view);
 }
 
 bool beginFarShadowMap() {

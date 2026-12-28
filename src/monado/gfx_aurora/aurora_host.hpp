@@ -79,10 +79,14 @@ void getLampFactors(const void* light, Lamp& lamp);
 void drawSceneryLamps(const float (&projection)[4], float x, float y, float width, float height,
                       const LampView& view);
 
+bool takeLampPicture();
+bool beginLampShadow();
+void endLampShadow(uint32_t layer);
+
 // See ml::SceneryShadowHost.
 bool beginNearSceneryShadows();
 bool beginFarSceneryShadows();
-void endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,
+bool endSceneryShadows(const float (&projection)[4], float x, float y, float width, float height,
                        const SceneryShadowView& view);
 // See ml::ShadowMapHost. The first five of endShadowMaps are as above.
 bool beginFarShadowMap();

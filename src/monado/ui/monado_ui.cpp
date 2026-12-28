@@ -185,6 +185,16 @@ void row(const char* name, const char* description, bool changed) {
     ImGui::SetNextItemWidth(-1.0f);
 }
 
+// From 0, as on the Wii.
+void percentRow(const char* label, const char* help, const char* key, int value, int max) {
+    row(label, help, value != 0);
+    ImGui::PushID(key);
+    if (ImGui::SliderInt("##percent", &value, 0, max, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+        change(key, std::to_string(value));
+    }
+    ImGui::PopID();
+}
+
 void toggleRow(const char* name, const char* description, const char* key, bool value,
                bool vanilla) {
     row(name, description, value != vanilla);
@@ -407,9 +417,18 @@ void drawGraphics(const config::Config& c) {
                   "place of the painted light there.",
                   "scenery_shadows", c.sceneryShadows, false);
         toggleRow("Scenery Lamps (Trial)",
-                  "Lamps light the ground, walls and ceilings around them, in the place of the light that is painted "
-                  "there. For now only in Frontier Village.",
+                  "Lamps light the ground, walls and ceilings around them, and the light that is painted there is "
+                  "halved. For now only in Frontier Village, which also has Scenery Shadows inside then.",
                   "scenery_lamps", c.sceneryLamps, false);
+        ImGui::BeginDisabled(!c.sceneryLamps);
+        toggleRow("Lamp Shadows (Trial)", "Characters, posts, crates and walls cast shadows from the strongest lamp nearby.",
+                  "scenery_lamp_shadows", c.sceneryLampShadows, false);
+        ImGui::EndDisabled();
+        percentRow("Darker Nights (Trial)",
+                   "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top.",
+                   "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
+        percentRow("Darker Indoors (Trial)", "Less light in caves and buildings, but not from lamps.",
+                   "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
         endRows();
     }
 
@@ -431,7 +450,8 @@ void drawGraphics(const config::Config& c) {
                       config::getMapKey("scenery_lamps", map).c_str(), kMapSwitch, toChoice(lamps));
             ImGui::EndDisabled();
             choiceRow("Baked Shading Here",
-                      "Auto has the value above, but 0% where the map has Scenery Shadows or Scenery Lamps.",
+                      "Auto has the value above, but 0% where the map has Scenery Shadows, and at most 50% "
+                      "indoors where it has Scenery Lamps.",
                       config::getMapKey("baked_shading", map).c_str(),
                       kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
             endRows();

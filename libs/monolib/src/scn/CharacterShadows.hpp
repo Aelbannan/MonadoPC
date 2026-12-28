@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include "monolib/math/CMat34.hpp"
 #include "monolib/scn/CharacterShadowsMath.hpp"
 #include "monolib/scn/DepthView.hpp"
@@ -22,5 +23,8 @@ bool drawForShadow(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMa
 u32 getMatrixSpace(const CScnItemModelNw4r* model);
 bool isDrawnInScene(const CScnItemModel* model);
 bool isCarried(const CScnItemModel* model);
-// The direction towards the brightest directional light that the game shines on the model. False if there is none.
-bool findShadowLight(const CScnItemModel* model, character_shadows::Vector* toLight);
+// Calls it for each model that this one carries.
+void forEachCarried(const CScnItemModel* model, const std::function<void(CScnItemModel*)>& function);
+// The direction towards the brightest directional light that the game shines on the model, and how bright that is. False
+// if there is none.
+bool findShadowLight(const CScnItemModel* model, character_shadows::Vector* toLight, f32* brightness = nullptr);

@@ -73,7 +73,7 @@ void testCoverage() {
 
 void testLimit() {
     std::vector<Lamp> lamps;
-    for (int i = 200; i > 0; i--) {
+    for (int i = 400; i > 0; i--) {
         lamps.push_back(makeLamp(0.0f, 0.0f, -10.0f - i, 1.0f));
     }
     const TiledLamps found = sort(lamps);

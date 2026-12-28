@@ -3,6 +3,7 @@
 #include "scenery_lamps.hpp"
 #include "lamp_tiles.hpp"
 #include "overlay_pipeline.hpp"
+#include "shadow_map.hpp"
 
 #include <algorithm>
 #include <array>
@@ -18,15 +19,21 @@ namespace gfx = aurora::gfx;
 struct Uniforms {
     host::ViewUniforms view;
     float ambient[4];
-    uint32_t tiles[TILES_X * TILES_Y][4];
+    float toWorld[3][4];
+    float faceProjection[4];
+    uint32_t tiles[TILES_X * TILES_Y][MAX_LAMPS / 32];
     struct LampUniforms {
         float position[3], radius;
         float color[3], distance0;
         float direction[3], distance1;
         float angle[3], distance2;
+        float shadow; // 0 to 1
+        uint32_t firstLayer;
+        uint32_t characterFaces;
+        float unused;
     } lamps[MAX_LAMPS];
 };
-static_assert(MAX_LAMPS == 4 * 32);
+static_assert(MAX_LAMPS == 2 * 4 * 32);
 
 struct Frame {
     gfx::ResolvedTargets scene;
@@ -40,9 +47,19 @@ uint32_t s_nextFrame = 0;
 
 gfx::DrawTypeId s_drawType = gfx::InvalidDrawType;
 
+// A shadow map on its way from the texture that Aurora only lends for a frame
+struct FaceCopy {
+    wgpu::Texture source;
+    uint32_t layer;
+};
+std::array<FaceCopy, 32> s_copies; // a ring too
+uint32_t s_nextCopy = 0;
+gfx::EncoderTaskId s_copyTask = gfx::InvalidEncoderTask;
+
 // Only for the render thread, until shutdown
 wgpu::RenderPipeline s_pipeline;
 uint64_t s_layoutKey = 0;
+wgpu::Texture s_faces; // a layer for each shadow map
 
 // How much is left of the hue of the lamps, whose colors are made for characters. The scenery still has the hue of its
 // painted light, and would get it twice.
@@ -54,17 +71,21 @@ struct Lamp {
     color: vec3f, distance0: f32,
     direction: vec3f, distance1: f32,
     angle: vec3f, distance2: f32,
+    shadow: f32, firstLayer: u32, characterFaces: u32,
 }
 struct Uniforms {
     rect: vec4f,
     projection: vec4f,
     ambient: vec4f,
-    tiles: array<vec4u, 144>,
-    lamps: array<Lamp, 128>,
+    toWorld: array<vec4f, 3>,
+    faceProjection: vec4f,
+    tiles: array<array<vec4u, 2>, 144>,
+    lamps: array<Lamp, 256>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var depthTexture: texture_2d<f32>;
 @group(0) @binding(2) var colorTexture: texture_2d<f32>;
+@group(0) @binding(3) var faces: texture_2d_array<f32>;
 
 const TILES = vec2f(16.0, 9.0);
 const BRIGHTEST = 1.25; // of all light together, where the Wii has 1
@@ -101,6 +122,48 @@ fn getNormal(center: vec3f, pixel: vec2i) -> vec3f {
     return select(normal, -normal, dot(normal, center) > 0.0); // towards the camera
 }
 
+const BLUR = 2; // of the shadows, in pixels of their maps to each side
+
+// How much of the light of a lamp comes through to a point. `way` goes from the lamp to it, in the world.
+fn getVisibility(lamp: Lamp, way: vec3f) -> f32 {
+    let size = abs(way);
+    var axis = 0u;
+    if (size.y >= size.x && size.y >= size.z) {
+        axis = 1u;
+    } else if (size.z >= size.x) {
+        axis = 2u;
+    }
+    let isAlong = way[axis] > 0.0;
+    let depth = size[axis];
+    let one = way[(axis + 1u) % 3u];
+    let two = way[(axis + 2u) % 3u];
+    let ndc = select(vec2f(one, two), vec2f(two, one), isAlong) / max(depth, 0.001) * u.faceProjection.x;
+    let face = axis * 2u + select(1u, 0u, isAlong);
+    let hasCharacters = (lamp.characterFaces & (1u << face)) != 0u;
+    let limit = i32(textureDimensions(faces).x) - 1;
+    let place = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * f32(limit + 1) - 0.5;
+    let first = floor(place);
+    let share = place - first;
+    var sum = 0.0;
+    for (var y = -BLUR; y <= BLUR + 1; y++) {
+        for (var x = -BLUR; x <= BLUR + 1; x++) {
+            let offset = vec2f(f32(x), f32(y));
+            let weight = clamp(vec2f(f32(BLUR) + 1.0) - abs(offset - share), vec2f(0.0), vec2f(1.0));
+            let texel = clamp(vec2i(first + offset), vec2i(0), vec2i(limit));
+            // The nearest is the largest
+            var raw = textureLoad(faces, texel, lamp.firstLayer + face, 0).r;
+            if (hasCharacters) {
+                raw = max(raw, textureLoad(faces, texel, lamp.firstLayer + 6u + face, 0).r);
+            }
+            let caster = u.faceProjection.z / (u.faceProjection.y - raw);
+            // 0 is where nothing is
+            sum += select(weight.x * weight.y, 0.0, raw > 0.0 && caster < depth - 0.03);
+        }
+    }
+    let width = f32(2 * BLUR + 1);
+    return sum / (width * width);
+}
+
 fn getLight(lamp: Lamp, point: vec3f, normal: vec3f) -> vec3f {
     let to = lamp.position - point;
     let distance = length(to);
@@ -115,21 +178,28 @@ fn getLight(lamp: Lamp, point: vec3f, normal: vec3f) -> vec3f {
     let cone = max(lamp.angle.x + cosine * (lamp.angle.y + cosine * lamp.angle.z), 0.0);
     let falloff = lamp.distance0 + distance * (lamp.distance1 + distance * lamp.distance2);
     let facing = max((dot(normal, direction) + WRAP) / (1.0 + WRAP), 0.0);
-    return lamp.color * (window * window * cone * facing / max(falloff, 0.001));
+    var visibility = 1.0;
+    if (lamp.shadow > 0.0 && facing > 0.0) {
+        // Away from the surface, or it would cast a shadow on itself: more where a pixel of the map covers more
+        let way = normal * (0.04 + 0.012 * distance) - to;
+        let inWorld = vec3f(dot(u.toWorld[0].xyz, way), dot(u.toWorld[1].xyz, way), dot(u.toWorld[2].xyz, way));
+        visibility = mix(1.0, getVisibility(lamp, inWorld), lamp.shadow);
+    }
+    return lamp.color * (window * window * cone * facing * visibility / max(falloff, 0.001));
 }
 
 @fragment fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let pixel = vec2i(position.xy);
     let tile = vec2u(clamp((position.xy - u.rect.xy) / u.rect.zw * TILES, vec2f(0.0), TILES - 1.0));
     let bits = u.tiles[tile.y * 16u + tile.x];
-    if (all(bits == vec4u(0u)) || readDepth(pixel) <= 0.0) {
+    if (all((bits[0] | bits[1]) == vec4u(0u)) || readDepth(pixel) <= 0.0) {
         return vec4f(0.0);
     }
     let point = getPosition(pixel);
     let normal = getNormal(point, pixel);
     var light = vec3f(0.0);
-    for (var word = 0u; word < 4u; word++) {
-        var left = bits[word];
+    for (var word = 0u; word < 8u; word++) {
+        var left = bits[word / 4u][word % 4u];
         while (left != 0u) {
             light += getLight(u.lamps[word * 32u + firstTrailingBit(left)], point, normal);
             left &= left - 1u;
@@ -141,9 +211,33 @@ fn getLight(lamp: Lamp, point: vec3f, normal: vec3f) -> vec3f {
     // The picture has the ambient light in it already
     let sum = u.ambient.rgb + light;
     let factor = sum / u.ambient.rgb * min(BRIGHTEST / max(sum.r, max(sum.g, sum.b)), 1.0);
-    return vec4f(textureLoad(colorTexture, pixel, 0).rgb * factor, 1.0);
+    // Only what the lamps add: the shadows of the sun may be on the picture by now, and must not darken that
+    return vec4f(textureLoad(colorTexture, pixel, 0).rgb * max(factor - 1.0, vec3f(0.0)), 0.0);
 }
 )";
+
+const wgpu::Texture& getFaces(const wgpu::Device& device) {
+    if (s_faces == nullptr) {
+        wgpu::TextureDescriptor descriptor;
+        descriptor.label = "Lamp shadow maps";
+        descriptor.usage = wgpu::TextureUsage::CopyDst | wgpu::TextureUsage::TextureBinding;
+        descriptor.size = {LAMP_FACE_SIZE, LAMP_FACE_SIZE, LAMP_SHADOW_SLOTS * LAMP_LAYERS};
+        descriptor.format = wgpu::TextureFormat::R32Float;
+        s_faces = device.CreateTexture(&descriptor);
+    }
+    return s_faces;
+}
+
+void copyFace(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder& encoder, const void* payload, size_t,
+              void*) {
+    const FaceCopy& copy = s_copies[*static_cast<const uint32_t*>(payload)];
+    wgpu::TexelCopyTextureInfo from, to;
+    from.texture = copy.source;
+    to.texture = getFaces(context.device);
+    to.origin = {0, 0, copy.layer};
+    const wgpu::Extent3D size = {LAMP_FACE_SIZE, LAMP_FACE_SIZE, 1};
+    encoder.CopyTextureToTexture(&from, &to, &size);
+}
 
 void drawLamps(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass, const void* payload, size_t,
                void*) {
@@ -152,7 +246,7 @@ void drawLamps(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
         s_layoutKey = context.layout.key;
     }
     const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
-    std::array<wgpu::BindGroupEntry, 3> entries;
+    std::array<wgpu::BindGroupEntry, 4> entries;
     entries[0].binding = 0;
     entries[0].buffer = context.uniformBuffer;
     entries[0].offset = frame.uniforms.offset;
@@ -161,6 +255,10 @@ void drawLamps(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
     entries[1].textureView = frame.scene.depth;
     entries[2].binding = 2;
     entries[2].textureView = frame.scene.color;
+    wgpu::TextureViewDescriptor facesView;
+    facesView.dimension = wgpu::TextureViewDimension::e2DArray;
+    entries[3].binding = 3;
+    entries[3].textureView = getFaces(context.device).CreateView(&facesView);
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -180,12 +278,19 @@ void start() {
     draw.label = "Scenery lamps";
     draw.draw = &drawLamps;
     s_drawType = gfx::register_draw_type(draw);
+    gfx::EncoderTaskDescriptor copy;
+    copy.label = "Lamp shadow map";
+    copy.callback = &copyFace;
+    s_copyTask = gfx::register_encoder_task_type(copy);
 }
 
 void shutdown() {
     gfx::unregister_draw_type(s_drawType);
+    gfx::unregister_encoder_task_type(s_copyTask);
     s_frames = {};
+    s_copies = {};
     s_pipeline = nullptr;
+    s_faces = nullptr;
 }
 
 void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene, const LampView& view) {
@@ -197,8 +302,12 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
     uniforms = {};
     uniforms.view = host::toUniforms(picture, scene.width, scene.height);
     for (int i = 0; i < 3; i++) {
-        uniforms.ambient[i] = std::max(view.ambient[i], 0.1f);
+        uniforms.ambient[i] = std::max(view.ambient[i], 0.02f);
     }
+    for (int row = 0; row < 3; row++) {
+        std::copy(std::begin(view.toWorld[row]), std::end(view.toWorld[row]), uniforms.toWorld[row]);
+    }
+    std::copy(std::begin(view.faceProjection), std::end(view.faceProjection), uniforms.faceProjection);
     static_assert(sizeof(uniforms.tiles) == sizeof(tiled.tiles));
     std::memcpy(uniforms.tiles, tiled.tiles.data(), sizeof(uniforms.tiles));
     for (size_t i = 0; i < tiled.lamps.size(); i++) {
@@ -212,6 +321,9 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
             to.angle[k] = lamp.angle[k];
         }
         to.radius = lamp.radius;
+        to.shadow = lamp.shadow;
+        to.firstLayer = lamp.slot * LAMP_LAYERS;
+        to.characterFaces = lamp.characterFaces;
         to.distance0 = lamp.distance[0];
         to.distance1 = lamp.distance[1];
         to.distance2 = lamp.distance[2];
@@ -224,6 +336,19 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
     if (frame.uniforms.size != 0) {
         gfx::push_custom_draw(s_drawType, &index, sizeof(index));
     }
+}
+
+bool beginShadow() { return host::beginShadowMap(LAMP_FACE_SIZE); }
+
+void endShadow(uint32_t layer) {
+    GXFlush();
+    gfx::ResolvedTargets map;
+    if (!gfx::resolve_pass({.color = false, .depth = true}, map) || map.depthTexture == nullptr) {
+        return;
+    }
+    const uint32_t index = s_nextCopy++ % s_copies.size();
+    s_copies[index] = {map.depthTexture, layer};
+    gfx::push_encoder_task(s_copyTask, &index, sizeof(index));
 }
 
 } // namespace scenery_lamps

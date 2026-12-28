@@ -29,7 +29,7 @@ struct Uniforms {
 
 struct Frame {
     wgpu::TextureView pictureDepth;
-    wgpu::TextureView nearMap, farMap;
+    wgpu::TextureView nearMap;
     gfx::Range uniforms;
     host::NormalizedView view;
 };
@@ -43,9 +43,15 @@ gfx::ResolvedTargets s_nearMap;
 
 gfx::DrawTypeId s_drawType = gfx::InvalidDrawType;
 
+// Far maps on their way from the textures that Aurora only lends for a frame. A ring too
+std::array<wgpu::Texture, 16> s_copies;
+uint32_t s_nextCopy = 0;
+gfx::EncoderTaskId s_copyTask = gfx::InvalidEncoderTask;
+
 // Only for the render thread, until shutdown
 wgpu::RenderPipeline s_pipeline;
 uint64_t s_layoutKey = 0;
+wgpu::Texture s_farMap; // stays for a few frames
 
 constexpr const char* kShader = R"(
 struct Map {
@@ -131,6 +137,27 @@ fn findShadow(map: texture_2d<f32>, info: Map, point: vec3f, facing: f32) -> vec
 }
 )";
 
+const wgpu::Texture& getFarMap(const wgpu::Device& device) {
+    if (s_farMap == nullptr) {
+        wgpu::TextureDescriptor descriptor;
+        descriptor.label = "Far scenery shadow map";
+        descriptor.usage = wgpu::TextureUsage::CopyDst | wgpu::TextureUsage::TextureBinding;
+        descriptor.size = {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1};
+        descriptor.format = wgpu::TextureFormat::R32Float;
+        s_farMap = device.CreateTexture(&descriptor);
+    }
+    return s_farMap;
+}
+
+void copyFarMap(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder& encoder, const void* payload,
+                size_t, void*) {
+    wgpu::TexelCopyTextureInfo from, to;
+    from.texture = s_copies[*static_cast<const uint32_t*>(payload)];
+    to.texture = getFarMap(context.device);
+    const wgpu::Extent3D size = {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1};
+    encoder.CopyTextureToTexture(&from, &to, &size);
+}
+
 void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass, const void* payload, size_t,
                  void*) {
     if (s_pipeline == nullptr || s_layoutKey != context.layout.key) {
@@ -148,7 +175,7 @@ void drawShadows(const gfx::DrawContext& context, const wgpu::RenderPassEncoder&
     entries[2].binding = 2;
     entries[2].textureView = frame.nearMap;
     entries[3].binding = 3;
-    entries[3].textureView = frame.farMap;
+    entries[3].textureView = getFarMap(context.device).CreateView();
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -168,11 +195,18 @@ void start() {
     draw.label = "Scenery shadows";
     draw.draw = &drawShadows;
     s_drawType = gfx::register_draw_type(draw);
+    gfx::EncoderTaskDescriptor copy;
+    copy.label = "Far scenery shadow map";
+    copy.callback = &copyFarMap;
+    s_copyTask = gfx::register_encoder_task_type(copy);
 }
 
 void shutdown() {
     gfx::unregister_draw_type(s_drawType);
+    gfx::unregister_encoder_task_type(s_copyTask);
     s_frames = {};
+    s_copies = {};
+    s_farMap = nullptr;
     s_scene = {};
     s_nearMap = {};
     s_pipeline = nullptr;
@@ -197,13 +231,25 @@ bool beginFar() {
     return false;
 }
 
-void end(const host::NormalizedView& picture, const SceneryShadowView& view) {
-    const gfx::ResolvedTargets scene = std::exchange(s_scene, {}), nearMap = std::exchange(s_nearMap, {});
+bool end(const host::NormalizedView& picture, const SceneryShadowView& view) {
+    const gfx::ResolvedTargets scene = std::exchange(s_scene, {});
+    gfx::ResolvedTargets nearMap = std::exchange(s_nearMap, {});
     GXFlush();
-    gfx::ResolvedTargets farMap;
-    if (!gfx::resolve_pass({.color = false, .depth = true}, farMap) || farMap.depth == nullptr ||
-        picture.isEmpty()) {
-        return;
+    gfx::ResolvedTargets last;
+    if (!gfx::resolve_pass({.color = false, .depth = true}, last) || last.depthTexture == nullptr) {
+        return false;
+    }
+    if (nearMap.depth == nullptr) {
+        nearMap = last; // no beginFar()
+    } else {
+        const uint32_t copy = s_nextCopy++ % s_copies.size();
+        s_copies[copy] = last.depthTexture;
+        if (!gfx::push_encoder_task(s_copyTask, &copy, sizeof(copy))) {
+            return false;
+        }
+    }
+    if (picture.isEmpty()) {
+        return true;
     }
     Uniforms uniforms = {};
     uniforms.view = host::toUniforms(picture, scene.width, scene.height);
@@ -219,12 +265,12 @@ void end(const host::NormalizedView& picture, const SceneryShadowView& view) {
     Frame& frame = s_frames[index];
     frame.pictureDepth = scene.depth;
     frame.nearMap = nearMap.depth;
-    frame.farMap = farMap.depth;
     frame.view = picture;
     frame.uniforms = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms));
     if (frame.uniforms.size != 0) {
         gfx::push_custom_draw(s_drawType, &index, sizeof(index));
     }
+    return true;
 }
 
 } // namespace scenery_shadows

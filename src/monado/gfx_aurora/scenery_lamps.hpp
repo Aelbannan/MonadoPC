@@ -19,5 +19,9 @@ void shutdown();
 // `scene` has the color and the depth of what is drawn so far.
 void draw(const host::NormalizedView& picture, const aurora::gfx::ResolvedTargets& scene, const LampView& view);
 
+// What GX draws between these goes into a shadow map, unless the first returns false.
+bool beginShadow();
+void endShadow(uint32_t layer);
+
 } // namespace scenery_lamps
 } // namespace monado

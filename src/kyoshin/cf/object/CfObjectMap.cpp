@@ -95,6 +95,9 @@ void cf::CfObjectMap::resetState() {
 void cf::CfObjectMap::updateNone() {}
 
 int cf::CfObjectMap::resolveResource(u32 mapId, u32 areaId) {
+    if (mModel != nullptr) {
+        scenery_lamps::setMap(nullptr);
+    }
     this->releaseModel();
     if (this->mIdItem != nullptr) {
         CScn::releaseItem(this->mIdItem);

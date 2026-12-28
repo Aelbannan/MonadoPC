@@ -32,6 +32,22 @@
 #include "monolib/util/MemManager.hpp"
 #include "monolib/util/reslist.hpp"
 #include "monolib/scn/SceneryLampHost.hpp"
+#include "monado/config.hpp"
+
+// PC version. What the player leaves of the light in a slot at that second of the day. Not for lamps.
+static f32 getRemainingLight(bool isIndoors, int second) {
+    return monado::config::getRemainingLight(monado::maps::s_current, isIndoors, second);
+}
+
+static void darken(CLight* light, f32 remaining) {
+    if (remaining < 1.0f) {
+        ml::CCol4 color = light->mColor;
+        color.r *= remaining;
+        color.g *= remaining;
+        color.b *= remaining;
+        light->setColor(&color);
+    }
+}
 
 CScnEnvLgtCtrl::CScnEnvLgtCtrl(CScnEnvLgtCtrlHeader* data, s32 lightCap) {
     const CScnEnvLgtElem* elem = data->mElems;
@@ -356,6 +372,10 @@ void CScnEnvLgtCtrl::updateAmbient(CLightEnv* env) {
                 sum.b += item->mLight.mColor.b * item->mLight.mIntensity;
             }
         }
+        const f32 remaining = getRemainingLight(layer == CLightEnv::SLOT_INDOOR, mTime); // PC version
+        sum.r *= remaining;
+        sum.g *= remaining;
+        sum.b *= remaining;
         sum.a = 1.0f;
         env->selectSlot(layer);
         env->blendSlotAmbient(&sum);
@@ -520,6 +540,7 @@ void CScnEnvLgtCtrl::gatherSlotLights(CLight* lights, int indoor) {
             ml::CCol4 color(slot->mColor, 1.0f);
             lightPtr->setColor(&color);
         }
+        darken(lightPtr, getRemainingLight(indoor != 0, mTime)); // PC version
         mLightPriority[mLightNum] = 0.0f;
         lightPtr->setEnable(1);
         mLightNum++;
@@ -919,7 +940,13 @@ void CScnEnvLgtCtrl::importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome) {
     for (int i = 0; i < count; i++, ent++) {
         nw4r::g3d::Fog fog = root->GetFog(ent->mFogId);
         CScnEnvLgtFogState* state = &mFogStates[ent->mStateIndex];
-        fog.SetFogColor(state->mColor);
+        // PC version. Fog 0 is the one outdoors
+        const f32 remaining = getRemainingLight(ent->mFogId != 0, mTime);
+        GXColor color = state->mColor;
+        color.r = (u8)(color.r * remaining);
+        color.g = (u8)(color.g * remaining);
+        color.b = (u8)(color.b * remaining);
+        fog.SetFogColor(color);
         f32 end = state->mEnd;
         f32 start = state->mStart;
         fog.SetZ(start, end);
@@ -1369,6 +1396,7 @@ u32 CScnEnvLgtCtrl::gatherLights(CLight* light, u32 layer, u32 otherLayers) {
         if (isLightOff(id)) continue;
         if (!(dirLight->mLight.mFlags & mLayerBit)) continue;
         if (setupDirLight(light, dirLight)) {
+            darken(light, getRemainingLight(layer == CLightEnv::SLOT_INDOOR, mTime)); // PC version
             mLightPriority[mLightNum] = 0.0f;
             light++;
             mLightNum++;
@@ -1543,6 +1571,11 @@ static monado::Lamp makeLamp(const CLight& light, const CScnEnvLgtPosLight& row,
     ml::CVec3 pos;
     PSMTXMultVec(toView.mtx, light.mPos, pos);
     monado::Lamp lamp = {{pos.x, pos.y, pos.z}, row.mOuterRadius, {light.mColor.r, light.mColor.g, light.mColor.b}};
+    lamp.row = &row;
+    lamp.place[0] = light.mPos.x;
+    lamp.place[1] = light.mPos.y;
+    lamp.place[2] = light.mPos.z;
+    lamp.isFixed = !(row.mLight.mFlags & CScnEnvLgtLight::FLAG_ANIM);
     ml::gpSceneryLampHost->getFactors(static_cast<const GXLightObj*>(*light.mpLightObj), lamp);
     if (light.mType == CLight::TYPE_SPOT) {
         ml::CVec3 dir = toView.rotate(light.mDir);

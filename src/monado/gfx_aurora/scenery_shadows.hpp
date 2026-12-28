@@ -17,11 +17,11 @@ void start();
 void shutdown();
 
 // What GX draws after these goes into the near and then the far shadow map, unless they return false. `scene` has the
-// depth buffer of what is drawn so far.
+// depth buffer of what is drawn so far. Without beginFar() the last far map stays.
 bool beginNear(const aurora::gfx::ResolvedTargets& scene);
 bool beginFar();
-// Darkens what was drawn before beginNear().
-void end(const host::NormalizedView& picture, const SceneryShadowView& view);
+// Darkens what was drawn before beginNear(). Returns whether there is a far map that can stay.
+bool end(const host::NormalizedView& picture, const SceneryShadowView& view);
 
 } // namespace scenery_shadows
 } // namespace monado

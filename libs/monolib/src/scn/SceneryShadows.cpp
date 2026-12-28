@@ -32,21 +32,18 @@ struct MapSize {
 };
 const MapSize kMaps[monado::SCENERY_SHADOW_MAPS] = {{45.0f, 150.0f, 30.0f, 0.0f}, {300.0f, 500.0f, 230.0f, 1.0f}};
 
+// Indoors the walls and the roof already shade most small things, and there can be thousands of them
+const f32 kMinCasterIndoors = 6.0f;
+
 Vector toVector(const ml::CVec3& v) { return {v.x, v.y, v.z}; }
 
-// Unlike isDrawnInScene, also for what is behind the camera or hidden by something else in the picture
-bool isInScene(const CScnItemModel* model) {
-    return model->isShown() && !model->mFlags.test(SCN_MODEL_HIDDEN) && !model->mFlags2.test(SCN_MODEL2_SUPPRESSED) &&
-           model->mFlags.test(SCN_MODEL_MTX_READY);
-}
-
 // Whether it can cast a shadow into the map with that view.
-bool isInMap(const CScnItemModel* model, const ml::CMat34& view, const MapSize& size) {
+bool isInMap(const CScnItemModel* model, const ml::CMat34& view, f32 width, f32 depth, f32 minCaster) {
     ml::CVec3 center = model->mBound.mCenter;
     PSMTXMultVec(view.mtx, center, center);
     const f32 radius = model->mBound.mRadius;
-    return radius >= size.minCaster && ml::math::abs(center.x) < size.radius + radius &&
-           ml::math::abs(center.y) < size.radius + radius && ml::math::abs(center.z) < size.depth + radius;
+    return radius >= minCaster && ml::math::abs(center.x) < width + radius && ml::math::abs(center.y) < width + radius &&
+           ml::math::abs(center.z) < depth + radius;
 }
 
 // The brightest directional light that the scenery gets. `strength` is its brightness on a surface that faces it,
@@ -67,23 +64,48 @@ bool findSun(const CScn* scene, Vector* toLight, f32* strength) {
     return brightest > 0.0f;
 }
 
-ml::CMat34 makeMapView(const Vector& toLight, const ml::CMat34& camera, const MapSize& size) {
+Vector getMapCenter(const ml::CMat34& camera, const MapSize& size) {
     const Vector eye = toVector(camera.getTranslation());
-    const Vector center = {eye.x - camera.m[0][2] * size.focus, eye.y - camera.m[1][2] * size.focus,
+    return {eye.x - camera.m[0][2] * size.focus, eye.y - camera.m[1][2] * size.focus,
                            eye.z - camera.m[2][2] * size.focus};
+}
+
+ml::CMat34 makeMapView(const Vector& toLight, const Vector& center, const MapSize& size) {
     f32 m[3][4];
     makeView(m, toLight, center, size.getPixelSize());
     return ml::CMat34(m[0][0], m[0][1], m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1],
                       m[2][2], m[2][3]);
 }
 
-void drawMap(CScn* scene, const ml::CMat34& view, const ml::CMat34& camera, const MapSize& size) {
+void drawMap(CScn* scene, const ml::CMat34& view, const ml::CMat34& camera, const MapSize& size, bool isIndoors) {
     f32 projection[4][4] = {};
     projection[0][0] = projection[1][1] = 1.0f / size.radius;
     projection[2][2] = -0.5f / size.depth;
     projection[2][3] = -0.5f;
     projection[3][3] = 1.0f;
     GXSetProjection(projection, GX_ORTHOGRAPHIC);
+    drawSceneryCasters(scene, view, camera, size.radius, size.depth,
+                       isIndoors ? std::max(size.minCaster, kMinCasterIndoors) : size.minCaster);
+}
+
+// The far map, which has most of the scenery and changes little
+struct FarMap {
+    KeptShadowMap kept;
+    const void* objects = nullptr; // the file with those of the area
+    bool isIndoors = false;
+    ml::CMat34 view;
+};
+FarMap s_far;
+
+} // namespace
+
+bool isInScene(const CScnItemModel* model) {
+    return model->isShown() && !model->mFlags.test(SCN_MODEL_HIDDEN) && !model->mFlags2.test(SCN_MODEL2_SUPPRESSED) &&
+           model->mFlags.test(SCN_MODEL_MTX_READY);
+}
+
+void drawSceneryCasters(CScn* scene, const ml::CMat34& view, const ml::CMat34& camera, f32 width, f32 depth,
+                        f32 minCaster) {
     GXInvalidateVtxCache();
     nw4r::g3d::G3dReset();
     u32 matrix = 0;
@@ -93,7 +115,7 @@ void drawMap(CScn* scene, const ml::CMat34& view, const ml::CMat34& camera, cons
         CScnItemModelNw4r* model = static_cast<CScnItemModelNw4r*>(item);
         // Characters have a shadow of their own, and so does what they carry
         const bool isScenery = item->mPolyShadow == nullptr && !item->mFlags2.test(SCN_MODEL2_CHARACTER) &&
-                               !isCarried(item) && isInScene(item) && isInMap(item, view, size);
+                               !isCarried(item) && isInScene(item) && isInMap(item, view, width, depth, minCaster);
         if (isScenery && drawForShadow(model, view, matrix, false)) {
             matrix += getMatrixSpace(model);
         }
@@ -104,21 +126,21 @@ void drawMap(CScn* scene, const ml::CMat34& view, const ml::CMat34& camera, cons
         nw4r::math::MTX34 lightMtx, cameraMtx;
         PSMTXCopy(camera.mtx, cameraMtx);
         PSMTXInverse(view.mtx, lightMtx);
-        scenery->mpActiveManager->drawShadowCasters(lightMtx, cameraMtx, {size.radius, size.depth, size.minCaster});
+        scenery->mpActiveManager->drawShadowCasters(lightMtx, cameraMtx, {width, depth, minCaster});
     }
 }
-
-} // namespace
 
 void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
     const int map = monado::maps::s_current;
     if (!scene->mHasDepthEffects || ml::gpSceneryShadowHost == nullptr || !monado::config::getSceneryShadows(map) ||
-        (scene->mLgtCtrl->isIndoor() && !monado::config::areSceneryShadowsForced(map))) {
+        (scene->mLgtCtrl->isIndoor() && !monado::config::hasSceneryShadowsIndoors(map))) {
+        s_far = FarMap();
         return;
     }
     Vector toLight;
     f32 strength;
     if (!findSun(scene, &toLight, &strength)) {
+        s_far = FarMap();
         return;
     }
     const ml::CMat34& camera = *scene->getCameraMtx(-1);
@@ -127,15 +149,31 @@ void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
     if (!ml::gpSceneryShadowHost->beginNear()) {
         return;
     }
+    const LOD::LODManager* manager = CTaskLOD::spInstance != nullptr ? CTaskLOD::spInstance->mpActiveManager : nullptr;
+    const bool hasObjects = manager != nullptr && (manager->mFlags & LOD::LODManager::FLAG_READY);
+    const void* objects = hasObjects ? manager->mFile : nullptr;
+    const bool isIndoors = scene->mLgtCtrl->isIndoor();
+    const Vector farCenter = getMapCenter(camera, kMaps[1]);
+    const bool isFarNew =
+        s_far.objects != objects || s_far.isIndoors != isIndoors || !s_far.kept.canStay(farCenter, toLight);
     bool isComplete = true;
     for (u32 index = 0; index < monado::SCENERY_SHADOW_MAPS; index++) {
-        if (index > 0 && !ml::gpSceneryShadowHost->beginFar()) {
+        const bool isDrawn = index == 0 || isFarNew;
+        if (index > 0 && isDrawn && !ml::gpSceneryShadowHost->beginFar()) {
             isComplete = false;
             break;
         }
         const MapSize& size = kMaps[index];
-        const ml::CMat34 view = makeMapView(toLight, camera, size);
-        drawMap(scene, view, camera, size);
+        const ml::CMat34 view = isDrawn ? makeMapView(toLight, getMapCenter(camera, size), size) : s_far.view;
+        if (isDrawn) {
+            drawMap(scene, view, camera, size, isIndoors);
+        }
+        if (index > 0 && isDrawn) {
+            s_far.kept.renew(farCenter, toLight);
+            s_far.objects = objects;
+            s_far.isIndoors = isIndoors;
+            s_far.view = view;
+        }
 
         monado::SceneryShadowView::Map& result = shadow.maps[index];
         result.depthRange = 2.0f * size.depth;
@@ -152,8 +190,8 @@ void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
     shadow.toLight[0] = inView.x;
     shadow.toLight[1] = inView.y;
     shadow.toLight[2] = inView.z;
-    if (isComplete) {
-        ml::gpSceneryShadowHost->end(picture, shadow);
+    if (!isComplete || !ml::gpSceneryShadowHost->end(picture, shadow)) {
+        s_far = FarMap();
     }
     GXInvalidateVtxCache();
     nw4r::g3d::G3dReset();

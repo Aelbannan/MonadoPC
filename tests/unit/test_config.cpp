@@ -49,7 +49,8 @@ const struct {
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
     {"ambient_occlusion", "60"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
-    {"scenery_shadows", "true"}, {"scenery_lamps", "true"}, {"scenery_lamps_0402", "true"},
+    {"scenery_shadows", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
+    {"night_darkness", "55"}, {"indoor_darkness", "25"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"},
@@ -87,6 +88,9 @@ void checkChanged(const Config& config) {
     CHECK(config.characterShadows == CharacterShadows::Real);
     CHECK(config.sceneryShadows);
     CHECK(config.sceneryLamps);
+    CHECK(config.sceneryLampShadows);
+    CHECK(config.nightDarkness == 55);
+    CHECK(config.indoorDarkness == 25);
     CHECK(config.mapSceneryLamps[monado::maps::find(402)] == 1);
     CHECK(config.mapSceneryLamps[monado::maps::find(401)] == -1);
     CHECK(config.detailedFaces);
@@ -123,6 +127,9 @@ void testDefaultsAreVanilla() {
     CHECK(!config.sceneryShadows);
     CHECK(!getSceneryShadows(0));
     CHECK(!config.sceneryLamps);
+    CHECK(!config.sceneryLampShadows);
+    CHECK(!getSceneryLampShadows());
+    CHECK(getRemainingLight(0, false, 0) == 1.0f && getRemainingLight(0, true, 0) == 1.0f);
     CHECK(!getSceneryLamps(monado::maps::find(701)));
     CHECK(!config.detailedFaces);
     CHECK(!getDetailedFaces());
@@ -331,29 +338,54 @@ void testRuntimeChanges() {
     const int map = monado::maps::find(301), other = monado::maps::find(201);
     CHECK(getBakedShading(map, false) == 40 && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
-    CHECK(getSceneryShadows(map) && !areSceneryShadowsForced(map) && !getSceneryShadows(-1));
+    CHECK(getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && !getSceneryShadows(-1));
     CHECK(getBakedShading(map, false) == 0 && getBakedShading(map, true) == 40);
     CHECK(getBakedShading(-1, false) == 40);
     CHECK(change("scenery_shadows_0301", "true"));
-    CHECK(areSceneryShadowsForced(map) && getBakedShading(map, true) == 0);
+    CHECK(hasSceneryShadowsIndoors(map) && getBakedShading(map, true) == 0);
     CHECK(change("scenery_shadows_0301", "false"));
     CHECK(!getSceneryShadows(map) && getSceneryShadows(other) && getBakedShading(map, false) == 40);
     CHECK(change("scenery_shadows_0301", "true"));
     CHECK(change("scenery_shadows", "false"));
-    CHECK(!getSceneryShadows(map) && !areSceneryShadowsForced(map) && getBakedShading(map, true) == 40);
+    CHECK(!getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
     CHECK(change("baked_shading_0301", "75"));
     CHECK(getBakedShading(map, false) == 75 && getBakedShading(map, true) == 75);
     CHECK(getBakedShading(other, false) == 0);
     CHECK(change("baked_shading_0301", "Auto"));
     CHECK(getBakedShading(map, false) == 0);
-    // Lamps replace the painted light indoors, on the maps that they are made for
+    // Lamps halve the painted light indoors, on the maps that they are made for
     const int village = monado::maps::find(701);
     CHECK(change("scenery_shadows", "false"));
     CHECK(change("scenery_lamps", "true"));
     CHECK(getSceneryLamps(village) && !getSceneryLamps(map) && !getSceneryLamps(-1));
-    CHECK(getBakedShading(village, true) == 0 && getBakedShading(village, false) == 40);
+    CHECK(getBakedShading(village, true) == 40 && getBakedShading(village, false) == 40);
+    CHECK(change("baked_shading", "100"));
+    CHECK(getBakedShading(village, true) == 50 && getBakedShading(village, false) == 100);
+    CHECK(change("baked_shading_0701", "0"));
+    CHECK(getBakedShading(village, true) == 0);
+    // The village has shadows inside too, but only together with its lamps
+    CHECK(change("scenery_shadows", "true"));
+    CHECK(hasSceneryShadowsIndoors(village));
+    CHECK(change("scenery_lamps", "false"));
+    CHECK(!hasSceneryShadowsIndoors(village));
+    CHECK(change("scenery_lamps", "true"));
+    CHECK(change("scenery_shadows", "false"));
+    CHECK(change("baked_shading_0701", "auto"));
+    CHECK(change("baked_shading", "40"));
     CHECK(getBakedShading(map, true) == 40);
+    // Darkness follows the night outdoors and in the village, and is the same all day in caves
+    const int hour = 3600;
+    Config dark = get();
+    dark.nightDarkness = 50;
+    dark.indoorDarkness = 20;
+    set(dark);
+    CHECK(getRemainingLight(map, false, 0) == 0.5f && getRemainingLight(map, false, 12 * hour) == 1.0f);
+    CHECK(getRemainingLight(map, false, 19 * hour) == 0.75f && getRemainingLight(map, false, 6 * hour) == 0.75f);
+    CHECK(getRemainingLight(map, true, 0) == 0.8f && getRemainingLight(map, true, 12 * hour) == 0.8f);
+    CHECK(getRemainingLight(village, true, 0) == 0.5f && getRemainingLight(village, true, 12 * hour) == 1.0f);
+    CHECK(change("night_darkness", "70") && !change("night_darkness", "71") && !change("indoor_darkness", "71"));
+    CHECK(getRemainingLight(map, false, 0) > 0.29f && getRemainingLight(map, true, 0) == 0.8f);
     CHECK(change("scenery_lamps_0701", "false"));
     CHECK(change("scenery_lamps_0301", "true"));
     CHECK(!getSceneryLamps(village) && getSceneryLamps(map));

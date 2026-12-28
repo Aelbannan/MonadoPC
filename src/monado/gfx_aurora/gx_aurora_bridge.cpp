@@ -231,11 +231,12 @@ static void drawSceneryLamps(const ml::DepthView& picture, const monado::LampVie
                            picture.y, picture.width, picture.height, view);
 }
 
-static const ml::SceneryLampHost s_sceneryLampHost = {host::getLampFactors, drawSceneryLamps};
+static const ml::SceneryLampHost s_sceneryLampHost = {host::getLampFactors, host::takeLampPicture, drawSceneryLamps,
+                                                     host::beginLampShadow, host::endLampShadow};
 static const ml::SceneryLampHost* const s_sceneryLamps = ml::gpSceneryLampHost = &s_sceneryLampHost;
 
-static void endSceneryShadows(const ml::DepthView& picture, const monado::SceneryShadowView& view) {
-    host::endSceneryShadows({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,
+static bool endSceneryShadows(const ml::DepthView& picture, const monado::SceneryShadowView& view) {
+    return host::endSceneryShadows({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,
                             picture.y, picture.width, picture.height, view);
 }
 

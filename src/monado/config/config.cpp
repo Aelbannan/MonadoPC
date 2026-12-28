@@ -41,6 +41,9 @@ constexpr struct {
     {"MONADO_CHARACTER_SHADOWS", "character_shadows"},
     {"MONADO_SCENERY_SHADOWS", "scenery_shadows"},
     {"MONADO_SCENERY_LAMPS", "scenery_lamps"},
+    {"MONADO_SCENERY_LAMP_SHADOWS", "scenery_lamp_shadows"},
+    {"MONADO_NIGHT_DARKNESS", "night_darkness"},
+    {"MONADO_INDOOR_DARKNESS", "indoor_darkness"},
     {"MONADO_DETAILED_FACES", "detailed_faces"},
     {"MONADO_PIXEL_LIGHTING", "pixel_lighting"},
     {"MONADO_SOFT_HIGHLIGHTS", "soft_highlights"},
@@ -114,6 +117,11 @@ std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
 std::atomic<bool> s_sceneryShadows{Config{}.sceneryShadows};
 std::atomic<bool> s_sceneryLamps{Config{}.sceneryLamps};
 std::atomic<bool> s_canDrawSceneryLamps{true};
+std::atomic<bool> s_sceneryLampShadows{Config{}.sceneryLampShadows};
+std::atomic<int> s_nightDarkness{Config{}.nightDarkness};
+std::atomic<int> s_indoorDarkness{Config{}.indoorDarkness};
+// With lamps the painted light would be too much, and without it walls that no lamp reaches are flat
+constexpr int LAMP_BAKED_SHADING = 50;
 std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
 std::atomic<bool> s_softHighlights{Config{}.softHighlights};
@@ -141,6 +149,9 @@ void publish() {
     s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
     s_sceneryShadows.store(s_config.sceneryShadows, std::memory_order_relaxed);
     s_sceneryLamps.store(s_config.sceneryLamps, std::memory_order_relaxed);
+    s_sceneryLampShadows.store(s_config.sceneryLampShadows, std::memory_order_relaxed);
+    s_nightDarkness.store(s_config.nightDarkness, std::memory_order_relaxed);
+    s_indoorDarkness.store(s_config.indoorDarkness, std::memory_order_relaxed);
     s_detailedFaces.store(s_config.detailedFaces, std::memory_order_relaxed);
     s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
     s_softHighlights.store(s_config.softHighlights, std::memory_order_relaxed);
@@ -257,6 +268,9 @@ void copyValues(Config& to, const Config& from) {
     to.sceneryShadows = from.sceneryShadows;
     to.mapSceneryShadows = from.mapSceneryShadows;
     to.sceneryLamps = from.sceneryLamps;
+    to.sceneryLampShadows = from.sceneryLampShadows;
+    to.nightDarkness = from.nightDarkness;
+    to.indoorDarkness = from.indoorDarkness;
     to.mapSceneryLamps = from.mapSceneryLamps;
     to.detailedFaces = from.detailedFaces;
     to.pixelLighting = from.pixelLighting;
@@ -401,6 +415,15 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "scenery_lamps") {
         return parseBool(value, config.sceneryLamps);
+    }
+    if (key == "scenery_lamp_shadows") {
+        return parseBool(value, config.sceneryLampShadows);
+    }
+    if (key == "night_darkness") {
+        return parseInt(value, 0, MAX_DARKNESS, config.nightDarkness);
+    }
+    if (key == "indoor_darkness") {
+        return parseInt(value, 0, MAX_DARKNESS, config.indoorDarkness);
     }
     if (key == "detailed_faces") {
         return parseBool(value, config.detailedFaces);
@@ -628,9 +651,16 @@ std::string toIni(const Config& config) {
     text += "; Shadows of the scenery around the party, outdoors: true or false (default). A first trial. It\n"
             "; has real sunlight in the place of the painted light there, see [maps].\n";
     text += std::string("scenery_shadows = ") + boolName(config.sceneryShadows) + "\n";
-    text += "; Light the scenery with the lamps of the map, in the place of the painted light indoors: true or\n"
+    text += "; Light the scenery with the lamps of the map, and halve the painted light indoors: true or\n"
             "; false (default). A first trial, only for Frontier Village unless [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
+    text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
+    text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
+    text += "; Make nights darker, in percent: 0 (default) to 70. Not the light of lamps. Also inside\n"
+            "; Frontier Village, which is open at the top.\n";
+    text += "night_darkness = " + std::to_string(config.nightDarkness) + "\n";
+    text += "; The same for caves and buildings, all day.\n";
+    text += "indoor_darkness = " + std::to_string(config.indoorDarkness) + "\n";
     text += "; The faces that the party has in cutscenes, all the time: true or false (default).\n";
     text += std::string("detailed_faces = ") + boolName(config.detailedFaces) + "\n";
     text += "; Light characters, enemies and objects at each pixel: true, or false (default) at each corner of\n"
@@ -661,7 +691,8 @@ std::string toIni(const Config& config) {
             "; false nowhere on the map; none has them while the setting for all, in [video], is false.\n"
             "; auto has scenery_lamps on the maps that they are made for, true on this one too, false not; again\n"
             "; only while the setting for all is true.\n"
-            "; auto has the baked_shading for all, but 0 where the map has scenery_shadows or scenery_lamps.\n";
+            "; auto has the baked_shading for all, but 0 where the map has scenery_shadows, and\n"
+            "; at most 50 indoors where it has scenery_lamps.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i], baked = config.mapBakedShading[i];
         text += std::string("; ") + maps::MAPS[i].name + "\n";
@@ -775,10 +806,11 @@ int getBakedShading(int map, bool isIndoors) {
             return own;
         }
     }
-    if (isIndoors ? areSceneryShadowsForced(map) || getSceneryLamps(map) : getSceneryShadows(map)) {
+    if (isIndoors ? hasSceneryShadowsIndoors(map) : getSceneryShadows(map)) {
         return 0;
     }
-    return s_bakedShading.load(std::memory_order_relaxed);
+    const int all = s_bakedShading.load(std::memory_order_relaxed);
+    return isIndoors && getSceneryLamps(map) ? std::min(all, LAMP_BAKED_SHADING) : all;
 }
 
 int getGrassDensity() {
@@ -808,8 +840,9 @@ bool getSceneryShadows(int map) {
     return s_mapSceneryShadows[map].load(std::memory_order_relaxed) != 0;
 }
 
-bool areSceneryShadowsForced(int map) {
-    return getSceneryShadows(map) && s_mapSceneryShadows[map].load(std::memory_order_relaxed) > 0;
+bool hasSceneryShadowsIndoors(int map) {
+    return getSceneryShadows(map) && (s_mapSceneryShadows[map].load(std::memory_order_relaxed) > 0 ||
+                                      (maps::isIndoorsOpen(map) && getSceneryLamps(map)));
 }
 
 void disableSceneryLamps() {
@@ -822,6 +855,21 @@ bool getSceneryLamps(int map) {
     }
     const int own = s_mapSceneryLamps[map].load(std::memory_order_relaxed);
     return own < 0 ? maps::hasSceneryLamps(map) : own != 0;
+}
+
+bool getSceneryLampShadows() {
+    return s_sceneryLampShadows.load(std::memory_order_relaxed);
+}
+
+float getRemainingLight(int map, bool isIndoors, int second) {
+    if (isIndoors && !maps::isIndoorsOpen(map)) {
+        return 1.0f - 0.01f * static_cast<float>(s_indoorDarkness.load(std::memory_order_relaxed));
+    }
+    // Dusk is from 18 to 20 o'clock, dawn from 5 to 7
+    const float hour = static_cast<float>(second) / 3600.0f;
+    const float night = hour < 12.0f ? (7.0f - hour) / 2.0f : (hour - 18.0f) / 2.0f;
+    const float darkness = 0.01f * static_cast<float>(s_nightDarkness.load(std::memory_order_relaxed));
+    return 1.0f - darkness * std::clamp(night, 0.0f, 1.0f);
 }
 
 bool getDetailedFaces() {

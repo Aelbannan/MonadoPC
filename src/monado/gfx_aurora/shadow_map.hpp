@@ -11,11 +11,11 @@ namespace monado {
 namespace host {
 
 // What GX draws next goes into a shadow map, until gfx::resolve_pass.
-inline bool beginShadowMap() {
-    if (!aurora::gfx::create_pass(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)) {
+inline bool beginShadowMap(uint32_t size = SHADOW_MAP_SIZE) {
+    if (!aurora::gfx::create_pass(size, size)) {
         return false;
     }
-    GXSetViewport(0.0f, 0.0f, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 0.0f, 1.0f);
+    GXSetViewport(0.0f, 0.0f, static_cast<float>(size), static_cast<float>(size), 0.0f, 1.0f);
     // Not the scissor: the pass starts with all of it, and the registers of GX cannot hold this size
     return true;
 }

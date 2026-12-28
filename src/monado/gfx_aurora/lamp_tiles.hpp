@@ -14,7 +14,7 @@
 namespace monado {
 namespace scenery_lamps {
 
-constexpr uint32_t MAX_LAMPS = 128;
+constexpr uint32_t MAX_LAMPS = 256;
 constexpr uint32_t TILES_X = 16;
 constexpr uint32_t TILES_Y = 9;
 
