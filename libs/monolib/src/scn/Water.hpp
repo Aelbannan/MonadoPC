@@ -12,6 +12,8 @@ namespace better_water {
 
 // The map whose water this is, null before it is freed.
 void setMap(CScnItemModelNw4r* map);
+// Whether it rains. Then drops make rings on the water, and it sparkles less. That comes and goes slowly, if not `now`.
+void setRain(bool rains, bool now);
 // Moves the waves on, once for each update of the game.
 void update();
 

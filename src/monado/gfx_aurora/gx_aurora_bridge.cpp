@@ -271,8 +271,8 @@ static const bool s_sceneHooks = [] {
         return host::beginWaterMirror(picture.width, picture.height, mirror);
     };
     ml::gpHostEndMirror = host::endWaterMirror;
-    ml::gpHostBeginOriginalWater = [](const ml::DepthView& picture, monado::WaterPart part) {
-        return host::beginOriginalWater(part, {picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset},
+    ml::gpHostBeginOriginalWater = [](const ml::DepthView& picture) {
+        return host::beginOriginalWater({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset},
                                         picture.width, picture.height);
     };
     ml::gpHostEndOriginalWater = host::endOriginalWater;

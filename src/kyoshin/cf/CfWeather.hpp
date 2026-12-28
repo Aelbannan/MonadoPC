@@ -30,6 +30,12 @@ enum {
     WEATHER_AREA_B
 };
 
+// Values of the weather, of 1 to 14. Only those that are known. (name-guess)
+enum {
+    WEATHER_NORMAL = 1,
+    WEATHER_RAIN = 3 // of the Eryth Sea
+};
+
 // name-guess: bits of the columns "wa_time" and "wb_time". Every time of day has a bit for 5 percent more chance and
 // one for 10; SPECIAL are the rare spells of so many seconds.
 enum WeatherTime {

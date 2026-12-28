@@ -17,7 +17,6 @@
 #include "SceneryShadows.hpp"
 #include "monado/config.hpp"
 #include "monado/maps.hpp"
-#include "monolib/device/CDeviceGX.hpp"
 #include "monolib/lod/CTaskLOD.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
@@ -43,15 +42,45 @@ constexpr u32 GLEAM_LAYERS = 2;
 constexpr f32 MAX_HEIGHT = 0.5f; // of a surface, from its lowest to its highest point
 constexpr f32 SHORE_WIDTH = 12.0f; // in meters
 
-struct Tint {
+// Of the water of a map. See WaterView for most of it.
+struct Look {
     int map; // MapInfo::id
-    f32 shallow[3], deep[3];
-    f32 murk, skyTint, glints, swell; // see WaterView
-    const char* surf; // texture that runs up the beach, of the things in LOD::LODManager
+    f32 shallow[3], deep[3], skyColor[3];
+    f32 murk, skyTint, glints, swell, pace, dabs;
+    f32 patternPace; // how fast the sparkle is, 1 as in the game
+    f32 surfTime;    // in seconds, for a wave that runs up the beach and back. WATER_PERIOD is a multiple of it
+    f32 surfReach;
+    const char* surf; // texture of the surf of the game, of the things in LOD::LODManager. This one takes its place
 };
-const Tint kTints[] = {
-    {101, {0.30f, 0.55f, 0.60f}, {0.11f, 0.30f, 0.42f}, 1.0f, 0.15f, 0.35f, 0.18f, "test009"},
-    {1001, {0.45f, 1.35f, 1.30f}, {0.08f, 1.00f, 1.08f}, 2.2f, 0.35f, 1.0f, 0.62f, "test016"},
+const Look kLooks[] = {
+    {.map = 101, // Colony 9
+     .shallow = {0.29f, 0.55f, 0.64f},
+     .deep = {0.106f, 0.30f, 0.45f},
+     .skyColor = {0.92f, 1.01f, 1.13f},
+     .murk = 1.0f,
+     .skyTint = 0.15f,
+     .glints = 0.35f,
+     .swell = 0.18f,
+     .pace = 0.15f,
+     .dabs = 0.0f,
+     .patternPace = 0.2f,
+     .surfTime = 16.0f,
+     .surfReach = 0.26f,
+     .surf = "test009"},
+    {.map = 1001, // Eryth Sea
+     .shallow = {0.45f, 1.35f, 1.30f},
+     .deep = {0.08f, 1.00f, 1.08f},
+     .skyColor = {1.0f, 1.0f, 1.0f},
+     .murk = 2.2f,
+     .skyTint = 0.35f,
+     .glints = 1.0f,
+     .swell = 0.62f,
+     .pace = 0.27f,
+     .dabs = 1.0f,
+     .patternPace = 0.2f,
+     .surfTime = 32.0f / 3.0f,
+     .surfReach = 0.40f,
+     .surf = "test016"},
 };
 
 CScnItemModelNw4r* s_map = nullptr;
@@ -63,6 +92,7 @@ struct Area { // of one surface
 std::vector<Area> s_areas;
 std::vector<monado::WaterPoint> s_points; // three for each triangle of all surfaces and their shores
 
+f64 s_patternFrame = 0.0; // of the animation of the game's own water, see SlowPattern
 f64 s_time = 0.0; // in seconds
 f32 s_step = 0.0f; // of the last update
 
@@ -75,6 +105,10 @@ u32 s_nextRipple = 0;
 f32 s_sinceRipple = 0.0f;
 constexpr f32 RIPPLE_TIME = 0.4f; // in seconds, between two of a swimmer
 constexpr f32 RIPPLE_LIFE = 4.0f;
+
+bool s_rains = false;
+f32 s_rain = 0.0f;             // how much of it there is by now, 0 to 1
+constexpr f32 RAIN_TIME = 3.0f; // in seconds, for it to come or go
 
 bool s_isMirroring = false, s_isOriginal = false; // while these pictures are drawn
 
@@ -168,11 +202,11 @@ void addShores() {
     s_points.insert(s_points.begin(), shores.begin(), shores.end());
 }
 
-const Tint* findTint() {
+const Look* findLook() {
     const int map = monado::maps::s_current;
-    for (const Tint& tint : kTints) {
-        if (map >= 0 && monado::maps::MAPS[map].id == tint.map) {
-            return &tint;
+    for (const Look& look : kLooks) {
+        if (map >= 0 && monado::maps::MAPS[map].id == look.map) {
+            return &look;
         }
     }
     return nullptr;
@@ -195,8 +229,8 @@ f32 findLevel(const ml::CVec3& place) {
     return level;
 }
 
-// Calls it with the place of each character whose feet are in the water and whose head is not, and with how deep the
-// feet are.
+// Calls it with the feet of each character that stands or swims in the water, and with how much it swims, from 0 to 1.
+// Not for those that are all under water.
 template <typename Function>
 void forEachSwimmer(CScn* scene, Function function) {
     CScnItemList* list = scene->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);
@@ -206,12 +240,12 @@ void forEachSwimmer(CScn* scene, Function function) {
         if (model->mPolyShadow == nullptr || isCarried(model) || !isInScene(model)) {
             continue;
         }
-        const ml::CVec3& center = model->mBound.mCenter;
-        const f32 level = findLevel(center);
-        g3d::ScnMdl* mdl = static_cast<const CScnItemModelNw4r*>(model)->mScnMdl;
-        const math::MTX34* root = mdl->GetWldMtxArray();
-        if (root != nullptr && root->m[1][3] < level + 0.2f && center.y + model->mBound.mRadius > level) {
-            function(center, level - root->m[1][3]);
+        const ml::CVec3& hips = model->mBound.mCenter;
+        const f32 level = findLevel(hips);
+        const ml::CVec3 feet = getFeet(model);
+        // Up to where a wave can reach them on the beach
+        if (feet.y < level + 0.5f && hips.y + model->mBound.mRadius > level) {
+            function(feet, std::clamp((level - hips.y) / 0.3f, 0.0f, 1.0f));
         }
     }
 }
@@ -239,8 +273,8 @@ void findSunLight(monado::WaterView& view) {
 }
 
 bool draw() {
-    const Tint* tint = findTint();
-    if (tint == nullptr) {
+    const Look* look = findLook();
+    if (look == nullptr) {
         return false;
     }
     monado::WaterView view = {};
@@ -255,12 +289,18 @@ bool draw() {
     view.light[0] = light.r;
     view.light[1] = light.g;
     view.light[2] = light.b;
-    std::copy(std::begin(tint->shallow), std::end(tint->shallow), view.shallow);
-    std::copy(std::begin(tint->deep), std::end(tint->deep), view.deep);
-    view.murk = tint->murk;
-    view.skyTint = tint->skyTint;
-    view.glints = tint->glints;
-    view.swell = tint->swell;
+    std::copy(std::begin(look->shallow), std::end(look->shallow), view.shallow);
+    std::copy(std::begin(look->deep), std::end(look->deep), view.deep);
+    view.murk = look->murk;
+    view.skyTint = look->skyTint;
+    view.glints = look->glints;
+    view.swell = look->swell;
+    view.pace = look->pace;
+    view.dabs = look->dabs;
+    view.surfRate = std::round(monado::WATER_PERIOD / look->surfTime) / monado::WATER_PERIOD; // exact, or it would drift
+    view.surfReach = look->surfReach;
+    view.rain = s_rain;
+    std::copy(std::begin(look->skyColor), std::end(look->skyColor), view.skyColor);
     view.level = findLevel(eye);
     findSunLight(view);
     const f32 shift = ml::picture_pair::gShift * s_step;
@@ -274,13 +314,17 @@ bool draw() {
             out[3] = ripple.strength;
         }
     }
-    forEachSwimmer(s_scene, [&](const ml::CVec3& place, f32 depth) {
-        if (view.swimmerCount < monado::WATER_SWIMMERS) {
-            view.swimmers[view.swimmerCount][0] = place.x;
-            view.swimmers[view.swimmerCount][1] = place.z;
-            view.swimmers[view.swimmerCount++][2] = std::clamp(depth, 0.0f, 1.0f);
-        }
+    // The closest ones, if there are too many
+    std::vector<std::pair<f32, std::array<f32, 4>>> swimmers;
+    forEachSwimmer(s_scene, [&](const ml::CVec3& feet, f32 swims) {
+        const f32 x = feet.x - eye.x, z = feet.z - eye.z;
+        swimmers.push_back({x * x + z * z, {feet.x, feet.z, swims, feet.y}});
     });
+    view.swimmerCount = std::min<int>(swimmers.size(), monado::WATER_SWIMMERS);
+    std::partial_sort(swimmers.begin(), swimmers.begin() + view.swimmerCount, swimmers.end());
+    for (int i = 0; i < view.swimmerCount; i++) {
+        std::copy(swimmers[i].second.begin(), swimmers[i].second.end(), view.swimmers[i]);
+    }
 
     g3d::Fog fog = getScnG3dRoot(s_scene)->GetFog(0);
     if (fog.IsValid()) {
@@ -299,6 +343,13 @@ bool contains(const std::vector<const g3d::ResMatData*>& materials, const g3d::R
     return std::find(materials.begin(), materials.end(), material.ptr()) != materials.end();
 }
 
+// Several shapes can have the same material, which SlowPattern must change only once.
+void addOnce(std::vector<const g3d::ResMatData*>& materials, const g3d::ResMat& material) {
+    if (!contains(materials, material)) {
+        materials.push_back(material.ptr());
+    }
+}
+
 // For nw4r::g3d::gpDrawInPlaceOf. All surfaces are drawn at the first one of them.
 bool drawInPlaceOf(const g3d::ResMat material, const g3d::ResShp) {
     const bool isSurface = contains(s_surfaces, material);
@@ -314,8 +365,8 @@ bool drawInPlaceOf(const g3d::ResMat material, const g3d::ResShp) {
     if (isSurface && s_state == State::NotDrawn) {
         s_state = draw() ? State::Drawn : State::Failed;
         if (s_state == State::Drawn) {
-            // With its surf, which the game would draw after the map
-            LOD::LODManager::sTextureFilter = {findTint()->surf, false, 0.0f, 1.0f};
+            // Its surf is part of it. The game would draw its own after the map
+            LOD::LODManager::sHiddenTexture = findLook()->surf;
         }
     }
     return s_state == State::Drawn;
@@ -395,53 +446,105 @@ void drawMirror() {
     g3d::G3dReset();
 }
 
+// Has the pattern of the game's own water at a slower time than the rest of the map, while it exists.
+class SlowPattern {
+public:
+    explicit SlowPattern(f32 pace) {
+        const g3d::DrawResMdlReplacement& copies = s_map->mScnMdl->GetDrawResMdlReplacement();
+        slowDown(copies, pace);
+        holdPicture(copies);
+    }
+    ~SlowPattern() {
+        for (const Copy& copy : m_changed) {
+            *copy.place = copy.oldPlace;
+            *copy.bend = copy.oldBend;
+        }
+        for (const Texture& copy : m_changedTextures) {
+            *copy.texture = copy.oldTexture;
+            *copy.palette = copy.oldPalette;
+        }
+    }
+
+private:
+    void slowDown(const g3d::DrawResMdlReplacement& copies, f32 pace) {
+        g3d::AnmObjTexSrtRes* animation = s_map->mAnmTexSrt;
+        if (animation == nullptr || copies.texSrtDataArray == nullptr || copies.indMtxAndScaleDLArray == nullptr) {
+            return;
+        }
+        const f32 now = animation->GetFrame();
+        const f64 frame = s_patternFrame + ml::picture_pair::gShift * s_step * 30.0f * pace;
+        const f64 frames = animation->GetResAnm().GetNumFrame();
+        animation->SetFrame((f32)std::fmod(frame + frames, frames));
+        for (const auto* materials : {&s_surfaces, &s_gleams}) {
+            for (const g3d::ResMatData* material : *materials) {
+                const u32 id = g3d::ResMat(const_cast<g3d::ResMatData*>(material)).GetID();
+                if (animation->TestExistence(id)) {
+                    g3d::ResTexSrtData& place = copies.texSrtDataArray[id];
+                    g3d::ResIndMtxAndScaleDL& bend = copies.indMtxAndScaleDLArray[id];
+                    m_changed.push_back({&place, place, &bend, bend});
+                    g3d::TexSrtAnmResult buffer;
+                    g3d::ApplyTexSrtAnmResult(g3d::ResTexSrt(&place), g3d::ResMatIndMtxAndScale(&bend),
+                                              animation->GetResult(&buffer, id));
+                }
+            }
+        }
+        animation->SetFrame(now);
+    }
+
+    // The game also changes the pictures of the pattern all the time, which makes it flicker.
+    void holdPicture(const g3d::DrawResMdlReplacement& copies) {
+        g3d::AnmObjTexPatRes* animation = s_map->mAnmTexPat;
+        if (animation == nullptr || copies.texObjDataArray == nullptr || copies.tlutObjDataArray == nullptr) {
+            return;
+        }
+        const f32 now = animation->GetFrame();
+        animation->SetFrame(0.0f);
+        for (const auto* materials : {&s_surfaces, &s_gleams}) {
+            for (const g3d::ResMatData* material : *materials) {
+                const u32 id = g3d::ResMat(const_cast<g3d::ResMatData*>(material)).GetID();
+                if (animation->TestExistence(id)) {
+                    g3d::ResTexObjData& texture = copies.texObjDataArray[id];
+                    g3d::ResTlutObjData& palette = copies.tlutObjDataArray[id];
+                    m_changedTextures.push_back({&texture, texture, &palette, palette});
+                    g3d::TexPatAnmResult buffer;
+                    g3d::ApplyTexPatAnmResult(g3d::ResTexObj(&texture), g3d::ResTlutObj(&palette),
+                                              animation->GetResult(&buffer, id));
+                }
+            }
+        }
+        animation->SetFrame(now);
+    }
+
+    struct Texture {
+        g3d::ResTexObjData* texture;
+        g3d::ResTexObjData oldTexture;
+        g3d::ResTlutObjData* palette;
+        g3d::ResTlutObjData oldPalette;
+    };
+    std::vector<Texture> m_changedTextures;
+
+    struct Copy { // of a material, in the model
+        g3d::ResTexSrtData* place;
+        g3d::ResTexSrtData oldPlace;
+        g3d::ResIndMtxAndScaleDL* bend;
+        g3d::ResIndMtxAndScaleDL oldBend;
+    };
+    std::vector<Copy> m_changed;
+};
+
 // Draws the water of the game itself, for the next draw().
 void drawOriginal() {
-    if (ml::gpHostBeginOriginalWater == nullptr || !ml::gpHostBeginOriginalWater(s_picture, monado::WaterPart::Surface)) {
+    if (findLook() == nullptr || ml::gpHostBeginOriginalWater == nullptr || !ml::gpHostBeginOriginalWater(s_picture)) {
         return;
     }
     s_isOriginal = true;
     GXInvalidateVtxCache();
     g3d::G3dReset();
-    drawFromView(s_map, *s_scene->getCameraMtxInv(-1), 0, true);
+    {
+        const SlowPattern slow(findLook()->patternPace);
+        drawFromView(s_map, *s_scene->getCameraMtxInv(-1), 0, true);
+    }
     s_isOriginal = false;
-    ml::gpHostEndOriginalWater();
-    GXInvalidateVtxCache();
-    g3d::G3dReset();
-}
-
-// Where the surf was so many frames ago, and how much of that wetness is left. A wave takes 467 frames.
-struct PastSurf {
-    f32 age, share;
-};
-// The last one is the surf of now, or the sand under a new wave would first look dry.
-constexpr PastSurf kPastSurf[] = {{225.0f, 0.15f}, {180.0f, 0.35f}, {135.0f, 0.55f}, {90.0f, 0.75f},
-                                  {45.0f, 1.0f},   {22.0f, 1.0f},   {0.0f, 1.0f}};
-
-// The same for its surf.
-void drawOriginalSurf(LOD::LODManager& things, const char* texture, monado::WaterPart part) {
-    if (!ml::gpHostBeginOriginalWater(s_picture, part)) {
-        return;
-    }
-    GXInvalidateVtxCache();
-    g3d::G3dReset();
-    math::MTX34 camera;
-    PSMTXCopy(s_scene->getCameraMtx(-1)->mtx, camera);
-    // With its alpha, which needs a format that has it
-    GXSetPixelFmt(GX_PF_RGBA6_Z24, GX_ZC_LINEAR);
-    GXSetAlphaUpdate(GX_TRUE);
-    GXSetDstAlpha(GX_FALSE, 0);
-    if (part == monado::WaterPart::Surf) {
-        LOD::LODManager::sTextureFilter = {texture, true, 0.0f, 1.0f};
-        things.draw(&camera, false);
-    } else {
-        for (const PastSurf& past : kPastSurf) {
-            LOD::LODManager::sTextureFilter = {texture, true, past.age, past.share};
-            things.draw(&camera, false);
-        }
-    }
-    LOD::LODManager::sTextureFilter = {};
-    GXSetPixelFmt(CDeviceGX::getPixelFormat(), GX_ZC_LINEAR);
     ml::gpHostEndOriginalWater();
     GXInvalidateVtxCache();
     g3d::G3dReset();
@@ -456,6 +559,8 @@ void setMap(CScnItemModelNw4r* map) {
     s_points.clear();
     s_areas.clear();
     std::fill(std::begin(s_ripples), std::end(s_ripples), Ripple{});
+    s_rains = false; // until setRain says so
+    s_rain = 0.0f;
     if (map == nullptr) {
         return;
     }
@@ -467,18 +572,31 @@ void setMap(CScnItemModelNw4r* map) {
         const g3d::ResMat material = model.GetResMat((int)materialId);
         const u32 layers = countWaveLayers(material);
         if (layers >= SURFACE_LAYERS && addSurface(model, model.GetResShp((int)shapeId))) {
-            s_surfaces.push_back(material.ptr());
+            addOnce(s_surfaces, material);
         } else if (layers == GLEAM_LAYERS) {
-            s_gleams.push_back(material.ptr());
+            addOnce(s_gleams, material);
         }
     });
     addShores();
 }
 
+void setRain(bool rains, bool now) {
+    s_rains = rains;
+    if (now) {
+        s_rain = rains ? 1.0f : 0.0f;
+    }
+}
+
 void update() {
     if (s_map != nullptr) {
         s_step = s_map->getAnimSpeed() * s_map->mParent->getFrameDelta() / 30.0f;
+        s_rain = std::clamp(s_rain + (s_rains ? s_step : -s_step) / RAIN_TIME, 0.0f, 1.0f);
         s_time = std::fmod(s_time + s_step, (f64)monado::WATER_PERIOD);
+        const Look* look = findLook();
+        if (look != nullptr && s_map->mAnmTexSrt != nullptr) {
+            s_patternFrame = std::fmod(s_patternFrame + s_step * 30.0f * look->patternPace,
+                                       (f64)s_map->mAnmTexSrt->GetResAnm().GetNumFrame());
+        }
         if (s_surfaces.empty()) {
             return;
         }
@@ -489,9 +607,9 @@ void update() {
         if (s_sinceRipple >= RIPPLE_TIME && monado::config::getBetterWater(monado::maps::s_current)) {
             s_sinceRipple = 0.0f;
             u32 count = 0;
-            forEachSwimmer(s_map->mParent, [&](const ml::CVec3& place, f32 depth) {
-                if (depth > 0.1f && count++ < 4) { // more would push out each other's
-                    s_ripples[s_nextRipple++ % monado::WATER_RIPPLES] = {place.x, place.z, 0.0f, 1.0f};
+            forEachSwimmer(s_map->mParent, [&](const ml::CVec3& feet, f32 swims) {
+                if (swims > 0.5f && count++ < 4) { // more would push out each other's
+                    s_ripples[s_nextRipple++ % monado::WATER_RIPPLES] = {feet.x, feet.z, 0.0f, 1.0f};
                 }
             });
         }
@@ -507,18 +625,12 @@ Replacement::Replacement(CScn* scene, const ml::DepthView& picture) {
         g3d::gpDrawInPlaceOf = drawInPlaceOf;
         drawMirror();
         drawOriginal();
-        const Tint* tint = findTint();
-        LOD::LODManager* things = CTaskLOD::spInstance != nullptr ? CTaskLOD::spInstance->mpActiveManager : nullptr;
-        if (tint != nullptr && things != nullptr && ml::gpHostBeginOriginalWater != nullptr) {
-            drawOriginalSurf(*things, tint->surf, monado::WaterPart::PastSurf);
-            drawOriginalSurf(*things, tint->surf, monado::WaterPart::Surf);
-        }
     }
 }
 
 Replacement::~Replacement() {
     g3d::gpDrawInPlaceOf = nullptr;
-    LOD::LODManager::sTextureFilter = {};
+    LOD::LODManager::sHiddenTexture = nullptr;
     if (ml::gpHostForgetWaterPictures != nullptr) {
         ml::gpHostForgetWaterPictures();
     }

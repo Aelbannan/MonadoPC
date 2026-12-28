@@ -1014,12 +1014,12 @@ void endWaterMirror() {
     water::endMirror();
 }
 
-bool beginOriginalWater(WaterPart part, const float (&projection)[4], float width, float height) {
+bool beginOriginalWater(const float (&projection)[4], float width, float height) {
     if (gfx::is_offscreen()) {
         return false;
     }
     GXFlush();
-    if (!water::beginOriginal(part, width / static_cast<float>(s_renderMode.width),
+    if (!water::beginOriginal(width / static_cast<float>(s_renderMode.width),
                               height / static_cast<float>(s_renderMode.height), projection)) {
         return false;
     }
