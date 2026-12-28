@@ -6,6 +6,9 @@
 
 namespace mpfsys {
 
+// PC version. Whether the data of a billboard, crossed or layered ones too, is for a plant and not for mist or light.
+bool isSolidBillboard(const void* billboard);
+
 // Draws billboards with two textures: the second is added to the first.
 class MPFDrawBillLayTex : public MPFDrawBillboard {
 public:

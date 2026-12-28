@@ -26,6 +26,9 @@ const f32 kGustLight = 0.12f;
 const f32 kGustSpeed = 0.2f;      // in the units of the game, about a meter each, for each update of 1/30 s
 const f32 kGustX = 0.83f, kGustZ = 0.56f; // where the gusts go
 const f32 kMaxLean = 0.85f;       // of the tips to the side, in heights of the clump
+// Of the plants in fixed places: how far they lean compared to grass, and what they grow in
+const f32 kPlantShare = 0.5f;
+const f32 kPlantGrowShare = 0.15f;
 const f32 kMaxWalkerDistance = 40.0f; // from the camera, on the Wii's grass_distance
 
 f32 smooth(f32 x) {
@@ -129,19 +132,28 @@ f32 GrassShape::shape(const ml::CVec3& pos, f32 growth, ml::CVec3 (&corners)[4])
     for (ml::CVec3& corner : corners) {
         corner.set(turn.cos * corner.x + turn.sin * corner.z, corner.y, turn.cos * corner.z - turn.sin * corner.x);
     }
-    if (!mCanLean) {
-        return 1.0f;
+    const Lean lean = getLean(pos, mNearWalkers, 1.0f);
+    if (!lean.isNone()) {
+        const f32 reach = mHeight * tall;
+        for (int i = 0; i < 2; i++) {
+            const ml::CVec3& root = corners[i];
+            ml::CVec3& tip = corners[i + 2];
+            tip.set(tip.x + lean.x * reach, root.y + (tip.y - root.y) * lean.drop, tip.z + lean.z * reach);
+        }
     }
+    return lean.light;
+}
 
-    // To the side, in heights of the clump
+// `share` is less for stiffer plants.
+GrassShape::Lean GrassShape::getLean(const ml::CVec3& pos, const std::vector<Walker>& walkers, f32 share) const {
     const f32 strength = sMpfsysDrawState->mGustStrength;
     const bool isWindy = strength > 0.001f;
-    if (!isWindy && mNearWalkers.empty()) {
-        return 1.0f;
+    if (!mCanLean || (!isWindy && walkers.empty())) {
+        return {};
     }
     const f32 gust = isWindy ? getGust(pos) : 0.0f;
     f32 x = kGustX * gust * strength, z = kGustZ * gust * strength;
-    for (const Walker& walker : mNearWalkers) {
+    for (const Walker& walker : walkers) {
         const f32 awayX = pos.x - walker.feet.x, awayZ = pos.z - walker.feet.z;
         const f32 distanceSq = awayX * awayX + awayZ * awayZ;
         // Not for who is in the air above it, or on a bridge
@@ -154,18 +166,37 @@ f32 GrassShape::shape(const ml::CVec3& pos, f32 growth, ml::CVec3 (&corners)[4])
         x += awayX / distance * push;
         z += awayZ / distance * push;
     }
-    const f32 lean = std::sqrt(x * x + z * z);
-    const f32 limit = lean > kMaxLean ? kMaxLean / lean : 1.0f;
-    const f32 kept = std::min(lean, kMaxLean);
+    const f32 length = std::sqrt(x * x + z * z);
+    const f32 limit = share * (length > kMaxLean ? kMaxLean / length : 1.0f);
+    const f32 kept = length * limit;
     // The blades keep their length
-    const f32 drop = std::sqrt(1.0f - kept * kept);
-    const f32 reach = mHeight * tall * limit;
-    for (int i = 0; i < 2; i++) {
-        const ml::CVec3& root = corners[i];
-        ml::CVec3& tip = corners[i + 2];
-        tip.set(tip.x + x * reach, root.y + (tip.y - root.y) * drop, tip.z + z * reach);
+    return {x * limit, z * limit, std::sqrt(1.0f - kept * kept),
+            1.0f + kGustLight * std::min(2.0f * strength, 1.0f) * (gust - 0.3f)};
+}
+
+void GrassShape::setPlants(f32 height, bool canLean, f32 range) {
+    mHeight = height;
+    mCanLean = canLean && height > 0.0f;
+    mRange = range;
+    mGrowStart = std::max(range - std::max(kPlantGrowShare * range, 3.0f), 0.0f);
+}
+
+GrassShape::Lean GrassShape::getPlantLean(const ml::CVec3& pos) const { return getLean(pos, mWalkers, kPlantShare); }
+
+f32 GrassShape::getPlantGrowth(const ml::CVec3& pos) const {
+    if (mRange <= 0.0f) {
+        return 1.0f;
     }
-    return 1.0f + kGustLight * std::min(2.0f * strength, 1.0f) * (gust - 0.3f);
+    ml::CVec3 diff;
+    nw4r::math::VEC3Sub(diff, pos, sMpfViewPos);
+    return getGrowth(ml::CVec3::dot(diff, diff));
+}
+
+void GrassShape::shapeTip(const Lean& lean, f32 growth, const nw4r::math::VEC3& root, nw4r::math::VEC3& tip) const {
+    const f32 reach = mHeight * growth;
+    tip.x = root.x + (tip.x - root.x) * growth + lean.x * reach;
+    tip.y = root.y + (tip.y - root.y) * growth * lean.drop;
+    tip.z = root.z + (tip.z - root.z) * growth + lean.z * reach;
 }
 
 } // namespace mpfsys

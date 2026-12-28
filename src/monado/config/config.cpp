@@ -549,7 +549,7 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
         return parseInt(value, 1, 8, config.grassDensity);
     }
     if (key == "grass_distance") {
-        return parseInt(value, 1, 3, config.grassDistance);
+        return parseInt(value, 1, 5, config.grassDistance);
     }
     if (key == "better_grass") {
         return parseBool(value, config.betterGrass);
@@ -815,7 +815,7 @@ std::string toIni(const Config& config) {
     text += "texture_pack_dir = " + quotePath(config.texturePackDir) + "\n";
     text += "; Amount of scattered grass and flowers, in multiples of the Wii's: 1 (default) to 8.\n";
     text += "grass_density = " + std::to_string(config.grassDensity) + "\n";
-    text += "; How far away they grow, in multiples of the Wii's distance: 1 (default) to 3.\n";
+    text += "; How far away they and other small plants grow, in multiples of the Wii's distance: 1 (default) to 5.\n";
     text += "grass_distance = " + std::to_string(config.grassDistance) + "\n";
     text += "; Better grass: gusts of wind, grass that bends around characters and grows in far away instead of fading,\n"
             "; clumps of different sizes and directions with darker roots, and real shadows on them as on the ground:\n"
@@ -943,6 +943,7 @@ int getDrawBufferScale(const Config& config, int players) {
     int scale = 1;
     scale += config.sceneryShadows || (config.sceneryLamps && config.sceneryLampShadows);
     scale += config.mapDistance > 1;
+    scale += config.grassDensity * config.grassDistance * config.grassDistance > 32; // see GrassScale::scaleListSize
     return scale + (players > 1);
 }
 
