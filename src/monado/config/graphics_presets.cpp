@@ -23,6 +23,7 @@ constexpr struct {
     {"anisotropic_filtering",    {"off",      "8x",       "16x",      "16x"}},
     {"ambient_occlusion",        {"0",        "0",        "60",       "100"}},
     {"ambient_occlusion_method", {"standard", "standard", "standard", "gtao"}},
+    {"painted_distance",         {"0",        "0",        "100",      "100"}},
     {"character_shadows",        {"round",    "real",     "real",     "real"}},
     {"scenery_shadows",          {"false",    "true",     "true",     "true"}},
     {"scenery_lamps",            {"false",    "true",     "true",     "true"}},

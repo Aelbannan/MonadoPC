@@ -39,6 +39,8 @@ constexpr struct {
     {"MONADO_BAKED_SHADING", "baked_shading"},
     {"MONADO_AMBIENT_OCCLUSION", "ambient_occlusion"},
     {"MONADO_AMBIENT_OCCLUSION_METHOD", "ambient_occlusion_method"},
+    {"MONADO_PAINTED_DISTANCE", "painted_distance"},
+    {"MONADO_HAZE_DISTANCE", "haze_distance"},
     {"MONADO_CHARACTER_SHADOWS", "character_shadows"},
     {"MONADO_SCENERY_SHADOWS", "scenery_shadows"},
     {"MONADO_MOVING_SUN", "moving_sun"},
@@ -140,6 +142,8 @@ std::atomic<int> s_grassDensity{Config{}.grassDensity};
 std::atomic<int> s_grassDistance{Config{}.grassDistance};
 std::atomic<bool> s_betterGrass{Config{}.betterGrass};
 std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
+std::atomic<int> s_paintedDistance{Config{}.paintedDistance};
+std::atomic<int> s_hazeDistance{Config{}.hazeDistance};
 std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
 std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
 std::atomic<bool> s_sceneryShadows{Config{}.sceneryShadows};
@@ -194,6 +198,8 @@ void publish() {
     s_betterGrass.store(s_config.betterGrass, std::memory_order_relaxed);
     s_ambientOcclusion.store(s_config.ambientOcclusion, std::memory_order_relaxed);
     s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
+    s_paintedDistance.store(s_config.paintedDistance, std::memory_order_relaxed);
+    s_hazeDistance.store(s_config.hazeDistance, std::memory_order_relaxed);
     s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
     s_sceneryShadows.store(s_config.sceneryShadows, std::memory_order_relaxed);
     s_movingSun.store(s_config.movingSun, std::memory_order_relaxed);
@@ -330,6 +336,8 @@ void copyValues(Config& to, const Config& from) {
     to.mapBakedShading = from.mapBakedShading;
     to.ambientOcclusion = from.ambientOcclusion;
     to.ambientOcclusionMethod = from.ambientOcclusionMethod;
+    to.paintedDistance = from.paintedDistance;
+    to.hazeDistance = from.hazeDistance;
     to.characterShadows = from.characterShadows;
     to.sceneryShadows = from.sceneryShadows;
     to.mapSceneryShadows = from.mapSceneryShadows;
@@ -502,6 +510,12 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "ambient_occlusion_method") {
         return parseName(value, OCCLUSION_METHOD_NAMES, config.ambientOcclusionMethod);
+    }
+    if (key == "painted_distance") {
+        return parseInt(value, 0, 100, config.paintedDistance);
+    }
+    if (key == "haze_distance") {
+        return parseInt(value, 25, 400, config.hazeDistance);
     }
     if (key == "character_shadows") {
         return parseName(value, CHARACTER_SHADOW_NAMES, config.characterShadows);
@@ -817,6 +831,10 @@ std::string toIni(const Config& config) {
     text += "; How to find where it is dark: standard (default) or gtao (ground truth ambient occlusion).\n";
     text += "ambient_occlusion_method = " +
             getName(config.ambientOcclusionMethod, OCCLUSION_METHOD_NAMES) + "\n";
+    text += "; Haze over the scenery far away, outdoors, in the color of the game's fog, in percent: 0 (default, off) to 100.\n";
+    text += "painted_distance = " + std::to_string(config.paintedDistance) + "\n";
+    text += "; With painted_distance, how far away the haze begins and thickens, in percent: 25 to 400, 100 is the default.\n";
+    text += "haze_distance = " + std::to_string(config.hazeDistance) + "\n";
     text += "; Shadows of characters: round (default) or real, which have their shape.\n";
     text += "character_shadows = " + getName(config.characterShadows, CHARACTER_SHADOW_NAMES) + "\n";
     text += "; Shadows of the scenery around the party, outdoors: true or false (default). It\n"
@@ -1083,6 +1101,14 @@ int getAmbientOcclusion() {
 
 OcclusionMethod getAmbientOcclusionMethod() {
     return s_ambientOcclusionMethod.load(std::memory_order_relaxed);
+}
+
+int getPaintedDistance() {
+    return s_paintedDistance.load(std::memory_order_relaxed);
+}
+
+int getHazeDistance() {
+    return s_hazeDistance.load(std::memory_order_relaxed);
 }
 
 CharacterShadows getCharacterShadows() {

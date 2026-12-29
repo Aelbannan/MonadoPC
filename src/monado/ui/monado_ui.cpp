@@ -879,6 +879,13 @@ void drawGraphics(const config::Config& c) {
               "GTAO measures how much of the sky each point sees, where Standard estimates it.",
               "ambient_occlusion_method", kOcclusionMethods,
               static_cast<int>(c.ambientOcclusionMethod), c.ambientOcclusion == 0);
+    percentRow("Painted Distance",
+               "Scenery far away gets paler and takes on the color of the air, as in a painting. Only outdoors, and "
+               "less where the game has fog of its own.",
+               "painted_distance", c.paintedDistance, 100);
+    percentRow("Haze Distance",
+               "How far away the haze of Painted Distance begins and thickens. Less brings it closer.",
+               "haze_distance", c.hazeDistance, 400, 25, 100, 25, c.paintedDistance == 0);
     choiceRow("Character Shadows",
               "Real Shape has the outline of the characters, and they also shade themselves and "
               "each other. Those far away keep a round one.",

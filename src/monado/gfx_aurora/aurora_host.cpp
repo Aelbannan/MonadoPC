@@ -3,6 +3,7 @@
 #include "aurora_host.hpp"
 #include "../../../include/monado/config.hpp"
 #include "ambient_occlusion.hpp"
+#include "painted_distance.hpp"
 #include "button_prompts.hpp"
 #include "character_shadows.hpp"
 #include "fxaa.hpp"
@@ -594,6 +595,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     uiDescriptor.callback = &drawUiImage;
     s_uiImageTask = gfx::register_encoder_task_type(uiDescriptor);
     ambient_occlusion::start();
+    painted_distance::start();
     character_shadows::start();
     scenery_shadows::start();
     water::start();
@@ -686,6 +688,7 @@ void shutdown() {
     gfx::unregister_encoder_task_type(s_uiImageTask);
     s_lampPicture = {};
     ambient_occlusion::shutdown();
+    painted_distance::shutdown();
     character_shadows::shutdown();
     scenery_shadows::shutdown();
     water::shutdown();
@@ -950,6 +953,14 @@ void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float 
     s_sceneDepth = {};
     if (config::getAmbientOcclusion() > 0 && takeSceneDepth()) {
         ambient_occlusion::draw(normalizeView(projection, x, y, width, height), s_sceneDepth);
+    }
+}
+
+// Before the shadows of the characters, which can use the same copy of the depth buffer.
+void drawPaintedDistance(const float (&projection)[4], float x, float y, float width, float height,
+                         const DistanceFog& fog) {
+    if (s_sceneDepth.depth != nullptr || takeSceneDepth()) {
+        painted_distance::draw(normalizeView(projection, x, y, width, height), s_sceneDepth, fog);
     }
 }
 

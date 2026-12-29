@@ -5,6 +5,7 @@
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/AmbientOcclusion.hpp"
 #include "monolib/scn/AntiAliasing.hpp"
+#include "monolib/scn/PaintedDistance.hpp"
 #include "CScnCameraMan.hpp"
 #include "CharacterShadows.hpp"
 #include "SceneryLamps.hpp"
@@ -297,6 +298,23 @@ void CScnRootNw4r::UpdateFrame() {
 
 static ml::DepthView getDepthView(CScn* scene);
 
+// PC version. Fog 0 of the scene that is drawn. Not to be read later: models with light of their own put theirs there.
+static monado::DistanceFog s_outdoorFog;
+
+static void readOutdoorFog(nw4r::g3d::ScnRoot* root) {
+    s_outdoorFog = {};
+    nw4r::g3d::Fog fog = root->GetFog(0);
+    if (fog.IsValid()) {
+        GXFogType type;
+        GXColor color;
+        fog.GetFog(&type, &s_outdoorFog.start, &s_outdoorFog.end, nullptr, nullptr, &color);
+        s_outdoorFog.type = type;
+        s_outdoorFog.color[0] = color.r / 255.0f;
+        s_outdoorFog.color[1] = color.g / 255.0f;
+        s_outdoorFog.color[2] = color.b / 255.0f;
+    }
+}
+
 void CScnRootNw4r::DrawFrame() {
     if (mScnRoot == nullptr) {
         return;
@@ -324,6 +342,7 @@ void CScnRootNw4r::DrawFrame() {
     mpScn->mLgtCtrl->updateFilters();
     mpScn->mLightMan->apply();
     mpScn->mFogMan->applyFog();
+    readOutdoorFog(mScnRoot); // PC version
     mpScn->mItemPool->applyAll();
 
     mScnRoot->CalcView();
@@ -359,6 +378,14 @@ static ml::DepthView getDepthView(CScn* scene) {
 static void drawAmbientOcclusion(CScn* scene) {
     if (scene->mHasDepthEffects && ml::gpHostDrawAmbientOcclusion != nullptr) {
         ml::gpHostDrawAmbientOcclusion(getDepthView(scene));
+    }
+}
+
+// PC version. In the color that the game's fog has outdoors: it follows the map, the weather and the time of day.
+static void drawPaintedDistance(CScn* scene) {
+    if (scene->mHasDepthEffects && ml::gpHostDrawPaintedDistance != nullptr &&
+        monado::config::getPaintedDistance() > 0 && !scene->mLgtCtrl->isIndoor()) {
+        ml::gpHostDrawPaintedDistance(getDepthView(scene), s_outdoorFog);
     }
 }
 
@@ -400,6 +427,7 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         if (!hasEarlyShadows) {
             drawSceneryShadows(mpScn, getDepthView(mpScn));
         }
+        drawPaintedDistance(mpScn);
         drawCharacterShadows(mpScn, getDepthView(mpScn));
         MpfMapPart::forgetPlants();
         scenery_lamps::drawShadowMap(mpScn);

@@ -51,7 +51,7 @@ const struct {
     {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "5"},
     {"better_grass", "true"},
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
-    {"ambient_occlusion", "60"},
+    {"ambient_occlusion", "60"}, {"painted_distance", "70"}, {"haze_distance", "150"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
     {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"better_water", "true"}, {"full_reflections", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
     {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
@@ -92,6 +92,8 @@ void checkChanged(const Config& config) {
     CHECK(config.mapSceneryShadows[monado::maps::find(402)] == 1);
     CHECK(config.mapSceneryShadows[monado::maps::find(401)] == -1);
     CHECK(config.ambientOcclusion == 60);
+    CHECK(config.paintedDistance == 70);
+    CHECK(config.hazeDistance == 150);
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Gtao);
     CHECK(config.characterShadows == CharacterShadows::Real);
     CHECK(config.sceneryShadows);
@@ -155,6 +157,8 @@ void testDefaultsAreVanilla() {
     CHECK(config.recordingQuality == RecordingQuality::Normal);
     CHECK(config.bakedShading == 100);
     CHECK(config.ambientOcclusion == 0);
+    CHECK(config.paintedDistance == 0);
+    CHECK(config.hazeDistance == 100);
     CHECK(config.ambientOcclusionMethod == OcclusionMethod::Standard);
     CHECK(config.characterShadows == CharacterShadows::Round);
     CHECK(!config.sceneryShadows);

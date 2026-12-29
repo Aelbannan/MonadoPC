@@ -11,6 +11,7 @@
 #include <monolib/device/BlockingDraws.hpp>
 #include <monolib/device/CDeviceVI.hpp>
 #include <monolib/scn/AmbientOcclusion.hpp>
+#include <monolib/scn/PaintedDistance.hpp>
 #include <monolib/lod/MapDistance.hpp>
 #include <monolib/scn/CharacterShadows.hpp>
 #include <monolib/scn/PlantMarks.hpp>
@@ -222,6 +223,13 @@ static void drawAmbientOcclusion(const ml::DepthView& view) {
 
 static const ml::DrawAmbientOcclusionFn s_drawAmbientOcclusion = ml::gpHostDrawAmbientOcclusion =
     drawAmbientOcclusion;
+
+// For monolib/scn/PaintedDistance.hpp
+static const ml::DrawPaintedDistanceFn s_drawPaintedDistance = ml::gpHostDrawPaintedDistance =
+    [](const ml::DepthView& view, const monado::DistanceFog& fog) {
+        const float projection[4] = {view.scaleX, view.scaleY, view.depthScale, view.depthOffset};
+        host::drawPaintedDistance(projection, view.x, view.y, view.width, view.height, fog);
+    };
 
 // For monolib/scn/CharacterShadows.hpp
 static void endShadowMaps(const ml::DepthView& picture, const monado::ShadowView& view) {
