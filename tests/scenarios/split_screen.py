@@ -9,19 +9,15 @@ step of the story, items and money. So any save will do that stands in the field
 Exit code: 0 if everything passed, 1 if a test failed, 2 for wrong usage.
 """
 
-import argparse
-import concurrent.futures
-import json
 import math
-import os
 import sys
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from run_scenarios import ScenarioFailure, Session, compare_pictures  # noqa: E402
+from harness import SuiteRegistry, assert_not_black, expect, run_suite_cli, windows as get_windows  # noqa: E402
+from run_scenarios import ScenarioFailure, compare_pictures  # noqa: E402
 
 # People of Colony 9 at that step of the story, by their row in FLD_npclist
 COLONY = {"map": 1, "area": 1, "position": [-240, 1, 80], "story_progress": 6}
@@ -61,11 +57,6 @@ FAR = [-300, 1, 80]  # from the start in the colony
 CUTSCENE = "01110100"  # in Colony 9, so that no way to another map closes the menus
 
 
-def expect(condition, message):
-    if not condition:
-        raise ScenarioFailure(message)
-
-
 class Players:
     """What the players do. The first is 0, the second 1."""
 
@@ -87,7 +78,7 @@ class Players:
 
     def windows(self, player=None):
         """The names, or only those of a player. -1 are those of nobody."""
-        return [window["name"] for window in self.state()["windows"] if player in (None, window["player"])]
+        return get_windows(self.game, player=player)
 
     def person(self, row):
         for person in self.state()["people"]:
@@ -351,21 +342,93 @@ class Players:
 
 
 # ---------------------------------------------------------------------------
-# Tests: (players, where they start, what they do)
+# Tests: registered in REGISTRY with automatic multi-tags
 # ---------------------------------------------------------------------------
 
-TESTS = {}
+REGISTRY = SuiteRegistry("split_screen", default_tags=("split_screen",))
+
+SMOKE_TESTS = {
+    "talk_player1",
+    "two_talks",
+    "shop_player1",
+    "trade_player1",
+    "party_notice_after_trade",
+    "separate_fight",
+}
 
 
-def test(name, place=COLONY, players=2, config=None, **options):
+def _infer_tags(name, place, players):
+    tags = set()
+    if players == 1:
+        tags.update(("single_player", "vanilla"))
+    if place == FIELD or "fight" in name:
+        tags.add("combat")
+    if "talk" in name or "resident" in name or "greeting" in name:
+        tags.add("talks")
+    if "shop" in name or "sell" in name:
+        tags.add("shops")
+    if "trade" in name:
+        tags.add("trades")
+    if "quest" in name:
+        tags.add("quests")
+    if "craft" in name or "crystal" in name:
+        tags.add("crafting")
+    if "equip" in name or "headgear" in name:
+        tags.add("equipment")
+    if "party" in name or "swap" in name:
+        tags.add("party")
+    if "cutscene" in name:
+        tags.add("cutscene")
+    if any(k in name for k in ("menu", "page", "log", "collect", "arts", "skills", "map",
+                               "affinity", "heart", "achieve", "tutorial", "notice", "save")):
+        tags.add("menus")
+    if "leaves" in name or "unplug" in name:
+        tags.add("controller")
+    if name in SMOKE_TESTS:
+        tags.add("smoke")
+    return tags
+
+
+def test(name, place=COLONY, players=2, config=None, tags=(), isolated=True, **options):
+    """Registers a split-screen test. Defaults to isolated=True so tests that mutate quests,
+    money, items, or combat state never leak into later tests; stateless tests can opt in with
+    isolated=False."""
     def add(function):
-        TESTS[name] = (players, place, config or {}, lambda team: function(team, **options))
+        extra = dict(config or {})
+        session_config = {**({"second_player": "gamepads"} if players > 1 else {}), **extra}
+        all_tags = _infer_tags(name, place, players) | set(tags)
+
+        def runner(game, output, _save_dir):
+            team = Players(game, players)
+            team.output = output
+            # When reusing a session, dismiss any lingering closing talk/window from the prior test
+            if team.windows():
+                team.close_windows("b")
+            game.wait_until({"game.busy": ""}, timeout_frames=600)
+            # Fiora is only there at a step that the save may not have reached, or passed
+            game.set_party([2, 1])
+            game.wait_until({"game.busy": ""}, timeout_frames=3000)
+            game.jump(**{"story_progress": COLONY["story_progress"], **place})
+            game.set_party([2, 1, 3])
+            game.wait_until({"game.busy": ""}, timeout_frames=3000)
+            game.skip_tutorials()
+            team.step(200)
+            function(team, **options)
+
+        REGISTRY.register(
+            name,
+            runner,
+            tags=sorted(all_tags),
+            config=session_config,
+            isolated=isolated,
+            description=(function.__doc__ or "").strip(),
+        )
         return function
     return add
 
 
-@test("talk_player1", who=0)
-@test("talk_player2", who=1)
+@test("talk_player1", who=0, isolated=False)
+@test("talk_player2", who=1, isolated=False)
 def talk(team, who):
     """The other one plays on."""
     team.start_talk(who, RESIDENT)
@@ -375,7 +438,7 @@ def talk(team, who):
     team.expect_free(0, 1)
 
 
-@test("two_talks")
+@test("two_talks", isolated=False)
 def two_talks(team):
     team.start_talk(0, RESIDENT)
     team.start_talk(1, SHOPKEEPER)
@@ -1217,14 +1280,20 @@ def equip_beside_arts(team):
         if team.state()["members"][0]["target"]:
             break
     expect(team.state()["members"][0]["target"], "no target")
-    team.game.screenshot(team.output / "before.png")
+    before_path = team.output / "before.png"
+    team.game.screenshot(before_path)
+    assert_not_black(before_path)
     for number in range(4):
         team.press(1, "a", 1)
-        team.game.screenshot(team.output / f"at{number}.png")
+        at_path = team.output / f"at{number}.png"
+        team.game.screenshot(at_path)
+        assert_not_black(at_path)
         team.step(60)
     expect(not team.state()["members"][0]["in_battle"], "the fight has started already")
     team.step(200)
-    team.game.screenshot(team.output / "after.png")
+    after_path = team.output / "after.png"
+    team.game.screenshot(after_path)
+    assert_not_black(after_path)
 
 
 @test("sell_beside_talk")
@@ -1338,70 +1407,13 @@ def separate_fight(team):
 # ---------------------------------------------------------------------------
 
 
-def play(name, args):
-    players, place, extra, function = TESTS[name]
-    output = Path(args.output).resolve() / name
-    output.mkdir(parents=True, exist_ok=True)
-    for name in ("failure.png", "failure.json"):
-        (output / name).unlink(missing_ok=True)
-    start = time.monotonic()
-    error = None
-    config = {**({"second_player": "gamepads"} if players > 1 else {}), **extra}
-    try:
-        with Session(args.binary, args.disc, config, args.save, timeout=120, log_path=output / "game.log") as game:
-            try:
-                game.load_save()
-                team = Players(game, players)
-                team.output = output
-                # Fiora is only there at a step that the save may not have reached, or passed
-                game.set_party([2, 1])
-                game.wait_until({"game.busy": ""}, timeout_frames=3000)
-                game.jump(**{"story_progress": COLONY["story_progress"], **place})
-                game.set_party([2, 1, 3])
-                game.wait_until({"game.busy": ""}, timeout_frames=3000)
-                game.skip_tutorials()
-                team.step(200)
-                function(team)
-                game.quit()
-            except ScenarioFailure:
-                try:
-                    (output / "failure.json").write_text(json.dumps(game.state(), indent=1))
-                    game.screenshot(output / "failure.png")
-                except ScenarioFailure:
-                    pass  # the game may be gone
-                raise
-    except ScenarioFailure as failure:
-        error = f"{failure}\n    See {output}"
-    return error, time.monotonic() - start
-
-
 def main():
-    parser = argparse.ArgumentParser(description="Tests of the split screen. See README.md.")
-    parser.add_argument("tests", nargs="*", metavar="test", help="all without one: " + ", ".join(TESTS))
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--disc", required=True)
-    parser.add_argument("--save", required=True, help="save directory, of which a copy is used")
-    parser.add_argument("--output", default="build/scenario_output/split_screen")
-    parser.add_argument("--jobs", type=int, default=4, help="games at the same time (4)")
-    args = parser.parse_args()
-    unknown = set(args.tests) - set(TESTS)
-    if unknown:
-        parser.error(f"unknown tests {', '.join(sorted(unknown))}")
-    for path in (args.binary, args.disc, args.save):
-        if not os.path.exists(path):
-            parser.error(f"there is no {path}")
-
-    names = args.tests or list(TESTS)
-    failed = 0
-    with concurrent.futures.ThreadPoolExecutor(max(args.jobs, 1)) as pool:
-        runs = {pool.submit(play, name, args): name for name in names}
-        for run in concurrent.futures.as_completed(runs):
-            error, seconds = run.result()
-            failed += error is not None
-            print(f"{'FAILED' if error else 'passed'} {runs[run]} ({seconds:.0f} s)" + (f": {error}" if error else ""),
-                  flush=True)
-    print(f"{len(names) - failed} of {len(names)} passed")
-    return 1 if failed else 0
+    return run_suite_cli(
+        REGISTRY,
+        description="Tests of the split screen. See README.md.",
+        default_output="build/scenario_output",
+        default_jobs=4,
+    )
 
 
 if __name__ == "__main__":

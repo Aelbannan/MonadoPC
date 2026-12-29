@@ -135,6 +135,41 @@ what a purchase, a trade or crafting did.
 nobody's. Only the window of a quest is then listed as theirs in `game.windows`. A window that has to wait for another
 one opens later, so look for it in `game.windows`. `quest_reward` finishes the quest.
 
+### Running all in-game suites and filtering by tag
+
+`run_tests.py` is the unified entry point for all Python in-game suites (`split_screen.py`, `transmog.py`,
+`graphics.py`, `procedural_cave.py`) and JSON scenarios (`*.json`). Every test can carry multiple tags:
+
+```sh
+# List all available tags and test counts (no disc or binary needed)
+python3 tests/scenarios/run_tests.py --list-tags
+
+# List tests matching a tag
+python3 tests/scenarios/run_tests.py --tag smoke --list
+
+# Run all tests with tag 'smoke'
+python3 tests/scenarios/run_tests.py --binary <ReplicaMonado> --disc game.rvz --save <save directory> --tag smoke
+
+# Run tests with multiple tags (any match by default; add --require-all-tags for intersection)
+python3 tests/scenarios/run_tests.py --binary <ReplicaMonado> --disc game.rvz --save <save directory> \
+    --tag graphics --tag procedural_cave
+
+# Exclude a tag or force a fresh game process per test
+python3 tests/scenarios/run_tests.py --binary <ReplicaMonado> --disc game.rvz --save <save directory> \
+    --tag split_screen --exclude-tag combat --fresh-session
+```
+
+By default, compatible non-isolated tests reuse a single booted `Session` per worker thread to avoid
+re-booting the title screen for every test. On any failure or crash, the session is discarded immediately
+so subsequent tests start clean, and `failure.png`, `failure.json`, and `game.log` are saved under
+`build/scenario_output/<suite>/<test>/`. After each test, the harness automatically scans newly logged
+lines in `game.log` for fatal/assertion/validation errors, checks `free_memory` arena health, and calls
+`game.quit()` at the end of each session to verify clean shutdown.
+
+Standalone suite scripts (`split_screen.py`, `transmog.py`, `graphics.py`, `procedural_cave.py`) all use
+the same shared `harness.py` and accept the same `--tag`, `--exclude-tag`, `--require-all-tags`, `--list`,
+`--list-tags`, `--jobs`, and `--fresh-session` flags.
+
 ### The split screen
 
 `split_screen.py` plays talks, shops, trades, windows and a fight with two players, and some of it with one:
@@ -143,10 +178,10 @@ one opens later, so look for it in `game.windows`. `quest_reward` finishes the q
 python3 tests/scenarios/split_screen.py --binary <ReplicaMonado> --disc game.rvz --save <save directory>
 ```
 
-It runs four games at a time (`--jobs`) and takes about four minutes. Names of tests after the options run only those.
+It runs four games at a time (`--jobs`). Names of tests or `--tag` filters after the options run only those.
 Any save works that stands in the field: the tests change the party, the story, the items and the money of their copy.
-A test that fails leaves a picture and the log in `build/scenario_output/split_screen/<test>/`. **Run it after changes to
-talks, windows, menus, the controls or fights**, and add a test for every bug that you fix there. CI does not run it.
+A test that fails leaves a picture, state dump, and log in `build/scenario_output/split_screen/<test>/`. **Run it
+after changes to talks, windows, menus, the controls or fights**, and add a test for every bug that you fix there.
 
 ### Videos
 

@@ -693,7 +693,7 @@ void disconnect() {
         s_isRecording = false;
     }
     s_activity = Activity::None;
-    releaseInput();
+    input_aurora::clearOverrides();
     if (s_client != kNoSocket) {
         closeSocket(s_client);
         s_client = kNoSocket;

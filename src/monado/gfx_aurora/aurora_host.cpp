@@ -1396,7 +1396,7 @@ int32_t readPad(int32_t chan, void* samples, size_t stride, int32_t count) {
         std::memset(sample, 0, stride);
         std::memcpy(sample, &read[i], sizeof(read[i]));
     }
-    return got;
+    return input_aurora::applyOverrideToKpad(chan, samples, stride, got, wanted);
 }
 
 } // namespace aurora_host
