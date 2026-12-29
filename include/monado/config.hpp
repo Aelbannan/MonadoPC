@@ -147,6 +147,8 @@ struct Config {
     bool detailedFaces = false;
     // Lights characters at each pixel, not at each corner of their triangles.
     bool pixelLighting = false;
+    // The same for the light of the sun and the moon on the scenery.
+    bool sceneryPixelLighting = false;
     // Lets the light on characters level off towards white, where the Wii cuts it off.
     bool softHighlights = false;
 
@@ -282,6 +284,7 @@ OcclusionMethod getAmbientOcclusionMethod();
 CharacterShadows getCharacterShadows();
 bool getDetailedFaces();
 bool getPixelLighting();
+bool getSceneryPixelLighting();
 bool getSoftHighlights();
 // Off everywhere while better_water is false, and on maps that it is not made for.
 bool getBetterWater(int map);

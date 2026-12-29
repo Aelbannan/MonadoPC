@@ -60,6 +60,7 @@ constexpr struct {
     {"MONADO_PROTECT_VIVID_COLORS", "protect_vivid_colors"},
     {"MONADO_DETAILED_FACES", "detailed_faces"},
     {"MONADO_PIXEL_LIGHTING", "pixel_lighting"},
+    {"MONADO_SCENERY_PIXEL_LIGHTING", "scenery_pixel_lighting"},
     {"MONADO_SOFT_HIGHLIGHTS", "soft_highlights"},
     {"MONADO_ANISOTROPIC_FILTERING", "anisotropic_filtering"},
     {"MONADO_ANTI_ALIASING", "anti_aliasing"},
@@ -155,6 +156,7 @@ std::atomic<int> s_openCharacterDarkness{Config{}.openCharacterDarkness};
 std::atomic<int> s_blueNights{Config{}.blueNights};
 std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
+std::atomic<bool> s_sceneryPixelLighting{Config{}.sceneryPixelLighting};
 std::atomic<bool> s_softHighlights{Config{}.softHighlights};
 std::atomic<bool> s_wideTargeting{Config{}.wideTargeting};
 struct {
@@ -206,6 +208,7 @@ void publish() {
     s_blueNights.store(s_config.blueNights, std::memory_order_relaxed);
     s_detailedFaces.store(s_config.detailedFaces, std::memory_order_relaxed);
     s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
+    s_sceneryPixelLighting.store(s_config.sceneryPixelLighting, std::memory_order_relaxed);
     s_softHighlights.store(s_config.softHighlights, std::memory_order_relaxed);
     s_wideTargeting.store(s_config.wideTargeting, std::memory_order_relaxed);
     s_pictureFinish.glow.store(s_config.pictureFinish.glow, std::memory_order_relaxed);
@@ -346,6 +349,7 @@ void copyValues(Config& to, const Config& from) {
     to.mapSceneryLamps = from.mapSceneryLamps;
     to.detailedFaces = from.detailedFaces;
     to.pixelLighting = from.pixelLighting;
+    to.sceneryPixelLighting = from.sceneryPixelLighting;
     to.softHighlights = from.softHighlights;
     to.anisotropicFiltering = from.anisotropicFiltering;
     to.antiAliasing = from.antiAliasing;
@@ -561,6 +565,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "pixel_lighting") {
         return parseBool(value, config.pixelLighting);
+    }
+    if (key == "scenery_pixel_lighting") {
+        return parseBool(value, config.sceneryPixelLighting);
     }
     if (key == "soft_highlights") {
         return parseBool(value, config.softHighlights);
@@ -859,6 +866,8 @@ std::string toIni(const Config& config) {
     text += "; Light characters, enemies and objects at each pixel: true, or false (default) at each corner of\n"
             "; their triangles.\n";
     text += std::string("pixel_lighting = ") + boolName(config.pixelLighting) + "\n";
+    text += "; The same for the light of the sun and the moon on the scenery: true or false (default).\n";
+    text += std::string("scenery_pixel_lighting = ") + boolName(config.sceneryPixelLighting) + "\n";
     text += "; Keep the color of characters in strong light: true, or false (default) as on the Wii.\n";
     text += std::string("soft_highlights = ") + boolName(config.softHighlights) + "\n";
     text += "; Sharper textures where they are seen at an angle: off (default), 8x or 16x.\n";
@@ -1196,6 +1205,10 @@ float getRemainingModelLight(int map, bool isIndoors, int second, float closenes
 
 bool getDetailedFaces() {
     return s_detailedFaces.load(std::memory_order_relaxed);
+}
+
+bool getSceneryPixelLighting() {
+    return s_sceneryPixelLighting.load(std::memory_order_relaxed);
 }
 
 bool getPixelLighting() {

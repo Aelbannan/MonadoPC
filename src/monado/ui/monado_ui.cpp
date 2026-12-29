@@ -887,6 +887,10 @@ void drawGraphics(const config::Config& c) {
               "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
               "place of the painted light there.",
               "scenery_shadows", c.sceneryShadows, false);
+    toggleRow("Smooth Scenery Lighting",
+              "Lights the scenery at each pixel, not only at the corners of its triangles. A small difference, most "
+              "of it on round objects. Most ground and cliffs only have such light with Scenery Shadows.",
+              "scenery_pixel_lighting", c.sceneryPixelLighting, false);
     toggleRow("Moving Sun",
               "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
               "They are long in the morning and evening. Cutscenes keep their own light.",

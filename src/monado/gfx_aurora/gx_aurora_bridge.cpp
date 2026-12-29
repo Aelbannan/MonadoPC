@@ -210,7 +210,9 @@ static const ml::SetDrawsBlockingFn s_setDrawsBlocking = ml::gpHostSetDrawsBlock
     host::setDrawsBlocking;
 
 // For monolib/scn/ModelLighting.hpp
-static const ml::SetModelLightingFn s_setModelLighting = ml::gpHostSetModelLighting = host::setModelLighting;
+static const ml::SetModelLightingFn s_setModelLighting = ml::gpHostSetModelLighting = [](ml::LitDraws draws) {
+    host::setModelLighting(draws == ml::LitDraws::MODEL, draws == ml::LitDraws::SCENERY);
+};
 
 // For monolib/scn/AmbientOcclusion.hpp
 static void drawAmbientOcclusion(const ml::DepthView& view) {
