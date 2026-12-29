@@ -559,6 +559,15 @@ Json getState() {
     game.add("cameras", toArray(state.cameras));
     game.add("nearest_enemy", toArray(state.nearestEnemy));
     game.add("nearest_npc", toArray(state.nearestNpc));
+    Json people = Json::array();
+    for (const PersonState& personState : state.people) {
+        Json person = Json::object();
+        person.add("row", Json(static_cast<double>(personState.row)));
+        person.add("service", Json(personState.service));
+        person.add("position", toArray({std::begin(personState.position), std::end(personState.position)}));
+        people.items.push_back(std::move(person));
+    }
+    game.add("people", std::move(people));
     game.add("cutscene", Json(state.cutscene));
     game.add("cutscene_frame", Json(state.cutsceneFrame));
     game.add("cutscene_step", Json(state.cutsceneStep));
@@ -887,6 +896,13 @@ bool readJump(const Json& request, Jump& out, std::string& error) {
         }
         out.yaw = static_cast<float>(number);
     }
+    if (const Json* story = request.find("story_progress")) {
+        if (!isWhole(*story, 0, kMaxStoryProgress)) {
+            error = "story_progress has to be a whole number from 0 to " + std::to_string(kMaxStoryProgress);
+            return false;
+        }
+        out.storyProgress = static_cast<int>(story->number);
+    }
     return true;
 }
 
@@ -1033,8 +1049,10 @@ void handle(const std::string& line) {
             error = "no game is running";
         } else if (readFrames(request, "timeout_frames", kDefaultWaitFrames, frames, error) &&
                    readJump(request, jump, error)) {
-            s_game.startJump(jump);
-            startActivity(Activity::Jump, frames);
+            error = s_game.startJump(jump);
+            if (error.empty()) {
+                startActivity(Activity::Jump, frames);
+            }
         }
     } else if (command == "quit") {
         reply("");

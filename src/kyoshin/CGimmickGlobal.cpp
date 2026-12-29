@@ -17,6 +17,8 @@
 CGimmickGlobal* spGimmickGlobal; // name-guess
 
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/plugin/ocBdat.hpp"
 #include <types.h>
 #include "monolib/coli/ColiQueryState.hpp"
@@ -288,6 +290,7 @@ inline void CGimmickGlobal::updateGimmicks() {
 // Reads the state of the party and updates every gimmick. Forbids saving while the player is close to a lift.
 void CGimmickGlobal::updateGlobal() {
     clearFlag(FLAG_EACH_FRAME);
+    mHeldSlots = 0;
     cf::CfGimmick::updatePartyState(static_cast<const cf::CfObjectPoint*>(mTouchedObject), isFlag(FLAG_PC1_MOVES),
                                      isFlag(FLAG_PC2_MOVES));
     clearFlag(FLAG_PC1_MOVES | FLAG_PC2_MOVES);
@@ -318,7 +321,8 @@ void CGimmickGlobal::updateGlobal() {
         return;
     }
 
-    if (gmGameFlags & (GAME_MASK_BUSY & ~GAME_FLAG_VISION_EVENT)) {
+    // PC version: beside the talk of one player the lifts and the like go on for the others
+    if (cf::talks::getBusyFlags() & ~GAME_FLAG_VISION_EVENT) {
         clearFlag(FLAG_HIDE_PARTY | FLAG_PARTY_HIDDEN);
         if (!(mFlags & FLAG_SOUNDS_STOPPED)) {
             setFlag(FLAG_SOUNDS_STOPPED);
@@ -356,8 +360,12 @@ void CGimmickGlobal::updateGlobal() {
             setActorSpeed(1.0f);
         }
         if (isFlag(FLAG_ELEVATOR_TABLE)) {
-            cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
-            if (player != nullptr) {
+            // PC version: all players
+            for (int i = 0; i < cf::players::getCount(); i++) {
+                cf::CfObjectMove* player = i == 0 ? cf::CfGameManager::getPlayer(0) : cf::players::get(i);
+                if (player == nullptr) {
+                    continue;
+                }
                 // All volumes but the lifts are off for this query.
                 u32* disabledVolumes = Coli_GetDisabledVolumes();
                 u32 savedVolumes[10];
@@ -378,6 +386,18 @@ void CGimmickGlobal::updateGlobal() {
     if (1.0f != rate) {
         CTaskLOD::setLODPlaySpeed(rate * CTaskLOD::getLODPlaySpeed());
     }
+}
+
+bool CGimmickGlobal::isHeld(const cf::CfObject* member) const {
+    if (isFlag(FLAG_NO_CONTROL)) {
+        return true;
+    }
+    for (int i = 0; i < cf::players::kMaxCount && mHeldSlots != 0; i++) {
+        if ((mHeldSlots & 1u << i) != 0 && member == static_cast<cf::CfObject*>(cf::CfGameManager::getPlayer(i))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void cf::CfGimmick::update() {}

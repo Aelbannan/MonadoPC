@@ -244,8 +244,7 @@ void cf::CfGimmickItem::finishUse() {
 
 void cf::CfGimmickItem::waitLeaveArea() {
     if ((mRectype & RECT_TOUCH) != 0 ||
-        gGimmickCheckers[mCollider.kind](
-            &mCollider, &gGimmickPlayerPos, &mPos) == 0) {
+        !CfGimmick::isPlayerIn(&mCollider, &mPos)) {
         mState = STATE_WAIT_USE;
     }
 }

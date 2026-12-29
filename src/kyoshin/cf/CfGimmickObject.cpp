@@ -10,6 +10,7 @@
 #include "kyoshin/cf/object/CfObjectEff.hpp"
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/cf/CfGimmickObject.hpp"
+#include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/PtrUtil.hpp"
@@ -1266,6 +1267,17 @@ inline bool cf::CfGimmickObject::isInsideClose(const ml::CVec3* pos) { // name-g
     return gGimmickCheckers[mClCollider.kind](&mClCollider, pos, &mPos);
 }
 
+// PC version: any of the players instead of the leader.
+bool cf::CfGimmickObject::isPlayerInsideClose() {
+    for (int i = 0; i < players::getCount(); i++) {
+        CfObjectActor* player = players::get(i);
+        if (player != nullptr && isInsideClose(player->getPosVector())) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Step 4: until nobody is in the collider any more, or the enemies of s3gimENID are dealt with.
 int cf::CfGimmickObject::waitStep4() {
     if (isPcLocked())
@@ -1283,7 +1295,7 @@ int cf::CfGimmickObject::waitStep4() {
         }
     } else if (mode != 0 && mClCollider.kind != CfGimmickCollider::KIND_EVERYWHERE) {
         if (mode & RECT_TOUCH) {
-            if (isInsideClose(&gGimmickPlayerPos))
+            if (isPlayerInsideClose())
                 result = 0;
         } else if (mode & (RECT_ENEMIES | RECT_ENEMIES_AND_PARTY)) {
             reslist<cf::CfObject*>* list = getEneObjList();
@@ -1295,9 +1307,7 @@ int cf::CfGimmickObject::waitStep4() {
             }
             if ((mRectype & RECT_ENEMIES_AND_PARTY) && result != 0) {
                 if (mRectype & RECT_LEADER) {
-                    cf::CfObjectMove* pc = cf::CfGameManager::getPlayer(0);
-                    if (pc != nullptr &&
-                        isInsideClose(pc->getPosVector()))
+                    if (isPlayerInsideClose())
                         result = 0;
                 } else {
                     for (int i = 0; i < 3; i++) {
@@ -1319,9 +1329,7 @@ int cf::CfGimmickObject::waitStep4() {
                 }
             }
         } else if (mode & RECT_LEADER) {
-            cf::CfObjectMove* pc = cf::CfGameManager::getPlayer(0);
-            if (pc != nullptr &&
-                isInsideClose(pc->getPosVector()))
+            if (isPlayerInsideClose())
                 result = 0;
         } else {
             for (int i = 0; i < 3; i++) {

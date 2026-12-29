@@ -100,7 +100,7 @@ bool CSuddenCommu::canStart() {
     if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return false;
     if ((mFlags & COMMU_READY) == 0) return false;
     CGimmickGlobal* global = getGimmickGlobal();
-    if (global->mFlags & CGimmickGlobal::FLAG_NO_CONTROL) return false;
+    if (global->isHeld(cf::CfGameManager::getPlayer(0))) return false; // PC version: also when only the leader is held
     if (CMenuZeal::getInstance() != nullptr) return false;
     cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
     if (player == nullptr) return false;
@@ -325,7 +325,7 @@ void CSuddenCommu::updateTimer() {
                 if (cf::CBattleManager::getInstance()->mChain.mHead.mState != cf::CHAIN_STATE_IDLE) return;
                 if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return;
                 if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return;
-                if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_CONTROL) return;
+                if (getGimmickGlobal()->isHeld(cf::CfGameManager::getPlayer(0))) return; // PC version
                 cf::CfObjectActor* pG = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
                 if (pG == nullptr) return;
                 if (sSuddenCommuSpecialPcId == pG->mDataIndex) {

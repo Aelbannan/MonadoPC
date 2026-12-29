@@ -40,7 +40,7 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | --- | --- |
 | `step` | Lets that many frames pass. `buttons`, `lstick` and `rstick` are held meanwhile. `player2` has those of the second player, e.g. `{"lstick": [0, 1]}`. See below. |
 | `wait_until` | Lets frames pass until all conditions hold. Fails after `timeout_frames` (3600). |
-| `jump` | Goes to that map, its `area` and the `position` `[x, y, z]` there, facing `yaw` degrees. Waits until no event, talk, battle or menu is in the way, and until the party stands on the new map. Fails after `timeout_frames` (3600). |
+| `jump` | Goes to that map, its `area` and the `position` `[x, y, z]` there, facing `yaw` degrees. With `story_progress` it is that step of the story there. Waits until no event, talk, battle or menu is in the way, and until the party stands on the new map. Fails after `timeout_frames` (3600). |
 | `assert` | Fails unless all conditions hold now. |
 | `screenshot` | Saves the game's next picture. With `"golden": true` it is compared with `<goldens>/<scenario>/<screenshot>.png`. `min_ssim` is 0.95 by default. `region` is the part to compare, `[left, top, right, bottom]` from 0 to 1. |
 | `set_party` | Replaces the party, e.g. `[1, 3, 4]`. See below. |
@@ -91,6 +91,17 @@ The names of the cutscenes are in `sCTaskREventNameSuffixes` in `src/kyoshin/cf/
 goes to the map of the cutscene by itself, and stays there afterwards. `game.cutscene` is empty until the
 cutscene has loaded. A cutscene with speech runs at the speed of its sound, also in a game that runs as
 fast as it can, and can skip frames to keep up: compare frames with `ge`, not with a number alone.
+
+`set_story_progress` changes the step at once, and the scripts of the area run on, which can crash the game or show the
+people of the old step. Where that matters use `story_progress` of `jump`, also to the same place. At some steps a
+cutscene is waiting there, and `jump` fails with "waiting for an event".
+
+`game.people` lists those around the players who can be talked to, with `row` (in `FLD_npclist`), `position` and
+`service`: `"shop"`, `"trade"` or empty. The shopkeeper of Colony 9:
+
+```json
+{"jump": 1, "area": 1, "position": [-240, 1, 80], "story_progress": 6}
+```
 
 These commands need a party that stands in the field. While `game.busy` has a text, which says why, they
 fail with that text and change nothing. They do not make the rest of the game fit: enemies, people and the

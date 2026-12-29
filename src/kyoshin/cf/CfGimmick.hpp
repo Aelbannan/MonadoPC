@@ -61,7 +61,7 @@ public:
     enum RectypeFlag {
         RECT_TOUCH = 0x1, // the player must touch the marker outside of battle
         RECT_FACING = 0x4, // the player must face the gimmick
-        RECT_LEADER = 0x10, // of the party only the leader counts
+        RECT_LEADER = 0x10, // of the party only the leader counts, or each of the players
         RECT_TOGGLE = 0x20, // touched as well, works again and again
         RECT_TRIGGER_TOUCH = 0x21,
         RECT_ENEMIES = 0x40, // an enemy in the area triggers it
@@ -148,11 +148,18 @@ public:
     static void setFlag(u32 id, u32 value);
     static int checkTriggerGated(u32 mask, CfGimmickCollider* collider, const ml::CVec3* point,
                                  const f32* rot, const CfObjectPoint* marker);
+    // PC version: what the player can do, each person can who steers a character.
+    static bool isPlayerIn(CfGimmickCollider* collider, const ml::CVec3* point);
+    static bool isMemberIn(int slot, CfGimmickCollider* collider, const ml::CVec3* point);
+    // The place in the party of the player for whom checkTriggerGated has returned 1 last
+    static int getUser();
     static int queryTrigger(u32 mask, CfGimmickCollider* collider, const ml::CVec3* point, const f32* rot,
                             const CfObjectPoint* marker);
     // Set flags of CGimmickGlobal for this frame. name-guess
     static void freezeActors();      // no control, menu or map jump; enemies and party stand still
     static void forbidControl();     // nor menu or map jump
+    static bool canTrigger(int slot); // PC version: whether the player in this place of the party can set off something
+    static void forbidControlOf(int slot); // PC version: only of this member of the party
     static void setLockActive();
     static void forbidArtsAndMenu(); // nor map jump
     static void forbidMapJump();
@@ -161,8 +168,9 @@ public:
     static void forbidSave();
     static void hidePartyInCamEvent();
     // Fade the three players out or in over `frames`; 0 at once. name-guess
-    static void fadeOutParty(float frames);
-    static void fadeInParty(float frames);
+    // PC version: `slots` has a bit for each of those who do
+    static void fadeOutParty(float frames, u32 slots = ~0u);
+    static void fadeInParty(float frames, u32 slots = ~0u);
     // Whether every enemy of the group is dead (or absent). name-guess, as is updatePartyState.
     static bool isEnemyGroupDead(u32 groupId);
     static CfObjectPoint* spawnNamedObject(const char* name, int kind, const ml::CVec3* point);

@@ -26,6 +26,7 @@
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "kyoshin/cf/object/CfObjectNpc.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
@@ -185,16 +186,24 @@ std::string setParty(const std::vector<int>& members) {
     return GameManager::getPlayer(0) != nullptr ? "" : "the game did not make the leader";
 }
 
-std::string setStoryProgress(uint32_t value) {
-    if (const char* reason = getBusyReason()) {
-        return reason;
-    }
+// Whether everybody in the party exists at that step of the story.
+std::string checkParty(uint32_t value) {
     const int* ids = cf::CtrlObjectParamWork::getSlots()->getIds();
     for (size_t i = 0; i < kPartySize; i++) {
         if (!checkMember(ids[i], value).empty()) {
             return "character " + std::to_string(ids[i]) +
                    " does not exist at that step of the story: use set_party first";
         }
+    }
+    return "";
+}
+
+std::string setStoryProgress(uint32_t value) {
+    if (const char* reason = getBusyReason()) {
+        return reason;
+    }
+    if (std::string error = checkParty(value); !error.empty()) {
+        return error;
     }
     GameManager::setStoryProgress(value, true);
     return "";
@@ -242,9 +251,16 @@ void update() {
     }
 }
 
-void startJump(const Jump& jump) {
+std::string startJump(const Jump& jump) {
+    if (jump.storyProgress >= 0) {
+        if (std::string error = checkParty(static_cast<uint32_t>(jump.storyProgress)); !error.empty()) {
+            return error;
+        }
+    }
     cf::test_jump::request(jump.map, jump.area,
-                           ml::CVec3(jump.position[0], jump.position[1], jump.position[2]), jump.yaw);
+                           ml::CVec3(jump.position[0], jump.position[1], jump.position[2]), jump.yaw,
+                           jump.storyProgress);
+    return "";
 }
 
 bool hasArrived(std::string& obstacle) {
@@ -351,6 +367,22 @@ GameState getState() {
             const ml::CVec3 place = *leader->getPosVector();
             state.nearestEnemy = getNearest(getEneObjList(), place);
             state.nearestNpc = getNearest(getNpcObjList(), place);
+        }
+        for (cf::CfObject* object : *getNpcObjList()) {
+            if (!object->isNpcKind() || !object->isVisible()) {
+                continue;
+            }
+            auto* npc = static_cast<cf::CfObjectNpc*>(static_cast<cf::CfObjectMove*>(object)->getNpc());
+            PersonState person;
+            person.row = object->mDataIndex;
+            person.service = npc->getIconType() == cf::CfObjectNpc::ICON_TYPE_SHOP       ? "shop"
+                             : npc->getIconType() == cf::CfObjectNpc::ICON_TYPE_EXCHANGE ? "trade"
+                                                                                         : "";
+            const ml::CVec3& position = *object->getPosVector();
+            person.position[0] = position.x;
+            person.position[1] = position.y;
+            person.position[2] = position.z;
+            state.people.push_back(person);
         }
     }
     if (cf::CTaskREvtSequence::isStarted()) {

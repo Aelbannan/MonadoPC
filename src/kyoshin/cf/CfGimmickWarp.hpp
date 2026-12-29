@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include <types.h>
 #include "kyoshin/cf/CfGimmick.hpp"
 
@@ -58,6 +60,11 @@ public:
     void checkReady();
     void checkReadyBoth();
 
+    void chooseTaken();
+    bool takes(int slot) const;
+    int getUserSlot() const;
+    void holdParty();
+    void fadeParty(bool isIn, f32 frames);
     void releaseEffects();
     void spawnEffects();
     void startWarp();
@@ -75,6 +82,12 @@ public:
     /* 0xF0 */ u16 mQuestMin;  // quest_STFLG: progress the quest must have reached
     /* 0xF2 */ u8 _padF2[4];
     /* 0xF6 */ u16 mState;
+    // PC version: the place in the party of the one who uses it, until the warp starts. From then on the object IDs
+    // of the user and of those who are taken along, or the whole party.
+    int mUser = 0;
+    bool mTakesAll = true;
+    u32 mUserId = 0;
+    std::array<u32, 3> mTaken{};
     /* 0xF8 */ u16 mSide;                    // side the party entered from (0 = A, 1 = B)
     /* 0xFC */ f32 mTimer;
     /* 0x100 */ CfObjectEff* mEffect1;       // warp effects on players 1 and 2

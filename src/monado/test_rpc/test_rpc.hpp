@@ -62,6 +62,13 @@ struct MemberState {
     bool isInBattle = false;
 };
 
+// Somebody who can be talked to, around the players
+struct PersonState {
+    int row = 0;         // in FLD_npclist
+    std::string service; // "shop", "trade" or empty
+    float position[3] = {};
+};
+
 struct GameState {
     bool running = false;   // the game's main task exists
     uint32_t bootFrames = 0;
@@ -77,6 +84,7 @@ struct GameState {
     std::vector<float> cameras; // place and target of each, three numbers each; the second one in split screen
     std::vector<float> nearestEnemy; // its position; empty without enemies
     std::vector<float> nearestNpc;
+    std::vector<PersonState> people;
     // Of the cutscene that plays. Loading does not count yet.
     std::string cutscene;
     uint32_t cutsceneFrame = 0; // since it began
@@ -97,6 +105,7 @@ struct Jump {
     uint32_t area = 0;
     float position[3] = {};
     float yaw = 0.0f; // in degrees
+    int storyProgress = -1; // the step of the story there, -1 to keep it
 };
 
 // Commands return an error, or an empty string if they succeeded.
@@ -108,7 +117,7 @@ struct Game {
     std::string (*playCutscene)(const std::string& name);
     std::string (*openTutorial)(uint32_t id);
     // Changes the map as soon as the game can.
-    void (*startJump)(const Jump& jump);
+    std::string (*startJump)(const Jump& jump);
     // Whether it is done. If not, `obstacle` is what it waits for.
     bool (*hasArrived)(std::string& obstacle);
     void (*cancelJump)();

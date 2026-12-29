@@ -315,7 +315,7 @@ void UpdateCol6Rebuilt();
 // Reveals a whole map, 1 to 29.
 void RevealMap(u32 map);
 int GetMinimapCellFlag(u8 map, u8 floor, u16 cell);
-// Reveals the cells around the leader.
+// Reveals the cells around the leader. PC version: and around the other players.
 void RevealMinimapArea();
 // Reveals the whole map once all of its landmarks are found.
 void RevealMapIfComplete(u8 map);

@@ -11,6 +11,8 @@
 #include "kyoshin/cf/CfSoundMan.hpp"
 #include "monolib/lib/CLibLayout.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/CGameOption.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/SplitView.hpp" // PC version
@@ -1555,14 +1557,7 @@ int GetMinimapCellFlag(u8 map, u8 floor, u16 cell) {
     return cf::CtrlObjectParamWork::getMapCellFlag(first + cell);
 }
 
-void RevealMinimapArea() {
-    if (getGameFlag(FLAG_SCENARIO) <= 4) return;
-    if ((gmGameFlags & GAME_FLAG_FIELD_READY) == 0) return;
-    f32 alpha = 1.0f - gmScene->getFadeColor()->a;
-    if (alpha < 1.0f) return;
-
-    cf::CfObject* player = cf::CfGameManager::getPlayer(0);
-    if (player == nullptr) return;
+static void revealCellsAround(const ml::CVec3& pos) {
     u8 map = gCurFldMapRow;
     if (map == 0) return;
 
@@ -1584,8 +1579,7 @@ void RevealMinimapArea() {
         "minimaplist1701", "minimaplist1801", "minimaplist1901", "minimaplist2001",
         "minimaplist2101", "minimaplist2201", "minimaplist2301", "minimaplist2401",
     };
-    nw4r::math::VEC3* pos = *player->getPosVector();
-    ml::CVec3 mapPos = *pos;
+    ml::CVec3 mapPos = pos;
     mapPos.x /= scale;
     mapPos.z /= scale;
     mapPos.x *= 1.5f;
@@ -1625,6 +1619,20 @@ void RevealMinimapArea() {
             if (!GetMinimapCellFlag(map, floor, i + 1)) {
                 SetMinimapCellFlag(map, floor, i + 1);
             }
+        }
+    }
+}
+
+void RevealMinimapArea() {
+    if (getGameFlag(FLAG_SCENARIO) <= 4) return;
+    if ((gmGameFlags & GAME_FLAG_FIELD_READY) == 0) return;
+    f32 alpha = 1.0f - gmScene->getFadeColor()->a;
+    if (alpha < 1.0f) return;
+
+    // PC version: each player explores
+    for (int i = 0; i < cf::players::getCount(); i++) {
+        if (cf::CfObjectActor* player = cf::players::get(i)) {
+            revealCellsAround(*player->getPosVector());
         }
     }
 }

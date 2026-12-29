@@ -819,6 +819,7 @@ void cf::CfObjectImplWalker::startTalk(cf::CfObjectActor* talker, cf::CfObject* 
         if (point->getKind() == 0xc) return;
         if (point->mIsGimmick != 0) {
             getGimmickGlobal()->mTouchedObject = actor;
+            getGimmickGlobal()->mToucherId = talker->getObjectId(); // PC version
             return;
         }
         if (CMenuQuestLog::isCreated() ||

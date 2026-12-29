@@ -187,6 +187,7 @@ public:
     void changeStep();
     void forbidSaveInStep();
     bool isInsideClose(const ml::CVec3* pos);
+    bool isPlayerInsideClose(); // PC version
     int runStep4();
     int runStep5();
     int runNext();

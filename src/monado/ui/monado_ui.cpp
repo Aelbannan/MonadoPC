@@ -1168,7 +1168,7 @@ void drawCoop(const config::Config&) {
     } else {
         if (actionRow("p2_add", "Player 2",
                       "Steers the second member of the party with half of the screen and a camera of their own. "
-                      "Menus, conversations and events fill the screen.",
+                      "Conversations and shops stay in the half of whoever has them, menus and events fill the screen.",
                       "Add Player 2")) {
             input_aurora::startJoining();
         }

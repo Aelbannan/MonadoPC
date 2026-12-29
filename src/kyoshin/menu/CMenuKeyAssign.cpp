@@ -434,7 +434,9 @@ void CMenuKeyAssign::showPartnerRows() {
         }
     } else if (cf::CfObject* object = findObjectById(getPartnerObjectTargetId())) {
         if (!object->isNpcKind()) {
-            showRows(object->isPointKind() ? 0x14 : 0x13, 1, 0); // harvest or examine
+            const bool isEther = object->isPointKind() && static_cast<cf::CfObjectPoint*>(object)->mKind ==
+                                                              cf::CfObjectPoint::CF_OBJECT_POINT_KIND_TARGET;
+            showRows(isEther ? 0x14 : 0x13, 1, 0); // harvest or examine
             return;
         }
         const int icon =

@@ -46,7 +46,7 @@ INPUT_KEYS = {"buttons", "lstick", "rstick", "player2"}
 STEP_KEYS = {
     "step": INPUT_KEYS,
     "wait_until": {"timeout_frames"},
-    "jump": {"area", "position", "yaw", "timeout_frames"},
+    "jump": {"area", "position", "yaw", "story_progress", "timeout_frames"},
     "assert": set(),
     "screenshot": {"golden", "min_ssim", "region", "timeout_frames"},
     "set_party": set(),
@@ -238,7 +238,7 @@ class Session:
         return reply
 
     def jump(self, map, area, position, **options):
-        """Changes the map as soon as the game can. Options are yaw and timeout_frames."""
+        """Changes the map as soon as the game can. Options are yaw, story_progress and timeout_frames."""
         options = {"area": area, "position": list(position), **options}
         reply = self.request({"cmd": "jump", "map": map, **options})
         self.steps.append({"jump": map, **{k: v for k, v in options.items() if k in STEP_KEYS["jump"]}})
@@ -511,6 +511,9 @@ def validate(scenario):
             expect(isinstance(position, list) and len(position) == 3 and all(map(is_number, position)),
                    f"{where}: position has to be [x, y, z]")
             expect(is_number(step.get("yaw", 0)), f"{where}: bad yaw")
+            story = step.get("story_progress", 0)
+            expect(isinstance(story, int) and not isinstance(story, bool) and 0 <= story <= 999,
+                   f"{where}: story_progress has to be a whole number from 0 to 999")
         elif kind == "screenshot":
             expect(is_name(value), f"{where}: bad name of a screenshot")
             expect(value not in screenshots, f"{where}: there already is a screenshot {value}")

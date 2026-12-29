@@ -1,5 +1,8 @@
 #include "kyoshin/WritableStr.hpp"
+#include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include <cstdio>
 #include <cstring>
@@ -308,34 +311,6 @@ bool cf::CfGimmick::isFlagSet(u16 flag) {
 // Save flag of the gimmick in row `id`.
 void cf::CfGimmick::setFlag(u32 id, u32 value) { setGameFlag(id + FLAG_GIMMICK, value); }
 
-// Whether the leading player triggers the gimmick. `mask` holds RectypeFlag bits: with RECT_TOUCH or RECT_TOGGLE the
-// player must touch `marker` outside of battle, with RECT_FACING face the gimmick; then the area decides.
-int cf::CfGimmick::checkTriggerGated(u32 mask, CfGimmickCollider* collider, const ml::CVec3* point,
-                  const f32* rot, const cf::CfObjectPoint* marker) {
-    if (mask & RECT_TRIGGER_TOUCH) {
-        if ((gGimmickPartyFlags & GIMMICK_PARTY_NOT_IN_BATTLE) == 0)
-            return 0;
-        if (gGimmickTouchedObject == nullptr || marker != gGimmickTouchedObject)
-            return 0;
-    }
-
-    if (mask & RECT_FACING) {
-        f32 sa = nw4r::math::SinRad(rot[1]);
-        f32 ca = nw4r::math::CosRad(rot[1]);
-        f32 sb = nw4r::math::SinRad(gGimmickPlayerRotY);
-        f32 cb = nw4r::math::CosRad(gGimmickPlayerRotY);
-        if (sa * sb + ca * cb <= 0.0f)
-            return 0;
-        if (sa * (gGimmickPlayerPos.x - point->x) +
-                ca * (gGimmickPlayerPos.z - point->z) >= 0.0f)
-            return 0;
-    }
-
-    if (gGimmickCheckers[collider->kind](collider, &gGimmickPlayerPos, point))
-        return 1;
-    return 0;
-}
-
 // A party member counts while it is alive and does not fall into the deep.
 static inline bool cfIsPlayerActive(cf::CfObjectActor* base) {
     if (base != nullptr) {
@@ -353,37 +328,120 @@ static inline bool cfIsPlayerActive(cf::CfObjectActor* base) {
     return false;
 }
 
+// PC version: the player in this place of the party, or null. The leader counts in any state, as in the original game.
+static cf::CfObjectActor* getGimmickPlayer(int slot) {
+    cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(slot));
+    return slot == 0 || (cf::players::isPlayer(player) && cfIsPlayerActive(player)) ? player : nullptr;
+}
+
+static const ml::CVec3& getGimmickPos(int slot) {
+    return slot == 0 ? gGimmickPlayerPos : *cf::CfGameManager::getPlayer(slot)->getPosVector();
+}
+
+static bool isGimmickPlayer(int slot) { return slot == 0 || getGimmickPlayer(slot) != nullptr; }
+
+static int sGimmickUser = 0; // see CfGimmick::getUser
+
+int cf::CfGimmick::getUser() { return sGimmickUser; }
+
+bool cf::CfGimmick::isMemberIn(int slot, CfGimmickCollider* collider, const ml::CVec3* point) {
+    return isGimmickPlayer(slot) && gGimmickCheckers[collider->kind](collider, &getGimmickPos(slot), point);
+}
+
+bool cf::CfGimmick::isPlayerIn(CfGimmickCollider* collider, const ml::CVec3* point) {
+    for (int i = 0; i < players::kMaxCount; i++) {
+        if (isMemberIn(i, collider, point)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether this player has touched the marker, outside of battle.
+static bool hasTouched(int slot, const cf::CfObjectPoint* marker) {
+    if (gGimmickTouchedObject == nullptr || marker != gGimmickTouchedObject) {
+        return false;
+    }
+    const cf::CfObjectActor* player = getGimmickPlayer(slot);
+    if (cf::players::getCount() > 1 &&
+        (player == nullptr || player->getObjectId() != getGimmickGlobal()->mToucherId)) {
+        return false;
+    }
+    return slot == 0 ? (gGimmickPartyFlags & GIMMICK_PARTY_NOT_IN_BATTLE) != 0
+                     : !cf::fights::isInBattle(getGimmickPlayer(slot));
+}
+
+// Whether the player faces the gimmick from the front.
+static bool isFacing(int slot, const ml::CVec3* point, const f32* rot) {
+    const f32 rotY = slot == 0 ? gGimmickPlayerRotY : getGimmickPlayer(slot)->getRotY();
+    const ml::CVec3& pos = getGimmickPos(slot);
+    f32 sa = nw4r::math::SinRad(rot[1]);
+    f32 ca = nw4r::math::CosRad(rot[1]);
+    f32 sb = nw4r::math::SinRad(rotY);
+    f32 cb = nw4r::math::CosRad(rotY);
+    return sa * sb + ca * cb > 0.0f && sa * (pos.x - point->x) + ca * (pos.z - point->z) < 0.0f;
+}
+
+// PC version: whether the player can set off something: not beside the others while they talk.
+bool cf::CfGimmick::canTrigger(int slot) {
+    return isGimmickPlayer(slot) && !(cf::talks::isApart() && cf::talks::isTalker(getGimmickPlayer(slot)));
+}
+
+// Whether a player triggers the gimmick. `mask` holds RectypeFlag bits: with RECT_TOUCH or RECT_TOGGLE the
+// player must touch `marker` outside of battle, with RECT_FACING face the gimmick; then the area decides.
+int cf::CfGimmick::checkTriggerGated(u32 mask, CfGimmickCollider* collider, const ml::CVec3* point,
+                  const f32* rot, const cf::CfObjectPoint* marker) {
+    for (int i = 0; i < players::kMaxCount; i++) {
+        if (canTrigger(i) && ((mask & RECT_TRIGGER_TOUCH) == 0 || hasTouched(i, marker)) &&
+            ((mask & RECT_FACING) == 0 || isFacing(i, point, rot)) && isMemberIn(i, collider, point)) {
+            sGimmickUser = i;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// PC version: whether this active member of the party can set off something. Players have to face it themselves, for
+// the others it is enough that one of the players does.
+static bool canMemberTrigger(int slot, u32 mask, const ml::CVec3* point, const f32* rot) {
+    const cf::CfObjectActor* member = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(slot));
+    if (cf::talks::isApart() && cf::talks::isTalker(member)) {
+        return false;
+    }
+    return (mask & cf::CfGimmick::RECT_FACING) == 0 || !cf::players::isPlayer(member) || isFacing(slot, point, rot);
+}
+
+// PC version: any of the players instead of the leader, while they are alive.
+static bool isActivePlayerIn(u32 mask, cf::CfGimmickCollider* collider, const ml::CVec3* point, const f32* rot) {
+    for (int i = 0; i < cf::players::kMaxCount; i++) {
+        cf::CfObjectActor* player = getGimmickPlayer(i);
+        if (cfIsPlayerActive(player) && canMemberTrigger(i, mask, point, rot) && gGimmickCheckers[collider->kind](collider, player->getPosVector(), point)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // As checkTriggerGated, but others than the leader can trigger it too: with RECT_ENEMIES the enemies, with
 // RECT_ENEMIES_AND_PARTY the enemies and the party, without both the party, or during an event the townspeople.
-// With RECT_LEADER only the leader counts of the party.
+// With RECT_LEADER only the leader counts of the party (PC version: each of the players).
 int cf::CfGimmick::queryTrigger(u32 mask, CfGimmickCollider* collider, const ml::CVec3* point,
                   const f32* rot, const cf::CfObjectPoint* marker) {
     int i;
-    int touched = 0;
     if (mask & RECT_TRIGGER_TOUCH) {
-        if ((gGimmickPartyFlags & GIMMICK_PARTY_NOT_IN_BATTLE) == 0)
-            return 0;
-        if (gGimmickTouchedObject == nullptr || marker != gGimmickTouchedObject)
-            return 0;
-        touched = 1;
+        return checkTriggerGated(mask, collider, point, rot, marker);
     }
 
     if (mask & RECT_FACING) {
-        f32 sa = nw4r::math::SinRad(rot[1]);
-        f32 ca = nw4r::math::CosRad(rot[1]);
-        f32 sb = nw4r::math::SinRad(gGimmickPlayerRotY);
-        f32 cb = nw4r::math::CosRad(gGimmickPlayerRotY);
-        if (sa * sb + ca * cb <= 0.0f)
-            return 0;
-        if (sa * (gGimmickPlayerPos.x - point->x) +
-                ca * (gGimmickPlayerPos.z - point->z) >= 0.0f)
+        bool faces = false;
+        for (i = 0; i < players::kMaxCount; i++) {
+            faces = faces || (canTrigger(i) && isFacing(i, point, rot));
+        }
+        if (!faces)
             return 0;
     }
 
-    if (touched) {
-        if (gGimmickCheckers[collider->kind](collider, &gGimmickPlayerPos, point))
-            return 1;
-    } else if (mask & (RECT_ENEMIES | RECT_ENEMIES_AND_PARTY)) {
+    if (mask & (RECT_ENEMIES | RECT_ENEMIES_AND_PARTY)) {
         reslist<cf::CfObject*>* list = getEneObjList();
         for (reslist<cf::CfObject*>::iterator it = list->begin(); it != list->end(); ++it) {
             if (gGimmickCheckers[collider->kind](collider, (*it)->getPosVector(), point))
@@ -391,17 +449,14 @@ int cf::CfGimmick::queryTrigger(u32 mask, CfGimmickCollider* collider, const ml:
         }
         if (mask & RECT_ENEMIES_AND_PARTY) {
             if (mask & RECT_LEADER) {
-                cf::CfObjectActor* base = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
-                if (cfIsPlayerActive(base)) {
-                    if (gGimmickCheckers[collider->kind](collider, base->getPosVector(), point))
-                        return 1;
-                }
+                if (isActivePlayerIn(mask, collider, point, rot))
+                    return 1;
             } else {
                 for (i = 0; i < 3; ++i) {
                     if (gGimmickPartyFlags & (GIMMICK_PARTY_SKIP_LEADER << i))
                         continue;
                     cf::CfObjectActor* base = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(i));
-                    if (cfIsPlayerActive(base)) {
+                    if (cfIsPlayerActive(base) && canMemberTrigger(i, mask, point, rot)) {
                         if (gGimmickCheckers[collider->kind](collider, base->getPosVector(), point))
                             return 1;
                     }
@@ -415,17 +470,14 @@ int cf::CfGimmick::queryTrigger(u32 mask, CfGimmickCollider* collider, const ml:
                 return 1;
         }
     } else if (mask & RECT_LEADER) {
-        cf::CfObjectActor* base = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
-        if (cfIsPlayerActive(base)) {
-            if (gGimmickCheckers[collider->kind](collider, base->getPosVector(), point))
-                return 1;
-        }
+        if (isActivePlayerIn(mask, collider, point, rot))
+            return 1;
     } else {
         for (i = 0; i < 3; ++i) {
             if (gGimmickPartyFlags & (GIMMICK_PARTY_SKIP_LEADER << i))
                 continue;
             cf::CfObjectActor* base = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(i));
-            if (cfIsPlayerActive(base)) {
+            if (cfIsPlayerActive(base) && canMemberTrigger(i, mask, point, rot)) {
                 if (gGimmickCheckers[collider->kind](collider, base->getPosVector(), point))
                     return 1;
             }
@@ -441,6 +493,15 @@ void cf::CfGimmick::freezeActors() {
 void cf::CfGimmick::forbidControl() {
     CGimmickGlobal* p = getGimmickGlobal();
     p->mFlags |= CGimmickGlobal::FLAG_NO_CONTROL | CGimmickGlobal::FLAG_NO_MAP_JUMP | CGimmickGlobal::FLAG_NO_MENU;
+}
+
+void cf::CfGimmick::forbidControlOf(int slot) {
+    if (players::getCount() < 2) {
+        forbidControl();
+        return;
+    }
+    getGimmickGlobal()->mHeldSlots |= 1u << slot;
+    getGimmickGlobal()->mFlags |= CGimmickGlobal::FLAG_NO_MAP_JUMP | CGimmickGlobal::FLAG_NO_MENU;
 }
 
 void cf::CfGimmick::setLockActive() {
@@ -481,11 +542,11 @@ void cf::CfGimmick::hidePartyInCamEvent() {
     getGimmickGlobal()->mFlags |= CGimmickGlobal::FLAG_HIDE_PARTY;
 }
 
-void cf::CfGimmick::fadeOutParty(float frames) {
+void cf::CfGimmick::fadeOutParty(float frames, u32 slots) {
     float zero = 0.0f;
     for (s32 i = 0; i < 3; ++i) {
         CfObjectMove* player = CfGameManager::getPlayer(i);
-        if (player != nullptr) {
+        if (player != nullptr && (slots & 1u << i) != 0) {
             if (frames != zero) {
                 player->setTransparency(zero);
                 player->fadeOut(frames);
@@ -496,11 +557,11 @@ void cf::CfGimmick::fadeOutParty(float frames) {
     }
 }
 
-void cf::CfGimmick::fadeInParty(float frames) {
+void cf::CfGimmick::fadeInParty(float frames, u32 slots) {
     float zero = 0.0f;
     for (s32 i = 0; i < 3; ++i) {
         CfObjectMove* player = CfGameManager::getPlayer(i);
-        if (player != nullptr) {
+        if (player != nullptr && (slots & 1u << i) != 0) {
             if (frames != zero) {
                 player->setTransparency(1.0f);
                 player->fadeIn(frames);
@@ -617,6 +678,12 @@ void CfGimmickMarker::updateNearPlayer(const ml::CVec3* point, s32 msgId, f32 ra
                                        s32 column, s32 kind) {
     ml::CVec3 diff;
     subVec(diff, gGimmickPlayerPos, *point);
+    // PC version: the nearest player
+    for (int i = 1; i < cf::players::kMaxCount; i++) {
+        if (isGimmickPlayer(i) && (getGimmickPos(i) - *point).lenSq() < diff.lenSq()) {
+            subVec(diff, getGimmickPos(i), *point);
+        }
+    }
     f32 radiusSq = radius * radius;
 
     if (mObject != nullptr) {
@@ -636,8 +703,10 @@ void CfGimmickMarker::updateNearPlayer(const ml::CVec3* point, s32 msgId, f32 ra
 }
 
 bool CfGimmick::isTouched(const cf::CfObjectPoint* obj) {
-    if (gGimmickTouchedObject != nullptr && (gGimmickPartyFlags & GIMMICK_PARTY_NOT_IN_BATTLE) != 0) {
-        return obj == gGimmickTouchedObject;
+    for (int i = 0; i < cf::players::kMaxCount; i++) {
+        if (isGimmickPlayer(i) && hasTouched(i, obj)) {
+            return true;
+        }
     }
     return false;
 }

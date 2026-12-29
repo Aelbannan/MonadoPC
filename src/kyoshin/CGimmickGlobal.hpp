@@ -61,6 +61,12 @@ struct CGimmickGlobal {
     cf::CfObject* mTouchedObject;    // 0x218 - marker the player touched, set by CfObjectImplWalker
     f32 mTouchTimer;                 // 0x21C - time until a marker can be touched again
 
+    // PC version
+    u32 mToucherId = 0; // the player who has touched mTouchedObject
+    u32 mHeldSlots = 0; // members of the party that cannot be moved in this frame, while the others can (a bit for each)
+    // Whether a gimmick keeps the pad from moving this member: all of them, or this one.
+    bool isHeld(const cf::CfObject* member) const;
+
     bool isLockActive() { return (mFlags >> 15) & 1; }
 
     bool isFlag(u32 flag) const { return (mFlags & flag) != 0; }

@@ -49,6 +49,15 @@ f32 getFlatLengthSq(const ml::CVec3& v) {
     return v.x * v.x + v.z * v.z;
 }
 
+// The marker of a lift, a door or the like
+bool isSwitch(cf::CfObject* object) {
+    if (!object->isPointKind() || static_cast<cf::CfObjectPoint*>(object)->mIsGimmick == 0) {
+        return false;
+    }
+    const int kind = static_cast<cf::CfObjectPoint*>(object)->getKind();
+    return kind < cf::CfObjectPoint::CF_OBJECT_POINT_KIND_9 || kind > 0xC;
+}
+
 f32 getStick(f32 value) { // as CtrlRemote::getStickX
     return ml::math::clamp(value, -55.0f, 55.0f) / 55.0f;
 }
@@ -170,7 +179,7 @@ bool cf::CtrlPartner::isHeldStill() const {
            actor->hasActorStatus(ACTOR_STATE_HELD) || actor->isStatusActive(BATTLE_STATUS_FAINT) ||
            actor->isStatusActive(BATTLE_STATUS_SLEEP) || actor->isStatusActive(0xa) ||
            actor->isStatusActive(BATTLE_STATUS_SWAY) ||
-           (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_CONTROL) != 0 || CMenuSkipTimer::isCreated() ||
+           getGimmickGlobal()->isHeld(actor) || CMenuSkipTimer::isCreated() ||
            CMainMenu::getInstance() != nullptr ||
            (gmGameFlags & (GAME_FLAG_PC_CTRL_OFF | GAME_FLAG_TBOX_OPENING | GAME_FLAG_TALK_EVENT)) != 0 ||
            CfMapMineManager::isMining(mMoveObj) ||
@@ -468,10 +477,11 @@ void cf::CtrlPartner::updateObjectTarget() {
             // Nobody talks with those of type 9 (CfObjectImplWalker::onTalkRequested)
             isUsable = static_cast<CfObjectNpc*>(static_cast<CfObjectMove*>(object)->getNpc())->getIconType() != 9;
         } else if (object->isPointKind()) {
-            isUsable = static_cast<CfObjectPoint*>(object)->getKind() == 0xC; // CfMapMineManager::RespawnPoint
+            isUsable = static_cast<CfObjectPoint*>(object)->getKind() == 0xC || // CfMapMineManager::RespawnPoint
+                       isSwitch(object);
         }
         // Beside the talk of somebody else only another one can begin
-        isUsable = isUsable && (object->isNpcKind() ? talks::canTalk(actor, object) : talks::canBegin(actor));
+        isUsable = isUsable && (object->isNpcKind() || isSwitch(object) ? talks::canTalk(actor, object) : talks::canBegin(actor));
         if (isUsable) {
             mObjectTargetId = object->getObjectId();
         }
@@ -487,13 +497,15 @@ bool cf::CtrlPartner::useObject() {
         return false;
     }
     if (object->isPointKind()) {
-        mIsUsingPoint = true;
+        mIsUsingPoint = !isSwitch(object);
+    }
+    if (mIsUsingPoint) {
         return false;
     }
     CfObjectImplWalker* leader = dynamic_cast<CfObjectImplWalker*>(CfGameManager::getPlayer(0)->mImpl);
     if (leader == nullptr ||
         !(object->isTboxKind() ? leader->openTbox(player(), object) : leader->startTalkOf(player(), object))) {
-        return false;
+        return isSwitch(object);
     }
     player_two::takeControls();
     return true;
@@ -592,6 +604,11 @@ void cf::CtrlPartner::useArtsOnAlly(int index, int row) {
                      artsFlatIndex(actor->getArtsSet()->mActiveRow, index) + CAIActionEntry::AI_ACTION_ARTS_0, 0,
                      CAIActionEntry::AI_ACTION_FLAG_ONE_TRY | CAIActionEntry::AI_ACTION_FLAG_SLOT_GIVEN, 0.0f);
     actor->pushActionFront(&slot);
+}
+
+// A gimmick moves the leader alone, and this member stays where it is.
+void cf::CtrlPartner::stayBehind(const ml::CVec3& leaderPos) {
+    mLeaderPos = leaderPos;
 }
 
 // Puts the member next to the leader when it has fallen off the map or the game has moved the leader elsewhere. Otherwise it
