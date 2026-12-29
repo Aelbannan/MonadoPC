@@ -36,6 +36,9 @@ void drawShadowMap(CScn* scene);
 // direction to it. False if there is none.
 bool getGlowLight(const ml::CVec3& place, ml::CCol3* color, ml::CVec3* toLight);
 
+// How close a place is to a lamp, 0 to 1, as the scenery around it gets darker.
+f32 getLampCloseness(const ml::CVec3& place);
+
 // How bright the strongest lamp with shadows shines on that place, on the scale of the colors of lights. 0 if there is none.
 f32 getShadowLampLight(const ml::CVec3& place);
 

@@ -791,8 +791,8 @@ void graphicsPresetRow(const config::Config& c) {
     const int selected = config::findGraphicsPreset(c);
     RowInteraction row = beginSettingRow(
         "graphics_preset", selected < 0 ? "Graphics Preset: Custom" : "Graphics Preset",
-        "Sets resolution, edges, distances, shadows, lamps and grass at once. Colors, glow, darkness, the window and "
-        "the frame rate stay as they are.",
+        "Sets resolution, edges, distances, shadows, lamps, bluer nights and grass at once. Colors, glow, darkness, "
+        "the window and the frame rate stay as they are.",
         selected != 0);
     applyMouseArrowClick(row);
     int next = -1;
@@ -901,19 +901,30 @@ void drawGraphics(const config::Config& c) {
               "full_reflections", c.fullReflections, false, !c.betterWater);
     toggleRow("Scenery Lamps",
               "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
-              "Only in Colony 9, Tephra Cave, Colony 6, Ether Mine, Satorl Marsh, Makna Forest, Frontier Village, "
-              "Alcamoth, Agniratha and Central Factory. Frontier Village also has Scenery Shadows inside then.",
+              "Not in High Entia Tomb, Memory Space, Mechonis Core and Junks. Frontier Village also has Scenery "
+              "Shadows inside then.",
               "scenery_lamps", c.sceneryLamps, false);
     toggleRow("Lamp Shadows", "Characters, posts, crates and walls cast shadows from the strongest lamp nearby.",
               "scenery_lamp_shadows", c.sceneryLampShadows, false, !c.sceneryLamps);
     percentRow("Darker Nights",
                "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top. "
-               "At least 50% in Colony 9, Colony 6, Satorl Marsh, Makna Forest and Alcamoth with Scenery Lamps, "
-               "but less in Colony 6 until it is rebuilt.",
+               "With Scenery Lamps at least 60% near them on maps that are outdoors, but less in Colony 6 until it "
+               "is rebuilt.",
                "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
+    percentRow("Darkness Away from Lamps",
+               "With Scenery Lamps, how dark the scenery gets at most at night where no lamp is near. "
+               "Only on maps that are outdoors.",
+               "open_darkness", c.openDarkness, config::MAX_DARKNESS, 0, config::Config{}.openDarkness, 5, !c.sceneryLamps);
+    percentRow("Characters Away from Lamps", "The same for characters, enemies and objects.",
+               "open_character_darkness", c.openCharacterDarkness, config::MAX_DARKNESS, 0,
+               config::Config{}.openCharacterDarkness, 5, !c.sceneryLamps);
+    percentRow("Bluer Nights",
+               "Moonlight is bluer, but as bright. Lamps keep their colors. Not on Valak Mountain, where nights are "
+               "yellow.",
+               "blue_nights", c.blueNights, 100);
     percentRow("Darker Indoors",
                "Less light in caves and buildings, but not from lamps. "
-               "With Scenery Lamps at least 50% in Tephra Cave, and 20 to 30% on some other maps.",
+               "With Scenery Lamps at least 10 to 50% on most of those maps.",
                "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
 
     heading("Glow and Color");
@@ -957,12 +968,14 @@ void drawGraphics(const config::Config& c) {
                   kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
         choiceRow("Darkness Here",
                   "Less light outdoors at night, and all day in caves and buildings. Auto has Darker Nights "
-                  "and Darker Indoors from above, but with Scenery Lamps some maps get darker by themselves.",
+                  "and Darker Indoors from above, but with Scenery Lamps some maps get darker by themselves. "
+                  "Outdoors with Scenery Lamps this is for near lamps, see Darkness Away from Lamps.",
                   config::getMapKey("darkness", map).c_str(), kMapDarknesses,
                   darkness < 0 ? 0 : findChoice(kMapDarknesses, darkness));
         choiceRow("Character Darkness Here",
                   "The same for characters, enemies and objects only. Auto is as the scenery, but less on "
-                  "some maps with Scenery Lamps, so that they stay visible away from the lamps.",
+                  "some maps with Scenery Lamps, so that they stay visible. Outdoors with Scenery Lamps this is "
+                  "for near lamps, see Characters Away from Lamps.",
                   config::getMapKey("character_darkness", map).c_str(), kMapCharacterDarknesses,
                   characterDarkness < 0 ? 0 : findChoice(kMapCharacterDarknesses, characterDarkness));
     }

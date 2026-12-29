@@ -396,7 +396,7 @@ public:
     virtual void importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome);
     virtual bool getMapAmbient(ml::CCol4* out) const;
     virtual bool getIndoorAmbient(ml::CCol4* out) const;
-    virtual void exportModelAmbient(CScnEnvLgtData* data);
+    virtual void exportModelAmbient(CScnEnvLgtData* data, const ml::CVec3* pos);
     virtual u32 exportModelLights(CScnEnvLgtData* data, const ml::CVec3* pos, u32 index, float radius);
     virtual void loadIndoorFog(nw4r::g3d::ScnRoot* root);
     virtual void loadOutdoorFog(nw4r::g3d::ScnRoot* root);
@@ -509,7 +509,7 @@ public:
     f32 mLightPriority[8];                   // +0x130 gathered lights: priority
     u16 mLightRow[8];                        // +0x150 gathered lights: row index
     u8 mLightIsSpot[8];                      // +0x160 gathered lights: 0 point light, else spot light
-    ml::CCol4 mModelAmbients[2];             // PC version. mMapAmbient and mIndoorAmbient for models
+    ml::CCol4 mModelAmbients[2];             // PC version. mMapAmbient and mIndoorAmbient for models, before the darkness and the tint
     bool mCanSunMove;                        // PC version. See moving_sun
     bool isLightOff(int id) const { return (mOffBits[id >> 5] & (1 << (id & 31))) != 0; }
     void setLightOff(int id) { mOffBits[id >> 5] |= 1 << (id & 31); }
