@@ -30,6 +30,8 @@ struct Lamp {
     const void* object; // the model of that, if it has one that counts as a character
     float shadow;      // how much of its shadows there is, 0 to 1
     uint32_t slot;     // of its shadow maps, while `shadow` is not 0
+    float reach;       // how far the scenery is as dark as LampView::atLamps around it, at least `radius`. That fades
+    float presence;    // how much of that there is, 0 to 1
     uint32_t characterFaces; // a bit for each face that has characters in this frame
 };
 
@@ -46,6 +48,8 @@ constexpr uint32_t LAMP_FACE_SIZE = 512; // pixels in each direction
 struct LampView {
     float ambient[3]; // the light that the scenery is drawn with
     float remaining;  // how much that is of what it would be without the settings for darkness, above 0 to 1
+    float atLamps;    // the same close to a lamp, at most `remaining`
+    float tint[3];    // of the light at night, in `ambient` too
     const Lamp* lamps;
     uint32_t count;
     float toWorld[3][3];     // turns directions

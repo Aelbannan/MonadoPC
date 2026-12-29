@@ -76,16 +76,26 @@ struct LampLook {
 
 // The maps that scenery_lamps is made for: their lamps are where the painted light of the scenery comes from.
 constexpr LampLook LAMP_LOOKS[] = {
-    {101, 50, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f, {}, 35}, // some light of its lamps is painted on, and stays
+    {101, 60, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f, {}, 35}, // some light of its lamps is painted on, and stays
     {201, 50, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 35}, // with glowing mushrooms and water, and several lamps on pale ground
-    {401, 50, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f, {}, 35, 25}, // the same lamps as in Colony 9
+    {301, 60, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f, {}, 35}, // the same lamps as in Colony 9, in the Refugee Camp
+    {401, 60, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f, {}, 35, 25}, // the same lamps as in Colony 9
     {402, 30, 0, 5.0f, 0.5f, 0.8f},
-    {501, 50, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 1.0f, {}, 35}, // its light is that of the glowing trees
-    {601, 50, 100, 0.0f, 0.75f, 0.3f, true, 1.0f, 1.0f, {}, 35}, // large parts have no lamps
+    {501, 60, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 1.0f, {}, 35}, // its light is that of the glowing trees
+    {601, 60, 100, 0.0f, 0.75f, 0.3f, true, 1.0f, 1.0f, {}, 35}, // large parts have no lamps
     {701, 25, 0, 2.0f, 0.75f, 0.3f},
-    {1101, 50, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 0.25f, {0.61f, 0.59f, 1.51f}, 35}, // purple crystals, with yellow light
+    {1001, 60, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 1.0f, {}, 35},
+    {1101, 60, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 0.25f, {0.37f, 0.35f, 0.91f}, 35}, // purple crystals, with yellow light
+    {1201, 60, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 1.0f, {}, 35},
+    {1202, 30, 50, 1.0f, 1.0f, 0.0f, false, 1.0f, 1.0f, {}, 20}, // the same place, without day and night
+    {1301, 60, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 1.0f, {}, 35},
+    {1401, 60, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 1.0f, {}, 35},
+    {1501, 15, 30, 2.5f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 10}, // the same lamps as in Central Factory
+    {1601, 60, 100, 1.0f, 1.0f, 0.0f, true, 1.0f, 1.0f, {}, 35},
+    {1701, 25, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 15},
     {1901, 30, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 20, -1, 0.45f}, // its lamps are in bright rooms
     {2001, 20, 30, 2.5f, 0.75f, 0.3f}, // its lamps do not reach far
+    {2101, 10, 50, 0.0f, 1.0f, 0.0f, false, 1.0f, 1.0f, {}, 0},
 };
 
 constexpr const LampLook* findLampLook(int index) {
@@ -104,6 +114,10 @@ constexpr LampLook getLampLook(int index) {
     const LampLook* look = findLampLook(index);
     return look != nullptr ? *look : LampLook{0, 0, 0, 0.0f, 0.75f, 0.3f};
 }
+
+// Whether the nights of the map have yellow light instead of moonlight. Valak Mountain has that from its crystals, and
+// would turn green with bluer nights.
+constexpr bool hasYellowNights(int index) { return index >= 0 && MAPS[index].id == 1301; }
 
 // Whether the sky shines into what the game has as indoors, so that it gets dark there at night.
 constexpr bool isIndoorsOpen(int index) { return index >= 0 && MAPS[index].id == 701; }

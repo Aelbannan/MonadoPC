@@ -38,7 +38,7 @@ public:
     virtual void importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome) = 0; // slot 13 (+0x34)
     virtual bool getMapAmbient(ml::CCol4* out) const = 0; // slot 14 (+0x38)
     virtual bool getIndoorAmbient(ml::CCol4* out) const = 0; // slot 15 (+0x3C)
-    virtual void exportModelAmbient(CScnEnvLgtData* data) = 0; // slot 16 (+0x40)
+    virtual void exportModelAmbient(CScnEnvLgtData* data, const ml::CVec3* pos) = 0; // slot 16 (+0x40)
     virtual u32 exportModelLights(CScnEnvLgtData* data, const ml::CVec3* pos, u32 index, float radius) = 0; // slot 17 (+0x44)
     virtual void loadIndoorFog(nw4r::g3d::ScnRoot* root) = 0; // slot 18 (+0x48)
     virtual void loadOutdoorFog(nw4r::g3d::ScnRoot* root) = 0; // slot 19 (+0x4C)

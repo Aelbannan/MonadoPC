@@ -207,7 +207,7 @@ void CScnEnvLgtCtrlResList::exportToModel(CScnEnvLgtData* data, const ml::CVec3*
     data->clearLights();
     for (reslist<IScnEnvCtl*>::iterator it = mCtrls.begin(); it != mCtrls.end(); ++it) {
         if ((*it)->isRunning()) {
-            (*it)->exportModelAmbient(data);
+            (*it)->exportModelAmbient(data, pos);
         }
     }
     for (reslist<IScnEnvCtl*>::iterator it = --mCtrls.end(); it != mCtrls.end(); --it) {

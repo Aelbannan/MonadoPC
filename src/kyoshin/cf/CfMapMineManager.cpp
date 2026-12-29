@@ -485,7 +485,7 @@ static ml::CCol3 getElementColor(u32 element) {
     case cf::ELEMENT_ELECTRIC: return ml::CCol3(2.7f, 2.4f, 0.68f);
     case cf::ELEMENT_ICE: return ml::CCol3(1.4f, 2.2f, 2.7f);
     case cf::ELEMENT_WIND: return ml::CCol3(0.59f, 2.5f, 0.94f);
-    case cf::ELEMENT_EARTH: return ml::CCol3(2.5f, 1.7f, 0.59f);
+    case cf::ELEMENT_EARTH: return ml::CCol3(2.6f, 1.25f, 0.5f);
     default: return ml::CCol3(2.0f, 2.0f, 2.0f);
     }
 }

@@ -23,6 +23,7 @@ namespace gfx = aurora::gfx;
 struct Uniforms {
     host::ViewUniforms view;
     float ambient[4]; // and LampView::remaining
+    float tint[4];    // and how much darker it is close to a lamp, 1 for not at all
     float toWorld[3][4];
     float faceProjection[4]; // and the most light
     uint32_t squareSize;     // of the pixels that share their light, 1 for none
@@ -37,8 +38,8 @@ struct Uniforms {
         float shadow; // 0 to 1
         uint32_t firstLayer;
         uint32_t characterFaces;
-        float padding;
-        float closeColor[4]; // Lamp::closeLight times the color
+        float presence;
+        float closeColor[4]; // Lamp::closeLight times the color, and Lamp::reach
     } lamps[MAX_LAMPS];
 };
 static_assert(MAX_LAMPS == 2 * 4 * 32);
@@ -95,13 +96,14 @@ struct Lamp {
     color: vec3f, distance0: f32,
     direction: vec3f, distance1: f32,
     angle: vec3f, distance2: f32,
-    shadow: f32, firstLayer: u32, characterFaces: u32, padding: f32,
+    shadow: f32, firstLayer: u32, characterFaces: u32, presence: f32,
     closeColor: vec4f,
 }
 struct Uniforms {
     rect: vec4f,
     projection: vec4f,
     ambient: vec4f,
+    tint: vec4f,
     toWorld: array<vec4f, 3>,
     faceProjection: vec4f,
     squareSize: u32,
@@ -247,46 +249,62 @@ fn getTile(position: vec2f) -> array<vec4u, 2> {
     return u.tiles[tile.y * 16u + tile.x];
 }
 
-// The light of all lamps, and how much of the point is a lamp itself.
-fn getLights(tile: array<vec4u, 2>, point: vec3f, normal: vec3f, isOnPlant: bool) -> vec4f {
+// How close a point is to a lamp, from 0 to 1. Not to where its light gets: the dark around it is what makes it stand out.
+fn getCloseness(lamp: Lamp, point: vec3f) -> f32 {
+    let reach = lamp.closeColor.w;
+    return lamp.presence * (1.0 - smoothstep(0.35 * reach, reach, length(lamp.position - point)));
+}
+
+struct Lights {
+    light: vec4f, // of all lamps, and how much of the point is a lamp itself
+    closeness: f32,
+}
+
+fn getLights(tile: array<vec4u, 2>, point: vec3f, normal: vec3f, isOnPlant: bool) -> Lights {
     var bits = tile;
     var light = vec3f(0.0);
     var own = 0.0;
+    var away = 1.0;
     for (var word = 0u; word < 8u; word++) {
         var left = bits[word / 4u][word % 4u];
         while (left != 0u) {
             let index = word * 32u + firstTrailingBit(left);
             light += getLight(u.lamps[index], point, normal, isOnPlant);
             own = max(own, getOwnShare(u.lamps[index], point));
+            away *= 1.0 - getCloseness(u.lamps[index], point);
             left &= left - 1u;
         }
     }
-    return vec4f(light, own);
+    return Lights(vec4f(light, own), 1.0 - away);
 }
 
-// What the lamps add to the picture.
-fn lightUp(pixel: vec2i, lights: vec4f) -> vec4f {
-    var light = lights.rgb;
+// What the lamps add to the picture, and how much they take of it.
+fn lightUp(pixel: vec2i, lights: Lights) -> vec4f {
+    var light = lights.light.rgb;
     if (isPlant(pixel)) {
         light *= getPlantShare(pixel);
     }
-    var own = lights.a;
+    var own = lights.light.a;
     let color = textureLoad(colorTexture, pixel, 0).rgb;
-    let full = color / u.ambient.w; // without the settings for darkness
-    own *= smoothstep(0.35, 0.7, max(full.r, max(full.g, full.b)));
-    light += u.ambient.rgb * (1.0 / u.ambient.w - 1.0) * own;
+    let remaining = u.ambient.w * u.tint.rgb;
+    let full = color / remaining; // without the settings for darkness
+    let brightest = max(full.r, max(full.g, full.b));
+    own *= smoothstep(0.35, 0.7, brightest);
+    // Windows and signs do not get darker: they have light of their own
+    let dark = mix(1.0, u.tint.w, lights.closeness * (1.0 - smoothstep(0.55, 0.85, brightest)));
+    light += u.ambient.rgb * max(1.0 / remaining - dark, vec3f(0.0)) * own;
     if (all(light <= vec3f(0.0))) {
-        return vec4f(0.0);
+        return vec4f(0.0, 0.0, 0.0, 1.0 - dark);
     }
     // The picture has the ambient light in it already
-    let sum = u.ambient.rgb + light;
+    let sum = u.ambient.rgb * dark + light;
     let factor = sum / u.ambient.rgb * min(u.faceProjection.w / max(sum.r, max(sum.g, sum.b)), 1.0);
     // Wood has next to no blue, and would stay dark in the light of a blue lamp: the less red the light is, the less
     // counts the hue of the surface
     let most = max(light.r, max(light.g, light.b));
     let surface = mix(color, vec3f(dot(color, vec3f(0.3, 0.6, 0.1))), SURFACE_GREY * (1.0 - light.r / max(most, 1e-6)));
     // Only what the lamps add: the shadows of the sun may be on the picture by now, and must not darken that
-    return vec4f(surface * max(factor - 1.0, vec3f(0.0)), 0.0);
+    return vec4f(surface * max(factor - dark, vec3f(0.0)), 1.0 - dark);
 }
 
 @fragment fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -307,9 +325,11 @@ fn getSquarePixel(square: vec2i) -> vec2i {
     return square * size + size / 2;
 }
 
+const CLOSENESS = 0.4;
+
 struct Square {
     @location(0) light: vec4f,
-    @location(1) normal: vec4f, // and 1 for plants
+    @location(1) normal: vec4f, // and 1 for plants, plus CLOSENESS times that
 }
 
 @fragment fn lightSquare(@builtin(position) position: vec4f) -> Square {
@@ -322,7 +342,8 @@ struct Square {
     let point = getPosition(pixel);
     let normal = getNormal(point, pixel);
     let isOnPlant = isPlant(pixel);
-    return Square(getLights(getTile(place), point, normal, isOnPlant), vec4f(normal, select(0.0, 1.0, isOnPlant)));
+    let lights = getLights(getTile(place), point, normal, isOnPlant);
+    return Square(lights.light, vec4f(normal, select(0.0, 1.0, isOnPlant) + CLOSENESS * lights.closeness));
 }
 
 const LEAST_SHARE = 0.35; // of the squares around a pixel that have to be on its surface
@@ -344,6 +365,7 @@ const LEAST_SHARE = 0.35; // of the squares around a pixel that have to be on it
     // A slanted surface is a little uneven in the depth buffer, the more the further away it is
     let tolerance = 0.01 + 0.003 * -point.z;
     var sum = vec4f(0.0);
+    var closeness = 0.0;
     var weights = 0.0;
     for (var i = 0; i < 4; i++) {
         let corner = vec2i(i & 1, i >> 1u);
@@ -359,12 +381,13 @@ const LEAST_SHARE = 0.35; // of the squares around a pixel that have to be on it
         let weight = near.x * near.y * smoothstep(0.85, 0.97, dot(other, normal)) *
                      (1.0 - smoothstep(tolerance, 2.0 * tolerance, offPlane));
         sum += textureLoad(squareLight, square, 0) * weight;
+        closeness += (surface.w - select(0.0, 1.0, isOnPlant)) / CLOSENESS * weight;
         weights += weight;
     }
     if (weights < LEAST_SHARE) {
         return lightUp(pixel, getLights(tile, point, normal, isOnPlant));
     }
-    return lightUp(pixel, sum / weights);
+    return lightUp(pixel, Lights(sum / weights, clamp(closeness / weights, 0.0, 1.0)));
 }
 )";
 
@@ -543,6 +566,8 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
         uniforms.ambient[i] = std::max(view.ambient[i], 0.02f);
     }
     uniforms.ambient[3] = std::clamp(view.remaining, 0.02f, 1.0f);
+    std::copy(std::begin(view.tint), std::end(view.tint), uniforms.tint);
+    uniforms.tint[3] = std::clamp(view.atLamps / uniforms.ambient[3], 0.0f, 1.0f);
     for (int row = 0; row < 3; row++) {
         std::copy(std::begin(view.toWorld[row]), std::end(view.toWorld[row]), uniforms.toWorld[row]);
     }
@@ -570,6 +595,8 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
         if (lamp.closeLight > 0.0f) {
             uniforms.faceProjection[3] = BRIGHTEST_CLOSE;
         }
+        to.closeColor[3] = std::max(lamp.reach, 0.01f);
+        to.presence = lamp.presence * tiled.lamps[i].brightness;
         to.shadow = lamp.shadow;
         to.firstLayer = lamp.slot * LAMP_LAYERS;
         to.characterFaces = lamp.characterFaces;

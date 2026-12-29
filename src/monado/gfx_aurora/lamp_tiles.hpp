@@ -67,8 +67,8 @@ inline TiledLamps sortIntoTiles(const LampView& view, const host::NormalizedView
         const float *p = lamp.position;
         Found entry{&lamp, std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]), 0, 0, 0, 0};
         // The camera looks along -z, and the picture has its top at -1
-        if (findTiles(p[0], -p[2], lamp.radius, picture.scaleX, TILES_X, entry.left, entry.right) &&
-            findTiles(-p[1], -p[2], lamp.radius, picture.scaleY, TILES_Y, entry.top, entry.bottom)) {
+        if (findTiles(p[0], -p[2], std::max(lamp.radius, lamp.reach), picture.scaleX, TILES_X, entry.left, entry.right) &&
+            findTiles(-p[1], -p[2], std::max(lamp.radius, lamp.reach), picture.scaleY, TILES_Y, entry.top, entry.bottom)) {
             found.push_back(entry);
         }
     }
