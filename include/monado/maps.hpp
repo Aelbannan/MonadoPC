@@ -38,6 +38,7 @@ constexpr Map MAPS[] = {
     {2201, "Memory Space"},
     {2301, "Mechonis Core"},
     {2401, "Junks"},
+    {2501, "Procedural Cave"},
 };
 constexpr int MAP_COUNT = static_cast<int>(std::size(MAPS));
 
@@ -96,6 +97,7 @@ constexpr LampLook LAMP_LOOKS[] = {
     {1901, 30, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 20, -1, 0.45f}, // its lamps are in bright rooms
     {2001, 20, 30, 2.5f, 0.75f, 0.3f}, // its lamps do not reach far
     {2101, 10, 50, 0.0f, 1.0f, 0.0f, false, 1.0f, 1.0f, {}, 0},
+    {2501, 50, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 35},
 };
 
 constexpr const LampLook* findLampLook(int index) {

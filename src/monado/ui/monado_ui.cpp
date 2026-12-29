@@ -9,6 +9,7 @@
 #include "../../../include/monado/timings.hpp"
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/graphics_presets.hpp"
+#include "../../../include/monado/procedural_cave_bridge.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
 #include "../gfx_aurora/input_aurora.hpp"
 #include "../gfx_aurora/ui_assets.hpp"
@@ -1272,6 +1273,176 @@ void drawAbout(const config::Config& c) {
     }
 }
 
+void drawCaveMapCard(const procedural_cave_bridge::CaveMapPreview& map, float cardSize, int cardIdx,
+                     uint32_t& outTeleportSeed, bool& outTeleport) {
+    ImGui::PushID(cardIdx);
+    ImGui::BeginGroup();
+
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const ImVec2 p1(p0.x + cardSize, p0.y + cardSize);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    // Dark map panel backdrop + subtle border.
+    dl->AddRectFilled(p0, p1, IM_COL32(14, 16, 20, 255), 4.0f);
+    dl->AddRect(p0, p1, IM_COL32(72, 78, 86, 220), 4.0f, 0, 1.0f);
+
+    if (map.gridW > 0 && map.gridD > 0 &&
+        map.open.size() == static_cast<size_t>(map.gridW * map.gridD)) {
+        const float cellPx = cardSize / static_cast<float>(map.gridW);
+        const ImU32 colInterior = IM_COL32(44, 48, 40, 235);
+        const ImU32 colCenter = IM_COL32(58, 62, 52, 240);
+        const ImU32 colBorder = IM_COL32(218, 208, 172, 235);
+
+        for (int cz = 0; cz < map.gridD; cz++) {
+            for (int cx = 0; cx < map.gridW; cx++) {
+                const size_t idx = static_cast<size_t>(cz * map.gridW + cx);
+                if (!map.open[idx]) continue;
+                const uint8_t wd = map.wallDist[idx];
+                const ImU32 col = (wd <= 1) ? colBorder : ((wd >= 4) ? colCenter : colInterior);
+                const float x0 = p0.x + cx * cellPx;
+                const float y0 = p0.y + cz * cellPx;
+                dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + cellPx + 0.5f, y0 + cellPx + 0.5f), col);
+            }
+        }
+
+        const float worldSpan = map.gridW * map.cellSize;
+        auto toScreen = [&](float wx, float wz) -> ImVec2 {
+            float nx = (wx - map.originX) / worldSpan;
+            float nz = (wz - map.originZ) / worldSpan;
+            return ImVec2(p0.x + nx * cardSize, p0.y + nz * cardSize);
+        };
+
+        // Exit Warp Portal marker (glowing cyan-gold ring).
+        ImVec2 exitPt = toScreen(map.exitX, map.exitZ);
+        dl->AddCircleFilled(exitPt, 4.5f, IM_COL32(255, 230, 130, 240));
+        dl->AddCircle(exitPt, 6.0f, IM_COL32(95, 235, 255, 255), 16, 2.0f);
+
+        // Room landmarks (gold pins + compact names).
+        for (size_t i = 0; i < map.landmarks.size(); i++) {
+            const auto& lm = map.landmarks[i];
+            ImVec2 pt = toScreen(lm.x, lm.z);
+            dl->AddCircleFilled(pt, 3.0f, IM_COL32(255, 240, 180, 245));
+            if (i < 5) {
+                char lbl[64];
+                std::snprintf(lbl, sizeof(lbl), "%s (%.0fm)", lm.name.c_str(), lm.y);
+                dl->AddText(ImVec2(pt.x + 5.0f, pt.y - 6.0f), IM_COL32(225, 232, 240, 230), lbl);
+            }
+        }
+    }
+
+    // Header overlay with seed & layout stats.
+    char hdr[96];
+    std::snprintf(hdr, sizeof(hdr), "Seed %u  (%u rooms, %zu landmarks)", map.seed, map.roomCount,
+                  map.landmarks.size());
+    dl->AddRectFilled(ImVec2(p0.x + 4.0f, p0.y + 4.0f), ImVec2(p1.x - 4.0f, p0.y + 22.0f),
+                      IM_COL32(10, 12, 16, 190), 3.0f);
+    dl->AddText(ImVec2(p0.x + 8.0f, p0.y + 6.0f), IM_COL32(235, 224, 185, 255), hdr);
+
+    ImGui::InvisibleButton("map_canvas", ImVec2(cardSize, cardSize));
+    if (ImGui::IsItemClicked()) {
+        outTeleportSeed = map.seed;
+        outTeleport = true;
+    }
+    if (ImGui::IsItemHovered()) {
+        dl->AddRect(p0, p1, IM_COL32(110, 225, 255, 230), 4.0f, 0, 2.0f);
+        ImGui::SetTooltip("Click to teleport to Seed %u (Map 2501)", map.seed);
+    }
+
+    char btn[48];
+    std::snprintf(btn, sizeof(btn), "Teleport (Seed %u)", map.seed);
+    if (ImGui::Button(btn, ImVec2(cardSize, 0.0f))) {
+        outTeleportSeed = map.seed;
+        outTeleport = true;
+    }
+
+    ImGui::EndGroup();
+    ImGui::PopID();
+}
+
+void drawDebug(const config::Config& c) {
+    static uint32_t s_previewSeeds[4] = {1337u, 4242u, 9001u, 77777u};
+    static procedural_cave_bridge::CaveMapPreview s_previews[4];
+    static bool s_previewsReady = false;
+    static uint32_t s_rngState = 0x51A7BEEFu;
+
+    auto rebuildPreviews = [&]() {
+        for (int i = 0; i < 4; i++) {
+            s_previews[i] = procedural_cave_bridge::generatePreview(s_previewSeeds[i]);
+        }
+        s_previewsReady = true;
+    };
+    if (!s_previewsReady) {
+        rebuildPreviews();
+    }
+
+    heading("Procedural Cave Dungeon (Map 2501)");
+    toggleRow("Enable Procedural Cave",
+              "Enables the procedural cave dungeon on Map 2501 while keeping vanilla Tephra Cave (201) untouched.",
+              "procedural_cave", c.proceduralCave, false);
+
+    uint32_t currentSeed = (c.proceduralCaveSeed > 0) ? static_cast<uint32_t>(c.proceduralCaveSeed) : 0u;
+    char tpDesc[128];
+    if (currentSeed == 0) {
+        std::snprintf(tpDesc, sizeof(tpDesc),
+                      "Teleports the party straight into Map 2501 with a fresh random seed.");
+    } else {
+        std::snprintf(tpDesc, sizeof(tpDesc),
+                      "Teleports the party straight into Map 2501 using seed %u (0 in config = random per run).",
+                      currentSeed);
+    }
+    if (actionRow("tp_proc_cave", "Teleport to Procedural Cave", tpDesc, "Teleport Now")) {
+        procedural_cave_bridge::requestTeleport(currentSeed);
+        toggle(); // close settings so the warp begins immediately
+        return;
+    }
+
+    heading("Seed Map Explorer (Click Any Map to Teleport)");
+    if (ImGui::Button("Randomize 4 Seeds")) {
+        for (int i = 0; i < 4; i++) {
+            s_rngState = s_rngState * 1664525u + 1013904223u;
+            s_previewSeeds[i] = 100u + (s_rngState % 99900u);
+        }
+        rebuildPreviews();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Next 4 Seeds")) {
+        uint32_t base = s_previewSeeds[3] + 1u;
+        for (int i = 0; i < 4; i++) {
+            s_previewSeeds[i] = base + static_cast<uint32_t>(i);
+        }
+        rebuildPreviews();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Default Seeds")) {
+        s_previewSeeds[0] = 1337u;
+        s_previewSeeds[1] = 4242u;
+        s_previewSeeds[2] = 9001u;
+        s_previewSeeds[3] = 77777u;
+        rebuildPreviews();
+    }
+
+    ImGui::Dummy({0.0f, 6.0f});
+    const float availW = ImGui::GetContentRegionAvail().x;
+    const float gap = 12.0f;
+    const float cardSize = std::clamp((availW - gap) * 0.5f, 180.0f, 290.0f);
+
+    uint32_t teleportSeed = 0;
+    bool doTeleport = false;
+    for (int row = 0; row < 2; row++) {
+        for (int col = 0; col < 2; col++) {
+            if (col > 0) ImGui::SameLine(0.0f, gap);
+            const int idx = row * 2 + col;
+            drawCaveMapCard(s_previews[idx], cardSize, idx, teleportSeed, doTeleport);
+        }
+        if (row == 0) ImGui::Dummy({0.0f, 8.0f});
+    }
+
+    if (doTeleport) {
+        procedural_cave_bridge::requestTeleport(teleportSeed);
+        toggle();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Main Xenoblade-Styled Settings Window
 // ---------------------------------------------------------------------------
@@ -1288,6 +1459,7 @@ constexpr TabDef kTabs[] = {
     {"Co-op", &drawCoop},
     {"Recording", &drawRecordingSettings},
     {"Fixes", &drawFixes},
+    {"Debug", &drawDebug},
     {"About", &drawAbout},
 };
 constexpr int kTabCount = static_cast<int>(std::size(kTabs));

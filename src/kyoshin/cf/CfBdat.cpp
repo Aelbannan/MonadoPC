@@ -1,5 +1,6 @@
 #include "decomp.h"
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/ProceduralCave.hpp"
 #include "types.h"
 char gBdatPcColumn[8] = "pc1";
 
@@ -113,45 +114,47 @@ void cf::CfBdat::resetMapBdatFileDataPointers() {
 }
 
 void cf::CfBdat::loadMapBdatFileDataPointers(int mapId, int areaId) {
+    const bool isCave = procedural_cave::shouldReplaceMap(static_cast<u32>(mapId), static_cast<u32>(areaId));
+    procedural_cave::resolveDonorMap(mapId, areaId);
     ml::FixStr<64> name(true);
     name.format("routelist%02d%02d", mapId, areaId);
     spCurRouteListFileData = CBdat::getFP(name.c_str());
     name.format("mapefflist%02d%02d", mapId, areaId);
-    spCurMapEffListFileData = CBdat::getFP(name.c_str());
+    spCurMapEffListFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("mapobjlist%02d%02d", mapId, areaId);
-    spCurMapObjListFileData = CBdat::getFP(name.c_str());
+    spCurMapObjListFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("maplodlist%02d%02d", mapId, areaId);
     spCurMapLodListFileData = CBdat::getFP(name.c_str());
     name.format("mapselist%02d%02d", mapId, areaId);
     spCurMapSeListFileData = CBdat::getFP(name.c_str());
     name.format("FLD_GimCamList%02d%02d", mapId, areaId);
-    spCurFldGimCamListFileData = CBdat::getFP(name.c_str());
+    spCurFldGimCamListFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("Litemlist%02d%02d", mapId, areaId);
-    spCurLItemListFileData = CBdat::getFP(name.c_str());
+    spCurLItemListFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("extalklist%02d%02d", mapId, areaId);
-    spCurExTalkListFileData = CBdat::getFP(name.c_str());
+    spCurExTalkListFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("minelist%02d%02d", mapId, areaId);
-    spCurMineListFileData = CBdat::getFP(name.c_str());
+    spCurMineListFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("BTL_enelist%02d%02d", mapId, areaId);
     spCurBtlEneListFileData = CBdat::getFP(name.c_str());
     name.format("Gimlist%02d%02d", mapId, areaId);
-    spCurGimListFileData = CBdat::getFP(name.c_str());
+    spCurGimListFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("FieldLock%02d%02d", mapId, areaId);
-    spCurFieldLockFileData = CBdat::getFP(name.c_str());
+    spCurFieldLockFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("ElvGm%02d%02d", mapId, areaId);
-    spCurElvGmFileData = CBdat::getFP(name.c_str());
+    spCurElvGmFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("WarpGm%02d%02d", mapId, areaId);
-    spCurWarpGmFileData = CBdat::getFP(name.c_str());
+    spCurWarpGmFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("JumpGm%02d%02d", mapId, areaId);
-    spCurJumpGmFileData = CBdat::getFP(name.c_str());
+    spCurJumpGmFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("ItemGm%02d%02d", mapId, areaId);
-    spCurItemGmFileData = CBdat::getFP(name.c_str());
+    spCurItemGmFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("GimSVoff%02d%02d", mapId, areaId);
-    spCurGimSvOffFileData = CBdat::getFP(name.c_str());
+    spCurGimSvOffFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("GimEne%02d%02d", mapId, areaId);
-    spCurGimEneFileData = CBdat::getFP(name.c_str());
+    spCurGimEneFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("GimMess%02d%02d", mapId, areaId);
-    spCurGimMessFileData = CBdat::getFP(name.c_str());
+    spCurGimMessFileData = isCave ? nullptr : CBdat::getFP(name.c_str());
     name.format("drop_nmllist%02d%02d", mapId, areaId);
     spCurDropNmlListFileData = CBdat::getFP(name.c_str());
     name.format("drop_rarlist%02d%02d", mapId, areaId);
@@ -248,6 +251,11 @@ u32 cf::CfBdat::getCurRouteEndRow() {
 // Find the FLD_maplist row whose resource name is the token
 // packed from (mapId, areaId); 0 when the table is missing or no row matches.
 int cf::CfBdat::findMapRow(u32 mapId, u32 areaId) {
+    int m = static_cast<int>(mapId);
+    int a = static_cast<int>(areaId);
+    procedural_cave::resolveDonorMap(m, a);
+    mapId = static_cast<u32>(m);
+    areaId = static_cast<u32>(a);
     BdatHeader* table = ::cf::CfBdat::getFldMapList();
     ml::FixStr<64> name(true);
     formatToken(name, packMapToken(mapId, areaId), 0, 0);

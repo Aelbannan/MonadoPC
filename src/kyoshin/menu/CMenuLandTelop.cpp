@@ -4,6 +4,7 @@
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 
 #include "kyoshin/menu/CMenuLandTelop.hpp"
+#include "kyoshin/cf/ProceduralCave.hpp"
 #include "kyoshin/menu/CMenuGetItem.hpp"
 #include "kyoshin/MenuUtil.hpp"
 
@@ -100,10 +101,12 @@ void CMenuLandTelop::Move() {
                 if (mQstCntActive) return;
             }
 
-            int exp = BdatGetU16ByTableKey("landmarklist",
-                                      "getEXP", mLandmarkId);
-            u8 kind = BdatGetU8ByTableKey("landmarklist",
-                                    "category", mLandmarkId);
+            int exp = 0;
+            u8 kind = LAND_CATEGORY_LANDMARK;
+            if (mLandmarkId < procedural_cave::kLandmarkIdBase) {
+                exp = BdatGetU16ByTableKey("landmarklist", "getEXP", mLandmarkId);
+                kind = BdatGetU8ByTableKey("landmarklist", "category", mLandmarkId);
+            }
             if (exp != 0) {
                 u16 ap = BdatGetU16ByTableKey("landmarklist",
                                          "getAP", mLandmarkId);
@@ -347,7 +350,16 @@ void CMenuLandTelop::buildTelopLayout() {
             ->FindPaneByName("nul_land02", true)
             ->SetVisible(false);
 
-        category = BdatGetU8ByTableKey("landmarklist", "category", mLandmarkId);
+        if (mLandmarkId >= procedural_cave::kLandmarkIdBase) {
+            if (!procedural_cave::getLandmarkInfo(mLandmarkId - procedural_cave::kLandmarkIdBase,
+                                                  nullptr, nullptr, nullptr, &category, nullptr, &land)) {
+                category = LAND_CATEGORY_LANDMARK;
+                land = "Procedural Cave";
+            }
+        } else {
+            category = BdatGetU8ByTableKey("landmarklist", "category", mLandmarkId);
+            land = BdatGetStrByTableKey("landmarklist", "name", mLandmarkId);
+        }
         switch (category) {
         case LAND_CATEGORY_LANDMARK:
             mLayout->GetRootPane()
@@ -355,7 +367,6 @@ void CMenuLandTelop::buildTelopLayout() {
                 ->SetVisible(true);
             head = BdatGetStrByTableKey("MNU_update", "info", 4);
             LayoutSetTextBoxFmtValue(mLayout, "txt_head00", head, nullptr);
-            land = BdatGetStrByTableKey("landmarklist", "name", mLandmarkId);
             LayoutSetTextBoxFmtValue(mLayout, "txt_land00", land, nullptr);
             break;
         case LAND_CATEGORY_SECRET:
@@ -364,7 +375,6 @@ void CMenuLandTelop::buildTelopLayout() {
                 ->SetVisible(true);
             head = BdatGetStrByTableKey("MNU_update", "info", 7);
             LayoutSetTextBoxFmtValue(mLayout, "txt_head01", head, nullptr);
-            land = BdatGetStrByTableKey("landmarklist", "name", mLandmarkId);
             LayoutSetTextBoxFmtValue(mLayout, "txt_land01", land, nullptr);
             break;
         case LAND_CATEGORY_AREA:
@@ -373,7 +383,6 @@ void CMenuLandTelop::buildTelopLayout() {
                 ->SetVisible(true);
             head = BdatGetStrByTableKey("MNU_update", "info", 8);
             LayoutSetTextBoxFmtValue(mLayout, "txt_head02", head, nullptr);
-            land = BdatGetStrByTableKey("landmarklist", "name", mLandmarkId);
             LayoutSetTextBoxFmtValue(mLayout, "txt_land02", land, nullptr);
             break;
         }
@@ -400,7 +409,16 @@ void CMenuLandTelop::buildTelopLayout() {
             ->FindPaneByName("txt_area", true)
             ->SetVisible(false);
 
-        category = BdatGetU8ByTableKey("landmarklist", "category", mLandmarkId);
+        if (mLandmarkId >= procedural_cave::kLandmarkIdBase) {
+            if (!procedural_cave::getLandmarkInfo(mLandmarkId - procedural_cave::kLandmarkIdBase,
+                                                  nullptr, nullptr, nullptr, &category, nullptr, &land)) {
+                category = LAND_CATEGORY_LANDMARK;
+                land = "Procedural Cave";
+            }
+        } else {
+            category = BdatGetU8ByTableKey("landmarklist", "category", mLandmarkId);
+            land = BdatGetStrByTableKey("landmarklist", "name", mLandmarkId);
+        }
         switch (category) {
         case LAND_CATEGORY_LANDMARK:
             mLayout->GetRootPane()
@@ -409,11 +427,7 @@ void CMenuLandTelop::buildTelopLayout() {
             mLayout->GetRootPane()
                 ->FindPaneByName("txt_landmark", true)
                 ->SetVisible(true);
-            LayoutSetTextBoxFmtValue(
-                mLayout, "txt_landmark",
-                BdatGetStrByTableKey("landmarklist", "name",
-                              mLandmarkId),
-                nullptr);
+            LayoutSetTextBoxFmtValue(mLayout, "txt_landmark", land, nullptr);
             break;
         case LAND_CATEGORY_SECRET:
             mLayout->GetRootPane()
@@ -422,11 +436,7 @@ void CMenuLandTelop::buildTelopLayout() {
             mLayout->GetRootPane()
                 ->FindPaneByName("txt_landmark", true)
                 ->SetVisible(true);
-            LayoutSetTextBoxFmtValue(
-                mLayout, "txt_landmark",
-                BdatGetStrByTableKey("landmarklist", "name",
-                              mLandmarkId),
-                nullptr);
+            LayoutSetTextBoxFmtValue(mLayout, "txt_landmark", land, nullptr);
             break;
         case LAND_CATEGORY_AREA:
             mLayout->GetRootPane()
@@ -435,11 +445,7 @@ void CMenuLandTelop::buildTelopLayout() {
             mLayout->GetRootPane()
                 ->FindPaneByName("txt_area", true)
                 ->SetVisible(true);
-            LayoutSetTextBoxFmtValue(
-                mLayout, "txt_area",
-                BdatGetStrByTableKey("landmarklist", "name",
-                              mLandmarkId),
-                nullptr);
+            LayoutSetTextBoxFmtValue(mLayout, "txt_area", land, nullptr);
             break;
         }
         break;
