@@ -53,13 +53,13 @@ jobs:
         run: |
           cd build/macos-arm64-relwithdebinfo
           mkdir -p package
-          cp MonadoPC initial_pipeline_cache.db package/
-          tar -czf MonadoPC-macos-arm64.tar.gz -C package .
+          cp ReplicaMonado initial_pipeline_cache.db package/
+          tar -czf ReplicaMonado-macos-arm64.tar.gz -C package .
 
       - uses: actions/upload-artifact@v7
         with:
-          name: MonadoPC-macos-arm64
-          path: build/macos-arm64-relwithdebinfo/MonadoPC-macos-arm64.tar.gz
+          name: ReplicaMonado-macos-arm64
+          path: build/macos-arm64-relwithdebinfo/ReplicaMonado-macos-arm64.tar.gz
           if-no-files-found: error
 
   linux:
@@ -102,14 +102,14 @@ jobs:
         run: |
           cd build/linux-x64-relwithdebinfo
           mkdir -p package
-          cp MonadoPC initial_pipeline_cache.db package/
-          strip --strip-debug package/MonadoPC
-          tar -czf MonadoPC-linux-x64.tar.gz -C package .
+          cp ReplicaMonado initial_pipeline_cache.db package/
+          strip --strip-debug package/ReplicaMonado
+          tar -czf ReplicaMonado-linux-x64.tar.gz -C package .
 
       - uses: actions/upload-artifact@v7
         with:
-          name: MonadoPC-linux-x64
-          path: build/linux-x64-relwithdebinfo/MonadoPC-linux-x64.tar.gz
+          name: ReplicaMonado-linux-x64
+          path: build/linux-x64-relwithdebinfo/ReplicaMonado-linux-x64.tar.gz
           if-no-files-found: error
 
   windows:
@@ -150,14 +150,14 @@ jobs:
         run: |
           $build = 'build/windows-x64-relwithdebinfo'
           New-Item -ItemType Directory -Force "$build/package" | Out-Null
-          Copy-Item "$build/MonadoPC.exe", "$build/initial_pipeline_cache.db" "$build/package/"
+          Copy-Item "$build/ReplicaMonado.exe", "$build/initial_pipeline_cache.db" "$build/package/"
           Get-ChildItem $build -Recurse -Filter *.dll |
             Where-Object { $_.FullName -notmatch '\\(package|CMakeFiles)\\' } |
             Copy-Item -Destination "$build/package/" -Force
 
       - uses: actions/upload-artifact@v7
         with:
-          name: MonadoPC-windows-x64
+          name: ReplicaMonado-windows-x64
           path: build/windows-x64-relwithdebinfo/package/
           if-no-files-found: error
 
@@ -214,7 +214,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: MonadoPC-android-arm64
+          name: ReplicaMonado-android-arm64
           path: platforms/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -238,18 +238,18 @@ jobs:
       - name: Collect the files
         run: |
           mkdir release
-          macos=artifacts/MonadoPC-macos-arm64/MonadoPC-macos-arm64.tar.gz
+          macos=artifacts/ReplicaMonado-macos-arm64/ReplicaMonado-macos-arm64.tar.gz
           if [[ -f "$macos" ]]; then
-            cp "$macos" "release/MonadoPC-$GITHUB_REF_NAME-macos-arm64.tar.gz"
+            cp "$macos" "release/ReplicaMonado-$GITHUB_REF_NAME-macos-arm64.tar.gz"
           else
             echo "::warning::This release has no macOS build. AGENTS.md says how to add it."
           fi
-          cp artifacts/MonadoPC-linux-x64/MonadoPC-linux-x64.tar.gz \
-            "release/MonadoPC-$GITHUB_REF_NAME-linux-x64.tar.gz"
-          (cd artifacts/MonadoPC-windows-x64 &&
-            zip -r "$GITHUB_WORKSPACE/release/MonadoPC-$GITHUB_REF_NAME-windows-x64.zip" .)
-          cp artifacts/MonadoPC-android-arm64/app-debug.apk \
-            "release/MonadoPC-$GITHUB_REF_NAME-android-arm64.apk"
+          cp artifacts/ReplicaMonado-linux-x64/ReplicaMonado-linux-x64.tar.gz \
+            "release/ReplicaMonado-$GITHUB_REF_NAME-linux-x64.tar.gz"
+          (cd artifacts/ReplicaMonado-windows-x64 &&
+            zip -r "$GITHUB_WORKSPACE/release/ReplicaMonado-$GITHUB_REF_NAME-windows-x64.zip" .)
+          cp artifacts/ReplicaMonado-android-arm64/app-debug.apk \
+            "release/ReplicaMonado-$GITHUB_REF_NAME-android-arm64.apk"
           ls -l release
 
       - uses: softprops/action-gh-release@v2

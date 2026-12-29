@@ -5,7 +5,7 @@ Scenarios need a disc image, unlike the unit tests in `tests/unit`.
 
 ```sh
 python3 tests/scenarios/run_scenarios.py \
-    --binary build/macos-arm64-relwithdebinfo/MonadoPC --disc game.rvz \
+    --binary build/macos-arm64-relwithdebinfo/ReplicaMonado --disc game.rvz \
     --goldens ../MonadoPC-test-data/goldens/macos-metal
 ```
 
@@ -141,7 +141,7 @@ Mac version can record; the others answer with an error.
 input, or with `quit`, it writes everything that succeeded as a scenario:
 
 ```sh
-python3 tests/scenarios/run_scenarios.py --binary <MonadoPC> --disc game.rvz --record tests/scenarios/new_game.json
+python3 tests/scenarios/run_scenarios.py --binary <ReplicaMonado> --disc game.rvz --record tests/scenarios/new_game.json
 {"cmd": "wait_until", "until": {"game.title_menu": true}, "timeout_frames": 7200}
 {"cmd": "step", "frames": 8, "buttons": ["a"]}
 {"cmd": "screenshot", "path": "/tmp/menu.png"}
@@ -158,7 +158,7 @@ Look at each screenshot before the next step. Afterwards remove the detours, rep
 Starting the game and loading a save takes about half a minute. To try things out, start it once:
 
 ```sh
-python3 tests/scenarios/live.py start --binary <MonadoPC> --disc game.rvz --save <save directory>
+python3 tests/scenarios/live.py start --binary <ReplicaMonado> --disc game.rvz --save <save directory>
 python3 tests/scenarios/live.py run <<'END'
 game.jump(3, 1, [335, 45, 91], yaw=261)
 game.set_clock(17)
@@ -192,13 +192,13 @@ pixels, so every platform has a directory of its own. For CI's, run this on Linu
 ```sh
 VK_DRIVER_FILES=$(echo /usr/share/vulkan/icd.d/lvp_icd*.json) SDL_VIDEO_DRIVER=x11 \
     xvfb-run -a -s "-screen 0 1280x720x24" python3 tests/scenarios/run_scenarios.py \
-    --binary build/linux-x64-relwithdebinfo/MonadoPC --disc game.rvz \
+    --binary build/linux-x64-relwithdebinfo/ReplicaMonado --disc game.rvz \
     --goldens ../MonadoPC-test-data/goldens/linux-lavapipe --update-goldens
 ```
 
 ## The protocol
 
-`MonadoPC --test-rpc <port>`, or `MONADO_TEST_RPC=<port>`, listens on `127.0.0.1` only. Without it nothing
+`ReplicaMonado --test-rpc <port>`, or `MONADO_TEST_RPC=<port>`, listens on `127.0.0.1` only. Without it nothing
 is opened. With port 0 the system chooses one, and the game prints
 `[test_rpc] listening on 127.0.0.1:<port>`.
 
@@ -273,7 +273,7 @@ the secrets it only prints a warning.
    ```
 
 5. Create a fine-grained personal access token for only that repository, with **Contents: Read-only**.
-6. In the settings of MonadoPC, under *Secrets and variables > Actions*, add:
+6. In the settings of ReplicaMonado, under *Secrets and variables > Actions*, add:
 
    | Secret | Value |
    | --- | --- |

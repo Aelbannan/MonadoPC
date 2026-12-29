@@ -1,10 +1,10 @@
-# MonadoPC Scripting Systems & API Reference
+# Replica Monado Scripting Systems & API Reference
 
 > **Note**: Everything in this document is derived from reading the C/C++ engine source code in this repository. Shipped `.sb`, `.rev`, and `ai.bin` data files were not extracted or executed, so descriptions of typical usage per script slot are inferred from the engine's lifecycle and plugin implementations.
 
 ## Overview
 
-Xenoblade Chronicles (MonadoPC) does not use a single monolithic scripting language. Its scriptable behavior is split across **one general-purpose bytecode VM (YVM2)** running three categories of `.sb` scripts, plus **three specialized non-VM script/rule formats** for cinematic cutscenes, battle AI, and engine camera commands.
+Xenoblade Chronicles (Replica Monado) does not use a single monolithic scripting language. Its scriptable behavior is split across **one general-purpose bytecode VM (YVM2)** running three categories of `.sb` scripts, plus **three specialized non-VM script/rule formats** for cinematic cutscenes, battle AI, and engine camera commands.
 
 ```mermaid
 flowchart TD

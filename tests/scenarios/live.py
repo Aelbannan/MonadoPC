@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keeps one game open and runs pieces of Python in it, so that a new try does not need a new start.
 
-    python3 tests/scenarios/live.py start --binary <MonadoPC> --disc game.rvz --save <directory>
+    python3 tests/scenarios/live.py start --binary <ReplicaMonado> --disc game.rvz --save <directory>
     python3 tests/scenarios/live.py run <<'END'
     game.jump(3, 1, [335, 45, 91], yaw=261)
     game.screenshot("/tmp/plain.png")

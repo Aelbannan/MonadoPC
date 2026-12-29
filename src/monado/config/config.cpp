@@ -786,7 +786,7 @@ CommandLine parseCommandLine(int argc, const char* const* argv) {
 }
 
 const char* getHelpText() {
-    return "Usage: MonadoPC [options]\n"
+    return "Usage: ReplicaMonado [options]\n"
            "\n"
            "  --disc <path>                   disc image of the game\n"
            "  --save-dir <path>               directory of the saves\n"
@@ -811,7 +811,7 @@ std::string toIni(const Config& config) {
     std::snprintf(volume, sizeof(volume), "%.9g", static_cast<double>(config.audioVolume));
 
     std::string text;
-    text += "; Settings of MonadoPC. The defaults play like the Wii version, but for\n"
+    text += "; Settings of Replica Monado. The defaults play like the Wii version, but for\n"
             "; async_shaders.\n"
             "; Comments need a line of their own. Delete this file to get the defaults back.\n"
             "\n"

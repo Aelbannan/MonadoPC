@@ -17,13 +17,13 @@ if (vMajor > 2099 || vMinor > 999 || vPatch > 999) {
 }
 
 android {
-    namespace 'org.monadopc'
+    namespace 'org.replicamonado'
     compileSdk 35
     // r29. Keep in step with .github/workflows/build.yml
     ndkVersion '29.0.14206865'
 
     defaultConfig {
-        applicationId 'org.monadopc'
+        applicationId 'org.replicamonado'
         minSdk 28
         targetSdk 35
         versionCode vMajor * 1000000 + vMinor * 1000 + vPatch
@@ -36,7 +36,7 @@ android {
         externalNativeBuild {
             cmake {
                 // The rest of the native configuration is in cmake/Android.cmake
-                arguments "-DCMAKE_PROJECT_MonadoPC_INCLUDE=${new File(repoDir, 'cmake/Android.cmake').absolutePath.replace('\\', '/')}",
+                arguments "-DCMAKE_PROJECT_ReplicaMonado_INCLUDE=${new File(repoDir, 'cmake/Android.cmake').absolutePath.replace('\\', '/')}",
                     '-DANDROID_STL=c++_static',
                     // 16 KB pages
                     '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON',

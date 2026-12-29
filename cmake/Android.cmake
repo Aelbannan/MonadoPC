@@ -2,7 +2,7 @@
 #
 # This must run before extern/aurora is added. The Android presets and
 # platforms/android/app/build.gradle see to it with
-#     -DCMAKE_PROJECT_MonadoPC_INCLUDE=<repository>/cmake/Android.cmake
+#     -DCMAKE_PROJECT_ReplicaMonado_INCLUDE=<repository>/cmake/Android.cmake
 # To have any other Android configuration work too, put this in CMakeLists.txt right after
 # project(); both together do no harm:
 #     if (ANDROID)
@@ -15,12 +15,12 @@ endif ()
 include_guard(GLOBAL)
 
 if (NOT ANDROID_ABI STREQUAL "arm64-v8a")
-    message(FATAL_ERROR "MonadoPC supports only arm64-v8a on Android, not '${ANDROID_ABI}'")
+    message(FATAL_ERROR "ReplicaMonado supports only arm64-v8a on Android, not '${ANDROID_ABI}'")
 endif ()
 
 set(MONADO_ANDROID_MIN_API 28) # the first with Vulkan 1.1
 if (ANDROID_PLATFORM_LEVEL LESS MONADO_ANDROID_MIN_API)
-    message(FATAL_ERROR "MonadoPC needs ANDROID_PLATFORM=android-${MONADO_ANDROID_MIN_API} or later")
+    message(FATAL_ERROR "ReplicaMonado needs ANDROID_PLATFORM=android-${MONADO_ANDROID_MIN_API} or later")
 endif ()
 
 if (ANDROID_NDK_MAJOR LESS 29)
@@ -82,14 +82,14 @@ function(_monado_android_check_sdl_java)
     endforeach ()
 endfunction()
 
-# CMakeLists.txt makes MonadoPC an executable, but an Android app needs a shared library: this one
-# is built from the same parts. Runs at the end of CMakeLists.txt, when MonadoPC is complete.
+# CMakeLists.txt makes ReplicaMonado an executable, but an Android app needs a shared library: this one
+# is built from the same parts. Runs at the end of CMakeLists.txt, when ReplicaMonado is complete.
 function(_monado_android_add_library)
-    if (NOT TARGET MonadoPC)
+    if (NOT TARGET ReplicaMonado)
         return() # MONADO_ENABLE_AURORA is off
     endif ()
 
-    get_target_property(_sources MonadoPC SOURCES)
+    get_target_property(_sources ReplicaMonado SOURCES)
     # CMake returns the regular expression in this entry with its backslashes replaced
     list(FILTER _sources EXCLUDE REGEX "FILTER:.*TARGET_OBJECTS:monado_kyoshin>")
     add_library(monado_android SHARED
@@ -98,7 +98,7 @@ function(_monado_android_add_library)
     )
     foreach (_property COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES
             LINK_LIBRARIES LINK_OPTIONS)
-        get_target_property(_value MonadoPC ${_property})
+        get_target_property(_value ReplicaMonado ${_property})
         if (_value)
             set_property(TARGET monado_android PROPERTY ${_property} "${_value}")
         endif ()
@@ -112,7 +112,7 @@ function(_monado_android_add_library)
     )
     target_link_libraries(monado_android PRIVATE android log)
 
-    set_target_properties(MonadoPC MonadoPC_headless PROPERTIES EXCLUDE_FROM_ALL ON)
+    set_target_properties(ReplicaMonado ReplicaMonado_headless PROPERTIES EXCLUDE_FROM_ALL ON)
 
     _monado_android_check_sdl_java()
 endfunction()

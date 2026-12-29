@@ -1,4 +1,4 @@
-# Auto-generated source lists for MonadoPC subsystems
+# Auto-generated source lists for ReplicaMonado subsystems
 
 set(MONADO_NW4R_SOURCES
     libs/nw4r/src/db/db_DbgPrintBase.cpp

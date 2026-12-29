@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Runs scenarios against MonadoPC through its --test-rpc interface. See README.md.
+"""Runs scenarios against Replica Monado through its --test-rpc interface. See README.md.
 
-    run_scenarios.py --binary <MonadoPC> --disc <game.rvz> [scenario.json ...]
-    run_scenarios.py --binary <MonadoPC> --disc <game.rvz> --record new_scenario.json
+    run_scenarios.py --binary <ReplicaMonado> --disc <game.rvz> [scenario.json ...]
+    run_scenarios.py --binary <ReplicaMonado> --disc <game.rvz> --record new_scenario.json
 
 Needs Python 3.9. Comparing pictures also needs numpy and Pillow.
 Exit code: 0 if everything passed, 1 if a scenario failed, 2 for wrong usage.
@@ -774,7 +774,7 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scenarios", nargs="*", metavar="scenario.json",
                         help="default: all next to this script")
-    parser.add_argument("--binary", help="the MonadoPC executable, built with MONADO_HAS_TEST_RPC=1")
+    parser.add_argument("--binary", help="the ReplicaMonado executable, built with MONADO_HAS_TEST_RPC=1")
     parser.add_argument("--disc", default=os.environ.get("MONADO_DISC_PATH"),
                         help="disc image; default: MONADO_DISC_PATH")
     parser.add_argument("--goldens", help="directory with <scenario>/<screenshot>.png")

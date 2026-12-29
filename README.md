@@ -1,8 +1,8 @@
 <div align="center">
 
-# MonadoPC
+# Replica Monado
 
-**Native PC port of *Xenoblade Chronicles* (Wii)**
+**Native port of *Xenoblade Chronicles* (Wii)**
 
 [![Status](https://img.shields.io/badge/status-early%20development-orange)]()
 [![License](https://img.shields.io/badge/license-CC0%201.0-lightgrey)](LICENSE)
@@ -16,7 +16,7 @@
 
 ## Overview
 
-**MonadoPC** is a native PC port effort for *Xenoblade Chronicles* (Wii), seeded from a 100% matched C/C++ decompilation of the retail Wii executable (`main.dol`).
+**Replica Monado** is a native port effort for *Xenoblade Chronicles* (Wii), seeded from a 100% matched C/C++ decompilation of the retail Wii executable (`main.dol`).
 
 All Wii byte-matching, MWCC compiler, and decompilation harness tooling has been removed so this repository can focus cleanly on:
 
