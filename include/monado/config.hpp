@@ -108,6 +108,14 @@ struct Config {
     // Darkens corners, creases and the ground under things. In percent, 0 is off.
     int ambientOcclusion = 0;
     OcclusionMethod ambientOcclusionMethod = OcclusionMethod::Standard;
+    // Haze over the scenery far away, outdoors, in the color of the game's fog. In percent, 0 is off.
+    int paintedDistance = 0;
+    // How far away that haze begins and thickens, in percent of its usual distance: 25 to 400.
+    int hazeDistance = 100;
+    // Lets the brightest colors of the evening sky level off, where the Wii cuts them off into one flat yellow.
+    bool softSunsets = false;
+    // Of what is behind the characters, while a cutscene shows a face up close. In percent, 0 is off.
+    int backgroundBlur = 0;
     CharacterShadows characterShadows = CharacterShadows::Round;
     AnisotropicFiltering anisotropicFiltering = AnisotropicFiltering::Off;
     AntiAliasing antiAliasing = AntiAliasing::Off;
@@ -163,6 +171,8 @@ struct Config {
     int grassDistance = 1;
     // Gives that grass darker roots, clumps that do not all face the same way, and real shadows like the ground's.
     bool betterGrass = false;
+    // With betterGrass, blends its blades far away into soft patches. In percent, 0 is off.
+    int softFarGrass = 0;
 
     Controller controller = Controller::Classic;
     Coop coop = Coop::Off;
@@ -281,6 +291,11 @@ int getGrassDistance();
 bool getBetterGrass();
 int getAmbientOcclusion();
 OcclusionMethod getAmbientOcclusionMethod();
+int getPaintedDistance();
+int getHazeDistance();
+bool getSoftSunsets();
+int getBackgroundBlur();
+int getSoftFarGrass();
 CharacterShadows getCharacterShadows();
 bool getDetailedFaces();
 bool getPixelLighting();

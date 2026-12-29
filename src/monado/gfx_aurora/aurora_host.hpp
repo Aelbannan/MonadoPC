@@ -3,6 +3,7 @@
 // The calls into Aurora that need its own headers, in plain types. Neither the
 // game's SDK headers nor Aurora's are visible here: they declare the same names.
 
+#include "../../../include/monado/distance_fog.hpp"
 #include "../../../include/monado/lamp_view.hpp"
 #include "../../../include/monado/shadow_view.hpp"
 #include "../../../include/monado/water_view.hpp"
@@ -97,6 +98,18 @@ void copyDisplay(void* xfb, bool clear);
 // Of what is drawn so far, if the setting is on. The projection is [0][0], [1][1], [2][2] and [2][3] of
 // the one that it was drawn with, and the rectangle its viewport.
 void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height);
+
+// Haze over what is far away, of what is drawn so far. The parameters are as above.
+void drawPaintedDistance(const float (&projection)[4], float x, float y, float width, float height,
+                         const DistanceFog& fog);
+
+// Blends the blades of grass far away into soft patches, for soft_far_grass. Before the other effects of a scene, once
+// the plants are marked. The parameters are as above.
+void softenFarGrass(const float (&projection)[4], float x, float y, float width, float height);
+
+// See ml::gpHostBlurBackground.
+void blurBackground(const float (&projection)[4], float x, float y, float width, float height, float sharpEnd,
+                    float strength);
 
 // See ml::SceneryLampHost. The first five parameters of the second are as above.
 void getLampFactors(const void* light, Lamp& lamp);

@@ -26,6 +26,7 @@
 #include "../scn/CScnLightMan.hpp"
 #include "../scn/CScnItemLight.hpp"
 #include "monolib/util/FastCastGQR5.hpp"
+#include "monado/config.hpp"
 
 using namespace LOD;
 
@@ -237,6 +238,47 @@ void selectLodVtxLayout(s32 layout) {
     handler((GXAttrType)(GX_INDEX8 + wideIndex), texCount);
 }
 
+// PC version, for the setting soft_sunsets. The glow of the sun is added to the sky, without fog. In the evening red and
+// green go past the end of what a picture can hold, and a large part of the sky becomes one flat yellow.
+static bool isSoftGlow(const LodStateRec* rec) {
+    // Not one that is already halved, which setupTev could not halve again
+    return rec->mBlendMode == 2 && rec->mFogId == 0 && rec->mTevScale != GX_CS_DIVIDE_2 &&
+           monado::config::getSoftSunsets();
+}
+
+static void setBlendMode(const LodStateRec* rec) {
+    sLodBlendModeTable[rec->mBlendMode]();
+    if (isSoftGlow(rec)) {
+        // Only adds to what is left up to white. setupSoftGlowStages multiplies by the alpha.
+        GXSetBlendMode(GX_BM_BLEND, GX_BL_INVDSTCLR, GX_BL_ONE, GX_LO_NOOP);
+    }
+}
+
+// Behind the other stages, which have left half the color v in GX_TEVPREV: v - v * v / 4, which reaches 1 at v = 2.
+// Then times the alpha.
+static u32 setupSoftGlowStages(u32 first) {
+    for (u32 i = first; i < first + 3; i++) {
+        const GXTevStageID stage = (GXTevStageID)i;
+        if ((sLodTevStageMask & (1u << i)) != 0) {
+            sLodTevStageMask &= ~(1u << i);
+            GXSetTevDirect(stage);
+        }
+        GXSetTevOrder(stage, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR_NULL);
+        GXSetTevAlphaIn(stage, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
+        GXSetTevAlphaOp(stage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    }
+    const GXTevStageID half = (GXTevStageID)first;
+    GXSetTevColorIn(half, GX_CC_ZERO, GX_CC_CPREV, GX_CC_HALF, GX_CC_ZERO);
+    GXSetTevColorOp(half, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG1);
+    const GXTevStageID curve = (GXTevStageID)(first + 1);
+    GXSetTevColorIn(curve, GX_CC_CPREV, GX_CC_ZERO, GX_CC_C1, GX_CC_ZERO);
+    GXSetTevColorOp(curve, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_2, GX_TRUE, GX_TEVPREV);
+    const GXTevStageID alpha = (GXTevStageID)(first + 2);
+    GXSetTevColorIn(alpha, GX_CC_ZERO, GX_CC_CPREV, GX_CC_APREV, GX_CC_ZERO);
+    GXSetTevColorOp(alpha, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    return 3;
+}
+
 // Sets up a state record.
 void LOD::LODBillboard::applyState(s32 value) {
     LodStateRec* rec = &LodStateRecords[value];
@@ -269,7 +311,7 @@ void LOD::LODBillboard::applyState(s32 value) {
             sLodAlphaChanTable[rec->mLightMode]();
             GXSetAlphaCompare(GX_GEQUAL, 1, GX_AOP_AND, GX_LEQUAL, 255);
             if (rec->mBlendMode != 0) {
-                sLodBlendModeTable[rec->mBlendMode]();
+                setBlendMode(rec);
             } else {
                 GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
             }
@@ -297,7 +339,7 @@ void LOD::LODBillboard::applyState(s32 value) {
                 GXSetChanCtrl(GX_ALPHA0, GX_DISABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_NONE, GX_AF_NONE);
             }
             sLodAlphaCompareTable[rec->mAlphaCompare]();
-            sLodBlendModeTable[rec->mBlendMode]();
+            setBlendMode(rec);
             sLastBlendRec = value;
             if (sLastStateRec == value) {
                 if ((rec->mFlags & LodStateRec::FLAG_ANIMATED) != 0) {
@@ -487,6 +529,17 @@ void LOD::LODBillboard::setupTev(LodStateRec* rec) {
     u32 numIndStages = 0;
     u16 count = rec->mTexCount;
 
+    LodStateRec soft; // PC version
+    const bool isSoft = isSoftGlow(rec);
+    if (isSoft) {
+        // Half of it: x4 becomes x2, x2 becomes x1, x1 becomes / 2
+        soft = *rec;
+        soft.mTevScale = rec->mTevScale == GX_CS_SCALE_4   ? GX_CS_SCALE_2
+                         : rec->mTevScale == GX_CS_SCALE_2 ? GX_CS_SCALE_1
+                                                           : GX_CS_DIVIDE_2;
+        rec = &soft;
+    }
+
     if (count != 0) {
         numTexGens = count;
         LodTexSel* tex = &LodTexSelRecords[rec->mTexSelIndex];
@@ -636,6 +689,10 @@ void LOD::LODBillboard::setupTev(LodStateRec* rec) {
         GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, (GXTevScale)rec->mTevScale, GX_TRUE, GX_TEVPREV);
         GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_RASA, GX_CA_KONST, GX_CA_ZERO);
         GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    }
+
+    if (isSoft) {
+        numTevStages += setupSoftGlowStages(numTevStages);
     }
 
     GXSetNumTevStages((u8)numTevStages);

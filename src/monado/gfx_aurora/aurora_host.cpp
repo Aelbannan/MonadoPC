@@ -3,6 +3,8 @@
 #include "aurora_host.hpp"
 #include "../../../include/monado/config.hpp"
 #include "ambient_occlusion.hpp"
+#include "painted_distance.hpp"
+#include "soft_picture.hpp"
 #include "button_prompts.hpp"
 #include "character_shadows.hpp"
 #include "fxaa.hpp"
@@ -276,6 +278,7 @@ namespace gfx = aurora::gfx;
 
 // The depth buffer of what is drawn so far, for all effects that need it. Only until the picture is done.
 gfx::ResolvedTargets s_sceneDepth;
+bool s_isSceneStarted = false; // s_sceneDepth is already that of the scene when its ambient occlusion comes
 bool s_hasPlantMarks = false; // for the next takeSceneDepth() or takeLampPicture()
 bool s_lampPictureHasMarks = false;
 gfx::ResolvedTargets s_lampPicture; // the scenery, without shadows and light of lamps
@@ -594,6 +597,8 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     uiDescriptor.callback = &drawUiImage;
     s_uiImageTask = gfx::register_encoder_task_type(uiDescriptor);
     ambient_occlusion::start();
+    painted_distance::start();
+    soft_picture::start();
     character_shadows::start();
     scenery_shadows::start();
     water::start();
@@ -686,6 +691,8 @@ void shutdown() {
     gfx::unregister_encoder_task_type(s_uiImageTask);
     s_lampPicture = {};
     ambient_occlusion::shutdown();
+    painted_distance::shutdown();
+    soft_picture::shutdown();
     character_shadows::shutdown();
     scenery_shadows::shutdown();
     water::shutdown();
@@ -946,10 +953,41 @@ bool beginLampShadow() { return scenery_lamps::beginShadow(); }
 void endLampShadow(uint32_t layer) { scenery_lamps::endShadow(layer); }
 
 // The first effect of a scene, so what an earlier one has left is not of use any more.
-void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height) {
+void softenFarGrass(const float (&projection)[4], float x, float y, float width, float height) {
     s_sceneDepth = {};
-    if (config::getAmbientOcclusion() > 0 && takeSceneDepth()) {
+    if (s_hasPlantMarks && takeSceneDepth()) {
+        s_isSceneStarted = true;
+        soft_picture::drawFarGrass(normalizeView(projection, x, y, width, height), s_sceneDepth);
+    }
+}
+
+void blurBackground(const float (&projection)[4], float x, float y, float width, float height, float sharpEnd,
+                    float strength) {
+    if (gfx::is_offscreen()) {
+        return;
+    }
+    GXFlush();
+    gfx::ResolvedTargets scene;
+    if (gfx::resolve_pass({.color = true, .depth = true}, scene)) {
+        soft_picture::drawBackgroundBlur(normalizeView(projection, x, y, width, height), scene, sharpEnd, strength);
+    }
+}
+
+// The first effect of a scene, unless the grass has been one.
+void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height) {
+    if (!std::exchange(s_isSceneStarted, false)) {
+        s_sceneDepth = {};
+    }
+    if (config::getAmbientOcclusion() > 0 && (s_sceneDepth.depth != nullptr || takeSceneDepth())) {
         ambient_occlusion::draw(normalizeView(projection, x, y, width, height), s_sceneDepth);
+    }
+}
+
+// Before the shadows of the characters, which can use the same copy of the depth buffer.
+void drawPaintedDistance(const float (&projection)[4], float x, float y, float width, float height,
+                         const DistanceFog& fog) {
+    if (s_sceneDepth.depth != nullptr || takeSceneDepth()) {
+        painted_distance::draw(normalizeView(projection, x, y, width, height), s_sceneDepth, fog);
     }
 }
 

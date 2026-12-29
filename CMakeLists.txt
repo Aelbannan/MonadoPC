@@ -323,6 +323,8 @@ if (MONADO_ENABLE_AURORA)
         src/monado/main_aurora.cpp
         src/monado/audio/output_sdl3.cpp
         src/monado/gfx_aurora/ambient_occlusion.cpp
+        src/monado/gfx_aurora/painted_distance.cpp
+        src/monado/gfx_aurora/soft_picture.cpp
         src/monado/gfx_aurora/aurora_host.cpp
         src/monado/gfx_aurora/button_prompts.cpp
         ${MONADO_BUTTON_PROMPTS_SOURCE}

@@ -91,6 +91,7 @@ const STRENGTH = 0.5;    // of the shadow on the ground in full light
 const BIAS = 0.02;
 const BIAS_AWAY = 0.25;  // for what faces away from the light
 const BIAS_NEAR = 0.05;
+const BIAS_FLAT = 0.06; // soles are a little in the ground
 const MAX_RISE = 0.06;   // of a slanted surface with each pixel of the map, in the units of the game
 const BLUR = 3;          // in pixels of the map, to each side
 // Of a triangle to the light, as a cosine. Below that, the round surface does not face the light either.
@@ -131,8 +132,9 @@ fn findShadow(map: texture_2d<f32>, place: vec2f, depth: f32, side: f32, bias: f
 }
 
 // Whether a point is on a character, 0 to 1: it is not behind the far side of the characters right there. The blur
-// alone does not tell, as it also sees the cheek beside a nose.
-fn isOnCharacter(place: vec2f, depth: f32, slope: vec2f) -> f32 {
+// alone does not tell, as it also sees the cheek beside a nose. The ground beside a sole is as deep as the sole, so what
+// faces up has to be further inside the characters of the pixels next to it: `flatness` is how much it does, 0 to 1.
+fn isOnCharacter(place: vec2f, depth: f32, slope: vec2f, flatness: f32) -> f32 {
     let center = floor(place);
     var result = 0.0;
     for (var y = -1; y <= 1; y++) {
@@ -141,7 +143,8 @@ fn isOnCharacter(place: vec2f, depth: f32, slope: vec2f) -> f32 {
             let far = textureLoad(farMap, vec2i(texel), 0).r;
             if (far > 0.0) {
                 let itself = max(dot(slope, texel + 0.5 - place), 0.0);
-                result = max(result, 1.0 - smoothstep(BIAS, 2.0 * BIAS, (depth - far) * u.depthRange - itself));
+                let limit = select(mix(BIAS, -BIAS_FLAT, flatness), BIAS, x == 0 && y == 0);
+                result = max(result, 1.0 - smoothstep(limit, limit + BIAS, (depth - far) * u.depthRange - itself));
             }
         }
     }
@@ -241,7 +244,7 @@ fn getRoundNormal(pixel: vec2f, raw: f32, distance: f32, flatNormal: vec3f) -> v
     let bias = mix(BIAS_AWAY, BIAS, facing);
     var ground = findShadow(farMap, place, inMap.z, 1.0, bias, rise, reach);
     if (ground > 0.0) {
-        ground *= 1.0 - isOnCharacter(place, inMap.z, rise);
+        ground *= 1.0 - isOnCharacter(place, inMap.z, rise, smoothstep(0.7, 0.9, dot(normal, u.up.xyz)));
     }
     // On the characters only the light is missing that shines on them from there. The game has already left it out
     // where they face away from it. The other map is mirrored.

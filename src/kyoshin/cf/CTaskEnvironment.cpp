@@ -1,4 +1,5 @@
 #include "monolib/scn/CScn.hpp"
+#include "monolib/scn/BackgroundBlur.hpp"
 
 
 #include "kyoshin/cf/CTaskEnvironment.hpp"
@@ -178,6 +179,7 @@ void CTaskEnvironment::Move() {
 
     // PC version: the sun does not move in cutscenes, which are made for the light of the Wii
     mScene->getLgtCtrl()->setTime((int)((mMinute + mHour * 60) * 60 + mSecond), !cf::CTaskREvent::isSequenceRunning());
+    background_blur::setCutscene(cf::CTaskREvent::isSequenceRunning());
 
     if (mLightsFixed == 0 && !mScene->getLgtCtrl()->hasControllers()) {
         if (getHour() >= 6 && getHour() <= 16) {
