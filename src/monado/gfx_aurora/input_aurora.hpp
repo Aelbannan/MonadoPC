@@ -68,6 +68,9 @@ void clearOverrides();
 // `samples` points to an array of `KPADStatus` (stride == sizeof(KPADStatus)), `capacity` is max entries.
 // Returns the updated sample count.
 int32_t applyOverrideToKpad(int32_t chan, void* samples, size_t stride, int32_t count, int32_t capacity);
+// PC version: true while physical R3 (gamepad right-stick click, keyboard R, or script r3) is held for `chan`
+// and diamond_arts is enabled. Applied by KPADReadEx after repeat-sample handling so s_lastSamples stays clean.
+bool isPhysicalR3Held(int32_t chan);
 
 } // namespace input_aurora
 } // namespace monado

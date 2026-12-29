@@ -182,6 +182,13 @@ struct Config {
     Coop coop = Coop::Off;
     ButtonPrompts buttonPrompts = ButtonPrompts::Original;
     int hudScale = 100; // in percent, 50 to 125: the size of the displays over the field
+    // Alternate Classic Controller battle scheme: L2/R2 + face buttons cast arts arranged in two
+    // diamonds around the talent slot, L1/R1 target, L2/R2 + D-pad issue party orders, R3 resets
+    // camera, and L1+R1+R-stick zooms. Off plays like the Wii.
+    bool diamondArts = false;
+    // Shows small face-button icons on each diamond slot and L2/R2 in the center of each diamond
+    // when diamondArts is enabled.
+    bool diamondArtsPrompts = false;
 
     float audioVolume = 1.0f; // 0 to 1
     bool audioMute = false;
@@ -324,6 +331,8 @@ int getMapDistance();
 int getCharacterDistance();
 Coop getCoop();
 float getHudScale(); // 1 is the Wii's
+bool getDiamondArts();
+bool getDiamondArtsPrompts();
 bool getProceduralCave();
 int getProceduralCaveSeed();
 

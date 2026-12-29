@@ -1401,5 +1401,7 @@ int32_t readPad(int32_t chan, void* samples, size_t stride, int32_t count) {
     return input_aurora::applyOverrideToKpad(chan, samples, stride, got, wanted);
 }
 
+bool isPhysicalR3Held(int32_t chan) { return input_aurora::isPhysicalR3Held(chan); }
+
 } // namespace aurora_host
 } // namespace monado

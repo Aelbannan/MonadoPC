@@ -1171,6 +1171,15 @@ void drawControls(const config::Config& c) {
             "Whose buttons menus and hints show. Automatic follows the device that you used last. "
             "Screenshots in the tutorials keep the buttons of the Wii.",
             "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
+    toggleRow("Diamond Arts Controls",
+              "Alternate Classic Controller battle controls: L2/R2 + face buttons cast arts arranged in two "
+              "diamonds, A uses the talent slot (D-pad Up/Down switches mode), L1/R1 target, L2/R2 + D-pad "
+              "issue party commands, R3 resets camera, and L1+R1 + R-stick zooms. Menus stay vanilla.",
+              "diamond_arts", c.diamondArts, false, c.controller != config::Controller::Classic);
+    toggleRow("Diamond Arts Button Prompts",
+              "Shows small face-button icons on each diamond slot and L2/R2 in the center of each diamond.",
+              "diamond_arts_prompts", c.diamondArtsPrompts, false,
+              !c.diamondArts || c.controller != config::Controller::Classic);
 
     heading("Mapping");
     if (c.controller == config::Controller::Nunchuk) {
@@ -2105,7 +2114,8 @@ void draw() {
     }
     const bool banner = drawUpdateBanner(top);
     const bool recordingNote = drawRecordingNote();
-    s_visible = s_menuBarShown || s_open || banner || recordingNote || hasTimings || corner != config::OverlayCorner::Off;
+    s_visible = s_menuBarShown || s_open || banner || recordingNote || hasTimings ||
+                corner != config::OverlayCorner::Off;
 
     if (config::hasUnsavedChanges() && Clock::now() - s_lastChange >= kSaveDelay) {
         save();

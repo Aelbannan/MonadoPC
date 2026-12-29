@@ -42,6 +42,7 @@
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
+#include "monado/config.hpp"
 
 // Indices: PadButton.
 u32 sPadMasks[30] = {
@@ -61,8 +62,32 @@ u32 sPadMasksClassic[30] = {
 
 // Mask of the button in use for `index` (PadButton).
 u32 getPadConfigEntry(int index) {
-    return cf::CfGameManager::isClassicController(-1) ? sPadMasksClassic[index]
-                                                      : sPadMasks[index];
+    if (!cf::CfGameManager::isClassicController(-1)) {
+        return sPadMasks[index];
+    }
+    // PC version: alternate Diamond Arts scheme moves targeting to L1/R1 (ZL/ZR),
+    // camera reset to R3, and party orders to L2/R2 (L/R) + D-pad.
+    if (monado::config::getDiamondArts()) {
+        switch (index) {
+        case BUTTON_TARGET:
+            return PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR;
+        case BUTTON_PREV_TARGET:
+            return PAD_INPUT_FLAG_CLASSIC_ZL;
+        case BUTTON_NEXT_TARGET:
+            return PAD_INPUT_FLAG_CLASSIC_ZR;
+        case BUTTON_CAMERA:
+            return PAD_INPUT_FLAG_CLASSIC_R3 | PAD_INPUT_FLAG_RSTICK_LEFT | PAD_INPUT_FLAG_RSTICK_RIGHT |
+                   PAD_INPUT_FLAG_RSTICK_UP | PAD_INPUT_FLAG_RSTICK_DOWN;
+        case BUTTON_AIM:
+        case BUTTON_CAMERA_BEHIND:
+            return PAD_INPUT_FLAG_CLASSIC_R3;
+        case BUTTON_ORDER:
+            return PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R;
+        default:
+            break;
+        }
+    }
+    return sPadMasksClassic[index];
 }
 
 // Changes the table of the remote.
@@ -141,7 +166,9 @@ void cf::CtrlRemote::updateInput()
 
     u32 mask = getPadConfigEntry(BUTTON_MENU);
     CPad* pad = getActivePad();
-    if ((pad->mPressedButtonFlags & mask) != 0) {
+    const bool diamondModifier = monado::config::getDiamondArts() && cf::CfGameManager::isClassicController(-1) &&
+                                 (pad->mHeldButtonFlags & (PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R)) != 0;
+    if (!diamondModifier && (pad->mPressedButtonFlags & mask) != 0) {
         player_two::openMainMenu(0); // PC version: or that of the second player would count as the one who asks
     }
 
@@ -422,8 +449,11 @@ void cf::CtrlRemote::updateJumpButton()
         u32 jumpButton = getPadConfigEntry(BUTTON_JUMP);
         u32 pressed = getActivePad()->mPressedButtonFlags;
         if ((pressed & jumpButton) != 0) {
+            const u32 jumpBlockMask = monado::config::getDiamondArts()
+                                          ? (PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R)
+                                          : PAD_INPUT_FLAG_CLASSIC_L;
             if (cf::CfGameManager::isClassicController(-1) &&
-                (getActivePad()->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_L)) {
+                (getActivePad()->mHeldButtonFlags & jumpBlockMask)) {
                 return;
             }
             u32 jumpButton = getPadConfigEntry(BUTTON_JUMP);
@@ -498,20 +528,22 @@ void cf::CtrlPc::aimCamera(cf::CfCam* camera, cf::CfObjectMove* target)
                         }
                     }
                 } else {
-                    u32 button = getPadConfigEntry(BUTTON_TURN_CLASSIC);
+                    const bool diamondZoomHeld =
+                        monado::config::getDiamondArts() &&
+                        (getPad()->mHeldButtonFlags & (PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR)) ==
+                            (PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR);
+                    u32 button = diamondZoomHeld ? 0 : getPadConfigEntry(BUTTON_TURN_CLASSIC);
                     CPad* pad = getPad();
                     if ((pad->mReleasedButtonFlags & button) != 0) {
                         camera->setFlag(cf::CfCam::CAM_KEEP_DIRECTION, 1);
-                        u32 button = getPadConfigEntry(BUTTON_AIM);
-                        CPad* pad = getPad();
-                        if ((pad->mHeldButtonFlags & button) == 0) {
+                        u32 aimBtn = getPadConfigEntry(BUTTON_AIM);
+                        if ((pad->mHeldButtonFlags & aimBtn) == 0) {
                             player()->mImpl->clearFlags(cf::CfObjectImpl::FLAG_AIM_SUSPENDED);
                         }
                     } else {
-                        u32 button = getPadConfigEntry(BUTTON_AIM);
-                        CPad* pad = getPad();
-                        if ((pad->mHeldButtonFlags & button) != 0 ||
-                            (getPad()->mHeldButtonFlags & getPadConfigEntry(BUTTON_TURN_CLASSIC)) != 0) {
+                        u32 aimBtn = getPadConfigEntry(BUTTON_AIM);
+                        if ((pad->mHeldButtonFlags & aimBtn) != 0 ||
+                            (pad->mHeldButtonFlags & button) != 0) {
                             u32 cameraFlags = camera->mFlags.mBits;
                             if ((cameraFlags & cf::CfCam::CAM_TURN_BY_BUTTON) == 0) {
                                 if ((cameraFlags & cf::CfCam::CAM_AIM) != 0) {
@@ -659,12 +691,19 @@ void cf::CtrlRemote::updateTargetButtons()
         return;
     }
 
+    const bool diamondZoomChord =
+        monado::config::getDiamondArts() && cf::CfGameManager::isClassicController(-1) &&
+        (getActivePad()->mHeldButtonFlags & (PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR)) ==
+            (PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR);
+
     int wantTarget = 0;
     int wantCancel = 0;
 
     if (target == nullptr) {
         // No target yet.
-        if ((getActivePad()->mHeldButtonFlags & getPadConfigEntry(BUTTON_TARGET)) != 0) {
+        if (diamondZoomChord) {
+            // PC version: L1+R1+R-stick zooms the camera; do not acquire a target while both shoulders are held.
+        } else if ((getActivePad()->mHeldButtonFlags & getPadConfigEntry(BUTTON_TARGET)) != 0) {
             int keep = (getActivePad()->mTurboPressButtonFlags & getPadConfigEntry(BUTTON_PREV_TARGET)) != 0 ||
                        (getActivePad()->mTurboPressButtonFlags & getPadConfigEntry(BUTTON_NEXT_TARGET)) != 0;
             if (!cf::CfGameManager::isClassicController(-1)) {
@@ -685,7 +724,7 @@ void cf::CtrlRemote::updateTargetButtons()
             if (!cf::CfGameManager::isClassicController(-1)) {
                 wantCancel = 1;
                 wantTarget = 1;
-            } else if ((getActivePad()->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) != 0) {
+            } else if ((getActivePad()->mHeldButtonFlags & getPadConfigEntry(BUTTON_ORDER)) != 0) {
                 wantCancel = 1;
                 wantTarget = 1;
             }
@@ -701,7 +740,10 @@ void cf::CtrlRemote::updateTargetButtons()
                 }
             }
         } else if ((getActivePad()->mPressedButtonFlags & getPadConfigEntry(BUTTON_CANCEL_TARGET)) != 0) {
-            if (mActor->hasActorStatus(cf::ACTOR_STATE_IDLE) &&
+            const bool diamondModifier =
+                monado::config::getDiamondArts() && cf::CfGameManager::isClassicController(-1) &&
+                (getActivePad()->mHeldButtonFlags & (PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R)) != 0;
+            if (!diamondModifier && mActor->hasActorStatus(cf::ACTOR_STATE_IDLE) &&
                 !mActor->isStatusActive(cf::BATTLE_STATUS_TARGET_LOCK)) {
                 if ((getActivePad()->mHeldButtonFlags & getPadConfigEntry(BUTTON_CAMERA)) == 0) {
                     wantCancel = 1;
@@ -754,9 +796,14 @@ void cf::CtrlRemote::updateTargetButtons()
     if (CfObjectSelectorData::getInstance()->isAutoTargetOff() != 0) {
         return;
     }
-    if (cf::CfGameManager::isClassicController(-1) &&
-        (getActivePad()->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) != 0) {
-        return;
+    if (cf::CfGameManager::isClassicController(-1)) {
+        if ((getActivePad()->mHeldButtonFlags & getPadConfigEntry(BUTTON_ORDER)) != 0) {
+            return;
+        }
+        // PC version: in diamond arts mode L1+R1+R-stick zooms the camera, so don't switch targets while both are held.
+        if (diamondZoomChord) {
+            return;
+        }
     }
     if ((getActivePad()->mTurboPressButtonFlags & getPadConfigEntry(BUTTON_NEXT_TARGET)) != 0) {
         mCtrlFlags |= CTRL_NEXT_TARGET;
@@ -909,6 +956,10 @@ void cf::CtrlRemote::updateOrderButtons()
             return;
         }
         if (CMenuZeal::getInstance() != nullptr) {
+            return;
+        }
+        // PC version: in diamond arts mode, L2/R2 may still be held while picking an ally target with the D-pad.
+        if (CMenuArtsSelect::isAvailable()) {
             return;
         }
         u32 cancelButton = getPadConfigEntry(BUTTON_ORDER_CANCEL);
@@ -1129,6 +1180,10 @@ void cf::CtrlRemote::interactTarget()
     u32 mask = getPadConfigEntry(BUTTON_CAMERA);
     CPad* pad = getPad();
     if ((pad->mHeldButtonFlags & mask) != 0) {
+        return;
+    }
+    if (monado::config::getDiamondArts() && cf::CfGameManager::isClassicController(-1) &&
+        (pad->mHeldButtonFlags & (PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R)) != 0) {
         return;
     }
     if (player()->checkObjFlags(cf::ACTOR_WANTS_TALK) != 0) {
