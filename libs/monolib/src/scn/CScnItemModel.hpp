@@ -14,6 +14,7 @@ class CScnItemAnim;
 #include "monolib/util/CFlag.hpp"
 #include "monolib/util/resvector.hpp"
 #include "monolib/scn/CScnEnvLgtData.hpp"
+#include "monolib/scn/ModelLighting.hpp"
 #include <nw4r/g3d/res/g3d_resfile.h>
 
 
@@ -71,7 +72,8 @@ enum ScnModelFlag2 {
     SCN_MODEL2_KEEP_DYNAMICS = 0x1000,   // the dynamics are not reset while nothing is drawn
     SCN_MODEL2_CHARACTER = 0x2000,       // PC version: lit as a character or an enemy, see setFixedLight()
     SCN_MODEL2_IN_LEFT_HALF = 0x4000,    // PC version: not culled in the left half of the split screen
-    SCN_MODEL2_WAS_CULLED = 0x8000       // PC version: before the split screen was drawn
+    SCN_MODEL2_WAS_CULLED = 0x8000,      // PC version: before the split screen was drawn
+    SCN_MODEL2_METAL = 0x10000           // PC version: shines like metal, see Metal Shine
 };
 
 // A bone of a scene model that has a bounding volume, with its visibility. The bone is drawn while
@@ -205,6 +207,8 @@ public:
     // Settings of the whole model tree.
     void setVisible(u32 enable);
     void setOwnLight(u32 enable);
+    void setMetal(); // PC version. With all that belongs to it
+    ml::LitDraws getLitDraws(); // PC version
     void setLightUpdate(u32 enable);
     void setDynamicsOff(u32 enable);
     void setDynamicsRestart(u32 enable);

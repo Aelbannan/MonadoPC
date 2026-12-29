@@ -23,6 +23,7 @@
 #include <monolib/scn/SmallPicture.hpp>
 #include <monolib/scn/SplitScreen.hpp>
 #include <monolib/scn/VertexArray.hpp>
+#include <monolib/scn/Surroundings.hpp>
 #include <monolib/scn/WaterHost.hpp>
 
 #include <algorithm>
@@ -214,8 +215,13 @@ static const ml::SetDrawsBlockingFn s_setDrawsBlocking = ml::gpHostSetDrawsBlock
 
 // For monolib/scn/ModelLighting.hpp
 static const ml::SetModelLightingFn s_setModelLighting = ml::gpHostSetModelLighting = [](ml::LitDraws draws) {
-    host::setModelLighting(draws == ml::LitDraws::MODEL, draws == ml::LitDraws::SCENERY);
+    const bool isOfMetal = draws == ml::LitDraws::METAL_MODEL;
+    host::setModelLighting(draws == ml::LitDraws::MODEL || isOfMetal, isOfMetal, draws == ml::LitDraws::SCENERY);
 };
+
+static const auto s_setDullBall = ml::gpHostSetDullBall = host::setDullBall;
+
+static const ml::SetViewUpFn s_setViewUp = ml::gpHostSetViewUp = host::setViewUp;
 
 // For monolib/scn/AmbientOcclusion.hpp
 static void drawAmbientOcclusion(const ml::DepthView& view) {
@@ -288,6 +294,9 @@ static const bool s_sceneHooks = [] {
         return host::beginWaterMirror(picture.width, picture.height, mirror);
     };
     ml::gpHostEndMirror = host::endWaterMirror;
+    ml::gpHostBeginSurroundings = host::beginSurroundings;
+    ml::gpHostEndSurroundings = host::endSurroundings;
+    ml::gpHostShowSurroundings = host::showSurroundings;
     ml::gpHostBeginOriginalWater = [](const ml::DepthView& picture) {
         return host::beginOriginalWater({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset},
                                         picture.width, picture.height);

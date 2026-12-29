@@ -905,6 +905,14 @@ void drawGraphics(const config::Config& c) {
               "Lights the scenery at each pixel, not only at the corners of its triangles. A small difference, most "
               "of it on round objects. Most ground and cliffs only have such light with Scenery Shadows.",
               "scenery_pixel_lighting", c.sceneryPixelLighting, false);
+    percentRow("Surface Relief",
+               "Makes the ground, walls and rocks look less flat. Gaps between stones seem deep, and have shadows from the "
+               "sun.",
+               "surface_relief", c.surfaceRelief, 100);
+    percentRow("Metal Shine",
+               "Mechon shine like metal. So do Sword Valley, Galahad Fortress and the maps of Mechonis, where metal without "
+               "rust also mirrors what is in the picture.",
+               "metal_shine", c.metalShine, 100);
     toggleRow("Moving Sun",
               "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
               "They are long in the morning and evening. Cutscenes keep their own light.",

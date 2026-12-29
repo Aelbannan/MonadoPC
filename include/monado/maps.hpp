@@ -122,6 +122,20 @@ constexpr bool hasYellowNights(int index) { return index >= 0 && MAPS[index].id 
 // Whether the sky shines into what the game has as indoors, so that it gets dark there at night.
 constexpr bool isIndoorsOpen(int index) { return index >= 0 && MAPS[index].id == 701; }
 
+// Whether most of the scenery is of metal.
+constexpr bool isOfMetal(int index) {
+    if (index < 0) {
+        return false;
+    }
+    const int id = MAPS[index].id;
+    return id == 1401 || id == 1501 || id == 1701 || id == 1901 || id == 2001 || id == 2301;
+}
+
+// How much of the depth of surface_relief the map gets. Wood gets lumpy, and the straight edges of metal bend.
+constexpr float getReliefDepth(int index) {
+    return isOfMetal(index) ? 0.36f : index >= 0 && MAPS[index].id == 701 ? 0.35f : 1.0f;
+}
+
 // The one that is loaded: an index into MAPS, or -1. The game sets it, any thread may read it.
 inline std::atomic<int> s_current{-1};
 

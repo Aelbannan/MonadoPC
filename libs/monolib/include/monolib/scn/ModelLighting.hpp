@@ -10,6 +10,7 @@ namespace ml {
 enum class LitDraws {
     OTHER,
     MODEL,   // with lights of its own
+    METAL_MODEL, // the same, and of metal
     SCENERY, // with the lights of the scene
 };
 
@@ -24,5 +25,13 @@ inline void setModelLighting(LitDraws draws) {
         gpHostSetModelLighting(draws);
     }
 }
+
+// Which way is up for the camera, before the scene is drawn: walls are treated differently from the ground.
+typedef void (*SetViewUpFn)(f32 x, f32 y, f32 z);
+
+inline SetViewUpFn gpHostSetViewUp = nullptr;
+
+// Before a METAL_MODEL: what is in this ball in view space is of something else. A radius of 0 for none.
+inline void (*gpHostSetDullBall)(f32 x, f32 y, f32 z, f32 radius) = nullptr;
 
 } // namespace ml

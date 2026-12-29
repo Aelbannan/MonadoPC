@@ -150,6 +150,9 @@ struct Config {
     int openDarkness = 25;
     int openCharacterDarkness = 25; // the same for characters, enemies and objects
     int blueNights = 0; // percent
+    // How deep the surfaces of the scenery seem, from their textures, and how much metal shines on the maps of Mechonis. Percent
+    int surfaceRelief = 0;
+    int metalShine = 0;
     MapValues mapDarkness; // in the place of both
     MapValues mapCharacterDarkness; // the same for characters, enemies and objects only
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
@@ -305,6 +308,8 @@ CharacterShadows getCharacterShadows();
 bool getDetailedFaces();
 bool getPixelLighting();
 bool getSceneryPixelLighting();
+int getSurfaceRelief();
+int getMetalShine();
 bool getSoftHighlights();
 bool getBetterWater();
 bool getFullReflections();
