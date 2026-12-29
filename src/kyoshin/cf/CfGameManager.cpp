@@ -1926,15 +1926,7 @@ void cf::CfGameManager::resumeNpcs() {
 // called out of line here, while the code on either side expands them.
 #pragma dont_inline on  // noinline-ok: retail calls every small function of this stretch out of line
 
-cf::CfObjectMove* cf::CfGameManager::spawnParty(u16 leaderId, const ml::CVec3* pos, u32 exactPos, float yaw) {
-    cf::CfGameManager* manager = cf::CfGameManager::getInstance();
-    bool usePos = cf::CfGameManager::testGameFlags(GAME_FLAG_RESTORE_SAVE) || exactPos != 0;
-    for (int i = 1; i < 3; ++i) {
-        if (manager->mPlayers[i] != nullptr) {
-            cf::CfGameManager::releaseObject(manager->mPlayers[i]);
-            manager->mPlayers[i] = nullptr;
-        }
-    }
+cf::CfObjectMove* cf::CfGameManager::createLeader(u16 leaderId, const ml::CVec3* pos, bool usePos, float yaw) {
     cf::CfObject* result = cf::CfGameManager::createPc(
         "BTL_pclist", leaderId, 0, 1);
     cf::CtrlObjectParamEntry* entry = CtrlObjectParamWork::getCharEntry(leaderId);
@@ -1955,6 +1947,19 @@ cf::CfObjectMove* cf::CfGameManager::spawnParty(u16 leaderId, const ml::CVec3* p
         result->snapRotYDeg(yaw);
     }
     cf::CfGameManager::setFieldLeader(static_cast<cf::CfObjectMove*>(result));
+    return static_cast<cf::CfObjectMove*>(result);
+}
+
+cf::CfObjectMove* cf::CfGameManager::spawnParty(u16 leaderId, const ml::CVec3* pos, u32 exactPos, float yaw) {
+    cf::CfGameManager* manager = cf::CfGameManager::getInstance();
+    bool usePos = cf::CfGameManager::testGameFlags(GAME_FLAG_RESTORE_SAVE) || exactPos != 0;
+    for (int i = 1; i < 3; ++i) {
+        if (manager->mPlayers[i] != nullptr) {
+            cf::CfGameManager::releaseObject(manager->mPlayers[i]);
+            manager->mPlayers[i] = nullptr;
+        }
+    }
+    cf::CfObjectMove* result = createLeader(leaderId, pos, usePos, yaw);
     int* ids = CtrlObjectParamWork::getSlots()->getIds();
     if (result != nullptr) {
         for (int i = 1; i < 3; ++i) {
@@ -2132,6 +2137,62 @@ cf::CfObjectMove* cf::CfGameManager::changeLeader(u16 id, u32 reset) {
         CUIBattleManager::releaseAll();
     }
     return leader;
+}
+
+void cf::CfGameManager::replaceMembers() {
+    struct Place {
+        ml::CVec3 pos;
+        f32 yaw;
+        bool isInWater;
+        bool isOnVolume;
+    };
+    auto& members = getInstance()->mPlayers;
+    const int* ids = CtrlObjectParamWork::getSlots()->getIds();
+    Place places[3];
+    // All go first: two of them may just change places, and nobody is there twice
+    bool isNew[3] = {};
+    for (int i = 0; i < 3; i++) {
+        CfObjectMove* member = members[i];
+        if (member == nullptr || ids[i] == 0 || member->getDataIndex() == ids[i]) {
+            continue;
+        }
+        CActParamAnimGame* anim = member->getAnimTarget();
+        places[i] = {*member->getPosVector(), member->getRotYDeg(), anim != nullptr && anim->isInWater(),
+                     anim != nullptr && anim->isOnVolume()};
+        if (!places[i].isInWater) {
+            places[i].pos.y += 0.01f;
+        }
+        talks::forget(member);
+        isNew[i] = true;
+    }
+    for (int i = 0; i < 3; i++) {
+        if (isNew[i]) {
+            releaseObject(members[i]);
+            members[i] = nullptr;
+        }
+    }
+    if (isNew[0]) {
+        CfObjectMove* leader = createLeader(ids[0], &places[0].pos, true, places[0].yaw);
+        if (getCamera() != nullptr) {
+            getCamera()->setTarget(leader);
+        }
+        // As in changeLeader with an open menu: nobody is put next to the leader
+        pushSceneCommand(SCENE_CMD_PLACE_PARTY, places[0].isInWater, 1, nullptr, 0);
+        if (places[0].isOnVolume) {
+            enableGameFlag(GAME_FLAG_LEADER_ON_VOLUME);
+        }
+        CfRes_setPauseFlags(PAUSE_FLAG_KEEP_PARTY_PLACE);
+    }
+    for (int i = 1; i < 3; i++) {
+        if (isNew[i]) {
+            members[i] = createPartyMember(ids[i]);
+            members[i]->warp(&places[i].pos);
+            members[i]->snapRotYDeg(places[i].yaw);
+        }
+    }
+    if (isNew[0] || isNew[1] || isNew[2]) { // not for two of the reserve
+        CUIBattleManager::releaseAll();
+    }
 }
 
 cf::CfObject* cf::CfGameManager::createObjectByName(const char* name, u32 row) {

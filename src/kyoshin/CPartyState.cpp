@@ -5,6 +5,7 @@
 #include "kyoshin/cf/CfTFile.hpp"
 #include "kyoshin/CEquipItemBox.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PartyChanges.hpp" // PC version
 
 #include "monolib/util/MemManager.hpp"
 #include "monolib/device/CDeviceFile.hpp"
@@ -75,6 +76,7 @@ void CPartyState::advancePanel() {
             break;
         }
         mLayout->Animate(0);
+        dimMembers(); // PC version
         mCur22.Update();
     }
 }
@@ -96,6 +98,19 @@ void CPartyState::followMembers() {
         refreshMembers();
         refreshMoney();
     }
+}
+
+// PC version: while a member is picked up, those that it cannot change places with now.
+void CPartyState::dimMembers() {
+    const bool isPicking = cf::fights::areSeparate() && mPanelState == STATE_OPEN && isMemberPicked();
+    for (u8 i = 0; (isPicking || mAreDimmed) && i < getPartyCount(); i++) {
+        char name[0x10];
+        sprintf(name, "nul_pc%02d", mSlotPanes[i]);
+        nw4r::lyt::Pane* pane = mLayout->GetRootPane()->FindPaneByName(name, true);
+        pane->SetInfluencedAlpha(true);
+        pane->SetAlpha(isPicking && i != mPickedIndex && !cf::party_changes::canSwap(mPickedIndex, i) ? 90 : 255);
+    }
+    mAreDimmed = isPicking;
 }
 
 // Draws the page and its cursor.
@@ -259,6 +274,10 @@ void CPartyState::decideMember() {
                 return;
             }
         }
+        if (!cf::party_changes::canSwap(mPickedIndex, mPartySelectIndex)) { // PC version
+            playUISound(5);
+            return;
+        }
         swapMembers();
         refreshCursor();
         playUISound(0x11);
@@ -288,11 +307,17 @@ u8 CPartyState::getPickState() {
 
 bool CPartyState::isEquipRequested() { return mEquipRequested; }
 
+int CPartyState::getPickedIndex() { return mPickedIndex; }
+
 int CPartyState::getPartySelectIndex() { return mPartySelectIndex; }
 
 // Button Y: picks the selected member up, or swaps it with the one picked up before.
 void CPartyState::pickMember() {
     if ((s8)mPickedIndex < 0) {
+        if (!cf::party_changes::canMove(mPartySelectIndex)) { // PC version
+            playUISound(5);
+            return;
+        }
         mPickedIndex = mPartySelectIndex;
         refreshCursor();
         playUISound(2);
@@ -311,6 +336,10 @@ void CPartyState::pickMember() {
                 playUISound(5);
                 return;
             }
+        }
+        if (!cf::party_changes::canSwap(mPickedIndex, mPartySelectIndex)) { // PC version
+            playUISound(5);
+            return;
         }
         swapMembers();
         refreshCursor();
@@ -521,10 +550,14 @@ void CPartyState::swapMembers() {
     u8 pickedPcId = (u8)getPartyPcId(mPickedIndex);
     party->swapMembers(pickedPcId, getPartyPcId(mPartySelectIndex));
     updatePartyList(0);
-    cf::CfGameManager::changeLeader(getPartyPcId(0), 0);
+    if (cf::fights::areSeparate()) { // PC version: the others play on, where they are
+        cf::CfGameManager::replaceMembers();
+    } else {
+        cf::CfGameManager::changeLeader(getPartyPcId(0), 0);
+    }
     refreshMembers();
     mPickedIndex = -1;
-    mIsPartyChanged = true;
+    mIsPartyChanged = !cf::fights::areSeparate() || mIsPartyChanged; // PC version: replaceMembers has done that too
 }
 
 // Shows the play time, up to 999 hours.

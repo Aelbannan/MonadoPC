@@ -631,7 +631,10 @@ int CEquipChange::GetCursorGemSlot() {
 
 // Takes off what the cursor is on. Returns a TakeOffResult.
 int CEquipChange::TakeOff() {
-    if (!cf::party_changes::canEquip(getPartyPcId(mPartyIndex))) return TAKE_OFF_NONE; // PC version
+    if (!cf::party_changes::canEquip(getPartyPcId(mPartyIndex))) { // PC version
+        if (mAppearanceMode) playUISound(5); // otherwise the page does
+        return TAKE_OFF_NONE;
+    }
     if (mAppearanceMode) {
         if (mEquipItemBox.isOpen()) {
             return TAKE_OFF_NONE;

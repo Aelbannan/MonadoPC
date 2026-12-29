@@ -56,6 +56,8 @@ PAGES = {
     "achievements": ("right", 1, 3),
     "tutorial_list": ("right", 2, 1),
 }
+RESERVE = 4  # Dunban, for the tests of the party
+FAR = [-300, 1, 80]  # from the start in the colony
 CUTSCENE = "01110100"  # in Colony 9, so that no way to another map closes the menus
 
 
@@ -266,6 +268,34 @@ class Players:
 
     def equipment(self):
         return [member["equipment"] for member in self.state()["members"][:2]]
+
+    # Other members
+
+    def ids(self):
+        return [member["id"] for member in self.state()["members"]]
+
+    def open_party(self, who):
+        """With somebody in reserve. The cursor is at the character of the player."""
+        self.game.set_party([2, 1, 3, RESERVE])
+        self.game.wait_until({"game.busy": ""}, timeout_frames=3000)
+        self.game.skip_tutorials()
+        self.step(200)
+        self.open_page(who, "party")
+        self.step(60)
+
+    def press_divided(self, who, button, then):
+        """And the screen stays divided in every frame, also while a character loads. Otherwise there is one camera."""
+        for frame in range(then):
+            self.step(1, who, buttons=[button] if frame < 8 else [])
+            expect(len(self.state()["cameras"]) == 12, f"the screen is not divided in frame {frame}")
+
+    def swap(self, who, *way):
+        """The member at the cursor with another one. On the page the second stands in front of the first and the third,
+        and next to the third is the reserve."""
+        self.press(who, "y", 20)
+        for direction in way:
+            self.press(who, direction, 20)
+        self.press_divided(who, "y", 60)
 
     def look(self):
         """What the first two seem to wear on the body."""
@@ -881,7 +911,7 @@ def equip(team, who):
         if wearer != who:
             team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
             team.open_equipment(who, wearer)
-        team.press(who, "a", 60)
+        team.press_divided(who, "a", 60)
         expect(team.headgear()[wearer] == 0, f"nothing was taken off: {team.headgear()}")
         team.expect_free(1 - who)
         team.press(who, "a", 60)
@@ -912,6 +942,124 @@ def equip_beside_fight(team, reader):
     expect(team.is_fighting(fighter), "the fight is over too early")
     expect(team.headgear() == worn, f"it was taken from the one who fights: {team.headgear()}")
     expect("party" in team.windows(reader), "the fight has closed the page")
+
+
+# On the party page, from the place of a member to the reserve and back
+TO_RESERVE = {0: ["right", "right"], 1: ["left"], 2: ["right"]}
+FROM_RESERVE = {0: ["left", "left"], 1: ["right"], 2: ["left"]}
+
+
+@test("swap", who=0)
+@test("swap_player2", who=1)
+def swap(team, who):
+    """The own character with the reserve, and back. The new one stands there, and nobody is moved or stopped."""
+    team.open_party(who)
+    ids = team.ids()
+    for expected in (RESERVE, ids[who]):
+        places = [team.position(i) for i in range(2)]
+        team.swap(who, *TO_RESERVE[who])
+        team.game.screenshot(team.output / f"with_{expected}.png")
+        wanted = [*ids]
+        wanted[who] = expected
+        expect(team.ids() == wanted, f"wrong members: {team.ids()}, not {wanted}")
+        for i in range(2):
+            way = math.dist(places[i], team.position(i))
+            expect(way < 0.5, f"player {i} was moved by {way:.1f} m")
+        team.expect_free(1 - who)
+        for direction in FROM_RESERVE[who]:
+            team.press(who, direction, 20)
+    team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+    team.expect_free(0, 1)
+
+
+@test("swap_third", who=0)
+@test("swap_third_player2", who=1)
+def swap_third(team, who):
+    """The one that the computer moves, by a player who is with them and not by one who is far away."""
+    team.open_party(who)
+    ids = team.ids()
+    for direction in {0: ["right"], 1: ["left", "left"]}[who]:
+        team.press(who, direction, 20)
+    # The computer lets them follow the first player
+    near = team.position(0)
+    team.game.place_member(1, [near[0] + 2, near[1] + 0.5, near[2]])
+    team.step(30)
+    team.swap(who, *TO_RESERVE[2])
+    team.game.screenshot(team.output / "near.png")
+    expect(team.ids() == [*ids[:2], RESERVE], f"wrong members: {team.ids()}")
+    team.expect_free(1 - who)
+
+    for direction in FROM_RESERVE[2]:
+        team.press(who, direction, 20)
+    team.game.place_member(2, FAR)
+    team.step(5)
+    expect(math.dist(team.position(who), team.position(2)) > 25, "the third one is not far away")
+    team.swap(who, *TO_RESERVE[2])
+    team.game.screenshot(team.output / "far.png")
+    expect(team.ids() == [*ids[:2], RESERVE], f"somebody far away was swapped: {team.ids()}")
+
+
+@test("swap_refused", who=0)
+@test("swap_refused_player2", who=1)
+def swap_refused(team, who):
+    """The character of the other player, picked up first or second."""
+    team.open_party(who)
+    ids = team.ids()
+    to_other = {0: "left", 1: "right"}[who]
+    team.swap(who, to_other)
+    team.game.screenshot(team.output / "second.png")
+    expect(team.ids() == ids, f"the other player got the own character: {team.ids()}")
+    team.press(who, "b", 20)
+    team.swap(who, *TO_RESERVE[1 - who])
+    team.game.screenshot(team.output / "first.png")
+    expect(team.ids() == ids, f"the other player got one of the reserve: {team.ids()}")
+    expect("party" in team.windows(who), "the page is closed")
+
+
+@test("swap_beside_fight", place=FIELD, reader=0)
+@test("swap_beside_fight_player2", place=FIELD, reader=1)
+def swap_beside_fight(team, reader):
+    """The one who fights goes on with it, and the new one is not drawn into it."""
+    fighter = 1 - reader
+    team.open_party(reader)
+    ids = team.ids()
+    team.fight(fighter)
+    hp = team.state()["members"][fighter]["hp"]
+    team.swap(reader, *TO_RESERVE[reader])
+    team.step(100)
+    team.game.screenshot(team.output / "swapped.png")
+    wanted = [*ids]
+    wanted[reader] = RESERVE
+    expect(team.ids()[:2] == wanted[:2], f"wrong members: {team.ids()}, not {wanted}")
+    expect(team.is_fighting(fighter), f"the fight is over (HP {hp} at the start)")
+    expect(not team.is_fighting(reader), "the new one fights")
+    expect("party" in team.windows(reader), "the page is closed")
+
+
+@test("swap_beside_shop", who=0)
+@test("swap_beside_shop_player2", who=1)
+def swap_beside_shop(team, who):
+    """Nobody can change places while a shop shows the party, and then again."""
+    seller = 1 - who
+    team.game.set_party([2, 1, 3, RESERVE])
+    team.game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    team.game.skip_tutorials()
+    team.step(200)
+    ids = team.ids()
+    team.game.place_member(who, COLONY["position"])  # out of the way
+    team.start_talk(seller, SHOPKEEPER)
+    team.press_until(seller, "a", lambda: "shop" in team.windows(seller), "the shop", then=60)
+    team.open_page(who, "party")
+    team.step(60)
+    team.swap(who, *TO_RESERVE[who])
+    expect(team.ids() == ids, f"swapped beside a shop: {team.ids()}")
+    team.end_talk(seller, "b")
+    team.step(60)
+    for direction in FROM_RESERVE[who]:
+        team.press(who, direction, 20)
+    team.swap(who, *TO_RESERVE[who])
+    expect(team.ids()[who] == RESERVE, f"not swapped after the shop: {team.ids()}")
+    team.expect_free(seller)
 
 
 def open_looks(team, who, wearer):

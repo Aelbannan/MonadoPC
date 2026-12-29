@@ -7,6 +7,7 @@
 #include "kyoshin/CTaskGameEff.hpp"
 #include "kyoshin/CPartyStateWin.hpp"
 #include "monado/config.hpp"
+#include "kyoshin/cf/PartyChanges.hpp" // PC version
 #include "kyoshin/CPartyMemBudget.hpp"
 
 #include "kyoshin/CTitleAHelp.hpp"
@@ -273,8 +274,12 @@ void CPartyStateWin::StateParty() {
         b = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_CORE_B) & 1;
         y = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_FS_C) & 1;
     }
-    if (cf::fights::areSeparate() && mPartyState.isMemberPicked()) { // PC version: another player has just joined
-        mPartyState.dropMember();
+    if (cf::fights::areSeparate()) { // PC version: beside another player this can change at any time
+        if (mPartyState.isMemberPicked() && !cf::party_changes::canMove(mPartyState.getPickedIndex())) {
+            mPartyState.dropMember();
+            RefreshTitleHelp();
+            return; // the button was for the swap
+        }
         RefreshTitleHelp();
     }
     if (a) {
@@ -311,7 +316,7 @@ void CPartyStateWin::StateParty() {
         RefreshTitleHelp();
     } else if (y) {
         u32 isLocked = getGameFlag(FLAG_TUTORIAL_PARTY) == 0;
-        if (isLocked || getPartyCount() <= 1 || cf::fights::areSeparate()) {
+        if (isLocked || getPartyCount() <= 1) {
         } else {
             mPartyState.pickMember();
             RefreshTitleHelp();
@@ -841,7 +846,7 @@ void CPartyStateWin::RefreshTitleHelp() {
     u8 helpRows[] = {0x10, 0x12, 0x11, 0x13};
     u8 pickState = mPartyState.getPickState();
     u32 isLocked = getGameFlag(FLAG_TUTORIAL_PARTY) == 0;
-    if (isLocked || getPartyCount() <= 1 || cf::fights::areSeparate()) {
+    if (isLocked || getPartyCount() <= 1 || !cf::party_changes::canMove(mPartyState.getPartySelectIndex())) { // PC version
         if (pickState == 0) {
             pickState = 3;
         }

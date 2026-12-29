@@ -580,6 +580,9 @@ bool canBegin(const CfObject* player) {
     if (!fights::areSeparate()) {
         return true;
     }
+    if (!CfGameManager::isPlayerReadyForEvent(0, false)) {
+        return false; // the first player has just taken another character, which loads and would run the talk
+    }
     for (int i = 0; i < kMaxCount; i++) {
         if (isUsed(i) && !isTalkerOf(i, player)) {
             return false;
