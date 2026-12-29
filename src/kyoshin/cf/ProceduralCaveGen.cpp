@@ -6,6 +6,7 @@
 #include <monolib/scn/ScnIdFile.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
