@@ -6,8 +6,8 @@
  * have C linkage, so without this the linker would silently bind the game to a
  * function with the wrong ABI.
  *
- * Every other GX function is called by its own name. MonadoPC_headless defines
- * the host names in src/monado/gfx_headless, MonadoPC in
+ * Every other GX function is called by its own name. ReplicaMonado_headless defines
+ * the host names in src/monado/gfx_headless, ReplicaMonado in
  * src/monado/gfx_aurora; src/monado/gfx_common has what they share.
  */
 #ifndef __MWERKS__

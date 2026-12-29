@@ -1,10 +1,11 @@
 // See painted_distance.hpp. One draw over the picture, that finds the distance of each point in the depth buffer.
 
 #include "painted_distance.hpp"
+#include "haze.hpp"
 #include "overlay_pipeline.hpp"
-#include "../../../include/monado/config.hpp"
 
 #include <array>
+#include <string>
 
 namespace monado {
 namespace painted_distance {
@@ -15,11 +16,10 @@ namespace gfx = aurora::gfx;
 // As in the shader
 struct Uniforms {
     host::ViewUniforms view;
-    float color[3];
-    float strength;
+    host::HazeUniforms haze;
     float fogStart, fogEnd;
     uint32_t fogType; // GXFogType
-    float nearness; // 1 at haze_distance = 100, 2 at 50
+    float padding;
 };
 
 struct Frame {
@@ -42,40 +42,19 @@ constexpr const char* kShader = R"(
 struct Uniforms {
     rect: vec4f,
     projection: vec4f,
-    color: vec3f,
-    strength: f32,
+    haze: Haze,
     fogStart: f32,
     fogEnd: f32,
     fogType: u32, // GXFogType
-    nearness: f32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var depthTexture: texture_2d<f32>;
 
-// In the units of the game, about a meter each
-const START = 25.0;
-const LENGTH = 180.0; // from there to where 63% of the haze is reached
-const MOST = 0.5;     // so that the farthest cliffs keep their shape
-const GRAY = 0.4;     // how much of its color the fog loses: the game hardly shows any of it, so it is a strong one
-const DARK = vec2f(0.05, 0.3); // of the fog. At night there is little haze, which would only make the scenery murky
 const SKY = 0.00001;  // of the depth buffer. The sky has its own colors
 
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     let uv = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
     return vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
-}
-
-// How much of the game's own fog there is, as GX computes it.
-fn getFog(distance: f32) -> f32 {
-    let f = clamp((distance - u.fogStart) / max(u.fogEnd - u.fogStart, 1e-3), 0.0, 1.0);
-    switch (u.fogType & 7u) {
-        case 2u: { return f; }
-        case 4u: { return 1.0 - exp2(-8.0 * f); }
-        case 5u: { return 1.0 - exp2(-8.0 * f * f); }
-        case 6u: { return exp2(-8.0 * (1.0 - f)); }
-        case 7u: { return exp2(-8.0 * (1.0 - f) * (1.0 - f)); }
-        default: { return 0.0; }
-    }
 }
 
 @fragment fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -85,19 +64,17 @@ fn getFog(distance: f32) -> f32 {
         return vec4f(0.0);
     }
     let distance = u.projection.w / (u.projection.z - raw);
-    let brightness = dot(u.color, vec3f(0.299, 0.587, 0.114));
-    let haze = MOST * u.strength * smoothstep(DARK.x, DARK.y, brightness) * (1.0 - exp(-max(distance * u.nearness - START, 0.0) / LENGTH));
     // The game's fog is in the picture already: only what is missing
-    let fog = getFog(distance);
-    let more = max(haze - fog, 0.0) / max(1.0 - fog, 0.001);
-    return vec4f(mix(u.color, vec3f(brightness), GRAY) * more, more);
+    let more = getMissing(getHaze(u.haze, distance), getFogBetween(distance, u.fogStart, u.fogEnd, u.fogType));
+    return vec4f(u.haze.color * more, more);
 }
 )";
 
 void drawHaze(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass, const void* payload, size_t,
               void*) {
     if (s_pipeline == nullptr || s_layoutKey != context.layout.key) {
-        s_pipeline = host::createOverlayPipeline(context, "Painted distance", kShader, "apply");
+        s_pipeline = host::createOverlayPipeline(context, "Painted distance",
+                                                 (std::string(host::kHazeShader) + kShader).c_str(), "apply");
         s_layoutKey = context.layout.key;
     }
     const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
@@ -141,12 +118,10 @@ void draw(const host::NormalizedView& view, const gfx::ResolvedTargets& scene, c
     }
     Uniforms uniforms = {};
     uniforms.view = host::toUniforms(view, scene.width, scene.height);
-    std::copy(std::begin(fog.color), std::end(fog.color), uniforms.color);
-    uniforms.strength = static_cast<float>(config::getPaintedDistance()) / 100.0f;
+    uniforms.haze = host::getHaze(fog);
     uniforms.fogStart = fog.start;
     uniforms.fogEnd = fog.end;
     uniforms.fogType = static_cast<uint32_t>(fog.type);
-    uniforms.nearness = 100.0f / static_cast<float>(config::getHazeDistance());
 
     const uint32_t index = s_nextFrame++ % s_frames.size();
     Frame& frame = s_frames[index];

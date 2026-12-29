@@ -1,6 +1,7 @@
 // See water.hpp.
 
 #include "water.hpp"
+#include "haze.hpp"
 #include "overlay_pipeline.hpp"
 #include "water_shaders.hpp"
 
@@ -47,6 +48,7 @@ struct Uniforms {
     uint32_t fogType;
     float fogColor[3];
     float murk;
+    host::HazeUniforms haze;
     float pictureSize[2];
     float skyTint;
     float glints;
@@ -297,7 +299,7 @@ wgpu::BindGroup createFillBindGroup(const gfx::DrawContext& context, const Frame
 }
 
 std::string getShader(bool isSea) {
-    return std::string(kCommon) + (isSea ? kSea : kLake) + kOutput;
+    return std::string(host::kHazeShader) + kCommon + (isSea ? kSea : kLake) + kOutput;
 }
 
 wgpu::RenderPipeline createCoarsePipeline(const wgpu::Device& device, bool isSea) {
@@ -347,6 +349,7 @@ void drawCoarse(const gfx::EncoderTaskContext& context, const wgpu::CommandEncod
     }
     wgpu::RenderPassDescriptor descriptor;
     descriptor.label = "Water, coarse";
+    descriptor.timestampWrites = gfx::time_pass("Water, coarse");
     descriptor.colorAttachmentCount = attachments.size();
     descriptor.colorAttachments = attachments.data();
     const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
@@ -439,6 +442,7 @@ bool beginMirror(float width, float height, const WaterMirror& mirror) {
     if (!gfx::create_pass(mirrorWidth, mirrorHeight)) {
         return false;
     }
+    gfx::name_pass("Water: mirrored scenery");
     s_mirror = mirror;
     GXSetViewport(0.0f, 0.0f, static_cast<float>(mirrorWidth), static_cast<float>(mirrorHeight), 0.0f, 1.0f);
     GXSetProjectionFull(mirror.projection);
@@ -461,6 +465,7 @@ bool beginOriginal(float width, float height, const float (&projection)[4]) {
     if (!gfx::create_pass(w, h)) {
         return false;
     }
+    gfx::name_pass("Water of the game");
     float matrix[4][4] = {};
     matrix[0][0] = projection[0];
     matrix[1][1] = projection[1];
@@ -496,6 +501,9 @@ Uniforms getUniforms(const host::NormalizedView& picture, const WaterView& view,
     std::copy(std::begin(view.deep), std::end(view.deep), uniforms.deep);
     std::copy(std::begin(view.fogColor), std::end(view.fogColor), uniforms.fogColor);
     uniforms.murk = view.murk;
+    if (view.hazeFog != nullptr) {
+        uniforms.haze = host::getHaze(*view.hazeFog);
+    }
     uniforms.skyTint = view.skyTint;
     uniforms.glints = view.glints;
     uniforms.mirror = view.mirror;

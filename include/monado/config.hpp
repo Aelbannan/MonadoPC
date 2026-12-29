@@ -98,6 +98,7 @@ struct Config {
     bool vsync = true;
     FpsMode fpsMode = FpsMode::Vanilla;
     OverlayCorner fpsOverlay = OverlayCorner::Off;
+    bool timingOverlay = false; // what takes time, see timings.hpp
     // Leaves draws with a new shader out until it is compiled, so the game does not stutter. False
     // waits for it: objects are then never missing from the picture, as on the Wii.
     bool asyncShaders = true;

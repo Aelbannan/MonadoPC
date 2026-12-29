@@ -28,7 +28,7 @@
             android:resource="@xml/game_mode_config" />
 
         <activity
-            android:name="org.monadopc.MonadoActivity"
+            android:name="org.replicamonado.MonadoActivity"
             android:alwaysRetainTaskState="true"
             android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="true"

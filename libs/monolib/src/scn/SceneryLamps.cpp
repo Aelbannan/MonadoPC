@@ -15,6 +15,7 @@
 #include "CScnItemModelNw4r.hpp"
 #include "IScnEnvCtl.hpp"
 #include "monado/config.hpp"
+#include "monado/timings.hpp"
 #include "monolib/lod/CTaskLOD.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
@@ -918,6 +919,7 @@ void draw(CScn* scene, const ml::DepthView& picture) {
 }
 
 void drawCharacterMaps(CScn* scene) {
+    const monado::timings::Scope scope("Scene: shadow maps");
     if (!areOn(scene) || !monado::config::getSceneryLampShadows()) {
         return;
     }
@@ -994,6 +996,7 @@ void drawCharacterMaps(CScn* scene) {
 }
 
 void drawShadowMap(CScn* scene) {
+    const monado::timings::Scope scope("Scene: shadow maps");
     if (!isMapLit()) {
         forget();
     }

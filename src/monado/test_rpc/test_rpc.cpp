@@ -29,6 +29,7 @@
 #include "../gfx_aurora/aurora_host.hpp"
 #include "../gfx_aurora/input_aurora.hpp"
 #include "../../../include/monado/config.hpp"
+#include "../../../include/monado/timings.hpp"
 #include "../recording/recorder.hpp"
 #include "../ui/monado_ui.hpp"
 
@@ -637,6 +638,27 @@ Json getState() {
     return result;
 }
 
+Json toJson(const std::vector<timings::Row>& rows) {
+    Json result = Json::object();
+    for (const timings::Row& row : rows) {
+        result.add(row.name.c_str(), Json(row.ms));
+    }
+    return result;
+}
+
+Json getTimings() {
+    const timings::Report report = timings::take(timings::Reader::Test);
+    Json result = Json::object();
+    result.add("pictures", Json(static_cast<double>(report.pictures)));
+    result.add("picture_ms", Json(report.pictureMs));
+    result.add("cpu", toJson(report.cpu));
+    result.add("render_thread_ms", Json(report.renderThreadMs));
+    result.add("has_gpu", Json(report.hasGpu));
+    result.add("gpu_ms", Json(report.gpuMs));
+    result.add("gpu", toJson(report.gpu));
+    return result;
+}
+
 void releaseInput() {
     for (int player = 0; player < input_aurora::kPlayers; player++) {
         input_aurora::setOverride(player, nullptr);
@@ -644,6 +666,7 @@ void releaseInput() {
 }
 
 void disconnect() {
+    timings::setWanted(timings::Reader::Test, false);
     if (s_activity == Activity::Screenshot && s_capture == CaptureStep::Started) {
         s_hostCalls.cancelCapture();
     }
@@ -664,9 +687,12 @@ void disconnect() {
 }
 
 // With the state, unless the request made no sense. An empty `error` stands for success.
-void reply(const std::string& error, bool withState = true) {
+void reply(const std::string& error, bool withState = true, const Json* timings = nullptr) {
     Json result = Json::object();
     result.add("ok", Json(error.empty()));
+    if (timings != nullptr) {
+        result.add("timings", *timings);
+    }
     if (!error.empty()) {
         result.add("error", Json(error));
     }
@@ -1138,6 +1164,18 @@ void handle(const std::string& line) {
             } else {
                 error = "the recording failed: " + failure;
             }
+        }
+    } else if (command == "timings_start") {
+        timings::setWanted(timings::Reader::Test, false); // starts anew
+        timings::setWanted(timings::Reader::Test, true);
+        reply("");
+    } else if (command == "timings_stop") {
+        if (!timings::isWanted(timings::Reader::Test)) {
+            error = "nothing is measured now";
+        } else {
+            const Json measured = getTimings();
+            timings::setWanted(timings::Reader::Test, false);
+            reply("", true, &measured);
         }
     } else if (command == "set_config") {
         const Json* key = request.find("key");

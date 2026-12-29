@@ -1,6 +1,6 @@
 #pragma once
 
-// Asks GitHub for the latest release of MonadoPC, in the background. Only when it is told to: by
+// Asks GitHub for the latest release of Replica Monado, in the background. Only when it is told to: by
 // check_for_updates in monado.ini or by the button in the settings. Downloads and installs nothing.
 //
 // MONADO_UPDATE_URL replaces the address that is asked, for tests.
@@ -13,7 +13,7 @@ namespace monado {
 namespace update {
 
 // The page with all releases, for the browser.
-constexpr const char* kReleasesPage = "https://github.com/Aelbannan/MonadoPC/releases";
+constexpr const char* kReleasesPage = "https://github.com/Aelbannan/ReplicaMonado/releases";
 
 enum class State {
     Idle,      // not asked yet

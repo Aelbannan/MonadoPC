@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plays the split screen with two players and checks what happens. See README.md.
 
-    split_screen.py --binary <MonadoPC> --disc <game.rvz> --save <directory> [--jobs 4] [test ...]
+    split_screen.py --binary <ReplicaMonado> --disc <game.rvz> --save <directory> [--jobs 4] [test ...]
 
 Every test starts a game of its own from the newest save. What it needs from there on it sets up itself: the party, the
 step of the story, items and money. So any save will do that stands in the field.

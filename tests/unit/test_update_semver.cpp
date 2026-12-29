@@ -12,7 +12,7 @@ using namespace monado::update;
 
 namespace {
 
-const std::string PAGE = "https://github.com/Aelbannan/MonadoPC/releases/tag/v0.2.0";
+const std::string PAGE = "https://github.com/Aelbannan/ReplicaMonado/releases/tag/v0.2.0";
 
 int sign(int value) { return (value > 0) - (value < 0); }
 
@@ -78,7 +78,7 @@ void testReleases() {
         CHECK_NOTE(!parseRelease(json), json.substr(0, 160));
     }
     // The browser opens the page, so it has to be one of this project
-    for (const char* url : {"", "file:///etc/passwd", "http://github.com/Aelbannan/MonadoPC/releases/tag/v0.2.0",
+    for (const char* url : {"", "file:///etc/passwd", "http://github.com/Aelbannan/ReplicaMonado/releases/tag/v0.2.0",
                             "https://github.com.example.com/", "https://github.com/other/releases/tag/v1"}) {
         CHECK_NOTE(!parseRelease(R"({"tag_name":"v0.2.0","html_url":")" + std::string(url) + "\"}"), url);
     }

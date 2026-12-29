@@ -16,6 +16,7 @@
 #include "monolib/work/PicturePace.hpp"
 #include "monolib/work/PicturePair.hpp"
 #include "monado/config.hpp"
+#include "monado/timings.hpp"
 #include <chrono>
 
 // Used by other files.
@@ -225,6 +226,7 @@ static void advancePicture(){
 }
 
 bool CWorkRoot::runSingle(){
+    const monado::timings::Scope whole("Everything else"); // PC version
     advancePicture();
 
     //Trigger the start frame event in CDeviceClock
@@ -237,11 +239,15 @@ bool CWorkRoot::runSingle(){
     }
 
     if(!ml::picture_pair::isSecond()){
+        const monado::timings::Scope scope("Game logic"); // PC version
         standbyWork();
         //Update all threads, starting from the root thread
         updateWork(CWorkRootThread::spInstance, false);
     }
-    renderWork();
+    {
+        const monado::timings::Scope scope("Menus and other drawing"); // PC version
+        renderWork();
+    }
 
     if(CDeviceVI::getInstance() != nullptr){
         CDeviceVI::endFrame();

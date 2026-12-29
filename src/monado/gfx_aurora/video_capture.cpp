@@ -213,7 +213,9 @@ void convert(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder&
     descriptor.entryCount = entries.size();
     descriptor.entries = entries.data();
 
-    const wgpu::ComputePassEncoder pass = encoder.BeginComputePass();
+    wgpu::ComputePassDescriptor passDescriptor;
+    passDescriptor.timestampWrites = gfx::time_pass("Video");
+    const wgpu::ComputePassEncoder pass = encoder.BeginComputePass(&passDescriptor);
     pass.SetPipeline(s_converter.pipeline);
     pass.SetBindGroup(0, context.device.CreateBindGroup(&descriptor));
     pass.DispatchWorkgroups((slot.width / 4 + 7) / 8, (slot.height / 2 + 7) / 8);

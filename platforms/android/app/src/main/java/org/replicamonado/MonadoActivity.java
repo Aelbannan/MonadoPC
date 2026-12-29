@@ -1,4 +1,4 @@
-package org.monadopc;
+package org.replicamonado;
 
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -43,10 +43,10 @@ public class MonadoActivity extends SDLActivity {
     private static final String TAG = "MonadoActivity";
 
     /** Sent by the launcher shortcut in res/xml/shortcuts.xml. */
-    private static final String ACTION_CHANGE_DISC = "org.monadopc.action.CHANGE_DISC";
+    private static final String ACTION_CHANGE_DISC = "org.replicamonado.action.CHANGE_DISC";
 
     private static final int REQUEST_DISC = 0x4d44;
-    private static final String STATE_CHOOSING_DISC = "org.monadopc.choosingDisc";
+    private static final String STATE_CHOOSING_DISC = "org.replicamonado.choosingDisc";
 
     private static final String PARTIAL_SUFFIX = ".part";
     private static final byte[] RVZ_MAGIC = { 'R', 'V', 'Z', 1 };
@@ -148,7 +148,7 @@ public class MonadoActivity extends SDLActivity {
     // Files
     // ---------------------------------------------------------------------------------------------
 
-    /** Android/data/org.monadopc/files, which a PC can reach over USB. */
+    /** Android/data/org.replicamonado/files, which a PC can reach over USB. */
     private File getDataDirectory() {
         File external = getExternalFilesDir(null);
         return external != null ? external : getFilesDir();

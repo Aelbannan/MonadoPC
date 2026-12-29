@@ -34,7 +34,7 @@ void writeFile(const std::filesystem::path& path, const std::string& text) {
 }
 
 CommandLine parse(std::vector<const char*> arguments) {
-    arguments.insert(arguments.begin(), "MonadoPC");
+    arguments.insert(arguments.begin(), "ReplicaMonado");
     return parseCommandLine(static_cast<int>(arguments.size()), arguments.data());
 }
 
@@ -46,6 +46,7 @@ const struct {
     {"resolution_scale", "3"}, {"aspect_ratio", "21:9"},   {"fullscreen", "true"},
     {"wide_targeting", "true"},
     {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
+    {"timing_overlay", "true"},
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
     {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "5"},

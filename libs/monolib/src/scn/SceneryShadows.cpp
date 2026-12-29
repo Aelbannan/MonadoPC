@@ -11,6 +11,7 @@
 #include "CScnItemModelNw4r.hpp"
 #include "CScnLightMan.hpp"
 #include "monado/config.hpp"
+#include "monado/timings.hpp"
 #include "monolib/lod/CTaskLOD.hpp"
 #include "monolib/lod/MapDistance.hpp"
 #include "monolib/scn/CScn.hpp"
@@ -183,6 +184,7 @@ bool hasSceneryShadows(CScn* scene) {
 }
 
 void drawSceneryShadows(CScn* scene, const ml::DepthView& picture) {
+    const monado::timings::Scope scope("Scene: shadow maps");
     if (ml::gpSceneryShadowHost != nullptr) {
         ml::gpSceneryShadowHost->startScene();
     }

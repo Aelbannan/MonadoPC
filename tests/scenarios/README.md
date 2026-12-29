@@ -5,7 +5,7 @@ Scenarios need a disc image, unlike the unit tests in `tests/unit`.
 
 ```sh
 python3 tests/scenarios/run_scenarios.py \
-    --binary build/macos-arm64-relwithdebinfo/MonadoPC --disc game.rvz \
+    --binary build/macos-arm64-relwithdebinfo/ReplicaMonado --disc game.rvz \
     --goldens ../MonadoPC-test-data/goldens/macos-metal
 ```
 
@@ -136,7 +136,7 @@ has to wait for another one opens later, so look for it in `game.windows`. `ques
 `split_screen.py` plays talks, shops, trades, windows and a fight with two players, and some of it with one:
 
 ```sh
-python3 tests/scenarios/split_screen.py --binary <MonadoPC> --disc game.rvz --save <save directory>
+python3 tests/scenarios/split_screen.py --binary <ReplicaMonado> --disc game.rvz --save <save directory>
 ```
 
 It runs four games at a time (`--jobs`) and takes about four minutes. Names of tests after the options run only those.
@@ -171,7 +171,7 @@ Mac version can record; the others answer with an error.
 input, or with `quit`, it writes everything that succeeded as a scenario:
 
 ```sh
-python3 tests/scenarios/run_scenarios.py --binary <MonadoPC> --disc game.rvz --record tests/scenarios/new_game.json
+python3 tests/scenarios/run_scenarios.py --binary <ReplicaMonado> --disc game.rvz --record tests/scenarios/new_game.json
 {"cmd": "wait_until", "until": {"game.title_menu": true}, "timeout_frames": 7200}
 {"cmd": "step", "frames": 8, "buttons": ["a"]}
 {"cmd": "screenshot", "path": "/tmp/menu.png"}
@@ -188,7 +188,7 @@ Look at each screenshot before the next step. Afterwards remove the detours, rep
 Starting the game and loading a save takes about half a minute. To try things out, start it once:
 
 ```sh
-python3 tests/scenarios/live.py start --binary <MonadoPC> --disc game.rvz --save <save directory>
+python3 tests/scenarios/live.py start --binary <ReplicaMonado> --disc game.rvz --save <save directory>
 python3 tests/scenarios/live.py run <<'END'
 game.jump(3, 1, [335, 45, 91], yaw=261)
 game.set_clock(17)
@@ -222,13 +222,13 @@ pixels, so every platform has a directory of its own. For CI's, run this on Linu
 ```sh
 VK_DRIVER_FILES=$(echo /usr/share/vulkan/icd.d/lvp_icd*.json) SDL_VIDEO_DRIVER=x11 \
     xvfb-run -a -s "-screen 0 1280x720x24" python3 tests/scenarios/run_scenarios.py \
-    --binary build/linux-x64-relwithdebinfo/MonadoPC --disc game.rvz \
+    --binary build/linux-x64-relwithdebinfo/ReplicaMonado --disc game.rvz \
     --goldens ../MonadoPC-test-data/goldens/linux-lavapipe --update-goldens
 ```
 
 ## The protocol
 
-`MonadoPC --test-rpc <port>`, or `MONADO_TEST_RPC=<port>`, listens on `127.0.0.1` only. Without it nothing
+`ReplicaMonado --test-rpc <port>`, or `MONADO_TEST_RPC=<port>`, listens on `127.0.0.1` only. Without it nothing
 is opened. With port 0 the system chooses one, and the game prints
 `[test_rpc] listening on 127.0.0.1:<port>`.
 
@@ -254,6 +254,8 @@ tests.
 | `{"cmd": "skip_tutorials"}` | at once |
 | `{"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}` | at once; wait until it is in `game.windows` |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
+| `{"cmd": "timings_start"}` | at once |
+| `{"cmd": "timings_stop"}` | at once, with `timings`: how long the CPU and the GPU worked on each part of a picture |
 | `{"cmd": "record_start", "path": "/tmp/out.mp4", "height": 720, "quality": "high", "sound": false}` | when the file is open; all but `path` can be left out |
 | `{"cmd": "record_stop"}` | when the file is complete, or with an error |
 | `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |
@@ -306,7 +308,7 @@ the secrets it only prints a warning.
    ```
 
 5. Create a fine-grained personal access token for only that repository, with **Contents: Read-only**.
-6. In the settings of MonadoPC, under *Secrets and variables > Actions*, add:
+6. In the settings of ReplicaMonado, under *Secrets and variables > Actions*, add:
 
    | Secret | Value |
    | --- | --- |

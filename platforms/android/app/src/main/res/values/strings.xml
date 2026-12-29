@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MonadoPC</string>
+    <string name="app_name">Replica Monado</string>
     <string name="disc_title">Disc image needed</string>
     <string name="disc_message">Choose your own .rvz or .iso image of Xenoblade Chronicles (Wii). It is copied into the app\'s storage, which can take several minutes.</string>
     <string name="disc_choose">Choose file</string>

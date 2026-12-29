@@ -6,6 +6,7 @@
 #include "monado_ui.hpp"
 #include "ui_font.hpp"
 
+#include "../../../include/monado/timings.hpp"
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/graphics_presets.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
@@ -61,7 +62,7 @@ constexpr float kHeadingSize = 20.0f;
 constexpr float kTitleSize = 23.0f;
 constexpr float kRowHeight = 36.0f;
 
-constexpr const char* kVersion = "MonadoPC v" MONADO_VERSION_STRING " (" MONADO_GIT_HASH ")";
+constexpr const char* kVersion = "Replica Monado v" MONADO_VERSION_STRING " (" MONADO_GIT_HASH ")";
 
 // Xenoblade Chronicles UI palette: warm stone/bronze frames, parchment-cream text, lime-green cursor
 constexpr ImVec4 kText = {0.96f, 0.94f, 0.89f, 1.00f};
@@ -1016,6 +1017,8 @@ void drawGraphics(const config::Config& c) {
             "fps_mode", kFpsModes, static_cast<int>(c.fpsMode));
     listRow("FPS Overlay", "The game's frame rate and frame time, in a corner.", "fps_overlay",
             kCorners, static_cast<int>(c.fpsOverlay));
+    toggleRow("Timing Overlay", "How long the CPU and the GPU work on each part of a picture, the slowest first.",
+              "timing_overlay", c.timingOverlay, false);
 
     heading("Grass");
     listRow("Grass Density", "More of the grass and flowers that are scattered on the ground.",
@@ -1326,7 +1329,7 @@ void drawSettings(float top) {
     bool open = true;
     constexpr ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar;
-    if (ImGui::Begin("MonadoPC Settings", &open, flags)) {
+    if (ImGui::Begin("Replica Monado Settings", &open, flags)) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 winPos = ImGui::GetWindowPos();
         const ImVec2 winSize = ImGui::GetWindowSize();
@@ -1356,7 +1359,7 @@ void drawSettings(float top) {
             dl->AddRect(headerPos, {headerPos.x + titleW, headerPos.y + titleH}, toU32(kGold), 18.0f, 0, 1.5f);
         }
         ImGui::PushFont(s_titleFont);
-        const char* titleText = "MonadoPC Settings";
+        const char* titleText = "Replica Monado Settings";
         const ImVec2 tsz = ImGui::CalcTextSize(titleText);
         dl->AddText({headerPos.x + (titleW - tsz.x) * 0.5f + 6.0f, headerPos.y + (titleH - tsz.y) * 0.5f},
                     toU32({0.14f, 0.11f, 0.08f, 0.95f}), titleText);
@@ -1525,7 +1528,7 @@ float drawMenuBar() {
     if (!ImGui::BeginMainMenuBar()) {
         return 0.0f;
     }
-    ImGui::TextColored(kGold, "MonadoPC");
+    ImGui::TextColored(kGold, "Replica Monado");
     if (ImGui::MenuItem("Settings (F1)", nullptr, s_open)) {
         toggle();
     }
@@ -1613,6 +1616,58 @@ void drawFps(config::OverlayCorner corner, float top) {
     }
     ImGui::End();
     ImGui::PopStyleVar(4);
+}
+
+void drawTimingRows(const std::vector<timings::Row>& rows, size_t most) {
+    double rest = 0.0;
+    for (size_t i = 0; i < rows.size(); i++) {
+        if (i >= most || rows[i].ms < 0.05) {
+            rest += rows[i].ms;
+            continue;
+        }
+        ImGui::Text("%6.2f  %s", rows[i].ms, rows[i].name.c_str());
+    }
+    if (rest >= 0.005) {
+        ImGui::TextColored(kDim, "%6.2f  Others", rest);
+    }
+}
+
+// At the right side, between what the game shows in the corners.
+void drawTimings() {
+    static timings::Report report;
+    static Clock::time_point updated;
+    if (Clock::now() - updated >= std::chrono::seconds(1)) {
+        updated = Clock::now();
+        report = timings::take(timings::Reader::Overlay);
+    }
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({display.x - 12.0f, display.y / 2.0f}, ImGuiCond_Always, {1.0f, 0.5f});
+    ImGui::SetNextWindowBgAlpha(0.7f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12.0f, 8.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    if (ImGui::Begin("##timings", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+                         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::SetWindowFontScale(0.7f);
+        if (report.pictures == 0) {
+            ImGui::TextColored(kDim, "Measuring...");
+        } else {
+            if (report.hasGpu) {
+                ImGui::TextColored(kLimeGlow, "GPU %.1f ms", report.gpuMs);
+                drawTimingRows(report.gpu, 14);
+            } else {
+                ImGui::TextColored(kDim, "This graphics card cannot be timed");
+            }
+            ImGui::Spacing();
+            ImGui::TextColored(kLimeGlow, "CPU %.1f ms, with waiting", report.pictureMs);
+            drawTimingRows(report.cpu, 10);
+            ImGui::TextColored(kDim, "%6.2f  Render thread, at the same time", report.renderThreadMs);
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(3);
 }
 
 // At the bottom, where the game shows the least. Not part of the video. False if there is nothing to tell.
@@ -1858,9 +1913,13 @@ void draw() {
     if (corner != config::OverlayCorner::Off) {
         drawFps(corner, top);
     }
+    const bool hasTimings = config::get().timingOverlay;
+    if (hasTimings) {
+        drawTimings();
+    }
     const bool banner = drawUpdateBanner(top);
     const bool recordingNote = drawRecordingNote();
-    s_visible = s_menuBarShown || s_open || banner || recordingNote || corner != config::OverlayCorner::Off;
+    s_visible = s_menuBarShown || s_open || banner || recordingNote || hasTimings || corner != config::OverlayCorner::Off;
 
     if (config::hasUnsavedChanges() && Clock::now() - s_lastChange >= kSaveDelay) {
         save();

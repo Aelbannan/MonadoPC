@@ -253,7 +253,7 @@ void shutdown() {
 void startScene() { s_lastNearMap = nullptr; }
 
 bool beginNear(const gfx::ResolvedTargets& scene) {
-    if (!host::beginShadowMap()) {
+    if (!host::beginShadowMap("Shadow map: scenery")) {
         return false;
     }
     s_scene = scene;
@@ -263,7 +263,7 @@ bool beginNear(const gfx::ResolvedTargets& scene) {
 bool beginFar() {
     GXFlush();
     if (gfx::resolve_pass({.color = false, .depth = true}, s_nearMap) && s_nearMap.depth != nullptr &&
-        host::beginShadowMap()) {
+        host::beginShadowMap("Shadow map: scenery")) {
         return true;
     }
     s_scene = {};

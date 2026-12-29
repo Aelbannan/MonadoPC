@@ -25,6 +25,7 @@
 #include "monolib/scn/MapMesh.hpp"
 #include "monolib/scn/ModelLighting.hpp"
 #include "monolib/scn/MovingSunMath.hpp"
+#include "monolib/scn/PaintedDistance.hpp"
 #include "monolib/scn/WaterHost.hpp"
 #include "monolib/work/PicturePair.hpp"
 #include <nw4r/g3d/g3d_draw.h>
@@ -648,6 +649,7 @@ monado::WaterView getView() {
     view.light[1] = light.g;
     view.light[2] = light.b;
     view.rain = s_rain;
+    view.hazeFog = ml::getHazeFog(s_scene);
     if (!s_scene->mLgtCtrl->isIndoor()) {
         findSunLight(view);
     }

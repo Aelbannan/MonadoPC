@@ -489,6 +489,7 @@ void lightSquares(const gfx::EncoderTaskContext& context, const wgpu::CommandEnc
     }
     wgpu::RenderPassDescriptor descriptor;
     descriptor.label = "Light of the scenery lamps";
+    descriptor.timestampWrites = gfx::time_pass("Light of the scenery lamps");
     descriptor.colorAttachmentCount = attachments.size();
     descriptor.colorAttachments = attachments.data();
     const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
@@ -617,7 +618,7 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
     gfx::push_custom_draw(s_drawType, &index, sizeof(index));
 }
 
-bool beginShadow() { return host::beginShadowMap(LAMP_FACE_SIZE); }
+bool beginShadow() { return host::beginShadowMap("Shadow map: lamps", LAMP_FACE_SIZE); }
 
 void endShadow(uint32_t layer) {
     GXFlush();

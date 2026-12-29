@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(MonadoPC LANGUAGES C CXX)
+project(ReplicaMonado LANGUAGES C CXX)
 
 if (ANDROID)
     include(cmake/Android.cmake)
@@ -62,7 +62,7 @@ endif ()
 
 set(MONADO_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
 configure_file(cmake/version.h.in "${MONADO_GENERATED_DIR}/monado_version.h" @ONLY)
-message(STATUS "MonadoPC ${MONADO_VERSION_STRING} (${MONADO_GIT_HASH})")
+message(STATUS "ReplicaMonado ${MONADO_VERSION_STRING} (${MONADO_GIT_HASH})")
 
 option(MONADO_ENABLE_AURORA "Build with Aurora GX/SDL3 backend" ON)
 set(MONADO_REGION "US" CACHE STRING "Target Wii disc region (US, EU, JP)")
@@ -71,7 +71,7 @@ option(MONADO_BUILD_TESTS "Build asset-free unit tests" ON)
 
 include(cmake/files.cmake)
 
-# Common interface target for all MonadoPC game & middleware libraries
+# Common interface target for all ReplicaMonado game & middleware libraries
 add_library(monado_common INTERFACE)
 
 target_compile_definitions(monado_common INTERFACE
@@ -196,7 +196,7 @@ add_custom_target(monado_compile_all
 )
 
 # ---------------------------------------------------------------------------
-# MonadoPC platform shims (Milestone 2: headless runtime + boot executable)
+# ReplicaMonado platform shims (Milestone 2: headless runtime + boot executable)
 # ---------------------------------------------------------------------------
 set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/os/arena.cpp
@@ -213,6 +213,7 @@ set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/mem/frame_heap.cpp
     src/monado/config/config.cpp
     src/monado/config/graphics_presets.cpp
+    src/monado/timings/timings.cpp
     src/monado/fs/arc.cpp
     src/monado/fs/disc_nod.cpp
     src/monado/fs/dvd.cpp
@@ -255,7 +256,7 @@ set(MONADO_HEADLESS_BACKEND_SOURCES
 
 find_package(Threads REQUIRED)
 
-add_executable(MonadoPC_headless
+add_executable(ReplicaMonado_headless
     $<TARGET_OBJECTS:monado_kyoshin>
     $<TARGET_OBJECTS:monado_monolib>
     $<TARGET_OBJECTS:monado_nw4r>
@@ -263,7 +264,7 @@ add_executable(MonadoPC_headless
     ${MONADO_PLATFORM_COMMON_SOURCES}
     ${MONADO_HEADLESS_BACKEND_SOURCES}
 )
-target_link_libraries(MonadoPC_headless PRIVATE monado_common Threads::Threads)
+target_link_libraries(ReplicaMonado_headless PRIVATE monado_common Threads::Threads)
 
 # ---------------------------------------------------------------------------
 # Aurora (GX / WebGPU / SDL3 / DVD / WPAD / KPAD)
@@ -372,7 +373,7 @@ if (MONADO_ENABLE_AURORA)
     endif ()
 
     # The windowed game. It has its own build of the game's main().
-    add_executable(MonadoPC
+    add_executable(ReplicaMonado
         "$<FILTER:$<TARGET_OBJECTS:monado_kyoshin>,EXCLUDE,/kyoshin/main\\.cpp\\.>"
         src/kyoshin/main.cpp
         $<TARGET_OBJECTS:monado_monolib>
@@ -387,8 +388,8 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/vi_aurora.cpp
         src/monado/test_rpc/game_commands.cpp
     )
-    target_compile_definitions(MonadoPC PRIVATE MONADO_USE_AURORA_MAIN=1)
-    target_link_libraries(MonadoPC PRIVATE
+    target_compile_definitions(ReplicaMonado PRIVATE MONADO_USE_AURORA_MAIN=1)
+    target_link_libraries(ReplicaMonado PRIVATE
         monado_common monado_aurora_host Threads::Threads)
 
     # nod reads disc images (src/monado/fs/disc_nod.cpp). Aurora finds the prebuilt package in
@@ -405,22 +406,22 @@ if (MONADO_ENABLE_AURORA)
         unset(_monado_saved_bsl)
     endif ()
     if (TARGET nod::nod)
-        target_compile_definitions(MonadoPC PRIVATE MONADO_HAS_NOD=1)
-        target_link_libraries(MonadoPC PRIVATE nod::nod)
+        target_compile_definitions(ReplicaMonado PRIVATE MONADO_HAS_NOD=1)
+        target_link_libraries(ReplicaMonado PRIVATE nod::nod)
     else ()
-        message(WARNING "nod not found: MonadoPC will not read disc images")
+        message(WARNING "nod not found: ReplicaMonado will not read disc images")
     endif ()
 
     # The shaders that the game is known to need. Aurora compiles them from the first start on. On
     # Android they are an asset of the app (platforms/android/app/build.gradle).
     if (NOT ANDROID)
         add_custom_target(monado_pipelines
-            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:MonadoPC>
+            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:ReplicaMonado>
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 ${CMAKE_CURRENT_SOURCE_DIR}/assets/initial_pipeline_cache.db
-                $<TARGET_FILE_DIR:MonadoPC>
+                $<TARGET_FILE_DIR:ReplicaMonado>
             VERBATIM)
-        add_dependencies(MonadoPC monado_pipelines)
+        add_dependencies(ReplicaMonado monado_pipelines)
     endif ()
 endif ()
 

@@ -1,6 +1,6 @@
 ---
 name: control-game
-description: Start and steer MonadoPC from a script - load a save, jump to a map, set the time of day, press buttons, take screenshots, record videos, and compare a setting off and on. Use whenever a change has to be seen in the running game, for before and after pictures, for reproducing a bug in the game, or for measuring its speed.
+description: Start and steer Replica Monado from a script - load a save, jump to a map, set the time of day, press buttons, take screenshots, record videos, and compare a setting off and on. Use whenever a change has to be seen in the running game, for before and after pictures, for reproducing a bug in the game, or for measuring its speed.
 ---
 
 # Controlling the game
@@ -11,7 +11,7 @@ command: `tests/scenarios/README.md`. Run everything from the root of the reposi
 ## Before you start
 
 - **Binary:** `cmake --preset macos-arm64-relwithdebinfo` once, then
-  `cmake --build build/macos-arm64-relwithdebinfo --target MonadoPC -j 6`. Use the build of *your* worktree.
+  `cmake --build build/macos-arm64-relwithdebinfo --target ReplicaMonado -j 6`. Use the build of *your* worktree.
 - **Disc and save:** git ignores both, so a worktree has neither. They are in the main checkout, which is the first
   line of `git worktree list`: `orig/us/*.rvz` and `saves/nand`. If they are not there, ask the user.
 - **Python** needs numpy and Pillow for `compare`.
@@ -20,7 +20,7 @@ command: `tests/scenarios/README.md`. Run everything from the root of the reposi
 
 ```sh
 MAIN=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-python3 tests/scenarios/live.py start --binary build/macos-arm64-relwithdebinfo/MonadoPC \
+python3 tests/scenarios/live.py start --binary build/macos-arm64-relwithdebinfo/ReplicaMonado \
     --disc "$(ls "$MAIN"/orig/us/*.rvz | head -1)" --save "$MAIN/saves/nand" --name <your-task>
 
 python3 tests/scenarios/live.py run --name <your-task> <<'END'
@@ -46,6 +46,7 @@ python3 tests/scenarios/live.py stop --name <your-task>
 | Choose the party | `game.set_party([1, 3, 4])`, then wait until `game.busy` is empty |
 | Play a cutscene | `game.play_cutscene("07160100")` |
 | Record a video | `game.start_recording("/tmp/a.mp4", height=720)`, `game.step(120)`, `game.stop_recording()` (Mac only) |
+| See what takes time | `game.measure(120)`: milliseconds for each picture, of the parts of the CPU's and the GPU's work |
 | Compare a setting | `print(compare(game, {"soft_highlights": "false"}, {"soft_highlights": "true"}, "/tmp/pictures", "noon"))` |
 
 The maps are the ids in `include/monado/maps.hpp` without the last two digits: 101 is map 1, 1301 is map 13.

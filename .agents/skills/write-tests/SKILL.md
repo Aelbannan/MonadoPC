@@ -1,6 +1,6 @@
 ---
 name: write-tests
-description: Write or fix automated tests for MonadoPC - choose between a unit test, a scenario and a split-screen test, make the test check its own result, and prove that it notices the bug. Use whenever a bug is fixed, a feature needs a test, a test fails, or tests are asked for.
+description: Write or fix automated tests for Replica Monado - choose between a unit test, a scenario and a split-screen test, make the test check its own result, and prove that it notices the bug. Use whenever a bug is fixed, a feature needs a test, a test fails, or tests are asked for.
 ---
 
 # Writing tests
@@ -59,7 +59,7 @@ user's computer. All commands and fields of the state are in `tests/scenarios/RE
 
 ```sh
 MAIN=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-python3 tests/scenarios/split_screen.py --binary build/macos-arm64-relwithdebinfo/MonadoPC \
+python3 tests/scenarios/split_screen.py --binary build/macos-arm64-relwithdebinfo/ReplicaMonado \
     --disc "$(ls "$MAIN"/orig/us/*.rvz | head -1)" --save "$MAIN/saves/nand" tutorial_over_trade
 ```
 

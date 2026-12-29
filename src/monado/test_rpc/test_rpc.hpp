@@ -29,6 +29,8 @@
 //   {"cmd": "set_config", "key": "detailed_faces", "value": "true"}
 //   {"cmd": "record_start", "path": "/tmp/out.mp4", "height": 720, "quality": "high", "sound": false}
 //   {"cmd": "record_stop"}
+//   {"cmd": "timings_start"}
+//   {"cmd": "timings_stop"}    its reply has "timings", in milliseconds for each picture of the game
 //   {"cmd": "quit"}
 //
 // Every reply has "ok", and "error" if that is false. An "id" in a request comes back in its reply.

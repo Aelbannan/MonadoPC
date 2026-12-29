@@ -77,6 +77,14 @@ monado_add_unit_test(test_config SOURCES
 )
 target_include_directories(test_config PRIVATE ${CMAKE_SOURCE_DIR}/include)
 
+monado_add_unit_test(test_timings
+    SOURCES
+        unit/test_timings.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/timings/timings.cpp
+    LIBRARIES Threads::Threads
+)
+target_include_directories(test_timings PRIVATE ${CMAKE_SOURCE_DIR}/include)
+
 monado_add_unit_test(test_update_semver
     SOURCES
         unit/test_update_semver.cpp

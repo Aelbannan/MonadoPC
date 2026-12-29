@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "distance_fog.hpp"
 
 // What the game tells the host about the water of a map. For both sides: only needs the standard library. See
 // monolib/scn/WaterHost.hpp.
@@ -55,6 +56,7 @@ struct WaterView {
     int fogType; // GXFogType
     float fogStart, fogEnd;
     float fogColor[3];
+    const DistanceFog* hazeFog; // that the haze of painted_distance is made of, null without haze
 };
 
 // The scenery as the water mirrors it: seen from below the surface. The picture is mirrored from left to right, so that

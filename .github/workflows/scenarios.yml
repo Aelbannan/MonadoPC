@@ -20,7 +20,7 @@ concurrency:
 jobs:
   secrets:
     name: Check the secrets
-    if: github.repository == 'Aelbannan/MonadoPC'
+    if: github.repository == 'Aelbannan/ReplicaMonado'
     runs-on: ubuntu-24.04
     outputs:
       available: ${{ steps.check.outputs.available }}
@@ -121,7 +121,7 @@ jobs:
           fi
           xvfb-run -a -s "-screen 0 1280x720x24" \
             /usr/bin/python3 tests/scenarios/run_scenarios.py \
-            --binary build/linux-x64-relwithdebinfo/MonadoPC \
+            --binary build/linux-x64-relwithdebinfo/ReplicaMonado \
             --disc "$RUNNER_TEMP/game.rvz" --output "$RUNNER_TEMP/scenarios" "${options[@]}"
 
       - name: Delete the disc image

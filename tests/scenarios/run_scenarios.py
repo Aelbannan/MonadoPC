@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Runs scenarios against MonadoPC through its --test-rpc interface. See README.md.
+"""Runs scenarios against Replica Monado through its --test-rpc interface. See README.md.
 
-    run_scenarios.py --binary <MonadoPC> --disc <game.rvz> [scenario.json ...]
-    run_scenarios.py --binary <MonadoPC> --disc <game.rvz> --record new_scenario.json
+    run_scenarios.py --binary <ReplicaMonado> --disc <game.rvz> [scenario.json ...]
+    run_scenarios.py --binary <ReplicaMonado> --disc <game.rvz> --record new_scenario.json
 
 Needs Python 3.9. Comparing pictures also needs numpy and Pillow.
 Exit code: 0 if everything passed, 1 if a scenario failed, 2 for wrong usage.
@@ -334,6 +334,16 @@ class Session:
                    for k, v in options.items() if k in STEP_KEYS["screenshot"]}
         self.steps.append({"screenshot": name, **allowed})
         return reply
+
+    def measure(self, frames=120, **controls):
+        """What takes time while the game runs for so many frames, in milliseconds for each picture. It is not a step.
+
+        "gpu" has the parts of the picture and "cpu" those of the main thread. "gpu_ms" is the GPU's total.
+        """
+        self.request({"cmd": "step", "frames": 8, **controls})  # the GPU's times of a setting from before arrive late
+        self.request({"cmd": "timings_start"})
+        self.request({"cmd": "step", "frames": frames, **controls})
+        return self.request({"cmd": "timings_stop"})["timings"]
 
     def start_recording(self, path, **options):
         """Records the picture into an MP4 file. Options are height, quality ("normal" or "high") and sound.
@@ -831,7 +841,7 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scenarios", nargs="*", metavar="scenario.json",
                         help="default: all next to this script")
-    parser.add_argument("--binary", help="the MonadoPC executable, built with MONADO_HAS_TEST_RPC=1")
+    parser.add_argument("--binary", help="the ReplicaMonado executable, built with MONADO_HAS_TEST_RPC=1")
     parser.add_argument("--disc", default=os.environ.get("MONADO_DISC_PATH"),
                         help="disc image; default: MONADO_DISC_PATH")
     parser.add_argument("--goldens", help="directory with <scenario>/<screenshot>.png")
