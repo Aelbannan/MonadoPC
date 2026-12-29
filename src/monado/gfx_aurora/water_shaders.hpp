@@ -5,7 +5,7 @@
 namespace monado {
 namespace water {
 
-// What all water has: the sheet, its shores, and what is mirrored in it or below it.
+// What all water has: the sheet, its shores, and what is mirrored in it or below it. Needs the shader of haze.hpp.
 inline constexpr const char* kCommon = R"(
 struct Wave { // see water.cpp
     number: vec2f,
@@ -28,6 +28,7 @@ struct Uniforms {
     fogType: u32,
     fogColor: vec3f,
     murk: f32,
+    haze: Haze,
     pictureSize: vec2f,
     skyTint: f32,
     glints: f32,
@@ -145,15 +146,15 @@ fn getDistance(raw: f32) -> f32 {
 }
 
 fn getFog(distance: f32) -> f32 {
-    let f = clamp((distance - u.fogStart) / max(u.fogEnd - u.fogStart, 1e-3), 0.0, 1.0);
-    switch (u.fogType & 7u) {
-        case 2u: { return f; }
-        case 4u: { return 1.0 - exp2(-8.0 * f); }
-        case 5u: { return 1.0 - exp2(-8.0 * f * f); }
-        case 6u: { return exp2(-8.0 * (1.0 - f)); }
-        case 7u: { return exp2(-8.0 * (1.0 - f) * (1.0 - f)); }
-        default: { return 0.0; }
-    }
+    return getFogBetween(distance, u.fogStart, u.fogEnd, u.fogType);
+}
+
+// With the fog and the haze in front of the water. `shown` is how much of the color is from the picture of the scenery,
+// which has its haze already.
+fn getDistant(color: vec3f, distance: f32, shown: vec3f) -> vec3f {
+    let fog = getFog(distance);
+    let more = getMissing(getHaze(u.haze, distance), fog);
+    return mix(mix(color, u.fogColor, fog), u.haze.color, more * (1.0 - shown));
 }
 
 // How far a point is over the large waves.
@@ -385,7 +386,8 @@ fn getMirrorDistance(pixel: vec2i, size: vec2f) -> f32 {
 }
 
 // The same from the second picture of the scenery, for a point of the world. Its w is 0 where that has nothing.
-fn getFullMirrored(start: vec3f, direction: vec3f, withSky: bool) -> vec4f {
+// `distance` is that of the water, whose own haze comes on top.
+fn getFullMirrored(start: vec3f, direction: vec3f, distance: f32, withSky: bool) -> vec4f {
     let size = vec2f(textureDimensions(mirrorPicture));
     // How far away something is that is mirrored there, first as if it were very far
     var way = 1000.0;
@@ -409,6 +411,7 @@ fn getFullMirrored(start: vec3f, direction: vec3f, withSky: bool) -> vec4f {
                                          dot(u.toMirror[2], origin))), 0.3, 2e5);
     }
     let softness = size.y * mix(0.0205, 0.010, u.mirror) * clamp(way / 20.0, 0.15, 1.0);
+    let inFront = getHaze(u.haze, distance);
     var sum = vec4f(0.0);
     const SAMPLES = 12; // with fewer an edge would become some thin lines
     var turned = vec2f(1.0, 0.0);
@@ -418,9 +421,11 @@ fn getFullMirrored(start: vec3f, direction: vec3f, withSky: bool) -> vec4f {
         let sample = clamp(place + offset, vec2f(0.5), size - 0.5);
         let away = getMirrorDistance(vec2i(sample), size);
         if (away < 1e6) {
-            let fog = select(0.0, getFog(away), away < SKY_DISTANCE);
+            let isScenery = away < SKY_DISTANCE;
+            let fog = select(0.0, getFog(away), isScenery);
+            let haze = select(0.0, getMissing(getHaze(u.haze, away), max(fog, inFront)), isScenery);
             let seen = textureSampleLevel(mirrorPicture, pictureSampler, sample / size, 0.0).rgb;
-            sum += select(0.0, 1.0, withSky || away < SKY_DISTANCE) * vec4f(mix(seen, u.fogColor, fog), 1.0);
+            sum += select(0.0, 1.0, withSky || isScenery) * vec4f(mix(mix(seen, u.fogColor, fog), u.haze.color, haze), 1.0);
         }
     }
     return vec4f(sum.rgb / max(sum.a, 1.0), sum.a / f32(SAMPLES));
@@ -892,9 +897,10 @@ fn getWater(in: Point) -> Water {
     mirrorWay.y = max(mirrorWay.y, 0.01);
     mirrorWay = normalize(mirrorWay);
     var reflection = sky;
+    var copied = 0.0; // how much of it is from the picture, which has its haze already
     let isFull = u.heightScale > 0.0 && abs(in.level - u.level) < 0.5;
     if (isFull) {
-        let full = getFullMirrored(vec3f(place.x, u.level, place.y), mirrorWay, true);
+        let full = getFullMirrored(vec3f(place.x, u.level, place.y), mirrorWay, distance, true);
         reflection = mix(sky, full.rgb, full.a);
     } else {
         let shown = smoothstep(0.058, 0.09, share); // from above there is too little of it to see
@@ -903,6 +909,7 @@ fn getWater(in: Point) -> Water {
             let mirroredPicture = getMirrored(start, vec3f(dot(u.toView[0].xyz, mirrorWay), dot(u.toView[1].xyz, mirrorWay),
                                                            dot(u.toView[2].xyz, mirrorWay)));
             reflection = mix(sky, mirroredPicture.rgb, mirroredPicture.a * shown);
+            copied = (1.0 - 0.55) * mirroredPicture.a * shown; // see below
         }
     }
     // Painted reflections are a wash of the color of the water
@@ -966,8 +973,7 @@ fn getWater(in: Point) -> Water {
         color = mix(color, u.light * FOAM, 0.9 * white);
     }
 
-    let fog = getFog(distance);
-    color = mix(color, u.fogColor, fog);
+    color = getDistant(color, distance, mix(clearness, vec3f(copied), shine) * (1.0 - foam));
     // Without a hard line at the shore
     let amount = max(smoothstep(0.0, mix(0.15, 0.03, flatness), film), foam) * opacity;
     return Water(vec4f(color, amount), vec4f(wet));
@@ -1220,7 +1226,7 @@ fn getWater(in: Point) -> Water {
         let calmer = normalize(vec3f(-0.2 * slope.x, 1.0, -0.2 * slope.y));
         var way = reflect(-view, calmer);
         way.y = max(way.y, 0.01);
-        let scenery = getFullMirrored(vec3f(place.x, u.level, place.y), normalize(way), false);
+        let scenery = getFullMirrored(vec3f(place.x, u.level, place.y), normalize(way), distance, false);
         // The clouds as they are would stand still among the waves
         if (scenery.a < 0.98) {
             let rough = normalize(vec3f(-0.9 * slope.x, 1.0, -0.9 * slope.y));
@@ -1263,7 +1269,7 @@ fn getWater(in: Point) -> Water {
         foam = max(foam, white);
         color = mix(color, u.light * FOAM, 0.9 * white);
     }
-    color = mix(color, u.fogColor, getFog(distance));
+    color = getDistant(color, distance, clearness * (1.0 - shine) * (1.0 - foam));
     // Without a hard line at the shore
     let amount = max(smoothstep(0.0, mix(0.15, 0.03, flatness), film), foam) * opacity;
     return Water(vec4f(color, amount), vec4f(shore.wet));

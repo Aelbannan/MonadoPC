@@ -1,6 +1,7 @@
 // See water.hpp.
 
 #include "water.hpp"
+#include "haze.hpp"
 #include "overlay_pipeline.hpp"
 #include "water_shaders.hpp"
 
@@ -47,6 +48,7 @@ struct Uniforms {
     uint32_t fogType;
     float fogColor[3];
     float murk;
+    host::HazeUniforms haze;
     float pictureSize[2];
     float skyTint;
     float glints;
@@ -297,7 +299,7 @@ wgpu::BindGroup createFillBindGroup(const gfx::DrawContext& context, const Frame
 }
 
 std::string getShader(bool isSea) {
-    return std::string(kCommon) + (isSea ? kSea : kLake) + kOutput;
+    return std::string(host::kHazeShader) + kCommon + (isSea ? kSea : kLake) + kOutput;
 }
 
 wgpu::RenderPipeline createCoarsePipeline(const wgpu::Device& device, bool isSea) {
@@ -496,6 +498,9 @@ Uniforms getUniforms(const host::NormalizedView& picture, const WaterView& view,
     std::copy(std::begin(view.deep), std::end(view.deep), uniforms.deep);
     std::copy(std::begin(view.fogColor), std::end(view.fogColor), uniforms.fogColor);
     uniforms.murk = view.murk;
+    if (view.hazeFog != nullptr) {
+        uniforms.haze = host::getHaze(*view.hazeFog);
+    }
     uniforms.skyTint = view.skyTint;
     uniforms.glints = view.glints;
     uniforms.mirror = view.mirror;

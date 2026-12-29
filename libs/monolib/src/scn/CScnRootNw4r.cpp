@@ -390,11 +390,16 @@ static void softenFarGrass(CScn* scene) {
     }
 }
 
-// PC version. In the color that the game's fog has outdoors: it follows the map, the weather and the time of day.
+const monado::DistanceFog* ml::getHazeFog(CScn* scene) {
+    const bool hasHaze = scene->mHasDepthEffects && ml::gpHostDrawPaintedDistance != nullptr &&
+                         monado::config::getPaintedDistance() > 0 && !scene->mLgtCtrl->isIndoor();
+    return hasHaze ? &s_outdoorFog : nullptr;
+}
+
+// PC version
 static void drawPaintedDistance(CScn* scene) {
-    if (scene->mHasDepthEffects && ml::gpHostDrawPaintedDistance != nullptr &&
-        monado::config::getPaintedDistance() > 0 && !scene->mLgtCtrl->isIndoor()) {
-        ml::gpHostDrawPaintedDistance(getDepthView(scene), s_outdoorFog);
+    if (const monado::DistanceFog* fog = ml::getHazeFog(scene)) {
+        ml::gpHostDrawPaintedDistance(getDepthView(scene), *fog);
     }
 }
 
