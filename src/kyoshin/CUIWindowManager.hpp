@@ -79,6 +79,9 @@ public:
     static IUIWindow* createBattleChain(u32 id);
     // A window is open that scripts and talks wait for.
     static bool isBlocking(int);
+    // PC version: the same without what passers-by call out to nobody in particular, which keeps no player from anything.
+    static bool isInWay();
+    static bool hasBlockingWindow(bool withPassersBy);
     static u32 getPlayersOfWindows(); // PC version: a bit for each player with a window only for them (IUIWindow::mPlayer)
     // PC version: this and what closes windows is about those of the current talk (talks::isCurrent).
     // Whether all of those fit into one half of the split screen.

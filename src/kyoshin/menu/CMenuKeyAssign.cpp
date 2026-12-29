@@ -1,3 +1,4 @@
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/CtrlPartner.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerTwo.hpp" // PC version
@@ -152,7 +153,7 @@ void CMenuKeyAssign::Move() {
         } else if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) != 0 && !CMenuBattleCommu::isActive() &&
             CMenuZeal::getInstance() == nullptr) {
             showRowSet(9, 10, 13, 12, 0, 1);
-        } else if (CMainMenu::isOpen()) {
+        } else if (cf::player_menus::isOpenFor(cf::CfGameManager::getPlayer(0))) {
             showRows(0x16, 2, 0);
         } else if (CMenuArtsSelect::isCreated()) {
             int handled = 0;
@@ -272,7 +273,7 @@ void CMenuKeyAssign::Move() {
         } else if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_FS_C) != 0 && !CMenuBattleCommu::isActive() &&
             CMenuZeal::getInstance() == nullptr) {
             showRowSet(9, 10, 13, 12, 0, 1);
-        } else if (CMainMenu::isOpen()) {
+        } else if (cf::player_menus::isOpenFor(cf::CfGameManager::getPlayer(0))) {
             showRows(0x16, 2, 0);
         } else if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_FS_Z) != 0 && !inVisionTell &&
                    !CMenuBattleCommu::isActive() && CMenuZeal::getInstance() == nullptr) {

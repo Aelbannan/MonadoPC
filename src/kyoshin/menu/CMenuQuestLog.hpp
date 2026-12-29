@@ -39,6 +39,7 @@ public:
     void handleInfoInput();
     void returnToList();
     void waitListReopen();
+    void updateTime(); // PC version
     static CMenuQuestLog* sInstance;
 
     CScn* mScene;  // 0x5C
@@ -48,6 +49,7 @@ public:
     CQstLogInfo mQstLogInfo;  // 0x2240-0x227F: quest log info widget
     u32 mQuestId;             // 0x2280 quest the list starts at
     u8 mState;                // 0x2284 step of Move
+    bool mStopsTime;          // PC version: not beside another player, see PlayerMenus.hpp
 
     // Named after what each step does or waits for (name-guess).
     enum State {

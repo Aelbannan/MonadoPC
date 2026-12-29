@@ -1,4 +1,5 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
@@ -278,7 +279,7 @@ void CUIBattleManager::Move() {
                             cf::CfObject* obj = findObjectById(handle);
                             if (obj != nullptr && (obj->mKindFlags & cf::CfObject::KIND_ENE) != 0) {
                                 if (!cf::talks::isBusy(player) && // PC version
-                                    !CMainMenu::isOpen()) {
+                                    !cf::player_menus::isOpenFor(player)) {
                                     if (UIBattleArtsSelectHandle != handle ||
                                         !CMenuArtsSelect::isCreated()) {
                                         UIBattleArtsSelectHandle = handle;

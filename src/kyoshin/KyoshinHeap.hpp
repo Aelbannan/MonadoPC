@@ -34,6 +34,7 @@ public:
     static void* getSeBuffer1();
     static void* getMapBdatBuffer();  // IResInfoMapBdat
     static void* getMenuBdatBuffer(); // common/jp/bdat_menu_*.bin
+    static constexpr u32 MENU_BDAT_BUFFER_SIZE = 0x28000;
     static void* getFxBuffer(int index); // work of the two sound effect buses
 
     // Player characters (IResInfoPc). The part number is the resource's part type.

@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
 #include "monolib/lib/CLibLayout.hpp"
 #include "kyoshin/CQstLogInfo.hpp"
@@ -13,6 +14,7 @@
 #include "nw4r/lyt/lyt_textBox.h"
 
 #include <stdio.h>
+#include <cstring>
 #include <nw4r/ut/ut_PackedFont.h>
 #include "kyoshin/CUICfManager.hpp"
 
@@ -96,6 +98,8 @@ CQstLogInfo::CQstLogInfo() : mMemRegion() {
     mIsIdle = true;
     mQuestId = 0;
     mTextTable = nullptr;
+    mOwnTexts = nullptr;
+    mReadsOwnTexts = cf::fights::areSeparate();
 }
 
 CQstLogInfo::~CQstLogInfo() {}
@@ -108,6 +112,15 @@ void CQstLogInfo::loadLayout() {
 
 // The texts of the quest, which come with the file of its map.
 void CQstLogInfo::loadQuestTexts() {
+    // PC version: with several players somebody else may be in a shop or get a quest meanwhile
+    freeOwnTexts();
+    mReadsOwnTexts = mReadsOwnTexts || cf::fights::areSeparate(); // also when they have left: their shop may be open
+    if (mReadsOwnTexts) {
+        mTextFileHandle = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(),
+                                                sQuestTextFiles[getQuestMapId(mQuestId)], this, 0, 0);
+        mIsLoaded = false;
+        return;
+    }
     mTextFileHandle = CDeviceFile::readFileToBuffer(
         KyoshinHeap::getMenuBdatBuffer(),
         sQuestTextFiles[getQuestMapId(mQuestId)], this, 0, 0);
@@ -115,6 +128,7 @@ void CQstLogInfo::loadQuestTexts() {
 }
 
 void CQstLogInfo::update() {
+    keepOwnTexts(); // PC version
     if (!mIsBuilt) return;
     switch (mState) {
     case STATE_OPENING_FRAME: stepOpen(); break;
@@ -130,8 +144,34 @@ void CQstLogInfo::draw(nw4r::lyt::DrawInfo* drawInfo) {
     drawLayout(mLayout, drawInfo, 0, 1);
 }
 
-void CQstLogInfo::release() {
+// PC version
+void CQstLogInfo::freeOwnTexts() {
+    if (mOwnTexts != nullptr) {
+        mtl::MemManager::deallocate(mOwnTexts);
+        mOwnTexts = nullptr;
+        mTextTable = nullptr;
+    }
+}
+
+// Another player has joined while the log was open, and may open a menu that uses the same place.
+void CQstLogInfo::keepOwnTexts() {
+    if (mReadsOwnTexts || mTextFileHandle != nullptr || !cf::fights::areSeparate()) {
+        return;
+    }
+    mReadsOwnTexts = true;
+    if (mTextTable == nullptr) {
+        return;
+    }
+    const u32 size = KyoshinHeap::MENU_BDAT_BUFFER_SIZE;
+    mOwnTexts = static_cast<u8*>(mtl::MemManager::allocate_head(mtl::MemManager::getHandleMEM2(), size, 0x20));
+    std::memcpy(mOwnTexts, KyoshinHeap::getMenuBdatBuffer(), size);
     CBdat::clearEntry(2);
+    mTextTable = CBdat::findTable(reinterpret_cast<BdatNameIndexHdr*>(mOwnTexts), sQuestTextTables[getQuestMapId(mQuestId)]);
+}
+
+void CQstLogInfo::release() {
+    freeOwnTexts();
+    if (!mReadsOwnTexts) CBdat::clearEntry(2); // PC version: otherwise it may be that of somebody else
     closeFileHandle(&mFileHandle);
     closeFileHandle(&mTextFileHandle);
     mIsBuilt = 0;
@@ -714,6 +754,15 @@ bool CQstLogInfo::OnFileEvent(CEventFile* event) {
         mIsBuilt = 1;
         mFileHandle = nullptr;
         mMemRegion.validateHeap();
+        return true;
+    } else if (mTextFileHandle == event->mFileHandle && mReadsOwnTexts) { // PC version
+        mOwnTexts = mTextFileHandle->getData();
+        BdatNameIndexHdr* file = reinterpret_cast<BdatNameIndexHdr*>(mOwnTexts);
+        CBdat::decodeEntries(file);
+        mTextTable = CBdat::findTable(file, sQuestTextTables[getQuestMapId(mQuestId)]);
+        showQuest();
+        mIsLoaded = true;
+        mTextFileHandle = nullptr;
         return true;
     } else if (mTextFileHandle == event->mFileHandle) {
         CBdat::setBdatEntry(2, mTextFileHandle->getData());

@@ -12,23 +12,42 @@
 #include "test_rpc.hpp"
 
 #include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/CQuestWindow.hpp"
+#include "kyoshin/CSysWinSelect.hpp"
+#include "kyoshin/CSystemWindow.hpp"
+#include "kyoshin/CTalkWindow.hpp"
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/cf/CTaskREvent.hpp"
 #include "kyoshin/cf/CTaskREvtSequence.hpp"
+#include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CfRes.hpp"
+#include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp"
+#include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/cf/TestJump.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/object/CfObjectNpc.hpp"
+#include "kyoshin/makecrystal/CMenuMakeCrystal.hpp"
+#include "kyoshin/menu/CMenuGetItem.hpp"
+#include "kyoshin/menu/CMenuGetItemMulti.hpp"
+#include "kyoshin/menu/CMenuItemExchange.hpp"
+#include "kyoshin/menu/CMenuPTChangeNotice.hpp"
+#include "kyoshin/menu/CMenuQuestLog.hpp"
 #include "kyoshin/menu/CMenuSave.hpp"
+#include "kyoshin/menu/CMenuSelectShop.hpp"
+#include "kyoshin/menu/CMenuShopBuy.hpp"
+#include "kyoshin/menu/CMenuShopSell.hpp"
 #include "kyoshin/menu/CMenuTitle.hpp"
+#include "kyoshin/menu/CMenuTutorial.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
@@ -40,6 +59,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 
 namespace monado {
 namespace test_rpc {
@@ -63,7 +83,8 @@ bool isMissionRunning() {
 }
 
 // Why the party cannot be replaced and no cutscene can start now. nullptr if both are possible.
-const char* getBusyReason() {
+// In the split screen one player can start something while another one is in a menu
+const char* getBusyReason(bool allowsOwnMenu = false) {
     if (!isMissionRunning()) {
         return "no mission is running";
     }
@@ -83,7 +104,7 @@ const char* getBusyReason() {
     if (GameManager::isInBattle()) {
         return "a battle is on";
     }
-    if (CMainMenu::isOpen() || CUIWindowManager::isBlocking(1) || GameManager::isSceneStopped() ||
+    if ((CMainMenu::isOpen() && !(allowsOwnMenu && cf::player_menus::isApart())) || CUIWindowManager::isBlocking(1) || GameManager::isSceneStopped() ||
         !cf::CTaskREvent::isFullyIdle()) {
         return "a menu or a window is open, or the game is paused";
     }
@@ -221,7 +242,7 @@ std::string setClock(int hour, int minute) {
 }
 
 std::string playCutscene(const std::string& name) {
-    if (const char* reason = getBusyReason()) {
+    if (const char* reason = getBusyReason(true)) {
         return reason;
     }
     for (int i = 0; i < kEventCount; i++) {
@@ -235,15 +256,19 @@ std::string playCutscene(const std::string& name) {
     return "there is no cutscene '" + name + "'; see sCTaskREventNameSuffixes in CTaskREvent.cpp";
 }
 
+// CTutorial::load does not expect a missing file
+bool hasTutorial(uint32_t id) {
+    char path[0x40];
+    std::snprintf(path, sizeof(path), "menu/jp/tpl/%c_ttrl_%03u.arc",
+                  GameManager::isClassicController(-1) ? 'c' : 'r', static_cast<unsigned>(id));
+    return CDeviceFile::getFileSize(path, 1) >= 0;
+}
+
 std::string openTutorial(uint32_t id) {
     if (const char* reason = getBusyReason()) {
         return reason;
     }
-    // As in CTutorial::load, which does not expect a missing file
-    char path[0x40];
-    std::snprintf(path, sizeof(path), "menu/jp/tpl/%c_ttrl_%03u.arc",
-                  GameManager::isClassicController(-1) ? 'c' : 'r', static_cast<unsigned>(id));
-    if (CDeviceFile::getFileSize(path, 1) < 0) {
+    if (!hasTutorial(id)) {
         return "there is no tutorial " + std::to_string(id);
     }
     return CUICfManager::createTutorialMenu(id, nullptr, 1) != nullptr ? "" : "the game refused to open it";
@@ -283,6 +308,238 @@ bool hasArrived(std::string& obstacle) {
         obstacle = "the game";
     }
     return false;
+}
+
+std::string placeMember(int member, const float (&position)[3]) {
+    if (!isMissionRunning() || GameManager::testGameFlags(GAME_FLAG_MAP_JUMP) || !GameManager::isFieldReady()) {
+        return "the map is loading";
+    }
+    cf::CfObjectMove* object = GameManager::getPlayer(member);
+    if (object == nullptr || !object->isReady()) {
+        return "there is no member " + std::to_string(member);
+    }
+    if (cf::talks::isTalker(object)) {
+        return "member " + std::to_string(member) + " is in a talk";
+    }
+    const ml::CVec3 place(position[0], position[1], position[2]);
+    object->setPosOnGround(&place, 5.0f);
+    return "";
+}
+
+std::string giveItem(uint32_t id, uint32_t count) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    const BdatHeader* list = cf::CfBdat::getItmItemList();
+    if (list == nullptr || id < CBdat::getRowBase(list) || id >= CBdat::getRowBase(list) + CBdat::getMaxRow(list) ||
+        BdatGetItemType(static_cast<u16>(id)) == 0) {
+        return "there is no item " + std::to_string(id);
+    }
+    return CItemBlock::addItem(static_cast<u16>(id), count) != nullptr ? "" : "there is no room for the item";
+}
+
+std::string giveMoney(uint32_t amount) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    const u32 before = CItemBlock::getMoney();
+    CItemBlock::addMoney(amount);
+    return CItemBlock::getMoney() - before == amount ? "" : "there is no room for all of the money";
+}
+
+// They come up by themselves the first time that something happens
+std::string skipTutorials() {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    for (u32 flag = FLAG_TUTORIAL + 1; flag < FLAG_TUTORIAL_READ; flag++) {
+        setGameFlag(flag, 1);
+    }
+    return "";
+}
+
+// The place of the player's talk, or -1
+int findTalk(int player) {
+    for (int i = 0; i < cf::talks::kMaxCount; i++) {
+        if (cf::talks::getTalkerAt(i) != nullptr && cf::talks::getOwnerAt(i) == player) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Hidden ones do not count
+bool hasQuest(uint32_t id) {
+    BdatHeader* quests = id != 0 ? gQuestBdatTables[getQuestMapId(id)] : nullptr;
+    return quests != nullptr && id >= CBdat::getRowBase(quests) &&
+           id < CBdat::getRowBase(quests) + CBdat::getMaxRow(quests) &&
+           BdatGetU8Direct(quests, "qst_genre", id) != QUEST_GENRE_HIDDEN;
+}
+
+std::string giveQuest(uint32_t id) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    if (!hasQuest(id)) {
+        return "there is no quest " + std::to_string(id);
+    }
+    setGameFlag(FLAG_QUEST + id, QUEST_STATE_NONE); // so that it does not depend on the save
+    setGameFlag(FLAG_QUEST + id, QUEST_STATE_ACCEPTED);
+    return "";
+}
+
+std::string openQuestWindow(uint32_t id, bool isReward) {
+    if (!hasQuest(id)) {
+        return "there is no quest " + std::to_string(id) + " with a window";
+    }
+    if (!isReward) {
+        // As the talk text does it. Without a window it waits for another one
+        CUIWindowManager::createQuestWin(id, 0, 0);
+        return "";
+    }
+    if (getGameFlag(FLAG_QUEST + id) >= QUEST_STATE_FINISHED_A) {
+        setGameFlag(FLAG_QUEST + id, QUEST_STATE_NONE); // so that it does not depend on the save; without a notice
+    }
+    setGameFlag(FLAG_QUEST + id, QUEST_STATE_FINISHED_A); // the window follows from it
+    return "";
+}
+
+// Why no window can open now. nullptr if one can. Some of them load their texts into the same memory.
+const char* getWindowObstacle(bool canQueue, bool isTutorial) {
+    if (!isMissionRunning() || GameManager::testGameFlags(GAME_FLAG_MAP_JUMP) || !GameManager::isFieldReady() ||
+        CUICfManager::getArcResourceAccessor() == nullptr) {
+        return "the map is loading";
+    }
+    if (s_requestedCutscene >= 0 || cf::CTaskREvent::isActiveSeq() || cf::CTaskREvtSequence::getInstance() != nullptr ||
+        GameManager::testGameFlags(GAME_MASK_REALTIME_EVENT | GAME_MASK_EVENT_SCENE | GAME_FLAG_EVENT |
+                                   GAME_FLAG_EVENT_QUIT | GAME_FLAG_GAME_OVER)) {
+        return "a cutscene or an event is active";
+    }
+    const bool isMenuInWay = cf::player_menus::isApart() ? !canQueue && !isTutorial : CMainMenu::isOpen();
+    if (isMenuInWay ||
+        (!canQueue && (hasQuestWindow() || CMenuTutorial::isCreated() || CMenuPTChangeNotice::isCreated() ||
+                       CMenuGetItemMulti::isActive()))) {
+        return "a menu or a window is open";
+    }
+    if (!canQueue && cf::talks::isRunning() && !cf::talks::isApart()) {
+        return "somebody talks, and everything waits for it"; // nothing would keep the buttons from both
+    }
+    const bool isShopOpen = CMenuShopBuy::isCreated() || CMenuShopSell::isCreated() || CMenuItemExchange::isCreated();
+    return isShopOpen && !cf::talks::isApart() ? "a shop is open" : nullptr;
+}
+
+std::string openWindow(const WindowRequest& request) {
+    const std::string& window = request.window;
+    const bool isQuest = window == "quest" || window == "quest_reward";
+    if (const char* obstacle = getWindowObstacle(isQuest || window == "party_notice", window == "tutorial")) {
+        return obstacle;
+    }
+    // Whose it is follows from the scope, as when a script or a talk opens it
+    std::optional<cf::talks::TalkScope> talk;
+    std::optional<cf::talks::ObjectScope> beside;
+    std::optional<cf::talks::OutsideScope> outside;
+    if (request.player >= 0) {
+        const int index = findTalk(request.player);
+        if (index < 0) {
+            return "player " + std::to_string(request.player) + " is not in a talk";
+        }
+        talk.emplace(index);
+    } else if (isQuest) {
+        beside.emplace(nullptr);
+    } else {
+        outside.emplace();
+    }
+    if (isQuest) {
+        return openQuestWindow(request.entry, window == "quest_reward");
+    }
+    if (window == "tutorial") {
+        if (!hasTutorial(request.entry)) {
+            return "there is no tutorial " + std::to_string(request.entry);
+        }
+        return CUICfManager::createTutorialMenu(request.entry, nullptr, 1) != nullptr ? "" : "the game refused to open it";
+    }
+    if (window == "party_notice") {
+        CUIWindowManager::createPTChangeNotice(0); // without a window it waits for another one
+        return "";
+    }
+    if (window == "crafting") {
+        return CUICfManager::createMakeCrystalMenu() != nullptr ? "" : "the game refused to open it";
+    }
+    if (window == "save") {
+        return CUICfManager::createSaveMenu(false, true) != nullptr ? "" : "the game refused to open it";
+    }
+    return "window has to be quest, quest_reward, tutorial, party_notice, crafting or save";
+}
+
+const char* getWindowName(IUIWindow* window) {
+    return dynamic_cast<CTalkWindow*>(window) != nullptr           ? "talk"
+           : dynamic_cast<CSysWinSelect*>(window) != nullptr       ? "question"
+           : dynamic_cast<CSystemWindow*>(window) != nullptr       ? "message"
+           : dynamic_cast<CMenuSelectShop*>(window) != nullptr     ? "shop"
+           : dynamic_cast<CMenuItemExchange*>(window) != nullptr   ? "trade"
+           : dynamic_cast<CQuestWindow*>(window) != nullptr        ? "quest"
+           : dynamic_cast<CMenuPTChangeNotice*>(window) != nullptr ? "party_notice"
+           : dynamic_cast<CMenuGetItemMulti*>(window) != nullptr   ? "items"
+                                                                   : "other";
+}
+
+// Null for the display of the field, which is a list of menus as well
+const char* getMenuName(IUICf* menu) {
+    return dynamic_cast<CMenuShopBuy*>(menu) != nullptr       ? "shop_buy"
+           : dynamic_cast<CMenuShopSell*>(menu) != nullptr    ? "shop_sell"
+           : dynamic_cast<CMenuTutorial*>(menu) != nullptr    ? "tutorial"
+           : dynamic_cast<CMainMenu*>(menu) != nullptr        ? "main_menu"
+           : dynamic_cast<CMenuQuestLog*>(menu) != nullptr    ? "quest_log"
+           : dynamic_cast<CMenuMakeCrystal*>(menu) != nullptr ? "crafting"
+           : dynamic_cast<CMenuSave*>(menu) != nullptr        ? "save"
+                                                              : nullptr;
+}
+
+void addTalks(GameState& state) {
+    for (int i = 0; i < cf::talks::kMaxCount; i++) {
+        if (cf::talks::getTalkerAt(i) != nullptr) {
+            state.talks.push_back({cf::talks::getOwnerAt(i), cf::talks::isWaitingAt(i)});
+        }
+    }
+    if (CUIWindowManager* manager = CUIWindowManager::spInstance) {
+        for (reslist<IUIWindow*>* list : {&manager->mWindowList, &manager->mTalkWindowList}) {
+            for (IUIWindow* window : *list) {
+                if (window->mIsBlocking && !window->mRemoveRequest) {
+                    state.windows.push_back({getWindowName(window),
+                                             window->mPlayer >= 0 ? window->mPlayer : cf::talks::getOwnerOfId(window->mTalkId)});
+                }
+            }
+        }
+    }
+    if (CUICfManager* manager = CUICfManager::getInstance()) {
+        for (IUICf* menu : manager->mMenuList) {
+            const char* name = getMenuName(menu);
+            if (name != nullptr && !menu->mRemoveRequest) {
+                const bool isOfMainMenu = dynamic_cast<CMainMenu*>(menu) != nullptr || dynamic_cast<CMenuQuestLog*>(menu) != nullptr;
+                state.windows.push_back({name, isOfMainMenu ? cf::player_menus::getOwner()
+                                                            : cf::talks::getOwnerOfId(menu->mTalkId)});
+            }
+        }
+    }
+}
+
+void addItems(GameState& state) {
+    state.money = CItemBlock::getMoney();
+    for (const u32 kind : {ITEM_KIND_MATERIAL, ITEM_KIND_COLLECT}) {
+        for (u32 i = 0; i < CItemBlock::countPlaces(kind); i++) {
+            CItemData* item = CItemBlock::getKindItem(kind, static_cast<s16>(i));
+            if (item == nullptr || item->getId() == 0) {
+                continue;
+            }
+            const auto same = std::find_if(state.items.begin(), state.items.end(),
+                                           [&](const ItemState& other) { return other.id == item->getId(); });
+            if (same == state.items.end()) {
+                state.items.push_back({item->getId(), item->mNum});
+            } else {
+                same->count += item->mNum;
+            }
+        }
+    }
 }
 
 // The position of the living object of the list that is nearest to a place; empty without one.
@@ -431,6 +688,8 @@ GameState getState() {
             person.position[2] = position.z;
             state.people.push_back(person);
         }
+        addTalks(state);
+        addItems(state);
     }
     if (cf::CTaskREvtSequence::isStarted()) {
         const cf::CTaskREvtSequence* sequence = cf::CTaskREvtSequence::getInstance();
@@ -451,7 +710,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock});
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &giveQuest, &skipTutorials, &openWindow});
 }
 
 } // namespace test_rpc

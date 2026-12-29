@@ -795,7 +795,7 @@ CMainMenu* CUICfManager::createMainMenu() {
         return nullptr;
     }
     spInstance->mFlags &= ~FLAG_MAIN_MENU;
-    int answer = spInstance->checkMenuAllowed();
+    int answer = spInstance->checkMenuAllowed(true);
     if (answer != MENU_ALLOWED) {
         if ((gmGameFlags & GAME_FLAG_TIME_STOP) == 0) {
             if (getGameFlag(FLAG_SCENARIO) > 4 && answer == MENU_REFUSED_WITH_SOUND) {
@@ -1393,8 +1393,11 @@ void CUICfManager::setKeepRequestOrder(u8 value) {
 }
 
 // Whether a menu may open now.
-int CUICfManager::checkMenuAllowed() {
-    if (!cf::talks::canBegin(cf::player_two::getMenuUser())) return MENU_REFUSED; // PC version
+int CUICfManager::checkMenuAllowed(bool isMainMenu) {
+    // PC version
+    cf::CfObjectActor* user = cf::player_two::getMenuUser();
+    if (!(isMainMenu ? cf::talks::canTouch(user) : cf::talks::canBegin(user))) return MENU_REFUSED;
+    const u32 busyFlags = isMainMenu ? cf::talks::getBusyFlags() : static_cast<u32>(gmGameFlags & GAME_MASK_BUSY);
     if (cf::CfGameManager::isFadeOutDone()) return MENU_REFUSED;
     if (getGameFlag(FLAG_GAME_CLEAR) != 0 && getGameFlag(FLAG_SCENARIO) <= 4) return MENU_REFUSED;
     if (cf::fights::isOccupied(cf::player_two::getMenuUser())) return MENU_REFUSED_WITH_SOUND;
@@ -1405,7 +1408,7 @@ int CUICfManager::checkMenuAllowed() {
         if (holder.get()->mObjList.mCount == 0) return MENU_REFUSED_WITH_SOUND;
     }
 
-    if (gmTestGameFlags(GAME_MASK_BUSY | GAME_FLAG_EVENT)) return MENU_REFUSED;
+    if (busyFlags != 0 || gmTestGameFlags(GAME_FLAG_EVENT)) return MENU_REFUSED;
     if (gmTestGameFlags(GAME_FLAG_MAP_JUMP) || cf::CfGameManager::isEventActive()) return MENU_REFUSED;
 
     cf::CfObjectActor* actor = cf::player_two::getMenuUser(); // PC version: the one who opens it

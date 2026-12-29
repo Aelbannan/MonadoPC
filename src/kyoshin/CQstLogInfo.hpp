@@ -42,6 +42,9 @@ public:
     void showRewards(BdatHeader* table, u32 questId, u8 state);
     void clearPanes();
     void draw(nw4r::lyt::DrawInfo* drawInfo);
+    // PC version
+    void freeOwnTexts();
+    void keepOwnTexts();
 
     bool isLoaded();
     bool isIdle();
@@ -76,4 +79,6 @@ public:
     bool mIsIdle;                              // 0x39 no opening or closing animation runs
     u16 mQuestId;                              // 0x3A
     BdatHeader* mTextTable;                    // 0x3C texts of the quests of the quest's map
+    u8* mOwnTexts;                             // PC version: that file, if another menu may use the place for it
+    bool mReadsOwnTexts;
 };

@@ -77,7 +77,7 @@ struct Json {
         }
         return nullptr;
     }
-    void add(const char* name, Json value) { members.emplace_back(name, std::move(value)); }
+    void add(std::string name, Json value) { members.emplace_back(std::move(name), std::move(value)); }
 
 private:
     static Json ofType(Type type) {
@@ -575,6 +575,28 @@ Json getState() {
         people.items.push_back(std::move(person));
     }
     game.add("people", std::move(people));
+    Json talks = Json::array();
+    for (const TalkState& talkState : state.talks) {
+        Json talk = Json::object();
+        talk.add("player", Json(static_cast<double>(talkState.player)));
+        talk.add("waiting", Json(talkState.isWaiting));
+        talks.items.push_back(std::move(talk));
+    }
+    game.add("talks", std::move(talks));
+    Json windows = Json::array();
+    for (const WindowState& windowState : state.windows) {
+        Json entry = Json::object();
+        entry.add("name", Json(windowState.name));
+        entry.add("player", Json(static_cast<double>(windowState.player)));
+        windows.items.push_back(std::move(entry));
+    }
+    game.add("windows", std::move(windows));
+    game.add("money", Json(state.money));
+    Json items = Json::object();
+    for (const ItemState& item : state.items) {
+        items.add(std::to_string(item.id), Json(item.count));
+    }
+    game.add("items", std::move(items));
     game.add("cutscene", Json(state.cutscene));
     game.add("cutscene_frame", Json(state.cutsceneFrame));
     game.add("cutscene_step", Json(state.cutsceneStep));
@@ -844,6 +866,84 @@ bool isWhole(const Json& value, double min, double max) {
            value.number >= min && value.number <= max;
 }
 
+// position: [x, y, z]
+bool readPosition(const Json& request, float (&out)[3], std::string& error) {
+    constexpr double kFar = 100000.0;
+    const Json* position = request.find("position");
+    bool valid = position != nullptr && position->type == Json::Type::Array && position->items.size() == 3;
+    for (size_t i = 0; valid && i < 3; i++) {
+        const Json& value = position->items[i];
+        valid = value.type == Json::Type::Number && std::abs(value.number) <= kFar;
+        out[i] = static_cast<float>(value.number);
+    }
+    if (!valid) {
+        error = "position has to be [x, y, z]";
+    }
+    return valid;
+}
+
+// Commands for what scripts and people do in a real game. False if `command` is none of them.
+bool prepareGame(const std::string& command, const Json& request, std::string& error) {
+    const bool isGift = command == "give", isWindow = command == "open_window";
+    const bool isPlacing = command == "place_member";
+    if (!isGift && !isWindow && !isPlacing && command != "skip_tutorials") {
+        return false;
+    }
+    if (s_game.openWindow == nullptr) {
+        error = "the game has not started";
+    } else if (isPlacing) {
+        const Json* member = request.find("member");
+        float position[3] = {};
+        if (member == nullptr || !isWhole(*member, 0, 2)) {
+            error = "member has to be 0, 1 or 2";
+        } else if (readPosition(request, position, error)) {
+            error = s_game.placeMember(static_cast<int>(member->number), position);
+        }
+    } else if (isGift) {
+        const Json* money = request.find("money");
+        const Json* item = request.find("item");
+        const Json* count = request.find("count");
+        const Json* quest = request.find("quest");
+        if ((money != nullptr) + (item != nullptr) + (quest != nullptr) != 1) {
+            error = "give needs money, an item or a quest";
+        } else if (quest != nullptr) {
+            error = isWhole(*quest, 1, 999) ? s_game.giveQuest(static_cast<uint32_t>(quest->number))
+                                            : "quest has to be a whole number from 1 to 999";
+        } else if (money != nullptr) {
+            if (!isWhole(*money, 1, 999999999)) {
+                error = "money has to be a whole number from 1 to 999999999";
+            } else {
+                error = s_game.giveMoney(static_cast<uint32_t>(money->number));
+            }
+        } else if (!isWhole(*item, 1, 65535) || (count != nullptr && !isWhole(*count, 1, 99))) {
+            error = "item has to be the number of an item, and count a whole number from 1 to 99";
+        } else {
+            error = s_game.giveItem(static_cast<uint32_t>(item->number),
+                                    count != nullptr ? static_cast<uint32_t>(count->number) : 1);
+        }
+    } else if (isWindow) {
+        const Json* window = request.find("window");
+        const Json* entry = request.find("entry"); // "id" is that of the request
+        const Json* player = request.find("player");
+        if (window == nullptr || window->type != Json::Type::String) {
+            error = "window has to be a string";
+        } else if (entry != nullptr && !isWhole(*entry, 1, 999)) {
+            error = "entry has to be a whole number from 1 to 999";
+        } else if (player != nullptr && !isWhole(*player, 0, 2)) {
+            error = "player has to be 0, 1 or 2";
+        } else {
+            WindowRequest wanted;
+            wanted.window = window->string;
+            wanted.entry = entry != nullptr ? static_cast<uint32_t>(entry->number) : 0;
+            wanted.player = player != nullptr ? static_cast<int>(player->number) : -1;
+            error = s_game.openWindow(wanted);
+        }
+    } else {
+        error = s_game.skipTutorials();
+    }
+    return true;
+}
+
 // The commands that change the game at once. False if `command` is none of them.
 bool changeGame(const std::string& command, const Json& request, std::string& error) {
     const bool isParty = command == "set_party", isStory = command == "set_story_progress";
@@ -916,7 +1016,6 @@ bool readNumber(const Json& value, double least, double most, double& out) {
 }
 
 bool readJump(const Json& request, Jump& out, std::string& error) {
-    constexpr double kFar = 100000.0;
     double number = 0.0;
     for (const auto& [name, target] : {std::pair{"map", &out.map}, std::pair{"area", &out.area}}) {
         const Json* value = request.find(name);
@@ -926,14 +1025,7 @@ bool readJump(const Json& request, Jump& out, std::string& error) {
         }
         *target = static_cast<uint32_t>(number);
     }
-    const Json* position = request.find("position");
-    bool valid = position != nullptr && position->type == Json::Type::Array && position->items.size() == 3;
-    for (size_t i = 0; valid && i < 3; i++) {
-        valid = readNumber(position->items[i], -kFar, kFar, number);
-        out.position[i] = static_cast<float>(number);
-    }
-    if (!valid) {
-        error = "position has to be [x, y, z]";
+    if (!readPosition(request, out.position, error)) {
         return false;
     }
     if (const Json* yaw = request.find("yaw")) {
@@ -1099,7 +1191,7 @@ void handle(const std::string& line) {
             }
             reply("");
         }
-    } else if (changeGame(command, request, error)) {
+    } else if (changeGame(command, request, error) || prepareGame(command, request, error)) {
         reply(error);
         return;
     } else if (command == "jump") {

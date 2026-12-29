@@ -1,6 +1,7 @@
 // See SplitView.hpp.
 
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/SplitView.hpp"
 
 #include "kyoshin/CMainMenu.hpp"
@@ -87,7 +88,7 @@ CScnItemCamera* findLeaderCamera() {
 
 // Something fills the screen, or shows the world with a camera of its own. A talk or a shop is up to decideTalk.
 bool isScreenTaken() {
-    return CMainMenu::getInstance() != nullptr || CMainMenu::isAnyMenuOpen() || CMenuTutorial::isCreated() ||
+    return player_menus::isFull() || CMenuTutorial::isCreated() ||
            (fights::getBusyFlags() & ~GAME_MASK_TALK) != 0 || (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_GAME_OVER)) != 0 ||
            isKizunaTalk() || isSimpleEvent() || CfGameManager::isEventRunning() ||
            !(CfCamEventManager::isFollowType() || CfCamEventManager::isBattleType());
@@ -118,7 +119,7 @@ Talk decideTalk() {
         return player_two::hasControls() ? Talk::Full : Talk::None;
     }
     if ((gmGameFlags & GAME_MASK_TALK) != 0 || isShopOpen() ||
-        (player_two::hasControls() && CUIWindowManager::isBlocking(1))) {
+        (player_two::hasControls() && CUIWindowManager::isInWay())) {
         return doTalksFit() ? Talk::InHalf : Talk::Full;
     }
     // Between two menus, or a talk and its shop, nothing is open for a moment, and it stays as it was
@@ -166,6 +167,7 @@ void follow(CfObjectMove* member) {
 } // namespace
 
 void update() {
+    player_menus::update();
     sTalk = decideTalk();
     sTalkHalf = std::max(talks::getOwner(), 0);
     if (talks::getOwner() < 0 && player_two::hasControls()) {

@@ -5,6 +5,7 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfPadTask.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
 
 #include "kyoshin/CMainMenu.hpp"
@@ -17,6 +18,7 @@
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "monado/config.hpp"
 #include "monolib/device.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 
 #include <cstring>
 
@@ -49,13 +51,21 @@ void clearInput(CPad& pad) {
 bool isAnythingOpen() {
     // Not what belongs to the talk of somebody else
     const talks::ObjectScope scope(CfGameManager::getPlayer(1));
-    return CMainMenu::isOpen() || (gmGameFlags & (GAME_FLAG_TALK_EVENT | GAME_FLAG_TBOX_OPENING)) != 0 || CUIWindowManager::isBlocking(1);
+    return player_menus::getOwner() == 1 || (gmGameFlags & (GAME_FLAG_TALK_EVENT | GAME_FLAG_TBOX_OPENING)) != 0 || CUIWindowManager::isInWay();
 }
 
 // For what is current now. That of the first person is for their talk while the second one has the controls.
 bool isLeaderPadUsed() { return talks::getPadOwner() == 0; }
 
+// Their menu beside the first person, who has the controls
+bool hasOwnMenu() { return !sHasControls && player_menus::isApart() && player_menus::getOwner() == 1; }
+
 void updateControls() {
+    if (hasOwnMenu()) {
+        sMenuPad = sPad;
+        clearInput(sPad);
+        return;
+    }
     if (!sHasControls) {
         // The controller was gone for a while, and the talk went on with the first one
         if (!sPad.mConnected || !talks::isRunningOf(1)) {
@@ -125,22 +135,55 @@ void takeControls() {
     replaceCurrentPad();
 }
 
+// After one of their menus has opened
+static void beginMenu() {
+    if (!hasOwnMenu()) {
+        takeControls();
+        return;
+    }
+    clearInput(sPad); // what has opened it
+    sMenuPad = sPad;
+    std::memset(&sMenuData, 0, sizeof(sMenuData));
+}
+
 void openMainMenu() {
     sIsAsking = true; // whether it may open depends on who asks
     const bool isOpened = CUICfManager::createMainMenu() != nullptr;
     sIsAsking = false;
     if (isOpened) {
-        takeControls();
+        beginMenu();
+    }
+}
+
+void openQuestLog(u32 questId) {
+    sIsAsking = true;
+    const bool isOpened = CUICfManager::createQuestLogMenu(questId) != nullptr;
+    sIsAsking = false;
+    if (isOpened) {
+        beginMenu();
+    }
+}
+
+void returnControls() {
+    if (sHasControls) {
+        sHasControls = false;
+        *CfGameManager::getCurrentPad() = sLeaderPad;
+        *CfGameManager::getCfPadData() = sLeaderData;
     }
 }
 
 CfObjectActor* getMenuUser() {
-    return static_cast<CfObjectActor*>(CfGameManager::getPlayer((sHasControls && !isLeaderPadUsed()) || sIsAsking ? 1 : 0));
+    if (!sIsAsking && player_menus::isApart()) {
+        return static_cast<CfObjectActor*>(CfGameManager::getPlayer(player_menus::getOwner()));
+    }
+    return static_cast<CfObjectActor*>(CfGameManager::getPlayer((sHasControls && !isLeaderPadUsed() && !talks::isApart()) || sIsAsking ? 1 : 0));
 }
 
 bool hasControls() {
     return sHasControls;
 }
+
+bool isLeaderPadReplaced() { return sHasControls || player_menus::isReading(CfGameManager::getPlayer(0)); }
 
 bool replaceCurrentPad() {
     // With a palette of their own the first one keeps their controller
@@ -152,6 +195,9 @@ bool replaceCurrentPad() {
 }
 
 void updatePadData() {
+    if (hasOwnMenu()) {
+        CfPadTask::updateCfPadData(&sMenuData, &sMenuPad);
+    }
     if (sHasControls) {
         CfPadTask::updateCfPadData(&sMenuData, &sMenuPad);
         CfPadTask::updateCfPadData(&sLeaderData, &sLeaderPad);
@@ -159,23 +205,47 @@ void updatePadData() {
     }
 }
 
-void usePadOf(int player) {
+static void setCurrentPad(const CPad& pad, const CfPadData& data) {
     static_assert(sizeof(CfPadData) < 0x400); // small enough to copy around every window
+    *CfGameManager::getCurrentPad() = pad;
+    *CfGameManager::getCfPadData() = data;
+    CfGameManager::getCurrentPad()->mPressedButtonFlags &= sValidPresses;
+    CfGameManager::getCfPadData()->mPad.mPressedButtonFlags &= sValidPresses;
+    CfGameManager::getCfPadData()->mPressedButtonFlags &= sValidPresses;
+    CfGameManager::getCfPadData()->mTurboPressButtonFlags &= sValidPresses;
+}
+
+void usePadOf(int player) {
     if (sHasControls) {
-        *CfGameManager::getCurrentPad() = player == 0 ? sLeaderPad : sMenuPad;
-        *CfGameManager::getCfPadData() = player == 0 ? sLeaderData : sMenuData;
-        CfGameManager::getCurrentPad()->mPressedButtonFlags &= sValidPresses;
-        CfGameManager::getCfPadData()->mPad.mPressedButtonFlags &= sValidPresses;
-        CfGameManager::getCfPadData()->mPressedButtonFlags &= sValidPresses;
-        CfGameManager::getCfPadData()->mTurboPressButtonFlags &= sValidPresses;
+        setCurrentPad(player == 0 ? sLeaderPad : sMenuPad, player == 0 ? sLeaderData : sMenuData);
+    }
+}
+
+// Without the controls the pad of the first one is the current one anyway
+PadScope::PadScope(int player) : mIsReplaced(player == 1 || (player == 0 && sHasControls)) {
+    if (mIsReplaced) {
+        mPad = *CfGameManager::getCurrentPad();
+        mData = *CfGameManager::getCfPadData();
+        setCurrentPad(player == 0 ? sLeaderPad : sMenuPad, player == 0 ? sLeaderData : sMenuData);
+    }
+}
+
+PadScope::~PadScope() {
+    if (mIsReplaced) {
+        *CfGameManager::getCurrentPad() = mPad;
+        *CfGameManager::getCfPadData() = mData;
     }
 }
 
 CPad* getLeaderPad() {
+    if (player_menus::isReading(CfGameManager::getPlayer(0))) {
+        return CPadManager::getDummyPad();
+    }
     if (!sHasControls) {
         return CfGameManager::getCurrentPad();
     }
-    return talks::isApart() ? &sLeaderPad : CPadManager::getDummyPad();
+    // While the screen is divided nothing stops them, also when the last window of a talk of the second one still closes
+    return talks::isApart() || CSplitScreen::isActive() ? &sLeaderPad : CPadManager::getDummyPad();
 }
 
 void dropPresses(u32 enabledFlags) { sValidPresses &= enabledFlags; }
@@ -186,7 +256,7 @@ u32 getPressesOfBoth() {
         return current;
     }
     // With the controls the second one's is the menu pad, which is not the current one in a talk of the first
-    const u32 menu = sHasControls ? sMenuPad.mPressedButtonFlags : 0;
+    const u32 menu = sHasControls || hasOwnMenu() ? sMenuPad.mPressedButtonFlags : 0;
     return current | ((sLeaderPad.mPressedButtonFlags | sPad.mPressedButtonFlags | menu) & sValidPresses);
 }
 
@@ -195,7 +265,7 @@ namespace {
 } // namespace
 
 u32 getPressesOf(int player) {
-    const u32 second = sPad.mPressedButtonFlags | (sHasControls ? sMenuPad.mPressedButtonFlags : 0);
+    const u32 second = sPad.mPressedButtonFlags | (sHasControls || hasOwnMenu() ? sMenuPad.mPressedButtonFlags : 0);
     return (player == 0 ? sLeaderPad.mPressedButtonFlags : second) & sValidPresses;
 }
 
@@ -206,6 +276,9 @@ u32 getPressesForMessage(u32 talkId, int player) {
     }
     if (player >= 0) {
         return getPressesOf(player);
+    }
+    if (player_menus::isApart() && !player_menus::isWaiting()) {
+        return getPressesOf(player_menus::getOwner() == 0 ? 1 : 0); // those of the other one are for the menu
     }
     if (talks::isApart()) {
         // The button of somebody who talks is for the talk

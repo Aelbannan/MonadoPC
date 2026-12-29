@@ -3,6 +3,7 @@
 #include <types.h>
 
 #include "kyoshin/cf/Talks.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/CfEnumListHolder.hpp"
@@ -230,23 +231,15 @@ void change(int next) {
 // out comes back, when the second person has joined in the middle of the talk.
 void leaveOthers() {
     bool wereHidden = false;
-    for (Talk& talk : s_talks) {
-        wereHidden = wereHidden || (talk.talkerId != 0 && talk.hidesOthers);
-        talk.hidesOthers = false;
+    for (int i = 0; i < kMaxCount; i++) {
+        wereHidden = wereHidden || (isUsed(i) && s_talks[i].hidesOthers);
+        s_talks[i].hidesOthers = false;
+        forget(getTalkerAt(i));
     }
     CfEnumListHolder holder;
     holder.get()->startEnumObjects(CfObjEnumList::ENUM_ENE | CfObjEnumList::ENUM_NPC, 0);
     for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
         CfObject* object = holder.get()->getObjectAt(i);
-        CfObjectActor* enemy = object->isKind(CfObject::KIND_ENE) ? getObjectActor(object) : nullptr;
-        for (int j = 0; enemy != nullptr && j < kMaxCount; j++) {
-            if (isUsed(j)) {
-                enemy->removeHateEntry(s_talks[j].talkerId);
-                if (enemy->getTargetId() == s_talks[j].talkerId) {
-                    enemy->setTargetId(0);
-                }
-            }
-        }
         CfObjectMove* other = getMoveObject(object);
         if (wereHidden && other != nullptr && (other->mObjectFlags & CfObject::OBJ_VISIBLE) != 0) {
             other->fadeIn(20.0f);
@@ -424,6 +417,14 @@ CfObjectActor* getTalkerAt(int index) {
     return index >= 0 && isUsed(index) ? getObjectActor(findObjectById(static_cast<int>(s_talks[index].talkerId))) : nullptr;
 }
 
+int getOwnerAt(int index) { return index >= 0 && isUsed(index) ? getOwnerOf(index) : -1; }
+
+int getOwnerOfId(u32 id) { return getOwnerAt(findId(id)); }
+
+bool isWaitingAt(int index) {
+    return isHeldAt(index) || (fights::areSeparate() && runs(index) && CUIWindowManager::isTalkCovered());
+}
+
 CfObjectActor* getTalker() { return getTalkerAt(getCurrent()); }
 
 int getOwner() {
@@ -477,7 +478,7 @@ bool canWeighIn(CfObjectActor* member) {
     }
     const int part = findPart(member);
     return member == talker ||
-           ((part < 0 || part == getCurrent() || !runs(part)) && !member->isDead() &&
+           ((part < 0 || part == getCurrent() || !runs(part)) && !member->isDead() && !player_menus::isReading(member) &&
             !CBattleManager::getInstance()->isBattleMember(member) &&
             (*member->getPosVector() - *talker->getPosVector()).lenSq() <= kWeighInRange * kWeighInRange);
 }
@@ -532,7 +533,26 @@ void releaseTime(bool& stopsTime) {
     }
 }
 
+void forget(const CfObject* player) {
+    if (player == nullptr) {
+        return;
+    }
+    CfEnumListHolder holder;
+    holder.get()->startEnumObjects(CfObjEnumList::ENUM_ENE, 0);
+    for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
+        if (CfObjectActor* enemy = getObjectActor(holder.get()->getObjectAt(i))) {
+            enemy->removeHateEntry(player->getObjectId());
+            if (enemy->getTargetId() == player->getObjectId()) {
+                enemy->setTargetId(0);
+            }
+        }
+    }
+}
+
 bool isBusy(const CfObject* object) {
+    if (player_menus::isReading(object)) {
+        return true;
+    }
     if (!s_isApart) {
         return isRunning();
     }
@@ -540,7 +560,9 @@ bool isBusy(const CfObject* object) {
     return index >= 0 && runs(index);
 }
 
-bool isUntouchable(const CfObject* object) { return s_isApart && isTalker(object); }
+bool isUntouchable(const CfObject* object) {
+    return (s_isApart && isTalker(object)) || player_menus::isReading(object);
+}
 
 bool canBegin(const CfObject* player) {
     if (!fights::areSeparate()) {
@@ -553,17 +575,17 @@ bool canBegin(const CfObject* player) {
     }
     // The window of a chest or the like of the other one
     const bool isOwn = player_two::hasControls() == (player == CfGameManager::getPlayer(1));
-    return isOwn || !CUIWindowManager::isBlocking(1);
+    return isOwn || !CUIWindowManager::isInWay();
 }
 
 // For somebody who does not talk. In the frames after a talk it is still the current one, but no longer counts.
 static bool isWindowInWay() {
     if (s_isApart) {
         const ObjectScope beside(nullptr);
-        return CUIWindowManager::isBlocking(1);
+        return CUIWindowManager::isInWay();
     }
     const OutsideScope outside;
-    return CUIWindowManager::isBlocking(1);
+    return CUIWindowManager::isInWay();
 }
 
 bool canTouch(const CfObject* player) {

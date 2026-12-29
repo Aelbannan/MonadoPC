@@ -48,6 +48,8 @@ public:
     void moveWaitLoad();
     void moveMain();
     static bool isAnyMenuOpen();
+    static bool isAnyFullScreenOpen(); // PC version: without the quest log, see PlayerMenus.hpp
+    static bool isInterrupted();       // PC version
     // The menus call this when they close.
     void requestClose();
 

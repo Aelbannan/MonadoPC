@@ -1,4 +1,5 @@
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/action/CActParamAnim.hpp"
 #include "kyoshin/menu/CMenuSkipTimer.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
@@ -404,7 +405,7 @@ void cf::CtrlRemote::updateJumpButton()
     if (player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_CAN_INTERACT)) {
         canJump = false;
     }
-    if (CMainMenu::getInstance() != nullptr) {
+    if (cf::player_menus::isMainMenuOpenFor(player())) { // PC version
         canJump = false;
     }
     if (player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_PAD_TURNS_CAMERA)) {
@@ -651,7 +652,7 @@ void cf::CtrlRemote::updateTargetButtons()
         mActor->hasActorStatus(2)) {
         return;
     }
-    if (CMainMenu::getInstance() != nullptr) {
+    if (cf::player_menus::isMainMenuOpenFor(player())) { // PC version
         return;
     }
     if (mActor->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_PAD_TURNS_CAMERA)) {
@@ -781,7 +782,7 @@ void cf::CtrlRemote::updateBattleButton()
         return;
     }
 
-    if (CMainMenu::getInstance() != nullptr) {
+    if (cf::player_menus::isMainMenuOpenFor(player())) { // PC version
         return;
     }
     if (player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_NO_CONTROL)) {
@@ -1122,7 +1123,7 @@ void cf::CtrlRemote::interactTarget()
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
         return;
     }
-    if (CMainMenu::getInstance() != nullptr) {
+    if (cf::player_menus::isMainMenuOpenFor(player())) { // PC version
         return;
     }
     u32 mask = getPadConfigEntry(BUTTON_CAMERA);
