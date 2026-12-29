@@ -39,6 +39,7 @@
 #include <nw4r/ut/ut_PackedFont.h>
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/PtrUtil.hpp"
+#include "kyoshin/cf/PartyChanges.hpp" // PC version
 
 // The slots of the equipment: SLOT_HEAD to SLOT_WEAPON.
 typedef cf::CtrlObjectParamEquipStats EquipSlots;
@@ -1918,6 +1919,30 @@ static bool hasRoomFor(u16 itemNo) {
     return count >= 1 ? count < 99 : CItemBlock::countEmpty(kind) != 0;
 }
 
+// PC version: whether somebody who has no time for it wears what is under the cursor, or what that gem is set in.
+bool CItemBoxGrid::IsWornByBusy() {
+    const u8 cell = mCursorCol + mCursorRow * 10;
+    if (mGrid.GetCellEquipped(cell) != 1) return false;
+    const int kind = mTabCategories[mTabIndex];
+    const int id = mGrid.GetCellItemId(cell);
+    const int kinds[] = {ITEM_KIND_HEAD, ITEM_KIND_BODY, ITEM_KIND_ARM, ITEM_KIND_WAIST, ITEM_KIND_LEGG, ITEM_KIND_WEAPON}; // by EquipSlots
+    for (u8 i = 0; i < getPartyCount(); i++) {
+        const u16 character = getPartyPcId(i);
+        if (cf::party_changes::canTakeOff(character)) continue;
+        for (size_t slot = 0; slot < std::size(kinds); slot++) {
+            const s16 worn = cf::CtrlObjectParamWork::getCharEntry(character)->equip.items[slot];
+            if (worn == -1) continue;
+            if (kinds[slot] == kind && worn == id) return true;
+            CItemData* item = kind == ITEM_KIND_GEM ? CItemBlock::getKindItem(kinds[slot], worn) : nullptr;
+            const int count = item != nullptr && item->mBits != 0 ? (u8)item->getImpl()->getSlotNum(item) : 0;
+            for (int j = 0; j < count; j++) {
+                if (item->getImpl()->getSlotGemId(item, j) == id) return true;
+            }
+        }
+    }
+    return false;
+}
+
 // PC version: a number that changes with the places of the shown kind.
 u32 CItemBoxGrid::GetStock() { return GetStockOf(mTabCategories[mTabIndex]); }
 
@@ -1937,6 +1962,18 @@ u32 CItemBoxGrid::GetStockOf(u8 kind) {
         memset(bytes + offsetof(CItemData, mAge), 0, sizeof(item->mAge));
         for (s32 j = 0; j < size; j++) {
             hash = (hash ^ bytes[j]) * 16777619u;
+        }
+    }
+    // Who wears it, and what the gems are set in
+    if (kind == ITEM_KIND_GEM) {
+        for (const u8 equipment : {ITEM_KIND_WEAPON, ITEM_KIND_HEAD, ITEM_KIND_BODY, ITEM_KIND_ARM, ITEM_KIND_WAIST, ITEM_KIND_LEGG}) {
+            hash = (hash ^ GetStockOf(equipment)) * 16777619u;
+        }
+    } else if (kind >= ITEM_KIND_WEAPON && kind <= ITEM_KIND_LEGG) {
+        for (u8 i = 0; i < getPartyCount(); i++) {
+            for (const s16 item : cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(i))->equip.items) {
+                hash = (hash ^ (u16)item) * 16777619u;
+            }
         }
     }
     return hash;
@@ -2943,7 +2980,7 @@ void CItemBoxGrid::HandleConfirmBtn() {
         if (mPopupOpen) {
             if (!mNumSelect.IsIdle()) return;
             if (mState != ITEM_GRID_STATE_SELL) return;
-            if (IsStockChanged()) {
+            if (IsStockChanged() || IsWornByBusy()) {
                 // The other player may have sold it
                 RebuildGrid();
                 mNumSelect.Close();
@@ -2998,9 +3035,9 @@ void CItemBoxGrid::HandleConfirmBtn() {
                 mCur07.SetVisible(0);
             } else if ((u8)grid->GetCellEquipped(cell)) {
                 CItemData* wornItem = grid->GetCellItemPtr(cell);
-                if (wornItem->mWord.mKind == ITEM_KIND_WEAPON) {
+                if (wornItem->mWord.mKind == ITEM_KIND_WEAPON || IsWornByBusy()) { // PC version: or in a fight
                     mState = ITEM_GRID_STATE_MESSAGE_OPENING;
-                    char* text = BdatGetStrByTableKey("MNU_shop", "name", 0x16);
+                    char* text = BdatGetStrByTableKey("MNU_shop", "name", wornItem->mWord.mKind == ITEM_KIND_WEAPON ? 0x16 : 0x17);
                     mMessageWin.switchKindPane(CSysWin::SYS_WIN_KIND_CLOSE_SINGLE);
                     mMessageWin.setTexts(text, nullptr);
                     mMessageWin.setButtonHelp(1);
@@ -4213,6 +4250,7 @@ void CItemBoxGrid::RefreshSortMenu() {
 void CItemBoxGrid::TakeOffItem(int kind, int id) {
     for (u8 pcId = 1; pcId <= 8; pcId++) {
         cf::CtrlObjectParamEntry* member = cf::CtrlObjectParamWork::getCharEntry(pcId);
+        if (cf::fights::areSeparate()) member->copyParamFromActor(); // PC version: they may have got stronger meanwhile
         if ((u32)kind == ITEM_KIND_GEM) {
             int found = 0;
             u8 pieceKinds[6] = {ITEM_KIND_WEAPON, ITEM_KIND_HEAD, ITEM_KIND_BODY, ITEM_KIND_ARM, ITEM_KIND_WAIST, ITEM_KIND_LEGG};

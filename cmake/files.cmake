@@ -684,6 +684,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfCamEventManager.cpp
     src/kyoshin/cf/CfGameFlag.cpp
     src/kyoshin/cf/CfGameManager.cpp
+    src/kyoshin/cf/PartyChanges.cpp
     src/kyoshin/cf/PlayerMenus.cpp
     src/kyoshin/cf/PlayerTwo.cpp
     src/kyoshin/cf/Fights.cpp

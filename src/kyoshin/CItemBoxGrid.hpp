@@ -255,6 +255,7 @@ public:
     bool IsBookOfFighter();
     u32 GetStock();
     static u32 GetStockOf(u8 kind);
+    bool IsWornByBusy();
     void SetCellText(s8 mark, CItemData* item, u16 idx);
     void SetCellMark(u8 equipped, int isQuest, int isVision, u32 idx);
     void SetTabPicture(int kind, int idx);

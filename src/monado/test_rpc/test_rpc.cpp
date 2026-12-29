@@ -553,6 +553,11 @@ Json getState() {
         member.add("hp_ratio", Json(static_cast<double>(memberState.hpRatio)));
         member.add("action", Json(static_cast<double>(memberState.action)));
         member.add("in_battle", Json(memberState.isInBattle));
+        Json equipment = Json::array();
+        for (const int item : memberState.equipment) {
+            equipment.items.emplace_back(static_cast<double>(item));
+        }
+        member.add("equipment", std::move(equipment));
         members.items.push_back(std::move(member));
     }
     game.add("members", std::move(members));

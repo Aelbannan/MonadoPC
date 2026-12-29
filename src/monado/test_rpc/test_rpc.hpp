@@ -64,6 +64,7 @@ struct Host {
 // What needs the game's headers
 struct MemberState {
     int id = 0;
+    std::vector<int> equipment; // the items by EquipSlots, the weapon last. 0: none
     float position[3] = {};
     uint32_t target = 0; // 0: none
     float hp = 0.0f;

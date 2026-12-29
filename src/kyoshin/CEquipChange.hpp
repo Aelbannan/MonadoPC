@@ -37,6 +37,7 @@ public:
     bool IsGemBoxOpen();
     bool IsMenuBusy();
     bool IsBusy();
+    bool followChanges(); // PC version
     void Open();
     void Close();
     void CursorUp();
@@ -111,6 +112,7 @@ public:
     u8 mSlotMarks[8];                         // 0x9A a GemMark for each GemSlot from 1 on
     CItemBoxInfo mItemBoxInfo;                // 0xA4
     CEquipItemBox mEquipItemBox;              // 0x2B0
+    u32 mShownValues = 0; // PC version: what followChanges has seen last
 
     // What is in a gem slot. name-guess
     enum GemMark {

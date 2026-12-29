@@ -252,8 +252,7 @@ void CMainMenu::moveMain() {
         mState = MAIN_MENU_STATE_OPEN;
         break;
     case MAIN_MENU_STATE_OPEN_SCREEN:
-        if (!isMenuForbidden() && !CMenuTutorial::isCreated() &&
-            (mCursor == MAIN_MENU_ENTRY_MAP || !isFullScreenBlocked())) { // PC version: the map fits into one half
+        if (!isMenuForbidden() && !CMenuTutorial::isCreated()) {
             switch (mCursor) {
             case MAIN_MENU_ENTRY_MAP:
                 CUICfManager::createMapSelectMenu();
@@ -392,11 +391,11 @@ bool CMainMenu::isAnyPageOpen() {
     if (CMenuItem::isCreated() && !CMenuItem::isForEverybody()) return true;
     if (CMenuArtsSet::isCreated()) return true;
     if (CMenuPassiveSkill::isCreated()) return true;
+    if (CMenuPTState::isCreated()) return true;
     return CMenuMakeCrystal::isCreated() && !CMenuMakeCrystal::isForEverybody();
 }
 
 bool CMainMenu::isAnyFullScreenOpen() {
-    if (CMenuPTState::isCreated()) return true;
     if (CMenuItem::isForEverybody()) return true;
     if (CMenuMakeCrystal::isForEverybody()) return true;
     if (CMenuSave::isCreated()) return true;
@@ -876,7 +875,7 @@ void CMainMenu::updateLocks() {
     mItemLocked[0] = 0;
     mItemLocked[1] = 0;
     mItemLocked[2] = 0;
-    mItemLocked[3] = isOtherFighting;
+    mItemLocked[3] = 0;
     mItemLocked[4] = 0;
     mItemLocked[5] = 0;
     mItemLocked[6] = 0;
@@ -911,10 +910,7 @@ void CMainMenu::updateLocks() {
     // PC version: what takes the whole screen has to wait while another player talks
     if (isOtherTalking()) {
         for (int i = 0; i < 14; i++) mSubItemLocked[i] = mSubItemLocked[i] || !opensInHalf(i);
-        // Those that open nothing now
-        for (int i : {MAIN_MENU_ENTRY_PARTY, MAIN_MENU_ENTRY_SYSTEM}) {
-            mItemLocked[i] = 1;
-        }
+        mItemLocked[MAIN_MENU_ENTRY_SYSTEM] = 1; // opens nothing now
     }
 
     for (u8 i = 0; i < 7; i++) {

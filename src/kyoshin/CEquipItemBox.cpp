@@ -29,6 +29,8 @@
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 #include <nw4r/ut/ut_PackedFont.h>
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PartyChanges.hpp" // PC version
 #include "kyoshin/PtrUtil.hpp"
 
 // The slots of the equipment: SLOT_HEAD to SLOT_WEAPON.
@@ -184,6 +186,9 @@ void CEquipItemGrid::rebuild(u8 kind, u8 pcId, u8 pieceKind) {
         mPageCount = pages;
         if (mPageCount == 0) mPageCount = 1;
         mPageIndex = 0;
+    } else if (cf::fights::areSeparate()) { // PC version: another player may have changed their number
+        mPageCount = std::max(1, (mCount + 29) / 30);
+        mPageIndex = std::min<int>(mPageIndex, mPageCount - 1);
     }
     if (kind == ITEM_KIND_WEAPON || kind == ITEM_KIND_GEM || kind == ITEM_KIND_HEAD || kind == ITEM_KIND_BODY || kind == ITEM_KIND_ARM ||
         kind == ITEM_KIND_WAIST || kind == ITEM_KIND_LEGG) {
@@ -1202,9 +1207,32 @@ CEquipItemBox::CEquipItemBox()
     CItemBlock::setSortType(ITEM_KIND_WAIST, ITEM_SORT_AGE);
     CItemBlock::setSortType(ITEM_KIND_LEGG, ITEM_SORT_AGE);
     CItemBlock::setSortType(ITEM_KIND_GEM, ITEM_SORT_AGE);
+    for (size_t i = 0; i < std::size(mSortTypes); i++) { // PC version
+        mSortTypes[i] = CItemBlock::getSortType(i);
+    }
 }
 
 CEquipItemBox::~CEquipItemBox() {}
+
+// PC version, the next three
+void CEquipItemBox::useOwnSorting() {
+    for (size_t i = 0; i < std::size(mSortTypes); i++) {
+        CItemBlock::setSortType(i, mSortTypes[i]);
+    }
+}
+
+bool CEquipItemBox::uncover() {
+    if (!mOpen) return true;
+    if (mState == EIB_STATE_OPEN && isCovered() && mMessageWin.isIdle()) {
+        cancel(1);
+    }
+    return mState == EIB_STATE_OPEN && !isCovered() && !mMessageWin.isOpened() && mSortMenu.IsIdle();
+}
+
+bool CEquipItemBox::isInUse() {
+    const u8 owner = mGrid.getOwner((u8)(mCursorCol + mCursorRow * 5));
+    return owner != 0 && !cf::party_changes::canEquip(owner);
+}
 
 // Loads the two archives and the text table.
 void CEquipItemBox::load() {
@@ -1216,7 +1244,7 @@ void CEquipItemBox::load() {
                                            "menu/jp/tpl/ItemIcon.arc",
                                            this, 0, 0);
     CDeviceFile::setHandleTailAlloc(mIconFile);
-    mMesBdatFile = CDeviceFile::readFileToBuffer(KyoshinHeap::getMenuBdatBuffer(),
+    mMesBdatFile = CDeviceFile::readFileToBuffer(KyoshinHeap::getPageBdatBuffer(),
                                                         "common/jp/bdat_menu_mes.bin",
                                                         this, 0, 0);
     mSortMenu.Init();
@@ -1279,7 +1307,7 @@ void CEquipItemBox::draw(nw4r::lyt::DrawInfo* drawInfo) {
 }
 
 void CEquipItemBox::unload() {
-    CBdat::clearEntry(5);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE); // PC version: that of the pages, a shop has its own
     closeFileHandle(&mArcFile);
     closeFileHandle(&mIconFile);
     closeFileHandle(&mMesBdatFile);
@@ -1681,6 +1709,7 @@ void CEquipItemBox::confirm() {
     if (mSortMenu.IsOpen()) {
         if (!mSortMenu.IsIdle()) return;
         CItemBlock::setSortType(mTabCategories[mTabIndex], (u8)mSortMenu.GetSelect());
+        mSortTypes[mTabCategories[mTabIndex]] = (u8)mSortMenu.GetSelect(); // PC version
         mSortCursor = mSortMenu.GetCursor();
         mSortTop = mSortMenu.GetTop();
         cancel(1);
@@ -2091,6 +2120,8 @@ bool CEquipItemBox::canConfirm() {
         u16 pcId = getPartyPcId((mEquipTarget >> 8) & 0xff);
         cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(pcId);
         if (pcId >= 9) return false;
+        // PC version: "no" is an answer at any time
+        if (!(mQuestionWin.isOpened() && mQuestionChoice != 0) && (isInUse() || !cf::party_changes::canEquip(pcId))) return false;
         if (mTabCategories[mTabIndex] == ITEM_KIND_WEAPON && pcId == grid->getOwner(idx)) return false;
 
         // What the member wears, by the kind of the item.
@@ -3528,10 +3559,8 @@ bool CEquipItemBox::OnFileEvent(CEventFile* ev) {
     if (mMesBdatFile == handle) {
         u8* data = mMesBdatFile->getData();
         CBdat::getInstance();  // result not used
-        if (CBdat::getFP("MNU_skill") == nullptr) {
-            CBdat::setBdatEntry(5, data);
-        }
-        equipItemBoxSkillTextTable = CBdat::getFP("MNU_skill");
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, data); // PC version
+        equipItemBoxSkillTextTable = CBdat::getPageFP("MNU_skill");
         onFileLoaded();
         mMesBdatFile = nullptr;
         return true;

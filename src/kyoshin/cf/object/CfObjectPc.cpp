@@ -60,7 +60,7 @@ void cf::CfObjectPc::setupFrame(u32 keepPartIds) {
         this->mTpArts = getBdatStringColumnValue(file, "tp_arts", row).b;
         this->mTpAtkDmg = getBdatStringColumnValue(file, "tp_atkdmg", row).b;
         this->mTpArtsDmg = getBdatStringColumnValue(file, "tp_artsdmg", row).b;
-        data->updateParam(1);
+        data->updateParam(!fights::areSeparate()); // PC version: the time goes on beside another player
     }
 }
 

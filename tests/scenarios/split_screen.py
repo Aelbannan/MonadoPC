@@ -43,6 +43,7 @@ TUTORIAL = 59
 # The pages of the main menu that open in one half: the way from the party, where it starts, and the place in the column.
 # None: it has none and opens at once
 PAGES = {
+    "party": ("left", 0, None),
     "crafting": ("left", 2, 1),
     "map": ("left", 3, None),
     "item_list": ("left", 2, 0),
@@ -166,8 +167,14 @@ class Players:
     # Talks
 
     def start_talk(self, who, row, button="a"):
-        self.go_to(who, row)
-        self.press_until(who, button, lambda: who in self.talks(), f"a talk with row {row}", times=6, then=60)
+        """The game chooses whom it is about while somebody walks up to them, and nobody when they are not in the picture
+        at that moment. Then only another step helps."""
+        for _ in range(4):
+            self.go_to(who, row)
+            self.press(who, button, 60)
+            if who in self.talks():
+                return
+        raise ScenarioFailure(f"player {who} got no talk with the person of row {row}")
 
     def end_talk(self, who, button="a"):
         self.press_until(who, button, lambda: who not in self.talks(), f"the end of the talk of player {who}", then=30)
@@ -239,6 +246,23 @@ class Players:
 
     def crystals(self):
         return self.items().get(str(CRYSTAL_ROW), 0)
+
+    # Equipment
+
+    def headgear(self):
+        """Of everybody, 0 for none."""
+        return [member["equipment"][0] for member in self.state()["members"]]
+
+    def open_equipment(self, who, wearer=None):
+        """The headgear of a player, with the cursor at what they wear."""
+        self.open_page(who, "party")
+        self.step(60)
+        if wearer not in (None, who):
+            self.press(who, "right" if who == 1 else "left", 20)  # Shulk is in the first place, and Reyn in the second
+        self.press(who, "a", 120)
+        # Past the gems of Shulk's weapon. That of Reyn has none.
+        self.press(who, "right" if (who if wearer is None else wearer) == 1 else "down", 20)
+        self.press(who, "a", 90)
 
     # Trades
 
@@ -519,7 +543,9 @@ def menu_beside_talk(team, who):
     """What takes the whole screen stays closed while somebody talks."""
     team.start_talk(1 - who, RESIDENT)
     team.open_menu(who)
-    team.press(who, "a", 90)  # the party
+    for button, then in (("right", 20), ("right", 20), ("right", 20), ("a", 60), ("a", 90)):  # the system, with saving
+        team.press(who, button, then)
+        team.game.screenshot(team.output / f"{button}.png")
     expect(team.windows(who) == ["main_menu"] and not team.talks()[1 - who]["waiting"], "the menu stops the talk")
     team.end_talk(1 - who)
     team.close_menu(who)
@@ -602,6 +628,7 @@ def quest_log_player_leaves(team):
 # The other pages of the main menu
 
 
+@test("page_party", page="party")
 @test("page_collectopaedia", page="collectopaedia")
 @test("page_heart_to_hearts", page="heart_to_hearts")
 @test("page_achievements", page="achievements")
@@ -820,6 +847,220 @@ def quest_log_player_returns(team):
     expect("quest_log" in team.windows(0), f"the first one has lost the quest log: {team.windows()}")
     team.expect_free(1)
     team.close_quest_log(0)
+    team.expect_free(0, 1)
+
+
+@test("equip", who=0)
+@test("equip_player2", who=1)
+def equip(team, who):
+    """Either player takes off and puts on the headgear of both, also while the other one walks."""
+    worn = team.headgear()
+    team.open_equipment(who)
+    for wearer in (who, 1 - who):
+        if wearer != who:
+            team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+            team.open_equipment(who, wearer)
+        team.press(who, "a", 60)
+        expect(team.headgear()[wearer] == 0, f"nothing was taken off: {team.headgear()}")
+        team.expect_free(1 - who)
+        team.press(who, "a", 60)
+        expect(team.headgear() == worn, f"not as before: {team.headgear()}")
+        team.expect_free(1 - who)
+    team.press(who, "a", 60)
+    worn[1 - who] = 0
+    team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+    team.expect_free(0, 1)
+    expect(team.headgear() == worn, "the end of the page has changed something")
+
+
+@test("equip_beside_fight", place=FIELD, reader=0)
+@test("equip_beside_fight_player2", place=FIELD, reader=1)
+def equip_beside_fight(team, reader):
+    """What the fighter wears stays, also when somebody else wants it."""
+    fighter = 1 - reader
+    worn = team.headgear()
+
+    def is_fighting():
+        return team.state()["members"][fighter]["in_battle"]
+
+    def fight():
+        for number in range(12):
+            if is_fighting():
+                return
+            if number % 4 == 0:
+                team.game.place_member(fighter, team.state()["nearest_enemy"] if number else ENEMIES)
+                team.step(20)
+            team.press(fighter, "r", 10)
+            team.press(fighter, "a", 20)
+        raise ScenarioFailure("there is no fight")
+
+    # Reyn wants what Shulk wears, which takes a question. Shulk cannot wear the headgear of Reyn, and takes it off.
+    team.open_equipment(reader, reader if reader == 0 else fighter)
+    if reader == 0:
+        team.press(reader, "right", 20)
+    fight()
+    team.press(reader, "a", 60)
+    team.press(reader, "a", 60)
+    team.game.screenshot(team.output / "refused.png")
+    expect(is_fighting(), "the fight is over too early")
+    expect(team.headgear() == worn, f"it was taken from the one who fights: {team.headgear()}")
+    expect("party" in team.windows(reader), "the fight has closed the page")
+
+
+@test("equip_alone", players=1)
+def equip_alone(team):
+    worn = team.headgear()
+    team.open_equipment(0)
+    team.press(0, "a", 60)
+    expect(team.headgear() == [0, *worn[1:]], f"nothing was taken off: {team.headgear()}")
+    team.game.screenshot(team.output / "off.png")
+    team.press(0, "a", 60)
+    expect(team.headgear() == worn, f"not as before: {team.headgear()}")
+    team.press_until(0, "b", lambda: not team.windows(), "the end of the page", times=6, then=60)
+    team.expect_free(0)
+
+
+@test("cutscene_over_equipment", who=0)
+@test("cutscene_over_equipment_player2", who=1)
+def cutscene_over_equipment(team, who):
+    """It closes the page right after something was taken off."""
+    worn = team.headgear()
+    team.open_equipment(who)
+    team.press(who, "a", 40)  # no cutscene can start while the character loads
+    team.game.play_cutscene(CUTSCENE)
+    team.wait_until(lambda: team.state()["cutscene"] == CUTSCENE, "the cutscene", 3000)
+    team.skip_cutscene()
+    team.wait_until(lambda: not team.state()["busy"], "the end of the loading", 3000)
+    team.step(60)
+    # Not all windows: the shopkeeper may call out to those who stand there
+    expect(not {"party", "main_menu"} & {*team.windows()}, f"still open: {team.windows()}")
+    worn[who] = 0
+    expect(team.headgear() == worn, f"not as at the start of the cutscene: {team.headgear()}")
+    team.expect_free(0, 1)
+
+
+@test("equipment_player2_leaves")
+def equipment_player2_leaves(team):
+    """The first player goes on with the page, in the whole picture, and it ends as always."""
+    worn = team.headgear()
+    team.open_equipment(1)
+    team.press(1, "a", 1)
+    for _ in range(3):
+        team.game.step(40, player2={"connected": False})
+    team.game.screenshot(team.output / "whole.png")
+    for _ in range(6):
+        if not team.windows():
+            break
+        team.game.step(8, buttons=["b"], player2={"connected": False})
+        team.game.step(60, player2={"connected": False})
+    expect(team.windows() == [], f"still open: {team.windows()}")
+    worn[1] = 0
+    expect(team.headgear() == worn, f"wrong headgear: {team.headgear()}")
+    before = team.position(0)
+    team.game.step(25, lstick=[0, 1], player2={"connected": False})
+    team.game.step(25, lstick=[1, 0], player2={"connected": False})
+    expect(math.dist(before, team.position(0)) > 0.5, "the first player cannot walk")
+
+
+@test("sell_beside_equipment", who=0)
+@test("sell_beside_equipment_player2", who=1)
+def sell_beside_equipment(team, who):
+    """Headgear is put on while the other player has it in the question of the shop: it is not sold."""
+    seller = 1 - who
+    worn = team.headgear()
+    team.game.place_member(who, COLONY["position"])  # out of the way
+    team.start_talk(seller, SHOPKEEPER)
+    team.press_until(seller, "a", lambda: "shop" in team.windows(seller), "the shop", then=60)
+    team.open_equipment(who)
+    team.press(who, "a", 60)
+    expect(team.headgear()[who] == 0, "nothing was taken off")
+
+    for button, then in (("down", 20), ("a", 200), ("minus", 30), ("right", 30), ("down", 30)):
+        team.press(seller, button, then)
+    for _ in range(1 + who):  # after that of the others
+        team.press(seller, "right", 20)
+    team.press(seller, "a", 60)
+    team.game.screenshot(team.output / "question.png")
+    money = team.state()["money"]
+    team.press(who, "a", 60)
+    expect(team.headgear() == worn, "it is not on again")
+    team.press(seller, "a", 90)
+    expect(team.state()["money"] == money, "what somebody wears was sold")
+    expect(team.headgear() == worn, "the shop has taken it off")
+
+    team.press(who, "a", 60)
+    team.press(seller, "a", 60)
+    team.press(seller, "a", 90)
+    expect(team.state()["money"] > money, "what nobody wears was not sold")
+    team.game.screenshot(team.output / "sold.png")
+    team.press(who, "b", 60)
+    worn[who] = 0
+    expect(team.headgear() == worn, "something else was put on")
+    team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+    team.end_talk(seller, "b")
+    team.expect_free(0, 1)
+
+
+@test("equip_beside_arts", place=FIELD)
+def equip_beside_arts(team):
+    """The arts of the first player are shown before a fight. New equipment loads their pictures again."""
+    team.open_equipment(1, 0)
+    for number in range(8):
+        if number % 2 == 0:
+            team.game.place_member(0, team.state()["nearest_enemy"] if number else ENEMIES)
+            team.step(20)
+        team.press(0, "r", 30)
+        if team.state()["members"][0]["target"]:
+            break
+    expect(team.state()["members"][0]["target"], "no target")
+    team.game.screenshot(team.output / "before.png")
+    for number in range(4):
+        team.press(1, "a", 1)
+        team.game.screenshot(team.output / f"at{number}.png")
+        team.step(60)
+    expect(not team.state()["members"][0]["in_battle"], "the fight has started already")
+    team.step(200)
+    team.game.screenshot(team.output / "after.png")
+
+
+@test("sell_beside_talk")
+def sell_beside_talk(team):
+    """What somebody wears who talks cannot be sold, but what the seller wears."""
+    worn = team.headgear()
+    team.start_talk(1, RESIDENT)
+    team.start_talk(0, SHOPKEEPER)
+    team.press_until(0, "a", lambda: "shop" in team.windows(0), "the shop", then=60)
+    for button, then in (("down", 20), ("a", 200), ("minus", 30), ("right", 30), ("down", 30), ("right", 20), ("right", 20)):
+        team.press(0, button, then)
+    money = team.state()["money"]
+
+    def sell(name):
+        """Shulk is the last of the three, Reyn before him. The question starts with "no"."""
+        for number, button in enumerate(("a", "up", "a", "a")):
+            team.press(0, button, 60)
+            team.game.screenshot(team.output / f"{name}{number}.png")
+
+    sell("other")
+    expect(1 in team.talks(), "the talk is over too early")
+    expect(team.headgear() == worn and team.state()["money"] == money, "it was sold")
+    if team.state()["windows"]:
+        team.press(0, "b", 60)  # the message, which the last button may have opened again
+    team.press(0, "left", 20)
+    sell("own")
+    expect(team.headgear() == [0, *worn[1:]] and team.state()["money"] > money, "the own one was not sold")
+
+
+@test("notice_opens_party")
+def notice_opens_party(team):
+    """The notice about the party leads to the page without the main menu, and the time goes on."""
+    team.game.open_window("party_notice")
+    team.wait_until(lambda: "party_notice" in team.windows(), "the notice")
+    team.step(80)
+    team.press_until(0, "x", lambda: "party" in team.windows(0), "the page", times=2)
+    team.step(120)
+    expect("party_notice" not in team.windows(), "the notice is still open")
+    team.expect_free(1)
+    team.press_until(0, "b", lambda: not team.windows(), "the end of the page", times=4, then=60)
     team.expect_free(0, 1)
 
 

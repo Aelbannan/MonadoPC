@@ -69,6 +69,9 @@ public:
     bool IsClosed(); // name-guess
     void RefreshBattleUI();
     bool IsBusy();
+    // PC version
+    void updatePlace(); // its models are in the half of its owner
+    void finishChanges(); // the page is closed in the middle of something
 
 private:
     // One function for each value of mState.
@@ -90,4 +93,7 @@ private:
     void StateViewToEquip();
     void StateEquipModelIn();
     void RefreshTitleHelp();
+    bool isOwnerReady(); // PC version
+    void updateState(); // PC version
+    void reloadFieldMember(); // PC version: was in StateEquipChanged
 };

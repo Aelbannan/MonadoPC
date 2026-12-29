@@ -34,6 +34,9 @@
 #include "monolib/scn/CScnVirtualLight.hpp"
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 #include "kyoshin/CUIBattleManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
 
 CPartyStateWin::CPartyStateWin(CMenuPTState* menu, CScn* menuScene)
     : mMenu(menu), mMenuScene(menuScene), mScene(nullptr), mView(nullptr), mTitleHelp(nullptr, 0), mModelDisp(nullptr),
@@ -123,7 +126,46 @@ void CPartyStateWin::Term() {
     }
 }
 
+// PC version
+void CPartyStateWin::updatePlace() {
+    if (mScene == nullptr) return;
+    mScene->mHalf = cf::player_menus::getHalf();
+    mScene->mHalfScale = getHalfScale(SHOP_SPLIT_SCALE);
+    mScene->setDrawEnabled(!cf::player_menus::isWaiting());
+}
+
+void CPartyStateWin::finishChanges() {
+    if (mState == PARTY_STATE_EQUIP_CHANGED) {
+        reloadFieldMember();
+    }
+    RefreshBattleUI();
+}
+
+// Beside another player that is the one who reads.
+bool CPartyStateWin::isOwnerReady() {
+    const int slot = cf::player_menus::isApart() ? cf::players::getSlot(cf::player_menus::getOwner()) : 0;
+    return slot < 0 || cf::CfGameManager::isPlayerReadyForEvent(slot, true);
+}
+
 void CPartyStateWin::Update() {
+    if (!cf::fights::areSeparate() || mEquipChange.followChanges()) { // PC version
+        updateState();
+    }
+    mTitleHelp.updateHelp();
+    mModelDisp.update();
+    mPartyState.advancePanel();
+    mModelDispEquip.Update();
+    if (mState != PARTY_STATE_VIEW) {
+        mEquipChange.Update();
+    }
+    mSysWin.dispatchPhase();
+    if (mView != nullptr) {
+        mView->setRect(ml::CRect16(ml::CPnt16(0, 0), gmCurrentView->mRectData.mViewSize));
+    }
+}
+
+// PC version: was in Update
+void CPartyStateWin::updateState() {
     switch (mState) {
     case PARTY_STATE_LOADING: StateLoading(); break;
     case PARTY_STATE_PARTY_IN: StatePartyIn(); break;
@@ -163,17 +205,6 @@ void CPartyStateWin::Update() {
     case PARTY_STATE_VIEW_TO_EQUIP: StateViewToEquip(); break;
     case PARTY_STATE_EQUIP_MODEL_IN: StateEquipModelIn(); break;
     }
-    mTitleHelp.updateHelp();
-    mModelDisp.update();
-    mPartyState.advancePanel();
-    mModelDispEquip.Update();
-    if (mState != PARTY_STATE_VIEW) {
-        mEquipChange.Update();
-    }
-    mSysWin.dispatchPhase();
-    if (mView != nullptr) {
-        mView->setRect(ml::CRect16(ml::CPnt16(0, 0), gmCurrentView->mRectData.mViewSize));
-    }
 }
 
 bool CPartyStateWin::IsClosed() { return mClosed; }
@@ -190,7 +221,7 @@ bool CPartyStateWin::IsBusy() {
     if (mState == PARTY_STATE_EQUIP_CHANGED) {
         return true;
     }
-    if (!cf::CfGameManager::isPlayerReadyForEvent(0, true)) {
+    if (!isOwnerReady()) { // PC version
         return true;
     }
     if (mSysWin.isOpened()) {
@@ -241,6 +272,10 @@ void CPartyStateWin::StateParty() {
         b = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_CORE_B) & 1;
         y = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_FS_C) & 1;
     }
+    if (cf::fights::areSeparate() && mPartyState.isMemberPicked()) { // PC version: another player has just joined
+        mPartyState.dropMember();
+        RefreshTitleHelp();
+    }
     if (a) {
         mPartyState.decideMember();
         RefreshTitleHelp();
@@ -255,7 +290,7 @@ void CPartyStateWin::StateParty() {
         if (mPartyState.isMemberPicked()) {
             mPartyState.dropMember();
             RefreshTitleHelp();
-        } else if (cf::CfGameManager::isPlayerReadyForEvent(0, true)) {
+        } else if (isOwnerReady()) { // PC version
             mTitleHelp.beginClose();
             mPartyState.startClose();
             mModelDisp.startFadeOut();
@@ -275,7 +310,7 @@ void CPartyStateWin::StateParty() {
         RefreshTitleHelp();
     } else if (y) {
         u32 isLocked = getGameFlag(FLAG_TUTORIAL_PARTY) == 0;
-        if (isLocked || getPartyCount() <= 1) {
+        if (isLocked || getPartyCount() <= 1 || cf::fights::areSeparate()) {
         } else {
             mPartyState.pickMember();
             RefreshTitleHelp();
@@ -619,18 +654,22 @@ void CPartyStateWin::StateEquipChanged() {
         mModelDispEquip.SetMember(-1);
         u32 member = mModelDispEquip.GetMember();
         mEquipChange.ShowMember((u8)member);
-        if ((u8)mModelDispEquip.GetMember() < 3) {
-            u32 names[3] = {cf::CfObjEnumList::ENUM_LEADER, cf::CfObjEnumList::ENUM_MEMBER_2, cf::CfObjEnumList::ENUM_MEMBER_3};
-            CfEnumListHolder holder;
-            holder.get()->startEnumObjects(names[(u8)mModelDispEquip.GetMember()], 0);
-            if (holder.get()->mObjList.mCount >= 1) {
-                cf::CfObjEnumList::sObjInfo* slot = holder.get()->getEntryAt(0);
-                if (slot->object != nullptr) {
-                    getCfObjectPc(slot->object)->setupFrame(0);
-                }
+        reloadFieldMember();
+        mState = PARTY_STATE_EQUIP;
+    }
+}
+
+void CPartyStateWin::reloadFieldMember() {
+    if ((u8)mModelDispEquip.GetMember() < 3) {
+        u32 names[3] = {cf::CfObjEnumList::ENUM_LEADER, cf::CfObjEnumList::ENUM_MEMBER_2, cf::CfObjEnumList::ENUM_MEMBER_3};
+        CfEnumListHolder holder;
+        holder.get()->startEnumObjects(names[(u8)mModelDispEquip.GetMember()], 0);
+        if (holder.get()->mObjList.mCount >= 1) {
+            cf::CfObjEnumList::sObjInfo* slot = holder.get()->getEntryAt(0);
+            if (slot->object != nullptr) {
+                getCfObjectPc(slot->object)->setupFrame(0);
             }
         }
-        mState = PARTY_STATE_EQUIP;
     }
 }
 
@@ -768,7 +807,7 @@ void CPartyStateWin::RefreshTitleHelp() {
     u8 helpRows[] = {0x10, 0x12, 0x11, 0x13};
     u8 pickState = mPartyState.getPickState();
     u32 isLocked = getGameFlag(FLAG_TUTORIAL_PARTY) == 0;
-    if (isLocked || getPartyCount() <= 1) {
+    if (isLocked || getPartyCount() <= 1 || cf::fights::areSeparate()) {
         if (pickState == 0) {
             pickState = 3;
         }
@@ -787,10 +826,15 @@ void CPartyStateWin::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mPartyState.draw(&drawInfo);
-    if (mState < PARTY_STATE_EQUIP_TO_VIEW) {
-        mEquipChange.Draw(&drawInfo);
-    }
-    mSysWin.drawLayout(&drawInfo);
-    mTitleHelp.drawHelp(&drawInfo);
+    cf::player_menus::Page::draw([] {}, [&] { // PC version: in the half of its owner
+        // A half is taller than the screen: panels that have left at the bottom would still show
+        if (!cf::fights::areSeparate() || !mPartyState.isClosed()) {
+            mPartyState.draw(&drawInfo);
+        }
+        if (mState < PARTY_STATE_EQUIP_TO_VIEW) {
+            mEquipChange.Draw(&drawInfo);
+        }
+        mSysWin.drawLayout(&drawInfo);
+        mTitleHelp.drawHelp(&drawInfo);
+    });
 }

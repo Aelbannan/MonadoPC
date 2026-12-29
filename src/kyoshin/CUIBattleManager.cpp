@@ -39,6 +39,7 @@ u32 UIBattleArtsSelectHandle;
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/CMainMenu.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 
 CUIBattleManager::CUIBattleManager(CScnNw4r* pScene, mtl::ALLOC_HANDLE handle)
     : mScene(pScene), mUiParent(nullptr), mRemoveAll(0), mCloseAll(0),
@@ -520,8 +521,9 @@ void CUIBattleManager::releaseAll() {
         return;
     }
     spInstance->cancelPendingLoads();
-    // PC version: the palette of the second player can be open under the menu, and shows icons of these files
-    if (CMenuArtsSelect* palette = CMenuArtsSelect::spPartnerInstance) {
+    // PC version: with two players the palettes can be open under a menu, and show icons of these files. They come back.
+    for (CMenuArtsSelect* palette : {CMenuArtsSelect::spPartnerInstance, CMenuArtsSelect::spInstance}) {
+        if (palette == nullptr || (palette == CMenuArtsSelect::spInstance && !cf::fights::areSeparate())) continue;
         palette->mIsHidden = true;
         for (reslist<IUIBattle*>::iterator it = spInstance->mChildList.begin(); it != spInstance->mChildList.end(); ++it) {
             if (*it == palette) {

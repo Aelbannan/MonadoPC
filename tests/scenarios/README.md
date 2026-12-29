@@ -115,7 +115,8 @@ state of quests stay as they were.
 
 The second player needs the setting `"second_player": "gamepads"`. The first `step` with `player2` plugs in their
 controller, `{"connected": false}` pulls it out. `game.members` has the party from the leader on, with `id`,
-`position`, `target`, `hp`, `hp_ratio`, `action` and `in_battle`. `game.nearest_enemy` and `game.nearest_npc`
+`position`, `target`, `hp`, `hp_ratio`, `action`, `in_battle` and `equipment`, the rows in ITM_itemlist of what they wear
+from the head to the feet and of the weapon, 0 for nothing. `game.nearest_enemy` and `game.nearest_npc`
 are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
 place of the camera and three for what it looks at, and with a second player six more for theirs.
 

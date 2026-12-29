@@ -20,6 +20,9 @@
 #include "kyoshin/CItemBoxGrid.hpp"
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/cf/CfObjectManager.hpp" // PC version
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PartyChanges.hpp" // PC version
 
 // The slots of the equipment: SLOT_HEAD to SLOT_WEAPON.
 typedef cf::CtrlObjectParamEquipStats EquipSlots;
@@ -77,6 +80,36 @@ void CEquipChange::Update() {
     mSubCur.Update();
     mItemBoxInfo.UpdateAnims();
     mEquipItemBox.update();
+}
+
+// PC version: the time goes on beside another player, who may sell or find something and get stronger. Once a frame before
+// the input, which has to wait when this returns false: what it would be for may be gone.
+bool CEquipChange::followChanges() {
+    if (mLoaded == 0) return true;
+    mEquipItemBox.useOwnSorting();
+    if (mState == EQUIP_CHANGE_STATE_CLOSED) return true;
+    for (u8 i = 0; i < getPartyCount(); i++) {
+        cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(i))->copyParamFromActor(); // a change writes it back
+    }
+    cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(mPartyIndex));
+    const cf::CActorStats* stats = entry->mParam.getCurrentStats();
+    const s32 armours = (entry->mSkillTable.TestBit(cf::SKILL_WEARS_HEAVY_ARMOUR) ? 1 : 0) | (entry->mSkillTable.TestBit(cf::SKILL_WEARS_MEDIUM_ARMOUR) ? 2 : 0);
+    u32 values = CItemBoxGrid::GetStockOf(ITEM_KIND_GEM);
+    for (const s32 value : {(s32)stats->level, (s32)stats->maxHp, (s32)stats->str, (s32)stats->agi, (s32)stats->eth, armours}) {
+        values = (values ^ (u32)value) * 16777619u;
+    }
+    if (mShownValues == 0) mShownValues = values; // the other player has just joined
+    if (values == mShownValues) return true;
+    if (mState != EQUIP_CHANGE_STATE_OPEN && mState != EQUIP_CHANGE_STATE_BOX_OPEN) return true; // once it is
+    if (!mEquipItemBox.uncover()) return false;
+    mShownValues = values;
+    const bool wasForGem = IsGemBoxOpen();
+    ShowMember(mPartyIndex);
+    if (wasForGem && !IsGemBoxOpen()) {
+        Cancel(); // what the gem was for is sold
+        return false;
+    }
+    return true;
 }
 
 // Draws the page, its cursors while the member cursor is hidden, and the windows.
@@ -380,6 +413,10 @@ void CEquipChange::ConfirmSelect() {
         return;
     }
     cf::CtrlObjectParamEntry* data = cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(mPartyIndex));
+    if (!cf::party_changes::canEquip(getPartyPcId(mPartyIndex))) { // PC version
+        playUISound(5);
+        return;
+    }
     if (data->mParam.mNamed == 1) {
         if ((u8)GetCursorKind() == ITEM_KIND_GEM)
             return;
@@ -504,6 +541,7 @@ int CEquipChange::GetCursorGemSlot() {
 
 // Takes off what the cursor is on. Returns a TakeOffResult.
 int CEquipChange::TakeOff() {
+    if (!cf::party_changes::canEquip(getPartyPcId(mPartyIndex))) return TAKE_OFF_NONE; // PC version
     cf::CtrlObjectParamEntry* obj = cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(mPartyIndex));
     if (obj->mParam.mNamed == 1) {
         if (mCursor == CURSOR_WEAPON || mCursor == CURSOR_HEAD || mCursor == CURSOR_BODY ||
@@ -906,7 +944,8 @@ void CEquipChange::RefreshEquipment() {
     s16 bodyId;
     s16 armId;
     cf::CtrlObjectParamEntry* obj = cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(mPartyIndex));
-    obj->updateParam(1);
+    // PC version: beside another player followChanges has them already, and a second update in a frame adds bonuses twice
+    if (!cf::fights::areSeparate() || findPcByDataId(getPartyPcId(mPartyIndex)) == nullptr) obj->updateParam(1);
     obj->mParam.getCurrentStats();
     obj->equip.getStats(EquipSlots::SLOT_WEAPON);
 

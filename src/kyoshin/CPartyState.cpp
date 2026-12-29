@@ -4,6 +4,7 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
 #include "kyoshin/CEquipItemBox.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 
 #include "monolib/util/MemManager.hpp"
 #include "monolib/device/CDeviceFile.hpp"
@@ -58,6 +59,7 @@ void CPartyState::loadLayoutArc() {
 void CPartyState::advancePanel() {
     if (mPanelActive != 0) {
         refreshPlayTime();
+        if (cf::fights::areSeparate()) followMembers(); // PC version
         switch (mPanelState) {
         case STATE_OPENING:
             stepOpenAnim();
@@ -74,6 +76,25 @@ void CPartyState::advancePanel() {
         }
         mLayout->Animate(0);
         mCur22.Update();
+    }
+}
+
+// PC version: the time goes on beside another player.
+void CPartyState::followMembers() {
+    u32 values = CItemBlock::getMoney();
+    for (u8 i = 0; i < getPartyCount(); i++) {
+        cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(i));
+        entry->copyParamFromActor();
+        const cf::CActorParamSkillTable& skills = entry->mSkillTable;
+        for (const s32 value : {(s32)entry->mParam.getLevel(), (s32)entry->mParam.getHp(), (s32)entry->mParam.getMaxHp(),
+                                (s32)entry->mParam.getExp(), (s32)entry->mSkillTable.getSp(skills.mActiveSlot)}) {
+            values = (values ^ (u32)value) * 16777619u;
+        }
+    }
+    if (values != mShownValues) {
+        mShownValues = values;
+        refreshMembers();
+        refreshMoney();
     }
 }
 
@@ -523,6 +544,14 @@ void CPartyState::refreshPlayTime() {
     LayoutSetTextBoxText(mLayout, "txt_othval03", buf, nullptr);
 }
 
+// PC version: was in OnFileEvent
+void CPartyState::refreshMoney() {
+    char* moneyUnit = BdatGetStrByTableKey("MNU_party", "name", 8);
+    char moneyText[0x20];
+    sprintf(moneyText, "%d%s", CItemBlock::getMoney(), moneyUnit);
+    LayoutSetTextBoxText(mLayout, "txt_othval01", moneyText, nullptr);
+}
+
 // Length of the skill gauge of a member: its skill points as a share of the cost of the next skill.
 void CPartyState::setSkillGauge(u16 pcId, const char* paneName) {
     cf::CtrlObjectParamEntry* data = cf::CtrlObjectParamWork::getCharEntry(pcId);
@@ -632,10 +661,7 @@ bool CPartyState::OnFileEvent(CEventFile* pEventFile) {
             LayoutSetTextBoxFmtValue(mLayout, paneName, thirdLabel, nullptr);
         }
         refreshPlayTime();
-        char* moneyUnit = BdatGetStrByTableKey("MNU_party", "name", 8);
-        char moneyText[0x20];
-        sprintf(moneyText, "%d%s", CItemBlock::getMoney(), moneyUnit);
-        LayoutSetTextBoxText(mLayout, "txt_othval01", moneyText, nullptr);
+        refreshMoney();
         char* otherUnit = BdatGetStrByTableKey("MNU_party", "name", 9);
         LayoutSetTextBoxFmtValue(mLayout, "txt_othunit02", otherUnit, nullptr);
 

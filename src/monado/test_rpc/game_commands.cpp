@@ -40,6 +40,7 @@
 #include "kyoshin/menu/CMenuArtsSet.hpp"
 #include "kyoshin/menu/CMenuCollepedia.hpp"
 #include "kyoshin/menu/CMenuItem.hpp"
+#include "kyoshin/menu/CMenuPTState.hpp"
 #include "kyoshin/menu/CMenuPassiveSkill.hpp"
 #include "kyoshin/menu/CMenuGetItem.hpp"
 #include "kyoshin/menu/CMenuGetItemMulti.hpp"
@@ -539,6 +540,7 @@ const char* getMenuName(IUICf* menu) {
            : dynamic_cast<CMenuKizunaTalkList*>(menu) != nullptr ? "heart_to_hearts"
            : dynamic_cast<CMenuTutorialList*>(menu) != nullptr   ? "tutorial_list"
            : dynamic_cast<CMenuMakeCrystal*>(menu) != nullptr    ? "crafting"
+           : dynamic_cast<CMenuPTState*>(menu) != nullptr        ? "party"
            : dynamic_cast<CMenuSave*>(menu) != nullptr           ? "save"
                                                                  : nullptr;
 }
@@ -708,6 +710,9 @@ GameState getState() {
             member.hpRatio = actor->getHpRatio();
             member.action = actor->getActionNo();
             member.isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+            for (const u16 item : cf::CtrlObjectParamWork::getCharEntry(actor->mDataIndex)->mItemIds) {
+                member.equipment.push_back(item);
+            }
             state.members.push_back(member);
         }
         CScn* scene = cf::CfRes::getScene();
