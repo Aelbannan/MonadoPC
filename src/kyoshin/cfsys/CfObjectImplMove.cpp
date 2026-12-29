@@ -1,4 +1,5 @@
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/action/CActInput.hpp"
 #include "kyoshin/cf/SplitView.hpp"
@@ -519,6 +520,8 @@ void cf::CfObjectImplMove::updateGroundContact() {
         removeLinkEffect();
     }
     if ((evt->mMoveFlags & cf::CActParamAnimGame::MOVE_LANDED_HARD) != 0) {
+        const bool isLeader = mActor == cf::CfGameManager::getLeader();
+        const bool isPlayer = isLeader || cf::players::isOther(mActor); // PC version
         if (!mActor->isDead()) {
             s16 rate = evt->mFallDamage;
             f32 drain = mActor->getMaxHp();
@@ -532,15 +535,14 @@ void cf::CfObjectImplMove::updateGroundContact() {
                         evt->mFallDamage < 100) {
                         drain *= 1.0f - mActor->findStatusEntry(cf::BATTLE_STATUS_FALL_DAMAGE_CUT)->mValue / 100.0f;
                     }
-                    if (mActor !=
-                        cf::CfGameManager::getLeader()) {
+                    if (!isPlayer) {
                         if (mActor->getHp() - 1.0f <= drain) {
                             drain = mActor->getHp() - 1.0f;
                         }
                     } else if (mActor->getHp() <= drain) {
                         clamped = true;
                         drain = mActor->getHp();
-                        if (cf::CfGameManager::getAwardCount(AWARD_FALL_DEATH) == 0) {
+                        if (isLeader && cf::CfGameManager::getAwardCount(AWARD_FALL_DEATH) == 0) {
                             cf::CfGameManager::setAwardCount(AWARD_FALL_DEATH, 1);
                             cf::CfGameManager::queueAward(AWARD_FALL_DEATH);
                         }
@@ -562,8 +564,7 @@ void cf::CfObjectImplMove::updateGroundContact() {
                 }
             }
         } else if (evt->mFallDamage >= 100 &&
-                   mActor ==
-                       cf::CfGameManager::getLeader()) {
+                   isPlayer) {
             mActor->mActorFlags |= cf::CActorParam::ACTOR_FLAG_KILLED_BY_GROUND;
             if (cf::CBattleManager::getInstance() != nullptr) {
                 cf::CBattleManager::getInstance()->mPartyGauge.setClamped(0);

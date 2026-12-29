@@ -510,6 +510,14 @@ int getTurnSlot() { return s_turnSlot; }
 
 int getPaletteSlot(const CfObject* member) { return s_turnSlot != 0 && !isLeftAlone(member) ? s_turnSlot : 0; }
 
+int getPromptSlot(const CfObject* member) {
+    const int slot = getPaletteSlot(member);
+    if (member == static_cast<CfObject*>(CfGameManager::getPlayer(slot))) {
+        return slot;
+    }
+    return slot == 0 && players::isOther(member) ? findSlot(static_cast<const CfObjectActor*>(member)) : -1;
+}
+
 int getPicker() {
     const CBattleManager* battle = CBattleManager::getInstance();
     if (!areSeparate() || battle == nullptr ||
@@ -565,6 +573,40 @@ bool isLeftAlone(const CfObject* object) {
 }
 
 bool isAnybodyLeftAlone() { return s_isApart; }
+
+const CfObject* getUserBesideVision() {
+    const CfObject* user = nullptr;
+    for (int i = 0; s_isApart && i < players::kMaxCount; i++) {
+        CfObjectActor* member = getMember(i);
+        if (!isInVision(member)) {
+            user = user == nullptr && isPlayer(member) && isLeftAlone(member) ? member : user;
+        } else if (member != nullptr && member->mTarget[0] != nullptr && member->mTarget[0]->isOnVolume()) {
+            return nullptr;
+        }
+    }
+    return CBattleManager::getInstance()->mVision.isPlaying() ? user : nullptr;
+}
+
+int findViewer(CfObjectActor* attacker, CfObjectActor* target) {
+    const CfObjectActor* seer = findSeer(attacker, target);
+    for (int i = 0; i < players::getCount(); i++) {
+        CfObjectActor* player = players::get(i);
+        if (player != nullptr && !player->isDead() && (!areSeparate() || isStopped(player, attacker, target, seer))) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int findViewer() {
+    for (int i = 0; i < players::getCount(); i++) {
+        CfObjectActor* player = players::get(i);
+        if (player != nullptr && !player->isDead() && !isLeftAlone(player)) {
+            return i;
+        }
+    }
+    return -1;
+}
 
 void removeLeftAlone(CfObjEnumList* list) {
     if (!s_isApart) {

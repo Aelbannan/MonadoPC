@@ -41,6 +41,9 @@
 #include "kyoshin/menu/CMenuBattleDamage.hpp"
 #include "kyoshin/cf/Fights.hpp"
 #include "kyoshin/cf/SplitView.hpp"
+#include "kyoshin/cf/Players.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/CtrlPc.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 
 using namespace cf;
@@ -300,9 +303,18 @@ void CVision::waitZeal() {
             CBattleManager::getInstance()->applyTimeScale(0.01f, cf::CBattleManager::TIME_SCALE_MAP_OBJECTS |
                 cf::CBattleManager::TIME_SCALE_ACTORS);
         }
-        if (isStateTimeReached(1.0f)) {
-            CUICfManager::createZealMenu(CMenuZeal::KIND_VISION, 1.0f);
+        // PC version: the player has left, the button is the first one's
+        if (mZealPlayer > 0 && players::get(mZealPlayer) == nullptr) {
+            mZealPlayer = 0;
+            CMenuZeal* menu = CMenuZeal::getInstance();
+            if (menu != nullptr && menu->mKind == CMenuZeal::KIND_VISION) {
+                menu->mSlot = 0;
+            }
         }
+        if (isStateTimeReached(1.0f)) {
+            CUICfManager::createZealMenu(CMenuZeal::KIND_VISION, 1.0f, players::getSlot(mZealPlayer));
+        }
+        pressZeal();
         if (sub->mFlags & cf::CVisionSub::VISION_ZEAL_DONE) {
             setState(&CVision::stopTimeAfterZeal);
         }
@@ -317,6 +329,19 @@ void CVision::waitZeal() {
 }
 
 
+
+// PC version: the button of another player than the first one, whose controller reads it itself (CtrlRemote)
+void CVision::pressZeal() {
+    CMenuZeal* menu = CMenuZeal::getInstance();
+    if (mZealPlayer <= 0 || menu == nullptr || menu->mKind != CMenuZeal::KIND_VISION ||
+        (player_two::getPressesOf(mZealPlayer) & getPadConfigEntry(BUTTON_PROMPT)) == 0) {
+        return;
+    }
+    const int result = menu->getZealResult();
+    if (result == CMenuZeal::RESULT_GOOD || result == CMenuZeal::RESULT_BEST) {
+        getActiveSub()->mFlags |= cf::CVisionSub::VISION_ZEAL_DONE;
+    }
+}
 
 void CVision::stopTimeAfterZeal() {
     CActorParam* actor = nullptr;
@@ -892,7 +917,10 @@ int CVision::tryStart(cf::CfObjectActor* obj, cf::CActorMove* move) {
     if (player == nullptr) {
         return 0;
     }
-    if (player->isDead()) {
+    // PC version: another player who stands can see it, a fatal one wherever they are
+    if (player->isDead() && ((arts->mFlags & cf::CAttackParam::ARTS_FLAG_FATAL_VISION)
+                                 ? players::findOther(player, false) == nullptr
+                                 : fights::findViewer(obj, target) < 0)) {
         return 0;
     }
 
@@ -1099,8 +1127,8 @@ int CVision::start(cf::CfObjectActor* visionActor, cf::CfObjectActor* target) {
     gCfTPlayClockFlags |= PLAY_CLOCK_PAUSED;
     gmGameFlags |= GAME_FLAG_VISION_EVENT;
     cf::CCharVoiceMan::enqueueVisionStartVoice(visionActor, target);
-    // PC version: it is the first player who would have to press the button
-    if ((sub->mFlags & cf::CVisionSub::VISION_ZEAL) && !fights::isLeftAlone(cf::CfGameManager::getPlayer(0))) {
+    mZealPlayer = fights::findViewer(); // PC version
+    if ((sub->mFlags & cf::CVisionSub::VISION_ZEAL) && mZealPlayer >= 0) {
         setState(&CVision::waitZeal);
     } else {
         setState(&CVision::stopTime);

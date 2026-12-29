@@ -1,5 +1,6 @@
 #include "kyoshin/cf/CfGimmickJump.hpp"
 #include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/object/CfObjectEff.hpp"
 #include "kyoshin/cf/CfGimmick.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
@@ -148,8 +149,21 @@ void CfGimmickJump::updateColliderMatrix() {
     mClCollider.BuildColliderMtx(&mPos, &mRot);
 }
 
+// PC version: whether a vision that leaves others alone stops somebody on the pad
+bool CfGimmickJump::isHeldByVision() const {
+    for (int i = 0; i < 3 && fights::isAnybodyLeftAlone(); i++) {
+        CfObjectMove* member = CfGameManager::getPlayer(i);
+        if (member != nullptr && fights::isInVision(member) &&
+            ((mStateFlags & ((FLAG_RIDER1_ON | FLAG_RIDER1_LANDS) << i)) != 0 ||
+             gGimmickCheckers[mLiftCollider.kind](const_cast<CfGimmickCollider*>(&mLiftCollider), member->getPosVector(), &mPos))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void CfGimmickJump::update() {
-    if ((gmGameFlags & GAME_FLAG_VISION_EVENT) == 0) {
+    if ((gmGameFlags & GAME_FLAG_VISION_EVENT) == 0 && !isHeldByVision()) {
         mTimer += gmScene->getFrameDelta();
         (this->*sStateFuncs[mState])();
         moveRiders();

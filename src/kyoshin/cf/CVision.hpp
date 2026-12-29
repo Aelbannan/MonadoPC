@@ -233,6 +233,7 @@ namespace cf{
         void showStill(); // the last step of the two that stop the time
         void stopTime();
         void waitZeal(); // instead of stopTime for the enemies with VISION_ZEAL
+        void pressZeal();
         void stopTimeAfterZeal();
         void failZeal();
         void showAttacker();
@@ -313,6 +314,7 @@ namespace cf{
         std::vector<KeptMove> mKeptMoves;
         f32 mClockRate = 1.0f; // slower where the original game slows the whole scene down, which goes on for somebody
         u32 mSavedIds[8] = {}; // whose state is in mSlots and has not been put back
+        int mZealPlayer = 0; // who has to press the button in waitZeal, by their number. -1: nobody
         std::vector<u32> mLateActorIds; // enemies whose fatal art could not be shown at once, see tryLateStart
     };
 

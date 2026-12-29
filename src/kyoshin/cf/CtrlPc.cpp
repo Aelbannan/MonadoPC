@@ -158,6 +158,31 @@ void cf::CtrlPc::decideAction() {
     }
 }
 
+// The button for Dunban's talent art has been pressed: its next part follows if that was in time.
+void cf::CtrlPc::useTalentArtPrompt(CMenuZeal* menu) {
+    switch (menu->getZealResult()) {
+    case CMenuZeal::RESULT_BEST: {
+        player()->addTension(0x19);
+        queueCommand(CArtsSelectState::COMMAND_TALENT_ART);
+        cf::CfObjectEff* hand = player()->createEffect(0x5f);
+        if (hand != nullptr) {
+            cf::CfObjectMove* tgt = player();
+            hand->setCaster(tgt, nullptr);
+        }
+        break;
+    }
+    case CMenuZeal::RESULT_GOOD: {
+        queueCommand(CArtsSelectState::COMMAND_TALENT_ART);
+        cf::CfObjectEff* hand = player()->createEffect(0x5f);
+        if (hand != nullptr) {
+            cf::CfObjectMove* tgt = player();
+            hand->setCaster(tgt, nullptr);
+        }
+        break;
+    }
+    }
+}
+
 // Queues the arts the player picked in the battle menu for this member.
 void cf::CtrlPc::handleMenuSelect() {
     if (!canTakeOrders()) {
@@ -169,27 +194,7 @@ void cf::CtrlPc::handleMenuSelect() {
         if ((getPad()->mPressedButtonFlags & getPadConfigEntry(BUTTON_PROMPT)) == 0) {
             return;
         }
-        switch (h->getZealResult()) {
-        case CMenuZeal::RESULT_BEST: {
-            player()->addTension(0x19);
-            queueCommand(CArtsSelectState::COMMAND_TALENT_ART);
-            cf::CfObjectEff* hand = player()->createEffect(0x5f);
-            if (hand != nullptr) {
-                cf::CfObjectMove* tgt = player();
-                hand->setCaster(tgt, nullptr);
-            }
-            break;
-        }
-        case CMenuZeal::RESULT_GOOD: {
-            queueCommand(CArtsSelectState::COMMAND_TALENT_ART);
-            cf::CfObjectEff* hand = player()->createEffect(0x5f);
-            if (hand != nullptr) {
-                cf::CfObjectMove* tgt = player();
-                hand->setCaster(tgt, nullptr);
-            }
-            break;
-        }
-        }
+        useTalentArtPrompt(h);
         return;
     }
     CArtsSelectState* sel = slot != 0 ? CMenuArtsSelect::getTurnSelectState() : CMenuArtsSelect::getSelectState();

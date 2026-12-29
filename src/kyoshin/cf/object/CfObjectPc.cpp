@@ -1,6 +1,7 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
@@ -349,7 +350,7 @@ int cf::CfObjectPc::levelUp() {
 
 // Starts the effect of a deep fall and stops it again, then the damage floor: while the character stands on such ground
 // it loses a share of its HP at intervals (table spFldDmObjListFileData, by map and ground material). Only the leader
-// can die of it. Returns whether there was a row for the ground.
+// can die of it (PC version: any player). Returns whether there was a row for the ground.
 int cf::CfObjectPc::applyDamageFloor(int flag) {
     if ((gmGameFlags & GAME_MASK_BUSY) != 0) {
         return 0;
@@ -398,7 +399,7 @@ int cf::CfObjectPc::applyDamageFloor(int flag) {
                 }
                 float dv = (float)(int)dmg;
                 if (dv == 0.0f) dv = 1.0f;
-                if (this != cf::CfGameManager::getPlayer(0)) {
+                if (this != cf::CfGameManager::getPlayer(0) && !players::isOther(this)) { // PC version: each player
                     if (this->getHp() <= dv) {
                         dv = this->getHp() -
                             1.0f;

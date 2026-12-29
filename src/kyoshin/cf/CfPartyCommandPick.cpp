@@ -8,6 +8,7 @@
 #include "kyoshin/cf/CfMapEffectManager.hpp" // PC version: getObjectActor
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CVision.hpp"
+#include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/CfObjEnumList.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -118,7 +119,9 @@ int pickPartyCommand(CfPartyCommandPick* result, cf::CfObjectActor* actor, int m
                 !cand->hasActorStatus(cf::ACTOR_STATE_REVIVE) &&
                 cf::CBattleManager::getInstance()->mPartyGauge.gaugeValue >= 100 &&
                 !(dists[k] > getPartyCommandRange()) &&
-                (filter == nullptr || filter == cand)) {
+                (filter == nullptr || filter == cand) &&
+                // PC version: a player killed by the ground gets up alone (returnFromBadGround), this would do nothing
+                (cf::players::getCount() == 1 || !(cand->mActorFlags & cf::CActorParam::ACTOR_FLAG_KILLED_BY_GROUND))) {
                 result->mTarget = cand;
                 result->mCommand = cf::PARTY_COMMAND_REVIVE;
                 return cf::PARTY_COMMAND_REVIVE;

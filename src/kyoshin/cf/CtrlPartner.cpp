@@ -21,6 +21,7 @@
 #include "kyoshin/cf/CfPartyCommandPick.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/menu/CMenuBattleCommu.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
@@ -127,6 +128,7 @@ void cf::CtrlPartner::updateInput() {
     steer();
     updateBattleState();
     updateJump();
+    pressTalentArtPrompt();
     startPartyCommand();
     runNextAction();
     useSelectedArts();
@@ -557,6 +559,18 @@ void cf::CtrlPartner::startPartyCommand() {
     CMenuBattleCommu::brightOut(1);
 }
 
+// Between the parts of Dunban's talent art (CtrlPc::handleMenuSelect).
+void cf::CtrlPartner::pressTalentArtPrompt() {
+    CMenuZeal* menu = CMenuZeal::getInstance();
+    // Not with isHeldStill: the art holds the character itself, which does not keep the leader from it either
+    // (CtrlPc::handleMenuSelect)
+    if (menu != nullptr && menu->mKind == CMenuZeal::KIND_TALENT_ARTS && menu->mSlot == fights::getPromptSlot(player()) &&
+        !player()->isDead() && !player()->isStatusActive(BATTLE_STATUS_FAINT) && CMainMenu::getInstance() == nullptr &&
+        (getPad()->mPressedButtonFlags & getPadConfigEntry(BUTTON_PROMPT)) != 0) {
+        useTalentArtPrompt(menu);
+    }
+}
+
 // What was picked in the second arts palette.
 void cf::CtrlPartner::useSelectedArts() {
     CfObjectActor* actor = player();
@@ -623,6 +637,9 @@ void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
         mHasLeaderJumped = getFlatLengthSq(way) > kLeaderNear * kLeaderNear;
     }
     if (anim->mMoveFlags.test(CActParamAnimGame::MOVE_FATAL)) {
+        if (!mHasFallen) {
+            CBattleManager::getInstance()->mPartyGauge.setClamped(0); // as when the leader falls
+        }
         mHasFallen = true;
     }
     mLeader = leader;

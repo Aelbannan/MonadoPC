@@ -1034,7 +1034,7 @@ void cf::CtrlRemote::updatePromptButton()
             return;
         }
 
-        if (kind == CMenuZeal::KIND_VISION) {
+        if (kind == CMenuZeal::KIND_VISION && zeal->mSlot == 0) { // PC version: mSlot
             visionSub = cf::CBattleManager::getInstance()->getActiveVision();
             if (visionSub != nullptr) {
                 s32 result = zeal->getZealResult();

@@ -46,6 +46,8 @@ CPad* getLeaderPad();
 void dropPresses(u32 enabledFlags);
 // The buttons that either of them has just pressed, for a window that is for both.
 u32 getPressesOfBoth();
+// And those of one of them, by their number.
+u32 getPressesOf(int player);
 // For a message window: either may close it. But one of a talk (its ID, 0: none) belongs to the one who talks, one beside
 // a talk to the other one, and one in the menu of the second one to them.
 u32 getPressesForMessage(u32 talkId, int player = -1); // player: the only one it is for, -1: nobody in particular

@@ -20,6 +20,7 @@ CGimmickGlobal* spGimmickGlobal; // name-guess
 #include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/CUIWindowManager.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/plugin/ocBdat.hpp"
 #include <types.h>
 #include "monolib/coli/ColiQueryState.hpp"
@@ -288,6 +289,12 @@ inline void CGimmickGlobal::updateGimmicks() {
     }
 }
 
+// Lifts, warps and jump pads
+static bool isTransport(const cf::CfGimmick* gimmick) {
+    return gimmick->mGimmickType == cf::CfGimmick::GIMMICK_ELV || gimmick->mGimmickType == cf::CfGimmick::GIMMICK_WARP ||
+           gimmick->mGimmickType == cf::CfGimmick::GIMMICK_JUMP;
+}
+
 // Reads the state of the party and updates every gimmick. Forbids saving while the player is close to a lift.
 void CGimmickGlobal::updateGlobal() {
     clearFlag(FLAG_EACH_FRAME);
@@ -311,7 +318,10 @@ void CGimmickGlobal::updateGlobal() {
         }
     }
 
-    if (gmGameFlags & GAME_FLAG_VISION_EVENT) {
+    // PC version: for a player whom a vision leaves alone the lifts and the like go on
+    const cf::CfObject* besideVision =
+        gmGameFlags & GAME_FLAG_VISION_EVENT ? cf::fights::getUserBesideVision() : nullptr;
+    if ((gmGameFlags & GAME_FLAG_VISION_EVENT) && besideVision == nullptr) {
         if (!isFlag(FLAG_PAUSED)) {
             setFlag(FLAG_PAUSED);
             setEffectSpeed(0.0f);
@@ -333,7 +343,7 @@ void CGimmickGlobal::updateGlobal() {
             setFlag(FLAG_SOUNDS_STOPPED);
             for (s32 i = 0; i < mGimmickCount; i++) {
                 cf::CfGimmick* gimmick = mGimmicks[i];
-                if (gimmick->mGimmickType == cf::CfGimmick::GIMMICK_ELV || gimmick->mGimmickType == cf::CfGimmick::GIMMICK_WARP || gimmick->mGimmickType == cf::CfGimmick::GIMMICK_JUMP) {
+                if (isTransport(gimmick)) {
                     gimmick->StopManagedSound();
                 }
             }
@@ -344,6 +354,13 @@ void CGimmickGlobal::updateGlobal() {
             }
         }
         setActorSpeed(1.0f);
+    } else if (besideVision != nullptr) {
+        const cf::fights::LeftAloneScope scope(besideVision); // PC version
+        for (s32 i = 0; i < mGimmickCount; i++) {
+            if (isTransport(mGimmicks[i])) {
+                mGimmicks[i]->update();
+            }
+        }
     } else {
         clearFlag(FLAG_SOUNDS_STOPPED);
         updateGimmicks();

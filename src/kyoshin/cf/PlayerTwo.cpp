@@ -192,12 +192,12 @@ u32 getPressesOfBoth() {
 
 namespace {
 
+} // namespace
+
 u32 getPressesOf(int player) {
     const u32 second = sPad.mPressedButtonFlags | (sHasControls ? sMenuPad.mPressedButtonFlags : 0);
     return (player == 0 ? sLeaderPad.mPressedButtonFlags : second) & sValidPresses;
 }
-
-} // namespace
 
 u32 getPressesForMessage(u32 talkId, int player) {
     const u32 current = CfGameManager::getCurrentPad()->mPressedButtonFlags;

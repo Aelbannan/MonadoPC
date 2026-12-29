@@ -382,9 +382,12 @@ static bool isFacing(int slot, const ml::CVec3* point, const f32* rot) {
     return sa * sb + ca * cb > 0.0f && sa * (pos.x - point->x) + ca * (pos.z - point->z) < 0.0f;
 }
 
-// PC version: whether the player can set off something: not beside the others while they talk.
+// PC version: whether the player can set off something: not beside the others while they talk
+// or a vision stops them.
 bool cf::CfGimmick::canTrigger(int slot) {
-    return isGimmickPlayer(slot) && !(cf::talks::isApart() && cf::talks::isTalker(getGimmickPlayer(slot)));
+    const cf::CfObjectActor* player = getGimmickPlayer(slot);
+    return isGimmickPlayer(slot) && !(cf::talks::isApart() && cf::talks::isTalker(player)) &&
+           !(cf::fights::isAnybodyLeftAlone() && cf::fights::isInVision(player));
 }
 
 // Whether a player triggers the gimmick. `mask` holds RectypeFlag bits: with RECT_TOUCH or RECT_TOGGLE the
@@ -618,13 +621,14 @@ void CfGimmickMarker::remove() {
 }
 
 // Opens a window with the text; returns 0 while another window is open.
-static int postMessage(const char* name) {
+static int postMessage(const char* name, int slot) {
     if (CUIWindowManager::getInstance() != nullptr && !cf::CfGimmick::isMessageSystemBusy()) {
         sprintf(gGimmickMessageBuffer, "%s", name);
         // PC version: beside a talk it opens at once, for the one who has touched the gimmick, or without a touch for
         // the one who does not talk
         const bool isApart = cf::talks::isApart();
-        const u32 toucher = getGimmickGlobal()->mToucherId;
+        const cf::CfObject* touching = slot >= 0 ? cf::CfGameManager::getPlayer(slot) : nullptr;
+        const u32 toucher = touching != nullptr ? touching->getObjectId() : getGimmickGlobal()->mToucherId;
         IUIWindow* window = CUIWindowManager::createSystemWindow(gGimmickMessageBuffer, nullptr, isApart ? 1 : 0);
         for (int i = 0; i < cf::players::getCount() && window != nullptr && isApart; i++) {
             const cf::CfObjectActor* player = getGimmickPlayer(i);
@@ -638,7 +642,7 @@ static int postMessage(const char* name) {
 }
 
 // The text of a window is in column "name3".
-int cf::CfGimmick::postName(int msgId) {
+int cf::CfGimmick::postName(int msgId, int slot) {
     if (msgId != 0) {
         BdatHeader* bdat = cf::CfBdat::spCurGimMessFileData;
         if (bdat != nullptr) {
@@ -649,11 +653,11 @@ int cf::CfGimmick::postName(int msgId) {
                 char* col = gGimmickBdatColumns[0x11];
                 col[4] = '3';
                 BdatValue name = getBdatStringColumnValue(bdat, gGimmickBdatColumns[0x11], msgId);
-                return postMessage(name.str);
+                return postMessage(name.str, slot);
             }
         }
     }
-    return postMessage(gGimmickFallbackName[0]);
+    return postMessage(gGimmickFallbackName[0], slot);
 }
 
 // Whether a system window is open.

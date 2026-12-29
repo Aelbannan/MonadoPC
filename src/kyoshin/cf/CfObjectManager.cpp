@@ -2002,6 +2002,103 @@ static float lenXZSq(const ml::CVec3& v) {
     return v.x * v.x + v.z * v.z;
 }
 
+// A player has come to a landmark: its name, and the first time it is found.
+static void enterLandmark(cf::CfObjectColl* area) {
+    if (!area->isFlagSet(cf::CfObject::OBJ_AREA_ENTERED)) {
+        area->mObjectFlags |= cf::CfObject::OBJ_AREA_ENTERED;
+        if ((area->mAreaFlags &
+             (cf::CfObjectColl::AREA_FOUND_LANDMARK | cf::CfObjectColl::AREA_FOUND_LOCATION)) != 0) {
+            setGameFlag(FLAG_LAST_LANDMARK, area->mAreaParam >> 16);
+        }
+        if (area->isLandmarkFound()) {
+            CUIWindowManager::createLandTelop(area->mAreaParam >> 16, 1);
+        } else {
+            area->setLandmarkFound(1);
+            if ((area->mAreaFlags &
+                 (cf::CfObjectColl::AREA_FOUND_LANDMARK |
+                  cf::CfObjectColl::AREA_FOUND_LOCATION)) != 0) {
+                // Awards for landmarks and locations found.
+                u32 n = cf::CfGameManager::getAwardCount(AWARD_PLACES_1) + 1;
+                cf::CfGameManager::setAwardCount(AWARD_PLACES_1, n);
+                if (n == 1) {
+                    cf::CfGameManager::queueAward(AWARD_PLACES_1);
+                } else if (n == 10) {
+                    cf::CfGameManager::queueAward(AWARD_PLACES_10);
+                } else if (n == 40) {
+                    cf::CfGameManager::queueAward(AWARD_PLACES_40);
+                } else if (n == 80) {
+                    cf::CfGameManager::queueAward(AWARD_PLACES_80);
+                } else if (n == 150) {
+                    cf::CfGameManager::queueAward(AWARD_PLACES_150);
+                }
+            }
+            if ((area->mAreaFlags & cf::CfObjectColl::AREA_FOUND_LOCATION) != 0) {
+                // Awards for locations alone.
+                u32 n = cf::CfGameManager::getAwardCount(AWARD_LOCATIONS_1) + 1;
+                cf::CfGameManager::setAwardCount(AWARD_LOCATIONS_1, n);
+                if (n == 1) {
+                    cf::CfGameManager::queueAward(AWARD_LOCATIONS_1);
+                } else if (n == 6) {
+                    cf::CfGameManager::queueAward(AWARD_LOCATIONS_6);
+                } else if (n == 12) {
+                    cf::CfGameManager::queueAward(AWARD_LOCATIONS_12);
+                }
+            }
+        }
+    }
+}
+
+// PC version: whether another player than the leader is in the area
+static bool isOtherPlayerIn(cf::CfObjectColl* area) {
+    for (int i = 1; i < cf::players::getCount(); i++) {
+        cf::CfObjectActor* player = cf::players::get(i);
+        if (player != nullptr && area->contains(player)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// PC version: the areas of the other players. They find landmarks and are pushed out of where nobody may go. The ways to
+// another map, towns, events and what is loaded ahead go by the leader.
+static void updateAreasOfOther(int index, bool canFind, bool isChainActive) {
+    cf::CfObjectActor* player = cf::players::get(index);
+    if (player == nullptr || !player->isReady()) {
+        return;
+    }
+    // Not in the air, as isLeaderFree for the leader
+    cf::CActParamAnimGame* state = player->getAnimTarget();
+    canFind = canFind && !isChainActive && state != nullptr && (state->isOnGround() || state->isInWater()) &&
+              cf::CfGameManager::isPlayerFree(cf::players::getSlot(index));
+    const bool canBePushed = !isChainActive || cf::fights::isLeftAlone(player);
+    ml::CVec3 pushPos = ml::CVec3::zero;
+    int pushCount = 0;
+    bool isBeforeMapJump = false; // as `found` in updateAreas
+    reslist<cf::CfObject*>* list = getAreaObjList();
+    for (reslist<cf::CfObject*>::iterator node = list->begin(); node != list->end(); ++node) {
+        cf::CfObjectColl* area = static_cast<cf::CfObjectColl*>(*node);
+        const s32 type = area->mAreaType;
+        if ((area->mKindFlags & cf::CfObject::KIND_POINT) != 0 || !area->contains(player)) {
+            continue;
+        }
+        if (type == cf::CfObjectColl::AREA_ATTR) {
+            isBeforeMapJump = isBeforeMapJump || (u16)area->mAreaParam == 1;
+        } else if (type == cf::CfObjectColl::AREA_LANDMARK) {
+            if (canFind && !isBeforeMapJump) {
+                enterLandmark(area);
+            }
+        } else if (canBePushed && type != cf::CfObjectColl::AREA_TOWN && area->mAreaParam == 0 &&
+                   (area->mObjectFlags & cf::CfObject::OBJ_AREA_PUSHES) != 0) {
+            pushPos += *area->getPosVector();
+            pushCount++;
+        }
+    }
+    if (pushCount > 0) {
+        pushPos /= (float)pushCount;
+        player->warp(&pushPos);
+    }
+}
+
 // Finds the areas the player stands in and does what they are for: landmarks, towns, loading ahead, the way to another
 // map. Whether he is in any.
 s32 CfObjectManager::updateAreas(cf::CfObjectMove* player) {
@@ -2102,48 +2199,7 @@ s32 CfObjectManager::updateAreas(cf::CfObjectMove* player) {
                 }
                 s32 type = area->mAreaType;
                 if (type == cf::CfObjectColl::AREA_LANDMARK && !eligible && isDark == 0 && leaderFree != 0 && !found) {
-                    if (!area->isFlagSet(cf::CfObject::OBJ_AREA_ENTERED)) {
-                        area->mObjectFlags |= cf::CfObject::OBJ_AREA_ENTERED;
-                        if ((area->mAreaFlags &
-                             (cf::CfObjectColl::AREA_FOUND_LANDMARK | cf::CfObjectColl::AREA_FOUND_LOCATION)) != 0) {
-                            setGameFlag(FLAG_LAST_LANDMARK, area->mAreaParam >> 16);
-                        }
-                        if (area->isLandmarkFound()) {
-                            CUIWindowManager::createLandTelop(area->mAreaParam >> 16, 1);
-                        } else {
-                            area->setLandmarkFound(1);
-                            if ((area->mAreaFlags &
-                                 (cf::CfObjectColl::AREA_FOUND_LANDMARK |
-                                  cf::CfObjectColl::AREA_FOUND_LOCATION)) != 0) {
-                                // Awards for landmarks and locations found.
-                                u32 n = cf::CfGameManager::getAwardCount(AWARD_PLACES_1) + 1;
-                                cf::CfGameManager::setAwardCount(AWARD_PLACES_1, n);
-                                if (n == 1) {
-                                    cf::CfGameManager::queueAward(AWARD_PLACES_1);
-                                } else if (n == 10) {
-                                    cf::CfGameManager::queueAward(AWARD_PLACES_10);
-                                } else if (n == 40) {
-                                    cf::CfGameManager::queueAward(AWARD_PLACES_40);
-                                } else if (n == 80) {
-                                    cf::CfGameManager::queueAward(AWARD_PLACES_80);
-                                } else if (n == 150) {
-                                    cf::CfGameManager::queueAward(AWARD_PLACES_150);
-                                }
-                            }
-                            if ((area->mAreaFlags & cf::CfObjectColl::AREA_FOUND_LOCATION) != 0) {
-                                // Awards for locations alone.
-                                u32 n = cf::CfGameManager::getAwardCount(AWARD_LOCATIONS_1) + 1;
-                                cf::CfGameManager::setAwardCount(AWARD_LOCATIONS_1, n);
-                                if (n == 1) {
-                                    cf::CfGameManager::queueAward(AWARD_LOCATIONS_1);
-                                } else if (n == 6) {
-                                    cf::CfGameManager::queueAward(AWARD_LOCATIONS_6);
-                                } else if (n == 12) {
-                                    cf::CfGameManager::queueAward(AWARD_LOCATIONS_12);
-                                }
-                            }
-                        }
-                    }
+                    enterLandmark(area);
                     onLandmark = true;
                     cf::CfGameManager::setLastLandmarkId(area->mAreaParam >> 16);
                 } else if (areaParam != 0) {
@@ -2180,7 +2236,7 @@ s32 CfObjectManager::updateAreas(cf::CfObjectMove* player) {
                     }
                 }
             } else {
-                if (area->mAreaType == cf::CfObjectColl::AREA_LANDMARK && inside == 0) {
+                if (area->mAreaType == cf::CfObjectColl::AREA_LANDMARK && inside == 0 && !isOtherPlayerIn(area)) {
                     area->mObjectFlags &= ~cf::CfObject::OBJ_AREA_ENTERED;
                 }
             }
@@ -2192,6 +2248,9 @@ s32 CfObjectManager::updateAreas(cf::CfObjectMove* player) {
         // Between all areas that push him.
         pushPos /= (float)pushCount;
         player->warp(&pushPos);
+    }
+    for (int i = 1; i < cf::players::getCount(); i++) { // PC version
+        updateAreasOfOther(i, !eligible && isDark == 0, chainActive);
     }
 
     bool preloadsParty = false;

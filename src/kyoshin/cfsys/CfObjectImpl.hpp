@@ -136,12 +136,17 @@ public:
     void applyBattleStartSkills();
     int countAttackers();
     void createPcEffect(int slot, CfObjectModel* target, int effectId, u16 interval, u8 flags);
+    // PC version
+    void noteSafePos();
+    bool isDownOnBadGround();
+    bool returnFromBadGround(CfObjectActor* other);
 
     CCharEffectPc mEffect;         // 0x68
     CfPartyCommandPick mPartyCommand;  // 0x368 what the player can tell a member now
     IPcEffect* mPcEffect;          // 0x378 (CPcEffect07's +4 interface, set for entry 7)
     u32 mAttackerCount;                 // 0x37C enemies that aim at the character
     u32 mActTargetId; // 0x380 name-guess: target of the command FISHING, see onRequest
+    ml::CVec3 mSafePos = ml::CVec3(0.0f, 0.0f, 0.0f); // PC version: where a player has last stood on good ground
 };
 
 class CfObjectImplWalker : public CfObjectImplPc {
@@ -204,7 +209,6 @@ public:
     u8 mIsOpeningTbox; // 0x39C a chest is being opened (CfGameManager::mOpenTboxId)
     f32 mDownTimer; // 0x3A0 frames since the walker went down; game over after 60 seconds
     bool mIsComingBack; // PC version: from a deadly fall, to another player
-    ml::CVec3 mSafePos; // PC version: where the leader has last stood on good ground
 
     // name-guess: the steps of stepPartyTalk.
     enum PartyTalkStep {

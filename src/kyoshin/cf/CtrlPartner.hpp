@@ -43,6 +43,7 @@ private:
     bool useObject();
     void openMenu();
     void startPartyCommand();
+    void pressTalentArtPrompt();
     void useSelectedArts();
     void useArtsOnAlly(int index, int row);
     void keepNearLeader(CfObjectActor* leader);

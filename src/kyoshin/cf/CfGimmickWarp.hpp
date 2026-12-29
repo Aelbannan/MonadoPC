@@ -61,6 +61,7 @@ public:
     void checkReadyBoth();
 
     void chooseTaken();
+    bool isHeldByVision() const;
     bool takes(int slot) const;
     int getUserSlot() const;
     void holdParty();

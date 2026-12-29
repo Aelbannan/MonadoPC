@@ -175,7 +175,8 @@ public:
     static bool isEnemyGroupDead(u32 groupId);
     static CfObjectPoint* spawnNamedObject(const char* name, int kind, const ml::CVec3* point);
     // Opens a window with the text of row `msgId`; returns 0 while another window is open.
-    static int postName(int msgId);
+    // PC version: `slot` is the place in the party of the player it is for, -1: who has touched the gimmick
+    static int postName(int msgId, int slot = -1);
     static bool isMessageSystemBusy();
     // Text of row `msgId`, column "name1" + `column`.
     static const char* lookupName(int msgId, int column);

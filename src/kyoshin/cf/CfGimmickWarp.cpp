@@ -20,6 +20,7 @@
 #include "kyoshin/cf/CtrlPc.hpp"
 #include "kyoshin/cf/CtrlPartner.hpp" // PC version
 #include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/SplitView.hpp" // PC version
 
 
@@ -109,7 +110,9 @@ CfGimmickWarp::~CfGimmickWarp() {
 }
 
 void CfGimmickWarp::update() {
-    (this->*sStateFuncs[mState])();
+    if (!isHeldByVision()) { // PC version
+        (this->*sStateFuncs[mState])();
+    }
     if ((mStateFlags & FLAG_SHOW_MARKERS) != 0) {
         if ((mRectype & RECT_TOUCH) != 0) {
             mMarker.updateNearPlayer(&mPos, mMsgId, 5.0f, 0, 0);
@@ -175,6 +178,20 @@ bool CfGimmickWarp::takes(int slot) const {
     }
     const CfObjectMove* member = CfGameManager::getPlayer(slot);
     return member != nullptr && std::find(mTaken.begin(), mTaken.end(), member->getObjectId()) != mTaken.end();
+}
+
+// Whether a vision that leaves others alone stops one of those whom the warp takes now.
+bool CfGimmickWarp::isHeldByVision() const {
+    if (!fights::isAnybodyLeftAlone() || mState < STATE_GATHER_PARTY || mState > STATE_FINISH_WARP) {
+        return false;
+    }
+    for (int i = 0; i < static_cast<int>(mTaken.size()); i++) {
+        const CfObjectMove* member = CfGameManager::getPlayer(i);
+        if (member != nullptr && takes(i) && fights::isInVision(member)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // The place in the party that the user has now, or -1 when they are gone.

@@ -302,7 +302,7 @@ void cf::CfObjectMap::updateEvents() {
 void cf::CfObjectMap::updateFrame() {
     float scale = gmScene->getFrameDelta();
     float value = this->mPlaySpeed * scale;
-    if ((gmGameFlags & GAME_FLAG_VISION_EVENT) && !fights::isAnybodyLeftAlone()) { // PC version
+    if ((gmGameFlags & GAME_FLAG_VISION_EVENT) && fights::getUserBesideVision() == nullptr) { // PC version
         value = 0.0f;
     }
     if (&this->mMpf != nullptr) {

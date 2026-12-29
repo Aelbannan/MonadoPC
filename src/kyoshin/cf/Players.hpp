@@ -17,6 +17,8 @@ namespace players {
 constexpr int kMaxCount = 3;
 
 bool isPlayer(const CfObject* object);
+// Another one than the leader. Never with a single player.
+bool isOther(const CfObject* object);
 // At least 1. What there may be at once of everything around a player goes by it.
 int getCount();
 // From 0, the leader first. Null from getCount() on, and when the leader is not there.
