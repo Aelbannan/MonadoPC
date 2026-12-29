@@ -14,11 +14,23 @@ constexpr float WATER_PERIOD = 8192.0f;
 constexpr int WATER_RIPPLES = 40;
 constexpr int WATER_SWIMMERS = 8;
 constexpr int WATER_KINDS = 4;
+constexpr int WATER_FALLS = 24;
 
 // A corner of a triangle of the surface, in the world: `y` is the middle of the waves.
 struct WaterPoint {
     float x, y, z;
     float added; // 1 for what is not in the game: only drawn where the ground is close below. Otherwise 0
+};
+
+// Where a waterfall lands: a line on the water, in the world.
+struct WaterFall {
+    float line[4]; // x and z of both ends
+    float width;   // to each side of it, in meters
+    float level;   // of the water
+    float height;  // from there to its top
+    float seed;    // a whole number, another one for each
+    float color[3]; // of the water where it lands, in white light
+    float unused;
 };
 
 // How one kind of water looks, and which of the points it has. A map can have several, up to WATER_KINDS.
@@ -52,7 +64,8 @@ struct WaterView {
     float sunLight[3];  // 0 without a sun
     float ripples[WATER_RIPPLES][4];   // rings around swimmers: x and z of the middle, age from 0 to 4, strength
     float swimmers[WATER_SWIMMERS][4]; // x and z, from 0 to 1 how much it swims, height of the feet
-    int rippleCount, swimmerCount;
+    int rippleCount, swimmerCount, fallCount;
+    WaterFall falls[WATER_FALLS];
     int fogType; // GXFogType
     float fogStart, fogEnd;
     float fogColor[3];

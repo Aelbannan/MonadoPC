@@ -23,7 +23,7 @@ inline wgpu::ShaderModule createShader(const wgpu::Device& device, const char* c
 // What the shader of an overlay writes: over the colors, or the alpha of the frame buffer, which it replaces.
 enum class OverlayTarget { Colors, Alpha };
 
-// For the passes with the layout of `context`. The vertex shader is `vs`. Colors are premultiplied, the
+// For the passes with the layout of `context`. Colors are premultiplied, the
 // frame buffer keeps its alpha unless that is the target, and depth is not changed. It is not tested either,
 // unless `depthCompare` says so.
 inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext& context,
@@ -31,7 +31,8 @@ inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext
                                                   const char* fragmentEntryPoint,
                                                   OverlayTarget target = OverlayTarget::Colors,
                                                   const wgpu::VertexBufferLayout* vertices = nullptr,
-                                                  wgpu::CompareFunction depthCompare = wgpu::CompareFunction::Always) {
+                                                  wgpu::CompareFunction depthCompare = wgpu::CompareFunction::Always,
+                                                  const char* vertexEntryPoint = "vs") {
     const wgpu::ShaderModule shader = createShader(context.device, code);
 
     wgpu::BlendState blend;
@@ -67,7 +68,7 @@ inline wgpu::RenderPipeline createOverlayPipeline(const aurora::gfx::DrawContext
     wgpu::RenderPipelineDescriptor descriptor;
     descriptor.label = label;
     descriptor.vertex.module = shader;
-    descriptor.vertex.entryPoint = "vs";
+    descriptor.vertex.entryPoint = vertexEntryPoint;
     descriptor.vertex.bufferCount = vertices != nullptr ? 1 : 0;
     descriptor.vertex.buffers = vertices;
     descriptor.fragment = &fragment;

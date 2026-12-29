@@ -14,6 +14,7 @@
 #include "monolib/core/CView.hpp"           // CView::getCurrentView
 #include "nw4r/g3d/g3d_obj.h"               // nw4r::g3d::G3dObj::Destroy
 #include <string.h>                         // strlen / strcpy
+#include <algorithm>
 #include <utility>
 #include <vector>
 #include <math.h>                           // tan
@@ -254,10 +255,12 @@ void LOD::LODManager::setupFile(LODFileHeader* file) {
     mWeatherAlphas[0] = 0.0f;
     mWeather = 0;
     mFlags |= FLAG_DRAW | FLAG_READY;
+    mFileSerial++; // PC version
 }
 
 // Shows another file.
 bool LOD::LODManager::openFile(LODFileHeader* file, CScn* scene) {
+    mShortened.clear(); // PC version
     mBoxes = nullptr;
     if (mFlags & FLAG_READY) {
         if (mOpaProc != nullptr) {
@@ -327,6 +330,8 @@ void LOD::LODManager::clear() {
     mWeatherFadeSpeed = one;
 }
 void LOD::LODManager::releaseAll() {
+    mFileSerial++; // PC version
+    mShortened.clear();
     mBoxes = nullptr;
     mScene = nullptr;
     mFile = nullptr;
@@ -338,6 +343,8 @@ void LOD::LODManager::releaseAll() {
 
 // Stops drawing. With `forgetFile` the path of the file is forgotten too.
 void LOD::LODManager::closeFile(int forgetFile) {
+    mFileSerial++; // PC version
+    mShortened.clear();
     mBoxes = nullptr; // for drawShadowCasters, like in setupFile
     if (mOpaProc) {
         nw4r::g3d::ScnGroup* group = getScnGroupChild(mScene, 7);
@@ -577,30 +584,276 @@ void LOD::LODManager::beginElements(const nw4r::math::MTX34* viewMtx) {
     setLodWeatherAlphas(mWeather, mWeatherAlphas[0], mWeatherAlphas[1], mWeatherAlphas[2]);
 }
 
-// While a translucent chain is drawn. Only looks at draw objects, up to their first billboards.
-bool LOD::LODManager::isHidden(const LODElem& elem) const {
-    if (sHiddenTexture == nullptr) {
-        return false;
-    }
-    const LODTypeDesc& type = mTypes[elem.mSlot];
-    if (type.mKind == LODTypeDesc::KIND_DRAW_OBJECT) {
-        LodDrawObject* object = mFile->getData<LodDrawObject>(type.mData);
-        const LodCommand* command = object->getData<LodCommand>(object->mCommandOffsets[1]);
-        for (int i = 0; i < object->mCommandCounts[1] && (command->mType == 0 || command->mType == 3); i++) {
-            const LodStateRec& state = LodStateRecords[static_cast<const LodBatchCommand*>(command)->mStateIndex];
-            for (int k = 0; k < state.mTexCount; k++) {
-                const LodTexSel& texture = LodTexSelRecords[state.mTexSelIndex + k];
-                if ((texture.mFlags & (LodTexSel::FLAG_NAMED | LodTexSel::FLAG_ANIMATED)) == 0 &&
-                    strcmp(nw4r::g3d::ResFile(mResFile).GetResTex((int)texture.mTexIndex).GetName(),
-                           sHiddenTexture) == 0) {
-                    return true;
-                }
+// Whether it is drawn with one of them. Those that an animation or a model chooses do not count.
+bool LOD::LODManager::hasTexture(const LodStateRec& state, const std::vector<const char*>& textures) const {
+    const LodTexSel* selected = mFile->getData<LodTexSel>(mFile->mTexSelOffset) + state.mTexSelIndex;
+    for (int i = 0; i < state.mTexCount; i++) {
+        if (selected[i].mFlags & (LodTexSel::FLAG_NAMED | LodTexSel::FLAG_ANIMATED)) {
+            continue;
+        }
+        const char* name = nw4r::g3d::ResFile(mResFile).GetResTex((int)selected[i].mTexIndex).GetName();
+        for (const char* texture : textures) {
+            if (strcmp(name, texture) == 0) {
+                return true;
             }
-            command = command->mType == 0 ? static_cast<const LodCommand*>(static_cast<const LodNodeBatchCommand*>(command) + 1)
-                                          : static_cast<const LodSwingBatchCommand*>(command) + 1;
         }
     }
     return false;
+}
+
+namespace LOD {
+
+// Calls it with each display list of a draw chain of an object, up to its first billboards, until it returns true.
+template <typename Function>
+static bool findBatch(LodDrawObject* object, int chain, Function function) {
+    const LodCommand* command = object->getData<LodCommand>(object->mCommandOffsets[chain]);
+    for (int i = 0; i < object->mCommandCounts[chain] && (command->mType == 0 || command->mType == 3); i++) {
+        if (function(*static_cast<const LodBatchCommand*>(command))) {
+            return true;
+        }
+        command = command->mType == 0 ? static_cast<const LodCommand*>(static_cast<const LodNodeBatchCommand*>(command) + 1)
+                                      : static_cast<const LodSwingBatchCommand*>(command) + 1;
+    }
+    return false;
+}
+
+} // namespace LOD
+
+// While a translucent chain is drawn.
+bool LOD::LODManager::isHidden(const LODElem& elem) const {
+    const LODTypeDesc& type = mTypes[elem.mSlot];
+    if (mHiddenTextures.empty() || type.mKind != LODTypeDesc::KIND_DRAW_OBJECT) {
+        return false;
+    }
+    const LodStateRec* states = mFile->getData<LodStateRec>(mFile->mStateOffset);
+    return findBatch(mFile->getData<LodDrawObject>(type.mData), 1, [&](const LodBatchCommand& batch) {
+        return hasTexture(states[batch.mStateIndex], mHiddenTextures);
+    });
+}
+
+namespace LOD {
+
+struct BatchCorner : LODManager::Corner {
+    const u8* data; // where the display list has it
+};
+
+// The triangles of a display list, in the space of its object. Empty if they have another format. `vertexSize` is what
+// one of them takes in the list.
+static std::vector<BatchCorner> readBatch(LodDrawObject* object, const LodBatchCommand& batch, const u8* fileColors,
+                                          u32* vertexSize) {
+    std::vector<BatchCorner> corners;
+    // See sLodVtxLayoutTable
+    const u32 layout = batch.mVtxLayout >> 1 & 0x1F;
+    const u32 size = (batch.mVtxLayout & 1) + 1; // of an index
+    const bool hasNormals = (layout >= 2 && layout <= 5) || layout >= 9;
+    const bool hasColors = layout == 1 || layout == 3 || layout == 5 || layout == 8 || layout == 10 || layout == 12;
+    if (layout == 6 || layout > 12 || object->mPosOffset == 0) {
+        return corners;
+    }
+    const u32 positionOffset = layout >= 7 ? 1 : 0; // behind the index of the matrix
+    const u32 colorOffset = positionOffset + size * (hasNormals ? 2 : 1);
+    const u32 stride = positionOffset + size * (1 + hasNormals + hasColors + (batch.mVtxLayout >> 8));
+    *vertexSize = stride;
+    const ml::FileVec3* positions = object->getData<ml::FileVec3>(object->mPosOffset);
+    const u8* colors = object->mClrOffset != 0 ? object->getData<u8>(object->mClrOffset) : fileColors;
+    const u32 positionCount = object->getArraySize(object->mPosOffset) / sizeof(ml::FileVec3);
+    const u32 colorCount = object->mClrOffset != 0 ? object->getArraySize(object->mClrOffset) / 4 : 0x10000;
+
+    const u8* next = object->getData<u8>(batch.mDisplayListOffset);
+    const u8* const end = next + batch.mDisplayListSize;
+    std::vector<BatchCorner> vertices;
+    while (next < end) {
+        const u8 opcode = *next;
+        if (opcode == 0) {
+            next++;
+            continue;
+        }
+        if (opcode < 0x80 || opcode >= 0xC0 || end - next < 3) {
+            return {};
+        }
+        const u32 count = next[1] << 8 | next[2];
+        next += 3;
+        if ((u32)(end - next) < count * stride) {
+            return {};
+        }
+        const auto read = [&](u32 offset) { return size == 1 ? next[offset] : next[offset] << 8 | next[offset + 1]; };
+        vertices.clear();
+        for (u32 i = 0; i < count; i++, next += stride) {
+            if ((u32)read(positionOffset) >= positionCount || (hasColors && (u32)read(colorOffset) >= colorCount)) {
+                return {};
+            }
+            vertices.push_back({{positions[read(positionOffset)],
+                                 hasColors && colors != nullptr ? colors[4 * read(colorOffset) + 3] / 255.0f : 1.0f},
+                                next});
+        }
+        const auto add = [&](u32 a, u32 b, u32 c) {
+            corners.insert(corners.end(), {vertices[a], vertices[b], vertices[c]});
+        };
+        switch (opcode & 0xF8) {
+        case GX_TRIANGLES:
+            for (u32 i = 0; i + 2 < count; i += 3) {
+                add(i, i + 1, i + 2);
+            }
+            break;
+        case GX_TRIANGLESTRIP:
+            for (u32 i = 0; i + 2 < count; i++) {
+                add(i, i + 1 + i % 2, i + 2 - i % 2);
+            }
+            break;
+        case GX_TRIANGLEFAN:
+            for (u32 i = 1; i + 1 < count; i++) {
+                add(0, i, i + 1);
+            }
+            break;
+        case GX_QUADS:
+            for (u32 i = 0; i + 3 < count; i += 4) {
+                add(i, i + 1, i + 2);
+                add(i, i + 2, i + 3);
+            }
+            break;
+        default: // lines or points
+            return {};
+        }
+    }
+    return corners;
+}
+
+static ml::CVec3 toWorld(const LODElemDesc& elem, const ml::CVec3& p) {
+    const auto row = [&](int r) { return elem.mMtx[3 * r] * p.x + elem.mMtx[3 * r + 1] * p.y + elem.mMtx[3 * r + 2] * p.z; };
+    return ml::CVec3(row(0) + elem.mPos.x, row(1) + elem.mPos.y, row(2) + elem.mPos.z);
+}
+
+} // namespace LOD
+
+// Calls it with each element of the file and each type that it can have, more than once if several boxes have it.
+template <typename Function>
+static void forEachTypedElement(LODFileHeader* file, const LODBoxElem& box, Function function) {
+    if (box.mBoxListOffset != 0) {
+        const LODBoxElem* boxes = file->getData<LODBoxElem>(file->mBoxOffset);
+        const LODIndexList* list = file->getData<LODIndexList>(box.mBoxListOffset);
+        for (int i = 0; i < list->mCount; i++) {
+            forEachTypedElement(file, boxes[list->mEntries[i]], function);
+        }
+    }
+    if (box.mElemListOffset != 0) {
+        const LODTypedElemList* list = file->getData<LODTypedElemList>(box.mElemListOffset);
+        for (int i = 0; i < list->mCount; i++) {
+            function((int)list->mEntries[i].mElem, (int)list->mEntries[i].mType);
+        }
+    }
+}
+
+// The draw object of a type if any of its display lists has one of the textures, else null. Also null for one with
+// nodes, in a block, or that is another kind of type.
+LOD::LodDrawObject* LOD::LODManager::findObject(int index, const std::vector<const char*>& textures) const {
+    const LODTypeDesc& type = mTypes[index];
+    if (type.mKind != LODTypeDesc::KIND_DRAW_OBJECT || (type.mFlags & LODTypeDesc::FLAG_IN_BLOCK)) {
+        return nullptr;
+    }
+    LodDrawObject* object = mFile->getData<LodDrawObject>(type.mData);
+    const LodStateRec* states = mFile->getData<LodStateRec>(mFile->mStateOffset);
+    const auto hasOne = [&](const LodBatchCommand& batch) { return hasTexture(states[batch.mStateIndex], textures); };
+    const bool isWanted = !(object->mFlags & LodDrawObject::FLAG_HAS_NODES) &&
+                          (findBatch(object, 0, hasOne) || findBatch(object, 1, hasOne));
+    return isWanted ? object : nullptr;
+}
+
+std::vector<LOD::LODManager::Corner> LOD::LODManager::readTriangles(const std::vector<const char*>& textures) const {
+    std::vector<Corner> corners;
+    if (!canRead()) {
+        return corners;
+    }
+    std::vector<LodDrawObject*> objects(mFile->mTypeCount);
+    for (u32 i = 0; i < objects.size(); i++) {
+        objects[i] = findObject((int)i, textures);
+    }
+    // An element can have several types, the finest is for the shortest distance
+    constexpr int NONE = -1;
+    std::vector<int> finest(mFile->mElemCount, NONE);
+    forEachTypedElement(mFile, *mFile->getData<LODBoxElem>(mFile->mBoxOffset), [&](int elem, int type) {
+        if (finest[elem] == NONE || mTypes[type].mDrawDistance < mTypes[finest[elem]].mDrawDistance) {
+            finest[elem] = type;
+        }
+    });
+    const LodStateRec* states = mFile->getData<LodStateRec>(mFile->mStateOffset);
+    const u8* fileColors = mFile->mColorCount != 0 ? mFile->getData<u8>(mFile->mColorOffset) : nullptr;
+    for (u32 i = 0; i < finest.size(); i++) {
+        const LODElemDesc& elem = mElemDescs[i];
+        LodDrawObject* object = finest[i] != NONE ? objects[finest[i]] : nullptr;
+        if (object == nullptr || (elem.mFlags & LODElemDesc::FLAG_MOVING)) {
+            continue;
+        }
+        for (int chain = 0; chain < 2; chain++) {
+            findBatch(object, chain, [&](const LodBatchCommand& batch) {
+                if (batch.mType == 0 && hasTexture(states[batch.mStateIndex], textures)) {
+                    u32 size = 0;
+                    for (const BatchCorner& corner : readBatch(object, batch, fileColors, &size)) {
+                        corners.push_back({toWorld(elem, corner.place), corner.alpha});
+                    }
+                }
+                return false;
+            });
+        }
+    }
+    return corners;
+}
+
+void LOD::LODManager::shorten(const std::vector<const char*>& textures,
+                              const std::function<bool(const ml::CVec3 (&)[3])>& isLeftOut) {
+    mShortened.clear();
+    if (!canRead()) {
+        return;
+    }
+    // Only where one element has the draw object, so that no other loses something. Types can share one
+    constexpr int SEVERAL = -1;
+    std::map<LodDrawObject*, int> owners;
+    forEachTypedElement(mFile, *mFile->getData<LODBoxElem>(mFile->mBoxOffset), [&](int elem, int type) {
+        if (LodDrawObject* object = findObject(type, textures)) {
+            const auto [owner, isNew] = owners.try_emplace(object, elem);
+            if (!isNew && owner->second != elem) {
+                owner->second = SEVERAL;
+            }
+        }
+    });
+    const LodStateRec* states = mFile->getData<LodStateRec>(mFile->mStateOffset);
+    for (const auto& [object, owner] : owners) {
+        if (owner == SEVERAL || (mElemDescs[owner].mFlags & LODElemDesc::FLAG_MOVING)) {
+            continue;
+        }
+        const LODElemDesc& elem = mElemDescs[owner];
+        findBatch(object, 1, [&](const LodBatchCommand& batch) {
+            if (batch.mType != 0 || !hasTexture(states[batch.mStateIndex], textures)) {
+                return false;
+            }
+            u32 size = 0;
+            const std::vector<BatchCorner> corners = readBatch(object, batch, nullptr, &size);
+            std::vector<const u8*> rest;
+            for (size_t k = 0; k + 2 < corners.size(); k += 3) {
+                const ml::CVec3 places[3] = {toWorld(elem, corners[k].place), toWorld(elem, corners[k + 1].place),
+                                             toWorld(elem, corners[k + 2].place)};
+                if (!isLeftOut(places)) {
+                    rest.insert(rest.end(), {corners[k].data, corners[k + 1].data, corners[k + 2].data});
+                }
+            }
+            if (rest.size() == corners.size() || rest.size() > 0xFFFF) {
+                return false;
+            }
+            std::vector<u8> list;
+            if (!rest.empty()) {
+                list = {GX_TRIANGLES | GX_VTXFMT0, (u8)(rest.size() >> 8), (u8)rest.size()};
+            }
+            for (const u8* corner : rest) {
+                list.insert(list.end(), corner, corner + size);
+            }
+            // With zeros at the end, which do nothing
+            std::vector<ListPart>& parts = mShortened[object->getData<u8>(batch.mDisplayListOffset)];
+            parts.assign(std::max<size_t>((list.size() + sizeof(ListPart) - 1) / sizeof(ListPart), 1), {});
+            if (!list.empty()) {
+                std::memcpy(parts.data(), list.data(), list.size());
+            }
+            return false;
+        });
+    }
 }
 
 // Draws one chain. During the bloom pass that is chain 2 (opaque pass only), with
@@ -1927,7 +2180,13 @@ void LOD::LODManager::drawTranslucentProc(nw4r::g3d::ScnProc* proc, bool opa) {
         CView* view = CView::getCurrentView();
         CScnItemCamera* camera = CScn::getCurrentScene()->findViewCamera(view);
         LOD::LODManager* manager = (LOD::LODManager*)proc->GetUserData();
+        // PC version
+        if (manager->mBeforeTranslucent != nullptr) {
+            manager->mBeforeTranslucent();
+        }
+        sDrawnShortened = manager->mIsShortened ? &manager->mShortened : nullptr;
         manager->draw(camera->getLocalMtx(), opa);
+        sDrawnShortened = nullptr;
     }
 }
 

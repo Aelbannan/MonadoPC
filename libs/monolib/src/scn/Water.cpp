@@ -49,7 +49,12 @@ constexpr f32 SHORE_WIDTH = 12.0f; // in meters
 struct Look {
     int map; // MapInfo::id, or one that is not in there because only cutscenes use it
     const char* materials[2] = {}; // of the water, if it is not the usual one
+    const char* falls[2] = {};     // materials of waterfalls that land in the water of the map
     const char* hidden[2] = {};    // materials that this water takes the place of, besides the second sheet
+    const char* lodWater = nullptr; // texture of the water, if it is one of the things in LOD::LODManager
+    const char* lodFalls[2] = {};   // the same of the waterfalls
+    const char* lodHidden[2] = {};  // the same of what this water takes the place of, besides that
+    const char* lodSpray[2] = {};   // the same of the spray of the falls. What of it lies on the water is hidden
     f32 shallow[3], deep[3], skyColor[3] = {1.0f, 1.0f, 1.0f};
     f32 murk, skyTint, glints = 0.0f, swell, pace; // seas have no glints
     f32 mirror = 0.85f; // how clear full reflections are, 0 for a faint wash to 1
@@ -90,6 +95,7 @@ const Look kLooks[] = {
      .pace = 0.2f},
     {.map = 201, // Tephra Cave
      .materials = {"si_mizu"},
+     .falls = {"s_taki"},
      .shallow = {0.55f, 1.16f, 0.98f},
      .deep = {0.10f, 0.58f, 0.62f},
      .skyColor = {1.31f, 1.03f, 0.94f},
@@ -111,6 +117,7 @@ const Look kLooks[] = {
      .pace = 0.12f,
      .foam = 0.2f},
     {.map = 301, // Bionis' Leg
+     .falls = {"taki01"},
      .shallow = {0.86f, 0.95f, 0.97f},
      .deep = {0.50f, 0.58f, 0.60f},
      .skyColor = {1.18f, 1.08f, 1.00f},
@@ -155,6 +162,7 @@ const Look kLooks[] = {
      .foam = 0.4f},
     {.map = 501, // Satorl Marsh
      .materials = {"m5010_mizu_test_02"},
+     .falls = {"m5010_mizu03_cl_01", "m5010_mizu03_cl_04a"},
      .shallow = {0.72f, 0.69f, 0.69f},
      .deep = {0.38f, 0.40f, 0.46f},
      .skyColor = {1.46f, 1.35f, 1.29f},
@@ -186,6 +194,20 @@ const Look kLooks[] = {
      .glints = 0.6f,
      .swell = 0.03f,
      .pace = 0.12f,
+     .foam = 0.4f},
+    {.map = 601, // the lake and the river below the Great Makna Falls
+     .lodWater = "test013",
+     .lodFalls = {"test020", "test021"},
+     .lodHidden = {"test012", "test022"},
+     .lodSpray = {"test018"},
+     .shallow = {0.74f, 0.82f, 0.64f},
+     .deep = {0.38f, 0.47f, 0.39f},
+     .skyColor = {1.10f, 1.10f, 1.05f},
+     .murk = 1.20f,
+     .skyTint = 0.35f,
+     .glints = 0.35f,
+     .swell = 0.10f,
+     .pace = 0.15f,
      .foam = 0.4f},
     {.map = 701, // Frontier Village, inside. Its ceiling is the ground of the lake above
      .materials = {"water02_IN"},
@@ -312,6 +334,7 @@ constexpr f32 PATTERN_PACE = 0.2f; // how fast the sparkle is, 1 as in the game
 
 CScnItemModelNw4r* s_map = nullptr;
 int s_mapId = 0;
+u32 s_thingsSerial = 0; // LOD::LODManager::mFileSerial of the file that build() has read
 struct alignas(32) ListPart { // the size of a display list is a multiple of it
     u8 bytes[32];
 };
@@ -341,6 +364,7 @@ struct Kind { // the points of s_points with the same look follow each other
     u32 firstPoint, pointCount;
 };
 std::vector<Kind> s_kinds;
+std::vector<monado::WaterFall> s_falls;
 std::vector<monado::WaterPoint> s_points; // three for each triangle of all surfaces and their shores, see Kind
 
 f64 s_patternFrame = 0.0; // of the animation of the game's own water, see SlowPattern
@@ -382,6 +406,12 @@ u32 countWaveLayers(g3d::ResMat material) {
     return layers;
 }
 
+std::vector<const char*> getNames(const char* const (&names)[2]) {
+    std::vector<const char*> found;
+    std::copy_if(std::begin(names), std::end(names), std::back_inserter(found), [](const char* name) { return name != nullptr; });
+    return found;
+}
+
 const char* getName(const g3d::ResMat& material) { return material.ofs_to_ptr<char>(material.ref().name); }
 
 bool hasName(const char* const (&names)[2], const char* name) {
@@ -397,7 +427,7 @@ const Look* findLook(const g3d::ResMat& material) {
             if (hasName(look.materials, getName(material))) {
                 return &look;
             }
-            if (look.materials[0] == nullptr && usual == nullptr) {
+            if (look.materials[0] == nullptr && look.lodWater == nullptr && usual == nullptr) {
                 usual = &look;
             }
         }
@@ -439,6 +469,15 @@ void addTriangle(const Look* look, int fog, const Triangle& triangle) {
     }
 }
 
+// 1 if it lies, 0 if it stands. Negative if it has no area.
+f32 getFlatness(const Triangle& triangle) {
+    const auto& [a, b, c] = triangle.corners;
+    const Point ab = {b.x - a.x, b.y - a.y, b.z - a.z}, ac = {c.x - a.x, c.y - a.y, c.z - a.z};
+    const f32 x = ab.y * ac.z - ab.z * ac.y, y = ab.z * ac.x - ab.x * ac.z, z = ab.x * ac.y - ab.y * ac.x;
+    const f32 length = std::hypot(x, y, z);
+    return length < 1e-6f ? -1.0f : std::fabs(y) / length;
+}
+
 // Adds the triangles of a shape that are water to s_areas, and to `surface` the others. False if there are none.
 bool addSurface(const g3d::ResMdl& model, const g3d::ResShp& shape, const Look* look, Surface& surface) {
     math::MTX34 matrix;
@@ -460,14 +499,12 @@ bool addSurface(const g3d::ResMdl& model, const g3d::ResShp& shape, const Look* 
             triangle.corners[k] = positions[vertices[i + k].position];
         }
         const auto& [a, b, c] = triangle.corners;
-        const Point ab = {b.x - a.x, b.y - a.y, b.z - a.z}, ac = {c.x - a.x, c.y - a.y, c.z - a.z};
-        const f32 x = ab.y * ac.z - ab.z * ac.y, y = ab.z * ac.x - ab.x * ac.z, z = ab.x * ac.y - ab.y * ac.x;
-        const f32 length = std::hypot(x, y, z);
-        if (length < 1e-6f) {
-            continue; // has no area
+        const f32 flatness = getFlatness(triangle);
+        if (flatness < 0.0f) {
+            continue;
         }
         const Look* own = getLookAt(look, std::max({a.y, b.y, c.y}));
-        if (std::fabs(y) >= MIN_FLATNESS * length && own != nullptr) {
+        if (flatness >= MIN_FLATNESS && own != nullptr) {
             triangles.push_back({own, triangle});
         } else {
             rest.insert(rest.end(), {data[i], data[i + 1], data[i + 2]});
@@ -563,6 +600,7 @@ struct Closest {
     const Look* look;
     int fog;
     f32 level;
+    f32 toSide; // how far away it is, without the height
 };
 
 // The surface that is closest, with its height there, of those with this look or of all. There must be one.
@@ -584,11 +622,231 @@ Closest findSurface(const ml::CVec3& place, const Look* look = nullptr) {
             const f32 toPoint = toX * toX + toY * toY + toZ * toZ;
             if (toPoint < distance) {
                 distance = toPoint;
-                closest = {area.look, area.fog, point.y};
+                closest = {area.look, area.fog, point.y, std::hypot(toX, toZ)};
             }
         }
     }
     return closest;
+}
+
+// Finds the lines at which the waterfalls of the map meet the water. Needs its surfaces.
+void addFalls(const g3d::ResMdl& model, const LOD::LODManager* things) {
+    struct Cut { // of a triangle
+        Point start, end;
+        int group;
+        const Look* look; // of the water
+    };
+    std::vector<Cut> cuts;
+    struct Corner {
+        Point point;
+        f32 alpha;
+    };
+    std::vector<Corner> all; // of the waterfalls, three for each triangle
+    map_mesh::forEachDraw(model, "DrawXlu", [&](u32 materialId, u32 shapeId) {
+        const char* name = getName(model.GetResMat((int)materialId));
+        const bool isFall = std::any_of(std::begin(kLooks), std::end(kLooks), [name](const Look& look) {
+            return look.map == s_mapId && hasName(look.falls, name);
+        });
+        const g3d::ResShp shape = model.GetResShp((int)shapeId);
+        math::MTX34 matrix;
+        if (!isFall || !map_mesh::findMatrix(model, shape, &matrix)) {
+            return;
+        }
+        const std::vector<map_mesh::Vertex> vertices = map_mesh::readTriangles(shape);
+        const std::vector<Point> positions = map_mesh::readPositions(model, shape, matrix);
+        const std::vector<f32> alphas = map_mesh::readAlphas(model, shape);
+        for (const map_mesh::Vertex& vertex : vertices) {
+            if (vertex.position >= positions.size() || vertex.color >= alphas.size()) {
+                return;
+            }
+        }
+        for (const map_mesh::Vertex& vertex : vertices) {
+            all.push_back({positions[vertex.position], alphas[vertex.color]});
+        }
+    });
+    for (const Look& look : kLooks) {
+        if (things != nullptr && look.map == s_mapId && look.lodFalls[0] != nullptr) {
+            for (const auto& [place, alpha] : things->readTriangles(getNames(look.lodFalls))) {
+                all.push_back({{place.x, place.y, place.z}, alpha});
+            }
+        }
+    }
+    for (size_t i = 0; i + 2 < all.size(); i += 3) {
+        const Point corners[3] = {all[i].point, all[i + 1].point, all[i + 2].point};
+        const auto [low, high] = std::minmax({corners[0].y, corners[1].y, corners[2].y});
+        const ml::CVec3 middle((corners[0].x + corners[1].x + corners[2].x) / 3.0f, low,
+                               (corners[0].z + corners[1].z + corners[2].z) / 3.0f);
+        const Closest surface = findSurface(middle);
+        if (surface.look == nullptr || surface.toSide > 4.0f) {
+            continue; // it lands elsewhere
+        }
+        const f32 level = surface.level;
+        // Some end a bit above it
+        const f32 cut = std::max(level, low + 0.01f);
+        if (low >= level + 1.0f || high <= cut) {
+            continue;
+        }
+        Point ends[2];
+        int count = 0;
+        for (int k = 0; k < 3; k++) {
+            const Point &a = corners[k], &b = corners[(k + 1) % 3];
+            if ((a.y < cut) != (b.y < cut) && count < 2) {
+                const f32 part = (cut - a.y) / (b.y - a.y);
+                ends[count++] = {a.x + part * (b.x - a.x), level, a.z + part * (b.z - a.z)};
+            }
+        }
+        cuts.push_back({ends[0], ends[1], (int)cuts.size(), surface.look});
+    }
+    // Those that touch are one fall. Most have several layers close to each other
+    constexpr f32 CLOSE = 8.0f;
+    const auto areClose = [](const Point& a, const Point& b) {
+        return std::hypot(a.x - b.x, a.z - b.z) < CLOSE && std::fabs(a.y - b.y) < 0.5f;
+    };
+    for (bool isChanged = true; isChanged;) {
+        isChanged = false;
+        for (Cut& a : cuts) {
+            for (const Cut& b : cuts) {
+                if (b.group < a.group && (areClose(a.start, b.start) || areClose(a.start, b.end) ||
+                                          areClose(a.end, b.start) || areClose(a.end, b.end))) {
+                    a.group = b.group;
+                    isChanged = true;
+                }
+            }
+        }
+    }
+    // Whole walls of them are several, for they are not straight
+    constexpr f32 LONGEST = 100.0f, PART = 80.0f;
+    const int firstPart = (int)cuts.size(); // the groups so far have the numbers below
+    int nextGroup = firstPart;
+    for (int group = 0; group < firstPart; group++) {
+        Point start = {}, end = {};
+        f32 length = 0.0f;
+        for (const Cut& a : cuts) {
+            for (const Cut& b : cuts) {
+                const f32 toEnd = std::hypot(b.end.x - a.start.x, b.end.z - a.start.z);
+                if (a.group == group && b.group == group && toEnd > length) {
+                    length = toEnd;
+                    start = a.start;
+                    end = b.end;
+                }
+            }
+        }
+        if (length <= LONGEST) {
+            continue;
+        }
+        const int parts = (int)std::ceil(length / PART);
+        for (Cut& cut : cuts) {
+            if (cut.group == group) {
+                const f32 toX = 0.5f * (cut.start.x + cut.end.x) - start.x, toZ = 0.5f * (cut.start.z + cut.end.z) - start.z;
+                const f32 along = (toX * (end.x - start.x) + toZ * (end.z - start.z)) / (length * length);
+                cut.group = nextGroup + std::clamp((int)(along * (f32)parts), 0, parts - 1);
+            }
+        }
+        nextGroup += parts;
+    }
+    for (int group = 0; group < nextGroup; group++) {
+        std::vector<Point> points;
+        const Look* look = nullptr; // of the water
+        for (const Cut& cut : cuts) {
+            if (cut.group == group) {
+                look = cut.look;
+                points.insert(points.end(), {cut.start, cut.end});
+            }
+        }
+        if (points.empty()) {
+            continue;
+        }
+        // The longest way through them, and how far the others are from it
+        monado::WaterFall fall = {};
+        f32 length = 0.0f;
+        for (const Point& a : points) {
+            for (const Point& b : points) {
+                if (std::hypot(b.x - a.x, b.z - a.z) > length) {
+                    length = std::hypot(b.x - a.x, b.z - a.z);
+                    fall.line[0] = a.x, fall.line[1] = a.z, fall.line[2] = b.x, fall.line[3] = b.z;
+                }
+            }
+        }
+        if (length < 0.5f) {
+            continue;
+        }
+        const f32 x = (fall.line[2] - fall.line[0]) / length, z = (fall.line[3] - fall.line[1]) / length;
+        f32 left = 0.0f, right = 0.0f;
+        for (const Point& point : points) {
+            const f32 side = (point.x - fall.line[0]) * z - (point.z - fall.line[1]) * x;
+            left = std::min(left, side);
+            right = std::max(right, side);
+        }
+        const f32 middle = 0.5f * (left + right);
+        for (int end = 0; end < 2; end++) {
+            fall.line[2 * end] += middle * z;
+            fall.line[2 * end + 1] -= middle * x;
+        }
+        fall.width = 0.5f * (right - left);
+        fall.level = points[0].y;
+        for (const auto& [point, alpha] : all) {
+            const f32 along = std::clamp((point.x - fall.line[0]) * x + (point.z - fall.line[1]) * z, 0.0f, length);
+            if (std::hypot(point.x - fall.line[0] - along * x, point.z - fall.line[1] - along * z) < fall.width + 12.0f) {
+                fall.height = std::max(fall.height, point.y - fall.level);
+            }
+        }
+        if (fall.height < 3.0f) {
+            continue; // the upper edge of one
+        }
+        // Its sides are transparent. Only what shows a bit higher up stirs the water
+        const f32 height = fall.level + std::min(8.0f, 0.3f * fall.height);
+        struct Piece { // of the fall at that height
+            f32 along[2], solid[2];
+        };
+        std::vector<Piece> pieces;
+        f32 strongest = 0.0f;
+        for (size_t i = 0; i + 2 < all.size(); i += 3) {
+            Piece piece;
+            int count = 0;
+            for (int k = 0; k < 3; k++) {
+                const Corner &a = all[i + k], &b = all[i + (k + 1) % 3];
+                if ((a.point.y < height) == (b.point.y < height) || count == 2) {
+                    continue;
+                }
+                const f32 part = (height - a.point.y) / (b.point.y - a.point.y);
+                const f32 toX = a.point.x + part * (b.point.x - a.point.x) - fall.line[0];
+                const f32 toZ = a.point.z + part * (b.point.z - a.point.z) - fall.line[1];
+                const f32 along = toX * x + toZ * z;
+                if (std::fabs(toX * z - toZ * x) < fall.width + 12.0f && along > -4.0f && along < length + 4.0f) {
+                    piece.along[count] = along;
+                    piece.solid[count++] = a.alpha + part * (b.alpha - a.alpha);
+                }
+            }
+            if (count == 2) {
+                pieces.push_back(piece);
+                strongest = std::max({strongest, piece.solid[0], piece.solid[1]});
+            }
+        }
+        const f32 seen = 0.5f * strongest;
+        f32 first = length, last = 0.0f;
+        for (const auto& [along, solid] : pieces) {
+            for (int k = 0; k < 2; k++) {
+                if (solid[k] < seen && solid[1 - k] < seen) {
+                    break;
+                }
+                const f32 part = solid[k] < seen ? (seen - solid[k]) / (solid[1 - k] - solid[k]) : 0.0f;
+                const f32 end = along[k] + part * (along[1 - k] - along[k]);
+                first = std::min(first, end);
+                last = std::max(last, end);
+            }
+        }
+        if (strongest <= 0.0f || last - first < 0.5f) {
+            continue;
+        }
+        const f32 startX = fall.line[0], startZ = fall.line[1];
+        fall.line[0] = startX + first * x;
+        fall.line[1] = startZ + first * z;
+        fall.line[2] = startX + last * x;
+        fall.line[3] = startZ + last * z;
+        fall.seed = (f32)s_falls.size();
+        std::copy(std::begin(look->shallow), std::end(look->shallow), fall.color);
+        s_falls.push_back(fall);
+    }
 }
 
 // Calls it with the feet of each character that stands or swims in the water, and with how much it swims, from 0 to 1.
@@ -675,6 +933,16 @@ monado::WaterView getView() {
     for (int i = 0; i < view.swimmerCount; i++) {
         std::copy(swimmers[i].second.begin(), swimmers[i].second.end(), view.swimmers[i]);
     }
+    // The closest ones, if there are too many
+    std::vector<monado::WaterFall> falls = s_falls;
+    std::sort(falls.begin(), falls.end(), [&](const monado::WaterFall& a, const monado::WaterFall& b) {
+        const auto getDistance = [&](const monado::WaterFall& fall) {
+            return std::hypot(0.5f * (fall.line[0] + fall.line[2]) - eye.x, 0.5f * (fall.line[1] + fall.line[3]) - eye.z);
+        };
+        return getDistance(a) < getDistance(b);
+    });
+    view.fallCount = std::min<int>(falls.size(), monado::WATER_FALLS);
+    std::copy_n(falls.begin(), view.fallCount, view.falls);
     return view;
 }
 
@@ -741,12 +1009,28 @@ const Surface* findSurfaceOf(const g3d::ResShp& shape) {
     return found != s_surfaces.end() ? &*found : nullptr;
 }
 
+// The things of the map, not those of a cutscene. Null without any.
+LOD::LODManager* getThings() { return CTaskLOD::spInstance != nullptr ? &CTaskLOD::spInstance->mManager : nullptr; }
+
 void drawOnce() {
     if (s_state == State::NotDrawn) {
         s_state = draw() ? State::Drawn : State::Failed;
-        if (s_state == State::Drawn) {
+        LOD::LODManager* things = getThings();
+        if (s_state == State::Drawn && things != nullptr) {
             // Its surf is part of it. The game would draw its own after the map
-            LOD::LODManager::sHiddenTexture = findSurface(s_scene->getCameraMtx(-1)->getTranslation()).look->surf;
+            things->mIsShortened = true;
+            std::vector<const char*>& hidden = things->mHiddenTextures;
+            hidden.clear();
+            if (const char* surf = findSurface(s_scene->getCameraMtx(-1)->getTranslation()).look->surf) {
+                hidden.push_back(surf);
+            }
+            for (const Kind& kind : s_kinds) {
+                if (kind.look->lodWater != nullptr) {
+                    hidden.push_back(kind.look->lodWater);
+                    const std::vector<const char*> others = getNames(kind.look->lodHidden);
+                    hidden.insert(hidden.end(), others.begin(), others.end());
+                }
+            }
         }
     }
 }
@@ -969,31 +1253,20 @@ void drawOriginal() {
     g3d::G3dReset();
 }
 
-// Whether the water of the scene is replaced.
-bool isOn(CScn* scene) {
-    return !s_surfaces.empty() && isInScene(s_map) && scene->mHasDepthEffects && ml::gpHostDrawWater != nullptr &&
-           monado::config::getBetterWater();
-}
-
-} // namespace
-
-void setMap(CScnItemModelNw4r* map, int id) {
-    s_map = map;
-    s_mapId = id;
+// Finds the water and the waterfalls of the map. Those among the things in `things` too, if it is not null.
+void build(LOD::LODManager* things) {
     s_surfaces.clear();
     s_gleams.clear();
     s_hidden.clear();
     s_points.clear();
     s_areas.clear();
     s_kinds.clear();
+    s_falls.clear();
     s_hasOpaque = false;
-    std::fill(std::begin(s_ripples), std::end(s_ripples), Ripple{});
-    s_rains = false; // until setRain says so
-    s_rain = 0.0f;
-    if (map == nullptr) {
+    if (s_map == nullptr) {
         return;
     }
-    const g3d::ResMdl model = map->getResMdl();
+    const g3d::ResMdl model = s_map->getResMdl();
     if (!model.IsValid()) {
         return;
     }
@@ -1014,6 +1287,36 @@ void setMap(CScnItemModelNw4r* map, int id) {
         });
     }
     for (const Look& look : kLooks) {
+        if (things != nullptr && look.map == s_mapId && look.lodWater != nullptr) {
+            const std::vector<LOD::LODManager::Corner> corners = things->readTriangles({look.lodWater});
+            for (size_t i = 0; i + 2 < corners.size(); i += 3) {
+                Triangle triangle;
+                for (int k = 0; k < 3; k++) {
+                    const ml::CVec3& place = corners[i + k].place;
+                    triangle.corners[k] = {place.x, place.y, place.z};
+                }
+                if (getFlatness(triangle) >= MIN_FLATNESS) {
+                    addTriangle(&look, 0, triangle);
+                }
+            }
+        }
+    }
+    for (const Look& look : kLooks) {
+        if (things != nullptr && look.map == s_mapId && look.lodSpray[0] != nullptr) {
+            things->shorten(getNames(look.lodSpray), [](const ml::CVec3 (&places)[3]) {
+                Triangle triangle;
+                for (int k = 0; k < 3; k++) {
+                    triangle.corners[k] = {places[k].x, places[k].y, places[k].z};
+                }
+                const ml::CVec3 middle = (places[0] + places[1] + places[2]) * (1.0f / 3.0f);
+                const Closest surface = findSurface(middle);
+                return getFlatness(triangle) >= MIN_FLATNESS && surface.look != nullptr &&
+                       std::fabs(surface.level - middle.y) < 2.0f;
+            });
+        }
+    }
+    addFalls(model, things);
+    for (const Look& look : kLooks) {
         const u32 first = (u32)s_points.size();
         if (look.isWider) {
             addShores(&look); // before the others, which overlap them
@@ -1032,6 +1335,34 @@ void setMap(CScnItemModelNw4r* map, int id) {
     }
 }
 
+// Whether some of the water of the map is among the things of LOD::LODManager.
+bool hasLodWater() {
+    return std::any_of(std::begin(kLooks), std::end(kLooks),
+                       [](const Look& look) { return look.map == s_mapId && look.lodWater != nullptr; });
+}
+
+// Whether the water of the scene is replaced.
+bool isOn(CScn* scene) {
+    // A cutscene with things of its own hides those of the map, and that water with them
+    if (hasLodWater() && (getThings() == nullptr || CTaskLOD::spInstance->mpActiveManager != getThings())) {
+        return false;
+    }
+    return !s_kinds.empty() && isInScene(s_map) && scene->mHasDepthEffects && ml::gpHostDrawWater != nullptr &&
+           monado::config::getBetterWater();
+}
+
+} // namespace
+
+void setMap(CScnItemModelNw4r* map, int id) {
+    s_map = map;
+    s_mapId = id;
+    std::fill(std::begin(s_ripples), std::end(s_ripples), Ripple{});
+    s_rains = false; // until setRain says so
+    s_rain = 0.0f;
+    s_thingsSerial = 0;
+    build(nullptr); // the things of the map are loaded later, see update()
+}
+
 void setRain(bool rains, bool now) {
     s_rains = rains;
     if (now) {
@@ -1041,6 +1372,12 @@ void setRain(bool rains, bool now) {
 
 void update() {
     if (s_map != nullptr) {
+        LOD::LODManager* things = getThings();
+        if (hasLodWater() && things != nullptr && s_thingsSerial != things->mFileSerial &&
+            monado::config::getBetterWater()) {
+            s_thingsSerial = things->mFileSerial;
+            build(things);
+        }
         s_step = s_map->getAnimSpeed() * s_map->mParent->getFrameDelta() / 30.0f;
         s_rain = std::clamp(s_rain + (s_rains ? s_step : -s_step) / RAIN_TIME, 0.0f, 1.0f);
         s_time = std::fmod(s_time + s_step, (f64)monado::WATER_PERIOD);
@@ -1048,7 +1385,7 @@ void update() {
             s_patternFrame = std::fmod(s_patternFrame + s_step * 30.0f * PATTERN_PACE,
                                        (f64)s_map->mAnmTexSrt->GetResAnm().GetNumFrame());
         }
-        if (s_surfaces.empty()) {
+        if (s_kinds.empty()) {
             return;
         }
         for (Ripple& ripple : s_ripples) {
@@ -1092,6 +1429,9 @@ Replacement::Replacement(CScn* scene, const ml::DepthView& picture) {
         s_state = State::NotDrawn;
         g3d::gpDrawInPlaceOf = drawInPlaceOf;
         g3d::gpGetDisplayListInPlaceOf = getDisplayListInPlaceOf;
+        if (hasLodWater()) {
+            getThings()->mBeforeTranslucent = drawOnce; // of the map, there may be none in the picture
+        }
         drawMirror();
         drawOriginal();
     }
@@ -1101,9 +1441,16 @@ Replacement::~Replacement() {
     if (g3d::gpDrawInPlaceOf != nullptr && s_hasOpaque) {
         drawOnce(); // if nothing transparent of the map was in the picture
     }
+    if (g3d::gpDrawInPlaceOf != nullptr && s_state == State::Drawn && ml::gpHostDrawMist != nullptr) {
+        ml::gpHostDrawMist();
+    }
     g3d::gpDrawInPlaceOf = nullptr;
     g3d::gpGetDisplayListInPlaceOf = nullptr;
-    LOD::LODManager::sHiddenTexture = nullptr;
+    if (LOD::LODManager* things = getThings()) {
+        things->mHiddenTextures.clear();
+        things->mIsShortened = false;
+        things->mBeforeTranslucent = nullptr;
+    }
     if (ml::gpHostForgetWaterPictures != nullptr) {
         ml::gpHostForgetWaterPictures();
     }

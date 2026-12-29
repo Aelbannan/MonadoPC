@@ -9,6 +9,8 @@
 #include "monolib/lod/LODMemMan.hpp"
 #include "monolib/lod/LODSwing.hpp"
 
+#include <functional>
+#include <map>
 #include <vector>
 
 class CLight;
@@ -23,7 +25,11 @@ class ScnGroup;
 }
 }
 
+struct LodStateRec;
+
 namespace LOD {
+
+struct LodDrawObject;
 
 /** A model that is placed as an element. */
 struct LODModelSlot {
@@ -154,9 +160,33 @@ public:
     void updateView(const nw4r::math::MTX34* viewMtx, f32 fovy);
     void beginElements(const nw4r::math::MTX34* viewMtx);
     void draw(const nw4r::math::MTX34* viewMtx, int opaque);
-    // PC version. The transparent pass of draw() leaves out the elements with this texture. Null: draws all
-    static inline const char* sHiddenTexture = nullptr;
+    // PC version. The transparent pass of draw() leaves out the elements with one of these textures
+    std::vector<const char*> mHiddenTextures;
+    // PC version. Called before that pass, if it is not null
+    void (*mBeforeTranslucent)() = nullptr;
     bool isHidden(const LODElem& elem) const;
+    // PC version. Corners of triangles in the world, three for each. `alpha` is that of their color, 0 to 1.
+    struct Corner {
+        ml::CVec3 place;
+        f32 alpha;
+    };
+    // Those of all elements that have one of these textures, each at its finest. Not of elements that move, or in blocks.
+    std::vector<Corner> readTriangles(const std::vector<const char*>& textures) const;
+    // PC version. Makes copies of the display lists with one of these textures, without the triangles that `isLeftOut`
+    // is true for. The transparent pass draws them while mIsShortened.
+    void shorten(const std::vector<const char*>& textures,
+                 const std::function<bool(const ml::CVec3 (&)[3])>& isLeftOut);
+    struct alignas(32) ListPart { // the size of a display list is a multiple of it
+        u8 bytes[32];
+    };
+    using ShortenedLists = std::map<const void*, std::vector<ListPart>>; // by the display list of the file
+    ShortenedLists mShortened;
+    bool mIsShortened = false;
+    static inline const ShortenedLists* sDrawnShortened = nullptr; // of the manager that is drawing, if it uses them
+    bool canRead() const { return mFile != nullptr && (mFlags & FLAG_READY) && mFile->mHasTexFile != 0; }
+    bool hasTexture(const LodStateRec& state, const std::vector<const char*>& textures) const;
+    LodDrawObject* findObject(int index, const std::vector<const char*>& textures) const;
+    u32 mFileSerial = 0; // another one whenever a file is opened or closed
     // PC version. `lightMtx` is the matrix of the camera, in the world, and `range` half the size of what it sees.
     struct ShadowRange {
         f32 width, depth;

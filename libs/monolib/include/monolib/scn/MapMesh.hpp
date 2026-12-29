@@ -177,6 +177,27 @@ inline std::vector<Point> readPositions(const g3d::ResMdl& model, const g3d::Res
     return points;
 }
 
+// How solid the colors of a shape are, from 0 to 1. Empty if it has none.
+inline std::vector<f32> readAlphas(const g3d::ResMdl& model, const g3d::ResShp& shape) {
+    std::vector<f32> alphas;
+    const int index = shape.ref().idVtxColor[0];
+    if (index < 0) {
+        return alphas;
+    }
+    const g3d::ResVtxClr colors = model.GetResVtxClr(index);
+    const g3d::ResVtxClrData& info = colors.ref();
+    const GXCompType type = info.tp;
+    if (type != GX_RGBA4 && type != GX_RGBA6 && type != GX_RGBA8) {
+        alphas.assign(colors.GetNumVtxClr(), 1.0f);
+        return alphas;
+    }
+    const u8* last = static_cast<const u8*>(colors.GetData()) + (type == GX_RGBA4 ? 1 : type == GX_RGBA6 ? 2 : 3);
+    for (u32 i = 0; i < colors.GetNumVtxClr(); i++, last += info.stride) {
+        alphas.push_back(type == GX_RGBA4 ? (*last & 15) / 15.0f : type == GX_RGBA6 ? (*last & 63) / 63.0f : *last / 255.0f);
+    }
+    return alphas;
+}
+
 // Every shape with its material, in the order of a drawing list of the model.
 template <typename Function>
 void forEachDraw(const g3d::ResMdl& model, const char* list, Function function) {
