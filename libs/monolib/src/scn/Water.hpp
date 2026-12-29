@@ -10,12 +10,21 @@ class CScnItemModelNw4r;
 // better_water, see config::getBetterWater.
 namespace better_water {
 
-// The map whose water this is, null before it is freed.
-void setMap(CScnItemModelNw4r* map);
+// The map whose water this is, null before it is freed. `id` is that of its files, 402 for ma0402.
+void setMap(CScnItemModelNw4r* map, int id = 0);
 // Whether it rains. Then drops make rings on the water, and it sparkles less. That comes and goes slowly, if not `now`.
 void setRain(bool rains, bool now);
 // Moves the waves on, once for each update of the game.
 void update();
+
+// While one of these exists, the game draws the scenery without water that it has as part of the ground.
+class OpaquePass {
+public:
+    explicit OpaquePass(CScn* scene);
+    ~OpaquePass();
+    OpaquePass(const OpaquePass&) = delete;
+    OpaquePass& operator=(const OpaquePass&) = delete;
+};
 
 // While one of these exists, what the game draws of the water is replaced.
 class Replacement {

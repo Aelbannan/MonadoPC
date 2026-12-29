@@ -554,7 +554,7 @@ void drawGraphics(const config::Config& c) {
         ImGui::EndDisabled();
         toggleRow("Better Water",
                   "Clear water with waves, foam and reflections. Replaces the game's water and that "
-                  "of texture packs. Only in Colony 9 and Eryth Sea.",
+                  "of texture packs.",
                   "better_water", c.betterWater, false);
         ImGui::BeginDisabled(!c.betterWater);
         toggleRow("Full Reflections",

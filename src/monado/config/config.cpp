@@ -798,7 +798,7 @@ std::string toIni(const Config& config) {
             "; false (default). Not in cutscenes.\n";
     text += std::string("moving_sun = ") + boolName(config.movingSun) + "\n";
     text += "; Clear water with waves and reflections, in the place of the game's and that\n"
-            "; of texture packs: true or false (default). A first trial, only for Colony 9 and Eryth Sea.\n";
+            "; of texture packs: true or false (default). On nearly all maps.\n";
     text += std::string("better_water = ") + boolName(config.betterWater) + "\n";
     text += "; With better_water, reflections of the scenery outside of the picture too, by drawing it a second time: true\n"
             "; or false (default). Costs a lot of speed.\n";
@@ -1161,8 +1161,8 @@ bool getWideTargeting() {
     return s_wideTargeting.load(std::memory_order_relaxed);
 }
 
-bool getBetterWater(int map) {
-    return s_betterWater.load(std::memory_order_relaxed) && maps::hasBetterWater(map);
+bool getBetterWater() {
+    return s_betterWater.load(std::memory_order_relaxed);
 }
 
 bool getFullReflections() {

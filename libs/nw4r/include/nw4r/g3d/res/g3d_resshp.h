@@ -156,6 +156,11 @@ public:
     }
 };
 
+#ifdef TARGET_PC
+// Asked before the triangles of a shape are drawn, for a display list in the place of its own. Null for none.
+inline const void* (*gpGetDisplayListInPlaceOf)(const ResShp& shp, u32* size) = nullptr;
+#endif
+
 } // namespace g3d
 } // namespace nw4r
 

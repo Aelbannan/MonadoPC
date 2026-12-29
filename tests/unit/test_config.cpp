@@ -161,7 +161,7 @@ void testDefaultsAreVanilla() {
     CHECK(!config.betterWater);
     CHECK(!config.fullReflections);
     CHECK(!getFullReflections());
-    CHECK(!getBetterWater(monado::maps::find(101)));
+    CHECK(!getBetterWater());
     CHECK(!config.sceneryLamps);
     CHECK(!config.sceneryLampShadows);
     CHECK(!getSceneryLampShadows());
@@ -426,9 +426,9 @@ void testRuntimeChanges() {
     CHECK(change("scenery_lamps", "true"));
     CHECK(getSceneryLamps(village) && !getSceneryLamps(map) && !getSceneryLamps(-1));
     CHECK(change("better_water", "true"));
-    CHECK(getBetterWater(monado::maps::find(101)) && getBetterWater(monado::maps::find(1001)));
-    CHECK(!getBetterWater(village) && !getBetterWater(-1));
+    CHECK(getBetterWater());
     CHECK(change("better_water", "false"));
+    CHECK(!getBetterWater());
     CHECK(getBakedShading(village, true) == 0 && getBakedShading(village, false) == 40);
     CHECK(change("baked_shading", "100"));
     CHECK(getBakedShading(village, true) == 0 && getBakedShading(village, false) == 100);

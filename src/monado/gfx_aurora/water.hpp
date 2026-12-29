@@ -5,7 +5,7 @@
 #include "../../../include/monado/water_view.hpp"
 #include "normalized_view.hpp"
 
-#include <cstdint>
+#include <span>
 
 namespace monado {
 namespace water {
@@ -15,8 +15,9 @@ void start();
 // Once the render thread is done.
 void shutdown();
 
-// Draws triangles with these points of the world over what is drawn so far. False if it cannot.
-bool draw(const host::NormalizedView& picture, const WaterView& view, const WaterPoint* points, uint32_t count);
+// Draws triangles with these points of the world over what is drawn so far, each kind of water after the ones before
+// it. False if it cannot.
+bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds, std::span<const WaterPoint> points);
 
 // What GX draws between these goes into the mirrored picture for the next draw(), unless the first returns false. The
 // size is that of the picture, from 0 to 1 of the frame buffer. Sets the projection and the viewport of GX.
