@@ -12,6 +12,7 @@
 #include "kyoshin/menu/MenuSnd.hpp"
 
 #include "kyoshin/makecrystal/CModelDispMakeCrystal.hpp"
+#include "monado/transmog.hpp"
 #include "kyoshin/makecrystal/CMenuMakeCrystal.hpp"
 #include "kyoshin/makecrystal/CMCGetItemBox.hpp"
 #include "kyoshin/makecrystal/CMCCrystalParamTable.hpp"
@@ -1994,11 +1995,11 @@ void CModelDispMakeCrystal::BuildReserveMember(CMCMember* member) {
     int pcId = getPartyPcId(member->mPartyIndex);
     if (pcId == 0) return;
     cf::CtrlObjectParamEntry* data = cf::CtrlObjectParamWork::getCharEntry(pcId);
-    member->mResIds[1] = cf::CfBdat::getPcPartsRes(pcId, (s16)(u16)data->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_HEAD], 1, 0);
-    member->mResIds[2] = cf::CfBdat::getPcPartsRes(pcId, (s16)(u16)data->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_BODY], 2, 0);
-    member->mResIds[3] = cf::CfBdat::getPcPartsRes(pcId, (s16)(u16)data->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_ARM], 3, 0);
-    member->mResIds[4] = cf::CfBdat::getPcPartsRes(pcId, (s16)(u16)data->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WAIST], 4, 0);
-    member->mResIds[5] = cf::CfBdat::getPcPartsRes(pcId, (s16)(u16)data->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_LEGG], 5, 0);
+    member->mResIds[1] = cf::CfBdat::getPcPartsRes(pcId, (s16)monado::transmog::resolveArmorRow((u32)pcId, 0, data->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_HEAD]), 1, 0);
+    member->mResIds[2] = cf::CfBdat::getPcPartsRes(pcId, (s16)monado::transmog::resolveArmorRow((u32)pcId, 1, data->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_BODY]), 2, 0);
+    member->mResIds[3] = cf::CfBdat::getPcPartsRes(pcId, (s16)monado::transmog::resolveArmorRow((u32)pcId, 2, data->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_ARM]), 3, 0);
+    member->mResIds[4] = cf::CfBdat::getPcPartsRes(pcId, (s16)monado::transmog::resolveArmorRow((u32)pcId, 3, data->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WAIST]), 4, 0);
+    member->mResIds[5] = cf::CfBdat::getPcPartsRes(pcId, (s16)monado::transmog::resolveArmorRow((u32)pcId, 4, data->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_LEGG]), 5, 0);
 
     // The five equipment models, borrowed from the loaded resources.
     int allLoaded = 1;

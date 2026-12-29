@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CTaskGameCf.hpp"
+#include "monado/transmog.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CTaskEnvironment.hpp"
 #include "kyoshin/cf/CTaskREvent.hpp"
@@ -90,6 +91,7 @@ void CTaskGameCf::Draw() {}
     }
 
     void CTaskGameCf::initNewGame(){
+        monado::transmog::resetActiveState();
         mMapId = 1;
         mMapSub = 1;
         mClockHour = 12;

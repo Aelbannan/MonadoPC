@@ -12,6 +12,7 @@
 #include <revolution/NAND.h>
 
 #include "monado/fs/host_path.hpp"
+#include "monado/transmog.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -36,6 +37,8 @@ const u32 SIDECAR_FORMAT_VERSION = 1;
 struct SaveSidecar {
     u32 formatVersion = SIDECAR_FORMAT_VERSION;
     std::string region = MONADO_SAVE_REGION_NAME;
+    bool hasTransmog = false;
+    monado::transmog::ActiveState transmog = monado::transmog::makeEmptyActiveState();
 };
 
 inline std::string writeSidecarJson(const SaveSidecar& sidecar) {
@@ -52,7 +55,38 @@ inline std::string writeSidecarJson(const SaveSidecar& sidecar) {
             json += c;
         }
     }
-    return json + "\"}\n";
+    json += "\"";
+    if (sidecar.hasTransmog && monado::transmog::hasAnyActiveOverride(sidecar.transmog)) {
+        json += ",\"transmog\":{";
+        bool firstChar = true;
+        for (int ch = 0; ch < monado::transmog::kMaxChars; ++ch) {
+            const auto& slots = sidecar.transmog[ch];
+            bool any = false;
+            for (int16_t v : slots) {
+                if (v != monado::transmog::kUseEquipped) {
+                    any = true;
+                    break;
+                }
+            }
+            if (!any) {
+                continue;
+            }
+            if (!firstChar) {
+                json += ',';
+            }
+            firstChar = false;
+            json += "\"" + std::to_string(ch) + "\":[";
+            for (int s = 0; s < monado::transmog::kSlotCount; ++s) {
+                if (s != 0) {
+                    json += ',';
+                }
+                json += std::to_string(slots[s]);
+            }
+            json += ']';
+        }
+        json += '}';
+    }
+    return json + "}\n";
 }
 
 // Reads one JSON object. Members it does not know are skipped, whatever they hold.
@@ -69,7 +103,14 @@ public:
                 hasVersion = true;
                 return readUnsigned(result.formatVersion);
             }
-            return key == "region" ? readString(result.region) : skipValue(0);
+            if (key == "region") {
+                return readString(result.region);
+            }
+            if (key == "transmog") {
+                result.hasTransmog = true;
+                return readTransmog(result.transmog);
+            }
+            return skipValue(0);
         });
         if (!ok || !hasVersion || peek() != '\0' || mPos != mEnd) {
             return false;
@@ -111,6 +152,66 @@ private:
             }
         } while (accept(','));
         return accept('}');
+    }
+
+    bool readSigned16(int16_t& out) {
+        bool neg = false;
+        if (peek() == '-') {
+            neg = true;
+            mPos++;
+        }
+        u32 mag = 0;
+        if (!readUnsigned(mag)) {
+            return false;
+        }
+        if (neg) {
+            if (mag > 32768) {
+                return false;
+            }
+            out = static_cast<int16_t>(-static_cast<int32_t>(mag));
+        } else {
+            if (mag > 32767) {
+                return false;
+            }
+            out = static_cast<int16_t>(mag);
+        }
+        return true;
+    }
+
+    bool readTransmog(monado::transmog::ActiveState& state) {
+        state = monado::transmog::makeEmptyActiveState();
+        return readObject([&](const std::string& charKey) {
+            char* end = nullptr;
+            unsigned long ch = std::strtoul(charKey.c_str(), &end, 10);
+            const bool validChar =
+                !charKey.empty() && end == charKey.c_str() + charKey.size() && ch < monado::transmog::kMaxChars;
+            if (!accept('[')) {
+                return false;
+            }
+            int slot = 0;
+            if (!accept(']')) {
+                do {
+                    int16_t val = monado::transmog::kUseEquipped;
+                    if (!readSigned16(val)) {
+                        return false;
+                    }
+                    if (validChar && slot < monado::transmog::kSlotCount) {
+                        if (val < monado::transmog::kUseEquipped) {
+                            val = monado::transmog::kUseEquipped;
+                        }
+                        if (slot == monado::transmog::kSlotWeapon && val == monado::transmog::kDefaultAppearance) {
+                            val = monado::transmog::kUseEquipped;
+                        }
+                        state[ch][slot] = val;
+                    }
+                    slot++;
+                } while (accept(','));
+                if (!accept(']')) {
+                    return false;
+                }
+            }
+            return true;
+        });
     }
 
     bool readUnsigned(u32& out) {

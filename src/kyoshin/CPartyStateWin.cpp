@@ -6,6 +6,7 @@
 #include "monolib/scn/CScnNw4r.hpp"
 #include "kyoshin/CTaskGameEff.hpp"
 #include "kyoshin/CPartyStateWin.hpp"
+#include "monado/config.hpp"
 #include "kyoshin/CPartyMemBudget.hpp"
 
 #include "kyoshin/CTitleAHelp.hpp"
@@ -388,7 +389,12 @@ void CPartyStateWin::StateEquip() {
             }
             if (mEquipChange.IsItemBoxOpen()) {
                 mEquipChange.Cancel();
+            } else if (mEquipChange.IsAppearanceMode()) {
+                mEquipChange.SetAppearanceMode(false);
+                mTitleHelp.setNameText(BdatGetStrByTableKey("MNU_party", "name", 2));
+                playUISound(6);
             } else {
+                mTitleHelp.setCautionVisible(false);
                 mTitleHelp.markReplayClose();
                 mEquipChange.Close();
                 mModelDispEquip.StartFadeOut();
@@ -405,6 +411,11 @@ void CPartyStateWin::StateEquip() {
         } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_Y) != 0) {
             if (mEquipChange.IsItemBoxOpen()) {
                 mEquipChange.ToggleSortMenu();
+            } else if (monado::config::get().transmog && !mEquipChange.IsMenuOrSlotSelectOpen()) {
+                bool nextMode = !mEquipChange.IsAppearanceMode();
+                mEquipChange.SetAppearanceMode(nextMode);
+                mTitleHelp.setNameText(nextMode ? (char*)"Appearance" : BdatGetStrByTableKey("MNU_party", "name", 2));
+                playUISound(nextMode ? 3 : 6);
             }
         } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) != 0) {
             if (!mEquipChange.IsMenuOrSlotSelectOpen()) {
@@ -417,7 +428,7 @@ void CPartyStateWin::StateEquip() {
                     mSysWin.setButtonHelp(1);
                     mSysWin.open();
                     mState = PARTY_STATE_MESSAGE_IN;
-                } else if (result != CEquipChange::TAKE_OFF_GEM) {
+                } else if (result != CEquipChange::TAKE_OFF_GEM && !mEquipChange.IsAppearanceMode()) {
                     playUISound(0x5);
                     u16 itemNo = mEquipChange.GetEquippedItemNo(0);
                     if (itemNo == 0x296 || itemNo == 0x2A0) {
@@ -506,7 +517,12 @@ void CPartyStateWin::StateEquip() {
             }
             if (mEquipChange.IsItemBoxOpen()) {
                 mEquipChange.Cancel();
+            } else if (mEquipChange.IsAppearanceMode()) {
+                mEquipChange.SetAppearanceMode(false);
+                mTitleHelp.setNameText(BdatGetStrByTableKey("MNU_party", "name", 2));
+                playUISound(6);
             } else {
+                mTitleHelp.setCautionVisible(false);
                 mTitleHelp.markReplayClose();
                 mEquipChange.Close();
                 mModelDispEquip.StartFadeOut();
@@ -523,6 +539,11 @@ void CPartyStateWin::StateEquip() {
         } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_FS_C) != 0) {
             if (mEquipChange.IsItemBoxOpen()) {
                 mEquipChange.ToggleSortMenu();
+            } else if (monado::config::get().transmog && !mEquipChange.IsMenuOrSlotSelectOpen()) {
+                bool nextMode = !mEquipChange.IsAppearanceMode();
+                mEquipChange.SetAppearanceMode(nextMode);
+                mTitleHelp.setNameText(nextMode ? (char*)"Appearance" : BdatGetStrByTableKey("MNU_party", "name", 2));
+                playUISound(nextMode ? 3 : 6);
             }
         } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_2) != 0) {
             if (!mEquipChange.IsMenuOrSlotSelectOpen()) {
@@ -535,7 +556,7 @@ void CPartyStateWin::StateEquip() {
                     mSysWin.setButtonHelp(1);
                     mSysWin.open();
                     mState = PARTY_STATE_MESSAGE_IN;
-                } else if (result != CEquipChange::TAKE_OFF_GEM) {
+                } else if (result != CEquipChange::TAKE_OFF_GEM && !mEquipChange.IsAppearanceMode()) {
                     playUISound(0x5);
                     u16 itemNo = mEquipChange.GetEquippedItemNo(0);
                     if (itemNo == 0x296 || itemNo == 0x2A0) {
@@ -565,9 +586,21 @@ void CPartyStateWin::StateEquip() {
     }
     if (mSysWin.isOpened()) {
         mTitleHelp.layoutHelpRow(0);
+        mTitleHelp.setCautionVisible(false);
     } else {
         u32 helpRow = mEquipChange.GetHelpRow();
         mTitleHelp.layoutHelpRow((u8)helpRow);
+        if (monado::config::get().transmog && !mEquipChange.IsItemBoxOpen()) {
+            const bool classic = cf::CfGameManager::isClassicController(-1);
+            if (mEquipChange.IsAppearanceMode()) {
+                mTitleHelp.setInfoText(classic ? (char*)"Y/B: Equipment" : (char*)"C/B: Equipment");
+            } else {
+                mTitleHelp.setInfoText(classic ? (char*)"Y: Appearance" : (char*)"C: Appearance");
+            }
+            mTitleHelp.setCautionVisible(true);
+        } else {
+            mTitleHelp.setCautionVisible(false);
+        }
     }
 }
 
@@ -651,6 +684,7 @@ void CPartyStateWin::StateMessage() {
 
 // To the display of the model alone.
 void CPartyStateWin::StateEquipToView() {
+    mTitleHelp.setCautionVisible(false);
     if (mModelDispEquip.IsFadeDone()) {
         mState = PARTY_STATE_VIEW_IN;
         mModelDispEquip.StartFadeIn();

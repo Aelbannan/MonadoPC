@@ -20,6 +20,7 @@
 #include "kyoshin/CItemBoxGrid.hpp"
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "monado/transmog.hpp"
 
 // The slots of the equipment: SLOT_HEAD to SLOT_WEAPON.
 typedef cf::CtrlObjectParamEquipStats EquipSlots;
@@ -36,7 +37,10 @@ nw4r::lyt::ArcResourceAccessor* sEquipChangeAccessor;
 CEquipChange::CEquipChange()
     : mArcFile(nullptr), mIconFile(nullptr), mArcResAcc(nullptr), mIconArcResAcc(nullptr), mpLayout(nullptr), mAnimIn(nullptr), mAnimInfoIn(nullptr),
       mAnimBoxIn(nullptr), mLoaded(0), mState(EQUIP_CHANGE_STATE_CLOSED), mReady(false), mIdle(true), mCursor(CURSOR_WEAPON), mPartyIndex(0),
-      mItemBoxInfo(0, 0) {
+      mItemBoxInfo(0, 0), mAppearanceMode(false), mHasOrigSlotPosY(false) {
+    for (int i = 0; i < 6; ++i) {
+        mOrigSlotPosY[i] = 0.0f;
+    }
     mItemBoxInfo = CItemBoxInfo(CItemBoxInfo::KIND_EQUIP, 0);
     mEquipItemBox = CEquipItemBox();
 }
@@ -72,6 +76,9 @@ void CEquipChange::Update() {
         break;
     }
     mpLayout->Animate(0);
+    if (mAppearanceMode) {
+        ApplySlotLayoutSpacing();
+    }
     mCur14.Update();
     mCur15.Update();
     mSubCur.Update();
@@ -105,6 +112,7 @@ void CEquipChange::UnloadFiles() {
         delete mpLayout;
         mpLayout = nullptr;
     }
+    mHasOrigSlotPosY = false;
     sEquipChangeAccessor = nullptr;
     releaseArcResourceAccessor(mArcResAcc);
     releaseArcResourceAccessor(mIconArcResAcc);
@@ -171,6 +179,11 @@ void CEquipChange::Open() {
 // Closes the page.
 void CEquipChange::Close() {
     if ((s32)mState == EQUIP_CHANGE_STATE_OPEN) {
+        if (mAppearanceMode) {
+            mAppearanceMode = false;
+            mEquipItemBox.setAppearanceMode(false);
+            ApplySlotLayoutSpacing();
+        }
         mState = EQUIP_CHANGE_STATE_INFO_OUT;
         mIdle = false;
         mCur14.SetVisible(0);
@@ -184,11 +197,67 @@ void CEquipChange::Close() {
     }
 }
 
+void CEquipChange::SetAppearanceMode(bool enabled) {
+    if (mAppearanceMode == enabled) {
+        return;
+    }
+    if (enabled) {
+        CItemBlock::unlockAllOwnedTransmog();
+    }
+    mAppearanceMode = enabled;
+    mEquipItemBox.setAppearanceMode(enabled);
+    if (enabled) {
+        switch (mCursor) {
+        case CURSOR_WEAPON_GEM_1:
+        case CURSOR_WEAPON_GEM_2:
+        case CURSOR_WEAPON_GEM_3: mCursor = CURSOR_WEAPON; break;
+        case CURSOR_HEAD_GEM: mCursor = CURSOR_HEAD; break;
+        case CURSOR_BODY_GEM: mCursor = CURSOR_BODY; break;
+        case CURSOR_ARM_GEM: mCursor = CURSOR_ARM; break;
+        case CURSOR_WAIST_GEM: mCursor = CURSOR_WAIST; break;
+        case CURSOR_LEGG_GEM: mCursor = CURSOR_LEGG; break;
+        default: break;
+        }
+    }
+    ApplySlotLayoutSpacing();
+    RefreshEquipment();
+    RefreshCursorPos();
+    u8 partyIndex = mPartyIndex;
+    u32 cursorKind = (u32)GetCursorKind();
+    u32 cursorSlot = (u32)GetCursorGemSlot();
+    CItemData* item = GetCursorItem();
+    u16 packed = (u16)(((cursorKind & 0xF) << 4) | (cursorSlot & 0xF));
+    packed = (u16)(packed | ((u32)partyIndex << 8));
+    mItemBoxInfo.SetItem(packed, item, 1);
+    mItemBoxInfo.ShowPanes((u8)cursorKind);
+}
+
 // Moves the cursor back, past gem slots the equipment does not have, or moves the cursor of the item box.
 void CEquipChange::CursorUp() {
     if (mEquipItemBox.isOpen()) {
         if (mEquipItemBox.isIdle())
             mEquipItemBox.cursorUp();
+        return;
+    }
+    if (mAppearanceMode) {
+        switch (mCursor) {
+        case CURSOR_WEAPON: mCursor = CURSOR_LEGG; break;
+        case CURSOR_HEAD: mCursor = CURSOR_WEAPON; break;
+        case CURSOR_BODY: mCursor = CURSOR_HEAD; break;
+        case CURSOR_ARM: mCursor = CURSOR_BODY; break;
+        case CURSOR_WAIST: mCursor = CURSOR_ARM; break;
+        case CURSOR_LEGG: mCursor = CURSOR_WAIST; break;
+        default: mCursor = CURSOR_WEAPON; break;
+        }
+        RefreshCursorPos();
+        u8 partyIndex = mPartyIndex;
+        u32 cursorKind = (u32)GetCursorKind();
+        u32 cursorSlot = (u32)GetCursorGemSlot();
+        u16 packed = (u16)(((cursorKind & 0xF) << 4) | (cursorSlot & 0xF));
+        packed = (u16)(packed | ((u32)partyIndex << 8));
+        mItemBoxInfo.SetItem(packed, nullptr, 1);
+        mItemBoxInfo.ShowPanes((u8)cursorKind);
+        playUISound(1);
         return;
     }
     u8 v = (u8)(mCursor - 1);
@@ -227,6 +296,27 @@ void CEquipChange::CursorDown() {
     if (mEquipItemBox.isOpen()) {
         if (mEquipItemBox.isIdle())
             mEquipItemBox.cursorDown();
+        return;
+    }
+    if (mAppearanceMode) {
+        switch (mCursor) {
+        case CURSOR_WEAPON: mCursor = CURSOR_HEAD; break;
+        case CURSOR_HEAD: mCursor = CURSOR_BODY; break;
+        case CURSOR_BODY: mCursor = CURSOR_ARM; break;
+        case CURSOR_ARM: mCursor = CURSOR_WAIST; break;
+        case CURSOR_WAIST: mCursor = CURSOR_LEGG; break;
+        case CURSOR_LEGG: mCursor = CURSOR_WEAPON; break;
+        default: mCursor = CURSOR_WEAPON; break;
+        }
+        RefreshCursorPos();
+        u8 partyIndex = mPartyIndex;
+        u32 cursorKind = (u32)GetCursorKind();
+        u32 cursorSlot = (u32)GetCursorGemSlot();
+        u16 packed = (u16)(((cursorKind & 0xF) << 4) | (cursorSlot & 0xF));
+        packed = (u16)(packed | ((u32)partyIndex << 8));
+        mItemBoxInfo.SetItem(packed, nullptr, 1);
+        mItemBoxInfo.ShowPanes((u8)cursorKind);
+        playUISound(1);
         return;
     }
     u8 v = (u8)(mCursor + 1);
@@ -504,6 +594,32 @@ int CEquipChange::GetCursorGemSlot() {
 
 // Takes off what the cursor is on. Returns a TakeOffResult.
 int CEquipChange::TakeOff() {
+    if (mAppearanceMode) {
+        if (mEquipItemBox.isOpen()) {
+            return TAKE_OFF_NONE;
+        }
+        u8 pcId = getPartyPcId(mPartyIndex);
+        int slot = -1;
+        switch (mCursor) {
+        case CURSOR_WEAPON: slot = EquipSlots::SLOT_WEAPON; break;
+        case CURSOR_HEAD: slot = EquipSlots::SLOT_HEAD; break;
+        case CURSOR_BODY: slot = EquipSlots::SLOT_BODY; break;
+        case CURSOR_ARM: slot = EquipSlots::SLOT_ARM; break;
+        case CURSOR_WAIST: slot = EquipSlots::SLOT_WAIST; break;
+        case CURSOR_LEGG: slot = EquipSlots::SLOT_LEGG; break;
+        default: break;
+        }
+        if (pcId == 0 || slot < 0) {
+            return TAKE_OFF_NONE;
+        }
+        if (monado::transmog::getSlot(pcId, (uint32_t)slot) == monado::transmog::kUseEquipped) {
+            return TAKE_OFF_NONE;
+        }
+        monado::transmog::setSlot(pcId, (uint32_t)slot, monado::transmog::kUseEquipped);
+        RefreshEquipment();
+        playUISound(118);
+        return TAKE_OFF_EQUIPMENT;
+    }
     cf::CtrlObjectParamEntry* obj = cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(mPartyIndex));
     if (obj->mParam.mNamed == 1) {
         if (mCursor == CURSOR_WEAPON || mCursor == CURSOR_HEAD || mCursor == CURSOR_BODY ||
@@ -861,10 +977,53 @@ void CEquipChange::OnFileLoaded() {
     if (mpLayout == nullptr || mIconArcResAcc == nullptr) {
         return;
     }
+    mHasOrigSlotPosY = false;
+    ApplySlotLayoutSpacing();
     RefreshEquipment();
     mReady = true;
     mLoaded = 1;
     mCursor = CURSOR_WEAPON;
+}
+
+void CEquipChange::ApplySlotLayoutSpacing() {
+    if (mpLayout == nullptr) {
+        return;
+    }
+    nw4r::lyt::Pane* root = mpLayout->GetRootPane();
+    if (root == nullptr) {
+        return;
+    }
+    nw4r::lyt::Pane* nulBtn = root->FindPaneByName("nul_btn", true);
+    const char* btnNames[6] = {
+        "pic_btn00", "pic_btn01", "pic_btn02", "pic_btn03", "pic_btn04", "pic_btn05"
+    };
+    nw4r::lyt::Pane* rowPanes[6] = {nullptr};
+    for (int i = 0; i < 6; ++i) {
+        nw4r::lyt::Pane* pane = root->FindPaneByName(btnNames[i], true);
+        if (nulBtn != nullptr) {
+            while (pane != nullptr && pane->GetParent() != nullptr && pane->GetParent() != nulBtn) {
+                pane = pane->GetParent();
+            }
+        }
+        rowPanes[i] = pane;
+    }
+    if (!mHasOrigSlotPosY) {
+        for (int i = 0; i < 6; ++i) {
+            if (rowPanes[i] != nullptr) {
+                mOrigSlotPosY[i] = rowPanes[i]->GetTranslate().y;
+            }
+        }
+        mHasOrigSlotPosY = true;
+    }
+    constexpr f32 kCompactStepY = 40.0f;
+    for (int i = 0; i < 6; ++i) {
+        if (rowPanes[i] == nullptr) {
+            continue;
+        }
+        nw4r::math::VEC3 pos = rowPanes[i]->GetTranslate();
+        pos.y = mAppearanceMode ? (mOrigSlotPosY[0] - kCompactStepY * (f32)i) : mOrigSlotPosY[i];
+        rowPanes[i]->SetTranslate(pos);
+    }
 }
 
 // Puts the cursor on the pane of the current place.
@@ -902,6 +1061,60 @@ void CEquipChange::RefreshCursorPos() {
 // Shows the equipment of the member: icon and name of the weapon and the five pieces of armour, and their gems.
 // Remembers which gem slots exist, for the cursor.
 void CEquipChange::RefreshEquipment() {
+    if (mAppearanceMode) {
+        u8 pcId = getPartyPcId(mPartyIndex);
+        LayoutSetTextBoxFmtValue(mpLayout, "txt_num00", "", nullptr);
+        LayoutSetTextBoxFmtValue(mpLayout, "txt_num01", "", nullptr);
+        LayoutSetTextBoxFmtValue(mpLayout, "txt_num02", "", nullptr);
+        LayoutSetTextBoxFmtValue(mpLayout, "txt_num03", "", nullptr);
+        LayoutSetTextBoxFmtValue(mpLayout, "txt_num04", "", nullptr);
+        LayoutSetTextBoxFmtValue(mpLayout, "txt_num05", "", nullptr);
+
+        TPLPalette* dummyTex = static_cast<TPLPalette*>(
+            mArcResAcc->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, "mf00_com00_dmy.tpl", nullptr));
+        for (u8 i = 0; i < 8; ++i) {
+            mSlotMarks[i] = GEM_MARK_NONE;
+            char gemPane[0x20], gemPane1[0x20], iconPane[0x20], slotPane[0x20];
+            sprintf(gemPane, "txt_crysname%02d", i);
+            sprintf(gemPane1, "txt_crysname%02d_1", i);
+            sprintf(iconPane, "pic_crys%02d", i);
+            sprintf(slotPane, "pic_slot%02d", i);
+            if (nw4r::lyt::Pane* pane = mpLayout->GetRootPane()->FindPaneByName(slotPane, true)) {
+                pane->SetVisible(false);
+            }
+            LayoutSetTextBoxText(mpLayout, gemPane, "", nullptr);
+            LayoutSetTextBoxText(mpLayout, gemPane1, "", nullptr);
+            if (dummyTex != nullptr) {
+                PaneSetTexPaletteByName(mpLayout, iconPane, dummyTex);
+            }
+        }
+
+        const int slots[6] = {
+            EquipSlots::SLOT_WEAPON, EquipSlots::SLOT_HEAD, EquipSlots::SLOT_BODY,
+            EquipSlots::SLOT_ARM, EquipSlots::SLOT_WAIST, EquipSlots::SLOT_LEGG
+        };
+        for (int i = 0; i < 6; ++i) {
+            char namePane[0x20], namePane1[0x20];
+            sprintf(namePane, "txt_wpname%02d", i);
+            sprintf(namePane1, "txt_wpname%02d_1", i);
+            int16_t ov = monado::transmog::getSlot(pcId, (uint32_t)slots[i]);
+            const char* label = "Use Equipped";
+            if (ov == monado::transmog::kDefaultAppearance) {
+                label = "Default (None)";
+            } else if (ov > 0) {
+                BdatHeader* table = (slots[i] == EquipSlots::SLOT_WEAPON)
+                    ? ::cf::CfBdat::spItmWpnListFileData
+                    : ::cf::CfBdat::spItmEquipListFileData;
+                const char* bdatName = getBdatStringColumnValue(table, "name", ov).str;
+                if (bdatName != nullptr && bdatName[0] != '\0') {
+                    label = bdatName;
+                }
+            }
+            LayoutSetTextBoxFmtValue(mpLayout, namePane, (char*)label, nullptr);
+            LayoutSetTextBoxFmtValue(mpLayout, namePane1, (char*)label, nullptr);
+        }
+        return;
+    }
     s16 headId;
     s16 bodyId;
     s16 armId;
@@ -1133,6 +1346,9 @@ void CEqChGemSkill::set(const CEqChGemSkill& other) {
 
 // The item under the cursor.
 CItemData* CEquipChange::GetCursorItem() {
+    if (mAppearanceMode) {
+        return nullptr;
+    }
     cf::CtrlObjectParamEntry* obj = cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(mPartyIndex));
     int gemIndex;
     int kind = GetCursorKind();

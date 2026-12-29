@@ -19,6 +19,7 @@
 #include "kyoshin/cf/DetailedFaces.hpp"
 #include "kyoshin/cf/IActParamEvent.hpp"
 #include "kyoshin/menu/parts/CModelDispEquip.hpp"
+#include "monado/transmog.hpp"
 #include <cstdlib>
 #include "kyoshin/cf/CMcaFile.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
@@ -380,12 +381,17 @@ void CModelDispEquip::BuildReserveModel() {
     if (charId == 0) return;
 
     cf::CtrlObjectParamEntry* rec = cf::CtrlObjectParamWork::getCharEntry(charId);
-    mWeaponId = rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WEAPON];
-    holder->mResIds[1] = cf::CfBdat::getPcPartsRes(charId, (s16)(u16)rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_HEAD], 1, 0);
-    holder->mResIds[2] = cf::CfBdat::getPcPartsRes(charId, (s16)(u16)rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_BODY], 2, 0);
-    holder->mResIds[3] = cf::CfBdat::getPcPartsRes(charId, (s16)(u16)rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_ARM], 3, 0);
-    holder->mResIds[4] = cf::CfBdat::getPcPartsRes(charId, (s16)(u16)rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WAIST], 4, 0);
-    holder->mResIds[5] = cf::CfBdat::getPcPartsRes(charId, (s16)(u16)rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_LEGG], 5, 0);
+    u16 realWeaponRow = rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WEAPON];
+    u16 visualWeaponRow = monado::transmog::resolveWeaponRow(charId, realWeaponRow);
+    if (visualWeaponRow != realWeaponRow && cf::CfBdat::getWeaponRes(visualWeaponRow) == 0) {
+        visualWeaponRow = realWeaponRow;
+    }
+    mWeaponId = visualWeaponRow;
+    holder->mResIds[1] = cf::CfBdat::getPcPartsRes(charId, (s16)monado::transmog::resolveArmorRow(charId, 0, rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_HEAD]), 1, 0);
+    holder->mResIds[2] = cf::CfBdat::getPcPartsRes(charId, (s16)monado::transmog::resolveArmorRow(charId, 1, rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_BODY]), 2, 0);
+    holder->mResIds[3] = cf::CfBdat::getPcPartsRes(charId, (s16)monado::transmog::resolveArmorRow(charId, 2, rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_ARM]), 3, 0);
+    holder->mResIds[4] = cf::CfBdat::getPcPartsRes(charId, (s16)monado::transmog::resolveArmorRow(charId, 3, rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WAIST]), 4, 0);
+    holder->mResIds[5] = cf::CfBdat::getPcPartsRes(charId, (s16)monado::transmog::resolveArmorRow(charId, 4, rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_LEGG]), 5, 0);
 
     u32 weaponRes = cf::CfBdat::getWeaponRes(mWeaponId & 0xFFFF);
     holder->mResIds[6] = weaponRes;
@@ -427,24 +433,26 @@ void CModelDispEquip::BuildReserveModel() {
     }
     if (mFileSlots[8].data == nullptr) {
         if (mFileSlots[8].handle == nullptr) {
-            char* name = BdatGetStrByTableKey("ITM_wpnlist", "resource", rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WEAPON]);
-            char buf3[0x20];
-            sprintf(buf3, "/chr/jp/wp/mw%s.mca", name + 2);
-            if (strlen(buf3) >= 0x15) {
-                if (buf3[0xE] != '9') buf3[0xE] = '1';
-                buf3[0xF] = '0';
-                buf3[0x10] = '1';
-            }
-            u32 weaponGroup = (holder->mResIds[6] >> 20) & 0x7F;
-            if ((charId == cf::CHARA_DUNBAN || (u16)(charId + 0x10000 - 0xC) <= 1) && weaponGroup == 0x2B) {
-                buf3[0xE] = '3';
-            }
-            int size = CDeviceFile::getFileSize(buf3, 1);
-            if (size >= 0) {
-                mtl::ALLOC_HANDLE alloc = budget.pickHandle(size);
-                CFileHandle* fh = CDeviceFile::readFile(alloc, buf3, this, 0, 0);
-                mFileSlots[8].handle = fh;
-                CDeviceFile::setHandleTailAlloc(fh);
+            char* name = BdatGetStrByTableKey("ITM_wpnlist", "resource", visualWeaponRow);
+            if (name != nullptr && strlen(name) >= 2) {
+                char buf3[0x20];
+                sprintf(buf3, "/chr/jp/wp/mw%s.mca", name + 2);
+                if (strlen(buf3) >= 0x15) {
+                    if (buf3[0xE] != '9') buf3[0xE] = '1';
+                    buf3[0xF] = '0';
+                    buf3[0x10] = '1';
+                }
+                u32 weaponGroup = (holder->mResIds[6] >> 20) & 0x7F;
+                if ((charId == cf::CHARA_DUNBAN || (u16)(charId + 0x10000 - 0xC) <= 1) && weaponGroup == 0x2B) {
+                    buf3[0xE] = '3';
+                }
+                int size = CDeviceFile::getFileSize(buf3, 1);
+                if (size >= 0) {
+                    mtl::ALLOC_HANDLE alloc = budget.pickHandle(size);
+                    CFileHandle* fh = CDeviceFile::readFile(alloc, buf3, this, 0, 0);
+                    mFileSlots[8].handle = fh;
+                    CDeviceFile::setHandleTailAlloc(fh);
+                }
             }
         }
         allLoaded = 0;
@@ -494,12 +502,12 @@ void CModelDispEquip::BuildReserveModel() {
 
     // Where the weapon sits: 2 off hand, 3 and 8 both hands, all others main hand.
     nw4r::g3d::ResFileData* weaponFile = static_cast<nw4r::g3d::ResFileData*>(mFileSlots[5].data);
-    u8 mount = (u8)BdatGetU8ByTableKey("ITM_wpnlist", "def_mount", rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WEAPON]);
+    u8 mount = (u8)BdatGetU8ByTableKey("ITM_wpnlist", "def_mount", visualWeaponRow);
     if (mount == 8) {
         holder->mWeaponModels[0] = mScene->loadModel(weaponFile);
         holder->mWeaponModels[1] = mScene->loadModel(weaponFile);
     } else {
-        mount = (u8)BdatGetU8ByTableKey("ITM_wpnlist", "bat_mount", rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WEAPON]);
+        mount = (u8)BdatGetU8ByTableKey("ITM_wpnlist", "bat_mount", visualWeaponRow);
         if (mount == 3) {
             holder->mWeaponModels[0] = mScene->loadModel(weaponFile);
             holder->mWeaponModels[1] = mScene->loadModel(weaponFile);
@@ -512,7 +520,7 @@ void CModelDispEquip::BuildReserveModel() {
 
     // Hang the weapons on the body.
     if (holder->mWeaponModels[0] != nullptr) {
-        u8 sub = (u8)getWeaponMount(rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WEAPON], "def_mount", 0);
+        u8 sub = (u8)getWeaponMount(visualWeaponRow, "def_mount", 0);
         if (sub != 0) {
             holder->mModel->linkToNamedNode(
                 holder->mWeaponModels[0],
@@ -520,7 +528,7 @@ void CModelDispEquip::BuildReserveModel() {
         }
     }
     if (holder->mWeaponModels[1] != nullptr) {
-        u8 sub = (u8)getWeaponMount(rec->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WEAPON], "def_mount", 1);
+        u8 sub = (u8)getWeaponMount(visualWeaponRow, "def_mount", 1);
         if (sub != 0) {
             holder->mModel->linkToNamedNode(
                 holder->mWeaponModels[1],

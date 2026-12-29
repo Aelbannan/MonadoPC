@@ -30,6 +30,92 @@
 #include <nw4r/ut/ut_PackedFont.h>
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/PtrUtil.hpp"
+#include "monado/transmog.hpp"
+#include <map>
+#include <set>
+#include <utility>
+#include <vector>
+
+namespace {
+
+constexpr s16 kAppearanceUseEquipped = -2;
+constexpr s16 kAppearanceDefault = 0;
+
+int itemKindToTransmogSlot(u8 kind) {
+    switch (kind) {
+    case ITEM_KIND_HEAD: return cf::CtrlObjectParamEquipStats::SLOT_HEAD;
+    case ITEM_KIND_BODY: return cf::CtrlObjectParamEquipStats::SLOT_BODY;
+    case ITEM_KIND_ARM: return cf::CtrlObjectParamEquipStats::SLOT_ARM;
+    case ITEM_KIND_WAIST: return cf::CtrlObjectParamEquipStats::SLOT_WAIST;
+    case ITEM_KIND_LEGG: return cf::CtrlObjectParamEquipStats::SLOT_LEGG;
+    case ITEM_KIND_WEAPON: return cf::CtrlObjectParamEquipStats::SLOT_WEAPON;
+    default: return -1;
+    }
+}
+
+u16 findEquippedItemNo(u8 pcId, u8 kind) {
+    if (pcId == 0) {
+        return 0;
+    }
+    int slot = itemKindToTransmogSlot(kind);
+    if (slot < 0) {
+        return 0;
+    }
+    cf::CtrlObjectParamEntry* chara = cf::CtrlObjectParamWork::getCharEntry(pcId);
+    if (chara == nullptr) {
+        return 0;
+    }
+    s16 equipIdx = chara->equip.items[slot];
+    if (equipIdx == -1) {
+        return 0;
+    }
+    CItemData* item = CItemBlock::getKindItem(kind, equipIdx);
+    return (item != nullptr && item->mBits != 0) ? item->mWord.mId : 0;
+}
+
+const char* getCategoryIconTpl(u8 kind) {
+    switch (kind) {
+    case ITEM_KIND_WEAPON: return "mf00_reg20_cat00.tpl";
+    case ITEM_KIND_HEAD: return "mf00_reg20_cat01.tpl";
+    case ITEM_KIND_BODY: return "mf00_reg20_cat02.tpl";
+    case ITEM_KIND_ARM: return "mf00_reg20_cat03.tpl";
+    case ITEM_KIND_WAIST: return "mf00_reg20_cat04.tpl";
+    case ITEM_KIND_LEGG: return "mf00_reg20_cat05.tpl";
+    default: return nullptr;
+    }
+}
+
+u16 findItemNoForBdatRow(u8 kind, u16 bdatRow) {
+    if (bdatRow == 0) {
+        return 0;
+    }
+    static std::map<std::pair<u8, u16>, u16> sRowToItemNo;
+    static BdatHeader* sCachedTable = nullptr;
+    BdatHeader* table = ::cf::CfBdat::spItmItemListFileData;
+    if (table == nullptr) {
+        return 0;
+    }
+    if (sCachedTable != table) {
+        sRowToItemNo.clear();
+        sCachedTable = table;
+        int base = CBdat::getRowBase(table);
+        int end = base + CBdat::getMaxRow(table);
+        for (int itemNo = base; itemNo < end; ++itemNo) {
+            u16 itemType = getBdatStringColumnValue(table, "itemType", itemNo).h;
+            if (itemType >= ITEM_KIND_WEAPON && itemType <= ITEM_KIND_LEGG && itemType != ITEM_KIND_GEM) {
+                u16 row = getBdatStringColumnValue(table, "itemID", itemNo).h;
+                auto key = std::make_pair((u8)itemType, row);
+                if (sRowToItemNo.find(key) == sRowToItemNo.end()) {
+                    sRowToItemNo[key] = (u16)itemNo;
+                }
+            }
+        }
+    }
+    auto it = sRowToItemNo.find(std::make_pair(kind, bdatRow));
+    return it != sRowToItemNo.end() ? it->second : 0;
+}
+
+} // namespace
 
 // The slots of the equipment: SLOT_HEAD to SLOT_WEAPON.
 typedef cf::CtrlObjectParamEquipStats EquipSlots;
@@ -40,6 +126,7 @@ CEquipItemGrid::CEquipItemGrid() {
     mPageCount = 0;
     mPageIndex = 0;
     mPcId = 0;
+    mAppearanceMode = false;
     u32 i = 0;
     do {
         mItems[(u16)i] = CEquipItemData();
@@ -58,6 +145,109 @@ void CEquipItemGrid::rebuild(u8 kind, u8 pcId, u8 pieceKind) {
     for (u16 i = 0; i < 0x400; i++) {
         mItems[i] = CEquipItemData();
         mPageRows[i] = 6;
+    }
+    if (mAppearanceMode) {
+        mCategory = kind;
+        int slot = itemKindToTransmogSlot(kind);
+        if (slot >= 0 && pcId != 0) {
+            int16_t currentOverride = monado::transmog::getSlot(pcId, (uint32_t)slot);
+
+            // Entry 0: Use Equipped (clears transmog override for this slot).
+            {
+                CEquipItemData* cell = &mItems[mCount++];
+                cell->id = kAppearanceUseEquipped;
+                cell->mEquipable = 1;
+                cell->mIsHeld = 1;
+                if (currentOverride == monado::transmog::kUseEquipped) {
+                    cell->mEquipped = 1;
+                    cell->mOwnerPc = pcId;
+                }
+            }
+            // Entry 1 (armor slots only): Default / None (unequipped appearance, e.g. hide helmet).
+            if (kind != ITEM_KIND_WEAPON) {
+                CEquipItemData* cell = &mItems[mCount++];
+                cell->id = kAppearanceDefault;
+                cell->mEquipable = 1;
+                cell->mIsHeld = 1;
+                if (currentOverride == monado::transmog::kDefaultAppearance) {
+                    cell->mEquipped = 1;
+                    cell->mOwnerPc = pcId;
+                }
+            }
+
+            std::set<u32> seenRes;
+            auto tryAddRow = [&](u16 row) {
+                if (mCount >= 300 || row == 0) {
+                    return;
+                }
+                u32 res = 0;
+                if (kind == ITEM_KIND_WEAPON) {
+                    char col[0x20];
+                    sprintf(col, "equip_pc%d", pcId);
+                    BdatHeader* table = ::cf::CfBdat::spItmWpnListFileData;
+                    int base = CBdat::getRowBase(table);
+                    if ((int)row < base || (int)row >= base + CBdat::getMaxRow(table)) {
+                        return;
+                    }
+                    if (BdatGetU8Direct(table, col, row) == 0 &&
+                        !(pcId == 0xb && findItemNoForBdatRow(ITEM_KIND_WEAPON, row) == 0x4c)) {
+                        return;
+                    }
+                    res = cf::CfBdat::getWeaponRes(row);
+                } else {
+                    char col[0x20];
+                    sprintf(col, "pc%d", pcId);
+                    BdatHeader* table = ::cf::CfBdat::spItmEquipListFileData;
+                    int base = CBdat::getRowBase(table);
+                    if ((int)row < base || (int)row >= base + CBdat::getMaxRow(table)) {
+                        return;
+                    }
+                    if (BdatGetU8Direct(table, "parts", row) != (u8)(slot + 1)) {
+                        return;
+                    }
+                    if (BdatGetU8Direct(table, col, row) == 0 &&
+                        !(pcId == 0xb && findItemNoForBdatRow(ITEM_KIND_WEAPON, row) == 0x4c)) {
+                        return;
+                    }
+                    res = cf::CfBdat::getPcPartsRes(pcId, (s16)row, (u32)(slot + 1), 0);
+                }
+                if (res == 0 || !seenRes.insert(res).second) {
+                    return;
+                }
+                CEquipItemData* cell = &mItems[mCount++];
+                cell->id = (s16)row;
+                cell->mEquipable = 1;
+                cell->mIsHeld = 0;
+                if (currentOverride == (int16_t)row) {
+                    cell->mEquipped = 1;
+                    cell->mOwnerPc = pcId;
+                }
+            };
+
+            // Add the active override first so deduplication never hides the active row.
+            if (currentOverride > 0) {
+                tryAddRow((u16)currentOverride);
+            }
+            std::vector<uint16_t> unlocked = (kind == ITEM_KIND_WEAPON)
+                ? monado::transmog::getUnlockedWeaponRows()
+                : monado::transmog::getUnlockedEquipRows();
+            for (uint16_t row : unlocked) {
+                tryAddRow(row);
+            }
+        }
+        int pages = (mCount + 29) / 30;
+        if (pages < 1) pages = 1;
+        if (pages > 10) pages = 10;
+        mPageCount = (u8)pages;
+        mPageIndex = 0;
+        for (int p = 0; p < pages; ++p) {
+            int rem = (int)mCount - p * 30;
+            int rows = (rem + 4) / 5;
+            if (rows < 1) rows = 1;
+            if (rows > 6) rows = 6;
+            mPageRows[p] = (u8)rows;
+        }
+        return;
     }
     int total = CItemBlock::countPlaces(kind);
     u16 id = 0;
@@ -207,6 +397,9 @@ void CEquipItemGrid::rebuild(u8 kind, u8 pcId, u8 pieceKind) {
 
 // Pages for the slots of the category, at most 10.
 u8 CEquipItemGrid::countPages() {
+    if (mAppearanceMode) {
+        return mPageCount != 0 ? mPageCount : 1;
+    }
     f32 places = (f32)(int)CItemBlock::countPlaces(mCategory);
     if (places >= 200.0f) {
         return 10;
@@ -240,6 +433,9 @@ void CEquipItemGrid::prevPage() {
 s16 CEquipItemGrid::getItemId(u16 index) {
     u16 offset = mPageIndex * 30 + index;
     if (offset < mCount) {
+        if (mAppearanceMode) {
+            return mItems[offset].id;
+        }
         CEquipItemData* item = &mItems[offset];
         CItemData* obj = CItemBlock::getKindItem(mCategory, item->id);
         if (obj && obj->mBits) {
@@ -253,6 +449,13 @@ s16 CEquipItemGrid::getItemId(u16 index) {
 u16 CEquipItemGrid::getItemNo(u16 index) {
     u16 offset = mPageIndex * 30 + index;
     if (offset < mCount) {
+        if (mAppearanceMode) {
+            s16 row = mItems[offset].id;
+            if (row == kAppearanceUseEquipped) {
+                return findEquippedItemNo(mPcId, mCategory);
+            }
+            return row > 0 ? findItemNoForBdatRow(mCategory, (u16)row) : 0;
+        }
         CItemData* obj = CItemBlock::getKindItem(mCategory, mItems[offset].id);
         if (obj && obj->mBits) {
             return obj->mWord.mId;
@@ -263,6 +466,9 @@ u16 CEquipItemGrid::getItemNo(u16 index) {
 
 // The item of the cell, 0 when it is empty.
 CItemData* CEquipItemGrid::getItem(u16 index) {
+    if (mAppearanceMode) {
+        return nullptr;
+    }
     u16 offset = mPageIndex * 30 + index;
     if (offset < mCount) {
         CItemData* obj = CItemBlock::getKindItem(mCategory, mItems[offset].id);
@@ -276,6 +482,9 @@ CItemData* CEquipItemGrid::getItem(u16 index) {
 // What the cell shows on its icon: -1 worn or set, -2 the item has gem slots, -3 one with a fixed gem,
 // 0 nothing.
 s8 CEquipItemGrid::getCellMark(u16 index) {
+    if (mAppearanceMode) {
+        return 0;
+    }
     u16 offset = mPageIndex * 30 + index;
     if (offset < mCount) {
         CEquipItemData* item = &mItems[offset];
@@ -315,6 +524,9 @@ u8 CEquipItemGrid::getEquipped(u16 index) {
     u16 offset = mPageIndex * 30 + index;
     if (offset < mCount) {
         CEquipItemData* item = &mItems[offset];
+        if (mAppearanceMode) {
+            return item->mEquipped;
+        }
         CItemData* obj = CItemBlock::getKindItem(mCategory, item->id);
         if (obj && obj->mBits) {
             return item->mEquipped;
@@ -328,6 +540,9 @@ u8 CEquipItemGrid::getGemSlot(u16 index) {
     u16 offset = mPageIndex * 30 + index;
     if (offset < mCount) {
         CEquipItemData* item = &mItems[offset];
+        if (mAppearanceMode) {
+            return item->mGemSlot;
+        }
         CItemData* obj = CItemBlock::getKindItem(mCategory, item->id);
         if (obj && obj->mBits) {
             return item->mGemSlot;
@@ -341,6 +556,9 @@ u32 CEquipItemGrid::getEquipable(u16 index) {
     u16 offset = mPageIndex * 30 + index;
     if (offset < mCount) {
         CEquipItemData* item = &mItems[offset];
+        if (mAppearanceMode) {
+            return item->mEquipable;
+        }
         CItemData* obj = CItemBlock::getKindItem(mCategory, item->id);
         if (obj && obj->mBits) {
             return item->mEquipable;
@@ -370,6 +588,9 @@ u8 CEquipItemGrid::getOwner(u16 index) {
     u16 offset = mPageIndex * 30 + index;
     if (offset < mCount) {
         CEquipItemData* item = &mItems[offset];
+        if (mAppearanceMode) {
+            return item->mOwnerPc;
+        }
         CItemData* obj = CItemBlock::getKindItem(mCategory, item->id);
         if (obj && obj->mBits) {
             return item->mOwnerPc;
@@ -382,6 +603,26 @@ u8 CEquipItemGrid::getOwner(u16 index) {
 char* CEquipItemGrid::formatItemName(u32 index) {
     u16 offset = mPageIndex * 30 + index;
     if (offset < mCount) {
+        if (mAppearanceMode) {
+            s16 id = mItems[offset].id;
+            if (id == kAppearanceUseEquipped) {
+                snprintf(mCellName, sizeof(mCellName), "Use Equipped");
+                return &mCellName[0];
+            }
+            if (id == kAppearanceDefault) {
+                snprintf(mCellName, sizeof(mCellName), "Default (None)");
+                return &mCellName[0];
+            }
+            if (id > 0) {
+                BdatHeader* table = (mCategory == ITEM_KIND_WEAPON)
+                    ? ::cf::CfBdat::spItmWpnListFileData
+                    : ::cf::CfBdat::spItmEquipListFileData;
+                const char* name = getBdatStringColumnValue(table, "name", id).str;
+                snprintf(mCellName, sizeof(mCellName), "%s", name != nullptr ? name : "");
+                return &mCellName[0];
+            }
+            return nullptr;
+        }
         CItemData* item = CItemBlock::getKindItem(mCategory, mItems[offset].id);
         if (item != nullptr) {
             if (item->mBits != 0) {
@@ -1181,7 +1422,7 @@ CEquipItemBox::CEquipItemBox()
       mOpen(false), mState(EIB_STATE_CLOSED), mReady(false), mIdle(true), mCellCur(nullptr), mPageCur(nullptr), mSelectCur(nullptr), mQuestionWin(0),
       mMessageWin(0), mCursorCol(0), mCursorRow(0), unk_1f6(0), unk_1fa(0), mEquipTarget(0), mEquipChanged(0), mpItemBoxInfo(nullptr),
       mTabCount(0), mTabIndex(0), mQuestionChoice(0), mInSlotSelect(false), mSlotCol(0), mSlotRow(0), unk_378(0), mSortCursor(0),
-      mSortTop(0), mDrawCursor(1), mIsEquipKept(false), mFocusItem(nullptr) {
+      mSortTop(0), mDrawCursor(1), mIsEquipKept(false), mFocusItem(nullptr), mAppearanceMode(false) {
     memset(mTabCategories, 0, 6);
     mSortMenu = CSortMenu();
     {
@@ -1593,6 +1834,7 @@ void CEquipItemBox::prevPage() {
 
 // Sort button: opens the sort menu with the cursor on the order in use, or closes it.
 void CEquipItemBox::toggleSortMenu() {
+    if (mAppearanceMode) return;
     if (mQuestionWin.isOpened()) return;
     if (mInSlotSelect) return;
     if (mSortMenu.IsOpen()) {
@@ -1666,6 +1908,23 @@ void CEquipItemBox::cancel(int isSilent) {
 void CEquipItemBox::confirm() {
     if (mState != EIB_STATE_OPEN) return;
     if (mInSlotSelect) return;
+    if (mAppearanceMode) {
+        if (mCursorRow == -1) return;
+        u8 idx = (u8)(mCursorCol + (u8)mCursorRow * 5);
+        u16 offset = (u16)(mGrid.mPageIndex * 30 + idx);
+        if (offset >= mGrid.mCount) return;
+        u8 member = (mEquipTarget >> 8) & 0xff;
+        u8 pcId = getPartyPcId(member);
+        int slot = itemKindToTransmogSlot(mTabCategories[mTabIndex]);
+        if (pcId != 0 && slot >= 0) {
+            s16 id = mGrid.mItems[offset].id;
+            int16_t value = (id == kAppearanceUseEquipped) ? monado::transmog::kUseEquipped : id;
+            monado::transmog::setSlot(pcId, (uint32_t)slot, value);
+            mEquipChanged = 1;
+            playUISound(118);
+        }
+        return;
+    }
     if (mQuestionWin.isOpened()) {
         if (!mQuestionWin.isIdle()) return;
         mState = EIB_STATE_QUESTION_CLOSING;
@@ -2083,6 +2342,11 @@ void CEquipItemBox::showDescription() {
 // mIsEquipKept says that the worn item is one that stays until the game is cleared.
 bool CEquipItemBox::canConfirm() {
     mIsEquipKept = false;
+    if (mAppearanceMode) {
+        if (mCursorRow == -1) return false;
+        u8 idx = (u8)(mCursorCol + mCursorRow * 5);
+        return (mGrid.mPageIndex * 30 + idx) < mGrid.mCount;
+    }
     if (!mSortMenu.IsOpen()) {
         u8 idx = (u8)(mCursorCol + mCursorRow * 5);
         CEquipItemGrid* grid = &mGrid;
@@ -2120,6 +2384,7 @@ bool CEquipItemBox::canConfirm() {
 
 // Whether the selected item is worn by the chosen character and is no weapon.
 int CEquipItemBox::canTakeOff() {
+    if (mAppearanceMode) return 0;
     u8 idx;
     CEquipItemGrid* grid = &mGrid;
     idx = (u8)(mCursorCol + mCursorRow * 5);
@@ -2334,6 +2599,9 @@ void CEquipItemBox::setCellBase(u16 itemNo, CItemData* item,
         if (mTabCategories[mTabIndex] == ITEM_KIND_GEM) {
             res = mIconArcResAcc->GetResource(
                 nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, "mf00_reg10_base21.tpl", nullptr);
+        } else if (mAppearanceMode && mGrid.getItemId(i) == kAppearanceDefault) {
+            res = mIconArcResAcc->GetResource(
+                nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, "mf00_reg10_base21.tpl", nullptr);
         } else {
             res = mIconArcResAcc->GetResource(
                 nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, "mf00_reg10_base20.tpl", nullptr);
@@ -2399,6 +2667,20 @@ void CEquipItemBox::setCellIcon(u16 itemNo, CItemData* item, u8 i) {
             char* name = MakeTplNameSysFile(BdatGetU16Direct(::cf::CfBdat::spItmItemListFileData, "icon", itemNo));
             res = mIconArcResAcc->GetResource(
                 nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr);
+            if (res == nullptr) {
+                res = mArcResAcc->GetResource(
+                    nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE,
+                    "mf00_com00_dmy.tpl", nullptr);
+            }
+        } else if (mAppearanceMode) {
+            s16 cellId = mGrid.getItemId(i);
+            const char* catTpl = (cellId == kAppearanceDefault || cellId == kAppearanceUseEquipped)
+                ? getCategoryIconTpl(mTabCategories[mTabIndex])
+                : nullptr;
+            if (catTpl != nullptr) {
+                res = mIconArcResAcc->GetResource(
+                    nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, catTpl, nullptr);
+            }
             if (res == nullptr) {
                 res = mArcResAcc->GetResource(
                     nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE,
@@ -2862,6 +3144,9 @@ void CEquipItemBox::lightTab(int isBack) {
 // Shows the details of an item: weapon, armour or gem.
 void CEquipItemBox::showItem(u16 itemNo, CItemData* item) {
     clearItem();
+    if (mAppearanceMode) {
+        return;
+    }
     int kind = (u8)BdatGetItemType(itemNo);
     switch (kind) {
     case ITEM_KIND_WEAPON:

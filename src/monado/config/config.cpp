@@ -84,6 +84,7 @@ constexpr struct {
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
+    {"MONADO_TRANSMOG", "transmog"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
 };
 
@@ -390,6 +391,7 @@ void copyValues(Config& to, const Config& from) {
     to.recordingHeight = from.recordingHeight;
     to.recordingQuality = from.recordingQuality;
     to.fixCntAtkBug = from.fixCntAtkBug;
+    to.transmog = from.transmog;
     to.checkForUpdates = from.checkForUpdates;
 }
 
@@ -674,6 +676,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "fix_cnt_atk_bug") {
         return parseBool(value, config.fixCntAtkBug);
+    }
+    if (key == "transmog") {
+        return parseBool(value, config.transmog);
     }
     if (key == "check_for_updates") {
         return parseBool(value, config.checkForUpdates);
@@ -996,6 +1001,10 @@ std::string toIni(const Config& config) {
             "; Bugs of the Wii version: true fixes them, false (default) keeps them.\n"
             "; Some enemies never counterattack, although the game has a counter rate for them.\n";
     text += std::string("fix_cnt_atk_bug = ") + boolName(config.fixCntAtkBug) + "\n";
+    text += "\n"
+            "[gameplay]\n"
+            "; Appearance (transmog) mode on the Equipment screen: true or false (default).\n";
+    text += std::string("transmog = ") + boolName(config.transmog) + "\n";
     text += "\n"
             "[updates]\n"
             "; Ask GitHub for a newer release at every start: true or false (default). Nothing is\n"

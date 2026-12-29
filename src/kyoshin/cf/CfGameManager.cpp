@@ -22,6 +22,7 @@
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "monolib/coli/ColiShape.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "monado/transmog.hpp"
 #include "kyoshin/cf/CfAward.hpp"
 #include "kyoshin/cf/CTaskREvent.hpp"
 #include "kyoshin/CMapSounds.hpp"
@@ -1167,23 +1168,21 @@ bool cf::CfGameManager::loadCharResources(s32 charId, s32* loadedSlot, u32 prior
         s32 slot = CfRes::acquirePcSlot(charId, 0, 0);
         if (slot >= 0 && slot != *loadedSlot) {
             CtrlObjectParamWork::getCharEntry(charId)->getSlotRes(0);
+            for (u32 part = 0; part < 5; ++part) {
+                u16 realRow = entry->mItemRows[part];
+                u16 visualRow = monado::transmog::resolveArmorRow((u32)charId, part, realRow);
+                u32 res = (visualRow != realRow)
+                    ? CfBdat::getPcPartsRes((u32)charId, (s16)visualRow, part + 1, 0)
+                    : entry->getSlotRes((u16)part);
+                CfRes::tryLoadPcFile(slot, res, priority);
+            }
+            u16 realWpn = (u16)entry->getBaseRow5();
+            u16 visualWpn = monado::transmog::resolveWeaponRow((u32)charId, realWpn);
+            if (visualWpn != realWpn && CfBdat::getWeaponRes(visualWpn) == 0) {
+                visualWpn = realWpn;
+            }
             CfRes::tryLoadPcFile(slot,
-                          CtrlObjectParamWork::getCharEntry(charId)->getSlotRes(0),
-                          priority);
-            CfRes::tryLoadPcFile(slot,
-                          CtrlObjectParamWork::getCharEntry(charId)->getSlotRes(1),
-                          priority);
-            CfRes::tryLoadPcFile(slot,
-                          CtrlObjectParamWork::getCharEntry(charId)->getSlotRes(2),
-                          priority);
-            CfRes::tryLoadPcFile(slot,
-                          CtrlObjectParamWork::getCharEntry(charId)->getSlotRes(3),
-                          priority);
-            CfRes::tryLoadPcFile(slot,
-                          CtrlObjectParamWork::getCharEntry(charId)->getSlotRes(4),
-                          priority);
-            CfRes::tryLoadPcFile(slot,
-                          cf::CfBdat::toWeaponRes(entry->getBaseRow5()), priority);
+                          cf::CfBdat::toWeaponRes(visualWpn), priority);
             *loadedSlot = slot;
             changed = true;
         } else if (slot >= 0 && slot == *loadedSlot) {
@@ -2168,15 +2167,24 @@ void cf::CfGameManager::fillPcSpawnRecord(u16 charId, CfSpawnRecord* rec, u32 is
         rec->setWaistRes(entry->getSlotRes3());
         rec->setLegRes(entry->getSlotRes4());
     } else {
-        rec->setHeadRes(CfBdat::getPcPartsRes(charId, entry->getBaseRow0(), 1, 0));
-        rec->setBodyRes(CfBdat::getPcPartsRes(charId, entry->getBaseRow1(), 2, 0));
-        rec->setArmRes(CfBdat::getPcPartsRes(charId, entry->getBaseRow2(), 3, 0));
-        rec->setWaistRes(CfBdat::getPcPartsRes(charId, entry->getBaseRow3(), 4, 0));
-        rec->setLegRes(CfBdat::getPcPartsRes(charId, entry->getBaseRow4(), 5, 0));
+        rec->setHeadRes(CfBdat::getPcPartsRes(charId, (s16)monado::transmog::resolveArmorRow(charId, 0, entry->getBaseRow0()), 1, 0));
+        rec->setBodyRes(CfBdat::getPcPartsRes(charId, (s16)monado::transmog::resolveArmorRow(charId, 1, entry->getBaseRow1()), 2, 0));
+        rec->setArmRes(CfBdat::getPcPartsRes(charId, (s16)monado::transmog::resolveArmorRow(charId, 2, entry->getBaseRow2()), 3, 0));
+        rec->setWaistRes(CfBdat::getPcPartsRes(charId, (s16)monado::transmog::resolveArmorRow(charId, 3, entry->getBaseRow3()), 4, 0));
+        rec->setLegRes(CfBdat::getPcPartsRes(charId, (s16)monado::transmog::resolveArmorRow(charId, 4, entry->getBaseRow4()), 5, 0));
     }
 
+    u16 realWeaponRow = getItemRow(entry->getWeaponId());
+    u16 rightRow = monado::transmog::resolveWeaponRow(charId, realWeaponRow);
     u32 weaponRes = entry->getSlotRes5();
-    u16 rightRow = getItemRow(entry->getWeaponId());
+    if (rightRow != realWeaponRow) {
+        u32 overrideRes = CfBdat::getWeaponRes(rightRow);
+        if (overrideRes != 0) {
+            weaponRes = overrideRes;
+        } else {
+            rightRow = realWeaponRow;
+        }
+    }
     u16 leftRow = 0;
     u16 kind = CfBdat::getWeaponMountColumn(rightRow, 1);
     if (kind == 3) {

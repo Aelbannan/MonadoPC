@@ -6,6 +6,7 @@
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfResPcImpl.hpp"
+#include "monado/transmog.hpp"
 #include "kyoshin/cf/CfResBuffer.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
 #include <types.h>
@@ -178,7 +179,8 @@ int cf::CfResPcImpl::requestBattleMotion() {
         if (row < 0) {
             return 0;
         }
-        u32 weaponType = (cf::CfBdat::toWeaponRes(CtrlObjectParamWork::getCharEntry(result)->mItemRows[5]) >> 20) & 0x7F;
+        u16 weaponRow = monado::transmog::resolveWeaponRow((u32)result, CtrlObjectParamWork::getCharEntry(result)->mItemRows[5]);
+        u32 weaponType = (cf::CfBdat::toWeaponRes(weaponRow) >> 20) & 0x7F;
         if ((result == CHARA_DUNBAN || (u32)(result - 12) <= 1) && weaponType == 43) {
             result = (result << 20) | (((u32)RES_KIND_MOTION_PC << 27) | (43 << 10) | 10);
         } else {
@@ -499,7 +501,8 @@ void cf::CfResPcImpl::requestFiles() {
         } else if (mKeepPartIds != 0) {
             slotRes = (u32)v;
         } else {
-            slotRes = CfBdat::getPcPartsRes(mObject->mDataIndex, (s16)(u16)charData->mItemRows[(u16)idx], (u16)(idx + 1), 0);
+            u16 visualRow = monado::transmog::resolveArmorRow(mObject->mDataIndex, (u32)idx, charData->mItemRows[(u16)idx]);
+            slotRes = CfBdat::getPcPartsRes(mObject->mDataIndex, (s16)visualRow, (u16)(idx + 1), 0);
         }
         if ((u32)v != slotRes) {
             v = (int)slotRes;

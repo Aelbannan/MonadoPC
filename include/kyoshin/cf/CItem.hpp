@@ -466,6 +466,7 @@ struct CItemBlock {
     static s32 compactAllKinds();
     static s32 returnHeldGem(u32 charId, u32 gem, s16* pOut);
     static s32 removeItem(u32 itemId, s32 count);
+    static void unlockAllOwnedTransmog();
 
     /* 0x00000 */ CItemData mHeads[0xA3];
     /* 0x0211C */ CItemData mBodies[0xA3];

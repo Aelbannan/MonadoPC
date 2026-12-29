@@ -39,6 +39,8 @@ public:
     bool IsBusy();
     void Open();
     void Close();
+    void SetAppearanceMode(bool enabled);
+    bool IsAppearanceMode() const { return mAppearanceMode; }
     void CursorUp();
     void CursorDown();
     void CursorLeft();
@@ -69,6 +71,7 @@ public:
     void OnFileLoaded();
     void RefreshCursorPos();
     void RefreshEquipment();
+    void ApplySlotLayoutSpacing();
     CItemData* GetCursorItem();
 
     CLayoutRegion mMemRegion;                           // 0x04 layout objects
@@ -111,6 +114,9 @@ public:
     u8 mSlotMarks[8];                         // 0x9A a GemMark for each GemSlot from 1 on
     CItemBoxInfo mItemBoxInfo;                // 0xA4
     CEquipItemBox mEquipItemBox;              // 0x2B0
+    bool mAppearanceMode;                     // PC version: Appearance (transmog) mode
+    bool mHasOrigSlotPosY;                    // PC version: cached original Y positions of pic_btn00..05
+    f32 mOrigSlotPosY[6];                     // PC version: original Y positions of pic_btn00..05
 
     // What is in a gem slot. name-guess
     enum GemMark {
