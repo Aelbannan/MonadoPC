@@ -75,8 +75,7 @@ void updateControls() {
     sIdleFrames = isAnythingOpen() ? 0 : sIdleFrames + 1;
     // A cutscene is for both, and the first person can skip it
     if (!sPad.mConnected || sIdleFrames > kIdleFrames || CfGameManager::getInstance()->isEventRunning()) {
-        sHasControls = false;
-        *CfGameManager::getCfPadData() = sLeaderData;
+        returnControls(); // with the pad: isAnythingOpen has put that of the second person there
         return;
     }
     sMenuPad = sPad;

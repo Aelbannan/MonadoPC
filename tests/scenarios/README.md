@@ -69,8 +69,12 @@ Advice:
 
 - **Wait for a state instead of counting frames.** Loading takes real time, so the number of frames
   that it takes differs between runs. Count only for animations that follow a state.
-- **Hold a button for about 8 frames**, then let a few pass without it. The controller is sampled every
-  5 ms of real time, so a very short press can get lost when frames are faster than that.
+- **Hold a button for 2 frames.** The game reads the buttons every second frame, so that is exactly one press, however
+  fast or busy the computer is: what a step holds goes to the game with its frames and not in real time. A single frame
+  counts as well, but can count one read later. Between two presses of the same button leave at least 2 frames without
+  it, and 4 after a press of a single frame. Hold it for longer only
+  where the game wants that. With `player2` in the same step both players press in the same frame.
+- **What still takes real time is loading.** After it wait for a state, never for a number of frames.
 - **Compare a region that stands still.** On the title screen two good runs have an SSIM of only 0.90
   over the whole picture, because the grass sways, and a missing sword still has 0.97. With the
   sword's region it is 0.98 against 0.55.
@@ -140,7 +144,7 @@ one opens later, so look for it in `game.windows`. `quest_reward` finishes the q
 ### Running all in-game suites and filtering by tag
 
 `run_tests.py` is the unified entry point for all Python in-game suites (`split_screen.py`, `transmog.py`,
-`graphics.py`, `procedural_cave.py`) and JSON scenarios (`*.json`). Every test can carry multiple tags:
+`graphics.py`, `procedural_cave.py`, `long_play.py`) and JSON scenarios (`*.json`). Every test can carry multiple tags:
 
 ```sh
 # List all available tags and test counts (no disc or binary needed)
@@ -167,6 +171,10 @@ so subsequent tests start clean, and `failure.png`, `failure.json`, and `game.lo
 `build/scenario_output/<suite>/<test>/`. After each test, the harness automatically scans newly logged
 lines in `game.log` for fatal/assertion/validation errors, checks `free_memory` arena health, and calls
 `game.quit()` at the end of each session to verify clean shutdown.
+
+A test that changes what the next one could notice, like items, money, quests or points, needs `isolated=True`. All
+others can share a game, which saves the start. Tests that compare pictures should have
+`config={"async_shaders": "false"}`: otherwise a picture can miss what is still being compiled.
 
 Standalone suite scripts (`split_screen.py`, `transmog.py`, `graphics.py`, `procedural_cave.py`) all use
 the same shared `harness.py` and accept the same `--tag`, `--exclude-tag`, `--require-all-tags`, `--list`,

@@ -227,7 +227,7 @@ def wait_for(game: Session, is_done: Callable[[], Any], what: str, frames: int =
         raise ScenarioFailure(f"{what} did not happen within {frames} frames")
 
 
-def press(game: Session, button: str, then: int = 40, hold: int = 8) -> None:
+def press(game: Session, button: str, then: int = 40, hold: int = 2) -> None:
     game.step(hold, buttons=[button])
     if then > 0:
         game.step(then)

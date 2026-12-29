@@ -18,7 +18,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from run_scenarios import ScenarioFailure, Session  # noqa: E402
+from harness import SuiteRegistry, expect, run_specs  # noqa: E402
+from run_scenarios import ScenarioFailure  # noqa: E402
 from split_screen import COLONY, CUTSCENE, FIELD, Players  # noqa: E402
 
 TICK = 5  # frames for which both hold their buttons
@@ -67,7 +68,6 @@ class Person:
     # Activities
 
     def press(self, button, then=3):
-        yield {"buttons": [button]}
         yield {"buttons": [button]}
         for _ in range(then):
             yield {}
@@ -129,9 +129,9 @@ class Person:
 
 
 class Run:
-    def __init__(self, game, args, output):
-        self.game, self.args, self.output = game, args, output
-        self.random = random.Random(args.seed)
+    def __init__(self, game, seed, minutes, output):
+        self.game, self.minutes, self.output = game, minutes, output
+        self.random = random.Random(seed)
         self.team = Players(game, 2)
         self.people = [Person(self, 0), Person(self, 1)]
         self.start = time.monotonic()
@@ -256,7 +256,7 @@ class Run:
         self.update()
         self.check()
         number = 0
-        while time.monotonic() - self.start < 60 * self.args.minutes:
+        while time.monotonic() - self.start < 60 * self.minutes:
             number += 1
             self.play_round()
             self.change()
@@ -267,7 +267,28 @@ class Run:
         first, last = self.memory[1 if len(self.memory) > 2 else 0], self.memory[-1]
         print(f"{number} rounds, {self.frames / 1800:.0f} minutes of the game, {len(self.problems)} problems. "
               f"Free memory {first[0]} to {last[0]} KB, size {first[1]} to {last[1]} MB", flush=True)
-        return not self.problems
+
+
+REGISTRY = SuiteRegistry("long_play", default_tags=("long_play", "split_screen", "slow"))
+
+
+def register(registry, seed, minutes):
+    def runner(game, output, _save_dir):
+        game.set_party([2, 1])
+        game.wait_until({"game.busy": ""}, timeout_frames=3000)
+        game.jump(**COLONY)
+        game.set_party([2, 1, 3])
+        game.wait_until({"game.busy": ""}, timeout_frames=3000)
+        run = Run(game, seed, minutes, output)
+        run.play()
+        expect(not run.problems, f"{len(run.problems)} problems: " + "; ".join(run.problems[:3]))
+
+    registry.register(f"seed_{seed}", runner, config={"second_player": "gamepads"}, isolated=True, timeout=300,
+                      description=f"Two people play at random for {minutes:g} minutes.")
+
+
+for each in (1, 2):  # for run_tests.py; main() takes any other
+    register(REGISTRY, each, 3)
 
 
 def main():
@@ -275,31 +296,20 @@ def main():
     parser.add_argument("--binary", required=True)
     parser.add_argument("--disc", required=True)
     parser.add_argument("--save", required=True, help="save directory, of which a copy is used")
-    parser.add_argument("--output", default="build/scenario_output/long_play")
+    parser.add_argument("--output", default="build/scenario_output")
     parser.add_argument("--minutes", type=float, default=10, help="of real time; the game runs faster than that")
-    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--seed", type=int, nargs="+", default=[1], help="one game for each")
+    parser.add_argument("--jobs", type=int, default=2, help="games at the same time (2)")
     args = parser.parse_args()
     for path in (args.binary, args.disc, args.save):
         if not os.path.exists(path):
             parser.error(f"there is no {path}")
-    output = Path(args.output).resolve() / f"seed_{args.seed}"
-    output.mkdir(parents=True, exist_ok=True)
-    try:
-        with Session(args.binary, args.disc, {"second_player": "gamepads"}, args.save, timeout=300,
-                     log_path=output / "game.log") as game:
-            game.load_save()
-            game.set_party([2, 1])
-            game.wait_until({"game.busy": ""}, timeout_frames=3000)
-            game.jump(**COLONY)
-            game.set_party([2, 1, 3])
-            game.wait_until({"game.busy": ""}, timeout_frames=3000)
-            run = Run(game, args, output)
-            is_good = run.play()
-            game.quit()
-            return 0 if is_good else 1
-    except ScenarioFailure as failure:
-        print(f"FAILED with seed {args.seed}: {failure}\n    See {output}", flush=True)
-        return 1
+    registry = SuiteRegistry("long_play", default_tags=("long_play",))
+    for seed in dict.fromkeys(args.seed):
+        register(registry, seed, args.minutes)
+    results = run_specs(registry.all(), binary=args.binary, disc=args.disc, save=args.save, output=Path(args.output),
+                        jobs=args.jobs)
+    return 0 if all(result.passed for result in results) else 1
 
 
 if __name__ == "__main__":

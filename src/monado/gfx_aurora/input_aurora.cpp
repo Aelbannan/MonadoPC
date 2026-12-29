@@ -574,21 +574,23 @@ int32_t applyOverrideToKpad(int32_t chan, void* samples, size_t stride, int32_t 
 
     KPADStatus sample = {};
     std::memcpy(&sample, samples, std::min(stride, sizeof(sample)));
-    const uint32_t clTrig = override.edgesPending ? override.pendingClTrig : 0;
-    const uint32_t clRelease = override.edgesPending ? override.pendingClRelease : 0;
-    const uint32_t coreTrig = override.edgesPending ? override.pendingCoreTrig : 0;
-    const uint32_t coreRelease = override.edgesPending ? override.pendingCoreRelease : 0;
+    const uint32_t clTrig = !blocked ? override.pendingClTrig : 0;
+    const uint32_t clRelease = !blocked ? override.pendingClRelease : 0;
+    const uint32_t coreTrig = !blocked ? override.pendingCoreTrig : 0;
+    const uint32_t coreRelease = !blocked ? override.pendingCoreRelease : 0;
     override.pendingClTrig = 0;
     override.pendingClRelease = 0;
     override.pendingCoreTrig = 0;
     override.pendingCoreRelease = 0;
     override.edgesPending = false;
 
-    sample.hold |= coreHold;
+    // The game goes by what is held, and reads it only every second frame: a press that is over by then counts as held
+    // for this one time.
+    sample.hold |= coreHold | coreTrig;
     sample.trig |= coreTrig;
     sample.release |= coreRelease;
     if (sample.dev_type == WPAD_DEV_CLASSIC) {
-        sample.ex_status.cl.hold |= clHold;
+        sample.ex_status.cl.hold |= clHold | clTrig;
         sample.ex_status.cl.trig |= clTrig;
         sample.ex_status.cl.release |= clRelease;
         if (lx != 0.0f || ly != 0.0f) {

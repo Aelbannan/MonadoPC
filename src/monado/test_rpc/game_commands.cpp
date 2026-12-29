@@ -260,6 +260,8 @@ std::string playCutscene(const std::string& name) {
     for (int i = 0; i < kEventCount; i++) {
         if (name == sCTaskREventNameSuffixes[i]) {
             // The game's own list of all events. It goes to the right map first.
+            // In a real game the map changes after one that was skipped. Else the next one cannot be skipped
+            gmPauseFlags &= ~PAUSE_FLAG_EVENT_SKIP;
             gEventMgr->mListIndex = i;
             s_requestedCutscene = i;
             return "";
