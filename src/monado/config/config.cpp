@@ -56,6 +56,8 @@ constexpr struct {
     {"MONADO_OPEN_DARKNESS", "open_darkness"},
     {"MONADO_OPEN_CHARACTER_DARKNESS", "open_character_darkness"},
     {"MONADO_BLUE_NIGHTS", "blue_nights"},
+    {"MONADO_SURFACE_RELIEF", "surface_relief"},
+    {"MONADO_METAL_SHINE", "metal_shine"},
     {"MONADO_GLOW", "glow"},
     {"MONADO_SHARPENING", "sharpening"},
     {"MONADO_PICTURE_BRIGHTNESS", "picture_brightness"},
@@ -86,6 +88,8 @@ constexpr struct {
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
     {"MONADO_TRANSMOG", "transmog"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
+    {"MONADO_PROCEDURAL_CAVE", "procedural_cave"},
+    {"MONADO_PROCEDURAL_CAVE_SEED", "procedural_cave_seed"},
 };
 
 // Options with a value.
@@ -166,6 +170,8 @@ std::atomic<int> s_indoorDarkness{Config{}.indoorDarkness};
 std::atomic<int> s_openDarkness{Config{}.openDarkness};
 std::atomic<int> s_openCharacterDarkness{Config{}.openCharacterDarkness};
 std::atomic<int> s_blueNights{Config{}.blueNights};
+std::atomic<int> s_surfaceRelief{Config{}.surfaceRelief};
+std::atomic<int> s_metalShine{Config{}.metalShine};
 std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
 std::atomic<bool> s_sceneryPixelLighting{Config{}.sceneryPixelLighting};
@@ -185,6 +191,8 @@ std::atomic<int> s_mapDistance{Config{}.mapDistance};
 std::atomic<int> s_characterDistance{Config{}.characterDistance};
 std::atomic<Coop> s_coop{Config{}.coop};
 std::atomic<int> s_hudScale{Config{}.hudScale};
+std::atomic<bool> s_proceduralCave{Config{}.proceduralCave};
+std::atomic<int> s_proceduralCaveSeed{Config{}.proceduralCaveSeed};
 
 std::string s_filePath;
 Config s_fileConfig;
@@ -223,6 +231,8 @@ void publish() {
     s_openDarkness.store(s_config.openDarkness, std::memory_order_relaxed);
     s_openCharacterDarkness.store(s_config.openCharacterDarkness, std::memory_order_relaxed);
     s_blueNights.store(s_config.blueNights, std::memory_order_relaxed);
+    s_surfaceRelief.store(s_config.surfaceRelief, std::memory_order_relaxed);
+    s_metalShine.store(s_config.metalShine, std::memory_order_relaxed);
     s_detailedFaces.store(s_config.detailedFaces, std::memory_order_relaxed);
     s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
     s_sceneryPixelLighting.store(s_config.sceneryPixelLighting, std::memory_order_relaxed);
@@ -240,6 +250,8 @@ void publish() {
     s_characterDistance.store(s_config.characterDistance, std::memory_order_relaxed);
     s_coop.store(s_config.coop, std::memory_order_relaxed);
     s_hudScale.store(s_config.hudScale, std::memory_order_relaxed);
+    s_proceduralCave.store(s_config.proceduralCave, std::memory_order_relaxed);
+    s_proceduralCaveSeed.store(s_config.proceduralCaveSeed, std::memory_order_relaxed);
 }
 
 std::string trim(const std::string& text) {
@@ -366,6 +378,8 @@ void copyValues(Config& to, const Config& from) {
     to.openDarkness = from.openDarkness;
     to.openCharacterDarkness = from.openCharacterDarkness;
     to.blueNights = from.blueNights;
+    to.surfaceRelief = from.surfaceRelief;
+    to.metalShine = from.metalShine;
     to.mapDarkness = from.mapDarkness;
     to.mapCharacterDarkness = from.mapCharacterDarkness;
     to.mapSceneryLamps = from.mapSceneryLamps;
@@ -393,6 +407,8 @@ void copyValues(Config& to, const Config& from) {
     to.fixCntAtkBug = from.fixCntAtkBug;
     to.transmog = from.transmog;
     to.checkForUpdates = from.checkForUpdates;
+    to.proceduralCave = from.proceduralCave;
+    to.proceduralCaveSeed = from.proceduralCaveSeed;
 }
 
 // The index of the map in the name of a setting that begins with `prefix`, or -1.
@@ -572,6 +588,12 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "open_character_darkness") {
         return parseInt(value, 0, MAX_DARKNESS, config.openCharacterDarkness);
     }
+    if (key == "surface_relief") {
+        return parseInt(value, 0, 100, config.surfaceRelief);
+    }
+    if (key == "metal_shine") {
+        return parseInt(value, 0, 100, config.metalShine);
+    }
     if (key == "blue_nights") {
         return parseInt(value, 0, 100, config.blueNights);
     }
@@ -682,6 +704,12 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "check_for_updates") {
         return parseBool(value, config.checkForUpdates);
+    }
+    if (key == "procedural_cave") {
+        return parseBool(value, config.proceduralCave);
+    }
+    if (key == "procedural_cave_seed") {
+        return parseInt(value, 0, 2147483647, config.proceduralCaveSeed);
     }
     return false;
 }
@@ -904,6 +932,10 @@ std::string toIni(const Config& config) {
     text += "open_character_darkness = " + std::to_string(config.openCharacterDarkness) + "\n";
     text += "; How blue the light of the night is\n";
     text += "blue_nights = " + std::to_string(config.blueNights) + "\n";
+    text += "; How rough the ground, walls and rocks are, by the light and by the depth of their textures: 0 (default) to 100.\n";
+    text += "surface_relief = " + std::to_string(config.surfaceRelief) + "\n";
+    text += "; How much Mechon and the metal on the maps of Mechonis shine: 0 (default) to 100.\n";
+    text += "metal_shine = " + std::to_string(config.metalShine) + "\n";
     text += "; Soft glow (bloom) around lamps, flames and other lights in dark places, in percent: 0 (default) to 100.\n";
     text += "glow = " + std::to_string(config.pictureFinish.glow) + "\n";
     text += "; Sharpen the picture, in percent: 0 (default) to 100.\n";
@@ -1010,6 +1042,11 @@ std::string toIni(const Config& config) {
             "; Ask GitHub for a newer release at every start: true or false (default). Nothing is\n"
             "; downloaded or installed.\n";
     text += std::string("check_for_updates = ") + boolName(config.checkForUpdates) + "\n";
+    text += "\n"
+            "[experimental]\n"
+            "; Enables the procedural cave dungeon on Map 2501 (vanilla Tephra Cave ma0201 stays untouched).\n";
+    text += std::string("procedural_cave = ") + boolName(config.proceduralCave) + "\n";
+    text += "procedural_cave_seed = " + std::to_string(config.proceduralCaveSeed) + "\n";
     return text;
 }
 
@@ -1288,6 +1325,14 @@ bool getDetailedFaces() {
     return s_detailedFaces.load(std::memory_order_relaxed);
 }
 
+int getSurfaceRelief() {
+    return s_surfaceRelief.load(std::memory_order_relaxed);
+}
+
+int getMetalShine() {
+    return s_metalShine.load(std::memory_order_relaxed);
+}
+
 bool getSceneryPixelLighting() {
     return s_sceneryPixelLighting.load(std::memory_order_relaxed);
 }
@@ -1342,6 +1387,14 @@ Coop getCoop() {
 
 float getHudScale() {
     return static_cast<float>(s_hudScale.load(std::memory_order_relaxed)) / 100.0f;
+}
+
+bool getProceduralCave() {
+    return s_proceduralCave.load(std::memory_order_relaxed);
+}
+
+int getProceduralCaveSeed() {
+    return s_proceduralCaveSeed.load(std::memory_order_relaxed);
 }
 
 void setFile(const std::string& path, const Config& contents) {

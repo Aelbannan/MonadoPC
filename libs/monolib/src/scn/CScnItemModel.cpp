@@ -33,6 +33,30 @@ void CScnItemModel::setWholeFrames(u32 enable) {
     }
 }
 
+ml::LitDraws CScnItemModel::getLitDraws() {
+    if (!mFlags.test(SCN_MODEL_OWN_LIGHT)) {
+        return ml::LitDraws::SCENERY;
+    }
+    return mFlags2.test(SCN_MODEL2_METAL) ? ml::LitDraws::METAL_MODEL : ml::LitDraws::MODEL;
+}
+
+void CScnItemModel::setMetal() {
+    mFlags2.set(SCN_MODEL2_METAL);
+    for (CScnItemModel* item : mAttached) {
+        if (item != nullptr) {
+            item->setMetal();
+        }
+    }
+    if (mCoupled != nullptr) {
+        mCoupled->setMetal();
+    }
+    for (CScnItemModel* item : mNodeLinked) {
+        if (item != nullptr) {
+            item->setMetal();
+        }
+    }
+}
+
 void CScnItemModel::setOwnLight(u32 enable) {
     mFlags.set(SCN_MODEL_OWN_LIGHT, enable);
     for (u32 i = 0; i < ATTACHED_MAX; i++) {

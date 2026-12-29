@@ -1,6 +1,7 @@
 {
   "name": "smoke_title",
   "description": "Boots without saves to the title screen. Compares the sword only: the grass sways.",
+  "tags": ["smoke", "boot", "title", "vanilla"],
   "timeout_seconds": 1800,
   "steps": [
     {"assert": {"ui_open": false, "game.mission_running": false}},

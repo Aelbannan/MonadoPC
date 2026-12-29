@@ -175,7 +175,16 @@ void setDrawsBlocking(bool blocking);
 // See button_prompts::useOf.
 void useButtonsOf(int player);
 // See monolib/scn/ModelLighting.hpp.
-void setModelLighting(bool isModel, bool isScenery);
+void setModelLighting(bool isModel, bool isOfMetal, bool isScenery);
+
+// See monolib/scn/ModelLighting.hpp.
+void setDullBall(float x, float y, float z, float radius);
+
+// See monolib/scn/Surroundings.hpp.
+bool beginSurroundings(int side, bool isNew);
+void endSurroundings();
+void showSurroundings(const float (*toWorld)[3]);
+void setViewUp(float x, float y, float z);
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,
             const uint8_t (&rgba)[4]);
 

@@ -62,6 +62,12 @@ constexpr int kPlayers = 2;
 // the controller stays as it is then.
 void setOverride(int player, const Override* input);
 config::ButtonPrompts getOverriddenDevice(int player); // Automatic without one
+// Releases all test_rpc overrides on client disconnect so normal input resumes untouched.
+void clearOverrides();
+// Applies any active test_rpc override synchronously to KPAD samples (bypasses 200Hz real-time timer).
+// `samples` points to an array of `KPADStatus` (stride == sizeof(KPADStatus)), `capacity` is max entries.
+// Returns the updated sample count.
+int32_t applyOverrideToKpad(int32_t chan, void* samples, size_t stride, int32_t count, int32_t capacity);
 
 } // namespace input_aurora
 } // namespace monado

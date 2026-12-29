@@ -31,7 +31,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from run_scenarios import NAME, RpcError, ScenarioFailure, Session  # noqa: E402
+from run_scenarios import NAME, RpcError, ScenarioFailure, Session, compare_settings  # noqa: E402
 
 IDLE_SECONDS = 30 * 60
 START_SECONDS = 180
@@ -61,40 +61,10 @@ def compare(game, settings_off, settings_on, directory, name="compare", settle=8
     as strong), and returns the shares in percent: `still`, and of these the pixels that changed by more than 4 and
     16 of 255.
     """
-    import numpy as np
-    from PIL import Image
-
-    directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
-
-    def take(settings, suffix):
-        game.set_config(settings)
-        game.step(settle)
-        path = directory / f"{name}_{suffix}.png"
-        game.screenshot(path)
-        with Image.open(path) as image:
-            return np.asarray(image.convert("RGB")).astype(int)
-
-    def differ(a, b):
-        return np.abs(a - b).max(axis=2)
-
-    # Shaders and textures that only one of them needs
-    for settings in (settings_on, settings_off):
-        game.set_config(settings)
-        game.step(warm_up)
-    off_again, off = take(settings_off, "off_again"), take(settings_off, "off")
-    on, on_again = take(settings_on, "on"), take(settings_on, "on_again")
-    if max(off.max(), on.max()) < 16:
-        raise ScenarioFailure("the pictures are black, so they say nothing")
-    still = (differ(off_again, off) <= 2) & (differ(on, on_again) <= 2)
-    change = differ(off, on) * still
-    Image.fromarray(np.clip(change * 10, 0, 255).astype("uint8")).save(directory / f"{name}_diff.png")
-    for suffix in ("off_again", "on_again"):
-        (directory / f"{name}_{suffix}.png").unlink()
-    count = max(int(still.sum()), 1)
-    return {"still": round(100 * float(still.mean()), 1),
-            "over_4": round(100 * int((change > 4).sum()) / count, 2),
-            "over_16": round(100 * int((change > 16).sum()) / count, 2)}
+    result, _ = compare_settings(
+        game, settings_off, settings_on, directory, name=name, settle=settle, warm_up=warm_up, write_diff=True
+    )
+    return result
 
 
 def compare_timings(game, settings_off, settings_on, rounds=6, frames=40, warm_up=60):

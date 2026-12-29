@@ -15,6 +15,7 @@
 #include "monolib/work/CWorkSystemCache.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/ProceduralCave.hpp"
 
 // The two words in front of the arguments of a command.
 struct CfResRingHeader {
@@ -1531,6 +1532,7 @@ int cf::CfRes::loadMap(int mapId, int areaId, int priority) {
 // Read the preload archive of a map, into KyoshinHeap's preload buffer when
 // that is free. Returns the packed id, 0 when nothing could be read.
 int cf::CfRes::loadPreloadMap(int mapId, int areaId, int priority) {
+    procedural_cave::resolveDonorMap(mapId, areaId);
     int result = (int)packMapToken(mapId, areaId);
     ResInfoEntry* slot = mTable.getPreloadMapEntry();
     if (result == 0) {
@@ -1553,6 +1555,7 @@ int cf::CfRes::loadPreloadMap(int mapId, int areaId, int priority) {
 
 // Read the id file of a map. Returns the packed id, 0 on failure.
 int cf::CfRes::loadMapId(int mapId, int areaId, int priority) {
+    procedural_cave::resolveDonorMap(mapId, areaId);
     u32 packed = packMapToken(mapId, areaId);
     ResInfoEntry* slot = mTable.getMapIdEntry();
     if (slot->isResource(packed)) {
@@ -1576,6 +1579,7 @@ int cf::CfRes::loadMapId(int mapId, int areaId, int priority) {
 
 // Read the distant view of a map. Returns the packed id, 0 on failure.
 int cf::CfRes::loadMapLod(void* buffer, int mapId, int areaId, int priority) {
+    procedural_cave::resolveDonorMap(mapId, areaId);
     u32 packed = packMapToken(mapId, areaId);
     ResInfoEntry* slot = mTable.getMapLodEntry();
     if (slot->isResource(packed)) {
@@ -1607,7 +1611,9 @@ void cf::CfRes::setMapObjLoaded(u32 size) {
         u16 first;
         u16 second;
         cf::CfGameManager::getMapAndArea(&first, &second);
-        u32 packed = packThreeFields(RES_KIND_MAP_OBJECTS, first, second);
+        int m = first, a = second;
+        procedural_cave::resolveDonorMap(m, a);
+        u32 packed = packThreeFields(RES_KIND_MAP_OBJECTS, m, a);
         p->startRead(packed, nullptr, buffer, size);
         p->setLoaded();
     }
@@ -1636,6 +1642,7 @@ int cf::CfRes::loadMapObj(int packed, int priority) {
 
 // Read the bdat file of a map. Returns the packed id, 0 on failure.
 int cf::CfRes::loadMapBdat(int mapId, int areaId, int priority) {
+    procedural_cave::resolveDonorMap(mapId, areaId);
     int result = (int)packMapToken(mapId, areaId);
     ResInfoEntry* slot = mTable.getMapBdatEntry();
     if (slot->isResource(result)) {

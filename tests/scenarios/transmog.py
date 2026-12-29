@@ -14,35 +14,16 @@ Verifies that:
 Exit code: 0 if everything passed, 1 if a test failed, 2 for wrong usage.
 """
 
-import argparse
-import math
 import sys
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
 
-from run_scenarios import ScenarioFailure, Session  # noqa: E402
+from harness import SuiteRegistry, expect, expect_free, press, run_suite_cli, wait_for, windows  # noqa: E402
 
-TESTS = {}
-
-
-def test(name):
-    def wrap(fn):
-        TESTS[name] = fn
-        return fn
-    return wrap
-
-
-def expect(condition, message):
-    if not condition:
-        raise ScenarioFailure(message)
-
-
-def press(game, button, then=40):
-    game.step(8, buttons=[button])
-    game.step(then)
+REGISTRY = SuiteRegistry("transmog", default_tags=("transmog", "equipment"))
 
 
 def leader(game):
@@ -51,19 +32,42 @@ def leader(game):
     return members[0]
 
 
-def expect_free(game):
-    expect(game.state()["game"]["busy"] == "", f"game still busy: {game.state()['game']['busy']}")
-    way = 0.0
-    for stick in ([0, 1], [0, -1], [1, 0]):
-        before = leader(game)["position"]
-        game.step(25, lstick=stick)
-        after = leader(game)["position"]
-        way = max(way, math.dist(before, after))
-    game.step(10)
-    expect(way > 0.2, f"leader is stuck and only moved {way:.3f}")
+def test(name, *, tags=(), config=None, isolated=True):
+    base_config = {"async_shaders": "false", "fps_mode": "vanilla", **(config or {})}
+
+    def wrap(fn):
+        def runner(game, _out_dir, save_dir):
+            game.set_party([1, 2])
+            game.wait_until({"game.busy": ""}, timeout_frames=3000)
+            game.skip_tutorials()
+            fn(game, save_dir)
+
+        REGISTRY.register(
+            name,
+            runner,
+            tags=tags,
+            config=base_config,
+            isolated=isolated,
+            description=(fn.__doc__ or "").strip(),
+        )
+        return fn
+
+    return wrap
 
 
-@test("appearance_apply_and_reset")
+def open_equipment_appearance(game):
+    """Opens Main Menu -> Party -> Change Equipment -> Appearance Mode (Y), waiting for menus to load."""
+    press(game, "x", then=10)
+    wait_for(game, lambda: "main_menu" in windows(game), "window 'main_menu'", frames=600)
+    game.step(30)
+    press(game, "a", then=10)
+    wait_for(game, lambda: "party" in windows(game), "window 'party'", frames=600)
+    game.step(60)
+    press(game, "a", then=120)
+    press(game, "y", then=30)
+
+
+@test("appearance_apply_and_reset", tags=("smoke",), config={"transmog": "true"})
 def appearance_apply_and_reset(game, save_dir):
     """Apply Default (None) to Shulk's Body in Appearance mode, verify field model changes while
     real equipped gear stays intact, then reset with ZR and verify the original model returns."""
@@ -76,10 +80,7 @@ def appearance_apply_and_reset(game, save_dir):
     expect(initial_res[1] != 0, f"expected non-zero body part_res, got {initial_res}")
 
     # Open Main Menu -> Party -> Change Equipment -> Appearance Mode (Y)
-    press(game, "x", then=60)
-    press(game, "a", then=60)
-    press(game, "a", then=120)
-    press(game, "y", then=30)
+    open_equipment_appearance(game)
 
     # Navigate to Body (Weapon -> Head -> Body), open picker, select Default (None) (index 1)
     press(game, "down", then=15)
@@ -110,10 +111,7 @@ def appearance_apply_and_reset(game, save_dir):
     expect_free(game)
 
     # Re-open Change Equipment -> Appearance Mode -> Body -> ZR to reset to Use Equipped
-    press(game, "x", then=60)
-    press(game, "a", then=60)
-    press(game, "a", then=120)
-    press(game, "y", then=30)
+    open_equipment_appearance(game)
     press(game, "down", then=15)
     press(game, "down", then=15)
     press(game, "zr", then=90)
@@ -137,7 +135,7 @@ def appearance_apply_and_reset(game, save_dir):
     expect(unlocks_file.exists(), f"expected {unlocks_file} to exist with transmog=true")
 
 
-@test("vanilla_toggle_keeps_off")
+@test("vanilla_toggle_keeps_off", tags=("smoke", "vanilla"), config={"transmog": "false"})
 def vanilla_toggle_keeps_off(game, save_dir):
     """With transmog=false (vanilla default), no transmog_unlocks.json is written and Y on the
     Equipment screen does not enter Appearance mode."""
@@ -146,10 +144,7 @@ def vanilla_toggle_keeps_off(game, save_dir):
     initial_res = list(initial["part_res"])
 
     # Open Equipment, press Y (should be ignored), then close back to field
-    press(game, "x", then=60)
-    press(game, "a", then=60)
-    press(game, "a", then=120)
-    press(game, "y", then=30)
+    open_equipment_appearance(game)
     press(game, "x", then=90)
     game.wait_until({"game.busy": ""}, timeout_frames=600)
 
@@ -160,58 +155,13 @@ def vanilla_toggle_keeps_off(game, save_dir):
     expect_free(game)
 
 
-def run_one(name, binary, disc, save, out_root):
-    out_dir = out_root / name
-    out_dir.mkdir(parents=True, exist_ok=True)
-    config = {
-        "async_shaders": "false",
-        "fps_mode": "vanilla",
-        "transmog": "false" if name == "vanilla_toggle_keeps_off" else "true",
-    }
-    started = time.monotonic()
-    with Session(binary, disc, config, save, timeout=120, log_path=out_dir / "game.log") as game:
-        try:
-            game.load_save()
-            game.set_party([1, 2])
-            game.wait_until({"game.busy": ""}, timeout_frames=3000)
-            game.skip_tutorials()
-            save_dir = Path(game._directory.name) / "nand"
-            TESTS[name](game, save_dir)
-        except Exception:
-            try:
-                game.screenshot(str(out_dir / "failure.png"))
-            except Exception:
-                pass
-            raise
-    return time.monotonic() - started
-
-
 def main():
-    parser = argparse.ArgumentParser(description="In-game tests for Appearance (transmog) mode")
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--disc", required=True)
-    parser.add_argument("--save", required=True)
-    parser.add_argument("--out", default="build/scenario_output/transmog")
-    parser.add_argument("tests", nargs="*")
-    args = parser.parse_args()
-
-    selected = args.tests or list(TESTS.keys())
-    unknown = [t for t in selected if t not in TESTS]
-    if unknown:
-        print(f"unknown tests: {', '.join(unknown)}", file=sys.stderr)
-        return 2
-
-    out_root = Path(args.out)
-    failed = 0
-    for name in selected:
-        try:
-            elapsed = run_one(name, args.binary, args.disc, args.save, out_root)
-            print(f"PASS {name} ({elapsed:.1f}s)")
-        except Exception as exc:
-            failed += 1
-            print(f"FAIL {name}: {exc}", file=sys.stderr)
-    print(f"\n{len(selected) - failed}/{len(selected)} transmog in-game tests passed")
-    return 1 if failed else 0
+    return run_suite_cli(
+        REGISTRY,
+        description="In-game tests for Appearance (transmog) mode",
+        default_output="build/scenario_output",
+        default_jobs=2,
+    )
 
 
 if __name__ == "__main__":

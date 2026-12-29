@@ -13,12 +13,14 @@ A test is only done when it **checks the result itself** and has been **seen to 
 | --- | --- | --- |
 | Calculations, parsing, settings, file formats: works without the game | Unit test | `tests/unit`, in C++ |
 | A fixed series of steps in the real game, or a picture that has to stay the same | Scenario | `tests/scenarios/*.json` |
-| Talks, shops, trades, windows, controls or fights, with one or two players | Split-screen test | `tests/scenarios/split_screen.py`, in Python |
 | Crashes, leaks and stuck players that nobody has thought of | Long play | `tests/scenarios/long_play.py`, random but repeatable with `--seed` |
+| Gameplay, UI, rendering toggles, dungeons, or two-player flows in the real game | Python suite | `tests/scenarios/*.py` (via `harness.py` & `run_tests.py`) |
 
 Take the first kind that can show the bug. Unit tests take seconds and run on GitHub for Linux, Windows and macOS.
-Everything with the real game needs a disc image. GitHub runs only the `*.json` ones, and those only on `main` and with
-the secrets set up, so run the split-screen tests yourself.
+Everything with the real game needs a disc image. GitHub runs `*.json` scenarios and the `smoke` tag of Python suites on
+`main` (and any chosen tag via `workflow_dispatch`) when the secrets are set up. Run the full suite or relevant `--tag`
+locally with `python3 tests/scenarios/run_tests.py --binary ... --disc ... --save ... --tag <tag>`. Every test can
+have multiple tags (e.g. `tags=("smoke", "vanilla")`).
 
 ## Unit test
 

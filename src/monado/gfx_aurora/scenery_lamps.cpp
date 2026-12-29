@@ -8,6 +8,7 @@
 #include "lamp_tiles.hpp"
 #include "overlay_pipeline.hpp"
 #include "shadow_map.hpp"
+#include "../../../include/monado/config.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,7 +29,8 @@ struct Uniforms {
     float faceProjection[4]; // and the most light
     uint32_t squareSize;     // of the pixels that share their light, 1 for none
     uint32_t hasMarks;       // whether the alpha of the picture is where plants are
-    uint32_t padding[2];
+    float shine;             // of metal, 0 for none
+    uint32_t hasNormals;     // of the surfaces, with marks for metal
     uint32_t tiles[TILES_X * TILES_Y][MAX_LAMPS / 32];
     struct LampUniforms {
         float position[3], radius;
@@ -82,6 +84,7 @@ struct {
     uint32_t width = 0, height = 0;
     wgpu::TextureView light;   // and how much of a lamp itself it is
     wgpu::TextureView normals; // 0 where nothing is, and whether it is a plant
+    wgpu::TextureView ways;    // where most of the light comes from, as long as the light is bright
 } s_squares;
 wgpu::Texture s_faces; // a layer for each shadow map
 
@@ -108,6 +111,8 @@ struct Uniforms {
     faceProjection: vec4f,
     squareSize: u32,
     hasMarks: u32,
+    shine: f32,
+    hasNormals: u32,
     tiles: array<array<vec4u, 2>, 144>,
     lamps: array<Lamp, 256>,
 }
@@ -117,6 +122,8 @@ struct Uniforms {
 @group(0) @binding(3) var faces: texture_2d_array<f32>;
 @group(0) @binding(4) var squareLight: texture_2d<f32>;
 @group(0) @binding(5) var squareNormals: texture_2d<f32>;
+@group(0) @binding(6) var squareWays: texture_2d<f32>;
+@group(0) @binding(7) var normals: texture_2d<f32>; // and what the surface is
 
 const TILES = vec2f(16.0, 9.0);
 const CLOSE_RADIUS = 14.0;
@@ -258,6 +265,25 @@ fn getCloseness(lamp: Lamp, point: vec3f) -> f32 {
 struct Lights {
     light: vec4f, // of all lamps, and how much of the point is a lamp itself
     closeness: f32,
+    way: vec3f, // to where most of the light comes from, as long as the light is bright
+}
+
+const BRIGHTNESS = vec3f(0.3, 0.6, 0.1);
+
+// How much of the light metal reflects. The lamps count as one here.
+fn getShine(pixel: vec2i, point: vec3f, lights: Lights) -> f32 {
+    let surface = textureLoad(normals, pixel, 0);
+    let strength = length(lights.way);
+    if (u.hasNormals == 0u || surface.a < 0.5 || surface.a > 0.8 || strength < 1e-5 || isPlant(pixel)) {
+        return 0.0;
+    }
+    let way = lights.way / strength;
+    let normal = normalize(surface.xyz * 2.0 - 1.0);
+    let facing = max((dot(normal, way) + WRAP) / (1.0 + WRAP), 0.0);
+    let single = clamp(strength / max(dot(lights.light.rgb, BRIGHTNESS), 1e-5), 0.0, 1.0); // less with lamps on several sides
+    let between = way + normalize(-point);
+    let mirrored = max(dot(between / max(length(between), 1e-4), normal), 0.0);
+    return u.shine * (0.3 * pow(mirrored, 18.0) + 1.5 * pow(mirrored, 90.0)) * single * facing;
 }
 
 fn getLights(tile: array<vec4u, 2>, point: vec3f, normal: vec3f, isOnPlant: bool) -> Lights {
@@ -265,21 +291,26 @@ fn getLights(tile: array<vec4u, 2>, point: vec3f, normal: vec3f, isOnPlant: bool
     var light = vec3f(0.0);
     var own = 0.0;
     var away = 1.0;
+    var way = vec3f(0.0);
     for (var word = 0u; word < 8u; word++) {
         var left = bits[word / 4u][word % 4u];
         while (left != 0u) {
             let index = word * 32u + firstTrailingBit(left);
-            light += getLight(u.lamps[index], point, normal, isOnPlant);
+            let one = getLight(u.lamps[index], point, normal, isOnPlant);
+            light += one;
+            let to = u.lamps[index].position - point;
+            way += to / max(length(to), 0.001) * dot(one, BRIGHTNESS);
             own = max(own, getOwnShare(u.lamps[index], point));
             away *= 1.0 - getCloseness(u.lamps[index], point);
             left &= left - 1u;
         }
     }
-    return Lights(vec4f(light, own), 1.0 - away);
+    return Lights(vec4f(light, own), 1.0 - away, way);
 }
 
 // What the lamps add to the picture, and how much they take of it.
-fn lightUp(pixel: vec2i, lights: Lights) -> vec4f {
+fn lightUp(pixel: vec2i, point: vec3f, normal: vec3f, lights: Lights) -> vec4f {
+    let reflected = lights.light.rgb * getShine(pixel, point, lights);
     var light = lights.light.rgb;
     if (isPlant(pixel)) {
         light *= getPlantShare(pixel);
@@ -304,7 +335,7 @@ fn lightUp(pixel: vec2i, lights: Lights) -> vec4f {
     let most = max(light.r, max(light.g, light.b));
     let surface = mix(color, vec3f(dot(color, vec3f(0.3, 0.6, 0.1))), SURFACE_GREY * (1.0 - light.r / max(most, 1e-6)));
     // Only what the lamps add: the shadows of the sun may be on the picture by now, and must not darken that
-    return vec4f(surface * max(factor - dark, vec3f(0.0)), 1.0 - dark);
+    return vec4f(surface * max(factor - dark, vec3f(0.0)) + reflected * (0.5 + color), 1.0 - dark);
 }
 
 @fragment fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -314,7 +345,8 @@ fn lightUp(pixel: vec2i, lights: Lights) -> vec4f {
         return vec4f(0.0);
     }
     let point = getPosition(pixel);
-    return lightUp(pixel, getLights(tile, point, getNormal(point, pixel), isPlant(pixel)));
+    let normal = getNormal(point, pixel);
+    return lightUp(pixel, point, normal, getLights(tile, point, normal, isPlant(pixel)));
 }
 
 // --- Squares that share their light ---
@@ -330,6 +362,7 @@ const CLOSENESS = 0.4;
 struct Square {
     @location(0) light: vec4f,
     @location(1) normal: vec4f, // and 1 for plants, plus CLOSENESS times that
+    @location(2) way: vec4f,
 }
 
 @fragment fn lightSquare(@builtin(position) position: vec4f) -> Square {
@@ -337,13 +370,14 @@ struct Square {
     let place = vec2f(pixel) + 0.5;
     // Those right outside the viewport count as empty
     if (any(place < u.rect.xy) || any(place > u.rect.xy + u.rect.zw) || readDepth(pixel) <= 0.0) {
-        return Square(vec4f(0.0), vec4f(0.0));
+        return Square(vec4f(0.0), vec4f(0.0), vec4f(0.0));
     }
     let point = getPosition(pixel);
     let normal = getNormal(point, pixel);
     let isOnPlant = isPlant(pixel);
     let lights = getLights(getTile(place), point, normal, isOnPlant);
-    return Square(lights.light, vec4f(normal, select(0.0, 1.0, isOnPlant) + CLOSENESS * lights.closeness));
+    return Square(lights.light, vec4f(normal, select(0.0, 1.0, isOnPlant) + CLOSENESS * lights.closeness),
+                  vec4f(lights.way, 0.0));
 }
 
 const LEAST_SHARE = 0.35; // of the squares around a pixel that have to be on its surface
@@ -366,6 +400,7 @@ const LEAST_SHARE = 0.35; // of the squares around a pixel that have to be on it
     let tolerance = 0.01 + 0.003 * -point.z;
     var sum = vec4f(0.0);
     var closeness = 0.0;
+    var way = vec3f(0.0);
     var weights = 0.0;
     for (var i = 0; i < 4; i++) {
         let corner = vec2i(i & 1, i >> 1u);
@@ -381,13 +416,14 @@ const LEAST_SHARE = 0.35; // of the squares around a pixel that have to be on it
         let weight = near.x * near.y * smoothstep(0.85, 0.97, dot(other, normal)) *
                      (1.0 - smoothstep(tolerance, 2.0 * tolerance, offPlane));
         sum += textureLoad(squareLight, square, 0) * weight;
+        way += textureLoad(squareWays, square, 0).xyz * weight;
         closeness += (surface.w - select(0.0, 1.0, isOnPlant)) / CLOSENESS * weight;
         weights += weight;
     }
     if (weights < LEAST_SHARE) {
-        return lightUp(pixel, getLights(tile, point, normal, isOnPlant));
+        return lightUp(pixel, point, normal, getLights(tile, point, normal, isOnPlant));
     }
-    return lightUp(pixel, Lights(sum / weights, clamp(closeness / weights, 0.0, 1.0)));
+    return lightUp(pixel, point, normal, Lights(sum / weights, clamp(closeness / weights, 0.0, 1.0), way / weights));
 }
 )";
 
@@ -416,10 +452,10 @@ void copyFace(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder
 
 // `squares` are for the draw that reads them.
 wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPipeline& pipeline,
-                                const wgpu::Buffer& uniformBuffer, const Frame& frame, bool needsSquares) {
+                                const wgpu::Buffer& uniformBuffer, const Frame& frame, bool needsSquares, bool isApplied) {
     wgpu::TextureViewDescriptor facesView;
     facesView.dimension = wgpu::TextureViewDimension::e2DArray;
-    std::array<wgpu::BindGroupEntry, 6> entries;
+    std::array<wgpu::BindGroupEntry, 8> entries;
     size_t count = 0;
     entries[count].binding = 0;
     entries[count].buffer = uniformBuffer;
@@ -435,6 +471,11 @@ wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPi
     if (needsSquares) {
         addTexture(4, s_squares.light);
         addTexture(5, s_squares.normals);
+        addTexture(6, s_squares.ways);
+    }
+    if (isApplied) {
+        // Something has to be there, even if the shader does not look at it
+        addTexture(7, frame.scene.normal != nullptr ? frame.scene.normal : frame.scene.color);
     }
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = pipeline.GetBindGroupLayout(0);
@@ -445,9 +486,10 @@ wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPi
 
 void createSquarePipeline(const wgpu::Device& device) {
     const wgpu::ShaderModule shader = host::createShader(device, kShader);
-    std::array<wgpu::ColorTargetState, 2> targets;
+    std::array<wgpu::ColorTargetState, 3> targets;
     targets[0].format = LIGHT_FORMAT;
     targets[1].format = LIGHT_FORMAT;
+    targets[2].format = LIGHT_FORMAT;
     wgpu::FragmentState fragment;
     fragment.module = shader;
     fragment.entryPoint = "lightSquare";
@@ -477,12 +519,14 @@ void lightSquares(const gfx::EncoderTaskContext& context, const wgpu::CommandEnc
         texture.format = LIGHT_FORMAT;
         s_squares.light = context.device.CreateTexture(&texture).CreateView();
         s_squares.normals = context.device.CreateTexture(&texture).CreateView();
+        s_squares.ways = context.device.CreateTexture(&texture).CreateView();
         s_squares.width = width;
         s_squares.height = height;
     }
-    std::array<wgpu::RenderPassColorAttachment, 2> attachments;
+    std::array<wgpu::RenderPassColorAttachment, 3> attachments;
     attachments[0].view = s_squares.light;
     attachments[1].view = s_squares.normals;
+    attachments[2].view = s_squares.ways;
     for (wgpu::RenderPassColorAttachment& attachment : attachments) {
         attachment.loadOp = wgpu::LoadOp::Clear;
         attachment.storeOp = wgpu::StoreOp::Store;
@@ -494,7 +538,7 @@ void lightSquares(const gfx::EncoderTaskContext& context, const wgpu::CommandEnc
     descriptor.colorAttachments = attachments.data();
     const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
     pass.SetPipeline(s_squares.pipeline);
-    pass.SetBindGroup(0, createBindGroup(context.device, s_squares.pipeline, context.uniformBuffer, frame, false));
+    pass.SetBindGroup(0, createBindGroup(context.device, s_squares.pipeline, context.uniformBuffer, frame, false, false));
     pass.Draw(3);
     pass.End();
 }
@@ -513,7 +557,7 @@ void drawLamps(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
         layoutKey = context.layout.key;
     }
     pass.SetPipeline(pipeline);
-    pass.SetBindGroup(0, createBindGroup(context.device, pipeline, context.uniformBuffer, frame, isShared));
+    pass.SetBindGroup(0, createBindGroup(context.device, pipeline, context.uniformBuffer, frame, isShared, true));
     pass.Draw(3);
 }
 
@@ -577,6 +621,8 @@ void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene
     uniforms.faceProjection[3] = BRIGHTEST;
     uniforms.squareSize = getSquareSize(scene.width, scene.height);
     uniforms.hasMarks = hasMarks;
+    uniforms.shine = 0.0084f * static_cast<float>(config::getMetalShine());
+    uniforms.hasNormals = scene.normal != nullptr;
     static_assert(sizeof(uniforms.tiles) == sizeof(tiled.tiles));
     std::memcpy(uniforms.tiles, tiled.tiles.data(), sizeof(uniforms.tiles));
     for (size_t i = 0; i < tiled.lamps.size(); i++) {

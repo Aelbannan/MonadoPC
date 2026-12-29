@@ -4,6 +4,7 @@
 #include "monolib/scn/CScnMem.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/AmbientOcclusion.hpp"
+#include "monolib/scn/ModelLighting.hpp"
 #include "monolib/scn/AntiAliasing.hpp"
 #include "monolib/scn/PaintedDistance.hpp"
 #include "monolib/scn/SoftPicture.hpp"
@@ -11,6 +12,7 @@
 #include "CharacterShadows.hpp"
 #include "SceneryLamps.hpp"
 #include "SceneryShadows.hpp"
+#include "Surroundings.hpp"
 #include "Water.hpp"
 #include "monolib/mpfsys/MpfMapPart.hpp"
 #include "monado/config.hpp"
@@ -422,6 +424,10 @@ void CScnRootNw4r::DrawDispatch(int phase) {
     if (phase == 0) {
         mInBloomPass = 0;
         nw4r::g3d::G3dReset();
+        if (ml::gpHostSetViewUp != nullptr) { // PC version
+            const auto& toWorld = mpScn->getCameraMtx(-1)->mtx;
+            ml::gpHostSetViewUp(toWorld[1][0], toWorld[1][1], toWorld[1][2]);
+        }
         // Indoors the shadows of the scenery come before the light of the lamps, which reaches into them. The characters
         // have their own light there. Outdoors they are in those shadows too
         const bool hasLamps = scenery_lamps::areOn(mpScn);
@@ -456,6 +462,7 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         markPlants(mpScn, monado::config::getCharacterShadows() == monado::config::CharacterShadows::Real ||
                               (!hasEarlyShadows && hasSceneryShadows(mpScn)) || monado::config::getSoftFarGrass() > 0);
         softenFarGrass(mpScn);
+        drawSurroundings(mpScn); // after the marks, which need the projection of the scene
         drawAmbientOcclusion(mpScn);
         if (!hasEarlyShadows) {
             drawSceneryShadows(mpScn, getDepthView(mpScn));
