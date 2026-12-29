@@ -1230,10 +1230,10 @@ void CScnItemModelNw4r::ExecCallback_CALC_WORLD(nw4r::g3d::ScnObj::Timing timing
 void CScnItemModelNw4r::ExecCallback_DRAW_OPA(nw4r::g3d::ScnObj::Timing timing,
                                               nw4r::g3d::ScnObj* pObj, u32 param, void* pInfo) {
     if (timing != nw4r::g3d::ScnObj::CALLBACK_TIMING_A) {
-        ml::setModelLighting(false);
+        ml::setModelLighting(ml::LitDraws::OTHER);
         return;
     }
-    ml::setModelLighting(mFlags.test(SCN_MODEL_OWN_LIGHT));
+    ml::setModelLighting(mFlags.test(SCN_MODEL_OWN_LIGHT) ? ml::LitDraws::MODEL : ml::LitDraws::SCENERY);
     if (mFlags.test(SCN_MODEL_OWN_LIGHT)) {
         mParent->mLgtCtrl->loadModelLights(&mEnvLight);
     } else {
@@ -1249,13 +1249,15 @@ void CScnItemModelNw4r::ExecCallback_DRAW_OPA(nw4r::g3d::ScnObj::Timing timing,
         pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_OPA, param, pInfo);
         GXSetColorUpdate(GX_TRUE);
         // The end of that draw has switched it off
-        ml::setModelLighting(mFlags.test(SCN_MODEL_OWN_LIGHT));
+        ml::setModelLighting(mFlags.test(SCN_MODEL_OWN_LIGHT) ? ml::LitDraws::MODEL : ml::LitDraws::SCENERY);
     }
 }
 
 void CScnItemModelNw4r::ExecCallback_DRAW_XLU(nw4r::g3d::ScnObj::Timing timing,
                                               nw4r::g3d::ScnObj* pObj, u32 param, void* pInfo) {
-    ml::setModelLighting(timing == nw4r::g3d::ScnObj::CALLBACK_TIMING_A && mFlags.test(SCN_MODEL_OWN_LIGHT));
+    ml::setModelLighting(timing != nw4r::g3d::ScnObj::CALLBACK_TIMING_A ? ml::LitDraws::OTHER
+                         : mFlags.test(SCN_MODEL_OWN_LIGHT)               ? ml::LitDraws::MODEL
+                                                                          : ml::LitDraws::SCENERY);
     if (timing == nw4r::g3d::ScnObj::CALLBACK_TIMING_A) {
         if (mFlags.test(SCN_MODEL_OWN_LIGHT)) {
             mParent->mLgtCtrl->loadModelLights(&mEnvLight);

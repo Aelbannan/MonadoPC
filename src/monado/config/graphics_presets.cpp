@@ -29,6 +29,7 @@ constexpr struct {
     {"scenery_lamp_shadows",     {"false",    "true",     "true",     "true"}},
     {"blue_nights",              {"0",        "50",       "50",       "50"}},
     {"pixel_lighting",           {"false",    "true",     "true",     "true"}},
+    {"scenery_pixel_lighting",   {"false",    "false",    "true",     "true"}},
     {"soft_highlights",          {"false",    "true",     "true",     "true"}},
     {"detailed_faces",           {"false",    "false",    "true",     "true"}},
     {"map_distance",             {"1",        "1",        "2",        "3"}},

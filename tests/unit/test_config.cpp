@@ -57,7 +57,8 @@ const struct {
     {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
     {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
     {"night_darkness", "55"}, {"open_darkness", "30"}, {"open_character_darkness", "20"}, {"blue_nights", "45"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"}, {"character_darkness_0402", "15"},
-    {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
+    {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"scenery_pixel_lighting", "true"},
+    {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"}, {"button_prompts", "playstation"},
     {"hud_scale", "70"}, {"recording_height", "1440"}, {"recording_quality", "high"},
@@ -113,6 +114,7 @@ void checkChanged(const Config& config) {
     CHECK(config.mapSceneryLamps[monado::maps::find(401)] == -1);
     CHECK(config.detailedFaces);
     CHECK(config.pixelLighting);
+    CHECK(config.sceneryPixelLighting);
     CHECK(config.softHighlights);
     CHECK(config.anisotropicFiltering == AnisotropicFiltering::X16);
     CHECK(config.antiAliasing == AntiAliasing::Smaa);
@@ -171,6 +173,8 @@ void testDefaultsAreVanilla() {
     CHECK(!getDetailedFaces());
     CHECK(!config.pixelLighting);
     CHECK(!getPixelLighting());
+    CHECK(!config.sceneryPixelLighting);
+    CHECK(!getSceneryPixelLighting());
     CHECK(!config.softHighlights);
     CHECK(!getSoftHighlights());
     CHECK(config.anisotropicFiltering == AnisotropicFiltering::Off);
@@ -554,6 +558,8 @@ void testRuntimeChanges() {
     CHECK(getDetailedFaces());
     CHECK(change("pixel_lighting", "true"));
     CHECK(getPixelLighting());
+    CHECK(change("scenery_pixel_lighting", "true"));
+    CHECK(getSceneryPixelLighting());
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
     CHECK(change("better_grass", "true"));
@@ -569,6 +575,7 @@ void testRuntimeChanges() {
     resetToVanilla();
     CHECK(!getDetailedFaces());
     CHECK(!getPixelLighting());
+    CHECK(!getSceneryPixelLighting());
     CHECK(!getSoftHighlights());
     CHECK(getBakedShading(-1, false) == 100);
     CHECK(getBakedShading(map, false) == 100 && getBakedShading(map, true) == 100);
