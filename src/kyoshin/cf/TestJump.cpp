@@ -29,7 +29,9 @@ const char* findObstacle() {
     if ((flags & GAME_FLAG_MAP_JUMP) != 0) {
         return "a map change";
     }
-    if ((flags & ready) != ready) {
+    // The flags are there before all commands that load the map are done. A jump would take away files that these
+    // still wait for, and they would hold up the jump forever
+    if ((flags & ready) != ready || CfGameManager::hasSceneCommands()) {
         return "the map to load";
     }
     if (CfGameManager::getPlayer(0) == nullptr) {

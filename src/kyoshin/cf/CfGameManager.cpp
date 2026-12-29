@@ -1878,6 +1878,11 @@ bool cf::CfGameManager::hasSceneCommand(u32 command) {
     return manager->mResBuffer != nullptr ? manager->mResBuffer->hasCommand(command) : false;
 }
 
+bool cf::CfGameManager::hasSceneCommands() {
+    CfGameManager* manager = getInstance();
+    return manager->mResBuffer != nullptr && manager->mResBuffer->mCount != 0;
+}
+
 void cf::CfGameManager::stubEmptyC(int flag) {}
 
 void cf::CfGameManager::setDebugFlag(int mask, int enable) {}

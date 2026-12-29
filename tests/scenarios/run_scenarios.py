@@ -10,6 +10,7 @@ Exit code: 0 if everything passed, 1 if a scenario failed, 2 for wrong usage.
 
 import argparse
 import json
+import operator
 import os
 import re
 import shutil
@@ -51,6 +52,7 @@ STEP_KEYS = {
     "screenshot": {"golden", "min_ssim", "region", "timeout_frames"},
     "set_party": set(),
     "set_story_progress": set(),
+    "set_clock": set(),
     "play_cutscene": set(),
     "open_tutorial": set(),
     "set_config": set(),
@@ -205,6 +207,30 @@ class Session:
         self.steps.append({"wait_until": conditions, **allowed})
         return reply
 
+    def load_save(self):
+        """From the start of the game: loads the newest save, and waits until the party stands in the field."""
+        self.wait_until({"game.menu": "title"}, timeout_frames=20000)
+        menu = self._press("a", "title")
+        if menu != "title_continue":
+            raise ScenarioFailure("there is no save to load: the title screen offers a new game first")
+        for button, before, after in (("a", "title_continue", "saves"), ("a", "saves", "load_no"),
+                                      ("up", "load_no", "load_yes"), ("a", "load_yes", "load_result")):
+            menu = self._press(button, before)
+            if menu != after:
+                raise ScenarioFailure(f"the save did not load: the menu is at '{menu}' instead of '{after}'")
+        self.step(8, buttons=["a"])
+        self.wait_until({"game.mission_running": True}, timeout_frames=20000)
+        self.wait_until({"game.busy": ""}, timeout_frames=20000)
+
+    def _press(self, button, menu):
+        """Presses the button until the menu has left that place, and returns the next one."""
+        for _ in range(5):
+            self.step(8, buttons=[button])
+            # A press can get lost, see README.md. It takes a few frames to show an effect
+            if self.step(8)["game"]["menu"] != menu:
+                return self.wait_until({"game.menu": {"ne": ""}}, timeout_frames=20000)["game"]["menu"]
+        raise ScenarioFailure(f"the button {button} does nothing in the menu '{menu}'")
+
     def set_party(self, members):
         """Characters from 1 to 8, the leader first. They still have to load: wait for game.busy == ""."""
         members = list(members)
@@ -215,6 +241,13 @@ class Session:
     def set_story_progress(self, value):
         reply = self.request({"cmd": "set_story_progress", "value": value})
         self.steps.append({"set_story_progress": value})
+        return reply
+
+    def set_clock(self, hour, minute=0):
+        """Changes the time of day. The light follows within about two seconds of the game."""
+        hour, minute = operator.index(hour), operator.index(minute)  # 17.0 could not be exported
+        reply = self.request({"cmd": "set_clock", "hour": hour, "minute": minute})
+        self.steps.append({"set_clock": [hour, minute]})
         return reply
 
     def play_cutscene(self, name):
@@ -548,6 +581,11 @@ def validate(scenario):
         elif kind == "set_story_progress":
             expect(isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 999,
                    f"{where}: set_story_progress has to be a whole number from 0 to 999")
+        elif kind == "set_clock":
+            expect(isinstance(value, list) and len(value) == 2
+                   and all(isinstance(part, int) and not isinstance(part, bool) for part in value)
+                   and 0 <= value[0] <= 23 and 0 <= value[1] <= 59,
+                   f"{where}: set_clock has to be [hour, minute]")
         elif kind == "play_cutscene":
             expect(isinstance(value, str) and re.fullmatch(r"\d{8}", value),
                    f"{where}: play_cutscene needs a name of 8 digits")
@@ -616,6 +654,8 @@ def run_step(game, step, scenario, args, output):
     if "record_stop" in step:
         video = game.stop_recording()["recording"]
         return f"saved {video['seconds']:.1f} s, {video['pictures']} pictures, {video['lost']} lost"
+    if "set_clock" in step:
+        return f"done at frame {game.set_clock(*step['set_clock'])['frame']}"
     for kind in ("set_party", "set_story_progress", "play_cutscene", "open_tutorial", "set_config"):
         if kind in step:
             return f"done at frame {getattr(game, kind)(step[kind])['frame']}"
@@ -689,6 +729,8 @@ def record(args):
                         reply = game.set_party(request["members"])
                     elif command == "set_story_progress":
                         reply = game.set_story_progress(request["value"])
+                    elif command == "set_clock":
+                        reply = game.set_clock(request["hour"], request.get("minute", 0))
                     elif command == "play_cutscene":
                         reply = game.play_cutscene(request["name"])
                     elif command == "open_tutorial":
