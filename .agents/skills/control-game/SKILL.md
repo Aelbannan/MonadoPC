@@ -46,6 +46,7 @@ python3 tests/scenarios/live.py stop --name <your-task>
 | Record a video | `game.start_recording("/tmp/a.mp4", height=720)`, `game.step(120)`, `game.stop_recording()` (Mac only) |
 | See what takes time | `game.measure(120)`: milliseconds for each picture, of the parts of the CPU's and the GPU's work |
 | Compare a setting | `print(compare(game, {"soft_highlights": "false"}, {"soft_highlights": "true"}, "/tmp/pictures", "noon"))` |
+| See what a setting costs | `print(compare_timings(game, {"better_water": "false"}, {"better_water": "true"}))`: a table for the CPU and the GPU |
 
 The maps are the ids in `include/monado/maps.hpp` without the last two digits: 101 is map 1, 1301 is map 13.
 
@@ -66,6 +67,7 @@ The maps are the ids in `include/monado/maps.hpp` without the last two digits: 1
 
 - Only windows, never `fullscreen`: it takes over the user's screen.
 - Never repeat graphics calls many times in a frame to measure them. That can hang the computer.
-- Measure speed with one game at a time, take turns between off and on, and say how busy the computer was. A time
+- Measure speed with `compare_timings`, which takes turns between off and on, and with one game at a time. Say how busy
+  the computer was. `tests/scenarios/README.md` explains the table. A time
   that is the same everywhere, like 8.33 ms, is a limit of the screen and hides what the setting costs.
 - Never commit screenshots, saves or disc images. The repository is public.
