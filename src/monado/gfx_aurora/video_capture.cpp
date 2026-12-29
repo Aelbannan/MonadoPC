@@ -311,13 +311,12 @@ std::string startRecording(const Request& request, uint32_t width, uint32_t heig
     settings.videoBitRate =
         static_cast<uint32_t>(bitsPerPixel * settings.width * settings.height * settings.maxFps);
     settings.audioBitRate = request.sound ? 192000 : 0;
-    settings.realTime = request.timeSource == recording::TimeSource::Clock;
     if (!recording::start(options)) {
         return "another recording has not ended yet";
     }
     s_width = settings.width;
     s_height = settings.height;
-    s_waitsForPipeline = settings.realTime;
+    s_waitsForPipeline = request.timeSource == recording::TimeSource::Clock;
     return "";
 }
 

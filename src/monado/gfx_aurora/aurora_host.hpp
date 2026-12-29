@@ -34,8 +34,9 @@ void endFrame();
 // True shows black in place of the picture, from the end of this frame on. The picture itself
 // stays, and is back with false. The user interface is shown either way.
 void setBlack(bool black);
-// False turns VSync off whatever the setting says, since it would hold up a fast game.
-void setVsyncAllowed(bool allowed);
+// True while the game does not keep to the speed of the Wii. VSync is off then whatever the setting says, since it
+// would hold up the game, and the window shows fewer pictures while a script records.
+void setFastForward(bool fastForward);
 // After the last frame. Also saves the settings.
 void shutdown();
 [[noreturn]] void shutdownAndExit(int code);

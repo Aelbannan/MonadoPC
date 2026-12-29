@@ -85,7 +85,9 @@ public:
             }
             mVideo = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:video];
             mVideo.mediaTimeScale = 60000; // the pictures are 1001 of these apart, or multiples of it
-            mVideo.expectsMediaDataInRealTime = settings.realTime;
+            // Also if the game waits for the encoder: without this it takes several times as long for a picture on
+            // a busy Mac. The file is the same.
+            mVideo.expectsMediaDataInRealTime = YES;
             mPictures = [AVAssetWriterInputPixelBufferAdaptor
                 assetWriterInputPixelBufferAdaptorWithAssetWriterInput:mVideo
                                            sourcePixelBufferAttributes:@{
@@ -98,7 +100,7 @@ public:
             [mWriter addInput:mVideo];
             if (hasSound) {
                 mAudio = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:audio];
-                mAudio.expectsMediaDataInRealTime = settings.realTime;
+                mAudio.expectsMediaDataInRealTime = YES;
                 [mWriter addInput:mAudio];
             }
 

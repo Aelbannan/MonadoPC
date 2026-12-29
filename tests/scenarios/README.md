@@ -156,7 +156,8 @@ video = game.stop_recording()["recording"]  # path, seconds, pictures, lost, wid
 ```
 
 The video has the speed of the Wii however fast the game runs, and leaves out the time that you take between
-two commands. For pictures of it: `ffmpeg -i /tmp/jump.mp4 -vf "fps=6,scale=480:-1,tile=4x3" strip.png`.
+two commands. Meanwhile the window only shows about four pictures a second, because waiting for it would slow the
+game down; the video has them all. For pictures of it: `ffmpeg -i /tmp/jump.mp4 -vf "fps=6,scale=480:-1,tile=4x3" strip.png`.
 
 It has no sound, because that always plays in real time. With `"sound": true` the video shows what a player
 would see and hear, with every pause, so use `--realtime` (`realtime=True`) and as few commands as possible.

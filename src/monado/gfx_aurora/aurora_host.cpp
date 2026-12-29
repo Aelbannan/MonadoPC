@@ -53,6 +53,7 @@
 #include <utility>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -136,7 +137,7 @@ uint32_t s_screenshotFrameLimit = 0;
 
 bool s_black = false;
 bool s_uiFrame = false; // ImGui has a frame that is not rendered yet
-bool s_vsyncAllowed = true;
+bool s_fastForward = false;
 std::optional<bool> s_requestedFullscreen;
 bool s_reloadTexturePacks = false;
 bool s_drawsWait = false; // what updateDrawsBlocking last chose
@@ -231,7 +232,7 @@ void applySettings() {
     ui::applyChanges();
     const config::Config& config = config::get();
     updateDrawBuffers();
-    const Applied wanted = {config.resolutionScale, config.vsync && s_vsyncAllowed,
+    const Applied wanted = {config.resolutionScale, config.vsync && !s_fastForward,
                             config.audioVolume, config.audioMute, config.texturePacks,
                             config.anisotropicFiltering,
                             config.windowWidth, config.windowHeight};
@@ -705,15 +706,36 @@ bool beginFrame() {
     return true;
 }
 
+namespace {
+
+// While a script records as fast as it can, waiting for the window would take most of the time. The video has
+// every picture, and the window only shows that something happens.
+bool isShownInWindow() {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point last;
+    const Clock::time_point now = Clock::now();
+    if (s_fastForward && now - last < std::chrono::milliseconds(250)) {
+        const recording::Status status = recording::getStatus();
+        if (status.state == recording::State::Recording && status.timeSource == recording::TimeSource::Frames) {
+            return false;
+        }
+    }
+    last = now;
+    return true;
+}
+
+} // namespace
+
 void endFrame() {
     const timings::Scope scope("Handing over the picture");
     drawBlack();
+    aurora_enable_present(isShownInWindow());
     aurora_end_frame();
 }
 
 void setBlack(bool black) { s_black = black; }
 
-void setVsyncAllowed(bool allowed) { s_vsyncAllowed = allowed; }
+void setFastForward(bool fastForward) { s_fastForward = fastForward; }
 
 void shutdown() {
     ui::shutdown();
