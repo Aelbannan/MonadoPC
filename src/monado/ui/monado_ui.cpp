@@ -61,7 +61,7 @@ constexpr float kHeadingSize = 20.0f;
 constexpr float kTitleSize = 23.0f;
 constexpr float kRowHeight = 36.0f;
 
-constexpr const char* kVersion = "MonadoPC v" MONADO_VERSION_STRING " (" MONADO_GIT_HASH ")";
+constexpr const char* kVersion = "Replica Monado v" MONADO_VERSION_STRING " (" MONADO_GIT_HASH ")";
 
 // Xenoblade Chronicles UI palette: warm stone/bronze frames, parchment-cream text, lime-green cursor
 constexpr ImVec4 kText = {0.96f, 0.94f, 0.89f, 1.00f};
@@ -1326,7 +1326,7 @@ void drawSettings(float top) {
     bool open = true;
     constexpr ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar;
-    if (ImGui::Begin("MonadoPC Settings", &open, flags)) {
+    if (ImGui::Begin("Replica Monado Settings", &open, flags)) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 winPos = ImGui::GetWindowPos();
         const ImVec2 winSize = ImGui::GetWindowSize();
@@ -1356,7 +1356,7 @@ void drawSettings(float top) {
             dl->AddRect(headerPos, {headerPos.x + titleW, headerPos.y + titleH}, toU32(kGold), 18.0f, 0, 1.5f);
         }
         ImGui::PushFont(s_titleFont);
-        const char* titleText = "MonadoPC Settings";
+        const char* titleText = "Replica Monado Settings";
         const ImVec2 tsz = ImGui::CalcTextSize(titleText);
         dl->AddText({headerPos.x + (titleW - tsz.x) * 0.5f + 6.0f, headerPos.y + (titleH - tsz.y) * 0.5f},
                     toU32({0.14f, 0.11f, 0.08f, 0.95f}), titleText);
@@ -1525,7 +1525,7 @@ float drawMenuBar() {
     if (!ImGui::BeginMainMenuBar()) {
         return 0.0f;
     }
-    ImGui::TextColored(kGold, "MonadoPC");
+    ImGui::TextColored(kGold, "Replica Monado");
     if (ImGui::MenuItem("Settings (F1)", nullptr, s_open)) {
         toggle();
     }

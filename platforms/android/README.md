@@ -1,4 +1,4 @@
-# MonadoPC for Android
+# Replica Monado for Android
 
 An app around the native game: `MonadoActivity` extends SDL3's `SDLActivity`, asks for a disc image,
 and runs `libmain.so`.
@@ -80,12 +80,12 @@ You can also copy the image from a PC. Launch the app once, so that its folder e
 run:
 
 ```bash
-adb push game.rvz /sdcard/Android/data/org.monadopc/files/disc/
+adb push game.rvz /sdcard/Android/data/org.replicamonado/files/disc/
 ```
 
 ## Files
 
-All are in `Android/data/org.monadopc/files/`. **Uninstalling the app deletes them, saves included.**
+All are in `Android/data/org.replicamonado/files/`. **Uninstalling the app deletes them, saves included.**
 
 | Path | Contents |
 |------|----------|
@@ -94,15 +94,15 @@ All are in `Android/data/org.monadopc/files/`. **Uninstalling the app deletes th
 | `monado.log` | The game's output in its last run |
 
 ```bash
-adb pull /sdcard/Android/data/org.monadopc/files/saves        # back up the saves
-adb pull /sdcard/Android/data/org.monadopc/files/monado.log
+adb pull /sdcard/Android/data/org.replicamonado/files/saves        # back up the saves
+adb pull /sdcard/Android/data/org.replicamonado/files/monado.log
 adb logcat -s SDL MonadoActivity AndroidRuntime DEBUG         # Java errors and native crashes
 ```
 
 ## How it fits together
 
 - `cmake/Android.cmake` adds the target `monado_android` (`libmain.so`), made of the same parts as the
-  executable `MonadoPC`. The presets and Gradle load it with `CMAKE_PROJECT_MonadoPC_INCLUDE`.
+  executable `ReplicaMonado`. The presets and Gradle load it with `CMAKE_PROJECT_ReplicaMonado_INCLUDE`.
 - `app/src/main/java/org/libsdl/app` is from the SDL release that Aurora pins (3.4.20), with Aurora's
   patches. SDL refuses to start when it does not match the library. CMake warns if they differ; then
   run `scripts/sync-sdl-java.sh`.

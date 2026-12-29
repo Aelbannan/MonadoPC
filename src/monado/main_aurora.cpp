@@ -1,4 +1,4 @@
-// Entry point of MonadoPC: opens the window and runs the game in it. This file
+// Entry point of Replica Monado: opens the window and runs the game in it. This file
 // only sees Aurora's headers.
 
 #include "../../include/monado/config.hpp"
@@ -184,13 +184,13 @@ int main(int argc, char* argv[]) {
 #ifdef MONADO_HAS_TEST_RPC
     std::string testRpcEndpoint;
     if (!takeTestRpcOption(argc, argv, testRpcEndpoint)) {
-        std::fputs("MonadoPC: --test-rpc needs a value\n", stderr);
+        std::fputs("ReplicaMonado: --test-rpc needs a value\n", stderr);
         return 2;
     }
 #endif
     const monado::config::CommandLine commandLine = monado::config::parseCommandLine(argc, argv);
     if (!commandLine.error.empty()) {
-        std::fprintf(stderr, "MonadoPC: %s\n\n%s", commandLine.error.c_str(),
+        std::fprintf(stderr, "ReplicaMonado: %s\n\n%s", commandLine.error.c_str(),
                      monado::config::getHelpText());
         return 2;
     }
@@ -203,7 +203,7 @@ int main(int argc, char* argv[]) {
         return 0;
     }
     if (commandLine.version) {
-        std::puts("MonadoPC v" MONADO_VERSION_STRING " (" MONADO_GIT_HASH ")");
+        std::puts("Replica Monado v" MONADO_VERSION_STRING " (" MONADO_GIT_HASH ")");
         return 0;
     }
 
@@ -214,18 +214,18 @@ int main(int argc, char* argv[]) {
         if (!monado::test_rpc::start(testRpcEndpoint,
                                      {&getWindowSize, &beginCapture, &finishCapture, &cancelCapture},
                                      error)) {
-            std::fprintf(stderr, "MonadoPC: --test-rpc: %s\n", error.c_str());
+            std::fprintf(stderr, "ReplicaMonado: --test-rpc: %s\n", error.c_str());
             return 2;
         }
     }
 #endif
 
     // Never freed: Aurora copies it, and the process ends with it
-    const char* dataPath = SDL_GetPrefPath(nullptr, "MonadoPC");
+    const char* dataPath = SDL_GetPrefPath(nullptr, "ReplicaMonado");
     loadConfig(commandLine, dataPath);
 
     AuroraConfig config = {};
-    config.appName = "MonadoPC — Xenoblade Chronicles";
+    config.appName = "Replica Monado — Xenoblade Chronicles";
     config.userPath = dataPath;
     config.cachePath = dataPath;
     config.vsync = monado::config::get().vsync;

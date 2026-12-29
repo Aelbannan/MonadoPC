@@ -43,8 +43,8 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr const char* kLatestRelease =
-    "https://api.github.com/repos/Aelbannan/MonadoPC/releases/latest";
-constexpr const char* kUserAgent = "MonadoPC/" MONADO_VERSION_STRING; // GitHub wants one
+    "https://api.github.com/repos/Aelbannan/ReplicaMonado/releases/latest";
+constexpr const char* kUserAgent = "ReplicaMonado/" MONADO_VERSION_STRING; // GitHub wants one
 
 constexpr int kTimeoutSeconds = 5;
 constexpr size_t kMaxResponseSize = 1024 * 1024;
@@ -876,7 +876,7 @@ void testVersions() {
     }
 }
 
-const std::string kUrl = "https://github.com/Aelbannan/MonadoPC/releases/tag/v0.2.0";
+const std::string kUrl = "https://github.com/Aelbannan/ReplicaMonado/releases/tag/v0.2.0";
 
 std::string makeRelease(const std::string& tag, const std::string& url) {
     return R"({"url": "https://api.github.com/x", "author": {"html_url": "https://github.com/a",
@@ -890,7 +890,7 @@ void testReleases() {
     check(good && good->tag == "v0.2.0" && good->url == kUrl, "a release");
     // What is after them must not win over the outermost ones
     const auto escaped = parseRelease(
-        R"({"tag_name":"v0\u002e2.0","html_url":"https:\/\/github.com\/Aelbannan\/MonadoPC\/releases\/tag\/v0.2.0","a":{"tag_name":"v8.0.0"}})");
+        R"({"tag_name":"v0\u002e2.0","html_url":"https:\/\/github.com\/Aelbannan\/ReplicaMonado\/releases\/tag\/v0.2.0","a":{"tag_name":"v8.0.0"}})");
     check(escaped && escaped->tag == "v0.2.0" && escaped->url == kUrl, "escapes");
 
     const std::string complete = makeRelease("v0.2.0", kUrl);
@@ -921,9 +921,9 @@ void testReleases() {
         check(!parseRelease(json), "not a release: " + json.substr(0, 160));
     }
     check(!parseRelease(makeRelease("nightly", kUrl)), "a tag that is not a version");
-    for (const char* url : {"", "file:///etc/passwd", "http://github.com/Aelbannan/MonadoPC/releases/",
+    for (const char* url : {"", "file:///etc/passwd", "http://github.com/Aelbannan/ReplicaMonado/releases/",
                             "https://github.com.example.com/", "https://github.com/other/releases/tag/v1",
-                            "https://github.com/Aelbannan/MonadoPC/releases/tag/a b"}) {
+                            "https://github.com/Aelbannan/ReplicaMonado/releases/tag/a b"}) {
         check(!parseRelease(makeRelease("v0.2.0", url)), std::string("a foreign page: ") + url);
     }
 }

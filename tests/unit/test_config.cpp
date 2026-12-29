@@ -34,7 +34,7 @@ void writeFile(const std::filesystem::path& path, const std::string& text) {
 }
 
 CommandLine parse(std::vector<const char*> arguments) {
-    arguments.insert(arguments.begin(), "MonadoPC");
+    arguments.insert(arguments.begin(), "ReplicaMonado");
     return parseCommandLine(static_cast<int>(arguments.size()), arguments.data());
 }
 

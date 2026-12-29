@@ -5,8 +5,8 @@
         android:shortcutLongLabel="@string/disc_change"
         android:shortcutShortLabel="@string/disc_change_short">
         <intent
-            android:action="org.monadopc.action.CHANGE_DISC"
-            android:targetClass="org.monadopc.MonadoActivity"
-            android:targetPackage="org.monadopc" />
+            android:action="org.replicamonado.action.CHANGE_DISC"
+            android:targetClass="org.replicamonado.MonadoActivity"
+            android:targetPackage="org.replicamonado" />
     </shortcut>
 </shortcuts>
