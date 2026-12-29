@@ -658,6 +658,14 @@ GameState getState() {
             member.hpRatio = actor->getHpRatio();
             member.action = actor->getActionNo();
             member.isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+            for (int slot = 0; slot < 6; ++slot) {
+                member.partRes[slot] = static_cast<uint32_t>(actor->getResId(slot + 1));
+            }
+            if (cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(actor->mDataIndex)) {
+                for (int slot = 0; slot < 6; ++slot) {
+                    member.equipRows[slot] = entry->mItemRows[slot];
+                }
+            }
             state.members.push_back(member);
         }
         CScn* scene = cf::CfRes::getScene();
