@@ -6,6 +6,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <memory>
 #include <set>
 #include <utility>
 #include <vector>
@@ -18,6 +19,8 @@
 #include "CharacterShadows.hpp"
 #include "SceneryShadows.hpp"
 #include "monado/config.hpp"
+#include "monolib/coli/CColiMoverState.hpp"
+#include "monolib/scn/ScnColi.hpp"
 #include "monolib/lod/CTaskLOD.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
@@ -63,6 +66,8 @@ struct Look {
     f32 surfReach = 0.0f;  // 0 for none
     f32 surfRun = 0.0f;    // how far it runs up at most, in meters along the ground. 0 for no end
     bool isSea = false;    // it has its own shader
+    bool flows = false;    // with the current of the game that carries swimmers
+    f32 stir = 0.0f;       // see monado::WaterView
     f32 wind = 0.65f;      // the way the waves of a sea run, as an angle from x to z
     f32 broad = 0.0f;      // how broad the strokes of paint on a sea are, 0 for lines to 1 for patches
     f32 floorEnd = 0.0f;   // how deep the ground is where it ends, in meters. 0 if it does not
@@ -208,7 +213,9 @@ const Look kLooks[] = {
      .glints = 0.35f,
      .swell = 0.10f,
      .pace = 0.15f,
-     .foam = 0.4f},
+     .foam = 0.4f,
+     .flows = true,
+     .stir = 1.8f},
     {.map = 701, // Frontier Village, inside. Its ceiling is the ground of the lake above
      .materials = {"water02_IN"},
      .shallow = {0.64f, 1.70f, 1.70f},
@@ -367,13 +374,39 @@ std::vector<Kind> s_kinds;
 std::vector<monado::WaterFall> s_falls;
 std::vector<monado::WaterPoint> s_points; // three for each triangle of all surfaces and their shores, see Kind
 
+// Water that carries away who swims in it, and the water next to it that does not. From the collision of the map.
+struct Current {
+    ml::CVec3 corners[3];
+    f32 x, z; // in meters a second
+    int volume;  // that it is a face of, see CColiVolume::idFlags. Below falls they lie on the others, with a stronger current.
+                 // -1 for none
+};
+std::vector<Current> s_currents;
+u32 s_currentsSerial = 0; // sColiFileSerial of the collision they are from, 0 for none
+struct Flow { // of one kind of water, in the picture of one player
+    const Look* look;
+    f32 left, top; // of the picture, in pixels
+    f64 time; // when it was drawn last, see s_age
+    f64 x, z; // how far it has flowed
+    f32 currentX, currentZ;
+    std::shared_ptr<const monado::WallMap> walls;
+};
+std::vector<Flow> s_flows;
+constexpr f64 FLOW_PACE = 1.6; // of the pattern on the water, compared to who swims in it
+struct Walls { // that come out of the water at one level
+    f32 level;
+    std::vector<monado::WallLine> lines;
+};
+std::vector<Walls> s_walls;
+f64 s_age = 0.0; // of the map, in seconds
+
 f64 s_patternFrame = 0.0; // of the animation of the game's own water, see SlowPattern
 f64 s_time = 0.0; // in seconds
 f32 s_step = 0.0f; // of the last update
 
 // Rings that swimmers leave behind, the oldest is overwritten
 struct Ripple {
-    f32 x, z, age, strength;
+    f32 x, z, age, strength, level;
 };
 Ripple s_ripples[monado::WATER_RIPPLES];
 u32 s_nextRipple = 0;
@@ -946,6 +979,194 @@ monado::WaterView getView() {
     return view;
 }
 
+// How far a place is from a triangle, seen from above.
+f32 getSideDistance(const ml::CVec3 (&corners)[3], f32 x, f32 z) {
+    f32 closest = std::numeric_limits<f32>::max();
+    int left = 0, right = 0;
+    for (int i = 0; i < 3; i++) {
+        const ml::CVec3 &a = corners[i], &b = corners[(i + 1) % 3];
+        const f32 sideX = b.x - a.x, sideZ = b.z - a.z;
+        const f32 part = std::clamp(((x - a.x) * sideX + (z - a.z) * sideZ) / std::max(sideX * sideX + sideZ * sideZ, 1e-4f), 0.0f, 1.0f);
+        closest = std::min(closest, std::hypot(a.x + part * sideX - x, a.z + part * sideZ - z));
+        ((x - a.x) * sideZ - (z - a.z) * sideX >= 0.0f ? left : right)++;
+    }
+    return left == 3 || right == 3 ? 0.0f : closest;
+}
+
+// The current of the water at a level that is closest to a place, evened out over a few meters.
+std::pair<f32, f32> getCurrent(f32 x, f32 z, f32 level) {
+    f32 sumX = 0.0f, sumZ = 0.0f, total = 0.0f;
+    for (const Current& current : s_currents) {
+        const auto [low, high] = std::minmax({current.corners[0].y, current.corners[1].y, current.corners[2].y});
+        const bool isOff = current.volume >= 0 &&
+                           sColiDisabledVolumes[(current.volume >> 5) & 0x7F] & (1u << (current.volume & 0x1F));
+        if (low < level + 3.0f && high > level - 3.0f && !isOff) {
+            const f32 share = (current.volume >= 0 ? 30.0f : 1.0f) * std::pow(getSideDistance(current.corners, x, z) + 3.0f, -4.0f);
+            sumX += share * current.x;
+            sumZ += share * current.z;
+            total += share;
+        }
+    }
+    return total > 0.0f ? std::pair(sumX / total, sumZ / total) : std::pair(0.0f, 0.0f);
+}
+
+bool hasFaces() {
+    const CColiMoverState& collision = sColiMoverState;
+    return collision.mStaticFaces != nullptr && collision.mVerts != nullptr && collision.mCategoryFlags != nullptr;
+}
+
+// The placed volumes of the collision.
+template <typename F>
+void forEachVolume(const F& use) {
+    const CColiMoverState& collision = sColiMoverState;
+    if (collision.mVolumeRefs == nullptr || collision.mVolumes == nullptr || collision.mMeshes == nullptr) {
+        return;
+    }
+    for (u32 i = 0; i < collision.mVolumeRefCount; i++) {
+        const CColiVolumeRef& ref = collision.mVolumeRefs[i];
+        if (ref.type == 0) {
+            use(collision.mVolumes[ref.index]);
+        }
+    }
+}
+
+ml::CVec3 getCorner(const CColiFace& face, int index, const ml::FileMtx34* matrix) {
+    const ml::CVec3 corner = sColiMoverState.mVerts[face.vertIdx[index]];
+    if (matrix == nullptr) {
+        return corner;
+    }
+    const auto row = [&](int r) {
+        return matrix->m[r][0] * corner.x + matrix->m[r][1] * corner.y + matrix->m[r][2] * corner.z + matrix->m[r][3];
+    };
+    return ml::CVec3(row(0), row(1), row(2));
+}
+
+// From the collision of the map. The froth and the flow of the one before are gone with them.
+void readCurrents() {
+    s_currents.clear();
+    s_walls.clear();
+    s_flows.clear();
+    const CColiMoverState& collision = sColiMoverState;
+    if (!hasFaces() || collision.mScrolls == nullptr) {
+        return;
+    }
+    const auto add = [&](const CColiFace& face, const CColiVolume* volume) {
+        if (!(collision.mCategoryFlags[face.category] & SCN_COLI_WATER)) {
+            return;
+        }
+        Current current = {};
+        for (int i = 0; i < 3; i++) {
+            current.corners[i] = getCorner(face, i, volume != nullptr ? &volume->mtx : nullptr);
+        }
+        if (face.scrollIdx != 0) { // in meters a frame, of 30 in a second
+            current.x = 30.0f * collision.mScrolls[2 * (face.scrollIdx - 1)];
+            current.z = 30.0f * collision.mScrolls[2 * (face.scrollIdx - 1) + 1];
+        }
+        current.volume = volume != nullptr ? (u16)volume->idFlags : -1;
+        s_currents.push_back(current);
+    };
+    for (u32 i = 0; i < collision.mFaceCount; i++) {
+        add(collision.mStaticFaces[i], nullptr);
+    }
+    forEachVolume([&](const CColiVolume& volume) {
+        const CColiMesh& mesh = collision.mMeshes[volume.meshIndex];
+        for (int k = 0; k < mesh.faceCount; k++) {
+            const CColiFace& face = collision.getFaces(&mesh)[k];
+            if (face.scrollIdx != 0) {
+                add(face, &volume);
+            }
+        }
+    });
+    if (std::none_of(s_currents.begin(), s_currents.end(), [](const Current& c) { return c.x != 0.0f || c.z != 0.0f; })) {
+        s_currents.clear();
+    }
+}
+
+// Where the collision of the map comes out of the water.
+const std::vector<monado::WallLine>& getWalls(f32 level) {
+    static const std::vector<monado::WallLine> NONE;
+    const auto known = std::find_if(s_walls.begin(), s_walls.end(), [&](const Walls& w) { return std::abs(w.level - level) < 0.1f; });
+    if (known != s_walls.end()) {
+        return known->lines;
+    }
+    const CColiMoverState& collision = sColiMoverState;
+    if (s_currentsSerial != sColiFileSerial || !hasFaces()) {
+        return NONE;
+    }
+    std::vector<monado::WallLine>& lines = s_walls.emplace_back(Walls{level, {}}).lines;
+    const auto add = [&](const CColiFace& face, const ml::FileMtx34* matrix) {
+        ml::CVec3 corners[3];
+        for (int i = 0; i < 3; i++) {
+            corners[i] = getCorner(face, i, matrix);
+        }
+        const auto isAbove = [&](int i) { return corners[i % 3].y > level; };
+        if ((isAbove(0) == isAbove(1) && isAbove(1) == isAbove(2)) || (collision.mCategoryFlags[face.category] & SCN_COLI_WATER)) {
+            return;
+        }
+        f32 ends[4];
+        int count = 0;
+        for (int i = 0; i < 3; i++) {
+            if (isAbove(i) != isAbove(i + 1)) {
+                const ml::CVec3 &a = corners[i], &b = corners[(i + 1) % 3];
+                const f32 part = (level - a.y) / (b.y - a.y);
+                ends[count++] = a.x + part * (b.x - a.x);
+                ends[count++] = a.z + part * (b.z - a.z);
+            }
+        }
+        lines.push_back({ends[0], ends[1], ends[2], ends[3]});
+    };
+    for (u32 i = 0; i < collision.mFaceCount; i++) {
+        add(collision.mStaticFaces[i], nullptr);
+    }
+    forEachVolume([&](const CColiVolume& volume) {
+        const CColiMesh& mesh = collision.mMeshes[volume.meshIndex];
+        for (int k = 0; k < mesh.faceCount; k++) {
+            add(collision.getFaces(&mesh)[k], &volume.mtx);
+        }
+    });
+    return lines;
+}
+
+// Lets the water flow on since the picture before.
+void setCurrent(monado::WaterView& view, const Look* look) {
+    if (s_currents.empty() || !look->flows || s_currentsSerial != sColiFileSerial) {
+        return;
+    }
+    const f64 now = s_age + ml::picture_pair::gShift * s_step;
+    auto flow = std::find_if(s_flows.begin(), s_flows.end(),
+                             [&](const Flow& other) { return other.look == look && other.left == s_picture.x && other.top == s_picture.y; });
+    const auto [x, z] = getCurrent(view.eye[0], view.eye[2], view.level);
+    if (flow == s_flows.end()) {
+        flow = s_flows.insert(flow, {look, s_picture.x, s_picture.y, now, 0.0, 0.0, x, z});
+    }
+    const f64 passed = std::clamp(now - flow->time, 0.0, 0.5);
+    flow->time = std::max(flow->time, now); // the second picture of an update is ahead of a paused one after it
+    // Not at once, when the camera jumps
+    const f32 part = std::min((f32)passed * 2.0f, 1.0f);
+    flow->currentX += part * (x - flow->currentX);
+    flow->currentZ += part * (z - flow->currentZ);
+    flow->x += passed * FLOW_PACE * flow->currentX;
+    flow->z += passed * FLOW_PACE * flow->currentZ;
+    if (std::hypot(flow->x, flow->z) > 65536.0) { // once in hours. The shader has only floats
+        flow->x = flow->z = 0.0;
+    }
+    view.current[0] = flow->currentX;
+    view.current[1] = flow->currentZ;
+    view.carried[0] = flow->x;
+    view.carried[1] = flow->z;
+    if (look->stir <= 0.0f) {
+        return;
+    }
+    // A new one after a while on the way, long before its edge is close
+    const f32 half = 0.5f * monado::WallMap::SIZE * monado::WallMap::CELL;
+    if (flow->walls == nullptr || std::abs(flow->walls->level - view.level) > 0.1f ||
+        std::abs(flow->walls->x + half - view.eye[0]) > 40.0f || std::abs(flow->walls->z + half - view.eye[2]) > 40.0f) {
+        flow->walls = std::make_shared<monado::WallMap>(
+            monado::WallMap::create(getWalls(view.level), view.eye[0], view.eye[2], view.level));
+    }
+    view.walls = flow->walls;
+}
+
 void setLook(monado::WaterView& view, const Closest& surface) {
     const Look* look = surface.look;
     std::copy(std::begin(look->shallow), std::end(look->shallow), view.shallow);
@@ -956,6 +1177,9 @@ void setLook(monado::WaterView& view, const Closest& surface) {
     view.mirror = look->mirror;
     view.swell = look->swell;
     view.pace = look->pace;
+    view.stir = look->stir;
+    view.pace *= 1.0f + 1.5f * view.stir;
+    view.swell *= 1.0f + 1.2f * view.stir;
     view.isSea = look->isSea;
     view.wind = look->wind;
     view.broad = look->broad;
@@ -991,6 +1215,7 @@ bool draw() {
         view.pointCount = kind.pointCount;
         view.isMirrored = kind.look == closest;
         setLook(view, findSurface(eye, kind.look));
+        setCurrent(view, kind.look);
         views.push_back(view);
     }
     // They have no depth among each other. Seen from above, the higher one is in front
@@ -1360,6 +1585,11 @@ void setMap(CScnItemModelNw4r* map, int id) {
     s_rains = false; // until setRain says so
     s_rain = 0.0f;
     s_thingsSerial = 0;
+    s_currents.clear();
+    s_currentsSerial = 0;
+    s_flows.clear();
+    s_walls.clear();
+    s_age = 0.0;
     build(nullptr); // the things of the map are loaded later, see update()
 }
 
@@ -1380,6 +1610,7 @@ void update() {
         }
         s_step = s_map->getAnimSpeed() * s_map->mParent->getFrameDelta() / 30.0f;
         s_rain = std::clamp(s_rain + (s_rains ? s_step : -s_step) / RAIN_TIME, 0.0f, 1.0f);
+        s_age += s_step;
         s_time = std::fmod(s_time + s_step, (f64)monado::WATER_PERIOD);
         if (s_map->mAnmTexSrt != nullptr) {
             s_patternFrame = std::fmod(s_patternFrame + s_step * 30.0f * PATTERN_PACE,
@@ -1388,8 +1619,18 @@ void update() {
         if (s_kinds.empty()) {
             return;
         }
+        // The collision is loaded after the map
+        if (s_currentsSerial != sColiFileSerial && sColiMoverState.mFile != nullptr && monado::config::getBetterWater()) {
+            s_currentsSerial = sColiFileSerial;
+            readCurrents();
+        }
         for (Ripple& ripple : s_ripples) {
             ripple.age += s_step;
+            if (ripple.strength > 0.0f && ripple.age < RIPPLE_LIFE && !s_currents.empty()) {
+                const auto [x, z] = getCurrent(ripple.x, ripple.z, ripple.level);
+                ripple.x += s_step * x;
+                ripple.z += s_step * z;
+            }
         }
         s_sinceRipple += s_step;
         if (s_sinceRipple >= RIPPLE_TIME && monado::config::getBetterWater()) {
@@ -1401,7 +1642,7 @@ void update() {
                            std::hypot(ripple.x - feet.x, ripple.z - feet.z) < RIPPLE_CLOSE;
                 });
                 if (swims > 0.5f && !isCrowded && count++ < 4) { // more would push out each other's
-                    s_ripples[s_nextRipple++ % monado::WATER_RIPPLES] = {feet.x, feet.z, 0.0f, 1.0f};
+                    s_ripples[s_nextRipple++ % monado::WATER_RIPPLES] = {feet.x, feet.z, 0.0f, 1.0f, feet.y};
                 }
             });
         }

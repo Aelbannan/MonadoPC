@@ -61,6 +61,11 @@ struct Uniforms {
     wind: vec2f,
     broad: f32,
     fallCount: u32,
+    current: vec2f, // see WaterView
+    carried: vec2f,
+    stir: f32,
+    hasWalls: f32,
+    wallCorner: vec2f,
     ripples: array<vec4f, 40>,
     swimmers: array<vec4f, 8>,
     smallWaves: array<Wave, 26>,
@@ -75,6 +80,7 @@ struct Uniforms {
 @group(0) @binding(5) var mirrorDepth: texture_2d<f32>;
 @group(0) @binding(6) var originalSurface: texture_2d<f32>;
 @group(0) @binding(7) var slopes: texture_2d<f32>;
+@group(0) @binding(14) var wallDistances: texture_2d<f32>; // of the WallMap
 // What fsCoarse draws, for fsFill
 @group(0) @binding(8) var coarseColor: texture_2d<f32>;
 @group(0) @binding(9) var coarseWet: texture_2d<f32>;
@@ -749,7 +755,7 @@ fn getBottom(position: vec2f, bent: vec2f, place: vec2f, view: vec3f, far: f32, 
     let netPixel = pixel * (1.0 + path / far);
     let netShare = smoothstep(0.05, 0.5, depth) * exp(-0.35 * depth) * (1.0 - smoothstep(0.12, 0.45, netPixel / 1.3));
     if (netShare > 0.02) {
-        let onGround = place - view.xz * path;
+        let onGround = place - view.xz * path - u.carried;
         let netA = getWaves(onGround, 1.9, vec2f(0.8, 0.6), vec2f(0.0625, 0.03125), netPixel);
         let netB = getWaves(onGround + 0.3 * netA.yz, 1.3, vec2f(-0.28, 0.96), vec2f(-0.03125, 0.0625), netPixel);
         let net = pow(1.0 - smoothstep(0.0, 0.34, abs(netA.x + netB.x)), 2.0);
@@ -869,6 +875,87 @@ fn getCalm(place: vec2f, ground: f32, far: f32) -> f32 {
     return calm;
 }
 
+// From a place on the water to the closest rock or bank, in meters. Beyond 17 meters it grows
+// faster than that, up to 60, so that nothing shows where the map ends.
+// Not `level`: Metal has a function of that name.
+fn getWallDistance(place: vec2f, surface: f32) -> f32 {
+    const SIZE = 384.0; // of a WallMap, in meters
+    const REACH = 24.0;
+    let part = (place - u.wallCorner) / SIZE;
+    let toEdge = max(abs(part.x - 0.5), abs(part.y - 0.5));
+    if (u.hasWalls == 0.0 || toEdge > 0.5 || abs(surface - u.level) > 0.5) {
+        return 60.0;
+    }
+    let known = textureSampleLevel(wallDistances, pictureSampler, part, 0.0).r;
+    return known * REACH + 36.0 * max(smoothstep(0.7, 1.0, known), smoothstep(0.38, 0.45, toEdge));
+}
+
+// Froth on rough water: thick and white at walls, a net that tears further out, and loose rafts of it in between.
+// `place` moves with the current, and `toWall` is the distance to the closest one in meters.
+fn getFroth(place: vec2f, toWall: f32, lumps: f32, pixel: f32) -> f32 {
+    if (u.stir <= 0.0) {
+        return 0.0;
+    }
+    let speed = length(u.current);
+    let wide = getWaves(place, 31.0, vec2f(0.6, 0.8), vec2f(0.0, 0.03125), pixel).x;
+    // It washes to and fro
+    let wash = 0.5 + 0.5 * sin(0.98174770 * u.time + 7.0 * wide + 3.0 * lumps); // 2 pi * 5 / 32 a second
+    // Wider far away, where it would be less than a pixel high
+    let near = toWall / ((0.9 + 1.3 * wash) * (0.6 + 0.6 * u.stir) * (1.0 + 0.9 * lumps) + 4.0 * min(pixel, 2.5));
+    let atWall = exp(-1.1 * near * near);
+    // More of it where the water is fast
+    let raft = smoothstep(-0.14, 0.38, wide + 0.45 * lumps + 0.05 * min(speed, 4.0)) * min(u.stir, 1.5) *
+               (0.75 + 0.12 * min(speed, 4.0)) * (1.0 - smoothstep(0.8, 3.0, pixel));
+    let thick = 0.42 * atWall + 0.13 * exp(-0.5 * near) + 0.09 * raft;
+    if (thick < 0.03) {
+        return 0.0;
+    }
+    let large = getWaves(place, 4.1, vec2f(0.8, -0.6), vec2f(0.0625, 0.03125), pixel);
+    let torn = place + 0.7 * large.yz;
+    let middle = getWaves(torn, 1.7, vec2f(0.6, 0.8), vec2f(0.0625, -0.09375), pixel);
+    let small = getWaves(torn + 0.3 * middle.yz, 0.62, vec2f(-0.28, 0.96), vec2f(-0.125, 0.15625), pixel);
+    let toThread = abs(middle.x + 0.55 * small.x + 0.25 * large.x);
+    let threads = 1.0 - smoothstep(thick, thick + 0.07, toThread);
+    // Far away the threads are too thin for the pixels
+    let net = mix(threads, min(1.9 * thick, 1.0), smoothstep(0.15, 0.6, pixel));
+    let broken = smoothstep(-0.30, 0.15, large.x + 0.4 * middle.x + 0.6 * lumps + 0.75 * atWall);
+    return min(net * broken * smoothstep(0.03, 0.09, thick) * mix(0.55, 1.1, atWall) * (0.9 + 0.4 * small.x), 1.0);
+}
+
+// Strokes of paint that point where a current flows, and move with `place`.
+fn getStreaks(place: vec2f, lumps: f32, pixel: f32) -> f32 {
+    let speed = length(u.current);
+    let seen = 1.0 - smoothstep(0.08, 0.40, pixel);
+    if (speed < 0.1 || seen <= 0.0) {
+        return 0.0;
+    }
+    let along = u.current / speed;
+    let patches = getWaves(place, 17.0, vec2f(0.28, 0.96), vec2f(0.03125, 0.0), pixel).x + 0.3 * lumps;
+    let amount = smoothstep(-0.25, 0.30, patches);
+    // One in each square. They turn around their own middle, so nothing swings around in a bend
+    const SIZE = 3.2;
+    let square = vec2i(floor(place / SIZE));
+    var most = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let corner = square + vec2i(i % 3, i / 3) - 1;
+        let hash = getSlope(corner);
+        let other = getSlope(corner + vec2i(91, 47));
+        let way = place - (vec2f(corner) + 0.5 + 0.45 * hash) * SIZE;
+        let half = mix(1.1, 2.9, 0.5 + 0.5 * other.x);
+        let part = dot(way, along) / half;
+        if (abs(part) >= 1.0) {
+            continue;
+        }
+        let side = dot(way, vec2f(-along.y, along.x)) + 0.16 * other.y * sin(2.2 * part + 3.0 * hash.x);
+        let width = (0.075 + 0.035 * u.stir) * (0.7 + 0.5 * other.y) * (1.0 - part * part) + 0.4 * pixel;
+        let line = 1.0 - smoothstep(0.35 * width, width, abs(side));
+        // Some are missing, and those far away are thinner than a pixel
+        let strength = smoothstep(-0.5, 0.4, hash.y) * min(0.075 / (0.075 + 0.4 * pixel) * 1.2, 1.0);
+        most = max(most, line * strength * (1.0 - part * part));
+    }
+    return min(0.42 + 0.2 * u.stir, 0.8) * most * amount * smoothstep(0.2, 1.2, speed) * seen;
+}
+
 // Steps with soft edges, `count` for each 1
 fn getTones(x: f32, count: f32) -> f32 {
     let t = x * count;
@@ -957,10 +1044,11 @@ fn getWater(in: Point) -> Water {
     let large = swell * getSwell(place, groups); // slopes in yz
 
     // Smaller waves on them, calmer in some places than in others
-    let wind = 0.75 + 0.7 * groups;
-    let middle = getWaves(place, 3.7, vec2f(0.6, -0.8), vec2f(0.0625, 0.0), pixel);
-    let lumps = getWaves(place, 9.0, vec2f(0.96, 0.28), vec2f(0.03125, 0.0), pixel);
-    // Painted water has no fine ripples
+    let wind = (0.75 + 0.7 * groups) * (1.0 + 0.55 * u.stir);
+    let onWater = place - u.carried; // where the current brought it from
+    let middle = getWaves(onWater, 3.7, vec2f(0.6, -0.8), vec2f(0.0625, 0.0), pixel);
+    let lumps = getWaves(onWater, 9.0, vec2f(0.96, 0.28), vec2f(0.03125, 0.0), pixel);
+    // Painted water has no fine ripples. The current is in the phases of the waves
     let small = getSmallWaves(place + 0.8 * lumps.yz, max(pixel, 0.54));
     var ripples = getRipples(place) * (1.0 - smoothstep(0.05, 0.25, pixel));
     let dropsSeen = 1.0 - smoothstep(0.012, 0.045, pixel);
@@ -1061,7 +1149,7 @@ fn getWater(in: Point) -> Water {
 
     // Light that dances on the waves: thin lines of the same width everywhere, broken up. Far away it is even, as much
     // as it is on average
-    let bent = place + 0.35 * small.yz * 0.3 + 0.12 * middle.yz;
+    let bent = onWater + 0.35 * small.yz * 0.3 + 0.12 * middle.yz;
     let wide = getWaves(bent, 2.6, vec2f(-0.6, 0.8), vec2f(0.0625, -0.03125), pixel);
     let narrow = getWaves(bent, 1.1, vec2f(0.88, 0.47), vec2f(0.0625, 0.03125), pixel);
     let field = wide.x + 0.45 * narrow.x;
@@ -1081,8 +1169,8 @@ fn getWater(in: Point) -> Water {
         let original = getSparkle(place, in.level, across);
         color *= mix(1.0, clamp(original.relative, 0.55, 1.35), 0.22 * contrast * original.isThere);
         // Only the brightest, in loose patches with calm water between them
-        let drift = getWaves(place, 23.0, vec2f(0.28, -0.96), vec2f(0.0), pixel);
-        let torn = place + 5.0 * drift.yz + 1.6 * lumps.yz;
+        let drift = getWaves(onWater, 23.0, vec2f(0.28, -0.96), vec2f(0.0), pixel);
+        let torn = onWater + 5.0 * drift.yz + 1.6 * lumps.yz;
         let spots = getWaves(torn, 13.0, vec2f(-0.6, 0.8), vec2f(0.0), pixel).x +
                     0.6 * getWaves(torn, 5.3, vec2f(0.96, -0.28), vec2f(0.03125, 0.0), pixel).x + 0.5 * drift.x;
         let sparkling = mix(0.05, 1.0, smoothstep(-0.02, 0.42, spots)) * (1.0 - 0.85 * u.rain);
@@ -1098,7 +1186,7 @@ fn getWater(in: Point) -> Water {
     var foam = 0.0;
     if (below < 1.6 && seen > 0.0) {
         // At a beach the foam of its wave takes the place of the other
-        foam = getEdgeFoam(place, film, behind * length(view.xz), ground, select(1.0, 1.0 - flatness, u.surfReach > 0.0), 1.0,
+        foam = getEdgeFoam(onWater, film, behind * length(view.xz), ground, select(1.0, 1.0 - flatness, u.surfReach > 0.0), 1.0,
                            middle, pixel) * seen * free;
         color = mix(color, u.light * FOAM, foam);
     }
@@ -1107,6 +1195,14 @@ fn getWater(in: Point) -> Water {
         foam = max(foam, white);
         color = mix(color, u.light * FOAM, 0.9 * white);
     }
+    if (u.stir > 0.0) {
+        let froth = getFroth(onWater, getWallDistance(place, in.level), lumps.x, pixel) * free;
+        foam = max(foam, froth);
+        color = mix(color, u.light * FOAM, 0.85 * froth);
+    }
+    // The strokes are faster than the rest of the pattern
+    let streaks = getStreaks(place - 1.5 * u.carried + 0.5 * lumps.yz, lumps.x, pixel) * free;
+    color = mix(color, u.light * FOAM, streaks);
     if (landing.foam > 0.0) {
         let white = landing.foam * free;
         color = mix(color, u.light * FOAM, 0.8 * white);

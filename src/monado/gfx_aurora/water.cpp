@@ -74,6 +74,11 @@ struct Uniforms {
     float wind[2]; // the way the waves of a sea run
     float broad;
     uint32_t fallCount;
+    float current[2];
+    float carried[2];
+    float stir;
+    float hasWalls; // 1 or 0
+    float wallCorner[2]; // of the WallMap
     float ripples[WATER_RIPPLES][4];
     float swimmers[WATER_SWIMMERS][4];
     Wave smallWaves[SMALL_WAVES];
@@ -90,6 +95,7 @@ struct Frame {
         gfx::Range uniforms;
         uint32_t firstPoint, pointCount;
         bool isSea;
+        std::shared_ptr<const WallMap> walls;
     };
     std::array<Kind, WATER_KINDS> kinds;
     uint32_t kindCount;
@@ -129,6 +135,12 @@ struct MistPipelines {
 constexpr uint32_t MIST_POINTS = 72 * 6; // of each waterfall, see kMist
 wgpu::Sampler s_sampler;
 wgpu::TextureView s_slopes; // see getSlope
+struct Walls {
+    std::shared_ptr<const WallMap> map; // null for an empty one
+    wgpu::TextureView distances;
+};
+std::vector<Walls> s_walls; // the ones used last, at the end
+constexpr size_t WALL_MAPS = 4; // one for each player, and those before
 uint64_t s_layoutKey = 0;
 struct Coarse {
     uint32_t width = 0, height = 0;
@@ -158,23 +170,24 @@ constexpr double WIND = 0.65; // the way it blows over lakes, as an angle from x
 // One wave, for the shader, and its way. The ways of all spread to both sides of the wind, never twice the same. `speed` is
 // how fast it is, 1 for one of a real sea.
 std::array<double, 2> setWave(Wave& wave, int i, double time, double length, double wind, double spread, double start,
-                              double speed, double shift) {
+                              double speed, double shift, const double (&carried)[2]) {
     const double part = i * 0.61803399 + start;
     const double angle = wind + spread * (part - std::floor(part) - 0.5);
     const double number = TURN / length;
     const double turns = std::round(std::sqrt(9.81 * number) * speed / TURN * WATER_PERIOD) / WATER_PERIOD; // a second
     wave.number[0] = static_cast<float>(std::cos(angle) * number);
     wave.number[1] = static_cast<float>(std::sin(angle) * number);
-    wave.phase = static_cast<float>(i * shift - TURN * std::fmod(turns * time, 1.0));
+    wave.phase = static_cast<float>(i * shift - TURN * std::fmod(turns * time, 1.0) -
+                                    std::fmod((std::cos(angle) * carried[0] + std::sin(angle) * carried[1]) * number, TURN));
     return {std::cos(angle), std::sin(angle)};
 }
 
 // Sets what of the waves is the same for all pixels. `pace` is how fast they are, 1 for those of a real sea.
-void setWaves(Uniforms& uniforms, double time, double pace) {
+void setWaves(Uniforms& uniforms, double time, double pace, const double (&carried)[2]) {
     double length = 11.0;
     for (int i = 0; i < SMALL_WAVES; i++) {
         Wave& wave = uniforms.smallWaves[i];
-        const auto way = setWave(wave, i, time, length, WIND, 2.4, 0.31, 0.8 * pace, 1.7);
+        const auto way = setWave(wave, i, time, length, WIND, 2.4, 0.31, 0.8 * pace, 1.7, carried);
         wave.share = static_cast<float>(std::pow(length / 11.0, 0.65));
         for (int k = 0; k < 2; k++) {
             wave.slope[k] = static_cast<float>(way[k] * std::pow(length / 11.0, 0.32));
@@ -189,7 +202,7 @@ void setWaves(Uniforms& uniforms, double time, double pace) {
     length = 31.0;
     for (int i = 0; i < SWELL_WAVES; i++) {
         Wave& wave = uniforms.swells[i];
-        const auto way = setWave(wave, i, time, length, WIND, 1.5, 0.13, 0.7 * pace, 2.3);
+        const auto way = setWave(wave, i, time, length, WIND, 1.5, 0.13, 0.7 * pace, 2.3, carried);
         const double share = std::pow(length / 31.0, 0.85) * 1.7 / total;
         wave.share = static_cast<float>(share);
         for (int k = 0; k < 2; k++) {
@@ -211,7 +224,7 @@ void setSeaWaves(Uniforms& uniforms, double time, double pace, double wind) {
     }
     for (int i = 0; i < WAVES; i++) {
         Wave& wave = uniforms.swells[i];
-        const auto way = setWave(wave, i, time, length, wind, 0.6, 0.13, pace, 2.3);
+        const auto way = setWave(wave, i, time, length, wind, 0.6, 0.13, pace, 2.3, {0.0, 0.0});
         const double share = std::pow(0.72, i) * 1.5 / total;
         wave.share = static_cast<float>(share);
         for (int k = 0; k < 2; k++) {
@@ -274,9 +287,36 @@ void createInputs(const wgpu::Device& device) {
     }
 }
 
+// How far the closest wall is
+wgpu::TextureView getWalls(const wgpu::Device& device, const std::shared_ptr<const WallMap>& map) {
+    const auto known = std::find_if(s_walls.begin(), s_walls.end(), [&](const Walls& walls) { return walls.map == map; });
+    if (known != s_walls.end()) {
+        std::rotate(known, known + 1, s_walls.end());
+        return s_walls.back().distances;
+    }
+    if (s_walls.size() >= WALL_MAPS) {
+        s_walls.erase(s_walls.begin());
+    }
+    const uint32_t size = map != nullptr ? WallMap::SIZE : 1;
+    const uint8_t none = 255;
+    wgpu::TextureDescriptor descriptor;
+    descriptor.label = "Water, distances of walls";
+    descriptor.usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
+    descriptor.size = {size, size, 1};
+    descriptor.format = wgpu::TextureFormat::R8Unorm;
+    const wgpu::Texture texture = device.CreateTexture(&descriptor);
+    wgpu::TexelCopyTextureInfo target;
+    target.texture = texture;
+    wgpu::TexelCopyBufferLayout layout;
+    layout.bytesPerRow = size;
+    layout.rowsPerImage = size;
+    device.GetQueue().WriteTexture(&target, map != nullptr ? map->distances.data() : &none, size * size, &layout, &descriptor.size);
+    return s_walls.emplace_back(map, texture.CreateView()).distances;
+}
+
 wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPipeline& pipeline,
                                 const wgpu::Buffer& uniforms, const Frame& frame, const Frame::Kind& kind) {
-    std::array<wgpu::BindGroupEntry, 11> entries;
+    std::array<wgpu::BindGroupEntry, 12> entries;
     entries[0].binding = 0;
     entries[0].buffer = uniforms;
     entries[0].offset = kind.uniforms.offset;
@@ -303,9 +343,11 @@ wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPi
     entries[9].textureView = isMirrored ? s_softMirror.sky : frame.color;
     entries[10].binding = 12;
     entries[10].textureView = isMirrored ? s_softMirror.haze : frame.color;
+    entries[11].binding = 14;
+    entries[11].textureView = getWalls(device, kind.walls);
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = pipeline.GetBindGroupLayout(0);
-    descriptor.entryCount = entries.size();
+    descriptor.entryCount = entries.size() - (kind.isSea ? 1 : 0); // seas have no froth at walls
     descriptor.entries = entries.data();
     return device.CreateBindGroup(&descriptor);
 }
@@ -662,6 +704,7 @@ void shutdown() {
     s_mist = {};
     s_sampler = nullptr;
     s_slopes = nullptr;
+    s_walls.clear();
     s_coarse = {};
     s_softMirror = {};
     s_coarseMist = {};
@@ -766,12 +809,22 @@ Uniforms getUniforms(const host::NormalizedView& picture, const WaterView& view,
     uniforms.surfRate = view.surfRate;
     uniforms.surfReach = view.surfReach;
     uniforms.rain = view.rain;
+    uniforms.stir = view.stir;
+    if (view.walls != nullptr) {
+        uniforms.hasWalls = 1.0f;
+        uniforms.wallCorner[0] = view.walls->x;
+        uniforms.wallCorner[1] = view.walls->z;
+    }
+    for (int i = 0; i < 2; i++) {
+        uniforms.current[i] = view.current[i];
+        uniforms.carried[i] = static_cast<float>(view.carried[i]);
+    }
     uniforms.foam = view.foam;
     uniforms.time = view.time;
     if (view.isSea) {
         setSeaWaves(uniforms, view.time, view.pace, view.wind);
     } else {
-        setWaves(uniforms, view.time, view.pace);
+        setWaves(uniforms, view.time, view.pace, view.carried);
     }
     uniforms.fogStart = view.fogStart;
     uniforms.fogEnd = view.fogEnd;
@@ -839,6 +892,7 @@ bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds,
         kind.firstPoint = view.firstPoint;
         kind.pointCount = view.pointCount;
         kind.isSea = view.isSea;
+        kind.walls = view.walls;
         if (kind.uniforms.size == 0) {
             return false;
         }

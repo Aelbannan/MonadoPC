@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include "distance_fog.hpp"
+#include "wall_map.hpp"
 
 // What the game tells the host about the water of a map. For both sides: only needs the standard library. See
 // monolib/scn/WaterHost.hpp.
@@ -58,6 +60,10 @@ struct WaterView {
     bool isSea;         // drawn with the shader for seas
     float wind;         // the way the waves of a sea run, as an angle from x to z
     float broad;        // how broad the strokes of paint on a sea are, 0 for lines to 1 for patches
+    float current[2];   // the way it flows and how fast, along x and z in meters a second
+    float stir;         // how rough the current makes it, with froth at walls. 0 for calm water
+    double carried[2];  // how far its pattern has moved with it so far, in meters
+    std::shared_ptr<const WallMap> walls; // null without froth at them
     float rain;         // 0 to 1
     float foam;         // how much of it is at the edges and around things, besides that of the surf, 0 to 1
     float toSun[3];
