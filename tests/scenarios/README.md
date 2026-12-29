@@ -213,6 +213,37 @@ print(compare(game, {"soft_highlights": "false"}, {"soft_highlights": "true"}, "
 itself. Look at the pictures too: a number says nothing about a black screen or a missing wall. Keep the setting
 `async_shaders` at `false`, as it is here by default, or what has no shader yet is missing in the picture.
 
+### Measuring what takes time
+
+```python
+print(compare_timings(game, {"better_water": "false"}, {"better_water": "true"}))  # what a setting costs
+print(game.measure(120))                                                           # what takes time now
+```
+
+All times are milliseconds for each picture of the game. `game.measure(frames)` returns:
+
+| Key | Meaning |
+| --- | --- |
+| `pictures`, `picture_ms` | How many pictures the game made, and the time from one to the next, with all waiting |
+| `gpu_ms`, `gpu` | The GPU's total, and its render passes. `has_gpu` is false if the graphics card cannot be timed |
+| `cpu` | The parts of the main thread's work. They add up to `picture_ms`, with the rows that begin with "Waiting" |
+| `render_thread_ms` | The CPU's work to pass the pictures on to the GPU, at the same time as the main thread |
+
+- `compare_timings` takes turns between both settings. `change` is the median of the rounds, and `+-` how much it varies by
+  itself: a change that is not clearly larger says nothing. More `rounds` help.
+  Both sides have to name the same settings, or the game would keep the value of the other side.
+- `EFB: A + B` is a pass that draws to the picture itself, with these effects in it. They cannot be told apart. With one of
+  them off the pass has another name, so look at `GPU total` too.
+- A pass counts from the end of the one before it, because GPUs work on several at once.
+- Run one game at a time. Other games on the same computer make all times longer. A GPU with little to do slows its clock
+  down, which has the same effect.
+
+The setting `timing_overlay` ("Timing Overlay") shows the same list in the game. Screenshots of a scenario leave it out.
+
+New code shows up by itself if it draws with `register_draw_type`. Otherwise give it a name: `gfx::name_pass` after
+`gfx::create_pass`, `gfx::time_pass` for the `timestampWrites` of a pass in an encoder task (`drawStep` does it), and a
+`monado::timings::Scope` for work of the CPU's main thread. See `include/monado/timings.hpp`.
+
 ### Goldens
 
 `--update-goldens` writes the pictures to `--goldens` instead of comparing them. Look at them before you

@@ -8,8 +8,8 @@
     END
     python3 tests/scenarios/live.py stop
 
-`run` takes the code from stdin and prints what it prints. `game` is the Session of run_scenarios.py, and `compare`
-is below. Variables and functions stay for the next `run`. An error ends the piece of code, not the game.
+`run` takes the code from stdin and prints what it prints. `game` is the Session of run_scenarios.py. `compare`
+and `compare_timings` are below. Variables and functions stay for the next `run`. An error ends the piece of code, not the game.
 
 The game ends by itself after 30 minutes without a `run`. Not for Windows, whose Python has no Unix sockets.
 """
@@ -21,6 +21,7 @@ import io
 import os
 import signal
 import socket
+import statistics
 import subprocess
 import sys
 import time
@@ -96,6 +97,61 @@ def compare(game, settings_off, settings_on, directory, name="compare", settle=8
             "over_16": round(100 * int((change > 16).sum()) / count, 2)}
 
 
+def compare_timings(game, settings_off, settings_on, rounds=6, frames=40, warm_up=60):
+    """What a change of settings costs, as a table in milliseconds for each picture of the game.
+
+    It takes turns between both, because other programs and the clock of the GPU change the times from second to second.
+    `change` is the median of the rounds, and `+-` is how much it varies: half of the rounds are within that. A change
+    that is not clearly larger says nothing. An effect that shares a pass with others is part of the name of that pass,
+    so with it off there is another row: look at the total. Both sides have to name the same settings.
+    """
+    if rounds < 2:
+        raise ValueError("it needs at least 2 rounds")
+    if set(settings_off) != set(settings_on):
+        # The game would keep the value of the other side
+        raise ValueError("both sides need a value for the same settings")
+
+    def take(settings):
+        game.set_config(settings)
+        measured = game.measure(frames)
+        if measured["pictures"] == 0:
+            raise ScenarioFailure("the game has shown no picture, so there is nothing to compare")
+        cpu = measured["cpu"]
+        times = {"CPU main thread, without waiting": sum(ms for part, ms in cpu.items() if not part.startswith("Waiting")),
+                 "CPU render thread": measured["render_thread_ms"]}
+        if measured["has_gpu"]:
+            if not measured["gpu"]:
+                raise ScenarioFailure("no times of the GPU have arrived: it needs more frames")
+            times["GPU total"] = measured["gpu_ms"]
+            times.update({f"  {part}": ms for part, ms in measured["gpu"].items()})
+        return times
+
+    # Shaders and textures that only one of them needs
+    for settings in (settings_on, settings_off):
+        game.set_config(settings)
+        if warm_up > 0:
+            game.step(warm_up)
+    off, on = [], []
+    for i in range(rounds):
+        for settings, results in ((settings_off, off), (settings_on, on))[::1 if i % 2 == 0 else -1]:
+            results.append(take(settings))
+
+    rows = []
+    for part in dict.fromkeys(part for times in off + on for part in times):
+        before, after = ([times.get(part, 0.0) for times in results] for results in (off, on))
+        changes = [b - a for a, b in zip(before, after)]
+        change = statistics.median(changes)
+        spread = statistics.median(abs(each - change) for each in changes)
+        rows.append((part, statistics.median(before), statistics.median(after), change, spread))
+    totals = [row for row in rows if not row[0].startswith("  ")]
+    parts = sorted((row for row in rows if row[0].startswith("  ") and max(row[1:3]) >= 0.05), key=lambda row: -abs(row[3]))
+    lines = [f"{'off':>8}{'on':>8}{'change':>9}{'+-':>7}"]
+    lines += [f"{before:8.2f}{after:8.2f}{change:+9.2f}{spread:7.2f}  {part}" for part, before, after, change, spread in totals + parts]
+    if not any(row[0] == "GPU total" for row in rows):
+        lines.append("This graphics card cannot be timed.")
+    return "\n".join(lines)
+
+
 def lock(name):
     """The open file, or None if another process has the game of that name. The lock ends with its process."""
     file = open(get_directory() / f"{name}.lock", "a+")
@@ -141,7 +197,7 @@ def serve(args):
             game.load_save()
         else:
             game.wait_until({"game.menu": "title"}, timeout_frames=20000)
-        names = {"game": game, "compare": compare, "Path": Path, "RpcError": RpcError}
+        names = {"game": game, "compare": compare, "compare_timings": compare_timings, "Path": Path, "RpcError": RpcError}
         with socket.socket(socket.AF_UNIX) as server:
             server.bind(str(path))
             try:
