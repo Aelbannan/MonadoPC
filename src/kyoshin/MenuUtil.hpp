@@ -145,6 +145,8 @@ void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& 
 // who talks shows it, `splitScale` times as large, or larger in a wide window. x: as in drawHud.
 constexpr f32 TALK_SPLIT_SCALE = 0.8f;
 constexpr f32 SHOP_SPLIT_SCALE = 0.5f;
+// The same in a certain half.
+void drawInHalf(int half, f32 splitScale, const std::function<void()>& draw, f32 x = 0.0f);
 void drawInTalkHalf(f32 splitScale, const std::function<void()>& draw, f32 x = 0.0f);
 
 // --- layouts ---

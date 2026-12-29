@@ -80,6 +80,8 @@ bool isUntouchable(const CfObject* object);
 bool canBegin(const CfObject* player);
 // Whether this player may talk now, with this one or (null) at all.
 bool canTalk(const CfObject* player, const CfObject* person);
+// Whether the player may touch the marker of a lift, a door or the like now: also as soon as somebody else talks.
+bool canTouch(const CfObject* player);
 // GAME_MASK_BUSY of the game flags, without talks that are apart.
 u32 getBusyFlags();
 
@@ -132,6 +134,8 @@ public:
 // Whether a window belongs to what is current: everything outside of a scope, otherwise those of the talk and those of
 // nobody, and beside the talks only the latter.
 bool isCurrent(u32 id);
+// Whether the talk with this ID still goes on.
+bool isOpen(u32 id);
 // Whether two windows belong together.
 bool isSameTalk(u32 id, u32 other);
 

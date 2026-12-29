@@ -26,6 +26,7 @@ namespace {
 
 CPad sPad;
 CPad sMenuPad; // the input, while they have the controls
+u32 sValidPresses = 0xFFFFFFFF; // without the buttons that the game has switched off since the start of the frame
 CPad sLeaderPad; // that of the first controller, which it replaces
 CfPadData sMenuData; // and the same as CfPadData
 CfPadData sLeaderData;
@@ -81,6 +82,7 @@ bool isEnabled() {
 
 void updatePad(u32 enabledFlags) {
     sLeaderPad = *CfGameManager::getCurrentPad();
+    sValidPresses = 0xFFFFFFFF;
     const CPad* pad = isEnabled() ? CDeviceRemotePad::getPadData(1) : nullptr;
     // The masks of the buttons are those of the first controller, so both have to be of one kind
     if (pad == nullptr || !pad->mConnected || pad->mPadType != CfPadTask::getDetectedPadType()) {
@@ -162,6 +164,10 @@ void usePadOf(int player) {
     if (sHasControls) {
         *CfGameManager::getCurrentPad() = player == 0 ? sLeaderPad : sMenuPad;
         *CfGameManager::getCfPadData() = player == 0 ? sLeaderData : sMenuData;
+        CfGameManager::getCurrentPad()->mPressedButtonFlags &= sValidPresses;
+        CfGameManager::getCfPadData()->mPad.mPressedButtonFlags &= sValidPresses;
+        CfGameManager::getCfPadData()->mPressedButtonFlags &= sValidPresses;
+        CfGameManager::getCfPadData()->mTurboPressButtonFlags &= sValidPresses;
     }
 }
 
@@ -172,10 +178,44 @@ CPad* getLeaderPad() {
     return talks::isApart() ? &sLeaderPad : CPadManager::getDummyPad();
 }
 
+void dropPresses(u32 enabledFlags) { sValidPresses &= enabledFlags; }
+
 u32 getPressesOfBoth() {
+    const u32 current = CfGameManager::getCurrentPad()->mPressedButtonFlags;
+    if (!isPresent()) {
+        return current;
+    }
     // With the controls the second one's is the menu pad, which is not the current one in a talk of the first
     const u32 menu = sHasControls ? sMenuPad.mPressedButtonFlags : 0;
-    return CfGameManager::getCurrentPad()->mPressedButtonFlags | sLeaderPad.mPressedButtonFlags | sPad.mPressedButtonFlags | menu;
+    return current | ((sLeaderPad.mPressedButtonFlags | sPad.mPressedButtonFlags | menu) & sValidPresses);
+}
+
+namespace {
+
+u32 getPressesOf(int player) {
+    const u32 second = sPad.mPressedButtonFlags | (sHasControls ? sMenuPad.mPressedButtonFlags : 0);
+    return (player == 0 ? sLeaderPad.mPressedButtonFlags : second) & sValidPresses;
+}
+
+} // namespace
+
+u32 getPressesForMessage(u32 talkId, int player) {
+    const u32 current = CfGameManager::getCurrentPad()->mPressedButtonFlags;
+    if (!isPresent() || talks::isOpen(talkId)) {
+        return current;
+    }
+    if (player >= 0) {
+        return getPressesOf(player);
+    }
+    if (talks::isApart()) {
+        // The button of somebody who talks is for the talk
+        const bool isFirst = !talks::isTalker(CfGameManager::getPlayer(0));
+        const bool isSecond = !talks::isTalker(CfGameManager::getPlayer(1));
+        if (isFirst != isSecond) {
+            return getPressesOf(isFirst ? 0 : 1);
+        }
+    }
+    return sHasControls ? current : getPressesOfBoth();
 }
 
 bool isPresent() {

@@ -42,8 +42,13 @@ void updatePadData();
 void usePadOf(int player);
 // What the first person plays with, and nothing while a menu of the second one stops the game.
 CPad* getLeaderPad();
+// The game switches off all other buttons in the middle of a frame.
+void dropPresses(u32 enabledFlags);
 // The buttons that either of them has just pressed, for a window that is for both.
 u32 getPressesOfBoth();
+// For a message window: either may close it. But one of a talk (its ID, 0: none) belongs to the one who talks, one beside
+// a talk to the other one, and one in the menu of the second one to them.
+u32 getPressesForMessage(u32 talkId, int player = -1); // player: the only one it is for, -1: nobody in particular
 
 // Whether the second person steers this object.
 bool isSteering(const CfObject* object);

@@ -1,6 +1,9 @@
 // CSystemWindow and CSysWinSelect are one file: their thunks stand together behind the code of both.
 
 #include <nw4r/lyt/lyt_drawInfo.h>
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
+#include "kyoshin/cf/SplitView.hpp" // PC version
+#include "monolib/scn/SplitScreen.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/CSysWin.hpp"
 #include "kyoshin/CSystemWindow.hpp"
@@ -80,13 +83,13 @@ void CSystemWindow::Move() {
         }
         break;
     case SYS_WIN_STATE_WAIT_CONFIRM: {
-        CPad* pad = cf::CfGameManager::getCurrentPad();
+        const u32 pressed = cf::player_two::getPressesForMessage(mTalkId, mPlayer); // PC version
         int confirmBtn;
         // A, of the Classic Controller or of the Wii Remote.
         if (cf::CfGameManager::isClassicController(-1))
-            confirmBtn = (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_A) & 1;
+            confirmBtn = (pressed >> PAD_INPUT_CLASSIC_A) & 1;
         else
-            confirmBtn = (pad->mPressedButtonFlags >> PAD_INPUT_CORE_A) & 1;
+            confirmBtn = (pressed >> PAD_INPUT_CORE_A) & 1;
         if (confirmBtn != 0) {
             mState = SYS_WIN_STATE_CLOSING;
             mSysWin.close();
@@ -117,7 +120,9 @@ void CSystemWindow::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    drawInTalkHalf(TALK_SPLIT_SCALE, [&] { mSysWin.drawLayout(&drawInfo); }); // PC version
+    // PC version
+    const int half = mPlayer >= 0 && CSplitScreen::isActive() ? mPlayer : cf::split_view::getTalkHalf();
+    drawInHalf(half, TALK_SPLIT_SCALE, [&] { mSysWin.drawLayout(&drawInfo); });
 }
 
 // Returns 0 when the window is already open.

@@ -18,6 +18,7 @@ CGimmickGlobal* spGimmickGlobal; // name-guess
 
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/CUIWindowManager.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/plugin/ocBdat.hpp"
 #include <types.h>
@@ -290,7 +291,11 @@ inline void CGimmickGlobal::updateGimmicks() {
 // Reads the state of the party and updates every gimmick. Forbids saving while the player is close to a lift.
 void CGimmickGlobal::updateGlobal() {
     clearFlag(FLAG_EACH_FRAME);
-    mHeldSlots = 0;
+    // PC version: who has a message beside a talk stands still until it is closed
+    mHeldSlots = CUIWindowManager::getPlayersOfWindows();
+    if (mTouchedObject == nullptr) {
+        mToucherId = 0;
+    }
     cf::CfGimmick::updatePartyState(static_cast<const cf::CfObjectPoint*>(mTouchedObject), isFlag(FLAG_PC1_MOVES),
                                      isFlag(FLAG_PC2_MOVES));
     clearFlag(FLAG_PC1_MOVES | FLAG_PC2_MOVES);

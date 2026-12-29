@@ -781,6 +781,11 @@ IUIWindow* CUIWindowManager::createBattleChain(u32 id) {
     return win;
 }
 
+// PC version: whether the talk that goes on now, or what is outside of all talks, has to wait for the window.
+static bool isForCurrent(const IUIWindow& window) {
+    return cf::talks::isCurrent(window.mTalkId) && (window.mPlayer < 0 || cf::talks::getId() == 0);
+}
+
 // A window is open that scripts and talks wait for (script command winTalkWait).
 bool CUIWindowManager::isBlocking(int) {
     CUIWindowManager* inst = CUIWindowManager::spInstance;
@@ -792,13 +797,13 @@ bool CUIWindowManager::isBlocking(int) {
         return true;
     }
     for (WindowIter it = inst->mWindowList.begin(); it != inst->mWindowList.end(); ++it) {
-        if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
+        if (!isForCurrent(**it)) continue; // PC version
         if ((*it)->mIsBlocking) {
             return true;
         }
     }
     for (WindowIter it = inst->mTalkWindowList.begin(); it != inst->mTalkWindowList.end(); ++it) {
-        if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
+        if (!isForCurrent(**it)) continue; // PC version
         if ((*it)->mIsBlocking) {
             return true;
         }
@@ -813,6 +818,20 @@ bool CUIWindowManager::isBlocking(int) {
         return true;
     }
     return false;
+}
+
+u32 CUIWindowManager::getPlayersOfWindows() {
+    CUIWindowManager* inst = CUIWindowManager::spInstance;
+    u32 players = 0;
+    if (inst == nullptr) {
+        return players;
+    }
+    for (WindowIter it = inst->mWindowList.begin(); it != inst->mWindowList.end(); ++it) {
+        if ((*it)->mPlayer >= 0) {
+            players |= 1u << (*it)->mPlayer;
+        }
+    }
+    return players;
 }
 
 bool CUIWindowManager::fitsHalf() {

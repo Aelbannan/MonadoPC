@@ -717,7 +717,7 @@ static inline void moveToPrevPos(cf::CfObjectMove& move) {
 // selected NPC, or touches the selected point. During a talk it goes on to the next line.
 void cf::CfObjectImplWalker::onTalkRequested() {
     if (cf::fights::isOccupied(mActor)) return;
-    if (cf::talks::isRunning() && !(cf::fights::areSeparate() && cf::talks::canTalk(mActor, nullptr))) { // PC version
+    if (cf::talks::isRunning() && !(cf::fights::areSeparate() && cf::talks::canTouch(mActor))) { // PC version
         if (cf::talks::isTalker(mActor)) hideOtherNpcs();
         return;
     }

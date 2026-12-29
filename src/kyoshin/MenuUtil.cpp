@@ -553,7 +553,10 @@ void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& 
 }
 
 void drawInTalkHalf(f32 splitScale, const std::function<void()>& draw, f32 x) {
-    const int half = cf::split_view::getTalkHalf();
+    drawInHalf(cf::split_view::getTalkHalf(), splitScale, draw, x);
+}
+
+void drawInHalf(int half, f32 splitScale, const std::function<void()>& draw, f32 x) {
     if (half < 0) {
         draw();
         return;

@@ -195,6 +195,7 @@ cf::CfObject* createObjectFromRecord(
 #include "kyoshin/menu/CMenuItemExchange.hpp"
 #include "kyoshin/menu/CMenuMapSelectSC.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
 
 
 namespace cf { class CfObjectPc; }
@@ -4067,6 +4068,7 @@ void cf::CfGameManager::enablePadFlags(u32 inputFlags, bool enable) {
         return;
     }
 
+    player_two::dropPresses(enabledFlags); // PC version
     gmCurrentPad->mPressedButtonFlags &= enabledFlags;
     gmCurrentPad->mTurboPressButtonFlags &= enabledFlags;
     gmCurrentPad->mReleasedButtonFlags &= enabledFlags;
@@ -4086,6 +4088,7 @@ void cf::CfGameManager::disableButtons(float time) {
         enabledFlags &= ~(PAD_INPUT_FLAG_CORE_A | PAD_INPUT_FLAG_CORE_B | PAD_INPUT_FLAG_1 | PAD_INPUT_FLAG_2 |
                           PAD_INPUT_FLAG_PLUS | PAD_INPUT_FLAG_MINUS | PAD_INPUT_FLAG_CLASSIC_A |
                           PAD_INPUT_FLAG_CLASSIC_B);
+        player_two::dropPresses(enabledFlags); // PC version
         gmCurrentPad->mPressedButtonFlags &= enabledFlags;
         gmCurrentPad->mTurboPressButtonFlags &= enabledFlags;
         gmCurrentPad->mReleasedButtonFlags &= enabledFlags;

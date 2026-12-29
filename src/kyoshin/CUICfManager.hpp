@@ -41,6 +41,7 @@ struct CUICfRequest {
     CUICfRequest() {
         mKind = KIND_NONE;
         mWaitsForTalk = false;
+        mWaitsForPlayer = false;
         mTalkId = 0;
         mTutorialId = 0;
         mItems.mCount = 0;
@@ -58,6 +59,7 @@ struct CUICfRequest {
     bool isHeldBack() const;
 
     bool mWaitsForTalk; // PC version: comes from the player beside a talk
+    bool mWaitsForPlayer; // PC version: for a window that only one of the players has open; its talk waits with it
     u32 mTalkId;        // PC version: the talk it comes from, 0: none
     u8 mKind;          // 0x000
     u8 mTutorialId;    // 0x001

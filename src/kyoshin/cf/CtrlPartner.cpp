@@ -453,7 +453,7 @@ void cf::CtrlPartner::updateObjectTarget() {
     mObjectTargetId = 0;
     CfObjectActor* actor = player();
     // A talk would close the window that the first person has open
-    if (isHeldStill() || CUIWindowManager::isBlocking(1) || !talks::canTalk(actor, nullptr) || actor->isDead() || actor->getTargetId() != 0 ||
+    if (isHeldStill() || CUIWindowManager::isBlocking(1) || !talks::canTouch(actor) || actor->isDead() || actor->getTargetId() != 0 ||
         !actor->hasActorStatus(ACTOR_STATE_IDLE) || fights::isOccupied(actor)) {
         return;
     }

@@ -621,7 +621,17 @@ void CfGimmickMarker::remove() {
 static int postMessage(const char* name) {
     if (CUIWindowManager::getInstance() != nullptr && !cf::CfGimmick::isMessageSystemBusy()) {
         sprintf(gGimmickMessageBuffer, "%s", name);
-        CUIWindowManager::createSystemWindow(gGimmickMessageBuffer, nullptr, 0);
+        // PC version: beside a talk it opens at once, for the one who has touched the gimmick, or without a touch for
+        // the one who does not talk
+        const bool isApart = cf::talks::isApart();
+        const u32 toucher = getGimmickGlobal()->mToucherId;
+        IUIWindow* window = CUIWindowManager::createSystemWindow(gGimmickMessageBuffer, nullptr, isApart ? 1 : 0);
+        for (int i = 0; i < cf::players::getCount() && window != nullptr && isApart; i++) {
+            const cf::CfObjectActor* player = getGimmickPlayer(i);
+            if (player != nullptr && (toucher != 0 ? player->getObjectId() == toucher : !cf::talks::isTalker(player))) {
+                window->mPlayer = i;
+            }
+        }
         return 1;
     }
     return 0;

@@ -15,6 +15,7 @@
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/Players.hpp"
 #include "kyoshin/cf/SplitView.hpp"
+#include "kyoshin/cf/object/CfObjectPoint.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
 #include "monolib/scn/SplitScreen.hpp"
@@ -551,7 +552,35 @@ bool canBegin(const CfObject* player) {
     return isOwn || !CUIWindowManager::isBlocking(1);
 }
 
+// For somebody who does not talk. In the frames after a talk it is still the current one, but no longer counts.
+static bool isWindowInWay() {
+    if (s_isApart) {
+        const ObjectScope beside(nullptr);
+        return CUIWindowManager::isBlocking(1);
+    }
+    const OutsideScope outside;
+    return CUIWindowManager::isBlocking(1);
+}
+
+bool canTouch(const CfObject* player) {
+    if (!fights::areSeparate()) {
+        return true;
+    }
+    if (countUsed() == 0) {
+        return canBegin(player);
+    }
+    for (int i = 0; i < kMaxCount; i++) {
+        if (runs(i) && (isTalkerOf(i, player) || !s_isApart)) {
+            return false;
+        }
+    }
+    return !isWindowInWay();
+}
+
 bool canTalk(const CfObject* player, const CfObject* person) {
+    if (person != nullptr && (person->mKindFlags & CfObject::KIND_POINT) != 0 && static_cast<const CfObjectPoint*>(person)->mIsGimmick != 0) {
+        return canTouch(player);
+    }
     if (!fights::areSeparate()) {
         return true;
     }
@@ -569,8 +598,7 @@ bool canTalk(const CfObject* player, const CfObject* person) {
             return false;
         }
     }
-    const ObjectScope beside(nullptr);
-    return !CUIWindowManager::isBlocking(1);
+    return !isWindowInWay();
 }
 
 u32 getBusyFlags() {
@@ -621,6 +649,8 @@ ObjectScope::ObjectScope(const CfObject* object)
 bool ObjectScope::isBeside() { return s_current == kBeside || (s_current >= 0 && !runs(s_current) && isRunning()); }
 
 OutsideScope::OutsideScope() : Scope(kOutside) {}
+
+bool isOpen(u32 id) { return findId(id) >= 0; }
 
 bool isCurrent(u32 id) {
     const int index = findId(id);

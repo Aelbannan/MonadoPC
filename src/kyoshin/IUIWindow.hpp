@@ -42,4 +42,5 @@ public:
     bool mIsBlocking;           // 0x67 counts for CUIWindowManager::isBlocking
     u32 mObjectId;              // 0x68
     u32 mTalkId = cf::talks::getId(); // PC version: the talk that has opened it, 0: none
+    int mPlayer = -1; // PC version: the player whom a window beside somebody else's talk is for, -1: everybody
 }; // size: 0x6C
