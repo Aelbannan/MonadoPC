@@ -556,6 +556,11 @@ void drawInTalkHalf(f32 splitScale, const std::function<void()>& draw, f32 x) {
     drawInHalf(cf::split_view::getTalkHalf(), splitScale, draw, x);
 }
 
+f32 getHalfScale(f32 splitScale) {
+    // A wide window has room for more
+    return splitScale < 1.0f ? std::min(splitScale * monado::config::getViewExtent().x, 1.0f) : splitScale;
+}
+
 void drawInHalf(int half, f32 splitScale, const std::function<void()>& draw, f32 x) {
     if (half < 0) {
         draw();
@@ -567,9 +572,7 @@ void drawInHalf(int half, f32 splitScale, const std::function<void()>& draw, f32
     CViewRoot::pushScissorRects(screen, area, ml::CRect16(0, 0, screen.mSize.x, screen.mSize.y));
     {
         const f32 middle = (half == 0 ? -160.0f : 160.0f) * monado::config::getViewExtent().x;
-        // A wide window has room for more
-        const f32 scale = splitScale < 1.0f ? std::min(splitScale * monado::config::getViewExtent().x, 1.0f) : splitScale;
-        const LayoutZoom zoom(scale, x, 0.0f, middle + x / CSplitScreen::COUNT, true);
+        const LayoutZoom zoom(getHalfScale(splitScale), x, 0.0f, middle + x / CSplitScreen::COUNT, true);
         draw();
     }
     CViewRoot::popScissorRects();
@@ -1076,7 +1079,8 @@ u8 getPartyPcId(u8 idx) {
 u8 getPartyCount() { return gPartyCount; }
 
 bool isMemberOfMenuUser(u8 pcId) {
-    return cf::player_two::hasControls() && cf::CtrlObjectParamWork::getSlots()->ids.battle[1] == pcId;
+    cf::CfObject* user = cf::player_two::getMenuUser();
+    return user != nullptr && user == cf::players::get(1) && cf::CtrlObjectParamWork::getSlots()->ids.battle[1] == pcId;
 }
 
 u8 getPartyNpcId(u32 idx) {

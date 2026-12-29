@@ -49,7 +49,7 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `place_member` | Puts a member of the party (0 is the leader, 1 the second player) at `position` on the same map, also while somebody else talks. |
-| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}` or `{"quest": 1}`, which accepts it |
+| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}` or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. |
 | `skip_tutorials` | `true`: no tutorial comes up by itself any more. |
 | `open_window` | Opens a window as a script or a talk would, also during a talk. See below. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
@@ -123,14 +123,16 @@ place of the camera and three for what it looks at, and with a second player six
 
 `game.talks` lists who talks, shops or trades: `player` (0 is the leader) and `waiting`, which is true while something
 else has the whole screen. `game.windows` has what a player has to answer or close: `name` and `player`, or -1 if it
-belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`, `trade`,
-`quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `crafting`, `save` and `other`. `game.money` and `game.items` (the
-number of each material and collectable) tell what a purchase or a trade did.
+belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`,
+`trade`, `quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `collectopaedia`, `heart_to_hearts`,
+`achievements`, `tutorial_list`, `item_list`, `arts`, `skills`, `map`, `affinity_chart`, `crafting`, `save` and `other`.
+`game.money` and `game.items` (the number of each material, collectable, crystal and gem; a crafted crystal is 1) tell
+what a purchase, a trade or crafting did.
 
-`open_window` knows `quest` and `quest_reward` with the number of the quest as `entry`, `tutorial` with its number, `party_notice`,
-`crafting` and `save`. With `player` it opens from the talk that this player has, without it from nobody's. Only the window of a quest is then listed as
-theirs in `game.windows`. A window that
-has to wait for another one opens later, so look for it in `game.windows`. `quest_reward` finishes the quest.
+`open_window` knows `quest` and `quest_reward` with the number of the quest as `entry`, `tutorial` with its number,
+`party_notice`, `crafting` and `save`. With `player` it opens from the talk that this player has, without it from
+nobody's. Only the window of a quest is then listed as theirs in `game.windows`. A window that has to wait for another
+one opens later, so look for it in `game.windows`. `quest_reward` finishes the quest.
 
 ### The split screen
 

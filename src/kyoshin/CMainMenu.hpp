@@ -48,7 +48,8 @@ public:
     void moveWaitLoad();
     void moveMain();
     static bool isAnyMenuOpen();
-    static bool isAnyFullScreenOpen(); // PC version: without the quest log, see PlayerMenus.hpp
+    static bool isAnyPageOpen(); // PC version
+    static bool isAnyFullScreenOpen(); // PC version: without those of one half, see PlayerMenus.hpp
     static bool isInterrupted();       // PC version
     // The menus call this when they close.
     void requestClose();
@@ -83,6 +84,7 @@ public:
     enum SystemEntry { SYSTEM_ENTRY_SAVE, SYSTEM_ENTRY_LOAD, SYSTEM_ENTRY_OPTIONS }; // name-guess
 
     s32 mCursor; // 0xC0 an Entry
+    int getSubEntry() const; // PC version
     s32 mSubCursor; // 0xC4 entry of the open page (ItemEntry and so on). name-guess
     u8 mItemLocked[7]; // 0xC8 - main entries that cannot be opened. name-guess
     u8 mSubItemLocked[14]; // 0xCF - sub entries, all pages in a row (3, 2, 4, 2, 3). name-guess

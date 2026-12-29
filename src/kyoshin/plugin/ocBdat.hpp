@@ -125,6 +125,12 @@ public:
     // The same in one file.
     static BdatHeader* findTable(BdatNameIndexHdr* file, const char* pName);
 
+    // PC version: the texts of a page of the main menu, see KyoshinHeap::getPageBdatBuffer
+    static constexpr u32 ENTRY_MENU_PAGE = 7;
+    static constexpr u32 ENTRY_MENU_PAGE_MES = 8; // bdat_menu_mes for a page that needs two files
+    // As getFP, but first in the files of the page: a window of another player may have the same table, and closes earlier.
+    static BdatHeader* getPageFP(const char* pName);
+
     static void clearEntries();
     static void setBdatEntry(u32, void*);
     static void clearEntry(u32 idx);

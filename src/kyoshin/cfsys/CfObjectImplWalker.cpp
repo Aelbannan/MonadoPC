@@ -767,9 +767,7 @@ void cf::CfObjectImplWalker::startTalk(cf::CfObjectActor* talker, cf::CfObject* 
         if (!gmScene->isFadeInDone()) return;
         if (cf::CfGameManager::isEventActive()) return;
         if (static_cast<cf::CtrlNpc*>(mgr->getController())->isActive()) return;
-        if (cf::player_menus::isQuestLogOpenFor(talker) || // PC version
-            CMenuKizunagram::isCreated() ||
-            CMenuTutorialList::isCreated() ||
+        if (cf::player_menus::isNoticePageOpenFor(talker) || // PC version
             CSysWinBuff::getInstance() != nullptr) return;
         cf::CfObjectMove& move = *talker;
         cf::CActParamAnimGame* bsub = move.mTarget[0];
@@ -836,9 +834,7 @@ void cf::CfObjectImplWalker::startTalk(cf::CfObjectActor* talker, cf::CfObject* 
             getGimmickGlobal()->mToucherId = talker->getObjectId(); // PC version
             return;
         }
-        if (cf::player_menus::isQuestLogOpenFor(talker) || // PC version
-            CMenuKizunagram::isCreated() ||
-            CMenuTutorialList::isCreated() ||
+        if (cf::player_menus::isNoticePageOpenFor(talker) || // PC version
             CSysWinBuff::getInstance() != nullptr) return;
         CMenuUpdate::requestRemove();
         point->setObjFlags(cf::ACTOR_WANTS_TALK);
@@ -1069,9 +1065,7 @@ void cf::CfObjectImplWalker::startExchange(cf::CfObjectActor* talker, cf::CfObje
         if (mgr->checkObjState(cf::ACTOR_STATE_TURNS) != 0) return;
         if (!cf::talks::canTalk(talker, mgr)) return; // PC version
         CUIWindowManager::closeAll(1, 1);
-        if (cf::player_menus::isQuestLogOpenFor(talker) || // PC version
-            CMenuKizunagram::isCreated() ||
-            CMenuTutorialList::isCreated() ||
+        if (cf::player_menus::isNoticePageOpenFor(talker) || // PC version
             CSysWinBuff::getInstance() != nullptr) return;
         CMenuUpdate::requestRemove();
         mgr->setObjFlags(cf::ACTOR_WANTS_TALK);

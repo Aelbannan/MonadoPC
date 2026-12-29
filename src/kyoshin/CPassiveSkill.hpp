@@ -144,6 +144,7 @@ public:
     void moveDown();
     void moveRight();
     void switchPage();
+    bool isMemberFighting(); // PC version
     void confirm();
     void unlink();
     void cancel();

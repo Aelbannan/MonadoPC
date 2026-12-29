@@ -1061,6 +1061,12 @@ void cf::CtrlObjectParamEntry::copyParamToActor() {
     }
 }
 
+void cf::CtrlObjectParamEntry::copyParamFromActor() {
+    if (cf::CActorParam* actor = findPcByDataId(mCharaId)) {
+        mParam = *actor->getActorParam();
+    }
+}
+
 cf::CActorParam* cf::CActorParam::getActorParam() { return this; }
 
 // Takes the parameters over from the live actor, or works out the stats of the stored ones when there is none.

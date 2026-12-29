@@ -395,6 +395,7 @@ public:
     void Confirm();
     bool IsScrolling();
     u16 GetSelectedLandmark();
+    void ClearSelectedLandmark() { mSelectedLandmark = 0; } // PC version
     void CancelAsk();
     void SetFloorArrowVisible(bool visible);
     u8 GetFloorCount();

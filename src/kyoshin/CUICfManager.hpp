@@ -88,7 +88,7 @@ struct CUICfRequestList {
     // Each returns 1 when the window has to wait, and 0 when it can open now.
     int addPTChangeNotice();
     int addTutorial(u8 id);
-    int addItems(CItemFour* items);
+    int addItems(CItemFour* items, bool always = false); // PC version: `always` also when no other window is open
     int addItemIds(u16 itemId1, u16 itemId2, u16 itemId3, u16 itemId4, u16 itemId5);
     int addQuest(u16 id, u32 state);
     int addMessage(const char* text);
@@ -197,7 +197,7 @@ public:
     static CMenuShopBuy* createShopBuyMenu(u32 pageId);
     static CMenuShopSell* createShopSellMenu();
     static CMenuPTState* createPTStateMenu();
-    static CMenuMakeCrystal* createMakeCrystalMenu();
+    static CMenuMakeCrystal* createMakeCrystalMenu(bool isForEverybody = false);
     static CMenuArtsSet* createArtsSetMenu();
     static CMenuMapSelect* createMapSelectMenu();
     static CMenuMapSelectSC* createMapSelectSCMenu();
@@ -225,6 +225,8 @@ public:
     static int requestPTChangeNotice();
     static int requestTutorial(u8 id);
     static int requestItems(CItemFour* src);
+    // PC version: puts them into the inventory. For those without room there a window comes, as after a battle.
+    static void giveItems(CItemData* items, int count);
     static int requestItemIds(u16 itemId1, u16 itemId2, u16 itemId3, u16 itemId4, u16 itemId5);
     static int requestQuest(u16 id, u32 state);
     static int requestMessage(const char* str);

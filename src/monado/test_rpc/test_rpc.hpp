@@ -22,6 +22,7 @@
 //   {"cmd": "open_tutorial", "tutorial": 17}
 //   {"cmd": "place_member", "member": 1, "position": [0, 10, 0]}    0: the leader
 //   {"cmd": "give", "item": 2101, "count": 3} or {"cmd": "give", "money": 1000} or {"cmd": "give", "quest": 1}
+//     A quest with "finished": true also ends with its first outcome.
 //   {"cmd": "skip_tutorials"}
 //   {"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}
 //     "quest" and "quest_reward" with the id of the quest, "tutorial" with its id, "party_notice", "crafting" or "save".
@@ -166,7 +167,7 @@ struct Game {
     std::string (*placeMember)(int member, const float (&position)[3]);
     std::string (*giveItem)(uint32_t id, uint32_t count);
     std::string (*giveMoney)(uint32_t amount);
-    std::string (*giveQuest)(uint32_t id); // as if somebody had accepted it
+    std::string (*giveQuest)(uint32_t id, bool isFinished); // as if somebody had accepted it, and finished it
     std::string (*skipTutorials)();
     std::string (*openWindow)(const WindowRequest& request);
 };

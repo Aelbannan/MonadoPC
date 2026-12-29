@@ -146,22 +146,17 @@ static void beginMenu() {
     std::memset(&sMenuData, 0, sizeof(sMenuData));
 }
 
-void openMainMenu() {
+void openMenu(const std::function<bool()>& open) {
     sIsAsking = true; // whether it may open depends on who asks
-    const bool isOpened = CUICfManager::createMainMenu() != nullptr;
+    const bool isOpened = open();
     sIsAsking = false;
     if (isOpened) {
         beginMenu();
     }
 }
 
-void openQuestLog(u32 questId) {
-    sIsAsking = true;
-    const bool isOpened = CUICfManager::createQuestLogMenu(questId) != nullptr;
-    sIsAsking = false;
-    if (isOpened) {
-        beginMenu();
-    }
+void openMainMenu() {
+    openMenu([] { return CUICfManager::createMainMenu() != nullptr; });
 }
 
 void returnControls() {

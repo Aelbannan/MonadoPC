@@ -80,6 +80,7 @@ struct CLPCatalog {
     u16 getCellIcon(u8, u8);
     u8 getItemCount(u8, u8);
     void updateProgress();
+    bool updateHeld(); // PC version
     void setCell(u8 page, u8 row, u8 col, u16 itemId);
     bool getRowDone(u8 index);
     u8 getRowType(u8 index);

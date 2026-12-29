@@ -4,6 +4,7 @@
 #include <nw4r/lyt/lyt_drawInfo.h>
 
 #include "kyoshin/CTalkWindow.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/object/CfObjectModel.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
@@ -119,7 +120,7 @@ void CTalkWindow::Init() {
         mRemoveRequest = true;
         break;
     case TagParam::TAG_PARAM_CODE_MAKE_CRYSTAL:
-        CUICfManager::createMakeCrystalMenu();
+        CUICfManager::createMakeCrystalMenu(!cf::player_menus::beginFromTalk()); // PC version: in the half of who talks
         mRemoveRequest = true;
         break;
     case TagParam::TAG_PARAM_CODE_CLEAR:

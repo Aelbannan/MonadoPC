@@ -787,6 +787,9 @@ IUIWindow* CUIWindowManager::createBattleChain(u32 id) {
 
 // PC version: whether the talk that goes on now, or what is outside of all talks, has to wait for the window.
 static bool isForCurrent(const IUIWindow& window) {
+    if (window.mTalkId == 0 && window.mPlayer >= 0 && window.mPlayer == cf::player_menus::getOwner() && cf::player_menus::isApart()) {
+        return false; // from the menu of one player, who does nothing else then
+    }
     return cf::talks::isCurrent(window.mTalkId) && (window.mPlayer < 0 || cf::talks::getId() == 0);
 }
 

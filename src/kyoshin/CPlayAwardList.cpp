@@ -139,7 +139,7 @@ void CPlayAwardList::LoadLayouts() {
     mArcFile = CDeviceFile::readFile(
         mtl::MemManager::getHandleMEM2(), "menu/jp/PlayAwardList.arc", this, 0, 0);
     mBdatFile = CDeviceFile::readFileToBuffer(
-        KyoshinHeap::getMenuBdatBuffer(), "/common/jp/bdat_menu_award.bin", this, 0, 0);
+        KyoshinHeap::getPageBdatBuffer(), "/common/jp/bdat_menu_award.bin", this, 0, 0);
     mScrollBar.loadLayoutArc();
     mReady = false;
 }
@@ -175,6 +175,7 @@ void CPlayAwardList::DrawList(nw4r::lyt::DrawInfo* drawInfo) {
 }
 
 void CPlayAwardList::ReleaseList() {
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE); // PC version: another page uses it next
     closeFileHandle(&mArcFile);
     closeFileHandle(&mBdatFile);
     mLoaded = 0;
@@ -527,8 +528,8 @@ bool CPlayAwardList::OnFileEvent(CEventFile* event) {
     if (mBdatFile == event->mFileHandle) {
         // Common archive finished: detach its buffer into the BDAT tables.
         u8* fileData2 = mBdatFile->getData();
-        CBdat::setBdatEntry(2, fileData2);
-        sPlayAwardBdat = CBdat::getInstance()->getFP("MNU_playaward");
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, fileData2);
+        sPlayAwardBdat = CBdat::getPageFP("MNU_playaward");
         mBdatFile = nullptr;
         LoadEntries();
         return true;

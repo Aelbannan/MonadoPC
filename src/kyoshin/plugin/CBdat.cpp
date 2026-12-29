@@ -8,7 +8,7 @@
 #endif
 
 // name-guess: the seven loaded files; there is room for eight.
-BdatNameIndexHdr* sBdatTables[8];
+BdatNameIndexHdr* sBdatTables[9];
 
 // name-guess: the number of tables of a file, and the offset of a table from the list behind it.
 static inline s32 getTableCount(const BdatNameIndexHdr* file) {
@@ -40,6 +40,8 @@ void CBdat::clearEntries() {
     sBdatTables[4] = nullptr;
     sBdatTables[5] = nullptr;
     sBdatTables[6] = nullptr;
+    sBdatTables[ENTRY_MENU_PAGE] = nullptr;
+    sBdatTables[ENTRY_MENU_PAGE_MES] = nullptr;
 }
 
 void CBdat::setBdatEntry(u32 idx, void* p) {
@@ -74,7 +76,7 @@ BdatHeader* CBdat::findTable(BdatNameIndexHdr* file, const char* pName) {
 }
 
 BdatHeader* CBdat::getFP(const char* pName) {
-    for (s32 i = 0; i < 7; i++) {
+    for (s32 i = 0; i < static_cast<s32>(ARRAY_SIZE(sBdatTables)); i++) {
         if (sBdatTables[i] != nullptr) {
             BdatHeader* table = findTable(sBdatTables[i], pName);
             if (table != nullptr) {
@@ -83,6 +85,16 @@ BdatHeader* CBdat::getFP(const char* pName) {
         }
     }
     return nullptr;
+}
+
+BdatHeader* CBdat::getPageFP(const char* pName) {
+    for (u32 entry = ENTRY_MENU_PAGE; entry <= ENTRY_MENU_PAGE_MES; entry++) {
+        BdatHeader* table = sBdatTables[entry] != nullptr ? findTable(sBdatTables[entry], pName) : nullptr;
+        if (table != nullptr) {
+            return table;
+        }
+    }
+    return getFP(pName);
 }
 
 // name-guess: what lies at the offset from the start of a table.

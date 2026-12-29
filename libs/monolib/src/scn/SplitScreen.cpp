@@ -75,6 +75,28 @@ void CSplitScreen::drawHalf(CScn* scene) {
     GXDrawDone();
 }
 
+void CSplitScreen::drawInHalf(CScn* scene, CView* view) {
+    const ml::CRect16 full = view->getScreenRect();
+    const s16 half = full.mSize.x / COUNT;
+    const ml::CRect16 area(full.mPos.x + scene->mHalf * half, full.mPos.y, half, full.mSize.y);
+    const s16 width = full.mSize.x * scene->mHalfScale;
+    const s16 height = full.mSize.y * scene->mHalfScale;
+    const int camera = scene->mCamWork->mCamId;
+
+    display_motion::endCamera(); // useCamera puts it where the game has it
+    sIsDrawing = true;
+    sRect.set(area.mPos.x + (half - width) / 2, area.mPos.y + (full.mSize.y - height) / 2, width, height);
+    CViewRoot::pushScissorRects(sRect, area, ml::CRect16(0, 0, width, height));
+    useCamera(scene, camera);
+    display_motion::beginCamera(scene);
+    scene->mRoot->DrawFrame();
+    display_motion::endCamera();
+    CDeviceGX::getCacheInstance()->resetGXStateA();
+    CViewRoot::popScissorRects();
+    sIsDrawing = false;
+    useCamera(scene, camera);
+}
+
 void CSplitScreen::draw(CScn* scene, CView* view) {
     const ml::CRect16 full = view->getScreenRect();
     const s16 width = full.mSize.x / COUNT;

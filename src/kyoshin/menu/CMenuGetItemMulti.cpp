@@ -1,4 +1,7 @@
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+#include "monolib/scn/SplitScreen.hpp"
+#include <optional>
 #include "kyoshin/menu/CMenuGetItemMulti.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 
@@ -756,6 +759,12 @@ void CMenuGetItemMulti::SetCursorToAnswer() {
 }
 
 void CMenuGetItemMulti::Move() {
+    // PC version: it goes with the menu that it is from. Once a cutscene has closed that it is for everybody.
+    // While something covers the menu it waits with it.
+    if (mPlayer >= 0) mPlayer = cf::fights::areSeparate() ? cf::player_menus::getOwner() : -1;
+    if (mPlayer >= 0 && (!cf::player_menus::isApart() || cf::player_menus::isWaiting())) return;
+    std::optional<cf::player_menus::Scope> scope; // PC version: from the menu of a player, with their controller
+    if (mPlayer >= 0) scope.emplace();
     if (CTaskGame::getInstance()->isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
         return;
     }
@@ -798,6 +807,10 @@ void CMenuGetItemMulti::Move() {
     case MOVE_STATE_CLOSING_FULL:  // after "yes" the item menu opens at the kind of the item
         if (!mSystemWindow.isIdle()) break;
         if (mOpenItemMenu != 0) {
+            if (CMenuItem::isCreated()) { // PC version: a player has it open, where it waits for this window
+                CMenuItem::sInstance->requestClose();
+                break;
+            }
             u32 cat;
             if (mItems.mCount != 0) {
                 cat = (mVisibleEntries[mCursorIndex]->mBits >> 16) & 0xF;
@@ -862,7 +875,7 @@ bool CMenuGetItemMulti::OnFileEvent(CEventFile* event) {
 
 void CMenuGetItemMulti::cbRenderBefore(CScn*) {
     const cf::talks::WindowScope talk(mTalkId); // PC version
-    if (cf::talks::isHeld()) return;
+    if (cf::talks::isHeld() || (mPlayer >= 0 && (!cf::player_menus::isApart() || cf::player_menus::isWaiting()))) return;
     if (CTaskGame::getInstance()->isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
         return;
     }
@@ -873,9 +886,11 @@ void CMenuGetItemMulti::cbRenderBefore(CScn*) {
         GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
-        drawLayout(mLayout, &drawInfo, 0, 1);
-        mSystemWindow.drawLayout(&drawInfo);
-        mCursor.DrawLayout(&drawInfo);
+        drawInHalf(CSplitScreen::isActive() ? mPlayer : -1, TALK_SPLIT_SCALE, [&] { // PC version
+            drawLayout(mLayout, &drawInfo, 0, 1);
+            mSystemWindow.drawLayout(&drawInfo);
+            mCursor.DrawLayout(&drawInfo);
+        });
     }
 }
 
@@ -903,6 +918,8 @@ CMenuGetItemMulti* CMenuGetItemMulti::createSimple(CProcess* parent, CScn* scene
 }
 
 bool CMenuGetItemMulti::isActive() { return gpItemMultiInstance != nullptr; }
+
+bool CMenuGetItemMulti::isForEverybody() { return isActive() && gpItemMultiInstance->mPlayer < 0; }
 
 // Moves the remaining items together and shows them.
 void CMenuGetItemMulti::RefreshList() {

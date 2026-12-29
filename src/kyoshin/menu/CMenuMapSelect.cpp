@@ -27,10 +27,10 @@ inline CMenuMapSelect::CMenuMapSelect(CScn* scene)
 CMenuMapSelect::~CMenuMapSelect() {}
 
 void CMenuMapSelect::Init() {
-    cf::CfGameManager::setTimeStop(1);
+    mPage.begin();
 
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     mTitleAHelp = CTitleAHelp(BdatGetStrByTableKey("MNU_map", "name", 1), 0x4a);
     mTitleAHelp.load();
@@ -59,7 +59,7 @@ void CMenuMapSelect::Term() {
     mFloorMap.Teardown();
 
     sInstance = nullptr;
-    cf::CfGameManager::setTimeStop(0);
+    mPage.end();
 }
 
 // World map and floor map in turn, with a fade between them.
@@ -67,6 +67,10 @@ void CMenuMapSelect::Move() {
     if (CTaskGame::getInstance()->isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) {
         return;
     }
+    // PC version
+    const cf::player_menus::Scope scope;
+    if (!mPage.update(mRemoveRequest)) return;
+    if (cf::player_menus::isApart()) mScene->setDrawEnabled(1); // also when another player has just joined
 
     switch (mState) {
     case MAP_SELECT_STATE_LOADING:
@@ -77,8 +81,10 @@ void CMenuMapSelect::Move() {
         mMapSel.init();
         mState = MAP_SELECT_STATE_OPENING;
         playUISound(0x6d);
-        CUIWindowManager::closeAll(1, 0);
-        mScene->setDrawEnabled(0);
+        if (!cf::player_menus::isApart()) { // PC version: those of the other player stay
+            CUIWindowManager::closeAll(1, 0);
+            mScene->setDrawEnabled(0);
+        }
         break;
 
     case MAP_SELECT_STATE_OPENING:
@@ -142,6 +148,13 @@ void CMenuMapSelect::Move() {
 
     case MAP_SELECT_STATE_JUMP:
         if (!mFade.IsIdle()) break;
+        if (!cf::player_menus::canTravel()) { // PC version: another player has begun something since the question
+            mFloorMap.ClearSelectedLandmark();
+            playUISound(5);
+            mFade.FadeOut();
+            mState = MAP_SELECT_STATE_WAIT_FLOOR_FADE;
+            break;
+        }
         cf::CfGameManager::warpToLandmark(mFloorMap.GetSelectedLandmark(), 0);
         mState = MAP_SELECT_STATE_DONE;
         if (CMainMenu::isOpen()) {
@@ -171,13 +184,15 @@ void CMenuMapSelect::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    if (!mFloorMap.IsLoaded()) {
-        mBgTex.draw(&drawInfo);
-        mMapSel.draw(&drawInfo);
-    }
-    mFloorMap.Draw(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
-    mFade.Draw(&drawInfo);
+    // PC version: beside another player it is in the half of its owner, with the background around the floor map too
+    const bool isApart = cf::player_menus::isApart();
+    cf::player_menus::Page::draw([&] { if (isApart || !mFloorMap.IsLoaded()) mBgTex.draw(&drawInfo); }, [&] {
+        if (!mFloorMap.IsLoaded()) {
+            mMapSel.draw(&drawInfo);
+        }
+        mFloorMap.Draw(&drawInfo);
+        mTitleAHelp.drawHelp(&drawInfo);
+    }, [&] { mFade.Draw(&drawInfo); });
 }
 
 CMenuMapSelect* CMenuMapSelect::create(CProcess* parent, CScn* scene) {

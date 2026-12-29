@@ -50,6 +50,8 @@ public:
 
     static bool isSplit(const CScn* scene);
     static void draw(CScn* scene, CView* view);
+    // The models of a menu, all of its picture but smaller (CScn::mHalfScale) in the middle of its half
+    static void drawInHalf(CScn* scene, CView* view);
 
 private:
     static void drawHalf(CScn* scene);

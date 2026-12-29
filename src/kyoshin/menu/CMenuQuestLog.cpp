@@ -21,25 +21,7 @@
 CMenuQuestLog::CMenuQuestLog(CScn* scene, u32 questId)
     : mScene(scene), mBgTex(0), mTitleAHelp(nullptr, 0), mQstLogList(0),
       mQuestId(questId), mState(QUEST_LOG_STATE_INIT) {
-    mStopsTime = !cf::player_menus::canBeApart(); // PC version
-    if (mStopsTime) {
-        cf::CfGameManager::setTimeStop(1);
-        pushMenuDepth();
-    }
-}
-
-// PC version: the second player has joined or left meanwhile.
-void CMenuQuestLog::updateTime() {
-    const bool stopsTime = !cf::player_menus::isApart();
-    if (stopsTime == mStopsTime) return;
-    mStopsTime = stopsTime;
-    if (stopsTime) {
-        pushMenuDepth();
-        cf::CfGameManager::setTimeStop(true);
-    } else {
-        popMenuDepth();
-        if (getMenuDepth() == 0) cf::CfGameManager::setTimeStop(false);
-    }
+    mPage.begin();
 }
 
 CMenuQuestLog::~CMenuQuestLog() {}
@@ -69,11 +51,7 @@ void CMenuQuestLog::Term() {
     mQstLogList.Teardown();
     mQstLogInfo.release();
     sInstance = nullptr;
-    if (mStopsTime) {
-        popMenuDepth();
-        if (getMenuDepth() == 0)
-            cf::CfGameManager::setTimeStop(false);
-    }
+    mPage.end();
     CUICfManager::startMapSelectWait();
 }
 
@@ -83,13 +61,8 @@ void CMenuQuestLog::Move() {
         return;
 
     // PC version
-    updateTime();
     const cf::player_menus::Scope scope;
-    if (!mStopsTime && cf::player_menus::isInterrupted()) {
-        mRemoveRequest = true; // the row of icons goes as well (CMainMenu::moveMain)
-        return;
-    }
-    if (cf::player_menus::isWaiting()) return;
+    if (!mPage.update(mRemoveRequest)) return;
 
     CPad* pad = cf::CfGameManager::getCurrentPad();
     u32 close;
@@ -153,16 +126,13 @@ void CMenuQuestLog::cbRenderBefore(CScn*) {
         return;
     if (!isMenuEnabled())
         return;
-    if (cf::player_menus::isWaiting()) return; // PC version
 
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     {
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
         // PC version: beside another player it is in the half of its owner, like a shop
-        const int half = cf::player_menus::getHalf();
-        drawInHalf(half, 1.0f, [&] { mBgTex.draw(&drawInfo); });
-        drawInHalf(half, SHOP_SPLIT_SCALE, [&] {
+        cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
             mQstLogList.Draw(&drawInfo);
             mQstLogInfo.draw(&drawInfo);
             mTitleAHelp.drawHelp(&drawInfo);

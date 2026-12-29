@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+
 #include <types.h>
 #include "kyoshin/MenuUtil.hpp"
 
@@ -42,6 +44,7 @@ public:
     static CMenuPlayAward* sInstance;
 
     CScn* mScene;
+    cf::player_menus::Page mPage{false}; // PC version
     CBgTex mBgTex;
     CTitleAHelp mTitleAHelp;
     CPlayAwardList mPlayAwardList;

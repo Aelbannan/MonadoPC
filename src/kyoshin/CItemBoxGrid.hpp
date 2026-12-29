@@ -251,7 +251,10 @@ public:
     bool IsStockChanged();
     void CheckExchangeable();
     void RefreshStock();
+    void UseOwnSorting();
+    bool IsBookOfFighter();
     u32 GetStock();
+    static u32 GetStockOf(u8 kind);
     void SetCellText(s8 mark, CItemData* item, u16 idx);
     void SetCellMark(u8 equipped, int isQuest, int isVision, u32 idx);
     void SetTabPicture(int kind, int idx);
@@ -328,6 +331,7 @@ public:
     u8 mSortTop;                                        // +0x548
     bool mConfirmed;                                    // +0x549 name-guess: ITEM_GRID_GAME_CLEAR: the choice was confirmed
     bool mUsesKeptTexts;                                // PC version: see item_texts
+    u16 mSortTypes[0xE] = {};                           // PC version: those of CItemBlock, for this screen
     u32 mShownStock;                                    // PC version: GetStock() when the cells were made
     CItemBoxGridFull mGrid;               // +0x54C
 
