@@ -21,6 +21,10 @@ inline void (*gpHostEndMirror)() = nullptr;
 inline bool (*gpHostBeginOriginalWater)(const DepthView& picture) = nullptr;
 inline void (*gpHostEndOriginalWater)() = nullptr;
 
+// Draws the mist where the waterfalls of the last gpHostDrawWater land. Only once the falls are drawn: they are
+// transparent and would cover it.
+inline void (*gpHostDrawMist)() = nullptr;
+
 // Drops the pictures above that no gpHostDrawWater has taken. They are only good for the view they were drawn for.
 inline void (*gpHostForgetWaterPictures)() = nullptr;
 

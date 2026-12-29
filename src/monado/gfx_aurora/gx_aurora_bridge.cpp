@@ -294,6 +294,7 @@ static const bool s_sceneHooks = [] {
     };
     ml::gpHostEndOriginalWater = host::endOriginalWater;
     ml::gpHostForgetWaterPictures = host::forgetWaterPictures;
+    ml::gpHostDrawMist = host::drawMist;
     ml::gpHostAntiAlias = antiAlias;
     ml::gpHostSoftenFarGrass = [](const ml::DepthView& view) {
         host::softenFarGrass({view.scaleX, view.scaleY, view.depthScale, view.depthOffset}, view.x, view.y, view.width,

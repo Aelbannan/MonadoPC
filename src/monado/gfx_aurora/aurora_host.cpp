@@ -1144,6 +1144,11 @@ void endOriginalWater() {
     water::endOriginal();
 }
 
+void drawMist() {
+    GXFlush(); // the waterfalls come first
+    water::drawMist();
+}
+
 void forgetWaterPictures() { water::forgetPictures(); }
 
 bool beginFarShadowMap() {
