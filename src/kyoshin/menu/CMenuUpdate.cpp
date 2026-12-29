@@ -513,23 +513,33 @@ void CMenuUpdate::addMessage(int type, u32 id, u32 target, u32 delta) {
     }
 }
 
-// PC version: the player who has just pressed the button of the notice, or -1. The second one can only open the quest log,
-// and beside a talk nobody can open what takes the whole screen.
+// PC version: the player who has just pressed the button of the notice, or -1. The second one can only open what
+// goes into one half (player_menus), and beside a talk that is so for everybody.
 static int findAsker(int type) {
     if (!cf::fights::areSeparate()) {
         return (cf::CfGameManager::getCurrentPad()->mPressedButtonFlags & PAD_INPUT_FLAG_PLUS) != 0 ? 0 : -1;
     }
-    const bool isQuest = type == CUIWindowManager::NOTICE_QUEST;
+    const bool opensInHalf = type == CUIWindowManager::NOTICE_QUEST || type == CUIWindowManager::NOTICE_KIZUNAGRAM ||
+                              type == CUIWindowManager::NOTICE_TUTORIAL;
     // Just after a talk of the second one, or in their menu, the first one can open nothing
     const int first = cf::player_two::hasControls() && !cf::talks::isApart() ? 1 : 0;
     for (int i = first; i < cf::players::getCount(); i++) {
-        if ((cf::player_two::getPressesOf(i) & PAD_INPUT_FLAG_PLUS) != 0 && (i == 0 || isQuest) &&
-            (isQuest || cf::talks::countRunning() == 0) && !CMainMenu::isOpen() &&
+        if ((cf::player_two::getPressesOf(i) & PAD_INPUT_FLAG_PLUS) != 0 && (i == 0 || opensInHalf) &&
+            (opensInHalf || cf::talks::countRunning() == 0) && !CMainMenu::isOpen() &&
             cf::talks::canTouch(cf::players::get(i))) {
             return i;
         }
     }
     return -1;
+}
+
+// PC version
+static void openPage(int asker, const std::function<bool()>& open) {
+    if (asker == 1) {
+        cf::player_two::openMenu(open);
+    } else {
+        open();
+    }
 }
 
 bool CMenuUpdate::isHeldBack() {
@@ -609,15 +619,15 @@ void CMenuUpdate::stepShow() {
                 } else {
                     switch (mCurrent.mType) {
                     case CUIWindowManager::NOTICE_QUEST:
-                        if (asker == 1) { // PC version
-                            cf::player_two::openQuestLog(mCurrent.mId & 0xFFFF);
-                            break;
-                        }
-                        CUICfManager::createQuestLogMenu(mCurrent.mId & 0xFFFF);
+                        openPage(asker, [this] { return CUICfManager::createQuestLogMenu(mCurrent.mId & 0xFFFF) != nullptr; });
                         break;
-                    case CUIWindowManager::NOTICE_KIZUNAGRAM: CUICfManager::createKizunagramMenu(0); break;
+                    case CUIWindowManager::NOTICE_KIZUNAGRAM:
+                        openPage(asker, [] { return CUICfManager::createKizunagramMenu(0) != nullptr; });
+                        break;
                     case CUIWindowManager::NOTICE_BUFF: CUIWindowManager::createSysWinBuff(mCurrent.mId & 0xFFFF); break;
-                    case CUIWindowManager::NOTICE_TUTORIAL: CUICfManager::createTutorialListMenu(mCurrent.mId & 0xFFFF); break;
+                    case CUIWindowManager::NOTICE_TUTORIAL:
+                        openPage(asker, [this] { return CUICfManager::createTutorialListMenu(mCurrent.mId & 0xFFFF) != nullptr; });
+                        break;
                     }
                 }
             }

@@ -350,7 +350,9 @@ void CScn::Draw() {
                 if (isSplit) {
                     CSplitScreen::draw(this, view);
                 } else if (mDrawEnabled != 0) {
-                    if (mModelDrawEnabled != 0) {
+                    if (mModelDrawEnabled != 0 && mHalf >= 0) {
+                        CSplitScreen::drawInHalf(this, view);
+                    } else if (mModelDrawEnabled != 0) {
                         mRoot->DrawFrame();
                     }
                 }

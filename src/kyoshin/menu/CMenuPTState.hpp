@@ -7,6 +7,7 @@
 #include "kyoshin/IUICf.hpp"
 #include "kyoshin/CBgTex.hpp"
 #include "kyoshin/CPartyStateWin.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 
 // The menu that changes the party.
 class CMenuPTState : public IUICf, public IScnRender {
@@ -23,6 +24,10 @@ public:
     static bool isCreated();
     static CMenuPTState* sInstance;
 
+    void fillScreen(bool fills); // PC version: without another player the page hides the field and stops the residents
+
+    cf::player_menus::Page mPage{false}; // PC version
+    bool mFillsScreen = false; // PC version
     CScn* mScene;  // 0x5C
     CBgTex mBgTex;                 // 0x60
     CPartyStateWin mPartyStateWin; // 0x80

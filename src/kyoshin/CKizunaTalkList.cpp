@@ -219,7 +219,7 @@ CKizunaTalkList::~CKizunaTalkList() {}
 void CKizunaTalkList::load() {
     mtl::ALLOC_HANDLE handle = mtl::MemManager::getHandleMEM2();
     mArcFile = CDeviceFile::readFile(handle, "menu/jp/KizunaTalkList.arc", this, 0, 0);
-    mBdatFile = CDeviceFile::readFileToBuffer(KyoshinHeap::getMenuBdatBuffer(), "common/jp/bdat_menu_kzn.bin", this, 0, 0);
+    mBdatFile = CDeviceFile::readFileToBuffer(KyoshinHeap::getPageBdatBuffer(), "common/jp/bdat_menu_kzn.bin", this, 0, 0);
     mScrollBar.loadLayoutArc();
     mReady = false;
 }
@@ -259,7 +259,7 @@ void CKizunaTalkList::draw(nw4r::lyt::DrawInfo* pDrawInfo) {
 
 // Unloads the files, the layout and the widgets.
 void CKizunaTalkList::teardown() {
-    CBdat::clearEntry(2);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
     closeFileHandle(&mArcFile);
     closeFileHandle(&mBdatFile);
     mLoaded = 0;
@@ -641,8 +641,8 @@ bool CKizunaTalkList::OnFileEvent(CEventFile* pEventFile) {
 
     if (mBdatFile == pEventFile->mFileHandle) {
         u8* bdatData = mBdatFile->getData();
-        CBdat::setBdatEntry(2, bdatData);
-        sKizunaTalkBdatData = CBdat::getInstance()->getFP("JNL_kizunalist");
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, bdatData);
+        sKizunaTalkBdatData = CBdat::getPageFP("JNL_kizunalist");
         setReady();
         mBdatFile = nullptr;
         return true;

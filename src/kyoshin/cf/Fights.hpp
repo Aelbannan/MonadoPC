@@ -34,6 +34,9 @@ bool canReachAlly(const CfObjectActor* user, const CfObjectActor* member);
 bool hasEnemies(CfObjectActor* member);
 // Whether there is a battle for this member, so that menus, talks and the like have to wait. Null: for anybody.
 bool isInBattle(CfObjectActor* member);
+// The same for a character of the party by its number, beside a player who does not fight. Its equipment, arts and skills
+// have to stay as they are.
+bool isCharacterInBattle(int character);
 // The same for all players: nobody has time for the world.
 bool isEverybodyInBattle();
 // Whether a menu is open although somebody fights. What would disturb that has to wait: other members, equipment or

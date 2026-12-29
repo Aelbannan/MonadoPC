@@ -54,6 +54,9 @@ int getPlace();
 CfObjectImplWalker* getHost();
 // One who says something in the talk belongs to it until its end.
 void addSpeaker(const CfObject* object);
+// Once a frame: whether the talk ends since the talker has nothing under their feet. With several players not after a
+// single frame, which happens on uneven ground: the script goes on, and its text would belong to nobody and stop everybody.
+bool hasLostGround(bool isInAir);
 // Whether everybody else has been faded out for it, as in the original game.
 bool hidesOthers();
 // Whether somebody of the party can say something in the talk: close by, not fighting and not in another one.

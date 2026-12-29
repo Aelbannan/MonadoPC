@@ -130,6 +130,8 @@ public:
     void StepSupport();
     void ShowGains();
     void MakeGem();
+    bool takeMade();              // PC version
+    void MakeCylinder(u16 index); // PC version
     void PlayVoice(int event, u8 speaker);
     void StepCrystalBoxOut();
     void StepGemBoxInput();

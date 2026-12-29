@@ -184,10 +184,14 @@ namespace cf{
     static u32 testDebugFlag(u32 mask);
     static void suspendNpcs();
     static void resumeNpcs();
+    static CfObjectMove* createLeader(u16 id, const ml::CVec3* pos, bool isExact, float yaw); // PC version: was in spawnParty
     static CfObjectMove* spawnParty(u16 leaderId, const ml::CVec3* pos, u32 exactPos, float yaw);
     static void getFollowPos(CfObject* obj, s32 index, ml::CVec3* out);
     static CfObjectMove* spawnPartyActor(const ml::CVec3* pos, float yaw);
     static CfObjectMove* changeLeader(u16 id, u32 reset);
+    // PC version: puts the members of the party list into the places of those who are in the field instead of them. The
+    // others are left alone, unlike with changeLeader, which makes a new party around another leader.
+    static void replaceMembers();
     // Whether the leader stood in water when the loaded game was saved; both words are set together. name-guess
     static bool isSavedInWater();
     static bool isNandInWater() { return gNandInWater; }

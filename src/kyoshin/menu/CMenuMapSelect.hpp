@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+
 #include <types.h>
 #include <monolib/scn/IScnRender.hpp>
 
@@ -39,6 +41,7 @@ public:
     void handleFloorMapInput();
     static CMenuMapSelect* sInstance;
 
+    cf::player_menus::Page mPage{false}; // PC version
     /* 0x5C */ CScn* mScene;
     /* 0x60 */ CBgTex mBgTex;
     /* 0x80 */ CTitleAHelp mTitleAHelp;

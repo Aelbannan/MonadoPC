@@ -51,6 +51,7 @@ public:
     void selectNext();
     void selectPrev();
     int getAp();
+    void syncParam(); // PC version
     void useAp(int amount);
     void stepCursorLoop();
     void stepCursorOn();
@@ -208,6 +209,7 @@ public:
     bool isBusy();
     void selectPrevPc();
     void selectNextPc();
+    bool isFixed(); // PC version
     void confirm();
     void cancel();
     void beginClose();

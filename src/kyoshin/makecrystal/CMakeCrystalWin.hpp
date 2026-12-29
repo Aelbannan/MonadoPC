@@ -30,6 +30,10 @@ public:
     /* 0x4330 */ CLoad mLoad;                       // sizeof 0x30
     /* 0x4360 */ u8 mState;
     /* 0x4361 */ bool mFinished;
+    // PC version: what went into the furnace, until the player has what comes out
+    CItemData mUsedCrystals[8];
+    bool mIsTaken = false;
+    CMCCrystalParamTable* mTakenParams = nullptr;
 
     enum State {
         MAKE_CRYSTAL_STATE_LOADING = 0,
@@ -50,6 +54,10 @@ public:
     void init();
     void term();
     void update();
+    // PC version
+    void updatePlace(); // the half that shows it
+    void giveBack();    // it ends early: the crystals, or what has been made of them
+    void takeCrystals();
     bool isFinished();
     CScn* getScene();
     void stepLoading();

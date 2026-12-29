@@ -57,6 +57,7 @@ CMCColorRates sColorRates[8] = { // a row for each character
 #include "kyoshin/cf/CMcaFile.hpp"
 #include "kyoshin/cf/CfObjEnumList.hpp"
 #include "kyoshin/menu/CMenuItem.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 
 #include <cstdio>
 #include "kyoshin/cf/CfGameFlag.hpp"
@@ -943,20 +944,7 @@ void CModelDispMakeCrystal::StepCylinderUse() {
     u8 level = mGauge.getLevel();
     mEffCylinder.setNumber(level);
     CMCCrystalParamTable* entries = mParamTable;
-    CItemData item;
-    (&item)->initMadeCrystal(1);
-    (item.getImpl())->setup(&item);
-    (item.getImpl())->setCylinder(&item, 1);
-    (&item)->setRank(entries->mRank);
-    for (u8 i = 0; i < 4; i++) {
-        (item.getImpl())->setSlotSkill(&item, i, 0);
-        (item.getImpl())->setSlotSkillValue(&item, i, 0);
-    }
-    (item.getImpl())->setSlotSkill(&item, 0, entries->mSlots[(u16)(mRow + mTop)].mSkillId);
-    (item.getImpl())->setSlotSkillValue(&item, 0, entries->mSlots[(u16)(mRow + mTop)].mValue);
-    mMadeItems[mMadeCount++] = item;
-    entries->clearSlot((u16)(mRow + mTop));
-    entries->refreshCount();
+    MakeCylinder((u16)(mRow + mTop));
     mRow = 0;
     mTop = 0;
     nw4r::math::VEC3 pos = mCrystalList.getSlotPos(0);
@@ -972,6 +960,44 @@ void CModelDispMakeCrystal::StepCylinderUse() {
         mStep = MC_STEP_CYLINDER_OUT;
         mEffCylinder.startOut();
     }
+}
+
+// PC version: the crafting ends early. Whether it was far enough for a result, which goes into the inventory then.
+bool CModelDispMakeCrystal::takeMade() {
+    if (mStep < MC_STEP_CYLINDER_IN) return false;
+    for (u8 level = mGauge.getLevel(); mStep < MC_STEP_CYLINDER_OUT && level > 0 && mParamTable->mCount > 0; level--) {
+        MakeCylinder(0); // those with the highest values
+    }
+    const bool hasCrystals = mStep >= MC_STEP_CRYSTAL_BOX_OUT &&
+                             (mStep == MC_STEP_CRYSTAL_BOX_OUT || mStep > MC_STEP_CRYSTAL_BOX_MENU);
+    const bool hasGems = mStep >= MC_STEP_GEM_BOX_OUT && (mStep == MC_STEP_GEM_BOX_OUT || mStep > MC_STEP_GEM_BOX_MENU);
+    for (int i = 0; i < mMadeCount; i++) {
+        if (mMadeItems[i].mWord.mKind == ITEM_KIND_GEM ? hasGems : hasCrystals) {
+            mMadeItems[i] = CItemData(); // it is in the inventory already
+        }
+    }
+    CUICfManager::giveItems(mMadeItems, mMadeCount);
+    mMadeCount = 0;
+    return true;
+}
+
+// PC version: was in StepCylinderUse
+void CModelDispMakeCrystal::MakeCylinder(u16 index) {
+    CMCCrystalParamTable* entries = mParamTable;
+    CItemData item;
+    (&item)->initMadeCrystal(1);
+    (item.getImpl())->setup(&item);
+    (item.getImpl())->setCylinder(&item, 1);
+    (&item)->setRank(entries->mRank);
+    for (u8 i = 0; i < 4; i++) {
+        (item.getImpl())->setSlotSkill(&item, i, 0);
+        (item.getImpl())->setSlotSkillValue(&item, i, 0);
+    }
+    (item.getImpl())->setSlotSkill(&item, 0, entries->mSlots[index].mSkillId);
+    (item.getImpl())->setSlotSkillValue(&item, 0, entries->mSlots[index].mValue);
+    mMadeItems[mMadeCount++] = item;
+    entries->clearSlot(index);
+    entries->refreshCount();
 }
 
 void CMCCrystalParamTable::clearSlot(u16 idx)
@@ -1232,9 +1258,11 @@ void CModelDispMakeCrystal::StepCrystalBoxAskOut() {
     if (mSysWin.isIdle()) {
         if ((s8)mResultSel == 0) {
             mStep = MC_STEP_CRYSTAL_BOX_MENU;
-            cf::CCharVoiceMan::flushAll();
-            MenuSndManager::stopAll();
-            CTaskGame::stopVoice();
+            if (!cf::player_menus::isApart()) { // PC version
+                cf::CCharVoiceMan::flushAll();
+                MenuSndManager::stopAll();
+                CTaskGame::stopVoice();
+            }
             CUICfManager::createItemMenu(ITEM_KIND_CRYSTAL, mScene, 0x0);
         } else {
             mStep = MC_STEP_CRYSTAL_BOX_OUT;
@@ -1377,9 +1405,11 @@ void CModelDispMakeCrystal::StepGemBoxAskOut() {
     if (mSysWin.isIdle()) {
         if ((s8)mResultSel == 0) {
             mStep = MC_STEP_GEM_BOX_MENU;
-            cf::CCharVoiceMan::flushAll();
-            MenuSndManager::stopAll();
-            CTaskGame::stopVoice();
+            if (!cf::player_menus::isApart()) { // PC version
+                cf::CCharVoiceMan::flushAll();
+                MenuSndManager::stopAll();
+                CTaskGame::stopVoice();
+            }
             CUICfManager::createItemMenu(ITEM_KIND_GEM, mScene, 0x0);
         } else {
             mStep = MC_STEP_GEM_BOX_OUT;

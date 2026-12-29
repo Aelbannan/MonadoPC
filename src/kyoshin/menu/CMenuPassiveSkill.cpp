@@ -10,6 +10,7 @@
 #include "kyoshin/CMainMenu.hpp"
 #include "kyoshin/CTitleAHelp.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfGameFlag.hpp"
 
 CMenuPassiveSkill::CMenuPassiveSkill(CScn* scene)
@@ -21,11 +22,11 @@ CMenuPassiveSkill::CMenuPassiveSkill(CScn* scene)
 CMenuPassiveSkill::~CMenuPassiveSkill() {}
 
 void CMenuPassiveSkill::Init() {
-    cf::CfGameManager::setTimeStop(1);
+    mPage.begin();
 
     mBgTex = CBgTex(0);
 
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     char* name = BdatGetStrByTableKey("MNU_passive", "name", 1);
 
@@ -50,12 +51,16 @@ void CMenuPassiveSkill::Term() {
     mPassiveSkill.teardown();
 
     sInstance = nullptr;
-    cf::CfGameManager::setTimeStop(0);
+    mPage.end();
 }
 
 void CMenuPassiveSkill::Move() {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) return;
+    // PC version
+    const cf::player_menus::Scope scope;
+    if (!mPage.update(mRemoveRequest)) return;
+    if (cf::fights::areSeparate()) updatePartyList(1); // the shop of another player may have changed it
     switch (mState) {
     case PASSIVE_SKILL_MENU_STATE_LOADING:
         beginOpen();
@@ -84,9 +89,11 @@ void CMenuPassiveSkill::cbRenderBefore(CScn*) {
         GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
-        mBgTex.draw(&drawInfo);
-        mPassiveSkill.draw(&drawInfo);
-        mTitleAHelp.drawHelp(&drawInfo);
+        // PC version: beside another player it is in the half of its owner
+        cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
+            mPassiveSkill.draw(&drawInfo);
+            mTitleAHelp.drawHelp(&drawInfo);
+        });
     }
 }
 

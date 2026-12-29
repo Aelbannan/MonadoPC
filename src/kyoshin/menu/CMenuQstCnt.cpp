@@ -125,7 +125,7 @@ void CMenuQstCnt::Move() {
     if (CMenuQuestLog::isCreated() && !cf::player_menus::isApart()) return; // PC version
     if (CMenuPTChangeNotice::isCreated()) return;
     if (CMenuTutorial::isCreated()) return;
-    if (CMenuGetItemMulti::isActive()) return;
+    if (CMenuGetItemMulti::isForEverybody()) return; // PC version
     if (CSystemWindow::getInstance()) return;
     switch ((s32)mState) {
     case QST_CNT_STATE_WAIT: stepWait(); break;
@@ -153,7 +153,7 @@ void CMenuQstCnt::cbRenderBefore(CScn*) {
     }
     if (CMenuPTChangeNotice::isCreated()) return;
     if (CMenuTutorial::isCreated()) return;
-    if (CMenuGetItemMulti::isActive()) return;
+    if (CMenuGetItemMulti::isForEverybody()) return; // PC version
     if (CSystemWindow::getInstance()) return;
     if (mRemoveRequest) return;
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);

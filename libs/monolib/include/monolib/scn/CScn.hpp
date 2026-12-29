@@ -176,6 +176,8 @@ public:
     u8 mPalFixed;         //0x3E9 no longer sped up on 50 Hz consoles
     u8 mHasDepthEffects; //0x3EA PC version: the scene of the field, not those of menus
     u8 pad_3EB[0x3EC - 0x3EB]; //0x3EB
+    int mHalf = -1; // PC version: the half that shows the models of a menu, see CSplitScreen::drawInHalf
+    f32 mHalfScale = 1.0f;
 }; // size = 0x3EC
 
 // Registers / removes the script commands of the scenes (called by CWorkSystem).

@@ -21,6 +21,10 @@
 #include "kyoshin/cf/object/CfObjectColl.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
+#include "kyoshin/cf/SplitView.hpp" // PC version
+#include "kyoshin/cf/object/CfObjectActor.hpp" // PC version
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "kyoshin/KyoshinHeap.hpp"
 
@@ -849,7 +853,7 @@ nw4r::math::VEC3 CFloorMapMarkerLayout::GetPlayerMapPos() {
         return result;
 
     if ((u8)gCurFldMapRow == sCurrentMapId) {
-        cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+        cf::CfObjectMove* player = cf::player_two::getMenuUser(); // PC version: who has it open
         if (player == nullptr)
             return result;
         ml::CVec3* pos = ((cf::CfObject*)player)->getPosVector();
@@ -1533,7 +1537,7 @@ bool CFloorMapMarkerLayout::isOnFloor(f32 y) {
 void CFloorMapMarkerLayout::PlaceCameraMarker() {
     if ((u8)gCurFldMapRow != sCurrentMapId) return;
 
-    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* player = cf::player_two::getMenuUser(); // PC version: who has it open
     if (player == nullptr) return;
 
     const nw4r::math::VEC3* playerPos = *((cf::CfObject*)player)->getPosVector();
@@ -1557,7 +1561,7 @@ void CFloorMapMarkerLayout::PlaceCameraMarker() {
 
     holder->SetTranslate(mapPos);
 
-    cf::CfCam* camera = cf::CfGameManager::getInstance()->getCamera();
+    cf::CfCam* camera = cf::split_view::getCamera(player); // PC version: theirs
     if (camera != nullptr) {
         // Turned like the camera, in degrees.
         f32 angle = 180.0f * camera->getDir()->y / ml::pi;
@@ -1574,7 +1578,7 @@ void CFloorMapMarkerLayout::PlaceCameraMarker() {
 void CFloorMapMarkerLayout::PlacePlayerMarker() {
     if ((u8)gCurFldMapRow != sCurrentMapId) return;
 
-    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* player = cf::player_two::getMenuUser(); // PC version: who has it open
     if (player == nullptr) return;
 
     const nw4r::math::VEC3* playerPos = *((cf::CfObject*)player)->getPosVector();
@@ -1770,7 +1774,7 @@ const char* FloorMap_GetFloorLayoutName(u8 mapId) {
 void CFloorMap::LoadMapFiles() {
     mtl::ALLOC_HANDLE handle = mtl::MemManager::getHandleMEM2();
     mArcFile = CDeviceFile::readFile(handle, "menu/jp/FloorMap.arc", this, 0, 0);
-    mBdatFile = CDeviceFile::readFileToBuffer(KyoshinHeap::getMenuBdatBuffer(), "/common/jp/bdat_menu_map.bin", this, 0, 0);
+    mBdatFile = CDeviceFile::readFileToBuffer(KyoshinHeap::getPageBdatBuffer(), "/common/jp/bdat_menu_map.bin", this, 0, 0);
     // Per-map floor archive paths, indexed by map id - 1 (map 1 has none;
     // maps 16-1 and 16-2 share floor_ma1601).
     const char* archives[28] = {
@@ -1952,7 +1956,7 @@ void CFloorMap::Draw(nw4r::lyt::DrawInfo* drawInfo) {
 
 // name-guess: CFloorMap::Teardown
 void CFloorMap::Teardown() {
-    CBdat::clearEntry(2);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
     closeFileHandle(&mArcFile);
     closeFileHandle(&mMapArcFile);
     closeFileHandle(&mMapImageFile);
@@ -2298,7 +2302,7 @@ void CFloorMap::Confirm() {
 
     u16 landmark = mCursor.GetCurRowId();
     if (!landmark) return;
-    if (cf::fights::isAnybodyElseInBattle()) { // PC version
+    if (!cf::player_menus::canTravel()) { // PC version
         playUISound(5);
         return;
     }
@@ -2482,7 +2486,7 @@ u8 CFloorMap::FindPlayerFloor() {
     u8 floor = 0;
     if ((u8)gCurFldMapRow == sCurrentMapId) {
         if (spFloorDataTable != nullptr) {
-            cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+            cf::CfObjectMove* player = cf::player_two::getMenuUser(); // PC version: who has it open
             if (player != nullptr) {
                 int count = CBdat::getMaxRow(spFloorDataTable);
                 for (u8 i = 1; i <= count; i++) {
@@ -2629,7 +2633,7 @@ bool CFloorMap::OnFileEvent(CEventFile* event) {
     }
 
     if (mBdatFile == handle) {
-        CBdat::setBdatEntry(2, mBdatFile->getData());
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, mBdatFile->getData());
         mBdatFile = nullptr;
 
         UpdateMapView();

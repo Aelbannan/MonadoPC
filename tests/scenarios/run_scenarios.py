@@ -275,9 +275,9 @@ class Session:
         return reply
 
     def give(self, **gift):
-        """item=2101, count=3 or money=1000 or quest=1, as if somebody had accepted it"""
+        """item=2101, count=3 or money=1000 or quest=1, as if somebody had accepted it, and with finished=True ended"""
         reply = self.request({"cmd": "give", **gift})
-        self.steps.append({"give": {k: v for k, v in gift.items() if k in GIFT_KEYS}})
+        self.steps.append({"give": {k: v for k, v in gift.items() if k in GIFT_KEYS or k == "finished"}})
         return reply
 
     def skip_tutorials(self):
@@ -643,9 +643,10 @@ def validate(scenario):
             expect(isinstance(position, list) and len(position) == 3 and all(map(is_number, position)),
                    f"{where}: position has to be [x, y, z]")
         elif kind == "give":
-            expect(isinstance(value, dict) and set(value) in ({"money"}, {"quest"}, {"item"}, {"item", "count"})
-                   and all(is_whole(number, 1, GIFT_KEYS[key]) for key, number in value.items()),
-                   f"{where}: give needs money, a quest, or an item and its count (up to 99)")
+            expect(isinstance(value, dict) and set(value) in ({"money"}, {"quest"}, {"quest", "finished"}, {"item"}, {"item", "count"})
+                   and isinstance(value.get("finished", True), bool)
+                   and all(is_whole(number, 1, GIFT_KEYS[key]) for key, number in value.items() if key != "finished"),
+                   f"{where}: give needs money, a quest and whether it is finished, or an item and its count (up to 99)")
         elif kind == "skip_tutorials":
             expect(value is True, f"{where}: skip_tutorials has to be true")
         elif kind == "open_window":

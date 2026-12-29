@@ -19,6 +19,7 @@
 
 #include "kyoshin/CPcKizunagram.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "kyoshin/CfEnumListHolder.hpp"
 #include "kyoshin/CUICfManager.hpp"
@@ -1549,12 +1550,16 @@ void UI::CPassiveSkillLine::switchPage() {
 #include "kyoshin/Award.hpp"
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 
+// PC version: whether the character shown fights beside the menu. Its links stay as they are then.
+bool UI::CPassiveSkillLine::isMemberFighting() { return cf::fights::isCharacterInBattle(getPartyPcId(mPartyIndex)); }
+
 // Confirm button: answers the system window, makes the selected row the active one, opens the choice for a link slot,
 // or links the chosen skill. Asks first when armour would have to be taken off.
 void UI::CPassiveSkillLine::confirm() {
     if (mpSysWin != nullptr && mpSysWin->isOpened()) {
         if (mpSysWin->isIdle()) {
-            if (mSysWinChoice == 0) {
+            const bool isFighting = isMemberFighting(); // PC version
+            if (mSysWinChoice == 0 && !isFighting) {
                 takeOffArmor();
                 if (mIsUnlink == 0) {
                     // Link the chosen skill.
@@ -1610,7 +1615,7 @@ void UI::CPassiveSkillLine::confirm() {
     } else if (mState == PASSIVE_SKILL_STATE_OPENED) {
         u8 pcId = getPartyPcId(mPartyIndex);
         cf::CActorParamSkillTable* charSkills = &cf::CtrlObjectParamWork::getCharEntry(pcId)->mSkillTable;
-        if (mSelfRow == charSkills->mActiveSlot) {
+        if (mSelfRow == charSkills->mActiveSlot || isMemberFighting()) { // PC version
             playUISound(5);
         } else {
             charSkills->SetActiveSlot(mSelfRow);
@@ -1629,7 +1634,7 @@ void UI::CPassiveSkillLine::confirm() {
             playUISound(5);
         }
     } else if (mState == PASSIVE_SKILL_STATE_CHOICE) {
-        if (canLinkCell()) {
+        if (canLinkCell() && !isMemberFighting()) { // PC version
             u8 pcId = getPartyPcId(mPartyIndex);
             u8 friendId = mFriendId;
             cf::CActorParamSkillTable* charSkills = &cf::CtrlObjectParamWork::getCharEntry(pcId)->mSkillTable;
@@ -1712,6 +1717,10 @@ void UI::CPassiveSkillLine::unlink() {
         }
     }
     if (mState != PASSIVE_SKILL_STATE_FRIEND_PAGE) {
+        return;
+    }
+    if (isMemberFighting()) { // PC version
+        playUISound(5);
         return;
     }
     u8 pcId = getPartyPcId(mPartyIndex);
@@ -2800,6 +2809,7 @@ void UI::CPassiveSkillLine::takeOffArmor() {
     u8 pcId = getPartyPcId(mPartyIndex);
     cf::CtrlObjectParamEntry* member =
         cf::CtrlObjectParamWork::getCharEntry(pcId);
+    if (cf::fights::areSeparate()) member->updateParam(0); // PC version: of now, it is written back below
     s16 ids[5];
     ids[0] = member->equip.items[cf::CtrlObjectParamEquipStats::SLOT_HEAD];
     ids[1] = member->equip.items[cf::CtrlObjectParamEquipStats::SLOT_BODY];
@@ -2977,7 +2987,7 @@ void UI::CPassiveSkill::loadSkillData() {
         (mtl::ALLOC_HANDLE)mtl::MemManager::getHandleMEM2(), "menu/jp/PassiveSkill.arc",
         this, 0, 0);
     mBdatFile = CDeviceFile::readFileToBuffer(
-        KyoshinHeap::getMenuBdatBuffer(), "common/jp/bdat_menu_psv.bin",
+        KyoshinHeap::getPageBdatBuffer(), "common/jp/bdat_menu_psv.bin",
         this, 0, 0);
 
     mSysWin = CSysWin(CSysWin::SYS_WIN_KIND_SELECT_SINGLE);
@@ -3073,7 +3083,7 @@ void UI::CPassiveSkill::draw(nw4r::lyt::DrawInfo* drawInfo) {
 }
 
 void UI::CPassiveSkill::teardown() {
-    CBdat::clearEntry(2);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
     closeFileHandle(&mArcFile);
     closeFileHandle(&mBdatFile);
     mLoaded = 0;
@@ -3083,7 +3093,7 @@ void UI::CPassiveSkill::teardown() {
     mArcResAcc = nullptr;
     mMemRegion.deleteRegion();
     for (u8 i = 1; i <= 8; i++) {
-        cf::CtrlObjectParamWork::getCharEntry(i)->updateParam(1);
+        cf::CtrlObjectParamWork::getCharEntry(i)->updateParam(!cf::fights::areSeparate()); // PC version: the time goes on, and with it their states
     }
 }
 bool UI::CPassiveSkill::isReady() {
@@ -3275,13 +3285,13 @@ bool UI::CPassiveSkill::OnFileEvent(CEventFile* ev) {
     if (mBdatFile == handle) {
         u8* data = mBdatFile->mData;
         mBdatFile->mData = nullptr;
-        CBdat::setBdatEntry(2, data);
-        gpPassiveSkillHelpBdat = CBdat::getInstance()->getFP("MNU_PSskil");
-        gpPassiveSkillCharBdat = CBdat::getInstance()->getFP("MNU_PSlink");
-        gpPassiveSkillIconBdat = CBdat::getInstance()->getFP("MNU_PSset");
-        gpPassiveSkillBdat = CBdat::getInstance()->getFP("BTL_PSVskill");
-        gpPassiveSkillValueBdat = CBdat::getInstance()->getFP("BTL_PSVlink");
-        gpPassiveSkillEffectBdat = CBdat::getInstance()->getFP("BTL_PSSlist");
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, data);
+        gpPassiveSkillHelpBdat = CBdat::getPageFP("MNU_PSskil");
+        gpPassiveSkillCharBdat = CBdat::getPageFP("MNU_PSlink");
+        gpPassiveSkillIconBdat = CBdat::getPageFP("MNU_PSset");
+        gpPassiveSkillBdat = CBdat::getPageFP("BTL_PSVskill");
+        gpPassiveSkillValueBdat = CBdat::getPageFP("BTL_PSVlink");
+        gpPassiveSkillEffectBdat = CBdat::getPageFP("BTL_PSSlist");
         mBdatFile = nullptr;
         openFirstSlots();
         return true;

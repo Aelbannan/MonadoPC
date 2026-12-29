@@ -147,6 +147,8 @@ constexpr f32 TALK_SPLIT_SCALE = 0.8f;
 constexpr f32 SHOP_SPLIT_SCALE = 0.5f;
 // The same in a certain half.
 void drawInHalf(int half, f32 splitScale, const std::function<void()>& draw, f32 x = 0.0f);
+// How large it is there.
+f32 getHalfScale(f32 splitScale);
 void drawInTalkHalf(f32 splitScale, const std::function<void()>& draw, f32 x = 0.0f);
 
 // --- layouts ---

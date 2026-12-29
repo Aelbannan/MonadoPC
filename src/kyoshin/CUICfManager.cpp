@@ -250,8 +250,8 @@ int CUICfRequestList::addTutorial(u8 index) {
 }
 
 // See addPTChangeNotice; the item records are copied.
-int CUICfRequestList::addItems(CItemFour* src) {
-    if (isBusy()) {
+int CUICfRequestList::addItems(CItemFour* src, bool always) {
+    if (always || isBusy()) {
         int changed = 0;
         for (u8 j = 0; j < 8; j++) {
             CUICfRequest* slot = &mRequests[j];
@@ -981,11 +981,11 @@ CMenuPTState* CUICfManager::createPTStateMenu() {
 }
 
 // Crystal making menu.
-CMenuMakeCrystal* CUICfManager::createMakeCrystalMenu() {
+CMenuMakeCrystal* CUICfManager::createMakeCrystalMenu(bool isForEverybody) {
     if (spInstance == nullptr) {
         return nullptr;
     }
-    CMenuMakeCrystal* menu = CMenuMakeCrystal::create(spInstance->mMenuParent, spInstance->mScene);
+    CMenuMakeCrystal* menu = CMenuMakeCrystal::create(spInstance->mMenuParent, spInstance->mScene, isForEverybody);
     if (menu == nullptr) {
         return nullptr;
     }
@@ -1328,6 +1328,19 @@ int CUICfManager::requestItems(CItemFour* src) {
     return m->mRequestList.addItems(src);
 }
 
+void CUICfManager::giveItems(CItemData* items, int count) {
+    CItemFour rest;
+    for (int i = 0; i < count; i++) {
+        if ((items[i].mBits >> 20) != 0 && items[i].addToItemBlock(nullptr) == nullptr) {
+            rest.Append(&items[i]);
+        }
+        if (rest.getCount() == 4 || (i == count - 1 && rest.getCount() != 0)) {
+            if (spInstance != nullptr) spInstance->mRequestList.addItems(&rest, true);
+            rest = CItemFour();
+        }
+    }
+}
+
 int CUICfManager::requestItemIds(u16 itemId1, u16 itemId2, u16 itemId3, u16 itemId4, u16 itemId5) {
     CUICfManager* m = spInstance;
     if (m == nullptr) {
@@ -1426,7 +1439,7 @@ int CUICfManager::checkMenuAllowed(bool isMainMenu) {
     bool locked = !getGameFlag(FLAG_TUTORIAL_MENU);
     if (locked) return MENU_REFUSED;
     if (CMenuTutorial::isCreated()) return MENU_REFUSED;
-    if (CMenuQuestLog::isCreated()) return MENU_REFUSED;
+    if (cf::fights::areSeparate() ? CMainMenu::isAnyMenuOpen() : CMenuQuestLog::isCreated()) return MENU_REFUSED; // PC version
     if (CMenuArtsSelect::isCreated()) return MENU_REFUSED;
     if (hasQuestWindow()) return MENU_REFUSED;
     if ((getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_MENU) != 0) return MENU_REFUSED_WITH_SOUND;

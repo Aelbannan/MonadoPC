@@ -20,6 +20,7 @@
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/PtrUtil.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 
 // The first row of each map in MNU_col: the reward of its page, then those of its rows. name-guess
 static const u16 sClpMapRewardRows[30] = {
@@ -349,6 +350,21 @@ void CLPCatalog::buildPages() {
     updateProgress();
 }
 
+// PC version: another player may have found, sold or traded items meanwhile. Returns whether it changes the selected page.
+bool CLPCatalog::updateHeld() {
+    bool isChanged = false;
+    CLPPage& page = mPageTable.mPages[mCurrentPage];
+    for (CLPRow& row : page.mRows) {
+        for (CLPCell& cell : row.mCells) {
+            if (cell.mState != CLPCell::CLP_CELL_STATE_MISSING && cell.mState != CLPCell::CLP_CELL_STATE_HELD) continue;
+            const u8 state = CItemBlock::findItem(cell.mItemId) != nullptr ? CLPCell::CLP_CELL_STATE_HELD : CLPCell::CLP_CELL_STATE_MISSING;
+            isChanged = isChanged || state != cell.mState;
+            cell.mState = state;
+        }
+    }
+    return isChanged;
+}
+
 bool CLPCatalog::isHeld(u8 row, u8 col) {
     if (row >= 6) return false;
     if (col >= 5) return false;
@@ -586,7 +602,7 @@ void CCollepedia::load() {
         mtl::MemManager::getHandleMEM2(), "menu/jp/tpl/ItemIcon.arc", this, 0, 0);
 
     mBdatFile = CDeviceFile::readFileToBuffer(
-        KyoshinHeap::getMenuBdatBuffer(), "common/jp/bdat_menu_item.bin", this, 0, 0);
+        KyoshinHeap::getPageBdatBuffer(), "common/jp/bdat_menu_item.bin", this, 0, 0);
 
     mSysWin.loadSystemArc();
 
@@ -604,6 +620,11 @@ void CCollepedia::load() {
 void CCollepedia::update() {
     if (mLoaded == 0) return;
     if (mState == COLLEPEDIA_STATE_CLOSED) return;
+
+    if (cf::player_menus::isApart() && mCatalog.updateHeld()) { // PC version
+        refreshPage();
+        refreshItemText();
+    }
 
     switch (mState) {
     case COLLEPEDIA_STATE_IN:
@@ -684,7 +705,7 @@ void CCollepedia::draw(nw4r::lyt::DrawInfo* drawInfo) {
 }
 
 void CCollepedia::cleanup() {
-    CBdat::clearEntry(2);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
     closeFileHandle(&mArcFile);
     closeFileHandle(&mIconArcFile);
     closeFileHandle(&mBdatFile);
@@ -937,7 +958,13 @@ void CCollepedia::onConfirm() {
     if (mPageInfo.mShown) {
         if (mPageInfo.mAnimDone == 0) return;
 
-        if (mAnswer == 0) {
+        if (cf::player_menus::isApart() && mCatalog.updateHeld()) { // PC version
+            refreshPage();
+            refreshItemText();
+        }
+        if (mAnswer == 0 && !mCatalog.isHeld(mCursorRow, mCursorCol)) {
+            playUISound(5); // PC version: another player has just sold it
+        } else if (mAnswer == 0) {
             // Yes: puts the item in.
             mCatalog.collectItem(mCursorRow, mCursorCol);
             refreshPage();
@@ -1085,6 +1112,15 @@ void CCollepedia::waitDetailClosed() {
                          mtl::MemManager::getHandleMEM2(), 2, 1, 0);
 }
 
+static void giveReward(u32 itemId) {
+    // PC version: beside another player it is for this one only, and does not wait for a talk of the other
+    const bool isApart = cf::player_menus::isApart();
+    IUIWindow* window = CUIWindowManager::createGetItemMulti(itemId, 0, 0, 0, 0, 0, isApart, 0, 0);
+    if (window != nullptr && isApart) {
+        window->mPlayer = cf::player_menus::getOwner();
+    }
+}
+
 // Gives the reward of the row.
 void CCollepedia::giveRowReward() {
     if (!mSysWin.isIdle()) return;
@@ -1094,7 +1130,7 @@ void CCollepedia::giveRowReward() {
     u16 pageReward = sClpMapRewardRows[mCatalog.getPageMap()];
     u16 firstRow = pageReward + 1;
     u16 itemId = BdatGetU16Direct(gpClpRewardTable, "itemID", firstRow + mCursorRow);
-    CUIWindowManager::createGetItemMulti(itemId, 0, 0, 0, 0, 0, 0, 0, 0);
+    giveReward(itemId);
 }
 
 // The reward of the row is taken: tells when the page is done too.
@@ -1127,7 +1163,7 @@ void CCollepedia::givePageReward() {
 
     u32 itemId = BdatGetU16Direct(gpClpRewardTable, "itemID",
         sClpMapRewardRows[mCatalog.getPageMap() & 0xFF]);
-    CUIWindowManager::createGetItemMulti(itemId, 0, 0, 0, 0, 0, 0, 0, 0);
+    giveReward(itemId);
 }
 
 // Fills the page once every file has arrived.
@@ -1342,10 +1378,10 @@ bool CCollepedia::OnFileEvent(CEventFile* pEventFile) {
     }
 
     if (mBdatFile == pEventFile->mFileHandle) {
-        CBdat::setBdatEntry(2, mBdatFile->getData());
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, mBdatFile->getData());
 
-        gpClpItemMesTable = CBdat::getInstance()->getFP("MNU_item_mes_b");
-        gpClpRewardTable = CBdat::getInstance()->getFP("MNU_col");
+        gpClpItemMesTable = CBdat::getPageFP("MNU_item_mes_b");
+        gpClpRewardTable = CBdat::getPageFP("MNU_col");
 
         onFileLoaded();
         mBdatFile = nullptr;

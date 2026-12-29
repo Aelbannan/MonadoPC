@@ -22,6 +22,7 @@
 #include "monolib/work/CWorkThreadSystem.hpp"
 #include <nw4r/lyt.h>
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include <nw4r/ut/ut_PackedFont.h>
 
 #include "kyoshin/cf/CfPadData.hpp"
@@ -50,7 +51,7 @@ void CArtsPcSelect::load() {
     for (u8 i = 0; i < getPartyCount(); i++) {
         u8 pcId = getPartyPcId(i);
         if (pcId != 0) {
-            cf::CtrlObjectParamWork::getCharEntry(pcId)->updateParam(1);
+            cf::CtrlObjectParamWork::getCharEntry(pcId)->updateParam(!cf::fights::areSeparate()); // PC version: the time goes on, and with it their states
         }
     }
 
@@ -137,6 +138,16 @@ int CArtsPcSelect::getAp() {
         cf::CtrlObjectParamWork::getCharEntry(getPcId(mIndex));
     cf::CActorParam* param = &entry->mParam;
     return param->getAp();
+}
+
+// PC version: the time goes on beside another player. What the character has got meanwhile is not in its entry yet, and
+// a change writes the entry back.
+void CArtsPcSelect::syncParam() {
+    const u8 pcId = getPcId(mIndex);
+    if (!cf::fights::areSeparate() || cf::fights::isCharacterInBattle(pcId)) return;
+    const int ap = getAp();
+    cf::CtrlObjectParamWork::getCharEntry(pcId)->copyParamFromActor();
+    if (getAp() != ap) refreshDisplay();
 }
 
 void CArtsPcSelect::useAp(int ap) {
@@ -1349,6 +1360,7 @@ void CArtsList::update() {
         mScrollBar.UpdateDispatch();
         mArtsInfo.UpdateAnims();
         mSysWin.dispatchPhase();
+        mPcSelect.syncParam(); // PC version
         mPcSelect.update();
         mSlots.update();
         mTable.update();
@@ -1644,6 +1656,15 @@ static inline char* getBattleText(u16 row) {
     return BdatGetStrByTableKey("MNU_battle", "name", row);
 }
 
+// PC version: a character who fights beside the menu keeps its arts. What is open is closed then. Without any art they can
+// be set, because the menu does not close before.
+bool CArtsList::isFixed() {
+    if (!cf::fights::isCharacterInBattle(mPcSelect.getPcId(mPcSelect.mIndex)) || mSlots.isEmpty()) return false;
+    if (mArtsInfo.IsLevelUpOpen() || isPicking()) cancel();
+    playUISound(5);
+    return true;
+}
+
 // Sets the picked art, or raises the level of the art under the cursor.
 void CArtsList::confirm() {
     u32 needAp;
@@ -1656,6 +1677,8 @@ void CArtsList::confirm() {
         }
         return;
     }
+    if (isFixed()) return; // PC version
+    mPcSelect.syncParam(); // PC version
     if (mArtsInfo.IsLevelUpOpen()) {
         if (mArtsInfo.IsIdle()) {
             if (mArtsInfo.IsCursorOnYes()) {
@@ -1859,6 +1882,7 @@ void CArtsList::switchPalette() {
 void CArtsList::clearSlot() {
     if (mNoArtsMessage) return;
     if (mArtsInfo.IsLevelUpOpen()) return;
+    if (isFixed()) return; // PC version
     if (mSlots.mActive == 0) return;
     if (mSlots.mSlot == CArtsSlots::SLOT_TALENT) return;
     if (mTable.mPicking) return;
@@ -1891,6 +1915,7 @@ void CArtsList::openNoArtsMessage() {
 void CArtsList::pick() {
     if (mSysWin.isOpened()) return;
     if (mArtsInfo.IsLevelUpOpen()) return;
+    if (isFixed()) return; // PC version
     u32 tableArts;
     if (mSlots.mActive != 0 && !mTable.mPicking) {
         if (mSlots.mSlot == CArtsSlots::SLOT_TALENT) return;
