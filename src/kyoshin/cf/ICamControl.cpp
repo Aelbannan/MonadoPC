@@ -2,6 +2,7 @@
 // instance for each kind.
 
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "monado/config.hpp"
 #include "kyoshin/cf/ICamControl.hpp"
 #include "kyoshin/cf/CfCamBase.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
@@ -113,17 +114,28 @@ CPad* cf::ICamControlClassic::fetchPad() {
     return pad != nullptr ? pad : cf::CfGameManager::getPad(0);
 }
 
+static inline bool isDiamondZoomHeld(u32 held) {
+    return monado::config::getDiamondArts() &&
+           (held & (PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR)) ==
+               (PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR);
+}
+
 bool cf::ICamControlClassic::isModifierPressed() {
-    return (fetchPad()->mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) != 0;
+    const u32 mask = monado::config::getDiamondArts() ? PAD_INPUT_FLAG_CLASSIC_R3 : PAD_INPUT_FLAG_CLASSIC_ZL;
+    return (fetchPad()->mPressedButtonFlags & mask) != 0;
 }
 
 bool cf::ICamControlClassic::isTurnPressed(CfCam* cam) {
     CPad* pad = fetchPad();
-    return (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) && (pad->mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_Y);
+    const u32 mask = monado::config::getDiamondArts() ? PAD_INPUT_FLAG_CLASSIC_R3 : PAD_INPUT_FLAG_CLASSIC_ZL;
+    return (pad->mHeldButtonFlags & mask) && (pad->mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_Y);
 }
 
 bool cf::ICamControlClassic::isZoomInHeld(CfCam* cam) {
     u32 held = fetchPad()->mHeldButtonFlags;
+    if (monado::config::getDiamondArts()) {
+        return isDiamondZoomHeld(held) && (held & PAD_INPUT_FLAG_RSTICK_UP) != 0;
+    }
     bool aHeld = (held & PAD_INPUT_FLAG_CLASSIC_A) != 0;
     if (aHeld && (held & PAD_INPUT_FLAG_CLASSIC_B)) return false;
     return (held & PAD_INPUT_FLAG_CLASSIC_ZL) && aHeld;
@@ -132,32 +144,40 @@ bool cf::ICamControlClassic::isZoomInHeld(CfCam* cam) {
 bool cf::ICamControlClassic::isZoomOutHeld(CfCam* cam) {
     CPad* pad = fetchPad();
     u32 held = pad->mHeldButtonFlags;
+    if (monado::config::getDiamondArts()) {
+        return isDiamondZoomHeld(held) && (held & PAD_INPUT_FLAG_RSTICK_DOWN) != 0;
+    }
     if ((held & PAD_INPUT_FLAG_CLASSIC_A) && (held & PAD_INPUT_FLAG_CLASSIC_B)) return false;
     return (held & PAD_INPUT_FLAG_CLASSIC_ZL) && (held & PAD_INPUT_FLAG_CLASSIC_B);
 }
 
 bool cf::ICamControlClassic::isUpHeld(CfCam* cam) {
-    return (fetchPad()->mHeldButtonFlags & PAD_INPUT_FLAG_RSTICK_UP) != 0;
+    const u32 held = fetchPad()->mHeldButtonFlags;
+    return !isDiamondZoomHeld(held) && (held & PAD_INPUT_FLAG_RSTICK_UP) != 0;
 }
 
 bool cf::ICamControlClassic::isDownHeld(CfCam* cam) {
-    return (fetchPad()->mHeldButtonFlags & PAD_INPUT_FLAG_RSTICK_DOWN) != 0;
+    const u32 held = fetchPad()->mHeldButtonFlags;
+    return !isDiamondZoomHeld(held) && (held & PAD_INPUT_FLAG_RSTICK_DOWN) != 0;
 }
 
 bool cf::ICamControlClassic::isLeftHeld(CfCam* cam) {
-    return (fetchPad()->mHeldButtonFlags & PAD_INPUT_FLAG_RSTICK_LEFT) != 0;
+    const u32 held = fetchPad()->mHeldButtonFlags;
+    return !isDiamondZoomHeld(held) && (held & PAD_INPUT_FLAG_RSTICK_LEFT) != 0;
 }
 
 bool cf::ICamControlClassic::isRightHeld(CfCam* cam) {
-    return (fetchPad()->mHeldButtonFlags & PAD_INPUT_FLAG_RSTICK_RIGHT) != 0;
+    const u32 held = fetchPad()->mHeldButtonFlags;
+    return !isDiamondZoomHeld(held) && (held & PAD_INPUT_FLAG_RSTICK_RIGHT) != 0;
 }
 
 bool cf::ICamControlClassic::isLookHeld(CfCam* cam) {
-    CPad* pad = fetchPad();
-    return (pad->mHeldButtonFlags & PAD_INPUT_FLAG_RSTICK_UP) ||
-           (pad->mHeldButtonFlags & PAD_INPUT_FLAG_RSTICK_DOWN) ||
-           (pad->mHeldButtonFlags & PAD_INPUT_FLAG_RSTICK_LEFT) ||
-           (pad->mHeldButtonFlags & PAD_INPUT_FLAG_RSTICK_RIGHT);
+    const u32 held = fetchPad()->mHeldButtonFlags;
+    if (isDiamondZoomHeld(held)) return false;
+    return (held & PAD_INPUT_FLAG_RSTICK_UP) ||
+           (held & PAD_INPUT_FLAG_RSTICK_DOWN) ||
+           (held & PAD_INPUT_FLAG_RSTICK_LEFT) ||
+           (held & PAD_INPUT_FLAG_RSTICK_RIGHT);
 }
 
 // The buttons for the kind of pad that is in use.

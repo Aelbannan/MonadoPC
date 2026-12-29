@@ -83,6 +83,8 @@ constexpr struct {
     {"MONADO_SECOND_PLAYER", "second_player"},
     {"MONADO_BUTTON_PROMPTS", "button_prompts"},
     {"MONADO_HUD_SCALE", "hud_scale"},
+    {"MONADO_DIAMOND_ARTS", "diamond_arts"},
+    {"MONADO_DIAMOND_ARTS_PROMPTS", "diamond_arts_prompts"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
@@ -191,6 +193,8 @@ std::atomic<int> s_mapDistance{Config{}.mapDistance};
 std::atomic<int> s_characterDistance{Config{}.characterDistance};
 std::atomic<Coop> s_coop{Config{}.coop};
 std::atomic<int> s_hudScale{Config{}.hudScale};
+std::atomic<bool> s_diamondArts{Config{}.diamondArts};
+std::atomic<bool> s_diamondArtsPrompts{Config{}.diamondArtsPrompts};
 std::atomic<bool> s_proceduralCave{Config{}.proceduralCave};
 std::atomic<int> s_proceduralCaveSeed{Config{}.proceduralCaveSeed};
 
@@ -250,6 +254,8 @@ void publish() {
     s_characterDistance.store(s_config.characterDistance, std::memory_order_relaxed);
     s_coop.store(s_config.coop, std::memory_order_relaxed);
     s_hudScale.store(s_config.hudScale, std::memory_order_relaxed);
+    s_diamondArts.store(s_config.diamondArts, std::memory_order_relaxed);
+    s_diamondArtsPrompts.store(s_config.diamondArtsPrompts, std::memory_order_relaxed);
     s_proceduralCave.store(s_config.proceduralCave, std::memory_order_relaxed);
     s_proceduralCaveSeed.store(s_config.proceduralCaveSeed, std::memory_order_relaxed);
 }
@@ -400,6 +406,8 @@ void copyValues(Config& to, const Config& from) {
     // Not coop: it is no setting, somebody is playing
     to.buttonPrompts = from.buttonPrompts;
     to.hudScale = from.hudScale;
+    to.diamondArts = from.diamondArts;
+    to.diamondArtsPrompts = from.diamondArtsPrompts;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
     to.recordingHeight = from.recordingHeight;
@@ -675,6 +683,12 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "hud_scale") {
         return parseInt(value, 50, 125, config.hudScale);
+    }
+    if (key == "diamond_arts") {
+        return parseBool(value, config.diamondArts);
+    }
+    if (key == "diamond_arts_prompts") {
+        return parseBool(value, config.diamondArtsPrompts);
     }
     if (key == "audio_volume") {
         return parseFloat(value, 0.0f, 1.0f, config.audioVolume);
@@ -1015,6 +1029,11 @@ std::string toIni(const Config& config) {
     text += "button_prompts = " + getName(config.buttonPrompts, BUTTON_PROMPT_NAMES) + "\n";
     text += "; Size of the displays over the field in percent, 50 to 125. 100 (default) is the original size.\n";
     text += "hud_scale = " + std::to_string(config.hudScale) + "\n";
+    text += "; Alternate Classic Controller battle scheme (L2/R2 + face buttons in diamond palette, L1/R1 target,\n"
+            "; L2/R2 + D-pad party commands, R3 camera reset, L1+R1+R-stick zoom): true or false (default).\n";
+    text += std::string("diamond_arts = ") + boolName(config.diamondArts) + "\n";
+    text += "; Show small face-button and L2/R2 prompt icons on the diamond arts palette: true or false (default).\n";
+    text += std::string("diamond_arts_prompts = ") + boolName(config.diamondArtsPrompts) + "\n";
     text += "\n"
             "[audio]\n"
             "; 0.0 to 1.0 (default).\n";
@@ -1387,6 +1406,14 @@ Coop getCoop() {
 
 float getHudScale() {
     return static_cast<float>(s_hudScale.load(std::memory_order_relaxed)) / 100.0f;
+}
+
+bool getDiamondArts() {
+    return s_diamondArts.load(std::memory_order_relaxed);
+}
+
+bool getDiamondArtsPrompts() {
+    return s_diamondArtsPrompts.load(std::memory_order_relaxed);
 }
 
 bool getProceduralCave() {

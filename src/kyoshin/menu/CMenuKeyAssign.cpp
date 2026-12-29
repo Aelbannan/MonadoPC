@@ -10,6 +10,7 @@
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/menu/CMenuKeyAssign.hpp"
+#include "monado/config.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/cf/object/CfObjectColl.hpp"
 #include "monolib/device/CDeviceVI.hpp"
@@ -144,13 +145,19 @@ void CMenuKeyAssign::Move() {
         cf::CVisionTell* visionTell = &cf::CBattleManager::getInstance()->mVisionTell;
         bool inVisionTell = visionTell != nullptr && visionTell->isRunningFor(cf::CfGameManager::getPlayer(0)); // PC version
         cf::CChain* chain = &cf::CBattleManager::getInstance()->mChain;
+        const bool diamondArts = monado::config::getDiamondArts();
+        const u32 camHelpMask = diamondArts ? PAD_INPUT_FLAG_CLASSIC_R3 : PAD_INPUT_FLAG_CLASSIC_ZL;
+        const u32 orderHelpMask =
+            diamondArts ? (PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R) : PAD_INPUT_FLAG_CLASSIC_ZR;
         if (chain != nullptr && chain->isRunningFor(cf::CfGameManager::getPlayer(0))) {
             if (CMenuArtsSelect::isAvailable()) {
                 showRows(0x19, 1, 0);
+            } else if (diamondArts) {
+                showRows(0, 0, 0);
             } else {
                 showRows(0x18, 1, 0);
             }
-        } else if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) != 0 && !CMenuBattleCommu::isActive() &&
+        } else if ((pad->mHeldButtonFlags & camHelpMask) != 0 && !CMenuBattleCommu::isActive() &&
             CMenuZeal::getInstance() == nullptr) {
             showRowSet(9, 10, 13, 12, 0, 1);
         } else if (cf::player_menus::isOpenFor(cf::CfGameManager::getPlayer(0))) {
@@ -158,7 +165,7 @@ void CMenuKeyAssign::Move() {
         } else if (CMenuArtsSelect::isCreated()) {
             int handled = 0;
             if (actor != nullptr && actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
-                if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) != 0 && !inVisionTell &&
+                if ((pad->mHeldButtonFlags & orderHelpMask) != 0 && !inVisionTell &&
                     !CMenuBattleCommu::isActive() && CMenuZeal::getInstance() == nullptr) {
                     int partyCount = cf::CBattleManager::getInstance()->getPartyActorCount();
                     if (partyCount > 1) {
@@ -173,7 +180,11 @@ void CMenuKeyAssign::Move() {
             } else {
                 // The original reads actor here even when it is null.
                 if (actor->getHp() <= 0.0f) {
-                    showRowSet(0x18, 1, 9, 0, 0, 1);
+                    if (diamondArts) {
+                        showRowSet(1, 9, 0, 0, 0, 1);
+                    } else {
+                        showRowSet(0x18, 1, 9, 0, 0, 1);
+                    }
                 } else {
                     showRowSet(1, 2, 9, 0, 0, 1);
                 }
@@ -183,7 +194,13 @@ void CMenuKeyAssign::Move() {
                 if (CMenuArtsSelect::isAvailable()) {
                     showRows(0x19, 1, 0);
                 } else if (inVisionTell) {
-                    showRowSet(0x18, 9, 0, 0, 0, 1);
+                    if (diamondArts) {
+                        showRowSet(9, 0, 0, 0, 0, 1);
+                    } else {
+                        showRowSet(0x18, 9, 0, 0, 0, 1);
+                    }
+                } else if (diamondArts) {
+                    showRowSet(1, 9, 0, 0, 0, 1);
                 } else {
                     showRowSet(0x18, 1, 9, 0, 0, 1);
                 }
@@ -419,8 +436,15 @@ void CMenuKeyAssign::showPartnerRows() {
         showRows(0, 0, 0);
         return;
     }
+    const bool partnerDiamond = monado::config::getDiamondArts() && cf::CfGameManager::isClassicController(-1);
     if (cf::CBattleManager::getInstance()->mChain.isRunningFor(member)) {
-        showRows(CMenuArtsSelect::isPartnerSelectingTarget() ? 0x19 : 0x18, 1, 0);
+        if (CMenuArtsSelect::isPartnerSelectingTarget()) {
+            showRows(0x19, 1, 0);
+        } else if (partnerDiamond) {
+            showRows(0, 0, 0);
+        } else {
+            showRows(0x18, 1, 0);
+        }
     } else if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
         const int command = static_cast<cf::CfObjectImplPc*>(member->mImpl)->mPartyCommand.mCommand;
         if (command == cf::PARTY_COMMAND_REVIVE || command == cf::PARTY_COMMAND_WAKE ||
@@ -430,6 +454,8 @@ void CMenuKeyAssign::showPartnerRows() {
             showCommandHelp(member, handled);
         } else if (CMenuArtsSelect::isPartnerSelectingTarget()) {
             showRows(0x19, 1, 0);
+        } else if (partnerDiamond) {
+            showRowSet(1, 9, 0, 0, 0, 1);
         } else {
             showRowSet(0x18, 1, 9, 0, 0, 1); // arts, next target, camera
         }

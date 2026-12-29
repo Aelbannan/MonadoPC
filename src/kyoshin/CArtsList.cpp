@@ -27,6 +27,7 @@
 
 #include "kyoshin/cf/CfPadData.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "monado/config.hpp"
 
 CArtsPcSelect::CArtsPcSelect(nw4r::lyt::Layout* layout, nw4r::lyt::ArcResourceAccessor* arcResAcc) {
     mpLayout = layout;
@@ -319,10 +320,135 @@ void CArtsSlots::load() {
     mPickLayout->SetAnimationEnable(mPickAnimLoop, 1);
     mPickLayout->Animate(0);
     mPickLayout->GetRootPane()->SetVisible(false);
+    applySlotLayout(); // PC version
     refreshCursor();
 }
 
+// PC version: offsets from the center Talent slot (pic_arts00) for the two 4-button diamonds.
+// Order matches CMenuArtsSelect: Left=Y, Top=X, Bottom=B, Right=A.
+static const f32 kDiamondOffX[9] = {-102.0f, -78.0f, -78.0f, -54.0f, 0.0f, 54.0f, 78.0f, 78.0f, 102.0f};
+static const f32 kDiamondOffY[9] = {0.0f, 18.0f, -18.0f, 0.0f, 0.0f, 0.0f, 18.0f, -18.0f, 0.0f};
+static const f32 kDiamondScaleMul[9] = {0.66f, 0.66f, 0.66f, 0.66f, 0.84f, 0.66f, 0.66f, 0.66f, 0.66f};
+
+void CArtsSlots::applySlotPaneTransforms(bool diamond) {
+    const nw4r::math::VEC3 centerPos = mOrigSlotPos[SLOT_TALENT];
+    for (int i = 0; i < mSlotPaneCount; i++) {
+        const SlotPaneEntry& e = mSlotPanes[i];
+        nw4r::math::VEC3 pos = e.origPos;
+        nw4r::math::VEC2 scale = e.origScale;
+        if (diamond) {
+            const f32 dx = (centerPos.x + kDiamondOffX[e.slot]) - mOrigSlotPos[e.slot].x;
+            const f32 dy = (centerPos.y + kDiamondOffY[e.slot]) - mOrigSlotPos[e.slot].y;
+            pos.x += dx;
+            pos.y += dy;
+            scale.x *= kDiamondScaleMul[e.slot];
+            scale.y *= kDiamondScaleMul[e.slot];
+        }
+        e.pane->SetTranslate(pos);
+        e.pane->SetScale(scale);
+    }
+}
+
+void CArtsSlots::applySlotLayout() {
+    static const char* kArtPaneNames[9] = {
+        "pic_arts01", "pic_arts02", "pic_arts03", "pic_arts04", "pic_arts00",
+        "pic_arts05", "pic_arts06", "pic_arts07", "pic_arts08",
+    };
+
+    nw4r::lyt::Pane* root = mpLayout->GetRootPane();
+    if (!mOrigCaptured) {
+        for (int i = 0; i < 9; i++) {
+            nw4r::lyt::Pane* artPane = root->FindPaneByName(kArtPaneNames[i], true);
+            if (artPane != nullptr) {
+                mOrigSlotPos[i] = artPane->GetTranslate();
+            }
+        }
+        // Discover every top-level pane belonging to the 9 equipped slots (icons, frames, and empty backing circles).
+        mSlotPaneCount = 0;
+        auto matchSlot = [&](const nw4r::math::VEC3& pos) -> s8 {
+            for (s8 s = 0; s < 9; s++) {
+                const f32 dx = pos.x - mOrigSlotPos[s].x;
+                const f32 dy = pos.y - mOrigSlotPos[s].y;
+                if (dx * dx + dy * dy <= 100.0f) { // within 10 px
+                    return s;
+                }
+            }
+            return -1;
+        };
+        auto collect = [&](auto& self, nw4r::lyt::Pane* pane) -> void {
+            if (pane == nullptr) return;
+            const s8 slot = matchSlot(pane->GetTranslate());
+            if (slot >= 0) {
+                if (mSlotPaneCount < kMaxSlotPanes) {
+                    mSlotPanes[mSlotPaneCount++] = {pane, slot, pane->GetTranslate(), pane->GetScale()};
+                }
+                return;
+            }
+            nw4r::lyt::PaneList& children = pane->GetChildList();
+            for (nw4r::lyt::PaneList::Iterator it = children.GetBeginIter(); it != children.GetEndIter(); ++it) {
+                self(self, &(*it));
+            }
+        };
+        collect(collect, root);
+        mOrigCaptured = true;
+
+        // PC version: attach native nw4r::lyt::Picture button prompt panes using the game's common button TPLs.
+        nw4r::lyt::Pane* talentPane = root->FindPaneByName("pic_arts00", true);
+        nw4r::lyt::Pane* parentPane = (talentPane != nullptr && talentPane->GetParent() != nullptr)
+                                          ? talentPane->GetParent()
+                                          : root;
+        nw4r::lyt::ArcResourceAccessor* commonAcc = CUICfManager::getArcResourceAccessor();
+        if (commonAcc != nullptr) {
+            static const char* kFaceTpls[4] = {
+                "mf00_com00_btn33.tpl", // Left (Y)
+                "mf00_com00_btn32.tpl", // Top (X)
+                "mf00_com00_btn31.tpl", // Bottom (B)
+                "mf00_com00_btn30.tpl", // Right (A)
+            };
+            static const s8 kArtSlots[8] = {0, 1, 2, 3, 5, 6, 7, 8};
+            const nw4r::math::VEC3 centerPos = mOrigSlotPos[SLOT_TALENT];
+            auto makePrompt = [&](const char* tplName, f32 x, f32 y, f32 scale) -> nw4r::lyt::Pane* {
+                void* res = commonAcc->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, tplName, nullptr);
+                if (res == nullptr) return nullptr;
+                TPLPalette* pal = static_cast<TPLPalette*>(res);
+                nw4r::lyt::Picture* pic =
+                    new (CLibLayout::getAllocHandle()) nw4r::lyt::Picture(nw4r::lyt::TexMap(pal, 0));
+                pic->SetScale(nw4r::math::VEC2(scale, scale));
+                pic->SetTranslate(nw4r::math::VEC3(x, y, 0.0f));
+                pic->SetVisible(false);
+                parentPane->AppendChild(pic);
+                return pic;
+            };
+            for (int i = 0; i < 8; i++) {
+                const s8 slot = kArtSlots[i];
+                mPromptPanes[i] = makePrompt(kFaceTpls[i % 4], centerPos.x + kDiamondOffX[slot] + 10.0f,
+                                             centerPos.y + kDiamondOffY[slot] - 9.0f, 0.52f);
+            }
+            mPromptPanes[8] = makePrompt("mf00_com00_btn34.tpl", centerPos.x - 78.0f, centerPos.y, 0.72f);
+            mPromptPanes[9] = makePrompt("mf00_com00_btn35.tpl", centerPos.x + 78.0f, centerPos.y, 0.72f);
+        }
+    }
+
+    const bool diamond = monado::config::getDiamondArts() && cf::CfGameManager::isClassicController(-1);
+    mDiamondLayout = diamond;
+    const bool showPrompts = diamond && monado::config::getDiamondArtsPrompts();
+    mPromptsVisible = showPrompts;
+    for (int i = 0; i < 10; i++) {
+        if (mPromptPanes[i] != nullptr) {
+            mPromptPanes[i]->SetVisible(showPrompts);
+        }
+    }
+    applySlotPaneTransforms(diamond);
+    refreshCursor();
+    if (mPicking) {
+        refreshPickCursor();
+    }
+}
+
 void CArtsSlots::release() {
+    for (int i = 0; i < 10; i++) {
+        mPromptPanes[i] = nullptr;
+    }
     if (mCursorLayout != nullptr) {
         delete mCursorLayout;
         mCursorLayout = nullptr;
@@ -334,6 +460,22 @@ void CArtsSlots::release() {
 }
 
 void CArtsSlots::update() {
+    const bool wantDiamond = monado::config::getDiamondArts() && cf::CfGameManager::isClassicController(-1);
+    if (mDiamondLayout != wantDiamond) {
+        applySlotLayout();
+    } else if (mDiamondLayout && mSlotPaneCount > 0) {
+        // Re-apply diamond transforms after CArtsList's mpLayout->Animate(0) so animations cannot overwrite them.
+        applySlotPaneTransforms(true);
+    }
+    const bool wantPrompts = mDiamondLayout && monado::config::getDiamondArtsPrompts();
+    if (mPromptsVisible != wantPrompts) {
+        mPromptsVisible = wantPrompts;
+        for (int i = 0; i < 10; i++) {
+            if (mPromptPanes[i] != nullptr) {
+                mPromptPanes[i]->SetVisible(wantPrompts);
+            }
+        }
+    }
     if (mActive != 0) {
         switch (mCursorState) {
             case ARTS_CURSOR_LOOP: stepCursorLoop(); break;
@@ -756,8 +898,9 @@ void CArtsSlots::refreshCursor() {
     nw4r::math::VEC3 pos = AccumPaneWorldPos(pane);
     pane = mpLayout->GetRootPane()->FindPaneByName("nul_proportion", 1);
     pos.x *= pane->GetScale().x;
+    const f32 scaleMul = mDiamondLayout ? kDiamondScaleMul[mSlot] : 1.0f;
     mCursorLayout->GetRootPane()->SetTranslate(pos);
-    mCursorLayout->GetRootPane()->SetScale(vecs[mSlot]);
+    mCursorLayout->GetRootPane()->SetScale(nw4r::math::VEC2(vecs[mSlot].x * scaleMul, vecs[mSlot].y * scaleMul));
 }
 
 void CArtsSlots::refreshPickCursor() {
@@ -777,8 +920,9 @@ void CArtsSlots::refreshPickCursor() {
     nw4r::math::VEC3 pos = AccumPaneWorldPos(pane);
     pane = mpLayout->GetRootPane()->FindPaneByName("nul_proportion", 1);
     pos.x *= pane->GetScale().x;
+    const f32 scaleMul = mDiamondLayout ? kDiamondScaleMul[mPickSlot] : 1.0f;
     mPickLayout->GetRootPane()->SetTranslate(pos);
-    mPickLayout->GetRootPane()->SetScale(vecs[mPickSlot]);
+    mPickLayout->GetRootPane()->SetScale(nw4r::math::VEC2(vecs[mPickSlot].x * scaleMul, vecs[mPickSlot].y * scaleMul));
 }
 
 CArtsTable::CArtsTable(nw4r::lyt::Layout* layout, nw4r::lyt::ArcResourceAccessor* arcResAcc, CScrollBar* scrollBar) {
@@ -2131,7 +2275,7 @@ void CArtsList::refreshArtsInfo() {
 
 bool CArtsList::OnFileEvent(CEventFile* pEventFile) {
     if (mArcFile == pEventFile->mFileHandle) {
-    mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x16000,
+    mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x1a000,
                             "CArtsList", 0);
     CLayoutRegionScope regionGuard(&mMemRegion);
     u8* fileData = mArcFile->mData;

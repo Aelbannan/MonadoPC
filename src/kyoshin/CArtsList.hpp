@@ -108,6 +108,8 @@ public:
     void stepPickOn();
     void refreshCursor();
     void refreshPickCursor();
+    void applySlotLayout(); // PC version: arranges equipped slots into two diamonds when diamond_arts is enabled
+    void applySlotPaneTransforms(bool diamond); // PC version: applies diamond/vanilla translate+scale to mSlotPanes
 
     nw4r::lyt::Layout* mpLayout; // 0x00 layout of the whole list
     nw4r::lyt::ArcResourceAccessor* mArcResAcc; // 0x04 menu/jp/ArtsList.arc
@@ -126,6 +128,20 @@ public:
     u8 mPcId; // 0x26
     bool mPicking; // 0x27 an art was picked up here (name-guess)
     u8 mDrawCursor; // 0x28 (name-guess)
+    bool mDiamondLayout = false; // PC version
+    bool mPromptsVisible = false; // PC version
+    bool mOrigCaptured = false; // PC version
+    nw4r::lyt::Pane* mPromptPanes[10] = {}; // PC version: 0..7 face buttons, 8=L2, 9=R2
+    struct SlotPaneEntry {
+        nw4r::lyt::Pane* pane = nullptr;
+        s8 slot = -1;
+        nw4r::math::VEC3 origPos;
+        nw4r::math::VEC2 origScale;
+    };
+    static constexpr int kMaxSlotPanes = 48;
+    SlotPaneEntry mSlotPanes[kMaxSlotPanes];
+    int mSlotPaneCount = 0;
+    nw4r::math::VEC3 mOrigSlotPos[9]; // PC version
 };
 
 // The arts the character has learned, five rows of them visible. Class name is a name-guess.
