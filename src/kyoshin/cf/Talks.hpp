@@ -42,6 +42,10 @@ int countRunning();
 // Of the current talk. The player who talks, and a moment longer: scripts ask when they see that it is over. Null: nobody.
 CfObjectActor* getTalker();
 CfObjectActor* getTalkerAt(int index);
+// These only look, and do not make the talk the current one. For something outside of the game, like the test commands.
+int getOwnerAt(int index);
+int getOwnerOfId(u32 id);
+bool isWaitingAt(int index); // held or covered, see below
 // By their number, or -1.
 int getOwner();
 // Its place among those that run, which it keeps until its end. Without a talk that of the first.

@@ -1,0 +1,99 @@
+---
+name: write-tests
+description: Write or fix automated tests for MonadoPC - choose between a unit test, a scenario and a split-screen test, make the test check its own result, and prove that it notices the bug. Use whenever a bug is fixed, a feature needs a test, a test fails, or tests are asked for.
+---
+
+# Writing tests
+
+A test is only done when it **checks the result itself** and has been **seen to fail** without the fix.
+
+## Choose the kind
+
+| What it is about | Kind | Where |
+| --- | --- | --- |
+| Calculations, parsing, settings, file formats: works without the game | Unit test | `tests/unit`, in C++ |
+| A fixed series of steps in the real game, or a picture that has to stay the same | Scenario | `tests/scenarios/*.json` |
+| Talks, shops, trades, windows, controls or fights, with one or two players | Split-screen test | `tests/scenarios/split_screen.py`, in Python |
+
+Take the first kind that can show the bug. Unit tests take seconds and run on GitHub for Linux, Windows and macOS.
+Everything with the real game needs a disc image. GitHub runs only the `*.json` ones, and those only on `main` and with
+the secrets set up, so run the split-screen tests yourself.
+
+## Unit test
+
+1. Add it to a file in `tests/unit`, or make a new one with `test_support.hpp` and register it in
+   `tests/CMakeLists.txt` with `monado_add_unit_test(<name> SOURCES ...)`. List only the sources that it looks at.
+2. If the code cannot be compiled without the game, move the calculation into a header of its own and test that, like
+   `src/kyoshin/cf/BakedShadingMath.hpp`.
+   Check with `CHECK(...)`, or `CHECK_NOTE(..., which)` in a loop, not with `assert`, which release builds leave out.
+   End `main` with `return test::finish("<name>");`.
+3. `cmake --build <build> --target monado_unit_tests && ctest --test-dir <build> --output-on-failure`
+
+## Test in the real game
+
+Read `.agents/skills/control-game/SKILL.md` first: it has the binary, the disc, the save, and what to avoid on the
+user's computer. All commands and fields of the state are in `tests/scenarios/README.md`.
+
+1. **Try the steps by hand** in one open game (`tests/scenarios/live.py`). After each step print `game.state()["game"]`,
+   and look at a screenshot. Note how many presses it takes and what changes in the state.
+2. **Write the test.** Example for `split_screen.py`, where `team` has the helpers of `Players`:
+
+   ```python
+   @test("tutorial_over_trade")
+   def tutorial_over_trade(team):
+       """The press that closes a tutorial must not answer the question below it."""
+       team.open_trade(1)
+       before = team.items()
+       team.game.open_window("tutorial", entry=TUTORIAL)
+       team.step(90)
+       expect("tutorial" in team.windows(), "there is no tutorial")
+       team.press_until(1, "a", lambda: "tutorial" not in team.windows(), "the end of the tutorial", then=60)
+       expect(team.items() == before, "the button that closed the tutorial has traded an item")
+       team.finish_trade(1, before)
+       team.expect_free(0, 1)
+   ```
+
+   Options in `@test` make variants of it: `who=0`, `players=1` for the game without a second player.
+3. **Run it**, then several times and next to three others: a busy computer changes the timing.
+4. **Prove that it notices the bug**, see below. Then run all tests of that kind.
+
+```sh
+MAIN=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+python3 tests/scenarios/split_screen.py --binary build/macos-arm64-relwithdebinfo/MonadoPC \
+    --disc "$(ls "$MAIN"/orig/us/*.rvz | head -1)" --save "$MAIN/saves/nand" tutorial_over_trade
+```
+
+## Rules for a good check
+
+- **Reaching the end is no result.** Without an `expect` a test only shows that the game did not crash or hang.
+- **Check what the player gets:** money, items, positions, who talks, which windows are open. Check at the end that
+  everybody can walk again (`expect_free`); that finds what is stuck.
+- **Check that the situation is there** before you check that nothing bad happens in it. "Nothing was traded" is also
+  true when the trade never opened. So do it once for real afterwards, like `finish_trade` above.
+- **Do not depend on the save.** Set up the party, the step of the story, the place, items and money in the test.
+- **Wait for a state**, not for a number of frames. Fixed waits are only for animations that the state does not show.
+- **Close every window** before the next `jump`: it waits until no window, talk or battle is in the way.
+- If the state does not show what you need, add a field or a command to `src/monado/test_rpc` (the README says where).
+  A request that makes no sense at that point has to end with an error, never with a crash. Do not make a special build.
+
+## Prove that it notices the bug
+
+Take the fix out, in a copy of the source or as an edit that you put back at once, build, and run the test. It has to
+fail, with the message that you expect. If it passes, it checks the wrong thing. Then put the fix back, look at
+`git diff` to be sure, build again and see the test pass.
+
+## When a test fails
+
+1. Look at its picture and log first: `build/scenario_output/split_screen/<test>/failure.png` and `game.log`.
+2. Find out whether the game or the test is wrong, and say which. Do not raise a wait, loosen a check or repeat a run
+   until it passes without knowing the cause.
+3. If you suspect the computer, run the test alone. If you suspect your change, run it on a build without it.
+4. Is it unclear what the right behaviour is? See what the game does with a single player, in the same situation: the
+   same distance, timing, and companions.
+
+## What to tell the user
+
+Which tests ran, how many passed, whether you saw the new one fail without the fix, and what no test covers: opened by a
+test command instead of real play, no real controllers, only one platform.
+
+Never commit screenshots, saves or disc images. The repository is public.

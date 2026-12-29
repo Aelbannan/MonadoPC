@@ -48,6 +48,10 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `set_clock` | Changes the time of day to `[hour, minute]`, e.g. `[17, 30]`. The light follows within about 60 frames. |
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
+| `place_member` | Puts a member of the party (0 is the leader, 1 the second player) at `position` on the same map, also while somebody else talks. |
+| `give` | `{"item": 2101, "count": 3}` or `{"money": 1000}` |
+| `skip_tutorials` | `true`: no tutorial comes up by itself any more. |
+| `open_window` | Opens a window as a script or a talk would, also during a talk. See below. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
 | `record_start` | Starts a video with that name, which goes to the screenshots. `height`, `quality` (`normal` or `high`) and `sound` are optional. See below. |
 | `record_stop` | `true` completes it. |
@@ -113,6 +117,31 @@ controller, `{"connected": false}` pulls it out. `game.members` has the party fr
 `position`, `target`, `hp`, `hp_ratio`, `action` and `in_battle`. `game.nearest_enemy` and `game.nearest_npc`
 are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
 place of the camera and three for what it looks at, and with a second player six more for theirs.
+
+### Talks, trades and windows
+
+`game.talks` lists who talks, shops or trades: `player` (0 is the leader) and `waiting`, which is true while something
+else has the whole screen. `game.windows` has what a player has to answer or close: `name` and `player`, or -1 if it
+belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`, `trade`,
+`quest`, `party_notice`, `tutorial`, `main_menu`, `crafting`, `save` and `other`. `game.money` and `game.items` (the
+number of each material and collectable) tell what a purchase or a trade did.
+
+`open_window` knows `quest` and `quest_reward` with the number of the quest as `entry`, `tutorial` with its number, `party_notice`,
+`crafting` and `save`. With `player` it is part of the talk that this player has, without it of nobody's. A window that
+has to wait for another one opens later, so look for it in `game.windows`. `quest_reward` finishes the quest.
+
+### The split screen
+
+`split_screen.py` plays talks, shops, trades, windows and a fight with two players, and some of it with one:
+
+```sh
+python3 tests/scenarios/split_screen.py --binary <MonadoPC> --disc game.rvz --save <save directory>
+```
+
+It runs four games at a time (`--jobs`) and takes about four minutes. Names of tests after the options run only those.
+Any save works that stands in the field: the tests change the party, the story, the items and the money of their copy.
+A test that fails leaves a picture and the log in `build/scenario_output/split_screen/<test>/`. **Run it after changes to
+talks, windows, menus, the controls or fights**, and add a test for every bug that you fix there. CI does not run it.
 
 ### Videos
 
@@ -219,6 +248,10 @@ tests.
 | `{"cmd": "set_clock", "hour": 17, "minute": 30}` | at once; `minute` can be left out |
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
+| `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
+| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` | at once |
+| `{"cmd": "skip_tutorials"}` | at once |
+| `{"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}` | at once; wait until it is in `game.windows` |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
 | `{"cmd": "record_start", "path": "/tmp/out.mp4", "height": 720, "quality": "high", "sound": false}` | when the file is open; all but `path` can be left out |
 | `{"cmd": "record_stop"}` | when the file is complete, or with an error |
@@ -237,6 +270,7 @@ directory.
           "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
           "members": [], "cameras": [], "nearest_enemy": [], "nearest_npc": [],
+          "people": [], "talks": [], "windows": [], "money": 0, "items": {},
           "free_memory": [0, 0, 0, 0, 0, 0]},
  "recording": {"state": "idle", "path": "", "error": "", "width": 0, "height": 0, "seconds": 0, "pictures": 0,
                "lost": 0, "bytes": 0}}

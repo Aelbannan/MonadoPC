@@ -20,6 +20,12 @@
 //   {"cmd": "set_clock", "hour": 17, "minute": 30}
 //   {"cmd": "play_cutscene", "name": "07160100"}
 //   {"cmd": "open_tutorial", "tutorial": 17}
+//   {"cmd": "place_member", "member": 1, "position": [0, 10, 0]}    0: the leader
+//   {"cmd": "give", "item": 2101, "count": 3} or {"cmd": "give", "money": 1000}
+//   {"cmd": "skip_tutorials"}
+//   {"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}
+//     "quest" and "quest_reward" with the id of the quest, "tutorial" with its id, "party_notice", "crafting" or "save".
+//     Even during a talk: with a player it is part of their talk, without one of nobody's.
 //   {"cmd": "set_config", "key": "detailed_faces", "value": "true"}
 //   {"cmd": "record_start", "path": "/tmp/out.mp4", "height": 720, "quality": "high", "sound": false}
 //   {"cmd": "record_stop"}
@@ -70,6 +76,23 @@ struct PersonState {
     float position[3] = {};
 };
 
+// A talk, shop or trade that goes on
+struct TalkState {
+    int player = 0;       // 0: the leader
+    bool isWaiting = false; // for something else that has the whole screen
+};
+
+// Something the player has to answer or close; not the display of the field, nor notices that go away by themselves
+struct WindowState {
+    std::string name; // see getWindowName in game_commands.cpp; "other" for the rare ones
+    int player = -1;  // -1: it belongs to nobody in particular
+};
+
+struct ItemState {
+    uint32_t id = 0;
+    uint32_t count = 0;
+};
+
 struct GameState {
     bool running = false;   // the game's main task exists
     uint32_t bootFrames = 0;
@@ -91,6 +114,10 @@ struct GameState {
     std::vector<float> nearestEnemy; // its position; empty without enemies
     std::vector<float> nearestNpc;
     std::vector<PersonState> people;
+    std::vector<TalkState> talks;
+    std::vector<WindowState> windows;
+    uint32_t money = 0;
+    std::vector<ItemState> items; // materials and collectables, which can be traded and collected
     // Of the cutscene that plays. Loading does not count yet.
     std::string cutscene;
     uint32_t cutsceneFrame = 0; // since it began
@@ -114,6 +141,12 @@ struct Jump {
     int storyProgress = -1; // the step of the story there, -1 to keep it
 };
 
+struct WindowRequest {
+    std::string window;
+    uint32_t entry = 0; // of the quest or the tutorial
+    int player = -1; // in whose talk; -1: beside all of them
+};
+
 // Commands return an error, or an empty string if they succeeded.
 struct Game {
     void (*update)(); // once a frame
@@ -128,6 +161,11 @@ struct Game {
     bool (*hasArrived)(std::string& obstacle);
     void (*cancelJump)();
     std::string (*setClock)(int hour, int minute);
+    std::string (*placeMember)(int member, const float (&position)[3]);
+    std::string (*giveItem)(uint32_t id, uint32_t count);
+    std::string (*giveMoney)(uint32_t amount);
+    std::string (*skipTutorials)();
+    std::string (*openWindow)(const WindowRequest& request);
 };
 
 // Starts to listen on "<port>" or "<host>:<port>", where the host has to be this computer. False with

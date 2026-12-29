@@ -424,6 +424,14 @@ CfObjectActor* getTalkerAt(int index) {
     return index >= 0 && isUsed(index) ? getObjectActor(findObjectById(static_cast<int>(s_talks[index].talkerId))) : nullptr;
 }
 
+int getOwnerAt(int index) { return index >= 0 && isUsed(index) ? getOwnerOf(index) : -1; }
+
+int getOwnerOfId(u32 id) { return getOwnerAt(findId(id)); }
+
+bool isWaitingAt(int index) {
+    return isHeldAt(index) || (fights::areSeparate() && runs(index) && CUIWindowManager::isTalkCovered());
+}
+
 CfObjectActor* getTalker() { return getTalkerAt(getCurrent()); }
 
 int getOwner() {

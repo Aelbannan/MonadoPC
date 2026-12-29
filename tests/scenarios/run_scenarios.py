@@ -55,11 +55,16 @@ STEP_KEYS = {
     "set_clock": set(),
     "play_cutscene": set(),
     "open_tutorial": set(),
+    "place_member": {"position"},
+    "give": set(),
+    "skip_tutorials": set(),
+    "open_window": {"entry", "player"},
     "set_config": set(),
     "record_start": {"height", "quality", "sound"},
     "record_stop": set(),
 }
 CHARACTERS = range(1, 9)
+GIFT_KEYS = {"money", "item", "count"}
 SCENARIO_KEYS = {"name", "description", "config", "save", "timeout_seconds", "steps"}
 
 
@@ -144,7 +149,7 @@ class Session:
         self._socket.settimeout(self._timeout)
 
     def _await_port(self):
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 120  # long enough on a busy computer
         while time.monotonic() < deadline:
             exited = self._process.poll() is not None
             match = LISTENING.search(self.read_log())
@@ -260,6 +265,32 @@ class Session:
         """Opens the pages of a tutorial, by its row in MNU_ttrl."""
         reply = self.request({"cmd": "open_tutorial", "tutorial": tutorial})
         self.steps.append({"open_tutorial": tutorial})
+        return reply
+
+    def place_member(self, member, position):
+        """Puts a member of the party (0: the leader) somewhere on the same map, also while somebody else talks."""
+        position = list(position)
+        reply = self.request({"cmd": "place_member", "member": member, "position": position})
+        self.steps.append({"place_member": member, "position": position})
+        return reply
+
+    def give(self, **gift):
+        """item=2101, count=3 or money=1000"""
+        reply = self.request({"cmd": "give", **gift})
+        self.steps.append({"give": {k: v for k, v in gift.items() if k in GIFT_KEYS}})
+        return reply
+
+    def skip_tutorials(self):
+        """None of them comes up by itself any more."""
+        reply = self.request({"cmd": "skip_tutorials"})
+        self.steps.append({"skip_tutorials": True})
+        return reply
+
+    def open_window(self, window, **options):
+        """Also during a talk. Options are entry, and player for one that is part of that player's talk. See README.md."""
+        reply = self.request({"cmd": "open_window", "window": window, **options})
+        allowed = {k: v for k, v in options.items() if k in STEP_KEYS["open_window"]}
+        self.steps.append({"open_window": window, **allowed})
         return reply
 
     def set_config(self, settings):
@@ -592,6 +623,19 @@ def validate(scenario):
         elif kind == "open_tutorial":
             expect(isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 255,
                    f"{where}: open_tutorial has to be a whole number from 1 to 255")
+        elif kind == "place_member":
+            position = step.get("position")
+            expect(value in (0, 1, 2) and not isinstance(value, bool), f"{where}: place_member has to be 0, 1 or 2")
+            expect(isinstance(position, list) and len(position) == 3 and all(map(is_number, position)),
+                   f"{where}: position has to be [x, y, z]")
+        elif kind == "give":
+            expect(isinstance(value, dict) and set(value) in ({"money"}, {"item"}, {"item", "count"})
+                   and all(map(is_frame_count, value.values())),
+                   f"{where}: give needs money, or an item and its count")
+        elif kind == "skip_tutorials":
+            expect(value is True, f"{where}: skip_tutorials has to be true")
+        elif kind == "open_window":
+            expect(isinstance(value, str), f"{where}: open_window needs the name of a window")
         elif kind == "set_config":
             expect(isinstance(value, dict) and value
                    and all(isinstance(setting, str) for setting in value.values()),
@@ -656,6 +700,15 @@ def run_step(game, step, scenario, args, output):
         return f"saved {video['seconds']:.1f} s, {video['pictures']} pictures, {video['lost']} lost"
     if "set_clock" in step:
         return f"done at frame {game.set_clock(*step['set_clock'])['frame']}"
+    if "place_member" in step:
+        return f"done at frame {game.place_member(step['place_member'], step['position'])['frame']}"
+    if "give" in step:
+        return f"done at frame {game.give(**step['give'])['frame']}"
+    if "skip_tutorials" in step:
+        return f"done at frame {game.skip_tutorials()['frame']}"
+    if "open_window" in step:
+        options = {k: step[k] for k in STEP_KEYS["open_window"] if k in step}
+        return f"done at frame {game.open_window(step['open_window'], **options)['frame']}"
     for kind in ("set_party", "set_story_progress", "play_cutscene", "open_tutorial", "set_config"):
         if kind in step:
             return f"done at frame {getattr(game, kind)(step[kind])['frame']}"
@@ -735,6 +788,14 @@ def record(args):
                         reply = game.play_cutscene(request["name"])
                     elif command == "open_tutorial":
                         reply = game.open_tutorial(request["tutorial"])
+                    elif command == "place_member":
+                        reply = game.place_member(request["member"], request["position"])
+                    elif command == "give":
+                        reply = game.give(**request)
+                    elif command == "skip_tutorials":
+                        reply = game.skip_tutorials()
+                    elif command == "open_window":
+                        reply = game.open_window(request.pop("window"), **request)
                     elif command == "set_config":
                         reply = game.set_config({request["key"]: request["value"]})
                     else:
