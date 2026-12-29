@@ -168,7 +168,7 @@ int cf::CChainChance::readButton(u8* out){
         *out = 0;
         return 1;
     }
-    CPad* pad = cf::fights::getTurnSlot() != 0 ? cf::player_two::getPad() : cf::CfGameManager::getCurrentPad(); // PC version
+    CPad* pad = cf::fights::getTurnSlot() != 0 ? cf::player_two::getPad() : cf::player_two::getLeaderPad(); // PC version
     u32 bit = (cf::CfGameManager::isClassicController(-1))
                   ? (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_B) & 1
                   : (pad->mPressedButtonFlags >> PAD_INPUT_CORE_B) & 1;

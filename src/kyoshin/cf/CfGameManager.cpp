@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
 #include "kyoshin/cf/CfCamEventManager.hpp"
 #include "kyoshin/cf/TestJump.hpp"
@@ -60,6 +61,7 @@
 #include "monolib/util/fixed_ring.hpp"
 #include "monolib/util/flagword.hpp"
 #include <string.h>
+#include <utility>
 #include "monolib/math/FloatUtils.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
 #include "kyoshin/cf/CfNandManager.hpp"
@@ -193,6 +195,7 @@ cf::CfObject* createObjectFromRecord(
 #include "kyoshin/menu/CMenuItemExchange.hpp"
 #include "kyoshin/menu/CMenuMapSelectSC.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
 
 
 namespace cf { class CfObjectPc; }
@@ -400,6 +403,7 @@ void cf::CfGameManager::resetManagerState() {
     manager->mCamera = nullptr;
     manager->mCamEvents = nullptr;
     split_view::release(); // PC version
+    talks::clear();
     manager->mBattleUiFrames = 0;
     memset(&manager->mPlayers[0], 0, sizeof(manager->mPlayers));
     CfResBuffer* commands = manager->mResBuffer;
@@ -505,8 +509,16 @@ int cf::CfGameManager::runFrame() {
         this->updateLeaderInside();
     }
     // PC version: also for a leader whom a vision leaves alone
-    const u32 busy = fights::isInVision(getPlayer(0)) ? gmGameFlags & GAME_MASK_BUSY : fights::getBusyFlags();
-    if (busy == 0 ||
+    const u32 busy = fights::isInVision(getPlayer(0)) ? talks::getBusyFlags() : fights::getBusyFlags();
+    // Beside the talk of another player the leader can choose a target, but the time of day stands still
+    if (busy == 0 && talks::isApart()) {
+        if (!talks::isBusy(getPlayer(0))) {
+            CfObjectSelectorData::getInstance()->frameUpdate();
+        }
+        if (cf::CfGameManager::isMapReady() && (gmGameFlags & GAME_FLAG_MAP_OBJ_LOADED)) {
+            updateMapLodRows();
+        }
+    } else if (busy == 0 ||
         (gmPauseFlags & PAUSE_FLAG_PAUSE_MODE) != 0) {
         CfObjectSelectorData::getInstance()->frameUpdate();
         if (cf::CfGameManager::isMapReady()) {
@@ -792,7 +804,7 @@ void cf::CfGameManager::updateBattleBgm() {
     if (gmTestGameFlags(GAME_FLAG_MAP_JUMP)) {
         return;
     }
-    if (gmTestGameFlags(GAME_MASK_BUSY)) {
+    if (talks::getBusyFlags() != 0) { // PC version
         return;
     }
     if (!gmTestGameFlags(GAME_FLAG_FIELD_READY)) {
@@ -1815,6 +1827,7 @@ void cf::CfGameManager::updateField() {
         manager->mCamEvents->update();
     }
     split_view::update(); // PC version
+    talks::update();
     if (manager->mMap != nullptr && manager->mMap->isReady()) {
         if ((gmGameFlags & GAME_FLAG_EVENT) == 0) {
             manager->updateBattleBgm();
@@ -1863,6 +1876,11 @@ bool cf::CfGameManager::cancelSceneCommand(u32 command) {
 bool cf::CfGameManager::hasSceneCommand(u32 command) {
     CfGameManager* manager = getInstance();
     return manager->mResBuffer != nullptr ? manager->mResBuffer->hasCommand(command) : false;
+}
+
+bool cf::CfGameManager::hasSceneCommands() {
+    CfGameManager* manager = getInstance();
+    return manager->mResBuffer != nullptr && manager->mResBuffer->mCount != 0;
 }
 
 void cf::CfGameManager::stubEmptyC(int flag) {}
@@ -2370,7 +2388,7 @@ void cf::CfGameManager::setPlayerCamera(bool special, int blend) {
 void cf::CfGameManager::createFollowCamera(u32 blend, u32 behindTarget,
                                                        u32 blendFrames) {
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
-    cf::CfObjectMove* player = manager->mPlayers[0];
+    cf::CfObjectMove* player = manager->mPlayers[split_view::getCameraSlot()]; // PC version
     manager->mCamera = CfCamEventManager::switchCamera(CfCam::TYPE_FOLLOW, player, blend, behindTarget, 0,
                                                        nullptr, blendFrames);
     manager->mCamEvents->releaseSlotOfType(CfCam::TYPE_LOOKAT);
@@ -2386,7 +2404,7 @@ void cf::CfGameManager::createCamera(u32 type, cf::CfObjectMove* target) {
 
 void cf::CfGameManager::createPlayerCamera(u32 type, u32 blend) {
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
-    cf::CfObjectMove** slot = &manager->mPlayers[0];
+    cf::CfObjectMove** slot = &manager->mPlayers[split_view::getCameraSlot()]; // PC version
     cf::CfObjectMove* player = *slot;
     manager->mCamera = CfCamEventManager::switchCamera(type, player, blend, 0, 0, nullptr, 0);
 }
@@ -2464,6 +2482,14 @@ void cf::CfGameManager::setCameraMode(u32 mode) {
 
 cf::CfCam* cf::CfGameManager::getCamera() {
     return getInstance()->mCamera;
+}
+
+
+void cf::CfGameManager::swapCameras(CfCam*& camera, CfCamEventManager*& events) {
+    CfGameManager* manager = getInstance();
+    std::swap(manager->mCamera, camera);
+    std::swap(manager->mCamEvents, events);
+    cfCamEventManagerPtr = manager->mCamEvents;
 }
 
 
@@ -4047,6 +4073,7 @@ void cf::CfGameManager::enablePadFlags(u32 inputFlags, bool enable) {
         return;
     }
 
+    player_two::dropPresses(enabledFlags); // PC version
     gmCurrentPad->mPressedButtonFlags &= enabledFlags;
     gmCurrentPad->mTurboPressButtonFlags &= enabledFlags;
     gmCurrentPad->mReleasedButtonFlags &= enabledFlags;
@@ -4066,6 +4093,7 @@ void cf::CfGameManager::disableButtons(float time) {
         enabledFlags &= ~(PAD_INPUT_FLAG_CORE_A | PAD_INPUT_FLAG_CORE_B | PAD_INPUT_FLAG_1 | PAD_INPUT_FLAG_2 |
                           PAD_INPUT_FLAG_PLUS | PAD_INPUT_FLAG_MINUS | PAD_INPUT_FLAG_CLASSIC_A |
                           PAD_INPUT_FLAG_CLASSIC_B);
+        player_two::dropPresses(enabledFlags); // PC version
         gmCurrentPad->mPressedButtonFlags &= enabledFlags;
         gmCurrentPad->mTurboPressButtonFlags &= enabledFlags;
         gmCurrentPad->mReleasedButtonFlags &= enabledFlags;

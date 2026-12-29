@@ -146,8 +146,8 @@ void cf::CfGimmickLock::update() {
         if (closed != 0) {
             closeArea();
             if ((mRectype & RECT_ONCE_INSIDE) != 0) {
-                int isInside = gGimmickCheckers[mCollider.kind](
-                    &mCollider, &gGimmickPlayerPos, &mPos);
+                // PC version: any player. From outside the others can still walk in.
+                int isInside = CfGimmick::isPlayerIn(&mCollider, &mPos);
                 if (isInside != 0) {
                     showArea();
                     if ((mStateFlags & FLAG_GROUPS_ALL) != 0) {
@@ -174,17 +174,20 @@ void cf::CfGimmickLock::update() {
                         }
                     } else if (mMsgTimer <= 0) {
                         mMsgTimer = 0;
-                        player = cf::CfGameManager::getPlayer(0);
-                        f32 radius = player->mColi.mBodySize.x;
-                        ml::CVec3* pos = player->getPosVector();
-                        if (mInnerNode.hitSphere(*pos, 0.01f + radius, 1, nullptr)) {
-                            if ((mStateFlags & FLAG_TOUCHES_BORDER) == 0) {
-                                CfGimmick::postName(mMsgId);
-                                mStateFlags |= FLAG_MESSAGE | FLAG_TOUCHES_BORDER;
-                                mMsgTimer = 0x3c;
+                        // PC version: each player
+                        for (int i = 0; i < players::kMaxCount && (mStateFlags & FLAG_MESSAGE) == 0; i++) {
+                            player = cf::CfGameManager::getPlayer(i);
+                            const u32 touches = FLAG_TOUCHES_BORDER << i;
+                            if (CfGimmick::canTrigger(i) &&
+                                mInnerNode.hitSphere(*player->getPosVector(), 0.01f + player->mColi.mBodySize.x, 1, nullptr)) {
+                                if ((mStateFlags & touches) == 0) {
+                                    CfGimmick::postName(mMsgId, i);
+                                    mStateFlags |= FLAG_MESSAGE | touches;
+                                    mMsgTimer = 0x3c;
+                                }
+                            } else {
+                                mStateFlags &= ~touches;
                             }
-                        } else {
-                            mStateFlags &= ~FLAG_TOUCHES_BORDER;
                         }
                     } else {
                         mMsgTimer -= 1;

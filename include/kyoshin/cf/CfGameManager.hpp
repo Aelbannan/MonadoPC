@@ -174,6 +174,7 @@ namespace cf{
     static u32 pushSceneCommand(u8 command, u32 option, u32 data, u32* args, int count);
     static bool cancelSceneCommand(u32 command);
     static bool hasSceneCommand(u32 command);
+    static bool hasSceneCommands(); // PC version. Any at all
     static void stubEmptyC(int flag);
     // The body is empty. name-guess: the setter of testDebugFlag.
     static void setDebugFlag(int mask, int enable);
@@ -226,6 +227,8 @@ namespace cf{
     static void setCameraMode(u32 mode);
     static CfCam* getCamera();
     static CfCam* getFollowCamera();
+    // PC version: puts other cameras in the place of the leader's. Only split_view does, and puts them back.
+    static void swapCameras(CfCam*& camera, CfCamEventManager*& events);
     static void addPopId(int popId);
     static void setPopSheet(const char* name);
     static void setMapPopSheet(u32 mapId, u32 areaId);

@@ -33,7 +33,7 @@ namespace cf {
         static void setInputDisableTime(float time);
         static bool isInputDisabled();
         static void setButtonDisableTime(float time);
-        void updateCfPadData(CfPadData* padData, const CPad* pad);
+        static void updateCfPadData(CfPadData* padData, const CPad* pad);
         static u32 getWiimoteBattery();
         static u32 getDetectedPadType() { return sDetectedPadType; }
         static void wpadGetInfoCallback(s32 chan, s32 result);

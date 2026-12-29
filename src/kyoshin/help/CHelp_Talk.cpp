@@ -1,4 +1,5 @@
 
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/help/CHelp_Talk.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -17,7 +18,10 @@ void CHelp_Talk::reset() {
 // Whether the player has ended a talk that fits the conditions. Without the test of mConditionMet in the first `if` the
 // code changes.
 bool CHelp_Talk::isTriggered() {
-    CfObjectActor* player = getObjectActor(CfGameManager::getPlayer(0));
+    CfObjectActor* player = talks::getTalker(); // PC version: any player
+    if (player == nullptr) {
+        player = getObjectActor(CfGameManager::getPlayer(0));
+    }
     bool isTalking = false;
 
     if (player != nullptr) {
@@ -31,8 +35,7 @@ bool CHelp_Talk::isTriggered() {
             mConditionMet = true;
 
             if (mConditionMet && mNpcId != 0) {
-                cf::CfObjectActor* talker = static_cast<cf::CfObjectActor*>(
-                    getObjectActor(CfGameManager::getPlayer(0)));
+                cf::CfObjectActor* talker = player;
                 CfObjectNpc* npc = talker != nullptr
                     ? static_cast<CfObjectNpc*>(static_cast<CfObjectMove*>(findObjectById(
                         talker->getTargetId()))->getNpc())
@@ -46,8 +49,7 @@ bool CHelp_Talk::isTriggered() {
             }
 
             if (mConditionMet && mMustBeShop != 0) {
-                cf::CfObjectActor* talker = static_cast<cf::CfObjectActor*>(
-                    getObjectActor(CfGameManager::getPlayer(0)));
+                cf::CfObjectActor* talker = player;
                 CfObjectNpc* npc = talker != nullptr
                     ? static_cast<CfObjectNpc*>(static_cast<CfObjectMove*>(findObjectById(
                         talker->getTargetId()))->getNpc())

@@ -26,6 +26,7 @@ public:
     virtual void Move() = 0;
     virtual void Draw() = 0;
     virtual void Tail();
+    virtual void stepMove() { Move(); } //PC version: for what goes around Move
 
     void Regist(CProcess* parent, bool insertTop);
     void Remove();

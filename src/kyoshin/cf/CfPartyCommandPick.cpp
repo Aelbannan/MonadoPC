@@ -1,12 +1,14 @@
 // Picks the partner a battle command goes to. A file of its own: its data and constants start again at an 8-byte
 // boundary.
 
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfPartyCommandPick.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp" // PC version: getObjectActor
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CVision.hpp"
+#include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/CfObjEnumList.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -32,7 +34,7 @@ int pickPartyCommand(CfPartyCommandPick* result, cf::CfObjectActor* actor, int m
 
     if (actor->hasActorStatus(cf::ACTOR_STATE_OUT_OF_BATTLE)) return 0;
     if (actor->hasActorStatus(cf::ACTOR_STATE_TALK)) return 0;
-    if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) return 0;
+    if (cf::talks::isBusy(actor)) return 0; // PC version
     bool noTutorial = getGameFlag(FLAG_TUTORIAL_SUDDEN_COMMU) == 0;
     if (noTutorial) return 0;
     if (CMenuZeal::getInstance() != nullptr) return 0;
@@ -117,7 +119,9 @@ int pickPartyCommand(CfPartyCommandPick* result, cf::CfObjectActor* actor, int m
                 !cand->hasActorStatus(cf::ACTOR_STATE_REVIVE) &&
                 cf::CBattleManager::getInstance()->mPartyGauge.gaugeValue >= 100 &&
                 !(dists[k] > getPartyCommandRange()) &&
-                (filter == nullptr || filter == cand)) {
+                (filter == nullptr || filter == cand) &&
+                // PC version: a player killed by the ground gets up alone (returnFromBadGround), this would do nothing
+                (cf::players::getCount() == 1 || !(cand->mActorFlags & cf::CActorParam::ACTOR_FLAG_KILLED_BY_GROUND))) {
                 result->mTarget = cand;
                 result->mCommand = cf::PARTY_COMMAND_REVIVE;
                 return cf::PARTY_COMMAND_REVIVE;

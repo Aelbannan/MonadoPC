@@ -147,7 +147,7 @@ int waitVoice(VMThread* pThread) {
 int playSeCommon(VMThread* pThread) {
     int argPos = 2;
     int id = vmArgIntGet(2, vmArgPtrGet(pThread, 1));
-    int volInt = (int)getOptFixed(pThread, argPos, 1.0f);
+    int volInt = (int)getOptFixed(pThread, argPos, 4096.0f);
     int fadeInt = (int)getOptFixed(pThread, argPos, 0.0f);
     if ((gmGameFlags & GAME_FLAG_EVENT_QUIT) == 0) {
         float volume = (float)volInt / 4096.0f;
@@ -169,7 +169,7 @@ int playSeCommon(VMThread* pThread) {
 int playSeMap(VMThread* pThread) {
     int argPos = 2;
     int id = vmArgIntGet(2, vmArgPtrGet(pThread, 1));
-    int volInt = (int)getOptFixed(pThread, argPos, 1.0f);
+    int volInt = (int)getOptFixed(pThread, argPos, 4096.0f);
     int fadeInt = (int)getOptFixed(pThread, argPos, 0.0f);
     if ((gmGameFlags & GAME_FLAG_EVENT_QUIT) == 0) {
         float volume = (float)volInt / 4096.0f;
@@ -188,7 +188,7 @@ int playSeMap(VMThread* pThread) {
 int volSeMap(VMThread* pThread) {
     int argPos = 2;
     int row = vmArgIntGet(2, vmArgPtrGet(pThread, 1));
-    int volInt = (int)getOptFixed(pThread, argPos, 1.0f);
+    int volInt = (int)getOptFixed(pThread, argPos, 4096.0f);
     int fadeFrames = vmArgOmitChk(pThread, argPos) ? 0 : vmArgIntGet(argPos, vmArgPtrGet(pThread, argPos++));
     CMapSounds::setEventVolume(row, fadeFrames, (float)volInt / 4096.0f);
     return 0;

@@ -48,6 +48,9 @@ constexpr struct {
     {"MONADO_SCENERY_LAMP_SHADOWS", "scenery_lamp_shadows"},
     {"MONADO_NIGHT_DARKNESS", "night_darkness"},
     {"MONADO_INDOOR_DARKNESS", "indoor_darkness"},
+    {"MONADO_OPEN_DARKNESS", "open_darkness"},
+    {"MONADO_OPEN_CHARACTER_DARKNESS", "open_character_darkness"},
+    {"MONADO_BLUE_NIGHTS", "blue_nights"},
     {"MONADO_GLOW", "glow"},
     {"MONADO_SHARPENING", "sharpening"},
     {"MONADO_PICTURE_BRIGHTNESS", "picture_brightness"},
@@ -57,6 +60,7 @@ constexpr struct {
     {"MONADO_PROTECT_VIVID_COLORS", "protect_vivid_colors"},
     {"MONADO_DETAILED_FACES", "detailed_faces"},
     {"MONADO_PIXEL_LIGHTING", "pixel_lighting"},
+    {"MONADO_SCENERY_PIXEL_LIGHTING", "scenery_pixel_lighting"},
     {"MONADO_SOFT_HIGHLIGHTS", "soft_highlights"},
     {"MONADO_ANISOTROPIC_FILTERING", "anisotropic_filtering"},
     {"MONADO_ANTI_ALIASING", "anti_aliasing"},
@@ -147,8 +151,12 @@ std::atomic<bool> s_canDrawSceneryLamps{true};
 std::atomic<bool> s_sceneryLampShadows{Config{}.sceneryLampShadows};
 std::atomic<int> s_nightDarkness{Config{}.nightDarkness};
 std::atomic<int> s_indoorDarkness{Config{}.indoorDarkness};
+std::atomic<int> s_openDarkness{Config{}.openDarkness};
+std::atomic<int> s_openCharacterDarkness{Config{}.openCharacterDarkness};
+std::atomic<int> s_blueNights{Config{}.blueNights};
 std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
+std::atomic<bool> s_sceneryPixelLighting{Config{}.sceneryPixelLighting};
 std::atomic<bool> s_softHighlights{Config{}.softHighlights};
 std::atomic<bool> s_wideTargeting{Config{}.wideTargeting};
 struct {
@@ -195,8 +203,12 @@ void publish() {
     s_sceneryLampShadows.store(s_config.sceneryLampShadows, std::memory_order_relaxed);
     s_nightDarkness.store(s_config.nightDarkness, std::memory_order_relaxed);
     s_indoorDarkness.store(s_config.indoorDarkness, std::memory_order_relaxed);
+    s_openDarkness.store(s_config.openDarkness, std::memory_order_relaxed);
+    s_openCharacterDarkness.store(s_config.openCharacterDarkness, std::memory_order_relaxed);
+    s_blueNights.store(s_config.blueNights, std::memory_order_relaxed);
     s_detailedFaces.store(s_config.detailedFaces, std::memory_order_relaxed);
     s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
+    s_sceneryPixelLighting.store(s_config.sceneryPixelLighting, std::memory_order_relaxed);
     s_softHighlights.store(s_config.softHighlights, std::memory_order_relaxed);
     s_wideTargeting.store(s_config.wideTargeting, std::memory_order_relaxed);
     s_pictureFinish.glow.store(s_config.pictureFinish.glow, std::memory_order_relaxed);
@@ -329,11 +341,15 @@ void copyValues(Config& to, const Config& from) {
     to.nightDarkness = from.nightDarkness;
     to.pictureFinish = from.pictureFinish;
     to.indoorDarkness = from.indoorDarkness;
+    to.openDarkness = from.openDarkness;
+    to.openCharacterDarkness = from.openCharacterDarkness;
+    to.blueNights = from.blueNights;
     to.mapDarkness = from.mapDarkness;
     to.mapCharacterDarkness = from.mapCharacterDarkness;
     to.mapSceneryLamps = from.mapSceneryLamps;
     to.detailedFaces = from.detailedFaces;
     to.pixelLighting = from.pixelLighting;
+    to.sceneryPixelLighting = from.sceneryPixelLighting;
     to.softHighlights = from.softHighlights;
     to.anisotropicFiltering = from.anisotropicFiltering;
     to.antiAliasing = from.antiAliasing;
@@ -511,6 +527,15 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "night_darkness") {
         return parseInt(value, 0, MAX_DARKNESS, config.nightDarkness);
     }
+    if (key == "open_darkness") {
+        return parseInt(value, 0, MAX_DARKNESS, config.openDarkness);
+    }
+    if (key == "open_character_darkness") {
+        return parseInt(value, 0, MAX_DARKNESS, config.openCharacterDarkness);
+    }
+    if (key == "blue_nights") {
+        return parseInt(value, 0, 100, config.blueNights);
+    }
     if (key == "indoor_darkness") {
         return parseInt(value, 0, MAX_DARKNESS, config.indoorDarkness);
     }
@@ -540,6 +565,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "pixel_lighting") {
         return parseBool(value, config.pixelLighting);
+    }
+    if (key == "scenery_pixel_lighting") {
+        return parseBool(value, config.sceneryPixelLighting);
     }
     if (key == "soft_highlights") {
         return parseBool(value, config.softHighlights);
@@ -804,17 +832,23 @@ std::string toIni(const Config& config) {
             "; or false (default). Costs a lot of speed.\n";
     text += std::string("full_reflections = ") + boolName(config.fullReflections) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away in caves and the\n"
-            "; like: true or false (default). Only for Colony 9, Tephra Cave, Colony 6, Ether Mine, Satorl Marsh,\n"
-            "; Makna Forest, Frontier Village, Alcamoth and Central Factory unless [maps] says otherwise.\n";
+            "; like: true or false (default). Not in High Entia Tomb, Memory Space, Mechonis Core and Junks, unless\n"
+            "; [maps] says otherwise.\n";
     text += std::string("scenery_lamps = ") + boolName(config.sceneryLamps) + "\n";
     text += "; With scenery_lamps, the scenery casts shadows from the strongest lamp: true or false (default).\n";
     text += std::string("scenery_lamp_shadows = ") + boolName(config.sceneryLampShadows) + "\n";
     text += "; Make nights darker, in percent: 0 (default) to 70. Not the light of lamps. Also inside\n"
-            "; Frontier Village, which is open at the top. Colony 9, Colony 6, Satorl Marsh,\n"
-            "; Makna Forest and Alcamoth have at least 50 with scenery_lamps, and Colony 6 less until it is rebuilt.\n";
+            "; Frontier Village, which is open at the top. With scenery_lamps, the maps that are outdoors have\n"
+            "; at least 60 near lamps, and Colony 6 less until it is rebuilt.\n";
     text += "night_darkness = " + std::to_string(config.nightDarkness) + "\n";
     text += "; The same for caves and buildings, all day.\n";
     text += "indoor_darkness = " + std::to_string(config.indoorDarkness) + "\n";
+    text += "; How dark it gets at night at most far from all lamps, on maps with scenery_lamps\n";
+    text += "open_darkness = " + std::to_string(config.openDarkness) + "\n";
+    text += "; The same for characters, enemies and objects\n";
+    text += "open_character_darkness = " + std::to_string(config.openCharacterDarkness) + "\n";
+    text += "; How blue the light of the night is\n";
+    text += "blue_nights = " + std::to_string(config.blueNights) + "\n";
     text += "; Soft glow (bloom) around lamps, flames and other lights in dark places, in percent: 0 (default) to 100.\n";
     text += "glow = " + std::to_string(config.pictureFinish.glow) + "\n";
     text += "; Sharpen the picture, in percent: 0 (default) to 100.\n";
@@ -832,6 +866,8 @@ std::string toIni(const Config& config) {
     text += "; Light characters, enemies and objects at each pixel: true, or false (default) at each corner of\n"
             "; their triangles.\n";
     text += std::string("pixel_lighting = ") + boolName(config.pixelLighting) + "\n";
+    text += "; The same for the light of the sun and the moon on the scenery: true or false (default).\n";
+    text += std::string("scenery_pixel_lighting = ") + boolName(config.sceneryPixelLighting) + "\n";
     text += "; Keep the color of characters in strong light: true, or false (default) as on the Wii.\n";
     text += std::string("soft_highlights = ") + boolName(config.softHighlights) + "\n";
     text += "; Sharper textures where they are seen at an angle: off (default), 8x or 16x.\n";
@@ -864,10 +900,11 @@ std::string toIni(const Config& config) {
             "; auto has the baked_shading for all, but 0 where the map has scenery_shadows, and\n"
             "; 0 to 50 indoors on most maps with scenery_lamps.\n"
             "; auto has the night_darkness and indoor_darkness for all, but some maps are darker by\n"
-            "; themselves where they have scenery_lamps; 0 to 70 is in the place of both.\n"
+            "; themselves where they have scenery_lamps; 0 to 70 is in the place of both. Outdoors with\n"
+            "; scenery_lamps it is the darkness near lamps: away from them it is at most open_darkness.\n"
             "; character_darkness is the same for characters, enemies and objects: auto is as the darkness\n"
-            "; of the map, but less with scenery_lamps in Colony 9, Colony 6, Satorl Marsh, Makna Forest\n"
-            "; and Alcamoth.\n";
+            "; of the map, but less on most maps with scenery_lamps. Away from lamps it is at most\n"
+            "; open_character_darkness.\n";
     for (int i = 0; i < maps::MAP_COUNT; i++) {
         const int shadows = config.mapSceneryShadows[i], lamps = config.mapSceneryLamps[i],
                   baked = config.mapBakedShading[i], darkness = config.mapDarkness[i],
@@ -1093,6 +1130,12 @@ static int getNightDarkness(const maps::LampLook& look) {
     return look.ruinDarkness + static_cast<int>(more * maps::s_rebuilt.load(std::memory_order_relaxed) + 0.5f);
 }
 
+// Dusk is from 18 to 20 o'clock, dawn from 5 to 7.
+static float getNightShare(int second) {
+    const float hour = static_cast<float>(second) / 3600.0f;
+    return std::clamp(hour < 12.0f ? (7.0f - hour) / 2.0f : (hour - 18.0f) / 2.0f, 0.0f, 1.0f);
+}
+
 // `own` is in the place of the settings for all maps and of what the map has with its lamps, below 0 for none.
 static float getRemainingLight(int map, bool isIndoors, int second, int own) {
     const bool isClosed = isIndoors && !maps::isIndoorsOpen(map);
@@ -1109,36 +1152,63 @@ static float getRemainingLight(int map, bool isIndoors, int second, int own) {
             }
         }
     }
-    float share = 1.0f;
-    if (!isClosed) {
-        // Dusk is from 18 to 20 o'clock, dawn from 5 to 7
-        const float hour = static_cast<float>(second) / 3600.0f;
-        share = std::clamp(hour < 12.0f ? (7.0f - hour) / 2.0f : (hour - 18.0f) / 2.0f, 0.0f, 1.0f);
-    }
+    const float share = isClosed ? 1.0f : getNightShare(second);
     return 1.0f - 0.01f * std::max(static_cast<float>(percent) * share, static_cast<float>(lampPercent));
 }
 
-float getRemainingLight(int map, bool isIndoors, int second) {
+float getRemainingLightAtLamps(int map, bool isIndoors, int second) {
     return getRemainingLight(map, isIndoors, second,
                              map >= 0 ? s_mapDarkness[map].load(std::memory_order_relaxed) : -1);
 }
 
-float getRemainingModelLight(int map, bool isIndoors, int second) {
+// Far from all lamps, of what is left close to them. `darkness` is the most there, in percent.
+static float getOpenLight(int map, bool isIndoors, int second, float atLamps, int darkness) {
+    if (isIndoors || !maps::getLampLook(map).isOutdoors || !getSceneryLamps(map)) {
+        return atLamps;
+    }
+    return std::max(atLamps, 1.0f - 0.01f * static_cast<float>(darkness) * getNightShare(second));
+}
+
+float getRemainingLight(int map, bool isIndoors, int second) {
+    return getOpenLight(map, isIndoors, second, getRemainingLightAtLamps(map, isIndoors, second),
+                        s_openDarkness.load(std::memory_order_relaxed));
+}
+
+std::array<float, 3> getNightTint(int map, bool isIndoors, int second) {
+    if ((isIndoors && !maps::isIndoorsOpen(map)) || maps::hasYellowNights(map)) {
+        return {1.0f, 1.0f, 1.0f};
+    }
+    const float share = 0.01f * static_cast<float>(s_blueNights.load(std::memory_order_relaxed)) * getNightShare(second);
+    // As bright as white together
+    return {1.0f - 0.25f * share, 1.0f + 0.03f * share, 1.0f + 0.5f * share};
+}
+
+static float getRemainingModelLightAtLamps(int map, bool isIndoors, int second) {
     const int own = map >= 0 ? s_mapCharacterDarkness[map].load(std::memory_order_relaxed) : -1;
     if (own >= 0) {
         return getRemainingLight(map, isIndoors, second, own);
     }
-    const float remaining = getRemainingLight(map, isIndoors, second);
+    const float remaining = getRemainingLightAtLamps(map, isIndoors, second);
     const maps::LampLook look = maps::getLampLook(map);
-    if (isIndoors || !look.isOutdoors || look.characterDarkness < 0 || look.darkness <= 0 || !getSceneryLamps(map)) {
+    if (isIndoors == look.isOutdoors || look.characterDarkness < 0 || look.darkness <= 0 || !getSceneryLamps(map)) {
         return remaining;
     }
     // In proportion, also when the player has another darkness for the scenery
     return 1.0f - (1.0f - remaining) * static_cast<float>(look.characterDarkness) / static_cast<float>(look.darkness);
 }
 
+float getRemainingModelLight(int map, bool isIndoors, int second, float closeness) {
+    const float atLamps = getRemainingModelLightAtLamps(map, isIndoors, second);
+    const float open = getOpenLight(map, isIndoors, second, atLamps, s_openCharacterDarkness.load(std::memory_order_relaxed));
+    return open + (atLamps - open) * closeness;
+}
+
 bool getDetailedFaces() {
     return s_detailedFaces.load(std::memory_order_relaxed);
+}
+
+bool getSceneryPixelLighting() {
+    return s_sceneryPixelLighting.load(std::memory_order_relaxed);
 }
 
 bool getPixelLighting() {

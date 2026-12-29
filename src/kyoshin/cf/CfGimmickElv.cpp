@@ -1,4 +1,6 @@
 #include "kyoshin/cf/CfGimmickElv.hpp"
+#include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/CfGimmick.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -392,6 +394,22 @@ void CfGimmickElv::openShutter() {
     }
 }
 
+// Keeps those on the lift from walking off it. PC version: another player somewhere else goes on.
+void CfGimmickElv::holdRiders() {
+    if (players::getCount() < 2) {
+        CfGimmick::forbidControl();
+        return;
+    }
+    constexpr f32 kRange = 15.0f;
+    const ml::CVec3& start = mDest != 0 ? mPosC : mPosD;
+    for (int i = 0; i < players::getCount(); i++) {
+        CfObjectActor* player = players::get(i);
+        if (player != nullptr && (*player->getPosVector() - start).lenSq() <= kRange * kRange) {
+            CfGimmick::forbidControlOf(players::getSlot(i));
+        }
+    }
+}
+
 // State 5: close both shutters before the lift moves.
 void CfGimmickElv::closeShutters() {
     mTimer += gmScene->getFrameDelta();
@@ -445,7 +463,7 @@ void CfGimmickElv::closeShutters() {
         }
     }
     if (!testFlag(FLAG_CALLED)) {
-        CfGimmick::forbidControl();
+        holdRiders();
     }
     if (done) {
         mState = STATE_MOVE_LIFT;
@@ -463,7 +481,7 @@ void CfGimmickElv::moveLift() {
     if (!testFlag(FLAG_LIFT_AT_A << mDest)) {
         mTimer -= gmScene->getFrameDelta();
         if (mTimer > 0.0f) {
-            CfGimmick::forbidControl();
+            holdRiders();
         } else {
             mTimer = 0.0f;
         }
@@ -613,11 +631,11 @@ void CfGimmickElv::moveLift() {
 void CfGimmickElv::waitLeave() {
     if (mStateFlags & FLAG_LIFT_AT_A) {
         if (!(mRectypeC & (RECT_TOUCH | RECT_FACING)) &&
-            gGimmickCheckers[mColliderC.kind](&mColliderC, &gGimmickPlayerPos, &mPosC) != 0) {
+            CfGimmick::isPlayerIn(&mColliderC, &mPosC)) {
             return;
         }
     } else if (!(mRectypeD & (RECT_TOUCH | RECT_FACING)) &&
-               gGimmickCheckers[mColliderD.kind](&mColliderD, &gGimmickPlayerPos, &mPosD) != 0) {
+               CfGimmick::isPlayerIn(&mColliderD, &mPosD)) {
         return;
     }
     mState = STATE_WAIT_CALL;

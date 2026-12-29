@@ -7,6 +7,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "kyoshin/CTaskGame.hpp"
 #include "monolib/lib/CLayoutRegion.hpp"
+#include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CHelpManager.hpp"
@@ -103,6 +104,8 @@ void CMenuUpdate::Move() {
 }
 
 void CMenuUpdate::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame* taskGame = CTaskGame::getInstance();
     if (taskGame->isExiting() || isPauseFlagSet(PAUSE_FLAG_EXITING))
         return;
@@ -113,7 +116,8 @@ void CMenuUpdate::cbRenderBefore(CScn*) {
 
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    drawLayout(mLayout, &drawInfo, 0, 1);
+    // PC version: it comes in from the right
+    drawInTalkHalf(TALK_SPLIT_SCALE, [&] { drawLayout(mLayout, &drawInfo, 0, 1); }, 320.0f);
 }
 
 // Opens the window or gives the open one another message. The help for a buff can be limited to the first time.

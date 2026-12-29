@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include <stdint.h>
 #include "monolib/vm/sb_types.h"
 
 #ifdef __cplusplus
@@ -12,7 +13,11 @@ extern "C" {
 #define MAX_PACKAGES 8 //Max number of packages (scripts) at once
 #define MAX_PLUGINS 48
 #define MAX_OCS 48
-#define MAX_THREADS 16
+//PC version: the original has 16 threads. A talk beside those of the others has one of its own (vmThreadSplit).
+#define BASE_THREADS 16
+#define THREADS_PER_PLAYER 1
+#define THREAD_PLAYERS 3
+#define MAX_THREADS (BASE_THREADS + THREADS_PER_PLAYER * THREAD_PLAYERS)
 #define MAX_BREAKPOINTS 4
 #define MAX_STACK_ENTRIES 128
 
@@ -62,6 +67,9 @@ typedef struct _sVMThread{
     BOOL waitMode; //0x4C
     u32 wkIdx; //0x50
     u32 work[3]; //0x54 for the waiting plugin (vmWkGet)
+    //PC version, see vmThreadSplit
+    BOOL wantsSplit;
+    int endFp; //the thread ends when a function returns to the frame at this stack index, 0: none
 } VMThread;
 
 //Forward declaration
@@ -69,8 +77,8 @@ struct OCData;
 
 typedef int (*PluginFunc)(VMThread* pThread);
 typedef int (*OCCtorFunc)(VMThread* pThread, void* pObj, int ocIndex);
-typedef int (*OCSelectorFunc)(VMThread* pThread, int handle);
-typedef void (*OCGetSetFunc)(VMThread* pThread, int handle, struct OCData* data);
+typedef int (*OCSelectorFunc)(VMThread* pThread, uintptr_t handle);
+typedef void (*OCGetSetFunc)(VMThread* pThread, uintptr_t handle, struct OCData* data);
 
 typedef struct PluginFuncData{
     const char* name; //0x0

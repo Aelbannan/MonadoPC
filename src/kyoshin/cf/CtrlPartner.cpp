@@ -1,4 +1,5 @@
 // See CtrlPartner.hpp. The code follows CtrlRemote, the controller of the leader.
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CtrlPartner.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 
@@ -20,6 +21,7 @@
 #include "kyoshin/cf/CfPartyCommandPick.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/menu/CMenuBattleCommu.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
@@ -46,6 +48,15 @@ constexpr f32 kKeepTargetRange = 25.0f;
 
 f32 getFlatLengthSq(const ml::CVec3& v) {
     return v.x * v.x + v.z * v.z;
+}
+
+// The marker of a lift, a door or the like
+bool isSwitch(cf::CfObject* object) {
+    if (!object->isPointKind() || static_cast<cf::CfObjectPoint*>(object)->mIsGimmick == 0) {
+        return false;
+    }
+    const int kind = static_cast<cf::CfObjectPoint*>(object)->getKind();
+    return kind < cf::CfObjectPoint::CF_OBJECT_POINT_KIND_9 || kind > 0xC;
 }
 
 f32 getStick(f32 value) { // as CtrlRemote::getStickX
@@ -117,6 +128,7 @@ void cf::CtrlPartner::updateInput() {
     steer();
     updateBattleState();
     updateJump();
+    pressTalentArtPrompt();
     startPartyCommand();
     runNextAction();
     useSelectedArts();
@@ -127,7 +139,7 @@ void cf::CtrlPartner::setHasPerson(bool hasPerson) {
     mHasPerson = hasPerson;
     // What the computer had planned, or the person
     player()->ring.queue.clear();
-    if (!hasPerson && !player()->hasActorStatus(ACTOR_STATE_IN_BATTLE)) {
+    if (!hasPerson && !player()->hasActorStatus(ACTOR_STATE_IN_BATTLE) && !talks::isTalker(player())) {
         player()->setTargetId(0);
     }
 }
@@ -169,7 +181,7 @@ bool cf::CtrlPartner::isHeldStill() const {
            actor->hasActorStatus(ACTOR_STATE_HELD) || actor->isStatusActive(BATTLE_STATUS_FAINT) ||
            actor->isStatusActive(BATTLE_STATUS_SLEEP) || actor->isStatusActive(0xa) ||
            actor->isStatusActive(BATTLE_STATUS_SWAY) ||
-           (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_CONTROL) != 0 || CMenuSkipTimer::isCreated() ||
+           getGimmickGlobal()->isHeld(actor) || CMenuSkipTimer::isCreated() ||
            CMainMenu::getInstance() != nullptr ||
            (gmGameFlags & (GAME_FLAG_PC_CTRL_OFF | GAME_FLAG_TBOX_OPENING | GAME_FLAG_TALK_EVENT)) != 0 ||
            CfMapMineManager::isMining(mMoveObj) ||
@@ -443,7 +455,7 @@ void cf::CtrlPartner::updateObjectTarget() {
     mObjectTargetId = 0;
     CfObjectActor* actor = player();
     // A talk would close the window that the first person has open
-    if (isHeldStill() || CUIWindowManager::isBlocking(1) || actor->isDead() || actor->getTargetId() != 0 ||
+    if (isHeldStill() || CUIWindowManager::isBlocking(1) || !talks::canTouch(actor) || actor->isDead() || actor->getTargetId() != 0 ||
         !actor->hasActorStatus(ACTOR_STATE_IDLE) || fights::isOccupied(actor)) {
         return;
     }
@@ -467,37 +479,50 @@ void cf::CtrlPartner::updateObjectTarget() {
             // Nobody talks with those of type 9 (CfObjectImplWalker::onTalkRequested)
             isUsable = static_cast<CfObjectNpc*>(static_cast<CfObjectMove*>(object)->getNpc())->getIconType() != 9;
         } else if (object->isPointKind()) {
-            isUsable = static_cast<CfObjectPoint*>(object)->getKind() == 0xC; // CfMapMineManager::RespawnPoint
+            isUsable = static_cast<CfObjectPoint*>(object)->getKind() == 0xC || // CfMapMineManager::RespawnPoint
+                       isSwitch(object);
         }
+        // Beside the talk of somebody else only another one can begin
+        isUsable = isUsable && (object->isNpcKind() || isSwitch(object) ? talks::canTalk(actor, object) : talks::canBegin(actor));
         if (isUsable) {
             mObjectTargetId = object->getObjectId();
         }
     }
 }
 
-// Talks, opens a chest or mines. Returns whether this member does nothing else in this frame.
+// Talks, exchanges items, opens a chest or mines. Returns whether this member does nothing else in this frame.
 bool cf::CtrlPartner::useObject() {
     mIsUsingPoint = false;
     CfObject* object = mObjectTargetId != 0 ? findObjectById(static_cast<int>(mObjectTargetId)) : nullptr;
     // Together with the camera button it zooms (CtrlRemote::interactTarget)
-    if (object == nullptr || isHeld(getPadConfigEntry(BUTTON_CAMERA)) || !isPressed(getPadConfigEntry(BUTTON_TALK))) {
-        return false;
-    }
-    if (object->isPointKind()) {
-        mIsUsingPoint = true;
+    if (object == nullptr || isHeld(getPadConfigEntry(BUTTON_CAMERA))) {
         return false;
     }
     CfObjectImplWalker* leader = dynamic_cast<CfObjectImplWalker*>(CfGameManager::getPlayer(0)->mImpl);
+    if (!isPressed(getPadConfigEntry(BUTTON_TALK))) {
+        if (leader == nullptr || !object->isNpcKind() || !isPressed(getPadConfigEntry(BUTTON_BATTLE)) ||
+            !leader->startExchangeOf(player(), object)) {
+            return false;
+        }
+        player_two::takeControls();
+        return true;
+    }
+    if (object->isPointKind()) {
+        mIsUsingPoint = !isSwitch(object);
+    }
+    if (mIsUsingPoint) {
+        return false;
+    }
     if (leader == nullptr ||
         !(object->isTboxKind() ? leader->openTbox(player(), object) : leader->startTalkOf(player(), object))) {
-        return false;
+        return isSwitch(object);
     }
     player_two::takeControls();
     return true;
 }
 
 void cf::CtrlPartner::openMenu() {
-    if (!isHeldStill() && !CUIWindowManager::isBlocking(1) && !fights::isOccupied(player()) &&
+    if (!isHeldStill() && !CUIWindowManager::isBlocking(1) && talks::canBegin(player()) && !fights::isOccupied(player()) &&
         isPressed(getPadConfigEntry(BUTTON_MENU))) {
         player_two::openMainMenu();
     }
@@ -540,6 +565,18 @@ void cf::CtrlPartner::startPartyCommand() {
     actor->pushActionFront(&action);
     actor->setObjFlags(ACTOR_WANTS_COMMAND);
     CMenuBattleCommu::brightOut(1);
+}
+
+// Between the parts of Dunban's talent art (CtrlPc::handleMenuSelect).
+void cf::CtrlPartner::pressTalentArtPrompt() {
+    CMenuZeal* menu = CMenuZeal::getInstance();
+    // Not with isHeldStill: the art holds the character itself, which does not keep the leader from it either
+    // (CtrlPc::handleMenuSelect)
+    if (menu != nullptr && menu->mKind == CMenuZeal::KIND_TALENT_ARTS && menu->mSlot == fights::getPromptSlot(player()) &&
+        !player()->isDead() && !player()->isStatusActive(BATTLE_STATUS_FAINT) && CMainMenu::getInstance() == nullptr &&
+        (getPad()->mPressedButtonFlags & getPadConfigEntry(BUTTON_PROMPT)) != 0) {
+        useTalentArtPrompt(menu);
+    }
 }
 
 // What was picked in the second arts palette.
@@ -591,6 +628,11 @@ void cf::CtrlPartner::useArtsOnAlly(int index, int row) {
     actor->pushActionFront(&slot);
 }
 
+// A gimmick moves the leader alone, and this member stays where it is.
+void cf::CtrlPartner::stayBehind(const ml::CVec3& leaderPos) {
+    mLeaderPos = leaderPos;
+}
+
 // Puts the member next to the leader when it has fallen off the map or the game has moved the leader elsewhere. Otherwise it
 // stays where the person has left it, however far away: the world is loaded around both (players::getPlaces).
 void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
@@ -603,10 +645,17 @@ void cf::CtrlPartner::keepNearLeader(CfObjectActor* leader) {
         mHasLeaderJumped = getFlatLengthSq(way) > kLeaderNear * kLeaderNear;
     }
     if (anim->mMoveFlags.test(CActParamAnimGame::MOVE_FATAL)) {
+        if (!mHasFallen) {
+            CBattleManager::getInstance()->mPartyGauge.setClamped(0); // as when the leader falls
+        }
         mHasFallen = true;
     }
     mLeader = leader;
     mLeaderPos = *leader->getPosVector();
+    if (talks::isTalker(actor)) {
+        mHasLeaderJumped = false; // stays there
+        return;
+    }
     const bool isLost = mHasLeaderJumped || mMovePc.isWarpRequested() || mHasFallen;
     const bool isInBattle = actor->hasActorStatus(ACTOR_STATE_IN_BATTLE);
     // Not into the air

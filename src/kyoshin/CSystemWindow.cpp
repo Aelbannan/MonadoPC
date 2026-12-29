@@ -1,6 +1,10 @@
 // CSystemWindow and CSysWinSelect are one file: their thunks stand together behind the code of both.
 
 #include <nw4r/lyt/lyt_drawInfo.h>
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
+#include "kyoshin/cf/SplitView.hpp" // PC version
+#include "monolib/scn/SplitScreen.hpp" // PC version
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/CSysWin.hpp"
 #include "kyoshin/CSystemWindow.hpp"
 #include "kyoshin/cf/CfPadData.hpp"
@@ -33,7 +37,8 @@ CSystemWindow::CSystemWindow(CScn* scene, u32 kind, const char* str1, const char
 CSystemWindow::~CSystemWindow() {}
 
 void CSystemWindow::Init() {
-    mWasTimeStopped = (gmGameFlags & GAME_FLAG_TIME_STOP) != 0;
+    // PC version: beside a talk the others play on
+    mWasTimeStopped = (gmGameFlags & GAME_FLAG_TIME_STOP) != 0 || cf::talks::isApart();
     if (mWasTimeStopped == 0)
         cf::CfGameManager::setTimeStop(true);
 
@@ -78,13 +83,13 @@ void CSystemWindow::Move() {
         }
         break;
     case SYS_WIN_STATE_WAIT_CONFIRM: {
-        CPad* pad = cf::CfGameManager::getCurrentPad();
+        const u32 pressed = cf::player_two::getPressesForMessage(mTalkId, mPlayer); // PC version
         int confirmBtn;
         // A, of the Classic Controller or of the Wii Remote.
         if (cf::CfGameManager::isClassicController(-1))
-            confirmBtn = (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_A) & 1;
+            confirmBtn = (pressed >> PAD_INPUT_CLASSIC_A) & 1;
         else
-            confirmBtn = (pad->mPressedButtonFlags >> PAD_INPUT_CORE_A) & 1;
+            confirmBtn = (pressed >> PAD_INPUT_CORE_A) & 1;
         if (confirmBtn != 0) {
             mState = SYS_WIN_STATE_CLOSING;
             mSysWin.close();
@@ -105,6 +110,8 @@ void CSystemWindow::Move() {
 }
 
 void CSystemWindow::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
@@ -113,7 +120,9 @@ void CSystemWindow::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mSysWin.drawLayout(&drawInfo);
+    // PC version
+    const int half = mPlayer >= 0 && CSplitScreen::isActive() ? mPlayer : cf::split_view::getTalkHalf();
+    drawInHalf(half, TALK_SPLIT_SCALE, [&] { mSysWin.drawLayout(&drawInfo); });
 }
 
 // Returns 0 when the window is already open.
@@ -133,8 +142,7 @@ CSystemWindow* CSystemWindow::getInstance() {
     return spSystemWindow;
 }
 
-// name-guess
-CSysWinSelect* spSysWinSelect = nullptr;
+static cf::talks::Instances<CSysWinSelect> sSysWinSelects; // PC version: one for each talk
 
 CSysWinSelect::CSysWinSelect(CScn* scene, const char* question, const char* answer1, const char* answer2)
     : mScene(scene), mSysWin(0), mCur18(nullptr), mState(SYS_WIN_SELECT_STATE_WAIT_READY), mCursorSel(1), field_24E(0) {
@@ -172,7 +180,7 @@ void CSysWinSelect::Term() {
 
     mSysWin.termLayout();
     mCur18.cleanup();
-    spSysWinSelect = nullptr;
+    sSysWinSelects.remove(this);
 }
 
 void CSysWinSelect::Move() {
@@ -218,6 +226,8 @@ void CSysWinSelect::Move() {
 }
 
 void CSysWinSelect::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
@@ -226,21 +236,23 @@ void CSysWinSelect::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mSysWin.drawLayout(&drawInfo);
-    mCur18.DrawLayout(&drawInfo);
+    drawInTalkHalf(TALK_SPLIT_SCALE, [&] { // PC version
+        mSysWin.drawLayout(&drawInfo);
+        mCur18.DrawLayout(&drawInfo);
+    });
 }
 
 // Returns 0 when the window is already open.
 CSysWinSelect* CSysWinSelect::create(CProcess* parent, CScn* scene, const char* question,
                                   const char* answer1, const char* answer2) {
-    if (spSysWinSelect != nullptr)
+    if (sSysWinSelects.get() != nullptr)
         return nullptr;
 
     CSysWinSelect* obj = new (CWorkThreadSystem::getWorkMem())
         CSysWinSelect(scene, question, answer1, answer2);
-    spSysWinSelect = obj;
+    sSysWinSelects.add(obj);
     obj->Regist(parent, 0);
-    return spSysWinSelect;
+    return obj;
 }
 
 void CSysWinSelect::handleInput() {

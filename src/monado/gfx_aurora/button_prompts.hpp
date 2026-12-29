@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <span>
 
+#include "../../../include/monado/config.hpp"
+
 union SDL_Event;
 
 namespace monado::button_prompts {
@@ -15,6 +17,8 @@ namespace monado::button_prompts {
 void noteEvent(const SDL_Event& event);
 // Once a frame, after the events. Exchanges the pictures if the setting or the device has changed.
 void update();
+// Which prompt style the UI should display (pure read; resolves Original/Automatic to the active device without side effects).
+config::ButtonPrompts getDisplayStyle();
 
 // A file of assets/button_prompts, in a source file that the build makes.
 struct Picture {
@@ -22,5 +26,13 @@ struct Picture {
     std::span<const uint8_t> png;
 };
 std::span<const Picture> getPictures();
+
+struct DecodedPicture {
+    const uint8_t* rgba = nullptr;
+    uint32_t width = 0;
+    uint32_t height = 0;
+};
+// Returns cached RGBA8 pixels for a picture in the active prompt directory (e.g. "xbox/a").
+DecodedPicture getPicturePixels(const char* name);
 
 } // namespace monado::button_prompts

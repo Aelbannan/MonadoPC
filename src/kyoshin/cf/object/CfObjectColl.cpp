@@ -310,6 +310,12 @@ int cf::CfObjectColl::hitTest(CfObject* obj, ml::CVec3* out, float radius) {
     return ok;
 }
 
+// PC version: for other players than the leader, whose time in the area hitTest counts.
+bool cf::CfObjectColl::contains(CfObject* obj) {
+    return obj != nullptr && !(mObjectFlags & cf::CfObject::OBJ_AREA_OFF) && !(mAreaFlags & AREA_WAIT_LEAVE) &&
+           getCollImpl()->pushOut(this, obj, nullptr, 0.0f) != 0;
+}
+
 namespace cf {
 
 void CfObjectColl::warp(const ml::CVec3* vec) {

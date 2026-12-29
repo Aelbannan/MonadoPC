@@ -358,6 +358,8 @@ void CTalkWindow::Draw() {}
 
 // Draws the window, unless the menus are off or the speaker is gone.
 void CTalkWindow::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
@@ -375,7 +377,10 @@ void CTalkWindow::cbRenderBefore(CScn*) {
     if (CSplitScreen::isDrawing()) { // PC version: over the speaker in the half that shows them
         const ml::CVec3 pos = *findObjectById(mObjectId)->getPosVector();
         const CScnItemCamera* camera = mScene->findCamera(-1);
-        if (cf::split_view::isInAnyView(pos)
+        // What somebody says to a player is for that one, also from outside of the picture
+        const int talkHalf = mAnimateSpeaker != 0 ? cf::split_view::getTalkHalf() : -1;
+        if (talkHalf >= 0 ? CSplitScreen::getHalf() != talkHalf
+            : cf::split_view::isInAnyView(pos)
                 ? !CheckViewAngle60(camera->mTransform.mPrevPos, camera->mTarget, pos)
                 : CSplitScreen::getHalf() != 0)
             return;

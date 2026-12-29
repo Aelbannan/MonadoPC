@@ -9,7 +9,7 @@ namespace {
 // To change a preset, change its values here. To add a setting to the presets, add a line with its name and values as
 // in monado.ini. Vanilla has to have the defaults. test_config finds names and values that do not exist.
 //
-// Not here: what is a matter of taste (glow, sharpening, colors, darkness, baked shading, the moving sun) or belongs to
+// Not here: what is a matter of taste (glow, sharpening, colors, darkness but not bluer nights, baked shading, the moving sun) or belongs to
 // the player's screen and files (window, aspect ratio, frame rate, HUD size, texture packs).
 constexpr const char* PRESET_NAMES[GRAPHICS_PRESET_COUNT] = {"Vanilla", "Medium", "High", "Ultra"};
 constexpr struct {
@@ -27,7 +27,9 @@ constexpr struct {
     {"scenery_shadows",          {"false",    "true",     "true",     "true"}},
     {"scenery_lamps",            {"false",    "true",     "true",     "true"}},
     {"scenery_lamp_shadows",     {"false",    "true",     "true",     "true"}},
+    {"blue_nights",              {"0",        "50",       "50",       "50"}},
     {"pixel_lighting",           {"false",    "true",     "true",     "true"}},
+    {"scenery_pixel_lighting",   {"false",    "false",    "true",     "true"}},
     {"soft_highlights",          {"false",    "true",     "true",     "true"}},
     {"detailed_faces",           {"false",    "false",    "true",     "true"}},
     {"map_distance",             {"1",        "1",        "2",        "3"}},

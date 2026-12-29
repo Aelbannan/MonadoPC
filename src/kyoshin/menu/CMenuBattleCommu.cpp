@@ -149,7 +149,7 @@ void CMenuBattleCommu::Move() {
     if (!isMenuEnabled()) {
         return;
     }
-    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(mSlot)) { // PC version
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfBusy(mSlot)) { // PC version
         return;
     }
 
@@ -265,7 +265,7 @@ void CMenuBattleCommu::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(mSlot)) { // PC version
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfBusy(mSlot)) { // PC version
         return;
     }
     if (mState == BATTLE_COMMU_HIDDEN) {

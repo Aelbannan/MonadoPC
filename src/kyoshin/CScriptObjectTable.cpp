@@ -27,10 +27,10 @@ void CScriptObjectTable::clear() {
 u32 CScriptObjectTable::insert(cf::CfObject* obj) {
     u32 id = obj->getObjectId();
     for (int i = 0; i < 46; i++) {
-        CScriptObjectSlot* slot = &buckets[(s32)id % 16].slots[i];
+        CScriptObjectSlot* slot = &buckets[id % 16].slots[i];
         if (slot->mObjectId == 0) {
-            buckets[(s32)id % 16].slots[i].mObjectId = id;
-            buckets[(s32)id % 16].slots[i].mObject = obj;
+            slot->mObjectId = id;
+            slot->mObject = obj;
             return id;
         }
     }
@@ -46,13 +46,16 @@ u32 CScriptObjectTable::cacheEntry(cf::CfObject* obj) {
 }
 
 void CScriptObjectTable::remove(cf::CfObject* obj) {
-    s32 id = obj->getObjectId();
+    u32 id = obj->getObjectId();
+    if (mCachedObject == obj || mCachedId == (s32)id) {
+        mCachedId = 0;
+        mCachedObject = nullptr;
+    }
     for (int i = 0; i < 46; i++) {
         CScriptObjectSlot* slot = &buckets[id % 16].slots[i];
         if (slot->mObjectId == id) {
-            buckets[id % 16].slots[i].mObjectId = 0;
-            buckets[id % 16].slots[i].mObject = nullptr;
-            return;
+            slot->mObjectId = 0;
+            slot->mObject = nullptr;
         }
     }
 }
@@ -62,10 +65,11 @@ cf::CfObject* CScriptObjectTable::lookup(int id) {
     if (mCachedId == id) {
         return mCachedObject;
     }
+    u32 uid = (u32)id;
     for (int j = 0; j < 46; j++) {
-        CScriptObjectSlot* slot = &buckets[id % 16].slots[j];
-        if (slot->mObjectId == id) {
-            return buckets[id % 16].slots[j].mObject;
+        CScriptObjectSlot* slot = &buckets[uid % 16].slots[j];
+        if (slot->mObjectId == uid) {
+            return slot->mObject;
         }
     }
     cf::CfObject* object = findObjectById(id);

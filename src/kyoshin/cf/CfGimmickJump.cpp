@@ -1,4 +1,6 @@
 #include "kyoshin/cf/CfGimmickJump.hpp"
+#include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/object/CfObjectEff.hpp"
 #include "kyoshin/cf/CfGimmick.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
@@ -39,6 +41,13 @@ static inline f32 wrapRad(f32 angle) {
 // clamped to the lift's travel.
 inline void CfGimmickJump::calcLiftSoundPos(ml::CVec3* pos) {
     CfObjectMove* player = CfGameManager::getPlayer(0);
+    // PC version: the nearest one
+    for (int i = 1; player != nullptr && i < players::getCount(); i++) {
+        CfObjectMove* other = players::get(i);
+        if (other != nullptr && (*other->getPosVector() - mPos).lenSq() < (*player->getPosVector() - mPos).lenSq()) {
+            player = other;
+        }
+    }
     if (player != nullptr) {
         pos->y = player->getPosVector()->y;
     }
@@ -140,8 +149,21 @@ void CfGimmickJump::updateColliderMatrix() {
     mClCollider.BuildColliderMtx(&mPos, &mRot);
 }
 
+// PC version: whether a vision that leaves others alone stops somebody on the pad
+bool CfGimmickJump::isHeldByVision() const {
+    for (int i = 0; i < 3 && fights::isAnybodyLeftAlone(); i++) {
+        CfObjectMove* member = CfGameManager::getPlayer(i);
+        if (member != nullptr && fights::isInVision(member) &&
+            ((mStateFlags & ((FLAG_RIDER1_ON | FLAG_RIDER1_LANDS) << i)) != 0 ||
+             gGimmickCheckers[mLiftCollider.kind](const_cast<CfGimmickCollider*>(&mLiftCollider), member->getPosVector(), &mPos))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void CfGimmickJump::update() {
-    if ((gmGameFlags & GAME_FLAG_VISION_EVENT) == 0) {
+    if ((gmGameFlags & GAME_FLAG_VISION_EVENT) == 0 && !isHeldByVision()) {
         mTimer += gmScene->getFrameDelta();
         (this->*sStateFuncs[mState])();
         moveRiders();
@@ -163,8 +185,8 @@ void CfGimmickJump::moveRiders() {
         for (int i = 0; i < 3; i++) {
             if ((mStateFlags & (FLAG_RIDER1_LANDS << i)) != 0) {
                 bool done = true;
-                if (i == 0) {
-                    CfGimmick::forbidControl();
+                if (players::isPlayer(CfGameManager::getPlayer(i))) {
+                    CfGimmick::forbidControlOf(i);
                 }
                 CfObjectActor* actor = static_cast<CfObjectActor*>(CfGameManager::getPlayer(i));
                 if (actor != nullptr) {
@@ -237,7 +259,7 @@ void CfGimmickJump::startLift() {
         return;
     }
 
-    if (gGimmickCheckers[mClCollider.kind](&mClCollider, actor->getPosVector(), &mPos) == 0) {
+    if (!CfGimmick::isPlayerIn(&mClCollider, &mPos)) {
         mTimer = 0.0f;
         mStateFlags &= ~FLAG_STOOD_LONG_ENOUGH;
         return;
@@ -342,8 +364,8 @@ void CfGimmickJump::runLift() {
                     actor->setPos(&pos);
                     anim->setVelocityY(0.0f);
                     anim->mMoveFlags |= cf::CActParamAnimGame::MOVE_ON_JUMP_GIMMICK;
-                    if (i == 0) {
-                        CfGimmick::forbidControl();
+                    if (players::isPlayer(CfGameManager::getPlayer(i))) {
+                        CfGimmick::forbidControlOf(i);
                     }
 
                     if (mRiderY[i] >= mTop + mPos.y) {

@@ -79,6 +79,7 @@ public:
     void setDestB();
     void openShutter();
     void closeShutters();
+    void holdRiders(); // PC version
     void moveLift();
     void waitLeave();
 

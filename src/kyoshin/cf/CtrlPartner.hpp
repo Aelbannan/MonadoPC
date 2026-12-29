@@ -19,6 +19,7 @@ public:
     virtual CScnItemCamera* getMoveCamera(CScn* scene);
 
     // The person, chest or point with ether that the second player can use now, or 0.
+    void stayBehind(const ml::CVec3& leaderPos);
     u32 getObjectTargetId() const { return mIsSteered ? mObjectTargetId : 0; }
     // They have just pressed the button for a point, see CfMapMineManager.
     bool isUsingPoint() const { return mIsSteered && mIsUsingPoint; }
@@ -42,6 +43,7 @@ private:
     bool useObject();
     void openMenu();
     void startPartyCommand();
+    void pressTalentArtPrompt();
     void useSelectedArts();
     void useArtsOnAlly(int index, int row);
     void keepNearLeader(CfObjectActor* leader);

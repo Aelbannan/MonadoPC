@@ -68,7 +68,7 @@ void CMenuSelectShop::Term() {
     mSelShop.term();
     mCursor.cleanup();
     mMemRegion.deleteRegion();
-    sInstance = nullptr;
+    sInstances.remove(this);
 }
 
 void CMenuSelectShop::Move() {
@@ -184,6 +184,8 @@ void CMenuSelectShop::waitClose() {
 }
 
 void CMenuSelectShop::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     if (CTaskGame::getInstance()->isExiting() ||
         (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
@@ -191,23 +193,25 @@ void CMenuSelectShop::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mSelShop.draw(&drawInfo);
-    if ((s32)mSelIndex >= 0)
-        mCursor.DrawLayout(&drawInfo);
+    drawInTalkHalf(TALK_SPLIT_SCALE, [&] { // PC version
+        mSelShop.draw(&drawInfo);
+        if ((s32)mSelIndex >= 0)
+            mCursor.DrawLayout(&drawInfo);
+    });
 }
 
 CMenuSelectShop* CMenuSelectShop::create(CProcess* parent, CScn* pScene, u32 id) {
-    if (sInstance != nullptr)
+    if (sInstances.get() != nullptr)
         return nullptr;
 
     CMenuSelectShop* obj =
         new (CWorkThreadSystem::getWorkMem())
             CMenuSelectShop(pScene, id);
-    sInstance = obj;
+    sInstances.add(obj);
     obj->Regist(parent, 0);
-    return sInstance;
+    return obj;
 }
 
-CMenuSelectShop* CMenuSelectShop::getInstance() { return sInstance; }
+CMenuSelectShop* CMenuSelectShop::getInstance() { return sInstances.get(); }
 
-CMenuSelectShop* CMenuSelectShop::sInstance = nullptr;
+cf::talks::Instances<CMenuSelectShop> CMenuSelectShop::sInstances;

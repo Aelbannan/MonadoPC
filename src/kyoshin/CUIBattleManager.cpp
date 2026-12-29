@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
@@ -276,7 +277,7 @@ void CUIBattleManager::Move() {
                         if (handle != 0) {
                             cf::CfObject* obj = findObjectById(handle);
                             if (obj != nullptr && (obj->mKindFlags & cf::CfObject::KIND_ENE) != 0) {
-                                if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT) &&
+                                if (!cf::talks::isBusy(player) && // PC version
                                     !CMainMenu::isOpen()) {
                                     if (UIBattleArtsSelectHandle != handle ||
                                         !CMenuArtsSelect::isCreated()) {

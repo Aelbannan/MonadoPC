@@ -20,6 +20,7 @@
 CMenuShopBuy::CMenuShopBuy(CScn* scene, u32 pageId)
     : mScene(scene), mPageId(pageId), mBgTex(0), mTitleAHelp(nullptr, 0),
       mItemBoxLine(0, 0) {
+    mTalkId = cf::talks::getId(); // PC version
     mState = SHOP_BUY_STATE_LOADING;
     mPartySelectWait = 0.0f;
 }
@@ -28,11 +29,12 @@ CMenuShopBuy::~CMenuShopBuy() {
 }
 
 void CMenuShopBuy::Init() {
-    cf::CfGameManager::setTimeStop(1);
+    mStopsTime = !cf::talks::isApart(); // PC version
+    if (mStopsTime) cf::CfGameManager::setTimeStop(true);
 
     mBgTex = CBgTex(0);
 
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     mTitleAHelp = CTitleAHelp(BdatGetStrByTableKey("MNU_shop", "name", 1), 0);
 
@@ -62,8 +64,8 @@ void CMenuShopBuy::Term() {
     mTitleAHelp.teardown();
     mItemBoxLine.UnloadFiles();
 
-    sInstance = nullptr;
-    cf::CfGameManager::setTimeStop(0);
+    sInstances.remove(this);
+    if (mStopsTime) cf::CfGameManager::setTimeStop(false);
 }
 
 void CMenuShopBuy::Move() {
@@ -71,6 +73,7 @@ void CMenuShopBuy::Move() {
         (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
 
+    cf::talks::releaseTime(mStopsTime); // PC version
     switch (mState) {
     case SHOP_BUY_STATE_LOADING:
         beginOpen();
@@ -94,6 +97,8 @@ void CMenuShopBuy::Move() {
 }
 
 void CMenuShopBuy::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     if (CTaskGame::getInstance()->isExiting() ||
         (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
@@ -101,22 +106,25 @@ void CMenuShopBuy::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
-    mItemBoxLine.DrawLayout(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
+    // PC version: in split screen the background fills the half, and the rest shrinks to its width
+    drawInTalkHalf(1.0f, [&] { mBgTex.draw(&drawInfo); });
+    drawInTalkHalf(SHOP_SPLIT_SCALE, [&] {
+        mItemBoxLine.DrawLayout(&drawInfo);
+        mTitleAHelp.drawHelp(&drawInfo);
+    });
 }
 
 CMenuShopBuy* CMenuShopBuy::create(CProcess* parent, CScn* scene, u32 pageId) {
-    if (sInstance != nullptr)
+    if (sInstances.get() != nullptr)
         return nullptr;
 
     CMenuShopBuy* obj = new (CWorkThreadSystem::getWorkMem()) CMenuShopBuy(scene, pageId);
-    sInstance = obj;
+    sInstances.add(obj);
     obj->Regist(parent, 0);
-    return sInstance;
+    return obj;
 }
 
-bool CMenuShopBuy::isCreated() { return sInstance != nullptr; }
+bool CMenuShopBuy::isCreated() { return sInstances.get() != nullptr; }
 
 // Everything has loaded: open.
 void CMenuShopBuy::beginOpen() {
@@ -231,5 +239,4 @@ void CMenuShopBuy::waitClose() {
     }
 }
 
-// name-guess
-CMenuShopBuy* CMenuShopBuy::sInstance;
+cf::talks::Instances<CMenuShopBuy> CMenuShopBuy::sInstances;

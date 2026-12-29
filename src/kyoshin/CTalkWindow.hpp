@@ -32,6 +32,7 @@ public:
     virtual void Move();
     virtual void Draw();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool fitsHalf() const { return true; } // PC version
     virtual bool isInWorld() const { return true; } // PC version
 
     void moveToSpeaker();

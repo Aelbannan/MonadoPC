@@ -31,7 +31,8 @@ public:
 
     static CMenuItemExchange* create(CProcess* registParent, CScn* scene, u32 pageId);
     static bool isCreated();
-    static CMenuItemExchange* sInstance;
+    static cf::talks::Instances<CMenuItemExchange> sInstances; // PC version: one for each talk
+    virtual bool fitsHalf() const { return true; } // PC version
 
     // name-guess: one function for each phase.
     void beginOpen();
@@ -55,6 +56,8 @@ public:
     u8  mPhase;                      // 0x5118 step of Move, 0 to 8 (name-guess)
     f32 mPartyCursorOffFrames;       // 0x511C frames since the party cursor was last shown, up to 10
     f32 mGridWaitFrames;             // 0x5120 frames in ITEM_EXCHANGE_PHASE_OPEN_GRID
+
+    bool mStopsTime = true;          // PC version: not beside others who play on
 
     enum Phase { // name-guess
         ITEM_EXCHANGE_PHASE_LOAD = 0,

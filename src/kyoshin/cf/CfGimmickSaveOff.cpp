@@ -34,7 +34,7 @@ void cf::CfGimmickSaveOff::update() {
     }
 
     int isInside =
-        gGimmickCheckers[mCollider.kind](&mCollider, &gGimmickPlayerPos, &mPos);
+        CfGimmick::isPlayerIn(&mCollider, &mPos);
     if (isInside == 0) {
         return;
     }

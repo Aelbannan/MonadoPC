@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <iterator>
 
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp"
 
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -157,6 +158,9 @@ void clearOrders(CfObjectActor* member) {
 // With `seer` (findSeer) it is the place of that one that counts, not of the fight.
 bool isStopped(const CfObjectActor* member, CfObjectActor* starter, CfObjectActor* target,
                const CfObjectActor* seer = nullptr) {
+    if (talks::isTalker(member)) {
+        return false; // never one who talks
+    }
     const CfObjectActor* side = getSide(member);
     if (seer != nullptr && isPlayer(member)) {
         return member == target || isWithin(member, seer, kReach);
@@ -197,7 +201,7 @@ CfObjectActor* findShulk() {
 // Shulk, when he is there and close enough to this attack to foresee it.
 CfObjectActor* findSeer(const CfObjectActor* attacker, const CfObjectActor* target) {
     CfObjectActor* shulk = findShulk();
-    const bool isNear = shulk != nullptr && (shulk == target || isWithin(shulk, attacker, kReach) ||
+    const bool isNear = shulk != nullptr && !talks::isTalker(shulk) && (shulk == target || isWithin(shulk, attacker, kReach) ||
                                              (target != nullptr && isWithin(shulk, target, kReach)));
     return isNear ? shulk : nullptr;
 }
@@ -224,8 +228,9 @@ void dropForeignTarget(CfObjectActor* member) {
 bool areSeparate() { return players::getCount() > 1; }
 
 void update() {
-    s_hiddenFrames = CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT) ? kHiddenFrames
-                                                                                       : std::max(s_hiddenFrames - 1, 0);
+    // Beside a talk that is apart the fights go on
+    s_hiddenFrames = talks::isRunning() && !talks::isApart() ? (talks::hidesOthers() ? kHiddenFrames : 1)
+                                                             : std::max(s_hiddenFrames - 1, 0);
     CBattleManager* battle = CBattleManager::getInstance();
     const bool isOver = !areSeparate() || battle->mEnemyActors.size() == 0; // the battle resets everybody at its end
     for (int i = 0; i < players::kMaxCount; i++) {
@@ -348,6 +353,8 @@ void filterInReach(CfObjEnumList* list, const CfObjectActor* member) {
         bool isInReach;
         if (isOfParty && actor->isKind(CfObject::KIND_ENE)) {
             isInReach = isOwnEnemy(actor, member, true);
+        } else if (!isOfParty && talks::isUntouchable(actor)) {
+            isInReach = false;
         } else {
             isInReach = isWithin(actor, member, kReach) ||
                         const_cast<CfObjectActor*>(member)->getTargetId() == actor->getObjectId();
@@ -379,6 +386,9 @@ void filterOpponents(CfObjEnumList* list, CfObjectActor* enemy) {
     const CfObjectActor* prey = getObjectActor(findObjectById(static_cast<int>(enemy->getTargetId())));
     const bool hasPrey = findSlot(prey) != kNobody;
     const auto isOpponent = [&](const CfObjectActor* member) {
+        if (talks::isUntouchable(member)) {
+            return false;
+        }
         const CfObjectActor* side = getSide(member);
         return hasPrey ? side == getSide(prey) : isInvolved(enemy, side);
     };
@@ -386,7 +396,13 @@ void filterOpponents(CfObjEnumList* list, CfObjectActor* enemy) {
     for (u32 i = 0; i < list->mObjList.mCount; i++) {
         count += isOpponent(getObjectActor(list->getObjectAt(i)));
     }
+    for (u32 i = 0; i < list->mObjList.mCount; i++) {
+        if (talks::isUntouchable(list->getObjectAt(i))) {
+            list->getEntryAt(i)->mMarks |= CfObjEnumList::MARK_REJECTED;
+        }
+    }
     if (count == 0) {
+        list->removeMarked();
         return;
     }
     for (u32 i = 0; i < list->mObjList.mCount; i++) {
@@ -403,6 +419,9 @@ bool areApart(const CfObjectActor* a, const CfObjectActor* b) {
     }
     const CfObjectActor* member = findSlot(a) != kNobody ? a : b;
     const CfObjectActor* enemy = member == a ? b : a;
+    if (enemy->isKind(CfObject::KIND_ENE) && talks::isUntouchable(member)) {
+        return true;
+    }
     return findSlot(member) != kNobody && enemy->isKind(CfObject::KIND_ENE) &&
            !isOwnEnemy(const_cast<CfObjectActor*>(enemy), member, true);
 }
@@ -447,7 +466,7 @@ void onInterruptionStart(Interruption kind, CfObjectActor* starter, CfObjectActo
             s_starter = i;
         }
     }
-    if (!areSeparate() || isForAll) {
+    if (!areSeparate() || (isForAll && !talks::isRunning())) {
         return;
     }
     if (target == nullptr) {
@@ -491,6 +510,14 @@ int getTurnSlot() { return s_turnSlot; }
 
 int getPaletteSlot(const CfObject* member) { return s_turnSlot != 0 && !isLeftAlone(member) ? s_turnSlot : 0; }
 
+int getPromptSlot(const CfObject* member) {
+    const int slot = getPaletteSlot(member);
+    if (member == static_cast<CfObject*>(CfGameManager::getPlayer(slot))) {
+        return slot;
+    }
+    return slot == 0 && players::isOther(member) ? findSlot(static_cast<const CfObjectActor*>(member)) : -1;
+}
+
 int getPicker() {
     const CBattleManager* battle = CBattleManager::getInstance();
     if (!areSeparate() || battle == nullptr ||
@@ -515,6 +542,9 @@ bool isLeftAlone(const CfObject* object) {
     const u32 id = object->getObjectId();
     if (object->isKind(CfObject::KIND_PC)) {
         return isIdApart(id);
+    }
+    if (talks::isApart() && talks::isBusy(object)) {
+        return true; // whoever one of the players talks to
     }
     if (object->isKind(CfObject::KIND_EFFECT)) {
         const CfObjectEff* effect = static_cast<const CfObjectEff*>(object);
@@ -544,6 +574,40 @@ bool isLeftAlone(const CfObject* object) {
 
 bool isAnybodyLeftAlone() { return s_isApart; }
 
+const CfObject* getUserBesideVision() {
+    const CfObject* user = nullptr;
+    for (int i = 0; s_isApart && i < players::kMaxCount; i++) {
+        CfObjectActor* member = getMember(i);
+        if (!isInVision(member)) {
+            user = user == nullptr && isPlayer(member) && isLeftAlone(member) ? member : user;
+        } else if (member != nullptr && member->mTarget[0] != nullptr && member->mTarget[0]->isOnVolume()) {
+            return nullptr;
+        }
+    }
+    return CBattleManager::getInstance()->mVision.isPlaying() ? user : nullptr;
+}
+
+int findViewer(CfObjectActor* attacker, CfObjectActor* target) {
+    const CfObjectActor* seer = findSeer(attacker, target);
+    for (int i = 0; i < players::getCount(); i++) {
+        CfObjectActor* player = players::get(i);
+        if (player != nullptr && !player->isDead() && (!areSeparate() || isStopped(player, attacker, target, seer))) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int findViewer() {
+    for (int i = 0; i < players::getCount(); i++) {
+        CfObjectActor* player = players::get(i);
+        if (player != nullptr && !player->isDead() && !isLeftAlone(player)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 void removeLeftAlone(CfObjEnumList* list) {
     if (!s_isApart) {
         return;
@@ -564,7 +628,10 @@ bool isInVision(const CfObject* object) {
     return CBattleManager::getInstance()->mVision.isPlaying() && !isLeftAlone(object);
 }
 
-bool isHalfInVision(int half) {
+bool isHalfBusy(int half) {
+    if (talks::isApart() && talks::isRunningOf(half)) {
+        return true;
+    }
     return s_isApart && CBattleManager::getInstance()->mVision.isPlaying() && (s_halves[VISION] >> half & 1) != 0;
 }
 
@@ -578,7 +645,7 @@ bool isVisionOf(const CfObjectActor* player) {
 }
 
 u32 getBusyFlags() {
-    const u32 flags = gmGameFlags & GAME_MASK_BUSY;
+    const u32 flags = talks::getBusyFlags();
     return s_isApart ? flags & ~GAME_FLAG_VISION_EVENT : flags;
 }
 

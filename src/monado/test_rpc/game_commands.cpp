@@ -26,6 +26,9 @@
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "kyoshin/cf/object/CfObjectNpc.hpp"
+#include "kyoshin/menu/CMenuSave.hpp"
+#include "kyoshin/menu/CMenuTitle.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
@@ -64,7 +67,8 @@ const char* getBusyReason() {
     if (!isMissionRunning()) {
         return "no mission is running";
     }
-    if (GameManager::testGameFlags(GAME_FLAG_MAP_JUMP) || !GameManager::isFieldReady()) {
+    if (GameManager::testGameFlags(GAME_FLAG_MAP_JUMP) || !GameManager::isFieldReady() ||
+        GameManager::hasSceneCommands()) {
         return "the map is loading";
     }
     if (s_requestedCutscene >= 0 || cf::CTaskREvent::isActiveSeq() ||
@@ -185,10 +189,8 @@ std::string setParty(const std::vector<int>& members) {
     return GameManager::getPlayer(0) != nullptr ? "" : "the game did not make the leader";
 }
 
-std::string setStoryProgress(uint32_t value) {
-    if (const char* reason = getBusyReason()) {
-        return reason;
-    }
+// Whether everybody in the party exists at that step of the story.
+std::string checkParty(uint32_t value) {
     const int* ids = cf::CtrlObjectParamWork::getSlots()->getIds();
     for (size_t i = 0; i < kPartySize; i++) {
         if (!checkMember(ids[i], value).empty()) {
@@ -196,7 +198,25 @@ std::string setStoryProgress(uint32_t value) {
                    " does not exist at that step of the story: use set_party first";
         }
     }
+    return "";
+}
+
+std::string setStoryProgress(uint32_t value) {
+    if (const char* reason = getBusyReason()) {
+        return reason;
+    }
+    if (std::string error = checkParty(value); !error.empty()) {
+        return error;
+    }
     GameManager::setStoryProgress(value, true);
+    return "";
+}
+
+std::string setClock(int hour, int minute) {
+    if (const char* reason = getBusyReason()) {
+        return reason;
+    }
+    GameManager::setClock(hour, minute, 1); // the people go where they are at that time
     return "";
 }
 
@@ -242,9 +262,16 @@ void update() {
     }
 }
 
-void startJump(const Jump& jump) {
+std::string startJump(const Jump& jump) {
+    if (jump.storyProgress >= 0) {
+        if (std::string error = checkParty(static_cast<uint32_t>(jump.storyProgress)); !error.empty()) {
+            return error;
+        }
+    }
     cf::test_jump::request(jump.map, jump.area,
-                           ml::CVec3(jump.position[0], jump.position[1], jump.position[2]), jump.yaw);
+                           ml::CVec3(jump.position[0], jump.position[1], jump.position[2]), jump.yaw,
+                           jump.storyProgress);
+    return "";
 }
 
 bool hasArrived(std::string& obstacle) {
@@ -277,6 +304,38 @@ std::vector<float> getNearest(reslist<cf::CfObject*>* list, const ml::CVec3& pla
     return nearest;
 }
 
+// What the menus on the way to a saved game wait for. Empty while they load or move.
+const char* getMenu() {
+    if (const CMenuSave* menu = CMenuSave::sInstance) {
+        CSaveLoad& saves = CMenuSave::sInstance->mSaveLoad;
+        if (menu->mState != CMenuSave::MENU_SAVE_STATE_INPUT || !menu->mIsLoad || !saves.isReady()) {
+            return "";
+        }
+        if (saves.mResultWin.isOpened()) {
+            return saves.mResultWin.isIdle() ? "load_result" : "";
+        }
+        if (saves.mConfirmWin.isOpened()) {
+            if (saves.mState != CSaveLoad::SAVE_LOAD_STATE_SELECT) {
+                return "";
+            }
+            return saves.mDeleteMode != 0 ? "delete_question" : saves.mConfirmCursor == 0 ? "load_yes" : "load_no";
+        }
+        return saves.isBusy() ? "" : "saves";
+    }
+    if (const CMenuTitle* menu = CMenuTitle::sInstance) {
+        if (menu->isAtAnyKey()) {
+            return "title";
+        }
+        if (menu->isAtSelection()) {
+            const int entry = menu->getTitle().mCursor;
+            return entry == ITitleMenu::TITLE_ENTRY_START  ? "title_new_game"
+                   : entry == ITitleMenu::TITLE_ENTRY_LOAD ? "title_continue"
+                                                           : "title_options";
+        }
+    }
+    return "";
+}
+
 GameState getState() {
     GameState state;
     if (const CTaskGame* game = CTaskGame::getInstance()) {
@@ -290,6 +349,7 @@ GameState getState() {
             state.mission = game->mMissionName.c_str();
         }
     }
+    state.menu = getMenu();
     state.fieldMap = gmMapId;
     state.fieldArea = gmAreaId;
     if (state.missionRunning) {
@@ -316,6 +376,9 @@ GameState getState() {
     state.busy = reason != nullptr ? reason : "";
     if (isMissionRunning()) {
         state.storyProgress = GameManager::getStoryProgress();
+        u16 hour = 0, minute = 0;
+        GameManager::getClockTime(&hour, &minute);
+        state.clock = {hour, minute};
         const int* ids = cf::CtrlObjectParamWork::getSlots()->getIds();
         for (size_t i = 0; i < kPartySize; i++) {
             if (ids[i] != 0) {
@@ -352,6 +415,22 @@ GameState getState() {
             state.nearestEnemy = getNearest(getEneObjList(), place);
             state.nearestNpc = getNearest(getNpcObjList(), place);
         }
+        for (cf::CfObject* object : *getNpcObjList()) {
+            if (!object->isNpcKind() || !object->isVisible()) {
+                continue;
+            }
+            auto* npc = static_cast<cf::CfObjectNpc*>(static_cast<cf::CfObjectMove*>(object)->getNpc());
+            PersonState person;
+            person.row = object->mDataIndex;
+            person.service = npc->getIconType() == cf::CfObjectNpc::ICON_TYPE_SHOP       ? "shop"
+                             : npc->getIconType() == cf::CfObjectNpc::ICON_TYPE_EXCHANGE ? "trade"
+                                                                                         : "";
+            const ml::CVec3& position = *object->getPosVector();
+            person.position[0] = position.x;
+            person.position[1] = position.y;
+            person.position[2] = position.z;
+            state.people.push_back(person);
+        }
     }
     if (cf::CTaskREvtSequence::isStarted()) {
         const cf::CTaskREvtSequence* sequence = cf::CTaskREvtSequence::getInstance();
@@ -372,7 +451,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel});
+             &cf::test_jump::cancel, &setClock});
 }
 
 } // namespace test_rpc

@@ -47,7 +47,7 @@ inline void cf::CtrlAct::turnTowards(const ml::CVec3& dir) {
     this->mMoveAngle = nw4r::math::Atan2Rad(dir.x, dir.z);
     this->mActor->setRotY(this->mMoveAngle);
 }
-// Walks the actor to its target, or to player 0 while it has the order to follow, and stops near enough for the
+// Walks the actor to its target, or to its leader while it has the order to follow, and stops near enough for the
 // shortest range among the queued actions.
 void cf::CtrlAct::approachActionTarget() {
     cf::CfObjectActor* target;
@@ -56,12 +56,12 @@ void cf::CtrlAct::approachActionTarget() {
         this->mMoveRate = 0.0f;
         return;
     }
-    // It walks to player 0 for up to 30 updates after the order to follow, otherwise to its target.
+    // It walks to its leader for up to 30 updates after the order to follow, otherwise to its target.
     int aimsAtTarget = 1;
     if (this->mStateFlags & STATE_FOLLOW_LEADER) {
         this->mFollowFrames += 1;
         if (this->mActor->ring.testFlag(cf::CAIActionRing::RING_ORDER_GIVEN) && this->mFollowFrames <= 30) {
-            target = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+            target = cf::fights::getLeader(this->mActor); // PC version: or the player whom it helps
             aimsAtTarget = 0;
         } else {
             target = getObjectActor(findObjectById(this->mActor->getTargetId()));

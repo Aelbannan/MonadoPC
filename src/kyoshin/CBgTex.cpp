@@ -149,6 +149,12 @@ void CBgTex::markLoaded() {
 
 bool CBgTex::OnFileEvent(CEventFile* pEventFile) {
     if (mFileHandle == pEventFile->mFileHandle) {
+        if (sCbgTexArcAccessor != nullptr) { // PC version: that of another player's shop has come first
+            mtl::MemManager::deallocate(mFileHandle->getData());
+            mFileHandle = nullptr;
+            createLayout();
+            return true;
+        }
         u8* pArchive = mFileHandle->getData();
         nw4r::lyt::ArcResourceAccessor* accessor =
             CLibLayout::createArcResourceAccessor();

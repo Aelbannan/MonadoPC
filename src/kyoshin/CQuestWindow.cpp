@@ -1,6 +1,8 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "kyoshin/CQuestWindow.hpp"
@@ -22,6 +24,12 @@
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/CCol6System.hpp"
 #include "kyoshin/menu/CMenuGetItemMulti.hpp"
+
+// PC version: whoever talks to the one who gives the quest, else the leader.
+static cf::CfObjectMove* getReader() {
+    cf::CfObjectMove* talker = cf::talks::getTalker();
+    return talker != nullptr ? talker : cf::CfGameManager::getPlayer(0);
+}
 
 const char* gQuestWindowArcPath = "menu/jp/QstWin.arc";
 
@@ -302,6 +310,8 @@ bool CQuestWindow::OnFileEvent(CEventFile* event) {
 
 // Draws the window, and its cursor when a row is selected.
 void CQuestWindow::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) return;
     if (!isMenuEnabled()) return;
@@ -443,7 +453,7 @@ void CQuestWindow::handleQuestInput() {
 void CQuestWindow::close() {
     if (AnimRewindFrame(mAnimIn, 1.0f) == 0) return;
     if ((s32)mCloseEffectIndex > 0) {
-        CTaskGameEff::createCasterEffect(mCloseEffectIndex, cf::CfGameManager::getPlayer(0));
+        CTaskGameEff::createCasterEffect(mCloseEffectIndex, getReader()); // PC version: any player
     }
     mRemoveRequest = true;
     if (mReportOnly == 0) return;
@@ -782,7 +792,7 @@ void CQuestWindow::refreshQuestContent() {
                     if (total > 10000) total = 10000;
                     setGameFlag(flag, total);
                     CUIWindowManager::createMenuUpdate(CUIWindowManager::NOTICE_TOWN_AFFINITY,
-                        cf::CfGameManager::getPlayer(0)->mDataIndex, (u8)town, fame);
+                        getReader()->mDataIndex, (u8)town, fame); // PC version: any player
                     if (fame != 0) {
                         mCloseEffectIndex = 0xc6;
                         playUISound(0x34);

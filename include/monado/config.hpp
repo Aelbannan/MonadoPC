@@ -137,12 +137,18 @@ struct Config {
     int nightDarkness = 0;
     PictureFinish pictureFinish;
     int indoorDarkness = 0;
+    // At night, of what is far from all lamps, on maps with them. It is never more than the darkness of the map
+    int openDarkness = 25;
+    int openCharacterDarkness = 25; // the same for characters, enemies and objects
+    int blueNights = 0; // percent
     MapValues mapDarkness; // in the place of both
     MapValues mapCharacterDarkness; // the same for characters, enemies and objects only
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
     bool detailedFaces = false;
     // Lights characters at each pixel, not at each corner of their triangles.
     bool pixelLighting = false;
+    // The same for the light of the sun and the moon on the scenery.
+    bool sceneryPixelLighting = false;
     // Lets the light on characters level off towards white, where the Wii cuts it off.
     bool softHighlights = false;
 
@@ -263,8 +269,13 @@ void disableSceneryLamps();
 bool getSceneryLampShadows();
 // What is left of the light of the sky, or indoors, at that second of the day.
 float getRemainingLight(int map, bool isIndoors, int second);
-// The same for characters, enemies and objects, which can be darkened less than the scenery.
-float getRemainingModelLight(int map, bool isIndoors, int second);
+// The same close to a lamp, which can be less.
+float getRemainingLightAtLamps(int map, bool isIndoors, int second);
+// What each of the three colors of that light is multiplied with, for bluer nights that are as bright.
+std::array<float, 3> getNightTint(int map, bool isIndoors, int second);
+// The same for characters, enemies and objects, which can be darkened less than the scenery. `closeness` is that to a lamp,
+// 0 to 1: away from all of them they have a darkness of their own.
+float getRemainingModelLight(int map, bool isIndoors, int second, float closeness = 1.0f);
 int getGrassDensity();
 int getGrassDistance();
 bool getBetterGrass();
@@ -273,6 +284,7 @@ OcclusionMethod getAmbientOcclusionMethod();
 CharacterShadows getCharacterShadows();
 bool getDetailedFaces();
 bool getPixelLighting();
+bool getSceneryPixelLighting();
 bool getSoftHighlights();
 bool getBetterWater();
 bool getFullReflections();

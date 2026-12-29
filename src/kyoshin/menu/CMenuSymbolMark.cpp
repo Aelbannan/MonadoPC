@@ -687,7 +687,7 @@ void CMenuSymbolMark::cbRenderBefore(CScn*) {
     if (mMarkerFP == nullptr) return;
     if (!isMenuEnabled()) return;
     if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) return;
-    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(CSplitScreen::getHalf())) return; // PC version
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfBusy(CSplitScreen::getHalf())) return; // PC version
     if (mEntryCount == 0) return;
     if (CSplitScreen::isDrawing()) {
         // PC version: for the camera of this half

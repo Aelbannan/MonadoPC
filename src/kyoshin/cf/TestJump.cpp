@@ -19,6 +19,7 @@ u32 sMapId;
 u32 sAreaId;
 ml::CVec3 sPos;
 f32 sYaw;
+int sStoryProgress;
 int sQuietFrames = 0;
 
 const char* findObstacle() {
@@ -28,7 +29,9 @@ const char* findObstacle() {
     if ((flags & GAME_FLAG_MAP_JUMP) != 0) {
         return "a map change";
     }
-    if ((flags & ready) != ready) {
+    // The flags are there before all commands that load the map are done. A jump would take away files that these
+    // still wait for, and they would hold up the jump forever
+    if ((flags & ready) != ready || CfGameManager::hasSceneCommands()) {
         return "the map to load";
     }
     if (CfGameManager::getPlayer(0) == nullptr) {
@@ -53,11 +56,12 @@ const char* findObstacle() {
 
 } // namespace
 
-void request(u32 mapId, u32 areaId, const ml::CVec3& pos, f32 yaw) {
+void request(u32 mapId, u32 areaId, const ml::CVec3& pos, f32 yaw, int storyProgress) {
     sMapId = mapId;
     sAreaId = areaId;
     sPos = pos;
     sYaw = yaw;
+    sStoryProgress = storyProgress;
     sQuietFrames = 0;
     sState = State::Waiting;
 }
@@ -89,6 +93,9 @@ void update() {
     sQuietFrames = 0;
     if (sState == State::Waiting) {
         sState = State::Jumping;
+        if (sStoryProgress >= 0) {
+            CfGameManager::setStoryProgress(sStoryProgress, true);
+        }
         CfGameManager::jumpMapFromField(sMapId, sAreaId, &sPos, nullptr, sYaw);
     } else {
         sState = State::Arrived;

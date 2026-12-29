@@ -1,5 +1,6 @@
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include <types.h>
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -846,7 +847,8 @@ int cf::CAIAction::checkAction(cf::CAIActionSlot* in) {
     cf::CfObjectActor* obj;
     in->mReason = cf::CAIActionSlot::REASON_NONE;
     if (mOwner->hasActorStatus(cf::ACTOR_STATE_TURNS)
-        || (mOwner->checkObjFlags(cf::ACTOR_WANTS_TURN) && mOwner != CfGameManager::getPlayer(0))) {
+        || (mOwner->checkObjFlags(cf::ACTOR_WANTS_TURN) && mOwner != CfGameManager::getPlayer(0) &&
+            !players::isOther(mOwner))) {
         in->mReason = cf::CAIActionSlot::REASON_CANNOT_ACT;
         return 0;
     }
@@ -891,7 +893,7 @@ int cf::CAIAction::checkAction(cf::CAIActionSlot* in) {
         if (in->mDelay > -10.0f && r != cf::PARTY_COMMAND_REVIVE) {
             in->mReason = cf::CAIActionSlot::REASON_TOO_FAR;
             in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_RETRIES;
-            if (mOwner == CfGameManager::getPlayer(0))
+            if (mOwner == CfGameManager::getPlayer(0) || players::isOther(mOwner)) // PC version: each player
                 in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY;
             return 0;
         }
@@ -917,7 +919,7 @@ int cf::CAIAction::checkAction(cf::CAIActionSlot* in) {
         if (in->mDelay > -10.0f && r != cf::PARTY_COMMAND_WAKE) {
             in->mReason = cf::CAIActionSlot::REASON_TOO_FAR;
             in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_RETRIES;
-            if (mOwner == CfGameManager::getPlayer(0))
+            if (mOwner == CfGameManager::getPlayer(0) || players::isOther(mOwner)) // PC version: each player
                 in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY;
             return 0;
         }
@@ -943,7 +945,7 @@ int cf::CAIAction::checkAction(cf::CAIActionSlot* in) {
         if (in->mDelay > -10.0f && r != cf::PARTY_COMMAND_HELP_UP) {
             in->mReason = cf::CAIActionSlot::REASON_TOO_FAR;
             in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_RETRIES;
-            if (mOwner == CfGameManager::getPlayer(0))
+            if (mOwner == CfGameManager::getPlayer(0) || players::isOther(mOwner)) // PC version: each player
                 in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY;
             return 0;
         }
@@ -963,7 +965,7 @@ int cf::CAIAction::checkAction(cf::CAIActionSlot* in) {
         if (in->mDelay > -10.0f && r != cf::PARTY_COMMAND_ENCOURAGE) {
             in->mReason = cf::CAIActionSlot::REASON_TOO_FAR;
             in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_RETRIES;
-            if (mOwner == CfGameManager::getPlayer(0))
+            if (mOwner == CfGameManager::getPlayer(0) || players::isOther(mOwner)) // PC version: each player
                 in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY;
             return 0;
         }
@@ -983,7 +985,7 @@ int cf::CAIAction::checkAction(cf::CAIActionSlot* in) {
         if (r != cf::PARTY_COMMAND_8) {
             in->mReason = cf::CAIActionSlot::REASON_TOO_FAR;
             in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_RETRIES;
-            if (mOwner == CfGameManager::getPlayer(0))
+            if (mOwner == CfGameManager::getPlayer(0) || players::isOther(mOwner)) // PC version: each player
                 in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY;
             return 0;
         }
@@ -1003,7 +1005,7 @@ int cf::CAIAction::checkAction(cf::CAIActionSlot* in) {
         if (r != cf::PARTY_COMMAND_VISION_TELL) {
             in->mReason = cf::CAIActionSlot::REASON_TOO_FAR;
             in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_RETRIES;
-            if (mOwner == CfGameManager::getPlayer(0))
+            if (mOwner == CfGameManager::getPlayer(0) || players::isOther(mOwner)) // PC version: each player
                 in->entry.flags |= cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY;
             return 0;
         }

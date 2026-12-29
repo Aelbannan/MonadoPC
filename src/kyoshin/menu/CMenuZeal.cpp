@@ -2,6 +2,7 @@
 
 #include "monolib/scn/SplitScreen.hpp" // PC version
 #include "kyoshin/menu/CMenuZeal.hpp"
+#include "kyoshin/cf/Players.hpp" // PC version
 
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
@@ -308,7 +309,7 @@ void CMenuZeal::cbRenderBefore(CScn*) {
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
         const auto draw = [&](int half) {
-            if (half != mSlot && CSplitScreen::isActive()) {
+            if (cf::players::getSlot(half) != mSlot && CSplitScreen::isActive()) {
                 return;
             }
             drawLayout(mGaugeLayout, &drawInfo, 0, 1);

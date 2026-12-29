@@ -138,7 +138,8 @@ int setTarget(VMThread* pThread) {
     VMArg* oc = vmArgOCGet(2, vmArgPtrGet(pThread, 1));
 
     cf::CfCam* cam = cf::CfGameManager::getCamera();
-    cam->setTarget((cf::CfObject*)oc->value.pointerVal);
+    cf::CfObject* obj = CScriptObjectTable::getInstance()->lookup(oc->value.uintVal);
+    cam->setTarget(obj);
     cf::CfGameManager::markMapDirty();
     return 0;
 }
@@ -203,15 +204,14 @@ int getPos(VMThread* pThread) {
     CScnItemCamera* camObj = cam->mCamera;
 
     VMArg ret;
+    ret.type = VM_TYPE_FIXED;
+    ret.value.intVal = 0;
 
     if (index == 0) {
-        ret.type = VM_TYPE_FIXED;
         ret.value.intVal = floatToFixed(camObj->mTransform.mPrevPos.x);
     } else if (index == 1) {
-        ret.type = VM_TYPE_FIXED;
         ret.value.intVal = floatToFixed(camObj->mTransform.mPrevPos.y);
     } else if (index == 2) {
-        ret.type = VM_TYPE_FIXED;
         ret.value.intVal = floatToFixed(camObj->mTransform.mPrevPos.z);
     }
 
@@ -226,15 +226,14 @@ int getRot(VMThread* pThread) {
     CScnItemCamera* camObj = cam->mCamera;
 
     VMArg ret;
+    ret.type = VM_TYPE_FIXED;
+    ret.value.intVal = 0;
 
     if (index == 0) {
-        ret.type = VM_TYPE_FIXED;
         ret.value.intVal = radToDegFixed(camObj->mTransform.mPrevRot.x);
     } else if (index == 1) {
-        ret.type = VM_TYPE_FIXED;
         ret.value.intVal = radToDegFixed(camObj->mTransform.mPrevRot.y);
     } else if (index == 2) {
-        ret.type = VM_TYPE_FIXED;
         ret.value.intVal = radToDegFixed(camObj->mTransform.mPrevRot.z);
     }
 

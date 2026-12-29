@@ -1,5 +1,6 @@
 #include "kyoshin/cf/CtrlPartner.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
 #include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
@@ -135,7 +136,7 @@ void CMenuKeyAssign::Move() {
     // Pick the help for the current state: chain, arts select, then the target.
     cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
     cf::CfObjectActor* actor = getObjectActor(player);
-    CPad* pad = cf::CfGameManager::getCurrentPad();
+    CPad* pad = cf::player_two::getLeaderPad(); // PC version
 
     if (cf::CfGameManager::isClassicController(-1)) {
         // ---- classic controller ----
@@ -433,13 +434,18 @@ void CMenuKeyAssign::showPartnerRows() {
         }
     } else if (cf::CfObject* object = findObjectById(getPartnerObjectTargetId())) {
         if (!object->isNpcKind()) {
-            showRows(object->isPointKind() ? 0x14 : 0x13, 1, 0); // harvest or examine
+            const bool isEther = object->isPointKind() && static_cast<cf::CfObjectPoint*>(object)->mKind ==
+                                                              cf::CfObjectPoint::CF_OBJECT_POINT_KIND_TARGET;
+            showRows(isEther ? 0x14 : 0x13, 1, 0); // harvest or examine
             return;
         }
         const int icon =
             static_cast<cf::CfObjectNpc*>(static_cast<cf::CfObjectMove*>(object)->getNpc())->getIconType();
-        // Shop or talk. The exchange of items is only for the leader (startExchangeTalk).
-        showRows(icon == cf::CfObjectNpc::ICON_TYPE_SHOP ? 0x10 : 0xf, 1, 0);
+        if (icon == cf::CfObjectNpc::ICON_TYPE_EXCHANGE) {
+            showRows(0x11, 2, 0);
+        } else {
+            showRows(icon == cf::CfObjectNpc::ICON_TYPE_SHOP ? 0x10 : 0xf, 1, 0); // shop or talk
+        }
     } else if (actor->getTargetId() != 0) {
         showRowSet(1, 9, 0, 0, 0, 1);
     } else {

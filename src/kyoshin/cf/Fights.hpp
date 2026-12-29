@@ -39,7 +39,8 @@ bool isEverybodyInBattle();
 // Whether a menu is open although somebody fights. What would disturb that has to wait: other members, equipment or
 // arts, another place or time of day, and a save.
 bool isAnybodyElseInBattle();
-// While a player talks, and until they are back after it, no enemy can be seen. Those who fight keep their targets.
+// While a talk stops everybody, and until the enemies are back after it, none can be seen. Those who fight keep their
+// targets.
 bool areEnemiesHidden();
 // Whether the display of the battle belongs into a half of the screen: that of a player who fights or has just done so.
 bool isShownInHalf(int half);
@@ -81,6 +82,12 @@ void onInterruptionEnd(Interruption kind);
 // Whether something stops the time now and leaves this one alone. The isRunningFor functions ask for its state too.
 bool isLeftAlone(const CfObject* object);
 bool isAnybodyLeftAlone();
+// Whether lifts and the like go on during a vision, for a player whom it leaves alone. Not when one of those it stops
+// stands on a lift. Null: they stop, or there is no vision.
+const CfObject* getUserBesideVision();
+// The first player who stands and whom such an attack would concern, or whom the present vision does: their number, or -1.
+int findViewer(CfObjectActor* attacker, CfObjectActor* target);
+int findViewer();
 void removeLeftAlone(CfObjEnumList* list);
 
 // A chain attack of the party, and the turn of a member that is warned, make the one whose turn it is the leader, and the
@@ -92,6 +99,9 @@ void removeLeftAlone(CfObjEnumList* list);
 int getTurnSlot();
 // The same for one of the party: the place whose palette and prompts are for them, or 0.
 int getPaletteSlot(const CfObject* member);
+// The place of the player who presses the button for the talent art of this member: as above, and otherwise the
+// player who steers it. -1: nobody.
+int getPromptSlot(const CfObject* member);
 // The player who picks now, by their number. 0 when there is no such turn.
 int getPicker();
 // Whether nobody is there to pick any more: the player whose palette it is has left.
@@ -102,11 +112,11 @@ u32 getHalves(); // of the present one
 
 // Whether a vision stops this one now, or holds it for its attack: the vision itself goes on in time (CVision::isPlaying).
 bool isInVision(const CfObject* object);
-// The same for the display of the battle in a half of the screen, while the other one goes on.
-bool isHalfInVision(int half);
+// Whether a vision or a talk takes this half of the screen from the displays, while the other one goes on.
+bool isHalfBusy(int half);
 // Whether the last vision concerns this player, who may then warn others of it.
 bool isVisionOf(const CfObjectActor* player);
-// GAME_MASK_BUSY of the game flags, without the vision while it leaves somebody alone.
+// GAME_MASK_BUSY of the game flags, without a vision or a talk (Talks.hpp) that leaves somebody alone.
 u32 getBusyFlags();
 
 // While one that a vision leaves alone is updated, there is none for it: the game asks for GAME_FLAG_VISION_EVENT in

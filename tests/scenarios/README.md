@@ -40,11 +40,12 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | --- | --- |
 | `step` | Lets that many frames pass. `buttons`, `lstick` and `rstick` are held meanwhile. `player2` has those of the second player, e.g. `{"lstick": [0, 1]}`. See below. |
 | `wait_until` | Lets frames pass until all conditions hold. Fails after `timeout_frames` (3600). |
-| `jump` | Goes to that map, its `area` and the `position` `[x, y, z]` there, facing `yaw` degrees. Waits until no event, talk, battle or menu is in the way, and until the party stands on the new map. Fails after `timeout_frames` (3600). |
+| `jump` | Goes to that map, its `area` and the `position` `[x, y, z]` there, facing `yaw` degrees. With `story_progress` it is that step of the story there. Waits until no event, talk, battle or menu is in the way, and until the party stands on the new map. Fails after `timeout_frames` (3600). |
 | `assert` | Fails unless all conditions hold now. |
 | `screenshot` | Saves the game's next picture. With `"golden": true` it is compared with `<goldens>/<scenario>/<screenshot>.png`. `min_ssim` is 0.95 by default. `region` is the part to compare, `[left, top, right, bottom]` from 0 to 1. |
 | `set_party` | Replaces the party, e.g. `[1, 3, 4]`. See below. |
 | `set_story_progress` | Moves the story to that step, from 0 to 999. |
+| `set_clock` | Changes the time of day to `[hour, minute]`, e.g. `[17, 30]`. The light follows within about 60 frames. |
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
@@ -91,6 +92,17 @@ The names of the cutscenes are in `sCTaskREventNameSuffixes` in `src/kyoshin/cf/
 goes to the map of the cutscene by itself, and stays there afterwards. `game.cutscene` is empty until the
 cutscene has loaded. A cutscene with speech runs at the speed of its sound, also in a game that runs as
 fast as it can, and can skip frames to keep up: compare frames with `ge`, not with a number alone.
+
+`set_story_progress` changes the step at once, and the scripts of the area run on, which can crash the game or show the
+people of the old step. Where that matters use `story_progress` of `jump`, also to the same place. At some steps a
+cutscene is waiting there, and `jump` fails with "waiting for an event".
+
+`game.people` lists those around the players who can be talked to, with `row` (in `FLD_npclist`), `position` and
+`service`: `"shop"`, `"trade"` or empty. The shopkeeper of Colony 9:
+
+```json
+{"jump": 1, "area": 1, "position": [-240, 1, 80], "story_progress": 6}
+```
 
 These commands need a party that stands in the field. While `game.busy` has a text, which says why, they
 fail with that text and change nothing. They do not make the rest of the game fit: enemies, people and the
@@ -141,6 +153,35 @@ Look at each screenshot before the next step. Afterwards remove the detours, rep
 `wait_until`, and add `"golden": true` to the screenshots that matter. From Python, use the class
 `Session` in `run_scenarios.py`, which has `export()`.
 
+### Keeping a game open
+
+Starting the game and loading a save takes about half a minute. To try things out, start it once:
+
+```sh
+python3 tests/scenarios/live.py start --binary <MonadoPC> --disc game.rvz --save <save directory>
+python3 tests/scenarios/live.py run <<'END'
+game.jump(3, 1, [335, 45, 91], yaw=261)
+game.set_clock(17)
+game.step(60)
+game.screenshot("/tmp/plain.png")
+END
+python3 tests/scenarios/live.py stop
+```
+
+`game` is the `Session` of `run_scenarios.py`. Variables stay for the next `run`, and an error does not end the game.
+`--name` gives a second game a name of its own. With `--save` the newest save is loaded, without it the game waits at
+the title screen. The save is copied, so yours does not change. Not on Windows.
+
+### Comparing a setting off and on
+
+```python
+print(compare(game, {"soft_highlights": "false"}, {"soft_highlights": "true"}, "/tmp/pictures", "noon"))
+```
+
+`compare` in `live.py` first lets both compile their shaders, takes each picture twice, and leaves out what moves by
+itself. Look at the pictures too: a number says nothing about a black screen or a missing wall. Keep the setting
+`async_shaders` at `false`, as it is here by default, or what has no shader yet is missing in the picture.
+
 ### Goldens
 
 `--update-goldens` writes the pictures to `--goldens` instead of comparing them. Look at them before you
@@ -175,6 +216,7 @@ tests.
 | `{"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}` | when the file is written |
 | `{"cmd": "set_party", "members": [1, 3, 4]}` | at once; wait until `game.busy` is empty |
 | `{"cmd": "set_story_progress", "value": 42}` | at once |
+| `{"cmd": "set_clock", "hour": 17, "minute": 30}` | at once; `minute` can be left out |
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
@@ -189,8 +231,8 @@ directory.
 
 ```json
 {"ok": true, "frame": 1908, "copy_count": 1650, "black": false, "ui_open": false, "draw_buffers": 0.1, "window": [1280, 720],
- "game": {"running": true, "boot_frames": 630, "title_menu": true, "mission_running": false,
-          "map": 0, "map_area": 0, "mission": "", "busy": "no mission is running", "story_progress": 0,
+ "game": {"running": true, "boot_frames": 630, "title_menu": true, "menu": "title", "mission_running": false,
+          "map": 0, "map_area": 0, "mission": "", "busy": "no mission is running", "story_progress": 0, "clock": [],
           "party": [], "cutscene": "", "cutscene_frame": 0, "cutscene_step": 0, "cutscene_step_frame": 0,
           "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
@@ -201,7 +243,8 @@ directory.
 ```
 
 If `ok` is false there is an `error`. An `id` in the request comes back in the reply. `map`, `map_area` and
-`mission` are only set while `mission_running` is true. `cutscene_step` is the shot, counted from 0, and
+`mission` are only set while `mission_running` is true. `menu` is what waits for a button on the way to a saved game,
+see `test_rpc.hpp`; `title_menu` is already true while the title screen loads. `cutscene_step` is the shot, counted from 0, and
 `cutscene_step_frame` the frame of it. To add a field, extend `GameState` in
 `src/monado/test_rpc/test_rpc.hpp`, `getState` in `test_rpc.cpp` and `getState` in `game_commands.cpp`.
 

@@ -1,5 +1,7 @@
 
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/CSelShopWin.hpp"
 
@@ -25,6 +27,7 @@ CSelShopWin::~CSelShopWin() {
 }
 
 void CSelShopWin::load() {
+    mTalkId = cf::talks::getId(); // PC version
     mFileHandle = CDeviceFile::readFile(
         mtl::MemManager::getHandleMEM2(), "menu/jp/ShopSubWin.arc",
         this, 0, 0);
@@ -140,7 +143,11 @@ bool CSelShopWin::OnFileEvent(CEventFile* pEventFile) {
         info->SetVisible(false);
 
         const char* text = nullptr;
-        cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+        const cf::talks::WindowScope talk(mTalkId); // PC version: any player
+        cf::CfObjectMove* player = cf::talks::getTalker();
+        if (player == nullptr) {
+            player = cf::CfGameManager::getPlayer(0);
+        }
         if (player != nullptr) {
             int actorId = player->getTargetId();
             if (actorId != 0) {

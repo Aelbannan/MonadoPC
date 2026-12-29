@@ -17,6 +17,7 @@ public:
     virtual void update();                // +0x10
     virtual void updateColliderMatrix();  // +0x20
 
+    bool isHeldByVision() const;
     void moveRiders();
 
     // name-guess: values of mState, rows of sStateFuncs.

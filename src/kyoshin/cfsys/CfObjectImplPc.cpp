@@ -1,5 +1,7 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/menu/CArtsSelectState.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
@@ -144,6 +146,9 @@ void cf::CfObjectImplPc::updateBattle()
             }
         }
     }
+    if (cf::players::isOther(mActor)) {
+        noteSafePos(); // PC version
+    }
     if (mActor->getMaxHp() != 0.0f) {
         if (mActor->hasActorStatus(cf::ACTOR_STATE_DEFEATED)) {
             mActor->getAttackTimer();
@@ -165,10 +170,20 @@ void cf::CfObjectImplPc::updateBattle()
                     goto L_recount;
                 }
             }
+            // PC version: another player whom the ground has killed, as the leader (CfObjectImplWalker::updateBattle)
+            const bool isHeldDown = cf::players::isOther(mActor) && isDownOnBadGround();
+            if (isHeldDown && (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_GAME_OVER | GAME_FLAG_VISION_EVENT)) == 0 &&
+                !(cf::fights::isLeftAlone(mActor) && cf::CBattleManager::getInstance()->mVision.isPlaying()) &&
+                *mActor->getAttackTimer() > 5.0f) {
+                cf::CfObjectActor* other = cf::players::findOther(mActor, true);
+                if (other != nullptr && returnFromBadGround(other)) {
+                    return;
+                }
+            }
             // Gets up again after the battle, together with the first player.
             // PC version: with separate fights after their own one, and a player without waiting for anybody.
             cf::CfObjectActor* leader = cf::fights::getLeader(mActor);
-            if (!cf::fights::hasEnemies(mActor) &&
+            if (!cf::fights::hasEnemies(mActor) && !isHeldDown &&
                 mActor != cf::CfGameManager::getPlayer(0) &&
                 mActor->mTarget[0] != nullptr && mActor->mTarget[0]->hasReachedEnd(0)) {
                 if ((leader == mActor || !cf::fights::canHelp(mActor) || leader->hasActorStatus(cf::ACTOR_STATE_OUT_OF_BATTLE) ||
@@ -178,6 +193,8 @@ void cf::CfObjectImplPc::updateBattle()
                     CfEnumListHolder members;
                     members.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, cf::CfObjEnumList::ENUM_OPT_NOT_FALLEN);
                     if (members.get()->mObjList.mCount != 0) {
+                        // PC version: of a player who has left since the fall
+                        mActor->mActorFlags &= ~cf::CActorParam::ACTOR_FLAG_KILLED_BY_GROUND;
                         mActor->addHp(1.0f);
                         mActor->initTension();
                         mActor->startAct(cf::ACTION_REVIVE, 1, -1, 1);
@@ -302,8 +319,8 @@ void cf::CfObjectImplPc::updateTarget()
     if (gmScene->getFrameDelta() == 0.0f) {
         return;
     }
-    // PC version: while another player talks
-    if (cf::fights::areEnemiesHidden()) {
+    // PC version: while another player talks, and whoever talks keeps the partner as the target
+    if (cf::fights::areEnemiesHidden() || cf::talks::isTalker(mActor)) {
         return;
     }
     // mActor is read again at every use, a local changes the code.
@@ -750,8 +767,9 @@ void cf::CfObjectImplPc::onRequest(CActParamAnim* src, const ActParamRequestRec*
         } while (0);
     }
     // The timing press for the talent arts of Dunban, when the first player holds him.
-    // PC version: or whoever picks for him in a turn
-    if (mActor != cf::CfGameManager::getPlayer(cf::fights::getPaletteSlot(mActor))) {
+    // PC version: or another one, or whoever picks for him in a turn
+    const int promptSlot = cf::fights::getPromptSlot(mActor);
+    if (promptSlot < 0) {
         return;
     }
     if (rec->mMode != ActParamRequestRec::REQUEST_PC_COMMAND) {
@@ -778,7 +796,7 @@ void cf::CfObjectImplPc::onRequest(CActParamAnim* src, const ActParamRequestRec*
     if ((res->mFlags[0].flags & 0x62) != 0) {
         return;
     }
-    CUICfManager::createZealMenu(CMenuZeal::KIND_TALENT_ARTS, 1.0f, cf::fights::getPaletteSlot(mActor));
+    CUICfManager::createZealMenu(CMenuZeal::KIND_TALENT_ARTS, 1.0f, promptSlot);
 }
 
 // The action of the character has changed to `kind`. The weapons follow the body. After

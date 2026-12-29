@@ -22,7 +22,10 @@ Lamp makeLamp(float x, float y, float z, float radius) {
 }
 
 TiledLamps sort(const std::vector<Lamp>& lamps) {
-    return sortIntoTiles({{1.0f, 1.0f, 1.0f}, 1.0f, lamps.data(), static_cast<uint32_t>(lamps.size())}, PICTURE);
+    LampView view = {};
+    view.lamps = lamps.data();
+    view.count = static_cast<uint32_t>(lamps.size());
+    return sortIntoTiles(view, PICTURE);
 }
 
 bool isInTile(const TiledLamps& lamps, uint32_t lamp, uint32_t x, uint32_t y) {

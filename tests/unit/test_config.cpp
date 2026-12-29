@@ -56,8 +56,9 @@ const struct {
     {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"better_water", "true"}, {"full_reflections", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
     {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
     {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
-    {"night_darkness", "55"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"}, {"character_darkness_0402", "15"},
-    {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"soft_highlights", "true"},
+    {"night_darkness", "55"}, {"open_darkness", "30"}, {"open_character_darkness", "20"}, {"blue_nights", "45"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"}, {"character_darkness_0402", "15"},
+    {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"scenery_pixel_lighting", "true"},
+    {"soft_highlights", "true"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"}, {"button_prompts", "playstation"},
     {"hud_scale", "70"}, {"recording_height", "1440"}, {"recording_quality", "high"},
@@ -113,6 +114,7 @@ void checkChanged(const Config& config) {
     CHECK(config.mapSceneryLamps[monado::maps::find(401)] == -1);
     CHECK(config.detailedFaces);
     CHECK(config.pixelLighting);
+    CHECK(config.sceneryPixelLighting);
     CHECK(config.softHighlights);
     CHECK(config.anisotropicFiltering == AnisotropicFiltering::X16);
     CHECK(config.antiAliasing == AntiAliasing::Smaa);
@@ -171,6 +173,8 @@ void testDefaultsAreVanilla() {
     CHECK(!getDetailedFaces());
     CHECK(!config.pixelLighting);
     CHECK(!getPixelLighting());
+    CHECK(!config.sceneryPixelLighting);
+    CHECK(!getSceneryPixelLighting());
     CHECK(!config.softHighlights);
     CHECK(!getSoftHighlights());
     CHECK(config.anisotropicFiltering == AnisotropicFiltering::Off);
@@ -396,29 +400,29 @@ void testRuntimeChanges() {
     CHECK(getMapDistance() == 2);
     CHECK(getCharacterShadows() == CharacterShadows::Real);
     // Where the scenery casts shadows there is no painted light
-    const int map = monado::maps::find(301), other = monado::maps::find(501);
+    const int map = monado::maps::find(2401), other = monado::maps::find(501);
     CHECK(getBakedShading(map, false) == 40 && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
     CHECK(getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && !getSceneryShadows(-1));
     // The sun moves only where the scenery casts shadows
     CHECK(!getMovingSun(map) && change("moving_sun", "true") && getMovingSun(map) && !getMovingSun(-1));
-    CHECK(change("scenery_shadows_0301", "false") && !getMovingSun(map) && getMovingSun(other));
-    CHECK(change("scenery_shadows_0301", "auto") && change("scenery_shadows", "false") && !getMovingSun(map));
+    CHECK(change("scenery_shadows_2401", "false") && !getMovingSun(map) && getMovingSun(other));
+    CHECK(change("scenery_shadows_2401", "auto") && change("scenery_shadows", "false") && !getMovingSun(map));
     CHECK(change("scenery_shadows", "true") && change("moving_sun", "false") && !getMovingSun(map));
     CHECK(getBakedShading(map, false) == 0 && getBakedShading(map, true) == 40);
     CHECK(getBakedShading(-1, false) == 40);
-    CHECK(change("scenery_shadows_0301", "true"));
+    CHECK(change("scenery_shadows_2401", "true"));
     CHECK(hasSceneryShadowsIndoors(map) && getBakedShading(map, true) == 0);
-    CHECK(change("scenery_shadows_0301", "false"));
+    CHECK(change("scenery_shadows_2401", "false"));
     CHECK(!getSceneryShadows(map) && getSceneryShadows(other) && getBakedShading(map, false) == 40);
-    CHECK(change("scenery_shadows_0301", "true"));
+    CHECK(change("scenery_shadows_2401", "true"));
     CHECK(change("scenery_shadows", "false"));
     CHECK(!getSceneryShadows(map) && !hasSceneryShadowsIndoors(map) && getBakedShading(map, true) == 40);
     CHECK(change("scenery_shadows", "true"));
-    CHECK(change("baked_shading_0301", "75"));
+    CHECK(change("baked_shading_2401", "75"));
     CHECK(getBakedShading(map, false) == 75 && getBakedShading(map, true) == 75);
     CHECK(getBakedShading(other, false) == 0);
-    CHECK(change("baked_shading_0301", "Auto"));
+    CHECK(change("baked_shading_2401", "Auto"));
     CHECK(getBakedShading(map, false) == 0);
     // Lamps take the place of the painted light indoors, on the maps that they are made for
     const int village = monado::maps::find(701);
@@ -470,28 +474,55 @@ void testRuntimeChanges() {
     // The mine is darker with its lamps
     const auto isNear = [](float value, float wanted) { return std::abs(value - wanted) < 0.001f; };
     CHECK(getSceneryLamps(mine) && isNear(getRemainingLight(mine, true, 0), 0.7f) && getRemainingLight(mine, false, 12 * hour) == 1.0f);
+    // Two maps that are dark all day darken the characters less, the others the same
+    CHECK(change("indoor_darkness", "0"));
+    const int cavern = monado::maps::find(201), city = monado::maps::find(1901);
+    for (const int hours : {0, 12}) {
+        CHECK(isNear(getRemainingLight(cavern, true, hours * hour), 0.5f));
+        CHECK(isNear(getRemainingModelLight(cavern, true, hours * hour), 0.65f));
+        CHECK(isNear(getRemainingLight(city, true, hours * hour), 0.7f));
+        CHECK(isNear(getRemainingModelLight(city, true, hours * hour), 0.8f));
+    }
+    CHECK(getRemainingModelLight(cavern, false, 12 * hour) == 1.0f);
+    for (const int id : {402, 701, 2001}) {
+        const int same = monado::maps::find(id);
+        CHECK(getRemainingModelLight(same, true, 12 * hour) == getRemainingLight(same, true, 12 * hour));
+    }
+    CHECK(change("indoor_darkness", "20"));
     // Colony 9 at night, but not in its houses
     const int colony = monado::maps::find(101);
-    CHECK(change("night_darkness", "0") && isNear(getRemainingLight(colony, false, 0), 0.5f));
+    CHECK(change("night_darkness", "0") && change("open_darkness", "70") && isNear(getRemainingLight(colony, false, 0), 0.4f));
     // Colony 6 gets there with its houses
     const int ruins = monado::maps::find(401);
     monado::maps::s_rebuilt = 0.0f;
-    CHECK(isNear(getRemainingLight(ruins, false, 0), 0.75f) && isNear(getRemainingModelLight(ruins, false, 0), 0.825f));
+    CHECK(isNear(getRemainingLight(ruins, false, 0), 0.75f) && isNear(getRemainingModelLight(ruins, false, 0), 1.0f - 0.25f * 35 / 60));
     monado::maps::s_rebuilt = 0.5f;
-    CHECK(isNear(getRemainingLight(ruins, false, 0), 0.62f));
+    CHECK(isNear(getRemainingLight(ruins, false, 0), 0.57f));
     monado::maps::s_rebuilt = 1.0f;
     // The characters are darkened less everywhere
     for (const int id : {101, 401, 501, 601, 1101}) {
         const int map = monado::maps::find(id);
-        CHECK(isNear(getRemainingLight(map, false, 0), 0.5f) && getRemainingLight(map, false, 12 * hour) == 1.0f);
+        CHECK(isNear(getRemainingLight(map, false, 0), 0.4f) && getRemainingLight(map, false, 12 * hour) == 1.0f);
         CHECK(isNear(getRemainingModelLight(map, false, 0), 0.65f));
     }
     // Makna Forest and its characters
     const int forest = monado::maps::find(601);
-    CHECK(isNear(getRemainingLight(forest, false, 0), 0.5f) && isNear(getRemainingModelLight(forest, false, 0), 0.65f));
+    // Far from its lamps both are as dark, but never darker than close to them
+    CHECK(change("open_darkness", "25") && isNear(getRemainingLight(forest, false, 0), 0.75f));
+    CHECK(isNear(getRemainingLightAtLamps(forest, false, 0), 0.4f) && getRemainingLight(forest, false, 12 * hour) == 1.0f);
+    CHECK(isNear(getRemainingModelLight(forest, false, 0, 0.0f), 0.75f) && isNear(getRemainingModelLight(forest, false, 0, 0.5f), 0.7f));
+    CHECK(isNear(getRemainingModelLight(forest, false, 0), 0.65f) && getRemainingModelLight(forest, true, 0, 0.0f) == 0.8f);
+    CHECK(change("open_character_darkness", "10") && isNear(getRemainingModelLight(forest, false, 0, 0.0f), 0.9f));
+    CHECK(isNear(getRemainingLight(forest, false, 0), 0.75f) && change("open_character_darkness", "25"));
+    CHECK(change("darkness_0601", "20") && isNear(getRemainingLight(forest, false, 0), 0.8f) && change("darkness_0601", "auto"));
+    CHECK(getNightTint(forest, false, 0)[2] == 1.0f && change("blue_nights", "50") && getNightTint(forest, false, 0)[2] > 1.2f);
+    CHECK(getNightTint(monado::maps::find(1301), false, 0)[2] == 1.0f && getNightTint(-1, false, 0)[2] > 1.2f);
+    CHECK(getNightTint(forest, false, 12 * hour)[2] == 1.0f && getNightTint(forest, true, 0)[2] == 1.0f);
+    CHECK(!change("blue_nights", "101") && change("blue_nights", "0") && change("open_darkness", "70"));
+    CHECK(isNear(getRemainingLight(forest, false, 0), 0.4f) && isNear(getRemainingModelLight(forest, false, 0), 0.65f));
     CHECK(getRemainingModelLight(forest, false, 12 * hour) == 1.0f && getRemainingModelLight(forest, true, 0) == 0.8f);
     CHECK(isNear(getRemainingModelLight(colony, false, 0), 0.65f) && getRemainingModelLight(-1, true, 0) == 0.8f);
-    CHECK(change("darkness_0601", "20") && isNear(getRemainingModelLight(forest, false, 0), 0.86f));
+    CHECK(change("darkness_0601", "20") && isNear(getRemainingModelLight(forest, false, 0), 1.0f - 0.2f * 35 / 60));
     CHECK(change("character_darkness_0601", "10") && !change("character_darkness_0601", "71"));
     CHECK(isNear(getRemainingLight(forest, false, 0), 0.8f) && isNear(getRemainingModelLight(forest, false, 0), 0.9f));
     CHECK(isNear(getRemainingModelLight(forest, true, 0), 0.9f) && getRemainingLight(forest, true, 0) == 0.8f);
@@ -502,7 +533,7 @@ void testRuntimeChanges() {
     CHECK(change("character_darkness_0402", "0") && getRemainingModelLight(mine, true, 0) == 1.0f);
     CHECK(isNear(getRemainingLight(mine, true, 0), 0.7f) && change("character_darkness_0402", "auto"));
     CHECK(isNear(getRemainingModelLight(mine, true, 0), 0.7f));
-    CHECK(isNear(getRemainingLight(monado::maps::find(1101), false, 0), 0.5f));
+    CHECK(isNear(getRemainingLight(monado::maps::find(1101), false, 0), 0.4f));
     CHECK(getRemainingLight(colony, false, 12 * hour) == 1.0f && getRemainingLight(colony, true, 0) == 0.8f);
     CHECK(change("night_darkness", "70") && isNear(getRemainingLight(colony, false, 0), 0.3f));
     CHECK(change("darkness_0101", "0") && getRemainingLight(colony, false, 0) == 1.0f && change("darkness_0101", "auto"));
@@ -511,14 +542,14 @@ void testRuntimeChanges() {
     CHECK(change("darkness_0402", "auto") && change("scenery_lamps", "false") && getRemainingLight(mine, true, 0) == 0.8f);
     CHECK(change("scenery_lamps", "true"));
     // A map's own value is in the place of both
-    CHECK(change("darkness_0301", "50") && !change("darkness_0301", "71"));
+    CHECK(change("darkness_2401", "50") && !change("darkness_2401", "71"));
     CHECK(getRemainingLight(map, true, 0) == 0.5f && getRemainingLight(map, false, 0) == 0.5f);
     CHECK(getRemainingLight(map, false, 12 * hour) == 1.0f && getRemainingLight(other, true, 0) == 0.8f);
     CHECK(getRemainingLight(-1, true, 0) == 0.8f);
-    CHECK(change("darkness_0301", "0") && getRemainingLight(map, true, 0) == 1.0f);
-    CHECK(change("darkness_0301", "auto") && getRemainingLight(map, true, 0) == 0.8f);
+    CHECK(change("darkness_2401", "0") && getRemainingLight(map, true, 0) == 1.0f);
+    CHECK(change("darkness_2401", "auto") && getRemainingLight(map, true, 0) == 0.8f);
     CHECK(change("scenery_lamps_0701", "false"));
-    CHECK(change("scenery_lamps_0301", "true"));
+    CHECK(change("scenery_lamps_2401", "true"));
     CHECK(!getSceneryLamps(village) && getSceneryLamps(map));
     CHECK(change("scenery_lamps", "false"));
     CHECK(!getSceneryLamps(map));
@@ -527,6 +558,8 @@ void testRuntimeChanges() {
     CHECK(getDetailedFaces());
     CHECK(change("pixel_lighting", "true"));
     CHECK(getPixelLighting());
+    CHECK(change("scenery_pixel_lighting", "true"));
+    CHECK(getSceneryPixelLighting());
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
     CHECK(change("better_grass", "true"));
@@ -542,6 +575,7 @@ void testRuntimeChanges() {
     resetToVanilla();
     CHECK(!getDetailedFaces());
     CHECK(!getPixelLighting());
+    CHECK(!getSceneryPixelLighting());
     CHECK(!getSoftHighlights());
     CHECK(getBakedShading(-1, false) == 100);
     CHECK(getBakedShading(map, false) == 100 && getBakedShading(map, true) == 100);

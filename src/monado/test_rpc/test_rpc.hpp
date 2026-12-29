@@ -17,6 +17,7 @@
 //   {"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}
 //   {"cmd": "set_party", "members": [1, 3, 4]}
 //   {"cmd": "set_story_progress", "value": 42}
+//   {"cmd": "set_clock", "hour": 17, "minute": 30}
 //   {"cmd": "play_cutscene", "name": "07160100"}
 //   {"cmd": "open_tutorial", "tutorial": 17}
 //   {"cmd": "set_config", "key": "detailed_faces", "value": "true"}
@@ -62,21 +63,34 @@ struct MemberState {
     bool isInBattle = false;
 };
 
+// Somebody who can be talked to, around the players
+struct PersonState {
+    int row = 0;         // in FLD_npclist
+    std::string service; // "shop", "trade" or empty
+    float position[3] = {};
+};
+
 struct GameState {
     bool running = false;   // the game's main task exists
     uint32_t bootFrames = 0;
-    bool titleMenu = false; // the title screen is open
+    bool titleMenu = false; // the title screen is open, or still loading
+    // What waits for a button on the way to a saved game: "title" (any button), "title_new_game", "title_continue",
+    // "title_options" (the entry with the cursor), "saves", "load_no", "load_yes" (the answer with the cursor),
+    // "delete_question" (of a broken save), "load_result", or empty
+    std::string menu;
     bool missionRunning = false;
     uint32_t map = 0; // of the running mission
     uint32_t mapArea = 0;
     std::string mission;
     std::string busy; // why the commands of Game would be refused now; empty if they are not
     uint32_t storyProgress = 0;
+    std::vector<uint32_t> clock; // hour and minute of the day; empty without a mission
     std::vector<int> party; // the characters, the leader first
     std::vector<MemberState> members; // those on the field, the leader first
     std::vector<float> cameras; // place and target of each, three numbers each; the second one in split screen
     std::vector<float> nearestEnemy; // its position; empty without enemies
     std::vector<float> nearestNpc;
+    std::vector<PersonState> people;
     // Of the cutscene that plays. Loading does not count yet.
     std::string cutscene;
     uint32_t cutsceneFrame = 0; // since it began
@@ -97,6 +111,7 @@ struct Jump {
     uint32_t area = 0;
     float position[3] = {};
     float yaw = 0.0f; // in degrees
+    int storyProgress = -1; // the step of the story there, -1 to keep it
 };
 
 // Commands return an error, or an empty string if they succeeded.
@@ -108,10 +123,11 @@ struct Game {
     std::string (*playCutscene)(const std::string& name);
     std::string (*openTutorial)(uint32_t id);
     // Changes the map as soon as the game can.
-    void (*startJump)(const Jump& jump);
+    std::string (*startJump)(const Jump& jump);
     // Whether it is done. If not, `obstacle` is what it waits for.
     bool (*hasArrived)(std::string& obstacle);
     void (*cancelJump)();
+    std::string (*setClock)(int hour, int minute);
 };
 
 // Starts to listen on "<port>" or "<host>:<port>", where the host has to be this computer. False with

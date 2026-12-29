@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/Players.hpp"
@@ -217,6 +218,9 @@ int cf::CtrlEnemy::pickNoticedMember() {
     for (int i = 0; i < holder.get()->mObjList.mCount; i++) {
         id = holder.get()->getObjectIdAt(i);
         cf::CfObjectActor* obj = getObjectActor(findObjectById(id));
+        if (cf::talks::isUntouchable(obj)) { // PC version
+            continue;
+        }
         if (obj->mTarget[0] != nullptr && (obj->mTarget[0]->mClimbFlags & cf::CActParamAnimGame::CLIMB_ACTIVE)) {
             continue;
         }

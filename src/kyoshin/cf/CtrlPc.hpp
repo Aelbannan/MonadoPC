@@ -38,6 +38,7 @@ public:
     void aimCamera(CfCam* camera, CfObjectMove* target);
     void queueArts(char index, char target);
     void queueCommand(s8 command);
+    void useTalentArtPrompt(CMenuZeal* menu); // PC version: was a part of handleMenuSelect
     u32 findNearEnemyId();
 
     // Button queries on the active pad.

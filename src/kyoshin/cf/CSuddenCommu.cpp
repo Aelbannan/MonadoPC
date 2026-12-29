@@ -1,3 +1,5 @@
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 #include <types.h>
@@ -98,7 +100,7 @@ bool CSuddenCommu::canStart() {
     if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return false;
     if ((mFlags & COMMU_READY) == 0) return false;
     CGimmickGlobal* global = getGimmickGlobal();
-    if (global->mFlags & CGimmickGlobal::FLAG_NO_CONTROL) return false;
+    if (global->isHeld(cf::CfGameManager::getPlayer(0))) return false; // PC version: also when only the leader is held
     if (CMenuZeal::getInstance() != nullptr) return false;
     cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
     if (player == nullptr) return false;
@@ -323,7 +325,7 @@ void CSuddenCommu::updateTimer() {
                 if (cf::CBattleManager::getInstance()->mChain.mHead.mState != cf::CHAIN_STATE_IDLE) return;
                 if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return;
                 if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return;
-                if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_CONTROL) return;
+                if (getGimmickGlobal()->isHeld(cf::CfGameManager::getPlayer(0))) return; // PC version
                 cf::CfObjectActor* pG = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
                 if (pG == nullptr) return;
                 if (sSuddenCommuSpecialPcId == pG->mDataIndex) {
@@ -598,7 +600,7 @@ int CSuddenCommu::updateActive() {
             ended = 1;
         }
         if (isRunning != 0) {
-            if ((gmGameFlags & GAME_MASK_BUSY) != 0 || getFadeRate() < 1.0f) {
+            if (cf::talks::getBusyFlags() != 0 || getFadeRate() < 1.0f) { // PC version
                 // An event starts or the screen fades out.
                 resumeActors();
                 finish();
@@ -630,7 +632,7 @@ int CSuddenCommu::updateActive() {
                 int result = 0;
                 CMenuZeal* zeal = CMenuZeal::getInstance();
                 if (zeal != nullptr) {
-                    CPad* pad = cf::CfGameManager::getCurrentPad();
+                    CPad* pad = cf::player_two::getLeaderPad(); // PC version
                     if (cf::CfGameManager::isClassicController(-1)) {
                         isPressed = (pad->mHeldButtonFlags >> PAD_INPUT_CLASSIC_B) & 1;
                     } else {

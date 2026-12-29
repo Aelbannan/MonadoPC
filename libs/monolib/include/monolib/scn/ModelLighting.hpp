@@ -6,15 +6,22 @@
 // multiply light and texture by 4. A host can do both better.
 namespace ml {
 
-// Before the draws of a model with lights of its own (true), and after them (false).
-typedef void (*SetModelLightingFn)(bool isModel);
+// What the next draws are.
+enum class LitDraws {
+    OTHER,
+    MODEL,   // with lights of its own
+    SCENERY, // with the lights of the scene
+};
+
+// Before such draws, and with OTHER after them.
+typedef void (*SetModelLightingFn)(LitDraws draws);
 
 // Set by the host's GX. It decides by the settings whether there is anything to do.
 inline SetModelLightingFn gpHostSetModelLighting = nullptr;
 
-inline void setModelLighting(bool isModel) {
+inline void setModelLighting(LitDraws draws) {
     if (gpHostSetModelLighting != nullptr) {
-        gpHostSetModelLighting(isModel);
+        gpHostSetModelLighting(draws);
     }
 }
 

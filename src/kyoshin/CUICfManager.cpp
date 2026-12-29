@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerTwo.hpp" // PC version
@@ -90,11 +91,15 @@ static inline bool isWindowOpen() {
     return CSystemWindow::getInstance() != nullptr;
 }
 
+bool CUICfRequest::isHeldBack() const { return mKind != KIND_NONE && mWaitsForTalk && cf::talks::isRunning(); }
+
 inline bool CUICfRequestList::isBusy() {
     if (isWindowOpen())
         return true;
+    if (cf::talks::ObjectScope::isBeside())
+        return true; // PC version: it is not about the talk that somebody has, and comes after it
     for (u8 i = 0; i < 8; i++) {
-        if (mRequests[i].mKind != CUICfRequest::KIND_NONE)
+        if (mRequests[i].mKind != CUICfRequest::KIND_NONE && !mRequests[i].isHeldBack())
             return true;
     }
     return false;
@@ -105,7 +110,15 @@ CUICfRequestList::~CUICfRequestList() {}
 // A quest window is waiting.
 inline bool CUICfRequestList::hasQuest() const {
     for (u8 i = 0; i < 8; i++) {
-        if (mRequests[i].mKind == CUICfRequest::KIND_QUEST) return true;
+        if (mRequests[i].mKind == CUICfRequest::KIND_QUEST && !mRequests[i].isHeldBack()) return true;
+    }
+    return false;
+}
+
+bool CUICfRequestList::hasOfTalk(u32 talkId) const {
+    for (const CUICfRequest& request : mRequests) {
+        if (request.mKind != CUICfRequest::KIND_NONE && request.mTalkId == talkId &&
+            (request.mWaitsForPlayer || cf::talks::countRunning() > 1)) return true;
     }
     return false;
 }
@@ -136,9 +149,13 @@ void CUICfRequestList::openNext() {
     }
 
     CUICfRequest* slot = &mRequests[0];
-    if (slot->mKind == CUICfRequest::KIND_NONE) {
+    for (u8 i = 1; i < 8 && slot->isHeldBack(); i++) { // PC version
+        slot = &mRequests[i];
+    }
+    if (slot->mKind == CUICfRequest::KIND_NONE || slot->isHeldBack()) {
         return;
     }
+    const cf::talks::WindowScope talk(slot->mTalkId); // PC version
     switch (slot->mKind) {
     case CUICfRequest::KIND_PT_CHANGE_NOTICE:
         CUIWindowManager::createPTChangeNotice(1);
@@ -186,6 +203,9 @@ int CUICfRequestList::addPTChangeNotice() {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_PT_CHANGE_NOTICE;
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
+                slot->mWaitsForPlayer = CUIWindowManager::getPlayersOfWindows() != 0;
                 changed = 1;
                 break;
             }
@@ -207,6 +227,9 @@ int CUICfRequestList::addTutorial(u8 index) {
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 changed = 1;
                 slot->mKind = CUICfRequest::KIND_TUTORIAL;
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
+                slot->mWaitsForPlayer = CUIWindowManager::getPlayersOfWindows() != 0;
                 slot->mTutorialId = index;
                 break;
             }
@@ -227,6 +250,9 @@ int CUICfRequestList::addItems(CItemFour* src) {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_ITEMS;
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
+                slot->mWaitsForPlayer = CUIWindowManager::getPlayersOfWindows() != 0;
                 changed = 1;
                 slot->mItems = *src;
                 break;
@@ -249,6 +275,9 @@ int CUICfRequestList::addItemIds(u16 itemId1, u16 itemId2, u16 itemId3, u16 item
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_ITEM_IDS;
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
+                slot->mWaitsForPlayer = CUIWindowManager::getPlayersOfWindows() != 0;
                 changed = 1;
                 slot->mItemIds[0] = itemId1;
                 slot->mItemIds[1] = itemId2;
@@ -274,6 +303,9 @@ int CUICfRequestList::addQuest(u16 id, u32 state) {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_QUEST;
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
+                slot->mWaitsForPlayer = CUIWindowManager::getPlayersOfWindows() != 0;
                 changed = 1;
                 slot->mQuest.id = id;
                 slot->mQuest.state = state;
@@ -296,6 +328,9 @@ int CUICfRequestList::addMessage(const char* str) {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_MESSAGE;
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
+                slot->mWaitsForPlayer = CUIWindowManager::getPlayersOfWindows() != 0;
                 changed = 1;
                 sprintf(slot->mText.mString, "%s", str);
                 break;
@@ -317,6 +352,9 @@ int CUICfRequestList::addMessage(const char* str1, const char* str2) {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_MESSAGE_2;
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
+                slot->mWaitsForPlayer = CUIWindowManager::getPlayersOfWindows() != 0;
                 changed = 1;
                 sprintf(slot->mText.mString, "%s", str1);
                 sprintf(slot->mText2.mString, "%s", str2);
@@ -333,6 +371,9 @@ int CUICfRequestList::addMessage(const char* str1, const char* str2) {
 
 inline CUICfRequest::CUICfRequest(const CUICfRequest& other) {
     mKind = other.mKind;
+    mWaitsForTalk = other.mWaitsForTalk;
+    mWaitsForPlayer = other.mWaitsForPlayer;
+    mTalkId = other.mTalkId;
     mTutorialId = other.mTutorialId;
     mItems = other.mItems;
     mItemIds[0] = other.mItemIds[0];
@@ -1322,7 +1363,7 @@ bool CUICfManager::isPrioReq() {
     if (isWindowOpen())
         return true;
     for (u8 i = 0; i < 8; i++) {
-        if (list->mRequests[i].mKind != CUICfRequest::KIND_NONE)
+        if (list->mRequests[i].mKind != CUICfRequest::KIND_NONE && !list->mRequests[i].isHeldBack())
             return true;
     }
     return false;
@@ -1331,6 +1372,10 @@ bool CUICfManager::isPrioReq() {
 bool CUICfManager::hasQuestRequest() {
     if (spInstance == nullptr) return false;
     return spInstance->mRequestList.hasQuest();
+}
+
+bool CUICfManager::hasRequestOfTalk() {
+    return cf::talks::getId() != 0 && spInstance != nullptr && spInstance->mRequestList.hasOfTalk(cf::talks::getId());
 }
 
 void CUICfManager::setKeepRequestOrder(u8 value) {
@@ -1342,6 +1387,7 @@ void CUICfManager::setKeepRequestOrder(u8 value) {
 
 // Whether a menu may open now.
 int CUICfManager::checkMenuAllowed() {
+    if (!cf::talks::canBegin(cf::player_two::getMenuUser())) return MENU_REFUSED; // PC version
     if (cf::CfGameManager::isFadeOutDone()) return MENU_REFUSED;
     if (getGameFlag(FLAG_GAME_CLEAR) != 0 && getGameFlag(FLAG_SCENARIO) <= 4) return MENU_REFUSED;
     if (cf::fights::isOccupied(cf::player_two::getMenuUser())) return MENU_REFUSED_WITH_SOUND;

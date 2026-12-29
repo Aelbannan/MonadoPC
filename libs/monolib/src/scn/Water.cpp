@@ -23,6 +23,7 @@
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/scn/MapMesh.hpp"
+#include "monolib/scn/ModelLighting.hpp"
 #include "monolib/scn/MovingSunMath.hpp"
 #include "monolib/scn/WaterHost.hpp"
 #include "monolib/work/PicturePair.hpp"
@@ -847,7 +848,9 @@ void drawMirror() {
         PSMTXInverse(view.mtx, mirrorMtx);
         PSMTXCopy(camera.mtx, cameraMtx);
         range.minCaster = 0.5f;
+        ml::setModelLighting(ml::LitDraws::SCENERY);
         CTaskLOD::spInstance->mpActiveManager->drawShadowCasters(mirrorMtx, cameraMtx, range);
+        ml::setModelLighting(ml::LitDraws::OTHER);
     }
     s_isMirroring = false;
     ml::gpHostEndMirror();

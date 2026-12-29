@@ -1,5 +1,7 @@
 // The window that explains a buff.
 
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
+#include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/CSysWinBuff.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -77,10 +79,10 @@ void CSysWinBuff::Move() {
         }
         break;
     case SYS_WIN_BUFF_STATE_WAIT_CONFIRM: {
-        CPad* pad = cf::CfGameManager::getCurrentPad();
+        const u32 buttons = cf::player_two::getPressesForMessage(mTalkId); // PC version
         bool pressed = cf::CfGameManager::isClassicController(-1)
-            ? (pad->mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_A) != 0
-            : (pad->mPressedButtonFlags & PAD_INPUT_FLAG_CORE_A) != 0;
+            ? (buttons & PAD_INPUT_FLAG_CLASSIC_A) != 0
+            : (buttons & PAD_INPUT_FLAG_CORE_A) != 0;
         if (pressed) {
             mState = SYS_WIN_BUFF_STATE_CLOSING;
             mSysWin.close();
@@ -99,6 +101,8 @@ void CSysWinBuff::Move() {
 }
 
 void CSysWinBuff::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;

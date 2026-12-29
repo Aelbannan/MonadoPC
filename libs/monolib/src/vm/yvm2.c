@@ -385,6 +385,7 @@ BOOL vmUnlink(u8* pData){
         }
 
         package->scriptDataPtr = NULL;
+        package->name = NULL;
         return TRUE;
     }
 
@@ -428,10 +429,10 @@ int vmCodeExec(VMThread* pThread){
     int result = func(pThread, code);
 
     if (result == VMC_RESULT_WAIT) {
-        pThread->flags = VM_THREAD_WAITING;
+        pThread->flags |= VM_THREAD_WAITING;
         pThread->reg.pc = pc;
     }else {
-        pThread->flags = 0;
+        pThread->flags &= ~VM_THREAD_WAITING;
         vmWkIdxSet(pThread, 0);
     }
 
@@ -475,23 +476,34 @@ void vmThreadExec(VMThread* pThread){
         result = vmcOpcodeFuncs[code](pThread, code);
 
         if (result == VMC_RESULT_WAIT) {
-            pThread->flags = VM_THREAD_WAITING;
+            pThread->flags |= VM_THREAD_WAITING;
             pThread->reg.pc = pc;
         }else {
-            pThread->flags = 0;
+            pThread->flags &= ~VM_THREAD_WAITING;
             vmWkIdxSet(pThread, 0);
         }
 
         if (pThread->scriptData == NULL) {
           result = VMC_RESULT_EXIT;
         }
-    }while(result == VMC_RESULT_CONTINUE);
+    }while(result == VMC_RESULT_CONTINUE && (pThread->flags & VM_THREAD_ASLEEP) == 0);
 
     if(result == VMC_RESULT_EXIT) vmThreadRemove(pThread->id); //Search for the thread we already have... :)
 }
 
 bool vmThreadIsAwake(VMThread* pThread){
     return (pThread->flags & VM_THREAD_ASLEEP) == 0;
+}
+
+//PC version
+static BOOL (*vmExecBegin)(VMThread*) = NULL;
+static void (*vmExecEnd)(VMThread*) = NULL;
+static void (*vmExecSplit)(u32 id, u32 newId) = NULL;
+
+void vmExecHookSet(BOOL (*begin)(VMThread*), void (*end)(VMThread*), void (*split)(u32 id, u32 newId)){
+    vmExecSplit = split;
+    vmExecBegin = begin;
+    vmExecEnd = end;
 }
 
 void vmExec(){
@@ -506,7 +518,9 @@ void vmExec(){
         VMThread* thread = vmState.threadList[i];
 
         if (thread != NULL && thread->scriptData != NULL && vmThreadIsAwake(thread)) {
+            if (vmExecBegin != NULL && !vmExecBegin(thread)) continue; //PC version
             vmThreadExec(thread);
+            if (vmExecEnd != NULL) vmExecEnd(thread);
         }
     }
 }
@@ -1066,9 +1080,9 @@ u32 vmFuncFarSearch(const char* pPackageName, const char* pFuncName){
     int j;
     for(i = 0; i < MAX_PACKAGES; i++){
         const char* name = vmState.packages[i].name;
+        SBHeader* header = vmState.packages[i].scriptDataPtr;
         //Check if the package name matches
-        if(name != NULL && strcmp(name, pPackageName) == 0){
-            SBHeader* header = vmState.packages[i].scriptDataPtr;
+        if(header != NULL && name != NULL && strcmp(name, pPackageName) == 0){
             SBSectionHeader* funcPool = sbSection(header, header->functionPoolOfs);
             entries = getSectionEntriesPtr(funcPool);
 
@@ -1129,6 +1143,8 @@ VMThread* vmThreadCreate(SBHeader* pData, u32 funcIndex){
             thread->wkIdx = 0;
         
             memset(thread->work, 0, sizeof(thread->work));
+            thread->wantsSplit = FALSE;
+            thread->endFp = 0;
         
             return thread;
         }
@@ -1136,6 +1152,60 @@ VMThread* vmThreadCreate(SBHeader* pData, u32 funcIndex){
 
     //No empty slot was found
     return NULL;
+}
+
+/* PC version: for a selector that returns true, asked for by a loop in the form `if (x.selector()) function(...)`.
+This thread calls the function and ends when it returns, while a copy of the thread goes on with the loop as if the
+answer had been false. So the loop does not stand still for as long as the function takes. Without a free thread, or
+where the script has another form, everything stays as it is (vmThreadIsSplit). */
+void vmThreadSplit(VMThread* pThread){
+    pThread->wantsSplit = TRUE;
+}
+
+BOOL vmThreadIsSplit(VMThread* pThread){
+    return pThread->endFp != 0;
+}
+
+//Whether the next instruction skips a single call, and nothing else that has an effect, when the value on the stack
+//is false.
+static BOOL isBeforeCall(VMThread* pThread){
+    int pc = pThread->reg.pc;
+    if(pThread->codeData[pc] != VMC_OP_JPF) return FALSE;
+
+    int end = pc + (s16)vmDataGet(pThread, pc + 1, vmcOpcodes[VMC_OP_JPF].paramSize);
+    pc += vmcOpcodes[VMC_OP_JPF].paramSize + 1;
+    while(pc < end){
+        u8 code = pThread->codeData[pc];
+        if(code >= VMC_MAX || code == VMC_OP_SWITCH || code == VMC_OP_JMP) return FALSE;
+        pc += vmcOpcodes[code].paramSize + 1;
+        if(code == VMC_OP_CALL || code == VMC_OP_CALL_W) return pc == end;
+    }
+    return FALSE;
+}
+
+static void splitThread(VMThread* pThread){
+    pThread->wantsSplit = FALSE;
+    if(pThread->endFp != 0 || pThread->reg.fp == 0 || pThread->reg.exception != VM_EXCEPTION_NONE ||
+       pThread->stack[pThread->reg.sp - 1].type != VM_TYPE_TRUE || !isBeforeCall(pThread)){
+        return;
+    }
+
+    VMThread* loop = vmThreadCreate(vmState.packages[pThread->startPackage].scriptDataPtr, pThread->startFunc);
+    if(loop == NULL) return;
+
+    VMArg* stack = loop->stack;
+    u32 id = loop->id;
+    memcpy(stack, pThread->stack, pThread->reg.sp * sizeof(VMArg));
+    *loop = *pThread;
+    loop->stack = stack;
+    //Scripts and the like know the loop by its id
+    loop->id = pThread->id;
+    pThread->id = id;
+    if(vmExecSplit != NULL) vmExecSplit(loop->id, id);
+    loop->flags = 0;
+    stack[loop->reg.sp - 1].type = VM_TYPE_FALSE;
+
+    pThread->endFp = pThread->reg.fp;
 }
 
 void incrementPc(VMThread* pThread, u8 code){
@@ -1337,7 +1407,7 @@ static BOOL getArray(VMThread* pThread, VMArg* pArg, int index, void** pArray){
         return FALSE;
     }
 
-    if(index >= pArg->aux){
+    if(index < 0 || index >= pArg->aux){
         saveArg(pThread, pArg, 0);
         pThread->exceptionArgs[1].type = VM_TYPE_INT;
         pThread->exceptionArgs[1].value.intVal = index;
@@ -1378,7 +1448,7 @@ static BOOL setArray(VMThread* pThread, VMArg* pArg, int index, VMArg* value){
         return FALSE;
     }
 
-    if(index >= pArg->aux){
+    if(index < 0 || index >= pArg->aux){
         saveArg(pThread, pArg, 0);
         pThread->exceptionArgs[1].type = VM_TYPE_INT;
         pThread->exceptionArgs[1].value.intVal = index;
@@ -2055,6 +2125,8 @@ int vmc_ret(VMThread* pThread, u8 code){
         pThread->staticVarsEntries = vmStaticsGet(pThread->scriptData);
     }
 
+    if(pThread->endFp != 0 && pThread->reg.fp == pThread->endFp) return VMC_RESULT_EXIT; //PC version
+
     return VMC_RESULT_CONTINUE;
 }
 
@@ -2115,7 +2187,7 @@ int vmc_getter(VMThread* pThread, u8 code){
 
     OCGetSetFunc func = ocData->properties[propertyIndex].getFunc;
     if(func != NULL){
-        func(pThread, arg->value.intVal, ocData);
+        func(pThread, (uintptr_t)arg->value.pointerVal, ocData);
     }else{
         saveArg(pThread, arg, 0);
         vmExceptionThrow(pThread,VM_EXCEPTION_INVALID_GETSET_FUNC);
@@ -2152,7 +2224,7 @@ int vmc_setter(VMThread* pThread, u8 code){
     OCGetSetFunc func = ocData->properties[propertyIndex].setFunc;
 
     if(func != NULL){
-        func(pThread, arg->value.intVal, ocData);
+        func(pThread, (uintptr_t)arg->value.pointerVal, ocData);
     }else{
         saveArg(pThread, arg, 0);
         vmExceptionThrow(pThread,VM_EXCEPTION_INVALID_GETSET_FUNC);
@@ -2165,7 +2237,7 @@ int vmc_setter(VMThread* pThread, u8 code){
 }
 
 //SEND dispatches through a 3-arg selector entry (thread, stack arg, target OC)
-typedef int (*OCSelectorSendFunc)(VMThread* pThread, int val, OCData* ocData);
+typedef int (*OCSelectorSendFunc)(VMThread* pThread, uintptr_t val, OCData* ocData);
 
 int vmc_send(VMThread* pThread, u8 code){
     int pc = pThread->reg.pc;
@@ -2204,10 +2276,11 @@ int vmc_send(VMThread* pThread, u8 code){
     }
 
     pThread->waitMode = FALSE;
-    int ret = func(pThread, arg->value.intVal, ocData);
+    int ret = func(pThread, (uintptr_t)arg->value.pointerVal, ocData);
     int result = vmc_plugin_sub(pThread, code, argCnt, ret);
 
     if(result == VMC_RESULT_WAIT) pThread->reg.sp++;
+    else if(pThread->wantsSplit) splitThread(pThread); //PC version
 
     return result;
 }

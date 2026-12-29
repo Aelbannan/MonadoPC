@@ -4,6 +4,7 @@
 #include "nw4r_g3d.mch"
 #include <types.h>
 #include "monolib/lod/LODManager.hpp"
+#include "monolib/scn/ModelLighting.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 #include "LODElemDraw.hpp"
 #include "LODObjectDraw.hpp"
@@ -644,6 +645,7 @@ void LOD::LODManager::draw(const nw4r::math::MTX34* viewMtx, int opaque) {
     }
 
     beginElements(viewMtx);
+    ml::setModelLighting(ml::LitDraws::SCENERY); // PC version
 
     if (mFileChains[chain] != nullptr) {
         if (mFileChains[chain] != nullptr) {
@@ -683,6 +685,7 @@ void LOD::LODManager::draw(const nw4r::math::MTX34* viewMtx, int opaque) {
             idx = (u16)elem->mLinks[chain];
         }
     }
+    ml::setModelLighting(ml::LitDraws::OTHER);
     LOD::LODBillboard::resetTevSwap();
     OSSetGQR5(OS_GQR_TYPE_S16, 0);
 

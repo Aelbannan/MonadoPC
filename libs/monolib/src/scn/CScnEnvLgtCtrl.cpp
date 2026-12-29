@@ -33,6 +33,7 @@
 #include "monolib/util/reslist.hpp"
 #include "monolib/scn/MovingSunMath.hpp"
 #include "monolib/scn/SceneryLampHost.hpp"
+#include "SceneryLamps.hpp"
 #include "monado/config.hpp"
 
 #include <algorithm>
@@ -43,17 +44,29 @@ static f32 getRemainingLight(bool isIndoors, int second) {
     return monado::config::getRemainingLight(monado::maps::s_current, isIndoors, second);
 }
 
-// PC version. The same for characters, enemies and objects.
-static f32 getRemainingModelLight(bool isIndoors, int second) {
-    return monado::config::getRemainingModelLight(monado::maps::s_current, isIndoors, second);
+// PC version. The same for a character, an enemy or an object at that place.
+static f32 getRemainingModelLight(bool isIndoors, int second, const ml::CVec3& pos) {
+    return monado::config::getRemainingModelLight(monado::maps::s_current, isIndoors, second,
+                                                  scenery_lamps::getLampCloseness(pos));
 }
 
-static void darken(CLight* light, f32 remaining) {
-    if (remaining < 1.0f) {
+// PC version. The color of the light at that second of the day, for bluer nights.
+static ml::CCol3 getNightTint(bool isIndoors, int second) {
+    const auto tint = monado::config::getNightTint(monado::maps::s_current, isIndoors, second);
+    return ml::CCol3(tint[0], tint[1], tint[2]);
+}
+
+// What the tint makes brighter ends at 1: more does not fit into the bytes of GX, and would start again at 0.
+static f32 tintColor(f32 color, f32 factor) {
+    return factor > 1.0f ? std::min(color * factor, std::max(color, 1.0f)) : color * factor;
+}
+
+static void darken(CLight* light, f32 remaining, const ml::CCol3& tint = ml::CCol3(1.0f, 1.0f, 1.0f)) {
+    if (remaining < 1.0f || tint.r != 1.0f) {
         ml::CCol4 color = light->mColor;
-        color.r *= remaining;
-        color.g *= remaining;
-        color.b *= remaining;
+        color.r = tintColor(color.r, remaining * tint.r);
+        color.g = tintColor(color.g, remaining * tint.g);
+        color.b = tintColor(color.b, remaining * tint.b);
         light->setColor(&color);
     }
 }
@@ -102,7 +115,8 @@ static void addCloseLight(CLight* light, f32 share, const ml::CVec3& pos, f32 ra
 
 // PC version. Darkens a scene fog and returns its new color. `full` is the one that it has without the settings for
 // darkness, or null for what the scene animation gave it. That does not come before each picture, so the root keeps it.
-static GXColor darkenFog(nw4r::g3d::ScnRoot* root, u32 id, const GXColor* full, f32 remaining) {
+static GXColor darkenFog(nw4r::g3d::ScnRoot* root, u32 id, const GXColor* full, f32 remaining,
+                          const ml::CCol3& tint) {
     nw4r::g3d::Fog fog = root->GetFog(id);
     GXColor color = {0, 0, 0, 0};
     if (id >= nw4r::g3d::G3DState::NUM_FOG) {
@@ -116,10 +130,10 @@ static GXColor darkenFog(nw4r::g3d::ScnRoot* root, u32 id, const GXColor* full, 
         fog.GetFog(nullptr, nullptr, nullptr, nullptr, nullptr, &color);
     }
     root->mFullFogColor[id] = color;
-    root->mHasFullFogColor[id] = remaining < 1.0f;
-    color.r = (u8)(color.r * remaining);
-    color.g = (u8)(color.g * remaining);
-    color.b = (u8)(color.b * remaining);
+    root->mHasFullFogColor[id] = remaining < 1.0f || tint.r != 1.0f;
+    color.r = (u8)std::min(color.r * remaining * tint.r, 255.0f);
+    color.g = (u8)std::min(color.g * remaining * tint.g, 255.0f);
+    color.b = (u8)std::min(color.b * remaining * tint.b, 255.0f);
     fog.SetFogColor(color);
     return color;
 }
@@ -448,15 +462,16 @@ void CScnEnvLgtCtrl::updateAmbient(CLightEnv* env) {
                 sum.b += item->mLight.mColor.b * item->mLight.mIntensity;
             }
         }
-        const f32 remaining = getRemainingLight(layer == CLightEnv::SLOT_INDOOR, mTime); // PC version
+        // PC version
+        const f32 remaining = getRemainingLight(layer == CLightEnv::SLOT_INDOOR, mTime);
+        const ml::CCol3 tint = getNightTint(layer == CLightEnv::SLOT_INDOOR, mTime);
         if (layer == CLightEnv::SLOT_SUNLESS_MAP || layer == CLightEnv::SLOT_INDOOR) {
             const bool isIndoors = layer == CLightEnv::SLOT_INDOOR;
-            const f32 modelRemaining = getRemainingModelLight(isIndoors, mTime);
-            mModelAmbients[isIndoors].set(sum.r * modelRemaining, sum.g * modelRemaining, sum.b * modelRemaining, 1.0f);
+            mModelAmbients[isIndoors].set(sum.r, sum.g, sum.b, 1.0f);
         }
-        sum.r *= remaining;
-        sum.g *= remaining;
-        sum.b *= remaining;
+        sum.r = tintColor(sum.r, remaining * tint.r);
+        sum.g = tintColor(sum.g, remaining * tint.g);
+        sum.b = tintColor(sum.b, remaining * tint.b);
         sum.a = 1.0f;
         env->selectSlot(layer);
         env->blendSlotAmbient(&sum);
@@ -622,7 +637,7 @@ void CScnEnvLgtCtrl::gatherSlotLights(CLight* lights, int indoor) {
             ml::CCol4 color(slot->mColor, 1.0f);
             lightPtr->setColor(&color);
         }
-        darken(lightPtr, getRemainingModelLight(indoor != 0, mTime)); // PC version
+        darken(lightPtr, getRemainingModelLight(indoor != 0, mTime, mPos), getNightTint(indoor != 0, mTime)); // PC version
         mLightPriority[mLightNum] = 0.0f;
         lightPtr->setEnable(1);
         mLightNum++;
@@ -1024,7 +1039,8 @@ void CScnEnvLgtCtrl::importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome) {
         CScnEnvLgtFogState* state = &mFogStates[ent->mStateIndex];
         // PC version. Fog 0 is the one outdoors
         const GXColor full = state->mColor;
-        darkenFog(root, ent->mFogId, &full, getRemainingLight(ent->mFogId != 0, mTime));
+        darkenFog(root, ent->mFogId, &full, getRemainingLight(ent->mFogId != 0, mTime),
+                  getNightTint(ent->mFogId != 0, mTime));
         f32 end = state->mEnd;
         f32 start = state->mStart;
         fog.SetZ(start, end);
@@ -1043,7 +1059,8 @@ void CScnEnvLgtCtrl::importFogs(nw4r::g3d::ScnRoot* root, u32 monochrome) {
                          nullptr, nullptr, &mFogs.mColor[FOG_INDOOR]);
         // PC version. This one can also come from the scene file, without a state above
         if (mFogCtl->mFogId != 0) {
-            mFogs.mColor[FOG_INDOOR] = darkenFog(root, mFogCtl->mFogId, nullptr, getRemainingLight(true, mTime));
+            mFogs.mColor[FOG_INDOOR] = darkenFog(root, mFogCtl->mFogId, nullptr, getRemainingLight(true, mTime),
+                                                  getNightTint(true, mTime));
         }
         nw4r::g3d::Fog outdoorFog = root->GetFog(0);
         outdoorFog.GetFog(&mFogs.mType[FOG_OUTDOOR], &mFogs.mStart[FOG_OUTDOOR], &mFogs.mEnd[FOG_OUTDOOR],
@@ -1078,13 +1095,15 @@ bool CScnEnvLgtCtrl::getIndoorAmbient(ml::CCol4* out) const {
 }
 
 // Ambient colour for a model, which stands indoors or outdoors. PC version: the game takes mIndoorAmbient and mMapAmbient.
-void CScnEnvLgtCtrl::exportModelAmbient(CScnEnvLgtData* data) {
+void CScnEnvLgtCtrl::exportModelAmbient(CScnEnvLgtData* data, const ml::CVec3* pos) {
     const bool isIndoors = data->isFlag(CScnEnvLgtData::FLAG_INDOOR);
     if (mFlags & (isIndoors ? FLAG_INDOOR_AMBIENT : FLAG_MAP_AMBIENT)) {
         const ml::CCol4& ambient = mModelAmbients[isIndoors];
-        data->mAmbient.x = ambient.r;
-        data->mAmbient.y = ambient.g;
-        data->mAmbient.z = ambient.b;
+        const f32 remaining = getRemainingModelLight(isIndoors, mTime, *pos);
+        const ml::CCol3 tint = getNightTint(isIndoors, mTime);
+        data->mAmbient.x = tintColor(ambient.r, remaining * tint.r);
+        data->mAmbient.y = tintColor(ambient.g, remaining * tint.g);
+        data->mAmbient.z = tintColor(ambient.b, remaining * tint.b);
     }
 }
 
@@ -1476,7 +1495,8 @@ u32 CScnEnvLgtCtrl::gatherLights(CLight* light, u32 layer, u32 otherLayers) {
         if (setupDirLight(light, dirLight)) {
             // PC version. Only models have other layers
             const bool isIndoors = layer == CLightEnv::SLOT_INDOOR;
-            darken(light, otherLayers != 0 ? getRemainingModelLight(isIndoors, mTime) : getRemainingLight(isIndoors, mTime));
+            darken(light, otherLayers != 0 ? getRemainingModelLight(isIndoors, mTime, mPos) : getRemainingLight(isIndoors, mTime),
+                   getNightTint(isIndoors, mTime));
             mLightPriority[mLightNum] = 0.0f;
             light++;
             mLightNum++;

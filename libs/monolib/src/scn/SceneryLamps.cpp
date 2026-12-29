@@ -31,6 +31,8 @@ namespace {
 
 // In the units of the game, about a meter each
 constexpr f32 STREET_RADIUS = 30.0f; // of lamps on posts, and others that light a whole place
+constexpr f32 DARK_REACH = 1.6f; // around a lamp, in multiples of its radius
+constexpr f32 MOST_DARK_REACH = 70.0f;
 constexpr f32 REACH = 1.5f;     // of the lamps, in multiples of what they have for characters
 constexpr f32 FACE_NEAR = 0.7f; // what is closer to the flame belongs to the lamp, and would darken all around it
 constexpr f32 FACE_FAR = 40.0f;
@@ -299,6 +301,40 @@ constexpr GlowType GLOW_TYPES[] = {
     {1101, 27, {0.45f, 0.75f, 1.60f}, 28.0f, 0.015f, false, 13.0f, 1130, 330}, // the blue crystals on tall posts
     {1101, 67, {1.40f, 0.90f, 0.50f}, 7.0f, 0.40f, true, 2.2f, 1130, 330},     // the small lamps along the way to the Imperial Villa
     {1101, 96, {0.25f, 0.95f, 1.15f}, 14.0f, 0.08f, true, 1.0f, 1130, 330},    // the blue signs in the air
+    // The blue tubes in Agniratha: 8 short ones, and 28 others. Those of the Factory Transporter have lamps of the game
+    {1901, 86, {0.10f, 0.25f, 0.29f}, 11.0f, 0.10f, true, -0.7f},
+    {1901, 147, {0.12f, 0.32f, 0.36f}, 16.0f, 0.04f, false, 0.6f},
+    // The blue flames on posts in Prison Island: three kinds, which flicker at different times. The same in both of its maps
+    {1201, 137, {0.25f, 0.55f, 1.60f}, 11.0f, 0.12f, true},
+    {1201, 140, {0.25f, 0.55f, 1.60f}, 11.0f, 0.12f, true},
+    {1201, 143, {0.25f, 0.55f, 1.60f}, 11.0f, 0.12f, true},
+    {1202, 129, {0.25f, 0.55f, 1.60f}, 11.0f, 0.12f, true},
+    {1202, 132, {0.25f, 0.55f, 1.60f}, 11.0f, 0.12f, true},
+    {1202, 135, {0.25f, 0.55f, 1.60f}, 11.0f, 0.12f, true},
+    {1301, 17, {0.80f, 0.62f, 0.22f}, 10.0f, 0.15f, true, 3.0f, 1080, 359}, // the crystals that glow at night
+    // The green bars in the walls of Sword Valley, 100 meters high
+    {1401, 25, {0.05f, 0.45f, 0.12f}, 60.0f, 0.002f, true},
+    {1401, 26, {0.05f, 0.45f, 0.12f}, 60.0f, 0.002f, true},
+    {1401, 27, {0.05f, 0.45f, 0.12f}, 60.0f, 0.002f, true},
+    {1401, 28, {0.05f, 0.45f, 0.12f}, 60.0f, 0.002f, true},
+    {1401, 29, {0.05f, 0.45f, 0.12f}, 60.0f, 0.002f, true},
+    {1401, 30, {0.05f, 0.45f, 0.12f}, 60.0f, 0.002f, true},
+    {1401, 31, {0.05f, 0.45f, 0.12f}, 60.0f, 0.002f, true},
+    {1401, 45, {0.05f, 0.45f, 0.12f}, 60.0f, 0.002f, true},
+    // The orange screens in the air around machines
+    {1401, 130, {1.10f, 0.58f, 0.12f}, 9.0f, 0.18f, true, 1.6f},
+    {1401, 131, {1.10f, 0.58f, 0.12f}, 9.0f, 0.18f, true, 1.6f},
+    {1501, 13, {1.10f, 0.58f, 0.12f}, 9.0f, 0.18f, true, 1.6f},
+    {1501, 29, {1.10f, 0.58f, 0.12f}, 9.0f, 0.18f, true, 1.6f},
+    {1501, 45, {1.10f, 0.58f, 0.12f}, 9.0f, 0.18f, true, 1.6f},
+    {1701, 42, {1.10f, 0.58f, 0.12f}, 9.0f, 0.18f, true, 1.6f},
+    {1701, 43, {1.10f, 0.58f, 0.12f}, 9.0f, 0.18f, true, 1.6f},
+    {1501, 27, {0.10f, 0.95f, 0.45f}, 22.0f, 0.02f, true, -22.0f}, // the pillars of ether, next to the floor
+    {1501, 32, {0.10f, 0.95f, 0.45f}, 30.0f, 0.01f, true, -30.0f},
+    {1701, 34, {1.20f, 1.10f, 0.85f}, 16.0f, 0.06f, true},
+    {1701, 64, {0.90f, 0.90f, 0.90f}, 70.0f, 0.0015f, true, -42.0f}, // the panels high in the walls
+    {1701, 68, {0.90f, 0.25f, 0.25f}, 8.0f, 0.25f, true},           // the red signs of the long bridge
+    {2101, 13, {0.08f, 0.26f, 0.13f}, 34.0f, 0.008f, true},         // the large green crystals in the air
     {701, 168, {0.20f, 0.94f, 0.35f}, 9.0f, 0.30f, true},   // on the ropes of the lower bridges
     {701, 170, {0.56f, 0.30f, 1.19f}, 9.0f, 0.30f, true},   // at the hanging bridges
     {701, 172, {0.17f, 0.50f, 1.00f}, 9.0f, 0.30f, true},   // on the ropes of the railings
@@ -313,6 +349,7 @@ constexpr f32 ORANGE_COLOR[] = {4.5f, 2.5f, 1.0f}; // much more than a square me
 constexpr f32 WHITE_COLOR[] = {1.4f, 1.4f, 1.35f};
 constexpr f32 PALE_COLOR[] = {1.4f, 1.3f, 0.9f};
 constexpr f32 RED_COLOR[] = {2.0f, 0.6f, 0.6f};
+constexpr f32 BLUE_COLOR[] = {0.5f, 1.5f, 1.6f};
 
 // What gives light to the front only: the lit windows of houses, together where one side has several, and panels in walls.
 struct PanelType {
@@ -327,6 +364,8 @@ struct PanelType {
     f32 radius = WINDOW_RADIUS;
 };
 constexpr PanelType PANEL_TYPES[] = {
+    {1001, 33, {0.0f, 7.2f, -44.0f}, 0, 1, 1.0f, 0, 0, 0, RED_COLOR, 12.0f}, // over the way to the teleporters
+    {1601, 25, {0.0f, 6.2f, 0.0f}, 1, 0, 1.0f, 1080, 359, 0, BLUE_COLOR, 16.0f}, // the round lamps of the houses
     // Each window is an object of its own
     {101, 23, {0.0f, 0.0f, 0.6f}, 0, 1, 0.6f, 1110, 30},
     {101, 26, {0.0f, 0.0f, 0.6f}, 0, 1, 0.6f, 1110, 30},
@@ -417,6 +456,26 @@ struct GlowLight {
     ml::CVec3 direction; // in the world
 };
 std::vector<GlowLight> s_glowLights;
+// Where it gets darker, see monado::Lamp::reach. Of the last picture, with both halves of a split screen
+struct DarkPlace {
+    const void* row; // that of the lamp
+    ml::CVec3 place;
+    f32 reach, presence;
+};
+std::vector<DarkPlace> s_darkPlaces;
+
+// The halves see many of the same lamps.
+void addDarkPlace(const monado::Lamp& lamp, std::size_t othersEnd) {
+    const ml::CVec3 place(lamp.place[0], lamp.place[1], lamp.place[2]);
+    for (std::size_t i = 0; i < othersEnd; i++) {
+        DarkPlace& other = s_darkPlaces[i];
+        if (other.row == lamp.row && other.place.x == place.x && other.place.y == place.y && other.place.z == place.z) {
+            other.presence = std::max(other.presence, lamp.presence);
+            return;
+        }
+    }
+    s_darkPlaces.push_back({lamp.row, place, lamp.reach, lamp.presence});
+}
 std::vector<Glow> s_glows;
 constexpr f32 GLOW_ON_CHARACTERS = 0.4f; // of their light: only a tint, or faces look painted
 constexpr f32 MOST_ON_CHARACTERS = 2.0f; // of the color before that: large panels have more for the scenery
@@ -480,9 +539,23 @@ void addGlow(std::vector<monado::Lamp>& lamps, const monado::Lamp& lamp, const m
     }
 }
 
+// How far it is darker around a lamp, see monado::Lamp::reach. Never less than its light, or that would have an edge.
+f32 getDarkReach(f32 radius) { return std::max(std::min(radius * DARK_REACH, MOST_DARK_REACH), radius); }
+
+// It goes with a lamp that fades.
+f32 getLitShare(const monado::Lamp& lamp) {
+    return std::min(5.0f * std::max({lamp.color[0], lamp.color[1], lamp.color[2]}), 1.0f);
+}
+
+// The dark around a light comes slowly as one gets closer: a light that appears at GLOW_DISTANCE would bring it all at once.
+f32 getGlowPresence(const ml::CVec3& pos, f32 radius) {
+    constexpr f32 FADE = 35.0f;
+    return std::clamp((GLOW_DISTANCE + radius - std::sqrt(pos.lenSq())) / FADE, 0.0f, 1.0f);
+}
+
 // Whether a light reaches what the camera may see.
 bool isGlowNear(const ml::CVec3& pos, f32 radius) {
-    return pos.z <= radius && pos.lenSq() <= (GLOW_DISTANCE + radius) * (GLOW_DISTANCE + radius);
+    return pos.z <= getDarkReach(radius) && pos.lenSq() <= (GLOW_DISTANCE + radius) * (GLOW_DISTANCE + radius);
 }
 
 // Those of setGlows
@@ -501,6 +574,7 @@ void collectOtherGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toVie
         lamp.distance[2] = glow.falloff;
         lamp.hue = 1.0f;
         lamp.angle[0] = 1.0f;
+        lamp.presence = getGlowPresence(pos, glow.radius) * getLitShare(lamp);
         lamp.isFixed = true;
         lamp.isInObject = true;
         lamp.object = glow.object;
@@ -592,6 +666,8 @@ void collectGlows(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView, in
         } else {
             lamp.angle[0] = 1.0f;
         }
+        // Fades with it at its times of the day, but a small panel is as good as a large one
+        lamp.presence = getGlowPresence(pos, radius) * std::min(share / (glow.panel != nullptr ? std::min(glow.panel->area, 1.0f) : 1.0f), 1.0f);
         lamp.isSmall = glow.panel != nullptr || glow.type->isSmall;
         lamp.isFixed = !lamp.isSmall;
         lamp.row = &desc;
@@ -610,6 +686,7 @@ bool isMapLit() {
 void forget() {
     std::fill(std::begin(s_halves), std::end(s_halves), ShadowSlots());
     s_glowLights.clear();
+    s_darkPlaces.clear();
 }
 
 } // namespace
@@ -617,6 +694,24 @@ void forget() {
 void setGlows(const std::vector<Glow>& glows) { s_glows = glows; }
 
 void takePicture() { s_hasPicture = ml::gpSceneryLampHost->takePicture(); }
+
+f32 getLampCloseness(const ml::CVec3& place) {
+    if (!isMapLit()) {
+        return 0.0f; // the scenery does not get darker then either
+    }
+    // Like getCloseness and getLights in the shader
+    f32 away = 1.0f;
+    for (const DarkPlace& lamp : s_darkPlaces) {
+        ml::CVec3 way;
+        way.sub(place, lamp.place);
+        const f32 distance = way.lenSq();
+        if (distance < lamp.reach * lamp.reach) {
+            const f32 share = std::clamp((std::sqrt(distance) / lamp.reach - 0.35f) / 0.65f, 0.0f, 1.0f);
+            away *= 1.0f - lamp.presence * (1.0f - share * share * (3.0f - 2.0f * share));
+        }
+    }
+    return 1.0f - away;
+}
 
 f32 getShadowLampLight(const ml::CVec3& place) {
     f32 strongest = 0.0f;
@@ -739,6 +834,9 @@ void mergeSameLamps(std::vector<monado::Lamp>& lamps) {
 }
 
 void draw(CScn* scene, const ml::DepthView& picture) {
+    if (CSplitScreen::getHalf() == 0) {
+        s_darkPlaces.clear(); // the other half adds its own
+    }
     if (!s_hasPicture) {
         if (CSplitScreen::getHalf() == 0) {
             s_glowLights.clear();
@@ -768,8 +866,9 @@ void draw(CScn* scene, const ml::DepthView& picture) {
             }
         }
         for (f32& color : lamp.color) {
-            color *= lamp.radius >= STREET_RADIUS ? look.streetLight * roomLight : roomLight;
+            color *= (lamp.radius >= STREET_RADIUS ? look.streetLight : look.smallLight) * roomLight;
         }
+        lamp.presence = getLitShare(lamp);
         lamp.radius *= REACH;
         lamp.distance[1] /= REACH;
         lamp.distance[2] /= REACH * REACH;
@@ -778,6 +877,11 @@ void draw(CScn* scene, const ml::DepthView& picture) {
         lamp.closeWhite = look.closeWhite;
     }
     collectGlows(lamps, toView, scene->mLgtCtrl->mTime, roomLight);
+    const std::size_t othersEnd = s_darkPlaces.size();
+    for (monado::Lamp& lamp : lamps) {
+        lamp.reach = getDarkReach(lamp.radius);
+        addDarkPlace(lamp, othersEnd);
+    }
     const ml::CMat34& toWorld = *scene->getCameraMtx(-1);
     if (monado::config::getSceneryLampShadows()) {
         updateSlots(lamps, toWorld, getFocus(scene, toView)); // also without any, to end the shadows
@@ -789,14 +893,19 @@ void draw(CScn* scene, const ml::DepthView& picture) {
     }
     const ml::CCol3 ambient = getSceneryLight(scene, look.isOutdoors);
     // That of the light above
-    const auto getRemaining = [&](bool isIndoors) {
-        return monado::config::getRemainingLight(monado::maps::s_current, isIndoors, scene->mLgtCtrl->mTime);
+    const auto getHere = [&](auto get) {
+        const f32 value = get(!look.isOutdoors);
+        return look.isOutdoors ? value + scene->mVirtualLight->mIndoorRate * (get(true) - value) : value;
     };
-    f32 remaining = getRemaining(!look.isOutdoors);
-    if (look.isOutdoors) {
-        remaining += scene->mVirtualLight->mIndoorRate * (getRemaining(true) - remaining);
+    const int map = monado::maps::s_current, second = scene->mLgtCtrl->mTime;
+    monado::LampView view = {{ambient.r, ambient.g, ambient.b}};
+    view.remaining = getHere([&](bool isIndoors) { return monado::config::getRemainingLight(map, isIndoors, second); });
+    view.atLamps = getHere([&](bool isIndoors) { return monado::config::getRemainingLightAtLamps(map, isIndoors, second); });
+    for (int i = 0; i < 3; i++) {
+        view.tint[i] = getHere([&](bool isIndoors) { return monado::config::getNightTint(map, isIndoors, second)[i]; });
     }
-    monado::LampView view = {{ambient.r, ambient.g, ambient.b}, remaining, lamps.data(), (uint32_t)lamps.size()};
+    view.lamps = lamps.data();
+    view.count = (uint32_t)lamps.size();
     for (int row = 0; row < 3; row++) {
         for (int column = 0; column < 3; column++) {
             view.toWorld[row][column] = toWorld.m[row][column];

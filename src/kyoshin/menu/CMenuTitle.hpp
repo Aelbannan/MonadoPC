@@ -35,6 +35,9 @@ public:
     // For the boot trace of CTaskGame.
     u8 getState() const { return mState; }
     const CTitle& getTitle() const { return mTitle; }
+    // For tests: whether it waits for any button, or for an entry to be chosen.
+    bool isAtAnyKey() const { return mState == STATE_ANY_KEY && mActive != 0; }
+    bool isAtSelection() const { return mState == STATE_SELECT && mActive != 0 && mInputLock == 0; }
 #endif
 
 private:

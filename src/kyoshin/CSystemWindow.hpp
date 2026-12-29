@@ -21,6 +21,7 @@ public:
     virtual void Term();
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool fitsHalf() const { return true; } // PC version
 
     static CSystemWindow* create(CProcess* parent, CScn* scene, u32 kind, const char* str1, const char* str2);
     static CSystemWindow* getInstance();

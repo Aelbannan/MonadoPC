@@ -11,6 +11,8 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/CNumSelect.hpp"
 #include "kyoshin/CItemBoxInfo.hpp"
+#include "kyoshin/ItemTexts.hpp"
+#include "kyoshin/cf/Fights.hpp"
 #include "kyoshin/CSortMenu.hpp"
 #include <new>
 #include "kyoshin/CUIWindowManager.hpp"
@@ -22,6 +24,8 @@
 #include "monolib/device/CDeviceFont.hpp"
 #include "monolib/device/CDeviceSC.hpp"
 
+#include <algorithm>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <nw4r/lyt.h>
@@ -1830,7 +1834,7 @@ CItemBoxGrid::CItemBoxGrid(u8 mode, u16 npcId, CScn* menuScene, u8 loadsBdat)
       mSelectCount(1), mNpcId(npcId), mExchanged(false), mGetsPresent(0), mExchangeItemId(0),
       field_530(0), mSysWinChoice(1), mGemsReturned(0), mNothingToExchange(false), mLoadsBdat(loadsBdat),
       mInSlotSelect(0), mSlotCol(0), mSlotRow(0), mSortCursor(0), mSortTop(0),
-      mConfirmed(false) {
+      mConfirmed(false), mUsesKeptTexts(item_texts::areWanted()), mShownStock(0) {
     memset(mTabCategories, 0, sizeof(mTabCategories));
 
     mSortMenu = CSortMenu();
@@ -1849,9 +1853,13 @@ CItemBoxGrid::CItemBoxGrid(u8 mode, u16 npcId, CScn* menuScene, u8 loadsBdat)
     mConfirmWin = CSysWin(CSysWin::SYS_WIN_KIND_SELECT_SINGLE);
     mMessageWin = CSysWin(CSysWin::SYS_WIN_KIND_CLOSE_SINGLE);
 
-    itemBoxGrid_itemMesATable = nullptr;
-    itemBoxGrid_itemMesBTable = nullptr;
-    itemBoxGrid_skillTextTable = nullptr;
+    if (mUsesKeptTexts) {
+        TakeKeptTexts();
+    } else {
+        itemBoxGrid_itemMesATable = nullptr;
+        itemBoxGrid_itemMesBTable = nullptr;
+        itemBoxGrid_skillTextTable = nullptr;
+    }
     SetDefaultItemSort();
 
     mGrid = CItemBoxGridFull();
@@ -1873,6 +1881,56 @@ CItemBoxGrid::CItemBoxGrid(u8 mode, u16 npcId, CScn* menuScene, u8 loadsBdat)
 CItemBoxGrid::~CItemBoxGrid() {
 }
 
+// PC version: another player may have a shop open, see item_texts.
+void CItemBoxGrid::TakeKeptTexts() {
+    itemBoxGrid_itemMesATable = item_texts::find("MNU_item_mes_a");
+    itemBoxGrid_itemMesBTable = item_texts::find("MNU_item_mes_b");
+    itemBoxGrid_skillTextTable = item_texts::find("MNU_skill");
+}
+
+// This screen has been opened before the other player has joined, and theirs shows the copies already.
+void CItemBoxGrid::TakeSharedTexts() {
+    if (item_texts::isKept(item_texts::FILE_ITEMS) && item_texts::isKept(item_texts::FILE_MESSAGES)) {
+        TakeKeptTexts();
+    }
+}
+
+// PC version: whether the other player sold, bought or found something of the shown kind meanwhile.
+bool CItemBoxGrid::IsStockChanged() {
+    return (mMode == ITEM_GRID_SELL || mMode == ITEM_GRID_EXCHANGE) && cf::fights::areSeparate() && mShownStock != GetStock();
+}
+
+// PC version: whether there is still a place for one more, as CItemBoxLine::Confirm has asked before.
+static bool hasRoomFor(u16 itemNo) {
+    const u16 kind = BdatGetItemType(itemNo);
+    const bool isStacked = kind == ITEM_KIND_COLLECT || kind == ITEM_KIND_MATERIAL || kind == ITEM_KIND_VALUABLE || kind == ITEM_KIND_ARTS;
+    const int count = isStacked ? CItemBlock::countItem(itemNo) : 0;
+    return count >= 1 ? count < 99 : CItemBlock::countEmpty(kind) != 0;
+}
+
+// PC version: a number that changes with the places of the shown kind.
+u32 CItemBoxGrid::GetStock() {
+    u8 kind = mTabCategories[mTabIndex];
+    u32 hash = 2166136261u;
+    int count = CItemBlock::countPlaces(kind);
+    s32 places = 0;
+    s32 size = 0; // most kinds have shorter records than CItemData
+    CItemBlock::getKindList(kind, &places, &size);
+    for (int i = 0; i < count; i++) {
+        CItemData* item = CItemBlock::getKindItem(kind, i);
+        if (item == nullptr) continue;
+        u8 bytes[sizeof(CItemData)];
+        size = std::min<s32>(size, sizeof(bytes));
+        memcpy(bytes, item, size);
+        // Every new item of any kind makes all others older
+        memset(bytes + offsetof(CItemData, mAge), 0, sizeof(item->mAge));
+        for (s32 j = 0; j < size; j++) {
+            hash = (hash ^ bytes[j]) * 16777619u;
+        }
+    }
+    return hash;
+}
+
 // Loads the archives and, when asked, the two menu tables.
 void CItemBoxGrid::LoadItemBoxFiles() {
     mtl::ALLOC_HANDLE allocHandle = mtl::MemManager::getHandleMEM2();
@@ -1888,7 +1946,15 @@ void CItemBoxGrid::LoadItemBoxFiles() {
     allocHandle = mtl::MemManager::getHandleMEM2();
     mIconFile = CDeviceFile::readFile(allocHandle, "menu/jp/tpl/ItemIcon.arc", this, 0, 0);
 
-    if (mLoadsBdat) {
+    if (mUsesKeptTexts) {
+        if (!item_texts::isKept(item_texts::FILE_ITEMS)) {
+            mItemBdatFile = CDeviceFile::readFile(allocHandle, "common/jp/bdat_menu_item.bin", this, 0, 0);
+        }
+        if (!item_texts::isKept(item_texts::FILE_MESSAGES)) {
+            mMesBdatFile = CDeviceFile::readFile(allocHandle, "common/jp/bdat_menu_mes.bin", this, 0, 0);
+        }
+        TakeKeptTexts();
+    } else if (mLoadsBdat) {
         mItemBdatFile = CDeviceFile::readFileToBuffer(KyoshinHeap::getMenuBdatBuffer(), "common/jp/bdat_menu_item.bin", this, 0, 0);
 
         allocHandle = mtl::MemManager::getHandleMEM2();
@@ -1923,6 +1989,9 @@ void CItemBoxGrid::UpdateItemBox() {
             FinishOpenAnim();
             break;
         case ITEM_GRID_STATE_OPEN:
+            if (!mInSlotSelect && !mSortMenu.IsOpen() && IsStockChanged()) {
+                RefreshStock();
+            }
             animateGameClear();
             break;
         case ITEM_GRID_STATE_CLOSING_INFO:
@@ -2029,7 +2098,7 @@ void CItemBoxGrid::draw(nw4r::lyt::DrawInfo* drawInfo) {
 
 // Unloads the archives, the tables and all windows.
 void CItemBoxGrid::UnloadItemBox() {
-    if (mLoadsBdat) {
+    if (mLoadsBdat && !mUsesKeptTexts) {
         CBdat::clearEntry(2);
         CBdat::clearEntry(5);
     }
@@ -2847,6 +2916,14 @@ void CItemBoxGrid::HandleConfirmBtn() {
         if (mPopupOpen) {
             if (!mNumSelect.IsIdle()) return;
             if (mState != ITEM_GRID_STATE_SELL) return;
+            if (IsStockChanged()) {
+                // The other player may have sold it
+                RebuildGrid();
+                mNumSelect.Close();
+                mState = ITEM_GRID_STATE_SELL_CLOSING;
+                playUISound(5);
+                return;
+            }
             u8 cell = mCursorCol + mCursorRow * 10;
             CItemBoxGridFull* grid = &mGrid;
             CItemData* item = grid->GetCellItemPtr(cell);
@@ -2958,6 +3035,17 @@ void CItemBoxGrid::HandleConfirmBtn() {
         if (mPopupOpen) {
             if (!mExchangeWin.isIdle()) return;
             if (mState != ITEM_GRID_STATE_EXCHANGE) return;
+            if (mSelectCount == 0 && cf::fights::areSeparate() && (IsStockChanged() || !hasRoomFor(mExchangeItemId))) {
+                // PC version: the other player may have sold it or taken the last place meanwhile
+                RefreshStock();
+                mExchangeWin.requestClose();
+                mState = ITEM_GRID_STATE_EXCHANGE_CLOSING;
+                mCur07.SetVisible(1);
+                mCur18.SetVisible(0);
+                UpdateCursors();
+                playUISound(5);
+                return;
+            }
             if (mSelectCount == 0) {
                 u8 cell = mCursorCol + mCursorRow * 10;
                 CItemBoxGridFull* grid = &mGrid;
@@ -3726,7 +3814,6 @@ void CItemBoxGrid::SetCellSelected(bool isSelected, u32 idx) {
 
 // Shows all tabs, the current one lit. In the exchange also finds out whether anything can be offered.
 void CItemBoxGrid::RefreshCategoryTabs() {
-    int count;
     bool isCurTab;
     for (u32 i = 0; i < 12; i++) {
         int tabNum = (u8)i + 1;
@@ -3762,6 +3849,13 @@ void CItemBoxGrid::RefreshCategoryTabs() {
         SetTabPicture(kind, (u8)i);
     }
     LightTab(0);
+    CheckExchangeable();
+    RebuildGrid();
+}
+
+// Whether there is anything to give for the wanted item. The grid has to be filled again after it.
+void CItemBoxGrid::CheckExchangeable() {
+    int count;
     if (mMode == ITEM_GRID_EXCHANGE) {
         CItemBoxGridFull* grid = &mGrid;
         mNothingToExchange = false;
@@ -3773,12 +3867,23 @@ void CItemBoxGrid::RefreshCategoryTabs() {
             mNothingToExchange = true;
         }
     }
-    RebuildGrid();
+}
+
+// PC version: fills the grid again when the other player has changed the box. The page stays.
+void CItemBoxGrid::RefreshStock() {
+    const s8 page = mGrid.mPageIndex;
+    CheckExchangeable();
+    mGrid.PopulateGridEntries(mTabCategories[mTabIndex], 0, mExchangeItemId, mNpcId);
+    mGrid.mPageIndex = page;
+    RebuildGrid(); // not beyond the last page
 }
 
 void CItemBoxGrid::RebuildGrid() {
     CItemBoxGridFull* grid = &mGrid;
     grid->PopulateGridEntries(mTabCategories[mTabIndex], 0, mExchangeItemId, mNpcId);
+    if (mMode == ITEM_GRID_SELL || mMode == ITEM_GRID_EXCHANGE) {
+        mShownStock = GetStock();
+    }
     if (mMode == ITEM_GRID_GAME_CLEAR) {
         grid->RemoveMarkedCells();
     }
@@ -4352,12 +4457,25 @@ bool CItemBoxGrid::OnFileEvent(CEventFile* pEventFile) {
         return true;
     }
     // Menu tables.
+    if (mUsesKeptTexts && (pEventFile->mFileHandle == mItemBdatFile || pEventFile->mFileHandle == mMesBdatFile)) {
+        CFileHandle*& file = pEventFile->mFileHandle == mItemBdatFile ? mItemBdatFile : mMesBdatFile;
+        item_texts::keep(&file == &mItemBdatFile ? item_texts::FILE_ITEMS : item_texts::FILE_MESSAGES, file);
+        mtl::MemManager::deallocate(file->getData());
+        file = nullptr;
+        TakeKeptTexts();
+        // The texts of the other player's screen can have made it ready before
+        if (!mReady) {
+            OnFileLoaded();
+        }
+        return true;
+    }
     if (mItemBdatFile == pEventFile->mFileHandle) {
         u8* data = mItemBdatFile->getData();
         if (CBdat::getInstance()->getFP("MNU_item_mes_a") == nullptr)
             CBdat::setBdatEntry(2, data);
         itemBoxGrid_itemMesATable = CBdat::getFP("MNU_item_mes_a");
         itemBoxGrid_itemMesBTable = CBdat::getFP("MNU_item_mes_b");
+        TakeSharedTexts();
         OnFileLoaded();
         mItemBdatFile = nullptr;
         return true;
@@ -4368,6 +4486,7 @@ bool CItemBoxGrid::OnFileEvent(CEventFile* pEventFile) {
         if (CBdat::getInstance()->getFP("MNU_skill") == nullptr)
             CBdat::setBdatEntry(5, mMesBdat);
         itemBoxGrid_skillTextTable = CBdat::getFP("MNU_skill");
+        TakeSharedTexts();
         OnFileLoaded();
         mMesBdatFile = nullptr;
         return true;

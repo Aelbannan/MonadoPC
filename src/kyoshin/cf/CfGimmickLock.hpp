@@ -25,7 +25,7 @@ public:
         FLAG_INNER_ADDED = 0x1, // mInnerNode is in the collision manager
         FLAG_SHOWN = 0x2, // the player is in it and its effect plays
         FLAG_MESSAGE = 0x4, // a message of this gimmick is on screen
-        FLAG_TOUCHES_BORDER = 0x8,
+        FLAG_TOUCHES_BORDER = 0x8000, // PC version: was 0x8. The next bits are for the other players
         FLAG_HAS_GROUPS = 0x10,
         FLAG_GROUP1_MARKED = 0x20, // the enemies of popID1 have ACTOR_FLAG_OF_LOCK
         FLAG_GROUP2_MARKED = 0x40,

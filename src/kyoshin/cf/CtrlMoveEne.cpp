@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -679,7 +680,7 @@ void cf::CtrlMoveEne::requestLeaveBattle() {
 int cf::CtrlMoveEne::takeCalledTarget() {
     if (mStateFlags & STATE_CALL_WAITING) {
         mStateFlags = mStateFlags & ~STATE_CALL_WAITING;
-        if (findObjectById(mCallTargetId) != nullptr) {
+        if (findObjectById(mCallTargetId) != nullptr && !talks::isUntouchable(findObjectById(mCallTargetId))) { // PC version
             return 1;
         }
     }

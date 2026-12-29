@@ -9,6 +9,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
 #include "monolib/core/CPadManager.hpp"
 
 #include <revolution/GX.h>
@@ -169,15 +170,15 @@ void CMenuTutorial::waitOpen() {
 // Input while the page is open.
 void CMenuTutorial::handleInput() {
     if (mTutorial.isReady()) {
-        CPad* pad = cf::CfGameManager::getCurrentPad();
+        const u32 pressed = cf::player_two::getPressesOfBoth(); // PC version: it stops both of them
         u32 confirm;
         u32 cancel;
         if (cf::CfGameManager::isClassicController(-1)) {
-            confirm = (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_A) & 1;
-            cancel = (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_B) & 1;
+            confirm = (pressed >> PAD_INPUT_CLASSIC_A) & 1;
+            cancel = (pressed >> PAD_INPUT_CLASSIC_B) & 1;
         } else {
-            confirm = (pad->mPressedButtonFlags >> PAD_INPUT_CORE_A) & 1;
-            cancel = (pad->mPressedButtonFlags >> PAD_INPUT_CORE_B) & 1;
+            confirm = (pressed >> PAD_INPUT_CORE_A) & 1;
+            cancel = (pressed >> PAD_INPUT_CORE_B) & 1;
         }
         if (confirm) {
             mTutorial.nextPage();

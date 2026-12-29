@@ -1,6 +1,7 @@
 // Camera event manager: key tracks, battle and scripted camera events, and camera shake.
 #include <nw4r/math/math_triangular.h>
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/SplitScreen.hpp" // PC version
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/ResToken.hpp"
@@ -17,6 +18,7 @@
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/CfCamBase.hpp"
 #include "kyoshin/cf/CfCamEventManager.hpp"
+#include "kyoshin/cf/SplitView.hpp" // PC version
 #include "kyoshin/cf/CfCamEvent.hpp"
 #include "kyoshin/cf/CfGeometry.hpp"
 #include "kyoshin/cf/object/CfObjectSelectorObj.hpp"
@@ -198,10 +200,12 @@ int CfCamEventTrack::advance(int mode) {
     return result;
 }
 
-CfCamEventManager::CfCamEventManager()
+CfCamEventManager::CfCamEventManager(int sceneCamera)
     : mShakeList(nullptr), mSlotIndex(0), mCamType(0), mKeyTimeOffset(0), mKeyLookatPos(0), mCamAttr(0), mColType(0),
-      mFlags(0) {
-    cfCamEventManagerPtr = this;
+      mFlags(0), mSceneCamera(sceneCamera) {
+    if (sceneCamera == 0) { // PC version
+        cfCamEventManagerPtr = this;
+    }
     memset(slots, 0, sizeof(slots));
     mPose.pos = ml::CVec3::zero;
     mPose.lookat = ml::CVec3::zero;
@@ -222,6 +226,9 @@ static inline void CamEvtDelete(T*& object) {
 }
 
 inline void CfCamEventManager::releaseSlot(int slot) {
+    if (mSceneCamera != 0 && slot == SLOT_FOLLOW) { // PC version: belongs to SplitView
+        return;
+    }
     if (slots[slot] != nullptr) {
         CamEvtDelete(slots[slot]);
         slots[slot] = nullptr;
@@ -231,7 +238,9 @@ inline void CfCamEventManager::releaseSlot(int slot) {
 CfCamEventManager::~CfCamEventManager() {
     releaseAllSlots();
     CamEvtDelete(mShakeList);
-    cfCamEventManagerPtr = nullptr;
+    if (cfCamEventManagerPtr == this) { // PC version
+        cfCamEventManagerPtr = nullptr;
+    }
 }
 
 void CfCamEventManager::releaseAllSlots() {
@@ -463,7 +472,12 @@ void CamEvtSolveAimPair(ml::CVec3& eye, ml::CVec3& lookat, cf::CfObjectActor* sr
     // With the target of the player at least 1 higher, look at a point 1 above the ground there, or 1 higher.
     if (eyeOrigin == CAM_ORIGIN_SOURCE && lookOrigin == CAM_ORIGIN_SOURCE &&
         cf::CfObjectSelectorData::getInstance() != nullptr) {
-        cf::CfObject* target = findObjectById((int)cf::CfObjectSelectorData::getInstance()->mPrimary.mResult);
+        u32 targetId = cf::CfObjectSelectorData::getInstance()->mPrimary.mResult;
+        if (cf::split_view::getCameraSlot() != 0) { // PC version: that is the selector of the first player
+            cf::CfObjectMove* player = cf::CfGameManager::getPlayer(cf::split_view::getCameraSlot());
+            targetId = player != nullptr ? player->getTargetId() : 0;
+        }
+        cf::CfObject* target = findObjectById((int)targetId);
         if (target != nullptr) {
             f32 srcY = src->getPosVector()->y;
             ml::CVec3* targetPos = target->getPosVector();
@@ -724,6 +738,16 @@ inline void CfCamEventManager::resetTracks(int type, u16 method) {
     mCamType = type;
 }
 
+// PC version: the shots are made for the whole width of the screen. A half of it shows them from as if further away,
+// between what still fits the height and what fits the width; 0 stays "no field of view".
+static f32 CamEvtFitFov(f32 fov) {
+    constexpr f32 WIDEN = 1.5f;
+    if (!CSplitScreen::isActive() || fov <= ml::epsilon) {
+        return fov;
+    }
+    return 2.0f * atanf(WIDEN * tanf(0.5f * fov * ml::deg2rad)) * ml::rad2deg;
+}
+
 // Set up a battle camera of type `camType` on `srcObject` from `cam`: find the target of the actor, store the
 // two, and push the start and end poses as keys. Returns 0 when the camera needs a target and there is none.
 int CfCamEventManager::setupBattleCam(int camType, cf::CfObject* srcObject, CfCamDataRow* cam) {
@@ -746,7 +770,7 @@ int CfCamEventManager::setupBattleCam(int camType, cf::CfObject* srcObject, CfCa
         if (mainTarget == 0) {
             otherObj = getMoveObject(findObjectById(src->getTargetId()));
             if (camType == cf::CfCam::TYPE_BATTLE_LAST) {
-                otherObj = CamEvtFindTarget(cf::CfGameManager::getPlayer(0));
+                otherObj = CamEvtFindTarget(cf::CfGameManager::getPlayer(cf::split_view::getCameraSlot())); // PC version
                 mAnchor = otherObj;
             }
             if (otherObj == nullptr) return 0;
@@ -795,7 +819,7 @@ int CfCamEventManager::setupBattleCam(int camType, cf::CfObject* srcObject, CfCa
                       cam->mStartPosType, cam->mStartLookType,
                       testAttr(CAM_ATTR_LEVEL),
                       testAttr(CAM_ATTR_MIRRORED));
-        pushKey(frame, eyePos, lookPos, cam->mStartFov, cam->mPath, 0);
+        pushKey(frame, eyePos, lookPos, CamEvtFitFov(cam->mStartFov), cam->mPath, 0);
         frame += cam->mTime;
     }
     CamEvtSolveAimPair(eyePos, lookPos, srcActor,
@@ -804,8 +828,8 @@ int CfCamEventManager::setupBattleCam(int camType, cf::CfObject* srcObject, CfCa
                   cam->mEndPosType, cam->mEndLookType,
                   testAttr(CAM_ATTR_LEVEL),
                   testAttr(CAM_ATTR_MIRRORED));
-    pushKey(frame, eyePos, lookPos, cam->mEndFov, 0, 0);
-    pushKey(frame, eyePos, lookPos, cam->mEndFov, WAVE_EASE_OUT, 0);
+    pushKey(frame, eyePos, lookPos, CamEvtFitFov(cam->mEndFov), 0, 0);
+    pushKey(frame, eyePos, lookPos, CamEvtFitFov(cam->mEndFov), WAVE_EASE_OUT, 0);
     if (testAttr(CAM_ATTR_TO_FOLLOW_CAM)) {
         pushCamPose(frame + 30, 0);
     }
@@ -969,7 +993,7 @@ cf::CfCam* CfCamEventManager::switchCamera(u32 type, cf::CfObject* target, int b
             CfCamEventManager* manager = cfCamEventManagerPtr;
             if (manager->slots[slot] != nullptr) manager->releaseSlot(slot);
             manager->mKeyLookatPos = 0;
-            CScnItemCamera* sceneCamera = cf::CfRes::getScene()->findCamera(0);
+            CScnItemCamera* sceneCamera = cf::CfRes::getScene()->findCamera(manager->mSceneCamera); // PC version
             switch (slot) {
             case SLOT_FOLLOW:
                 manager->slots[slot] = cf::CfCamFollow::create(target, sceneCamera);

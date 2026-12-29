@@ -521,12 +521,18 @@ Json getState() {
     game.add("running", Json(state.running));
     game.add("boot_frames", Json(state.bootFrames));
     game.add("title_menu", Json(state.titleMenu));
+    game.add("menu", Json(state.menu));
     game.add("mission_running", Json(state.missionRunning));
     game.add("map", Json(state.map));
     game.add("map_area", Json(state.mapArea));
     game.add("mission", Json(state.mission));
     game.add("busy", Json(state.busy));
     game.add("story_progress", Json(state.storyProgress));
+    Json clock = Json::array();
+    for (const uint32_t value : state.clock) {
+        clock.items.emplace_back(value);
+    }
+    game.add("clock", std::move(clock));
     Json party = Json::array();
     for (const int id : state.party) {
         party.items.emplace_back(static_cast<double>(id));
@@ -559,6 +565,15 @@ Json getState() {
     game.add("cameras", toArray(state.cameras));
     game.add("nearest_enemy", toArray(state.nearestEnemy));
     game.add("nearest_npc", toArray(state.nearestNpc));
+    Json people = Json::array();
+    for (const PersonState& personState : state.people) {
+        Json person = Json::object();
+        person.add("row", Json(static_cast<double>(personState.row)));
+        person.add("service", Json(personState.service));
+        person.add("position", toArray({std::begin(personState.position), std::end(personState.position)}));
+        people.items.push_back(std::move(person));
+    }
+    game.add("people", std::move(people));
     game.add("cutscene", Json(state.cutscene));
     game.add("cutscene_frame", Json(state.cutsceneFrame));
     game.add("cutscene_step", Json(state.cutsceneStep));
@@ -817,6 +832,21 @@ bool changeGame(const std::string& command, const Json& request, std::string& er
         }
         return true;
     }
+    if (command == "set_clock") {
+        const Json* hour = request.find("hour");
+        const Json* minute = request.find("minute");
+        if (hour == nullptr || !isWhole(*hour, 0, 23)) {
+            error = "hour has to be a whole number from 0 to 23";
+        } else if (minute != nullptr && !isWhole(*minute, 0, 59)) {
+            error = "minute has to be a whole number from 0 to 59";
+        } else {
+            error = s_game.setClock != nullptr
+                        ? s_game.setClock(static_cast<int>(hour->number),
+                                          minute != nullptr ? static_cast<int>(minute->number) : 0)
+                        : "the game has not started";
+        }
+        return true;
+    }
     if (!isParty && !isStory && !isCutscene) {
         return false;
     }
@@ -886,6 +916,13 @@ bool readJump(const Json& request, Jump& out, std::string& error) {
             return false;
         }
         out.yaw = static_cast<float>(number);
+    }
+    if (const Json* story = request.find("story_progress")) {
+        if (!isWhole(*story, 0, kMaxStoryProgress)) {
+            error = "story_progress has to be a whole number from 0 to " + std::to_string(kMaxStoryProgress);
+            return false;
+        }
+        out.storyProgress = static_cast<int>(story->number);
     }
     return true;
 }
@@ -1033,8 +1070,10 @@ void handle(const std::string& line) {
             error = "no game is running";
         } else if (readFrames(request, "timeout_frames", kDefaultWaitFrames, frames, error) &&
                    readJump(request, jump, error)) {
-            s_game.startJump(jump);
-            startActivity(Activity::Jump, frames);
+            error = s_game.startJump(jump);
+            if (error.empty()) {
+                startActivity(Activity::Jump, frames);
+            }
         }
     } else if (command == "quit") {
         reply("");

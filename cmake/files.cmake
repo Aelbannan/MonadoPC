@@ -639,6 +639,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/CamShake.cpp
     src/kyoshin/ErrMesData.cpp
     src/kyoshin/HeapBlockList.cpp
+    src/kyoshin/ItemTexts.cpp
     src/kyoshin/KyoshinHeap.cpp
     src/kyoshin/MarkerMotion.cpp
     src/kyoshin/MenuUtil.cpp
@@ -683,6 +684,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfGameManager.cpp
     src/kyoshin/cf/PlayerTwo.cpp
     src/kyoshin/cf/Fights.cpp
+    src/kyoshin/cf/Talks.cpp
     src/kyoshin/cf/Players.cpp
     src/kyoshin/cf/SplitView.cpp
     src/kyoshin/cf/TestJump.cpp

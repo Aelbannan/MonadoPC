@@ -1,4 +1,5 @@
 #include <types.h>
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CPartyGauge.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
@@ -64,7 +65,7 @@ static bool hasPartyGaugeHold() {
 void CPartyGauge::tickDecay() {
     if (PartyGaugeLocked()) return;
     if (cf::CfGameManager::isSceneStopped()) return;
-    if (gmGameFlags & GAME_MASK_BUSY) return;
+    if (talks::getBusyFlags() != 0) return; // PC version
 
     tickAccum += CDeviceVI::getSecPerFrame() * gmScene->getFrameDelta();
     if (tickAccum >= 1.0f) {

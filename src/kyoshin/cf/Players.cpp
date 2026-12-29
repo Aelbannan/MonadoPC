@@ -35,6 +35,10 @@ bool isPlayer(const CfObject* object) {
     return false;
 }
 
+bool isOther(const CfObject* object) {
+    return isPlayer(object) && object != static_cast<CfObject*>(CfGameManager::getPlayer(0));
+}
+
 int getCount() {
     int count = 0;
     for (int i = 0; i < kMaxCount; i++) {

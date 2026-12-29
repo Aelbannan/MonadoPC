@@ -1,3 +1,5 @@
+#include <algorithm> // PC version
+
 #include "kyoshin/cf/CfCamBase.hpp"
 #include "kyoshin/cf/CfGimmick.hpp"
 #include "kyoshin/cf/CfCamUtil.hpp"
@@ -16,6 +18,10 @@
 #include "kyoshin/cf/CfSpawnPose.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "kyoshin/cf/CtrlPc.hpp"
+#include "kyoshin/cf/CtrlPartner.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/SplitView.hpp" // PC version
 
 
 // Motion-state handlers, indexed by mState.
@@ -104,7 +110,9 @@ CfGimmickWarp::~CfGimmickWarp() {
 }
 
 void CfGimmickWarp::update() {
-    (this->*sStateFuncs[mState])();
+    if (!isHeldByVision()) { // PC version
+        (this->*sStateFuncs[mState])();
+    }
     if ((mStateFlags & FLAG_SHOW_MARKERS) != 0) {
         if ((mRectype & RECT_TOUCH) != 0) {
             mMarker.updateNearPlayer(&mPos, mMsgId, 5.0f, 0, 0);
@@ -150,6 +158,74 @@ inline void CfGimmickWarp::releaseEffects() {
     }
 }
 
+// PC version: with several people a warp takes the one who uses it, and with the leader those whom nobody steers.
+// This is settled when the warp starts: somebody may join or leave the game before it is over.
+void CfGimmickWarp::chooseTaken() {
+    mTakesAll = players::getCount() < 2;
+    mTaken.fill(0);
+    for (int i = 0; i < static_cast<int>(mTaken.size()); i++) {
+        const CfObjectMove* member = CfGameManager::getPlayer(i);
+        if (member != nullptr && (i == mUser || (mUser == 0 && !players::isPlayer(member)))) {
+            mTaken[i] = member->getObjectId();
+        }
+    }
+    mUserId = mTaken[mUser];
+}
+
+bool CfGimmickWarp::takes(int slot) const {
+    if (mTakesAll) {
+        return true;
+    }
+    const CfObjectMove* member = CfGameManager::getPlayer(slot);
+    return member != nullptr && std::find(mTaken.begin(), mTaken.end(), member->getObjectId()) != mTaken.end();
+}
+
+// Whether a vision that leaves others alone stops one of those whom the warp takes now.
+bool CfGimmickWarp::isHeldByVision() const {
+    if (!fights::isAnybodyLeftAlone() || mState < STATE_GATHER_PARTY || mState > STATE_FINISH_WARP) {
+        return false;
+    }
+    for (int i = 0; i < static_cast<int>(mTaken.size()); i++) {
+        const CfObjectMove* member = CfGameManager::getPlayer(i);
+        if (member != nullptr && takes(i) && fights::isInVision(member)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The place in the party that the user has now, or -1 when they are gone.
+int CfGimmickWarp::getUserSlot() const {
+    if (mTakesAll) {
+        return 0;
+    }
+    for (int i = 0; i < static_cast<int>(mTaken.size()); i++) {
+        const CfObjectMove* member = CfGameManager::getPlayer(i);
+        if (member != nullptr && member->getObjectId() == mUserId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Keeps those from moving whom the warp takes.
+void CfGimmickWarp::holdParty() {
+    if (mTakesAll) {
+        CfGimmick::forbidControl();
+        CfGimmick::forbidArtsAndMenu();
+    } else if (const int user = getUserSlot(); user >= 0) {
+        CfGimmick::forbidControlOf(user);
+    }
+}
+
+void CfGimmickWarp::fadeParty(bool isIn, f32 frames) {
+    u32 slots = 0;
+    for (int i = 0; i < 3; i++) {
+        slots |= takes(i) ? 1u << i : 0u;
+    }
+    isIn ? CfGimmick::fadeInParty(frames, slots) : CfGimmick::fadeOutParty(frames, slots);
+}
+
 // Restart the warp effect on every player, and the warp sound.
 inline void CfGimmickWarp::spawnEffects() {
     if (mWarpEffect != 0) {
@@ -160,15 +236,15 @@ inline void CfGimmickWarp::spawnEffects() {
         }
         mStateFlags &= ~FLAG_EFFECTS;
 
-        mEffectObj = static_cast<CfObjectEff*>(cf::CfGameManager::createMapEffect(mWarpEffect, 0));
+        mEffectObj = takes(0) ? static_cast<CfObjectEff*>(cf::CfGameManager::createMapEffect(mWarpEffect, 0)) : nullptr;
         if (mEffectObj != nullptr) {
             mEffectObj->setCaster(CfGameManager::getPlayer(0), nullptr);
         }
-        mEffect1 = static_cast<CfObjectEff*>(cf::CfGameManager::createMapEffect(mWarpEffect, 0));
+        mEffect1 = takes(1) ? static_cast<CfObjectEff*>(cf::CfGameManager::createMapEffect(mWarpEffect, 0)) : nullptr;
         if (mEffect1 != nullptr) {
             mEffect1->setCaster(CfGameManager::getPlayer(1), nullptr);
         }
-        mEffect2 = static_cast<CfObjectEff*>(cf::CfGameManager::createMapEffect(mWarpEffect, 0));
+        mEffect2 = takes(2) ? static_cast<CfObjectEff*>(cf::CfGameManager::createMapEffect(mWarpEffect, 0)) : nullptr;
         if (mEffect2 != nullptr) {
             mEffect2->setCaster(CfGameManager::getPlayer(2), nullptr);
         }
@@ -183,7 +259,9 @@ inline void CfGimmickWarp::spawnEffects() {
             mEffect2->mListener = this;
         }
         if (mWarpSe != 0) {
-            mSoundHandle = CfGimmick::playSoundAtPos(mWarpSe, &gGimmickPlayerPos);
+            const int user = getUserSlot();
+            mSoundHandle = CfGimmick::playSoundAtPos(
+                mWarpSe, user <= 0 ? &gGimmickPlayerPos : CfGameManager::getPlayer(user)->getPosVector());
         }
         mStateFlags |= FLAG_EFFECTS;
     }
@@ -192,9 +270,9 @@ inline void CfGimmickWarp::spawnEffects() {
 // Start the warp: hold the party while the leader is still busy (state 4),
 // otherwise play the warp effects (state 5).
 inline void CfGimmickWarp::startWarp() {
-    CfGimmick::forbidControl();
-    CfGimmick::forbidArtsAndMenu();
-    CfObjectActor* actor = static_cast<CfObjectActor*>(CfGameManager::getPlayer(0));
+    chooseTaken(); // PC version
+    holdParty();
+    CfObjectActor* actor = static_cast<CfObjectActor*>(CfGameManager::getPlayer(mUser));
     if (actor != nullptr) {
         if (actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
             if (!actor->checkObjFlags(cf::ACTOR_WANTS_BATTLE_END)) {
@@ -207,7 +285,7 @@ inline void CfGimmickWarp::startWarp() {
     }
     mState = STATE_WAIT_EFFECTS;
     spawnEffects();
-    CfGimmick::fadeOutParty(10.0f);
+    fadeParty(false, 10.0f);
 }
 
 // State 0: wait until the story, the quest and the gimmick of gimID allow the warp; a touch shows the message.
@@ -264,6 +342,7 @@ void CfGimmickWarp::checkTrigger() {
     if ((mStateFlags & FLAG_FROM_A) != 0 &&
         CfGimmick::checkTriggerGated(mRectype, &mCollider, &mPos, &mRot.x, mMarker.mObject) != 0) {
         mSide = 0;
+        mUser = CfGimmick::getUser(); // PC version
         if ((mRectype & RECT_TOUCH) != 0) {
             startWarp();
         } else {
@@ -273,6 +352,7 @@ void CfGimmickWarp::checkTrigger() {
     } else if ((mStateFlags & FLAG_FROM_B) != 0 &&
                CfGimmick::checkTriggerGated(mRectypeB, &mColliderB, &mPosB, &mRotB.x, mMarkerB.mObject) != 0) {
         mSide = 1;
+        mUser = CfGimmick::getUser(); // PC version
         if ((mRectypeB & RECT_TOUCH) != 0) {
             startWarp();
         } else {
@@ -291,13 +371,13 @@ void CfGimmickWarp::armWarp() {
 
     bool inside = false;
     if (mSide != 0) {
-        if (gGimmickCheckers[mColliderB.kind](&mColliderB, &gGimmickPlayerPos, &mPosB) != 0) {
+        if (CfGimmick::isMemberIn(mUser, &mColliderB, &mPosB)) {
             inside = true;
         }
-    } else if (gGimmickCheckers[mCollider.kind](&mCollider, &gGimmickPlayerPos, &mPos) != 0) {
+    } else if (CfGimmick::isMemberIn(mUser, &mCollider, &mPos)) {
         inside = true;
     }
-    if (inside) {
+    if (inside && CfGimmick::canTrigger(mUser)) { // PC version: not once they talk to somebody
         CfGimmick::forbidMapJump();
         mTimer -= gmScene->getFrameDelta();
         if (mTimer <= 0.0f) {
@@ -312,10 +392,10 @@ void CfGimmickWarp::armWarp() {
 void CfGimmickWarp::checkLaunch() {
     bool inside = false;
     if (mSide != 0) {
-        if (gGimmickCheckers[mColliderB.kind](&mColliderB, &gGimmickPlayerPos, &mPosB) != 0) {
+        if (CfGimmick::isMemberIn(mUser, &mColliderB, &mPosB)) {
             inside = true;
         }
-    } else if (gGimmickCheckers[mCollider.kind](&mCollider, &gGimmickPlayerPos, &mPos) != 0) {
+    } else if (CfGimmick::isMemberIn(mUser, &mCollider, &mPos)) {
         inside = true;
     }
     if (inside) {
@@ -340,7 +420,7 @@ void CfGimmickWarp::gatherParty() {
     bool ready = true;
     for (int i = 0; i < 3; i++) {
         CfObjectActor* actor = static_cast<CfObjectActor*>(CfGameManager::getPlayer(i));
-        if (actor != nullptr) {
+        if (actor != nullptr && takes(i)) {
             if (actor->hasActorStatus(cf::ACTOR_STATE_BATTLE_END)
                 || actor->hasActorStatus(cf::ACTOR_STATE_BATTLE_START)) {
                 ready = false;
@@ -351,21 +431,18 @@ void CfGimmickWarp::gatherParty() {
 
     mTimer += gmScene->getFrameDelta();
     if (mTimer >= 120.0f || (ready && mTimer >= 10.0f)) {
-        CfGimmick::forbidControl();
-        CfGimmick::forbidArtsAndMenu();
+        holdParty();
         mState = STATE_WAIT_EFFECTS;
         spawnEffects();
-        CfGimmick::fadeOutParty(10.0f);
+        fadeParty(false, 10.0f);
     } else {
-        CfGimmick::forbidControl();
-        CfGimmick::forbidArtsAndMenu();
+        holdParty();
     }
 }
 
 // State 5: hold the party until the effects have played.
 void CfGimmickWarp::waitEffects() {
-    CfGimmick::forbidControl();
-    CfGimmick::forbidArtsAndMenu();
+    holdParty();
     if ((mStateFlags & FLAG_EFFECTS) == 0) {
         mState = STATE_DO_WARP;
     }
@@ -373,15 +450,22 @@ void CfGimmickWarp::waitEffects() {
 
 // State 6: fade out, then move the party to the far end.
 void CfGimmickWarp::doWarp() {
-    CfGimmick::forbidControl();
-    CfGimmick::forbidArtsAndMenu();
+    holdParty();
     if (testFlag(FLAG_FADING)) {
         mTimer -= gmScene->getFrameDelta();
         if (mTimer <= 0.0f) {
             mStateFlags &= ~FLAG_FADING;
-            CfCam::syncFollowDistance();
+            const int user = getUserSlot();
+            if (user < 0) {
+                mState = STATE_FINISH_WARP; // PC version: the user left the party
+                mTimer = 10.0f;
+                return;
+            }
+            if (user == 0) {
+                CfCam::syncFollowDistance();
+            }
 
-            CfObjectMove* leader = CfGameManager::getPlayer(0);
+            CfObjectMove* leader = CfGameManager::getPlayer(user);
             ml::CVec3 pos;
             f32 yaw;
             ml::CVec3 dest;
@@ -400,7 +484,17 @@ void CfGimmickWarp::doWarp() {
             leader->warp(&pos);
             leader->snapRotY(yaw);
 
+            // PC version: the other players stay where they are
+            for (int i = 1; user == 0 && !mTakesAll && i < players::getCount(); i++) {
+                if (auto* partner = dynamic_cast<CtrlPartner*>(players::get(i)->getController())) {
+                    partner->stayBehind(pos);
+                }
+            }
+
             for (int i = 1; i < 3; i++) {
+                if (i == user || !takes(i)) {
+                    continue;
+                }
                 CfObjectActor* actor = static_cast<CfObjectActor*>(CfGameManager::getPlayer(i));
                 if (actor != nullptr) {
                     CfSpawnPose record(ml::CVec3(pos), yaw, 6, i, 2.0f, 0.0f);
@@ -415,7 +509,9 @@ void CfGimmickWarp::doWarp() {
                 }
             }
 
-            CfCam* camera = CfGameManager::getCamera();
+            CfCam* camera = user == 0                         ? CfGameManager::getCamera()
+                            : split_view::isOwnCamera(leader) ? split_view::getCamera(leader)
+                                                              : nullptr;
             if (camera != nullptr) {
                 camera->resetView(0);
             }
@@ -425,20 +521,22 @@ void CfGimmickWarp::doWarp() {
     } else {
         mTimer = 20.0f;
         mStateFlags |= FLAG_FADING;
-        CfGameManager::startFade(0x14, ml::CCol4(0.0f, 0.0f, 0.0f, 1.0f), 1);
+        // PC version: not over the view of somebody who stays here
+        if (mTakesAll) {
+            CfGameManager::startFade(0x14, ml::CCol4(0.0f, 0.0f, 0.0f, 1.0f), 1);
+        }
     }
 }
 
 // State 7: fade back in, replaying the effects at the far end.
 void CfGimmickWarp::finishWarp() {
-    CfGimmick::forbidControl();
-    CfGimmick::forbidArtsAndMenu();
+    holdParty();
     if ((mStateFlags & FLAG_FADING) != 0) {
         mTimer -= gmScene->getFrameDelta();
         if (!testFlag(FLAG_FADED_IN)) {
             if (mTimer <= 5.0f) {
                 mStateFlags |= FLAG_FADED_IN;
-                CfGimmick::fadeInParty(5.0f);
+                fadeParty(true, 5.0f);
             } else {
                 if (mTimer <= 30.0f && !testFlag(FLAG_ARRIVAL_EFFECTS)) {
                     spawnEffects();
@@ -446,7 +544,7 @@ void CfGimmickWarp::finishWarp() {
                 }
                 for (int i = 0; i < 3; i++) {
                     CfObjectMove* player = CfGameManager::getPlayer(i);
-                    if (player != nullptr) {
+                    if (player != nullptr && takes(i)) {
                         player->setTransparency(1.0f);
                     }
                 }
@@ -464,8 +562,10 @@ void CfGimmickWarp::finishWarp() {
         if (mTimer <= 0.0f) {
             mStateFlags |= FLAG_FADING;
             mTimer = 35.0f;
-            ml::CCol4 fade(0.0f, 0.0f, 0.0f, 0.0f);
-            CfGameManager::startFade(0x14, fade, 1);
+            if (mTakesAll) {
+                ml::CCol4 fade(0.0f, 0.0f, 0.0f, 0.0f);
+                CfGameManager::startFade(0x14, fade, 1);
+            }
         }
     }
 }
@@ -476,12 +576,12 @@ void CfGimmickWarp::checkReady() {
     if (mSide != 0) {
         if ((mRectype & RECT_TOUCH) != 0) {
             clear = true;
-        } else if (gGimmickCheckers[mCollider.kind](&mCollider, &gGimmickPlayerPos, &mPos) == 0) {
+        } else if (!CfGimmick::isPlayerIn(&mCollider, &mPos)) {
             clear = true;
         }
     } else if ((mRectypeB & RECT_TOUCH) != 0) {
         clear = true;
-    } else if (gGimmickCheckers[mColliderB.kind](&mColliderB, &gGimmickPlayerPos, &mPosB) == 0) {
+    } else if (!CfGimmick::isPlayerIn(&mColliderB, &mPosB)) {
         clear = true;
     }
     if (clear) {
@@ -495,12 +595,12 @@ void CfGimmickWarp::checkReadyBoth() {
     bool clearB = false;
     if ((mRectype & RECT_TOUCH) != 0) {
         clearA = true;
-    } else if (gGimmickCheckers[mCollider.kind](&mCollider, &gGimmickPlayerPos, &mPos) == 0) {
+    } else if (!CfGimmick::isPlayerIn(&mCollider, &mPos)) {
         clearA = true;
     }
     if ((mRectypeB & RECT_TOUCH) != 0) {
         clearB = true;
-    } else if (gGimmickCheckers[mColliderB.kind](&mColliderB, &gGimmickPlayerPos, &mPosB) == 0) {
+    } else if (!CfGimmick::isPlayerIn(&mColliderB, &mPosB)) {
         clearB = true;
     }
     if (clearA && clearB) {

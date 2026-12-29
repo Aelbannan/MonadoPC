@@ -211,7 +211,7 @@ void cf::CtrlRemote::decideAction()
         player()->isStatusActive(cf::BATTLE_STATUS_SLEEP) ||
         player()->isStatusActive(0xa) ||
         player()->isStatusActive(cf::BATTLE_STATUS_SWAY) ||
-        (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_CONTROL) != 0 ||
+        getGimmickGlobal()->isHeld(player()) ||
         CMenuSkipTimer::isCreated() ||
         (gmGameFlags & (GAME_FLAG_PC_CTRL_OFF | GAME_FLAG_EVENT_SCRIPT | GAME_FLAG_GIMMICK_JUMP |
                         GAME_FLAG_TBOX_OPENING | GAME_FLAG_VISION_EVENT | GAME_FLAG_MINING)) != 0 ||
@@ -1034,7 +1034,7 @@ void cf::CtrlRemote::updatePromptButton()
             return;
         }
 
-        if (kind == CMenuZeal::KIND_VISION) {
+        if (kind == CMenuZeal::KIND_VISION && zeal->mSlot == 0) { // PC version: mSlot
             visionSub = cf::CBattleManager::getInstance()->getActiveVision();
             if (visionSub != nullptr) {
                 s32 result = zeal->getZealResult();

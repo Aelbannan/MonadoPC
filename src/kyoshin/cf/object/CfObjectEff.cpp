@@ -1,6 +1,7 @@
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/object/CfObjectEff.hpp"
+#include "kyoshin/CScriptObjectTable.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/cf/CVision.hpp"
 #include "kyoshin/realtimeevt/CREvtEffect.hpp"
@@ -509,6 +510,9 @@ void cf::CfObjectEff::OnScheduleDelete(CSchedule* schedule) {
     this->mObjectFlags = flags | OBJ_REMOVE;
 }
 CfObjectEff::~CfObjectEff() {
+    if (mObjectFlags & OBJ_IN_SCRIPT) {
+        CScriptObjectTable::getInstance()->remove(this);
+    }
     this->release();
 }
 bool cf::CfObjectEff::testEffectFlags(u16 flags) {

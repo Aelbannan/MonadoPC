@@ -20,9 +20,12 @@
 #include "kyoshin/cf/CItem.hpp" // ItemKind
 
 // name-guess
-CMenuItemExchange* CMenuItemExchange::sInstance = nullptr;
+cf::talks::Instances<CMenuItemExchange> CMenuItemExchange::sInstances;
 // name-guess: the last exchange reached the value for the present.
-u8 sGotPresent = 0;
+// PC version: for each talk. It asks when the window is gone, and somebody else may have one by then.
+static u8 sGotPresent[cf::talks::kMaxCount] = {};
+
+static u8& getPresentOfTalk() { return sGotPresent[cf::talks::getPlace()]; }
 
 CMenuItemExchange::CMenuItemExchange(CScn* scene, u32 pageId)
     : mScene(scene), mPageId(pageId), mBgTex(0), mTitleAHelp(nullptr, 0), mItemBoxLine(0, 0),
@@ -30,16 +33,17 @@ CMenuItemExchange::CMenuItemExchange(CScn* scene, u32 pageId)
     mPartyCursorOffFrames = 0.0f;
     mGridWaitFrames = 0.0f;
     mPhase = ITEM_EXCHANGE_PHASE_LOAD;
-    sGotPresent = 0;
+    getPresentOfTalk() = 0;
 }
 
 CMenuItemExchange::~CMenuItemExchange() {}
 
 void CMenuItemExchange::Init() {
-    cf::CfGameManager::setTimeStop(1);
+    mStopsTime = !cf::talks::isApart(); // PC version
+    if (mStopsTime) cf::CfGameManager::setTimeStop(true);
 
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     mTitleAHelp = CTitleAHelp(BdatGetStrByTableKey("MNU_shop", "name", 0x1a), 0);
     mTitleAHelp.load();
@@ -72,14 +76,15 @@ void CMenuItemExchange::Term() {
     mTitleAHelp.teardown();
     mItemBoxLine.UnloadFiles();
     mItemBoxGrid.UnloadItemBox();
-    sInstance = nullptr;
-    cf::CfGameManager::setTimeStop(0);
+    sInstances.remove(this);
+    if (mStopsTime) cf::CfGameManager::setTimeStop(false);
 }
 
 void CMenuItemExchange::Move() {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
+    cf::talks::releaseTime(mStopsTime); // PC version
     switch (mPhase) {
     case ITEM_EXCHANGE_PHASE_LOAD: beginOpen(); break;
     case ITEM_EXCHANGE_PHASE_WAIT_OPEN: waitOpen(); break;
@@ -98,6 +103,8 @@ void CMenuItemExchange::Move() {
 }
 
 void CMenuItemExchange::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
@@ -105,28 +112,31 @@ void CMenuItemExchange::cbRenderBefore(CScn*) {
         GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
-        mBgTex.draw(&drawInfo);
-        mItemBoxLine.DrawLayout(&drawInfo);
-        mItemBoxGrid.draw(&drawInfo);
-        mTitleAHelp.drawHelp(&drawInfo);
+        // PC version: as in CMenuShopBuy
+        drawInTalkHalf(1.0f, [&] { mBgTex.draw(&drawInfo); });
+        drawInTalkHalf(SHOP_SPLIT_SCALE, [&] {
+            mItemBoxLine.DrawLayout(&drawInfo);
+            mItemBoxGrid.draw(&drawInfo);
+            mTitleAHelp.drawHelp(&drawInfo);
+        });
     }
 }
 
 CMenuItemExchange* CMenuItemExchange::create(CProcess* registParent, CScn* scene,
                                             u32 pageId) {
-    if (sInstance != nullptr) {
+    if (sInstances.get() != nullptr) {
         return nullptr;
     }
     CMenuItemExchange* obj = new (CWorkThreadSystem::getWorkMem())
         CMenuItemExchange(scene, pageId);
-    CMenuItemExchange::sInstance = obj;
-    CMenuItemExchange::sInstance->Regist(registParent, false);
-    return CMenuItemExchange::sInstance;
+    sInstances.add(obj);
+    obj->Regist(registParent, false);
+    return obj;
 }
 
-bool CMenuItemExchange::isCreated() { return sInstance != nullptr; }
+bool CMenuItemExchange::isCreated() { return sInstances.get() != nullptr; }
 
-int CMenuItemExchange::gotPresent() { return sGotPresent; }
+int CMenuItemExchange::gotPresent() { return getPresentOfTalk(); }
 
 void CMenuItemExchange::beginOpen() {
     if (mBgTex.isLoaded() &&
@@ -340,7 +350,7 @@ void CMenuItemExchange::handleGridInput() {
 
     mTitleAHelp.layoutHelpRow(mItemBoxGrid.GetHelpRow());
     if (mItemBoxGrid.IsExchanged()) {
-        sGotPresent = mItemBoxGrid.GetsPresent();
+        getPresentOfTalk() = mItemBoxGrid.GetsPresent();
         mTitleAHelp.beginClose();
         mItemBoxGrid.Close();
         mPhase = ITEM_EXCHANGE_PHASE_WAIT_CLOSE;

@@ -23,16 +23,18 @@
 
 CMenuShopSell::CMenuShopSell(CScn* scene)
     : mScene(scene), mBgTex(0), mTitleAHelp(nullptr, 0), mItemBoxGrid(0, 0, nullptr, 1) {
+    mTalkId = cf::talks::getId(); // PC version
     mState = SHOP_SELL_STATE_LOADING;
 }
 
 CMenuShopSell::~CMenuShopSell() {}
 
 void CMenuShopSell::Init() {
-    cf::CfGameManager::setTimeStop(true);
+    mStopsTime = !cf::talks::isApart(); // PC version
+    if (mStopsTime) cf::CfGameManager::setTimeStop(true);
 
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     mTitleAHelp = CTitleAHelp(BdatGetStrByTableKey("MNU_shop", "name", 3), 7);
     mTitleAHelp.load();
@@ -64,8 +66,8 @@ void CMenuShopSell::Term() {
     mTitleAHelp.teardown();
     mItemBoxGrid.UnloadItemBox();
 
-    sInstance = nullptr;
-    cf::CfGameManager::setTimeStop(0);
+    sInstances.remove(this);
+    if (mStopsTime) cf::CfGameManager::setTimeStop(false);
 }
 
 /* Per-frame update of the shop-sell screen. Gate on the task/busy flags, then
@@ -75,6 +77,7 @@ void CMenuShopSell::Move() {
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
 
+    cf::talks::releaseTime(mStopsTime); // PC version
     switch (mState) {
     case SHOP_SELL_STATE_LOADING:
         beginOpen();
@@ -98,6 +101,8 @@ void CMenuShopSell::Move() {
 }
 
 void CMenuShopSell::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
@@ -106,25 +111,28 @@ void CMenuShopSell::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
-    mItemBoxGrid.draw(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
+    // PC version: as in CMenuShopBuy
+    drawInTalkHalf(1.0f, [&] { mBgTex.draw(&drawInfo); });
+    drawInTalkHalf(SHOP_SPLIT_SCALE, [&] {
+        mItemBoxGrid.draw(&drawInfo);
+        mTitleAHelp.drawHelp(&drawInfo);
+    });
 }
 
-CMenuShopSell* CMenuShopSell::sInstance;
+cf::talks::Instances<CMenuShopSell> CMenuShopSell::sInstances;
 
 CMenuShopSell* CMenuShopSell::create(CProcess* parent, CScn* scene) {
-    if (sInstance != nullptr) {
+    if (sInstances.get() != nullptr) {
         return nullptr;
     }
 
     CMenuShopSell* menu = new (CWorkThreadSystem::getWorkMem()) CMenuShopSell(scene);
-    sInstance = menu;
+    sInstances.add(menu);
     menu->Regist(parent, 0);
-    return sInstance;
+    return menu;
 }
 
-bool CMenuShopSell::isCreated() { return sInstance != nullptr; }
+bool CMenuShopSell::isCreated() { return sInstances.get() != nullptr; }
 
 // Everything has loaded: open.
 void CMenuShopSell::beginOpen() {

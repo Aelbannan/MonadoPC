@@ -19,6 +19,10 @@ void vmStart(u8* pData);
 
 VMThread* vmThreadCreate(SBHeader* pData, u32 funcIndex);
 void vmThreadStart(VMThread* pThread, u32 threadId);
+void vmThreadSplit(VMThread* pThread);
+BOOL vmThreadIsSplit(VMThread* pThread);
+//PC version: called around every step of a thread. When `begin` returns FALSE the thread waits.
+void vmExecHookSet(BOOL (*begin)(VMThread*), void (*end)(VMThread*), void (*split)(u32 id, u32 newId));
 BOOL vmThreadEnd(u32 threadId);
 BOOL vmThreadIsAlive(u32 threadId);
 BOOL vmThreadSleep(u32 threadId);

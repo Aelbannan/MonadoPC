@@ -138,7 +138,7 @@ void CProcessMan::Move() {
 
 void CProcessMan::MoveImpl(CProcess* proc) {
     if (!proc->mIsDisableMove && !proc->mIsRemove) {
-        proc->Move();
+        proc->stepMove(); //PC version: Move
 
         //Recurse through child processes
         TChildListHeader<CChildListNode>& children = proc->GetChildren();

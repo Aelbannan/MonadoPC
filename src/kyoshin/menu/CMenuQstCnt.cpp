@@ -2,6 +2,7 @@
 #include "kyoshin/cf/CfBdat.hpp"
 #include <types.h>
 
+#include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/CTaskGame.hpp"
@@ -135,6 +136,8 @@ void CMenuQstCnt::Move() {
 }
 
 void CMenuQstCnt::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     if (CTaskGame::getInstance()->isExiting() ||
         (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
@@ -155,7 +158,7 @@ void CMenuQstCnt::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    drawLayout(mLayout, &drawInfo, 0, 1);
+    drawInTalkHalf(TALK_SPLIT_SCALE, [&] { drawLayout(mLayout, &drawInfo, 0, 1); }); // PC version
 }
 
 // Opens the message, or gives the open one another quest.

@@ -207,10 +207,12 @@ void updateDrawsBlocking() {
     }
 }
 
-uint8_t getLightOptions() {
+uint8_t getModelLightOptions() {
     return (config::getPixelLighting() ? AURORA_LIGHT_PER_PIXEL : 0) |
            (config::getSoftHighlights() ? AURORA_LIGHT_SOFT_HIGHLIGHTS : 0);
 }
+
+uint8_t getSceneryLightOptions() { return config::getSceneryPixelLighting() ? AURORA_LIGHT_PER_PIXEL : 0; }
 
 std::atomic<uint32_t> s_players{1}; // that have a picture of their own
 
@@ -626,7 +628,7 @@ bool pollEvents() {
     return open && !ui::wantsQuit();
 }
 
-void requestShaders() { AuroraPrecompileLightOptions(getLightOptions()); }
+void requestShaders() { AuroraPrecompileLightOptions(getModelLightOptions(), getSceneryLightOptions()); }
 
 namespace {
 
@@ -787,6 +789,11 @@ PictureSize getPictureSize() {
 bool isFullscreen() { return VIGetWindowFullscreen(); }
 
 void requestFullscreen(bool fullscreen) { s_requestedFullscreen = fullscreen; }
+
+bool isHostHotkey(int scancode) {
+    return scancode == SDL_SCANCODE_F1 || scancode == SDL_SCANCODE_F9 ||
+           scancode == SDL_SCANCODE_F11 || scancode == SDL_SCANCODE_F12;
+}
 
 std::string getTexturePackDir() {
     const std::string& directory = config::get().texturePackDir;
@@ -1078,11 +1085,13 @@ void setDrawsBlocking(bool blocking) {
     updateDrawsBlocking();
 }
 
-void setModelLighting(bool isModel) {
+void setModelLighting(bool isModel, bool isScenery) {
     static u8 s_applied = 0;
     u8 options = 0;
     if (isModel) {
-        options = getLightOptions();
+        options = getModelLightOptions();
+    } else if (isScenery) {
+        options = getSceneryLightOptions();
     }
     if (options != s_applied) {
         AuroraSetLightOptions(options);

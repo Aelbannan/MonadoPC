@@ -22,6 +22,7 @@ int thread(VMThread* pThread, int unused, u32 subType) {
     VMArg result;
     result.type = VM_TYPE_OC;
     result.aux = (u16)subType;
+    result.value.pointerVal = nullptr;
     result.value.uintVal = outId;
     vmRetValSet(pThread, &result);
     return 1;

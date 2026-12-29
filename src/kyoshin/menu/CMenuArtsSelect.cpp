@@ -1,4 +1,5 @@
 
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "monolib/work/CProcess.hpp"
 #include "monolib/work/IWorkEvent.hpp"
 #include "kyoshin/CUIBattleManager.hpp"
@@ -464,8 +465,8 @@ void CMenuArtsSelect::Move() {
         return;
     }
 
-    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(isPartner() ? 1 : 0) || // PC version
-        cf::CfGameManager::isSceneStopped() || CMenuSelectShop::getInstance() ||
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfBusy(isPartner() ? 1 : 0) || // PC version
+        cf::CfGameManager::isSceneStopped() || (CMenuSelectShop::getInstance() && !cf::talks::isApart()) ||
         getQuestWindowCount() || CSysWinBuff::getInstance() != nullptr || CMenuEnemyState::getInstance() == nullptr ||
         CMenuBattlePlayerState::getInstance() == nullptr) {
         return;
@@ -743,10 +744,10 @@ void CMenuArtsSelect::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfInVision(isPartner() ? 1 : 0)) { // PC version
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfBusy(isPartner() ? 1 : 0)) { // PC version
         return;
     }
-    if (CMenuSelectShop::getInstance()) {
+    if (CMenuSelectShop::getInstance() && !cf::talks::isApart()) { // PC version
         return;
     }
     if (getQuestWindowCount()) {
@@ -874,7 +875,7 @@ CPad* CMenuArtsSelect::getUserPad() const {
     if (isPartner()) {
         return cf::player_two::getPad();
     }
-    return cf::player_two::hasControls() ? CPadManager::getDummyPad() : cf::CfGameManager::getCurrentPad();
+    return cf::player_two::getLeaderPad();
 }
 
 // Moves the palette when the split screen begins or ends.
@@ -959,7 +960,7 @@ bool CMenuArtsSelect::isPartnerNeeded() {
     cf::CfObjectMove* user = cf::CfGameManager::getPlayer(1);
     if (!cf::player_two::isSteering(user) || cf::player_two::isPartyMoved() ||
         (cf::player_two::isLeftToComputer() && cf::fights::getTurnSlot() == 0) || CMainMenu::isOpen() ||
-        cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_TALK_EVENT)) {
+        cf::talks::isBusy(user)) {
         return false;
     }
     cf::CfObjectActor* actor = getObjectActor(user);
