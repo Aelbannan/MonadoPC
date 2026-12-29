@@ -493,8 +493,8 @@ void cf::CfObjectImplWalker::updateTalkWindow() {
 
     cf::CfObjectActor* talker = getTalker(); // PC version: any player
     if (talker->mTarget[0] == nullptr) return;
-    if (!(talker->mTarget[0]->mFlags.test(CActParamAnim::ANIM_ON_GROUND)) &&
-        !(talker->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_IN_WATER)) {
+    if (cf::talks::hasLostGround(!(talker->mTarget[0]->mFlags.test(CActParamAnim::ANIM_ON_GROUND)) && // PC version
+        !(talker->mTarget[0]->mMoveFlags & cf::CActParamAnimGame::MOVE_IN_WATER))) {
         // The player lost the ground under its feet: ends the talk.
         CUIWindowManager::closeAll(1, 0);
         talker->lookAtNode(nullptr, "JUhead");

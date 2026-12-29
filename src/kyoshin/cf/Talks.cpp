@@ -31,6 +31,7 @@ namespace {
 
 constexpr f32 kWeighInRange = 25.0f; // in meters
 constexpr int kFramesAfter = 3;      // scripts see the end of the talk a little later
+constexpr int kFramesInAir = 10;
 constexpr int kMaxSpeakers = 8;
 constexpr int kMaxThreads = 4;
 static_assert(THREAD_PLAYERS == kMaxCount, "every talk needs a script thread of its own");
@@ -48,6 +49,7 @@ struct Talk {
     u32 threadIds[kMaxThreads]; // the scripts that have noticed the talk
     int threadCount;
     int framesAfter;
+    int framesInAir;
     u32 flags; // while it is not the current one
     bool hidesOthers;
     bool hasOwnThread; // the scripts of the residents go on without it
@@ -461,6 +463,16 @@ void addSpeaker(const CfObject* object) {
             return;
         }
     }
+}
+
+bool hasLostGround(bool isInAir) {
+    const int index = getCurrent();
+    if (!fights::areSeparate() || index < 0) {
+        return isInAir;
+    }
+    Talk& talk = s_talks[index];
+    talk.framesInAir = isInAir ? talk.framesInAir + 1 : 0;
+    return talk.framesInAir >= kFramesInAir;
 }
 
 bool hidesOthers() {
