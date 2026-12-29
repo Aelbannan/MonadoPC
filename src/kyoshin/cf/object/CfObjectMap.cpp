@@ -242,7 +242,7 @@ void cf::CfObjectMap::updateEvents() {
         this->mIdData = idRes->mInfo->getIdBuffer(idRes);
         CScnItemModelNw4r* sub = createScnItemModelNw4r(gmScene, this->mModelData, 5, 1, 0, 0x30);
         scenery_lamps::setMap(sub);
-        better_water::setMap(sub);
+        better_water::setMap(sub, (int)(mapId * 100 + areaId));
         this->setModel(sub);
         this->mNodePool.clearPoolData();
         if (this->mIdData != nullptr) {
@@ -322,7 +322,8 @@ void cf::CfObjectMap::updateFrame() {
     }
     CTaskLOD::setLODWeather(v, value);
     gmScene->mLgtCtrl->setWeather((u16)v, value);
-    better_water::setRain(getWeather() == WEATHER_RAIN, value == 0.0f); // PC version
+    const u16 weather = getWeather(); // PC version
+    better_water::setRain(weather == WEATHER_LIGHT_RAIN || weather == WEATHER_RAIN, value == 0.0f);
     if (gmPauseFlags & PAUSE_FLAG_PAUSE_MODE) {
         v = 2;
     } else {

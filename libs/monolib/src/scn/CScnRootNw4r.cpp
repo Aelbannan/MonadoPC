@@ -23,6 +23,7 @@
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/PlantMarks.hpp"
 #include <stdlib.h>
+#include <optional>
 #include "CScnEnvLgtCtrlResList.hpp"
 
 CScnRootNw4r::CScnRootNw4r(CScn* scn, const ScnInitParam* param) : CScnRoot(scn) {
@@ -412,6 +413,7 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         // have their own light there. Outdoors they are in those shadows too
         const bool hasLamps = scenery_lamps::areOn(mpScn);
         const bool hasEarlyShadows = hasLamps && mpScn->mLgtCtrl->isIndoor();
+        std::optional<better_water::OpaquePass> withoutWater(std::in_place, mpScn);
         if (hasLamps) {
             mScnRoot->DrawOpa(0, scenery_lamps::PRIORITY_SCENERY);
             markPlants(mpScn, true);
@@ -428,6 +430,7 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         } else {
             mScnRoot->DrawOpa();
         }
+        withoutWater.reset();
         // Again after lamps: characters may stand in front of the plants by now
         markPlants(mpScn, monado::config::getCharacterShadows() == monado::config::CharacterShadows::Real ||
                               (!hasEarlyShadows && hasSceneryShadows(mpScn)) || monado::config::getSoftFarGrass() > 0);

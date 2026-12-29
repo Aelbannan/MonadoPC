@@ -126,8 +126,8 @@ void endPlantMarks();
 void forgetPlantMarks();
 
 // See ml::gpHostDrawWater.
-bool drawWater(const float (&projection)[4], float x, float y, float width, float height, const WaterView& view,
-               const WaterPoint* points, uint32_t count);
+bool drawWater(const float (&projection)[4], float x, float y, float width, float height,
+               const WaterView* kinds, uint32_t kindCount, const WaterPoint* points, uint32_t count);
 
 // See ml::gpHostBeginMirror. The size is that of the picture in the frame buffer of the game.
 bool beginWaterMirror(float width, float height, const WaterMirror& mirror);

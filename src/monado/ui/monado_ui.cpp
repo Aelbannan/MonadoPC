@@ -910,7 +910,7 @@ void drawGraphics(const config::Config& c) {
               "moving_sun", c.movingSun, false, !c.sceneryShadows);
     toggleRow("Better Water",
               "Clear water with waves, foam and reflections. Replaces the game's water and that "
-              "of texture packs. Only in Colony 9 and Eryth Sea.",
+              "of texture packs.",
               "better_water", c.betterWater, false);
     toggleRow("Full Reflections",
               "Better Water also mirrors what is outside of the picture. Draws the scenery a second time, which "

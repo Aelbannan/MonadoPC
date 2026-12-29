@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 // What the game tells the host about the water of a map. For both sides: only needs the standard library. See
 // monolib/scn/WaterHost.hpp.
 
@@ -10,6 +12,7 @@ constexpr float WATER_PERIOD = 8192.0f;
 
 constexpr int WATER_RIPPLES = 40;
 constexpr int WATER_SWIMMERS = 8;
+constexpr int WATER_KINDS = 4;
 
 // A corner of a triangle of the surface, in the world: `y` is the middle of the waves.
 struct WaterPoint {
@@ -17,7 +20,9 @@ struct WaterPoint {
     float added; // 1 for what is not in the game: only drawn where the ground is close below. Otherwise 0
 };
 
+// How one kind of water looks, and which of the points it has. A map can have several, up to WATER_KINDS.
 struct WaterView {
+    uint32_t firstPoint, pointCount;
     float toView[3][4]; // from the world
     float eye[3];       // in the world
     float time;         // in seconds, below WATER_PERIOD
@@ -27,17 +32,24 @@ struct WaterView {
     float deep[3];
     float murk;         // how fast the ground vanishes under it, 1 for clear water
     float skyTint;      // how much of the color of the water its reflection of the sky has, 0 to 1
+    float mirror;       // how clear full reflections are, 0 for a faint wash to 1
     float glints;       // how bright the light on the waves is, 0 for none
     float swell;        // how high the waves are, from the middle to the top, in meters
-    float level;        // the height of the surface that is mirrored
+    float level;        // the height of the surface that is closest to the camera
+    bool isMirrored;    // that surface is the one of the mirrored picture
     float skyColor[3];  // that its reflection of the sky is multiplied with
-    float dabs;         // 0 for soft sparkles, 1 for white dabs of paint
     float surfRate;     // how many waves run up a beach in a second
-    float surfReach;    // how high they run up, in meters
+    float surfReach;    // how high they run up, in meters. 0 for none of them
+    float surfRun;      // how far at most, in meters along the ground. 0 for no end
+    float floorEnd;     // how deep the ground is where it ends, in meters. 0 if it does not
+    bool isSea;         // drawn with the shader for seas
+    float wind;         // the way the waves of a sea run, as an angle from x to z
+    float broad;        // how broad the strokes of paint on a sea are, 0 for lines to 1 for patches
     float rain;         // 0 to 1
+    float foam;         // how much of it is at the edges and around things, besides that of the surf, 0 to 1
     float toSun[3];
     float sunLight[3];  // 0 without a sun
-    float ripples[WATER_RIPPLES][4];   // rings around swimmers: x and z of the middle, age in seconds, strength
+    float ripples[WATER_RIPPLES][4];   // rings around swimmers: x and z of the middle, age from 0 to 4, strength
     float swimmers[WATER_SWIMMERS][4]; // x and z, from 0 to 1 how much it swims, height of the feet
     int rippleCount, swimmerCount;
     int fogType; // GXFogType
