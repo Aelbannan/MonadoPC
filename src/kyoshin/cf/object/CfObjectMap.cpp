@@ -1,4 +1,5 @@
 #include "kyoshin/cf/BakedShading.hpp"
+#include "kyoshin/cf/ProceduralCave.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "kyoshin/ResToken.hpp"
@@ -31,6 +32,12 @@ int cf::CfObjectMap::initialize(CfObjectImpl* impl) {
 }
 
 void cf::CfObjectMap::release() {
+    const bool wasProcedural = procedural_cave::isActive();
+    if (wasProcedural) {
+        if (ResInfoEntry* lodRes = CfRes::tryGetMapLodEntry()) {
+            lodRes->mResId = 0;
+        }
+    }
     baked_shading::releaseMap(mModelData);
     if (mModel != nullptr) {
         scenery_lamps::setMap(nullptr);
@@ -43,6 +50,10 @@ void cf::CfObjectMap::release() {
         this->mIdItem = nullptr;
     }
     this->mNodePool.resetPoolState();
+    // Release procedural cave AFTER mIdItem and mNodePool drop pointers to wpoiBlob.
+    if (wasProcedural) {
+        procedural_cave::release();
+    }
     if (this->mMpfData != nullptr) {
         this->mMpfData = nullptr;
         CDeviceVI::waitForDrawDone();
@@ -64,7 +75,12 @@ void cf::CfObjectMap::release() {
 // Shows or hides the map model, its map parts and its lights.
 void cf::CfObjectMap::setVisible(int flag) {
     if (mModel) {
-        mModel->setVisible(flag);
+        if (procedural_cave::isActive()) {
+            mModel->setVisible(0);
+            procedural_cave::setVisible(flag != 0);
+        } else {
+            mModel->setVisible(flag);
+        }
         if (mLoadFlags & cf::CfObject::LOAD_MAP_PARTS) {
             if (flag) {
                 mMpf.mFlags |= MpfMapPart::FLAG_VISIBLE;
@@ -118,15 +134,17 @@ int cf::CfObjectMap::resolveResource(u32 mapId, u32 areaId) {
     u32 packed = this->mMapId;
     if (packed != 0) {
         ml::FixStr<64> buf;
-        int mapId = Tok_GetParam1(packed);
-        int areaId = Tok_GetParam2(packed);
-        formatToken(buf, packed, 1, 0);
+        int lodMapId = Tok_GetParam1(packed);
+        int lodAreaId = Tok_GetParam2(packed);
+        procedural_cave::resolveDonorMap(lodMapId, lodAreaId);
+        u32 lodPacked = packMapToken(lodMapId, lodAreaId);
+        formatToken(buf, lodPacked, 1, 0);
         buf += ".lod";
         int size = CDeviceFile::getFileSize(buf.c_str(), 1);
         if (size > 0) {
             u32 rounded = (size + 0x7FF) & ~0x7FF;
             ResInfoEntry* res = CfRes::tryGetMapLodEntry();
-            if (res->mInfo->isResource(res, packMapToken(mapId, areaId)) && KyoshinHeap::getLodBuffer() != nullptr) {
+            if (res->mInfo->isResource(res, lodPacked) && KyoshinHeap::getLodBuffer() != nullptr) {
                 this->mLodData = KyoshinHeap::getLodBuffer();
                 this->mHasLod = 1;
             } else {
@@ -138,7 +156,7 @@ int cf::CfObjectMap::resolveResource(u32 mapId, u32 areaId) {
                 res->mEventId = 0;
                 res->field_0x20 = 0;
                 this->mLodData = KyoshinHeap::allocLodBuffer(rounded);
-                if (CfRes::tryLoadMapLod(this->mLodData, mapId, areaId, 4) != 0) {
+                if (CfRes::tryLoadMapLod(this->mLodData, lodMapId, lodAreaId, 4) != 0) {
                     this->mHasLod = 1;
                 }
             }
@@ -245,19 +263,27 @@ void cf::CfObjectMap::updateEvents() {
         better_water::setMap(sub, (int)(mapId * 100 + areaId));
         this->setModel(sub);
         this->mNodePool.clearPoolData();
+        void* caveIdData = procedural_cave::attachMap(gmScene, this->mModelData, mapId, areaId);
+        if (caveIdData != nullptr) {
+            sub->setVisible(0);
+            this->mIdData = caveIdData;
+        }
         if (this->mIdData != nullptr) {
             this->mIdItem = gmScene->createItemId(this->mIdData, buf.c_str());
             this->mNodePool.initWalkers(mtl::MemManager::getHandleMEM1(), 0xAF000, 0x32);
             this->mNodePool.attachGraph(static_cast<ScnWpoiHeader*>(this->mIdData));
         }
         baked_shading::update(this->mModelData);
-        if (this->mMpfData != nullptr) {
+        if (this->mMpfData != nullptr && caveIdData == nullptr) {
             if (this->mMpf.attach(static_cast<MpfFileHeader*>(this->mMpfData),
                                                gmScene, gmCurrentView) != 0) {
                 this->mLoadFlags |= cf::CfObject::LOAD_MAP_PARTS;
             }
         }
         if (this->mLodData != nullptr) {
+            if (caveIdData != nullptr) {
+                procedural_cave::patchLodData(this->mLodData);
+            }
             CTaskLOD::openLODFile(this->mLodData, 0);
             CTaskLOD::setLODPaletteModel(this->mModel);
             CTaskLOD::setLODColiLeadFrames(0.0f);
@@ -291,7 +317,9 @@ void cf::CfObjectMap::updateEvents() {
         }
     }
     this->mSettleFrames = 10;
-    cf::CTaskCulling::reloadOccFrustums();
+    if (!procedural_cave::isActive()) {
+        cf::CTaskCulling::reloadOccFrustums();
+    }
     if (gmScene->getFrameDelta() > 0.05f) {
         gmScene->setTimeScale(1.0f);
     }
@@ -300,6 +328,7 @@ void cf::CfObjectMap::updateEvents() {
 }
 
 void cf::CfObjectMap::updateFrame() {
+    procedural_cave::update();
     float scale = gmScene->getFrameDelta();
     float value = this->mPlaySpeed * scale;
     if ((gmGameFlags & GAME_FLAG_VISION_EVENT) && fights::getUserBesideVision() == nullptr) { // PC version

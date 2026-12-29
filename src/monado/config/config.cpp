@@ -88,6 +88,8 @@ constexpr struct {
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
     {"MONADO_TRANSMOG", "transmog"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
+    {"MONADO_PROCEDURAL_CAVE", "procedural_cave"},
+    {"MONADO_PROCEDURAL_CAVE_SEED", "procedural_cave_seed"},
 };
 
 // Options with a value.
@@ -189,6 +191,8 @@ std::atomic<int> s_mapDistance{Config{}.mapDistance};
 std::atomic<int> s_characterDistance{Config{}.characterDistance};
 std::atomic<Coop> s_coop{Config{}.coop};
 std::atomic<int> s_hudScale{Config{}.hudScale};
+std::atomic<bool> s_proceduralCave{Config{}.proceduralCave};
+std::atomic<int> s_proceduralCaveSeed{Config{}.proceduralCaveSeed};
 
 std::string s_filePath;
 Config s_fileConfig;
@@ -246,6 +250,8 @@ void publish() {
     s_characterDistance.store(s_config.characterDistance, std::memory_order_relaxed);
     s_coop.store(s_config.coop, std::memory_order_relaxed);
     s_hudScale.store(s_config.hudScale, std::memory_order_relaxed);
+    s_proceduralCave.store(s_config.proceduralCave, std::memory_order_relaxed);
+    s_proceduralCaveSeed.store(s_config.proceduralCaveSeed, std::memory_order_relaxed);
 }
 
 std::string trim(const std::string& text) {
@@ -401,6 +407,8 @@ void copyValues(Config& to, const Config& from) {
     to.fixCntAtkBug = from.fixCntAtkBug;
     to.transmog = from.transmog;
     to.checkForUpdates = from.checkForUpdates;
+    to.proceduralCave = from.proceduralCave;
+    to.proceduralCaveSeed = from.proceduralCaveSeed;
 }
 
 // The index of the map in the name of a setting that begins with `prefix`, or -1.
@@ -696,6 +704,12 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "check_for_updates") {
         return parseBool(value, config.checkForUpdates);
+    }
+    if (key == "procedural_cave") {
+        return parseBool(value, config.proceduralCave);
+    }
+    if (key == "procedural_cave_seed") {
+        return parseInt(value, 0, 2147483647, config.proceduralCaveSeed);
     }
     return false;
 }
@@ -1028,6 +1042,11 @@ std::string toIni(const Config& config) {
             "; Ask GitHub for a newer release at every start: true or false (default). Nothing is\n"
             "; downloaded or installed.\n";
     text += std::string("check_for_updates = ") + boolName(config.checkForUpdates) + "\n";
+    text += "\n"
+            "[experimental]\n"
+            "; Enables the procedural cave dungeon on Map 2501 (vanilla Tephra Cave ma0201 stays untouched).\n";
+    text += std::string("procedural_cave = ") + boolName(config.proceduralCave) + "\n";
+    text += "procedural_cave_seed = " + std::to_string(config.proceduralCaveSeed) + "\n";
     return text;
 }
 
@@ -1368,6 +1387,14 @@ Coop getCoop() {
 
 float getHudScale() {
     return static_cast<float>(s_hudScale.load(std::memory_order_relaxed)) / 100.0f;
+}
+
+bool getProceduralCave() {
+    return s_proceduralCave.load(std::memory_order_relaxed);
+}
+
+int getProceduralCaveSeed() {
+    return s_proceduralCaveSeed.load(std::memory_order_relaxed);
 }
 
 void setFile(const std::string& path, const Config& contents) {

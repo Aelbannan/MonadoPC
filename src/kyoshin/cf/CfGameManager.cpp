@@ -23,6 +23,9 @@
 #include "monolib/coli/ColiShape.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "monado/transmog.hpp"
+#include "kyoshin/cf/ProceduralCave.hpp"
+#include "monado/config.hpp"
+#include "monado/procedural_cave_bridge.hpp"
 #include "kyoshin/cf/CfAward.hpp"
 #include "kyoshin/cf/CTaskREvent.hpp"
 #include "kyoshin/CMapSounds.hpp"
@@ -1832,6 +1835,14 @@ void cf::CfGameManager::updateField() {
     split_view::update(); // PC version
     talks::update();
     if (manager->mMap != nullptr && manager->mMap->isReady()) {
+        uint32_t pendingCaveSeed = 0;
+        if ((gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_MAP_JUMP)) == 0 && !isInBattle() &&
+            monado::procedural_cave_bridge::consumeTeleport(&pendingCaveSeed)) {
+            procedural_cave::setPendingSeed(pendingCaveSeed);
+            ml::CVec3 caveSpawn(0.0f, 1.5f, 0.0f);
+            cf::CfGameManager::jumpMapFromField(procedural_cave::kMapId, procedural_cave::kAreaId,
+                                                &caveSpawn, nullptr, 0.0f);
+        }
         if ((gmGameFlags & GAME_FLAG_EVENT) == 0) {
             manager->updateBattleBgm();
             MenuSndManager::checkEventBgmEnd();
@@ -2339,8 +2350,11 @@ cf::CfObject* cf::CfGameManager::createMapEffect(u32 effectId, u32 unused) {
     cf::CfObject* result = nullptr;
     if (!file->isLoadFailed() &&
         file->firstEntry3() != nullptr) {
-        u32 packed = packThreeFields(RES_KIND_EFFECT_MAP, gmMapId, gmAreaId);
-        u32 resource = packFourFields(RES_KIND_EFFECT_MAP, gmMapId, gmAreaId, effectId);
+        int em = static_cast<int>(gmMapId);
+        int ea = static_cast<int>(gmAreaId);
+        procedural_cave::resolveDonorMap(em, ea);
+        u32 packed = packThreeFields(RES_KIND_EFFECT_MAP, em, ea);
+        u32 resource = packFourFields(RES_KIND_EFFECT_MAP, em, ea, effectId);
         result = cf::CfGameManager::createObjectFromRes(packed, resource, nullptr);
         if (result != nullptr) {
             result->setKindFlags(cf::CfObject::KIND_EFFECT | cf::CfObject::KIND_MAP_EFFECT);
@@ -2394,10 +2408,13 @@ cf::CfObject* cf::CfGameManager::createEnemyByName(const char* name, u32 index, 
     cf::CfObject* result =
         cf::CfGameManager::createObjectByName(name, index);
     if (result != nullptr) {
+        int em = static_cast<int>(gmMapId);
+        int ea = static_cast<int>(gmAreaId);
+        procedural_cave::resolveDonorMap(em, ea);
         ml::FixStr<32> text;
         text.format(
             "%s%02d%02d", name,
-            gmMapId, gmAreaId);
+            em, ea);
         result->setDataName(text, row);
         result->setImpl(new (CfRes::getAllocHandle()) cf::CfObjectImplEne);
         result->createController(cf::CfObjectMove::CONTROLLER_ENEMY);
@@ -2581,8 +2598,11 @@ void cf::CfGameManager::setPopSheet(const char* name) {
 }
 
 void cf::CfGameManager::setMapPopSheet(u32 mapId, u32 areaId) {
+    int m = static_cast<int>(mapId);
+    int a = static_cast<int>(areaId);
+    procedural_cave::resolveDonorMap(m, a);
     ml::FixStr<64> name;
-    name.format("poplist%02d%02d", mapId, areaId);
+    name.format("poplist%02d%02d", m, a);
     cf::CfGameManager::setPopSheet(name);
 }
 
@@ -2995,14 +3015,17 @@ void cf::CfGameManager::requestMap(u32 mapId, u32 areaId) {
         data->clear();
     }
     u32 packed = packMapToken(mapId, areaId);
+    int donorMap = static_cast<int>(mapId);
+    int donorArea = static_cast<int>(areaId);
+    procedural_cave::resolveDonorMap(donorMap, donorArea);
     KyoshinHeap::resetStage();
-    requestEventFile(mapId, areaId, 1, false);
+    requestEventFile(donorMap, donorArea, 1, false);
     CfRes_clearPauseFlags(PAUSE_FLAG_MAP_BDAT_LOADED);
     cf::CfGameManager::pushSceneCommand(SCENE_CMD_LOAD_MAP_BDAT, 0, packed, nullptr, 0);
     cf::CfGameManager::pushSceneCommand(SCENE_CMD_CREATE_MAP, 0, packed, nullptr, 0);
     cf::CfGameManager::pushSceneCommand(SCENE_CMD_WAIT_MAP_BDAT, mapId, areaId, nullptr, 0);
     cf::CfGameManager::pushSceneCommand(SCENE_CMD_LOAD_MAP_TABLES, mapId, areaId, nullptr, 0);
-    mMapName.format("ma%02d%02d", mapId, areaId);
+    mMapName.format("ma%02d%02d", donorMap, donorArea);
     s32 previousRow = cf::CfGameManager::getPrevMapRow();
     s32 currentRow = cf::CfGameManager::getMapRow();
     setMapRow(mapId, areaId);
@@ -3023,7 +3046,10 @@ void cf::CfGameManager::preloadMap(u32 mapId, u32 areaId, bool force) {
     bool active = isMapPreloaded();
     if (!active || force) {
         CfRes::tryFreePreloads();
-        requestEventFile(mapId, areaId, 1, false);
+        int donorMap = static_cast<int>(mapId);
+        int donorArea = static_cast<int>(areaId);
+        procedural_cave::resolveDonorMap(donorMap, donorArea);
+        requestEventFile(donorMap, donorArea, 1, false);
         cf::CfGameManager::togglePauseFlag(PAUSE_FLAG_FORCED_PRELOAD, force);
     }
     setMapPreloaded();
@@ -3947,6 +3973,12 @@ void cf::CfGameManager::endEventSequence() {
 // radius, otherwise a rotated box.
 void cf::CfGameManager::spawnLandmarkColliders() {
     if (gmLandmarksSpawned != 0) {
+        return;
+    }
+    if (procedural_cave::shouldReplaceMap(gmMapId, gmAreaId)) {
+        gmLandmarksSpawned = 1;
+        gmLandmarkCount = 0;
+        gmLocationCount = 0;
         return;
     }
     CBdat::getInstance();

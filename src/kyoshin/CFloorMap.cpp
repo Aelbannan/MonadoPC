@@ -4,6 +4,7 @@
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/CFloorMap.hpp"
+#include "kyoshin/cf/ProceduralCave.hpp"
 #include "kyoshin/CTagProcessor.hpp"
 #include <cstdio>
 
@@ -1615,6 +1616,11 @@ nw4r::math::VEC3 CFloorMapMarkerLayout::GetPaneTranslate(nw4r::lyt::Pane* pane) 
 CFloorMapPictureLayout::~CFloorMapPictureLayout() {}
 
 void CFloorMapPictureLayout::ShowFloor(TPLPalette* picture, u32 floor, u32 count, u32 mapId) {
+    if (mapId == static_cast<u32>(gCurFldMapRow)) {
+        if (TPLPalette* procTpl = procedural_cave::getMiniMapTpl()) {
+            picture = procTpl;
+        }
+    }
     if (picture == nullptr)
         return;
     if (mpLayout == nullptr)

@@ -1,5 +1,6 @@
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
+#include "kyoshin/cf/ProceduralCave.hpp"
 #include "kyoshin/CMapSounds.hpp"
 #include "kyoshin/cf/CfScript.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
@@ -252,7 +253,10 @@ int CfResBuffer::loadMapTables(u16 mapId, u32 areaId, u32* args, u32 count) {
 
 // The sounds of the map that is loaded. name-guess
 static inline u32 mapSeToken() {
-    return ((u32)gmAreaId << 10) | (((u32)gmMapId << 20) | ((u32)RES_KIND_SE_MAP << 27));
+    int m = static_cast<int>(gmMapId);
+    int a = static_cast<int>(gmAreaId);
+    procedural_cave::resolveDonorMap(m, a);
+    return ((u32)a << 10) | (((u32)m << 20) | ((u32)RES_KIND_SE_MAP << 27));
 }
 
 // The map is there: loads its sounds, starts its script and brings the picture back, except where an event
@@ -298,7 +302,10 @@ void CfResBuffer::enterMapArea() {
     gmGameFlags |= GAME_FLAG_MAP_SET_UP;
     mManager->mFiles[2]->copyPayload(mManager->mFiles[0]);
     if (((gmGameFlags & GAME_FLAG_RESTORE_SAVE) | (gmGameFlags & GAME_FLAG_GAME_OVER)) == 0) {
-        setWeatherMap(gmMapId, gmAreaId);
+        int wm = static_cast<int>(gmMapId);
+        int wa = static_cast<int>(gmAreaId);
+        procedural_cave::resolveDonorMap(wm, wa);
+        setWeatherMap(wm, wa);
     }
     if (!(gmPauseFlags & PAUSE_FLAG_BIT_25)) {
         createAreaTboxes();

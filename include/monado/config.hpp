@@ -201,6 +201,10 @@ struct Config {
     // Asks GitHub for a newer release when the game starts. Without it the game never uses the
     // network by itself.
     bool checkForUpdates = false;
+
+    // Experimental: enables procedural cave dungeon on dedicated Map 2501 (Tephra Cave ma0201 stays untouched).
+    bool proceduralCave = false;
+    int proceduralCaveSeed = 1337;
 };
 
 struct CommandLine {
@@ -320,6 +324,8 @@ int getMapDistance();
 int getCharacterDistance();
 Coop getCoop();
 float getHudScale(); // 1 is the Wii's
+bool getProceduralCave();
+int getProceduralCaveSeed();
 
 // --- Changes while the game runs ---
 
