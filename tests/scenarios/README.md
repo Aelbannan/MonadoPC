@@ -96,6 +96,7 @@ The names of the cutscenes are in `sCTaskREventNameSuffixes` in `src/kyoshin/cf/
 goes to the map of the cutscene by itself, and stays there afterwards. `game.cutscene` is empty until the
 cutscene has loaded. A cutscene with speech runs at the speed of its sound, also in a game that runs as
 fast as it can, and can skip frames to keep up: compare frames with `ge`, not with a number alone.
+In the split screen `play_cutscene` also works while a player has a menu open in their half.
 
 `set_story_progress` changes the step at once, and the scripts of the area run on, which can crash the game or show the
 people of the old step. Where that matters use `story_progress` of `jump`, also to the same place. At some steps a

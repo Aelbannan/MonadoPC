@@ -83,7 +83,8 @@ bool isMissionRunning() {
 }
 
 // Why the party cannot be replaced and no cutscene can start now. nullptr if both are possible.
-const char* getBusyReason() {
+// In the split screen one player can start something while another one is in a menu
+const char* getBusyReason(bool allowsOwnMenu = false) {
     if (!isMissionRunning()) {
         return "no mission is running";
     }
@@ -103,7 +104,7 @@ const char* getBusyReason() {
     if (GameManager::isInBattle()) {
         return "a battle is on";
     }
-    if (CMainMenu::isOpen() || CUIWindowManager::isBlocking(1) || GameManager::isSceneStopped() ||
+    if ((CMainMenu::isOpen() && !(allowsOwnMenu && cf::player_menus::isApart())) || CUIWindowManager::isBlocking(1) || GameManager::isSceneStopped() ||
         !cf::CTaskREvent::isFullyIdle()) {
         return "a menu or a window is open, or the game is paused";
     }
@@ -241,7 +242,7 @@ std::string setClock(int hour, int minute) {
 }
 
 std::string playCutscene(const std::string& name) {
-    if (const char* reason = getBusyReason()) {
+    if (const char* reason = getBusyReason(true)) {
         return reason;
     }
     for (int i = 0; i < kEventCount; i++) {

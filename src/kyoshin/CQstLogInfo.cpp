@@ -14,6 +14,7 @@
 #include "nw4r/lyt/lyt_textBox.h"
 
 #include <stdio.h>
+#include <cstring>
 #include <nw4r/ut/ut_PackedFont.h>
 #include "kyoshin/CUICfManager.hpp"
 
@@ -127,6 +128,7 @@ void CQstLogInfo::loadQuestTexts() {
 }
 
 void CQstLogInfo::update() {
+    keepOwnTexts(); // PC version
     if (!mIsBuilt) return;
     switch (mState) {
     case STATE_OPENING_FRAME: stepOpen(); break;
@@ -149,6 +151,22 @@ void CQstLogInfo::freeOwnTexts() {
         mOwnTexts = nullptr;
         mTextTable = nullptr;
     }
+}
+
+// Another player has joined while the log was open, and may open a menu that uses the same place.
+void CQstLogInfo::keepOwnTexts() {
+    if (mReadsOwnTexts || mTextFileHandle != nullptr || !cf::fights::areSeparate()) {
+        return;
+    }
+    mReadsOwnTexts = true;
+    if (mTextTable == nullptr) {
+        return;
+    }
+    const u32 size = KyoshinHeap::MENU_BDAT_BUFFER_SIZE;
+    mOwnTexts = static_cast<u8*>(mtl::MemManager::allocate_head(mtl::MemManager::getHandleMEM2(), size, 0x20));
+    std::memcpy(mOwnTexts, KyoshinHeap::getMenuBdatBuffer(), size);
+    CBdat::clearEntry(2);
+    mTextTable = CBdat::findTable(reinterpret_cast<BdatNameIndexHdr*>(mOwnTexts), sQuestTextTables[getQuestMapId(mQuestId)]);
 }
 
 void CQstLogInfo::release() {

@@ -182,7 +182,7 @@ void KyoshinHeap::CreateRegions() {
 
     field_0x30 = nullptr;
     mMapBdatBuffer = sHeapRegionBdat.alloc(0x20000, 0);
-    mMenuBdatBuffer = sHeapRegionBdat.alloc(0x28000, 0);
+    mMenuBdatBuffer = sHeapRegionBdat.alloc(MENU_BDAT_BUFFER_SIZE, 0);
 
     mPcBuffers[0] = mPcHeapBuffer;
     mPcBuffers[1] = mPcHeapBuffer + 1 * PC_BUFFER_SIZE;

@@ -58,7 +58,8 @@ bool isWaiting() {
 
 bool isInterrupted() {
     CfObjectActor* owner = getOwnerObject();
-    return (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_EVENT_STARTED | GAME_FLAG_MAP_JUMP | GAME_FLAG_GAME_OVER)) != 0 ||
+    return (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_EVENT_STARTED | GAME_MASK_REALTIME_EVENT | GAME_FLAG_MAP_JUMP |
+                           GAME_FLAG_GAME_OVER)) != 0 ||
            CfGameManager::isEventActive() || (CMenuQuestLog::isCreated() && owner != nullptr && (owner->isDead() || fights::isInBattle(owner)));
 }
 
@@ -77,6 +78,8 @@ bool isReading(const CfObject* object) { return CMenuQuestLog::isCreated() && is
 void update() {
     if (!CMainMenu::isOpen()) {
         s_owner = -1;
+    } else if (s_owner >= players::getCount()) {
+        s_owner = 0; // for good, also when the second controller comes back
     }
     // While another screen of the menu stops everybody the second person has the controls, as in a talk
     if (getOwner() == 1) {

@@ -42,7 +42,9 @@ public:
     void showRewards(BdatHeader* table, u32 questId, u8 state);
     void clearPanes();
     void draw(nw4r::lyt::DrawInfo* drawInfo);
-    void freeOwnTexts(); // PC version
+    // PC version
+    void freeOwnTexts();
+    void keepOwnTexts();
 
     bool isLoaded();
     bool isIdle();

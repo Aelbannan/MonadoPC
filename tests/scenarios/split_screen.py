@@ -34,6 +34,7 @@ ENEMIES = [-456, -20, 331]
 QUEST = 1  # its window offers a choice
 FINISHED_QUEST = 80
 TUTORIAL = 59
+CUTSCENE = "01110100"  # in Colony 9, so that no way to another map closes the menus
 
 
 def expect(condition, message):
@@ -510,6 +511,31 @@ def quest_log_player_leaves(team):
     team.game.step(25, lstick=[0, 1], player2={"connected": False})
     team.game.step(25, lstick=[1, 0], player2={"connected": False})
     expect(math.dist(before, team.position(0)) > 0.5, "the first player cannot walk")
+
+
+@test("quest_log_player2_returns")
+def quest_log_player_returns(team):
+    """What the first one has taken over stays with them when the second controller comes back."""
+    team.accept_quest()
+    team.open_quest_log(1)
+    team.game.step(60, player2={"connected": False})
+    team.step(60)
+    expect("quest_log" in team.windows(0), f"the first one has lost the quest log: {team.windows()}")
+    team.expect_free(1)
+    team.close_quest_log(0)
+    team.expect_free(0, 1)
+
+
+@test("cutscene_over_quest_log", reader=0)
+@test("cutscene_over_quest_log_player2", reader=1)
+def cutscene_over_quest_log(team, reader):
+    """A cutscene closes the quest log and the menu, for good."""
+    team.accept_quest()
+    team.open_quest_log(reader)
+    team.game.play_cutscene(CUTSCENE)
+    team.wait_until(lambda: team.state()["cutscene"] == CUTSCENE, "the cutscene", 3000)
+    team.step(30)
+    expect(team.windows() == [], f"still open: {team.windows()}")
 
 
 @test("quest_log_beside_fight", place=FIELD, reader=0)
