@@ -24,6 +24,8 @@
 #include "monolib/device/CDeviceFont.hpp"
 #include "monolib/device/CDeviceSC.hpp"
 
+#include <algorithm>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <nw4r/lyt.h>
@@ -1895,7 +1897,15 @@ void CItemBoxGrid::TakeSharedTexts() {
 
 // PC version: whether the other player sold, bought or found something of the shown kind meanwhile.
 bool CItemBoxGrid::IsStockChanged() {
-    return mMode == ITEM_GRID_SELL && cf::fights::areSeparate() && mShownStock != GetStock();
+    return (mMode == ITEM_GRID_SELL || mMode == ITEM_GRID_EXCHANGE) && cf::fights::areSeparate() && mShownStock != GetStock();
+}
+
+// PC version: whether there is still a place for one more, as CItemBoxLine::Confirm has asked before.
+static bool hasRoomFor(u16 itemNo) {
+    const u16 kind = BdatGetItemType(itemNo);
+    const bool isStacked = kind == ITEM_KIND_COLLECT || kind == ITEM_KIND_MATERIAL || kind == ITEM_KIND_VALUABLE || kind == ITEM_KIND_ARTS;
+    const int count = isStacked ? CItemBlock::countItem(itemNo) : 0;
+    return count >= 1 ? count < 99 : CItemBlock::countEmpty(kind) != 0;
 }
 
 // PC version: a number that changes with the places of the shown kind.
@@ -1903,11 +1913,18 @@ u32 CItemBoxGrid::GetStock() {
     u8 kind = mTabCategories[mTabIndex];
     u32 hash = 2166136261u;
     int count = CItemBlock::countPlaces(kind);
+    s32 places = 0;
+    s32 size = 0; // most kinds have shorter records than CItemData
+    CItemBlock::getKindList(kind, &places, &size);
     for (int i = 0; i < count; i++) {
         CItemData* item = CItemBlock::getKindItem(kind, i);
         if (item == nullptr) continue;
-        const u8* bytes = reinterpret_cast<const u8*>(item);
-        for (size_t j = 0; j < sizeof(*item); j++) {
+        u8 bytes[sizeof(CItemData)];
+        size = std::min<s32>(size, sizeof(bytes));
+        memcpy(bytes, item, size);
+        // Every new item of any kind makes all others older
+        memset(bytes + offsetof(CItemData, mAge), 0, sizeof(item->mAge));
+        for (s32 j = 0; j < size; j++) {
             hash = (hash ^ bytes[j]) * 16777619u;
         }
     }
@@ -1973,7 +1990,7 @@ void CItemBoxGrid::UpdateItemBox() {
             break;
         case ITEM_GRID_STATE_OPEN:
             if (!mInSlotSelect && !mSortMenu.IsOpen() && IsStockChanged()) {
-                RebuildGrid();
+                RefreshStock();
             }
             animateGameClear();
             break;
@@ -3018,6 +3035,17 @@ void CItemBoxGrid::HandleConfirmBtn() {
         if (mPopupOpen) {
             if (!mExchangeWin.isIdle()) return;
             if (mState != ITEM_GRID_STATE_EXCHANGE) return;
+            if (mSelectCount == 0 && cf::fights::areSeparate() && (IsStockChanged() || !hasRoomFor(mExchangeItemId))) {
+                // PC version: the other player may have sold it or taken the last place meanwhile
+                RefreshStock();
+                mExchangeWin.requestClose();
+                mState = ITEM_GRID_STATE_EXCHANGE_CLOSING;
+                mCur07.SetVisible(1);
+                mCur18.SetVisible(0);
+                UpdateCursors();
+                playUISound(5);
+                return;
+            }
             if (mSelectCount == 0) {
                 u8 cell = mCursorCol + mCursorRow * 10;
                 CItemBoxGridFull* grid = &mGrid;
@@ -3786,7 +3814,6 @@ void CItemBoxGrid::SetCellSelected(bool isSelected, u32 idx) {
 
 // Shows all tabs, the current one lit. In the exchange also finds out whether anything can be offered.
 void CItemBoxGrid::RefreshCategoryTabs() {
-    int count;
     bool isCurTab;
     for (u32 i = 0; i < 12; i++) {
         int tabNum = (u8)i + 1;
@@ -3822,6 +3849,13 @@ void CItemBoxGrid::RefreshCategoryTabs() {
         SetTabPicture(kind, (u8)i);
     }
     LightTab(0);
+    CheckExchangeable();
+    RebuildGrid();
+}
+
+// Whether there is anything to give for the wanted item. The grid has to be filled again after it.
+void CItemBoxGrid::CheckExchangeable() {
+    int count;
     if (mMode == ITEM_GRID_EXCHANGE) {
         CItemBoxGridFull* grid = &mGrid;
         mNothingToExchange = false;
@@ -3833,13 +3867,21 @@ void CItemBoxGrid::RefreshCategoryTabs() {
             mNothingToExchange = true;
         }
     }
-    RebuildGrid();
+}
+
+// PC version: fills the grid again when the other player has changed the box. The page stays.
+void CItemBoxGrid::RefreshStock() {
+    const s8 page = mGrid.mPageIndex;
+    CheckExchangeable();
+    mGrid.PopulateGridEntries(mTabCategories[mTabIndex], 0, mExchangeItemId, mNpcId);
+    mGrid.mPageIndex = page;
+    RebuildGrid(); // not beyond the last page
 }
 
 void CItemBoxGrid::RebuildGrid() {
     CItemBoxGridFull* grid = &mGrid;
     grid->PopulateGridEntries(mTabCategories[mTabIndex], 0, mExchangeItemId, mNpcId);
-    if (mMode == ITEM_GRID_SELL) {
+    if (mMode == ITEM_GRID_SELL || mMode == ITEM_GRID_EXCHANGE) {
         mShownStock = GetStock();
     }
     if (mMode == ITEM_GRID_GAME_CLEAR) {

@@ -179,6 +179,7 @@ public:
     void updateTboxOpening();
     bool openTbox(CfObjectActor* opener, CfObject* chest); // PC version: of startTboxOpening, for any player
     bool startTalkOf(CfObjectActor* talker, CfObject* person); // PC version
+    bool startExchangeOf(CfObjectActor* talker, CfObject* person); // PC version
     void updateTalk();
     void updateMutters();
     void stepTalk();
@@ -195,6 +196,7 @@ public:
     TalkState getTalkState();
     void setTalkState(const TalkState& state);
     void startTalk(CfObjectActor* talker, CfObject* person);
+    void startExchange(CfObjectActor* talker, CfObject* person);
     CfObjectActor* getTalker();
     u32 getTalkTargetId();
     u32 pickAnswerer();

@@ -869,7 +869,7 @@ bool cf::CfObjectImplWalker::startTalkOf(cf::CfObjectActor* talker, cf::CfObject
         return false;
     }
     startTalk(talker, person);
-    if (!cf::talks::isTalker(talker) || !cf::talks::isRunning()) {
+    if (!cf::talks::isTalker(talker) || !(cf::talks::getFlagsOf(talker) & GAME_FLAG_TALK_EVENT)) {
         return false;
     }
     talker->setTargetId(person->mObjectId);
@@ -1045,10 +1045,14 @@ int cf::CfObjectImplWalker::stepPartyTalk(int talkId, int hasPresetPartner) {
 // The player asks for an exchange of items: starts the talk with the selected NPC when it is one who exchanges, not
 // in a battle, an event or the minutes around 6:00 and 18:00. stepExchangeTalk goes on with it.
 void cf::CfObjectImplWalker::startExchangeTalk() {
-    if (cf::fights::isOccupied(mActor)) return;
-    if (!cf::talks::canTalk(mActor, nullptr)) return; // PC version
+    startExchange(mActor, findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId()));
+}
+
+// PC version: the same for any player.
+void cf::CfObjectImplWalker::startExchange(cf::CfObjectActor* talker, cf::CfObject* actor) {
+    if (cf::fights::isOccupied(talker)) return;
+    if (!cf::talks::canTalk(talker, nullptr)) return; // PC version
     if (gmGameFlags & (GAME_MASK_EVENT_SCENE | GAME_FLAG_TALK_EVENT | GAME_FLAG_PARTY_TALK)) return;
-    cf::CfObject* actor = findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId());
     if (actor == nullptr) return;
     if (CMenuQstCnt::isCreated()) return;
     u16 h = cf::CfGameManager::getClockHour();
@@ -1062,7 +1066,7 @@ void cf::CfObjectImplWalker::startExchangeTalk() {
         if (mgr->getAppearAlpha() < 1.0f) return;
         if (!(mgr->mObjectFlags & cf::CfObject::OBJ_VISIBLE) || (mgr->mObjectFlags & (cf::CfObject::OBJ_APPEAR | cf::CfObject::OBJ_DISAPPEAR))) return;
         if (mgr->checkObjState(cf::ACTOR_STATE_TURNS) != 0) return;
-        if (!cf::talks::canTalk(mActor, mgr)) return; // PC version
+        if (!cf::talks::canTalk(talker, mgr)) return; // PC version
         CUIWindowManager::closeAll(1, 1);
         if (CMenuQuestLog::isCreated() ||
             CMenuKizunagram::isCreated() ||
@@ -1070,11 +1074,11 @@ void cf::CfObjectImplWalker::startExchangeTalk() {
             CSysWinBuff::getInstance() != nullptr) return;
         CMenuUpdate::requestRemove();
         mgr->setObjFlags(cf::ACTOR_WANTS_TALK);
-        mgr->setTargetId(mActor->mObjectId);
-        cf::talks::begin(this, mActor, mgr, GAME_FLAG_TALK_EVENT | GAME_FLAG_PARTY_TALK); // PC version: sets the flags
+        mgr->setTargetId(talker->mObjectId);
+        cf::talks::begin(this, talker, mgr, GAME_FLAG_TALK_EVENT | GAME_FLAG_PARTY_TALK); // PC version: sets the flags
         setFlags(cf::CfObjectImpl::FLAG_EXCHANGE_TALK, true);
         cf::talks::addSpeaker(actor);
-        mActor->lookAtNode(actor, "JUhead");
+        talker->lookAtNode(actor, "JUhead");
 
         // The others fade out, see hideOtherNpcs.
         CfEnumListHolder holder;
@@ -1086,11 +1090,11 @@ void cf::CfObjectImplWalker::startExchangeTalk() {
             if (!cf::talks::hidesOthers() || !src->isVisible()) continue;
             src->fadeOut(20.0f);
         }
-        mActor->setActorStatus(cf::ACTOR_STATE_TALK);
-        mActor->clearAttackTimer();
-        if (mActor->mTarget[0] != nullptr) {
-            mActor->mTarget[0]->mMoveFlags |= cf::CActParamAnimGame::MOVE_SET_DOWN;
-            moveToPrevPos(*mActor);
+        talker->setActorStatus(cf::ACTOR_STATE_TALK);
+        talker->clearAttackTimer();
+        if (talker->mTarget[0] != nullptr) {
+            talker->mTarget[0]->mMoveFlags |= cf::CActParamAnimGame::MOVE_SET_DOWN;
+            moveToPrevPos(*talker);
         }
         // SKILL_EXCHANGE_VALUE_UP of any character, in the party or not, is shown when it helps.
         int found = 0;
@@ -1103,11 +1107,24 @@ void cf::CfObjectImplWalker::startExchangeTalk() {
             }
         }
         if (found != 0) {
-            CMenuBattleDamage::showLabel(mActor->mObjectId, cf::SKILL_EXCHANGE_VALUE_UP,
+            CMenuBattleDamage::showLabel(talker->mObjectId, cf::SKILL_EXCHANGE_VALUE_UP,
                                          CMenuBattleDamage::LABEL_BUFF | CMenuBattleDamage::LABEL_SKILL);
         }
     }
-    mTalkStep = EXCHANGE_TALK_START;
+    // PC version: beside the talk of somebody else this would be the step of that one
+    if ((actor->mKindFlags & cf::CfObject::KIND_NPC) || !cf::talks::isApart()) {
+        mTalkStep = EXCHANGE_TALK_START;
+    }
+}
+
+// PC version: another player exchanges items with somebody. Returns whether the talk begins.
+bool cf::CfObjectImplWalker::startExchangeOf(cf::CfObjectActor* talker, cf::CfObject* person) {
+    startExchange(talker, person);
+    if (!cf::talks::isTalker(talker) || !(cf::talks::getFlagsOf(talker) & GAME_FLAG_TALK_EVENT)) {
+        return false;
+    }
+    talker->setTargetId(person->mObjectId);
+    return true;
 }
 
 // The talk with an NPC who exchanges items, step by step (mTalkStep). When nobody talks any more it goes to
@@ -1115,8 +1132,9 @@ void cf::CfObjectImplWalker::startExchangeTalk() {
 int cf::CfObjectImplWalker::stepExchangeTalk(int, int) {
     // The NPC is the target of the player.
     BdatHeader* npcTable;
-    cf::CfObjectMove* mgr =
-        static_cast<cf::CfObjectMove*>(findObjectById((int)CfObjectSelectorData::getInstance()->getTargetId()))->getNpc();
+    cf::CfObjectActor* talker = getTalker(); // PC version: any player
+    cf::CfObjectMove* mgr = static_cast<cf::CfObjectMove*>(findObjectById((int)getTalkTargetId()));
+    mgr = mgr != nullptr ? mgr->getNpc() : nullptr;
     npcTable = ::cf::CfBdat::spFldNpcListFileData;
 
     int found = 0;
@@ -1127,7 +1145,7 @@ int cf::CfObjectImplWalker::stepExchangeTalk(int, int) {
             cf::CfObjectMove* talk =
                 getMoveObject(
                     findObjectById(holder.get()->getObjectIdAt(i)));
-            if (mActor == talk) {
+            if (talker == talk || !cf::talks::isOfCurrent(talk)) { // PC version
                 continue;
             }
             if (talk->checkObjFlags(cf::ACTOR_WANTS_TALK) != 0 || talk->checkObjState(cf::ACTOR_STATE_TALK) != 0) {
@@ -1138,8 +1156,8 @@ int cf::CfObjectImplWalker::stepExchangeTalk(int, int) {
 
         if (found == 0 || mgr == nullptr) {
             // Nobody talks any more.
-            mActor->lookAtNode(nullptr, "JUhead");
-            mActor->setActorStatus(cf::ACTOR_STATE_IDLE);
+            talker->lookAtNode(nullptr, "JUhead");
+            talker->setActorStatus(cf::ACTOR_STATE_IDLE);
             gmGameFlags &= ~GAME_FLAG_TALK_EVENT;
             mTalkStep = EXCHANGE_TALK_END;
         }

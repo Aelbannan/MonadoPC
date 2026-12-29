@@ -249,6 +249,8 @@ public:
     void TakeKeptTexts();
     void TakeSharedTexts();
     bool IsStockChanged();
+    void CheckExchangeable();
+    void RefreshStock();
     u32 GetStock();
     void SetCellText(s8 mark, CItemData* item, u16 idx);
     void SetCellMark(u8 equipped, int isQuest, int isVision, u32 idx);

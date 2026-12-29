@@ -431,6 +431,8 @@ int getOwner() {
     return index >= 0 ? getOwnerOf(index) : -1;
 }
 
+int getPlace() { return std::max(getCurrent(), 0); }
+
 CfObjectImplWalker* getHost() {
     const int index = getCurrent();
     if (index >= 0 && hasHost(s_talks[index])) {

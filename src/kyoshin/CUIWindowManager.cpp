@@ -852,7 +852,7 @@ bool CUIWindowManager::fitsHalf() {
         }
     }
     CMenuFade* fade = CMenuFade::getInstance();
-    return (fade == nullptr || !fade->isActive()) && !CMenuItemExchange::isCreated();
+    return fade == nullptr || !fade->isActive();
 }
 
 // The answer of the last choice (script command getSelectNum).

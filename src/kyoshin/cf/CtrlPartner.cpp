@@ -490,13 +490,22 @@ void cf::CtrlPartner::updateObjectTarget() {
     }
 }
 
-// Talks, opens a chest or mines. Returns whether this member does nothing else in this frame.
+// Talks, exchanges items, opens a chest or mines. Returns whether this member does nothing else in this frame.
 bool cf::CtrlPartner::useObject() {
     mIsUsingPoint = false;
     CfObject* object = mObjectTargetId != 0 ? findObjectById(static_cast<int>(mObjectTargetId)) : nullptr;
     // Together with the camera button it zooms (CtrlRemote::interactTarget)
-    if (object == nullptr || isHeld(getPadConfigEntry(BUTTON_CAMERA)) || !isPressed(getPadConfigEntry(BUTTON_TALK))) {
+    if (object == nullptr || isHeld(getPadConfigEntry(BUTTON_CAMERA))) {
         return false;
+    }
+    CfObjectImplWalker* leader = dynamic_cast<CfObjectImplWalker*>(CfGameManager::getPlayer(0)->mImpl);
+    if (!isPressed(getPadConfigEntry(BUTTON_TALK))) {
+        if (leader == nullptr || !object->isNpcKind() || !isPressed(getPadConfigEntry(BUTTON_BATTLE)) ||
+            !leader->startExchangeOf(player(), object)) {
+            return false;
+        }
+        player_two::takeControls();
+        return true;
     }
     if (object->isPointKind()) {
         mIsUsingPoint = !isSwitch(object);
@@ -504,7 +513,6 @@ bool cf::CtrlPartner::useObject() {
     if (mIsUsingPoint) {
         return false;
     }
-    CfObjectImplWalker* leader = dynamic_cast<CfObjectImplWalker*>(CfGameManager::getPlayer(0)->mImpl);
     if (leader == nullptr ||
         !(object->isTboxKind() ? leader->openTbox(player(), object) : leader->startTalkOf(player(), object))) {
         return isSwitch(object);

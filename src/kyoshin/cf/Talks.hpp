@@ -44,6 +44,8 @@ CfObjectActor* getTalker();
 CfObjectActor* getTalkerAt(int index);
 // By their number, or -1.
 int getOwner();
+// Its place among those that run, which it keeps until its end. Without a talk that of the first.
+int getPlace();
 // What runs the talk, and for scripts also without one: that of the leader.
 CfObjectImplWalker* getHost();
 // One who says something in the talk belongs to it until its end.

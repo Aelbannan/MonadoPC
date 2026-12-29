@@ -31,7 +31,8 @@ public:
 
     static CMenuItemExchange* create(CProcess* registParent, CScn* scene, u32 pageId);
     static bool isCreated();
-    static CMenuItemExchange* sInstance;
+    static cf::talks::Instances<CMenuItemExchange> sInstances; // PC version: one for each talk
+    virtual bool fitsHalf() const { return true; } // PC version
 
     // name-guess: one function for each phase.
     void beginOpen();

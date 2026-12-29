@@ -441,8 +441,11 @@ void CMenuKeyAssign::showPartnerRows() {
         }
         const int icon =
             static_cast<cf::CfObjectNpc*>(static_cast<cf::CfObjectMove*>(object)->getNpc())->getIconType();
-        // Shop or talk. The exchange of items is only for the leader (startExchangeTalk).
-        showRows(icon == cf::CfObjectNpc::ICON_TYPE_SHOP ? 0x10 : 0xf, 1, 0);
+        if (icon == cf::CfObjectNpc::ICON_TYPE_EXCHANGE) {
+            showRows(0x11, 2, 0);
+        } else {
+            showRows(icon == cf::CfObjectNpc::ICON_TYPE_SHOP ? 0x10 : 0xf, 1, 0); // shop or talk
+        }
     } else if (actor->getTargetId() != 0) {
         showRowSet(1, 9, 0, 0, 0, 1);
     } else {
