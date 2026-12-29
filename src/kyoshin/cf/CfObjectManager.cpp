@@ -2277,7 +2277,7 @@ void CfObjectManager::updateObjects(cf::CfObjectMove* player, int skipEnemies) {
                 if ((object->mKindFlags & cf::CfObject::KIND_ENE) == 0 || skipEnemies == 0) {
                     {
                         const cf::fights::LeftAloneScope scope(object); // PC version
-                        const cf::talks::OthersScope talkScope(object);
+                        const cf::talks::ObjectScope talkScope(object);
                         object->update();
                     }
                     // The update has removed the next object: go on from this one.

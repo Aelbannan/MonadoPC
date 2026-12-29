@@ -107,6 +107,8 @@ void CSystemWindow::Move() {
 }
 
 void CSystemWindow::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
@@ -135,8 +137,7 @@ CSystemWindow* CSystemWindow::getInstance() {
     return spSystemWindow;
 }
 
-// name-guess
-CSysWinSelect* spSysWinSelect = nullptr;
+static cf::talks::Instances<CSysWinSelect> sSysWinSelects; // PC version: one for each talk
 
 CSysWinSelect::CSysWinSelect(CScn* scene, const char* question, const char* answer1, const char* answer2)
     : mScene(scene), mSysWin(0), mCur18(nullptr), mState(SYS_WIN_SELECT_STATE_WAIT_READY), mCursorSel(1), field_24E(0) {
@@ -174,7 +175,7 @@ void CSysWinSelect::Term() {
 
     mSysWin.termLayout();
     mCur18.cleanup();
-    spSysWinSelect = nullptr;
+    sSysWinSelects.remove(this);
 }
 
 void CSysWinSelect::Move() {
@@ -220,6 +221,8 @@ void CSysWinSelect::Move() {
 }
 
 void CSysWinSelect::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
@@ -237,14 +240,14 @@ void CSysWinSelect::cbRenderBefore(CScn*) {
 // Returns 0 when the window is already open.
 CSysWinSelect* CSysWinSelect::create(CProcess* parent, CScn* scene, const char* question,
                                   const char* answer1, const char* answer2) {
-    if (spSysWinSelect != nullptr)
+    if (sSysWinSelects.get() != nullptr)
         return nullptr;
 
     CSysWinSelect* obj = new (CWorkThreadSystem::getWorkMem())
         CSysWinSelect(scene, question, answer1, answer2);
-    spSysWinSelect = obj;
+    sSysWinSelects.add(obj);
     obj->Regist(parent, 0);
-    return spSysWinSelect;
+    return obj;
 }
 
 void CSysWinSelect::handleInput() {

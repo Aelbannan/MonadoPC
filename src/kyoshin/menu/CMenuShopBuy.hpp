@@ -32,7 +32,8 @@ public:
 
     static CMenuShopBuy* create(CProcess* parent, CScn* scene, u32 pageId);
     static bool isCreated();
-    static CMenuShopBuy* sInstance;
+    static cf::talks::Instances<CMenuShopBuy> sInstances; // PC version: one for each talk
+    bool mStopsTime = true; // PC version: not beside others who play on
 
     CScn* mScene;               // 0x5C: owning scene
     u32 mPageId;               // 0x60 (name-guess)

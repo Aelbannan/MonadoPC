@@ -1,6 +1,7 @@
 // Script class "unit" and its relatives obj, point, effect and attr: what scripts can do
 // with an object of the field.
 
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/object/CfObjectModel.hpp"
 #include "kyoshin/cf/object/CAIAction.hpp"
@@ -449,6 +450,10 @@ int movePoint(VMThread* pThread, uintptr_t handle) {
 int isMoveEnd(VMThread* pThread, uintptr_t handle) {
     cf::CfObject* obj = getOCObject(handle);
     int ended = obj ? static_cast<cf::CfObjectMove*>(obj)->isMoveEnd() : 1;
+    // PC version: the loop that moves the residents does not send one away who talks
+    if (cf::fights::areSeparate() && !vmThreadIsSplit(pThread) && cf::talks::isRunning() && cf::talks::isSpeaker(obj)) {
+        ended = 0;
+    }
     VMArg retVal;
     retVal.type = ended ? 1 : 2;
     vmRetValSet(pThread, &retVal);
@@ -542,9 +547,12 @@ int onEvent(VMThread* pThread, uintptr_t handle) {
     u32 flags = obj->mKindFlags;
     if ((flags & cf::CfObject::KIND_NPC) || (flags & cf::CfObject::KIND_PC) || (flags & cf::CfObject::KIND_POINT) || (flags & cf::CfObject::KIND_ATTR)) {
         if (obj->isObjStateChanged(cf::ACTOR_STATE_TALK, 1) || obj->isObjStateChanged(2, 1)) {
-            if ((gmGameFlags & GAME_FLAG_PARTY_TALK) == 0) {
+            if ((cf::talks::getFlagsOf(obj) & GAME_FLAG_PARTY_TALK) == 0) { // PC version: of its own talk
                 if (cf::talks::isTalker(obj) || cf::talks::isSpeaker(obj)) { // PC version: what follows is the talk
-                    cf::talks::noteThread(pThread);
+                    cf::talks::noteThread(pThread, obj);
+                    if (cf::fights::areSeparate()) {
+                        vmThreadSplit(pThread); // the other residents go on with their day, and can be talked to
+                    }
                 }
                 retVal.type = VM_TYPE_TRUE;
             } else {

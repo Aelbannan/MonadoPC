@@ -6,6 +6,8 @@
 #include "monolib/lib/CLibLayout.hpp"
 #include "kyoshin/CBaseCur.hpp"
 #include "kyoshin/CItemBoxLine.hpp"
+#include "kyoshin/ItemTexts.hpp"
+#include "kyoshin/cf/Fights.hpp"
 #include "kyoshin/CTagProcessor.hpp"
 #include "kyoshin/CTitleAHelp.hpp"
 #include "kyoshin/MenuUtil.hpp"
@@ -456,7 +458,7 @@ CItemBoxLine::CItemBoxLine(u16 pageId, u8 mode)
       mIdle(true), mTabCount(0), mTabIndex(0), mSelectCur(nullptr), mSlotCur(nullptr), mTabCur(nullptr), mPartyCur(nullptr),
       mInfo2(0, 0), mNumSel(1), mScrollBar(0), mSysWin(0), mCursorRow(0), mTopRow(0), mMode(mode),
       mBuyCount(1), mPageId(pageId), mItemChosen(false), mPartyIndex(0), mInSlotSelect(false), mSlotCol(0),
-      mSlotRow(0), mSysWinChoice(1) {
+      mSlotRow(0), mSysWinChoice(1), mUsesKeptTexts(item_texts::areWanted()), mShownMoney(0) {
     memset(mTabCategories, 0, 9);
     memset(mTabFilled, 0, 9);
     u8 kind = CItemBoxInfo::KIND_BOX;
@@ -470,10 +472,37 @@ CItemBoxLine::CItemBoxLine(u16 pageId, u8 mode)
     mScrollBar = CScrollBar(0);
     mSysWin = CSysWin(CSysWin::SYS_WIN_KIND_CLOSE_SINGLE);
     mTab = CIBLTab();
-    gItemBoxLineMnuSkillTable = gItemBoxLineMnuItemMesBTable = gItemBoxLineMnuItemMesATable = nullptr;
+    if (mUsesKeptTexts) {
+        TakeKeptTexts();
+    } else {
+        gItemBoxLineMnuSkillTable = gItemBoxLineMnuItemMesBTable = gItemBoxLineMnuItemMesATable = nullptr;
+    }
 }
 
 CItemBoxLine::~CItemBoxLine() {}
+
+// PC version: another player may have a shop open, see item_texts.
+void CItemBoxLine::TakeKeptTexts() {
+    gItemBoxLineMnuItemMesATable = item_texts::find("MNU_item_mes_a");
+    gItemBoxLineMnuItemMesBTable = item_texts::find("MNU_item_mes_b");
+    gItemBoxLineMnuSkillTable = item_texts::find("MNU_skill");
+}
+
+// This screen has been opened before the other player has joined, and theirs shows the copies already.
+void CItemBoxLine::TakeSharedTexts() {
+    if (item_texts::isKept(item_texts::FILE_ITEMS) && item_texts::isKept(item_texts::FILE_MESSAGES)) {
+        TakeKeptTexts();
+    }
+}
+
+// PC version: the other player bought, sold or found something meanwhile.
+void CItemBoxLine::RefreshForMoney() {
+    if (mMode != ITEM_LINE_SHOP || !cf::fights::areSeparate() || mShownMoney == CItemBlock::getMoney() ||
+        mInSlotSelect || mSysWin.isOpened()) {
+        return;
+    }
+    RebuildRows();
+}
 
 // Loads the two archives, the two text files and the files of the windows.
 void CItemBoxLine::LoadFiles() {
@@ -481,10 +510,22 @@ void CItemBoxLine::LoadFiles() {
         mtl::MemManager::getHandleMEM2(), "menu/jp/ItemBoxLine.arc", this, 0, 0);
     mIconFile = CDeviceFile::readFile(
         mtl::MemManager::getHandleMEM2(), "menu/jp/tpl/ItemIcon.arc", this, 0, 0);
-    mItemBdatFile = CDeviceFile::readFileToBuffer(
-        KyoshinHeap::getMenuBdatBuffer(), "common/jp/bdat_menu_item.bin", this, 0, 0);
-    mMesBdatFile = CDeviceFile::readFile(
-        mtl::MemManager::getHandleMEM2(), "common/jp/bdat_menu_mes.bin", this, 0, 0);
+    if (mUsesKeptTexts) {
+        if (!item_texts::isKept(item_texts::FILE_ITEMS)) {
+            mItemBdatFile = CDeviceFile::readFile(
+                mtl::MemManager::getHandleMEM2(), "common/jp/bdat_menu_item.bin", this, 0, 0);
+        }
+        if (!item_texts::isKept(item_texts::FILE_MESSAGES)) {
+            mMesBdatFile = CDeviceFile::readFile(
+                mtl::MemManager::getHandleMEM2(), "common/jp/bdat_menu_mes.bin", this, 0, 0);
+        }
+        TakeKeptTexts();
+    } else {
+        mItemBdatFile = CDeviceFile::readFileToBuffer(
+            KyoshinHeap::getMenuBdatBuffer(), "common/jp/bdat_menu_item.bin", this, 0, 0);
+        mMesBdatFile = CDeviceFile::readFile(
+            mtl::MemManager::getHandleMEM2(), "common/jp/bdat_menu_mes.bin", this, 0, 0);
+    }
     mInfo2.LoadFiles();
     mNumSel.LoadFiles();
     mScrollBar.loadLayoutArc();
@@ -497,6 +538,7 @@ void CItemBoxLine::UpdateStates() {
     switch (mState) {
     case ITEM_LINE_STATE_OPENING: StepOpening(); break;
     case ITEM_LINE_STATE_OPENING_INFO: StepOpeningInfo(); break;
+    case ITEM_LINE_STATE_OPEN: RefreshForMoney(); break;
     case ITEM_LINE_STATE_CLOSING_INFO: StepClosingInfo(); break;
     case ITEM_LINE_STATE_CLOSING: StepClosing(); break;
     case ITEM_LINE_STATE_NUM_SELECT_OPENING:
@@ -550,8 +592,10 @@ void CItemBoxLine::DrawLayout(nw4r::lyt::DrawInfo* drawInfo) {
 
 // Unloads everything.
 void CItemBoxLine::UnloadFiles() {
-    CBdat::clearEntry(2);
-    CBdat::clearEntry(5);
+    if (!mUsesKeptTexts) {
+        CBdat::clearEntry(2);
+        CBdat::clearEntry(5);
+    }
     closeFileHandle(&mArcFile);
     closeFileHandle(&mIconFile);
     closeFileHandle(&mItemBdatFile);
@@ -1013,6 +1057,14 @@ void CItemBoxLine::Confirm() {
             if (!mNumSel.IsIdle()) return;
             if (mState != ITEM_LINE_STATE_NUM_SELECT) return;
             CIBLTab* tabs = &mTab;
+            if (cf::fights::areSeparate() && mBuyCount > tabs->getMaxCount((u8)(mCursorRow + mTopRow))) {
+                // PC version: the other player spent the money or took the place meanwhile
+                RebuildRows();
+                mNumSel.Close();
+                mState = ITEM_LINE_STATE_NUM_SELECT_CLOSING;
+                playUISound(5);
+                return;
+            }
             tabs->buyEntry((u8)(mCursorRow + mTopRow), (u8)mBuyCount);
             u8 pcId = getPartyPcId(mPartyIndex);
             tabs->buildEntries(mTabCategories[mTabIndex], mPageId, pcId);
@@ -1178,7 +1230,7 @@ void CItemBoxLine::ShowSlotHelp() {
             if (kind == ITEM_KIND_GEM) {
                 text = page->GetSkillText(idx);
             } else {
-                text = BdatGetStrByTableKey("MNU_skill", "help", skillId);
+                text = BdatGetStrDirect(gItemBoxLineMnuSkillTable, "help", skillId);
             }
             mSysWin.switchKindPane(CSysWin::SYS_WIN_KIND_CLOSE_SINGLE);
             mSysWin.setTexts(text, nullptr);
@@ -1519,6 +1571,7 @@ void CItemBoxLine::RebuildRows() {
     u8 sel = getPartyPcId(mPartyIndex);
     mTab.buildEntries(mTabCategories[mTabIndex],
                   mPageId, (u8)sel);
+    mShownMoney = CItemBlock::getMoney();
     RefreshRows();
     RefreshDetails();
     if (mInfo2.IsReady() == 0) return;
@@ -2274,6 +2327,18 @@ bool CItemBoxLine::OnFileEvent(CEventFile* evt) {
         mIconMemRegion.validateHeap();
         return true;
     }
+    if (mUsesKeptTexts && (evt->mFileHandle == mItemBdatFile || evt->mFileHandle == mMesBdatFile)) {
+        CFileHandle*& file = evt->mFileHandle == mItemBdatFile ? mItemBdatFile : mMesBdatFile;
+        item_texts::keep(&file == &mItemBdatFile ? item_texts::FILE_ITEMS : item_texts::FILE_MESSAGES, file);
+        mtl::MemManager::deallocate(file->getData());
+        file = nullptr;
+        TakeKeptTexts();
+        // The texts of the other player's screen can have made it ready before
+        if (!mReady) {
+            OnFileLoaded();
+        }
+        return true;
+    }
     if (mItemBdatFile == evt->mFileHandle) {
         u8* itemData = mItemBdatFile->getData();
         BdatHeader* fpA = CBdat::getInstance()->getFP("MNU_item_mes_a");
@@ -2282,6 +2347,7 @@ bool CItemBoxLine::OnFileEvent(CEventFile* evt) {
         }
         gItemBoxLineMnuItemMesATable = CBdat::getInstance()->getFP("MNU_item_mes_a");
         gItemBoxLineMnuItemMesBTable = CBdat::getInstance()->getFP("MNU_item_mes_b");
+        TakeSharedTexts();
         OnFileLoaded();
         mItemBdatFile = nullptr;
         return true;
@@ -2294,6 +2360,7 @@ bool CItemBoxLine::OnFileEvent(CEventFile* evt) {
             CBdat::setBdatEntry(5, mMesBdat);
         }
         gItemBoxLineMnuSkillTable = CBdat::getFP("MNU_skill");
+        TakeSharedTexts();
         OnFileLoaded();
         mMesBdatFile = nullptr;
         return true;

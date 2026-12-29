@@ -164,39 +164,39 @@ int waitRealtimeEvent(VMThread* pThread) {
 }
 
 // PC version: any player, or the leader.
-static cf::CfObjectActor* getTalker() {
-    cf::CfObjectActor* talker = cf::talks::getTalker();
-    return talker != nullptr ? talker : dynamic_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+static bool hasTalkChanged(VMThread* pThread, int isBegin) {
+    const auto hasChanged = [&](cf::CfObjectActor* actor) {
+        // PC version: there is none during a change of the map
+        const bool result = actor != nullptr && (actor->isObjStateChanged(cf::ACTOR_STATE_TALK, isBegin) ||
+                                                 actor->isObjStateChanged(2, isBegin));
+        if (result) {
+            cf::talks::noteThread(pThread, actor);
+        }
+        return result;
+    };
+    bool hasTalk = false;
+    for (int i = 0; i < cf::talks::kMaxCount; i++) {
+        cf::CfObjectActor* talker = cf::talks::getTalkerAt(i);
+        hasTalk = hasTalk || talker != nullptr;
+        if (hasChanged(talker)) {
+            return true;
+        }
+    }
+    return !hasTalk && hasChanged(dynamic_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0)));
 }
 
 int onTalk(VMThread* pThread) {
     // Whether the leader has begun to talk in this frame.
-    cf::CfObjectActor* actor = getTalker();
     VMArg ret;
-    // PC version: there is none during a change of the map
-    if (actor != nullptr && (actor->isObjStateChanged(cf::ACTOR_STATE_TALK, 1) ||
-                             actor->isObjStateChanged(2, 1))) {
-        cf::talks::noteThread(pThread);
-        ret.type = VM_TYPE_TRUE;
-    } else {
-        ret.type = VM_TYPE_FALSE;
-    }
+    ret.type = hasTalkChanged(pThread, 1) ? VM_TYPE_TRUE : VM_TYPE_FALSE;
     vmRetValSet(pThread, &ret);
     return 1;
 }
 
 int onTalkEnd(VMThread* pThread) {
     // Whether the leader has stopped talking in this frame.
-    cf::CfObjectActor* actor = getTalker();
     VMArg ret;
-    // PC version: there is none during a change of the map
-    if (actor != nullptr && (actor->isObjStateChanged(cf::ACTOR_STATE_TALK, 0) ||
-                             actor->isObjStateChanged(2, 0))) {
-        cf::talks::noteThread(pThread);
-        ret.type = VM_TYPE_TRUE;
-    } else {
-        ret.type = VM_TYPE_FALSE;
-    }
+    ret.type = hasTalkChanged(pThread, 0) ? VM_TYPE_TRUE : VM_TYPE_FALSE;
     vmRetValSet(pThread, &ret);
     return 1;
 }

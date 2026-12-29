@@ -35,6 +35,11 @@ CfObjectActor* getMenuUser();
 // Their controller in the place of the first one, once a frame after updatePad, for a menu or while they pick the arts in
 // a chain attack that both take part in (fights::getPicker). Returns whether it is.
 bool replaceCurrentPad();
+// Then the CfPadData of both.
+void updatePadData();
+// While the second person has the controls and both talk: puts the controller of the first (0) or of the second one in its
+// place, for what is updated now.
+void usePadOf(int player);
 // What the first person plays with, and nothing while a menu of the second one stops the game.
 CPad* getLeaderPad();
 // The buttons that either of them has just pressed, for a window that is for both.

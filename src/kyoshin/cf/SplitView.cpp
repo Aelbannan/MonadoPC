@@ -16,6 +16,7 @@
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/menu/CMenuFade.hpp"
 #include "kyoshin/menu/CMenuSelectShop.hpp"
 #include "kyoshin/menu/CMenuShopBuy.hpp"
 #include "kyoshin/menu/CMenuShopSell.hpp"
@@ -92,6 +93,22 @@ bool isScreenTaken() {
            !(CfCamEventManager::isFollowType() || CfCamEventManager::isBattleType());
 }
 
+// For what goes on while the screen is not divided
+bool isFading() {
+    CMenuFade* fade = CMenuFade::getInstance();
+    return fade != nullptr && fade->isActive();
+}
+
+// Whether the windows of everybody who talks fit
+bool doTalksFit() {
+    bool fits = true;
+    for (int i = 0; i < talks::kMaxCount; i++) {
+        const talks::TalkScope talk(i);
+        fits = fits && CUIWindowManager::fitsHalf();
+    }
+    return fits;
+}
+
 bool isShopOpen() {
     return CMenuSelectShop::isCreated() || CMenuShopBuy::isCreated() || CMenuShopSell::isCreated();
 }
@@ -102,7 +119,7 @@ Talk decideTalk() {
     }
     if ((gmGameFlags & GAME_MASK_TALK) != 0 || isShopOpen() ||
         (player_two::hasControls() && CUIWindowManager::isBlocking(1))) {
-        return CUIWindowManager::fitsHalf() ? Talk::InHalf : Talk::Full;
+        return doTalksFit() ? Talk::InHalf : Talk::Full;
     }
     // Between two menus, or a talk and its shop, nothing is open for a moment, and it stays as it was
     return player_two::hasControls() ? (sTalk == Talk::InHalf ? Talk::InHalf : Talk::Full) : Talk::None;
@@ -116,7 +133,7 @@ bool hasOwnCamera() {
 
 // The second player is in a menu or talks to somebody. The leader may be far away from there.
 bool isSecondWanted() {
-    return player_two::hasControls() && !CfGameManager::isEventRunning() &&
+    return player_two::hasControls() && talks::getShownOwner() != 0 && !CfGameManager::isEventRunning() &&
            (CfCamEventManager::isFollowType() || CfCamEventManager::isBattleType());
 }
 
@@ -155,6 +172,7 @@ void update() {
         sTalkHalf = 1;
     }
     const bool isActive = hasOwnCamera() && !player_two::isPartyMoved() && !isScreenTaken() && sTalk != Talk::Full;
+    talks::chooseShown(isActive);
     const bool isSecondFull = !isActive && hasOwnCamera() && isSecondWanted();
     if (isActive || isSecondFull) {
         follow(CfGameManager::getPlayer(1));
@@ -173,7 +191,14 @@ void update() {
     CSplitScreen::setSecondFull(isSecondFull);
 }
 
-int getTalkHalf() { return CSplitScreen::isActive() && sTalk == Talk::InHalf ? sTalkHalf : -1; }
+int getTalkHalf() {
+    if (!CSplitScreen::isActive() || sTalk != Talk::InHalf) {
+        return -1;
+    }
+    return talks::getId() != 0 ? std::max(talks::getOwner(), 0) : sTalkHalf;
+}
+
+bool isTaken() { return isScreenTaken() || isFading(); }
 
 void release() {
     sTalk = Talk::None;

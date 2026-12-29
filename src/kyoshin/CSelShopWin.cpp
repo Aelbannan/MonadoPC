@@ -27,6 +27,7 @@ CSelShopWin::~CSelShopWin() {
 }
 
 void CSelShopWin::load() {
+    mTalkId = cf::talks::getId(); // PC version
     mFileHandle = CDeviceFile::readFile(
         mtl::MemManager::getHandleMEM2(), "menu/jp/ShopSubWin.arc",
         this, 0, 0);
@@ -142,7 +143,8 @@ bool CSelShopWin::OnFileEvent(CEventFile* pEventFile) {
         info->SetVisible(false);
 
         const char* text = nullptr;
-        cf::CfObjectMove* player = cf::talks::getTalker(); // PC version: any player
+        const cf::talks::WindowScope talk(mTalkId); // PC version: any player
+        cf::CfObjectMove* player = cf::talks::getTalker();
         if (player == nullptr) {
             player = cf::CfGameManager::getPlayer(0);
         }

@@ -444,7 +444,7 @@ void cf::CtrlPartner::updateObjectTarget() {
     mObjectTargetId = 0;
     CfObjectActor* actor = player();
     // A talk would close the window that the first person has open
-    if (isHeldStill() || CUIWindowManager::isBlocking(1) || !talks::canBegin(actor) || actor->isDead() || actor->getTargetId() != 0 ||
+    if (isHeldStill() || CUIWindowManager::isBlocking(1) || !talks::canTalk(actor, nullptr) || actor->isDead() || actor->getTargetId() != 0 ||
         !actor->hasActorStatus(ACTOR_STATE_IDLE) || fights::isOccupied(actor)) {
         return;
     }
@@ -470,6 +470,8 @@ void cf::CtrlPartner::updateObjectTarget() {
         } else if (object->isPointKind()) {
             isUsable = static_cast<CfObjectPoint*>(object)->getKind() == 0xC; // CfMapMineManager::RespawnPoint
         }
+        // Beside the talk of somebody else only another one can begin
+        isUsable = isUsable && (object->isNpcKind() ? talks::canTalk(actor, object) : talks::canBegin(actor));
         if (isUsable) {
             mObjectTargetId = object->getObjectId();
         }

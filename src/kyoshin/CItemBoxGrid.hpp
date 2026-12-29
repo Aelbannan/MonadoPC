@@ -246,6 +246,10 @@ public:
     void FinishConfirm();
     void FinishMessage();
     void OnFileLoaded();
+    void TakeKeptTexts();
+    void TakeSharedTexts();
+    bool IsStockChanged();
+    u32 GetStock();
     void SetCellText(s8 mark, CItemData* item, u16 idx);
     void SetCellMark(u8 equipped, int isQuest, int isVision, u32 idx);
     void SetTabPicture(int kind, int idx);
@@ -321,6 +325,8 @@ public:
     u8 mSortCursor;                                     // +0x547
     u8 mSortTop;                                        // +0x548
     bool mConfirmed;                                    // +0x549 name-guess: ITEM_GRID_GAME_CLEAR: the choice was confirmed
+    bool mUsesKeptTexts;                                // PC version: see item_texts
+    u32 mShownStock;                                    // PC version: GetStock() when the cells were made
     CItemBoxGridFull mGrid;               // +0x54C
 
     // What the grid is opened for. The names are name-guess.

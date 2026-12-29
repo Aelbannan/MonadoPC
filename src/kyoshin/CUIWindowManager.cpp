@@ -93,12 +93,10 @@ inline s32 IUIWindow::getSelectNum() {
     return mTagProc->mSelectResult;
 }
 
-void CUIWindowManager::Move() {
-    if (spInstance == nullptr) {
-        return;
-    }
-
+// The answer that has been picked in one of the windows.
+void CUIWindowManager::takeSelectNum() {
     for (WindowIter it = spInstance->mWindowList.begin(); it != spInstance->mWindowList.end(); ++it) {
+        if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
         s32 selectNum = (*it)->getSelectNum();
         if (selectNum > 0) {
             sSelectNum = (u16)selectNum;
@@ -106,28 +104,46 @@ void CUIWindowManager::Move() {
         }
     }
     for (WindowIter it = spInstance->mTalkWindowList.begin(); it != spInstance->mTalkWindowList.end(); ++it) {
+        if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
         s32 selectNum = (*it)->getSelectNum();
         if (selectNum > 0) {
             sSelectNum = (u16)selectNum;
             break;
         }
     }
+}
+
+void CUIWindowManager::Move() {
+    if (spInstance == nullptr) {
+        return;
+    }
+
+    if (cf::talks::countRunning() == 0) {
+        takeSelectNum();
+    } else { // PC version: each talk has its own
+        for (int i = 0; i < cf::talks::kMaxCount; i++) {
+            const cf::talks::TalkScope talk(i);
+            if (cf::talks::getId() != 0) {
+                takeSelectNum();
+            }
+        }
+    }
 
     for (WindowIter it = mWindowList.begin(); it != mWindowList.end(); ++it) {
         if ((*it)->mCloseRequest != 0 || mCloseAll) {
             for (WindowIter walk = mWindowList.begin(); walk != mWindowList.end(); ++walk) {
-                (*walk)->mCloseRequest = 1;
+                // PC version: not those of another talk
+                if (mCloseAll || cf::talks::isSameTalk((*it)->mTalkId, (*walk)->mTalkId)) (*walk)->mCloseRequest = 1;
             }
-            break;
         }
     }
 
     for (WindowIter it = mTalkWindowList.begin(); it != mTalkWindowList.end(); ++it) {
         if ((*it)->mCloseRequest != 0 || mCloseAll) {
             for (WindowIter walk = mTalkWindowList.begin(); walk != mTalkWindowList.end(); ++walk) {
-                (*walk)->mCloseRequest = 1;
+                // PC version: not those of another talk
+                if (mCloseAll || cf::talks::isSameTalk((*it)->mTalkId, (*walk)->mTalkId)) (*walk)->mCloseRequest = 1;
             }
-            break;
         }
     }
 
@@ -342,6 +358,7 @@ void CUIWindowManager::closeTalks(int ask) {
     int count = 0;
     WindowIter pending[16];
     for (WindowIter it = CUIWindowManager::spInstance->mTalkWindowList.begin(); it != CUIWindowManager::spInstance->mTalkWindowList.end(); ++it) {
+        if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
         if (ask != 0) {
             (*it)->mCloseRequest = 1;
         } else {
@@ -583,7 +600,8 @@ IUIWindow* CUIWindowManager::createSelectShop(u32 shopId) {
     if (CUIWindowManager::spInstance == nullptr) {
         return nullptr;
     }
-    if (CMenuQstCnt::isCreated()) {
+    // PC version: the count may be about the fight of somebody else
+    if (CMenuQstCnt::isCreated() && !cf::talks::isApart()) {
         return nullptr;
     }
     CUIWindowManager* inst = CUIWindowManager::spInstance;
@@ -769,12 +787,18 @@ bool CUIWindowManager::isBlocking(int) {
     if (inst == nullptr) {
         return false;
     }
+    // PC version: what waits for another talk, or for a window that does, goes on later
+    if (cf::talks::isHeld() || CUICfManager::hasRequestOfTalk()) {
+        return true;
+    }
     for (WindowIter it = inst->mWindowList.begin(); it != inst->mWindowList.end(); ++it) {
+        if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
         if ((*it)->mIsBlocking) {
             return true;
         }
     }
     for (WindowIter it = inst->mTalkWindowList.begin(); it != inst->mTalkWindowList.end(); ++it) {
+        if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
         if ((*it)->mIsBlocking) {
             return true;
         }
@@ -797,11 +821,13 @@ bool CUIWindowManager::fitsHalf() {
         return true;
     }
     for (WindowIter it = inst->mWindowList.begin(); it != inst->mWindowList.end(); ++it) {
+        if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
         if ((*it)->mIsBlocking && !(*it)->fitsHalf()) {
             return false;
         }
     }
     for (WindowIter it = inst->mTalkWindowList.begin(); it != inst->mTalkWindowList.end(); ++it) {
+        if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
         if ((*it)->mIsBlocking && !(*it)->fitsHalf()) {
             return false;
         }
@@ -815,6 +841,8 @@ u32 CUIWindowManager::getSelectNum()
 {
     return sSelectNum;
 }
+
+void CUIWindowManager::setSelectNum(u32 num) { sSelectNum = static_cast<u16>(num); }
 
 void CUIWindowManager::clearSelectNum() {
     sSelectNum = 0;
@@ -830,16 +858,20 @@ void CUIWindowManager::closeAll(bool ask, bool force) {
     if (ask) {
         if (force) {
             for (WindowIter it = CUIWindowManager::spInstance->mWindowList.begin(); it != CUIWindowManager::spInstance->mWindowList.end(); ++it) {
+                if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
                 (*it)->mForceClose = 1;
             }
             for (WindowIter it = CUIWindowManager::spInstance->mTalkWindowList.begin(); it != CUIWindowManager::spInstance->mTalkWindowList.end(); ++it) {
+                if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
                 (*it)->mForceClose = 1;
             }
         } else {
             for (WindowIter it = CUIWindowManager::spInstance->mWindowList.begin(); it != CUIWindowManager::spInstance->mWindowList.end(); ++it) {
+                if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
                 (*it)->mCloseRequest = 1;
             }
             for (WindowIter it = CUIWindowManager::spInstance->mTalkWindowList.begin(); it != CUIWindowManager::spInstance->mTalkWindowList.end(); ++it) {
+                if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
                 (*it)->mCloseRequest = 1;
             }
         }
@@ -847,6 +879,7 @@ void CUIWindowManager::closeAll(bool ask, bool force) {
         int count = 0;
         WindowIter pending[16];
         for (WindowIter it = CUIWindowManager::spInstance->mWindowList.begin(); it != CUIWindowManager::spInstance->mWindowList.end(); ++it) {
+            if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
             (*it)->SetRemove();
             pending[count++] = it;
         }
@@ -856,6 +889,7 @@ void CUIWindowManager::closeAll(bool ask, bool force) {
 
         count = 0;
         for (WindowIter it = CUIWindowManager::spInstance->mTalkWindowList.begin(); it != CUIWindowManager::spInstance->mTalkWindowList.end(); ++it) {
+            if (!cf::talks::isCurrent((*it)->mTalkId)) continue; // PC version
             (*it)->mForceClose = 1;
             (*it)->SetRemove();
             pending[count++] = it;

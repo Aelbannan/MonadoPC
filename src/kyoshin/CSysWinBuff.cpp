@@ -1,5 +1,6 @@
 // The window that explains a buff.
 
+#include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/CSysWinBuff.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -99,6 +100,8 @@ void CSysWinBuff::Move() {
 }
 
 void CSysWinBuff::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;

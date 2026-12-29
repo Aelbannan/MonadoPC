@@ -587,7 +587,7 @@ bool isInVision(const CfObject* object) {
 }
 
 bool isHalfBusy(int half) {
-    if (talks::isApart() && talks::getOwner() == half) {
+    if (talks::isApart() && talks::isRunningOf(half)) {
         return true;
     }
     return s_isApart && CBattleManager::getInstance()->mVision.isPlaying() && (s_halves[VISION] >> half & 1) != 0;

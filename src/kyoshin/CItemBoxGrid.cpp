@@ -11,6 +11,8 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/CNumSelect.hpp"
 #include "kyoshin/CItemBoxInfo.hpp"
+#include "kyoshin/ItemTexts.hpp"
+#include "kyoshin/cf/Fights.hpp"
 #include "kyoshin/CSortMenu.hpp"
 #include <new>
 #include "kyoshin/CUIWindowManager.hpp"
@@ -1830,7 +1832,7 @@ CItemBoxGrid::CItemBoxGrid(u8 mode, u16 npcId, CScn* menuScene, u8 loadsBdat)
       mSelectCount(1), mNpcId(npcId), mExchanged(false), mGetsPresent(0), mExchangeItemId(0),
       field_530(0), mSysWinChoice(1), mGemsReturned(0), mNothingToExchange(false), mLoadsBdat(loadsBdat),
       mInSlotSelect(0), mSlotCol(0), mSlotRow(0), mSortCursor(0), mSortTop(0),
-      mConfirmed(false) {
+      mConfirmed(false), mUsesKeptTexts(item_texts::areWanted()), mShownStock(0) {
     memset(mTabCategories, 0, sizeof(mTabCategories));
 
     mSortMenu = CSortMenu();
@@ -1849,9 +1851,13 @@ CItemBoxGrid::CItemBoxGrid(u8 mode, u16 npcId, CScn* menuScene, u8 loadsBdat)
     mConfirmWin = CSysWin(CSysWin::SYS_WIN_KIND_SELECT_SINGLE);
     mMessageWin = CSysWin(CSysWin::SYS_WIN_KIND_CLOSE_SINGLE);
 
-    itemBoxGrid_itemMesATable = nullptr;
-    itemBoxGrid_itemMesBTable = nullptr;
-    itemBoxGrid_skillTextTable = nullptr;
+    if (mUsesKeptTexts) {
+        TakeKeptTexts();
+    } else {
+        itemBoxGrid_itemMesATable = nullptr;
+        itemBoxGrid_itemMesBTable = nullptr;
+        itemBoxGrid_skillTextTable = nullptr;
+    }
     SetDefaultItemSort();
 
     mGrid = CItemBoxGridFull();
@@ -1873,6 +1879,41 @@ CItemBoxGrid::CItemBoxGrid(u8 mode, u16 npcId, CScn* menuScene, u8 loadsBdat)
 CItemBoxGrid::~CItemBoxGrid() {
 }
 
+// PC version: another player may have a shop open, see item_texts.
+void CItemBoxGrid::TakeKeptTexts() {
+    itemBoxGrid_itemMesATable = item_texts::find("MNU_item_mes_a");
+    itemBoxGrid_itemMesBTable = item_texts::find("MNU_item_mes_b");
+    itemBoxGrid_skillTextTable = item_texts::find("MNU_skill");
+}
+
+// This screen has been opened before the other player has joined, and theirs shows the copies already.
+void CItemBoxGrid::TakeSharedTexts() {
+    if (item_texts::isKept(item_texts::FILE_ITEMS) && item_texts::isKept(item_texts::FILE_MESSAGES)) {
+        TakeKeptTexts();
+    }
+}
+
+// PC version: whether the other player sold, bought or found something of the shown kind meanwhile.
+bool CItemBoxGrid::IsStockChanged() {
+    return mMode == ITEM_GRID_SELL && cf::fights::areSeparate() && mShownStock != GetStock();
+}
+
+// PC version: a number that changes with the places of the shown kind.
+u32 CItemBoxGrid::GetStock() {
+    u8 kind = mTabCategories[mTabIndex];
+    u32 hash = 2166136261u;
+    int count = CItemBlock::countPlaces(kind);
+    for (int i = 0; i < count; i++) {
+        CItemData* item = CItemBlock::getKindItem(kind, i);
+        if (item == nullptr) continue;
+        const u8* bytes = reinterpret_cast<const u8*>(item);
+        for (size_t j = 0; j < sizeof(*item); j++) {
+            hash = (hash ^ bytes[j]) * 16777619u;
+        }
+    }
+    return hash;
+}
+
 // Loads the archives and, when asked, the two menu tables.
 void CItemBoxGrid::LoadItemBoxFiles() {
     mtl::ALLOC_HANDLE allocHandle = mtl::MemManager::getHandleMEM2();
@@ -1888,7 +1929,15 @@ void CItemBoxGrid::LoadItemBoxFiles() {
     allocHandle = mtl::MemManager::getHandleMEM2();
     mIconFile = CDeviceFile::readFile(allocHandle, "menu/jp/tpl/ItemIcon.arc", this, 0, 0);
 
-    if (mLoadsBdat) {
+    if (mUsesKeptTexts) {
+        if (!item_texts::isKept(item_texts::FILE_ITEMS)) {
+            mItemBdatFile = CDeviceFile::readFile(allocHandle, "common/jp/bdat_menu_item.bin", this, 0, 0);
+        }
+        if (!item_texts::isKept(item_texts::FILE_MESSAGES)) {
+            mMesBdatFile = CDeviceFile::readFile(allocHandle, "common/jp/bdat_menu_mes.bin", this, 0, 0);
+        }
+        TakeKeptTexts();
+    } else if (mLoadsBdat) {
         mItemBdatFile = CDeviceFile::readFileToBuffer(KyoshinHeap::getMenuBdatBuffer(), "common/jp/bdat_menu_item.bin", this, 0, 0);
 
         allocHandle = mtl::MemManager::getHandleMEM2();
@@ -1923,6 +1972,9 @@ void CItemBoxGrid::UpdateItemBox() {
             FinishOpenAnim();
             break;
         case ITEM_GRID_STATE_OPEN:
+            if (!mInSlotSelect && !mSortMenu.IsOpen() && IsStockChanged()) {
+                RebuildGrid();
+            }
             animateGameClear();
             break;
         case ITEM_GRID_STATE_CLOSING_INFO:
@@ -2029,7 +2081,7 @@ void CItemBoxGrid::draw(nw4r::lyt::DrawInfo* drawInfo) {
 
 // Unloads the archives, the tables and all windows.
 void CItemBoxGrid::UnloadItemBox() {
-    if (mLoadsBdat) {
+    if (mLoadsBdat && !mUsesKeptTexts) {
         CBdat::clearEntry(2);
         CBdat::clearEntry(5);
     }
@@ -2847,6 +2899,14 @@ void CItemBoxGrid::HandleConfirmBtn() {
         if (mPopupOpen) {
             if (!mNumSelect.IsIdle()) return;
             if (mState != ITEM_GRID_STATE_SELL) return;
+            if (IsStockChanged()) {
+                // The other player may have sold it
+                RebuildGrid();
+                mNumSelect.Close();
+                mState = ITEM_GRID_STATE_SELL_CLOSING;
+                playUISound(5);
+                return;
+            }
             u8 cell = mCursorCol + mCursorRow * 10;
             CItemBoxGridFull* grid = &mGrid;
             CItemData* item = grid->GetCellItemPtr(cell);
@@ -3779,6 +3839,9 @@ void CItemBoxGrid::RefreshCategoryTabs() {
 void CItemBoxGrid::RebuildGrid() {
     CItemBoxGridFull* grid = &mGrid;
     grid->PopulateGridEntries(mTabCategories[mTabIndex], 0, mExchangeItemId, mNpcId);
+    if (mMode == ITEM_GRID_SELL) {
+        mShownStock = GetStock();
+    }
     if (mMode == ITEM_GRID_GAME_CLEAR) {
         grid->RemoveMarkedCells();
     }
@@ -4352,12 +4415,25 @@ bool CItemBoxGrid::OnFileEvent(CEventFile* pEventFile) {
         return true;
     }
     // Menu tables.
+    if (mUsesKeptTexts && (pEventFile->mFileHandle == mItemBdatFile || pEventFile->mFileHandle == mMesBdatFile)) {
+        CFileHandle*& file = pEventFile->mFileHandle == mItemBdatFile ? mItemBdatFile : mMesBdatFile;
+        item_texts::keep(&file == &mItemBdatFile ? item_texts::FILE_ITEMS : item_texts::FILE_MESSAGES, file);
+        mtl::MemManager::deallocate(file->getData());
+        file = nullptr;
+        TakeKeptTexts();
+        // The texts of the other player's screen can have made it ready before
+        if (!mReady) {
+            OnFileLoaded();
+        }
+        return true;
+    }
     if (mItemBdatFile == pEventFile->mFileHandle) {
         u8* data = mItemBdatFile->getData();
         if (CBdat::getInstance()->getFP("MNU_item_mes_a") == nullptr)
             CBdat::setBdatEntry(2, data);
         itemBoxGrid_itemMesATable = CBdat::getFP("MNU_item_mes_a");
         itemBoxGrid_itemMesBTable = CBdat::getFP("MNU_item_mes_b");
+        TakeSharedTexts();
         OnFileLoaded();
         mItemBdatFile = nullptr;
         return true;
@@ -4368,6 +4444,7 @@ bool CItemBoxGrid::OnFileEvent(CEventFile* pEventFile) {
         if (CBdat::getInstance()->getFP("MNU_skill") == nullptr)
             CBdat::setBdatEntry(5, mMesBdat);
         itemBoxGrid_skillTextTable = CBdat::getFP("MNU_skill");
+        TakeSharedTexts();
         OnFileLoaded();
         mMesBdatFile = nullptr;
         return true;

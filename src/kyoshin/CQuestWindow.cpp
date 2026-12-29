@@ -310,6 +310,8 @@ bool CQuestWindow::OnFileEvent(CEventFile* event) {
 
 // Draws the window, and its cursor when a row is selected.
 void CQuestWindow::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) return;
     if (!isMenuEnabled()) return;

@@ -79,11 +79,13 @@ public:
     static IUIWindow* createBattleChain(u32 id);
     // A window is open that scripts and talks wait for.
     static bool isBlocking(int);
-    // PC version: whether all of those fit into one half of the split screen.
+    // PC version: this and what closes windows is about those of the current talk (talks::isCurrent).
+    // Whether all of those fit into one half of the split screen.
     static bool fitsHalf();
     // Answer of the last selection, counted from 1; 0 while there is none.
     static u32 getSelectNum();
     static void clearSelectNum();
+    static void setSelectNum(u32 num); // PC version
     static void closeAll(bool ask, bool force);
 
     //0x00-0x54 CTTask
@@ -100,4 +102,5 @@ public:
 private:
     virtual ~CUIWindowManager();
     void Init();
+    void takeSelectNum(); // PC version
 }; //size = 0xA4

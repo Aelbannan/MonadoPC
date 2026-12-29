@@ -639,6 +639,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/CamShake.cpp
     src/kyoshin/ErrMesData.cpp
     src/kyoshin/HeapBlockList.cpp
+    src/kyoshin/ItemTexts.cpp
     src/kyoshin/KyoshinHeap.cpp
     src/kyoshin/MarkerMotion.cpp
     src/kyoshin/MenuUtil.cpp

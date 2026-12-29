@@ -56,6 +56,8 @@ public:
     f32 mPartyCursorOffFrames;       // 0x511C frames since the party cursor was last shown, up to 10
     f32 mGridWaitFrames;             // 0x5120 frames in ITEM_EXCHANGE_PHASE_OPEN_GRID
 
+    bool mStopsTime = true;          // PC version: not beside others who play on
+
     enum Phase { // name-guess
         ITEM_EXCHANGE_PHASE_LOAD = 0,
         ITEM_EXCHANGE_PHASE_WAIT_OPEN = 1,

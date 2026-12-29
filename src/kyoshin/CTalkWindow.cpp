@@ -358,6 +358,8 @@ void CTalkWindow::Draw() {}
 
 // Draws the window, unless the menus are off or the speaker is gone.
 void CTalkWindow::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;

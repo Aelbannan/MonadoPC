@@ -96,7 +96,7 @@ bool CUICfRequest::isHeldBack() const { return mKind != KIND_NONE && mWaitsForTa
 inline bool CUICfRequestList::isBusy() {
     if (isWindowOpen())
         return true;
-    if (cf::talks::OthersScope::isActive())
+    if (cf::talks::ObjectScope::isBeside())
         return true; // PC version: it is not about the talk that somebody has, and comes after it
     for (u8 i = 0; i < 8; i++) {
         if (mRequests[i].mKind != CUICfRequest::KIND_NONE && !mRequests[i].isHeldBack())
@@ -111,6 +111,13 @@ CUICfRequestList::~CUICfRequestList() {}
 inline bool CUICfRequestList::hasQuest() const {
     for (u8 i = 0; i < 8; i++) {
         if (mRequests[i].mKind == CUICfRequest::KIND_QUEST && !mRequests[i].isHeldBack()) return true;
+    }
+    return false;
+}
+
+bool CUICfRequestList::hasOfTalk(u32 talkId) const {
+    for (const CUICfRequest& request : mRequests) {
+        if (request.mKind != CUICfRequest::KIND_NONE && request.mTalkId == talkId) return true;
     }
     return false;
 }
@@ -147,6 +154,7 @@ void CUICfRequestList::openNext() {
     if (slot->mKind == CUICfRequest::KIND_NONE || slot->isHeldBack()) {
         return;
     }
+    const cf::talks::WindowScope talk(slot->mTalkId); // PC version
     switch (slot->mKind) {
     case CUICfRequest::KIND_PT_CHANGE_NOTICE:
         CUIWindowManager::createPTChangeNotice(1);
@@ -194,7 +202,8 @@ int CUICfRequestList::addPTChangeNotice() {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_PT_CHANGE_NOTICE;
-                slot->mWaitsForTalk = cf::talks::OthersScope::isActive(); // PC version
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
                 changed = 1;
                 break;
             }
@@ -216,7 +225,8 @@ int CUICfRequestList::addTutorial(u8 index) {
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 changed = 1;
                 slot->mKind = CUICfRequest::KIND_TUTORIAL;
-                slot->mWaitsForTalk = cf::talks::OthersScope::isActive(); // PC version
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
                 slot->mTutorialId = index;
                 break;
             }
@@ -237,7 +247,8 @@ int CUICfRequestList::addItems(CItemFour* src) {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_ITEMS;
-                slot->mWaitsForTalk = cf::talks::OthersScope::isActive(); // PC version
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
                 changed = 1;
                 slot->mItems = *src;
                 break;
@@ -260,7 +271,8 @@ int CUICfRequestList::addItemIds(u16 itemId1, u16 itemId2, u16 itemId3, u16 item
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_ITEM_IDS;
-                slot->mWaitsForTalk = cf::talks::OthersScope::isActive(); // PC version
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
                 changed = 1;
                 slot->mItemIds[0] = itemId1;
                 slot->mItemIds[1] = itemId2;
@@ -286,7 +298,8 @@ int CUICfRequestList::addQuest(u16 id, u32 state) {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_QUEST;
-                slot->mWaitsForTalk = cf::talks::OthersScope::isActive(); // PC version
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
                 changed = 1;
                 slot->mQuest.id = id;
                 slot->mQuest.state = state;
@@ -309,7 +322,8 @@ int CUICfRequestList::addMessage(const char* str) {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_MESSAGE;
-                slot->mWaitsForTalk = cf::talks::OthersScope::isActive(); // PC version
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
                 changed = 1;
                 sprintf(slot->mText.mString, "%s", str);
                 break;
@@ -331,7 +345,8 @@ int CUICfRequestList::addMessage(const char* str1, const char* str2) {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_MESSAGE_2;
-                slot->mWaitsForTalk = cf::talks::OthersScope::isActive(); // PC version
+                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = cf::talks::getId();
                 changed = 1;
                 sprintf(slot->mText.mString, "%s", str1);
                 sprintf(slot->mText2.mString, "%s", str2);
@@ -349,6 +364,7 @@ int CUICfRequestList::addMessage(const char* str1, const char* str2) {
 inline CUICfRequest::CUICfRequest(const CUICfRequest& other) {
     mKind = other.mKind;
     mWaitsForTalk = other.mWaitsForTalk;
+    mTalkId = other.mTalkId;
     mTutorialId = other.mTutorialId;
     mItems = other.mItems;
     mItemIds[0] = other.mItemIds[0];
@@ -1347,6 +1363,11 @@ bool CUICfManager::isPrioReq() {
 bool CUICfManager::hasQuestRequest() {
     if (spInstance == nullptr) return false;
     return spInstance->mRequestList.hasQuest();
+}
+
+bool CUICfManager::hasRequestOfTalk() {
+    return cf::talks::getId() != 0 && cf::talks::countRunning() > 1 && spInstance != nullptr &&
+           spInstance->mRequestList.hasOfTalk(cf::talks::getId());
 }
 
 void CUICfManager::setKeepRequestOrder(u8 value) {

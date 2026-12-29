@@ -400,6 +400,7 @@ void CfPadTask::setButtonDisableTime(float time) {
         }else{
             std::memset(CfGameManager::getCfPadData(), 0, sizeof(CfPadData));
         }
+        player_two::updatePadData(); //PC version
 
         //Once a remote has been connected for a second, its pointer is turned off.
         //BUG: sPointerDisableTimer is not properly initialized beforehand

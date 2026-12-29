@@ -7,6 +7,7 @@
 #include <types.h>
 #include <nw4r/ut/ut_PackedFont.h>
 
+#include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -860,6 +861,8 @@ bool CMenuGetItemMulti::OnFileEvent(CEventFile* event) {
 }
 
 void CMenuGetItemMulti::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     if (CTaskGame::getInstance()->isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
         return;
     }

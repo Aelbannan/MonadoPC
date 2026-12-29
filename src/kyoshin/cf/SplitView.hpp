@@ -23,6 +23,8 @@ void release();
 // The half of the player who talks to somebody or is in a shop, while the other half goes on showing the world. -1: nobody
 // is, or it takes the whole screen.
 int getTalkHalf();
+// Something else than a talk fills the screen.
+bool isTaken();
 // The camera no longer follows this object.
 void forget(const CfObject* object);
 

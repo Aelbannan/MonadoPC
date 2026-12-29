@@ -23,7 +23,8 @@ public:
 
     static CMenuShopSell* create(CProcess* parent, CScn* scene);
     static bool isCreated();
-    static CMenuShopSell* sInstance;
+    static cf::talks::Instances<CMenuShopSell> sInstances; // PC version: one for each talk
+    bool mStopsTime = true; // PC version: not beside others who play on
 
     void beginOpen();
     void waitOpen();

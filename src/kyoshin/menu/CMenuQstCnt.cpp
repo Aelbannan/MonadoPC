@@ -2,6 +2,7 @@
 #include "kyoshin/cf/CfBdat.hpp"
 #include <types.h>
 
+#include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/CTaskGame.hpp"
@@ -135,6 +136,8 @@ void CMenuQstCnt::Move() {
 }
 
 void CMenuQstCnt::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     if (CTaskGame::getInstance()->isExiting() ||
         (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;

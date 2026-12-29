@@ -54,6 +54,7 @@ public:
 
     // +0x26 a State
     u8 mState;
+    u32 mTalkId = 0; // PC version
     // +0x27 no opening or closing animation runs
     bool mIdle;
     void stepOpenAnim();

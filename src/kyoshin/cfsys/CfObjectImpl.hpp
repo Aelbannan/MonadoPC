@@ -175,6 +175,20 @@ public:
     bool openTbox(CfObjectActor* opener, CfObject* chest); // PC version: of startTboxOpening, for any player
     bool startTalkOf(CfObjectActor* talker, CfObject* person); // PC version
     void updateTalk();
+    void updateMutters();
+    void stepTalk();
+    // What the game knows of the talk that runs. With several talks each has its own (talks::Scope).
+    struct TalkState {
+        int talkId = 0;
+        int step = 0;
+        int row = 0;
+        int isHighReply = 0;
+        u32 partnerId = 0;
+        int hasPresetPartner = 0;
+        u32 flags = 0; // FLAG_PARTY_TALK, FLAG_EXCHANGE_TALK and FLAG_QUEST_REPORTED
+    };
+    TalkState getTalkState();
+    void setTalkState(const TalkState& state);
     void startTalk(CfObjectActor* talker, CfObject* person);
     CfObjectActor* getTalker();
     u32 getTalkTargetId();

@@ -495,6 +495,17 @@ bool vmThreadIsAwake(VMThread* pThread){
     return (pThread->flags & VM_THREAD_ASLEEP) == 0;
 }
 
+//PC version
+static BOOL (*vmExecBegin)(VMThread*) = NULL;
+static void (*vmExecEnd)(VMThread*) = NULL;
+static void (*vmExecSplit)(u32 id, u32 newId) = NULL;
+
+void vmExecHookSet(BOOL (*begin)(VMThread*), void (*end)(VMThread*), void (*split)(u32 id, u32 newId)){
+    vmExecSplit = split;
+    vmExecBegin = begin;
+    vmExecEnd = end;
+}
+
 void vmExec(){
     //Update the thread pointer list
     vmSchedule();
@@ -507,7 +518,9 @@ void vmExec(){
         VMThread* thread = vmState.threadList[i];
 
         if (thread != NULL && thread->scriptData != NULL && vmThreadIsAwake(thread)) {
+            if (vmExecBegin != NULL && !vmExecBegin(thread)) continue; //PC version
             vmThreadExec(thread);
+            if (vmExecEnd != NULL) vmExecEnd(thread);
         }
     }
 }
@@ -1130,6 +1143,8 @@ VMThread* vmThreadCreate(SBHeader* pData, u32 funcIndex){
             thread->wkIdx = 0;
         
             memset(thread->work, 0, sizeof(thread->work));
+            thread->wantsSplit = FALSE;
+            thread->endFp = 0;
         
             return thread;
         }
@@ -1137,6 +1152,60 @@ VMThread* vmThreadCreate(SBHeader* pData, u32 funcIndex){
 
     //No empty slot was found
     return NULL;
+}
+
+/* PC version: for a selector that returns true, asked for by a loop in the form `if (x.selector()) function(...)`.
+This thread calls the function and ends when it returns, while a copy of the thread goes on with the loop as if the
+answer had been false. So the loop does not stand still for as long as the function takes. Without a free thread, or
+where the script has another form, everything stays as it is (vmThreadIsSplit). */
+void vmThreadSplit(VMThread* pThread){
+    pThread->wantsSplit = TRUE;
+}
+
+BOOL vmThreadIsSplit(VMThread* pThread){
+    return pThread->endFp != 0;
+}
+
+//Whether the next instruction skips a single call, and nothing else that has an effect, when the value on the stack
+//is false.
+static BOOL isBeforeCall(VMThread* pThread){
+    int pc = pThread->reg.pc;
+    if(pThread->codeData[pc] != VMC_OP_JPF) return FALSE;
+
+    int end = pc + (s16)vmDataGet(pThread, pc + 1, vmcOpcodes[VMC_OP_JPF].paramSize);
+    pc += vmcOpcodes[VMC_OP_JPF].paramSize + 1;
+    while(pc < end){
+        u8 code = pThread->codeData[pc];
+        if(code >= VMC_MAX || code == VMC_OP_SWITCH || code == VMC_OP_JMP) return FALSE;
+        pc += vmcOpcodes[code].paramSize + 1;
+        if(code == VMC_OP_CALL || code == VMC_OP_CALL_W) return pc == end;
+    }
+    return FALSE;
+}
+
+static void splitThread(VMThread* pThread){
+    pThread->wantsSplit = FALSE;
+    if(pThread->endFp != 0 || pThread->reg.fp == 0 || pThread->reg.exception != VM_EXCEPTION_NONE ||
+       pThread->stack[pThread->reg.sp - 1].type != VM_TYPE_TRUE || !isBeforeCall(pThread)){
+        return;
+    }
+
+    VMThread* loop = vmThreadCreate(vmState.packages[pThread->startPackage].scriptDataPtr, pThread->startFunc);
+    if(loop == NULL) return;
+
+    VMArg* stack = loop->stack;
+    u32 id = loop->id;
+    memcpy(stack, pThread->stack, pThread->reg.sp * sizeof(VMArg));
+    *loop = *pThread;
+    loop->stack = stack;
+    //Scripts and the like know the loop by its id
+    loop->id = pThread->id;
+    pThread->id = id;
+    if(vmExecSplit != NULL) vmExecSplit(loop->id, id);
+    loop->flags = 0;
+    stack[loop->reg.sp - 1].type = VM_TYPE_FALSE;
+
+    pThread->endFp = pThread->reg.fp;
 }
 
 void incrementPc(VMThread* pThread, u8 code){
@@ -2056,6 +2125,8 @@ int vmc_ret(VMThread* pThread, u8 code){
         pThread->staticVarsEntries = vmStaticsGet(pThread->scriptData);
     }
 
+    if(pThread->endFp != 0 && pThread->reg.fp == pThread->endFp) return VMC_RESULT_EXIT; //PC version
+
     return VMC_RESULT_CONTINUE;
 }
 
@@ -2209,6 +2280,7 @@ int vmc_send(VMThread* pThread, u8 code){
     int result = vmc_plugin_sub(pThread, code, argCnt, ret);
 
     if(result == VMC_RESULT_WAIT) pThread->reg.sp++;
+    else if(pThread->wantsSplit) splitThread(pThread); //PC version
 
     return result;
 }

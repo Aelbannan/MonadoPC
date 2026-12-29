@@ -104,6 +104,9 @@ public:
     void ShowConfirmCur();
     void FinishConfirm();
     void OnFileLoaded();
+    void TakeKeptTexts();
+    void TakeSharedTexts();
+    void RefreshForMoney();
     void SetRowBase(u32 itemId, u32 row);
     void SetRowIcon(u32 itemId, u32 row);
     void SetRowText(u16 itemId, s8 mark, u32 row);
@@ -169,6 +172,8 @@ public:
     s8 mSysWinChoice;                                   // +0x3A3 0 yes, 1 no
     CIBLTab mTab;                                       // +0x3A4 entries of the tab shown
     CItemBoxPage mPage;         // +0x4E0 slots of the item
+    bool mUsesKeptTexts;        // PC version: see item_texts
+    u32 mShownMoney;            // PC version: the money the rows were made for
 
     // What the list is opened for. The names are name-guess.
     enum Mode {

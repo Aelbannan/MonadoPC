@@ -36,10 +36,11 @@ CMenuItemExchange::CMenuItemExchange(CScn* scene, u32 pageId)
 CMenuItemExchange::~CMenuItemExchange() {}
 
 void CMenuItemExchange::Init() {
-    cf::CfGameManager::setTimeStop(1);
+    mStopsTime = !cf::talks::isApart(); // PC version
+    if (mStopsTime) cf::CfGameManager::setTimeStop(true);
 
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     mTitleAHelp = CTitleAHelp(BdatGetStrByTableKey("MNU_shop", "name", 0x1a), 0);
     mTitleAHelp.load();
@@ -73,13 +74,14 @@ void CMenuItemExchange::Term() {
     mItemBoxLine.UnloadFiles();
     mItemBoxGrid.UnloadItemBox();
     sInstance = nullptr;
-    cf::CfGameManager::setTimeStop(0);
+    if (mStopsTime) cf::CfGameManager::setTimeStop(false);
 }
 
 void CMenuItemExchange::Move() {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
+    cf::talks::releaseTime(mStopsTime); // PC version
     switch (mPhase) {
     case ITEM_EXCHANGE_PHASE_LOAD: beginOpen(); break;
     case ITEM_EXCHANGE_PHASE_WAIT_OPEN: waitOpen(); break;
@@ -98,6 +100,8 @@ void CMenuItemExchange::Move() {
 }
 
 void CMenuItemExchange::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;

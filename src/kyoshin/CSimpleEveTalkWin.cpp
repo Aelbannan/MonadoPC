@@ -6,6 +6,7 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/object/CfObjectModel.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "monolib/core/CPadManager.hpp"
 #include "monolib/device/CDeviceVI.hpp"
@@ -132,6 +133,8 @@ void CSimpleEveTalkWin::Move() {
 }
 
 void CSimpleEveTalkWin::cbRenderBefore(CScn*) {
+    const cf::talks::WindowScope talk(mTalkId); // PC version
+    if (cf::talks::isHeld()) return;
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include "kyoshin/cf/Players.hpp"
 #include "monolib/vm/yvm_types.h"
 
 struct CPad;
@@ -12,77 +13,157 @@ class CfObjectActor;
 class CfObjectImplWalker;
 
 // PC version: who talks to whom with several players. The game knows one talk at a time (GAME_FLAG_TALK_EVENT), and
-// everything stands still for it. Here it belongs to one player, whoever that is, and as long as its windows fit into
-// their half of the screen the others play on: the talk is "apart". What takes the whole screen in between, like the
-// window of a quest, stops everybody again.
+// everything stands still for it. Here each talk belongs to one player, whoever that is, and every player can have one.
+// As long as their windows fit into the half of their player the others play on: the talks are "apart". What takes the
+// whole screen in between, like the window of a quest, stops everybody again, also a second talk (isHeld).
 //
-// With a single player no talk is ever apart, and everything is as in the original game.
+// The code of a talk asks for "the" talk in many places: its flags, its windows, the answer picked, the controller. So
+// one of the talks is the current one while its script, windows and characters are updated (the scopes below), and all
+// of that means this talk then. Outside of them it is the first one, and the flags say that anybody talks.
+//
+// With a single player no talk is ever apart, there is never a second one, and everything is as in the original game.
 namespace talks {
 
-// The talk is run by the leader's CfObjectImplWalker, also that of another player.
-void begin(CfObjectImplWalker* host, CfObjectActor* talker, CfObject* partner);
+constexpr int kMaxCount = players::kMaxCount;
+
+// The talk is run by the leader's CfObjectImplWalker, also that of another player. `flags`: of GAME_MASK_TALK.
+void begin(CfObjectImplWalker* host, CfObjectActor* talker, CfObject* partner, u32 flags);
 // Once a frame, when it is known how the screen is divided (split_view::update).
 void update();
+// The first part of it, with which one of several talks goes on when the screen is not divided.
+void chooseShown(bool isDivided);
 void clear(); // the characters go away
 
-// The game flags say that somebody talks, also where a scope hides it.
+// Whether anybody talks, also where a scope hides it.
 bool isRunning();
-// The player who talks, and a moment longer: scripts ask when they see that it is over. Null: nobody.
+bool isRunningOf(int player);
+int countRunning();
+
+// Of the current talk. The player who talks, and a moment longer: scripts ask when they see that it is over. Null: nobody.
 CfObjectActor* getTalker();
-bool isTalker(const CfObject* object);
+CfObjectActor* getTalkerAt(int index);
 // By their number, or -1.
 int getOwner();
 // What runs the talk, and for scripts also without one: that of the leader.
 CfObjectImplWalker* getHost();
 // One who says something in the talk belongs to it until its end.
 void addSpeaker(const CfObject* object);
-bool isSpeaker(const CfObject* object);
 // Whether everybody else has been faded out for it, as in the original game.
 bool hidesOthers();
+// Whether somebody of the party can say something in the talk: close by, not fighting and not in another one.
+bool canWeighIn(CfObjectActor* member);
+// It waits for another one that has the whole screen.
+bool isHeld();
+// Identifies the talk for its windows. 0: none.
+u32 getId();
+// Whose windows have the whole screen while several talk. -1: nobody's.
+int getShownOwner();
+// Whose controller the game reads now, while the second person has the controls. -1: that of whoever has them.
+int getPadOwner();
+
+// Of any talk
+bool isTalker(const CfObject* object);
+bool isSpeaker(const CfObject* object);
+// Whether the object is part of the current talk, or of none.
+bool isOfCurrent(const CfObject* object);
+// The flags as the talk of this object has them.
+u32 getFlagsOf(const CfObject* object);
 
 bool isApart();
-// Whether the talk keeps this one from doing anything else, or it is part of it.
+// For a shop that has stopped the time: lets it go on when a player has joined and does not stand still for it.
+void releaseTime(bool& stopsTime);
+// Whether a talk keeps this one from doing anything else, or it is part of one.
 bool isBusy(const CfObject* object);
 // Nobody can hurt a player in a talk that goes on beside a fight, and enemies do not see them.
 bool isUntouchable(const CfObject* object);
-// Whether this player may talk, open a chest or a menu now: there is one of these at a time.
+// Whether this player may open a chest or a menu now: nobody else has a talk or something like that open.
 bool canBegin(const CfObject* player);
-// GAME_MASK_BUSY of the game flags, without a talk that is apart.
+// Whether this player may talk now, with this one or (null) at all.
+bool canTalk(const CfObject* player, const CfObject* person);
+// GAME_MASK_BUSY of the game flags, without talks that are apart.
 u32 getBusyFlags();
 
-// Whether somebody of the party can say something in the talk: close by and not fighting.
-bool canWeighIn(CfObjectActor* member);
-
-// Scripts call the leader "player". In the thread that runs a talk it is whoever talks.
-void noteThread(const VMThread* thread);
+// Scripts call the leader "player". In the thread that runs a talk it is whoever talks. `object` is part of the talk.
+void noteThread(const VMThread* thread, const CfObject* object);
 bool isThread(const VMThread* thread);
 CfObjectActor* getScriptPlayer(const VMThread* thread);
 
-// While one is updated who has nothing to do with a talk that is apart, there is none for it: the game asks for its
-// flags in many places. Null: for something that belongs to nobody in the talk.
-class OthersScope {
+// Makes a talk the current one, or none.
+class Scope {
 public:
-    explicit OthersScope(const CfObject* object);
-    ~OthersScope();
-    OthersScope(const OthersScope&) = delete;
-    OthersScope& operator=(const OthersScope&) = delete;
+    ~Scope();
+    Scope(const Scope&) = delete;
+    Scope& operator=(const Scope&) = delete;
 
-    static bool isActive();
+protected:
+    explicit Scope(int next);
 
 private:
-    bool mIsActive;
+    int mPrevious;
 };
 
-// And in the middle of that the flags as they are, for what runs the talk.
-class HostScope {
+// By its place: 0 to kMaxCount. At a place without a talk it is outside of all of them.
+class TalkScope : public Scope {
 public:
-    HostScope();
-    ~HostScope();
-    HostScope(const HostScope&) = delete;
-    HostScope& operator=(const HostScope&) = delete;
+    explicit TalkScope(int index);
+};
+
+// For a window: the talk that has opened it, if it still runs.
+class WindowScope : public Scope {
+public:
+    explicit WindowScope(u32 id);
+};
+
+// While an object is updated: the talk it is part of. When it has nothing to do with those that are apart there are none
+// for it, since the game asks for its flags in many places. Null: for something that belongs to nobody in a talk.
+class ObjectScope : public Scope {
+public:
+    explicit ObjectScope(const CfObject* object);
+
+    static bool isBeside(); // beside the talks of others
+};
+
+// All of them
+class OutsideScope : public Scope {
+public:
+    OutsideScope();
+};
+
+// Whether a window belongs to what is current: everything outside of a scope, otherwise those of the talk and those of
+// nobody, and beside the talks only the latter.
+bool isCurrent(u32 id);
+// Whether two windows belong together.
+bool isSameTalk(u32 id, u32 other);
+
+// The windows of a class of which each talk can have one, where the game has a single instance.
+template <typename Window>
+class Instances {
+public:
+    void add(Window* window) {
+        for (Window*& place : mWindows) {
+            if (place == nullptr) {
+                place = window;
+                return;
+            }
+        }
+    }
+    void remove(Window* window) {
+        for (Window*& place : mWindows) {
+            place = place == window ? nullptr : place;
+        }
+    }
+    // That of the current talk, and outside of the talks any. Null: none.
+    Window* get() const {
+        for (Window* window : mWindows) {
+            if (window != nullptr && isCurrent(window->mTalkId)) {
+                return window;
+            }
+        }
+        return nullptr;
+    }
 
 private:
-    bool mIsActive;
+    Window* mWindows[kMaxCount + 1] = {};
 };
 
 } // namespace talks

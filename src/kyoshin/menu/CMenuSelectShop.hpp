@@ -26,12 +26,12 @@ public:
     virtual void Term();
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
-    static bool isCreated() { return sInstance != nullptr; } // PC version
+    static bool isCreated() { return sInstances.get() != nullptr; } // PC version
     virtual bool fitsHalf() const { return true; } // PC version
 
     static CMenuSelectShop* create(CProcess* parent, CScn* pScene, u32 id);
     static CMenuSelectShop* getInstance();
-    static CMenuSelectShop* sInstance;
+    static cf::talks::Instances<CMenuSelectShop> sInstances; // PC version: one for each talk
 
     // The steps of Move.
     void beginOpen();

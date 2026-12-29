@@ -53,38 +53,34 @@ void CBdat::clearEntry(u32 idx) {
     sBdatTables[idx] = nullptr;
 }
 
-BdatHeader* CBdat::getFP(const char* pName) {
-    BdatNameIndexHdr** tableSlot;
-    BdatNameIndexHdr* hdr;
-    s32 tableIdx;
-    char* entry;
-    BdatHeader* table;
-    s32 lo;
+BdatHeader* CBdat::findTable(BdatNameIndexHdr* file, const char* pName) {
+    char* base = reinterpret_cast<char*>(file);
+    s32 lo = 0;
+    s32 hi = getTableCount(file);
+    while (lo < hi) {
+        s32 mid = (lo + hi) / 2;
+        char* entry = base + getTableOffset((u32*)(base + (mid * 4 + 8)));
+        BdatHeader* table = reinterpret_cast<BdatHeader*>(entry);
+        s32 cmp = strcmp(entry + table->nameOff, pName);
+        if (cmp < 0) {
+            lo = mid + 1;
+        } else if (cmp > 0) {
+            hi = mid;
+        } else {
+            return table;
+        }
+    }
+    return nullptr;
+}
 
-    tableSlot = sBdatTables;
-    tableIdx = 0;
-    while (tableIdx < 7) {
-        hdr = *tableSlot;
-        if (hdr != nullptr) {
-            char* base = reinterpret_cast<char*>(hdr);
-            lo = 0;
-            s32 hi = getTableCount(hdr);
-            while (lo < hi) {
-                s32 mid = (lo + hi) / 2;
-                entry = base + getTableOffset((u32*)(base + (mid * 4 + 8)));
-                table = reinterpret_cast<BdatHeader*>(entry);
-                s32 cmp = strcmp(entry + table->nameOff, pName);
-                if (cmp < 0) {
-                    lo = static_cast<s32>(mid + 1);
-                } else if (cmp > 0) {
-                    hi = static_cast<s32>(mid);
-                } else {
-                    return table;
-                }
+BdatHeader* CBdat::getFP(const char* pName) {
+    for (s32 i = 0; i < 7; i++) {
+        if (sBdatTables[i] != nullptr) {
+            BdatHeader* table = findTable(sBdatTables[i], pName);
+            if (table != nullptr) {
+                return table;
             }
         }
-        tableIdx++;
-        tableSlot++;
     }
     return nullptr;
 }
