@@ -48,6 +48,7 @@ constexpr struct {
     {"MONADO_SCENERY_SHADOWS", "scenery_shadows"},
     {"MONADO_MOVING_SUN", "moving_sun"},
     {"MONADO_BETTER_WATER", "better_water"},
+    {"MONADO_ENHANCED_WATER", "enhanced_water"},
     {"MONADO_FULL_REFLECTIONS", "full_reflections"},
     {"MONADO_SCENERY_LAMPS", "scenery_lamps"},
     {"MONADO_SCENERY_LAMP_SHADOWS", "scenery_lamp_shadows"},
@@ -157,6 +158,7 @@ std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
 std::atomic<bool> s_sceneryShadows{Config{}.sceneryShadows};
 std::atomic<bool> s_movingSun{Config{}.movingSun};
 std::atomic<bool> s_betterWater{Config{}.betterWater};
+std::atomic<bool> s_enhancedWater{Config{}.enhancedWater};
 std::atomic<bool> s_fullReflections{Config{}.fullReflections};
 std::atomic<bool> s_sceneryLamps{Config{}.sceneryLamps};
 std::atomic<bool> s_canDrawSceneryLamps{true};
@@ -215,6 +217,7 @@ void publish() {
     s_sceneryShadows.store(s_config.sceneryShadows, std::memory_order_relaxed);
     s_movingSun.store(s_config.movingSun, std::memory_order_relaxed);
     s_betterWater.store(s_config.betterWater, std::memory_order_relaxed);
+    s_enhancedWater.store(s_config.enhancedWater, std::memory_order_relaxed);
     s_fullReflections.store(s_config.fullReflections, std::memory_order_relaxed);
     s_sceneryLamps.store(s_config.sceneryLamps, std::memory_order_relaxed);
     s_sceneryLampShadows.store(s_config.sceneryLampShadows, std::memory_order_relaxed);
@@ -357,6 +360,7 @@ void copyValues(Config& to, const Config& from) {
     to.mapSceneryShadows = from.mapSceneryShadows;
     to.movingSun = from.movingSun;
     to.betterWater = from.betterWater;
+    to.enhancedWater = from.enhancedWater;
     to.fullReflections = from.fullReflections;
     to.sceneryLamps = from.sceneryLamps;
     to.sceneryLampShadows = from.sceneryLampShadows;
@@ -550,6 +554,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "better_water") {
         return parseBool(value, config.betterWater);
+    }
+    if (key == "enhanced_water") {
+        return parseBool(value, config.enhancedWater);
     }
     if (key == "full_reflections") {
         return parseBool(value, config.fullReflections);
@@ -883,8 +890,11 @@ std::string toIni(const Config& config) {
     text += "; Clear water with waves and reflections, in the place of the game's and that\n"
             "; of texture packs: true or false (default). On nearly all maps.\n";
     text += std::string("better_water = ") + boolName(config.betterWater) + "\n";
-    text += "; With better_water, reflections of the scenery outside of the picture too, by drawing it a second time: true\n"
-            "; or false (default). Costs a lot of speed.\n";
+    text += "; New water in the style of the game, with surf and wet sand, rivers that flow, mist where waterfalls land and\n"
+            "; rings of rain: true or false (default). Goes before better_water.\n";
+    text += std::string("enhanced_water = ") + boolName(config.enhancedWater) + "\n";
+    text += "; Reflections on enhanced_water, and with better_water those of the scenery outside of the picture, by drawing\n"
+            "; it a second time: true or false (default). Costs a lot of speed.\n";
     text += std::string("full_reflections = ") + boolName(config.fullReflections) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away in caves and the\n"
             "; like: true or false (default). Not in High Entia Tomb, Memory Space, Mechonis Core and Junks, unless\n"
@@ -1314,6 +1324,10 @@ bool getWideTargeting() {
 
 bool getBetterWater() {
     return s_betterWater.load(std::memory_order_relaxed);
+}
+
+bool getEnhancedWater() {
+    return s_enhancedWater.load(std::memory_order_relaxed);
 }
 
 bool getFullReflections() {

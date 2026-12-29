@@ -21,10 +21,13 @@ constexpr int WATER_FALLS = 24;
 // A corner of a triangle of the surface, in the world: `y` is the middle of the waves.
 struct WaterPoint {
     float x, y, z;
-    float added; // 1 for what is not in the game: only drawn where the ground is close below. Otherwise 0
+    float added; // 1 for what is not in the game: only drawn where the ground is close below. Otherwise 0, or in rivers
+                 // the distance to their edge in meters, as a negative number
+    float steep; // how far a river falls there, in meters for each meter. 0 for other water
 };
 
-// Where a waterfall lands: a line on the water, in the world.
+// Where a waterfall lands: a line on the water, in the world. With a negative height, spray where a current hits a rock:
+// `line` has the place and the way that it splashes, and `width` how strong it is, 0 to 1.
 struct WaterFall {
     float line[4]; // x and z of both ends
     float width;   // to each side of it, in meters
@@ -58,6 +61,10 @@ struct WaterView {
     float surfRun;      // how far at most, in meters along the ground. 0 for no end
     float floorEnd;     // how deep the ground is where it ends, in meters. 0 if it does not
     bool isSea;         // drawn with the shader for seas
+    bool isEnhanced;    // drawn with the shader for Enhanced Water
+    bool isRiver;       // the same: its points have the distance to their edge, see WaterPoint
+    float reflections;  // with isEnhanced: how much it mirrors, 0 to 1
+    float dazzle;       // the same: how bright and lively it is, with twinkling lights all over it, 0 to 1
     float wind;         // the way the waves of a sea run, as an angle from x to z
     float broad;        // how broad the strokes of paint on a sea are, 0 for lines to 1 for patches
     float current[2];   // the way it flows and how fast, along x and z in meters a second

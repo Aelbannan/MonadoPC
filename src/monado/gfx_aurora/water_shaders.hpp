@@ -66,6 +66,10 @@ struct Uniforms {
     stir: f32,
     hasWalls: f32,
     wallCorner: vec2f,
+    reflections: f32,
+    dazzle: f32,
+    isRiver: f32, // 1 or 0
+    unused: f32,
     ripples: array<vec4f, 40>,
     swimmers: array<vec4f, 8>,
     smallWaves: array<Wave, 26>,
@@ -93,18 +97,20 @@ struct Point {
     @builtin(position) position: vec4f,
     @location(0) world: vec3f,
     @location(1) level: f32, // of the middle of the waves
-    @location(2) @interpolate(flat) added: f32, // see WaterPoint
+    @location(2) added: f32, // see WaterPoint
+    @location(3) steep: f32,
 }
 
+const FROTH_HEIGHT = 0.22; // of the highest froth on enhanced water, see getFrothAt
 const SURF_HEIGHT = 0.9; // more than any wave runs up the beach, see surfReach
 
 // How far the drawn sheet is above the middle of the waves: at their tops, or a bit below the camera. At least as high
 // as the surf runs up the beach.
 fn getLift(level: f32) -> f32 {
-    return clamp(0.6 * (u.eye.y - level), 0.0, max(1.5 * u.swell, select(0.0, SURF_HEIGHT, u.surfReach > 0.0)));
+    return clamp(0.6 * (u.eye.y - level), 0.0, max(1.5 * u.swell, max(select(0.0, SURF_HEIGHT, u.surfReach > 0.0), select(0.0, FROTH_HEIGHT, u.stir > 0.0 && u.hasWalls > 0.0))));
 }
 
-@vertex fn vs(@location(0) corner: vec4f) -> Point {
+@vertex fn vs(@location(0) corner: vec4f, @location(1) steep: f32) -> Point {
     let world = corner.xyz + vec3f(0.0, getLift(corner.y), 0.0);
     let p = vec4f(world, 1.0);
     let point = vec3f(dot(u.toView[0], p), dot(u.toView[1], p), dot(u.toView[2], p));
@@ -119,6 +125,7 @@ fn getLift(level: f32) -> f32 {
     out.world = world;
     out.level = corner.y;
     out.added = corner.w;
+    out.steep = steep;
     return out;
 }
 
@@ -252,7 +259,7 @@ fn getLanding(place: vec2f, level: f32, pixel: f32) -> Landing {
         let way = place - fall.line.xy - clamp(along, 0.0, 1.0) * line;
         let toLine = length(way);
         let out = max(toLine - fall.width, 0.0);
-        if (abs(level - fall.level) > 0.5 || out > 42.0 * size) {
+        if (fall.height < 0.0 || abs(level - fall.level) > 0.5 || out > 42.0 * size) {
             continue;
         }
         let outward = way / max(toLine, 0.01);
@@ -491,26 +498,41 @@ fn getMirrorDistance(pixel: vec2i, size: vec2f) -> f32 {
 // `distance` is that of the water, whose own haze comes on top.
 fn getFullMirrored(start: vec3f, direction: vec3f, distance: f32, withSky: bool) -> vec4f {
     let size = vec2f(textureDimensions(mirrorPicture));
-    // How far away something is that is mirrored there, first as if it were very far
-    var way = 1000.0;
+    // How far away something is that is mirrored there: the first thing that the way passes behind, or nothing but the sky.
+    // To look only where the way ends would find the sky over a cliff that is close.
+    var way = 1e4;
     var place = vec2f(0.0);
-    for (var i = 0; i < 3; i++) {
-        let p = vec4f(start + direction * way, 1.0);
+    var before = 0.0;
+    var next = 2.0;
+    var isFound = false;
+    var isSeen = false; // any of the way
+    for (var i = 0; i < 12; i++) {
+        let tried = select(next, 0.5 * (before + way), isFound);
+        let p = vec4f(start + direction * tried, 1.0);
         let point = vec3f(dot(u.toMirror[0], p), dot(u.toMirror[1], p), dot(u.toMirror[2], p));
         if (point.z > -0.1) {
-            return vec4f(0.0);
-        }
-        let ndc = u.projection.xy * point.xy / -point.z;
-        place = clamp((vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * size, vec2f(0.5), size - 0.5);
-        if (i == 2) {
             break;
         }
-        let center = floor(place);
-        let found = vec3f(((center + 0.5) / size * 2.0 - 1.0) * vec2f(1.0, -1.0) / u.projection.xy, -1.0) *
-                    getMirrorDistance(vec2i(center), size);
-        let origin = vec4f(start, 1.0);
-        way = clamp(length(found - vec3f(dot(u.toMirror[0], origin), dot(u.toMirror[1], origin),
-                                         dot(u.toMirror[2], origin))), 0.3, 2e5);
+        isSeen = true;
+        let ndc = u.projection.xy * point.xy / -point.z;
+        let there = clamp((vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * size, vec2f(0.5), size - 0.5);
+        if (-point.z > getMirrorDistance(vec2i(there), size)) {
+            isFound = true;
+            way = tried;
+            place = there;
+        } else {
+            before = tried;
+            if (!isFound) {
+                place = there;
+                next *= 2.6;
+                if (next > 1e4) {
+                    break;
+                }
+            }
+        }
+    }
+    if (!isSeen) {
+        return vec4f(0.0);
     }
     let softness = size.y * mix(0.0205, 0.010, u.mirror) * clamp(way / 20.0, 0.15, 1.0);
     var scenery = vec4f(0.0);
@@ -813,6 +835,56 @@ struct Water {
 }
 )";
 
+// What the current does at rocks and banks, for all but seas.
+inline constexpr const char* kFroth = R"(
+// From a place on the water to the closest rock or bank, in meters. Beyond 17 meters it grows
+// faster than that, up to 60, so that nothing shows where the map ends.
+// Not `level`: Metal has a function of that name.
+fn getWallDistance(place: vec2f, surface: f32) -> f32 {
+    const SIZE = 384.0; // of a WallMap, in meters
+    const REACH = 24.0;
+    let part = (place - u.wallCorner) / SIZE;
+    let toEdge = max(abs(part.x - 0.5), abs(part.y - 0.5));
+    if (u.hasWalls == 0.0 || toEdge > 0.5 || abs(surface - u.level) > 0.5) {
+        return 60.0;
+    }
+    let known = textureSampleLevel(wallDistances, pictureSampler, part, 0.0).r;
+    return known * REACH + 36.0 * max(smoothstep(0.7, 1.0, known), smoothstep(0.38, 0.45, toEdge));
+}
+
+// Froth on rough water: thick and white at walls, a net that tears further out, and loose rafts of it in between.
+// `place` moves with the current, and `toWall` is the distance to the closest one in meters.
+fn getFroth(place: vec2f, toWall: f32, lumps: f32, pixel: f32) -> f32 {
+    if (u.stir <= 0.0) {
+        return 0.0;
+    }
+    let speed = length(u.current);
+    let wide = getWaves(place, 31.0, vec2f(0.6, 0.8), vec2f(0.0, 0.03125), pixel).x;
+    // It washes to and fro
+    let wash = 0.5 + 0.5 * sin(0.98174770 * u.time + 7.0 * wide + 3.0 * lumps); // 2 pi * 5 / 32 a second
+    // Wider far away, where it would be less than a pixel high
+    let near = toWall / ((0.9 + 1.3 * wash) * (0.6 + 0.6 * u.stir) * (1.0 + 0.9 * lumps) + 4.0 * min(pixel, 2.5));
+    let atWall = exp(-1.1 * near * near);
+    // More of it where the water is fast
+    let raft = smoothstep(-0.14, 0.38, wide + 0.45 * lumps + 0.05 * min(speed, 4.0)) * min(u.stir, 1.5) *
+               (0.75 + 0.12 * min(speed, 4.0)) * (1.0 - smoothstep(0.8, 3.0, pixel));
+    let thick = 0.42 * atWall + 0.13 * exp(-0.5 * near) + 0.09 * raft;
+    if (thick < 0.03) {
+        return 0.0;
+    }
+    let large = getWaves(place, 4.1, vec2f(0.8, -0.6), vec2f(0.0625, 0.03125), pixel);
+    let torn = place + 0.7 * large.yz;
+    let middle = getWaves(torn, 1.7, vec2f(0.6, 0.8), vec2f(0.0625, -0.09375), pixel);
+    let small = getWaves(torn + 0.3 * middle.yz, 0.62, vec2f(-0.28, 0.96), vec2f(-0.125, 0.15625), pixel);
+    let toThread = abs(middle.x + 0.55 * small.x + 0.25 * large.x);
+    let threads = 1.0 - smoothstep(thick, thick + 0.07, toThread);
+    // Far away the threads are too thin for the pixels
+    let net = mix(threads, min(1.9 * thick, 1.0), smoothstep(0.15, 0.6, pixel));
+    let broken = smoothstep(-0.30, 0.15, large.x + 0.4 * middle.x + 0.6 * lumps + 0.75 * atWall);
+    return min(net * broken * smoothstep(0.03, 0.09, thick) * mix(0.55, 1.1, atWall) * (0.9 + 0.4 * small.x), 1.0);
+}
+)";
+
 // Lakes, rivers and pools.
 inline constexpr const char* kLake = R"(
 // Many waves that run with the wind, from 11 meters down to 5 centimeters long, with pointed crests. The height of all
@@ -873,53 +945,6 @@ fn getCalm(place: vec2f, ground: f32, far: f32) -> f32 {
         calm *= mix(1.0, mix(0.12, 1.0, smoothstep(1.0, 6.0, length(place - u.swimmers[i].xy))), u.swimmers[i].z);
     }
     return calm;
-}
-
-// From a place on the water to the closest rock or bank, in meters. Beyond 17 meters it grows
-// faster than that, up to 60, so that nothing shows where the map ends.
-// Not `level`: Metal has a function of that name.
-fn getWallDistance(place: vec2f, surface: f32) -> f32 {
-    const SIZE = 384.0; // of a WallMap, in meters
-    const REACH = 24.0;
-    let part = (place - u.wallCorner) / SIZE;
-    let toEdge = max(abs(part.x - 0.5), abs(part.y - 0.5));
-    if (u.hasWalls == 0.0 || toEdge > 0.5 || abs(surface - u.level) > 0.5) {
-        return 60.0;
-    }
-    let known = textureSampleLevel(wallDistances, pictureSampler, part, 0.0).r;
-    return known * REACH + 36.0 * max(smoothstep(0.7, 1.0, known), smoothstep(0.38, 0.45, toEdge));
-}
-
-// Froth on rough water: thick and white at walls, a net that tears further out, and loose rafts of it in between.
-// `place` moves with the current, and `toWall` is the distance to the closest one in meters.
-fn getFroth(place: vec2f, toWall: f32, lumps: f32, pixel: f32) -> f32 {
-    if (u.stir <= 0.0) {
-        return 0.0;
-    }
-    let speed = length(u.current);
-    let wide = getWaves(place, 31.0, vec2f(0.6, 0.8), vec2f(0.0, 0.03125), pixel).x;
-    // It washes to and fro
-    let wash = 0.5 + 0.5 * sin(0.98174770 * u.time + 7.0 * wide + 3.0 * lumps); // 2 pi * 5 / 32 a second
-    // Wider far away, where it would be less than a pixel high
-    let near = toWall / ((0.9 + 1.3 * wash) * (0.6 + 0.6 * u.stir) * (1.0 + 0.9 * lumps) + 4.0 * min(pixel, 2.5));
-    let atWall = exp(-1.1 * near * near);
-    // More of it where the water is fast
-    let raft = smoothstep(-0.14, 0.38, wide + 0.45 * lumps + 0.05 * min(speed, 4.0)) * min(u.stir, 1.5) *
-               (0.75 + 0.12 * min(speed, 4.0)) * (1.0 - smoothstep(0.8, 3.0, pixel));
-    let thick = 0.42 * atWall + 0.13 * exp(-0.5 * near) + 0.09 * raft;
-    if (thick < 0.03) {
-        return 0.0;
-    }
-    let large = getWaves(place, 4.1, vec2f(0.8, -0.6), vec2f(0.0625, 0.03125), pixel);
-    let torn = place + 0.7 * large.yz;
-    let middle = getWaves(torn, 1.7, vec2f(0.6, 0.8), vec2f(0.0625, -0.09375), pixel);
-    let small = getWaves(torn + 0.3 * middle.yz, 0.62, vec2f(-0.28, 0.96), vec2f(-0.125, 0.15625), pixel);
-    let toThread = abs(middle.x + 0.55 * small.x + 0.25 * large.x);
-    let threads = 1.0 - smoothstep(thick, thick + 0.07, toThread);
-    // Far away the threads are too thin for the pixels
-    let net = mix(threads, min(1.9 * thick, 1.0), smoothstep(0.15, 0.6, pixel));
-    let broken = smoothstep(-0.30, 0.15, large.x + 0.4 * middle.x + 0.6 * lumps + 0.75 * atWall);
-    return min(net * broken * smoothstep(0.03, 0.09, thick) * mix(0.55, 1.1, atWall) * (0.9 + 0.4 * small.x), 1.0);
 }
 
 // Strokes of paint that point where a current flows, and move with `place`.
@@ -1507,6 +1532,464 @@ fn getWater(in: Point) -> Water {
 }
 )";
 
+// The water of the game itself, in its own colors, with more on it: a surf that is not straight, wet sand, foam below
+// waterfalls, froth in fast water, and rings of rain.
+inline constexpr const char* kEnhanced = R"(
+fn getSwellHeight(place: vec2f, groups: f32) -> f32 { // its sheet is flat
+    return 0.0;
+}
+
+// Waves that all run with the wind, `turn` away from it as a sine, with crests `wide` times as long as they are apart:
+// height in x, about -0.5 to 0.5, and slope in yz
+fn getRow(place: vec2f, length: f32, wide: f32, turn: f32, speed: f32, pixel: f32) -> vec3f {
+    let strength = 1.0 - smoothstep(0.15, 0.6, pixel / length);
+    if (strength <= 0.0) {
+        return vec3f(0.0);
+    }
+    let way = u.wind * sqrt(1.0 - turn * turn) + vec2f(-u.wind.y, u.wind.x) * turn;
+    let across = vec2f(-way.y, way.x);
+    let bumps = getBumps(vec2f(dot(place, way) / length - speed * getHurry() * u.time, dot(place, across) / (length * wide)));
+    return strength * vec3f(bumps.x, bumps.y * way + bumps.z / wide * across);
+}
+
+// How fast the waves are. A whole number, so that they still repeat after WATER_PERIOD
+fn getHurry() -> f32 {
+    return select(1.0, 2.0, u.dazzle > 0.0);
+}
+
+// Lights that twinkle all over the water, where two patterns that run through each other are both high. They stay about
+// as large in the picture at any distance: `pixel` is the size of one on the water.
+fn getTwinkle(place: vec2f, pixel: f32) -> f32 {
+    let octave = max(log2(pixel * 8.0 / 0.24), 0.0);
+    let first = floor(octave);
+    var sum = 0.0;
+    for (var i = 0; i < 2; i++) {
+        let share = select(1.0 - (octave - first), octave - first, i == 1);
+        if (share > 0.01) {
+            let size = 0.24 * exp2(first + f32(i));
+            let a = getWaves(place, size, vec2f(0.8, 0.6), vec2f(0.6875, 0.25), 0.0).x;
+            let b = getWaves(place, 1.31 * size, vec2f(-0.28, 0.96), vec2f(0.4375, -0.5625), 0.0).x;
+            sum += share * smoothstep(0.34, 0.60, a + b);
+        }
+    }
+    return sum;
+}
+
+// Foam of bubbles instead of flat paint: thin at its edges, with small holes and grain
+fn getBubbles(foam: f32, place: vec2f, pixel: f32) -> f32 {
+    if (foam <= 0.0) {
+        return 0.0;
+    }
+    let holes = getWaves(place, 0.55, vec2f(0.8, 0.6), vec2f(0.03125, -0.0625), pixel);
+    let grain = getWaves(place + 0.12 * holes.yz, 0.17, vec2f(-0.28, 0.96), vec2f(-0.0625, 0.03125), pixel).x;
+    let torn = 0.80 + 0.60 * holes.x + 0.80 * grain;
+    return foam * clamp(mix(torn, 1.0, 0.55 * foam * foam), 0.0, 1.0);
+}
+
+// Foam along the edge of the water, and `behind` meters in front of what stands in it. `own` is how much an edge has
+fn getSeam(place: vec2f, film: f32, behind: f32, ground: f32, own: f32, pixel: f32) -> f32 {
+    let lumps = getWaves(place, 0.9, vec2f(0.8, -0.6), vec2f(0.15625, 0.09375), pixel).x;
+    let holes = getWaves(place, 0.32, vec2f(0.6, 0.8), vec2f(-0.125, 0.1875), pixel).x;
+    let torn = 0.10 * lumps + 0.07 * holes;
+    let seam = smoothstep(0.0, 0.07, film + torn) * (1.0 - smoothstep(0.07, 0.24, film + 1.4 * torn));
+    let around = 0.8 * (1.0 - smoothstep(0.03, 0.22 + 0.15 * lumps, behind)) * smoothstep(0.3, 0.8, ground);
+    return u.foam * 0.62 * max(seam * own, around) * smoothstep(-0.30, 0.25, lumps + 0.7 * holes);
+}
+
+// Froth of a rough current, that lies on the water in heaps: high where the current hits rocks and banks, and lower rafts
+// of it that drift along. How high it is at a place, 0 to 1. `toBank` is the distance to them in meters, `strike` how hard
+// the current hits there, and `rapid` is 1 where a river falls fast. `lumps` is from getFrothLumps, which change
+// so slowly that a view ray needs them only once.
+fn getFrothAt(place: vec2f, lumps: vec3f, toBank: f32, strike: f32, rapid: f32, pixel: f32) -> f32 {
+    // Up to the edge of a river, with nothing beyond it
+    let thick = getMostFroth(lumps, toBank, strike, rapid, pixel) * smoothstep(-0.12, 0.12, toBank);
+    if (thick < 0.08) {
+        return 0.0;
+    }
+    // Whole where it is thick, and torn into shreds where it ends
+    let onWater = place - u.carried;
+    let size = select(0.75, 0.34, u.isRiver > 0.0);
+    let along = 0.22 * u.current / max(length(u.current), 0.3);
+    let torn = 0.5 * (getWaves(onWater - along, size, vec2f(0.6, 0.8), vec2f(0.125, -0.0625), pixel).x +
+                      getWaves(onWater + along, size, vec2f(0.6, 0.8), vec2f(0.125, -0.0625), pixel).x);
+    let small = getWaves(onWater, 0.26, vec2f(0.8, -0.6), vec2f(-0.15625, 0.09375), pixel).x;
+    return thick * smoothstep(0.22, 0.62, thick + (1.15 - 0.7 * thick) * (1.0 * torn + 0.6 * small) + 0.05);
+}
+
+// Large ones that drift, in x. For rivers also how much froth there is along the bank, in y, and streaks on the current,
+// in z
+fn getFrothLumps(place: vec2f, pixel: f32) -> vec3f {
+    let onWater = place - u.carried;
+    let drifting = getWaves(onWater, 5.3, vec2f(0.96, 0.28), vec2f(0.03125, 0.0), pixel).x;
+    if (u.isRiver == 0.0) {
+        return vec3f(drifting, 0.0, 0.0);
+    }
+    // More of it where the bank is rough. It grows and shrinks there, as both of the next ones pass through each other,
+    // and what the current tears off comes past in surges
+    let rough = getWaves(place, 9.7, vec2f(0.8, 0.6), vec2f(0.0), pixel).x;
+    let growing = getWaves(place, 3.4, vec2f(-0.28, 0.96), vec2f(0.09375, 0.03125), pixel).x +
+                  getWaves(place, 2.9, vec2f(0.6, 0.8), vec2f(-0.0625, -0.09375), pixel).x;
+    let surges = getWaves(onWater, 6.7, vec2f(0.6, -0.8), vec2f(0.03125, 0.0), pixel).x + 0.5 * getWaves(onWater, 1.9, vec2f(0.6, -0.8), vec2f(0.0625, 0.0), pixel).x;
+    let bank = 0.50 * rough + 0.50 * growing + 0.60 * surges;
+    let way = u.current / max(length(u.current), 1e-3);
+    let bend = getWaves(onWater, 1.6, vec2f(0.8, -0.6), vec2f(0.0, 0.03125), pixel).x;
+    let turned = vec2f(0.38 * dot(onWater, way), dot(onWater, vec2f(-way.y, way.x)) + 0.35 * bend);
+    let streaks = getWaves(turned, 0.22, vec2f(0.96, 0.28), vec2f(0.03125, 0.0), pixel).x;
+    return vec3f(drifting, bank, streaks);
+}
+
+// How high it can be there. Less, the farther the bank is
+fn getMostFroth(lumps: vec3f, toBank: f32, strike: f32, rapid: f32, pixel: f32) -> f32 {
+    let surge = sin(0.98174770 * u.time + 9.0 * lumps.x); // 2 pi * 5 / 32 a second
+    if (u.isRiver > 0.0) {
+        let much = smoothstep(-0.50, 0.75, lumps.y + 0.5 * rapid);
+        let reach = mix(0.09, 0.66, much * much) * (1.0 + 0.25 * surge) + 0.6 * min(pixel, 2.5);
+        let near = max(toBank, 0.0) / reach;
+        return mix(0.30, 0.70, much) * exp(-near * near) * (1.0 - 0.15 * smoothstep(0.03, 0.25, pixel));
+    }
+    let wide = (0.35 + 1.05 * strike) * (1.0 + 0.8 * lumps.x + 0.18 * surge);
+    let near = max(toBank, 0.0) / max(wide + 3.0 * min(pixel, 2.5), 0.05);
+    let raft = smoothstep(0.16 - 0.40 * rapid, 0.50 - 0.25 * rapid, lumps.x) * max(min(0.5 * u.stir, 1.0), rapid);
+    // Low where it is narrow, or it would stand there like a fin
+    let tall = min(0.55 + 0.45 * strike, 1.0) * smoothstep(0.0, 0.9, wide);
+    let thick = max(tall * exp(-near * near), (0.50 + 0.32 * rapid) * raft);
+    return thick * (1.0 - 0.6 * smoothstep(0.03, 0.25, pixel)); // far away it would be a white line
+}
+
+// The froth that a view ray meets: its color, and in w how much it covers. The ray reaches the water at `place`, `far`
+// away, and what is behind it is `behind` away.
+fn getFrothBody(place: vec2f, lumps: vec3f, view: vec3f, far: f32, behind: f32, level: f32, toEdge: f32, fromEdge: vec2f, rapid: f32, pixel: f32, across: f32) -> vec4f {
+    // Rivers run downhill and have no map of their banks
+    let isRiver = u.isRiver > 0.0;
+    let slant = view.xz / max(view.y, 0.12);
+    var strike = 0.10;
+    if (!isRiver) {
+        // In front of the rock, not in it
+        let front = place + view.xz * (max(far - behind, 0.0) + 0.3);
+        let side = vec2f(getWallDistance(front + vec2f(0.4, 0.0), level), getWallDistance(front + vec2f(0.0, 0.4), level)) - getWallDistance(front, level);
+        let speed = length(u.current);
+        strike = 0.30 + 0.70 * min(0.7 * speed, 1.0) * clamp(-dot(side, u.current) / max(length(side) * speed, 1e-4), 0.0, 1.0);
+    }
+    let tall = FROTH_HEIGHT * select(1.0, 0.35, isRiver); // lower in rivers, whose banks are flat
+    // Down to the water, or to what is in front of it
+    let last = clamp((far - behind) * max(view.y, 0.12) / tall, 0.0, 1.0);
+    // From the highest that it can be anywhere on the way
+    let closest = select(toEdge, getWallDistance(place, level) + 0.13, !isRiver) - tall * length(slant);
+    let first = min(getMostFroth(lumps, closest, strike, rapid, pixel), 1.0);
+    if (first < 0.08 || first <= last) {
+        return vec4f(0.0);
+    }
+    // One step from far away, where its height would be less than a pixel
+    let steps = select(1, i32(ceil(9.0 * (first - last))), pixel < 0.07 && u.eye.y > level);
+    let step = (first - last) / f32(steps);
+    var body = 0.0;
+    var found = place;
+    var over = 1.0; // how high the froth is over the ray where that is in it, little at the outline of a heap
+    var above = max(first, step); // how far the ray is over the froth, at the step before
+    for (var i = 0; i < steps; i++) {
+        let high = first - f32(i + 1) * step; // of the ray
+        let at = place + high * tall * slant;
+        let bank = select(toEdge + dot(fromEdge, at - place), getWallDistance(at, level) + 0.13, !isRiver);
+        body = getFrothAt(at, lumps, bank, strike, rapid, pixel);
+        if (body > high) {
+            // Between both steps, or the heaps would have terraces
+            let under = body - high;
+            found = place + (high + step * under / max(under + above, 1e-3)) * tall * slant;
+            // At the outline of a heap, unless there is more froth behind it
+            over = under;
+            for (var next = i + 1; next < steps && over < 0.1; next++) {
+                let lower = first - f32(next + 1) * step;
+                let there = place + lower * tall * slant;
+                let bankThere = select(toEdge + dot(fromEdge, there - place), getWallDistance(there, level) + 0.13, !isRiver);
+                over = max(over, getFrothAt(there, lumps, bankThere, strike, rapid, pixel) - lower);
+            }
+            break;
+        }
+        above = high - body;
+        body = 0.0;
+    }
+    if (body <= 0.02) {
+        return vec4f(0.0);
+    }
+    // Light from the side that the sun is on, so that the heaps have a dark one too
+    let bank = select(toEdge + dot(fromEdge, found - place), getWallDistance(found, level) + 0.13, !isRiver);
+    let gap = max(0.05, 1.5 * pixel);
+    let here = getFrothAt(found, lumps, bank, strike, rapid, pixel);
+    let slope = vec2f(getFrothAt(found + vec2f(gap, 0.0), lumps, bank, strike, rapid, pixel), getFrothAt(found + vec2f(0.0, gap), lumps, bank, strike, rapid, pixel)) - here;
+    let onWater = found - u.carried;
+    // White, of bubbles, and hardly shaded: with dark sides it would look like wool
+    let bubbles = getWaves(onWater, 0.075, vec2f(-0.28, 0.96), vec2f(-0.125, 0.1875), pixel).x;
+    let holes = getWaves(onWater, 0.17, vec2f(0.6, 0.8), vec2f(0.09375, 0.0625), pixel);
+    let normal = normalize(vec3f(-tall * slope.x / gap - 0.05 * holes.y, 1.0, -tall * slope.y / gap - 0.05 * holes.z));
+    let hasSun = length(u.toSun) > 0.1;
+    let toLight = normalize(select(vec3f(0.55, 0.62, 0.35), vec3f(u.toSun.x, clamp(u.toSun.y, 0.35, 0.8), u.toSun.z), hasSun));
+    let lit = smoothstep(0.0, 0.9, dot(normal, toLight));
+    let shade = mix(vec3f(0.74, 0.80, 0.85), vec3f(1.0), lit) * (1.0 + 0.16 * bubbles + 0.10 * holes.x);
+    let outline = select(1.0, smoothstep(0.0, clamp(2.0 * across / tall, 0.02, 0.10), over), steps > 1);
+    // Round holes that show the water, more of them where it is thin. Soft where the ray only grazes it in front of a rock
+    let whole = smoothstep(-0.10, 0.16, here - 0.22 + (0.62 - 0.45 * here) * (0.9 * holes.x + 0.6 * bubbles));
+    let cover = outline * smoothstep(0.0, 0.12, here - last) * whole;
+    return vec4f(u.light * 0.80 * FOAM * shade, 0.92 * cover * mix(0.40, 1.0, smoothstep(0.10, 0.50, here)));
+}
+
+// Light that the waves bundle on the ground
+fn getCaustics(place: vec2f, pixel: f32) -> f32 {
+    let a = getWaves(place, 1.7, vec2f(0.8, 0.6), vec2f(0.09375, 0.03125), pixel);
+    let b = getWaves(place + 0.35 * a.yz, 1.1, vec2f(-0.28, 0.96), vec2f(-0.0625, 0.09375), pixel);
+    let line = 1.0 - smoothstep(0.0, 0.24, abs(a.x + b.x));
+    return line * line * (0.75 + 1.2 * a.x) - 0.12;
+}
+
+fn getWater(in: Point) -> Water {
+    let nothing = Water(vec4f(0.0), vec4f(0.0));
+    let position = in.position.xy * u.toPixels;
+    let pixel = max(length(dpdx(in.world.xz)), length(dpdy(in.world.xz)));
+    let across = min(length(dpdx(in.world.xz)), length(dpdy(in.world.xz)));
+    // How far the edge of a river is, and which way it gets farther
+    var toEdge = -in.added;
+    let onX = dpdx(in.world.xz);
+    let onY = dpdy(in.world.xz);
+    let turned = onX.x * onY.y - onX.y * onY.x;
+    let fromEdge = vec2f(dpdx(toEdge) * onY.y - dpdy(toEdge) * onX.y, dpdy(toEdge) * onX.x - dpdx(toEdge) * onY.x) *
+                   select(1.0 / turned, 0.0, abs(turned) < 1e-9);
+    let toSheet = in.world - u.eye;
+    let sheetFar = length(toSheet);
+    let ray = toSheet / sheetFar;
+    let view = -ray;
+    let perMeter = 1.0 / (in.position.w * sheetFar); // of the view, how much of it is distance
+    let pixelPlace = vec2i(position);
+    let behindSheet = getDistance(textureLoad(pictureDepth, pixelPlace, 0).r) / perMeter; // along the view
+    let seenBelow = u.eye + getGround(pixelPlace);
+    let groundSide = cross(dpdx(seenBelow), dpdy(seenBelow));
+    let flatness = smoothstep(0.80, 0.94, abs(groundSide.y) / max(length(groundSide), 1e-6));
+    let isRiver = u.isRiver > 0.0;
+    var far = sheetFar + (in.world.y - in.level) / max(-ray.y, 1e-3); // to the level of the water
+    var ground = in.level - seenBelow.y; // how far it is below the water
+    if (isRiver) { // that is a slope. Who looks up it would see the bed in front of the level
+        let side = cross(dpdx(in.world), dpdy(in.world));
+        let towards = max(abs(dot(ray, side)) / max(abs(side.y), 1e-9), 1e-3); // how much deeper the view gets for each meter
+        far = sheetFar + (in.world.y - in.level) / towards;
+        ground = (behindSheet - far) * towards;
+    }
+    let isOnSand = behindSheet < far;
+    // The coarse picture has no depth buffer
+    if (behindSheet < sheetFar || (isOnSand && ground < -SURF_HEIGHT)) {
+        return nothing;
+    }
+
+    // Where the water ends, with the one wave that runs up a beach
+    let shorePlace = select(u.eye.xz + ray.xz * far, seenBelow.xz, isOnSand);
+    var clear = 1.0; // 0 around swimmers
+    var noLeg = 1.0; // 0 on the legs of those who stand in the water
+    var toSwimmer = 1e3;
+    for (var i = 0u; i < u.swimmerCount; i++) {
+        let swimmer = u.swimmers[i];
+        let away = length(shorePlace - swimmer.xy);
+        clear *= mix(1.0, smoothstep(0.5, 1.1, away), swimmer.z);
+        // What is higher than the feet and close to them is a leg
+        noLeg *= 1.0 - smoothstep(0.03, 0.10, seenBelow.y - swimmer.w) * (1.0 - smoothstep(0.5, 0.8, away));
+        toSwimmer = min(toSwimmer, away + 5.0 * (1.0 - swimmer.z));
+    }
+    let free = clear * noLeg; // of foam
+    var shore = getShore(shorePlace, seenBelow, groundSide, flatness, ground, clear, pixel);
+    var film = shore.film;
+    if (isRiver) { // its water ends in the middle of the ground, in straight lines
+        let bends = 0.42 * getWaves(shorePlace, 3.1, vec2f(0.8, 0.6), vec2f(0.0), pixel).x + 0.26 * getWaves(shorePlace, 1.1, vec2f(-0.28, 0.96), vec2f(0.0), pixel).x;
+        toEdge -= 0.34 + bends + 0.04 * sin(1.96349541 * u.time + 9.0 * bends);
+        film = min(film, 0.30 * toEdge);
+        shore.wet = 0.8 * smoothstep(-0.11, -0.01, film) * smoothstep(0.0, 0.3, -in.added) * flatness;
+    }
+    var froth = vec4f(0.0);
+    let rapid = smoothstep(0.09, 0.22, in.steep);
+    var frothLumps = vec3f(0.0);
+    if (u.stir > 0.0) {
+        frothLumps = getFrothLumps(u.eye.xz + ray.xz * far, pixel);
+        froth = getFrothBody(u.eye.xz + ray.xz * far, frothLumps, view, far, behindSheet, in.level, toEdge, fromEdge, rapid, pixel, across);
+        for (var i = 0u; i < u.swimmerCount; i++) { // it makes room for them
+            let away = length(u.eye.xz + ray.xz * far - u.swimmers[i].xy);
+            froth.w *= mix(1.0, smoothstep(0.3, 0.9, away), 0.85 * u.swimmers[i].z);
+        }
+    }
+    if (isOnSand) {
+        if ((film <= 0.0 || flatness <= 0.0) && froth.w > 0.0) { // in front of a rock
+            return Water(vec4f(getDistant(froth.rgb, behindSheet * perMeter, vec3f(0.0)), froth.w), vec4f(shore.wet));
+        }
+        if (film <= 0.0 || flatness <= 0.0) {
+            return Water(vec4f(0.0), vec4f(shore.wet));
+        }
+        far = behindSheet;
+    }
+    let place = (u.eye + ray * far).xz;
+    let distance = far * perMeter;
+    let onWater = place - u.carried; // where the current brought it from
+    let behind = max(behindSheet - far, 0.0);
+    let below = behind * abs(view.y);
+    let scenery = textureLoad(picture, pixelPlace, 0).rgb;
+    // Between the ground and the water of the game there can be a gap, with a black floor far below. That is water too
+    let gap = max(in.added, 0.0) * smoothstep(3.0, 4.0, below) * (1.0 - smoothstep(0.06, 0.12, max(scenery.r, max(scenery.g, scenery.b))));
+    let opacity = max(1.0 - max(in.added, 0.0) * smoothstep(2.2, 3.0, below), gap);
+    if (opacity <= 0.0) {
+        return nothing;
+    }
+
+    // The waves: long and calm ones, with smaller ones on them, stronger in some places than in others
+    let gusts = getWaves(place, 47.0, vec2f(0.8, 0.6), vec2f(0.0), pixel).x;
+    let breeze = max(1.0 + 0.8 * gusts, 0.65) * (1.0 + 0.35 * u.stir) * smoothstep(-0.05, 0.6, film + 0.15);
+    let long = getRow(onWater, 13.0, 2.6, 0.10, 0.0625, pixel);
+    let large = getRow(onWater + 0.8 * long.yz, 5.1, 2.0, -0.30, 0.125, pixel);
+    let middle = getRow(onWater + 0.4 * large.yz, 2.1, 1.7, 0.34, 0.1875, pixel);
+    let small = getRow(onWater + 0.2 * middle.yz, 0.85, 1.5, -0.42, 0.28125, pixel);
+    let fine = getRow(onWater + 0.1 * small.yz, 0.36, 1.4, 0.25, 0.4375, pixel);
+    var ripples = vec3f(0.0); // height in x and slope in yz
+    let dropsSeen = 1.0 - smoothstep(0.012, 0.045, pixel);
+    if (u.rain > 0.0 && dropsSeen > 0.0) {
+        let wide = getDrops(place, 0.62, 1.25);
+        // Turned, so that the squares of both do not show
+        let narrow = getDrops(vec2f(0.8 * place.x - 0.6 * place.y, 0.6 * place.x + 0.8 * place.y), 0.41, 1.5);
+        ripples += dropsSeen * (0.8 * wide + 0.6 * vec3f(narrow.x, 0.8 * narrow.y + 0.6 * narrow.z, 0.8 * narrow.z - 0.6 * narrow.y));
+    }
+    let landing = getLanding(place, in.level, pixel);
+    ripples += landing.ripples;
+    let calmSlope = breeze * (0.050 * long.yz + 0.055 * large.yz + 0.050 * middle.yz);
+    let slope = calmSlope + breeze * (0.040 * small.yz + 0.028 * fine.yz) + 0.12 * ripples.yz;
+    let height = 0.8 * long.x + 0.7 * large.x + 0.5 * middle.x + 0.3 * small.x; // about -1 to 1
+
+    // The ground, bent by the waves, and how much water is over it. Who swims stays whole and in clear water
+    let bending = (calmSlope + 0.35 * (slope - calmSlope)) * mix(0.12, 1.0, smoothstep(1.5, 4.0, toSwimmer));
+    let inView = vec2f(dot(u.toView[0].xz, bending), -dot(u.toView[1].xz, bending));
+    var source = position + 0.55 * inView * min(below, 2.5) * u.projection.xy * 0.5 * u.rect.zw / distance;
+    source = clamp(source, u.rect.xy + 0.5, u.rect.xy + u.rect.zw - 0.5);
+    var path = getDistance(textureLoad(pictureDepth, vec2i(source), 0).r) / perMeter - far;
+    if (path <= 0.02) { // that is in front of the water
+        source = position;
+        path = behind;
+    }
+    path = max(path, 0.0);
+    var depth = max(path * abs(view.y), max(film, 0.0));
+    var noFloor = gap; // the ground of the game ends there, which must not make a line
+    if (u.floorEnd > 0.0) {
+        noFloor = max(noFloor, smoothstep(0.30, 0.95, ground / u.floorEnd));
+    }
+    if (u.murk > 10.0) { // nothing shows through, so there is no shallow place either
+        depth = max(depth, 6.0);
+    }
+    let shownDepth = mix(min(depth, 7.0), 6.0, noFloor);
+    var bottom = textureSampleLevel(picture, pictureSampler, source / u.pictureSize, 0.0).rgb * mix(vec3f(1.0), WET_SAND, shore.wet);
+    let netPixel = pixel * (1.0 + path / far);
+    let netShare = smoothstep(0.08, 0.6, depth) * exp(-0.30 * depth) * free;
+    if (netShare > 0.02) {
+        bottom *= 1.0 + (select(0.22, 0.55, u.surfReach > 0.0) + 0.35 * u.dazzle) * netShare * getCaustics(place - view.xz * path - u.carried, netPixel);
+    }
+
+    // The water takes away red first, and has its own color the deeper it is
+    let takesAway = select(vec3f(1.7, 0.85, 0.75), vec3f(1.38, 1.0, 0.78), isRiver); // or shallow rivers would be teal
+    let clearness = exp(-u.murk * ((0.42 + 0.30 * u.dazzle) * shownDepth + 0.03 * min(path, 40.0)) * takesAway) * (1.0 - noFloor) *
+                    select(1.0, mix(0.72, 0.30, smoothstep(12.0, 70.0, distance)), isRiver); // seen from below its bed would look dry
+    let contrast = 1.0 - 0.85 * smoothstep(50.0, 250.0, u.eye.y - in.level); // from high above all waves would be noise
+    var body = mix(u.shallow, u.deep, 1.0 - exp(-0.40 * shownDepth));
+    // Gray water gets a clearer color
+    let gray = dot(body, TO_BRIGHTNESS);
+    let colorful = clamp(length(body - gray) / max(gray, 0.01) * 1.6, 0.0, 1.0);
+    if (!isRiver) { // those stay as gray as their stones
+        body = max(gray + (body - gray) * mix(2.6, 1.0, colorful), vec3f(0.0)) * mix(vec3f(0.66, 0.84, 0.90), vec3f(1.0), colorful);
+    }
+    body = mix(body, 1.15 * u.shallow, 0.35 * u.dazzle * contrast);
+    var crest = 1.12 * u.shallow;
+    if (u.surfReach == 0.0) { // brighter than the picture can show, all waves would be lost
+        let bright = body * u.light;
+        let brighter = crest * u.light;
+        body *= min(1.0, 0.72 / max(max(bright.r, bright.g), max(bright.b, 1e-3)));
+        crest *= min(1.0, 0.95 / max(max(brighter.r, brighter.g), max(brighter.b, 1e-3)));
+    }
+    // Light comes through the crests, and the sides away from it are darker
+    body = mix(body, crest, 0.42 * contrast * breeze * smoothstep(0.05, 0.75, height));
+    body *= 1.0 + contrast * clamp((2.2 + 1.3 * u.dazzle) * dot(slope, u.wind) + 0.20 * height, -0.30 - 0.12 * u.dazzle, 0.34 + 0.12 * u.dazzle);
+    var color = mix(body * u.light, bottom, clearness);
+
+    // What it mirrors, more of it the flatter the view. Flatter waves for that, or it would be all streaks
+    let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
+    let grazing = 1.0 - clamp(dot(normal, view), 0.0, 1.0);
+    let mirrorSlope = 0.42 * calmSlope + 0.20 * (slope - calmSlope);
+    var way = reflect(-view, normalize(vec3f(-mirrorSlope.x, 1.0, -mirrorSlope.y)));
+    way.y = max(way.y, select(0.05, 0.08, isRiver)); // at the horizon the mirrored ground has gaps
+    way = normalize(way);
+    let horizon = mix(u.fogColor, u.light * vec3f(0.80, 0.92, 1.0), 0.5);
+    let zenith = u.light * vec3f(0.36, 0.60, 0.92);
+    let up = abs(reflect(-view, normal).y);
+    let sky = mix(mix(horizon, zenith, smoothstep(0.0, 0.7, up)), u.shallow * u.light, u.skyTint) * u.skyColor;
+    var mirrored = sky;
+    var copied = 0.0; // how much of it is from the picture, which has its haze already
+    var shine = (0.03 + (0.62 - 0.20 * u.dazzle) * pow(grazing, 3.2)) * smoothstep(0.0, 0.25, film);
+    // There is one mirror, but a river runs downhill. Higher up than that, it would mirror its own bed
+    let atMirror = select(1.0 - step(0.5, abs(in.level - u.level)),
+                          1.0 - smoothstep(3.0, 8.0, u.level - in.level) - smoothstep(-1.5, 0.0, in.level - u.level), isRiver);
+    if (u.heightScale > 0.0 && atMirror > 0.0) {
+        let full = getFullMirrored(vec3f(place.x, u.level, place.y), way, distance, true);
+        mirrored = mix(sky, full.rgb, full.a * atMirror * mix(0.55, 0.9, u.mirror));
+    } else if (u.reflections > 0.0 && shine > 0.05) {
+        let start = vec3f(dot(u.toView[0], vec4f(place.x, in.level, place.y, 1.0)),
+                          dot(u.toView[1], vec4f(place.x, in.level, place.y, 1.0)), -distance);
+        let found = getMirrored(start, vec3f(dot(u.toView[0].xyz, way), dot(u.toView[1].xyz, way), dot(u.toView[2].xyz, way)));
+        copied = 0.6 * found.a * smoothstep(0.05, 0.10, shine);
+        mirrored = mix(sky, found.rgb, copied);
+    }
+    color = mix(color, mirrored, shine);
+
+    // Small lights on the crests, in loose patches, and the way of the sun
+    let patches = smoothstep(-0.10, 0.35, gusts + 0.6 * long.x + 0.4 * large.x);
+    // Close to the camera they would be large flat spots
+    let glint = smoothstep(0.26, 0.60, 0.9 * small.x + 0.9 * fine.x + 0.5 * middle.x) * patches * min(breeze, 1.2) *
+                smoothstep(0.009, 0.034, pixel) * min(u.glints / 0.35, 1.0);
+    color += (0.20 * u.light + 0.10 * sky) * glint * (1.0 - 0.8 * u.rain) * contrast * smoothstep(0.1, 0.5, film);
+    if (u.dazzle > 0.0) {
+        let lit = smoothstep(-0.45, 0.35, height + 0.6 * gusts); // more of them on the crests
+        color += u.dazzle * getTwinkle(onWater + 0.3 * middle.yz, pixel) * (0.25 + 0.75 * lit) * (1.0 - 0.7 * u.rain) * contrast *
+                 smoothstep(0.1, 0.6, film) * mix(0.35, 1.0, smoothstep(0.008, 0.030, pixel)) * u.light * vec3f(0.80, 0.95, 0.95);
+    }
+    color += getSunlight(slope, view, glint) + 0.25 * sky * max(ripples.x, 0.0);
+
+    // One foam for all
+    let seen = 1.0 - smoothstep(0.05, 0.5, pixel);
+    var white = 0.0;
+    if (below < 1.6 && seen > 0.0) {
+        // At a beach the foam of its wave takes the place of the other
+        white = getSeam(onWater, film, behind * length(view.xz), ground, select(1.0 - 0.75 * flatness, 1.0 - flatness, u.surfReach > 0.0), pixel) * seen * free;
+    }
+    if (shore.beach > 0.0 && film > 0.0 && ground < 1.2) {
+        white = max(white, 0.92 * getSurfFoam(shore, pixel) * free * seen);
+    }
+    if (landing.foam > 0.0) { // torn, or up close it would have the smooth edges of glass
+        let grain = getWaves(onWater + 0.1 * fine.yz, 0.17, vec2f(0.6, 0.8), vec2f(0.03125, 0.0625), pixel).x;
+        let torn = smoothstep(-0.05, 0.28, landing.foam - 0.45 + 0.55 * small.x + 0.75 * fine.x + 0.65 * grain);
+        white = max(white, mix(0.8 * landing.foam, min(1.3 * landing.foam, 0.85) * torn, seen) * free);
+    }
+    if (isRiver) { // thin streaks on the current, in loose groups, and more where it falls fast. Flat, or they would look like floating stones
+        let group = max(smoothstep(0.08, 0.45, frothLumps.x), 0.7 * rapid);
+        let streak = group * smoothstep(0.12, 0.60, frothLumps.z);
+        white = max(white, streak * (0.38 + 0.30 * rapid) * free * seen);
+        // Down a ramp all of it tumbles
+        let tumbling = smoothstep(0.16, 0.30, in.steep) * smoothstep(-0.30, 0.45, frothLumps.z + 0.6 * small.x + 0.6 * fine.x + 0.4 * middle.x);
+        white = max(white, 0.85 * tumbling * free * mix(0.6, 1.0, seen));
+    }
+    let foam = getBubbles(white, onWater, pixel);
+    color = mix(color, u.light * FOAM, foam);
+    if (u.stir > 0.0) {
+        let toBank = select(getWallDistance(place, in.level), toEdge, isRiver);
+        // Around and under it the water is milky, full of air
+        let air = smoothstep(0.05, 0.9, getMostFroth(frothLumps, 0.6 * max(toBank, 0.0), 0.35, rapid, pixel)) * smoothstep(-0.1, 0.2, toBank);
+        color = mix(color, u.light * mix(u.shallow, vec3f(0.80, 0.86, 0.88), 0.55), 0.42 * air * free * (0.8 + 0.5 * middle.x));
+        // Its shadow
+        color *= 1.0 - 0.38 * smoothstep(0.05, 0.5, getFrothAt(place + 0.16 * normalize(u.toSun.xz + vec2f(0.011, 0.007)), frothLumps, toBank, 0.25, rapid, pixel));
+    }
+    color = mix(color, froth.rgb, froth.w);
+
+    color = getDistant(color, distance, mix(clearness, vec3f(copied), shine) * (1.0 - max(foam, froth.w)));
+    // Without a hard line at the shore
+    let amount = max(smoothstep(0.0, mix(0.15, 0.03, flatness), film), max(foam, froth.w)) * opacity;
+    return Water(vec4f(color, amount), vec4f(shore.wet));
+}
+)";
+
 // The mist where waterfalls land: soft puffs that rise and drift away from it, in front of the fall and of the water.
 inline constexpr const char* kMist = R"(
 @group(0) @binding(13) var coarseMist: texture_2d<f32>; // what fsMist draws, for fsMistFill
@@ -1523,11 +2006,53 @@ struct Puff {
     @location(4) @interpolate(flat) isCloud: f32,
     @location(5) @interpolate(flat) top: f32,
     @location(6) @interpolate(flat) hue: vec3f,
+    @location(7) @interpolate(flat) soft: f32, // how thick it is, in meters
+}
+
+// A burst of spray where a current hits a rock: thrown up, and down again within a second.
+fn getSpray(fall: Fall, puff: u32, index: u32) -> Puff {
+    const CLOUDS = 34u; // the other puffs are drops, small and sharp, that fly higher
+    var out: Puff;
+    out.position = vec4f(0.0, 0.0, 2.0, 1.0); // not to be seen
+    let isDrop = puff >= CLOUDS;
+    let time = u.time * 0.59375 + 0.618 * fall.seed; // 19 / 32
+    let burst = i32(floor(time)) % 256;
+    let cell = vec2i(i32(puff * 37u) + i32(fall.seed) * 91, burst * 7);
+    let ways = vec4f(getSlope(cell), getSlope(cell + vec2i(11, 5)));
+    let power = 0.5 + 0.5 * getSlope(vec2i(i32(fall.seed) * 53 + 7, burst * 31)).x; // some waves hit harder
+    let strength = fall.width * (0.35 + 0.65 * smoothstep(0.25, 0.85, power));
+    let age = fract(time) * 1.7 - 0.12 * abs(ways.w); // in seconds
+    if (strength < 0.05 || age < 0.0 || age > 1.05) {
+        return out;
+    }
+    let side = vec2f(-fall.line.w, fall.line.z);
+    let up = (1.9 + 2.9 * abs(ways.x) + select(0.0, 0.9, isDrop)) * sqrt(strength);
+    let ground = fall.line.xy + fall.line.zw * (0.15 + (0.35 + 0.8 * abs(ways.z)) * age) + side * (0.55 * ways.y + 0.9 * ways.w * age);
+    let height = 0.12 + up * age - 2.9 * age * age;
+    let radius = select((0.13 + 0.42 * age + 0.12 * abs(ways.y)) * (0.6 + 0.6 * strength), 0.022 + 0.03 * abs(ways.y), isDrop);
+    let corner = vec2f(f32(index == 1u || index >= 4u), f32(index == 2u || index == 3u || index == 5u)) * 2.0 - 1.0;
+    let middle = vec4f(ground.x, fall.level + height, ground.y, 1.0);
+    let point = vec3f(dot(u.toView[0], middle), dot(u.toView[1], middle), dot(u.toView[2], middle)) + vec3f(corner * radius, 0.0);
+    let distance = -point.z;
+    let center = vec2f(2.0, -2.0) * (u.rect.xy + 0.5 * u.rect.zw) / u.pictureSize + vec2f(-1.0, 1.0);
+    out.position = vec4f(u.projection.xy * point.xy * u.rect.zw / u.pictureSize + center * distance,
+                         u.projection.z * distance - u.projection.w, distance);
+    out.corner = corner;
+    out.height = height + corner.y * radius;
+    out.seed = 20.0 * ways.xy;
+    out.hue = vec3f(1.0);
+    out.top = 1.0;
+    out.soft = select(0.10, 0.02, isDrop);
+    out.alpha = select(0.60, 0.95, isDrop) * smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.45, 1.05, age)) * smoothstep(1.0, 3.0, distance) * (1.0 - smoothstep(32.0, 44.0, distance));
+    return out;
 }
 
 @vertex fn vsMist(@builtin(vertex_index) index: u32) -> Puff {
     let fall = u.falls[index / (6u * PUFFS)];
     let puff = index / 6u % PUFFS;
+    if (fall.height < 0.0) {
+        return getSpray(fall, puff, index % 6u);
+    }
     let isCloud = puff < CLOUD;
     let time = u.time * select(0.09375, 0.1875, isCloud) + f32(puff * 29u % PUFFS) / f32(PUFFS); // 3 / 32 or 6 / 32
     let age = fract(time);
@@ -1561,6 +2086,7 @@ struct Puff {
     out.height = height + corner.y * radius;
     out.seed = 20.0 * seed;
     out.isCloud = f32(isCloud);
+    out.soft = 1.0;
     out.hue = fall.color / max(max(fall.color.r, fall.color.g), max(fall.color.b, 0.01));
     out.top = (3.0 + 2.4 * ways.z) * size * sqrt(wide);
     // The veil piles up seen from the side
@@ -1576,7 +2102,7 @@ struct Puff {
     let inside = max(1.0 - dot(in.corner, in.corner), 0.0);
     // Without lines where it meets the water and the rock
     let thin = mix(1.0, 0.12 + 0.88 * exp(-pow(max(in.height, 0.0) / in.top, 2.0)), in.isCloud); // the cloud, at its top
-    let most = in.alpha * thin * smoothstep(-0.6, 1.0, in.height) * smoothstep(0.0, 2.0, behind);
+    let most = in.alpha * thin * smoothstep(-0.6 * in.soft, in.soft, in.height) * smoothstep(0.0, 2.0 * in.soft, behind);
     // Many puffs cover each other, so none of the work below where one can't be seen
     if (most <= 0.002 || inside <= 0.01) {
         discard;
@@ -1590,7 +2116,9 @@ struct Puff {
         discard;
     }
     // Billows, lit from above
-    let lit = u.light * vec3f(1.42, 1.50, 1.55) * clamp(0.86 + 0.16 * in.corner.y + 0.55 * noise, 0.55, 1.15);
+    // Where the light is bright, all of it would be the same white
+    let white = u.light * vec3f(1.42, 1.50, 1.55);
+    let lit = white * min(1.0, 1.15 / max(max(white.r, white.g), max(white.b, 1e-3))) * clamp(0.86 + 0.16 * in.corner.y + 0.55 * noise, 0.55, 1.15);
     // A little of the color of the water. Only of what the screen can show, or bright mist would stay white
     let color = getDistant(min(lit, vec3f(1.0)) * mix(vec3f(1.0), in.hue, MIST_TINT), distance, vec3f(0.0));
     // The veil hides less than it adds, and so takes on some of the colors of the place

@@ -31,6 +31,8 @@ MATERIALS = range(2190, 2215)  # worth enough for anything that the trader has
 FIELD = {"map": 1, "area": 1, "position": [-459, -16, 266]}
 ENEMIES = [-456, -20, 331]
 
+RIVER = {"map": 6, "area": 1, "position": [1662, -84, 107]}
+
 QUEST = 1  # its window offers a choice
 FINISHED_QUEST = 80
 TUTORIAL = 59
@@ -582,6 +584,19 @@ def separate_fight(team):
     team.press(1, "a", 20)
     team.wait_until(lambda: not any(fighting()), "the end of the battle", 300)
     team.expect_free(0, 1)
+
+
+@test("long_river")
+@test("long_river_alone", players=1)
+def long_river(team):
+    """The one in Makna Forest is so big that its water once filled Aurora's buffers, which ends the game."""
+    team.game.set_config({"enhanced_water": "true", "better_water": "false"})
+    team.game.jump(**RIVER)
+    team.step(300)
+    expect(math.dist(team.position(0), RIVER["position"]) < 10, f"not at the river: {team.position(0)}")
+    parts = team.game.measure(60)["gpu"]
+    expect(any("water" in name.lower() for name in parts), f"the new water is not drawn: {sorted(parts)}")
+    team.expect_free(0)
 
 
 # ---------------------------------------------------------------------------

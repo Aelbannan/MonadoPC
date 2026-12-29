@@ -9,6 +9,7 @@
 #include <memory>
 #include <set>
 #include <utility>
+#include <tuple>
 #include <vector>
 #include "Water.hpp"
 #include "CLightEnv.hpp"
@@ -46,6 +47,7 @@ const char WAVES[] = "wave_plus";
 constexpr u32 SURFACE_LAYERS = 5;
 constexpr u32 GLEAM_LAYERS = 2;
 constexpr f32 MIN_FLATNESS = 0.966f; // cosine of the steepest water that is a surface. The rest are waterfalls
+constexpr f32 MIN_RIVER_FLATNESS = 0.80f; // the same of rivers, which have ramps down to the lakes
 constexpr f32 SHORE_WIDTH = 12.0f; // in meters
 
 // Of some of the water of a map. See WaterView for most of it.
@@ -56,17 +58,21 @@ struct Look {
     const char* hidden[2] = {};    // materials that this water takes the place of, besides the second sheet
     const char* lodWater = nullptr; // texture of the water, if it is one of the things in LOD::LODManager
     const char* lodFalls[2] = {};   // the same of the waterfalls
-    const char* lodHidden[2] = {};  // the same of what this water takes the place of, besides that
+    const char* lodHidden[3] = {};  // the same of what this water takes the place of, besides that
     const char* lodSpray[2] = {};   // the same of the spray of the falls. What of it lies on the water is hidden
     f32 shallow[3], deep[3], skyColor[3] = {1.0f, 1.0f, 1.0f};
-    f32 murk, skyTint, glints = 0.0f, swell, pace; // seas have no glints
+    f32 murk, skyTint, glints = 0.35f, swell, pace;
     f32 mirror = 0.85f; // how clear full reflections are, 0 for a faint wash to 1
     f32 foam = 1.0f; // how much of it is at the edges and around things, 0 to 1
     f32 surfTime = 16.0f;  // in seconds, for a wave that runs up the beach and back. WATER_PERIOD is a multiple of it
+    f32 fastSurfTime = 6.4f; // the same of the enhanced water
     f32 surfReach = 0.0f;  // 0 for none
+    f32 dazzle = 0.0f;     // see monado::WaterView
     f32 surfRun = 0.0f;    // how far it runs up at most, in meters along the ground. 0 for no end
     bool isSea = false;    // it has its own shader
     bool flows = false;    // with the current of the game that carries swimmers
+    bool isRiver = false;  // it runs downhill, so there is no one level for the map of its banks
+    bool flowsEnhanced = false; // the same, only for the enhanced water
     f32 stir = 0.0f;       // see monado::WaterView
     f32 wind = 0.65f;      // the way the waves of a sea run, as an angle from x to z
     f32 broad = 0.0f;      // how broad the strokes of paint on a sea are, 0 for lines to 1 for patches
@@ -83,9 +89,9 @@ const Look kLooks[] = {
      .skyColor = {0.92f, 1.01f, 1.13f},
      .murk = 1.0f,
      .skyTint = 0.15f,
-     .glints = 0.35f,
      .swell = 0.18f,
      .pace = 0.15f,
+     .fastSurfTime = 16.0f,
      .surfReach = 0.26f,
      .isWider = true,
      .surf = "test009"},
@@ -95,7 +101,6 @@ const Look kLooks[] = {
      .skyColor = {0.92f, 1.01f, 1.13f},
      .murk = 1.0f,
      .skyTint = 0.15f,
-     .glints = 0.35f,
      .swell = 0.35f,
      .pace = 0.2f},
     {.map = 201, // Tephra Cave
@@ -106,7 +111,6 @@ const Look kLooks[] = {
      .skyColor = {1.31f, 1.03f, 0.94f},
      .murk = 0.80f,
      .skyTint = 0.60f,
-     .glints = 0.35f,
      .swell = 0.03f,
      .pace = 0.12f,
      .foam = 0.3f},
@@ -117,7 +121,6 @@ const Look kLooks[] = {
      .skyColor = {0.92f, 1.28f, 1.41f},
      .murk = 1.30f,
      .skyTint = 0.60f,
-     .glints = 0.35f,
      .swell = 0.03f,
      .pace = 0.12f,
      .foam = 0.2f},
@@ -128,10 +131,10 @@ const Look kLooks[] = {
      .skyColor = {1.18f, 1.08f, 1.00f},
      .murk = 1.00f,
      .skyTint = 0.35f,
-     .glints = 0.35f,
      .swell = 0.12f,
      .pace = 0.15f,
-     .foam = 0.5f},
+     .foam = 0.5f,
+     .flowsEnhanced = true},
     {.map = 301, // its marsh
      .materials = {"numa_water03"},
      .shallow = {0.45f, 0.46f, 0.40f},
@@ -139,10 +142,23 @@ const Look kLooks[] = {
      .skyColor = {0.85f, 0.82f, 0.72f},
      .murk = 1.00f,
      .skyTint = 0.50f,
-     .glints = 0.35f,
      .swell = 0.03f,
      .pace = 0.12f,
      .foam = 0.0f},
+    {.map = 301, // its river
+     .materials = {"mizu03_cl"},
+     .hidden = {"mizu03_cl2"},
+     .shallow = {0.46f, 0.59f, 0.74f},
+     .deep = {0.18f, 0.29f, 0.45f},
+     .skyColor = {1.10f, 1.08f, 1.05f},
+     .murk = 1.60f,
+     .skyTint = 0.35f,
+     .swell = 0.03f,
+     .pace = 0.15f,
+     .foam = 0.6f,
+     .isRiver = true,
+     .flowsEnhanced = true,
+     .stir = 1.2f},
     {.map = 401, // Colony 6
      .materials = {"ma0401_water01"},
      .shallow = {0.66f, 0.74f, 0.80f},
@@ -150,10 +166,24 @@ const Look kLooks[] = {
      .skyColor = {1.20f, 1.12f, 1.05f},
      .murk = 1.30f,
      .skyTint = 0.35f,
-     .glints = 0.35f,
      .swell = 0.05f,
      .pace = 0.12f,
-     .foam = 0.4f},
+     .foam = 0.4f,
+     .flowsEnhanced = true},
+    {.map = 401, // its river
+     .materials = {"M_Tnk_river1"},
+     .hidden = {"ma0401_water04"},
+     .shallow = {0.48f, 0.58f, 0.69f},
+     .deep = {0.18f, 0.27f, 0.39f},
+     .skyColor = {1.10f, 1.08f, 1.05f},
+     .murk = 1.30f,
+     .skyTint = 0.35f,
+     .swell = 0.03f,
+     .pace = 0.15f,
+     .foam = 0.6f,
+     .isRiver = true,
+     .flowsEnhanced = true,
+     .stir = 1.0f},
     {.map = 402, // Ether Mine
      .materials = {"v_mizu"},
      .shallow = {0.55f, 0.99f, 1.48f},
@@ -161,7 +191,6 @@ const Look kLooks[] = {
      .skyColor = {1.50f, 1.50f, 1.40f},
      .murk = 0.80f,
      .skyTint = 0.60f,
-     .glints = 0.35f,
      .swell = 0.03f,
      .pace = 0.12f,
      .foam = 0.4f},
@@ -173,10 +202,25 @@ const Look kLooks[] = {
      .skyColor = {1.46f, 1.35f, 1.29f},
      .murk = 2.50f,
      .skyTint = 0.15f,
-     .glints = 0.35f,
+     .glints = 0.0f, // it lies in fog
      .swell = 0.03f,
      .pace = 0.1f,
-     .foam = 0.0f},
+     .foam = 0.0f,
+     .flowsEnhanced = true},
+    {.map = 501, // its rivers
+     .materials = {"m5010_z_rivar_03"},
+     .hidden = {"m5010_z_s_mizu03_cl_03"},
+     .shallow = {0.60f, 0.74f, 0.88f},
+     .deep = {0.24f, 0.37f, 0.54f},
+     .skyColor = {1.10f, 1.08f, 1.05f},
+     .murk = 1.50f,
+     .skyTint = 0.35f,
+     .swell = 0.03f,
+     .pace = 0.15f,
+     .foam = 0.6f,
+     .isRiver = true,
+     .flowsEnhanced = true,
+     .stir = 1.2f},
     {.map = 601, // Makna Forest, its river
      .materials = {"Z_watar_renba"},
      .shallow = {0.73f, 0.76f, 0.45f},
@@ -184,10 +228,23 @@ const Look kLooks[] = {
      .skyColor = {1.10f, 1.16f, 1.08f},
      .murk = 1.60f,
      .skyTint = 0.50f,
-     .glints = 0.35f,
      .swell = 0.04f,
      .pace = 0.12f,
-     .foam = 0.2f},
+     .foam = 0.2f,
+     .flowsEnhanced = true},
+    {.map = 601, // the stream above it
+     .materials = {"mizu_no_test_kansei_lambert355"},
+     .shallow = {0.66f, 0.62f, 0.45f},
+     .deep = {0.33f, 0.31f, 0.20f},
+     .skyColor = {1.10f, 1.10f, 1.05f},
+     .murk = 1.50f,
+     .skyTint = 0.35f,
+     .swell = 0.03f,
+     .pace = 0.15f,
+     .foam = 0.3f,
+     .isRiver = true,
+     .flowsEnhanced = true,
+     .stir = 0.3f},
     {.map = 601, // the Sparkling Pool
      .materials = {"mizu_kirei"},
      .hidden = {"lambert349", "mizu_kirei_0"},
@@ -203,14 +260,13 @@ const Look kLooks[] = {
     {.map = 601, // the lake and the river below the Great Makna Falls
      .lodWater = "test013",
      .lodFalls = {"test020", "test021"},
-     .lodHidden = {"test012", "test022"},
+     .lodHidden = {"test012", "test016", "test022"},
      .lodSpray = {"test018"},
      .shallow = {0.74f, 0.82f, 0.64f},
      .deep = {0.38f, 0.47f, 0.39f},
      .skyColor = {1.10f, 1.10f, 1.05f},
      .murk = 1.20f,
      .skyTint = 0.35f,
-     .glints = 0.35f,
      .swell = 0.10f,
      .pace = 0.15f,
      .foam = 0.4f,
@@ -223,7 +279,6 @@ const Look kLooks[] = {
      .skyColor = {1.44f, 1.35f, 1.33f},
      .murk = 0.60f,
      .skyTint = 0.60f,
-     .glints = 0.35f,
      .swell = 0.03f,
      .pace = 0.12f,
      .foam = 0.4f,
@@ -234,7 +289,6 @@ const Look kLooks[] = {
      .skyColor = {0.65f, 0.63f, 0.60f},
      .murk = 0.90f,
      .skyTint = 0.30f,
-     .glints = 0.35f,
      .swell = 0.04f,
      .pace = 0.12f,
      .foam = 0.4f,
@@ -245,7 +299,6 @@ const Look kLooks[] = {
      .skyColor = {1.15f, 1.05f, 0.98f},
      .murk = 0.90f,
      .skyTint = 0.35f,
-     .glints = 0.35f,
      .swell = 0.04f,
      .pace = 0.12f,
      .foam = 0.4f},
@@ -258,7 +311,9 @@ const Look kLooks[] = {
      .pace = 0.6f,
      .mirror = 0.5f,
      .surfTime = 6.4f,
+     .fastSurfTime = 4.0f,
      .surfReach = 0.40f,
+     .dazzle = 0.6f,
      .isSea = true,
      .broad = 1.0f,
      .floorEnd = 1.0f,
@@ -272,7 +327,6 @@ const Look kLooks[] = {
      .skyColor = {1.01f, 1.02f, 1.04f},
      .murk = 0.60f,
      .skyTint = 0.60f,
-     .glints = 0.35f,
      .swell = 0.02f,
      .pace = 0.12f,
      .foam = 0.4f},
@@ -283,7 +337,7 @@ const Look kLooks[] = {
      .skyColor = {1.00f, 0.96f, 0.95f},
      .murk = 0.90f,
      .skyTint = 0.30f,
-     .glints = 0.35f,
+     .glints = 0.12f,
      .swell = 0.06f,
      .pace = 0.12f,
      .foam = 0.4f},
@@ -294,7 +348,6 @@ const Look kLooks[] = {
      .skyColor = {0.41f, 0.38f, 0.39f},
      .murk = 0.90f,
      .skyTint = 0.15f,
-     .glints = 0.35f,
      .swell = 0.05f,
      .pace = 0.12f,
      .foam = 0.4f},
@@ -305,7 +358,6 @@ const Look kLooks[] = {
      .skyColor = {1.05f, 1.12f, 1.18f},
      .murk = 0.13f, // so that the sunken village shows
      .skyTint = 0.30f,
-     .glints = 0.35f,
      .swell = 0.05f,
      .pace = 0.12f,
      .mirror = 0.0f, // its dark ceiling would hide it too
@@ -330,7 +382,7 @@ const Look kLooks[] = {
      .shallow = {0.42f, 0.32f, 0.42f},
      .deep = {0.14f, 0.10f, 0.17f},
      .skyColor = {0.97f, 0.82f, 1.06f},
-     .murk = 3.00f,
+     .murk = 40.0f, // it hides who swims in it
      .skyTint = 0.40f,
      .glints = 0.3f,
      .swell = 0.15f,
@@ -366,6 +418,7 @@ struct Area { // some triangles that follow each other
 };
 constexpr size_t AREA_TRIANGLES = 16;
 std::vector<Area> s_areas;
+std::vector<Point> s_mouths; // corners where rivers go on as a lake, see addRiversToLakes
 struct Kind { // the points of s_points with the same look follow each other
     const Look* look;
     u32 firstPoint, pointCount;
@@ -392,10 +445,13 @@ struct Flow { // of one kind of water, in the picture of one player
     std::shared_ptr<const monado::WallMap> walls;
 };
 std::vector<Flow> s_flows;
+constexpr f64 ENHANCED_FLOW_PACE = 2.5; // the same of the enhanced water
 constexpr f64 FLOW_PACE = 1.6; // of the pattern on the water, compared to who swims in it
 struct Walls { // that come out of the water at one level
     f32 level;
-    std::vector<monado::WallLine> lines;
+    std::vector<monado::WallLine> lines; // with the rock on their right side, seen from the start
+    std::vector<monado::WaterFall> sprays; // see addSprays
+    size_t sprayedLines = 0; // how many of the lines have theirs in there already
 };
 std::vector<Walls> s_walls;
 f64 s_age = 0.0; // of the map, in seconds
@@ -421,6 +477,8 @@ f32 s_rain = 0.0f;             // how much of it there is by now, 0 to 1
 constexpr f32 RAIN_TIME = 3.0f; // in seconds, for it to come or go
 
 bool s_isMirroring = false, s_isOriginal = false; // while these pictures are drawn
+bool s_isEnhanced = false;   // see config::getEnhancedWater
+bool s_hasRivers = false;    // whether build() has looked for them. Only the enhanced water has any
 bool s_isOpaquePass = false; // while the game draws what is not transparent
 bool s_hasOpaque = false;    // any of s_surfaces
 
@@ -439,7 +497,12 @@ u32 countWaveLayers(g3d::ResMat material) {
     return layers;
 }
 
-std::vector<const char*> getNames(const char* const (&names)[2]) {
+// What the settings ask for
+bool isEnhancedChosen() { return monado::config::getEnhancedWater(); }
+bool isChosen() { return isEnhancedChosen() || monado::config::getBetterWater(); }
+
+template <size_t N>
+std::vector<const char*> getNames(const char* const (&names)[N]) {
     std::vector<const char*> found;
     std::copy_if(std::begin(names), std::end(names), std::back_inserter(found), [](const char* name) { return name != nullptr; });
     return found;
@@ -452,11 +515,13 @@ bool hasName(const char* const (&names)[2], const char* name) {
                        [name](const char* other) { return other != nullptr && name != nullptr && std::strcmp(other, name) == 0; });
 }
 
+bool isUsed(const Look& look) { return look.map == s_mapId && (!look.isRiver || s_hasRivers); }
+
 // That of the surfaces with this material, null if they are none.
 const Look* findLook(const g3d::ResMat& material) {
     const Look* usual = nullptr;
     for (const Look& look : kLooks) {
-        if (look.map == s_mapId) {
+        if (isUsed(look)) {
             if (hasName(look.materials, getName(material))) {
                 return &look;
             }
@@ -482,7 +547,7 @@ const Look* getLookAt(const Look* look, f32 height) {
 
 bool isHidden(const g3d::ResMat& material) {
     return std::any_of(std::begin(kLooks), std::end(kLooks), [&](const Look& look) {
-        return look.map == s_mapId && hasName(look.hidden, getName(material));
+        return isUsed(look) && hasName(look.hidden, getName(material));
     });
 }
 
@@ -537,7 +602,7 @@ bool addSurface(const g3d::ResMdl& model, const g3d::ResShp& shape, const Look* 
             continue;
         }
         const Look* own = getLookAt(look, std::max({a.y, b.y, c.y}));
-        if (flatness >= MIN_FLATNESS && own != nullptr) {
+        if (own != nullptr && flatness >= (own->isRiver ? MIN_RIVER_FLATNESS : MIN_FLATNESS)) {
             triangles.push_back({own, triangle});
         } else {
             rest.insert(rest.end(), {data[i], data[i + 1], data[i + 2]});
@@ -593,11 +658,168 @@ void addShores(const Look* look) {
         const bool isLeft = alongX * (c.z - a.z) - alongZ * (c.x - a.x) > 0.0f; // the triangle
         const f32 outX = isLeft ? alongZ : -alongZ, outZ = isLeft ? -alongX : alongX;
         // Longer at both ends, for the corners
-        const monado::WaterPoint innerA = {a.x - alongX, a.y, a.z - alongZ, 1.0f};
-        const monado::WaterPoint innerB = {b.x + alongX, b.y, b.z + alongZ, 1.0f};
-        const monado::WaterPoint outerA = {innerA.x + outX, a.y, innerA.z + outZ, 1.0f};
-        const monado::WaterPoint outerB = {innerB.x + outX, b.y, innerB.z + outZ, 1.0f};
+        const monado::WaterPoint innerA = {a.x - alongX, a.y, a.z - alongZ, 1.0f, 0.0f};
+        const monado::WaterPoint innerB = {b.x + alongX, b.y, b.z + alongZ, 1.0f, 0.0f};
+        const monado::WaterPoint outerA = {innerA.x + outX, a.y, innerA.z + outZ, 1.0f, 0.0f};
+        const monado::WaterPoint outerB = {innerB.x + outX, b.y, innerB.z + outZ, 1.0f, 0.0f};
         s_points.insert(s_points.end(), {innerA, innerB, outerA, outerA, innerB, outerB});
+    }
+}
+
+// Where a river ends in a lake, the last of it lies at the level of that. It gets the look of the lake, or a line would
+// show between them.
+void addRiversToLakes() {
+    constexpr f32 NEAR = 5.0f; // in meters
+    std::vector<std::tuple<const Look*, int, Triangle>> found;
+    for (Area& area : s_areas) {
+        if (!area.look->isRiver) {
+            continue;
+        }
+        const Area* lake = nullptr;
+        const auto isInLake = [&](const Triangle& triangle) {
+            const auto& [a, b, c] = triangle.corners;
+            const auto [low, high] = std::minmax({a.y, b.y, c.y});
+            const auto [minX, maxX] = std::minmax({a.x, b.x, c.x});
+            const auto [minZ, maxZ] = std::minmax({a.z, b.z, c.z});
+            const auto other = std::find_if(s_areas.begin(), s_areas.end(), [&](const Area& o) {
+                return !o.look->isRiver && o.minX < maxX + NEAR && o.maxX > minX - NEAR && o.minZ < maxZ + NEAR && o.maxZ > minZ - NEAR &&
+                       std::fabs(o.triangles[0].corners[0].y - low) < 0.1f && high - low < 0.1f;
+            });
+            lake = other != s_areas.end() ? &*other : nullptr;
+            return lake != nullptr;
+        };
+        const auto end = std::remove_if(area.triangles.begin(), area.triangles.end(), [&](const Triangle& triangle) {
+            if (isInLake(triangle)) {
+                found.push_back({lake->look, lake->fog, triangle});
+                s_mouths.insert(s_mouths.end(), std::begin(triangle.corners), std::end(triangle.corners));
+                return true;
+            }
+            return false;
+        });
+        area.triangles.erase(end, area.triangles.end());
+    }
+    const auto end = std::remove_if(s_areas.begin(), s_areas.end(), [](const Area& area) { return area.triangles.empty(); });
+    s_areas.erase(end, s_areas.end());
+    for (const auto& [look, fog, triangle] : found) {
+        addTriangle(look, fog, triangle);
+    }
+}
+
+// The triangles of a river, in small pieces that know how far they are from its edge.
+void addRiver(const Look* look) {
+    constexpr f32 PIECE = 1.5f, FARTHEST = 4.0f, LONG = 2000.0f; // in meters
+    // For all the water of a map. These are 3 of the 8 MB that Aurora has for the corners of a frame at first. It only
+    // makes more room between frames, and too many in one end the game
+    constexpr size_t MOST_POINTS = 150000;
+    using Corner = std::array<s32, 3>; // in centimeters
+    using Side = std::pair<Point, Point>;
+    const auto getCorner = [](const Point& p) {
+        return Corner{(s32)std::lround(p.x * 100.0f), (s32)std::lround(p.y * 100.0f), (s32)std::lround(p.z * 100.0f)};
+    };
+    std::map<std::pair<Corner, Corner>, std::pair<Side, u32>> sides; // with how many triangles have it
+    for (const Area& area : s_areas) {
+        for (const Triangle& triangle : area.triangles) {
+            for (int i = 0; i < 3 && area.look == look; i++) {
+                const Point &a = triangle.corners[i], &b = triangle.corners[(i + 1) % 3];
+                const Corner first = getCorner(a), second = getCorner(b);
+                sides.try_emplace({std::min(first, second), std::max(first, second)}, Side{a, b}, 0u).first->second.second++;
+            }
+        }
+    }
+    // How steep it is, evened out at the corners, so that the triangles do not show
+    std::map<Corner, std::pair<f32, f32>> falling; // with the area
+    for (const Area& area : s_areas) {
+        if (area.look != look) {
+            continue;
+        }
+        for (const Triangle& triangle : area.triangles) {
+            const auto& [a, b, c] = triangle.corners;
+            const f32 size = std::fabs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
+            const f32 flatness = std::clamp(getFlatness(triangle), 0.01f, 1.0f);
+            for (int i = 0; i < 3; i++) {
+                auto& [sum, total] = falling[getCorner(triangle.corners[i])];
+                sum += size * std::sqrt(1.0f - flatness * flatness) / flatness;
+                total += size;
+            }
+        }
+    }
+    struct Piece {
+        Triangle triangle;
+        std::array<f32, 3> steep;
+    };
+    std::vector<Side> edges;
+    for (const auto& [key, side] : sides) {
+        const auto isMouth = [](const Point& p) {
+            return std::any_of(s_mouths.begin(), s_mouths.end(), [&](const Point& m) {
+                return std::hypot(m.x - p.x, m.y - p.y, m.z - p.z) < 0.02f;
+            });
+        };
+        if (side.second == 1 && !(isMouth(side.first.first) && isMouth(side.first.second))) {
+            edges.push_back(side.first);
+        }
+    }
+    // Coarser where there is much of it
+    f32 banks = 0.0f;
+    for (const auto& [a, b] : edges) {
+        banks += std::hypot(b.x - a.x, b.z - a.z);
+    }
+    const f32 most = banks > LONG ? 2.0f * PIECE : PIECE;
+    for (const Area& area : s_areas) {
+        for (const Triangle& whole : area.triangles) {
+            if (area.look != look) {
+                continue;
+            }
+            const auto [minX, maxX] = std::minmax({whole.corners[0].x, whole.corners[1].x, whole.corners[2].x});
+            const auto [minZ, maxZ] = std::minmax({whole.corners[0].z, whole.corners[1].z, whole.corners[2].z});
+            std::vector<Side> near;
+            for (const Side& side : edges) {
+                if (std::max(side.first.x, side.second.x) > minX - FARTHEST && std::min(side.first.x, side.second.x) < maxX + FARTHEST &&
+                    std::max(side.first.z, side.second.z) > minZ - FARTHEST && std::min(side.first.z, side.second.z) < maxZ + FARTHEST) {
+                    near.push_back(side);
+                }
+            }
+            Piece first = {whole, {}};
+            for (int i = 0; i < 3; i++) {
+                const auto& [sum, total] = falling[getCorner(whole.corners[i])];
+                first.steep[i] = sum / std::max(total, 1e-6f);
+            }
+            std::vector<Piece> pieces = {first};
+            while (!pieces.empty()) {
+                const Piece piece = pieces.back();
+                pieces.pop_back();
+                int longest = 0;
+                f32 length = 0.0f;
+                for (int i = 0; i < 3; i++) {
+                    const Point &a = piece.triangle.corners[i], &b = piece.triangle.corners[(i + 1) % 3];
+                    if (std::hypot(b.x - a.x, b.z - a.z) > length) {
+                        length = std::hypot(b.x - a.x, b.z - a.z);
+                        longest = i;
+                    }
+                }
+                // Further than that from every edge, one piece is as good as many
+                const auto& corners = piece.triangle.corners;
+                const f32 x = (corners[0].x + corners[1].x + corners[2].x) / 3.0f, z = (corners[0].z + corners[1].z + corners[2].z) / 3.0f;
+                const bool isNear = std::any_of(near.begin(), near.end(), [&](const Side& side) {
+                    return monado::WallLine{side.first.x, side.first.z, side.second.x, side.second.z}.getDistance(x, z) < FARTHEST + 0.67f * length; // no corner is further from the middle
+                });
+                if (length > most && isNear && s_points.size() < MOST_POINTS) {
+                    const Point &a = corners[longest], &b = corners[(longest + 1) % 3], &c = corners[(longest + 2) % 3];
+                    const f32 atA = piece.steep[longest], atB = piece.steep[(longest + 1) % 3], atC = piece.steep[(longest + 2) % 3];
+                    const Point middle = {0.5f * (a.x + b.x), 0.5f * (a.y + b.y), 0.5f * (a.z + b.z)};
+                    pieces.push_back({{{a, middle, c}}, {atA, 0.5f * (atA + atB), atC}});
+                    pieces.push_back({{{middle, b, c}}, {0.5f * (atA + atB), atB, atC}});
+                    continue;
+                }
+                for (int i = 0; i < 3; i++) {
+                    const Point& point = piece.triangle.corners[i];
+                    f32 distance = FARTHEST;
+                    for (const Side& side : near) {
+                        distance = std::min(distance, monado::WallLine{side.first.x, side.first.z, side.second.x, side.second.z}.getDistance(point.x, point.z));
+                    }
+                    s_points.push_back({point.x, point.y, point.z, -std::max(distance, 0.001f), piece.steep[i]});
+                }
+            }
+        }
     }
 }
 
@@ -1093,7 +1315,7 @@ const std::vector<monado::WallLine>& getWalls(f32 level) {
     if (s_currentsSerial != sColiFileSerial || !hasFaces()) {
         return NONE;
     }
-    std::vector<monado::WallLine>& lines = s_walls.emplace_back(Walls{level, {}}).lines;
+    std::vector<monado::WallLine>& lines = s_walls.emplace_back(Walls{level, {}, {}}).lines;
     const auto add = [&](const CColiFace& face, const ml::FileMtx34* matrix) {
         ml::CVec3 corners[3];
         for (int i = 0; i < 3; i++) {
@@ -1113,6 +1335,12 @@ const std::vector<monado::WallLine>& getWalls(f32 level) {
                 ends[count++] = a.z + part * (b.z - a.z);
             }
         }
+        const ml::CVec3 ab = corners[1] - corners[0], ac = corners[2] - corners[0];
+        const f32 outX = ab.y * ac.z - ab.z * ac.y, outZ = ab.x * ac.y - ab.y * ac.x;
+        if (outX * (ends[3] - ends[1]) - outZ * (ends[2] - ends[0]) < 0.0f) {
+            std::swap(ends[0], ends[2]);
+            std::swap(ends[1], ends[3]);
+        }
         lines.push_back({ends[0], ends[1], ends[2], ends[3]});
     };
     for (u32 i = 0; i < collision.mFaceCount; i++) {
@@ -1127,9 +1355,56 @@ const std::vector<monado::WallLine>& getWalls(f32 level) {
     return lines;
 }
 
+// Spray where the current runs against rocks, the closest of them.
+void addSprays(monado::WaterView& view, const Look* look, f32 level) {
+    constexpr f32 APART = 1.6f, FARTHEST = 45.0f; // in meters
+    getWalls(level);
+    const auto walls = std::find_if(s_walls.begin(), s_walls.end(), [&](const Walls& w) { return std::abs(w.level - level) < 0.1f; });
+    if (walls == s_walls.end()) {
+        return;
+    }
+    int looked = 0; // all at once would take as long as three frames
+    while (walls->sprayedLines < walls->lines.size() && looked < 100) {
+        const monado::WallLine& line = walls->lines[walls->sprayedLines++];
+        looked++;
+        const f32 x = line.bx - line.ax, z = line.bz - line.az, length = std::hypot(x, z);
+        if (length < 0.05f) {
+            continue;
+        }
+        const f32 outX = z / length, outZ = -x / length;
+        const int count = std::max((int)(length / APART), 1);
+        looked += count;
+        for (int i = 0; i < count; i++) {
+            const f32 part = (i + 0.5f) / count, atX = line.ax + part * x, atZ = line.az + part * z;
+            const auto [flowX, flowZ] = getCurrent(atX, atZ, level);
+            const f32 against = -(flowX * outX + flowZ * outZ);
+            const bool isNew = std::none_of(walls->sprays.begin(), walls->sprays.end(), [&](const monado::WaterFall& other) {
+                return std::hypot(other.line[0] - atX, other.line[1] - atZ) < 0.8f * APART;
+            });
+            if (against < 0.3f || !isNew) {
+                continue;
+            }
+            monado::WaterFall spray = {{atX, atZ, outX, outZ}, std::clamp(0.75f * against, 0.45f, 1.2f), level, -1.0f, (f32)(walls->sprays.size() % 512), {}, 0.0f};
+            std::copy(std::begin(look->shallow), std::end(look->shallow), spray.color);
+            walls->sprays.push_back(spray);
+        }
+    }
+    std::vector<std::pair<f32, const monado::WaterFall*>> close;
+    for (const monado::WaterFall& spray : walls->sprays) {
+        const f32 distance = std::hypot(spray.line[0] - view.eye[0], spray.line[1] - view.eye[2]);
+        if (distance < FARTHEST) {
+            close.push_back({distance, &spray});
+        }
+    }
+    std::sort(close.begin(), close.end());
+    for (size_t i = 0; i < close.size() && view.fallCount < monado::WATER_FALLS; i++) {
+        view.falls[view.fallCount++] = *close[i].second;
+    }
+}
+
 // Lets the water flow on since the picture before.
 void setCurrent(monado::WaterView& view, const Look* look) {
-    if (s_currents.empty() || !look->flows || s_currentsSerial != sColiFileSerial) {
+    if (s_currents.empty() || !(look->flows || (s_isEnhanced && look->flowsEnhanced)) || s_currentsSerial != sColiFileSerial) {
         return;
     }
     const f64 now = s_age + ml::picture_pair::gShift * s_step;
@@ -1145,8 +1420,9 @@ void setCurrent(monado::WaterView& view, const Look* look) {
     const f32 part = std::min((f32)passed * 2.0f, 1.0f);
     flow->currentX += part * (x - flow->currentX);
     flow->currentZ += part * (z - flow->currentZ);
-    flow->x += passed * FLOW_PACE * flow->currentX;
-    flow->z += passed * FLOW_PACE * flow->currentZ;
+    const f64 pace = s_isEnhanced ? ENHANCED_FLOW_PACE : FLOW_PACE;
+    flow->x += passed * pace * flow->currentX;
+    flow->z += passed * pace * flow->currentZ;
     if (std::hypot(flow->x, flow->z) > 65536.0) { // once in hours. The shader has only floats
         flow->x = flow->z = 0.0;
     }
@@ -1154,7 +1430,7 @@ void setCurrent(monado::WaterView& view, const Look* look) {
     view.current[1] = flow->currentZ;
     view.carried[0] = flow->x;
     view.carried[1] = flow->z;
-    if (look->stir <= 0.0f) {
+    if (look->stir <= 0.0f || look->isRiver) {
         return;
     }
     // A new one after a while on the way, long before its edge is close
@@ -1190,6 +1466,15 @@ void setLook(monado::WaterView& view, const Closest& surface) {
     view.surfReach = look->surfReach;
     std::copy(std::begin(look->skyColor), std::end(look->skyColor), view.skyColor);
     view.level = surface.level;
+    if (s_isEnhanced) {
+        view.isEnhanced = true;
+        view.isRiver = look->isRiver;
+        view.isSea = false;
+        view.swell = 0.0f;
+        view.reflections = monado::config::getFullReflections() ? 1.0f : 0.0f;
+        view.dazzle = look->dazzle;
+        view.surfRate = std::round(monado::WATER_PERIOD / look->fastSurfTime) / monado::WATER_PERIOD;
+    }
     g3d::Fog fog = getScnG3dRoot(s_scene)->GetFog(surface.fog);
     if (fog.IsValid()) {
         GXFogType type;
@@ -1205,9 +1490,12 @@ void setLook(monado::WaterView& view, const Closest& surface) {
 }
 
 bool draw() {
-    const monado::WaterView common = getView();
+    monado::WaterView common = getView();
     const ml::CVec3 eye = s_scene->getCameraMtx(-1)->getTranslation();
     const Look* closest = findSurface(eye).look;
+    if (s_isEnhanced && closest->stir > 0.0f && !closest->isRiver && !s_currents.empty() && s_currentsSerial == sColiFileSerial) {
+        addSprays(common, closest, findSurface(eye, closest).level);
+    }
     std::vector<monado::WaterView> views;
     for (const Kind& kind : s_kinds) {
         monado::WaterView view = common;
@@ -1237,6 +1525,22 @@ const Surface* findSurfaceOf(const g3d::ResShp& shape) {
 // The things of the map, not those of a cutscene. Null without any.
 LOD::LODManager* getThings() { return CTaskLOD::spInstance != nullptr ? &CTaskLOD::spInstance->mManager : nullptr; }
 
+// Those of its elements that are part of the water in the picture
+std::vector<const char*> getWaterTextures() {
+    std::vector<const char*> textures;
+    if (const char* surf = findSurface(s_scene->getCameraMtx(-1)->getTranslation()).look->surf) {
+        textures.push_back(surf);
+    }
+    for (const Kind& kind : s_kinds) {
+        if (kind.look->lodWater != nullptr) {
+            textures.push_back(kind.look->lodWater);
+            const std::vector<const char*> others = getNames(kind.look->lodHidden);
+            textures.insert(textures.end(), others.begin(), others.end());
+        }
+    }
+    return textures;
+}
+
 void drawOnce() {
     if (s_state == State::NotDrawn) {
         s_state = draw() ? State::Drawn : State::Failed;
@@ -1244,18 +1548,7 @@ void drawOnce() {
         if (s_state == State::Drawn && things != nullptr) {
             // Its surf is part of it. The game would draw its own after the map
             things->mIsShortened = true;
-            std::vector<const char*>& hidden = things->mHiddenTextures;
-            hidden.clear();
-            if (const char* surf = findSurface(s_scene->getCameraMtx(-1)->getTranslation()).look->surf) {
-                hidden.push_back(surf);
-            }
-            for (const Kind& kind : s_kinds) {
-                if (kind.look->lodWater != nullptr) {
-                    hidden.push_back(kind.look->lodWater);
-                    const std::vector<const char*> others = getNames(kind.look->lodHidden);
-                    hidden.insert(hidden.end(), others.begin(), others.end());
-                }
-            }
+            things->mHiddenTextures = getWaterTextures();
         }
     }
 }
@@ -1295,7 +1588,7 @@ const void* getDisplayListInPlaceOf(const g3d::ResShp& shape, u32* size) {
 
 // Draws the scenery as the water mirrors it, for the next draw().
 void drawMirror() {
-    if (!monado::config::getFullReflections() || ml::gpHostBeginMirror == nullptr) {
+    if (!(monado::config::getFullReflections()) || ml::gpHostBeginMirror == nullptr) {
         return;
     }
     const ml::CMat34& camera = *s_scene->getCameraMtx(-1);
@@ -1485,9 +1778,11 @@ void build(LOD::LODManager* things) {
     s_hidden.clear();
     s_points.clear();
     s_areas.clear();
+    s_mouths.clear();
     s_kinds.clear();
     s_falls.clear();
     s_hasOpaque = false;
+    s_hasRivers = isEnhancedChosen();
     if (s_map == nullptr) {
         return;
     }
@@ -1540,17 +1835,24 @@ void build(LOD::LODManager* things) {
             });
         }
     }
+    addRiversToLakes();
     addFalls(model, things);
     for (const Look& look : kLooks) {
+        if (!isUsed(look)) {
+            continue;
+        }
         const u32 first = (u32)s_points.size();
         if (look.isWider) {
             addShores(&look); // before the others, which overlap them
         }
+        if (look.isRiver) {
+            addRiver(&look);
+        }
         for (const Area& area : s_areas) {
             for (const Triangle& triangle : area.triangles) {
-                for (int i = 0; i < 3 && area.look == &look; i++) {
+                for (int i = 0; i < 3 && area.look == &look && !look.isRiver; i++) {
                     const Point& point = triangle.corners[i];
-                    s_points.push_back({point.x, point.y, point.z, 0.0f});
+                    s_points.push_back({point.x, point.y, point.z, 0.0f, 0.0f});
                 }
             }
         }
@@ -1573,7 +1875,7 @@ bool isOn(CScn* scene) {
         return false;
     }
     return !s_kinds.empty() && isInScene(s_map) && scene->mHasDepthEffects && ml::gpHostDrawWater != nullptr &&
-           monado::config::getBetterWater();
+           isChosen();
 }
 
 } // namespace
@@ -1604,9 +1906,13 @@ void update() {
     if (s_map != nullptr) {
         LOD::LODManager* things = getThings();
         if (hasLodWater() && things != nullptr && s_thingsSerial != things->mFileSerial &&
-            monado::config::getBetterWater()) {
+            isChosen()) {
             s_thingsSerial = things->mFileSerial;
             build(things);
+        }
+        // Changed in the menu. No map has both rivers and water in `things`
+        if (isChosen() && s_hasRivers != isEnhancedChosen() && !hasLodWater()) {
+            build(nullptr);
         }
         s_step = s_map->getAnimSpeed() * s_map->mParent->getFrameDelta() / 30.0f;
         s_rain = std::clamp(s_rain + (s_rains ? s_step : -s_step) / RAIN_TIME, 0.0f, 1.0f);
@@ -1620,7 +1926,7 @@ void update() {
             return;
         }
         // The collision is loaded after the map
-        if (s_currentsSerial != sColiFileSerial && sColiMoverState.mFile != nullptr && monado::config::getBetterWater()) {
+        if (s_currentsSerial != sColiFileSerial && sColiMoverState.mFile != nullptr && isChosen()) {
             s_currentsSerial = sColiFileSerial;
             readCurrents();
         }
@@ -1633,7 +1939,7 @@ void update() {
             }
         }
         s_sinceRipple += s_step;
-        if (s_sinceRipple >= RIPPLE_TIME && monado::config::getBetterWater()) {
+        if (s_sinceRipple >= RIPPLE_TIME && isChosen() && !isEnhancedChosen()) { // which keeps those of the game
             s_sinceRipple = 0.0f;
             u32 count = 0;
             forEachSwimmer(s_map->mParent, [&](const ml::CVec3& feet, f32 swims) {
@@ -1668,13 +1974,16 @@ Replacement::Replacement(CScn* scene, const ml::DepthView& picture) {
         s_scene = scene;
         s_picture = picture;
         s_state = State::NotDrawn;
+        s_isEnhanced = isEnhancedChosen();
         g3d::gpDrawInPlaceOf = drawInPlaceOf;
         g3d::gpGetDisplayListInPlaceOf = getDisplayListInPlaceOf;
         if (hasLodWater()) {
             getThings()->mBeforeTranslucent = drawOnce; // of the map, there may be none in the picture
         }
         drawMirror();
-        drawOriginal();
+        if (!s_isEnhanced) { // which has nothing of it
+            drawOriginal();
+        }
     }
 }
 

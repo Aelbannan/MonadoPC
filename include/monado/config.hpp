@@ -133,7 +133,11 @@ struct Config {
     bool movingSun = false;
     // Draws the lakes and seas anew, with ripples and depth. Neither the game's textures nor those of a pack are in it.
     bool betterWater = false;
-    // With betterWater, draws the scenery a second time for its reflections. Without, they only have what the picture shows.
+    // Draws the lakes, rivers and seas anew in the style of the game, with surf, wet sand, froth and mist. Goes before
+    // betterWater.
+    bool enhancedWater = false;
+    // Draws the scenery a second time for the reflections on the water. Without, enhancedWater has none, and those of
+    // betterWater only have what the picture shows.
     bool fullReflections = false;
     // Lights the scenery with the lamps of the map, at each pixel, and takes the light painted into it away indoors. On
     // the Wii they only light characters and objects.
@@ -307,6 +311,7 @@ bool getPixelLighting();
 bool getSceneryPixelLighting();
 bool getSoftHighlights();
 bool getBetterWater();
+bool getEnhancedWater();
 bool getFullReflections();
 bool getWideTargeting();
 PictureFinish getPictureFinish();

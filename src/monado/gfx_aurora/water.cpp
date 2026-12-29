@@ -79,6 +79,10 @@ struct Uniforms {
     float stir;
     float hasWalls; // 1 or 0
     float wallCorner[2]; // of the WallMap
+    float reflections;
+    float dazzle;
+    float isRiver; // 1 or 0
+    float unused;
     float ripples[WATER_RIPPLES][4];
     float swimmers[WATER_SWIMMERS][4];
     Wave smallWaves[SMALL_WAVES];
@@ -94,7 +98,7 @@ struct Frame {
     struct Kind { // of water
         gfx::Range uniforms;
         uint32_t firstPoint, pointCount;
-        bool isSea;
+        bool isSea, isEnhanced;
         std::shared_ptr<const WallMap> walls;
     };
     std::array<Kind, WATER_KINDS> kinds;
@@ -127,7 +131,7 @@ gfx::EncoderTaskId s_task = gfx::InvalidEncoderTask, s_mistTask = gfx::InvalidEn
 // Only for the render thread, until shutdown
 struct Pipelines {
     wgpu::RenderPipeline direct, coarse;
-} s_lake, s_sea;
+} s_lake, s_sea, s_enhanced;
 wgpu::RenderPipeline s_fillPipeline;
 struct MistPipelines {
     wgpu::RenderPipeline direct, coarse, fill;
@@ -262,18 +266,21 @@ void createSlopes(const wgpu::Device& device) {
 }
 
 wgpu::VertexBufferLayout getVertexLayout() {
-    static const wgpu::VertexAttribute position = [] {
-        wgpu::VertexAttribute attribute;
-        attribute.format = wgpu::VertexFormat::Float32x4;
-        attribute.offset = 0;
-        attribute.shaderLocation = 0;
-        return attribute;
+    static const std::array<wgpu::VertexAttribute, 2> attributes = [] {
+        std::array<wgpu::VertexAttribute, 2> all;
+        all[0].format = wgpu::VertexFormat::Float32x4;
+        all[0].offset = 0;
+        all[0].shaderLocation = 0;
+        all[1].format = wgpu::VertexFormat::Float32;
+        all[1].offset = offsetof(WaterPoint, steep);
+        all[1].shaderLocation = 1;
+        return all;
     }();
     wgpu::VertexBufferLayout vertices;
     vertices.arrayStride = sizeof(WaterPoint);
     vertices.stepMode = wgpu::VertexStepMode::Vertex;
-    vertices.attributeCount = 1;
-    vertices.attributes = &position;
+    vertices.attributeCount = attributes.size();
+    vertices.attributes = attributes.data();
     return vertices;
 }
 
@@ -347,7 +354,10 @@ wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPi
     entries[11].textureView = getWalls(device, kind.walls);
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = pipeline.GetBindGroupLayout(0);
-    descriptor.entryCount = entries.size() - (kind.isSea ? 1 : 0); // seas have no froth at walls
+    if (kind.isEnhanced) {
+        std::swap(entries[6], entries.back()); // it has nothing of the water of the game
+    }
+    descriptor.entryCount = entries.size() - (kind.isSea || kind.isEnhanced ? 1 : 0); // seas have no froth at walls
     descriptor.entries = entries.data();
     return device.CreateBindGroup(&descriptor);
 }
@@ -395,11 +405,20 @@ wgpu::BindGroup createMistBindGroup(const wgpu::Device& device, const wgpu::Rend
 }
 
 std::string getShader(bool isSea, const char* end) {
-    return std::string(host::kHazeShader) + kCommon + (isSea ? kSea : kLake) + end;
+    return std::string(host::kHazeShader) + kCommon + (isSea ? std::string(kSea) : std::string(kFroth) + kLake) + end;
 }
 
-wgpu::RenderPipeline createCoarsePipeline(const wgpu::Device& device, bool isSea) {
-    const wgpu::ShaderModule shader = host::createShader(device, getShader(isSea, kOutput).c_str());
+std::string getShader(const Frame::Kind& kind) {
+    return kind.isEnhanced ? std::string(host::kHazeShader) + kCommon + kFroth + kEnhanced + kOutput
+                           : getShader(kind.isSea, kOutput);
+}
+
+Pipelines& getPipelines(const Frame::Kind& kind) {
+    return kind.isEnhanced ? s_enhanced : kind.isSea ? s_sea : s_lake;
+}
+
+wgpu::RenderPipeline createCoarsePipeline(const wgpu::Device& device, const Frame::Kind& kind) {
+    const wgpu::ShaderModule shader = host::createShader(device, getShader(kind).c_str());
     const wgpu::VertexBufferLayout vertices = getVertexLayout();
     std::array<wgpu::ColorTargetState, 2> targets;
     targets[0].format = COARSE_COLOR;
@@ -588,9 +607,9 @@ void drawCoarse(const gfx::EncoderTaskContext& context, const wgpu::CommandEncod
     if (setCoarseArea(pass, frame.view, coarse.width, coarse.height)) {
         pass.SetVertexBuffer(0, context.vertexBuffer, frame.points.offset, frame.points.size);
         for (const Frame::Kind& kind : std::span(frame.kinds).first(frame.kindCount)) {
-            wgpu::RenderPipeline& pipeline = (kind.isSea ? s_sea : s_lake).coarse;
+            wgpu::RenderPipeline& pipeline = getPipelines(kind).coarse;
             if (pipeline == nullptr) {
-                pipeline = createCoarsePipeline(context.device, kind.isSea);
+                pipeline = createCoarsePipeline(context.device, kind);
             }
             pass.SetPipeline(pipeline);
             pass.SetBindGroup(0, createBindGroup(context.device, pipeline, context.uniformBuffer, frame, kind));
@@ -616,7 +635,7 @@ void prepare(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder&
 // Before drawing into the picture itself
 void prepareInputs(const gfx::DrawContext& context) {
     if (s_layoutKey != context.layout.key) {
-        s_lake.direct = s_sea.direct = s_fillPipeline = s_mist.direct = s_mist.fill = nullptr;
+        s_lake.direct = s_sea.direct = s_enhanced.direct = s_fillPipeline = s_mist.direct = s_mist.fill = nullptr;
         s_layoutKey = context.layout.key;
     }
     createInputs(context.device);
@@ -632,10 +651,10 @@ void drawWater(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
     pass.SetVertexBuffer(0, context.vertexBuffer, frame.points.offset, frame.points.size);
     const bool isCoarse = frame.coarseWidth != 0;
     for (const Frame::Kind& kind : std::span(frame.kinds).first(frame.kindCount)) {
-        wgpu::RenderPipeline& pipeline = isCoarse ? s_fillPipeline : (kind.isSea ? s_sea : s_lake).direct;
+        wgpu::RenderPipeline& pipeline = isCoarse ? s_fillPipeline : getPipelines(kind).direct;
         if (pipeline == nullptr) {
             const wgpu::VertexBufferLayout vertices = getVertexLayout();
-            pipeline = host::createOverlayPipeline(context, "Water", getShader(kind.isSea, kOutput).c_str(),
+            pipeline = host::createOverlayPipeline(context, "Water", getShader(kind).c_str(),
                                                    isCoarse ? "fsFill" : "fs", host::OverlayTarget::Colors, &vertices,
                                                    wgpu::CompareFunction::GreaterEqual);
         }
@@ -699,7 +718,7 @@ void shutdown() {
     s_frames = {};
     s_mistFrame.reset();
     forgetPictures();
-    s_lake = s_sea = {};
+    s_lake = s_sea = s_enhanced = {};
     s_fillPipeline = nullptr;
     s_mist = {};
     s_sampler = nullptr;
@@ -820,11 +839,16 @@ Uniforms getUniforms(const host::NormalizedView& picture, const WaterView& view,
         uniforms.carried[i] = static_cast<float>(view.carried[i]);
     }
     uniforms.foam = view.foam;
+    uniforms.reflections = view.reflections;
+    uniforms.dazzle = view.dazzle;
+    uniforms.isRiver = view.isRiver ? 1.0f : 0.0f;
     uniforms.time = view.time;
     if (view.isSea) {
         setSeaWaves(uniforms, view.time, view.pace, view.wind);
     } else {
         setWaves(uniforms, view.time, view.pace, view.carried);
+        uniforms.wind[0] = std::cos(view.wind);
+        uniforms.wind[1] = std::sin(view.wind);
     }
     uniforms.fogStart = view.fogStart;
     uniforms.fogEnd = view.fogEnd;
@@ -892,6 +916,7 @@ bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds,
         kind.firstPoint = view.firstPoint;
         kind.pointCount = view.pointCount;
         kind.isSea = view.isSea;
+        kind.isEnhanced = view.isEnhanced;
         kind.walls = view.walls;
         if (kind.uniforms.size == 0) {
             return false;
