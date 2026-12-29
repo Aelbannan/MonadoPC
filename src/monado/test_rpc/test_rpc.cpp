@@ -521,12 +521,18 @@ Json getState() {
     game.add("running", Json(state.running));
     game.add("boot_frames", Json(state.bootFrames));
     game.add("title_menu", Json(state.titleMenu));
+    game.add("menu", Json(state.menu));
     game.add("mission_running", Json(state.missionRunning));
     game.add("map", Json(state.map));
     game.add("map_area", Json(state.mapArea));
     game.add("mission", Json(state.mission));
     game.add("busy", Json(state.busy));
     game.add("story_progress", Json(state.storyProgress));
+    Json clock = Json::array();
+    for (const uint32_t value : state.clock) {
+        clock.items.emplace_back(value);
+    }
+    game.add("clock", std::move(clock));
     Json party = Json::array();
     for (const int id : state.party) {
         party.items.emplace_back(static_cast<double>(id));
@@ -823,6 +829,21 @@ bool changeGame(const std::string& command, const Json& request, std::string& er
         } else {
             error = s_game.openTutorial != nullptr ? s_game.openTutorial(static_cast<uint32_t>(id->number))
                                                    : "the game has not started";
+        }
+        return true;
+    }
+    if (command == "set_clock") {
+        const Json* hour = request.find("hour");
+        const Json* minute = request.find("minute");
+        if (hour == nullptr || !isWhole(*hour, 0, 23)) {
+            error = "hour has to be a whole number from 0 to 23";
+        } else if (minute != nullptr && !isWhole(*minute, 0, 59)) {
+            error = "minute has to be a whole number from 0 to 59";
+        } else {
+            error = s_game.setClock != nullptr
+                        ? s_game.setClock(static_cast<int>(hour->number),
+                                          minute != nullptr ? static_cast<int>(minute->number) : 0)
+                        : "the game has not started";
         }
         return true;
     }

@@ -27,6 +27,8 @@
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/object/CfObjectNpc.hpp"
+#include "kyoshin/menu/CMenuSave.hpp"
+#include "kyoshin/menu/CMenuTitle.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
@@ -65,7 +67,8 @@ const char* getBusyReason() {
     if (!isMissionRunning()) {
         return "no mission is running";
     }
-    if (GameManager::testGameFlags(GAME_FLAG_MAP_JUMP) || !GameManager::isFieldReady()) {
+    if (GameManager::testGameFlags(GAME_FLAG_MAP_JUMP) || !GameManager::isFieldReady() ||
+        GameManager::hasSceneCommands()) {
         return "the map is loading";
     }
     if (s_requestedCutscene >= 0 || cf::CTaskREvent::isActiveSeq() ||
@@ -209,6 +212,14 @@ std::string setStoryProgress(uint32_t value) {
     return "";
 }
 
+std::string setClock(int hour, int minute) {
+    if (const char* reason = getBusyReason()) {
+        return reason;
+    }
+    GameManager::setClock(hour, minute, 1); // the people go where they are at that time
+    return "";
+}
+
 std::string playCutscene(const std::string& name) {
     if (const char* reason = getBusyReason()) {
         return reason;
@@ -293,6 +304,38 @@ std::vector<float> getNearest(reslist<cf::CfObject*>* list, const ml::CVec3& pla
     return nearest;
 }
 
+// What the menus on the way to a saved game wait for. Empty while they load or move.
+const char* getMenu() {
+    if (const CMenuSave* menu = CMenuSave::sInstance) {
+        CSaveLoad& saves = CMenuSave::sInstance->mSaveLoad;
+        if (menu->mState != CMenuSave::MENU_SAVE_STATE_INPUT || !menu->mIsLoad || !saves.isReady()) {
+            return "";
+        }
+        if (saves.mResultWin.isOpened()) {
+            return saves.mResultWin.isIdle() ? "load_result" : "";
+        }
+        if (saves.mConfirmWin.isOpened()) {
+            if (saves.mState != CSaveLoad::SAVE_LOAD_STATE_SELECT) {
+                return "";
+            }
+            return saves.mDeleteMode != 0 ? "delete_question" : saves.mConfirmCursor == 0 ? "load_yes" : "load_no";
+        }
+        return saves.isBusy() ? "" : "saves";
+    }
+    if (const CMenuTitle* menu = CMenuTitle::sInstance) {
+        if (menu->isAtAnyKey()) {
+            return "title";
+        }
+        if (menu->isAtSelection()) {
+            const int entry = menu->getTitle().mCursor;
+            return entry == ITitleMenu::TITLE_ENTRY_START  ? "title_new_game"
+                   : entry == ITitleMenu::TITLE_ENTRY_LOAD ? "title_continue"
+                                                           : "title_options";
+        }
+    }
+    return "";
+}
+
 GameState getState() {
     GameState state;
     if (const CTaskGame* game = CTaskGame::getInstance()) {
@@ -306,6 +349,7 @@ GameState getState() {
             state.mission = game->mMissionName.c_str();
         }
     }
+    state.menu = getMenu();
     state.fieldMap = gmMapId;
     state.fieldArea = gmAreaId;
     if (state.missionRunning) {
@@ -332,6 +376,9 @@ GameState getState() {
     state.busy = reason != nullptr ? reason : "";
     if (isMissionRunning()) {
         state.storyProgress = GameManager::getStoryProgress();
+        u16 hour = 0, minute = 0;
+        GameManager::getClockTime(&hour, &minute);
+        state.clock = {hour, minute};
         const int* ids = cf::CtrlObjectParamWork::getSlots()->getIds();
         for (size_t i = 0; i < kPartySize; i++) {
             if (ids[i] != 0) {
@@ -404,7 +451,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel});
+             &cf::test_jump::cancel, &setClock});
 }
 
 } // namespace test_rpc

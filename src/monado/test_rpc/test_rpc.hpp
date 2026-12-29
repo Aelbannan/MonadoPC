@@ -17,6 +17,7 @@
 //   {"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}
 //   {"cmd": "set_party", "members": [1, 3, 4]}
 //   {"cmd": "set_story_progress", "value": 42}
+//   {"cmd": "set_clock", "hour": 17, "minute": 30}
 //   {"cmd": "play_cutscene", "name": "07160100"}
 //   {"cmd": "open_tutorial", "tutorial": 17}
 //   {"cmd": "set_config", "key": "detailed_faces", "value": "true"}
@@ -72,13 +73,18 @@ struct PersonState {
 struct GameState {
     bool running = false;   // the game's main task exists
     uint32_t bootFrames = 0;
-    bool titleMenu = false; // the title screen is open
+    bool titleMenu = false; // the title screen is open, or still loading
+    // What waits for a button on the way to a saved game: "title" (any button), "title_new_game", "title_continue",
+    // "title_options" (the entry with the cursor), "saves", "load_no", "load_yes" (the answer with the cursor),
+    // "delete_question" (of a broken save), "load_result", or empty
+    std::string menu;
     bool missionRunning = false;
     uint32_t map = 0; // of the running mission
     uint32_t mapArea = 0;
     std::string mission;
     std::string busy; // why the commands of Game would be refused now; empty if they are not
     uint32_t storyProgress = 0;
+    std::vector<uint32_t> clock; // hour and minute of the day; empty without a mission
     std::vector<int> party; // the characters, the leader first
     std::vector<MemberState> members; // those on the field, the leader first
     std::vector<float> cameras; // place and target of each, three numbers each; the second one in split screen
@@ -121,6 +127,7 @@ struct Game {
     // Whether it is done. If not, `obstacle` is what it waits for.
     bool (*hasArrived)(std::string& obstacle);
     void (*cancelJump)();
+    std::string (*setClock)(int hour, int minute);
 };
 
 // Starts to listen on "<port>" or "<host>:<port>", where the host has to be this computer. False with
