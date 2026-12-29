@@ -558,6 +558,16 @@ Json getState() {
             equipment.items.emplace_back(static_cast<double>(item));
         }
         member.add("equipment", std::move(equipment));
+        Json partRes = Json::array();
+        for (const uint32_t token : memberState.partRes) {
+            partRes.items.emplace_back(static_cast<double>(token));
+        }
+        member.add("part_res", std::move(partRes));
+        Json equipRows = Json::array();
+        for (const uint16_t row : memberState.equipRows) {
+            equipRows.items.emplace_back(static_cast<double>(row));
+        }
+        member.add("equip_rows", std::move(equipRows));
         members.items.push_back(std::move(member));
     }
     game.add("members", std::move(members));

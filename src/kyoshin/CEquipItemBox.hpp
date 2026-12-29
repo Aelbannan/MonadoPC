@@ -138,6 +138,7 @@ public:
     u8 mPcId;                                           // 0x2005 character the list is for
     char mCellName[0x20];                               // 0x2006 result of formatItemName
     u8 mPageRows[0x400];                                // 0x2026..0x2425 rows with entries, by page
+    bool mAppearanceMode;                               // PC version: list unlocked transmog appearances
 };
 
 // Window in which the equipment and the gems of a party member are picked.
@@ -158,6 +159,11 @@ public:
     bool isReady();
     bool isIdle();
     bool isCovered();
+    void setAppearanceMode(bool enabled) {
+        mAppearanceMode = enabled;
+        mGrid.mAppearanceMode = enabled;
+    }
+    bool isAppearanceMode() const { return mAppearanceMode; }
     bool isMenuOpen();
     bool isInSlotSelect();
     bool isSysWinOpen();
@@ -261,6 +267,7 @@ public:
     CEquipItemGrid mGrid;                     // 0x37E
     CItemData* mFocusItem;                                 // 0x27A4 name-guess: item to put the cursor on when the page is rebuilt
     u16 mSortTypes[ITEM_KIND_ARTS + 1] = {};               // PC version: those of CItemBlock, for this screen
+    bool mAppearanceMode;                                  // PC version: Appearance (transmog) picker mode
 
     enum State {
         EIB_STATE_CLOSED = 0,

@@ -713,6 +713,14 @@ GameState getState() {
             for (const u16 item : cf::CtrlObjectParamWork::getCharEntry(actor->mDataIndex)->mItemIds) {
                 member.equipment.push_back(item);
             }
+            for (int slot = 0; slot < 6; ++slot) {
+                member.partRes[slot] = static_cast<uint32_t>(actor->getResId(slot + 1));
+            }
+            if (cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(actor->mDataIndex)) {
+                for (int slot = 0; slot < 6; ++slot) {
+                    member.equipRows[slot] = entry->mItemRows[slot];
+                }
+            }
             state.members.push_back(member);
         }
         CScn* scene = cf::CfRes::getScene();

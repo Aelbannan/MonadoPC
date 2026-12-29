@@ -143,6 +143,8 @@ void endWaterMirror();
 bool beginOriginalWater(const float (&projection)[4], float width, float height);
 void endOriginalWater();
 void forgetWaterPictures();
+// See ml::gpHostDrawMist.
+void drawMist();
 
 // See ml::SceneryShadowHost.
 void startSceneryShadowScene();

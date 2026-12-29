@@ -191,6 +191,10 @@ struct Config {
     // Wii that is the high one, always 0, so these enemies never counter. True reads all 16 bits.
     bool fixCntAtkBug = false;
 
+    // Enables Appearance (transmog) mode on the Equipment screen so characters can display any
+    // previously obtained armor or weapon without changing stats. Off plays like the Wii.
+    bool transmog = false;
+
     // Asks GitHub for a newer release when the game starts. Without it the game never uses the
     // network by itself.
     bool checkForUpdates = false;

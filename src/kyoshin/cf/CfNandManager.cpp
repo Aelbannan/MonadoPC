@@ -229,8 +229,15 @@ static void NandDecodeFile(const CfNandEvent& request) {
     }
 }
 
+static bool sHasPendingSidecarTransmog = false;
+static monado::transmog::ActiveState sPendingSidecarTransmog = monado::transmog::makeEmptyActiveState();
+
 // Keeps the sidecar of a save in step with it. A failure here is no failure of the save.
 static void NandUpdateSidecar(const CfNandEvent& request) {
+    if (request.mType == NAND_REQ_LOAD || request.mType == NAND_REQ_LOAD_OR_STOP) {
+        sHasPendingSidecarTransmog = false;
+        sPendingSidecarTransmog = monado::transmog::makeEmptyActiveState();
+    }
     if (!monado::save::isSidecarEnabled()) {
         return;
     }
@@ -241,15 +248,23 @@ static void NandUpdateSidecar(const CfNandEvent& request) {
     case NAND_REQ_SAVE:
     case NAND_REQ_SAVE_5:
     case NAND_REQ_SAVE_38:
+        sidecar.transmog = monado::transmog::getActiveState();
+        sidecar.hasTransmog = monado::transmog::hasAnyActiveOverride(sidecar.transmog);
         if (!monado::save::saveSidecar(name.c_str(), sidecar)) {
             OSReport("NAND: cannot write the sidecar of '%s'\n", name.c_str());
         }
+        monado::transmog::flushUnlocksIfDirty();
         break;
     case NAND_REQ_LOAD:
     case NAND_REQ_LOAD_OR_STOP:
-        if (monado::save::loadSidecar(name.c_str(), sidecar) &&
-            sidecar.formatVersion > monado::save::SIDECAR_FORMAT_VERSION) {
-            OSReport("NAND: the sidecar of '%s' is from a newer version (%u)\n", name.c_str(), sidecar.formatVersion);
+        if (monado::save::loadSidecar(name.c_str(), sidecar)) {
+            if (sidecar.formatVersion > monado::save::SIDECAR_FORMAT_VERSION) {
+                OSReport("NAND: the sidecar of '%s' is from a newer version (%u)\n", name.c_str(), sidecar.formatVersion);
+            }
+            if (sidecar.hasTransmog) {
+                sPendingSidecarTransmog = sidecar.transmog;
+                sHasPendingSidecarTransmog = true;
+            }
         }
         break;
     case NAND_REQ_REMOVE:
@@ -995,6 +1010,14 @@ int cf::CfNandManager::applyPendingImage() {
     gNandIsApplying = 1;
     int result = img->apply();
     gNandIsApplying = 0;
+#ifndef __MWERKS__
+    monado::transmog::resetActiveState();
+    if (sHasPendingSidecarTransmog) {
+        monado::transmog::setActiveState(sPendingSidecarTransmog);
+        sHasPendingSidecarTransmog = false;
+    }
+    CItemBlock::unlockAllOwnedTransmog();
+#endif
     CfNandSaveImage* still = gpCfNandManager->mImageBuf;
     if (still != nullptr) {
         operator delete(still);

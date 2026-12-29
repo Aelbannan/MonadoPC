@@ -1217,6 +1217,12 @@ void drawCoop(const config::Config&) {
 }
 
 void drawFixes(const config::Config& c) {
+    heading("Gameplay");
+    toggleRow("Appearance (Transmog)",
+              "Adds an Appearance mode (Y on Classic / C on Nunchuk) to the Equipment screen so characters can "
+              "display any armor or weapon you have ever obtained, without changing stats. Off plays like the Wii.",
+              "transmog", c.transmog, false);
+
     heading("Bugs of the Wii Version");
     toggleRow("Fix Wii cnt_atk Counter Bug",
               "BTL_enelist1301 stores cnt_atk in 16 bits, while the game reads 8 (always getting 0 on Wii). "

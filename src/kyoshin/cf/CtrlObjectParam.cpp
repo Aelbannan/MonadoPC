@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "monado/transmog.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/CPcKizunagram.hpp"
@@ -198,6 +199,12 @@ void cf::CtrlObjectParamEntry::writeEquipSlot(int index, int value) {
         if (item != nullptr) {
             mItemRows[index] = item->mWord.mRow;
             mItemIds[index] = item->mWord.mId;
+            const bool persist = (gmGameFlags & GAME_FLAG_RESTORE_SAVE) == 0;
+            if (index == cf::CtrlObjectParamEquipStats::SLOT_WEAPON) {
+                monado::transmog::unlockWeaponRow(item->mWord.mRow, persist);
+            } else if (index >= 0 && index < cf::CtrlObjectParamEquipStats::SLOT_WEAPON) {
+                monado::transmog::unlockEquipRow(item->mWord.mRow, persist);
+            }
         }
         if (index == cf::CtrlObjectParamEquipStats::SLOT_WEAPON && mCharaId == cf::CHARA_SHULK) {
             // A weapon of another type has its own arts: take the common ones over.

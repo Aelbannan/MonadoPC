@@ -71,6 +71,8 @@ struct MemberState {
     float hpRatio = 0.0f;
     int action = 0;
     bool isInBattle = false;
+    uint32_t partRes[6] = {};   // rendered Head..Legg + Weapon resource tokens on field actor
+    uint16_t equipRows[6] = {}; // real equipped BDAT rows (Head..Legg + Weapon)
 };
 
 // Somebody who can be talked to, around the players

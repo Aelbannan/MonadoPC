@@ -14,6 +14,14 @@ struct Wave { // see water.cpp
     slope: vec2f,
     push: vec2f,
 }
+struct Fall {
+    line: vec4f,
+    width: f32,
+    level: f32,
+    height: f32,
+    seed: f32,
+    color: vec3f,
+}
 struct Uniforms {
     rect: vec4f,
     projection: vec4f,
@@ -52,10 +60,12 @@ struct Uniforms {
     floorEnd: f32,
     wind: vec2f,
     broad: f32,
+    fallCount: u32,
     ripples: array<vec4f, 40>,
     swimmers: array<vec4f, 8>,
     smallWaves: array<Wave, 26>,
     swells: array<Wave, 7>,
+    falls: array<Fall, 24>, // WATER_FALLS
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var picture: texture_2d<f32>;
@@ -68,6 +78,10 @@ struct Uniforms {
 // What fsCoarse draws, for fsFill
 @group(0) @binding(8) var coarseColor: texture_2d<f32>;
 @group(0) @binding(9) var coarseWet: texture_2d<f32>;
+// What fsMirrored draws: the mirrored picture for what is blurred. Samples far apart in the large one take long
+@group(0) @binding(10) var softScenery: texture_2d<f32>;
+@group(0) @binding(11) var softSky: texture_2d<f32>;
+@group(0) @binding(12) var softHaze: texture_2d<f32>;
 
 struct Point {
     @builtin(position) position: vec4f,
@@ -145,6 +159,33 @@ fn getDistance(raw: f32) -> f32 {
     return select(1e5, u.projection.w / (u.projection.z - raw), raw > 0.0);
 }
 
+// The four pixels of a coarse picture around one of the whole picture
+struct Texels {
+    corner: vec2f,
+    part: vec2f, // of the way to the next ones
+}
+
+fn getTexels(pixel: vec2f) -> Texels {
+    let place = pixel / u.toPixels - 0.5;
+    return Texels(floor(place), fract(place));
+}
+
+fn getTexel(texels: Texels, i: i32) -> vec2i {
+    // Not from the half of another player
+    let first = vec2i(ceil(u.rect.xy / u.toPixels - 0.5));
+    let last = vec2i(floor((u.rect.xy + u.rect.zw) / u.toPixels - 0.5));
+    return clamp(vec2i(texels.corner) + vec2i(i & 1, i >> 1), first, last);
+}
+
+// How much to take from one of them: mostly from those that show the same thing, which is `toOwn` away
+fn getShare(texels: Texels, i: i32, toOwn: f32) -> f32 {
+    let place = (vec2f(getTexel(texels, i)) + 0.5) * u.toPixels;
+    let there = getDistance(textureLoad(pictureDepth, vec2i(place), 0).r);
+    let sameness = 1.0 / (1.0 + pow(abs(there - toOwn) / (0.03 * toOwn), 4.0));
+    let shares = mix(1.0 - texels.part, texels.part, vec2f(f32(i & 1), f32(i >> 1)));
+    return (shares.x * shares.y + 1e-3) * (sameness + 1e-4);
+}
+
 fn getFog(distance: f32) -> f32 {
     return getFogBetween(distance, u.fogStart, u.fogEnd, u.fogType);
 }
@@ -173,13 +214,67 @@ fn getRipples(place: vec2f) -> vec3f {
         let width = 0.16 + 0.07 * ripple.z;
         let along = (far - radius) / width;
         if (abs(along) < 3.0) {
-            let strength = ripple.w * exp(-0.9 * ripple.z) * smoothstep(4.0, 3.0, ripple.z) * smoothstep(0.0, 0.25, ripple.z);
+            let strength = ripple.w * exp(-0.9 * ripple.z) * (1.0 - smoothstep(3.0, 4.0, ripple.z)) * smoothstep(0.0, 0.25, ripple.z);
             let bell = strength * exp(-along * along);
             sum += vec3f(bell * cos(2.6 * along),
                          way / max(far, 0.01) * bell * -(2.6 * sin(2.6 * along) + 2.0 * along * cos(2.6 * along)));
         }
     }
     return sum;
+}
+
+fn getFallSize(fall: Fall) -> f32 {
+    // Those of Makna Forest are almost 300 m high
+    return clamp(0.35 + fall.height / 90.0, 0.4, 1.6) + max(fall.height - 185.0, 0.0) / 25.0;
+}
+
+struct Landing {
+    foam: f32,
+    ripples: vec3f, // as in getRipples
+}
+
+// Where waterfalls land in the water: thick foam that breaks up on its way out, and low waves around it.
+fn getLanding(place: vec2f, level: f32, pixel: f32) -> Landing {
+    var landing = Landing(0.0, vec3f(0.0));
+    for (var i = 0u; i < u.fallCount; i++) {
+        let fall = u.falls[i];
+        let line = fall.line.zw - fall.line.xy;
+        let length2 = max(dot(line, line), 1e-4);
+        let along = dot(place - fall.line.xy, line) / length2;
+        // How much it stirs the water, less at both ends
+        let size = getFallSize(fall) * mix(1.0, 0.45, smoothstep(0.15, 0.55, abs(along - 0.5)));
+        let way = place - fall.line.xy - clamp(along, 0.0, 1.0) * line;
+        let toLine = length(way);
+        let out = max(toLine - fall.width, 0.0);
+        if (abs(level - fall.level) > 0.5 || out > 42.0 * size) {
+            continue;
+        }
+        let outward = way / max(toLine, 0.01);
+        // Moves away from the line
+        var moving = vec2f(along * sqrt(length2), toLine);
+        let eddy = getWaves(moving, 11.0, vec2f(1.0, 0.0), vec2f(0.0, -0.0625), pixel);
+        moving += 2.2 * eddy.zy * vec2f(1.0, -1.0); // it swirls
+        let large = getWaves(moving, 4.6, vec2f(1.0, 0.0), vec2f(0.0, -0.15625), pixel);
+        let torn = moving + 0.5 * large.yz;
+        let middle = getWaves(torn, 1.9, vec2f(1.0, 0.0), vec2f(0.03125, -0.375), pixel);
+        let small = getWaves(torn + 0.3 * middle.yz, 0.7, vec2f(1.0, 0.0), vec2f(-0.0625, -0.8125), pixel);
+        // Whole at the line, then a net whose threads get thinner and break
+        let near = out / size;
+        let toThread = abs(middle.x + 0.55 * small.x + 0.25 * large.x);
+        let thick = 0.90 * exp(-near / 4.5) + 0.20 * exp(-near / 14.0);
+        // Far away the threads are too thin for the pixels. Then it is even, as white as they are on average
+        let threads = 1.0 - smoothstep(thick, thick + 0.05 + 0.10 * exp(-near / 4.0), toThread);
+        let net = mix(threads, min(1.9 * thick, 1.0), smoothstep(0.15, 0.6, pixel));
+        let broken = smoothstep(-0.35, 0.15, large.x + 0.4 * middle.x + 1.0 * exp(-near / 9.0) - 0.022 * near);
+        landing.foam = max(landing.foam, net * broken * (0.45 + 0.52 * exp(-near / 11.0)) * (1.0 - smoothstep(26.0, 42.0, near)) * (0.88 + 0.5 * small.x));
+        // About 5 m long, uneven
+        let phase = 1.35 * out + 1.6 * large.x - 1.76714587 * u.time; // 2 pi * 9 / 32 a second
+        let strength = size * exp(-near / 12.0) * (1.0 - smoothstep(20.0, 40.0, near)) * (0.7 + large.x);
+        landing.ripples += strength * vec3f(0.30 * sin(phase), 1.35 * 0.8 * cos(phase) * outward);
+        landing.ripples += exp(-near / 3.0) * vec3f(0.4 * middle.x, 1.2 * (middle.z * outward + middle.y * vec2f(-outward.y, outward.x)));
+    }
+    landing.foam = clamp(landing.foam, 0.0, 1.0);
+    return landing;
 }
 
 // The rings of rain drops, `rate` a second in each square of `size` meters: height in x and slope in yz. For them to
@@ -371,6 +466,7 @@ fn getMirrored(start: vec3f, direction: vec3f) -> vec4f {
 }
 
 const SKY_DISTANCE = 40000.0; // it has no fog, and all that is closer has
+const SOFT_SAMPLES = 8; // of softScenery and softSky, each of which covers some of the mirrored picture
 
 // How far away it is what the mirrored picture shows there, as the camera below the surface sees it.
 fn getMirrorDistance(pixel: vec2i, size: vec2f) -> f32 {
@@ -411,24 +507,61 @@ fn getFullMirrored(start: vec3f, direction: vec3f, distance: f32, withSky: bool)
                                          dot(u.toMirror[2], origin))), 0.3, 2e5);
     }
     let softness = size.y * mix(0.0205, 0.010, u.mirror) * clamp(way / 20.0, 0.15, 1.0);
-    let inFront = getHaze(u.haze, distance);
-    var sum = vec4f(0.0);
-    const SAMPLES = 12; // with fewer an edge would become some thin lines
+    var scenery = vec4f(0.0);
+    var sky = vec4f(0.0);
+    var hazy = vec2f(0.0);
     var turned = vec2f(1.0, 0.0);
-    for (var i = 0; i < SAMPLES; i++) {
-        let offset = sqrt((f32(i) + 0.5) / f32(SAMPLES)) * softness * turned;
+    for (var i = 0; i < SOFT_SAMPLES; i++) {
+        let offset = sqrt((f32(i) + 0.5) / f32(SOFT_SAMPLES)) * softness * turned;
         turned = turnOn(turned);
-        let sample = clamp(place + offset, vec2f(0.5), size - 0.5);
-        let away = getMirrorDistance(vec2i(sample), size);
-        if (away < 1e6) {
-            let isScenery = away < SKY_DISTANCE;
-            let fog = select(0.0, getFog(away), isScenery);
-            let haze = select(0.0, getMissing(getHaze(u.haze, away), max(fog, inFront)), isScenery);
-            let seen = textureSampleLevel(mirrorPicture, pictureSampler, sample / size, 0.0).rgb;
-            sum += select(0.0, 1.0, withSky || isScenery) * vec4f(mix(mix(seen, u.fogColor, fog), u.haze.color, haze), 1.0);
+        scenery += textureSampleLevel(softScenery, pictureSampler, (place + offset) / size, 0.0);
+        if (withSky) {
+            sky += textureSampleLevel(softSky, pictureSampler, (place + offset) / size, 0.0);
+        }
+        if (u.haze.most > 0.0) {
+            hazy += textureSampleLevel(softHaze, pictureSampler, (place + offset) / size, 0.0).xy;
         }
     }
-    return vec4f(sum.rgb / max(sum.a, 1.0), sum.a / f32(SAMPLES));
+    // The haze of the scenery, without what lies in front of the water, which gets that later
+    hazy /= max(scenery.a, 1e-4);
+    let haze = getMissing(hazy.x, max(hazy.y, getHaze(u.haze, distance)));
+    let color = sky.rgb + mix(scenery.rgb, u.haze.color * scenery.a, haze);
+    let amount = sky.a + scenery.a;
+    return vec4f(color / max(amount, 1e-4), amount / f32(SOFT_SAMPLES));
+}
+
+struct Full {
+    @builtin(position) position: vec4f,
+}
+@vertex fn vsFull(@builtin(vertex_index) i: u32) -> Full {
+    return Full(vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0));
+}
+
+struct Mirrored { // all premultiplied
+    @location(0) scenery: vec4f, // with its fog
+    @location(1) sky: vec4f,
+    @location(2) haze: vec4f, // of the scenery: how much it should have in x, and its fog in y
+}
+// The mirrored picture, half as large
+@fragment fn fsMirrored(in: Full) -> Mirrored {
+    let size = textureDimensions(mirrorPicture);
+    var result = Mirrored(vec4f(0.0), vec4f(0.0), vec4f(0.0));
+    for (var i = 0u; i < 4u; i++) {
+        let texel = min(2u * vec2u(in.position.xy) + vec2u(i & 1u, i >> 1u), size - 1u);
+        let away = getMirrorDistance(vec2i(texel), vec2f(size));
+        if (away >= 1e6) {
+            continue;
+        }
+        let color = textureLoad(mirrorPicture, texel, 0).rgb;
+        if (away >= SKY_DISTANCE) {
+            result.sky += 0.25 * vec4f(color, 1.0);
+        } else {
+            let fog = getFog(away);
+            result.scenery += 0.25 * vec4f(mix(color, u.fogColor, fog), 1.0);
+            result.haze += 0.25 * vec4f(getHaze(u.haze, away), fog, 0.0, 0.0);
+        }
+    }
+    return result;
 }
 
 const RISE = 0.30; // the part of its time in which a wave runs up a beach
@@ -837,6 +970,8 @@ fn getWater(in: Point) -> Water {
         let small = getDrops(vec2f(0.8 * place.x - 0.6 * place.y, 0.6 * place.x + 0.8 * place.y), 0.41, 1.5);
         ripples += dropsSeen * (0.8 * large + 0.6 * vec3f(small.x, 0.8 * small.y + 0.6 * small.z, 0.8 * small.z - 0.6 * small.y));
     }
+    let landing = getLanding(place, in.level, pixel);
+    ripples += landing.ripples;
     let slope = 0.9 * large.yz + wind * (0.04 * lumps.yz + 0.06 * middle.yz + 0.085 * small.yz) + 0.13 * ripples.yz;
     let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
 
@@ -972,6 +1107,10 @@ fn getWater(in: Point) -> Water {
         foam = max(foam, white);
         color = mix(color, u.light * FOAM, 0.9 * white);
     }
+    if (landing.foam > 0.0) {
+        let white = landing.foam * free;
+        color = mix(color, u.light * FOAM, 0.8 * white);
+    }
 
     color = getDistant(color, distance, mix(clearness, vec3f(copied), shine) * (1.0 - foam));
     // Without a hard line at the shore
@@ -1082,20 +1221,16 @@ fn getMirroredSky(direction: vec3f) -> vec4f {
     }
     let size = vec2f(textureDimensions(mirrorPicture));
     let ndc = u.projection.xy * point.xy / -point.z;
-    let place = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * size;
+    let place = vec2f(ndc.x, -ndc.y) * 0.5 + 0.5;
+    let reach = vec2f(0.045 * size.y / size.x, 0.10);
     var sum = vec4f(0.0);
-    const SAMPLES = 10;
     var turned = vec2f(1.0, 0.0);
-    for (var i = 0; i < SAMPLES; i++) {
-        let offset = sqrt((f32(i) + 0.5) / f32(SAMPLES)) * size.y * vec2f(0.045, 0.10) * turned;
+    for (var i = 0; i < SOFT_SAMPLES; i++) {
+        let offset = sqrt((f32(i) + 0.5) / f32(SOFT_SAMPLES)) * reach * turned;
         turned = turnOn(turned);
-        let sample = clamp(place + offset, vec2f(0.5), size - 0.5);
-        let away = getMirrorDistance(vec2i(sample), size);
-        if (away >= SKY_DISTANCE && away < 1e6) {
-            sum += vec4f(textureSampleLevel(mirrorPicture, pictureSampler, sample / size, 0.0).rgb, 1.0);
-        }
+        sum += textureSampleLevel(softSky, pictureSampler, place + offset, 0.0);
     }
-    return vec4f(sum.rgb / max(sum.a, 1.0), sum.a / f32(SAMPLES));
+    return vec4f(sum.rgb / max(sum.a, 1e-4), sum.a / f32(SOFT_SAMPLES));
 }
 
 fn getWater(in: Point) -> Water {
@@ -1276,6 +1411,125 @@ fn getWater(in: Point) -> Water {
 }
 )";
 
+// The mist where waterfalls land: soft puffs that rise and drift away from it, in front of the fall and of the water.
+inline constexpr const char* kMist = R"(
+@group(0) @binding(13) var coarseMist: texture_2d<f32>; // what fsMist draws, for fsMistFill
+const PUFFS = 72u; // of each waterfall, see MIST_POINTS
+const MIST_TINT = 0.3; // 0 for white to 1 for the color of the water
+const CLOUD = 48u; // of them. They hide the foot of the fall. The others are a thin veil above it
+
+struct Puff {
+    @builtin(position) position: vec4f,
+    @location(0) corner: vec2f,
+    @location(1) height: f32, // over the water
+    @location(2) @interpolate(flat) alpha: f32,
+    @location(3) @interpolate(flat) seed: vec2f,
+    @location(4) @interpolate(flat) isCloud: f32,
+    @location(5) @interpolate(flat) top: f32,
+    @location(6) @interpolate(flat) hue: vec3f,
+}
+
+@vertex fn vsMist(@builtin(vertex_index) index: u32) -> Puff {
+    let fall = u.falls[index / (6u * PUFFS)];
+    let puff = index / 6u % PUFFS;
+    let isCloud = puff < CLOUD;
+    let time = u.time * select(0.09375, 0.1875, isCloud) + f32(puff * 29u % PUFFS) / f32(PUFFS); // 3 / 32 or 6 / 32
+    let age = fract(time);
+    let cell = vec2i(i32(puff * 37u) + i32(fall.seed) * 91, i32(floor(time)) % 256 * 7);
+    let ways = vec4f(getSlope(cell), getSlope(cell + vec2i(11, 5)));
+    let seed = vec2f(atan2(ways.y, ways.x), atan2(ways.w, ways.z)) / 3.14159265; // -1 to 1
+    let size = getFallSize(fall);
+    let line = fall.line.zw - fall.line.xy;
+    let along = 0.5 + 0.60 * seed.x;
+    // As many for a wide fall, so larger ones
+    let wide = clamp(length(line) / (8.0 * size), 1.0, 2.2);
+    var outward = vec2f(-line.y, line.x) / max(length(line), 0.01);
+    outward *= select(-1.0, 1.0, dot(u.eye.xz - fall.line.xy, outward) > 0.0);
+    let far = 0.6 * seed.y * fall.width + select(5.0, 3.5, isCloud) * age * size;
+    // The cloud also drifts to both sides, where it is lower
+    let sideways = select(0.0, 4.5 * seed.x * age * size, isCloud);
+    let ground = fall.line.xy + along * line + outward * far + sideways * line / max(length(line), 0.01);
+    let height = select(1.0 + (6.5 + 3.0 * ways.x) * age, 0.2 + (3.4 + 2.0 * ways.x) * (1.0 - 0.75 * abs(seed.x)) * age, isCloud) * size;
+    var out: Puff;
+    let radius = select(3.0 + 4.0 * age, (1.3 + 2.1 * age + 0.5 * wide) * wide, isCloud) * (0.75 + 0.5 * abs(seed.y)) * size;
+    let corner = vec2f(f32(index % 6u == 1u || index % 6u >= 4u), f32(index % 6u == 2u || index % 6u == 3u || index % 6u == 5u)) * 2.0 - 1.0;
+    let middle = vec4f(ground.x, fall.level + height, ground.y, 1.0);
+    let point = vec3f(dot(u.toView[0], middle), dot(u.toView[1], middle), dot(u.toView[2], middle)) +
+                vec3f(corner * radius, 0.0);
+    let distance = -point.z;
+    let scale = u.rect.zw / u.pictureSize;
+    let center = vec2f(2.0, -2.0) * (u.rect.xy + 0.5 * u.rect.zw) / u.pictureSize + vec2f(-1.0, 1.0);
+    out.position = vec4f(u.projection.xy * point.xy * scale + center * distance,
+                         u.projection.z * distance - u.projection.w, distance);
+    out.corner = corner;
+    out.height = height + corner.y * radius;
+    out.seed = 20.0 * seed;
+    out.isCloud = f32(isCloud);
+    out.hue = fall.color / max(max(fall.color.r, fall.color.g), max(fall.color.b, 0.01));
+    out.top = (3.0 + 2.4 * ways.z) * size * sqrt(wide);
+    // The veil piles up seen from the side
+    let side = abs(dot(normalize(u.eye.xz - ground + vec2f(1e-3, 0.0)), outward));
+    out.alpha = select(0.30 * mix(0.6, 1.0, side), mix(0.62, 0.93, clamp(2.0 * wide - 2.0, 0.0, 1.0)), isCloud) * (1.0 - select(0.4, 0.15, isCloud) * min(abs(2.0 * along - 1.0), 1.0)) *
+                smoothstep(0.0, 0.15, age) * (1.0 - smoothstep(0.4, 1.0, age)) * smoothstep(2.0, 7.0, distance);
+    return out;
+}
+
+@fragment fn fsMist(in: Puff) -> @location(0) vec4f {
+    let distance = 1.0 / in.position.w;
+    let behind = getDistance(textureLoad(pictureDepth, vec2i(in.position.xy * u.toPixels), 0).r) - distance;
+    let inside = max(1.0 - dot(in.corner, in.corner), 0.0);
+    // Without lines where it meets the water and the rock
+    let thin = mix(1.0, 0.12 + 0.88 * exp(-pow(max(in.height, 0.0) / in.top, 2.0)), in.isCloud); // the cloud, at its top
+    let most = in.alpha * thin * smoothstep(-0.6, 1.0, in.height) * smoothstep(0.0, 2.0, behind);
+    // Many puffs cover each other, so none of the work below where one can't be seen
+    if (most <= 0.002 || inside <= 0.01) {
+        discard;
+    }
+    let noise = getWaves(in.corner + in.seed, 0.9, vec2f(0.8, 0.6), vec2f(0.0, -0.0625), 0.0).x +
+                0.6 * getWaves(in.corner + in.seed, 0.4, vec2f(0.6, -0.8), vec2f(0.0, -0.125), 0.0).x +
+                0.35 * getWaves(in.corner + in.seed, 0.19, vec2f(0.8, -0.6), vec2f(0.0, -0.1875), 0.0).x;
+    let shape = smoothstep(0.0, 1.0, inside * (1.15 * inside + (2.0 + in.isCloud) * noise * inside + 1.0 * in.isCloud * inside)); // no round edge
+    let alpha = most * shape;
+    if (alpha <= 0.002) {
+        discard;
+    }
+    // Billows, lit from above
+    let lit = u.light * vec3f(1.42, 1.50, 1.55) * clamp(0.86 + 0.16 * in.corner.y + 0.55 * noise, 0.55, 1.15);
+    // A little of the color of the water. Only of what the screen can show, or bright mist would stay white
+    let color = getDistant(min(lit, vec3f(1.0)) * mix(vec3f(1.0), in.hue, MIST_TINT), distance, vec3f(0.0));
+    // The veil hides less than it adds, and so takes on some of the colors of the place
+    let veil = 0.5 + 0.5 * dot(min(color, vec3f(1.0)), vec3f(1.0 / 3.0));
+    return vec4f(color * alpha, alpha * mix(veil, 1.0, in.isCloud));
+}
+
+@vertex fn vsMistFill(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    return vec4f(f32(index & 1u) * 4.0 - 1.0, f32(index >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+
+// The mist in fewer pixels, over the scene
+@fragment fn fsMistFill(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let texels = getTexels(position.xy);
+    var mist: array<vec4f, 4>;
+    var most = 0.0;
+    for (var i = 0; i < 4; i++) {
+        mist[i] = textureLoad(coarseMist, getTexel(texels, i), 0);
+        most = max(most, mist[i].a);
+    }
+    if (most <= 0.0) {
+        discard;
+    }
+    let toOwn = getDistance(textureLoad(pictureDepth, vec2i(position.xy), 0).r);
+    var color = vec4f(0.0);
+    var total = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let share = getShare(texels, i, toOwn);
+        color += share * mist[i];
+        total += share;
+    }
+    return color / total;
+}
+)";
+
 // How it gets into the picture.
 inline constexpr const char* kOutput = R"(
 fn getOverScenery(pixel: vec2i, water: vec4f, wet: f32) -> vec4f {
@@ -1305,23 +1559,13 @@ fn getOverScenery(pixel: vec2i, water: vec4f, wet: f32) -> vec4f {
 @fragment fn fsFill(in: Point) -> @location(0) vec4f {
     let pixel = vec2i(in.position.xy);
     let toOwn = getDistance(textureLoad(pictureDepth, pixel, 0).r);
-    let place = in.position.xy / u.toPixels - 0.5;
-    let corner = floor(place);
-    let part = place - corner;
-    // Not from the half of another player
-    let first = vec2i(ceil(u.rect.xy / u.toPixels - 0.5));
-    let last = vec2i(floor((u.rect.xy + u.rect.zw) / u.toPixels - 0.5));
+    let texels = getTexels(in.position.xy);
     var color = vec4f(0.0); // premultiplied
     var wet = 0.0;
     var total = 0.0;
     for (var i = 0; i < 4; i++) {
-        let toTexel = vec2f(f32(i & 1), f32(i >> 1));
-        let texel = clamp(vec2i(corner + toTexel), first, last);
-        // Only from those that show the same thing below the water
-        let there = getDistance(textureLoad(pictureDepth, vec2i((vec2f(texel) + 0.5) * u.toPixels), 0).r);
-        let sameness = 1.0 / (1.0 + pow(abs(there - toOwn) / (0.03 * toOwn), 4.0));
-        let shares = mix(1.0 - part, part, toTexel);
-        let share = (shares.x * shares.y + 1e-3) * (sameness + 1e-4);
+        let texel = getTexel(texels, i);
+        let share = getShare(texels, i, toOwn);
         let water = textureLoad(coarseColor, texel, 0);
         color += share * vec4f(water.rgb * water.a, water.a);
         wet += share * textureLoad(coarseWet, texel, 0).r;

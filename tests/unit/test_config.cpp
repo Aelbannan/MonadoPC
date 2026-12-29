@@ -49,6 +49,7 @@ const struct {
     {"timing_overlay", "true"},
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
+    {"transmog", "true"},
     {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "5"},
     {"better_grass", "true"},
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
@@ -137,6 +138,7 @@ void checkChanged(const Config& config) {
     CHECK(config.recordingQuality == RecordingQuality::High);
     CHECK(config.wideTargeting);
     CHECK(config.fixCntAtkBug);
+    CHECK(config.transmog);
     CHECK(config.checkForUpdates);
     CHECK(config.grassDensity == 8);
     CHECK(config.grassDistance == 5);
@@ -205,6 +207,7 @@ void testDefaultsAreVanilla() {
     CHECK(config.pictureFinish.isVanilla() && getPictureFinish().isVanilla());
     CHECK(!config.pictureFinish.protectDarkAreas && !config.pictureFinish.protectVividColors);
     CHECK(!config.fixCntAtkBug);
+    CHECK(!config.transmog);
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
     CHECK(config.grassDistance == 1);

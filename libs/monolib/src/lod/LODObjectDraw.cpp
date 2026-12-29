@@ -222,7 +222,15 @@ LodCommand* LOD::LODObjectDraw::drawNodeBatch(LodCommand* cmd) {
     selectLodVtxLayout(batch->mVtxLayout);
     LOD::LODBillboard::applyState(batch->mStateIndex);
     LODGXState::setCurrentMtxCached(batch->mNodeMtx + 3);
-    GXCallDisplayList(LodCurrentObject->getData<u8>(batch->mDisplayListOffset), batch->mDisplayListSize);
+    const u8* list = LodCurrentObject->getData<u8>(batch->mDisplayListOffset);
+    if (LODManager::sDrawnShortened != nullptr) { // PC version
+        const auto found = LODManager::sDrawnShortened->find(list);
+        if (found != LODManager::sDrawnShortened->end()) {
+            GXCallDisplayList(found->second.data(), (u32)(found->second.size() * sizeof(LODManager::ListPart)));
+            return next;
+        }
+    }
+    GXCallDisplayList(list, batch->mDisplayListSize);
     return next;
 }
 

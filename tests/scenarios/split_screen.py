@@ -264,6 +264,27 @@ class Players:
         self.press(who, "right" if (who if wearer is None else wearer) == 1 else "down", 20)
         self.press(who, "a", 90)
 
+    def equipment(self):
+        return [member["equipment"] for member in self.state()["members"][:2]]
+
+    def look(self):
+        """What the first two seem to wear on the body."""
+        return [member["part_res"][1] for member in self.state()["members"][:2]]
+
+    def is_fighting(self, who):
+        return self.state()["members"][who]["in_battle"]
+
+    def fight(self, who):
+        for number in range(12):
+            if self.is_fighting(who):
+                return
+            if number % 4 == 0:
+                self.game.place_member(who, self.state()["nearest_enemy"] if number else ENEMIES)
+                self.step(20)
+            self.press(who, "r", 10)
+            self.press(who, "a", 20)
+        raise ScenarioFailure("there is no fight")
+
     # Trades
 
     def items(self):
@@ -306,9 +327,9 @@ class Players:
 TESTS = {}
 
 
-def test(name, place=COLONY, players=2, **options):
+def test(name, place=COLONY, players=2, config=None, **options):
     def add(function):
-        TESTS[name] = (players, place, lambda team: function(team, **options))
+        TESTS[name] = (players, place, config or {}, lambda team: function(team, **options))
         return function
     return add
 
@@ -880,30 +901,65 @@ def equip_beside_fight(team, reader):
     fighter = 1 - reader
     worn = team.headgear()
 
-    def is_fighting():
-        return team.state()["members"][fighter]["in_battle"]
-
-    def fight():
-        for number in range(12):
-            if is_fighting():
-                return
-            if number % 4 == 0:
-                team.game.place_member(fighter, team.state()["nearest_enemy"] if number else ENEMIES)
-                team.step(20)
-            team.press(fighter, "r", 10)
-            team.press(fighter, "a", 20)
-        raise ScenarioFailure("there is no fight")
-
     # Reyn wants what Shulk wears, which takes a question. Shulk cannot wear the headgear of Reyn, and takes it off.
     team.open_equipment(reader, reader if reader == 0 else fighter)
     if reader == 0:
         team.press(reader, "right", 20)
-    fight()
+    team.fight(fighter)
     team.press(reader, "a", 60)
     team.press(reader, "a", 60)
     team.game.screenshot(team.output / "refused.png")
-    expect(is_fighting(), "the fight is over too early")
+    expect(team.is_fighting(fighter), "the fight is over too early")
     expect(team.headgear() == worn, f"it was taken from the one who fights: {team.headgear()}")
+    expect("party" in team.windows(reader), "the fight has closed the page")
+
+
+def open_looks(team, who, wearer):
+    """Appearance mode, with the cursor at "Default (None)" of the body armour. The first headgear looks like none."""
+    team.open_page(who, "party")
+    team.step(60)
+    if wearer != who:
+        team.press(who, "right" if who == 1 else "left", 20)
+    team.press(who, "a", 120)
+    team.press(who, "y", 40)
+    team.press(who, "down", 20)
+    team.press(who, "down", 20)
+    team.press(who, "a", 90)
+    team.press(who, "right", 20)
+
+
+@test("appearance", config={"transmog": "true"}, who=0)
+@test("appearance_player2", config={"transmog": "true"}, who=1)
+def appearance(team, who):
+    """Another look for the own character, while the other player walks. What it wears stays."""
+    worn, looks = team.equipment(), team.look()
+    open_looks(team, who, who)
+    team.press(who, "a", 90)
+    team.game.screenshot(team.output / "chosen.png")
+    changed = team.look()
+    expect(changed[who] != looks[who], f"the look has not changed: {changed}")
+    expect(changed[1 - who] == looks[1 - who], f"the look of the other one has changed: {changed}")
+    team.expect_free(1 - who)
+    team.press(who, "b", 60)
+    team.press(who, "zr", 90)
+    expect(team.look() == looks, f"not as before: {team.look()}, not {looks}")
+    team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+    expect(team.equipment() == worn, f"other equipment: {team.equipment()}, not {worn}")
+    team.expect_free(0, 1)
+
+
+@test("appearance_beside_fight", place=FIELD, config={"transmog": "true"}, reader=0)
+@test("appearance_beside_fight_player2", place=FIELD, config={"transmog": "true"}, reader=1)
+def appearance_beside_fight(team, reader):
+    """The look of the fighter stays, also when the choice was open before the fight."""
+    fighter = 1 - reader
+    looks = team.look()
+    open_looks(team, reader, fighter)
+    team.fight(fighter)
+    team.press(reader, "a", 90)
+    team.game.screenshot(team.output / "refused.png")
+    expect(team.look() == looks, f"another look in the fight: {team.look()}, not {looks}")
+    expect(team.is_fighting(fighter), "the fight is over too early")
     expect("party" in team.windows(reader), "the fight has closed the page")
 
 
@@ -1135,14 +1191,14 @@ def separate_fight(team):
 
 
 def play(name, args):
-    players, place, function = TESTS[name]
+    players, place, extra, function = TESTS[name]
     output = Path(args.output).resolve() / name
     output.mkdir(parents=True, exist_ok=True)
     for name in ("failure.png", "failure.json"):
         (output / name).unlink(missing_ok=True)
     start = time.monotonic()
     error = None
-    config = {"second_player": "gamepads"} if players > 1 else {}
+    config = {**({"second_player": "gamepads"} if players > 1 else {}), **extra}
     try:
         with Session(args.binary, args.disc, config, args.save, timeout=120, log_path=output / "game.log") as game:
             try:
