@@ -349,6 +349,7 @@ void drawCoarse(const gfx::EncoderTaskContext& context, const wgpu::CommandEncod
     }
     wgpu::RenderPassDescriptor descriptor;
     descriptor.label = "Water, coarse";
+    descriptor.timestampWrites = gfx::time_pass("Water, coarse");
     descriptor.colorAttachmentCount = attachments.size();
     descriptor.colorAttachments = attachments.data();
     const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
@@ -441,6 +442,7 @@ bool beginMirror(float width, float height, const WaterMirror& mirror) {
     if (!gfx::create_pass(mirrorWidth, mirrorHeight)) {
         return false;
     }
+    gfx::name_pass("Water: mirrored scenery");
     s_mirror = mirror;
     GXSetViewport(0.0f, 0.0f, static_cast<float>(mirrorWidth), static_cast<float>(mirrorHeight), 0.0f, 1.0f);
     GXSetProjectionFull(mirror.projection);
@@ -463,6 +465,7 @@ bool beginOriginal(float width, float height, const float (&projection)[4]) {
     if (!gfx::create_pass(w, h)) {
         return false;
     }
+    gfx::name_pass("Water of the game");
     float matrix[4][4] = {};
     matrix[0][0] = projection[0];
     matrix[1][1] = projection[1];

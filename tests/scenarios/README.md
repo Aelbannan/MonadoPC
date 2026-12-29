@@ -220,6 +220,8 @@ tests.
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
+| `{"cmd": "timings_start"}` | at once |
+| `{"cmd": "timings_stop"}` | at once, with `timings`: how long the CPU and the GPU worked on each part of a picture |
 | `{"cmd": "record_start", "path": "/tmp/out.mp4", "height": 720, "quality": "high", "sound": false}` | when the file is open; all but `path` can be left out |
 | `{"cmd": "record_stop"}` | when the file is complete, or with an error |
 | `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |

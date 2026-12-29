@@ -5,6 +5,7 @@
 #include "CScnEnvLgtCtrlResList.hpp"
 #include "SceneryLamps.hpp"
 #include "monado/config.hpp"
+#include "monado/timings.hpp"
 #include "monolib/scn/CharacterShadows.hpp"
 #include "monolib/scn/CharacterShadowsMath.hpp"
 #include "monolib/scn/CScn.hpp"
@@ -256,6 +257,7 @@ f32 getRealShadowShare(const CScnItemModel* model) {
 }
 
 void drawCharacterShadows(CScn* scene, const ml::DepthView& picture) {
+    const monado::timings::Scope scope("Scene: shadow maps");
     auto& last = sLasts[CSplitScreen::getViewer()];
     sModelCount = 0;
     if (!scene->mHasDepthEffects || ml::gpShadowMapHost == nullptr ||

@@ -14,6 +14,7 @@
 #include "Water.hpp"
 #include "monolib/mpfsys/MpfMapPart.hpp"
 #include "monado/config.hpp"
+#include "monado/timings.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/CScnBloomView.hpp"
@@ -341,14 +342,19 @@ void CScnRootNw4r::DrawFrame() {
         culling->update(mpScn->findCamera(-1));
     }
 
+    const monado::timings::Scope scope("Scene: drawing the rest"); // PC version
+
     mpScn->mLgtCtrl->updateFilters();
     mpScn->mLightMan->apply();
     mpScn->mFogMan->applyFog();
     readOutdoorFog(mScnRoot); // PC version
     mpScn->mItemPool->applyAll();
 
-    mScnRoot->CalcView();
-    mScnRoot->GatherDrawScnObj();
+    {
+        const monado::timings::Scope preparation("Scene: preparation"); // PC version
+        mScnRoot->CalcView();
+        mScnRoot->GatherDrawScnObj();
+    }
 
     DrawDispatch(0);
     DrawDispatch(1);
@@ -409,6 +415,8 @@ static void markPlants(CScn* scene, bool areNeeded) {
     MpfMapPart::markPlants(areNeeded && scene->mHasDepthEffects && monado::config::getBetterGrass());
 }
 
+static const char* const SOLID = "Scene: scenery and characters"; // PC version, for its time
+
 // Phase 0 draws the scene, phase 1 redraws it when an item asks for it and applies the bloom.
 void CScnRootNw4r::DrawDispatch(int phase) {
     if (phase == 0) {
@@ -420,7 +428,10 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         const bool hasEarlyShadows = hasLamps && mpScn->mLgtCtrl->isIndoor();
         std::optional<better_water::OpaquePass> withoutWater(std::in_place, mpScn);
         if (hasLamps) {
-            mScnRoot->DrawOpa(0, scenery_lamps::PRIORITY_SCENERY);
+            {
+                const monado::timings::Scope scope(SOLID);
+                mScnRoot->DrawOpa(0, scenery_lamps::PRIORITY_SCENERY);
+            }
             markPlants(mpScn, true);
             scenery_lamps::takePicture();
             if (hasEarlyShadows) {
@@ -431,8 +442,10 @@ void CScnRootNw4r::DrawDispatch(int phase) {
             if (ml::gpPlantMarkHost != nullptr) {
                 ml::gpPlantMarkHost->forget();
             }
+            const monado::timings::Scope scope(SOLID);
             mScnRoot->DrawOpa(scenery_lamps::PRIORITY_SCENERY + 1, 0xFF);
         } else {
+            const monado::timings::Scope scope(SOLID);
             mScnRoot->DrawOpa();
         }
         withoutWater.reset();
@@ -449,6 +462,7 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         MpfMapPart::forgetPlants();
         scenery_lamps::drawShadowMap(mpScn);
         {
+            const monado::timings::Scope scope("Scene: water and see-through things");
             const better_water::Replacement water(mpScn, getDepthView(mpScn));
             mScnRoot->DrawXlu();
         }

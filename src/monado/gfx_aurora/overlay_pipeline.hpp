@@ -105,6 +105,7 @@ inline void drawStep(const wgpu::CommandEncoder& encoder, const char* label, con
     attachment.storeOp = wgpu::StoreOp::Store;
     wgpu::RenderPassDescriptor descriptor;
     descriptor.label = label;
+    descriptor.timestampWrites = aurora::gfx::time_pass(label);
     descriptor.colorAttachmentCount = 1;
     descriptor.colorAttachments = &attachment;
     const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);

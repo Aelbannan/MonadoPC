@@ -328,7 +328,7 @@ void shutdown() {
 }
 
 bool beginFar(gfx::ResolvedTargets scene) {
-    if (!host::beginShadowMap()) {
+    if (!host::beginShadowMap("Shadow map: characters")) {
         return false;
     }
     s_scene = std::move(scene);
@@ -338,7 +338,7 @@ bool beginFar(gfx::ResolvedTargets scene) {
 bool beginNear() {
     GXFlush();
     return gfx::resolve_pass({.color = false, .depth = true}, s_farMap) && s_farMap.depth != nullptr &&
-           host::beginShadowMap();
+           host::beginShadowMap("Shadow map: characters");
 }
 
 void end(const host::NormalizedView& picture, const ShadowView& view) {

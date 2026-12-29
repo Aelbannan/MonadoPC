@@ -2,6 +2,7 @@
 
 #include "aurora_host.hpp"
 #include "../../../include/monado/config.hpp"
+#include "../../../include/monado/timings.hpp"
 #include "ambient_occlusion.hpp"
 #include "painted_distance.hpp"
 #include "soft_picture.hpp"
@@ -655,10 +656,41 @@ void reserveDrawBuffers(uint32_t players) {
     s_players.store(players, std::memory_order_relaxed); // for updateDrawBuffers
 }
 
+namespace {
+
+void updateTimings() {
+    static bool wasWanted = false;
+    timings::setWanted(timings::Reader::Overlay, config::get().timingOverlay);
+    const bool isWanted = timings::isWanted();
+    if (isWanted != wasWanted) {
+        wasWanted = isWanted;
+        timings::setMainThread();
+        timings::setHasGpu(gfx::can_time_gpu());
+        gfx::set_timing(isWanted);
+        gfx::take_timings(); // of the last time
+    } else if (isWanted) {
+        const gfx::Timings measured = gfx::take_timings();
+        timings::addRenderThread(measured.encodeMs);
+        timings::noteFrame();
+        for (const gfx::FrameTime& frame : measured.frames) {
+            timings::noteGpuFrame();
+            for (const gfx::PassTime& pass : frame.passes) {
+                timings::addGpu(pass.name, pass.ms);
+            }
+        }
+    }
+}
+
+} // namespace
+
 bool beginFrame() {
     requestShaders(); // before the frame, which is where Aurora looks at it
-    if (!aurora_begin_frame()) {
-        return false;
+    updateTimings();
+    {
+        const timings::Scope scope("Waiting for the GPU");
+        if (!aurora_begin_frame()) {
+            return false;
+        }
     }
     noteDrawBufferShare();
     updateDrawsBlocking();
@@ -673,6 +705,7 @@ bool beginFrame() {
 }
 
 void endFrame() {
+    const timings::Scope scope("Handing over the picture");
     drawBlack();
     aurora_end_frame();
 }

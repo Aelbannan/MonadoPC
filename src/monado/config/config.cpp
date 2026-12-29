@@ -35,6 +35,7 @@ constexpr struct {
     {"MONADO_VSYNC", "vsync"},
     {"MONADO_FPS_MODE", "fps_mode"},
     {"MONADO_FPS_OVERLAY", "fps_overlay"},
+    {"MONADO_TIMING_OVERLAY", "timing_overlay"},
     {"MONADO_ASYNC_SHADERS", "async_shaders"},
     {"MONADO_BAKED_SHADING", "baked_shading"},
     {"MONADO_AMBIENT_OCCLUSION", "ambient_occlusion"},
@@ -340,6 +341,7 @@ void copyValues(Config& to, const Config& from) {
     to.vsync = from.vsync;
     to.fpsMode = from.fpsMode;
     to.fpsOverlay = from.fpsOverlay;
+    to.timingOverlay = from.timingOverlay;
     to.asyncShaders = from.asyncShaders;
     to.bakedShading = from.bakedShading;
     to.mapBakedShading = from.mapBakedShading;
@@ -491,6 +493,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "fps_overlay") {
         return parseName(value, CORNER_NAMES, config.fpsOverlay);
+    }
+    if (key == "timing_overlay") {
+        return parseBool(value, config.timingOverlay);
     }
     if (key == "async_shaders") {
         return parseBool(value, config.asyncShaders);
@@ -840,6 +845,8 @@ std::string toIni(const Config& config) {
     text += "fps_mode = " + getName(config.fpsMode, FPS_MODE_NAMES) + "\n";
     text += "; Frame rate display: off (default), top-left, top-right, bottom-left or bottom-right.\n";
     text += "fps_overlay = " + getName(config.fpsOverlay, CORNER_NAMES) + "\n";
+    text += "; Shows how long the CPU and the GPU work on each part of a picture: true or false (default).\n";
+    text += std::string("timing_overlay = ") + boolName(config.timingOverlay) + "\n";
     text += "; Compile new shaders in the background: true (default) leaves objects out until theirs are\n"
             "; ready. false shows every object at once, as on the Wii, but can stutter the first time.\n";
     text += std::string("async_shaders = ") + boolName(config.asyncShaders) + "\n";

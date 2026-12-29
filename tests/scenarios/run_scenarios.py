@@ -304,6 +304,16 @@ class Session:
         self.steps.append({"screenshot": name, **allowed})
         return reply
 
+    def measure(self, frames=120, **controls):
+        """What takes time while the game runs for so many frames, in milliseconds for each picture. It is not a step.
+
+        "gpu" has the parts of the picture and "cpu" those of the main thread. "gpu_ms" is the GPU's total.
+        """
+        self.request({"cmd": "step", "frames": 8, **controls})  # the GPU's times of a setting from before arrive late
+        self.request({"cmd": "timings_start"})
+        self.request({"cmd": "step", "frames": frames, **controls})
+        return self.request({"cmd": "timings_stop"})["timings"]
+
     def start_recording(self, path, **options):
         """Records the picture into an MP4 file. Options are height, quality ("normal" or "high") and sound.
 

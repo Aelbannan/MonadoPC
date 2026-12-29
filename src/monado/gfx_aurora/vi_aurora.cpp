@@ -21,6 +21,7 @@
 
 #include <monado/config.hpp>
 #include <monado/retrace.hpp>
+#include <monado/timings.hpp>
 
 #include "../ui/monado_ui.hpp"
 #include "aurora_host.hpp"
@@ -185,6 +186,7 @@ void retrace() {
 
 void waitAndRetrace() {
     if (!isFastForward()) {
+        const monado::timings::Scope scope("Waiting for the screen");
         std::this_thread::sleep_until(s_nextRetrace);
     }
     retrace();
@@ -225,6 +227,7 @@ void monado::vi_aurora::noteDisplayCopy() {
     s_copyPending = true;
     s_displayCopies++;
     monado::ui::noteGameFrame();
+    monado::timings::notePicture();
 }
 
 extern "C" {

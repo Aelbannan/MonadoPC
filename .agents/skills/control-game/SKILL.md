@@ -44,6 +44,7 @@ python3 tests/scenarios/live.py stop --name <your-task>
 | Choose the party | `game.set_party([1, 3, 4])`, then wait until `game.busy` is empty |
 | Play a cutscene | `game.play_cutscene("07160100")` |
 | Record a video | `game.start_recording("/tmp/a.mp4", height=720)`, `game.step(120)`, `game.stop_recording()` (Mac only) |
+| See what takes time | `game.measure(120)`: milliseconds for each picture, of the parts of the CPU's and the GPU's work |
 | Compare a setting | `print(compare(game, {"soft_highlights": "false"}, {"soft_highlights": "true"}, "/tmp/pictures", "noon"))` |
 
 The maps are the ids in `include/monado/maps.hpp` without the last two digits: 101 is map 1, 1301 is map 13.
