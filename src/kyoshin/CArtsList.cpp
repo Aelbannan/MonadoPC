@@ -111,7 +111,7 @@ void CArtsPcSelect::update() {
     mCursorLayout->Animate(0);
 }
 
-u8 sArtsFirstPalette = 1;
+ml::task_owner::PerOwner<u8> sArtsFirstPalette(1);
 
 void CArtsPcSelect::selectNext() {
     mIdle = false;
@@ -658,7 +658,7 @@ bool CArtsSlots::isEmpty() {
     cf::CtrlObjectParamArtsTable* table = entry->getArtsTable();
     u8 set = entry->getWeaponType();
     u8 palette = 0;
-    if (sArtsFirstPalette != 0 || mPcId != cf::CHARA_SHULK) {
+    if (sArtsFirstPalette.own() != 0 || mPcId != cf::CHARA_SHULK) {
         palette = 1;
     }
     palette = (palette == 0);
@@ -966,7 +966,7 @@ void CArtsTable::fill(u8 pcId) {
     u32 set = entry->getWeaponType();
     CArtsRange* range = &ranges[pcId];
     // The arts of Shulk's second palette start at row 3.
-    if (sArtsFirstPalette == 0 && pcId == cf::CHARA_SHULK) {
+    if (sArtsFirstPalette.own() == 0 && pcId == cf::CHARA_SHULK) {
         range->id = 3;
     }
     for (u8 i = 0; i < range->count; i++) {
@@ -1051,6 +1051,28 @@ u16 CArtsTable::getNeedAp(int arts) {
         }
     }
     return result;
+}
+
+// PC version: another player may have raised or unlocked an art of the same character. Returns whether they have.
+bool CArtsTable::syncLevels() {
+    if (!cf::fights::areSeparate()) return false;
+    cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(mPcId);
+    const cf::CtrlObjectParamArtsState* states = entry->getArtsTable()->rows[entry->getWeaponType()].arts;
+    bool isChanged = false;
+    for (u8 i = 0; i < mRowCount; i++) {
+        CArtsTableRow& row = mRows[i];
+        const cf::CtrlObjectParamArtsState& state = states[row.mIdx];
+        const u32 flags = state.mFlags;
+        const bool isUnlocked7 = (flags & cf::CtrlObjectParamArtsState::UNLOCK_LEVEL_7) != 0;
+        const bool isUnlocked10 = (flags & cf::CtrlObjectParamArtsState::UNLOCK_LEVEL_10) != 0;
+        if (row.mLevel == state.mLevel && row.mUnlocked7 == isUnlocked7 && row.mUnlocked10 == isUnlocked10) continue;
+        row.mLevel = state.mLevel;
+        row.mUnlocked7 = isUnlocked7;
+        row.mUnlocked10 = isUnlocked10;
+        isChanged = true;
+    }
+    if (isChanged) renderRows();
+    return isChanged;
 }
 
 // Raises an art by one level; -1 is the art under the cursor.
@@ -1333,7 +1355,7 @@ CArtsList::CArtsList()
     mArtsInfo = CArtsInfo();
     mSysWin = CSysWin(CSysWin::SYS_WIN_KIND_CLOSE_SINGLE);
 
-    sArtsFirstPalette = 1;
+    sArtsFirstPalette.own() = 1;
 }
 
 CArtsList::~CArtsList() {}
@@ -1679,9 +1701,15 @@ void CArtsList::confirm() {
     }
     if (isFixed()) return; // PC version
     mPcSelect.syncParam(); // PC version
+    const bool isOutdated = mTable.syncLevels(); // PC version
+    if (isOutdated) refreshArtsInfo();
     if (mArtsInfo.IsLevelUpOpen()) {
         if (mArtsInfo.IsIdle()) {
-            if (mArtsInfo.IsCursorOnYes()) {
+            const int arts = mSlots.mActive != 0 ? mSlots.getSelectedArts() : -1;
+            if (mArtsInfo.IsCursorOnYes() && (isOutdated || mPcSelect.getAp() < mTable.getNeedAp(arts))) {
+                playUISound(5); // PC version: another player has just raised it, or used up the points
+                mArtsInfo.CancelLevelUp();
+            } else if (mArtsInfo.IsCursorOnYes()) {
                 if (mSlots.mActive != 0) {
                     mPcSelect.useAp(mTable.getNeedAp(mSlots.getSelectedArts()));
                     mTable.levelUp(mSlots.getSelectedArts());
@@ -1770,7 +1798,7 @@ void CArtsList::confirm() {
             mSysWin.open();
         } else if (mTable.isLevelCapped(arts)) {
             ArtsMessage id;
-            if (sArtsFirstPalette == 0 &&
+            if (sArtsFirstPalette.own() == 0 &&
                 mPcSelect.getPcId(mPcSelect.mIndex) == cf::CHARA_SHULK) {
                 id = ARTS_MESSAGE_SECOND_PALETTE;
             } else {
@@ -1802,7 +1830,7 @@ void CArtsList::confirm() {
         mSysWin.open();
     } else if (mTable.isLevelCapped(-1)) {
         ArtsMessage id;
-        if (sArtsFirstPalette == 0 &&
+        if (sArtsFirstPalette.own() == 0 &&
             mPcSelect.getPcId(mPcSelect.mIndex) == cf::CHARA_SHULK) {
             id = ARTS_MESSAGE_SECOND_PALETTE;
         } else {
@@ -1871,7 +1899,7 @@ void CArtsList::switchPalette() {
         openNoArtsMessage();
         return;
     }
-    sArtsFirstPalette = (sArtsFirstPalette ^ 1) != 0;
+    sArtsFirstPalette.own() = (sArtsFirstPalette.own() ^ 1) != 0;
     mSlots.syncSlots(pcId);
     mTable.fill(pcId);
     refreshArtsInfo();
@@ -1888,7 +1916,7 @@ void CArtsList::clearSlot() {
     if (mTable.mPicking) return;
     if (mSlots.mPicking) return;
     u8 pcId = mPcSelect.getPcId(mPcSelect.mIndex);
-    if (pcId == cf::CHARA_SHULK && sArtsFirstPalette == 0) return;
+    if (pcId == cf::CHARA_SHULK && sArtsFirstPalette.own() == 0) return;
     if (mSlots.getSelectedArts() != 0) {
         playUISound(0x77);
     } else {
@@ -1991,7 +2019,7 @@ bool CArtsList::canSwitchPalette() {
 bool CArtsList::isSecondPalette() {
     bool ret = false;
     u8 pcId = mPcSelect.getPcId(mPcSelect.mIndex);
-    if (pcId == cf::CHARA_SHULK && sArtsFirstPalette == 0) {
+    if (pcId == cf::CHARA_SHULK && sArtsFirstPalette.own() == 0) {
         ret = true;
     }
     return ret;

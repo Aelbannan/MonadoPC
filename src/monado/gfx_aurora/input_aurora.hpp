@@ -8,6 +8,8 @@
 // unattended tests, e.g. "700:a,900:down,960:a:10". The buttons are the ones of the
 // Classic Controller: a b x y plus minus home l r zl zr up down left right.
 
+#include "../../../include/monado/config.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -51,6 +53,7 @@ struct Override {
     std::vector<std::string> buttons; // named as in MONADO_INPUT_SCRIPT
     float leftStick[2] = {0.0f, 0.0f}; // x to the right and y up, from -1 to 1
     float rightStick[2] = {0.0f, 0.0f}; // only on the Classic Controller
+    config::ButtonPrompts device = config::ButtonPrompts::Automatic; // whose buttons it has; Automatic for the real one
     bool connected = true;             // only of the second player, whose controller is not plugged in at first
 };
 bool isButton(const std::string& name);
@@ -58,6 +61,7 @@ constexpr int kPlayers = 2;
 // Of the player 0 or 1. Held from the next update() on, until this is called again. Null for no input;
 // the controller stays as it is then.
 void setOverride(int player, const Override* input);
+config::ButtonPrompts getOverriddenDevice(int player); // Automatic without one
 
 } // namespace input_aurora
 } // namespace monado

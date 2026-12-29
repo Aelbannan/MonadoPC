@@ -34,6 +34,8 @@ struct ScnRenderCB {
     IScnRender* cb; //0x0
     s32 prio; //0x4
     u8 flag; //0x8
+    int owner; // PC version: the player whose it is (TaskOwner.hpp)
+    void draw(CScn* scene) const;
 }; // size = 0xC
 
 // Sizes of a scene, given to CScnNw4r::create. A scene without one keeps the defaults.
@@ -136,6 +138,7 @@ public:
     CScnFogMan* getFogMan() { return mFogMan; }
     CScnEnvLgtCtrlResList* getLgtCtrl() { return mLgtCtrl; }
     CScnItemCamera* findCamera(s32 id);
+    bool isIndoor(int view) const; // PC version: whether that camera has the light of a room
     CScnItemCamera* findViewCamera(CView* view);
     CScnItemCamera* findViewCamera(CView* view) const;
     CView* getView(s32 id);
@@ -165,7 +168,7 @@ public:
     ScnInitParam mInitParam; //0x090
     ICulling* mCulling; //0x0B4 occlusion test of the models, or NULL
     u8 unkB8; //0x0B8 (ctor stores a byte)
-    ScnRenderCB mRenderCBs[64]; //0x0BC
+    ScnRenderCB mRenderCBs[64 * ml::task_owner::kMaxCount]; //0x0BC PC version: 64 for each player
     s32 mRenderCBCount; //0x3BC
     ml::FixStr<32> mName; //0x3C0
     u8 mStopped;          //0x3E4 nothing moves, is drawn or gets a new model

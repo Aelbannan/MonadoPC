@@ -43,7 +43,7 @@ DEFAULT_CONFIG = {
     "check_for_updates": "false",
 }
 
-INPUT_KEYS = {"buttons", "lstick", "rstick", "player2"}
+INPUT_KEYS = {"buttons", "lstick", "rstick", "device", "player2"}
 STEP_KEYS = {
     "step": INPUT_KEYS,
     "wait_until": {"timeout_frames"},
@@ -64,7 +64,7 @@ STEP_KEYS = {
     "record_stop": set(),
 }
 CHARACTERS = range(1, 9)
-GIFT_KEYS = {"money": 999999999, "item": 65535, "count": 99, "quest": 999}  # and their highest values
+GIFT_KEYS = {"money": 999999999, "item": 65535, "count": 99, "quest": 999, "arts_points": 99999, "skill_points": 999}  # and their highest values
 SCENARIO_KEYS = {"name", "description", "config", "save", "timeout_seconds", "steps"}
 
 
@@ -643,10 +643,11 @@ def validate(scenario):
             expect(isinstance(position, list) and len(position) == 3 and all(map(is_number, position)),
                    f"{where}: position has to be [x, y, z]")
         elif kind == "give":
-            expect(isinstance(value, dict) and set(value) in ({"money"}, {"quest"}, {"quest", "finished"}, {"item"}, {"item", "count"})
+            expect(isinstance(value, dict) and set(value) in ({"money"}, {"quest"}, {"quest", "finished"}, {"item"}, {"item", "count"},
+                                                                 {"arts_points"}, {"skill_points"}, {"arts_points", "skill_points"})
                    and isinstance(value.get("finished", True), bool)
                    and all(is_whole(number, 1, GIFT_KEYS[key]) for key, number in value.items() if key != "finished"),
-                   f"{where}: give needs money, a quest and whether it is finished, or an item and its count (up to 99)")
+                   f"{where}: give needs money, a quest and whether it is finished, points, or an item and its count (up to 99)")
         elif kind == "skip_tutorials":
             expect(value is True, f"{where}: skip_tutorials has to be true")
         elif kind == "open_window":

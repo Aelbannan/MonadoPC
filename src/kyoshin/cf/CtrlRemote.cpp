@@ -142,7 +142,7 @@ void cf::CtrlRemote::updateInput()
     u32 mask = getPadConfigEntry(BUTTON_MENU);
     CPad* pad = getActivePad();
     if ((pad->mPressedButtonFlags & mask) != 0) {
-        CUICfManager::createMainMenu();
+        player_two::openMainMenu(0); // PC version: or that of the second player would count as the one who asks
     }
 
     // Remember the move angle.

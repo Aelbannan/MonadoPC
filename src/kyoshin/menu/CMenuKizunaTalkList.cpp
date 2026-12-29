@@ -121,16 +121,18 @@ void CMenuKizunaTalkList::cbRenderBefore(CScn*) {
     });
 }
 
-CMenuKizunaTalkList* CMenuKizunaTalkList::sInstance;
+ml::task_owner::PerOwner<CMenuKizunaTalkList*> CMenuKizunaTalkList::sInstance;
 
 // nullptr when the screen is open already.
 CMenuKizunaTalkList* CMenuKizunaTalkList::create(CProcess* registParent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
 
     CMenuKizunaTalkList* menu = new (CWorkThreadSystem::getWorkMem()) CMenuKizunaTalkList(scene);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(registParent, false);
     return sInstance;
 }

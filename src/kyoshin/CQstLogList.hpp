@@ -94,10 +94,10 @@ public:
 };
 
 
-extern s32 sQuestCount; // quests of the sorted list. name-guess
-extern u32 sSortEntryCount; // rows of the sort menu
+extern ml::task_owner::PerOwner<s32> sQuestCount; // quests of the sorted list. name-guess
+extern ml::task_owner::PerOwner<u32> sSortEntryCount; // rows of the sort menu
 // The quest under the cursor: its id, the map whose table it is in (gQuestBdatTables) and its QUEST_STATE_. name-guess
-extern u32 sSelectedQuestId;
-extern u32 sSelectedQuestMap;
-extern u32 sSelectedQuestState;
+extern ml::task_owner::PerOwner<u32> sSelectedQuestId;
+extern ml::task_owner::PerOwner<u32> sSelectedQuestMap;
+extern ml::task_owner::PerOwner<u32> sSelectedQuestState;
 extern u32 sQuestLogPaneColor; // colour of an ordinary row

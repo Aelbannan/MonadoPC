@@ -29,7 +29,7 @@ public:
     void waitOpen();
     void handleInput();
     void waitClose();
-    static CMenuKizunaTalkList* sInstance;
+    static ml::task_owner::PerOwner<CMenuKizunaTalkList*> sInstance; // PC version: one for each player
 
     CScn* mScene;  // 0x5C
     cf::player_menus::Page mPage{false}; // PC version

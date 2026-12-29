@@ -120,7 +120,10 @@ void CTalkWindow::Init() {
         mRemoveRequest = true;
         break;
     case TagParam::TAG_PARAM_CODE_MAKE_CRYSTAL:
-        CUICfManager::createMakeCrystalMenu(!cf::player_menus::beginFromTalk()); // PC version: in the half of who talks
+        {
+            const cf::player_menus::OwnerScope owner(cf::talks::getOwner()); // PC version: in the half of who talks
+            CUICfManager::createMakeCrystalMenu();
+        }
         mRemoveRequest = true;
         break;
     case TagParam::TAG_PARAM_CODE_CLEAR:

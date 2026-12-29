@@ -422,7 +422,6 @@ void CMakeCrystalWin::cbRenderBefore(CScn*) {
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
     // PC version: beside another player it is in the half of its owner
-    const cf::player_menus::ForAllScope forAll(CMenuMakeCrystal::isForEverybody());
     cf::player_menus::Page::draw([] {}, [&] {
         mModelDisp.Draw(&drawInfo);
         mCrystalBox.draw(&drawInfo);

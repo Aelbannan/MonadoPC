@@ -197,7 +197,7 @@ public:
     static CMenuShopBuy* createShopBuyMenu(u32 pageId);
     static CMenuShopSell* createShopSellMenu();
     static CMenuPTState* createPTStateMenu();
-    static CMenuMakeCrystal* createMakeCrystalMenu(bool isForEverybody = false);
+    static CMenuMakeCrystal* createMakeCrystalMenu();
     static CMenuArtsSet* createArtsSetMenu();
     static CMenuMapSelect* createMapSelectMenu();
     static CMenuMapSelectSC* createMapSelectSCMenu();

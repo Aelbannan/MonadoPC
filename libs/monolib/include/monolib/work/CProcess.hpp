@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "monolib/util.hpp"
+#include "monolib/work/TaskOwner.hpp"
 
 /*
 Instance of a game task.
@@ -39,6 +40,10 @@ public:
         return mIsRemove;
     }
 
+    //PC version: the player it belongs to (TaskOwner.hpp). Before Regist, afterwards those below it have it too.
+    void setTaskOwner(int owner) { mTaskOwner = owner; }
+    int getTaskOwner() const { return mTaskOwner; }
+
 private:
     //0x0-10: CDoubleListNode
     //0x10: vtable
@@ -47,6 +52,7 @@ private:
     bool mIsRemove; //0x39
     bool mIsDisableMove; //0x3A
     bool mIsDisableDraw; //0x3B
+    int mTaskOwner = ml::task_owner::kNobody; //PC version
 };
 
 /*

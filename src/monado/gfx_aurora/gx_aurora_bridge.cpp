@@ -309,6 +309,7 @@ static const bool s_sceneHooks = [] {
     ml::gpHostEndSmallPicture = host::endSmallPicture;
     ml::gpHostGetDrawBufferShare = host::getDrawBufferShare;
     ml::gpHostReserveDrawBuffers = host::reserveDrawBuffers;
+    ml::gpHostUseButtonsOf = host::useButtonsOf;
     return true;
 }();
 

@@ -172,6 +172,8 @@ void reserveDrawBuffers(uint32_t players);
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian);
 void setDrawsBlocking(bool blocking);
+// See button_prompts::useOf.
+void useButtonsOf(int player);
 // See monolib/scn/ModelLighting.hpp.
 void setModelLighting(bool isModel, bool isScenery);
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,

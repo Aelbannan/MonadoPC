@@ -54,7 +54,8 @@ void CMenuMakeCrystal::Init() {
 void CMenuMakeCrystal::Term() {
     CDeviceVI::waitForDrawDone();
     if (!mIsApart) CUICfManager::createMiniMap(); // PC version
-    mScene->setDrawEnabled(1);
+    // PC version: the condition. The page of who stays may fill the screen already
+    if (!cf::player_menus::hasOwnerLeft()) mScene->setDrawEnabled(1);
     mScene->removeRenderCB(this);
     mBgTex.release();
     mCrystalWin.term();
@@ -68,7 +69,6 @@ void CMenuMakeCrystal::Move() {
 
     // PC version
     const cf::player_menus::Scope scope;
-    const cf::player_menus::ForAllScope forAll(mIsForEverybody);
     const bool goesOn = mPage.update(mRemoveRequest);
     mCrystalWin.updatePlace();
     if (!goesOn) {
@@ -89,7 +89,7 @@ void CMenuMakeCrystal::Move() {
         }
         if (btn != 0) {
             CMainMenu* mainMenu = CMainMenu::getInstance();
-            if (mainMenu != nullptr && !mIsForEverybody) { // PC version: else it is that of another player
+            if (mainMenu != nullptr) {
                 mainMenu->requestClose();
                 playUISound(6);
             }
@@ -126,29 +126,26 @@ void CMenuMakeCrystal::cbRenderBefore(CScn*) {
     GXSetZMode(GX_DISABLE, GX_NEVER, GX_DISABLE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    const cf::player_menus::ForAllScope forAll(mIsForEverybody); // PC version
     cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [] {});
 }
 
 // Singleton instance of the crystal-crafting menu.
-CMenuMakeCrystal* CMenuMakeCrystal::sInstance;
+ml::task_owner::PerOwner<CMenuMakeCrystal*> CMenuMakeCrystal::sInstance;
 
-CMenuMakeCrystal* CMenuMakeCrystal::create(CProcess* parent, CScn* scene, bool isForEverybody) {
+CMenuMakeCrystal* CMenuMakeCrystal::create(CProcess* parent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
 
     CMenuMakeCrystal* menu = new (CWorkThreadSystem::getWorkMem()) CMenuMakeCrystal(scene);
-    menu->mIsForEverybody = isForEverybody;
-    menu->mUsesPageSlot = !isForEverybody || CMenuItem::isCreated();
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }
 
 bool CMenuMakeCrystal::isCreated() { return sInstance != nullptr; }
-bool CMenuMakeCrystal::isForEverybody() { return sInstance != nullptr && sInstance->mIsForEverybody; }
-bool CMenuMakeCrystal::usesPageSlot() { return sInstance == nullptr || sInstance->mUsesPageSlot; }
 CScn* CMenuMakeCrystal::getScene() {
     CMenuMakeCrystal* p = CMenuMakeCrystal::sInstance;
     if (p != nullptr) {

@@ -25,7 +25,7 @@
 
 // Skill table of the menu messages (names and help texts), found once its file has
 // loaded.
-BdatHeader* gpCrystalBoxSkillBdat;
+ml::task_owner::PerOwner<BdatHeader*> gpCrystalBoxSkillBdat;
 
 #include <math.h>
 #include <algorithm>
@@ -281,7 +281,7 @@ void CMCCrystalBox::loadFiles() {
     mIconFile = CDeviceFile::readFile(
         mtl::MemManager::getHandleMEM2(), "menu/jp/tpl/ItemIcon.arc", this, 0, 0);
     mBdatFile = CDeviceFile::readFileToBuffer(
-        CMenuMakeCrystal::usesPageSlot() ? KyoshinHeap::getPageBdatBuffer() : KyoshinHeap::getMenuBdatBuffer(), "common/jp/bdat_menu_mes.bin", this, 0, 0);
+        KyoshinHeap::getPageBdatBuffer(), "common/jp/bdat_menu_mes.bin", this, 0, 0);
 
     sortMenu = CSortMenu();
 
@@ -352,7 +352,7 @@ void CMCCrystalBox::draw(nw4r::lyt::DrawInfo* di) {
 }
 
 void CMCCrystalBox::term() {
-    CBdat::clearEntry(CMenuMakeCrystal::usesPageSlot() ? CBdat::ENTRY_MENU_PAGE : 2);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
     closeFileHandle(&mArcFile);
     closeFileHandle(&mIconFile);
     closeFileHandle(&mBdatFile);
@@ -2439,9 +2439,8 @@ bool CMCCrystalBox::OnFileEvent(CEventFile* event) {
     }
     if (mBdatFile == handle) {
         u8* bdatData = mBdatFile->getData();
-        const bool usesPageSlot = CMenuMakeCrystal::usesPageSlot(); // PC version
-        CBdat::setBdatEntry(usesPageSlot ? CBdat::ENTRY_MENU_PAGE : 2, bdatData);
-        gpCrystalBoxSkillBdat = usesPageSlot ? CBdat::getPageFP("MNU_skill") : CBdat::getFP("MNU_skill");
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, bdatData);
+        gpCrystalBoxSkillBdat = CBdat::getPageFP("MNU_skill");
         onFileLoaded();
         mBdatFile = nullptr;
         return true;

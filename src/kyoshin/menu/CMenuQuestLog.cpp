@@ -140,14 +140,15 @@ void CMenuQuestLog::cbRenderBefore(CScn*) {
     }
 }
 
-CMenuQuestLog* CMenuQuestLog::create(CProcess* owner, CScn* scene, u32 questId) {
+CMenuQuestLog* CMenuQuestLog::create(CProcess* parent, CScn* scene, u32 questId) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
-    if (!CMainMenu::isOpen()) cf::player_menus::begin(); // PC version
     CMenuQuestLog* obj = new (CWorkThreadSystem::getWorkMem()) CMenuQuestLog(scene, questId);
     CMenuQuestLog::sInstance = obj;
-    obj->Regist(owner, false);
+    obj->setTaskOwner(ml::task_owner::get());
+    obj->Regist(parent, false);
     return CMenuQuestLog::sInstance;
 }
 
@@ -299,4 +300,4 @@ void CMenuQuestLog::waitListReopen() {
     }
 }
 
-CMenuQuestLog* CMenuQuestLog::sInstance = nullptr;
+ml::task_owner::PerOwner<CMenuQuestLog*> CMenuQuestLog::sInstance;

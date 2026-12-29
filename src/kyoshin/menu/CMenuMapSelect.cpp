@@ -19,7 +19,7 @@
 #include "kyoshin/CArtsInfo.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
 
-CMenuMapSelect* CMenuMapSelect::sInstance;
+ml::task_owner::PerOwner<CMenuMapSelect*> CMenuMapSelect::sInstance;
 
 inline CMenuMapSelect::CMenuMapSelect(CScn* scene)
     : mScene(scene), mBgTex(0), mTitleAHelp(nullptr, 0), mState(MAP_SELECT_STATE_LOADING), mTimer(0.0f) {}
@@ -48,7 +48,8 @@ void CMenuMapSelect::Init() {
 
 void CMenuMapSelect::Term() {
     CDeviceVI::waitForDrawDone();
-    mScene->setDrawEnabled(1);
+    // PC version: the condition. The page of who stays may fill the screen already
+    if (!cf::player_menus::hasOwnerLeft()) mScene->setDrawEnabled(1);
 
     mScene->removeRenderCB(this);
 
@@ -196,12 +197,14 @@ void CMenuMapSelect::cbRenderBefore(CScn*) {
 }
 
 CMenuMapSelect* CMenuMapSelect::create(CProcess* parent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
 
     CMenuMapSelect* menu = new (CWorkThreadSystem::getWorkMem()) CMenuMapSelect(scene);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }

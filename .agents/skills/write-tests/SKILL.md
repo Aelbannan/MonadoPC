@@ -14,6 +14,7 @@ A test is only done when it **checks the result itself** and has been **seen to 
 | Calculations, parsing, settings, file formats: works without the game | Unit test | `tests/unit`, in C++ |
 | A fixed series of steps in the real game, or a picture that has to stay the same | Scenario | `tests/scenarios/*.json` |
 | Talks, shops, trades, windows, controls or fights, with one or two players | Split-screen test | `tests/scenarios/split_screen.py`, in Python |
+| Crashes, leaks and stuck players that nobody has thought of | Long play | `tests/scenarios/long_play.py`, random but repeatable with `--seed` |
 
 Take the first kind that can show the bug. Unit tests take seconds and run on GitHub for Linux, Windows and macOS.
 Everything with the real game needs a disc image. GitHub runs only the `*.json` ones, and those only on `main` and with

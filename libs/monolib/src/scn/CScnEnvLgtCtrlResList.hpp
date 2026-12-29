@@ -1,6 +1,8 @@
 #pragma once
 
 #include <types.h>
+#include "monolib/math/CCol4.hpp"
+#include "monolib/scn/SplitScreen.hpp"
 #include "monolib/util/CFlag.hpp"
 #include "monolib/util/reslist.hpp"
 
@@ -44,6 +46,21 @@ struct CScnEnvLgtCtrlResList {
     int mTime;                     // +0x3C time of day, in seconds
     int mIndoorTestCount;             // +0x40 frames in a row whose test contradicts FLAG_INDOOR
     bool mCanSunMove = false;         // PC version, see setTime
+
+    // PC version. What depends on whether the camera is indoors, for each view of a split screen. That of the first player
+    // is in use except while the picture of another one is drawn.
+    struct View {
+        bool isKnown;
+        bool isIndoor;
+        int indoorTestCount;
+        f32 blendTint, blendLevel;
+        f32 indoorRate; // of CScnVirtualLight
+        ml::CCol4 ambient;
+    };
+    View mViews[CSplitScreen::COUNT] = {}; // those that are not in use
+    int mView = 0;
+    void useView(int view);
+    bool isIndoor(int view) const { return view == mView ? mFlags.test(FLAG_INDOOR) : mViews[view].isIndoor; }
 
     IScnEnvCtl* createController(void* data, s32 lightCap);
     void removeController(IScnEnvCtl* target);

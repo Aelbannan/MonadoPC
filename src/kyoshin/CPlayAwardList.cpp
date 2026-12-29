@@ -537,4 +537,4 @@ bool CPlayAwardList::OnFileEvent(CEventFile* event) {
     return false;
 }
 
-BdatHeader* sPlayAwardBdat = nullptr;
+ml::task_owner::PerOwner<BdatHeader*> sPlayAwardBdat;

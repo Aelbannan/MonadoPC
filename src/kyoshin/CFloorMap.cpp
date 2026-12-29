@@ -32,8 +32,8 @@
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 
-u8 sCurrentMapId;
-BdatHeader* spFloorDataTable;
+ml::task_owner::PerOwner<u8> sCurrentMapId;
+ml::task_owner::PerOwner<BdatHeader*> spFloorDataTable;
 CColorS10 sFloorRowBlack(0xFFFFFFFF);
 CColorS10 sFloorRowWhite(0xFFFFFFFF);
 CColorS10 sFoundRowBlack(0xA08C23FF);
@@ -253,7 +253,7 @@ void CFloorMapCursor::UpdateFloorCur() {
 
     mFloorCur.setFloorName(mEntries[mFloorIndex].mName);
     LayoutSetTextBoxFmtValue(mpLayout, "txt_tit",
-                  BdatGetStrDirect(::cf::CfBdat::spFldMapListFileData, "name", sCurrentMapId), nullptr);
+                  BdatGetStrDirect(::cf::CfBdat::spFldMapListFileData, "name", sCurrentMapId.own()), nullptr);
 }
 
 // name-guess: CFloorMapCursor::UpdateLandCur. Puts the landmark cursor on the current row and moves the scroll bar. Not
@@ -414,7 +414,7 @@ void CFloorMapCursor::LoadFloors() {
     for (u8 k = count; k >= 1; k--) {
         int found = 0;
         for (u32 idx = 0; idx < 0x240; idx++) {
-            if (GetMinimapCellFlag(sCurrentMapId, count - (k - 1), idx + 1)) {
+            if (GetMinimapCellFlag(sCurrentMapId.own(), count - (k - 1), idx + 1)) {
                 found = 1;
                 break;
             }
@@ -451,19 +451,19 @@ void CFloorMapCursor::LoadFloors() {
     SetCurToFloorPane(mFloorCur);
     mFloorCur.setFloorName(mEntries[mFloorIndex].mName);
     LayoutSetTextBoxFmtValue(mpLayout, "txt_tit",
-                  BdatGetStrDirect(::cf::CfBdat::spFldMapListFileData, "name", sCurrentMapId), nullptr);
+                  BdatGetStrDirect(::cf::CfBdat::spFldMapListFileData, "name", sCurrentMapId.own()), nullptr);
 
     // Mark the floor of the player.
     if (mPlayerFloorId != 0) {
         SetCurToFloorPane(mFloorMarker);
     }
 
-    if (sCurrentMapId != gCurFldMapRow)
+    if (sCurrentMapId.own() != gCurFldMapRow)
         mFloorMarker.mVisible = 0;
 
     // Maps 0x13 to 0x15, 0x17, 0x18 and 0x1B have other pictures.
     bool otherPicture = false;
-    switch (sCurrentMapId) {
+    switch (sCurrentMapId.own()) {
     case 0x13:
     case 0x14:
     case 0x15:
@@ -512,7 +512,7 @@ void CFloorMapCursor::LoadLandmarks() {
     for (u16 i = 1; i <= count; i++) {
         if (getGameFlag(FLAG_LANDMARK + i) == 0) continue;
         u8 mapId = BdatGetU8Direct(table, "mapID", i);
-        if (mapId != sCurrentMapId) continue;
+        if (mapId != sCurrentMapId.own()) continue;
         if (BdatGetU8Direct(table, "category", i) == 2) continue;
 
         CFloorMapMarkerEntry* e = &entries[found];
@@ -610,12 +610,12 @@ static inline nw4r::math::VEC3 ProjectToMapPane(const nw4r::math::VEC3& src, con
 
 // name-guess: getMapOrigin. Where the origin of the world lies on the map picture, and the scale of the picture.
 static inline void getMapOrigin(nw4r::math::VEC3& origin, f32& rate) {
-    s16 x = BdatGetS16Direct(::cf::CfBdat::spFldMapListFileData, "minimap_painx", sCurrentMapId);
-    s16 y = BdatGetS16Direct(::cf::CfBdat::spFldMapListFileData, "minimap_painy", sCurrentMapId);
+    s16 x = BdatGetS16Direct(::cf::CfBdat::spFldMapListFileData, "minimap_painx", sCurrentMapId.own());
+    s16 y = BdatGetS16Direct(::cf::CfBdat::spFldMapListFileData, "minimap_painy", sCurrentMapId.own());
     origin.x = x;
     origin.y = y;
     origin.z = 0.0f;
-    rate = BdatGetU8Direct(::cf::CfBdat::spFldMapListFileData, "minimap_rate", sCurrentMapId);
+    rate = BdatGetU8Direct(::cf::CfBdat::spFldMapListFileData, "minimap_rate", sCurrentMapId.own());
     rate *= 0.1f;
 }
 
@@ -639,7 +639,7 @@ void CFloorMapAreaNames::Load() {
         if (getGameFlag(i + FLAG_LANDMARK) == 0)
             continue;
         u8 mapId = BdatGetU8Direct(table, "mapID", i);
-        if (mapId != sCurrentMapId)
+        if (mapId != sCurrentMapId.own())
             continue;
         if (BdatGetU8Direct(table, "category", i) != 2)
             continue;
@@ -786,7 +786,7 @@ void CFloorMapMarkerLayout::ShowFloor(u8 floorId) {
     ReleaseGroup("ico_pc");
 
     for (u32 idx = 1; idx <= 0x240; idx++) {
-        int found = GetMinimapCellFlag(sCurrentMapId, mFloorId, idx);
+        int found = GetMinimapCellFlag(sCurrentMapId.own(), mFloorId, idx);
         char buf[0x20];
         sprintf(buf, "pic_mask%02d", (u16)idx);
         nw4r::lyt::Pane* pane =
@@ -813,7 +813,7 @@ void CFloorMapMarkerLayout::PlaceLandmark(u32 idx, u8 /* type */, const nw4r::ma
 
     BdatHeader* table = CBdat::getInstance()->getFP("landmarklist");
     u8 mapId = BdatGetU8Direct(table, "mapID", idx);
-    if (mapId != sCurrentMapId) return;
+    if (mapId != sCurrentMapId.own()) return;
     if (getGameFlag(idx + FLAG_LANDMARK) == 0) return;
 
     ml::CVec3 landmarkPos;
@@ -852,7 +852,7 @@ nw4r::math::VEC3 CFloorMapMarkerLayout::GetPlayerMapPos() {
     if (mpLayout == nullptr)
         return result;
 
-    if ((u8)gCurFldMapRow == sCurrentMapId) {
+    if ((u8)gCurFldMapRow == sCurrentMapId.own()) {
         cf::CfObjectMove* player = cf::player_two::getMenuUser(); // PC version: who has it open
         if (player == nullptr)
             return result;
@@ -862,7 +862,7 @@ nw4r::math::VEC3 CFloorMapMarkerLayout::GetPlayerMapPos() {
         result.z = pos->z;
     } else {
         // On another map the first landmark stands in for the player.
-        u16 row = sFirstLandmarkOfMap[sCurrentMapId];
+        u16 row = sFirstLandmarkOfMap[sCurrentMapId.own()];
         if (row != 0) {
             ml::CVec3 landmarkPos;
             cf::CfBdat::readLandmarkPos(landmarkPos, row);
@@ -963,7 +963,7 @@ void CFloorMapMarkerLayout::PlaceMapJumps() {
 
     for (u16 i = 1; i <= count; i++) {
         u8 mapId = BdatGetU8Direct(table, "map_id", i);
-        if (mapId != sCurrentMapId) continue;
+        if (mapId != sCurrentMapId.own()) continue;
 
         u16 scenario = getGameFlag(FLAG_SCENARIO);
         u16 firstScenario = BdatGetU16Direct(table, "sflg1", i);
@@ -1014,7 +1014,7 @@ void CFloorMapMarkerLayout::PlaceMines() {
 
     for (u16 i = 1; i <= count; i++) {
         u8 mapId = BdatGetU8Direct(table, "map_id", i);
-        if (mapId != sCurrentMapId) continue;
+        if (mapId != sCurrentMapId.own()) continue;
 
         u16 scenario = getGameFlag(FLAG_SCENARIO);
         u16 firstScenario = BdatGetU16Direct(table, "sflg1", i);
@@ -1065,7 +1065,7 @@ void CFloorMapMarkerLayout::PlaceShops() {
 
     for (u16 i = 1; i <= count; i++) {
         u8 mapId = BdatGetU8Direct(table, "map_id", i);
-        if (mapId != sCurrentMapId) continue;
+        if (mapId != sCurrentMapId.own()) continue;
 
         u16 scenario = getGameFlag(FLAG_SCENARIO);
         u16 firstScenario = BdatGetU16Direct(table, "sflg1", i);
@@ -1116,7 +1116,7 @@ void CFloorMapMarkerLayout::PlaceElevators() {
 
     for (u16 i = 1; i <= count; i++) {
         u8 mapId = BdatGetU8Direct(table, "map_id", i);
-        if (mapId != sCurrentMapId) continue;
+        if (mapId != sCurrentMapId.own()) continue;
 
         u16 scenario = getGameFlag(FLAG_SCENARIO);
         u16 firstScenario = BdatGetU16Direct(table, "sflg1", i);
@@ -1168,7 +1168,7 @@ void CFloorMapMarkerLayout::PlaceNpcMarkers() {
     int count = CBdat::getMaxRow(fp);
 
     for (u16 i = 1; i <= count; i++) {
-        if (BdatGetU8Direct(fp, "map_id", i) != sCurrentMapId) continue;
+        if (BdatGetU8Direct(fp, "map_id", i) != sCurrentMapId.own()) continue;
         if (BdatGetU8Direct(fp, "type", i) != MAP_POINT_NPC) continue;
 
         u16 npc = BdatGetU16Direct(fp, "npc_id", i);
@@ -1184,9 +1184,9 @@ void CFloorMapMarkerLayout::PlaceNpcMarkers() {
         s16 z = BdatGetS16Direct(fp, "posZ", i);
         nw4r::math::_VEC3 pos = { (f32)x, (f32)y, (f32)z };
 
-        s16 originX = BdatGetS16Direct(::cf::CfBdat::spFldMapListFileData, "minimap_painx", sCurrentMapId);
-        s16 originY = BdatGetS16Direct(::cf::CfBdat::spFldMapListFileData, "minimap_painy", sCurrentMapId);
-        u8 rate = BdatGetU8Direct(::cf::CfBdat::spFldMapListFileData, "minimap_rate", sCurrentMapId);
+        s16 originX = BdatGetS16Direct(::cf::CfBdat::spFldMapListFileData, "minimap_painx", sCurrentMapId.own());
+        s16 originY = BdatGetS16Direct(::cf::CfBdat::spFldMapListFileData, "minimap_painy", sCurrentMapId.own());
+        u8 rate = BdatGetU8Direct(::cf::CfBdat::spFldMapListFileData, "minimap_rate", sCurrentMapId.own());
         f32 scale = (f32)rate * 0.1f;
 
         nw4r::math::_VEC3 result;
@@ -1216,13 +1216,13 @@ static inline void getValPopPos(nw4r::math::VEC3& out, BdatHeader* fp, u16 row) 
 
 // Places the targets of the current quest. How the position is found depends on the type of the target, 1 to 6.
 void CFloorMapMarkerLayout::PlaceQuestTargets() {
-    if ((u8)gCurFldMapRow != sCurrentMapId) return;
+    if ((u8)gCurFldMapRow != sCurrentMapId.own()) return;
 
     nw4r::lyt::Pane* storyGroup = pane->FindPaneByName("ico_scene", true);
     storyGroup->SetVisible(true);
 
     const u8 mapRow = gCurFldMapRow;
-    BdatHeader* fp = CBdat::getInstance()->getFP(sMarkerListNames[sCurrentMapId - 1]);
+    BdatHeader* fp = CBdat::getInstance()->getFP(sMarkerListNames[sCurrentMapId.own() - 1]);
     int count = CBdat::getMaxRow(fp);
 
     for (int i = 0; i < count; i++) {
@@ -1356,7 +1356,7 @@ void CFloorMapMarkerLayout::PlaceQuestTargets() {
 void CFloorMapMarkerLayout::PlaceKizunaPoints() {
     bool off = getGameFlag(FLAG_TUTORIAL_MAP) == 0;
     if (off) return;
-    if ((u8)gCurFldMapRow != sCurrentMapId) return;
+    if ((u8)gCurFldMapRow != sCurrentMapId.own()) return;
 
     reslist<cf::CfObject*>* objects = getAreaObjList();
 
@@ -1388,7 +1388,7 @@ void CFloorMapMarkerLayout::PlaceKizunaPoints() {
 // Places the target of the story: an area, an enemy, a point or a person.
 void CFloorMapMarkerLayout::PlaceStoryTarget() {
     u8 worldId = gCurFldMapRow;
-    if (worldId != sCurrentMapId) return;
+    if (worldId != sCurrentMapId.own()) return;
 
     u32 scenario = getGameFlag(FLAG_SCENARIO);
     if ((s32)scenario <= 0) return;
@@ -1535,7 +1535,7 @@ bool CFloorMapMarkerLayout::isOnFloor(f32 y) {
 
 // Places the arrow that shows the direction of the camera, at the player on its floor.
 void CFloorMapMarkerLayout::PlaceCameraMarker() {
-    if ((u8)gCurFldMapRow != sCurrentMapId) return;
+    if ((u8)gCurFldMapRow != sCurrentMapId.own()) return;
 
     cf::CfObjectMove* player = cf::player_two::getMenuUser(); // PC version: who has it open
     if (player == nullptr) return;
@@ -1576,7 +1576,7 @@ void CFloorMapMarkerLayout::PlaceCameraMarker() {
 
 // Places the picture of the player on its floor, turned as the player faces.
 void CFloorMapMarkerLayout::PlacePlayerMarker() {
-    if ((u8)gCurFldMapRow != sCurrentMapId) return;
+    if ((u8)gCurFldMapRow != sCurrentMapId.own()) return;
 
     cf::CfObjectMove* player = cf::player_two::getMenuUser(); // PC version: who has it open
     if (player == nullptr) return;
@@ -1808,7 +1808,7 @@ void CFloorMap::LoadMapFiles() {
         "menu/jp/floor_ma2401.arc",
     };
     handle = mtl::MemManager::getHandleMEM2();
-    mMapArcFile = CDeviceFile::readFile(handle, archives[sCurrentMapId - 1], this, 0, 0);
+    mMapArcFile = CDeviceFile::readFile(handle, archives[sCurrentMapId.own() - 1], this, 0, 0);
     mScrollBar.loadLayoutArc();
     CSysWin* sysWin = &mAskWin;
     sysWin->loadSystemArc();
@@ -2310,13 +2310,13 @@ void CFloorMap::Confirm() {
     if (mCursor.IsCurRowLocked()) {
         // The landmark is locked: the message depends on the scenario.
         u16 message = 0x16;
-        if (sCurrentMapId == 0xD) {
+        if (sCurrentMapId.own() == 0xD) {
             u16 scenario = getGameFlag(FLAG_SCENARIO);
             if (0x171 <= scenario && scenario <= 0x194) message = 0x15;
-        } else if (sCurrentMapId == 0x17) {
+        } else if (sCurrentMapId.own() == 0x17) {
             u16 scenario = getGameFlag(FLAG_SCENARIO);
             if (0x15F <= scenario && scenario <= 0x16A) message = 0x15;
-        } else if (sCurrentMapId == 0x18) {
+        } else if (sCurrentMapId.own() == 0x18) {
             u16 scenario = getGameFlag(FLAG_SCENARIO);
             if (0x15F <= scenario && scenario <= 0x16A) message = 0x15;
         }
@@ -2358,7 +2358,7 @@ void CFloorMap::Confirm() {
 
 // Selects the floor table of a map; maps 19 and 20 share one, 0 and 1 have none.
 void CFloorMap::SetMapTable(u8 id) {
-    sCurrentMapId = id;
+    sCurrentMapId.own() = id;
     switch (id) {
     case 2:  spFloorDataTable = CBdat::getInstance()->getFP("minimaplist0101"); break;
     case 3:  spFloorDataTable = CBdat::getInstance()->getFP("minimaplist0201"); break;
@@ -2484,7 +2484,7 @@ void CFloorMap::MoveToCursorRow() {
 // position. 0 when there is none.
 u8 CFloorMap::FindPlayerFloor() {
     u8 floor = 0;
-    if ((u8)gCurFldMapRow == sCurrentMapId) {
+    if ((u8)gCurFldMapRow == sCurrentMapId.own()) {
         if (spFloorDataTable != nullptr) {
             cf::CfObjectMove* player = cf::player_two::getMenuUser(); // PC version: who has it open
             if (player != nullptr) {
@@ -2501,7 +2501,7 @@ u8 CFloorMap::FindPlayerFloor() {
         }
     } else {
         if (spFloorDataTable != nullptr) {
-            u16 rowId = sFirstLandmarkOfMap[sCurrentMapId];
+            u16 rowId = sFirstLandmarkOfMap[sCurrentMapId.own()];
             if (rowId != 0) {
                 ml::CVec3 pos;
                 ml::CVec3 rowPos;
@@ -2598,7 +2598,7 @@ bool CFloorMap::OnFileEvent(CEventFile* event) {
 
         buildLayout(&mPictureLayout.mpLayout,
                       mPictureLayout.mpArcResAcc,
-                      FloorMap_GetFloorLayoutName(sCurrentMapId));
+                      FloorMap_GetFloorLayoutName(sCurrentMapId.own()));
 
         UpdateMapView();
 
@@ -2627,7 +2627,7 @@ bool CFloorMap::OnFileEvent(CEventFile* event) {
 
         mPictureLayout.ShowFloor(mMapImage,
                       mCursor.GetCurFloorId(),
-                      mCursor.mFloorCount, sCurrentMapId);
+                      mCursor.mFloorCount, sCurrentMapId.own());
         mMapImageFile = nullptr;
         return true;
     }

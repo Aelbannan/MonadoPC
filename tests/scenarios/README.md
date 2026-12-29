@@ -49,7 +49,7 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `place_member` | Puts a member of the party (0 is the leader, 1 the second player) at `position` on the same map, also while somebody else talks. |
-| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}` or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. |
+| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}` or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. `{"arts_points": 100, "skill_points": 5}` is what everybody on the field then has; with the second they also have all skills of their first three trees and all places for links. |
 | `skip_tutorials` | `true`: no tutorial comes up by itself any more. |
 | `open_window` | Opens a window as a script or a talk would, also during a talk. See below. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
@@ -126,13 +126,15 @@ place of the camera and three for what it looks at, and with a second player six
 else has the whole screen. `game.windows` has what a player has to answer or close: `name` and `player`, or -1 if it
 belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`,
 `trade`, `quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `collectopaedia`, `heart_to_hearts`,
-`achievements`, `tutorial_list`, `item_list`, `arts`, `skills`, `map`, `affinity_chart`, `crafting`, `save` and `other`.
+`achievements`, `tutorial_list`, `item_list`, `arts`, `skills`, `map`, `affinity_chart`, `crafting`, `save`, `options`,
+`skip_time` and `other`.
 `game.money` and `game.items` (the number of each material, collectable, crystal and gem; a crafted crystal is 1) tell
 what a purchase, a trade or crafting did.
 
 `open_window` knows `quest` and `quest_reward` with the number of the quest as `entry`, `tutorial` with its number,
 `party_notice`, `crafting` and `save`. With `player` it opens from the talk that this player has, without it from
-nobody's. Only the window of a quest is then listed as theirs in `game.windows`. A window that has to wait for another
+nobody's; `crafting` then belongs to whoever has the controls. Only the windows of quests and crafting are listed as
+theirs in `game.windows`. A window that has to wait for another
 one opens later, so look for it in `game.windows`. `quest_reward` finishes the quest.
 
 ### The split screen
@@ -286,7 +288,7 @@ tests.
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
-| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` | at once |
+| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |
 | `{"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}` | at once; wait until it is in `game.windows` |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |

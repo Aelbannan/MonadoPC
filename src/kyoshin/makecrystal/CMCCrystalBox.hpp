@@ -317,4 +317,4 @@ public:
     bool mHasLostCrystal = false;
 };
 
-extern BdatHeader* gpCrystalBoxSkillBdat;
+extern ml::task_owner::PerOwner<BdatHeader*> gpCrystalBoxSkillBdat;

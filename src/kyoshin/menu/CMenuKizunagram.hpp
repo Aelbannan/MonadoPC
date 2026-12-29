@@ -27,7 +27,7 @@ public:
 
     static CMenuKizunagram* create(CProcess* parent, CScn* pScene, int showAll);
     static bool isCreated();
-    static CMenuKizunagram* sInstance;
+    static ml::task_owner::PerOwner<CMenuKizunagram*> sInstance; // PC version: one for each player
 
 private:
     // One for each State.

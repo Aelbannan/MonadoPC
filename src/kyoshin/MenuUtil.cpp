@@ -542,6 +542,7 @@ void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& 
         // What comes in from the side does not cross the other half
         const ml::CRect16 area(screen.mPos.x + half * width, screen.mPos.y, width, screen.mSize.y);
         CViewRoot::pushScissorRects(screen, area, ml::CRect16(0, 0, screen.mSize.x, screen.mSize.y));
+        const CSplitScreen::ButtonScope buttons(half);
         // In a wide window the layouts take the middle 16:9, but this is the middle of the half
         const f32 middle = (half == 0 ? -160.0f : 160.0f) * monado::config::getViewExtent().x;
         {
@@ -571,6 +572,7 @@ void drawInHalf(int half, f32 splitScale, const std::function<void()>& draw, f32
     const ml::CRect16 area(screen.mPos.x + half * width, screen.mPos.y, width, screen.mSize.y);
     CViewRoot::pushScissorRects(screen, area, ml::CRect16(0, 0, screen.mSize.x, screen.mSize.y));
     {
+        const CSplitScreen::ButtonScope buttons(half);
         const f32 middle = (half == 0 ? -160.0f : 160.0f) * monado::config::getViewExtent().x;
         const LayoutZoom zoom(getHalfScale(splitScale), x, 0.0f, middle + x / CSplitScreen::COUNT, true);
         draw();

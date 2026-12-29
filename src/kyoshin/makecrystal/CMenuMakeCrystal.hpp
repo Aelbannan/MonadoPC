@@ -22,21 +22,15 @@ public:
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
 
-    static CMenuMakeCrystal* create(CProcess* parent, CScn* scene, bool isForEverybody);
+    static CMenuMakeCrystal* create(CProcess* parent, CScn* scene);
     void stepLoad(); // builds the crystal window once the background texture is loaded
 
     static bool isCreated();
-    static bool isForEverybody(); // PC version: takes the whole screen, since another menu is open already
-    // PC version: whether its texts go where those of the pages do (KyoshinHeap::getPageBdatBuffer). Not when it is for
-    // everybody and another page, which goes on afterwards, has its own there.
-    static bool usesPageSlot();
     static CScn* getScene(); // scene of the crystal window
-    static CMenuMakeCrystal* sInstance;
+    static ml::task_owner::PerOwner<CMenuMakeCrystal*> sInstance; // PC version: one for each player
 
     // PC version
     cf::player_menus::Page mPage{false};
-    bool mIsForEverybody = false;
-    bool mUsesPageSlot = true;
     bool mIsApart = false; // opened beside another player, whose map and voices stay
     /* 0x5C */ CScn* mScene;
     /* 0x60 */ CBgTex mBgTex;

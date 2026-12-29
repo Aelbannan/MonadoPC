@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "kyoshin/cf/Players.hpp"
+#include "monolib/work/TaskOwner.hpp"
 #include "monolib/util/MemManager.hpp"
 
 // The game's heap regions (CF_MEM1 / CF_MEM2 / CF_BDAT), the fixed buffers cut
@@ -34,7 +35,8 @@ public:
     static void* getSeBuffer1();
     static void* getMapBdatBuffer();  // IResInfoMapBdat
     static void* getMenuBdatBuffer(); // common/jp/bdat_menu_*.bin
-    // PC version: the same for a page of the main menu, beside which another player can be in a shop or get a quest
+    // PC version: the same for a page of the main menu, one for each player: beside it another one can be in a shop, get a
+    // quest or have a page open as well. That of the task that runs (TaskOwner.hpp).
     static void* getPageBdatBuffer();
     static void* getFxBuffer(int index); // work of the two sound effect buses
 
@@ -104,7 +106,7 @@ private:
     void* mSeBuffer1;       // 0x3C
     void* mMapBdatBuffer;   // 0x40
     void* mMenuBdatBuffer;  // 0x44
-    void* mPageBdatBuffer;  // PC version
+    ml::task_owner::PerOwner<void*> mPageBdatBuffers; // PC version
     u8 pad_48[4];
     u8* mFxBuffers;         // 0x4C
     void* mTBoxBuffer;      // 0x50

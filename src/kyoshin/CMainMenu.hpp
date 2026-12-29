@@ -43,7 +43,7 @@ public:
     virtual bool OnFileEvent(CEventFile* pEventFile);
 
     static CMainMenu* create(CProcess* parent, CScn* scene);
-    static CMainMenu* sInstance;
+    static ml::task_owner::PerOwner<CMainMenu*> sInstance; // PC version: one for each player
 
     void moveWaitLoad();
     void moveMain();

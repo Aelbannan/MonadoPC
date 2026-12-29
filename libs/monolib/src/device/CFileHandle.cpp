@@ -159,6 +159,7 @@ bool CFileHandle::call(CBM cbm) {
         if (mOutLength != nullptr) *mOutLength = mLength;
     }
     if (mEvent != nullptr) {
+        const ml::task_owner::Scope owner(mTaskOwner); // PC version
         CEventFile event(cbm, this);
         return mEvent->OnFileEvent(&event);
     }

@@ -525,7 +525,7 @@ bool cf::CtrlPartner::useObject() {
 void cf::CtrlPartner::openMenu() {
     if (!isHeldStill() && !CUIWindowManager::isInWay() && talks::canTouch(player()) && !fights::isOccupied(player()) &&
         isPressed(getPadConfigEntry(BUTTON_MENU))) {
-        player_two::openMainMenu();
+        player_two::openMainMenu(1);
     }
 }
 

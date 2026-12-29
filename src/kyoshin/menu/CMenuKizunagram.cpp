@@ -24,7 +24,7 @@ class CScn;
 class CTaskGame;
 
 // name-guess
-CMenuKizunagram* CMenuKizunagram::sInstance;
+ml::task_owner::PerOwner<CMenuKizunagram*> CMenuKizunagram::sInstance;
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/CMiniMap.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
@@ -72,7 +72,8 @@ void CMenuKizunagram::Init() {
 
 void CMenuKizunagram::Term() {
     CDeviceVI::waitForDrawDone();
-    mScene->setDrawEnabled(1);
+    // PC version: the condition. The page of who stays may fill the screen already
+    if (!cf::player_menus::hasOwnerLeft()) mScene->setDrawEnabled(1);
 
     mScene->removeRenderCB(this);
 
@@ -157,13 +158,14 @@ void CMenuKizunagram::cbRenderBefore(CScn*) {
 }
 
 CMenuKizunagram* CMenuKizunagram::create(CProcess* parent, CScn* pScene, int showAll) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
 
-    if (!CMainMenu::isOpen()) cf::player_menus::begin(); // PC version
     CMenuKizunagram* obj = new (CWorkThreadSystem::getWorkMem()) CMenuKizunagram(pScene, showAll);
     CMenuKizunagram::sInstance = obj;
+    obj->setTaskOwner(ml::task_owner::get());
     obj->Regist(parent, false);
     return CMenuKizunagram::sInstance;
 }

@@ -65,6 +65,11 @@ void CProcess::Regist(CProcess* parent, bool insertTop) {
     }
 
     SetParent(parent);
+    //PC version
+    if (parent != nullptr && mTaskOwner == ml::task_owner::kNobody) {
+        mTaskOwner = parent->mTaskOwner;
+    }
+    const ml::task_owner::Scope owner(mTaskOwner);
     Init();
     mIsRegist = true;
 }
@@ -81,7 +86,10 @@ void CProcess::Remove() {
         proc->Remove();
     }
 
-    Term();
+    {
+        const ml::task_owner::Scope owner(mTaskOwner); //PC version
+        Term();
+    }
 
     //Remove parent
     if (mParent == nullptr) {
@@ -138,7 +146,11 @@ void CProcessMan::Move() {
 
 void CProcessMan::MoveImpl(CProcess* proc) {
     if (!proc->mIsDisableMove && !proc->mIsRemove) {
-        proc->stepMove(); //PC version: Move
+        //PC version: Move
+        {
+            const ml::task_owner::Scope owner(proc->mTaskOwner);
+            proc->stepMove();
+        }
 
         //Recurse through child processes
         TChildListHeader<CChildListNode>& children = proc->GetChildren();
@@ -196,7 +208,10 @@ void CProcessMan::Draw() {
 
 void CProcessMan::DrawImpl(CProcess* proc) {
     if (!proc->mIsDisableDraw && !proc->mIsRemove) {
-        proc->Draw();
+        {
+            const ml::task_owner::Scope owner(proc->mTaskOwner); //PC version
+            proc->Draw();
+        }
 
         //Recurse through child processes
         TChildListHeader<CChildListNode>& children = proc->GetChildren();
@@ -212,7 +227,10 @@ void CProcessMan::DrawImpl(CProcess* proc) {
 
 void CProcessMan::TailImpl(CProcess* proc) {
     if (!proc->mIsDisableDraw && !proc->mIsRemove) {
-        proc->Tail();
+        {
+            const ml::task_owner::Scope owner(proc->mTaskOwner); //PC version
+            proc->Tail();
+        }
 
         //Recurse through child processes
         TChildListHeader<CChildListNode>& children = proc->GetChildren();

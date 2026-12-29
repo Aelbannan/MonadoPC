@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""Two people who play for a long time in split screen, each doing something else: a search for crashes, for somebody who is
+stuck, and for memory that is not given back. What they do follows from --seed, so that a run can be repeated.
+
+    python3 tests/scenarios/long_play.py --binary ... --disc ... --save ... --minutes 10 --seed 1 --output /tmp/play
+
+Everything that was done is in play.log, and there is a picture of every problem."""
+
+import argparse
+import math
+import os
+import random
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from run_scenarios import ScenarioFailure, Session  # noqa: E402
+from split_screen import COLONY, CUTSCENE, FIELD, Players  # noqa: E402
+
+TICK = 5  # frames for which both hold their buttons
+PLACES = [
+    COLONY,
+    FIELD,
+    {"map": 1, "area": 1, "position": [0, 8, -210]},
+    {"map": 2, "area": 1, "position": [-277, 76.6, -235.8]},
+    {"map": 3, "area": 1, "position": [335, 45, 91]},
+    {"map": 3, "area": 1, "position": [400, 53.6, -44.7]},
+    {"map": 4, "area": 1, "position": [0, 10, 0]},
+    {"map": 5, "area": 1, "position": [1047, 166, 1258]},
+]
+BUTTONS = ["a", "a", "a", "b", "x", "y", "up", "down", "left", "right", "l", "r", "zl", "zr", "plus", "minus"]
+
+
+class Person:
+    """An activity is a generator, which gets the state and gives what to hold for the next tick."""
+
+    def __init__(self, run, who):
+        self.run, self.who = run, who
+        self.random = run.random
+        self.activity = None
+        self.name = ""
+
+    def member(self):
+        return self.run.state["members"][self.who]
+
+    def windows(self):
+        return [window["name"] for window in self.run.state["windows"] if window["player"] in (self.who, -1)]
+
+    def talks(self):
+        return any(talk["player"] == self.who for talk in self.run.state["talks"])
+
+    def tick(self):
+        if self.activity is None:
+            self.name = self.random.choice(["walk", "walk", "menu", "menu", "menu", "talk", "talk", "fight", "fight", "wait"])
+            self.run.log(f"player {self.who}: {self.name}")
+            self.activity = getattr(self, self.name)()
+        try:
+            return next(self.activity)
+        except StopIteration:
+            self.activity = None
+            return {}
+
+    # Activities
+
+    def press(self, button, then=3):
+        yield {"buttons": [button]}
+        yield {"buttons": [button]}
+        for _ in range(then):
+            yield {}
+
+    def wait(self):
+        for _ in range(self.random.randint(5, 40)):
+            yield {}
+
+    def walk(self):
+        angle = self.random.uniform(0, 2 * math.pi)
+        for number in range(self.random.randint(20, 100)):
+            angle += self.random.uniform(-0.3, 0.3)
+            yield {"lstick": [math.sin(angle), math.cos(angle)], "buttons": ["b"] if number % 25 == 20 else []}
+
+    def finish(self):
+        """Out of everything that is open."""
+        for number in range(80):
+            if not self.windows() and not self.talks():
+                return
+            yield from self.press("a" if number % 5 == 4 else "b", 5)
+        self.run.report(f"player {self.who} does not get out of {self.windows()}, talks: {self.talks()}")
+
+    def menu(self):
+        yield from self.press("x", 10)
+        for _ in range(30):
+            if "main_menu" in self.windows():
+                break
+            yield {}
+        for _ in range(self.random.randint(0, 4)):
+            yield from self.press(self.random.choice(["left", "right"]))
+        yield from self.press("a", 8)
+        for _ in range(self.random.randint(5, 40)):
+            if "main_menu" in self.windows():
+                yield from self.press(self.random.choice(BUTTONS), self.random.randint(0, 8))
+        yield from self.finish()
+
+    def talk(self):
+        people = self.run.state["people"]
+        if people and self.run.state["busy"] == "" and not self.member()["in_battle"]:
+            x, y, z = self.random.choice(people)["position"]
+            angle = self.random.uniform(0, 2 * math.pi)
+            self.run.place(self.who, [x + 1.2 * math.sin(angle), y + 0.3, z + 1.2 * math.cos(angle)])
+            yield {}
+            yield {}
+        for _ in range(self.random.randint(3, 25)):
+            yield from self.press(self.random.choice(["a", "a", "a", "b", "down", "up"]), self.random.randint(1, 10))
+        yield from self.finish()
+
+    def fight(self):
+        for number in range(self.random.randint(2, 5)):
+            enemy = self.run.state["nearest_enemy"]
+            if enemy and not self.member()["in_battle"] and self.run.state["busy"] == "":
+                self.run.place(self.who, [enemy[0] + 2, enemy[1] + 0.5, enemy[2]])
+            for button in ("r", "a"):
+                yield from self.press(button, 3)
+            for _ in range(self.random.randint(5, 20)):
+                yield from self.press(self.random.choice(["left", "right", "a", "a", "b", "down", "up", "zl", "r"]), 3)
+        yield from self.finish()
+
+
+class Run:
+    def __init__(self, game, args, output):
+        self.game, self.args, self.output = game, args, output
+        self.random = random.Random(args.seed)
+        self.team = Players(game, 2)
+        self.people = [Person(self, 0), Person(self, 1)]
+        self.start = time.monotonic()
+        self.frames = 0
+        self.problems = []
+        self.memory = []
+        self.file = open(output / "play.log", "w")
+
+    def log(self, text):
+        self.file.write(f"{self.frames:7} {text}\n")
+        self.file.flush()
+
+    def report(self, text):
+        name = f"problem_{len(self.problems)}.png"
+        self.problems.append(text)
+        self.log(f"PROBLEM {text}, see {name}")
+        print(f"{self.frames}: {text}, see {self.output / name}", flush=True)
+        self.game.screenshot(self.output / name)
+
+    def place(self, who, position):
+        self.log(f"player {who} to {[round(value, 1) for value in position]}")
+        try:
+            self.game.place_member(who, position)
+        except ScenarioFailure as failure:
+            self.log(str(failure))  # it is loading, or there is no such member now
+
+    def update(self):
+        self.state = self.game.state()["game"]
+
+    def step(self, first, second):
+        self.game.step(TICK, player2=second, **first)
+        self.frames += TICK
+        self.update()
+
+    def settle(self):
+        """Until there is nothing to wait for: a cutscene, a loading, the end of a lost fight."""
+        for number in range(1500):
+            if self.state["title_menu"]:
+                self.log("at the title")
+                self.game.load_save()
+            elif self.state["busy"] == "" and len(self.state["members"]) >= 2 and not self.state["cutscene"]:
+                return
+            if self.state["cutscene"]:
+                try:
+                    self.team.skip_cutscene()
+                except ScenarioFailure as failure:
+                    self.log(str(failure))  # it has to load first
+                self.update()
+                continue
+            buttons = [["plus"], ["a"], [], []][number // 2 % 4] if number > 20 else []
+            self.step({"buttons": buttons}, {})
+        self.report(f"still busy: {self.state['busy']}, {self.state['cutscene']}")
+
+    def play_round(self):
+        for _ in range(self.random.randint(150, 500)):
+            self.step(self.people[0].tick(), self.people[1].tick())
+            if self.state["busy"] and len(self.state["members"]) < 2 or self.state["title_menu"]:
+                self.log(f"busy: {self.state['busy']}")
+                self.settle()
+        for number in range(1500):  # to the end of what they do
+            waiting = [person for person in self.people if person.activity is not None]
+            if not waiting:
+                break
+            self.step(*[person.tick() if person.activity is not None else {} for person in self.people])
+        self.settle()
+
+    def change(self):
+        """Something that happens to both."""
+        kind = self.random.choice(["jump", "jump", "jump", "clock", "leave", "cutscene", "nothing"])
+        self.log(kind)
+        try:
+            if kind == "jump":
+                self.jump(self.random.choice(PLACES))
+            elif kind == "clock":
+                self.game.request({"cmd": "set_clock", "hour": self.random.randrange(24)})
+            elif kind == "leave":
+                for _ in range(self.random.randint(5, 30)):
+                    self.step({}, {"connected": False})
+            elif kind == "cutscene":
+                self.game.play_cutscene(CUTSCENE)
+                for _ in range(self.random.randint(5, 100)):
+                    self.step({}, {})
+        except ScenarioFailure as failure:
+            if "connection" in str(failure) or "lost the game" in str(failure):
+                raise
+            self.log(str(failure))
+        self.update()
+        self.settle()
+
+    def jump(self, place):
+        self.log(f"to map {place['map']}, {place['position']}")
+        self.game.jump(**{"timeout_frames": 6000, **place})
+        self.game.skip_tutorials()
+        self.team.step(100)
+        self.update()
+        self.settle()
+
+    def check(self):
+        """At the same place each time, so that the memory can be compared."""
+        self.jump(COLONY)
+        self.team.step(100)
+        self.update()
+        if self.state["windows"] or self.state["talks"]:
+            for _ in range(20):
+                self.step({"buttons": ["b"]}, {"buttons": ["b"]})
+                self.step({}, {})
+        names = [window["name"] for window in self.state["windows"] if window["player"] >= 0]
+        if names:
+            self.report(f"open after everything is over: {self.state['windows']}")
+        for who in (0, 1):
+            if self.team.get_way(who) < 0.5:
+                self.report(f"player {who} cannot walk")
+        self.memory.append((self.state["free_memory"], self.get_size()))
+        self.log(f"free memory {self.state['free_memory']} KB, size {self.memory[-1][1]} MB")
+
+    def get_size(self):
+        """Of the process, in MB."""
+        out = subprocess.run(["ps", "-o", "rss=", "-p", str(self.game._process.pid)], capture_output=True, text=True)
+        return int(out.stdout.strip() or 0) // 1024
+
+    def play(self):
+        self.update()
+        self.check()
+        number = 0
+        while time.monotonic() - self.start < 60 * self.args.minutes:
+            number += 1
+            self.play_round()
+            self.change()
+            if number % 4 == 0:
+                self.check()
+        self.check()
+        self.game.screenshot(self.output / "end.png")
+        first, last = self.memory[1 if len(self.memory) > 2 else 0], self.memory[-1]
+        print(f"{number} rounds, {self.frames / 1800:.0f} minutes of the game, {len(self.problems)} problems. "
+              f"Free memory {first[0]} to {last[0]} KB, size {first[1]} to {last[1]} MB", flush=True)
+        return not self.problems
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--binary", required=True)
+    parser.add_argument("--disc", required=True)
+    parser.add_argument("--save", required=True, help="save directory, of which a copy is used")
+    parser.add_argument("--output", default="build/scenario_output/long_play")
+    parser.add_argument("--minutes", type=float, default=10, help="of real time; the game runs faster than that")
+    parser.add_argument("--seed", type=int, default=1)
+    args = parser.parse_args()
+    for path in (args.binary, args.disc, args.save):
+        if not os.path.exists(path):
+            parser.error(f"there is no {path}")
+    output = Path(args.output).resolve() / f"seed_{args.seed}"
+    output.mkdir(parents=True, exist_ok=True)
+    try:
+        with Session(args.binary, args.disc, {"second_player": "gamepads"}, args.save, timeout=300,
+                     log_path=output / "game.log") as game:
+            game.load_save()
+            game.set_party([2, 1])
+            game.wait_until({"game.busy": ""}, timeout_frames=3000)
+            game.jump(**COLONY)
+            game.set_party([2, 1, 3])
+            game.wait_until({"game.busy": ""}, timeout_frames=3000)
+            run = Run(game, args, output)
+            is_good = run.play()
+            game.quit()
+            return 0 if is_good else 1
+    except ScenarioFailure as failure:
+        print(f"FAILED with seed {args.seed}: {failure}\n    See {output}", flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

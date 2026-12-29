@@ -28,7 +28,7 @@ void CMenuSkipTimer::Init() {
     cf::CfGameManager::setTimeStop(1);
 
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: a page of another player has it already
 
     mTitleAHelp = CTitleAHelp(BdatGetStrByTableKey("MNU_main", "name", 0x35), 0x75);
     mTitleAHelp.load();
@@ -113,6 +113,7 @@ CMenuSkipTimer* CMenuSkipTimer::create(CProcess* registParent, CScn* scene) {
 
     CMenuSkipTimer* menu = new (CWorkThreadSystem::getWorkMem()) CMenuSkipTimer(scene);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get()); // PC version: the player from whose main menu it opens
     menu->Regist(registParent, false);
     return sInstance;
 }

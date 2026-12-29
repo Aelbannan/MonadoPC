@@ -17,7 +17,7 @@
 #define MORE_RES_SIZE ((cf::character_distance::MAX_MODEL_BLOCKS - cf::character_distance::WII_MODEL_BLOCKS) * RES_UNIT_SIZE)
 #define MEM2_REGION_SIZE (0x2872000 + MORE_RES_SIZE)
 #define MENU_BDAT_SIZE 0x28000
-#define BDAT_REGION_SIZE (0x48900 + MENU_BDAT_SIZE) // PC version: with that of the pages
+#define BDAT_REGION_SIZE (0x48900 + (cf::players::kMaxCount + 1) * MENU_BDAT_SIZE) // PC version: with those of the pages
 #define RES_HEAP_SIZE (0x5E8800 + MORE_RES_SIZE)
 #define STAGE_HEAP_SIZE 0xD00800
 #define PRELOAD_HEAP_SIZE 0x70E800
@@ -184,7 +184,9 @@ void KyoshinHeap::CreateRegions() {
     field_0x30 = nullptr;
     mMapBdatBuffer = sHeapRegionBdat.alloc(0x20000, 0);
     mMenuBdatBuffer = sHeapRegionBdat.alloc(MENU_BDAT_SIZE, 0);
-    mPageBdatBuffer = sHeapRegionBdat.alloc(MENU_BDAT_SIZE, 0);
+    for (int owner = ml::task_owner::kNobody; owner < cf::players::kMaxCount; owner++) {
+        mPageBdatBuffers.of(owner) = sHeapRegionBdat.alloc(MENU_BDAT_SIZE, 0);
+    }
 
     mPcBuffers[0] = mPcHeapBuffer;
     mPcBuffers[1] = mPcHeapBuffer + 1 * PC_BUFFER_SIZE;
@@ -517,7 +519,7 @@ void* KyoshinHeap::getMenuBdatBuffer() {
 }
 
 void* KyoshinHeap::getPageBdatBuffer() {
-    return getInstance()->mPageBdatBuffer;
+    return getInstance()->mPageBdatBuffers.own();
 }
 
 void* KyoshinHeap::getFxBuffer(int index) {

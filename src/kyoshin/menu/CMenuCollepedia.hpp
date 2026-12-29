@@ -26,7 +26,7 @@ public:
 
     static CMenuCollepedia* create(CProcess* registParent, CScn* scene);
     static bool isCreated();
-    static CMenuCollepedia* sInstance;
+    static ml::task_owner::PerOwner<CMenuCollepedia*> sInstance; // PC version: one for each player
 
     void navigateBack();
     void closeMenu();

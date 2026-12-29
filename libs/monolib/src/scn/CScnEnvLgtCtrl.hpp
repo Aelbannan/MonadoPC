@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include "monolib/scn/SplitScreen.hpp"
 #include <monado/endian.hpp>
 #include <nw4r/ut/ut_ResEndian.h>
 #include <revolution/gx/GXTypes.h>
@@ -402,6 +403,7 @@ public:
     virtual void loadOutdoorFog(nw4r::g3d::ScnRoot* root);
     virtual void loadBlendedFog(nw4r::g3d::ScnRoot* root, float indoorRate);
     virtual int applyBlend(CScnBlend* blend, int indoor);
+    virtual void changeView(int last, int next); // PC version
     virtual int applySceneBloom(CScnBloomView* view, int indoor);
     virtual int applyBloom(CScnBloom* bloom, int indoor);
     virtual void setWeather(int enable, int area, float frames);
@@ -641,6 +643,7 @@ struct CScnEnvLgtFilter {
     int applyBloom(CScnBloomBase* bloom, int indoor);
     void updateValues(u32 time, int weather, float weight);
     void saveValues();
+    void changeView(int last, int next); // PC version, see CScnEnvLgtCtrlResList::useView
     bool checkFlag(u32 mask) const { return (mFlags & mask) != 0; }
 
     u16 mSrcFlags;                            // +0x00 flags of the description
@@ -659,6 +662,7 @@ struct CScnEnvLgtFilter {
     const CScnEnvLgtFilterCurve* mCurves[2];  // +0x20
     const monado::be_f32* mWeatherRows[2][2];            // +0x28 rows of each curve for the two weather areas
     f32 mValues[ROW_NUM][8];                  // +0x38 colour, then the tint or the bloom parameters
+    f32 mOutOfView[CSplitScreen::COUNT][8];   // PC version: ROW_OUT of the views that are not in use
 };
 
 // Keys of one animated value.

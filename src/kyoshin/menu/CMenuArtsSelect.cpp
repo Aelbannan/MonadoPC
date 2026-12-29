@@ -387,7 +387,7 @@ void CMenuArtsSelect::Term() {
 
     resetTargetCursors();
     if (mOpenMainMenu) {
-        CUICfManager::createMainMenu();
+        cf::player_two::openMainMenu(isPartner() ? 1 : 0); // PC version
     }
 }
 

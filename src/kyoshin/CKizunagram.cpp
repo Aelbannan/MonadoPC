@@ -270,8 +270,8 @@ void CKizunaLine::initLayout() {
         scroll(mSnapOffset);
     }
 
-    sKizunaFaceRow = 0;
-    sKizunaLineRow = 0;
+    sKizunaFaceRow.own() = 0;
+    sKizunaLineRow.own() = 0;
     refreshCaptions();
 
     // The picture of the party goes with the story.
@@ -686,11 +686,11 @@ bool CKizunaLine::addFaces() {
     u16 count = CBdat::getMaxRow(table) - 100;
     bool late = getGameFlag(FLAG_SCENARIO) >= 0x155;
 
-    for (u32 i = 0; i < 16; i++, sKizunaFaceRow++) {
-        if (sKizunaFaceRow >= count) {
+    for (u32 i = 0; i < 16; i++, sKizunaFaceRow.own()++) {
+        if (sKizunaFaceRow.own() >= count) {
             return true;
         }
-        u16 id = sKizunaFaceRow + 101;
+        u16 id = sKizunaFaceRow.own() + 101;
         u16 skipId = mShowAll ? 0 : cf::CtrlObjectParamWork::getLastTalkNpc();
         if (skipId == id) {
             continue;
@@ -744,10 +744,10 @@ bool CKizunaLine::addLines() {
     u16 count = CBdat::getMaxRow(table);
 
     for (u32 i = 0; i < 16; i++) {
-        if (sKizunaLineRow >= count) {
+        if (sKizunaLineRow.own() >= count) {
             return true;
         }
-        u16 id = sKizunaLineRow + 1;
+        u16 id = sKizunaLineRow.own() + 1;
         char* rowName = BdatGetStrDirect(table, "pain1", id);
         nw4r::lyt::Pane* linePane = mpLayout->GetRootPane()->FindPaneByName(rowName, true);
         u8 state = getGameFlag(id + FLAG_RELATE);
@@ -755,7 +755,7 @@ bool CKizunaLine::addLines() {
             linePane->SetVisible(state != 0);
         }
         if (state == 0) {
-            sKizunaLineRow++;
+            sKizunaLineRow.own()++;
             continue;
         }
 
@@ -889,7 +889,7 @@ bool CKizunaLine::addLines() {
                 PaneSetTexPalette(linePane, pal);
             }
         }
-        sKizunaLineRow++;
+        sKizunaLineRow.own()++;
     }
     return false;
 }
@@ -1689,8 +1689,8 @@ CColorS10 kizunaBgColorMap25Black(0x1c, 0x2c, 0x1a, 0x0);
 CColorS10 kizunaBgColorMap25White(0xe5, 0xea, 0xde, 0xff);
 CColorS10 kizunaBgColorMap26Black(0x21, 0x1e, 0x15, 0x0);
 CColorS10 kizunaBgColorMap26White(0xb5, 0xb1, 0xab, 0xff);
-u16 sKizunaFaceRow;
-u16 sKizunaLineRow;
+ml::task_owner::PerOwner<u16> sKizunaFaceRow;
+ml::task_owner::PerOwner<u16> sKizunaLineRow;
 
 // The cursor has another picture on the party.
 void CKizunagram::refreshCursor() {

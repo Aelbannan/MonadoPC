@@ -39,7 +39,7 @@ public:
     void decide();
     void cancel();
     void handleFloorMapInput();
-    static CMenuMapSelect* sInstance;
+    static ml::task_owner::PerOwner<CMenuMapSelect*> sInstance; // PC version: one for each player
 
     cf::player_menus::Page mPage{false}; // PC version
     /* 0x5C */ CScn* mScene;

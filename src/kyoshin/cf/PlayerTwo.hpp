@@ -28,13 +28,14 @@ CPad* getPad();
 
 // The second person has just opened a menu or begun a talk.
 void takeControls();
-void openMainMenu();
+// Of either one, by their number.
+void openMainMenu(int player);
 // `open` opens a page of the menu for them, and returns whether it has.
-void openMenu(const std::function<bool()>& open);
+void openMenu(int player, const std::function<bool()>& open);
 // The first one has them again, though the menu of the second one stays open beside them (PlayerMenus.hpp).
 void returnControls();
 bool hasControls();
-// Whose menu it is: the one who has the controls
+// Whose menu it is: that of the task that runs (TaskOwner.hpp), or the one who has the controls
 CfObjectActor* getMenuUser();
 // Whether the pad of the first one is not that of the game now, but getLeaderPad.
 bool isLeaderPadReplaced();

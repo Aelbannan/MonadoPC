@@ -12,7 +12,7 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp" // CharaId
 #include "kyoshin/cf/object/CfObjectEne.hpp"
 // The table of the talks, and the two colours of the box in a row.
-BdatHeader* sKizunaTalkBdatData = nullptr;
+ml::task_owner::PerOwner<BdatHeader*> sKizunaTalkBdatData;
 CColorS10 sKizunaTalkClosedBlack(0x8c, 0x8c, 0x8c, 0);
 CColorS10 sKizunaTalkClosedWhite(0x8c, 0x8c, 0x8c, 0xff);
 CColorS10 sKizunaTalkOpenBlack(0x48, 0x3a, 0x21, 0);

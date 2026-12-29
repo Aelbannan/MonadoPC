@@ -279,7 +279,7 @@ public:
     };
 };
 
-extern BdatHeader* equipItemBoxSkillTextTable;
+extern ml::task_owner::PerOwner<BdatHeader*> equipItemBoxSkillTextTable;
 
 // A piece of equipment that findGemSlot searches for a gem.
 struct CEquipItemBoxSlotDef {

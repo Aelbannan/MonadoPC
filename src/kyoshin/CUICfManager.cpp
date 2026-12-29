@@ -440,7 +440,7 @@ CUICfManager::CUICfManager(CScnNw4r* pScene, mtl::ALLOC_HANDLE mHandle)
       mMapSelectWait(0), mMenuParent(nullptr), mRemoveAll(0), mCloseAll(0) {
     mRequestList.mKeepOrder = 0;
     mFlags = 0;
-    mMenuList.reserve(pScene->getAllocHandle(), 12);
+    mMenuList.reserve(pScene->getAllocHandle(), 12 * cf::players::kMaxCount); // PC version: more than 12
     mMoveFunc = &CUICfManager::MoveWaitFile;
 }
 
@@ -613,7 +613,7 @@ void CUICfManager::Move() {
     }
 
     // Remove the finished menus from the queue.
-    reslist<IUICf*>::iterator pending[16];
+    reslist<IUICf*>::iterator pending[16 * cf::players::kMaxCount]; // PC version: more than 16
     int pendingCount = 0;
     bool needWait = true;
     for (reslist<IUICf*>::iterator it = mMenuList.begin(); it != mMenuList.end(); ++it) {
@@ -981,11 +981,11 @@ CMenuPTState* CUICfManager::createPTStateMenu() {
 }
 
 // Crystal making menu.
-CMenuMakeCrystal* CUICfManager::createMakeCrystalMenu(bool isForEverybody) {
+CMenuMakeCrystal* CUICfManager::createMakeCrystalMenu() {
     if (spInstance == nullptr) {
         return nullptr;
     }
-    CMenuMakeCrystal* menu = CMenuMakeCrystal::create(spInstance->mMenuParent, spInstance->mScene, isForEverybody);
+    CMenuMakeCrystal* menu = CMenuMakeCrystal::create(spInstance->mMenuParent, spInstance->mScene);
     if (menu == nullptr) {
         return nullptr;
     }
@@ -1439,7 +1439,7 @@ int CUICfManager::checkMenuAllowed(bool isMainMenu) {
     bool locked = !getGameFlag(FLAG_TUTORIAL_MENU);
     if (locked) return MENU_REFUSED;
     if (CMenuTutorial::isCreated()) return MENU_REFUSED;
-    if (cf::fights::areSeparate() ? CMainMenu::isAnyMenuOpen() : CMenuQuestLog::isCreated()) return MENU_REFUSED; // PC version
+    if (cf::fights::areSeparate() ? cf::player_menus::isAnyPageOpenFor(user) : CMenuQuestLog::isCreated()) return MENU_REFUSED; // PC version
     if (CMenuArtsSelect::isCreated()) return MENU_REFUSED;
     if (hasQuestWindow()) return MENU_REFUSED;
     if ((getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_MENU) != 0) return MENU_REFUSED_WITH_SOUND;

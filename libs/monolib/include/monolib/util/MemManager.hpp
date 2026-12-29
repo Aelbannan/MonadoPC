@@ -4,6 +4,7 @@
 #include <types.h>
 #include "monolib/util/FixStr.hpp"
 #include "monolib/util/RawArray.hpp"
+#include "monolib/work/TaskOwner.hpp" //PC version
 #include <cstring>
 #include <cstddef>
 
@@ -20,7 +21,9 @@ namespace mtl {
     #define ALLOC_HANDLE_UID(handle) ((handle) >> 8 & 0xFF)
     #define ALLOC_HANDLE_REGION(handle) ((handle) & 0xFF)
 
-    static const int MAX_ALLOC_REGION = 80;
+    //PC version: 80 for each player, as every page of a menu has many of its own
+    static const int MAX_ALLOC_REGION = 80 * ml::task_owner::kMaxCount;
+    static_assert(MAX_ALLOC_REGION <= 0xFF, "part of an ALLOC_HANDLE");
 
     /*
     Least alignment of an allocation, and what sizes are rounded up to. Retail's callers ask for 4,

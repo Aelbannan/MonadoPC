@@ -75,7 +75,7 @@ public:
 };
 
 // name-guess: character 1 has a second art palette; while this is clear, its arts are shown and set there.
-extern u8 sArtsFirstPalette;
+extern ml::task_owner::PerOwner<u8> sArtsFirstPalette;
 
 // The eight arts set for the character and its talent art in the middle. Class name is a name-guess.
 class CArtsSlots {
@@ -96,7 +96,7 @@ public:
     void syncSlots(u8 charId);
     void dropPick();
     void setArts(s32 arts);
-    bool isFirstPalette() const { return sArtsFirstPalette != 0 || mPcId != cf::CHARA_SHULK; }
+    bool isFirstPalette() const { return sArtsFirstPalette.own() != 0 || mPcId != cf::CHARA_SHULK; }
     u8 getSelectedArts();
     u8 getSelectedLevel();
     bool isEmpty();
@@ -146,6 +146,7 @@ public:
     u8 getSelectedArts();
     u8 getLevel(int arts);
     u16 getNeedAp(int arts);
+    bool syncLevels(); // PC version
     void levelUp(int arts);
     bool isLevelCapped(int arts);
     bool isAtTop();
@@ -159,7 +160,7 @@ public:
     void stepPickOn();
     void refreshCursor();
     void renderRows();
-    bool isFirstPalette() const { return sArtsFirstPalette != 0 || mPcId != cf::CHARA_SHULK; }
+    bool isFirstPalette() const { return sArtsFirstPalette.own() != 0 || mPcId != cf::CHARA_SHULK; }
     u8 getPalette() const {
         u8 palette = isFirstPalette() ? 1 : 0;
         palette = palette ? 0 : 1;

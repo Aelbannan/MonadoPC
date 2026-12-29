@@ -79,9 +79,8 @@ void CMenuItem::Move() {
 
     // PC version
     const cf::player_menus::Scope scope;
-    const bool isForAll = isForEverybody();
-    const cf::player_menus::ForAllScope forAll(isForAll);
-    if (!isForAll && (mItemCategory == 0 || cf::fights::areSeparate()) && !mPage.update(mRemoveRequest)) return;
+    const bool isForAll = getTaskOwner() == ml::task_owner::kNobody;
+    if (!isForAll && (mItemCategory == 0 || cf::fights::areSeparate() || cf::player_menus::hasOwnerLeft()) && !mPage.update(mRemoveRequest)) return;
     if (cf::fights::areSeparate()) updatePartyList(0); // the shop or the menu of another player may have changed it
 
     CPad* pad = cf::CfGameManager::getCurrentPad();
@@ -146,23 +145,25 @@ void CMenuItem::cbRenderBefore(CScn*) {
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
     // PC version: beside another player it is in the half of its owner
-    const cf::player_menus::ForAllScope forAll(isForEverybody());
     cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
         mItemBoxGrid.draw(&drawInfo);
         mTitleAHelp.drawHelp(&drawInfo);
     });
 }
 
-CMenuItem* CMenuItem::sInstance;
+ml::task_owner::PerOwner<CMenuItem*> CMenuItem::sInstance;
 
 CMenuItem* CMenuItem::create(CProcess* parent, CScn* scene, u8 category, u32 loadBdatFiles) {
-    if (sInstance != nullptr) {
+    // PC version: that of a category is opened by the window of the items, and belongs to whoever that is for
+    const ml::task_owner::Scope owner(category == 0 ? cf::player_menus::getAsker() : ml::task_owner::get());
+    if (sInstance.own() != nullptr) { // for nobody it would also be the page of a player
         return nullptr;
     }
 
     CMenuItem* obj = new (CWorkThreadSystem::getWorkMem()) CMenuItem(scene, category, loadBdatFiles);
 
     sInstance = obj;
+    obj->setTaskOwner(ml::task_owner::get());
     obj->Regist(parent, false);
 
     return sInstance;
@@ -171,7 +172,7 @@ CMenuItem* CMenuItem::create(CProcess* parent, CScn* scene, u8 category, u32 loa
 bool CMenuItem::isCreated() { return sInstance != nullptr; }
 
 bool CMenuItem::isForEverybody() {
-    return sInstance != nullptr && sInstance->mItemCategory != 0 && CMenuGetItemMulti::isForEverybody();
+    return sInstance.of(ml::task_owner::kNobody) != nullptr;
 }
 
 // Input while the menu is open.

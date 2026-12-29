@@ -195,6 +195,7 @@ void update() {
     }
     CSplitScreen::setActive(isActive);
     CSplitScreen::setSecondFull(isSecondFull);
+    CSplitScreen::setController(player_two::hasControls() ? 1 : 0);
 }
 
 int getTalkHalf() {

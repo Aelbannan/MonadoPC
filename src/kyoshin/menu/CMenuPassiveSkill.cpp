@@ -97,16 +97,18 @@ void CMenuPassiveSkill::cbRenderBefore(CScn*) {
     }
 }
 
-CMenuPassiveSkill* CMenuPassiveSkill::sInstance;
+ml::task_owner::PerOwner<CMenuPassiveSkill*> CMenuPassiveSkill::sInstance;
 
 // Only one passive skill menu exists at a time.
 CMenuPassiveSkill* CMenuPassiveSkill::create(CProcess* parent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
 
     CMenuPassiveSkill* menu = new (CWorkThreadSystem::getWorkMem()) CMenuPassiveSkill(scene);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }

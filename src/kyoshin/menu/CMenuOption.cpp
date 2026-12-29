@@ -31,7 +31,7 @@ void CMenuOption::Init() {
     cf::CfGameManager::setTimeStop(1);
 
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: a page of another player has it already
 
     char* name = BdatGetStrByTableKey("MNU_main", "name", 0x3b);
     mTitleAHelp = CTitleAHelp(name, 0x6c);
@@ -93,6 +93,7 @@ CMenuOption* CMenuOption::create(CProcess* registParent, CScn* scene, u32 kind) 
     }
     CMenuOption* obj = new (CWorkThreadSystem::getWorkMem()) CMenuOption(scene, kind);
     CMenuOption::sInstance = obj;
+    obj->setTaskOwner(ml::task_owner::get()); // PC version: the player from whose main menu it opens
     obj->Regist(registParent, false);
     return CMenuOption::sInstance;
 }

@@ -416,10 +416,10 @@ extern CColorS10 sFoundRowBlack;
 extern CColorS10 sFoundRowWhite;
 
 // Current floor BDAT table (CBdat::getFP("minimaplistNNNN")), set per map id.
-extern BdatHeader* spFloorDataTable;
+extern ml::task_owner::PerOwner<BdatHeader*> spFloorDataTable;
 // Map id -> row of the first landmark of that map in landmarklist, 0 for none.
 extern const u16 sFirstLandmarkOfMap[0x1E];
-extern u8 sCurrentMapId;
+extern ml::task_owner::PerOwner<u8> sCurrentMapId;
 
 // These take the position by value, as the original does.
 static inline void CFloorMapSetPanePos(nw4r::lyt::Pane* pane, nw4r::math::VEC3 v) {

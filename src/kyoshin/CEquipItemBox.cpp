@@ -3879,4 +3879,4 @@ CColorS10 equipItemBox_gemSlotMarkBlack(0x12, 0xa3, 0xe7, 0x0);
 CColorS10 equipItemBox_gemSlotMarkWhite(0xff, 0xff, 0xff, 0x0);
 CColorS10 equipItemBox_fixedGemMarkBlack(0xb3, 0x9, 0xc0, 0x0);
 CColorS10 equipItemBox_fixedGemMarkWhite(0xff, 0xff, 0xff, 0x0);
-BdatHeader* equipItemBoxSkillTextTable; // name-guess
+ml::task_owner::PerOwner<BdatHeader*> equipItemBoxSkillTextTable; // name-guess

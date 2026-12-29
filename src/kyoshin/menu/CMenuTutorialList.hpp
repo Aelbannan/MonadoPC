@@ -37,7 +37,7 @@ public:
 
     static CMenuTutorialList* create(CProcess* parent, CScn* scene, u16 tutorialId);
     static bool isCreated();
-    static CMenuTutorialList* sInstance;
+    static ml::task_owner::PerOwner<CMenuTutorialList*> sInstance; // PC version: one for each player
 
     /* 0x5C */ CScn* mScene;
     cf::player_menus::Page mPage{true}; // PC version

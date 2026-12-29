@@ -116,14 +116,16 @@ void CMenuPlayAward::cbRenderBefore(CScn*) {
     });
 }
 
-CMenuPlayAward* CMenuPlayAward::sInstance;
+ml::task_owner::PerOwner<CMenuPlayAward*> CMenuPlayAward::sInstance;
 
 CMenuPlayAward* CMenuPlayAward::create(CProcess* parent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
     CMenuPlayAward* menu = new (CWorkThreadSystem::getWorkMem()) CMenuPlayAward(scene);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }

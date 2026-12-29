@@ -22,7 +22,7 @@ public:
 
     static CMenuPTState* create(CProcess* parent, CScn* scene);
     static bool isCreated();
-    static CMenuPTState* sInstance;
+    static ml::task_owner::PerOwner<CMenuPTState*> sInstance; // PC version: one for each player
 
     void fillScreen(bool fills); // PC version: without another player the page hides the field and stops the residents
 

@@ -31,7 +31,7 @@ CMenuGCItem::~CMenuGCItem() {}
 
 void CMenuGCItem::Init() {
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: a page of another player has it already
 
     mTitleAHelp = CTitleAHelp(BdatGetStrByTableKey("MNU_item", "name", 1), 118);
     mTitleAHelp.load();

@@ -350,18 +350,22 @@ void CLPCatalog::buildPages() {
     updateProgress();
 }
 
-// PC version: another player may have found, sold or traded items meanwhile. Returns whether it changes the selected page.
+// PC version: another player may have found, sold, traded or put in items meanwhile. Returns whether it changes the selected
+// page.
 bool CLPCatalog::updateHeld() {
     bool isChanged = false;
     CLPPage& page = mPageTable.mPages[mCurrentPage];
     for (CLPRow& row : page.mRows) {
         for (CLPCell& cell : row.mCells) {
             if (cell.mState != CLPCell::CLP_CELL_STATE_MISSING && cell.mState != CLPCell::CLP_CELL_STATE_HELD) continue;
-            const u8 state = CItemBlock::findItem(cell.mItemId) != nullptr ? CLPCell::CLP_CELL_STATE_HELD : CLPCell::CLP_CELL_STATE_MISSING;
+            const u8 state = cf::CtrlObjectParamWork::getCollepediaFlag(cell.mCollectId) ? CLPCell::CLP_CELL_STATE_COLLECTED
+                           : CItemBlock::findItem(cell.mItemId) != nullptr ? CLPCell::CLP_CELL_STATE_HELD
+                                                                           : CLPCell::CLP_CELL_STATE_MISSING;
             isChanged = isChanged || state != cell.mState;
             cell.mState = state;
         }
     }
+    if (isChanged) updateProgress();
     return isChanged;
 }
 
@@ -674,7 +678,7 @@ void CCollepedia::update() {
         givePageReward();
         break;
     case COLLEPEDIA_STATE_WAIT_PAGE_REWARD:
-        if (!CMenuGetItemMulti::isActive()) {
+        if (!CMenuGetItemMulti::isActiveForOwner()) {
             mState = COLLEPEDIA_STATE_BROWSE;
         }
         break;
@@ -705,6 +709,7 @@ void CCollepedia::draw(nw4r::lyt::DrawInfo* drawInfo) {
 }
 
 void CCollepedia::cleanup() {
+    if (!CTaskGame::isExiting()) giveOwedRewards(); // PC version
     CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
     closeFileHandle(&mArcFile);
     closeFileHandle(&mIconArcFile);
@@ -967,6 +972,9 @@ void CCollepedia::onConfirm() {
         } else if (mAnswer == 0) {
             // Yes: puts the item in.
             mCatalog.collectItem(mCursorRow, mCursorCol);
+            // PC version: for whoever puts in the last one, not for another player who is at the same page
+            mOwesRowReward = mCatalog.getRowDone(mCursorRow);
+            mOwesPageReward = mCatalog.isPageDone();
             refreshPage();
             refreshItemText();
 
@@ -1038,7 +1046,7 @@ bool CCollepedia::isBusy() {
     if (mPageInfo.mShown) {
         return true;
     }
-    return CMenuGetItemMulti::isActive();
+    return CMenuGetItemMulti::isActiveForOwner();
 }
 
 void CCollepedia::waitIn() {
@@ -1099,7 +1107,7 @@ void CCollepedia::waitDetailClosed() {
 
     refreshCur();
 
-    if (!mCatalog.getRowDone(mCursorRow)) return;
+    if (!mOwesRowReward) return; // PC version: was that the row is done
 
     mState = COLLEPEDIA_STATE_ROW_DONE_OPENING;
 
@@ -1121,25 +1129,50 @@ static void giveReward(u32 itemId) {
     }
 }
 
+u16 CCollepedia::getRowReward() {
+    // The reward of the page (see getPageReward) is followed by one reward per row.
+    u16 pageReward = sClpMapRewardRows[mCatalog.getPageMap()];
+    u16 firstRow = pageReward + 1;
+    return BdatGetU16Direct(gpClpRewardTable, "itemID", firstRow + mCursorRow);
+}
+
+u16 CCollepedia::getPageReward() {
+    return BdatGetU16Direct(gpClpRewardTable, "itemID", sClpMapRewardRows[mCatalog.getPageMap() & 0xFF]);
+}
+
 // Gives the reward of the row.
 void CCollepedia::giveRowReward() {
     if (!mSysWin.isIdle()) return;
+    if (CMenuGetItemMulti::isActive()) return; // PC version: that of another player; there is only one at a time
 
     mState = COLLEPEDIA_STATE_WAIT_ROW_REWARD;
-    // The reward of the page (see givePageReward) is followed by one reward per row.
-    u16 pageReward = sClpMapRewardRows[mCatalog.getPageMap()];
-    u16 firstRow = pageReward + 1;
-    u16 itemId = BdatGetU16Direct(gpClpRewardTable, "itemID", firstRow + mCursorRow);
-    giveReward(itemId);
+    giveReward(getRowReward());
+    mOwesRowReward = false;
+}
+
+// PC version: a cutscene or a fight can close the page beside another player before it has given its rewards.
+void CCollepedia::giveOwedRewards() {
+    if (!mOwesRowReward && !mOwesPageReward) return;
+    if (mOwesPageReward && mState < COLLEPEDIA_STATE_PAGE_DONE_OPENING) countPageAwards();
+    const u16 rowReward = mOwesRowReward ? getRowReward() : 0;
+    const u16 pageReward = mOwesPageReward ? getPageReward() : 0;
+    mOwesRowReward = mOwesPageReward = false;
+    CUIWindowManager::createGetItemMulti(rowReward != 0 ? rowReward : pageReward, rowReward != 0 ? pageReward : 0, 0, 0, 0,
+                                         false, false, false, false);
+}
+
+void CCollepedia::countPageAwards() {
+    countPlayAward(AWARD_COLLECT_PAGE_1);
+    countPlayAward(AWARD_COLLECT_PAGES_21);
 }
 
 // The reward of the row is taken: tells when the page is done too.
 void CCollepedia::waitRowReward() {
-    if (CMenuGetItemMulti::isActive()) return;
+    if (CMenuGetItemMulti::isActiveForOwner()) return;
 
     mState = COLLEPEDIA_STATE_BROWSE;
 
-    if (!mCatalog.isPageDone()) return;
+    if (!mOwesPageReward) return; // PC version: was that the page is done
 
     mState = COLLEPEDIA_STATE_PAGE_DONE_OPENING;
 
@@ -1148,8 +1181,7 @@ void CCollepedia::waitRowReward() {
     mSysWin.setButtonHelp(1);
     mSysWin.open();
 
-    countPlayAward(AWARD_COLLECT_PAGE_1);
-    countPlayAward(AWARD_COLLECT_PAGES_21);
+    countPageAwards();
 
     CTaskGame::openStream(0, "snd/adx/j02.adx", MenuSndManager::getBgmOptionVolume(),
                          mtl::MemManager::getHandleMEM2(), 2, 1, 0);
@@ -1158,12 +1190,11 @@ void CCollepedia::waitRowReward() {
 // Gives the reward of the page.
 void CCollepedia::givePageReward() {
     if (!mSysWin.isIdle()) return;
+    if (CMenuGetItemMulti::isActive()) return; // PC version: see giveRowReward
 
     mState = COLLEPEDIA_STATE_WAIT_PAGE_REWARD;
-
-    u32 itemId = BdatGetU16Direct(gpClpRewardTable, "itemID",
-        sClpMapRewardRows[mCatalog.getPageMap() & 0xFF]);
-    giveReward(itemId);
+    giveReward(getPageReward());
+    mOwesPageReward = false;
 }
 
 // Fills the page once every file has arrived.
@@ -1391,5 +1422,5 @@ bool CCollepedia::OnFileEvent(CEventFile* pEventFile) {
     return false;
 }
 
-BdatHeader* gpClpItemMesTable;
-BdatHeader* gpClpRewardTable;
+ml::task_owner::PerOwner<BdatHeader*> gpClpItemMesTable;
+ml::task_owner::PerOwner<BdatHeader*> gpClpRewardTable;

@@ -32,7 +32,7 @@ public:
     void switchToNextPc();
     void cancel();
     void leaveMainMenu();
-    static CMenuArtsSet* sInstance;
+    static ml::task_owner::PerOwner<CMenuArtsSet*> sInstance; // PC version: one for each player
 
     cf::player_menus::Page mPage{false}; // PC version
     CScn* mScene;           // 0x5C

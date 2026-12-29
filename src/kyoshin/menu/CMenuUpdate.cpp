@@ -9,6 +9,7 @@
 #include "monolib/lib/CLayoutRegion.hpp"
 #include "kyoshin/CMainMenu.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp" // PC version
 #include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp"
@@ -521,25 +522,14 @@ static int findAsker(int type) {
     }
     const bool opensInHalf = type == CUIWindowManager::NOTICE_QUEST || type == CUIWindowManager::NOTICE_KIZUNAGRAM ||
                               type == CUIWindowManager::NOTICE_TUTORIAL;
-    // Just after a talk of the second one, or in their menu, the first one can open nothing
-    const int first = cf::player_two::hasControls() && !cf::talks::isApart() ? 1 : 0;
-    for (int i = first; i < cf::players::getCount(); i++) {
+    for (int i = 0; i < cf::players::getCount(); i++) {
         if ((cf::player_two::getPressesOf(i) & PAD_INPUT_FLAG_PLUS) != 0 && (i == 0 || opensInHalf) &&
-            (opensInHalf || cf::talks::countRunning() == 0) && !CMainMenu::isOpen() &&
+            (opensInHalf ? !cf::player_menus::isFull() && !cf::player_menus::isOpenOf(i) : cf::talks::countRunning() == 0 && !CMainMenu::isOpen()) &&
             cf::talks::canTouch(cf::players::get(i))) {
             return i;
         }
     }
     return -1;
-}
-
-// PC version
-static void openPage(int asker, const std::function<bool()>& open) {
-    if (asker == 1) {
-        cf::player_two::openMenu(open);
-    } else {
-        open();
-    }
 }
 
 bool CMenuUpdate::isHeldBack() {
@@ -619,14 +609,14 @@ void CMenuUpdate::stepShow() {
                 } else {
                     switch (mCurrent.mType) {
                     case CUIWindowManager::NOTICE_QUEST:
-                        openPage(asker, [this] { return CUICfManager::createQuestLogMenu(mCurrent.mId & 0xFFFF) != nullptr; });
+                        cf::player_two::openMenu(asker, [this] { return CUICfManager::createQuestLogMenu(mCurrent.mId & 0xFFFF) != nullptr; });
                         break;
                     case CUIWindowManager::NOTICE_KIZUNAGRAM:
-                        openPage(asker, [] { return CUICfManager::createKizunagramMenu(0) != nullptr; });
+                        cf::player_two::openMenu(asker, [] { return CUICfManager::createKizunagramMenu(0) != nullptr; });
                         break;
                     case CUIWindowManager::NOTICE_BUFF: CUIWindowManager::createSysWinBuff(mCurrent.mId & 0xFFFF); break;
                     case CUIWindowManager::NOTICE_TUTORIAL:
-                        openPage(asker, [this] { return CUICfManager::createTutorialListMenu(mCurrent.mId & 0xFFFF) != nullptr; });
+                        cf::player_two::openMenu(asker, [this] { return CUICfManager::createTutorialListMenu(mCurrent.mId & 0xFFFF) != nullptr; });
                         break;
                     }
                 }

@@ -10,6 +10,7 @@
 #include <aurora/input.hpp>
 #include <aurora/pad.hpp>
 #include <dolphin/gx.h>
+#include <dolphin/gx/GXAurora.h>
 
 // After dolphin/gx.h, whose types it uses
 #include <aurora/texture.hpp>
@@ -88,12 +89,15 @@ constexpr int kStickThreshold = 16000; // of 32767, well above the drift of a wo
 
 bool s_isKeyboardLast = false; // the device used last, if there is a gamepad too
 ButtonPrompts s_shown = ButtonPrompts::Original;
+ButtonPrompts s_shownSecond = ButtonPrompts::Original; // to the second player
 bool s_shownNunchuk = false;
+int s_viewer = 0; // the player for whom the game draws now
+bool s_isVariantUsed = false;
 aurora::texture::ReplacementGroup s_registered;
 
-// Of the first player; 0 without one.
-SDL_JoystickID getGamepad() {
-    const aurora::input::SourceId source = aurora::pad::port_controller(0);
+// Of player 0 or 1; 0 without one.
+SDL_JoystickID getGamepad(int player = 0) {
+    const aurora::input::SourceId source = aurora::pad::port_controller(player);
     return source != 0 ? aurora::input::gamepad_for_source(source) : 0;
 }
 
@@ -118,6 +122,9 @@ ButtonPrompts getWanted() {
     if (setting != ButtonPrompts::Automatic) {
         return setting;
     }
+    if (input_aurora::getOverriddenDevice(0) != ButtonPrompts::Automatic) {
+        return input_aurora::getOverriddenDevice(0);
+    }
     const SDL_JoystickID gamepad = getGamepad();
     if (gamepad == 0) {
         s_isKeyboardLast = false; // a gamepad that is plugged in later counts at once
@@ -127,6 +134,28 @@ ButtonPrompts getWanted() {
         s_isKeyboardLast = false;
     }
     return s_isKeyboardLast ? ButtonPrompts::Keyboard : getButtonsOf(gamepad);
+}
+
+ButtonPrompts getWantedOfSecond(ButtonPrompts first) {
+    if (config::get().buttonPrompts != ButtonPrompts::Automatic) {
+        return first;
+    }
+    if (input_aurora::getOverriddenDevice(1) != ButtonPrompts::Automatic) {
+        return input_aurora::getOverriddenDevice(1);
+    }
+    if (input_aurora::isKeyboardLent()) {
+        return ButtonPrompts::Keyboard;
+    }
+    const SDL_JoystickID gamepad = getGamepad(1);
+    return gamepad != 0 ? getButtonsOf(gamepad) : first;
+}
+
+const char* getDirectory(ButtonPrompts buttons) {
+    return buttons == ButtonPrompts::Xbox          ? "xbox/"
+           : buttons == ButtonPrompts::PlayStation ? "playstation/"
+           : buttons == ButtonPrompts::Switch      ? "switch/"
+           : buttons == ButtonPrompts::Keyboard    ? "keyboard/"
+                                                   : nullptr;
 }
 
 const Picture* findPicture(const std::string& name) {
@@ -169,35 +198,48 @@ const Pixels& getPixels(const Picture& picture) {
     return pixels;
 }
 
-void show(ButtonPrompts buttons, bool nunchuk) {
+// What the game draws from now on is for this player.
+void applyVariant() {
+    const bool isWanted = s_viewer == 1 && s_shownSecond != s_shown;
+    if (isWanted != s_isVariantUsed) {
+        s_isVariantUsed = isWanted;
+        AuroraSetTextureVariant(isWanted ? 1 : 0);
+    }
+}
+
+aurora::texture::RawTextureReplacement getRaw(const char* directory, const Replacement& replacement, bool nunchuk) {
+    const bool isOther = nunchuk && replacement.nunchukPicture != nullptr;
+    const std::string name = std::string(directory) + (isOther ? replacement.nunchukPicture : replacement.picture);
+    const Picture* picture = findPicture(name);
+    if (picture == nullptr) {
+        std::fprintf(stderr, "[prompts] no picture %s\n", name.c_str());
+        return {};
+    }
+    const Pixels& pixels = getPixels(*picture);
+    return {.bytes = pixels.rgba, .width = pixels.width, .height = pixels.height,
+            .gxFormat = GX_TF_RGBA8_PC, .label = picture->name};
+}
+
+// The pictures of the second player are a variant of those of the first one.
+void show(ButtonPrompts buttons, ButtonPrompts second, bool nunchuk) {
     aurora::texture::unregister_replacements(s_registered);
     s_registered = {};
     gButtonsReplaced = buttons != ButtonPrompts::Original;
-    const char* directory = buttons == ButtonPrompts::Xbox          ? "xbox/"
-                            : buttons == ButtonPrompts::PlayStation ? "playstation/"
-                            : buttons == ButtonPrompts::Switch      ? "switch/"
-                            : buttons == ButtonPrompts::Keyboard    ? "keyboard/"
-                                                                    : nullptr;
+    const char* directory = getDirectory(buttons);
     if (directory == nullptr) {
         return;
     }
     for (const Replacement& replacement : kReplacements) {
-        const bool isOther = nunchuk && replacement.nunchukPicture != nullptr;
-        const std::string name =
-            std::string(directory) + (isOther ? replacement.nunchukPicture : replacement.picture);
-        const Picture* picture = findPicture(name);
-        if (picture == nullptr) {
-            std::fprintf(stderr, "[prompts] no picture %s\n", name.c_str());
+        const auto key = aurora::texture::parse_replacement_filename(replacement.texture);
+        const aurora::texture::RawTextureReplacement raw = getRaw(directory, replacement, nunchuk);
+        if (!key || raw.bytes.empty()) {
             continue;
         }
-        const auto key = aurora::texture::parse_replacement_filename(replacement.texture);
-        const Pixels& pixels = getPixels(*picture);
-        if (key && !pixels.rgba.empty()) {
-            s_registered.registrations.push_back(aurora::texture::register_replacement(
-                *key,
-                {.bytes = pixels.rgba, .width = pixels.width, .height = pixels.height,
-                 .gxFormat = GX_TF_RGBA8_PC, .label = picture->name},
-                {.priority = kPriority}));
+        s_registered.registrations.push_back(
+            aurora::texture::register_replacement(*key, raw, {.priority = kPriority}));
+        if (second != buttons) {
+            aurora::texture::register_replacement_variant(s_registered.registrations.back(), 1,
+                                                          getRaw(getDirectory(second), replacement, nunchuk));
         }
     }
 }
@@ -263,13 +305,21 @@ DecodedPicture getPicturePixels(const char* name) {
     return {pixels.rgba.data(), pixels.width, pixels.height};
 }
 
+void useOf(int player) {
+    s_viewer = player;
+    applyVariant();
+}
+
 void update() {
     const ButtonPrompts wanted = getWanted();
+    const ButtonPrompts second = getWantedOfSecond(wanted);
     const bool nunchuk = config::get().controller == config::Controller::Nunchuk;
-    if (wanted != s_shown || nunchuk != s_shownNunchuk) {
+    if (wanted != s_shown || second != s_shownSecond || nunchuk != s_shownNunchuk) {
         s_shown = wanted;
+        s_shownSecond = second;
         s_shownNunchuk = nunchuk;
-        show(wanted, nunchuk);
+        show(wanted, second, nunchuk);
+        applyVariant();
     }
 }
 

@@ -132,6 +132,7 @@ CMenuSave* CMenuSave::create(CProcess* parent, CScn* scene, bool isLoad,
     CMenuSave* menu = new (CWorkThreadSystem::getWorkMem())
         CMenuSave(scene, isLoad, isEventSave, stopsTime);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get()); // PC version: the player from whose main menu it opens
     menu->Regist(parent, false);
     return sInstance;
 }
@@ -170,7 +171,7 @@ void CMenuSave::handleInput() {
 
     if (mSaveLoad.isDone()) {
         CMainMenu* mainMenu = CMainMenu::getInstance();
-        if (mainMenu != nullptr && !cf::player_menus::isWaiting()) { // PC version: else it is that of another player
+        if (mainMenu != nullptr && mainMenu->getTaskOwner() == getTaskOwner()) { // PC version: not that of another player
             mainMenu->requestClose();
         }
         mState = MENU_SAVE_STATE_CLOSED;
@@ -229,7 +230,7 @@ void CMenuSave::handleInput() {
     } else if (leave) {
         if (!mIsEventSave && !mSaveLoad.isBusy()) {
             CMainMenu* mainMenu = CMainMenu::getInstance();
-            if (mainMenu != nullptr && !cf::player_menus::isWaiting()) { // PC version: else it is that of another player
+            if (mainMenu != nullptr && mainMenu->getTaskOwner() == getTaskOwner()) { // PC version: not that of another player
                 mainMenu->requestClose();
             }
             playUISound(6);

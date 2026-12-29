@@ -62,7 +62,8 @@ void CMenuPTState::Move() {
     // PC version
     const cf::player_menus::Scope scope;
     const bool goesOn = mPage.update(mRemoveRequest);
-    fillScreen(!cf::player_menus::isApart());
+    // Nothing of the page is there while it waits for a screen of another player
+    fillScreen(!cf::player_menus::isApart() && !cf::player_menus::isWaiting());
     mPartyStateWin.updatePlace();
     if (!goesOn) {
         if (mRemoveRequest) mPartyStateWin.finishChanges();
@@ -134,15 +135,16 @@ void CMenuPTState::cbRenderBefore(CScn*) {
 inline CMenuPTState::CMenuPTState(CScn* scene)
     : mScene(scene), mBgTex(0), mPartyStateWin(nullptr, nullptr), mPhase(MENU_PT_PHASE_LOADING) {}
 
-CMenuPTState* CMenuPTState::sInstance;
+ml::task_owner::PerOwner<CMenuPTState*> CMenuPTState::sInstance;
 
 CMenuPTState* CMenuPTState::create(CProcess* parent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
-    if (!CMainMenu::isOpen()) cf::player_menus::begin(); // PC version
     CMenuPTState* menu = new (CWorkThreadSystem::getWorkMem()) CMenuPTState(scene);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }

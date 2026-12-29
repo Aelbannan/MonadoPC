@@ -17,7 +17,10 @@
 #include "kyoshin/menu/CMenuItem.hpp"
 #include "kyoshin/menu/CMenuKizunagram.hpp"
 #include "kyoshin/menu/CMenuPTChangeNotice.hpp"
+#include "kyoshin/menu/CMenuOption.hpp"
 #include "kyoshin/menu/CMenuQuestLog.hpp"
+#include "kyoshin/menu/CMenuSave.hpp"
+#include "kyoshin/menu/CMenuSkipTimer.hpp"
 #include "kyoshin/menu/CMenuTutorialList.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 
@@ -27,38 +30,71 @@ namespace cf {
 namespace player_menus {
 namespace {
 
-int s_owner = -1; // that of the last one until the next frame
-bool s_wasReading = false;
-bool s_isForAll = false; // see ForAllScope
+using ml::task_owner::kNobody;
+
+static_assert(ml::task_owner::kMaxCount == players::kMaxCount);
+
+bool s_wasReading[players::kMaxCount] = {};
+
+int getIndex(const CfObject* object) {
+    for (int i = 0; object != nullptr && i < players::getCount(); i++) {
+        if (object == static_cast<CfObject*>(players::get(i))) {
+            return i;
+        }
+    }
+    return kNobody;
+}
 
 CfObjectActor* getOwnerObject() { return getOwner() >= 0 ? players::get(getOwner()) : nullptr; }
 
-// A talk, or a window for everybody, has opened a full screen while somebody has the menu open.
-bool isCovered() {
-    return fights::areSeparate() && getOwner() >= 0 && CMainMenu::isAnyFullScreenOpen() &&
-           (CMainMenu::isAnyPageOpen() || CMenuItem::isForEverybody() || talks::countRunning() != 0);
+// The player from whose menu that is open which takes the whole screen. kNobody also when a talk or an event has opened it.
+int getFullOwner() {
+    const CProcess* screen = nullptr;
+    if (CMenuSave::isCreated()) {
+        screen = CMenuSave::sInstance;
+    } else if (CMenuOption::isCreated()) {
+        screen = CMenuOption::sInstance;
+    } else if (CMenuSkipTimer::isCreated()) {
+        screen = CMenuSkipTimer::sInstance;
+    } else {
+        screen = CSysWinScenarioLog::getInstance();
+    }
+    return screen != nullptr && !CMenuItem::isForEverybody() ? screen->getTaskOwner() : kNobody;
 }
 
-bool isOwner(const CfObject* object) { return object != nullptr && object == static_cast<CfObject*>(getOwnerObject()); }
+bool isPageOpenOf(int player) {
+    const ml::task_owner::Scope owner(player);
+    return CMainMenu::isAnyPageOpen();
+}
+
+// Something else than the menu of this player takes the whole screen.
+bool isCoveredFor(int player) { return fights::areSeparate() && !canBeApart() && getFullOwner() != player; }
 
 } // namespace
 
-void begin() { s_owner = players::get(1) != nullptr && player_two::getMenuUser() == players::get(1) ? 1 : 0; }
+int getAsker() {
+    const int owner = ml::task_owner::get();
+    return owner != kNobody ? owner : std::max(getIndex(player_two::getMenuUser()), 0);
+}
 
-bool beginFromTalk() {
-    if (CMainMenu::isOpen()) {
-        return false;
-    }
-    s_owner = std::max(talks::getOwner(), 0);
-    return true;
+bool isOpenOf(int player) {
+    return player >= 0 && (CMainMenu::sInstance.of(player) != nullptr || isPageOpenOf(player) || getFullOwner() == player);
 }
 
 int getOwner() {
-    if (!CMainMenu::isOpen() || s_owner < 0) {
-        return -1; // also when a talk has opened one of the screens
+    const int owner = ml::task_owner::get();
+    if (owner != kNobody) {
+        return isOpenOf(owner) ? owner : -1;
     }
-    return s_owner < players::getCount() ? s_owner : 0; // the second player may have left
+    for (int i = 0; i < players::kMaxCount; i++) {
+        if (isOpenOf(i)) {
+            return i;
+        }
+    }
+    return -1;
 }
+
+bool hasOwnerLeft() { return ml::task_owner::get() >= players::getCount(); }
 
 bool canBeApart() {
     return fights::areSeparate() && !CMainMenu::isAnyFullScreenOpen() && CSysWinScenarioLog::getInstance() == nullptr &&
@@ -67,17 +103,18 @@ bool canBeApart() {
 
 bool isApart() { return CMainMenu::isOpen() && canBeApart(); }
 
-bool isFull() { return CMainMenu::isOpen() && !canBeApart(); }
+bool isFull() {
+    const ml::task_owner::Scope anybody(kNobody);
+    return CMainMenu::isOpen() && !canBeApart();
+}
 
 bool isWaiting() {
-    if (s_isForAll) {
-        return false;
+    const int owner = ml::task_owner::get();
+    if (owner == kNobody || !fights::areSeparate()) {
+        return false; // the item list that is for everybody
     }
-    if (isCovered()) {
-        return true;
-    }
-    if (!isApart()) {
-        return false;
+    if (!canBeApart()) {
+        return isCoveredFor(owner);
     }
     // Some of these windows are in the middle, over both halves
     return !CSplitScreen::isActive() || CMenuGetItemMulti::isForEverybody() ||
@@ -94,46 +131,59 @@ bool isInterrupted() {
 int getHalf() { return isApart() && !isWaiting() ? getOwner() : -1; }
 
 bool isMainMenuOpenFor(const CfObject* object) {
-    return isApart() ? isOwner(object) : CMainMenu::getInstance() != nullptr;
+    return canBeApart() ? isOpenOf(getIndex(object)) : CMainMenu::getInstance() != nullptr;
 }
 
-bool isOpenFor(const CfObject* object) { return CMainMenu::isOpen() && (!isApart() || isOwner(object)); }
+bool isOpenFor(const CfObject* object) {
+    const ml::task_owner::Scope anybody(kNobody);
+    return canBeApart() ? isOpenOf(getIndex(object)) : CMainMenu::isOpen();
+}
 
-bool canTravel() { return !fights::isAnybodyElseInBattle() && (!fights::areSeparate() || talks::countRunning() == 0); }
+bool isAnyPageOpenFor(const CfObject* object) { return isPageOpenOf(getIndex(object)) || CMainMenu::isAnyFullScreenOpen(); }
+
+bool canTravel() {
+    if (fights::areSeparate()) {
+        for (int i = 0; i < players::getCount(); i++) {
+            if (i != getOwner() && isPageOpenOf(i)) {
+                return false;
+            }
+        }
+    }
+    return !fights::isAnybodyElseInBattle() && (!fights::areSeparate() || talks::countRunning() == 0);
+}
 
 bool isNoticePageOpenFor(const CfObject* object) {
-    return (CMenuQuestLog::isCreated() || CMenuKizunagram::isCreated() || CMenuTutorialList::isCreated() ||
-            CMenuMakeCrystal::isCreated()) && isOpenFor(object);
+    const ml::task_owner::Scope owner(canBeApart() ? getIndex(object) : kNobody);
+    return CMenuQuestLog::isCreated() || CMenuKizunagram::isCreated() || CMenuTutorialList::isCreated() ||
+           CMenuMakeCrystal::isCreated();
 }
 
-bool isReading(const CfObject* object) { return CMainMenu::isAnyMenuOpen() && isApart() && isOwner(object); }
+bool isReading(const CfObject* object) {
+    const int player = canBeApart() ? getIndex(object) : kNobody;
+    return player != kNobody && isPageOpenOf(player);
+}
 
 void update() {
-    if (!CMainMenu::isOpen()) {
-        s_owner = -1;
-    } else if (s_owner >= players::getCount()) {
-        s_owner = 0; // for good, also when the second controller comes back
-    }
     // While another screen of the menu stops everybody the second person has the controls, as in a talk
-    if (getOwner() == 1 && !isCovered()) {
-        if (isApart()) {
+    if (isOpenOf(1) && !isCoveredFor(1) && players::getCount() > 1) {
+        if (canBeApart()) {
             player_two::returnControls();
         } else if (!player_two::hasControls()) {
             player_two::takeControls();
         }
+    } else if (getFullOwner() == 0) {
+        player_two::returnControls(); // just after a talk of the second one
     }
-    const bool isReadingNow = isReading(getOwnerObject());
-    if (isReadingNow && !s_wasReading) {
-        talks::forget(players::get(getOwner()));
+    for (int i = 0; i < players::kMaxCount; i++) {
+        const bool isReadingNow = i < players::getCount() && isReading(players::get(i));
+        if (isReadingNow && !s_wasReading[i]) {
+            talks::forget(players::get(i));
+        }
+        s_wasReading[i] = isReadingNow;
     }
-    s_wasReading = isReadingNow;
 }
 
 Scope::Scope() : mTalk(isApart() ? getOwnerObject() : nullptr), mPad(isApart() ? getOwner() : -1) {}
-
-ForAllScope::ForAllScope(bool isForAll) : mWasForAll(s_isForAll) { s_isForAll = isForAll; }
-
-ForAllScope::~ForAllScope() { s_isForAll = mWasForAll; }
 
 void Page::begin() {
     if (!canBeApart()) {
@@ -157,6 +207,10 @@ void Page::stopTime(bool stops) {
 }
 
 bool Page::update(bool& isRemoved) {
+    if (hasOwnerLeft()) {
+        isRemoved = true;
+        return false;
+    }
     if (isApart() == mStopsTime) {
         stopTime(!mStopsTime); // another player has joined or left meanwhile
     }

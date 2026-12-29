@@ -41,7 +41,7 @@ public:
     void handleInfoInput();
     void returnToList();
     void waitListReopen();
-    static CMenuQuestLog* sInstance;
+    static ml::task_owner::PerOwner<CMenuQuestLog*> sInstance; // PC version: one for each player
 
     CScn* mScene;  // 0x5C
     cf::player_menus::Page mPage{true}; // PC version

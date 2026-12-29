@@ -38,7 +38,13 @@ CfObjectActor* findMember(int character) {
 
 // The one who has the page open, when nothing else needs the party as it is
 CfObjectActor* findReader() {
-    CfObjectActor* reader = player_menus::getOwner() >= 0 ? players::get(player_menus::getOwner()) : nullptr;
+    const int owner = player_menus::getOwner();
+    CfObjectActor* reader = owner >= 0 ? players::get(owner) : nullptr;
+    for (int i = 0; i < players::getCount(); i++) {
+        if (i != owner && player_menus::isReading(players::get(i))) {
+            return nullptr; // on their page the characters are in the order of the party as well
+        }
+    }
     // The object of the leader runs the talks of all
     const bool isBusy = talks::countRunning() != 0 || fights::isAnybodyLeftAlone() || !talks::canBegin(reader) ||
                         CfGameManager::isInPresentation() || CfRes_isInRealtimeEvent() || !CfGameManager::isFieldReady();

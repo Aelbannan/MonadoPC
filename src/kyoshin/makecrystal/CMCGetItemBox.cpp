@@ -22,9 +22,9 @@
 
 #include "kyoshin/CTagProcessor.hpp"
 
-BdatHeader* sItemMesATable = nullptr;
-BdatHeader* sItemMesBTable = nullptr;
-BdatHeader* sSkillMesTable = nullptr;
+ml::task_owner::PerOwner<BdatHeader*> sItemMesATable;
+ml::task_owner::PerOwner<BdatHeader*> sItemMesBTable;
+ml::task_owner::PerOwner<BdatHeader*> sSkillMesTable;
 
 #include "kyoshin/KyoshinHeap.hpp"
 #include "kyoshin/makecrystal/CMenuMakeCrystal.hpp" // PC version
@@ -270,7 +270,7 @@ void CMCGetItemBox::loadFiles() {
                                               "menu/jp/McGetItemBox.arc", this, 0, 0);
     mIconFile = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(),
                                               "menu/jp/tpl/ItemIcon.arc", this, 0, 0);
-    mItemBdatFile = CDeviceFile::readFileToBuffer(CMenuMakeCrystal::usesPageSlot() ? KyoshinHeap::getPageBdatBuffer() : KyoshinHeap::getMenuBdatBuffer(),
+    mItemBdatFile = CDeviceFile::readFileToBuffer(KyoshinHeap::getPageBdatBuffer(),
                                                           "common/jp/bdat_menu_item.bin", this, 0, 0);
     mMesBdatFile = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(),
                                               "common/jp/bdat_menu_mes.bin", this, 0, 0);
@@ -310,9 +310,8 @@ void CMCGetItemBox::draw(nw4r::lyt::DrawInfo* di) {
 }
 
 void CMCGetItemBox::term() {
-    const bool usesPageSlot = CMenuMakeCrystal::usesPageSlot(); // PC version
-    CBdat::clearEntry(usesPageSlot ? CBdat::ENTRY_MENU_PAGE : 2);
-    CBdat::clearEntry(usesPageSlot ? CBdat::ENTRY_MENU_PAGE_MES : 5);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE_MES);
     closeFileHandle(&mLayoutFile);
     closeFileHandle(&mIconFile);
     closeFileHandle(&mItemBdatFile);
@@ -1001,18 +1000,16 @@ bool CMCGetItemBox::OnFileEvent(CEventFile* pEventFile) {
         return true;
     } else if (mItemBdatFile == pEventFile->mFileHandle) {
         u8* fileData = mItemBdatFile->getData();
-        const bool usesPageSlot = CMenuMakeCrystal::usesPageSlot(); // PC version
-        CBdat::setBdatEntry(usesPageSlot ? CBdat::ENTRY_MENU_PAGE : 2, fileData);
-        sItemMesATable = usesPageSlot ? CBdat::getPageFP("MNU_item_mes_a") : CBdat::getFP("MNU_item_mes_a");
-        sItemMesBTable = usesPageSlot ? CBdat::getPageFP("MNU_item_mes_b") : CBdat::getFP("MNU_item_mes_b");
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, fileData);
+        sItemMesATable = CBdat::getPageFP("MNU_item_mes_a");
+        sItemMesBTable = CBdat::getPageFP("MNU_item_mes_b");
         checkLoaded();
         mItemBdatFile = nullptr;
         return true;
     } else if (mMesBdatFile == pEventFile->mFileHandle) {
         mMesBdatData = mMesBdatFile->getData();
-        const bool usesPageSlot = CMenuMakeCrystal::usesPageSlot(); // PC version
-        CBdat::setBdatEntry(usesPageSlot ? CBdat::ENTRY_MENU_PAGE_MES : 5, mMesBdatData);
-        sSkillMesTable = usesPageSlot ? CBdat::getPageFP("MNU_skill") : CBdat::getFP("MNU_skill");
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE_MES, mMesBdatData);
+        sSkillMesTable = CBdat::getPageFP("MNU_skill");
         checkLoaded();
         mMesBdatFile = nullptr;
         return true;

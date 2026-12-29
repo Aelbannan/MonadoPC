@@ -1559,7 +1559,7 @@ void UI::CPassiveSkillLine::confirm() {
     if (mpSysWin != nullptr && mpSysWin->isOpened()) {
         if (mpSysWin->isIdle()) {
             const bool isFighting = isMemberFighting(); // PC version
-            if (mSysWinChoice == 0 && !isFighting) {
+            if (mSysWinChoice == 0 && !isFighting && (mIsUnlink != 0 || canLinkNow())) {
                 takeOffArmor();
                 if (mIsUnlink == 0) {
                     // Link the chosen skill.
@@ -1634,7 +1634,7 @@ void UI::CPassiveSkillLine::confirm() {
             playUISound(5);
         }
     } else if (mState == PASSIVE_SKILL_STATE_CHOICE) {
-        if (canLinkCell() && !isMemberFighting()) { // PC version
+        if (canLinkNow() && !isMemberFighting()) { // PC version
             u8 pcId = getPartyPcId(mPartyIndex);
             u8 friendId = mFriendId;
             cf::CActorParamSkillTable* charSkills = &cf::CtrlObjectParamWork::getCharEntry(pcId)->mSkillTable;
@@ -2747,6 +2747,12 @@ bool UI::CPassiveSkillLine::canLinkCell() {
     return mCanLink[mFriendRow][mFriendSlot];
 }
 
+// PC version: another player may have linked skills of the same character since the tree was shown.
+bool UI::CPassiveSkillLine::canLinkNow() {
+    if (cf::fights::areSeparate()) updateFriendTree();
+    return canLinkCell();
+}
+
 // Whether the link slot under the cursor is open.
 bool UI::CPassiveSkillLine::isSlotOpen() {
     u8 id = getPartyPcId(mPartyIndex);
@@ -3300,10 +3306,10 @@ bool UI::CPassiveSkill::OnFileEvent(CEventFile* ev) {
 }
 
 // Tables of the menu, set by OnFileEvent.
-BdatHeader* gpPassiveSkillHelpBdat;
-BdatHeader* gpPassiveSkillCharBdat;
-BdatHeader* gpPassiveSkillIconBdat;
-BdatHeader* gpPassiveSkillBdat;
-BdatHeader* gpPassiveSkillValueBdat;
-BdatHeader* gpPassiveSkillEffectBdat;
+ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillHelpBdat;
+ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillCharBdat;
+ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillIconBdat;
+ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillBdat;
+ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillValueBdat;
+ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillEffectBdat;
 

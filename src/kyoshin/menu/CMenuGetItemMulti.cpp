@@ -761,7 +761,8 @@ void CMenuGetItemMulti::SetCursorToAnswer() {
 void CMenuGetItemMulti::Move() {
     // PC version: it goes with the menu that it is from. Once a cutscene has closed that it is for everybody.
     // While something covers the menu it waits with it.
-    if (mPlayer >= 0) mPlayer = cf::fights::areSeparate() ? cf::player_menus::getOwner() : -1;
+    if (!cf::fights::areSeparate() || !cf::player_menus::isOpenOf(mPlayer)) mPlayer = -1;
+    const ml::task_owner::Scope owner(mPlayer);
     if (mPlayer >= 0 && (!cf::player_menus::isApart() || cf::player_menus::isWaiting())) return;
     std::optional<cf::player_menus::Scope> scope; // PC version: from the menu of a player, with their controller
     if (mPlayer >= 0) scope.emplace();
@@ -807,10 +808,6 @@ void CMenuGetItemMulti::Move() {
     case MOVE_STATE_CLOSING_FULL:  // after "yes" the item menu opens at the kind of the item
         if (!mSystemWindow.isIdle()) break;
         if (mOpenItemMenu != 0) {
-            if (CMenuItem::isCreated()) { // PC version: a player has it open, where it waits for this window
-                CMenuItem::sInstance->requestClose();
-                break;
-            }
             u32 cat;
             if (mItems.mCount != 0) {
                 cat = (mVisibleEntries[mCursorIndex]->mBits >> 16) & 0xF;
@@ -845,7 +842,7 @@ void CMenuGetItemMulti::Move() {
         }
         break;
     case MOVE_STATE_ITEM_MENU:
-        if (CMenuItem::isCreated()) break;
+        if (CMenuItem::isOwnCreated()) break; // PC version: a player can have the page open, which waits
         mCursor.SetVisible(1);
         RefreshList();
         SetCursorToSelection();
@@ -875,6 +872,7 @@ bool CMenuGetItemMulti::OnFileEvent(CEventFile* event) {
 
 void CMenuGetItemMulti::cbRenderBefore(CScn*) {
     const cf::talks::WindowScope talk(mTalkId); // PC version
+    const ml::task_owner::Scope owner(mPlayer);
     if (cf::talks::isHeld() || (mPlayer >= 0 && (!cf::player_menus::isApart() || cf::player_menus::isWaiting()))) return;
     if (CTaskGame::getInstance()->isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
         return;
@@ -918,6 +916,10 @@ CMenuGetItemMulti* CMenuGetItemMulti::createSimple(CProcess* parent, CScn* scene
 }
 
 bool CMenuGetItemMulti::isActive() { return gpItemMultiInstance != nullptr; }
+
+bool CMenuGetItemMulti::isActiveForOwner() {
+    return isForEverybody() || (isActive() && gpItemMultiInstance->mPlayer == ml::task_owner::get());
+}
 
 bool CMenuGetItemMulti::isForEverybody() { return isActive() && gpItemMultiInstance->mPlayer < 0; }
 

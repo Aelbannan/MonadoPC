@@ -1,3 +1,4 @@
+#include <array>
 // The quest log's list window, with the quest table it shows (QstData).
 
 #include "kyoshin/cf/CfBdat.hpp"
@@ -16,12 +17,12 @@
 #include "kyoshin/PtrUtil.hpp"
 
 // Rows of the sort menu.
-CQstLogListEntry sQuestLogEntries[0x20];
-u32 sSortEntryCount;
-s32 sQuestCount;
-u32 sSelectedQuestId;
-u32 sSelectedQuestMap;
-u32 sSelectedQuestState;
+ml::task_owner::PerOwner<std::array<CQstLogListEntry, 0x20>> sQuestLogEntries;
+ml::task_owner::PerOwner<u32> sSortEntryCount;
+ml::task_owner::PerOwner<s32> sQuestCount;
+ml::task_owner::PerOwner<u32> sSelectedQuestId;
+ml::task_owner::PerOwner<u32> sSelectedQuestMap;
+ml::task_owner::PerOwner<u32> sSelectedQuestState;
 
 QstData::QstData() {
     mCount = 0;
@@ -199,9 +200,9 @@ CQstLogList::CQstLogList(u16 questId)
       mIdle(true), mSortMenuOpen(false), mSortCursor(0), mSortTop(0),
       mCursorRow(0), mTopRow(0), mQuestId(questId) {
     for (u32 i = 0; i < 0x20; i++) {
-        sQuestLogEntries[(u8)i] = CQstLogListEntry();
+        sQuestLogEntries.own()[(u8)i] = CQstLogListEntry();
     }
-    sSortEntryCount = 0;
+    sSortEntryCount.own() = 0;
 
     mScrollBar = CScrollBar(1);
     mSortMenu = CSortMenu();
@@ -286,7 +287,7 @@ void CQstLogList::Open() {
         MoveCursor();
         nw4r::math::VEC3 pos(214.0f, 118.0f, 0.0f);
         mScrollBar.setRootPaneTranslate(&pos);
-        mScrollBar.UpdateThumb(10, (u16)sQuestCount);
+        mScrollBar.UpdateThumb(10, (u16)sQuestCount.own());
         mScrollBar.PlaceThumb(mTopRow);
         mScrollBar.requestScrollIn();
     }
@@ -315,11 +316,11 @@ void CQstLogList::ScrollUp() {
             mCursorRow = 0;
             mTopRow -= 1;
             if (mTopRow < 0) {
-                if (sQuestCount >= 10) {
+                if (sQuestCount.own() >= 10) {
                     mCursorRow = 9;
-                    mTopRow = sQuestCount - 10;
+                    mTopRow = sQuestCount.own() - 10;
                 } else {
-                    u8 lastRow = sQuestCount - 1;
+                    u8 lastRow = sQuestCount.own() - 1;
                     mCursorRow = lastRow;
                     mTopRow = 0;
                     if ((s8)lastRow < 0) {
@@ -340,20 +341,20 @@ void CQstLogList::ScrollDown() {
         mSortMenu.CursorDown();
         MoveCursor();
     } else {
-        if (sQuestCount >= 10) {
+        if (sQuestCount.own() >= 10) {
             mCursorRow++;
             if (mCursorRow >= 10) {
                 s16 nextTop = mTopRow + 1;
                 mCursorRow = 9;
                 mTopRow = nextTop;
-                if (nextTop > sQuestCount - 10) {
+                if (nextTop > sQuestCount.own() - 10) {
                     mCursorRow = 0;
                     mTopRow = 0;
                 }
             }
         } else {
             mCursorRow++;
-            if (mCursorRow >= sQuestCount) {
+            if (mCursorRow >= sQuestCount.own()) {
                 mCursorRow = 0;
                 mTopRow = 0;
             }
@@ -370,7 +371,7 @@ void CQstLogList::PageUp() {
         mSortMenu.PageUp();
         MoveCursor();
     } else {
-        if (sQuestCount >= 10) {
+        if (sQuestCount.own() >= 10) {
             mTopRow -= 10;
             if (mTopRow < 0) {
                 mCursorRow = mTopRow + 9;
@@ -395,18 +396,18 @@ void CQstLogList::PageDown() {
         mSortMenu.PageDown();
         MoveCursor();
     } else {
-        if (sQuestCount >= 10) {
+        if (sQuestCount.own() >= 10) {
             mTopRow += 10;
-            if (mTopRow > sQuestCount - 10) {
-                u8 row = mTopRow - (sQuestCount - 10);
+            if (mTopRow > sQuestCount.own() - 10) {
+                u8 row = mTopRow - (sQuestCount.own() - 10);
                 mCursorRow = row;
-                mTopRow = sQuestCount - 10;
+                mTopRow = sQuestCount.own() - 10;
                 if ((s8)row >= 10) {
                     mCursorRow = 9;
                 }
             }
         } else {
-            mCursorRow = sQuestCount - 1;
+            mCursorRow = sQuestCount.own() - 1;
             mTopRow = 0;
             if (mCursorRow < 0) {
                 mCursorRow = 0;
@@ -472,14 +473,14 @@ void CQstLogList::Confirm() {
         CloseSortMenu(1);
         RefreshRows();
     } else {
-        if (sQuestCount > 0) {
+        if (sQuestCount.own() > 0) {
             mIdle = false;
         }
     }
     playUISound(3);
 }
 
-u32 CQstLogList::GetSelectedQuestId() { return sSelectedQuestId & 0xFFFF; }
+u32 CQstLogList::GetSelectedQuestId() { return sSelectedQuestId.own() & 0xFFFF; }
 
 void CQstLogList::StepIn() {
     f32 frame = 1.0f;
@@ -527,10 +528,10 @@ void CQstLogList::EnableInfoAnim() {
 void CQstLogList::RefreshRows() {
     u32 questId;
     int row = mSortCursor + mSortTop;
-    int filter = sQuestLogEntries[row].mFilter;
-    u8 sortKind = sQuestLogEntries[row].mSortKind;
+    int filter = sQuestLogEntries.own()[row].mFilter;
+    u8 sortKind = sQuestLogEntries.own()[row].mSortKind;
     ClearRows();
-    sQuestCount = 0;
+    sQuestCount.own() = 0;
     mQstData.Sort(sortKind, (u8)filter);
 
     int i = 0;
@@ -545,14 +546,14 @@ void CQstLogList::RefreshRows() {
         DrawRow(gQuestBdatTables[mapId], questId,
                       (u8)(i + 1), questState, info->mIsRed, info->mGenre);
         if (i == mCursorRow) {
-            sSelectedQuestId = questId;
-            sSelectedQuestMap = mapId;
-            sSelectedQuestState = questState;
+            sSelectedQuestId.own() = questId;
+            sSelectedQuestMap.own() = mapId;
+            sSelectedQuestState.own() = questState;
         }
     }
-    sQuestCount = total;
+    sQuestCount.own() = total;
     if (mScrollBar.isReady()) {
-        mScrollBar.UpdateThumb(10, (u16)sQuestCount);
+        mScrollBar.UpdateThumb(10, (u16)sQuestCount.own());
     }
 }
 
@@ -662,8 +663,8 @@ void CQstLogList::FillSortMenu() {
         return;
     }
     mSortMenu.Clear();
-    for (u8 i = 0; i < (int)sSortEntryCount; i++) {
-        mSortMenu.Add(sQuestLogEntries[i].mText);
+    for (u8 i = 0; i < (int)sSortEntryCount.own(); i++) {
+        mSortMenu.Add(sQuestLogEntries.own()[i].mText);
     }
     mSortMenu.SetSelect(mSortCursor + mSortTop);
 }
@@ -671,7 +672,7 @@ void CQstLogList::FillSortMenu() {
 // Shows the sorting in use.
 void CQstLogList::RefreshHeader() {
     LayoutSetTextBoxText(mpLayout, "txt_soat01",
-                  sQuestLogEntries[mSortCursor + mSortTop].mText, nullptr);
+                  sQuestLogEntries.own()[mSortCursor + mSortTop].mText, nullptr);
 }
 
 bool CQstLogList::OnFileEvent(CEventFile* event) {
@@ -695,10 +696,10 @@ bool CQstLogList::OnFileEvent(CEventFile* event) {
         mCur18.initLayout();
 
         // The fixed sort choices come first, then one per map that has been visited.
-        sQuestLogEntries[sSortEntryCount++] = CQstLogListEntry(-1, QstData::SORT_ALL, BdatGetStrByTableKey("MNU_quest", "name", 0x44));
-        sQuestLogEntries[sSortEntryCount++] = CQstLogListEntry(-1, QstData::SORT_NEW, BdatGetStrByTableKey("MNU_quest", "name", 0x45));
-        sQuestLogEntries[sSortEntryCount++] = CQstLogListEntry(-1, QstData::SORT_RUNNING, BdatGetStrByTableKey("MNU_quest", "name", 0x46));
-        sQuestLogEntries[sSortEntryCount++] = CQstLogListEntry(-1, QstData::SORT_FINISHED, BdatGetStrByTableKey("MNU_quest", "name", 0x47));
+        sQuestLogEntries.own()[sSortEntryCount.own()++] = CQstLogListEntry(-1, QstData::SORT_ALL, BdatGetStrByTableKey("MNU_quest", "name", 0x44));
+        sQuestLogEntries.own()[sSortEntryCount.own()++] = CQstLogListEntry(-1, QstData::SORT_NEW, BdatGetStrByTableKey("MNU_quest", "name", 0x45));
+        sQuestLogEntries.own()[sSortEntryCount.own()++] = CQstLogListEntry(-1, QstData::SORT_RUNNING, BdatGetStrByTableKey("MNU_quest", "name", 0x46));
+        sQuestLogEntries.own()[sSortEntryCount.own()++] = CQstLogListEntry(-1, QstData::SORT_FINISHED, BdatGetStrByTableKey("MNU_quest", "name", 0x47));
 
         BdatHeader* landmarkTable = ::cf::CfBdat::spLandmarkListFileData;
         BdatHeader* mapTable = ::cf::CfBdat::spFldMapListFileData;
@@ -739,7 +740,7 @@ bool CQstLogList::OnFileEvent(CEventFile* event) {
 
         for (u8 k = 0; k < count; k++) {
             u8 mapId = maps[k];
-            sQuestLogEntries[sSortEntryCount++] = CQstLogListEntry(mapId, QstData::SORT_MAP, BdatGetStrDirect(mapTable, "name", mapId));
+            sQuestLogEntries.own()[sSortEntryCount.own()++] = CQstLogListEntry(mapId, QstData::SORT_MAP, BdatGetStrDirect(mapTable, "name", mapId));
         }
 
         LayoutSetTextBoxFmtValue(mpLayout, "txt_soattit", BdatGetStrByTableKey("MNU_quest", "name", 2), nullptr);

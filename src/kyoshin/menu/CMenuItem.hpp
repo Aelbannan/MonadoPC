@@ -37,9 +37,10 @@ public:
     static CMenuItem* create(CProcess* parent, CScn* scene, u8 category, u32 loadBdatFiles);
 
     static bool isCreated();
+    static bool isOwnCreated() { return sInstance.own() != nullptr; } // PC version: that of the task that runs
     static bool isForEverybody(); // PC version: opened by a window that is
     void requestClose() { mRemoveRequest = true; } // PC version
-    static CMenuItem* sInstance;
+    static ml::task_owner::PerOwner<CMenuItem*> sInstance; // PC version: one for each player
 
     void HandleInput();
 

@@ -19,7 +19,7 @@
 
 #include "kyoshin/cf/CfGameManagerData.hpp"
 
-CMenuTutorialList* CMenuTutorialList::sInstance;
+ml::task_owner::PerOwner<CMenuTutorialList*> CMenuTutorialList::sInstance;
 
 CMenuTutorialList::CMenuTutorialList(CScn* scene, u16 tutorialId)
     : mScene(scene), mBgTex(0), mTitleAHelp(nullptr, 0), mTutorialList(0), mTutorial(0, 0),
@@ -131,13 +131,14 @@ void CMenuTutorialList::cbRenderBefore(CScn*) {
 }
 
 CMenuTutorialList* CMenuTutorialList::create(CProcess* parent, CScn* scene, u16 tutorialId) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
 
-    if (!CMainMenu::isOpen()) cf::player_menus::begin(); // PC version
     CMenuTutorialList* menu = new (CWorkThreadSystem::getWorkMem()) CMenuTutorialList(scene, tutorialId);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }

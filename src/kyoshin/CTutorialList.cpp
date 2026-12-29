@@ -21,7 +21,7 @@
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 
 // The MNU_ttrl table. name-guess
-BdatHeader* sTutorialListBdatData;
+ml::task_owner::PerOwner<BdatHeader*> sTutorialListBdatData;
 
 CTutorialIdTable::CTutorialIdTable() {
     mCount = 0;

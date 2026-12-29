@@ -3,6 +3,7 @@
 #include "monolib/scn/SplitScreen.hpp"
 
 #include "CScnCameraMan.hpp"
+#include "CScnEnvLgtCtrlResList.hpp"
 #include "CScnItemModel.hpp"
 #include "monolib/core/CView.hpp"
 #include "monolib/core/CViewRoot.hpp"
@@ -56,6 +57,7 @@ void CSplitScreen::useSecondCamera(CScn* scene) {
     second->mNearZ = first->mNearZ;
     second->mFarZ = first->mFarZ;
     useCamera(scene, SECOND_CAMERA);
+    scene->mLgtCtrl->useView(1);
 }
 
 void CSplitScreen::drawHalf(CScn* scene) {
@@ -68,7 +70,7 @@ void CSplitScreen::drawHalf(CScn* scene) {
     }
     for (int i = 0; i < scene->mRenderCBCount; i++) {
         if (scene->mRenderCBs[i].cb->isInWorld()) {
-            scene->mRenderCBs[i].cb->cbRenderBefore(scene);
+            scene->mRenderCBs[i].draw(scene);
         }
     }
     // GX reads the matrices of the models from memory that the next half overwrites
@@ -114,9 +116,11 @@ void CSplitScreen::draw(CScn* scene, CView* view) {
 
     sIsDrawing = true;
     for (sHalf = 0; sHalf < COUNT; sHalf++) {
+        const ButtonScope buttons(sHalf);
         sRect.set(full.mPos.x + sHalf * width, full.mPos.y, width, full.mSize.y);
         CViewRoot::pushScissorRects(sRect, sRect, ml::CRect16(0, 0, width, full.mSize.y));
         useCamera(scene, sHalf == 0 ? 0 : SECOND_CAMERA);
+        scene->mLgtCtrl->useView(sHalf);
         display_motion::beginCamera(scene); // useCamera puts it where the game has it
         drawHalf(scene);
         display_motion::endCamera();

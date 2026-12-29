@@ -1459,7 +1459,7 @@ void CMenuMiniMap2::Term() {
 void CMenuMiniMap2::Move() {
     if (CTaskGame::getInstance()->isExiting() ||
         (gmPauseFlags & PAUSE_FLAG_EXITING)) return;
-    if (CMenuMapSelect::isCreated() || CMenuMapSelectSC::isCreated()) return;
+    if ((CMenuMapSelect::isCreated() && !cf::player_menus::isApart()) || CMenuMapSelectSC::isCreated()) return; // PC version: isApart
 
     switch (mDisplayState) {
     case DISPLAY_STATE_HIDDEN: {

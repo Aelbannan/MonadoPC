@@ -62,7 +62,7 @@ CMCColorRates sColorRates[8] = { // a row for each character
 #include <cstdio>
 #include "kyoshin/cf/CfGameFlag.hpp"
 
-static CMCColorDraw sColorDraw;
+static ml::task_owner::PerOwner<CMCColorDraw> sColorDraw; // PC version: for each player
 // Place of the furnace.
 static ml::CVec3 sFurnacePos(1.05f, -0.15f, -1.3f);
 static ml::CVec3 sFurnaceRot(0.0f, ml::math::degToRad(-20.0f), 0.0f);
@@ -306,11 +306,11 @@ void CModelDispMakeCrystal::Start() {
     u8 second = mMembers[1].mPartyIndex;
     getPartyPcId(mMembers[0].mPartyIndex);
     int row = getPartyPcId(second) - 1;
-    sColorDraw.mRates.c[0] = sColorRates[row].c[0];
-    sColorDraw.mRates.c[1] = sColorRates[row].c[1];
-    sColorDraw.mRates.c[2] = sColorRates[row].c[2];
-    sColorDraw.mColor = 0;
-    sColorDraw.mActive = 1;
+    sColorDraw.own().mRates.c[0] = sColorRates[row].c[0];
+    sColorDraw.own().mRates.c[1] = sColorRates[row].c[1];
+    sColorDraw.own().mRates.c[2] = sColorRates[row].c[2];
+    sColorDraw.own().mColor = 0;
+    sColorDraw.own().mActive = 1;
     InitRounds();
 }
 
@@ -402,9 +402,9 @@ void CModelDispMakeCrystal::StepDrawColor() {
     if (mMembers[1].mpModel) {
         mMembers[1].playAnim(0x23);
     }
-    sColorDraw.draw();
+    sColorDraw.own().draw();
     if (mFireSchedule) {
-        switch (sColorDraw.mColor) {
+        switch (sColorDraw.own().mColor) {
         case CMCColorDraw::COLOR_ONE:
             if ((int)mFireSchedule->mChannel != 1) mFireSchedule->mChannel = 1;
             break;
@@ -487,7 +487,7 @@ void CModelDispMakeCrystal::StepFever() {
     if (timer < 20.0f) return;
     mTimer = 0.0f;
     mFeverCount++;
-    sColorDraw.mStreak++;
+    sColorDraw.own().mStreak++;
     RaisePowers();
     if (mFeverCount >= 0xa) {
         mStep = MC_STEP_NEXT_ROUND;
@@ -1653,7 +1653,7 @@ void CModelDispMakeCrystal::ShowGains()
 
 // Raises the powers after a draw: of one crystal, of all of them, or the gauge.
 void CModelDispMakeCrystal::RaisePowers() {
-    switch (sColorDraw.mColor) {
+    switch (sColorDraw.own().mColor) {
     case CMCColorDraw::COLOR_ONE: {
         // One crystal gains 3 to 10; Reyn adds 1 to 5, Dunban gives the streak and one instead.
         CMCCrystalParamTable* entries = mParamTable;
@@ -1665,7 +1665,7 @@ void CModelDispMakeCrystal::RaisePowers() {
             s8 bonus = (s8)ml::MTRand::getInstance()->rand(5) + 1;
             gain += bonus;
         } else if (charId == cf::CHARA_DUNBAN) {
-            gain = sColorDraw.mStreak + 1;
+            gain = sColorDraw.own().mStreak + 1;
         }
         entries->setSlotValue(slot, entries->getSlot(slot).mValue + gain, gain);
         mEffUpRed.play();
@@ -1687,7 +1687,7 @@ void CModelDispMakeCrystal::RaisePowers() {
                 s8 bonus = (s8)ml::MTRand::getInstance()->rand(5) + 1;
                 gain += bonus;
             } else if (charId == cf::CHARA_DUNBAN) {
-                gain = sColorDraw.mStreak + 1;
+                gain = sColorDraw.own().mStreak + 1;
             }
             entries->setSlotValue(i, entries->getSlot(i).mValue + gain, gain);
         }

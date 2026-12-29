@@ -20,6 +20,8 @@
 #include <revolution/MTX.h>
 #include "monolib/math/CCol3.hpp"
 #include "CScnEnvLgtCtrl.hpp"
+#include <algorithm>
+#include <iterator>
 #include <new>
 #include "monolib/scn/ScnColi.hpp"
 #include "CScnCameraMan.hpp"
@@ -51,6 +53,9 @@ void CScnEnvLgtFilter::init(const CScnEnvLgtFilterDesc* src, const u8* resource)
         for (int i = 0; i < mValueNum; i++) {
             mValues[r][i] = src->mValues[i];
         }
+    }
+    for (auto& out : mOutOfView) { // PC version
+        std::copy(std::begin(mValues[ROW_OUT]), std::end(mValues[ROW_OUT]), out);
     }
     const monado::be_f32* rows = reinterpret_cast<const monado::be_f32*>(resource + src->mWeatherRowOffset);
     for (int i = 0; i < 2; i++) {
@@ -106,8 +111,17 @@ static inline void setLgtFilterBlend(T* out, int mode) { // name-guess
     }
 }
 
+// PC version
+void CScnEnvLgtFilter::changeView(int last, int next) {
+    if ((mFlags & FLAG_CURVES) == 0) {
+        return; // the values come from an animation, for every view
+    }
+    std::copy(std::begin(mValues[ROW_OUT]), std::end(mValues[ROW_OUT]), mOutOfView[last]);
+    std::copy(std::begin(mOutOfView[next]), std::end(mOutOfView[next]), mValues[ROW_OUT]);
+}
+
 // PC version: there is no update before the second picture of one
-static f32 getEaseSpeed() { return CSplitScreen::isRepeat() ? 0.0f : 0.1f; }
+static f32 getEaseSpeed() { return ml::picture_pair::isSecond() ? 0.0f : 0.1f; }
 
 // Gives the values to the blend filter, easing towards those for indoors or outdoors. Returns 0 when the
 // filter has nothing to draw.

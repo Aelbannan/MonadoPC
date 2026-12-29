@@ -182,6 +182,7 @@ public:
     void fadeCells();
     u8 countSkill(int skill);
     bool canLinkCell(); // name-guess
+    bool canLinkNow(); // PC version
 
     nw4r::lyt::ArcResourceAccessor* mArcResAcc;         // +0x004
     nw4r::lyt::Layout* mSelfLayout;                     // +0x008 "mf20_skl00_slf", the character's own tree
@@ -304,9 +305,9 @@ enum PassiveSkillTypeMsg {
 extern const u8 sPassiveSkillCharRows[8][8];
 
 struct BdatHeader;
-extern BdatHeader* gpPassiveSkillBdat;
-extern BdatHeader* gpPassiveSkillHelpBdat;
-extern BdatHeader* gpPassiveSkillIconBdat;
-extern BdatHeader* gpPassiveSkillValueBdat;
-extern BdatHeader* gpPassiveSkillCharBdat;
-extern BdatHeader* gpPassiveSkillEffectBdat;
+extern ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillBdat;
+extern ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillHelpBdat;
+extern ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillIconBdat;
+extern ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillValueBdat;
+extern ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillCharBdat;
+extern ml::task_owner::PerOwner<BdatHeader*> gpPassiveSkillEffectBdat;

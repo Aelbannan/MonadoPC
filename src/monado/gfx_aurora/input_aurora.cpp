@@ -463,6 +463,8 @@ bool isButton(const std::string& name) {
                        [&](const Button& button) { return button.name == name; });
 }
 
+config::ButtonPrompts getOverriddenDevice(int player) { return s_overrides[player].input.device; }
+
 void setOverride(int player, const Override* input) {
     PlayerOverride& override = s_overrides[player];
     // The second controller stays unplugged until a test uses it
@@ -470,9 +472,13 @@ void setOverride(int player, const Override* input) {
         return;
     }
     const bool wasConnected = override.input.connected;
+    const config::ButtonPrompts lastDevice = override.input.device;
     override.input = input != nullptr ? *input : Override();
     if (input == nullptr) {
         override.input.connected = wasConnected;
+    }
+    if (override.input.device == config::ButtonPrompts::Automatic) {
+        override.input.device = lastDevice; // it stays, as the controller does
     }
     override.changed = true;
 }

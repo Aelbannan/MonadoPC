@@ -1,5 +1,6 @@
 // The loaded bdat files and the search in their columns. The name of this file is a guess.
 
+#include "monolib/work/TaskOwner.hpp" // PC version
 #include "kyoshin/plugin/ocBdat.hpp"
 #include <string.h>
 #ifndef __MWERKS__
@@ -7,8 +8,14 @@
 #include <monado/endian.hpp>
 #endif
 
-// name-guess: the seven loaded files; there is room for eight.
-BdatNameIndexHdr* sBdatTables[9];
+// name-guess: the seven loaded files
+BdatNameIndexHdr* sBdatTables[CBdat::ENTRY_MENU_PAGE];
+// PC version: those of a page of the main menu, for each player
+ml::task_owner::PerOwner<BdatNameIndexHdr*> sPageTables[2];
+
+static BdatNameIndexHdr*& getEntry(u32 idx) {
+    return idx < CBdat::ENTRY_MENU_PAGE ? sBdatTables[idx] : sPageTables[idx - CBdat::ENTRY_MENU_PAGE].own();
+}
 
 // name-guess: the number of tables of a file, and the offset of a table from the list behind it.
 static inline s32 getTableCount(const BdatNameIndexHdr* file) {
@@ -40,19 +47,20 @@ void CBdat::clearEntries() {
     sBdatTables[4] = nullptr;
     sBdatTables[5] = nullptr;
     sBdatTables[6] = nullptr;
-    sBdatTables[ENTRY_MENU_PAGE] = nullptr;
-    sBdatTables[ENTRY_MENU_PAGE_MES] = nullptr;
+    for (auto& tables : sPageTables) {
+        tables = ml::task_owner::PerOwner<BdatNameIndexHdr*>();
+    }
 }
 
 void CBdat::setBdatEntry(u32 idx, void* p) {
     BdatNameIndexHdr* file = static_cast<BdatNameIndexHdr*>(p);
-    sBdatTables[idx] = file;
+    getEntry(idx) = file;
     decodeEntries(file);
 }
 
 // Forget a loaded table file.
 void CBdat::clearEntry(u32 idx) {
-    sBdatTables[idx] = nullptr;
+    getEntry(idx) = nullptr;
 }
 
 BdatHeader* CBdat::findTable(BdatNameIndexHdr* file, const char* pName) {
@@ -84,17 +92,23 @@ BdatHeader* CBdat::getFP(const char* pName) {
             }
         }
     }
-    return nullptr;
+    return findPageTable(pName);
 }
 
-BdatHeader* CBdat::getPageFP(const char* pName) {
-    for (u32 entry = ENTRY_MENU_PAGE; entry <= ENTRY_MENU_PAGE_MES; entry++) {
-        BdatHeader* table = sBdatTables[entry] != nullptr ? findTable(sBdatTables[entry], pName) : nullptr;
+BdatHeader* CBdat::findPageTable(const char* pName) {
+    for (const auto& tables : sPageTables) {
+        BdatNameIndexHdr* file = tables;
+        BdatHeader* table = file != nullptr ? findTable(file, pName) : nullptr;
         if (table != nullptr) {
             return table;
         }
     }
-    return getFP(pName);
+    return nullptr;
+}
+
+BdatHeader* CBdat::getPageFP(const char* pName) {
+    BdatHeader* table = findPageTable(pName);
+    return table != nullptr ? table : getFP(pName);
 }
 
 // name-guess: what lies at the offset from the start of a table.

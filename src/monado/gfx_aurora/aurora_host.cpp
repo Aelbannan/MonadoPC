@@ -1215,6 +1215,8 @@ void setDrawsBlocking(bool blocking) {
     updateDrawsBlocking();
 }
 
+void useButtonsOf(int player) { button_prompts::useOf(player); }
+
 void setModelLighting(bool isModel, bool isScenery) {
     static u8 s_applied = 0;
     u8 options = 0;

@@ -17,7 +17,7 @@
 #include "kyoshin/menu/CMenuGetItemMulti.hpp"
 
 // name-guess
-CMenuCollepedia* CMenuCollepedia::sInstance;
+ml::task_owner::PerOwner<CMenuCollepedia*> CMenuCollepedia::sInstance;
 
 CMenuCollepedia::CMenuCollepedia(CScn* scene)
     : mScene(scene), mBgTex(0), mTitleAHelp(nullptr, 0), mState(COLLEPEDIA_STATE_LOADING), mTimer(0.0f) {}
@@ -100,11 +100,13 @@ void CMenuCollepedia::cbRenderBefore(CScn*) {
 }
 
 CMenuCollepedia* CMenuCollepedia::create(CProcess* registParent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
     CMenuCollepedia* menu = new (CWorkThreadSystem::getWorkMem()) CMenuCollepedia(scene);
     CMenuCollepedia::sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(registParent, false);
     return CMenuCollepedia::sInstance;
 }
@@ -138,7 +140,7 @@ void CMenuCollepedia::waitOpen() {
 
 // Input while the menu is open.
 void CMenuCollepedia::handleInput() {
-    if (CMenuGetItemMulti::isActive()) {
+    if (CMenuGetItemMulti::isActiveForOwner()) {
         return;
     }
     mTimer += 1.0f;

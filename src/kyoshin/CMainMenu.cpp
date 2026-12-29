@@ -201,6 +201,10 @@ void CMainMenu::moveMain() {
     if (!isMenuEnabled()) {
         return;
     }
+    if (cf::player_menus::hasOwnerLeft()) { // PC version
+        mRemoveRequest = true;
+        return;
+    }
     // PC version: what covers the menu of one player does not end it
     const bool isWaiting = cf::player_menus::isWaiting();
     if ((!isWaiting || cf::player_menus::isApart()) && isInterrupted()) {
@@ -356,15 +360,16 @@ void CMainMenu::cbRenderBefore(CScn*) {
     });
 }
 
-CMainMenu* CMainMenu::sInstance;
+ml::task_owner::PerOwner<CMainMenu*> CMainMenu::sInstance;
 
 CMainMenu* CMainMenu::create(CProcess* parent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
     CMainMenu* menu = new (CWorkThreadSystem::getWorkMem()) CMainMenu(scene);
-    if (!isAnyMenuOpen()) cf::player_menus::begin(); // PC version
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }
@@ -379,7 +384,8 @@ bool CMainMenu::isOpen() {
 
 bool CMainMenu::isAnyMenuOpen() { return isAnyPageOpen() || isAnyFullScreenOpen(); }
 
-// PC version: the screens that one player can have beside the others
+// PC version: the screens that one player can have beside the others. In a task of a player only theirs, and otherwise
+// those of anybody (TaskOwner.hpp).
 bool CMainMenu::isAnyPageOpen() {
     if (CMenuQuestLog::isCreated()) return true;
     if (CMenuCollepedia::isCreated()) return true;
@@ -388,16 +394,15 @@ bool CMainMenu::isAnyPageOpen() {
     if (CMenuTutorialList::isCreated()) return true;
     if (CMenuMapSelect::isCreated()) return true;
     if (CMenuKizunagram::isCreated()) return true;
-    if (CMenuItem::isCreated() && !CMenuItem::isForEverybody()) return true;
+    if (CMenuItem::sInstance.getOfPlayer() != nullptr) return true;
     if (CMenuArtsSet::isCreated()) return true;
     if (CMenuPassiveSkill::isCreated()) return true;
     if (CMenuPTState::isCreated()) return true;
-    return CMenuMakeCrystal::isCreated() && !CMenuMakeCrystal::isForEverybody();
+    return CMenuMakeCrystal::isCreated();
 }
 
 bool CMainMenu::isAnyFullScreenOpen() {
     if (CMenuItem::isForEverybody()) return true;
-    if (CMenuMakeCrystal::isForEverybody()) return true;
     if (CMenuSave::isCreated()) return true;
     if (CMenuOption::isCreated()) return true;
     return CMenuSkipTimer::isCreated();
