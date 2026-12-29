@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
+#include <set>
 #include <utility>
 #include <vector>
 #include "Water.hpp"
@@ -16,7 +18,6 @@
 #include "CharacterShadows.hpp"
 #include "SceneryShadows.hpp"
 #include "monado/config.hpp"
-#include "monado/maps.hpp"
 #include "monolib/lod/CTaskLOD.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
@@ -35,23 +36,34 @@ namespace {
 
 using namespace nw4r;
 
-// All lakes and seas have the same material: these waves, over each other this many times. A second sheet in the same
+// Most lakes and seas have the same material: these waves, over each other this many times. A second sheet in the same
 // place makes them brighter, with fewer.
 const char WAVES[] = "wave_plus";
 constexpr u32 SURFACE_LAYERS = 5;
 constexpr u32 GLEAM_LAYERS = 2;
-constexpr f32 MAX_HEIGHT = 0.5f; // of a surface, from its lowest to its highest point
+constexpr f32 MIN_FLATNESS = 0.966f; // cosine of the steepest water that is a surface. The rest are waterfalls
 constexpr f32 SHORE_WIDTH = 12.0f; // in meters
 
-// Of the water of a map. See WaterView for most of it.
+// Of some of the water of a map. See WaterView for most of it.
 struct Look {
-    int map; // MapInfo::id
-    f32 shallow[3], deep[3], skyColor[3];
-    f32 murk, skyTint, glints, swell, pace, dabs;
-    f32 patternPace; // how fast the sparkle is, 1 as in the game
-    f32 surfTime;    // in seconds, for a wave that runs up the beach and back. WATER_PERIOD is a multiple of it
-    f32 surfReach;
-    const char* surf; // texture of the surf of the game, of the things in LOD::LODManager. This one takes its place
+    int map; // MapInfo::id, or one that is not in there because only cutscenes use it
+    const char* materials[2] = {}; // of the water, if it is not the usual one
+    const char* hidden[2] = {};    // materials that this water takes the place of, besides the second sheet
+    f32 shallow[3], deep[3], skyColor[3] = {1.0f, 1.0f, 1.0f};
+    f32 murk, skyTint, glints = 0.0f, swell, pace; // seas have no glints
+    f32 mirror = 0.85f; // how clear full reflections are, 0 for a faint wash to 1
+    f32 foam = 1.0f; // how much of it is at the edges and around things, 0 to 1
+    f32 surfTime = 16.0f;  // in seconds, for a wave that runs up the beach and back. WATER_PERIOD is a multiple of it
+    f32 surfReach = 0.0f;  // 0 for none
+    f32 surfRun = 0.0f;    // how far it runs up at most, in meters along the ground. 0 for no end
+    bool isSea = false;    // it has its own shader
+    f32 wind = 0.65f;      // the way the waves of a sea run, as an angle from x to z
+    f32 broad = 0.0f;      // how broad the strokes of paint on a sea are, 0 for lines to 1 for patches
+    f32 floorEnd = 0.0f;   // how deep the ground is where it ends, in meters. 0 if it does not
+    bool isWider = false;  // see addShores
+    const char* surf = nullptr; // texture of the surf of the game, of the things in LOD::LODManager. This one takes its
+                                // place
+    f32 highest = 1e6f; // what is above has the look of the next row, or stays as it is, see getLookAt
 };
 const Look kLooks[] = {
     {.map = 101, // Colony 9
@@ -63,35 +75,272 @@ const Look kLooks[] = {
      .glints = 0.35f,
      .swell = 0.18f,
      .pace = 0.15f,
-     .dabs = 0.0f,
-     .patternPace = 0.2f,
-     .surfTime = 16.0f,
      .surfReach = 0.26f,
+     .isWider = true,
      .surf = "test009"},
+    {.map = 102, // Colony 9 at the end of the story, at the sea
+     .shallow = {0.29f, 0.55f, 0.64f},
+     .deep = {0.106f, 0.30f, 0.45f},
+     .skyColor = {0.92f, 1.01f, 1.13f},
+     .murk = 1.0f,
+     .skyTint = 0.15f,
+     .glints = 0.35f,
+     .swell = 0.35f,
+     .pace = 0.2f},
+    {.map = 201, // Tephra Cave
+     .materials = {"si_mizu"},
+     .shallow = {0.55f, 1.16f, 0.98f},
+     .deep = {0.10f, 0.58f, 0.62f},
+     .skyColor = {1.31f, 1.03f, 0.94f},
+     .murk = 0.80f,
+     .skyTint = 0.60f,
+     .glints = 0.35f,
+     .swell = 0.03f,
+     .pace = 0.12f,
+     .foam = 0.3f},
+    {.map = 201, // its springs
+     .materials = {"m2_1f_water"},
+     .shallow = {0.17f, 0.99f, 1.20f},
+     .deep = {0.043f, 0.58f, 0.85f},
+     .skyColor = {0.92f, 1.28f, 1.41f},
+     .murk = 1.30f,
+     .skyTint = 0.60f,
+     .glints = 0.35f,
+     .swell = 0.03f,
+     .pace = 0.12f,
+     .foam = 0.2f},
+    {.map = 301, // Bionis' Leg
+     .shallow = {0.86f, 0.95f, 0.97f},
+     .deep = {0.50f, 0.58f, 0.60f},
+     .skyColor = {1.18f, 1.08f, 1.00f},
+     .murk = 1.00f,
+     .skyTint = 0.35f,
+     .glints = 0.35f,
+     .swell = 0.12f,
+     .pace = 0.15f,
+     .foam = 0.5f},
+    {.map = 301, // its marsh
+     .materials = {"numa_water03"},
+     .shallow = {0.45f, 0.46f, 0.40f},
+     .deep = {0.20f, 0.21f, 0.19f},
+     .skyColor = {0.85f, 0.82f, 0.72f},
+     .murk = 1.00f,
+     .skyTint = 0.50f,
+     .glints = 0.35f,
+     .swell = 0.03f,
+     .pace = 0.12f,
+     .foam = 0.0f},
+    {.map = 401, // Colony 6
+     .materials = {"ma0401_water01"},
+     .shallow = {0.66f, 0.74f, 0.80f},
+     .deep = {0.36f, 0.42f, 0.47f},
+     .skyColor = {1.20f, 1.12f, 1.05f},
+     .murk = 1.30f,
+     .skyTint = 0.35f,
+     .glints = 0.35f,
+     .swell = 0.05f,
+     .pace = 0.12f,
+     .foam = 0.4f},
+    {.map = 402, // Ether Mine
+     .materials = {"v_mizu"},
+     .shallow = {0.55f, 0.99f, 1.48f},
+     .deep = {0.14f, 0.33f, 0.78f},
+     .skyColor = {1.50f, 1.50f, 1.40f},
+     .murk = 0.80f,
+     .skyTint = 0.60f,
+     .glints = 0.35f,
+     .swell = 0.03f,
+     .pace = 0.12f,
+     .foam = 0.4f},
+    {.map = 501, // Satorl Marsh
+     .materials = {"m5010_mizu_test_02"},
+     .shallow = {0.72f, 0.69f, 0.69f},
+     .deep = {0.38f, 0.40f, 0.46f},
+     .skyColor = {1.46f, 1.35f, 1.29f},
+     .murk = 2.50f,
+     .skyTint = 0.15f,
+     .glints = 0.35f,
+     .swell = 0.03f,
+     .pace = 0.1f,
+     .foam = 0.0f},
+    {.map = 601, // Makna Forest, its river
+     .materials = {"Z_watar_renba"},
+     .shallow = {0.73f, 0.76f, 0.45f},
+     .deep = {0.35f, 0.40f, 0.23f},
+     .skyColor = {1.10f, 1.16f, 1.08f},
+     .murk = 1.60f,
+     .skyTint = 0.50f,
+     .glints = 0.35f,
+     .swell = 0.04f,
+     .pace = 0.12f,
+     .foam = 0.2f},
+    {.map = 601, // the Sparkling Pool
+     .materials = {"mizu_kirei"},
+     .hidden = {"lambert349", "mizu_kirei_0"},
+     .shallow = {0.79f, 1.00f, 1.02f},
+     .deep = {0.18f, 0.53f, 0.65f},
+     .skyColor = {1.49f, 1.03f, 0.96f},
+     .murk = 0.80f,
+     .skyTint = 0.50f,
+     .glints = 0.6f,
+     .swell = 0.03f,
+     .pace = 0.12f,
+     .foam = 0.4f},
+    {.map = 701, // Frontier Village, inside. Its ceiling is the ground of the lake above
+     .materials = {"water02_IN"},
+     .shallow = {0.64f, 1.70f, 1.70f},
+     .deep = {0.18f, 1.33f, 1.36f},
+     .skyColor = {1.44f, 1.35f, 1.33f},
+     .murk = 0.60f,
+     .skyTint = 0.60f,
+     .glints = 0.35f,
+     .swell = 0.03f,
+     .pace = 0.12f,
+     .foam = 0.4f,
+     .highest = 100.0f},
+    {.map = 701, // the reservoir below it
+     .shallow = {0.42f, 0.47f, 0.47f},
+     .deep = {0.22f, 0.25f, 0.25f},
+     .skyColor = {0.65f, 0.63f, 0.60f},
+     .murk = 0.90f,
+     .skyTint = 0.30f,
+     .glints = 0.35f,
+     .swell = 0.04f,
+     .pace = 0.12f,
+     .foam = 0.4f,
+     .highest = 100.0f},
+    {.map = 701, // the lake above it
+     .shallow = {0.88f, 0.95f, 0.95f},
+     .deep = {0.55f, 0.61f, 0.62f},
+     .skyColor = {1.15f, 1.05f, 0.98f},
+     .murk = 0.90f,
+     .skyTint = 0.35f,
+     .glints = 0.35f,
+     .swell = 0.04f,
+     .pace = 0.12f,
+     .foam = 0.4f},
     {.map = 1001, // Eryth Sea
      .shallow = {0.45f, 1.35f, 1.30f},
      .deep = {0.08f, 1.00f, 1.08f},
-     .skyColor = {1.0f, 1.0f, 1.0f},
      .murk = 2.2f,
      .skyTint = 0.35f,
-     .glints = 1.0f,
-     .swell = 0.62f,
-     .pace = 0.27f,
-     .dabs = 1.0f,
-     .patternPace = 0.2f,
-     .surfTime = 32.0f / 3.0f,
+     .swell = 0.55f,
+     .pace = 0.6f,
+     .mirror = 0.5f,
+     .surfTime = 6.4f,
      .surfReach = 0.40f,
+     .isSea = true,
+     .broad = 1.0f,
+     .floorEnd = 1.0f,
+     .isWider = true,
      .surf = "test016"},
+    {.map = 1101, // Alcamoth, its Great Hall
+     .materials = {"mizu_situnai_slow_bMaterial"},
+     .hidden = {"v_mizu_hayai_situnai"},
+     .shallow = {0.46f, 1.03f, 1.07f},
+     .deep = {0.20f, 0.67f, 0.75f},
+     .skyColor = {1.01f, 1.02f, 1.04f},
+     .murk = 0.60f,
+     .skyTint = 0.60f,
+     .glints = 0.35f,
+     .swell = 0.02f,
+     .pace = 0.12f,
+     .foam = 0.4f},
+    {.map = 1301, // Valak Mountain
+     .materials = {"m13_water"},
+     .shallow = {0.38f, 0.43f, 0.48f},
+     .deep = {0.15f, 0.19f, 0.23f},
+     .skyColor = {1.00f, 0.96f, 0.95f},
+     .murk = 0.90f,
+     .skyTint = 0.30f,
+     .glints = 0.35f,
+     .swell = 0.06f,
+     .pace = 0.12f,
+     .foam = 0.4f},
+    {.map = 1301, // the lake in its cave
+     .materials = {"wat_naka"},
+     .shallow = {0.36f, 0.46f, 0.45f},
+     .deep = {0.066f, 0.13f, 0.18f},
+     .skyColor = {0.41f, 0.38f, 0.39f},
+     .murk = 0.90f,
+     .skyTint = 0.15f,
+     .glints = 0.35f,
+     .swell = 0.05f,
+     .pace = 0.12f,
+     .foam = 0.4f},
+    {.map = 1601, // Fallen Arm, the pool of the Hidden Machina Village
+     .materials = {"water02"},
+     .shallow = {0.50f, 0.84f, 0.96f},
+     .deep = {0.26f, 0.60f, 0.78f},
+     .skyColor = {1.05f, 1.12f, 1.18f},
+     .murk = 0.13f, // so that the sunken village shows
+     .skyTint = 0.30f,
+     .glints = 0.35f,
+     .swell = 0.05f,
+     .pace = 0.12f,
+     .mirror = 0.0f, // its dark ceiling would hide it too
+     .foam = 0.5f},
+    {.map = 1601, // the sea around it
+     .hidden = {"nami_bb"},
+     .shallow = {0.55f, 1.12f, 1.12f},
+     .deep = {0.17f, 0.78f, 0.95f},
+     .skyColor = {1.12f, 1.06f, 1.02f},
+     .murk = 1.40f,
+     .skyTint = 0.30f,
+     .swell = 0.55f,
+     .pace = 0.6f,
+     .mirror = 0.5f,
+     .surfTime = 6.4f,
+     .surfReach = 0.35f,
+     .surfRun = 3.5f, // the beach is almost flat
+     .isSea = true,
+     .wind = 1.40f, // towards the beach
+     .isWider = true},
+    {.map = 1701, // Mechonis Field. It hurts to swim in it
+     .shallow = {0.42f, 0.32f, 0.42f},
+     .deep = {0.14f, 0.10f, 0.17f},
+     .skyColor = {0.97f, 0.82f, 1.06f},
+     .murk = 3.00f,
+     .skyTint = 0.40f,
+     .glints = 0.3f,
+     .swell = 0.15f,
+     .pace = 0.15f,
+     .foam = 0.3f},
 };
+constexpr f32 PATTERN_PACE = 0.2f; // how fast the sparkle is, 1 as in the game
 
 CScnItemModelNw4r* s_map = nullptr;
-std::vector<const g3d::ResMatData*> s_surfaces, s_gleams;
-struct Area { // of one surface
-    f32 level;
+int s_mapId = 0;
+struct alignas(32) ListPart { // the size of a display list is a multiple of it
+    u8 bytes[32];
+};
+struct Surface {
+    const g3d::ResMatData* material;
+    const g3d::ResShpData* shape;
+    bool isOpaque;              // the game draws it together with the ground
+    std::vector<ListPart> rest; // display list of those triangles of the shape that are none, like waterfalls
+};
+std::vector<Surface> s_surfaces;
+std::vector<const g3d::ResMatData*> s_gleams, s_hidden;
+
+using map_mesh::Point;
+struct Triangle {
+    Point corners[3];
+};
+struct Area { // some triangles that follow each other
+    const Look* look;
+    int fog; // which one of the scene its material has
+    std::vector<Triangle> triangles;
     f32 minX, minZ, maxX, maxZ;
 };
+constexpr size_t AREA_TRIANGLES = 16;
 std::vector<Area> s_areas;
-std::vector<monado::WaterPoint> s_points; // three for each triangle of all surfaces and their shores
+struct Kind { // the points of s_points with the same look follow each other
+    const Look* look;
+    u32 firstPoint, pointCount;
+};
+std::vector<Kind> s_kinds;
+std::vector<monado::WaterPoint> s_points; // three for each triangle of all surfaces and their shores, see Kind
 
 f64 s_patternFrame = 0.0; // of the animation of the game's own water, see SlowPattern
 f64 s_time = 0.0; // in seconds
@@ -104,14 +353,18 @@ struct Ripple {
 Ripple s_ripples[monado::WATER_RIPPLES];
 u32 s_nextRipple = 0;
 f32 s_sinceRipple = 0.0f;
-constexpr f32 RIPPLE_TIME = 0.4f; // in seconds, between two of a swimmer
-constexpr f32 RIPPLE_LIFE = 4.0f;
+constexpr f32 RIPPLE_PACE = 0.4f;   // how fast they grow and fade, see getRipples in the shader
+constexpr f32 RIPPLE_LIFE = 4.0f / RIPPLE_PACE;
+constexpr f32 RIPPLE_TIME = 0.5f;   // in seconds, between two of a swimmer who moves
+constexpr f32 RIPPLE_CLOSE = 0.4f;  // in meters. One who stays closer leaves only half as many
 
 bool s_rains = false;
 f32 s_rain = 0.0f;             // how much of it there is by now, 0 to 1
 constexpr f32 RAIN_TIME = 3.0f; // in seconds, for it to come or go
 
 bool s_isMirroring = false, s_isOriginal = false; // while these pictures are drawn
+bool s_isOpaquePass = false; // while the game draws what is not transparent
+bool s_hasOpaque = false;    // any of s_surfaces
 
 // For the scene that is being drawn
 enum class State { NotDrawn, Drawn, Failed };
@@ -128,63 +381,139 @@ u32 countWaveLayers(g3d::ResMat material) {
     return layers;
 }
 
-// Adds the triangles of a shape to s_points. False if it is no flat surface.
-bool addSurface(const g3d::ResMdl& model, const g3d::ResShp& shape) {
-    math::MTX34 matrix;
-    if (!map_mesh::findMatrix(model, shape, &matrix)) {
-        return false;
-    }
-    const std::vector<map_mesh::Vertex> vertices = map_mesh::readTriangles(shape);
-    const std::vector<map_mesh::Point> positions = map_mesh::readPositions(model, shape, matrix);
-    if (vertices.empty()) {
-        return false;
-    }
-    std::vector<map_mesh::Point> points;
-    points.reserve(vertices.size());
-    for (const map_mesh::Vertex& vertex : vertices) {
-        if (vertex.position >= positions.size()) {
-            return false;
+const char* getName(const g3d::ResMat& material) { return material.ofs_to_ptr<char>(material.ref().name); }
+
+bool hasName(const char* const (&names)[2], const char* name) {
+    return std::any_of(std::begin(names), std::end(names),
+                       [name](const char* other) { return other != nullptr && name != nullptr && std::strcmp(other, name) == 0; });
+}
+
+// That of the surfaces with this material, null if they are none.
+const Look* findLook(const g3d::ResMat& material) {
+    const Look* usual = nullptr;
+    for (const Look& look : kLooks) {
+        if (look.map == s_mapId) {
+            if (hasName(look.materials, getName(material))) {
+                return &look;
+            }
+            if (look.materials[0] == nullptr && usual == nullptr) {
+                usual = &look;
+            }
         }
-        points.push_back(positions[vertex.position]);
     }
-    const auto [low, high] = std::minmax_element(points.begin(), points.end(),
-                                                 [](const auto& a, const auto& b) { return a.y < b.y; });
-    if (high->y - low->y > MAX_HEIGHT) {
-        return false;
+    return countWaveLayers(material) >= SURFACE_LAYERS ? usual : nullptr;
+}
+
+// The same material can have another look higher up, which is in the next row then.
+const Look* getLookAt(const Look* look, f32 height) {
+    while (height > look->highest) {
+        const Look* next = look + 1;
+        if (next == std::end(kLooks) || next->map != look->map || next->materials[0] != look->materials[0]) {
+            return nullptr;
+        }
+        look = next;
     }
-    Area area = {0.5f * (low->y + high->y), points[0].x, points[0].z, points[0].x, points[0].z};
-    for (const map_mesh::Point& point : points) {
+    return look;
+}
+
+bool isHidden(const g3d::ResMat& material) {
+    return std::any_of(std::begin(kLooks), std::end(kLooks), [&](const Look& look) {
+        return look.map == s_mapId && hasName(look.hidden, getName(material));
+    });
+}
+
+void addTriangle(const Look* look, int fog, const Triangle& triangle) {
+    if (s_areas.empty() || s_areas.back().look != look || s_areas.back().fog != fog ||
+        s_areas.back().triangles.size() >= AREA_TRIANGLES) {
+        const Point& first = triangle.corners[0];
+        s_areas.push_back({look, fog, {}, first.x, first.z, first.x, first.z});
+    }
+    Area& area = s_areas.back();
+    area.triangles.push_back(triangle);
+    for (const Point& point : triangle.corners) {
         area.minX = std::min(area.minX, point.x);
         area.minZ = std::min(area.minZ, point.z);
         area.maxX = std::max(area.maxX, point.x);
         area.maxZ = std::max(area.maxZ, point.z);
     }
-    s_areas.push_back(area);
-    for (const map_mesh::Point& point : points) {
-        s_points.push_back({point.x, point.y, point.z, 0.0f});
+}
+
+// Adds the triangles of a shape that are water to s_areas, and to `surface` the others. False if there are none.
+bool addSurface(const g3d::ResMdl& model, const g3d::ResShp& shape, const Look* look, Surface& surface) {
+    math::MTX34 matrix;
+    if (!map_mesh::findMatrix(model, shape, &matrix)) {
+        return false;
+    }
+    std::vector<const u8*> data;
+    u32 size = 0;
+    const std::vector<map_mesh::Vertex> vertices = map_mesh::readTriangles(shape, &data, &size);
+    const std::vector<Point> positions = map_mesh::readPositions(model, shape, matrix);
+    std::vector<std::pair<const Look*, Triangle>> triangles;
+    std::vector<const u8*> rest;
+    for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
+        Triangle triangle;
+        for (int k = 0; k < 3; k++) {
+            if (vertices[i + k].position >= positions.size()) {
+                return false;
+            }
+            triangle.corners[k] = positions[vertices[i + k].position];
+        }
+        const auto& [a, b, c] = triangle.corners;
+        const Point ab = {b.x - a.x, b.y - a.y, b.z - a.z}, ac = {c.x - a.x, c.y - a.y, c.z - a.z};
+        const f32 x = ab.y * ac.z - ab.z * ac.y, y = ab.z * ac.x - ab.x * ac.z, z = ab.x * ac.y - ab.y * ac.x;
+        const f32 length = std::hypot(x, y, z);
+        if (length < 1e-6f) {
+            continue; // has no area
+        }
+        const Look* own = getLookAt(look, std::max({a.y, b.y, c.y}));
+        if (std::fabs(y) >= MIN_FLATNESS * length && own != nullptr) {
+            triangles.push_back({own, triangle});
+        } else {
+            rest.insert(rest.end(), {data[i], data[i + 1], data[i + 2]});
+        }
+    }
+    if (triangles.empty() || rest.size() > 0xFFFF) {
+        return false;
+    }
+    const int fog = g3d::ResMat(const_cast<g3d::ResMatData*>(surface.material)).GetResMatMisc().GetFogIdx();
+    for (const auto& [own, triangle] : triangles) {
+        addTriangle(own, fog, triangle);
+    }
+    if (!rest.empty()) {
+        std::vector<u8> list = {GX_TRIANGLES | GX_VTXFMT0, (u8)(rest.size() >> 8), (u8)rest.size()};
+        for (const u8* vertex : rest) {
+            list.insert(list.end(), vertex, vertex + size);
+        }
+        surface.rest.resize((list.size() + sizeof(ListPart) - 1) / sizeof(ListPart)); // with zeros, which do nothing
+        std::memcpy(surface.rest.data(), list.data(), list.size());
     }
     return true;
 }
 
-// Makes the surfaces wider. Those of the game end a few meters before the beach, where a texture hides their edge.
-void addShores() {
+// Makes the surfaces wider that need it. Those of the game end a few meters before the beach, where a texture hides
+// their edge.
+void addShores(const Look* look) {
     using Corner = std::pair<s32, s32>; // in centimeters
-    const auto getCorner = [](const monado::WaterPoint& point) {
+    const auto getCorner = [](const Point& point) {
         return Corner(std::lround(point.x * 100.0f), std::lround(point.z * 100.0f));
     };
     struct Edge {
-        size_t start, end, opposite; // in s_points
+        Point start, end, opposite;
         u32 triangles;
     };
     std::map<std::pair<Corner, Corner>, Edge> edges;
-    for (size_t i = 0; i < s_points.size(); i++) {
-        const size_t first = i - i % 3, next = first + (i + 1) % 3, opposite = first + (i + 2) % 3;
-        const Corner a = getCorner(s_points[i]), b = getCorner(s_points[next]);
-        edges.try_emplace({std::min(a, b), std::max(a, b)}, Edge{i, next, opposite, 0}).first->second.triangles++;
+    for (const Area& area : s_areas) {
+        for (const Triangle& triangle : area.triangles) {
+            for (int i = 0; i < 3 && area.look == look; i++) {
+                const Point &start = triangle.corners[i], &end = triangle.corners[(i + 1) % 3];
+                const Corner a = getCorner(start), b = getCorner(end);
+                edges.try_emplace({std::min(a, b), std::max(a, b)}, Edge{start, end, triangle.corners[(i + 2) % 3], 0})
+                    .first->second.triangles++;
+            }
+        }
     }
-    std::vector<monado::WaterPoint> shores;
     for (const auto& [key, edge] : edges) {
-        const monado::WaterPoint &a = s_points[edge.start], &b = s_points[edge.end], &c = s_points[edge.opposite];
+        const Point &a = edge.start, &b = edge.end, &c = edge.opposite;
         const f32 length = std::hypot(b.x - a.x, b.z - a.z);
         if (edge.triangles != 1 || length < 0.01f) {
             continue;
@@ -197,37 +526,68 @@ void addShores() {
         const monado::WaterPoint innerB = {b.x + alongX, b.y, b.z + alongZ, 1.0f};
         const monado::WaterPoint outerA = {innerA.x + outX, a.y, innerA.z + outZ, 1.0f};
         const monado::WaterPoint outerB = {innerB.x + outX, b.y, innerB.z + outZ, 1.0f};
-        shores.insert(shores.end(), {innerA, innerB, outerA, outerA, innerB, outerB});
+        s_points.insert(s_points.end(), {innerA, innerB, outerA, outerA, innerB, outerB});
     }
-    // Below the others, which they overlap
-    s_points.insert(s_points.begin(), shores.begin(), shores.end());
 }
 
-const Look* findLook() {
-    const int map = monado::maps::s_current;
-    for (const Look& look : kLooks) {
-        if (map >= 0 && monado::maps::MAPS[map].id == look.map) {
-            return &look;
+// The point of a triangle that is closest in x and z, with its height there.
+Point findClosest(const Triangle& triangle, const ml::CVec3& place) {
+    const auto& [a, b, c] = triangle.corners;
+    const f32 area = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+    if (std::fabs(area) > 1e-6f) {
+        const f32 v = ((place.x - a.x) * (c.z - a.z) - (place.z - a.z) * (c.x - a.x)) / area;
+        const f32 w = ((b.x - a.x) * (place.z - a.z) - (b.z - a.z) * (place.x - a.x)) / area;
+        if (v >= 0.0f && w >= 0.0f && v + w <= 1.0f) {
+            return {place.x, a.y + v * (b.y - a.y) + w * (c.y - a.y), place.z};
         }
     }
-    return nullptr;
+    Point closest = a;
+    f32 distance = std::numeric_limits<f32>::max();
+    for (int i = 0; i < 3; i++) {
+        const Point &start = triangle.corners[i], &end = triangle.corners[(i + 1) % 3];
+        const f32 x = end.x - start.x, z = end.z - start.z;
+        const f32 part = std::clamp(((place.x - start.x) * x + (place.z - start.z) * z) / std::max(x * x + z * z, 1e-6f),
+                                    0.0f, 1.0f);
+        const Point point = {start.x + part * x, start.y + part * (end.y - start.y), start.z + part * z};
+        const f32 toPoint = std::hypot(point.x - place.x, point.z - place.z);
+        if (toPoint < distance) {
+            distance = toPoint;
+            closest = point;
+        }
+    }
+    return closest;
 }
 
-// The height of the surface that is closest from above or below.
-f32 findLevel(const ml::CVec3& place) {
-    f32 closest = 0.0f, level = 0.0f;
-    bool isFirst = true;
+struct Closest {
+    const Look* look;
+    int fog;
+    f32 level;
+};
+
+// The surface that is closest, with its height there, of those with this look or of all. There must be one.
+Closest findSurface(const ml::CVec3& place, const Look* look = nullptr) {
+    Closest closest = {};
+    f32 distance = std::numeric_limits<f32>::max();
     for (const Area& area : s_areas) {
+        if (look != nullptr && area.look != look) {
+            continue;
+        }
         const f32 x = std::max({area.minX - place.x, place.x - area.maxX, 0.0f});
         const f32 z = std::max({area.minZ - place.z, place.z - area.maxZ, 0.0f});
-        const f32 distance = x * x + z * z;
-        if (isFirst || distance < closest) {
-            closest = distance;
-            level = area.level;
-            isFirst = false;
+        if (x * x + z * z >= distance) {
+            continue;
+        }
+        for (const Triangle& triangle : area.triangles) {
+            const Point point = findClosest(triangle, place);
+            const f32 toX = point.x - place.x, toY = point.y - place.y, toZ = point.z - place.z;
+            const f32 toPoint = toX * toX + toY * toY + toZ * toZ;
+            if (toPoint < distance) {
+                distance = toPoint;
+                closest = {area.look, area.fog, point.y};
+            }
         }
     }
-    return level;
+    return closest;
 }
 
 // Calls it with the feet of each character that stands or swims in the water, and with how much it swims, from 0 to 1.
@@ -242,7 +602,7 @@ void forEachSwimmer(CScn* scene, Function function) {
             continue;
         }
         const ml::CVec3& hips = model->mBound.mCenter;
-        const f32 level = findLevel(hips);
+        const f32 level = findSurface(hips).level;
         const ml::CVec3 feet = getFeet(model);
         // Up to where a wave can reach them on the beach
         if (feet.y < level + 0.5f && hips.y + model->mBound.mRadius > level) {
@@ -273,11 +633,8 @@ void findSunLight(monado::WaterView& view) {
     }
 }
 
-bool draw() {
-    const Look* look = findLook();
-    if (look == nullptr) {
-        return false;
-    }
+// What is the same for all water that is in the picture.
+monado::WaterView getView() {
     monado::WaterView view = {};
     std::memcpy(view.toView, s_scene->getCameraMtxInv(-1)->m, sizeof(view.toView));
     const ml::CVec3 eye = s_scene->getCameraMtx(-1)->getTranslation();
@@ -290,20 +647,10 @@ bool draw() {
     view.light[0] = light.r;
     view.light[1] = light.g;
     view.light[2] = light.b;
-    std::copy(std::begin(look->shallow), std::end(look->shallow), view.shallow);
-    std::copy(std::begin(look->deep), std::end(look->deep), view.deep);
-    view.murk = look->murk;
-    view.skyTint = look->skyTint;
-    view.glints = look->glints;
-    view.swell = look->swell;
-    view.pace = look->pace;
-    view.dabs = look->dabs;
-    view.surfRate = std::round(monado::WATER_PERIOD / look->surfTime) / monado::WATER_PERIOD; // exact, or it would drift
-    view.surfReach = look->surfReach;
     view.rain = s_rain;
-    std::copy(std::begin(look->skyColor), std::end(look->skyColor), view.skyColor);
-    view.level = findLevel(eye);
-    findSunLight(view);
+    if (!s_scene->mLgtCtrl->isIndoor()) {
+        findSunLight(view);
+    }
     const f32 shift = ml::picture_pair::gShift * s_step;
     for (const Ripple& ripple : s_ripples) {
         const f32 age = ripple.age + shift;
@@ -311,7 +658,7 @@ bool draw() {
             f32(&out)[4] = view.ripples[view.rippleCount++];
             out[0] = ripple.x;
             out[1] = ripple.z;
-            out[2] = age;
+            out[2] = age * RIPPLE_PACE;
             out[3] = ripple.strength;
         }
     }
@@ -326,51 +673,113 @@ bool draw() {
     for (int i = 0; i < view.swimmerCount; i++) {
         std::copy(swimmers[i].second.begin(), swimmers[i].second.end(), view.swimmers[i]);
     }
+    return view;
+}
 
-    g3d::Fog fog = getScnG3dRoot(s_scene)->GetFog(0);
+void setLook(monado::WaterView& view, const Closest& surface) {
+    const Look* look = surface.look;
+    std::copy(std::begin(look->shallow), std::end(look->shallow), view.shallow);
+    std::copy(std::begin(look->deep), std::end(look->deep), view.deep);
+    view.murk = look->murk;
+    view.skyTint = look->skyTint;
+    view.glints = look->glints;
+    view.mirror = look->mirror;
+    view.swell = look->swell;
+    view.pace = look->pace;
+    view.isSea = look->isSea;
+    view.wind = look->wind;
+    view.broad = look->broad;
+    view.floorEnd = look->floorEnd;
+    view.surfRun = look->surfRun;
+    view.foam = look->foam;
+    view.surfRate = std::round(monado::WATER_PERIOD / look->surfTime) / monado::WATER_PERIOD; // exact, or it would drift
+    view.surfReach = look->surfReach;
+    std::copy(std::begin(look->skyColor), std::end(look->skyColor), view.skyColor);
+    view.level = surface.level;
+    g3d::Fog fog = getScnG3dRoot(s_scene)->GetFog(surface.fog);
     if (fog.IsValid()) {
         GXFogType type;
         GXColor color;
         fog.GetFog(&type, &view.fogStart, &view.fogEnd, nullptr, nullptr, &color);
+        // Valak Mountain's starts far behind the camera. The game's water, in thin layers, shows little of that
+        view.fogStart = std::max(view.fogStart, 0.0f);
         view.fogType = type;
         view.fogColor[0] = color.r / 255.0f;
         view.fogColor[1] = color.g / 255.0f;
         view.fogColor[2] = color.b / 255.0f;
     }
-    return ml::gpHostDrawWater(s_picture, view, s_points.data(), (u32)s_points.size());
+}
+
+bool draw() {
+    const monado::WaterView common = getView();
+    const ml::CVec3 eye = s_scene->getCameraMtx(-1)->getTranslation();
+    const Look* closest = findSurface(eye).look;
+    std::vector<monado::WaterView> views;
+    for (const Kind& kind : s_kinds) {
+        monado::WaterView view = common;
+        view.firstPoint = kind.firstPoint;
+        view.pointCount = kind.pointCount;
+        view.isMirrored = kind.look == closest;
+        setLook(view, findSurface(eye, kind.look));
+        views.push_back(view);
+    }
+    // They have no depth among each other. Seen from above, the higher one is in front
+    std::sort(views.begin(), views.end(),
+              [](const monado::WaterView& a, const monado::WaterView& b) { return a.level < b.level; });
+    return ml::gpHostDrawWater(s_picture, views.data(), (u32)views.size(), s_points.data(), (u32)s_points.size());
 }
 
 bool contains(const std::vector<const g3d::ResMatData*>& materials, const g3d::ResMat& material) {
     return std::find(materials.begin(), materials.end(), material.ptr()) != materials.end();
 }
 
-// Several shapes can have the same material, which SlowPattern must change only once.
-void addOnce(std::vector<const g3d::ResMatData*>& materials, const g3d::ResMat& material) {
-    if (!contains(materials, material)) {
-        materials.push_back(material.ptr());
-    }
+const Surface* findSurfaceOf(const g3d::ResShp& shape) {
+    const auto found = std::find_if(s_surfaces.begin(), s_surfaces.end(),
+                                    [&](const Surface& surface) { return surface.shape == shape.ptr(); });
+    return found != s_surfaces.end() ? &*found : nullptr;
 }
 
-// For nw4r::g3d::gpDrawInPlaceOf. All surfaces are drawn at the first one of them.
-bool drawInPlaceOf(const g3d::ResMat material, const g3d::ResShp) {
-    const bool isSurface = contains(s_surfaces, material);
-    if (s_isOriginal) {
-        return !isSurface && !contains(s_gleams, material); // nothing else
-    }
-    if (!isSurface && !contains(s_gleams, material)) {
-        return false;
-    }
-    if (s_isMirroring) {
-        return true; // water does not mirror itself
-    }
-    if (isSurface && s_state == State::NotDrawn) {
+void drawOnce() {
+    if (s_state == State::NotDrawn) {
         s_state = draw() ? State::Drawn : State::Failed;
         if (s_state == State::Drawn) {
             // Its surf is part of it. The game would draw its own after the map
-            LOD::LODManager::sHiddenTexture = findLook()->surf;
+            LOD::LODManager::sHiddenTexture = findSurface(s_scene->getCameraMtx(-1)->getTranslation()).look->surf;
         }
     }
-    return s_state == State::Drawn;
+}
+
+// For nw4r::g3d::gpDrawInPlaceOf. All surfaces are drawn at the first one of them, or before anything transparent of
+// the map if the game draws them as part of the ground.
+bool drawInPlaceOf(g3d::ResMat material, const g3d::ResShp shape) {
+    const Surface* surface = findSurfaceOf(shape);
+    if (s_isOriginal) {
+        return surface == nullptr && !contains(s_gleams, material); // nothing else
+    }
+    const bool isExtra = contains(s_gleams, material) || contains(s_hidden, material);
+    if (s_isOpaquePass) {
+        return surface != nullptr && surface->isOpaque && surface->rest.empty();
+    }
+    if (s_isMirroring) {
+        return isExtra || (surface != nullptr && surface->rest.empty()); // water does not mirror itself
+    }
+    if (surface != nullptr || (s_hasOpaque && material.GetParent().ptr() == s_map->getResMdl().ptr())) {
+        drawOnce();
+    }
+    return s_state == State::Drawn && (isExtra || (surface != nullptr && surface->rest.empty()));
+}
+
+// For nw4r::g3d::gpGetDisplayListInPlaceOf.
+const void* getDisplayListInPlaceOf(const g3d::ResShp& shape, u32* size) {
+    if (s_isOriginal || (!s_isOpaquePass && !s_isMirroring && s_state != State::Drawn)) {
+        return nullptr;
+    }
+    const Surface* surface = findSurfaceOf(shape);
+    if (surface == nullptr || surface->rest.empty()) {
+        return nullptr;
+    }
+    *size = (u32)(surface->rest.size() * sizeof(ListPart));
+    return surface->rest.data();
 }
 
 // Draws the scenery as the water mirrors it, for the next draw().
@@ -380,7 +789,7 @@ void drawMirror() {
     }
     const ml::CMat34& camera = *s_scene->getCameraMtx(-1);
     const ml::CVec3 eye = camera.getTranslation();
-    const f32 level = findLevel(eye);
+    const f32 level = findSurface(eye).level;
     if (eye.y - level < 0.2f) {
         return;
     }
@@ -452,9 +861,9 @@ void drawMirror() {
 // Has the pattern of the game's own water at a slower time than the rest of the map, while it exists.
 class SlowPattern {
 public:
-    explicit SlowPattern(f32 pace) {
+    SlowPattern() {
         const g3d::DrawResMdlReplacement& copies = s_map->mScnMdl->GetDrawResMdlReplacement();
-        slowDown(copies, pace);
+        slowDown(copies);
         holdPicture(copies);
     }
     ~SlowPattern() {
@@ -469,26 +878,33 @@ public:
     }
 
 private:
-    void slowDown(const g3d::DrawResMdlReplacement& copies, f32 pace) {
+    // Several shapes can have the same material, which must be changed only once.
+    static std::set<const g3d::ResMatData*> getMaterials() {
+        std::set<const g3d::ResMatData*> materials(s_gleams.begin(), s_gleams.end());
+        for (const Surface& surface : s_surfaces) {
+            materials.insert(surface.material);
+        }
+        return materials;
+    }
+
+    void slowDown(const g3d::DrawResMdlReplacement& copies) {
         g3d::AnmObjTexSrtRes* animation = s_map->mAnmTexSrt;
         if (animation == nullptr || copies.texSrtDataArray == nullptr || copies.indMtxAndScaleDLArray == nullptr) {
             return;
         }
         const f32 now = animation->GetFrame();
-        const f64 frame = s_patternFrame + ml::picture_pair::gShift * s_step * 30.0f * pace;
+        const f64 frame = s_patternFrame + ml::picture_pair::gShift * s_step * 30.0f * PATTERN_PACE;
         const f64 frames = animation->GetResAnm().GetNumFrame();
         animation->SetFrame((f32)std::fmod(frame + frames, frames));
-        for (const auto* materials : {&s_surfaces, &s_gleams}) {
-            for (const g3d::ResMatData* material : *materials) {
-                const u32 id = g3d::ResMat(const_cast<g3d::ResMatData*>(material)).GetID();
-                if (animation->TestExistence(id)) {
-                    g3d::ResTexSrtData& place = copies.texSrtDataArray[id];
-                    g3d::ResIndMtxAndScaleDL& bend = copies.indMtxAndScaleDLArray[id];
-                    m_changed.push_back({&place, place, &bend, bend});
-                    g3d::TexSrtAnmResult buffer;
-                    g3d::ApplyTexSrtAnmResult(g3d::ResTexSrt(&place), g3d::ResMatIndMtxAndScale(&bend),
-                                              animation->GetResult(&buffer, id));
-                }
+        for (const g3d::ResMatData* material : getMaterials()) {
+            const u32 id = g3d::ResMat(const_cast<g3d::ResMatData*>(material)).GetID();
+            if (animation->TestExistence(id)) {
+                g3d::ResTexSrtData& place = copies.texSrtDataArray[id];
+                g3d::ResIndMtxAndScaleDL& bend = copies.indMtxAndScaleDLArray[id];
+                m_changed.push_back({&place, place, &bend, bend});
+                g3d::TexSrtAnmResult buffer;
+                g3d::ApplyTexSrtAnmResult(g3d::ResTexSrt(&place), g3d::ResMatIndMtxAndScale(&bend),
+                                          animation->GetResult(&buffer, id));
             }
         }
         animation->SetFrame(now);
@@ -502,17 +918,15 @@ private:
         }
         const f32 now = animation->GetFrame();
         animation->SetFrame(0.0f);
-        for (const auto* materials : {&s_surfaces, &s_gleams}) {
-            for (const g3d::ResMatData* material : *materials) {
-                const u32 id = g3d::ResMat(const_cast<g3d::ResMatData*>(material)).GetID();
-                if (animation->TestExistence(id)) {
-                    g3d::ResTexObjData& texture = copies.texObjDataArray[id];
-                    g3d::ResTlutObjData& palette = copies.tlutObjDataArray[id];
-                    m_changedTextures.push_back({&texture, texture, &palette, palette});
-                    g3d::TexPatAnmResult buffer;
-                    g3d::ApplyTexPatAnmResult(g3d::ResTexObj(&texture), g3d::ResTlutObj(&palette),
-                                              animation->GetResult(&buffer, id));
-                }
+        for (const g3d::ResMatData* material : getMaterials()) {
+            const u32 id = g3d::ResMat(const_cast<g3d::ResMatData*>(material)).GetID();
+            if (animation->TestExistence(id)) {
+                g3d::ResTexObjData& texture = copies.texObjDataArray[id];
+                g3d::ResTlutObjData& palette = copies.tlutObjDataArray[id];
+                m_changedTextures.push_back({&texture, texture, &palette, palette});
+                g3d::TexPatAnmResult buffer;
+                g3d::ApplyTexPatAnmResult(g3d::ResTexObj(&texture), g3d::ResTlutObj(&palette),
+                                          animation->GetResult(&buffer, id));
             }
         }
         animation->SetFrame(now);
@@ -537,14 +951,14 @@ private:
 
 // Draws the water of the game itself, for the next draw().
 void drawOriginal() {
-    if (findLook() == nullptr || ml::gpHostBeginOriginalWater == nullptr || !ml::gpHostBeginOriginalWater(s_picture)) {
+    if (ml::gpHostBeginOriginalWater == nullptr || !ml::gpHostBeginOriginalWater(s_picture)) {
         return;
     }
     s_isOriginal = true;
     GXInvalidateVtxCache();
     g3d::G3dReset();
     {
-        const SlowPattern slow(findLook()->patternPace);
+        const SlowPattern slow;
         drawFromView(s_map, *s_scene->getCameraMtxInv(-1), 0, true);
     }
     s_isOriginal = false;
@@ -553,14 +967,24 @@ void drawOriginal() {
     g3d::G3dReset();
 }
 
+// Whether the water of the scene is replaced.
+bool isOn(CScn* scene) {
+    return !s_surfaces.empty() && isInScene(s_map) && scene->mHasDepthEffects && ml::gpHostDrawWater != nullptr &&
+           monado::config::getBetterWater();
+}
+
 } // namespace
 
-void setMap(CScnItemModelNw4r* map) {
+void setMap(CScnItemModelNw4r* map, int id) {
     s_map = map;
+    s_mapId = id;
     s_surfaces.clear();
     s_gleams.clear();
+    s_hidden.clear();
     s_points.clear();
     s_areas.clear();
+    s_kinds.clear();
+    s_hasOpaque = false;
     std::fill(std::begin(s_ripples), std::end(s_ripples), Ripple{});
     s_rains = false; // until setRain says so
     s_rain = 0.0f;
@@ -571,16 +995,39 @@ void setMap(CScnItemModelNw4r* map) {
     if (!model.IsValid()) {
         return;
     }
-    map_mesh::forEachDraw(model, "DrawXlu", [&](u32 materialId, u32 shapeId) {
-        const g3d::ResMat material = model.GetResMat((int)materialId);
-        const u32 layers = countWaveLayers(material);
-        if (layers >= SURFACE_LAYERS && addSurface(model, model.GetResShp((int)shapeId))) {
-            addOnce(s_surfaces, material);
-        } else if (layers == GLEAM_LAYERS) {
-            addOnce(s_gleams, material);
+    for (const bool isOpaque : {true, false}) {
+        map_mesh::forEachDraw(model, isOpaque ? "DrawOpa" : "DrawXlu", [&](u32 materialId, u32 shapeId) {
+            const g3d::ResMat material = model.GetResMat((int)materialId);
+            const g3d::ResShp shape = model.GetResShp((int)shapeId);
+            const Look* look = findLook(material);
+            Surface surface = {material.ptr(), shape.ptr(), isOpaque, {}};
+            if (look != nullptr && addSurface(model, shape, look, surface)) {
+                s_surfaces.push_back(std::move(surface));
+                s_hasOpaque |= isOpaque;
+            } else if (isHidden(material)) {
+                s_hidden.push_back(material.ptr());
+            } else if (!isOpaque && countWaveLayers(material) == GLEAM_LAYERS) {
+                s_gleams.push_back(material.ptr());
+            }
+        });
+    }
+    for (const Look& look : kLooks) {
+        const u32 first = (u32)s_points.size();
+        if (look.isWider) {
+            addShores(&look); // before the others, which overlap them
         }
-    });
-    addShores();
+        for (const Area& area : s_areas) {
+            for (const Triangle& triangle : area.triangles) {
+                for (int i = 0; i < 3 && area.look == &look; i++) {
+                    const Point& point = triangle.corners[i];
+                    s_points.push_back({point.x, point.y, point.z, 0.0f});
+                }
+            }
+        }
+        if (s_points.size() > first) {
+            s_kinds.push_back({&look, first, (u32)s_points.size() - first});
+        }
+    }
 }
 
 void setRain(bool rains, bool now) {
@@ -595,9 +1042,8 @@ void update() {
         s_step = s_map->getAnimSpeed() * s_map->mParent->getFrameDelta() / 30.0f;
         s_rain = std::clamp(s_rain + (s_rains ? s_step : -s_step) / RAIN_TIME, 0.0f, 1.0f);
         s_time = std::fmod(s_time + s_step, (f64)monado::WATER_PERIOD);
-        const Look* look = findLook();
-        if (look != nullptr && s_map->mAnmTexSrt != nullptr) {
-            s_patternFrame = std::fmod(s_patternFrame + s_step * 30.0f * look->patternPace,
+        if (s_map->mAnmTexSrt != nullptr) {
+            s_patternFrame = std::fmod(s_patternFrame + s_step * 30.0f * PATTERN_PACE,
                                        (f64)s_map->mAnmTexSrt->GetResAnm().GetNumFrame());
         }
         if (s_surfaces.empty()) {
@@ -607,11 +1053,15 @@ void update() {
             ripple.age += s_step;
         }
         s_sinceRipple += s_step;
-        if (s_sinceRipple >= RIPPLE_TIME && monado::config::getBetterWater(monado::maps::s_current)) {
+        if (s_sinceRipple >= RIPPLE_TIME && monado::config::getBetterWater()) {
             s_sinceRipple = 0.0f;
             u32 count = 0;
             forEachSwimmer(s_map->mParent, [&](const ml::CVec3& feet, f32 swims) {
-                if (swims > 0.5f && count++ < 4) { // more would push out each other's
+                const bool isCrowded = std::any_of(std::begin(s_ripples), std::end(s_ripples), [&](const Ripple& ripple) {
+                    return ripple.strength > 0.0f && ripple.age < 1.5f * RIPPLE_TIME &&
+                           std::hypot(ripple.x - feet.x, ripple.z - feet.z) < RIPPLE_CLOSE;
+                });
+                if (swims > 0.5f && !isCrowded && count++ < 4) { // more would push out each other's
                     s_ripples[s_nextRipple++ % monado::WATER_RIPPLES] = {feet.x, feet.z, 0.0f, 1.0f};
                 }
             });
@@ -619,20 +1069,38 @@ void update() {
     }
 }
 
+OpaquePass::OpaquePass(CScn* scene) {
+    if (s_hasOpaque && isOn(scene)) {
+        s_isOpaquePass = true;
+        g3d::gpDrawInPlaceOf = drawInPlaceOf;
+        g3d::gpGetDisplayListInPlaceOf = getDisplayListInPlaceOf;
+    }
+}
+
+OpaquePass::~OpaquePass() {
+    s_isOpaquePass = false;
+    g3d::gpDrawInPlaceOf = nullptr;
+    g3d::gpGetDisplayListInPlaceOf = nullptr;
+}
+
 Replacement::Replacement(CScn* scene, const ml::DepthView& picture) {
-    if (!s_surfaces.empty() && isInScene(s_map) && scene->mHasDepthEffects && ml::gpHostDrawWater != nullptr &&
-        monado::config::getBetterWater(monado::maps::s_current)) {
+    if (isOn(scene)) {
         s_scene = scene;
         s_picture = picture;
         s_state = State::NotDrawn;
         g3d::gpDrawInPlaceOf = drawInPlaceOf;
+        g3d::gpGetDisplayListInPlaceOf = getDisplayListInPlaceOf;
         drawMirror();
         drawOriginal();
     }
 }
 
 Replacement::~Replacement() {
+    if (g3d::gpDrawInPlaceOf != nullptr && s_hasOpaque) {
+        drawOnce(); // if nothing transparent of the map was in the picture
+    }
     g3d::gpDrawInPlaceOf = nullptr;
+    g3d::gpGetDisplayListInPlaceOf = nullptr;
     LOD::LODManager::sHiddenTexture = nullptr;
     if (ml::gpHostForgetWaterPictures != nullptr) {
         ml::gpHostForgetWaterPictures();

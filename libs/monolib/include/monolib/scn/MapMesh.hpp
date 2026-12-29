@@ -18,8 +18,9 @@ struct Vertex {
 inline const u16 kNoNormal = 0xFFFF;
 
 // The vertices of the triangles of a shape, three for each. Empty if it is not made of triangles with
-// indexed positions and colors.
-inline std::vector<Vertex> readTriangles(const g3d::ResShp& shape) {
+// indexed positions and colors. Also gives where the file has each of them, and in how many bytes.
+inline std::vector<Vertex> readTriangles(const g3d::ResShp& shape, std::vector<const u8*>* data = nullptr,
+                                         u32* size = nullptr) {
     std::vector<Vertex> triangles;
 
     const u8* descriptor = shape.GetResShpPrePrim().ref().dl.vtxDescv;
@@ -56,39 +57,46 @@ inline std::vector<Vertex> readTriangles(const g3d::ResShp& shape) {
         return triangles;
     }
 
+    if (size != nullptr) {
+        *size = stride;
+    }
     const g3d::ResTagDL tag = shape.GetPrimDLTag();
-    const u8* data = tag.GetDL();
-    const u8* const end = data + tag.GetCmdSize();
+    const u8* next = tag.GetDL();
+    const u8* const end = next + tag.GetCmdSize();
     std::vector<Vertex> vertices;
-    while (data < end) {
-        const u8 opcode = *data;
+    while (next < end) {
+        const u8 opcode = *next;
         if (opcode == 0) {
-            data++;
+            next++;
             continue;
         }
         if (opcode >= 0x20 && opcode < 0x40) { // loads a matrix
-            data += 5;
+            next += 5;
             continue;
         }
-        if (opcode < 0x80 || opcode >= 0xC0 || end - data < 3) {
+        if (opcode < 0x80 || opcode >= 0xC0 || end - next < 3) {
             break;
         }
-        const u32 count = data[1] << 8 | data[2];
-        data += 3;
-        if ((u32)(end - data) < count * stride) {
+        const u32 count = next[1] << 8 | next[2];
+        next += 3;
+        if ((u32)(end - next) < count * stride) {
             break;
         }
         const auto read = [&](u32 type, u32 offset) -> u16 {
-            return type == GX_INDEX8 ? data[offset] : (u16)(data[offset] << 8 | data[offset + 1]);
+            return type == GX_INDEX8 ? next[offset] : (u16)(next[offset] << 8 | next[offset + 1]);
         };
         vertices.clear();
-        for (u32 i = 0; i < count; i++, data += stride) {
+        const u8* const first = next;
+        for (u32 i = 0; i < count; i++, next += stride) {
             vertices.push_back({read(positionType, positionOffset),
                                 normalType != GX_NONE ? read(normalType, normalOffset) : kNoNormal,
                                 read(colorType, colorOffset)});
         }
         const auto add = [&](u32 a, u32 b, u32 c) {
             triangles.insert(triangles.end(), {vertices[a], vertices[b], vertices[c]});
+            if (data != nullptr) {
+                data->insert(data->end(), {first + a * stride, first + b * stride, first + c * stride});
+            }
         };
         switch (opcode & 0xF8) {
         case GX_TRIANGLES:

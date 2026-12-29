@@ -286,8 +286,7 @@ bool getDetailedFaces();
 bool getPixelLighting();
 bool getSceneryPixelLighting();
 bool getSoftHighlights();
-// Off everywhere while better_water is false, and on maps that it is not made for.
-bool getBetterWater(int map);
+bool getBetterWater();
 bool getFullReflections();
 bool getWideTargeting();
 PictureFinish getPictureFinish();

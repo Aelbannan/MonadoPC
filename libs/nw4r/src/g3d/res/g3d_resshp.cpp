@@ -284,6 +284,14 @@ void ResShp::CallPrePrimitiveDisplayList(bool sync, bool cacheIsSame) const {
 void ResShp::CallPrimitiveDisplayList(bool sync) const {
     const ResTagDL rTag = GetPrimDLTag();
 
+#ifdef TARGET_PC
+    u32 size = 0;
+    const void* list = gpGetDisplayListInPlaceOf != NULL ? gpGetDisplayListInPlaceOf(*this, &size) : NULL;
+    if (list != NULL) {
+        GXCallDisplayList(list, size);
+        return;
+    }
+#endif
     if (sync) {
         GXCallDisplayList(rTag.GetDL(), rTag.GetCmdSize());
     } else {

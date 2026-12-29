@@ -987,13 +987,13 @@ bool endSceneryShadows(const float (&projection)[4], float x, float y, float wid
     return scenery_shadows::end(normalizeView(projection, x, y, width, height), view);
 }
 
-bool drawWater(const float (&projection)[4], float x, float y, float width, float height, const WaterView& view,
-               const WaterPoint* points, uint32_t count) {
+bool drawWater(const float (&projection)[4], float x, float y, float width, float height,
+               const WaterView* kinds, uint32_t kindCount, const WaterPoint* points, uint32_t count) {
     if (gfx::is_offscreen()) {
         return false;
     }
     GXFlush();
-    return water::draw(normalizeView(projection, x, y, width, height), view, points, count);
+    return water::draw(normalizeView(projection, x, y, width, height), {kinds, kindCount}, {points, count});
 }
 
 namespace {
