@@ -432,8 +432,11 @@ void CScnRootNw4r::DrawDispatch(int phase) {
                 const monado::timings::Scope scope(SOLID);
                 mScnRoot->DrawOpa(0, scenery_lamps::PRIORITY_SCENERY);
             }
-            markPlants(mpScn, true);
-            scenery_lamps::takePicture();
+            const bool areInView = scenery_lamps::find(mpScn, getDepthView(mpScn));
+            markPlants(mpScn, areInView || hasEarlyShadows);
+            if (areInView) {
+                scenery_lamps::takePicture();
+            }
             if (hasEarlyShadows) {
                 drawSceneryShadows(mpScn, getDepthView(mpScn));
             }

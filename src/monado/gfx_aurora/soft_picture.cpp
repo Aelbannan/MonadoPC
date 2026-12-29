@@ -31,6 +31,7 @@ struct Frame {
     wgpu::TextureView picture, depth;
     gfx::Range uniforms;
     uint32_t width, height; // of the largest copy
+    uint32_t copyCount;
     host::NormalizedView view;
 };
 
@@ -42,6 +43,7 @@ gfx::EncoderTaskId s_task = gfx::InvalidEncoderTask;
 gfx::DrawTypeId s_drawType = gfx::InvalidDrawType;
 
 constexpr size_t COPIES = 3;
+constexpr uint32_t GRASS_COPIES = 2; // it never gets soft enough for the smallest one, see GRASS_SIZE in the shader
 // Of the largest copy. The same at all resolutions, so that all of them look equally soft
 constexpr uint32_t MOST_ROWS = 540;
 constexpr wgpu::TextureFormat COPY_FORMAT = wgpu::TextureFormat::RGBA16Float;
@@ -93,17 +95,25 @@ const SKY = 0.00001;      // of the depth buffer
     return vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
 }
 
-// How soft a pixel gets, 0 to 1
-fn getSoftness(pixel: vec2i, alpha: f32) -> f32 {
+// How soft a pixel gets by its distance, 0 to 1. Of the grass only those that isPlant() tells
+fn getSoftness(pixel: vec2i) -> f32 {
     // Aurora's depth is 1 at the near plane and 0 at the far one. Where nothing is drawn it is 0.
     let raw = textureLoad(depthTexture, pixel, 0).r;
     let isSky = raw <= SKY;
     let distance = u.projection.w / (u.projection.z - raw);
-    if (u.sharpEnd <= 0.0) {
-        return select(smoothstep(u.grassRange.x, u.grassRange.y, distance), 0.0, isSky || alpha < 0.5);
+    if (isGrass()) {
+        return select(smoothstep(u.grassRange.x, u.grassRange.y, distance), 0.0, isSky);
     }
     // As in a lens
     return select(clamp(BLUR_GROWTH * (1.0 - u.sharpEnd / distance), 0.0, 1.0), 1.0, isSky);
+}
+
+fn isGrass() -> bool {
+    return u.sharpEnd <= 0.0;
+}
+
+fn isPlant(color: vec4f) -> bool {
+    return color.a >= 0.5;
 }
 
 @fragment fn take(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -115,9 +125,13 @@ fn getSoftness(pixel: vec2i, alpha: f32) -> f32 {
     for (var y = 0; y < count.y; y++) {
         for (var x = 0; x < count.x; x++) {
             let pixel = min(first + vec2i(x, y), last);
+            let softness = getSoftness(pixel);
+            if (softness <= 0.0) {
+                continue;
+            }
             let color = textureLoad(picture, pixel, 0);
             // Little of what is hardly soft, which may belong to something sharp
-            let weight = smoothstep(0.0, 0.2, getSoftness(pixel, color.a));
+            let weight = select(smoothstep(0.0, 0.2, softness), 0.0, isGrass() && !isPlant(color));
             sum += vec4f(color.rgb, 1.0) * weight;
         }
     }
@@ -149,13 +163,12 @@ fn sampleCopy(copy: texture_2d<f32>, uv: vec2f) -> vec4f {
 
 @fragment fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let pixel = vec2i(position.xy);
-    let isGrass = u.sharpEnd <= 0.0;
-    let softness = getSoftness(pixel, textureLoad(picture, pixel, 0).a);
-    if (softness * u.strength <= 0.0) {
+    let softness = getSoftness(pixel);
+    if (softness * u.strength <= 0.0 || (isGrass() && !isPlant(textureLoad(picture, pixel, 0)))) {
         return vec4f(0.0);
     }
     let uv = (position.xy - u.rect.xy) / u.rect.zw;
-    let size = select(BLUR_SIZE * softness * u.strength, GRASS_SIZE * softness, isGrass);
+    let size = select(BLUR_SIZE * softness * u.strength, GRASS_SIZE * softness, isGrass());
     // Each has its alpha in it, so that a copy with little of it here counts little
     var soft = sampleCopy(large, uv) * max(1.0 - size, 0.0) + sampleCopy(medium, uv) * (1.0 - abs(1.0 - size));
     if (size > 1.0) {
@@ -164,7 +177,7 @@ fn sampleCopy(copy: texture_2d<f32>, uv: vec2f) -> vec4f {
     if (soft.a <= 0.001) {
         return vec4f(0.0);
     }
-    let share = select(smoothstep(0.0, 0.3, softness * u.strength), GRASS_MOST * softness * u.strength, isGrass);
+    let share = select(smoothstep(0.0, 0.3, softness * u.strength), GRASS_MOST * softness * u.strength, isGrass());
     return vec4f(soft.rgb / soft.a, 1.0) * share;
 }
 )";
@@ -245,7 +258,7 @@ void makeCopies(const gfx::EncoderTaskContext& context, const wgpu::CommandEncod
     host::drawStep(encoder, "Soft picture", r.takePipeline,
                    createBindGroup(device, r.takePipeline, context.uniformBuffer, &frame, false, {}),
                    r.current.views[0]);
-    for (size_t i = 1; i < COPIES; i++) {
+    for (size_t i = 1; i < frame.copyCount; i++) {
         host::drawStep(encoder, "Soft picture", r.shrinkPipeline,
                        createBindGroup(device, r.shrinkPipeline, nullptr, nullptr, true, {r.current.views[i - 1]}),
                        r.current.views[i]);
@@ -269,7 +282,8 @@ void drawSoftPart(const gfx::DrawContext& context, const wgpu::RenderPassEncoder
     pass.Draw(3);
 }
 
-void draw(const host::NormalizedView& view, const gfx::ResolvedTargets& scene, float sharpEnd, float strength) {
+void draw(const host::NormalizedView& view, const gfx::ResolvedTargets& scene, float sharpEnd, float strength,
+          uint32_t copyCount) {
     if (view.isEmpty() || scene.color == nullptr || scene.depth == nullptr) {
         return;
     }
@@ -290,6 +304,7 @@ void draw(const host::NormalizedView& view, const gfx::ResolvedTargets& scene, f
     uniforms.copyStep[1] = height / static_cast<float>(frame.height);
     frame.picture = scene.color;
     frame.depth = scene.depth;
+    frame.copyCount = copyCount;
     frame.view = view;
     frame.uniforms = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms));
     if (frame.uniforms.size != 0 && gfx::push_encoder_task(s_task, &index, sizeof(index))) {
@@ -318,12 +333,12 @@ void shutdown() {
 }
 
 void drawFarGrass(const host::NormalizedView& view, const gfx::ResolvedTargets& scene) {
-    draw(view, scene, 0.0f, static_cast<float>(config::getSoftFarGrass()) / 100.0f);
+    draw(view, scene, 0.0f, static_cast<float>(config::getSoftFarGrass()) / 100.0f, GRASS_COPIES);
 }
 
 void drawBackgroundBlur(const host::NormalizedView& view, const gfx::ResolvedTargets& scene, float sharpEnd,
                         float strength) {
-    draw(view, scene, std::max(sharpEnd, 0.01f), strength);
+    draw(view, scene, std::max(sharpEnd, 0.01f), strength, COPIES);
 }
 
 } // namespace soft_picture

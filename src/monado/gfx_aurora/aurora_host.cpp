@@ -13,6 +13,7 @@
 #include "plant_marks.hpp"
 #include "smaa.hpp"
 #include "overlay_pipeline.hpp"
+#include "lamp_tiles.hpp"
 #include "scenery_lamps.hpp"
 #include "scenery_shadows.hpp"
 #include "water.hpp"
@@ -951,10 +952,15 @@ void getLampFactors(const void* light, Lamp& lamp) {
     GXGetLightAttnA(object, &lamp.angle[0], &lamp.angle[1], &lamp.angle[2]);
 }
 
+bool areLampsInView(const float (&projection)[4], float x, float y, float width, float height, const LampView& view) {
+    s_sceneDepth = {}; // of an earlier scene, such as the other half of a split screen. Shadows may be next
+    return !gfx::is_offscreen() && scenery_lamps::isAnyInView(normalizeView(projection, x, y, width, height), view);
+}
+
 // In the middle of the scene: more is drawn after it, so nothing else can use its copy of the depth buffer.
 bool takeLampPicture() {
     s_lampPicture = {};
-    s_sceneDepth = {}; // of an earlier scene. The shadows of the scenery may be next
+    s_sceneDepth = {};
     if (gfx::is_offscreen()) {
         return false;
     }
@@ -1022,6 +1028,32 @@ void drawPaintedDistance(const float (&projection)[4], float x, float y, float w
     if (s_sceneDepth.depth != nullptr || takeSceneDepth()) {
         painted_distance::draw(normalizeView(projection, x, y, width, height), s_sceneDepth, fog);
     }
+}
+
+bool beginSmallPicture(uint16_t width, uint16_t height) {
+    uint32_t pictureWidth = 0, pictureHeight = 0;
+    AuroraGetRenderSize(&pictureWidth, &pictureHeight);
+    if (gfx::is_offscreen() || pictureWidth == 0 || pictureHeight == 0 || s_renderMode.width == 0 ||
+        s_renderMode.height == 0) {
+        return false;
+    }
+    GXFlush();
+    // As many as a copy out of the picture gets
+    const auto toPixels = [](uint32_t size, uint32_t picture, uint32_t game) {
+        return (size * picture + game - 1) / game;
+    };
+    if (!gfx::create_pass(toPixels(width, pictureWidth, s_renderMode.width),
+                          toPixels(height, pictureHeight, s_renderMode.height), width, height)) {
+        return false;
+    }
+    gfx::name_pass("Glow of the game");
+    return true;
+}
+
+void endSmallPicture() {
+    GXFlush();
+    gfx::ResolvedTargets nothing;
+    gfx::resolve_pass({.color = false}, nothing);
 }
 
 bool beginPlantMarks() {

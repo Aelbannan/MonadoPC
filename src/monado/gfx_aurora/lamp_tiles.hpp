@@ -55,20 +55,36 @@ inline bool findTiles(float middle, float distance, float radius, float scale, u
     return true;
 }
 
+struct LampTiles {
+    uint32_t left, right, top, bottom;
+};
+
+inline bool findTiles(const Lamp& lamp, const host::NormalizedView& picture, LampTiles& tiles) {
+    const float* p = lamp.position;
+    const float radius = std::max(lamp.radius, lamp.reach);
+    // The camera looks along -z, and the picture has its top at -1
+    return findTiles(p[0], -p[2], radius, picture.scaleX, TILES_X, tiles.left, tiles.right) &&
+           findTiles(-p[1], -p[2], radius, picture.scaleY, TILES_Y, tiles.top, tiles.bottom);
+}
+
+inline bool isAnyInView(const host::NormalizedView& picture, const LampView& view) {
+    LampTiles tiles;
+    return std::any_of(view.lamps, view.lamps + view.count,
+                       [&](const Lamp& lamp) { return findTiles(lamp, picture, tiles); });
+}
+
 inline TiledLamps sortIntoTiles(const LampView& view, const host::NormalizedView& picture) {
     struct Found {
         const Lamp* lamp;
         float distance;
-        uint32_t left, right, top, bottom;
+        LampTiles tiles;
     };
     std::vector<Found> found;
     for (uint32_t i = 0; i < view.count; i++) {
         const Lamp& lamp = view.lamps[i];
         const float *p = lamp.position;
-        Found entry{&lamp, std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]), 0, 0, 0, 0};
-        // The camera looks along -z, and the picture has its top at -1
-        if (findTiles(p[0], -p[2], std::max(lamp.radius, lamp.reach), picture.scaleX, TILES_X, entry.left, entry.right) &&
-            findTiles(-p[1], -p[2], std::max(lamp.radius, lamp.reach), picture.scaleY, TILES_Y, entry.top, entry.bottom)) {
+        Found entry{&lamp, std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]), {}};
+        if (findTiles(lamp, picture, entry.tiles)) {
             found.push_back(entry);
         }
     }
@@ -86,8 +102,8 @@ inline TiledLamps sortIntoTiles(const LampView& view, const host::NormalizedView
             brightness = std::min((next->distance - entry.distance) / (0.2f * next->distance), 1.0f);
         }
         result.lamps.push_back({*entry.lamp, brightness});
-        for (uint32_t y = entry.top; y <= entry.bottom; y++) {
-            for (uint32_t x = entry.left; x <= entry.right; x++) {
+        for (uint32_t y = entry.tiles.top; y <= entry.tiles.bottom; y++) {
+            for (uint32_t x = entry.tiles.left; x <= entry.tiles.right; x++) {
                 result.tiles[y * TILES_X + x][i / 32] |= 1u << (i % 32);
             }
         }

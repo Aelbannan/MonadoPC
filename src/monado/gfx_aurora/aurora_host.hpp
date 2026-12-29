@@ -116,9 +116,15 @@ void getLampFactors(const void* light, Lamp& lamp);
 void drawSceneryLamps(const float (&projection)[4], float x, float y, float width, float height,
                       const LampView& view);
 
+// The first five parameters are as above. The first question of a scene that has lamps.
+bool areLampsInView(const float (&projection)[4], float x, float y, float width, float height, const LampView& view);
 bool takeLampPicture();
 bool beginLampShadow();
 void endLampShadow(uint32_t layer);
+
+// See monolib/scn/SmallPicture.hpp.
+bool beginSmallPicture(uint16_t width, uint16_t height);
+void endSmallPicture();
 
 // See ml::PlantMarkHost.
 bool beginPlantMarks();

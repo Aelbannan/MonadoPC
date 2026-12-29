@@ -235,6 +235,7 @@ void start() {
     gfx::EncoderTaskDescriptor copy;
     copy.label = "Far scenery shadow map";
     copy.callback = &copyFarMap;
+    copy.beforePass = true; // no pass still uses the old one by then
     s_copyTask = gfx::register_encoder_task_type(copy);
 }
 

@@ -431,6 +431,7 @@ void start() {
     gfx::EncoderTaskDescriptor task;
     task.label = "Ambient occlusion";
     task.callback = &findOcclusion;
+    task.beforePass = true; // it only needs the copy of the depth buffer
     s_task = gfx::register_encoder_task_type(task);
     gfx::DrawTypeDescriptor draw;
     draw.label = "Ambient occlusion";

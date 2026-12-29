@@ -382,6 +382,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/ExtendedTexObj.cpp
     libs/monolib/src/scn/ScnColi.cpp
     libs/monolib/src/scn/ScnColiHits.cpp
+    libs/monolib/src/scn/SmallPicture.cpp
     libs/monolib/src/scn/SplitScreen.cpp
     libs/monolib/src/util/CChildListNode.cpp
     libs/monolib/src/util/CDoubleListNode.cpp

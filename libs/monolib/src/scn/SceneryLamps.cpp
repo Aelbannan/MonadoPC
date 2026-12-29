@@ -76,6 +76,7 @@ struct ShadowSlots {
 ShadowSlots s_halves[CSplitScreen::COUNT];
 static_assert(std::size(s_halves) * monado::LAMP_SHADOW_SLOTS == monado::LAMP_SHADOW_SLOTS_IN_ALL);
 bool s_hasPicture = false;
+std::vector<monado::Lamp> s_lamps; // of this frame, in the view space
 
 ShadowSlot (&getSlots())[monado::LAMP_SHADOW_SLOTS] { return s_halves[CSplitScreen::getViewer()].slots; }
 
@@ -834,17 +835,12 @@ void mergeSameLamps(std::vector<monado::Lamp>& lamps) {
     lamps.swap(single);
 }
 
-void draw(CScn* scene, const ml::DepthView& picture) {
+bool find(CScn* scene, const ml::DepthView& picture) {
+    s_hasPicture = false;
     if (CSplitScreen::getHalf() == 0) {
         s_darkPlaces.clear(); // the other half adds its own
     }
-    if (!s_hasPicture) {
-        if (CSplitScreen::getHalf() == 0) {
-            s_glowLights.clear();
-        }
-        return;
-    }
-    static std::vector<monado::Lamp> lamps;
+    std::vector<monado::Lamp>& lamps = s_lamps;
     lamps.clear();
     const ml::CMat34& toView = *scene->getCameraMtxInv(-1);
     const reslist<IScnEnvCtl*>& controllers = scene->mLgtCtrl->mCtrls;
@@ -883,13 +879,23 @@ void draw(CScn* scene, const ml::DepthView& picture) {
         lamp.reach = getDarkReach(lamp.radius);
         addDarkPlace(lamp, othersEnd);
     }
+    monado::LampView view = {};
+    view.lamps = lamps.data();
+    view.count = (uint32_t)lamps.size();
+    return ml::gpSceneryLampHost->areInView(picture, view);
+}
+
+void draw(CScn* scene, const ml::DepthView& picture) {
+    std::vector<monado::Lamp>& lamps = s_lamps;
+    const ml::CMat34& toView = *scene->getCameraMtxInv(-1);
+    const monado::maps::LampLook look = monado::maps::getLampLook(monado::maps::s_current);
     const ml::CMat34& toWorld = *scene->getCameraMtx(-1);
     if (monado::config::getSceneryLampShadows()) {
         updateSlots(lamps, toWorld, getFocus(scene, toView)); // also without any, to end the shadows
     } else {
         std::fill(std::begin(s_halves), std::end(s_halves), ShadowSlots());
     }
-    if (lamps.empty()) {
+    if (!s_hasPicture) {
         return;
     }
     const ml::CCol3 ambient = getSceneryLight(scene, look.isOutdoors);
