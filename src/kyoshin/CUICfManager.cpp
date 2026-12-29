@@ -158,6 +158,10 @@ void CUICfRequestList::openNext() {
     const cf::talks::WindowScope talk(slot->mTalkId); // PC version
     switch (slot->mKind) {
     case CUICfRequest::KIND_PT_CHANGE_NOTICE:
+        if (slot->mWaitsForTalk) {
+            // PC version: as the scripts do it before they ask for the notice; the talk since then has turned buttons off
+            cf::CfGameManager::enablePadFlags(-1, true);
+        }
         CUIWindowManager::createPTChangeNotice(1);
         break;
     case CUICfRequest::KIND_TUTORIAL: {
@@ -197,14 +201,17 @@ void CUICfRequestList::openNext() {
 // A request is only queued when its window has to wait. The new one goes to
 // the first free slot, and the list is sorted again unless mKeepOrder is set.
 int CUICfRequestList::addPTChangeNotice() {
-    if (isBusy()) {
+    // PC version: with several players somebody may talk. The notice stops the time but shows only after the talk, which
+    // then never ends. So it comes after all of them, and none of them waits for it.
+    const bool waits = cf::fights::areSeparate() && cf::talks::isRunning();
+    if (isBusy() || waits) {
         int changed = 0;
         for (u8 j = 0; j < 8; j++) {
             CUICfRequest* slot = &mRequests[j];
             if (slot->mKind == CUICfRequest::KIND_NONE) {
                 slot->mKind = CUICfRequest::KIND_PT_CHANGE_NOTICE;
-                slot->mWaitsForTalk = cf::talks::ObjectScope::isBeside(); // PC version
-                slot->mTalkId = cf::talks::getId();
+                slot->mWaitsForTalk = waits || cf::talks::ObjectScope::isBeside(); // PC version
+                slot->mTalkId = waits ? 0 : cf::talks::getId();
                 slot->mWaitsForPlayer = CUIWindowManager::getPlayersOfWindows() != 0;
                 changed = 1;
                 break;

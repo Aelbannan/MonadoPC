@@ -27,7 +27,7 @@ public:
     // PC version: with the talk it belongs to, and not while that waits
     virtual void stepMove() {
         const cf::talks::WindowScope talk(mTalkId);
-        if (!cf::talks::isHeld()) {
+        if (!cf::talks::isHeld() && !cf::talks::isCovered()) {
             Move();
         }
     }

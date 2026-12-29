@@ -32,7 +32,7 @@ void CMenuMakeCrystal::Init() {
 
     mBgTex = CBgTex(0);
 
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     // Start with a fresh window.
     mCrystalWin = CMakeCrystalWin(this, mScene);

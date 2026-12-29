@@ -484,6 +484,8 @@ bool canWeighIn(CfObjectActor* member) {
 
 bool isHeld() { return isHeldAt(s_current); }
 
+bool isCovered() { return fights::areSeparate() && s_current >= 0 && runs(s_current) && CUIWindowManager::isTalkCovered(); }
+
 u32 getId() { return s_current >= 0 ? s_talks[s_current].id : 0; }
 
 int getShownOwner() { return s_shown >= 0 && isUsed(s_shown) ? getOwnerOf(s_shown) : -1; }
@@ -653,6 +655,11 @@ bool ObjectScope::isBeside() { return s_current == kBeside || (s_current >= 0 &&
 OutsideScope::OutsideScope() : Scope(kOutside) {}
 
 bool isOpen(u32 id) { return findId(id) >= 0; }
+
+bool isRunningWith(u32 id) {
+    const int index = findId(id);
+    return index >= 0 && runs(index);
+}
 
 bool isCurrent(u32 id) {
     const int index = findId(id);

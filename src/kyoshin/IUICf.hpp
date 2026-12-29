@@ -16,7 +16,7 @@ public:
 
     virtual void stepMove() { // PC version, as IUIWindow
         const cf::talks::WindowScope talk(mTalkId);
-        if (!cf::talks::isHeld()) {
+        if (!cf::talks::isHeld() && !cf::talks::isCovered()) {
             Move();
         }
     }

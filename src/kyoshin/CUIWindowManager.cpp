@@ -11,6 +11,8 @@
 #include "monolib/work/CWorkThreadSystem.hpp"
 #include "kyoshin/menu/CMenuUpdate.hpp"
 #include "kyoshin/menu/CMenuSelectShop.hpp"
+#include "kyoshin/menu/CMenuTutorial.hpp" // PC version
+#include "kyoshin/CMainMenu.hpp" // PC version
 #include "kyoshin/CSimpleEveTalkWin.hpp"
 #include "kyoshin/CSysWinSave.hpp"
 #include "kyoshin/menu/CMenuItemExchange.hpp"
@@ -853,6 +855,29 @@ bool CUIWindowManager::fitsHalf() {
     }
     CMenuFade* fade = CMenuFade::getInstance();
     return fade == nullptr || !fade->isActive();
+}
+
+// PC version. The windows of another talk that goes on do not count: one of the two waits then (talks::isHeld).
+bool CUIWindowManager::isTalkCovered() {
+    if (CMenuTutorial::isCreated() || CMainMenu::isAnyMenuOpen()) {
+        return true;
+    }
+    CUIWindowManager* inst = CUIWindowManager::spInstance;
+    // The notice of a new party is not visible and waits as long as anybody talks, and the window of a quest waits for it
+    if (inst == nullptr || CMenuPTChangeNotice::isCreated()) {
+        return false;
+    }
+    const auto covers = [](const IUIWindow* window) {
+        return window->mIsBlocking && window->mPlayer < 0 && !window->fitsHalf() &&
+               !cf::talks::isRunningWith(window->mTalkId);
+    };
+    for (WindowIter it = inst->mWindowList.begin(); it != inst->mWindowList.end(); ++it) {
+        if (covers(*it)) return true;
+    }
+    for (WindowIter it = inst->mTalkWindowList.begin(); it != inst->mTalkWindowList.end(); ++it) {
+        if (covers(*it)) return true;
+    }
+    return false;
 }
 
 // The answer of the last choice (script command getSelectNum).

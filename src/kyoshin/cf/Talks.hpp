@@ -56,6 +56,9 @@ bool hidesOthers();
 bool canWeighIn(CfObjectActor* member);
 // It waits for another one that has the whole screen.
 bool isHeld();
+// Something that is not part of the current talk covers the whole screen, like a tutorial or the reward of another talk
+// that is already over. The buttons are for that, and the windows of the talk wait.
+bool isCovered();
 // Identifies the talk for its windows. 0: none.
 u32 getId();
 // Whose windows have the whole screen while several talk. -1: nobody's.
@@ -138,6 +141,8 @@ public:
 bool isCurrent(u32 id);
 // Whether the talk with this ID still goes on.
 bool isOpen(u32 id);
+// The same without the moment after its end.
+bool isRunningWith(u32 id);
 // Whether two windows belong together.
 bool isSameTalk(u32 id, u32 other);
 

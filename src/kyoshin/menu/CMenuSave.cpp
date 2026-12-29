@@ -50,7 +50,7 @@ void CMenuSave::Init() {
     }
 
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     char* name = BdatGetStrByTableKey("MNU_sysmes", "name", !mIsLoad ? SAVE_MENU_TITLE : LOAD_MENU_TITLE);
     mTitleAHelp = CTitleAHelp(name, !mIsLoad ? SAVE_MENU_HELP : LOAD_MENU_HELP);

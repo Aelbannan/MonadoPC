@@ -83,6 +83,8 @@ public:
     // PC version: this and what closes windows is about those of the current talk (talks::isCurrent).
     // Whether all of those fit into one half of the split screen.
     static bool fitsHalf();
+    // Whether a tutorial, a menu or a window of no talk that goes on covers the whole screen.
+    static bool isTalkCovered();
     // Answer of the last selection, counted from 1; 0 while there is none.
     static u32 getSelectNum();
     static void clearSelectNum();
