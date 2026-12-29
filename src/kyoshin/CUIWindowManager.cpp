@@ -786,6 +786,25 @@ bool CUIWindowManager::isBlocking(int) {
     return false;
 }
 
+bool CUIWindowManager::fitsHalf() {
+    CUIWindowManager* inst = CUIWindowManager::spInstance;
+    if (inst == nullptr) {
+        return true;
+    }
+    for (WindowIter it = inst->mWindowList.begin(); it != inst->mWindowList.end(); ++it) {
+        if ((*it)->mIsBlocking && !(*it)->fitsHalf()) {
+            return false;
+        }
+    }
+    for (WindowIter it = inst->mTalkWindowList.begin(); it != inst->mTalkWindowList.end(); ++it) {
+        if ((*it)->mIsBlocking && !(*it)->fitsHalf()) {
+            return false;
+        }
+    }
+    CMenuFade* fade = CMenuFade::getInstance();
+    return (fade == nullptr || !fade->isActive()) && !CMenuItemExchange::isCreated();
+}
+
 // The answer of the last choice (script command getSelectNum).
 u32 CUIWindowManager::getSelectNum()
 {

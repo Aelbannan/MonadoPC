@@ -40,12 +40,10 @@
 #include "kyoshin/menu/CMenuVision.hpp"
 #include "kyoshin/menu/CMenuBattleDamage.hpp"
 #include "kyoshin/cf/Fights.hpp"
+#include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 
 using namespace cf;
-
-// PC version: the camera calls below move that of the first player, who may go on beside the vision.
-static bool isLeaderLeftAlone() { return fights::isLeftAlone(cf::CfGameManager::getPlayer(0)); }
 
 // PC version: whether the vision takes the colour out of the object. The map is there for both halves of the screen.
 static bool isGreyed(const cf::CfObject* object) {
@@ -242,7 +240,7 @@ void CVision::stopTime() {
     // Testing mStateTime directly, here and in the states below, changes the code.
     bool atBase = mStateTime == 0.0f;
     if (atBase) {
-        if (!isLeaderLeftAlone()) { // PC version
+        if (const split_view::ShotScope shot; shot.isShown()) { // PC version
             cf::CfCamFollow::saveFollowState(nullptr);
         }
         CBattleManager::getInstance()->resetTimeScale();
@@ -346,7 +344,7 @@ void CVision::stopTimeAfterZeal() {
     if (isStateTimeReached(0.5f)) {
         this->createEffect(0);
         cf::CfSoundMan::playSound(cf::CfSoundMan::RECORD_COMMON, 0x1be, 0, 0, 0.6f);
-        if (!isLeaderLeftAlone()) { // PC version
+        if (const split_view::ShotScope shot; shot.isShown()) { // PC version
             cf::CfGameManager::createFollowCamera(0, 0, 0);
         }
     }
@@ -386,7 +384,7 @@ void CVision::failZeal() {
         mtl::ALLOC_HANDLE mem = mtl::MemManager::getHandleMEM2();
         CTaskGame::playVoice(1, 0x130, 0.9f, (u32)mem, 2, 1);
     }
-    if (isStateTimeReached(0.5f) && !isLeaderLeftAlone()) { // PC version
+    if (const split_view::ShotScope shot; isStateTimeReached(0.5f) && shot.isShown()) { // PC version
         cf::CfGameManager::createFollowCamera(0, 0, 0);
         cf::CfCamFollow::restoreFollowState(nullptr);
     }
@@ -669,7 +667,7 @@ void CVision::restoreBattle() {
         }
         this->restoreActors();
         this->clearEffect(1);
-        if (!isLeaderLeftAlone()) { // PC version
+        if (const split_view::ShotScope shot; shot.isShown()) { // PC version
             cf::CfGameManager::createFollowCamera(0, 0, 0);
             cf::CfCamFollow::restoreFollowState(nullptr);
         }
@@ -1102,7 +1100,7 @@ int CVision::start(cf::CfObjectActor* visionActor, cf::CfObjectActor* target) {
     gmGameFlags |= GAME_FLAG_VISION_EVENT;
     cf::CCharVoiceMan::enqueueVisionStartVoice(visionActor, target);
     // PC version: it is the first player who would have to press the button
-    if ((sub->mFlags & cf::CVisionSub::VISION_ZEAL) && !isLeaderLeftAlone()) {
+    if ((sub->mFlags & cf::CVisionSub::VISION_ZEAL) && !fights::isLeftAlone(cf::CfGameManager::getPlayer(0))) {
         setState(&CVision::waitZeal);
     } else {
         setState(&CVision::stopTime);
@@ -1268,7 +1266,10 @@ void CVision::end(int releaseFx) {
         env->mMonochrome = 0;
     }
     this->clearEffect(1);
-    if (releaseFx != 0 && !isLeaderLeftAlone()) { // PC version
+    // PC version: with two fights a chain may have begun since the battle went on, and has the camera now. That of the
+    // vision has been put back by then (restoreBattle).
+    const bool hasCamera = isPlaying() || !fights::areSeparate();
+    if (const split_view::ShotScope shot; releaseFx != 0 && hasCamera && shot.isShown()) {
         cf::CfGameManager::createFollowCamera(1, 0, 0);
         cf::CfCamFollow::restoreFollowState(nullptr);
     }

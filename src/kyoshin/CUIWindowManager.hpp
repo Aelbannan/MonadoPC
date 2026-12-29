@@ -79,6 +79,8 @@ public:
     static IUIWindow* createBattleChain(u32 id);
     // A window is open that scripts and talks wait for.
     static bool isBlocking(int);
+    // PC version: whether all of those fit into one half of the split screen.
+    static bool fitsHalf();
     // Answer of the last selection, counted from 1; 0 while there is none.
     static u32 getSelectNum();
     static void clearSelectNum();

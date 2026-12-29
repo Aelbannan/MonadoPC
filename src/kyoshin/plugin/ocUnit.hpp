@@ -5,5 +5,5 @@
 void ocUnitRegist();
 
 bool isValid();
-int walkR(VMThread* pThread, int handle);
-int onEvent(VMThread* pThread, int handle);
+int walkR(VMThread* pThread, uintptr_t handle);
+int onEvent(VMThread* pThread, uintptr_t handle);

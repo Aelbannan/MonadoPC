@@ -122,7 +122,9 @@ public:
         SLOT_LOOKAT = 2 // lookat, direction and target cameras
     };
 
-    CfCamEventManager();
+    // PC version: `sceneCamera` is the id of the camera that it moves. One for another than that of the leader does not
+    // become the current one by itself, see split_view.
+    explicit CfCamEventManager(int sceneCamera = 0);
     ~CfCamEventManager();
 
     static CfCamEventManager* getInstance() { return cfCamEventManagerPtr; }
@@ -211,4 +213,5 @@ public:
     u32 mFlags; // 0x50 EventFlag
     CamEventPose mPose;       // 0x54 - outgoing pose, start of a blend
     CfCamEventTrack tracks[3];  // 0x7C - position, rotation (or look-at point) and field of view
+    int mSceneCamera; // PC version
 };

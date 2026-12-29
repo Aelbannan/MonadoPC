@@ -4,6 +4,7 @@
 #include "../../../include/monado/button_prompts.hpp"
 #include "../../../include/monado/config.hpp"
 #include "../ui/monado_ui.hpp"
+#include "aurora_host.hpp"
 #include "input_aurora.hpp"
 
 #include <aurora/input.hpp>
@@ -204,12 +205,14 @@ void show(ButtonPrompts buttons, bool nunchuk) {
 } // namespace
 
 void noteEvent(const SDL_Event& event) {
-    if (ui::isOpen()) {
+    if (input_aurora::isJoining() || input_aurora::isJoiningButtonHeld()) {
         return;
     }
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
-        if (!event.key.repeat && input_aurora::isFirstPlayersKey(event.key.scancode)) {
+        if (!event.key.repeat &&
+            (ui::isOpen() ? !aurora_host::isHostHotkey(event.key.scancode)
+                          : input_aurora::isFirstPlayersKey(event.key.scancode))) {
             s_isKeyboardLast = true;
         }
         return;
@@ -232,6 +235,32 @@ void noteEvent(const SDL_Event& event) {
     default:
         return;
     }
+}
+
+config::ButtonPrompts getDisplayStyle() {
+    if (s_shown != ButtonPrompts::Original && s_shown != ButtonPrompts::Automatic) {
+        return s_shown;
+    }
+    const SDL_JoystickID gamepad = getGamepad();
+    if (gamepad == 0) {
+        return ButtonPrompts::Keyboard;
+    }
+    return s_isKeyboardLast && !input_aurora::isKeyboardLent() ? ButtonPrompts::Keyboard : getButtonsOf(gamepad);
+}
+
+DecodedPicture getPicturePixels(const char* name) {
+    if (name == nullptr) {
+        return {};
+    }
+    const Picture* picture = findPicture(name);
+    if (picture == nullptr) {
+        return {};
+    }
+    const Pixels& pixels = getPixels(*picture);
+    if (pixels.rgba.empty()) {
+        return {};
+    }
+    return {pixels.rgba.data(), pixels.width, pixels.height};
 }
 
 void update() {

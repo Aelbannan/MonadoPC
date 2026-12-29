@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include <stdint.h>
 #include "monolib/vm/sb_types.h"
 
 #ifdef __cplusplus
@@ -69,8 +70,8 @@ struct OCData;
 
 typedef int (*PluginFunc)(VMThread* pThread);
 typedef int (*OCCtorFunc)(VMThread* pThread, void* pObj, int ocIndex);
-typedef int (*OCSelectorFunc)(VMThread* pThread, int handle);
-typedef void (*OCGetSetFunc)(VMThread* pThread, int handle, struct OCData* data);
+typedef int (*OCSelectorFunc)(VMThread* pThread, uintptr_t handle);
+typedef void (*OCGetSetFunc)(VMThread* pThread, uintptr_t handle, struct OCData* data);
 
 typedef struct PluginFuncData{
     const char* name; //0x0

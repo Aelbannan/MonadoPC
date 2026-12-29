@@ -226,6 +226,8 @@ namespace cf{
     static void setCameraMode(u32 mode);
     static CfCam* getCamera();
     static CfCam* getFollowCamera();
+    // PC version: puts other cameras in the place of the leader's. Only split_view does, and puts them back.
+    static void swapCameras(CfCam*& camera, CfCamEventManager*& events);
     static void addPopId(int popId);
     static void setPopSheet(const char* name);
     static void setMapPopSheet(u32 mapId, u32 areaId);

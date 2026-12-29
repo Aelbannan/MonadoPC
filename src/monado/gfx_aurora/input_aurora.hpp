@@ -35,6 +35,8 @@ bool isKeyboardLent();
 void startJoining();
 void cancelJoining();
 bool isJoining();
+// Whether the button that has ended it, by joining or cancelling, is still down.
+bool isJoiningButtonHeld();
 // Somebody pressed something on the only device of the first player.
 bool isJoiningRefused();
 bool hasSecondPlayer();

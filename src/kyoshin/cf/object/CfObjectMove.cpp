@@ -333,6 +333,9 @@ bool cf::CfObjectMove::isNearCamera() {
         // PC version: the second player's own camera, as above for that of the leader
         result = this->mColi.hitSphere(split_view::getSceneCamera(this)->mTransform.mPrevPos, 0.4f, 1, nullptr);
     }
+    if (!result && isKind(KIND_PC)) {
+        result = split_view::isCloseToSecondShot(this); // PC version
+    }
     return result;
 }
 

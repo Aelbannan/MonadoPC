@@ -191,9 +191,11 @@ void CMenuSelectShop::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mSelShop.draw(&drawInfo);
-    if ((s32)mSelIndex >= 0)
-        mCursor.DrawLayout(&drawInfo);
+    drawInTalkHalf(TALK_SPLIT_SCALE, [&] { // PC version
+        mSelShop.draw(&drawInfo);
+        if ((s32)mSelIndex >= 0)
+            mCursor.DrawLayout(&drawInfo);
+    });
 }
 
 CMenuSelectShop* CMenuSelectShop::create(CProcess* parent, CScn* pScene, u32 id) {

@@ -13,6 +13,7 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/CGameOption.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/SplitView.hpp" // PC version
 #include "kyoshin/MarkerMotion.hpp"
 #include "monado/config.hpp"
 #include <algorithm>
@@ -508,7 +509,10 @@ void drawLayout(
 
     if (calcMtx) {
         layout->CalculateMtx(*drawInfo);
-        if (hidesOutside) {
+        const LayoutZoom* zoom = LayoutZoom::getCurrent();
+        if (!useProjection && zoom != nullptr && zoom->mFillsHeight) {
+            enlargeBackdrop(layout, rect, { extent.x / zoom->mScale, extent.y / zoom->mScale });
+        } else if (hidesOutside) {
             enlargeBackdrop(layout, rect, extent);
         }
     }
@@ -544,6 +548,26 @@ void drawHud(f32 x, f32 y, f32 splitScale, const std::function<void(int half)>& 
         }
         CViewRoot::popScissorRects();
     }
+}
+
+void drawInTalkHalf(f32 splitScale, const std::function<void()>& draw, f32 x) {
+    const int half = cf::split_view::getTalkHalf();
+    if (half < 0) {
+        draw();
+        return;
+    }
+    const ml::CRect16 screen = CView::getCurrentView()->getScreenRect();
+    const s16 width = screen.mSize.x / CSplitScreen::COUNT;
+    const ml::CRect16 area(screen.mPos.x + half * width, screen.mPos.y, width, screen.mSize.y);
+    CViewRoot::pushScissorRects(screen, area, ml::CRect16(0, 0, screen.mSize.x, screen.mSize.y));
+    {
+        const f32 middle = (half == 0 ? -160.0f : 160.0f) * monado::config::getViewExtent().x;
+        // A wide window has room for more
+        const f32 scale = splitScale < 1.0f ? std::min(splitScale * monado::config::getViewExtent().x, 1.0f) : splitScale;
+        const LayoutZoom zoom(scale, x, 0.0f, middle + x / CSplitScreen::COUNT, true);
+        draw();
+    }
+    CViewRoot::popScissorRects();
 }
 
 void SetWideLocAdjust(nw4r::lyt::DrawInfo* drawInfo) {

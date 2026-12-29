@@ -73,6 +73,8 @@ std::string getRecordingDir();
 bool isFullscreen();
 // Takes effect with the next pollEvents.
 void requestFullscreen(bool fullscreen);
+// Whether an SDL_Scancode is a host hotkey handled by aurora_host (F1, F9, F11, F12).
+bool isHostHotkey(int scancode);
 
 // --- Texture packs ---
 

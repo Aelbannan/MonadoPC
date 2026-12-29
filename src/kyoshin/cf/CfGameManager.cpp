@@ -60,6 +60,7 @@
 #include "monolib/util/fixed_ring.hpp"
 #include "monolib/util/flagword.hpp"
 #include <string.h>
+#include <utility>
 #include "monolib/math/FloatUtils.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
 #include "kyoshin/cf/CfNandManager.hpp"
@@ -2370,7 +2371,7 @@ void cf::CfGameManager::setPlayerCamera(bool special, int blend) {
 void cf::CfGameManager::createFollowCamera(u32 blend, u32 behindTarget,
                                                        u32 blendFrames) {
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
-    cf::CfObjectMove* player = manager->mPlayers[0];
+    cf::CfObjectMove* player = manager->mPlayers[split_view::getCameraSlot()]; // PC version
     manager->mCamera = CfCamEventManager::switchCamera(CfCam::TYPE_FOLLOW, player, blend, behindTarget, 0,
                                                        nullptr, blendFrames);
     manager->mCamEvents->releaseSlotOfType(CfCam::TYPE_LOOKAT);
@@ -2386,7 +2387,7 @@ void cf::CfGameManager::createCamera(u32 type, cf::CfObjectMove* target) {
 
 void cf::CfGameManager::createPlayerCamera(u32 type, u32 blend) {
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
-    cf::CfObjectMove** slot = &manager->mPlayers[0];
+    cf::CfObjectMove** slot = &manager->mPlayers[split_view::getCameraSlot()]; // PC version
     cf::CfObjectMove* player = *slot;
     manager->mCamera = CfCamEventManager::switchCamera(type, player, blend, 0, 0, nullptr, 0);
 }
@@ -2464,6 +2465,14 @@ void cf::CfGameManager::setCameraMode(u32 mode) {
 
 cf::CfCam* cf::CfGameManager::getCamera() {
     return getInstance()->mCamera;
+}
+
+
+void cf::CfGameManager::swapCameras(CfCam*& camera, CfCamEventManager*& events) {
+    CfGameManager* manager = getInstance();
+    std::swap(manager->mCamera, camera);
+    std::swap(manager->mCamEvents, events);
+    cfCamEventManagerPtr = manager->mCamEvents;
 }
 
 

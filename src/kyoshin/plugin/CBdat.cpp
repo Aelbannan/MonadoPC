@@ -384,7 +384,7 @@ BdatWord readBdatArrayCell(const BdatHeader* bdat, const BdatColEntry* col, s32 
     if (colHdr->type != 2) {
         return 0;
     }
-    if (colHdr->count <= index) {
+    if (index < 0 || colHdr->count <= index) {
         return 0;
     }
     const char* data = tablePtr<char>(bdat, bdat->dataOff);
@@ -403,6 +403,7 @@ BdatWord readBdatArrayCell(const BdatHeader* bdat, const BdatColEntry* col, s32 
     case BDAT_CELL_U32:
     case BDAT_CELL_S32:
     case BDAT_CELL_STRING:
+    case BDAT_CELL_FIXED:
         data += index * 4;
         break;
     default:

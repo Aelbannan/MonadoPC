@@ -13,6 +13,7 @@
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 #include "kyoshin/cf/CfRes.hpp"
+#include "kyoshin/cf/SplitView.hpp" // PC version
 #include "kyoshin/cf/voice/cvsys/CVS_THREAD.hpp"
 
 // name-guess: takes all marks away.
@@ -25,9 +26,9 @@ void CViewBlockers::release() {
 // With `flag` marks what hides the target of the player, else takes the marks away.
 void CViewBlockers::update(int flag) {
     if (flag != 0) {
-        CScnItemCamera* camera = cf::CfRes::getScene()->findCamera(-1);
-        cf::CfObjectActor* viewer = getObjectActor(cf::CfGameManager::getPlayer(0));
-        cf::CfObjectActor* player = getObjectActor(cf::CfGameManager::getPlayer(0));
+        CScnItemCamera* camera = cf::split_view::getShotCamera(); // PC version
+        cf::CfObjectActor* viewer = getObjectActor(cf::CfGameManager::getPlayer(cf::split_view::getCameraSlot()));
+        cf::CfObjectActor* player = getObjectActor(cf::CfGameManager::getPlayer(cf::split_view::getCameraSlot()));
         cf::CfObjectActor* target;
         if (player == nullptr) {
             target = nullptr;

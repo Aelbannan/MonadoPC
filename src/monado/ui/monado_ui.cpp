@@ -4,11 +4,13 @@
 // there; aurora_host::applySettings passes on those that Aurora and SDL have to be told.
 
 #include "monado_ui.hpp"
+#include "ui_font.hpp"
 
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/graphics_presets.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
 #include "../gfx_aurora/input_aurora.hpp"
+#include "../gfx_aurora/ui_assets.hpp"
 #include "../recording/recorder.hpp"
 #include "../update/update_checker.hpp"
 
@@ -53,25 +55,38 @@ constexpr std::chrono::seconds kBannerTime{20};
 // How long the end of a recording is shown
 constexpr std::chrono::seconds kRecordingNoteTime{6};
 
-constexpr float kTextSize = 17.0f;
-constexpr float kHeadingSize = 22.0f;
-constexpr float kControlWidth = 400.0f;
+constexpr float kTextSize = 17.5f;
+constexpr float kSmallTextSize = 15.0f;
+constexpr float kHeadingSize = 20.0f;
+constexpr float kTitleSize = 23.0f;
+constexpr float kRowHeight = 36.0f;
 
 constexpr const char* kVersion = "MonadoPC v" MONADO_VERSION_STRING " (" MONADO_GIT_HASH ")";
 
-// The Monado: red, and the light of its glass
-constexpr ImVec4 kRed = {0.80f, 0.17f, 0.20f, 1.00f};
-constexpr ImVec4 kRedHovered = {0.92f, 0.27f, 0.29f, 1.00f};
-constexpr ImVec4 kCyan = {0.36f, 0.84f, 0.95f, 1.00f};
-constexpr ImVec4 kDim = {0.62f, 0.68f, 0.74f, 1.00f};
+// Xenoblade Chronicles UI palette: warm stone/bronze frames, parchment-cream text, lime-green cursor
+constexpr ImVec4 kText = {0.96f, 0.94f, 0.89f, 1.00f};
+constexpr ImVec4 kDim = {0.68f, 0.65f, 0.58f, 1.00f};
+constexpr ImVec4 kGold = {0.86f, 0.75f, 0.48f, 1.00f};
+constexpr ImVec4 kGoldSoft = {0.72f, 0.63f, 0.42f, 1.00f};
+constexpr ImVec4 kLime = {0.48f, 0.89f, 0.24f, 1.00f};
+constexpr ImVec4 kLimeGlow = {0.58f, 0.96f, 0.32f, 1.00f};
+constexpr ImVec4 kRed = {0.82f, 0.22f, 0.22f, 1.00f};
+constexpr ImVec4 kRedHovered = {0.93f, 0.31f, 0.30f, 1.00f};
+constexpr ImVec4 kCyan = {0.45f, 0.86f, 0.95f, 1.00f};
+constexpr ImVec4 kPanelBg = {0.11f, 0.10f, 0.09f, 0.92f};
+constexpr ImVec4 kInnerBg = {0.07f, 0.07f, 0.06f, 0.78f};
+constexpr ImVec4 kBronzeBorder = {0.62f, 0.54f, 0.38f, 0.85f};
 
+ImFont* s_smallFont = nullptr;
 ImFont* s_headingFont = nullptr;
+ImFont* s_titleFont = nullptr;
 
 bool s_open = false;
 bool s_visible = false;
 bool s_menuBarShown = false;
 bool s_quit = false;
-int s_firstTab = -1; // to select with the next frame
+int s_activeTab = 0;
+bool s_focusFirstRow = false;
 bool s_updateDismissed = false;
 std::optional<Clock::time_point> s_bannerShown; // for the first time
 int s_lastFrame = -1; // of ImGui
@@ -81,6 +96,11 @@ std::optional<Clock::time_point> s_recordingEnded; // while that is shown
 Clock::time_point s_lastChange;
 bool s_saveFailed = false;
 bool s_coopShown = false; // the tab, in this frame
+bool s_wasJoining = false; // until the button that has ended it is let go
+
+std::string s_infoTitle;
+std::string s_infoDesc;
+bool s_anyRowFocusedThisFrame = false;
 
 std::deque<Clock::time_point> s_gameFrames;
 Clock::time_point s_fpsUpdated;
@@ -91,6 +111,8 @@ ImVec4 withAlpha(ImVec4 color, float alpha) {
     color.w = alpha;
     return color;
 }
+
+ImU32 toU32(const ImVec4& color) { return ImGui::ColorConvertFloat4ToU32(color); }
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -166,60 +188,373 @@ void openDirectory(const std::string& directory) {
 }
 
 // ---------------------------------------------------------------------------
-// Rows: a name and what it does on the left, the control on the right
+// Game UI Asset Drawing Helpers (with HD texture pack support via ui_assets)
 // ---------------------------------------------------------------------------
 
-bool beginRows(const char* id) {
-    const float width = ImGui::GetContentRegionAvail().x;
-    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_PadOuterX)) {
+// Draws a 9-slice Xenoblade window frame from game TPL textures (e.g. "mf00_reg00_win03" or "mf00_reg00_win01").
+// Returns true if game textures were available and drawn.
+bool drawGameNineSlice(ImDrawList* dl, ImVec2 min, ImVec2 max, const char* prefix, float cornerSize,
+                       ImU32 tint) {
+    const std::string p(prefix);
+    const auto tl = ui_assets::getGameTexture((p + "loc.tpl").c_str());
+    const auto t = ui_assets::getGameTexture((p + "o.tpl").c_str());
+    const auto tr = ui_assets::getGameTexture((p + "roc.tpl").c_str());
+    const auto l = ui_assets::getGameTexture((p + "l.tpl").c_str());
+    const auto c = ui_assets::getGameTexture((p + "c.tpl").c_str());
+    const auto r = ui_assets::getGameTexture((p + "r.tpl").c_str());
+    const auto bl = ui_assets::getGameTexture((p + "luc.tpl").c_str());
+    const auto b = ui_assets::getGameTexture((p + "u.tpl").c_str());
+    const auto br = ui_assets::getGameTexture((p + "ruc.tpl").c_str());
+    if (!tl || !t || !tr || !l || !c || !r || !bl || !b || !br) {
         return false;
     }
-    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthFixed,
-                            std::min(kControlWidth, width * 0.5f));
+
+    const float w = max.x - min.x;
+    const float h = max.y - min.y;
+    const float cs = std::min({cornerSize, w * 0.5f, h * 0.5f});
+    const float x0 = min.x, x1 = min.x + cs, x2 = max.x - cs, x3 = max.x;
+    const float y0 = min.y, y1 = min.y + cs, y2 = max.y - cs, y3 = max.y;
+
+    dl->AddImage(tl.id, {x0, y0}, {x1, y1}, {0, 0}, {1, 1}, tint);
+    dl->AddImage(t.id, {x1, y0}, {x2, y1}, {0, 0}, {1, 1}, tint);
+    dl->AddImage(tr.id, {x2, y0}, {x3, y1}, {0, 0}, {1, 1}, tint);
+
+    dl->AddImage(l.id, {x0, y1}, {x1, y2}, {0, 0}, {1, 1}, tint);
+    dl->AddImage(c.id, {x1, y1}, {x2, y2}, {0, 0}, {1, 1}, tint);
+    dl->AddImage(r.id, {x2, y1}, {x3, y2}, {0, 0}, {1, 1}, tint);
+
+    dl->AddImage(bl.id, {x0, y2}, {x1, y3}, {0, 0}, {1, 1}, tint);
+    dl->AddImage(b.id, {x1, y2}, {x2, y3}, {0, 0}, {1, 1}, tint);
+    dl->AddImage(br.id, {x2, y2}, {x3, y3}, {0, 0}, {1, 1}, tint);
     return true;
 }
 
-void endRows() { ImGui::EndTable(); }
-
-// Leaves the cursor at the control. A changed setting has its name in color.
-void row(const char* name, const char* description, bool changed) {
-    ImGui::TableNextRow();
-    ImGui::TableNextColumn();
-    ImGui::Dummy({0.0f, 1.0f});
-    if (changed) {
-        ImGui::TextColored(kCyan, "%s", name);
-    } else {
-        ImGui::TextUnformatted(name);
+// Draws a Xenoblade arrow icon (mf00_cursor01.tpl). `left` flips it horizontally.
+void drawArrowIcon(ImDrawList* dl, ImVec2 center, float height, bool left, ImU32 tint) {
+    const auto arrow = ui_assets::getGameTexture("mf00_cursor01.tpl");
+    if (arrow) {
+        const float aspect = arrow.width / arrow.height;
+        const float w = height * aspect;
+        const ImVec2 p0{center.x - w * 0.5f, center.y - height * 0.5f};
+        const ImVec2 p1{center.x + w * 0.5f, center.y + height * 0.5f};
+        // mf00_cursor01 points left by default; flip UVs for right arrow
+        const ImVec2 uv0 = left ? ImVec2{0.0f, 0.0f} : ImVec2{1.0f, 0.0f};
+        const ImVec2 uv1 = left ? ImVec2{1.0f, 1.0f} : ImVec2{0.0f, 1.0f};
+        dl->AddImage(arrow.id, p0, p1, uv0, uv1, tint);
+        return;
     }
-    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextWrapped("%s", description);
-    ImGui::PopStyleColor();
-    ImGui::Dummy({0.0f, 1.0f});
-    ImGui::TableNextColumn();
-    ImGui::Dummy({0.0f, 1.0f});
-    ImGui::SetNextItemWidth(-1.0f);
+    // Fallback triangle
+    const float r = height * 0.38f;
+    if (left) {
+        dl->AddTriangleFilled({center.x - r, center.y}, {center.x + r * 0.6f, center.y - r},
+                              {center.x + r * 0.6f, center.y + r}, tint);
+    } else {
+        dl->AddTriangleFilled({center.x + r, center.y}, {center.x - r * 0.6f, center.y - r},
+                              {center.x - r * 0.6f, center.y + r}, tint);
+    }
+}
+
+void drawPromptBadge(ui_assets::PromptAction action, float iconHeight = 20.0f) {
+    const ui_assets::PromptBadge badge = ui_assets::getPromptBadge(action);
+    if (badge.icon) {
+        const float w = iconHeight * (badge.icon.width / badge.icon.height);
+        ImGui::Image(badge.icon.id, {w, iconHeight});
+        return;
+    }
+    // Keyboard keycap pill
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const ImVec2 tsz = ImGui::CalcTextSize(badge.keyLabel);
+    const float padX = 7.0f;
+    const float pillW = tsz.x + padX * 2.0f;
+    const float pillH = iconHeight;
+    ImGui::Dummy({pillW, pillH});
+    dl->AddRectFilled(pos, {pos.x + pillW, pos.y + pillH}, toU32({0.18f, 0.16f, 0.13f, 0.95f}), 4.0f);
+    dl->AddRect(pos, {pos.x + pillW, pos.y + pillH}, toU32(kGold), 4.0f, 0, 1.0f);
+    dl->AddText({pos.x + padX, pos.y + (pillH - tsz.y) * 0.5f}, toU32(kGold), badge.keyLabel);
+}
+
+// ---------------------------------------------------------------------------
+// Controller-Friendly Xenoblade Setting Rows
+// ---------------------------------------------------------------------------
+
+void setInfo(const char* title, const char* description) {
+    s_infoTitle = title != nullptr ? title : "";
+    s_infoDesc = description != nullptr ? description : "";
+    s_anyRowFocusedThisFrame = true;
+}
+
+void heading(const char* text) {
+    ImGui::Dummy({0.0f, 6.0f});
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const float availW = ImGui::GetContentRegionAvail().x;
+
+    ImGui::PushFont(s_headingFont);
+    ImGui::TextColored(kGold, "%s", text);
+    ImGui::PopFont();
+
+    const float lineY = ImGui::GetCursorScreenPos().y - 2.0f;
+    const auto lineTex = ui_assets::getGameTexture("mf00_com00_line01.tpl");
+    if (lineTex) {
+        dl->AddImage(lineTex.id, {pos.x, lineY}, {pos.x + availW, lineY + 4.0f}, {0, 0}, {1, 1},
+                     toU32(withAlpha(kGold, 0.65f)));
+    } else {
+        dl->AddLine({pos.x, lineY + 1.0f}, {pos.x + availW, lineY + 1.0f},
+                    toU32(withAlpha(kGold, 0.45f)), 1.5f);
+    }
+    ImGui::Dummy({0.0f, 4.0f});
+}
+
+struct RowInteraction {
+    bool focused = false;
+    bool hovered = false;
+    bool active = false;
+    bool stepLeft = false;
+    bool stepRight = false;
+    bool activate = false;
+    ImVec2 min{};
+    ImVec2 max{};
+    ImVec2 ctrlMin{};
+    ImVec2 ctrlMax{};
+};
+
+// Base unified focusable row: Up/Down moves between rows, Left/Right adjusts value, A/Enter/Click activates.
+RowInteraction beginSettingRow(const char* id, const char* name, const char* description, bool changed,
+                               bool disabled = false) {
+    RowInteraction out;
+    ImGui::PushID(id);
+    if (disabled) {
+        ImGui::BeginDisabled();
+    }
+
+    const float availW = ImGui::GetContentRegionAvail().x;
+    const float rowH = kRowHeight;
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    out.min = pos;
+    out.max = {pos.x + availW, pos.y + rowH};
+
+    const float ctrlW = std::min(340.0f, availW * 0.44f);
+    out.ctrlMin = {out.max.x - ctrlW - 10.0f, pos.y + 4.0f};
+    out.ctrlMax = {out.max.x - 10.0f, out.max.y - 4.0f};
+
+    if (s_focusFirstRow && !disabled) {
+        ImGui::SetWindowFocus();
+        ImGui::SetKeyboardFocusHere();
+        ImGui::SetNavCursorVisible(true);
+        s_focusFirstRow = false;
+    }
+
+    const bool clicked = ImGui::InvisibleButton("##row", {availW, rowH}, ImGuiButtonFlags_EnableNav);
+    if (ImGui::IsItemFocused()) {
+        ImGui::SetItemDefaultFocus();
+    }
+    out.hovered = ImGui::IsItemHovered();
+    out.focused = ImGui::IsItemFocused();
+    out.active = out.focused || out.hovered;
+
+    if (out.active && !disabled) {
+        setInfo(name, description);
+    }
+
+    if (!disabled) {
+        if (out.focused) {
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true) ||
+                ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, true) ||
+                ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft, true)) {
+                out.stepLeft = true;
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true) ||
+                ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, true) ||
+                ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight, true)) {
+                out.stepRight = true;
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false)) {
+                out.activate = true;
+            }
+        }
+        if (clicked) {
+            out.activate = true;
+        }
+    }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    // Subtle alternating row backdrop
+    const bool highlight = out.active && !disabled;
+    if (highlight) {
+        const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 5.0f);
+        const ImVec4 bg = withAlpha(kLime, 0.10f + 0.05f * pulse);
+        const ImVec4 border = withAlpha(kLimeGlow, 0.78f + 0.22f * pulse);
+        dl->AddRectFilled(out.min, out.max, toU32(bg), 5.0f);
+        dl->AddRect(out.min, out.max, toU32(border), 5.0f, 0, 2.0f);
+    } else {
+        dl->AddRectFilled(out.min, out.max, toU32({1.0f, 1.0f, 1.0f, 0.025f}), 4.0f);
+        dl->AddLine({out.min.x + 8.0f, out.max.y}, {out.max.x - 8.0f, out.max.y},
+                    toU32({0.62f, 0.54f, 0.38f, 0.14f}), 1.0f);
+    }
+
+    // Label on the left
+    const ImVec4 labelColor = disabled ? withAlpha(kDim, 0.55f)
+                              : changed ? kCyan
+                              : highlight ? ImVec4{1.0f, 1.0f, 0.96f, 1.0f}
+                                          : kText;
+    const float textY = pos.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f;
+    dl->AddText({pos.x + 14.0f, textY}, toU32(labelColor), name);
+
+    if (disabled) {
+        ImGui::EndDisabled();
+    }
+    ImGui::PopID();
+    return out;
+}
+
+void drawValueBox(ImDrawList* dl, const RowInteraction& row, const char* valueText, bool showArrows,
+                  bool disabled) {
+    const bool highlight = row.active && !disabled;
+    const ImVec4 boxBg = highlight ? ImVec4{0.08f, 0.11f, 0.07f, 0.88f} : ImVec4{0.06f, 0.06f, 0.05f, 0.65f};
+    const ImVec4 boxBorder = highlight ? withAlpha(kLime, 0.65f) : withAlpha(kBronzeBorder, 0.45f);
+    dl->AddRectFilled(row.ctrlMin, row.ctrlMax, toU32(boxBg), 4.0f);
+    dl->AddRect(row.ctrlMin, row.ctrlMax, toU32(boxBorder), 4.0f, 0, 1.2f);
+
+    const float midY = (row.ctrlMin.y + row.ctrlMax.y) * 0.5f;
+    if (showArrows) {
+        const ImU32 arrowCol = toU32(disabled ? withAlpha(kDim, 0.35f)
+                                     : highlight ? kLimeGlow
+                                                 : withAlpha(kGold, 0.65f));
+        drawArrowIcon(dl, {row.ctrlMin.x + 16.0f, midY}, 16.0f, true, arrowCol);
+        drawArrowIcon(dl, {row.ctrlMax.x - 16.0f, midY}, 16.0f, false, arrowCol);
+    }
+
+    const ImVec2 sz = ImGui::CalcTextSize(valueText);
+    const float tx = (row.ctrlMin.x + row.ctrlMax.x - sz.x) * 0.5f;
+    const float ty = midY - sz.y * 0.5f;
+    const ImU32 textCol = toU32(disabled ? withAlpha(kDim, 0.55f) : kText);
+    dl->AddText({tx, ty}, textCol, valueText);
+}
+
+// Checks if the user clicked the left or right half of the value box with the mouse.
+void applyMouseArrowClick(RowInteraction& row) {
+    if (!row.activate || !row.hovered || !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        return;
+    }
+    const float mx = ImGui::GetIO().MousePos.x;
+    const float midX = (row.ctrlMin.x + row.ctrlMax.x) * 0.5f;
+    if (mx >= row.ctrlMin.x && mx < midX) {
+        row.stepLeft = true;
+        row.activate = false;
+    } else if (mx >= midX && mx <= row.ctrlMax.x) {
+        row.stepRight = true;
+        row.activate = false;
+    }
+}
+
+// Shared slider row for percentage settings and Master Volume. Returns the updated value.
+int sliderRow(const char* id, const char* label, const char* help, int value, int min, int max, int vanilla,
+              int step = 5, bool disabled = false) {
+    RowInteraction row = beginSettingRow(id, label, help, value != vanilla, disabled);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    int newValue = value;
+    const ImVec2 barMin{row.ctrlMin.x + 32.0f, row.ctrlMin.y + 6.0f};
+    const ImVec2 barMax{row.ctrlMax.x - 76.0f, row.ctrlMax.y - 6.0f};
+    if (!disabled && row.hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        const float mx = ImGui::GetIO().MousePos.x;
+        if (mx >= barMin.x && mx <= barMax.x) {
+            const float t = std::clamp((mx - barMin.x) / std::max(1.0f, barMax.x - barMin.x), 0.0f, 1.0f);
+            newValue = static_cast<int>(std::lround(min + t * (max - min)));
+        }
+    }
+    if (!disabled) {
+        if (row.stepLeft) {
+            newValue = std::max(min, value - step);
+        } else if (row.stepRight) {
+            newValue = std::min(max, value + step);
+        }
+        if (row.activate && row.hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+            const float mx = ImGui::GetIO().MousePos.x;
+            if (mx >= row.ctrlMin.x && mx < barMin.x) {
+                newValue = std::max(min, value - step);
+            } else if (mx > barMax.x && mx <= row.ctrlMax.x) {
+                newValue = std::min(max, value + step);
+            }
+        }
+    }
+
+    const bool highlight = row.active && !disabled;
+    const ImVec4 boxBg = highlight ? ImVec4{0.08f, 0.11f, 0.07f, 0.88f} : ImVec4{0.06f, 0.06f, 0.05f, 0.65f};
+    const ImVec4 boxBorder = highlight ? withAlpha(kLime, 0.65f) : withAlpha(kBronzeBorder, 0.45f);
+    dl->AddRectFilled(row.ctrlMin, row.ctrlMax, toU32(boxBg), 4.0f);
+    dl->AddRect(row.ctrlMin, row.ctrlMax, toU32(boxBorder), 4.0f, 0, 1.2f);
+
+    const float midY = (row.ctrlMin.y + row.ctrlMax.y) * 0.5f;
+    const ImU32 arrowCol = toU32(disabled ? withAlpha(kDim, 0.35f) : highlight ? kLimeGlow : withAlpha(kGold, 0.65f));
+    drawArrowIcon(dl, {row.ctrlMin.x + 15.0f, midY}, 15.0f, true, arrowCol);
+    drawArrowIcon(dl, {row.ctrlMax.x - 15.0f, midY}, 15.0f, false, arrowCol);
+
+    const float frac = max > min ? std::clamp(static_cast<float>(newValue - min) / static_cast<float>(max - min), 0.0f, 1.0f) : 0.0f;
+    dl->AddRectFilled(barMin, barMax, toU32({0.18f, 0.17f, 0.15f, 0.90f}), 3.0f);
+    const float fillX = barMin.x + (barMax.x - barMin.x) * frac;
+    if (fillX > barMin.x) {
+        dl->AddRectFilled(barMin, {fillX, barMax.y},
+                          toU32(disabled ? withAlpha(kDim, 0.4f) : highlight ? kLime : kGold), 3.0f);
+    }
+    dl->AddRect(barMin, barMax, toU32(withAlpha(kBronzeBorder, 0.5f)), 3.0f);
+
+    char pct[16];
+    std::snprintf(pct, sizeof(pct), "%d%%", newValue);
+    const ImVec2 sz = ImGui::CalcTextSize(pct);
+    dl->AddText({barMax.x + 8.0f, midY - sz.y * 0.5f}, toU32(disabled ? withAlpha(kDim, 0.55f) : kText), pct);
+    return newValue;
 }
 
 void percentRow(const char* label, const char* help, const char* key, int value, int max, int min = 0,
-                int vanilla = 0) {
-    row(label, help, value != vanilla);
-    ImGui::PushID(key);
-    if (ImGui::SliderInt("##percent", &value, min, max, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
-        change(key, std::to_string(value));
+                int vanilla = 0, int step = 5, bool disabled = false) {
+    const int next = sliderRow(key, label, help, value, min, max, vanilla, step, disabled);
+    if (next != value) {
+        change(key, std::to_string(next));
     }
-    ImGui::PopID();
 }
 
-void toggleRow(const char* name, const char* description, const char* key, bool value,
-               bool vanilla) {
-    row(name, description, value != vanilla);
-    ImGui::PushID(key);
-    // After ### is what identifies the box: the keyboard has to find it again once it has changed
-    if (ImGui::Checkbox(value ? "On###box" : "Off###box", &value)) {
+void drawToggleVisual(ImDrawList* dl, const RowInteraction& row, bool value, bool disabled) {
+    const bool highlight = row.active && !disabled;
+    const ImVec4 boxBg = highlight ? ImVec4{0.08f, 0.11f, 0.07f, 0.88f} : ImVec4{0.06f, 0.06f, 0.05f, 0.65f};
+    const ImVec4 boxBorder = highlight ? withAlpha(kLime, 0.65f) : withAlpha(kBronzeBorder, 0.45f);
+    dl->AddRectFilled(row.ctrlMin, row.ctrlMax, toU32(boxBg), 4.0f);
+    dl->AddRect(row.ctrlMin, row.ctrlMax, toU32(boxBorder), 4.0f, 0, 1.2f);
+
+    const float midY = (row.ctrlMin.y + row.ctrlMax.y) * 0.5f;
+    const float boxSize = 18.0f;
+    const ImVec2 cbMin{row.ctrlMin.x + 14.0f, midY - boxSize * 0.5f};
+    const ImVec2 cbMax{cbMin.x + boxSize, cbMin.y + boxSize};
+    const auto cbTex = ui_assets::getGameTexture("mf00_reg00_chbx.tpl");
+    const auto chkTex = ui_assets::getGameTexture("mf00_reg00_ch.tpl");
+    if (cbTex) {
+        dl->AddImage(cbTex.id, cbMin, cbMax, {0, 0}, {1, 1},
+                     toU32(disabled ? withAlpha(kDim, 0.45f) : kGold));
+        if (value && chkTex) {
+            dl->AddImage(chkTex.id, {cbMin.x - 1.0f, cbMin.y - 3.0f}, {cbMax.x + 2.0f, cbMax.y + 1.0f},
+                         {0, 0}, {1, 1}, toU32(disabled ? withAlpha(kDim, 0.5f) : kLimeGlow));
+        }
+    } else {
+        dl->AddRectFilled(cbMin, cbMax, toU32(value ? kLime : ImVec4{0.18f, 0.17f, 0.15f, 1.0f}), 3.0f);
+        dl->AddRect(cbMin, cbMax, toU32(kGold), 3.0f);
+    }
+
+    const char* label = value ? "On" : "Off";
+    const ImVec2 sz = ImGui::CalcTextSize(label);
+    const ImU32 textCol = toU32(disabled ? withAlpha(kDim, 0.55f) : value ? kLimeGlow : kDim);
+    dl->AddText({(row.ctrlMin.x + row.ctrlMax.x - sz.x) * 0.5f, midY - sz.y * 0.5f}, textCol, label);
+}
+
+void toggleRow(const char* name, const char* description, const char* key, bool value, bool vanilla,
+               bool disabled = false) {
+    RowInteraction row = beginSettingRow(key, name, description, value != vanilla, disabled);
+    if (!disabled && (row.activate || row.stepLeft || row.stepRight)) {
+        value = !value;
         change(key, value ? "true" : "false");
     }
-    ImGui::PopID();
+    drawToggleVisual(ImGui::GetWindowDrawList(), row, value, disabled);
 }
 
 struct Choice {
@@ -227,42 +562,68 @@ struct Choice {
     const char* value; // in monado.ini
 };
 
-// Buttons side by side, of which `selected` is pressed. Returns another one that the player has just pressed, or -1.
-template <typename GetLabel>
-int buttonsRow(int count, int selected, const GetLabel& getLabel) {
-    const float spacing = 4.0f;
-    const float width = (ImGui::GetContentRegionAvail().x - spacing * static_cast<float>(count - 1)) /
-                        static_cast<float>(count);
-    int pressed = -1;
-    for (int i = 0; i < count; i++) {
-        if (i > 0) {
-            ImGui::SameLine(0.0f, spacing);
+template <size_t COUNT>
+void cycleRow(const char* name, const char* description, const char* key,
+              const Choice (&choices)[COUNT], int selected, bool disabled = false) {
+    RowInteraction row = beginSettingRow(key, name, description, selected != 0, disabled);
+    applyMouseArrowClick(row);
+    const int count = static_cast<int>(COUNT);
+    int next = selected;
+    if (!disabled) {
+        if (row.stepLeft) {
+            next = (selected <= 0 ? count - 1 : selected - 1);
+        } else if (row.stepRight || row.activate) {
+            next = (selected < 0 || selected >= count - 1) ? 0 : selected + 1;
         }
-        if (i == selected) {
-            ImGui::PushStyleColor(ImGuiCol_Button, kRed);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kRedHovered);
-        }
-        if (ImGui::Button(getLabel(i), {width, 0.0f}) && i != selected) {
-            pressed = i;
-        }
-        if (i == selected) {
-            ImGui::PopStyleColor(2);
+        if (next != selected && next >= 0 && next < count) {
+            change(key, choices[next].value);
+            selected = next;
         }
     }
-    return pressed;
+    const char* text = (selected >= 0 && selected < count) ? choices[selected].label : "Custom";
+    drawValueBox(ImGui::GetWindowDrawList(), row, text, true, disabled);
 }
 
-// A setting as a row of buttons. The first choice is the default.
 template <size_t COUNT>
 void choiceRow(const char* name, const char* description, const char* key,
-               const Choice (&choices)[COUNT], int selected) {
-    row(name, description, selected != 0);
-    ImGui::PushID(key);
-    const int pressed = buttonsRow(static_cast<int>(COUNT), selected, [&](int i) { return choices[i].label; });
-    if (pressed >= 0) {
-        change(key, choices[pressed].value);
-    }
-    ImGui::PopID();
+               const Choice (&choices)[COUNT], int selected, bool disabled = false) {
+    cycleRow(name, description, key, choices, selected, disabled);
+}
+
+template <size_t COUNT>
+void listRow(const char* name, const char* description, const char* key,
+             const Choice (&choices)[COUNT], int selected, bool disabled = false) {
+    cycleRow(name, description, key, choices, selected, disabled);
+}
+
+bool actionRow(const char* id, const char* name, const char* description, const char* buttonLabel,
+               bool danger = false, bool disabled = false) {
+    RowInteraction row = beginSettingRow(id, name, description, false, disabled);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool highlight = row.active && !disabled;
+    const ImVec4 bg = disabled ? ImVec4{0.10f, 0.10f, 0.09f, 0.45f}
+                      : danger ? (highlight ? kRedHovered : kRed)
+                               : (highlight ? withAlpha(kLime, 0.28f) : ImVec4{0.18f, 0.16f, 0.13f, 0.85f});
+    const ImVec4 border = disabled ? withAlpha(kDim, 0.3f)
+                          : danger ? kRedHovered
+                                   : (highlight ? kLimeGlow : kBronzeBorder);
+    dl->AddRectFilled(row.ctrlMin, row.ctrlMax, toU32(bg), 4.0f);
+    dl->AddRect(row.ctrlMin, row.ctrlMax, toU32(border), 4.0f, 0, 1.4f);
+
+    const ImVec2 sz = ImGui::CalcTextSize(buttonLabel);
+    const float midY = (row.ctrlMin.y + row.ctrlMax.y) * 0.5f;
+    dl->AddText({(row.ctrlMin.x + row.ctrlMax.x - sz.x) * 0.5f, midY - sz.y * 0.5f},
+                toU32(disabled ? withAlpha(kDim, 0.55f) : kText), buttonLabel);
+    return !disabled && row.activate;
+}
+
+void infoValueRow(const char* id, const char* name, const char* description, const char* valueText,
+                  const ImVec4& valueColor = kText) {
+    RowInteraction row = beginSettingRow(id, name, description, false, false);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float midY = (row.ctrlMin.y + row.ctrlMax.y) * 0.5f;
+    const ImVec2 sz = ImGui::CalcTextSize(valueText);
+    dl->AddText({row.ctrlMax.x - sz.x - 6.0f, midY - sz.y * 0.5f}, toU32(valueColor), valueText);
 }
 
 // Brightness, contrast and color strength that go well together. The first is the default.
@@ -271,7 +632,6 @@ constexpr struct {
     int brightness, contrast, saturation;
 } COLOR_PRESETS[] = {{"Default", 100, 100, 100}, {"Soft", 90, 110, 105}, {"Rich", 85, 110, 110}, {"Bold", 80, 115, 115}};
 
-// Buttons for the presets. None is pressed when the sliders are set to something else.
 void colorPresetRow(const config::PictureFinish& finish) {
     constexpr int COUNT = static_cast<int>(std::size(COLOR_PRESETS));
     int selected = -1;
@@ -282,16 +642,25 @@ void colorPresetRow(const config::PictureFinish& finish) {
             selected = i;
         }
     }
-    row("Color Preset", "Sets the three sliders below: Brightness, Contrast and Color Strength.", selected != 0);
-    ImGui::PushID("color_preset");
-    const int pressed = buttonsRow(COUNT, selected, [](int i) { return COLOR_PRESETS[i].label; });
+    RowInteraction row = beginSettingRow(
+        "color_preset", "Color Preset",
+        "Sets the three sliders below: Brightness, Contrast and Color Strength.", selected != 0);
+    applyMouseArrowClick(row);
+    int pressed = -1;
+    if (row.stepLeft) {
+        pressed = selected <= 0 ? COUNT - 1 : selected - 1;
+    } else if (row.stepRight || row.activate) {
+        pressed = (selected < 0 || selected >= COUNT - 1) ? 0 : selected + 1;
+    }
     if (pressed >= 0) {
         const auto& preset = COLOR_PRESETS[pressed];
         change("picture_brightness", std::to_string(preset.brightness));
         change("picture_contrast", std::to_string(preset.contrast));
         change("picture_saturation", std::to_string(preset.saturation));
+        selected = pressed;
     }
-    ImGui::PopID();
+    drawValueBox(ImGui::GetWindowDrawList(), row, selected >= 0 ? COLOR_PRESETS[selected].label : "Custom",
+                 true, false);
 }
 
 // Which choice has the value of a setting, -1 for none: monado.ini also takes numbers in between.
@@ -303,30 +672,6 @@ int findChoice(const Choice (&choices)[COUNT], int value) {
         }
     }
     return -1;
-}
-
-// The same as a list, for choices that are too many or too long for buttons.
-template <size_t COUNT>
-void listRow(const char* name, const char* description, const char* key,
-             const Choice (&choices)[COUNT], int selected) {
-    row(name, description, selected != 0);
-    ImGui::PushID(key);
-    if (ImGui::BeginCombo("##list", choices[selected].label)) {
-        for (int i = 0; i < static_cast<int>(COUNT); i++) {
-            if (ImGui::Selectable(choices[i].label, i == selected) && i != selected) {
-                change(key, choices[i].value);
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::PopID();
-}
-
-void heading(const char* text) {
-    ImGui::Dummy({0.0f, 2.0f});
-    ImGui::PushFont(s_headingFont);
-    ImGui::TextUnformatted(text);
-    ImGui::PopFont();
 }
 
 // ---------------------------------------------------------------------------
@@ -390,40 +735,44 @@ constexpr Choice kButtonPrompts[] = {{"Original (Vanilla)", "original"},
 constexpr Choice kRecordingHeights[] = {{"720p", "720"}, {"1080p", "1080"}, {"1440p", "1440"}};
 constexpr Choice kRecordingQualities[] = {{"Normal", "normal"}, {"High", "high"}};
 
-// monado.ini and the command line also take sizes that are not in the list.
 void windowSizeRow(const config::Config& c) {
     const config::Config vanilla;
-    row("Window Resolution",
-        host::isFullscreen() ? "Fullscreen always has the size of the screen." : "The size of the window.",
-        c.windowWidth != vanilla.windowWidth || c.windowHeight != vanilla.windowHeight);
-    if (host::isFullscreen()) {
+    const bool isFs = host::isFullscreen();
+    RowInteraction row = beginSettingRow(
+        "resolution", "Window Resolution",
+        isFs ? "Fullscreen always uses the native size of the display." : "The size of the game window.",
+        c.windowWidth != vanilla.windowWidth || c.windowHeight != vanilla.windowHeight, isFs);
+    if (isFs) {
         const host::PictureSize size = host::getPictureSize();
         char text[48];
         std::snprintf(text, sizeof(text), "Fullscreen: %u×%u", size.windowWidth, size.windowHeight);
-        ImGui::BeginDisabled();
-        if (ImGui::BeginCombo("##resolution", text)) {
-            ImGui::EndCombo();
-        }
-        ImGui::EndDisabled();
+        drawValueBox(ImGui::GetWindowDrawList(), row, text, false, true);
         return;
     }
+
+    constexpr int COUNT = static_cast<int>(std::size(kWindowSizes));
+    int selected = -1;
     char current[48];
     std::snprintf(current, sizeof(current), "Custom (%d×%d)", c.windowWidth, c.windowHeight);
-    for (const auto& size : kWindowSizes) {
-        if (size.width == c.windowWidth && size.height == c.windowHeight) {
-            std::snprintf(current, sizeof(current), "%s", size.label);
+    for (int i = 0; i < COUNT; i++) {
+        if (kWindowSizes[i].width == c.windowWidth && kWindowSizes[i].height == c.windowHeight) {
+            selected = i;
+            std::snprintf(current, sizeof(current), "%s", kWindowSizes[i].label);
         }
     }
-    if (ImGui::BeginCombo("##resolution", current)) {
-        for (const auto& size : kWindowSizes) {
-            const bool selected = size.width == c.windowWidth && size.height == c.windowHeight;
-            if (ImGui::Selectable(size.label, selected) && !selected) {
-                change("resolution",
-                       std::to_string(size.width) + "x" + std::to_string(size.height));
-            }
-        }
-        ImGui::EndCombo();
+    applyMouseArrowClick(row);
+    int next = selected;
+    if (row.stepLeft) {
+        next = selected <= 0 ? COUNT - 1 : selected - 1;
+    } else if (row.stepRight || row.activate) {
+        next = (selected < 0 || selected >= COUNT - 1) ? 0 : selected + 1;
     }
+    if (next != selected && next >= 0 && next < COUNT) {
+        change("resolution",
+               std::to_string(kWindowSizes[next].width) + "x" + std::to_string(kWindowSizes[next].height));
+        std::snprintf(current, sizeof(current), "%s", kWindowSizes[next].label);
+    }
+    drawValueBox(ImGui::GetWindowDrawList(), row, current, true, false);
 }
 
 void resolutionScaleRow(const config::Config& c) {
@@ -440,302 +789,263 @@ void resolutionScaleRow(const config::Config& c) {
 
 void graphicsPresetRow(const config::Config& c) {
     const int selected = config::findGraphicsPreset(c);
-    row(selected < 0 ? "Graphics Preset: Custom" : "Graphics Preset",
-        "Sets resolution, edges, distances, shadows, lamps, bluer nights and grass at once. Colors, glow, darkness, the window and the "
-        "frame rate stay as they are.",
+    RowInteraction row = beginSettingRow(
+        "graphics_preset", selected < 0 ? "Graphics Preset: Custom" : "Graphics Preset",
+        "Sets resolution, edges, distances, shadows, lamps, bluer nights and grass at once. Colors, glow, darkness, "
+        "the window and the frame rate stay as they are.",
         selected != 0);
-    ImGui::PushID("graphics_preset");
-    const int pressed = buttonsRow(config::GRAPHICS_PRESET_COUNT, selected, config::getGraphicsPresetName);
-    if (pressed >= 0) {
-        s_changes.push_back([pressed] { config::changeToGraphicsPreset(pressed); });
+    applyMouseArrowClick(row);
+    int next = -1;
+    if (row.stepLeft) {
+        next = selected <= 0 ? config::GRAPHICS_PRESET_COUNT - 1 : selected - 1;
+    } else if (row.stepRight || row.activate) {
+        next = (selected < 0 || selected >= config::GRAPHICS_PRESET_COUNT - 1) ? 0 : selected + 1;
+    }
+    if (next >= 0) {
+        s_changes.push_back([next] { config::changeToGraphicsPreset(next); });
         s_lastChange = Clock::now();
         s_saveFailed = false;
     }
-    ImGui::PopID();
+    const char* text = selected >= 0 ? config::getGraphicsPresetName(selected) : "Custom";
+    drawValueBox(ImGui::GetWindowDrawList(), row, text, true, false);
 }
 
 void drawGraphics(const config::Config& c) {
     heading("Quality");
-    if (beginRows("quality")) {
-        graphicsPresetRow(c);
-        endRows();
-    }
+    graphicsPresetRow(c);
 
     heading("Display");
-    if (beginRows("display")) {
-        windowSizeRow(c);
-        resolutionScaleRow(c);
-        listRow("Aspect Ratio",
-                "Vanilla is 16:9 as on the Wii, with black bars in other windows. Auto and 21:9 widen "
-                "the view of the scene without stretching it; menus stay 16:9 in the middle. 4:3 "
-                "squeezes the picture.",
-                "aspect_ratio", kAspects, static_cast<int>(c.aspectMode));
-        ImGui::BeginDisabled(c.aspectMode != config::AspectMode::Auto && c.aspectMode != config::AspectMode::Ultrawide);
-        toggleRow("Target in the Whole Window",
-                  "With Auto or 21:9, enemies and people at the sides can be selected as well. Off, only those in the "
-                  "part that the Wii shows.",
-                  "wide_targeting", c.wideTargeting, false);
-        ImGui::EndDisabled();
+    windowSizeRow(c);
+    resolutionScaleRow(c);
+    listRow("Aspect Ratio",
+            "Vanilla is 16:9 as on the Wii, with black bars in other windows. Auto and 21:9 widen "
+            "the view of the scene without stretching it; menus stay 16:9 in the middle. 4:3 "
+            "squeezes the picture.",
+            "aspect_ratio", kAspects, static_cast<int>(c.aspectMode));
+    toggleRow("Target in the Whole Window",
+              "With Auto or 21:9, enemies and people at the sides can be selected as well. Off, only those in the "
+              "part that the Wii shows.",
+              "wide_targeting", c.wideTargeting, false,
+              c.aspectMode != config::AspectMode::Auto && c.aspectMode != config::AspectMode::Ultrawide);
 
-        // The window decides, since F11 and the system switch it as well
+    {
         bool fullscreen = host::isFullscreen();
-        row("Fullscreen", "F11 switches at any time.", fullscreen);
-        if (ImGui::Checkbox(fullscreen ? "On###fullscreen" : "Off###fullscreen", &fullscreen)) {
+        RowInteraction row = beginSettingRow("fullscreen", "Fullscreen", "F11 switches at any time.", fullscreen);
+        if (row.activate || row.stepLeft || row.stepRight) {
+            fullscreen = !fullscreen;
             changeFullscreen(fullscreen);
         }
-
-        row("HUD Size",
-            "Of the health, map, button help, arts and target displays. Split screen shows them at most at 100%.",
-            c.hudScale != 100);
-        int hudScale = c.hudScale;
-        if (ImGui::SliderInt("##hud_scale", &hudScale, 50, 125, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
-            change("hud_scale", std::to_string(hudScale));
-        }
-
-        toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
-                  "vsync", c.vsync, true);
-        toggleRow("Async Shaders",
-                  "New objects can show up a moment late, but do not make the game stutter. Off "
-                  "waits for them, so that none is ever missing from the picture.",
-                  "async_shaders", c.asyncShaders, true);
-        endRows();
+        drawToggleVisual(ImGui::GetWindowDrawList(), row, fullscreen, false);
     }
+
+    percentRow("HUD Size",
+               "Of the health, map, button help, arts and target displays. Split screen shows them at most at 100%.",
+               "hud_scale", c.hudScale, 125, 50, 100);
+    toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
+              "vsync", c.vsync, true);
+    toggleRow("Async Shaders",
+              "New objects can show up a moment late, but do not make the game stutter. Off "
+              "waits for them, so that none is ever missing from the picture.",
+              "async_shaders", c.asyncShaders, true);
 
     heading("Sharpness and Distance");
-    if (beginRows("sharpness")) {
-        choiceRow("Anisotropic Filtering",
-                  "Keeps the ground, paths and walls sharp where they are seen at an angle.",
-                  "anisotropic_filtering", kAnisotropicFilterings,
-                  static_cast<int>(c.anisotropicFiltering));
-        choiceRow("Anti-Aliasing",
-                  "Smooths the jagged edges of the scene, those of grass and leaves too. SMAA keeps more "
-                  "detail than FXAA. A higher internal resolution looks best, and goes with both.",
-                  "anti_aliasing", kAntiAliasings, static_cast<int>(c.antiAliasing));
-        choiceRow("Map Distance",
-                  "How far away the objects of the maps are drawn, and in full detail. Characters have "
-                  "their own setting.",
-                  "map_distance", kMapDistances, c.mapDistance - 1);
-        choiceRow("Character Distance",
-                  "How far away enemies and other characters appear, and how many at once. They notice "
-                  "you no sooner than on the Wii.",
-                  "character_distance", kCharacterDistances,
-                  findChoice(kCharacterDistances, c.characterDistance));
-        endRows();
-    }
+    choiceRow("Anisotropic Filtering",
+              "Keeps the ground, paths and walls sharp where they are seen at an angle.",
+              "anisotropic_filtering", kAnisotropicFilterings,
+              static_cast<int>(c.anisotropicFiltering));
+    choiceRow("Anti-Aliasing",
+              "Smooths the jagged edges of the scene, those of grass and leaves too. SMAA keeps more "
+              "detail than FXAA. A higher internal resolution looks best, and goes with both.",
+              "anti_aliasing", kAntiAliasings, static_cast<int>(c.antiAliasing));
+    choiceRow("Map Distance",
+              "How far away the objects of the maps are drawn, and in full detail. Characters have "
+              "their own setting.",
+              "map_distance", kMapDistances, c.mapDistance - 1);
+    choiceRow("Character Distance",
+              "How far away enemies and other characters appear, and how many at once. They notice "
+              "you no sooner than on the Wii.",
+              "character_distance", kCharacterDistances,
+              findChoice(kCharacterDistances, c.characterDistance));
 
     heading("Light and Shade");
-    if (beginRows("shading")) {
-        choiceRow("Baked Shading",
-                  "The light and shade that is painted into the maps, and into the plants on them. "
-                  "Less of it makes every surface more even.",
-                  "baked_shading", kBakedShadings, findChoice(kBakedShadings, c.bakedShading));
-        choiceRow("Ambient Occlusion", "Darkens corners, creases and the ground under things.",
-                  "ambient_occlusion", kAmbientOcclusions,
-                  findChoice(kAmbientOcclusions, c.ambientOcclusion));
-        ImGui::BeginDisabled(c.ambientOcclusion == 0);
-        choiceRow("Occlusion Method",
-                  "GTAO measures how much of the sky each point sees, where Standard estimates it.",
-                  "ambient_occlusion_method", kOcclusionMethods,
-                  static_cast<int>(c.ambientOcclusionMethod));
-        ImGui::EndDisabled();
-        choiceRow("Character Shadows",
-                  "Real Shape has the outline of the characters, and they also shade themselves and "
-                  "each other. Those far away keep a round one.",
-                  "character_shadows", kCharacterShadows, static_cast<int>(c.characterShadows));
-        toggleRow("Scenery Shadows",
-                  "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
-                  "place of the painted light there.",
-                  "scenery_shadows", c.sceneryShadows, false);
-        ImGui::BeginDisabled(!c.sceneryShadows);
-        toggleRow("Moving Sun",
-                  "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
-                  "They are long in the morning and evening. Cutscenes keep their own light.",
-                  "moving_sun", c.movingSun, false);
-        ImGui::EndDisabled();
-        toggleRow("Better Water",
-                  "Clear water with waves, foam and reflections. Replaces the game's water and that "
-                  "of texture packs. Only in Colony 9 and Eryth Sea.",
-                  "better_water", c.betterWater, false);
-        ImGui::BeginDisabled(!c.betterWater);
-        toggleRow("Full Reflections",
-                  "Better Water also mirrors what is outside of the picture. Draws the scenery a second time, which "
-                  "costs a lot of speed.",
-                  "full_reflections", c.fullReflections, false);
-        ImGui::EndDisabled();
-        toggleRow("Scenery Lamps",
-                  "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
-                  "Not in High Entia Tomb, Memory Space, Mechonis Core and Junks. Frontier Village also has Scenery Shadows "
-                  "inside then.",
-                  "scenery_lamps", c.sceneryLamps, false);
-        ImGui::BeginDisabled(!c.sceneryLamps);
-        toggleRow("Lamp Shadows", "Characters, posts, crates and walls cast shadows from the strongest lamp nearby.",
-                  "scenery_lamp_shadows", c.sceneryLampShadows, false);
-        ImGui::EndDisabled();
-        percentRow("Darker Nights",
-                   "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top. "
-                   "With Scenery Lamps at least 60% near them on maps that are outdoors, but less in Colony 6 until it is rebuilt.",
-                   "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
-        ImGui::BeginDisabled(!c.sceneryLamps);
-        percentRow("Darkness Away from Lamps",
-                   "With Scenery Lamps, how dark the scenery gets at most at night where no lamp is near. "
-                   "Only on maps that are outdoors.",
-                   "open_darkness", c.openDarkness, config::MAX_DARKNESS, 0, config::Config{}.openDarkness);
-        percentRow("Characters Away from Lamps", "The same for characters, enemies and objects.",
-                   "open_character_darkness", c.openCharacterDarkness, config::MAX_DARKNESS, 0,
-                   config::Config{}.openCharacterDarkness);
-        ImGui::EndDisabled();
-        percentRow("Bluer Nights", "Moonlight is bluer, but as bright. Lamps keep their colors. Not on Valak Mountain, where nights are yellow.", "blue_nights", c.blueNights, 100);
-        percentRow("Darker Indoors", "Less light in caves and buildings, but not from lamps. "
-                   "With Scenery Lamps at least 10 to 50% on most of those maps.",
-                   "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
-        endRows();
-    }
+    choiceRow("Baked Shading",
+              "The light and shade that is painted into the maps, and into the plants on them. "
+              "Less of it makes every surface more even.",
+              "baked_shading", kBakedShadings, findChoice(kBakedShadings, c.bakedShading));
+    choiceRow("Ambient Occlusion", "Darkens corners, creases and the ground under things.",
+              "ambient_occlusion", kAmbientOcclusions,
+              findChoice(kAmbientOcclusions, c.ambientOcclusion));
+    choiceRow("Occlusion Method",
+              "GTAO measures how much of the sky each point sees, where Standard estimates it.",
+              "ambient_occlusion_method", kOcclusionMethods,
+              static_cast<int>(c.ambientOcclusionMethod), c.ambientOcclusion == 0);
+    choiceRow("Character Shadows",
+              "Real Shape has the outline of the characters, and they also shade themselves and "
+              "each other. Those far away keep a round one.",
+              "character_shadows", kCharacterShadows, static_cast<int>(c.characterShadows));
+    toggleRow("Scenery Shadows",
+              "Buildings, trees and cliffs around the party cast shadows outdoors. Real sunlight takes the "
+              "place of the painted light there.",
+              "scenery_shadows", c.sceneryShadows, false);
+    toggleRow("Moving Sun",
+              "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
+              "They are long in the morning and evening. Cutscenes keep their own light.",
+              "moving_sun", c.movingSun, false, !c.sceneryShadows);
+    toggleRow("Better Water",
+              "Clear water with waves, foam and reflections. Replaces the game's water and that "
+              "of texture packs. Only in Colony 9 and Eryth Sea.",
+              "better_water", c.betterWater, false);
+    toggleRow("Full Reflections",
+              "Better Water also mirrors what is outside of the picture. Draws the scenery a second time, which "
+              "costs a lot of speed.",
+              "full_reflections", c.fullReflections, false, !c.betterWater);
+    toggleRow("Scenery Lamps",
+              "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
+              "Not in High Entia Tomb, Memory Space, Mechonis Core and Junks. Frontier Village also has Scenery "
+              "Shadows inside then.",
+              "scenery_lamps", c.sceneryLamps, false);
+    toggleRow("Lamp Shadows", "Characters, posts, crates and walls cast shadows from the strongest lamp nearby.",
+              "scenery_lamp_shadows", c.sceneryLampShadows, false, !c.sceneryLamps);
+    percentRow("Darker Nights",
+               "Less light at night, but not from lamps. Also inside Frontier Village, which is open at the top. "
+               "With Scenery Lamps at least 60% near them on maps that are outdoors, but less in Colony 6 until it "
+               "is rebuilt.",
+               "night_darkness", c.nightDarkness, config::MAX_DARKNESS);
+    percentRow("Darkness Away from Lamps",
+               "With Scenery Lamps, how dark the scenery gets at most at night where no lamp is near. "
+               "Only on maps that are outdoors.",
+               "open_darkness", c.openDarkness, config::MAX_DARKNESS, 0, config::Config{}.openDarkness, 5, !c.sceneryLamps);
+    percentRow("Characters Away from Lamps", "The same for characters, enemies and objects.",
+               "open_character_darkness", c.openCharacterDarkness, config::MAX_DARKNESS, 0,
+               config::Config{}.openCharacterDarkness, 5, !c.sceneryLamps);
+    percentRow("Bluer Nights",
+               "Moonlight is bluer, but as bright. Lamps keep their colors. Not on Valak Mountain, where nights are "
+               "yellow.",
+               "blue_nights", c.blueNights, 100);
+    percentRow("Darker Indoors",
+               "Less light in caves and buildings, but not from lamps. "
+               "With Scenery Lamps at least 10 to 50% on most of those maps.",
+               "indoor_darkness", c.indoorDarkness, config::MAX_DARKNESS);
 
     heading("Glow and Color");
-    if (beginRows("finish")) {
+    {
         const config::PictureFinish& finish = c.pictureFinish;
-        percentRow("Glow", "Bloom: a soft glow around lamps, flames and other lights in dark places. None in bright daylight.", "glow", finish.glow, 100);
-        percentRow("Sharpening", "Brings out fine detail, also what anti-aliasing has softened.", "sharpening",
-                   finish.sharpening, 100);
-        const auto levelRow = [](const char* label, const char* help, const char* key, int value) {
-            percentRow(label, help, key, value, config::MAX_PICTURE_LEVEL, config::MIN_PICTURE_LEVEL, 100);
-        };
+        percentRow("Glow", "Bloom: a soft glow around lamps, flames and other lights in dark places. None in bright daylight.",
+                   "glow", finish.glow, 100);
+        percentRow("Sharpening", "Brings out fine detail, also what anti-aliasing has softened.",
+                   "sharpening", finish.sharpening, 100);
         colorPresetRow(finish);
-        levelRow("Brightness", "Of the scene. Black and white stay as they are.", "picture_brightness", finish.brightness);
-        levelRow("Contrast", "Between the dark and the bright parts of the scene.", "picture_contrast", finish.contrast);
-        levelRow("Color Strength", "Paler or stronger colors.", "picture_saturation", finish.saturation);
+        percentRow("Brightness", "Of the scene. Black and white stay as they are.", "picture_brightness",
+                   finish.brightness, config::MAX_PICTURE_LEVEL, config::MIN_PICTURE_LEVEL, 100);
+        percentRow("Contrast", "Between the dark and the bright parts of the scene.", "picture_contrast",
+                   finish.contrast, config::MAX_PICTURE_LEVEL, config::MIN_PICTURE_LEVEL, 100);
+        percentRow("Color Strength", "Paler or stronger colors.", "picture_saturation",
+                   finish.saturation, config::MAX_PICTURE_LEVEL, config::MIN_PICTURE_LEVEL, 100);
         toggleRow("Protect Dark Areas", "Keeps detail in shadows and at night when Brightness or Contrast darkens them.",
                   "protect_dark_areas", finish.protectDarkAreas, false);
         toggleRow("Protect Vivid Colors",
                   "Color Strength above 100% then brings out dull colors more than those that are vivid already.",
                   "protect_vivid_colors", finish.protectVividColors, false);
-        endRows();
     }
 
     if (const int map = maps::s_current; map >= 0) {
         heading((std::string("Only on This Map: ") + maps::MAPS[map].name).c_str());
-        if (beginRows("map")) {
-            const int shadows = c.mapSceneryShadows[map], lamps = c.mapSceneryLamps[map],
-                      baked = c.mapBakedShading[map], darkness = c.mapDarkness[map],
-                      characterDarkness = c.mapCharacterDarkness[map];
-            const auto toChoice = [](int value) { return value < 0 ? 0 : value > 0 ? 1 : 2; };
-            ImGui::BeginDisabled(!c.sceneryShadows);
-            choiceRow("Scenery Shadows Here",
-                      "Auto has them only outdoors, On also indoors. For while Scenery Shadows is on above.",
-                      config::getMapKey("scenery_shadows", map).c_str(), kMapSwitch,
-                      toChoice(shadows));
-            ImGui::EndDisabled();
-            ImGui::BeginDisabled(!c.sceneryLamps);
-            choiceRow("Scenery Lamps Here",
-                      "Auto has them only on the maps that they are made for. For while Scenery Lamps is on above.",
-                      config::getMapKey("scenery_lamps", map).c_str(), kMapSwitch, toChoice(lamps));
-            ImGui::EndDisabled();
-            choiceRow("Baked Shading Here",
-                      "Auto has the value above, but 0% where the map has Scenery Shadows, and "
-                      "at most 0 to 50% in caves and the like where it has Scenery Lamps, depending on the map.",
-                      config::getMapKey("baked_shading", map).c_str(),
-                      kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
-            choiceRow("Darkness Here",
-                      "Less light outdoors at night, and all day in caves and buildings. Auto has Darker Nights "
-                      "and Darker Indoors from above, but with Scenery Lamps some maps get darker by themselves. "
-                      "Outdoors with Scenery Lamps this is for near lamps, see Darkness Away from Lamps.",
-                      config::getMapKey("darkness", map).c_str(), kMapDarknesses,
-                      darkness < 0 ? 0 : findChoice(kMapDarknesses, darkness));
-            choiceRow("Character Darkness Here",
-                      "The same for characters, enemies and objects only. Auto is as the scenery, but less on "
-                      "some maps with Scenery Lamps, so that they stay visible. Outdoors with Scenery Lamps this is "
-                      "for near lamps, see Characters Away from Lamps.",
-                      config::getMapKey("character_darkness", map).c_str(), kMapCharacterDarknesses,
-                      characterDarkness < 0 ? 0 : findChoice(kMapCharacterDarknesses, characterDarkness));
-            endRows();
-        }
+        const int shadows = c.mapSceneryShadows[map], lamps = c.mapSceneryLamps[map],
+                  baked = c.mapBakedShading[map], darkness = c.mapDarkness[map],
+                  characterDarkness = c.mapCharacterDarkness[map];
+        const auto toChoice = [](int value) { return value < 0 ? 0 : value > 0 ? 1 : 2; };
+        choiceRow("Scenery Shadows Here",
+                  "Auto has them only outdoors, On also indoors. For while Scenery Shadows is on above.",
+                  config::getMapKey("scenery_shadows", map).c_str(), kMapSwitch, toChoice(shadows),
+                  !c.sceneryShadows);
+        choiceRow("Scenery Lamps Here",
+                  "Auto has them only on the maps that they are made for. For while Scenery Lamps is on above.",
+                  config::getMapKey("scenery_lamps", map).c_str(), kMapSwitch, toChoice(lamps), !c.sceneryLamps);
+        choiceRow("Baked Shading Here",
+                  "Auto has the value above, but 0% where the map has Scenery Shadows, and "
+                  "at most 0 to 50% in caves and the like where it has Scenery Lamps, depending on the map.",
+                  config::getMapKey("baked_shading", map).c_str(),
+                  kMapBakedShadings, baked < 0 ? 0 : findChoice(kMapBakedShadings, baked));
+        choiceRow("Darkness Here",
+                  "Less light outdoors at night, and all day in caves and buildings. Auto has Darker Nights "
+                  "and Darker Indoors from above, but with Scenery Lamps some maps get darker by themselves. "
+                  "Outdoors with Scenery Lamps this is for near lamps, see Darkness Away from Lamps.",
+                  config::getMapKey("darkness", map).c_str(), kMapDarknesses,
+                  darkness < 0 ? 0 : findChoice(kMapDarknesses, darkness));
+        choiceRow("Character Darkness Here",
+                  "The same for characters, enemies and objects only. Auto is as the scenery, but less on "
+                  "some maps with Scenery Lamps, so that they stay visible. Outdoors with Scenery Lamps this is "
+                  "for near lamps, see Characters Away from Lamps.",
+                  config::getMapKey("character_darkness", map).c_str(), kMapCharacterDarknesses,
+                  characterDarkness < 0 ? 0 : findChoice(kMapCharacterDarknesses, characterDarkness));
     }
 
     heading("Characters");
-    if (beginRows("characters")) {
-        toggleRow("Detailed Faces",
-                  "The faces that the party has in cutscenes, all the time. They have more than twice "
-                  "the triangles.",
-                  "detailed_faces", c.detailedFaces, false);
-        toggleRow("Smooth Lighting",
-                  "Lights characters, enemies and objects at each pixel, not only at the corners of "
-                  "their triangles.",
-                  "pixel_lighting", c.pixelLighting, false);
-        toggleRow("Soft Highlights",
-                  "Skin and hair keep their color in strong light, where the Wii turns them white.",
-                  "soft_highlights", c.softHighlights, false);
-        endRows();
-    }
+    toggleRow("Detailed Faces",
+              "The faces that the party has in cutscenes, all the time. They have more than twice the triangles.",
+              "detailed_faces", c.detailedFaces, false);
+    toggleRow("Smooth Lighting",
+              "Lights characters, enemies and objects at each pixel, not only at the corners of their triangles.",
+              "pixel_lighting", c.pixelLighting, false);
+    toggleRow("Soft Highlights",
+              "Skin and hair keep their color in strong light, where the Wii turns them white.",
+              "soft_highlights", c.softHighlights, false);
 
     heading("Frame Rate");
-    if (beginRows("rate")) {
-        listRow("Frame Pacing",
-                "60 FPS is smoother at the same speed of the game, and reacts as fast as 30. Blended "
-                "never shows a movement that then does not happen, but is a 60th of a second later. "
-                "Uncapped runs as fast as the PC and its screen allow, and speeds the whole game up.",
-                "fps_mode", kFpsModes, static_cast<int>(c.fpsMode));
-
-        listRow("FPS Overlay", "The game's frame rate and frame time, in a corner.", "fps_overlay",
-                kCorners, static_cast<int>(c.fpsOverlay));
-        endRows();
-    }
+    listRow("Frame Pacing",
+            "60 FPS is smoother at the same speed of the game, and reacts as fast as 30. Blended "
+            "never shows a movement that then does not happen, but is a 60th of a second later. "
+            "Uncapped runs as fast as the PC and its screen allow, and speeds the whole game up.",
+            "fps_mode", kFpsModes, static_cast<int>(c.fpsMode));
+    listRow("FPS Overlay", "The game's frame rate and frame time, in a corner.", "fps_overlay",
+            kCorners, static_cast<int>(c.fpsOverlay));
 
     heading("Grass");
-    if (beginRows("grass")) {
-        listRow("Grass Density", "More of the grass and flowers that are scattered on the ground.",
-                "grass_density", kGrassDensities, c.grassDensity - 1);
-        choiceRow("Grass Distance",
-                  "How far away grass, bushes and flowers still grow. High values together with a high density cost the most.",
-                  "grass_distance", kGrassDistances, c.grassDistance - 1);
-        toggleRow("Better Grass",
-                  "Gusts of wind, grass that bends around characters and grows in far away instead of fading, clumps "
-                  "of different sizes with darker roots, and shadows and lamp light on the grass like on the ground. The shadows are "
-                  "those of Character Shadows and Scenery Shadows.",
-                  "better_grass", c.betterGrass, false);
-        endRows();
-    }
+    listRow("Grass Density", "More of the grass and flowers that are scattered on the ground.",
+            "grass_density", kGrassDensities, c.grassDensity - 1);
+    choiceRow("Grass Distance",
+              "How far away grass, bushes and flowers still grow. High values together with a high density cost the most.",
+              "grass_distance", kGrassDistances, c.grassDistance - 1);
+    toggleRow("Better Grass",
+              "Gusts of wind, grass that bends around characters and grows in far away instead of fading, clumps "
+              "of different sizes with darker roots, and shadows and lamp light on the grass like on the ground.",
+              "better_grass", c.betterGrass, false);
 
     heading("Textures");
-    if (beginRows("textures")) {
-        toggleRow("Custom Texture Packs",
-                  "Replaces textures with .png and .dds files that are named as in Dolphin "
-                  "(tex1_...).",
-                  "texture_packs", c.texturePacks, false);
-        const std::string directory = host::getTexturePackDir();
-        ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-        ImGui::TextWrapped("%s", directory.empty() ? "No directory" : directory.c_str());
-        if (c.texturePacks) {
-            ImGui::TextWrapped("%zu textures found", host::getTexturePackSize());
-        }
-        ImGui::PopStyleColor();
-        ImGui::BeginDisabled(directory.empty());
-        if (ImGui::Button("Open Folder")) {
-            openDirectory(host::getTexturePackDir());
-        }
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!c.texturePacks);
-        if (ImGui::Button("Reload")) {
-            host::requestTexturePackReload();
-        }
-        ImGui::EndDisabled();
-        ImGui::EndDisabled();
-        endRows();
+    toggleRow("Custom Texture Packs",
+              "Replaces textures with .png and .dds files that are named as in Dolphin (tex1_...). "
+              "Also upgrades the UI textures in this settings menu.",
+              "texture_packs", c.texturePacks, false);
+    const std::string directory = host::getTexturePackDir();
+    char packInfo[128];
+    if (c.texturePacks) {
+        std::snprintf(packInfo, sizeof(packInfo), "%zu textures loaded", host::getTexturePackSize());
+    } else {
+        std::snprintf(packInfo, sizeof(packInfo), "Disabled");
+    }
+    if (actionRow("open_tex_dir", "Texture Pack Folder",
+                  directory.empty() ? "No directory configured." : directory.c_str(), "Open Folder", false,
+                  directory.empty())) {
+        openDirectory(directory);
+    }
+    if (actionRow("reload_tex", "Reload Texture Packs", packInfo, "Reload", false,
+                  directory.empty() || !c.texturePacks)) {
+        host::requestTexturePackReload();
     }
 }
 
 void drawAudio(const config::Config& c) {
     heading("Output");
-    if (beginRows("audio")) {
-        row("Master Volume", "Of everything the game plays.", c.audioVolume != 1.0f);
-        int percent = static_cast<int>(std::lround(c.audioVolume * 100.0f));
-        if (ImGui::SliderInt("##volume", &percent, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
-            char value[16];
-            std::snprintf(value, sizeof(value), "%d.%02d", percent / 100, percent % 100);
-            change("audio_volume", value);
-        }
-        toggleRow("Mute", "Keeps the volume for later.", "audio_mute", c.audioMute, false);
-        endRows();
+    const int before = static_cast<int>(std::lround(c.audioVolume * 100.0f));
+    const int percent = sliderRow("audio_volume", "Master Volume", "Volume of everything the game plays.",
+                                  before, 0, 100, 100);
+    if (percent != before) {
+        char value[16];
+        std::snprintf(value, sizeof(value), "%d.%02d", percent / 100, percent % 100);
+        change("audio_volume", value);
     }
+
+    toggleRow("Mute", "Mutes all audio while keeping the volume level for later.", "audio_mute", c.audioMute, false);
 }
 
 void drawRecordingSettings(const config::Config& c) {
@@ -745,25 +1055,20 @@ void drawRecordingSettings(const config::Config& c) {
         return;
     }
     const recording::Status status = recording::getStatus();
-    if (beginRows("recording")) {
-        ImGui::BeginDisabled(status.state != recording::State::Idle);
-        choiceRow("Video Size", "Lines of the video. Never more than the game's picture has.", "recording_height",
-                  kRecordingHeights, c.recordingHeight == 720 ? 0 : c.recordingHeight == 1080 ? 1 : 2);
-        choiceRow("Video Quality", "High makes files twice as large.", "recording_quality", kRecordingQualities,
-                  static_cast<int>(c.recordingQuality));
-        ImGui::EndDisabled();
-        row("Record", "Picture and sound of the game, without this window. The volume and Mute do not change it.",
-            false);
-        ImGui::BeginDisabled(status.state == recording::State::Saving);
-        if (ImGui::Button(status.state == recording::State::Recording ? "Stop (F9)" : "Start (F9)")) {
-            host::toggleRecording();
-        }
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        if (ImGui::Button("Open Folder")) {
-            openDirectory(host::getRecordingDir());
-        }
-        endRows();
+    const bool busy = status.state != recording::State::Idle;
+    choiceRow("Video Size", "Lines of the video. Never more than the game's picture has.", "recording_height",
+              kRecordingHeights, c.recordingHeight == 720 ? 0 : c.recordingHeight == 1080 ? 1 : 2, busy);
+    choiceRow("Video Quality", "High makes files twice as large.", "recording_quality", kRecordingQualities,
+              static_cast<int>(c.recordingQuality), busy);
+    if (actionRow("rec_toggle", "Record Video",
+                  "Records picture and sound of the game, without this window. Volume and Mute do not affect it.",
+                  status.state == recording::State::Recording ? "Stop (F9)" : "Start (F9)",
+                  status.state == recording::State::Recording, status.state == recording::State::Saving)) {
+        host::toggleRecording();
+    }
+    if (actionRow("rec_folder", "Recordings Folder", host::getRecordingDir().c_str(), "Open Folder", false,
+                  host::getRecordingDir().empty())) {
+        openDirectory(host::getRecordingDir());
     }
 }
 
@@ -773,8 +1078,6 @@ struct Mapping {
     const char* gamepad;
 };
 
-// From input_aurora.cpp, and Aurora's defaults for the rest. The gamepad's buttons have the names
-// of an Xbox controller.
 constexpr Mapping kClassicMappings[] = {
     {"Left Stick", "W A S D", "Left Stick"},
     {"Right Stick", "I J K L", "Right Stick"},
@@ -818,7 +1121,7 @@ void drawMappings(const Mapping (&mappings)[COUNT]) {
     for (const Mapping& mapping : mappings) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
-        ImGui::TextColored(kCyan, "%s", mapping.action);
+        ImGui::TextColored(kGold, "%s", mapping.action);
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(mapping.keyboard);
         ImGui::TableNextColumn();
@@ -829,237 +1132,368 @@ void drawMappings(const Mapping (&mappings)[COUNT]) {
 
 void drawControls(const config::Config& c) {
     heading("Controller");
-    if (beginRows("controller")) {
-        choiceRow("Controller Mode", "What the game believes is connected.", "controller",
-                  kControllers, static_cast<int>(c.controller));
-        listRow("Button Prompts",
-                  "Whose buttons menus and hints show. Automatic follows the device that you used last. "
-                  "Screenshots in the tutorials keep the buttons of the Wii.",
-                  "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
-        endRows();
-    }
+    choiceRow("Controller Mode", "What controller the game believes is connected.", "controller",
+              kControllers, static_cast<int>(c.controller));
+    listRow("Button Prompts",
+            "Whose buttons menus and hints show. Automatic follows the device that you used last. "
+            "Screenshots in the tutorials keep the buttons of the Wii.",
+            "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
+
     heading("Mapping");
     if (c.controller == config::Controller::Nunchuk) {
         drawMappings(kNunchukMappings);
     } else {
         drawMappings(kClassicMappings);
     }
+    ImGui::Dummy({0.0f, 4.0f});
     ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextWrapped("F1 or the Home button of a gamepad: settings, F9 video, F11 fullscreen, F12 screenshot. The game "
-                       "gets no input while this window is open.");
+    ImGui::TextWrapped("F1 or the Home button of a gamepad: settings, F9 video, F11 fullscreen, F12 screenshot. "
+                       "The game gets no input while this window is open.");
     ImGui::PopStyleColor();
 }
 
 void drawCoop(const config::Config&) {
     s_coopShown = true;
     heading("Players");
-    if (beginRows("players")) {
-        row("Player 1", "Steers the leader of the party.", false);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextWrapped("%s", input_aurora::getDeviceName(0).c_str());
+    infoValueRow("p1", "Player 1", "Steers the leader of the party.", input_aurora::getDeviceName(0).c_str(), kGold);
 
-        row("Player 2",
-            "Steers the second member of the party, once there is one, with half of the screen and a camera of their "
-            "own. Menus, conversations and events fill the screen.",
-            false);
-        if (input_aurora::isJoining()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, kCyan);
-            ImGui::TextWrapped("Press a button on the gamepad or keyboard for Player 2");
-            ImGui::PopStyleColor();
-            if (input_aurora::isJoiningRefused()) {
-                ImGui::PushStyleColor(ImGuiCol_Text, kRedHovered);
-                ImGui::TextWrapped("Player 1 has that one. Use another device.");
-                ImGui::PopStyleColor();
-            }
-            if (ImGui::Button("Cancel", {-1.0f, 0.0f})) {
-                input_aurora::cancelJoining();
-            }
-        } else if (input_aurora::hasSecondPlayer()) {
-            const std::string device = input_aurora::getDeviceName(1);
-            ImGui::AlignTextToFramePadding();
-            if (device.empty()) {
-                ImGui::TextWrapped("Not connected. The computer plays until the controller is back.");
-            } else {
-                ImGui::TextWrapped("%s", device.c_str());
-            }
-            if (ImGui::Button("Remove", {-1.0f, 0.0f})) {
-                s_changes.push_back(input_aurora::removeSecondPlayer);
-            }
-        } else if (ImGui::Button("Add Player", {-1.0f, 0.0f})) {
+    const bool isJoining = input_aurora::isJoining() || input_aurora::isJoiningButtonHeld();
+    if (s_wasJoining && !isJoining) {
+        s_focusFirstRow = true;
+    }
+    s_wasJoining = isJoining;
+
+    if (input_aurora::isJoining()) {
+        const char* help = input_aurora::isJoiningRefused()
+                               ? "Player 1 has that device. Press a button on another gamepad or keyboard."
+                               : "Press a button on the gamepad or keyboard for Player 2.";
+        if (actionRow("p2_cancel", "Player 2: Waiting for Input...", help, "Cancel", true)) {
+            input_aurora::cancelJoining();
+        }
+    } else if (input_aurora::hasSecondPlayer()) {
+        const std::string device = input_aurora::getDeviceName(1);
+        const char* desc = device.empty()
+                               ? "Not connected. The computer plays until the controller is back."
+                               : device.c_str();
+        if (actionRow("p2_remove", "Player 2", desc, "Remove Player 2", true)) {
+            s_changes.push_back(input_aurora::removeSecondPlayer);
+        }
+    } else {
+        if (actionRow("p2_add", "Player 2",
+                      "Steers the second member of the party with half of the screen and a camera of their own. "
+                      "Menus, conversations and events fill the screen.",
+                      "Add Player 2")) {
             input_aurora::startJoining();
         }
-        endRows();
     }
+    ImGui::Dummy({0.0f, 6.0f});
     ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextWrapped("The game goes on when this window is closed. Player 2 joins anew after each start of the game.");
+    ImGui::TextWrapped("The game resumes when this window is closed. Player 2 joins anew after each start of the game.");
     ImGui::PopStyleColor();
 }
 
 void drawFixes(const config::Config& c) {
     heading("Bugs of the Wii Version");
-    if (beginRows("fixes")) {
-        toggleRow("Fix Wii cnt_atk Counter Bug",
-                  "Lets some enemies counterattack, as the game's data says they should. "
-                  "Counts for enemies that appear from now on.",
-                  "fix_cnt_atk_bug", c.fixCntAtkBug, false);
-        ImGui::SameLine();
-        ImGui::TextColored(kCyan, "(?)");
-        if (ImGui::BeginItemTooltip()) {
-            ImGui::PushTextWrapPos(440.0f);
-            ImGui::TextUnformatted(
-                "The table BTL_enelist1301 stores cnt_atk, the counter rate of its enemies in "
-                "percent, in 16 bits. Every other table uses 8, and that is what the game reads. "
-                "On the Wii it gets the high byte, which is always 0, so these enemies never "
-                "counter.\n\nOn reads all 16 bits. Off plays like the Wii version.");
-            ImGui::PopTextWrapPos();
-            ImGui::EndTooltip();
-        }
-        endRows();
-    }
+    toggleRow("Fix Wii cnt_atk Counter Bug",
+              "BTL_enelist1301 stores cnt_atk in 16 bits, while the game reads 8 (always getting 0 on Wii). "
+              "On reads all 16 bits so these enemies counterattack as intended. Off plays like the Wii.",
+              "fix_cnt_atk_bug", c.fixCntAtkBug, false);
 
     heading("Defaults");
-    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextWrapped("Turns every enhancement off, in all tabs. The paths of the disc, the saves "
-                       "and the texture packs stay.");
-    ImGui::PopStyleColor();
-    ImGui::PushStyleColor(ImGuiCol_Button, kRed);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kRedHovered);
-    if (ImGui::Button("Reset All to Vanilla Defaults")) {
+    if (actionRow("reset_vanilla", "Reset All to Vanilla Defaults",
+                  "Turns every enhancement off, in all tabs. The paths of the disc, the saves and the texture packs stay.",
+                  "Reset to Vanilla", true)) {
         reset();
     }
-    ImGui::PopStyleColor(2);
 }
 
 void drawAbout(const config::Config& c) {
     heading(kVersion);
-    ImGui::TextColored(kDim, "%s", update::kReleasesPage);
+    infoValueRow("releases_url", "Releases Page", update::kReleasesPage, "GitHub", kDim);
 
     heading("Updates");
     if (!update::isSupported()) {
-        ImGui::TextColored(kDim, "The Android version cannot look for updates itself.");
-        if (ImGui::Button("Open Releases")) {
+        if (actionRow("open_releases", "Updates", "The Android version cannot look for updates itself.",
+                      "Open Releases")) {
             openUrl(update::kReleasesPage);
         }
         return;
     }
-    if (beginRows("updates")) {
-        toggleRow("Check for Updates",
-                  "Asks GitHub for a newer version at every start. While this is off, the game only "
-                  "uses the network for the button below.",
-                  "check_for_updates", c.checkForUpdates, false);
+    toggleRow("Check for Updates",
+              "Asks GitHub for a newer version at every start. While this is off, the game only uses the network for Check Now.",
+              "check_for_updates", c.checkForUpdates, false);
 
-        row("Latest Version", "Nothing is downloaded or installed.", false);
-        const update::Status status = update::getStatus();
-        const bool checking = status.state == update::State::Checking;
-        ImGui::BeginDisabled(checking);
-        if (ImGui::Button("Check Now")) {
-            update::checkNow();
+    const update::Status status = update::getStatus();
+    const bool checking = status.state == update::State::Checking;
+    const char* statusDesc = "Nothing is downloaded or installed automatically.";
+    std::string statusText;
+    ImVec4 statusCol = kDim;
+    switch (status.state) {
+    case update::State::Idle: statusText = "Not checked yet"; break;
+    case update::State::Checking: statusText = "Checking..."; break;
+    case update::State::UpToDate: statusText = "Up to date"; statusCol = kLimeGlow; break;
+    case update::State::Available: statusText = "Update available: v" + status.version; statusCol = kCyan; break;
+    case update::State::NoRelease: statusText = "No release yet"; break;
+    case update::State::Failed: statusText = "Failed: " + status.error; statusCol = kRedHovered; break;
+    }
+    infoValueRow("update_status", "Update Status", statusDesc, statusText.c_str(), statusCol);
+    if (actionRow("check_now", "Check for New Version", statusDesc, checking ? "Checking..." : "Check Now",
+                  false, checking)) {
+        update::checkNow();
+    }
+    if (status.state == update::State::Available) {
+        if (actionRow("open_release", "Download Page", status.url.c_str(), "Open Release", true)) {
+            openUrl(status.url);
         }
-        ImGui::EndDisabled();
-        if (status.state == update::State::Available) {
-            ImGui::SameLine();
-            ImGui::PushStyleColor(ImGuiCol_Button, kRed);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kRedHovered);
-            if (ImGui::Button("Open Release")) {
-                openUrl(status.url);
-            }
-            ImGui::PopStyleColor(2);
-        }
-        switch (status.state) {
-        case update::State::Idle:
-            ImGui::TextColored(kDim, "Not checked yet");
-            break;
-        case update::State::Checking:
-            ImGui::TextColored(kDim, "Checking...");
-            break;
-        case update::State::UpToDate:
-            ImGui::TextColored(kDim, "This is the latest version");
-            break;
-        case update::State::Available:
-            ImGui::TextColored(kCyan, "Update available: v%s", status.version.c_str());
-            break;
-        case update::State::NoRelease:
-            ImGui::TextColored(kDim, "Nothing has been released yet");
-            break;
-        case update::State::Failed:
-            ImGui::TextColored(kRedHovered, "Failed: %s", status.error.c_str());
-            break;
-        }
-        endRows();
     }
 }
 
 // ---------------------------------------------------------------------------
-// Windows
+// Main Xenoblade-Styled Settings Window
 // ---------------------------------------------------------------------------
 
+struct TabDef {
+    const char* name;
+    void (*draw)(const config::Config&);
+};
+
+constexpr TabDef kTabs[] = {
+    {"Graphics", &drawGraphics},
+    {"Audio", &drawAudio},
+    {"Controls", &drawControls},
+    {"Co-op", &drawCoop},
+    {"Recording", &drawRecordingSettings},
+    {"Fixes", &drawFixes},
+    {"About", &drawAbout},
+};
+constexpr int kTabCount = static_cast<int>(std::size(kTabs));
+
 void drawSettings(float top) {
+    // Handle global controller/keyboard shortcuts BEFORE SetNextWindow* so closing never leaks
+    // window size constraints onto subsequent ImGui windows (such as the FPS overlay).
+    const bool joining = input_aurora::isJoining() || input_aurora::isJoiningButtonHeld();
+    if (!joining) {
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_PageUp, false)) {
+            s_activeTab = (s_activeTab + kTabCount - 1) % kTabCount;
+            s_focusFirstRow = true;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) {
+            s_activeTab = (s_activeTab + 1) % kTabCount;
+            s_focusFirstRow = true;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            toggle();
+            return;
+        }
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        input_aurora::cancelJoining();
+    }
+
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float room = display.y - top;
-    ImGui::SetNextWindowPos({display.x / 2.0f, top + room / 2.0f}, ImGuiCond_Appearing,
-                            {0.5f, 0.5f});
-    ImGui::SetNextWindowSize({std::min(920.0f, display.x - 32.0f), std::min(640.0f, room - 24.0f)},
-                             ImGuiCond_Appearing);
-    ImGui::SetNextWindowSizeConstraints({560.0f, 320.0f}, {FLT_MAX, FLT_MAX});
+    const float winW = std::min(960.0f, display.x - 36.0f);
+    const float winH = std::min(680.0f, room - 28.0f);
+
+    ImGui::SetNextWindowPos({display.x * 0.5f, top + room * 0.5f}, ImGuiCond_Appearing, {0.5f, 0.5f});
+    ImGui::SetNextWindowSize({winW, winH}, ImGuiCond_Appearing);
+    ImGui::SetNextWindowSizeConstraints({620.0f, 380.0f}, {display.x - 16.0f, room - 16.0f});
+
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, {0.0f, 0.0f, 0.0f, 0.0f});
+    ImGui::PushStyleColor(ImGuiCol_Border, {0.0f, 0.0f, 0.0f, 0.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {24.0f, 18.0f});
 
     bool open = true;
-    if (ImGui::Begin("MonadoPC Settings", &open, ImGuiWindowFlags_NoCollapse)) {
-        const config::Config& c = config::get();
-        const float footer = ImGui::GetFrameHeightWithSpacing() + 10.0f;
-        if (ImGui::BeginTabBar("tabs")) {
-            int index = 0;
-            const auto tab = [&](const char* name, void (*drawTab)(const config::Config&)) {
-                const bool select = index++ == s_firstTab;
-                if (ImGui::BeginTabItem(name, nullptr,
-                                        select ? ImGuiTabItemFlags_SetSelected : 0)) {
-                    // Flattened: gamepads and keys get from the tabs into it, and from there to the footer
-                    if (ImGui::BeginChild(name, {0.0f, -footer}, ImGuiChildFlags_NavFlattened)) {
-                        drawTab(c);
-                    }
-                    ImGui::EndChild();
-                    ImGui::EndTabItem();
-                }
-            };
-            tab("Graphics", &drawGraphics);
-            tab("Audio", &drawAudio);
-            tab("Controls", &drawControls);
-            tab("Co-op", &drawCoop);
-            tab("Recording", &drawRecordingSettings);
-            tab("Fixes & Enhancements", &drawFixes);
-            tab("About & Updates", &drawAbout);
-            s_firstTab = -1;
-            ImGui::EndTabBar();
+    constexpr ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar;
+    if (ImGui::Begin("MonadoPC Settings", &open, flags)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 winPos = ImGui::GetWindowPos();
+        const ImVec2 winSize = ImGui::GetWindowSize();
+        const ImVec2 winMax{winPos.x + winSize.x, winPos.y + winSize.y};
+
+        // Backdrop + Xenoblade 9-slice frame (automatically uses HD texture pack if enabled)
+        dl->AddRectFilled({winPos.x + 6.0f, winPos.y + 6.0f}, {winMax.x - 6.0f, winMax.y - 6.0f},
+                          toU32(kPanelBg), 10.0f);
+        if (!drawGameNineSlice(dl, winPos, winMax, "mf00_reg00_win03", 46.0f, toU32({0.95f, 0.92f, 0.86f, 0.94f}))) {
+            dl->AddRect(winPos, winMax, toU32(kBronzeBorder), 10.0f, 0, 2.5f);
+            dl->AddRect({winPos.x + 4.0f, winPos.y + 4.0f}, {winMax.x - 4.0f, winMax.y - 4.0f},
+                        toU32(withAlpha(kGold, 0.35f)), 8.0f, 0, 1.0f);
         }
 
-        ImGui::Separator();
-        ImGui::AlignTextToFramePadding();
-        if (s_saveFailed) {
-            ImGui::TextColored(kRedHovered, "Cannot write %s",
-                               config::getFilePath().empty() ? "monado.ini"
-                                                             : config::getFilePath().c_str());
-        } else if (config::isVanilla()) {
-            ImGui::TextColored(kDim, "All settings are vanilla");
+        // Header bar with Xenoblade title plate
+        const ImVec2 headerPos = ImGui::GetCursorScreenPos();
+        const float availW = ImGui::GetContentRegionAvail().x;
+        const auto titlePlate = ui_assets::getGameTexture("mf00_reg00_wintit02.tpl");
+        const float titleH = 38.0f;
+        const float titleW = 280.0f;
+        if (titlePlate) {
+            dl->AddImage(titlePlate.id, headerPos, {headerPos.x + titleW, headerPos.y + titleH},
+                         {0, 0}, {1, 1}, toU32({1.0f, 1.0f, 1.0f, 0.96f}));
         } else {
-            ImGui::TextColored(kCyan, "Playing with changed settings");
-            ImGui::SameLine();
-            ImGui::TextColored(kDim, "%s",
-                               config::hasUnsavedChanges() ? "Saving..." : "Changes save themselves");
+            dl->AddRectFilled(headerPos, {headerPos.x + titleW, headerPos.y + titleH},
+                              toU32({0.20f, 0.18f, 0.14f, 0.95f}), 18.0f);
+            dl->AddRect(headerPos, {headerPos.x + titleW, headerPos.y + titleH}, toU32(kGold), 18.0f, 0, 1.5f);
         }
-        const float width = 96.0f;
-        const float closeX = ImGui::GetWindowContentRegionMax().x - width;
-        const float versionX =
-            closeX - ImGui::CalcTextSize(kVersion).x - ImGui::GetStyle().ItemSpacing.x;
-        ImGui::SameLine();
-        if (ImGui::GetCursorPosX() <= versionX) { // a narrow window has no room for it
-            ImGui::SameLine(versionX);
-            ImGui::TextColored(kDim, "%s", kVersion);
-        }
-        ImGui::SameLine(closeX);
-        if (ImGui::Button("Close", {width, 0.0f})) {
+        ImGui::PushFont(s_titleFont);
+        const char* titleText = "MonadoPC Settings";
+        const ImVec2 tsz = ImGui::CalcTextSize(titleText);
+        dl->AddText({headerPos.x + (titleW - tsz.x) * 0.5f + 6.0f, headerPos.y + (titleH - tsz.y) * 0.5f},
+                    toU32({0.14f, 0.11f, 0.08f, 0.95f}), titleText);
+        dl->AddText({headerPos.x + (titleW - tsz.x) * 0.5f + 5.0f, headerPos.y + (titleH - tsz.y) * 0.5f - 1.0f},
+                    toU32(titlePlate ? ImVec4{0.62f, 0.28f, 0.10f, 1.0f} : kGold), titleText);
+        ImGui::PopFont();
+
+        // Version + Close button on right of header
+        const float closeW = 76.0f;
+        const ImVec2 verSize = ImGui::CalcTextSize(kVersion);
+        dl->AddText({headerPos.x + availW - closeW - verSize.x - 14.0f,
+                     headerPos.y + (titleH - verSize.y) * 0.5f},
+                    toU32({0.20f, 0.17f, 0.13f, 0.92f}), kVersion);
+        ImGui::SetCursorScreenPos({headerPos.x + availW - closeW, headerPos.y + 4.0f});
+        ImGui::PushStyleColor(ImGuiCol_Button, {0.22f, 0.19f, 0.15f, 0.90f});
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kRedHovered);
+        if (ImGui::Button("Close", {closeW, titleH - 8.0f})) {
             open = false;
         }
+        ImGui::PopStyleColor(2);
+        ImGui::SetCursorScreenPos({headerPos.x, headerPos.y + titleH + 10.0f});
+
+        // Controller-friendly Tab Strip with Prev/Next Tab prompt badges
+        {
+            const float tabBarH = 34.0f;
+            const ImVec2 tabStart = ImGui::GetCursorScreenPos();
+            const ui_assets::PromptBadge prevBadge = ui_assets::getPromptBadge(ui_assets::PromptAction::PrevTab);
+            const float promptPad = prevBadge.icon ? 36.0f : 56.0f;
+            const float tabsTotalW = availW - promptPad * 2.0f;
+            const float tabSpacing = 5.0f;
+            const float tabW = (tabsTotalW - tabSpacing * (kTabCount - 1)) / static_cast<float>(kTabCount);
+
+            ImGui::SetCursorScreenPos({tabStart.x + 2.0f, tabStart.y + (tabBarH - 22.0f) * 0.5f});
+            ImGui::PushFont(s_smallFont);
+            drawPromptBadge(ui_assets::PromptAction::PrevTab, 22.0f);
+            ImGui::PopFont();
+
+            for (int i = 0; i < kTabCount; ++i) {
+                const float x = tabStart.x + promptPad + i * (tabW + tabSpacing);
+                const ImVec2 p0{x, tabStart.y};
+                const ImVec2 p1{x + tabW, tabStart.y + tabBarH};
+                ImGui::SetCursorScreenPos(p0);
+                ImGui::PushID(i);
+                const bool clicked = ImGui::InvisibleButton("##tab", {tabW, tabBarH}, ImGuiButtonFlags_EnableNav);
+                const bool hovered = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+                ImGui::PopID();
+                if (clicked && s_activeTab != i) {
+                    s_activeTab = i;
+                    s_focusFirstRow = true;
+                }
+                const bool selected = (i == s_activeTab);
+                const ImVec4 bg = selected ? ImVec4{0.34f, 0.29f, 0.18f, 0.95f}
+                                  : hovered ? ImVec4{0.22f, 0.20f, 0.16f, 0.85f}
+                                            : ImVec4{0.12f, 0.11f, 0.09f, 0.75f};
+                const ImVec4 border = selected ? kLime : withAlpha(kBronzeBorder, hovered ? 0.8f : 0.4f);
+                dl->AddRectFilled(p0, p1, toU32(bg), 5.0f);
+                dl->AddRect(p0, p1, toU32(border), 5.0f, 0, selected ? 1.8f : 1.0f);
+                if (selected) {
+                    dl->AddRectFilled({p0.x + 6.0f, p1.y - 3.0f}, {p1.x - 6.0f, p1.y}, toU32(kLimeGlow), 1.5f);
+                }
+                const ImVec2 lsz = ImGui::CalcTextSize(kTabs[i].name);
+                dl->AddText({x + (tabW - lsz.x) * 0.5f, tabStart.y + (tabBarH - lsz.y) * 0.5f},
+                            toU32(selected ? ImVec4{1.0f, 0.99f, 0.92f, 1.0f} : kDim), kTabs[i].name);
+            }
+
+            ImGui::SetCursorScreenPos({tabStart.x + availW - promptPad + 6.0f, tabStart.y + (tabBarH - 22.0f) * 0.5f});
+            ImGui::PushFont(s_smallFont);
+            drawPromptBadge(ui_assets::PromptAction::NextTab, 22.0f);
+            ImGui::PopFont();
+            ImGui::SetCursorScreenPos({tabStart.x, tabStart.y + tabBarH + 10.0f});
+        }
+
+        // Scrollable Settings Body
+        const float infoBoxH = 82.0f;
+        const float footerH = 34.0f;
+        const float bottomReserve = infoBoxH + footerH + 18.0f;
+
+        s_anyRowFocusedThisFrame = false;
+        const config::Config& c = config::get();
+
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, kInnerBg);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10.0f, 8.0f});
+        if (ImGui::BeginChild("settings_body", {0.0f, -bottomReserve},
+                              ImGuiChildFlags_Borders | ImGuiChildFlags_NavFlattened)) {
+            kTabs[s_activeTab].draw(c);
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+
+        // Dedicated Xenoblade-style Description Box (like txt_comment in COption)
+        ImGui::Dummy({0.0f, 4.0f});
+        const ImVec2 infoPos = ImGui::GetCursorScreenPos();
+        const ImVec2 infoMax{infoPos.x + availW, infoPos.y + infoBoxH};
+        if (!drawGameNineSlice(dl, infoPos, infoMax, "mf00_reg00_win01", 16.0f,
+                               toU32({0.22f, 0.20f, 0.18f, 0.94f}))) {
+            dl->AddRectFilled(infoPos, infoMax, toU32({0.08f, 0.08f, 0.07f, 0.92f}), 6.0f);
+            dl->AddRect(infoPos, infoMax, toU32(withAlpha(kBronzeBorder, 0.75f)), 6.0f, 0, 1.2f);
+        } else {
+            dl->AddRectFilled({infoPos.x + 5.0f, infoPos.y + 5.0f}, {infoMax.x - 5.0f, infoMax.y - 5.0f},
+                              toU32({0.08f, 0.07f, 0.06f, 0.86f}), 4.0f);
+        }
+        dl->PushClipRect({infoPos.x + 6.0f, infoPos.y + 4.0f}, {infoMax.x - 6.0f, infoMax.y - 4.0f}, true);
+        ImGui::SetCursorScreenPos({infoPos.x + 14.0f, infoPos.y + 8.0f});
+        ImGui::BeginGroup();
+        // PushTextWrapPos takes window-local X, not screen X.
+        ImGui::PushTextWrapPos(infoMax.x - 14.0f - winPos.x);
+        if (!s_infoTitle.empty()) {
+            ImGui::TextColored(kGold, "%s", s_infoTitle.c_str());
+            ImGui::PushFont(s_smallFont);
+            ImGui::TextColored(kText, "%s", s_infoDesc.c_str());
+            ImGui::PopFont();
+        } else {
+            ImGui::PushFont(s_smallFont);
+            ImGui::TextColored(kDim, "Use Up/Down to choose a setting, Left/Right to change its value, or LB/RB to switch tabs.");
+            ImGui::PopFont();
+        }
+        ImGui::PopTextWrapPos();
+        ImGui::EndGroup();
+        dl->PopClipRect();
+
+        // Bottom Button-Prompt & Status Bar (dark bar for crisp contrast like Xenoblade's help strip)
+        const ImVec2 footerMin{infoPos.x, infoMax.y + 6.0f};
+        const ImVec2 footerMax{infoPos.x + availW, infoMax.y + 6.0f + footerH};
+        dl->AddRectFilled(footerMin, footerMax, toU32({0.09f, 0.08f, 0.07f, 0.92f}), 5.0f);
+        dl->AddRect(footerMin, footerMax, toU32(withAlpha(kBronzeBorder, 0.55f)), 5.0f, 0, 1.0f);
+
+        ImGui::SetCursorScreenPos({footerMin.x + 12.0f, footerMin.y + 7.0f});
+        ImGui::PushFont(s_smallFont);
+        const auto promptHint = [](ui_assets::PromptAction action, const char* label) {
+            drawPromptBadge(action, 19.0f);
+            ImGui::SameLine(0.0f, 5.0f);
+            ImGui::TextColored(kText, "%s", label);
+            ImGui::SameLine(0.0f, 14.0f);
+        };
+        promptHint(ui_assets::PromptAction::SwitchTab, "Tab");
+        promptHint(ui_assets::PromptAction::Move, "Move");
+        promptHint(ui_assets::PromptAction::Change, "Change");
+        promptHint(ui_assets::PromptAction::Confirm, "Select");
+        promptHint(ui_assets::PromptAction::Back, "Close");
+
+        // Save status aligned to the right
+        const char* statusText = s_saveFailed ? "Cannot write monado.ini"
+                                 : config::isVanilla() ? "Vanilla defaults"
+                                 : config::hasUnsavedChanges() ? "Saving..."
+                                                               : "Saved automatically";
+        const ImVec4 statusCol = s_saveFailed ? kRedHovered
+                                 : config::isVanilla() ? kDim
+                                                       : kLimeGlow;
+        const float sw = ImGui::CalcTextSize(statusText).x;
+        ImGui::SetCursorScreenPos({footerMax.x - sw - 12.0f, footerMin.y + 8.0f});
+        ImGui::TextColored(statusCol, "%s", statusText);
+        ImGui::PopFont();
     }
     ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+
     if (!open) {
         toggle();
     }
@@ -1070,7 +1504,7 @@ float drawMenuBar() {
     if (!ImGui::BeginMainMenuBar()) {
         return 0.0f;
     }
-    ImGui::TextColored(kRedHovered, "MonadoPC");
+    ImGui::TextColored(kGold, "MonadoPC");
     if (ImGui::MenuItem("Settings (F1)", nullptr, s_open)) {
         toggle();
     }
@@ -1101,11 +1535,8 @@ float drawMenuBar() {
     return height;
 }
 
-// With the settings, or while the mouse is at the top of the window
+// Shown while the mouse is at the top of the window (keeps fullscreen gamepad view unobstructed).
 bool wantsMenuBar() {
-    if (s_open) {
-        return true;
-    }
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     if (s_menuBarShown && ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) {
         return true;
@@ -1155,7 +1586,7 @@ void drawFps(config::OverlayCorner corner, float top) {
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextColored(kCyan, "%.0f FPS", s_fps);
+        ImGui::TextColored(kLimeGlow, "%.0f FPS", s_fps);
         ImGui::SameLine();
         ImGui::TextColored(kDim, "%.1f ms", s_frameMs);
     }
@@ -1228,14 +1659,14 @@ bool drawUpdateBanner(float top) {
     }
     ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x / 2.0f, top + 12.0f}, ImGuiCond_Always,
                             {0.5f, 0.0f});
-    ImGui::SetNextWindowBgAlpha(0.85f);
+    ImGui::SetNextWindowBgAlpha(0.88f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {14.0f, 8.0f});
     if (ImGui::Begin("##update", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(kCyan, "Update available: v%s", status.version.c_str());
+        ImGui::TextColored(kGold, "Update available: v%s", status.version.c_str());
         ImGui::SameLine();
         if (ImGui::Button("Open Release")) {
             openUrl(status.url);
@@ -1255,8 +1686,7 @@ bool drawUpdateBanner(float top) {
 // Style
 // ---------------------------------------------------------------------------
 
-// Every system has a font that is better to read than the one in ImGui.
-std::string findFont() {
+std::string findFallbackFont() {
     static constexpr const char* FONTS[] = {
         "/System/Library/Fonts/SFNS.ttf",
         "/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -1278,10 +1708,19 @@ std::string findFont() {
     return "";
 }
 
-ImFont* addFont(const std::string& path, float pixels) {
+ImFont* addFont(const std::string& fallbackPath, float pixels) {
     ImFontAtlas& atlas = *ImGui::GetIO().Fonts;
-    if (!path.empty()) {
-        if (ImFont* font = atlas.AddFontFromFileTTF(path.c_str(), pixels)) {
+    const std::span<const uint8_t> embedded = getUiFontData();
+    if (!embedded.empty()) {
+        ImFontConfig cfg;
+        cfg.FontDataOwnedByAtlas = false;
+        if (ImFont* font = atlas.AddFontFromMemoryTTF(const_cast<uint8_t*>(embedded.data()),
+                                                      static_cast<int>(embedded.size()), pixels, &cfg)) {
+            return font;
+        }
+    }
+    if (!fallbackPath.empty()) {
+        if (ImFont* font = atlas.AddFontFromFileTTF(fallbackPath.c_str(), pixels)) {
             return font;
         }
     }
@@ -1297,83 +1736,72 @@ void initStyle(float scale) {
         scale = 1.0f;
     }
     ImGuiIO& io = ImGui::GetIO();
-    // The windows appear in their places
     io.IniFilename = nullptr;
     io.LogFilename = nullptr;
 
-    // Drawn in the pixels of the screen, and measured in the units of the window
-    const std::string font = findFont();
+    // TeX Gyre Heros (matching the HD texture pack's redrawn UI font), rendered at native DPI scale
+    const std::string fallback = findFallbackFont();
     io.Fonts->Clear();
-    io.FontDefault = addFont(font, std::round(kTextSize * scale));
-    s_headingFont = addFont(font, std::round(kHeadingSize * scale));
+    io.FontDefault = addFont(fallback, std::round(kTextSize * scale));
+    s_smallFont = addFont(fallback, std::round(kSmallTextSize * scale));
+    s_headingFont = addFont(fallback, std::round(kHeadingSize * scale));
+    s_titleFont = addFont(fallback, std::round(kTitleSize * scale));
     io.FontGlobalScale = 1.0f / scale;
 
     ImGuiStyle& style = ImGui::GetStyle();
     ImGui::StyleColorsDark(&style);
     style.WindowPadding = {18.0f, 14.0f};
-    style.FramePadding = {10.0f, 6.0f};
+    style.FramePadding = {10.0f, 5.0f};
     style.CellPadding = {8.0f, 5.0f};
-    style.ItemSpacing = {10.0f, 7.0f};
+    style.ItemSpacing = {8.0f, 4.0f};
     style.WindowRounding = 10.0f;
-    style.ChildRounding = 8.0f;
-    style.FrameRounding = 6.0f;
-    style.PopupRounding = 8.0f;
-    style.GrabRounding = 6.0f;
-    style.TabRounding = 6.0f;
-    style.ScrollbarRounding = 8.0f;
-    style.ScrollbarSize = 12.0f;
-    style.GrabMinSize = 18.0f;
+    style.ChildRounding = 6.0f;
+    style.FrameRounding = 5.0f;
+    style.PopupRounding = 6.0f;
+    style.GrabRounding = 5.0f;
+    style.ScrollbarRounding = 6.0f;
+    style.ScrollbarSize = 11.0f;
     style.WindowBorderSize = 1.0f;
-    style.WindowTitleAlign = {0.5f, 0.5f};
     style.WindowMenuButtonPosition = ImGuiDir_None;
 
     ImVec4* colors = style.Colors;
-    const ImVec4 surface = {0.17f, 0.20f, 0.25f, 0.95f};
-    const ImVec4 surfaceHovered = {0.24f, 0.29f, 0.36f, 1.00f};
-    colors[ImGuiCol_Text] = {0.95f, 0.97f, 0.98f, 1.00f};
+    const ImVec4 surface = {0.16f, 0.14f, 0.12f, 0.95f};
+    const ImVec4 surfaceHovered = {0.24f, 0.21f, 0.17f, 1.00f};
+    colors[ImGuiCol_Text] = kText;
     colors[ImGuiCol_TextDisabled] = kDim;
-    colors[ImGuiCol_WindowBg] = {0.05f, 0.07f, 0.10f, 0.95f};
-    colors[ImGuiCol_PopupBg] = {0.07f, 0.09f, 0.13f, 0.97f};
-    colors[ImGuiCol_MenuBarBg] = {0.05f, 0.07f, 0.10f, 0.85f};
-    colors[ImGuiCol_TitleBg] = {0.05f, 0.07f, 0.10f, 0.95f};
-    colors[ImGuiCol_TitleBgActive] = {0.24f, 0.07f, 0.10f, 0.95f};
-    colors[ImGuiCol_Border] = withAlpha(kCyan, 0.22f);
-    colors[ImGuiCol_Separator] = withAlpha(kCyan, 0.22f);
+    colors[ImGuiCol_WindowBg] = kPanelBg;
+    colors[ImGuiCol_ChildBg] = kInnerBg;
+    colors[ImGuiCol_PopupBg] = {0.10f, 0.09f, 0.08f, 0.97f};
+    colors[ImGuiCol_MenuBarBg] = {0.09f, 0.08f, 0.07f, 0.90f};
+    colors[ImGuiCol_Border] = withAlpha(kBronzeBorder, 0.55f);
+    colors[ImGuiCol_Separator] = withAlpha(kBronzeBorder, 0.35f);
     colors[ImGuiCol_FrameBg] = surface;
     colors[ImGuiCol_FrameBgHovered] = surfaceHovered;
     colors[ImGuiCol_FrameBgActive] = surfaceHovered;
     colors[ImGuiCol_Button] = surface;
     colors[ImGuiCol_ButtonHovered] = surfaceHovered;
-    colors[ImGuiCol_ButtonActive] = kRedHovered;
-    colors[ImGuiCol_CheckMark] = kCyan;
-    colors[ImGuiCol_SliderGrab] = kCyan;
-    colors[ImGuiCol_SliderGrabActive] = {0.60f, 0.93f, 1.00f, 1.00f};
-    colors[ImGuiCol_Header] = withAlpha(kRed, 0.55f);
-    colors[ImGuiCol_HeaderHovered] = withAlpha(kRed, 0.75f);
-    colors[ImGuiCol_HeaderActive] = kRed;
-    colors[ImGuiCol_Tab] = withAlpha(surface, 0.60f);
-    colors[ImGuiCol_TabHovered] = kRedHovered;
-    colors[ImGuiCol_TabSelected] = kRed;
-    colors[ImGuiCol_TabSelectedOverline] = kCyan;
-    colors[ImGuiCol_TabDimmed] = withAlpha(surface, 0.60f);
-    colors[ImGuiCol_TabDimmedSelected] = kRed;
-    colors[ImGuiCol_TableHeaderBg] = surface;
-    colors[ImGuiCol_TableBorderLight] = withAlpha(kCyan, 0.10f);
-    colors[ImGuiCol_TableBorderStrong] = withAlpha(kCyan, 0.22f);
-    colors[ImGuiCol_TableRowBgAlt] = {1.00f, 1.00f, 1.00f, 0.03f};
-    colors[ImGuiCol_ScrollbarBg] = {0.00f, 0.00f, 0.00f, 0.00f};
-    colors[ImGuiCol_ScrollbarGrab] = surfaceHovered;
-    colors[ImGuiCol_ResizeGrip] = withAlpha(kCyan, 0.15f);
-    colors[ImGuiCol_ResizeGripHovered] = withAlpha(kCyan, 0.45f);
-    colors[ImGuiCol_ResizeGripActive] = kCyan;
-    colors[ImGuiCol_NavCursor] = kCyan;
+    colors[ImGuiCol_ButtonActive] = withAlpha(kLime, 0.45f);
+    colors[ImGuiCol_Header] = withAlpha(kGold, 0.35f);
+    colors[ImGuiCol_HeaderHovered] = withAlpha(kLime, 0.30f);
+    colors[ImGuiCol_HeaderActive] = withAlpha(kLime, 0.45f);
+    colors[ImGuiCol_TableHeaderBg] = {0.18f, 0.16f, 0.13f, 0.95f};
+    colors[ImGuiCol_TableBorderLight] = withAlpha(kBronzeBorder, 0.18f);
+    colors[ImGuiCol_TableBorderStrong] = withAlpha(kBronzeBorder, 0.35f);
+    colors[ImGuiCol_TableRowBgAlt] = {1.00f, 0.98f, 0.90f, 0.03f};
+    colors[ImGuiCol_ScrollbarBg] = {0.04f, 0.04f, 0.03f, 0.50f};
+    colors[ImGuiCol_ScrollbarGrab] = withAlpha(kGoldSoft, 0.55f);
+    colors[ImGuiCol_ScrollbarGrabHovered] = withAlpha(kGold, 0.80f);
+    colors[ImGuiCol_ScrollbarGrabActive] = kLime;
+    // We draw our own glowing Xenoblade lime-green row border, so keep ImGui's default nav box subtle
+    colors[ImGuiCol_NavCursor] = {0.0f, 0.0f, 0.0f, 0.0f};
 }
 
 void start() {
     const char* show = std::getenv("MONADO_SHOW_UI");
     if (show != nullptr && show[0] >= '1' && show[0] <= '9') {
         s_open = true;
-        s_firstTab = show[0] - '1';
+        s_activeTab = std::clamp(show[0] - '1', 0, kTabCount - 1);
+        s_focusFirstRow = true;
     }
 }
 
@@ -1387,19 +1815,23 @@ void draw() {
 
     constexpr ImGuiConfigFlags navigation =
         ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    // Enable navigation before drawSettings so initial row focus works on the very first frame.
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags = s_open && !input_aurora::isJoining() && !input_aurora::isJoiningButtonHeld()
+                         ? io.ConfigFlags | navigation
+                         : io.ConfigFlags & ~navigation;
+
     s_menuBarShown = wantsMenuBar();
     const float top = s_menuBarShown ? drawMenuBar() : 0.0f;
     s_coopShown = false;
     if (s_open) {
+        ui_assets::ensureLoaded();
         drawSettings(top);
     }
     if (!s_coopShown) {
         input_aurora::cancelJoining(); // somebody went to another tab
+        s_wasJoining = false;
     }
-    // Only while the settings are open: ImGui would take keys from the game. Nor while the next button is that of a
-    // new player.
-    ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags = s_open && !input_aurora::isJoining() ? io.ConfigFlags | navigation : io.ConfigFlags & ~navigation;
 
     const config::OverlayCorner corner = config::get().fpsOverlay;
     if (corner != config::OverlayCorner::Off) {
@@ -1423,13 +1855,18 @@ void applyChanges() {
 void shutdown() {
     applyChanges();
     save();
+    ui_assets::shutdown();
 }
 
 bool isOpen() { return s_open; }
 
 void toggle() {
     s_open = !s_open;
-    if (!s_open) {
+    if (s_open) {
+        s_focusFirstRow = true;
+        s_infoTitle.clear();
+        s_infoDesc.clear();
+    } else {
         input_aurora::cancelJoining();
         save();
     }
