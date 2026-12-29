@@ -12,6 +12,7 @@
 #include <monolib/device/CDeviceVI.hpp>
 #include <monolib/scn/AmbientOcclusion.hpp>
 #include <monolib/scn/PaintedDistance.hpp>
+#include <monolib/scn/SoftPicture.hpp>
 #include <monolib/lod/MapDistance.hpp>
 #include <monolib/scn/CharacterShadows.hpp>
 #include <monolib/scn/PlantMarks.hpp>
@@ -288,6 +289,14 @@ static const bool s_sceneHooks = [] {
     ml::gpHostEndOriginalWater = host::endOriginalWater;
     ml::gpHostForgetWaterPictures = host::forgetWaterPictures;
     ml::gpHostAntiAlias = antiAlias;
+    ml::gpHostSoftenFarGrass = [](const ml::DepthView& view) {
+        host::softenFarGrass({view.scaleX, view.scaleY, view.depthScale, view.depthOffset}, view.x, view.y, view.width,
+                             view.height);
+    };
+    ml::gpHostBlurBackground = [](const ml::DepthView& view, f32 sharpEnd, f32 strength) {
+        host::blurBackground({view.scaleX, view.scaleY, view.depthScale, view.depthOffset}, view.x, view.y, view.width,
+                             view.height, sharpEnd, strength);
+    };
     ml::gpHostFinishPicture = host::finishPicture;
     ml::gpHostGetDrawBufferShare = host::getDrawBufferShare;
     ml::gpHostReserveDrawBuffers = host::reserveDrawBuffers;

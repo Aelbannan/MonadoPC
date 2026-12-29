@@ -886,6 +886,12 @@ void drawGraphics(const config::Config& c) {
     percentRow("Haze Distance",
                "How far away the haze of Painted Distance begins and thickens. Less brings it closer.",
                "haze_distance", c.hazeDistance, 400, 25, 100, 25, c.paintedDistance == 0);
+    toggleRow("Soft Sunsets",
+              "The brightest part of the evening sky keeps its colors. On the Wii it is one flat yellow near the horizon.",
+              "soft_sunsets", c.softSunsets, false);
+    percentRow("Background Blur",
+               "Softens what is behind the characters when a cutscene shows a face up close.",
+               "background_blur", c.backgroundBlur, 100);
     choiceRow("Character Shadows",
               "Real Shape has the outline of the characters, and they also shade themselves and "
               "each other. Those far away keep a round one.",
@@ -1021,6 +1027,10 @@ void drawGraphics(const config::Config& c) {
               "Gusts of wind, grass that bends around characters and grows in far away instead of fading, clumps "
               "of different sizes with darker roots, and shadows and lamp light on the grass like on the ground.",
               "better_grass", c.betterGrass, false);
+    percentRow("Soft Far Grass",
+               "Blends the blades of Better Grass that are far away into soft patches of color. With a higher Grass "
+               "Distance it starts further away.",
+               "soft_far_grass", c.softFarGrass, 100, 0, 0, 5, !c.betterGrass);
 
     heading("Textures");
     toggleRow("Custom Texture Packs",

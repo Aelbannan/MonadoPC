@@ -6,6 +6,7 @@
 #include "monolib/scn/AmbientOcclusion.hpp"
 #include "monolib/scn/AntiAliasing.hpp"
 #include "monolib/scn/PaintedDistance.hpp"
+#include "monolib/scn/SoftPicture.hpp"
 #include "CScnCameraMan.hpp"
 #include "CharacterShadows.hpp"
 #include "SceneryLamps.hpp"
@@ -381,6 +382,13 @@ static void drawAmbientOcclusion(CScn* scene) {
     }
 }
 
+// PC version. After markPlants(), and before the shadows, which stay as they are.
+static void softenFarGrass(CScn* scene) {
+    if (scene->mHasDepthEffects && ml::gpHostSoftenFarGrass != nullptr && monado::config::getSoftFarGrass() > 0) {
+        ml::gpHostSoftenFarGrass(getDepthView(scene));
+    }
+}
+
 // PC version. In the color that the game's fog has outdoors: it follows the map, the weather and the time of day.
 static void drawPaintedDistance(CScn* scene) {
     if (scene->mHasDepthEffects && ml::gpHostDrawPaintedDistance != nullptr &&
@@ -422,7 +430,8 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         }
         // Again after lamps: characters may stand in front of the plants by now
         markPlants(mpScn, monado::config::getCharacterShadows() == monado::config::CharacterShadows::Real ||
-                              (!hasEarlyShadows && hasSceneryShadows(mpScn)));
+                              (!hasEarlyShadows && hasSceneryShadows(mpScn)) || monado::config::getSoftFarGrass() > 0);
+        softenFarGrass(mpScn);
         drawAmbientOcclusion(mpScn);
         if (!hasEarlyShadows) {
             drawSceneryShadows(mpScn, getDepthView(mpScn));

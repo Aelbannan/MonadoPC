@@ -103,6 +103,14 @@ void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float 
 void drawPaintedDistance(const float (&projection)[4], float x, float y, float width, float height,
                          const DistanceFog& fog);
 
+// Blends the blades of grass far away into soft patches, for soft_far_grass. Before the other effects of a scene, once
+// the plants are marked. The parameters are as above.
+void softenFarGrass(const float (&projection)[4], float x, float y, float width, float height);
+
+// See ml::gpHostBlurBackground.
+void blurBackground(const float (&projection)[4], float x, float y, float width, float height, float sharpEnd,
+                    float strength);
+
 // See ml::SceneryLampHost. The first five parameters of the second are as above.
 void getLampFactors(const void* light, Lamp& lamp);
 void drawSceneryLamps(const float (&projection)[4], float x, float y, float width, float height,

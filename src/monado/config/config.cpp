@@ -41,6 +41,8 @@ constexpr struct {
     {"MONADO_AMBIENT_OCCLUSION_METHOD", "ambient_occlusion_method"},
     {"MONADO_PAINTED_DISTANCE", "painted_distance"},
     {"MONADO_HAZE_DISTANCE", "haze_distance"},
+    {"MONADO_SOFT_SUNSETS", "soft_sunsets"},
+    {"MONADO_BACKGROUND_BLUR", "background_blur"},
     {"MONADO_CHARACTER_SHADOWS", "character_shadows"},
     {"MONADO_SCENERY_SHADOWS", "scenery_shadows"},
     {"MONADO_MOVING_SUN", "moving_sun"},
@@ -73,6 +75,7 @@ constexpr struct {
     {"MONADO_GRASS_DENSITY", "grass_density"},
     {"MONADO_GRASS_DISTANCE", "grass_distance"},
     {"MONADO_BETTER_GRASS", "better_grass"},
+    {"MONADO_SOFT_FAR_GRASS", "soft_far_grass"},
     {"MONADO_CONTROLLER", "controller"},
     {"MONADO_SECOND_PLAYER", "second_player"},
     {"MONADO_BUTTON_PROMPTS", "button_prompts"},
@@ -144,6 +147,9 @@ std::atomic<bool> s_betterGrass{Config{}.betterGrass};
 std::atomic<int> s_ambientOcclusion{Config{}.ambientOcclusion};
 std::atomic<int> s_paintedDistance{Config{}.paintedDistance};
 std::atomic<int> s_hazeDistance{Config{}.hazeDistance};
+std::atomic<bool> s_softSunsets{Config{}.softSunsets};
+std::atomic<int> s_backgroundBlur{Config{}.backgroundBlur};
+std::atomic<int> s_softFarGrass{Config{}.softFarGrass};
 std::atomic<OcclusionMethod> s_ambientOcclusionMethod{Config{}.ambientOcclusionMethod};
 std::atomic<CharacterShadows> s_characterShadows{Config{}.characterShadows};
 std::atomic<bool> s_sceneryShadows{Config{}.sceneryShadows};
@@ -200,6 +206,9 @@ void publish() {
     s_ambientOcclusionMethod.store(s_config.ambientOcclusionMethod, std::memory_order_relaxed);
     s_paintedDistance.store(s_config.paintedDistance, std::memory_order_relaxed);
     s_hazeDistance.store(s_config.hazeDistance, std::memory_order_relaxed);
+    s_softSunsets.store(s_config.softSunsets, std::memory_order_relaxed);
+    s_backgroundBlur.store(s_config.backgroundBlur, std::memory_order_relaxed);
+    s_softFarGrass.store(s_config.softFarGrass, std::memory_order_relaxed);
     s_characterShadows.store(s_config.characterShadows, std::memory_order_relaxed);
     s_sceneryShadows.store(s_config.sceneryShadows, std::memory_order_relaxed);
     s_movingSun.store(s_config.movingSun, std::memory_order_relaxed);
@@ -338,6 +347,8 @@ void copyValues(Config& to, const Config& from) {
     to.ambientOcclusionMethod = from.ambientOcclusionMethod;
     to.paintedDistance = from.paintedDistance;
     to.hazeDistance = from.hazeDistance;
+    to.softSunsets = from.softSunsets;
+    to.backgroundBlur = from.backgroundBlur;
     to.characterShadows = from.characterShadows;
     to.sceneryShadows = from.sceneryShadows;
     to.mapSceneryShadows = from.mapSceneryShadows;
@@ -367,6 +378,7 @@ void copyValues(Config& to, const Config& from) {
     to.grassDensity = from.grassDensity;
     to.grassDistance = from.grassDistance;
     to.betterGrass = from.betterGrass;
+    to.softFarGrass = from.softFarGrass;
     to.controller = from.controller;
     // Not coop: it is no setting, somebody is playing
     to.buttonPrompts = from.buttonPrompts;
@@ -517,6 +529,12 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "haze_distance") {
         return parseInt(value, 25, 400, config.hazeDistance);
     }
+    if (key == "soft_sunsets") {
+        return parseBool(value, config.softSunsets);
+    }
+    if (key == "background_blur") {
+        return parseInt(value, 0, 100, config.backgroundBlur);
+    }
     if (key == "character_shadows") {
         return parseName(value, CHARACTER_SHADOW_NAMES, config.characterShadows);
     }
@@ -613,6 +631,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "better_grass") {
         return parseBool(value, config.betterGrass);
+    }
+    if (key == "soft_far_grass") {
+        return parseInt(value, 0, 100, config.softFarGrass);
     }
     if (key == "controller") {
         return parseName(value, CONTROLLER_NAMES, config.controller);
@@ -835,6 +856,10 @@ std::string toIni(const Config& config) {
     text += "painted_distance = " + std::to_string(config.paintedDistance) + "\n";
     text += "; With painted_distance, how far away the haze begins and thickens, in percent: 25 to 400, 100 is the default.\n";
     text += "haze_distance = " + std::to_string(config.hazeDistance) + "\n";
+    text += "; Lets the brightest colors of the evening sky level off, where the Wii cuts them off: true or false (default).\n";
+    text += std::string("soft_sunsets = ") + boolName(config.softSunsets) + "\n";
+    text += "; Blurs what is behind the characters in the close-ups of cutscenes, in percent: 0 (default, off) to 100.\n";
+    text += "background_blur = " + std::to_string(config.backgroundBlur) + "\n";
     text += "; Shadows of characters: round (default) or real, which have their shape.\n";
     text += "character_shadows = " + getName(config.characterShadows, CHARACTER_SHADOW_NAMES) + "\n";
     text += "; Shadows of the scenery around the party, outdoors: true or false (default). It\n"
@@ -909,6 +934,8 @@ std::string toIni(const Config& config) {
             "; clumps of different sizes and directions with darker roots, and real shadows and lamp light on them as on the ground:\n"
             "; true or false (default).\n";
     text += std::string("better_grass = ") + boolName(config.betterGrass) + "\n";
+    text += "; With better_grass, blends its blades far away into soft patches, in percent: 0 (default, off) to 100.\n";
+    text += "soft_far_grass = " + std::to_string(config.softFarGrass) + "\n";
     text += "\n"
             "[maps]\n"
             "; Values for single maps. auto (default) has scenery_shadows only outdoors, true also indoors,\n"
@@ -1109,6 +1136,18 @@ int getPaintedDistance() {
 
 int getHazeDistance() {
     return s_hazeDistance.load(std::memory_order_relaxed);
+}
+
+bool getSoftSunsets() {
+    return s_softSunsets.load(std::memory_order_relaxed);
+}
+
+int getBackgroundBlur() {
+    return s_backgroundBlur.load(std::memory_order_relaxed);
+}
+
+int getSoftFarGrass() {
+    return s_softFarGrass.load(std::memory_order_relaxed);
 }
 
 CharacterShadows getCharacterShadows() {

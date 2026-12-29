@@ -3,6 +3,7 @@
 #include "CScnFilterMan.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/PictureFinish.hpp"
+#include "monolib/scn/BackgroundBlur.hpp"
 #include "monolib/device/CGXCache.hpp"
 #include "monolib/device/CDeviceGX.hpp"
 #include "monolib/core/CViewRoot.hpp"
@@ -96,6 +97,9 @@ void CScnFilterMan::cbRenderBefore(CScn* scene) {
     CGXCache* cache = (CGXCache*)CDeviceGX::getCacheInstance();
     const bool isDrawn = scene->mDrawEnabled != 0 && scene->mModelDrawEnabled != 0 && cache->mScissor.mSize.x > 0 &&
                          cache->mScissor.mSize.y > 0;
+    if (isDrawn) {
+        background_blur::draw(scene);
+    }
     if (isDrawn && scene->mHasDepthEffects && ml::gpHostFinishPicture != nullptr) {
         const ml::CRect16* rect = cache->getViewRectGX();
         ml::gpHostFinishPicture(rect->mPos.x, rect->mPos.y, rect->mSize.x, rect->mSize.y);

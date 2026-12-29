@@ -9,7 +9,7 @@ namespace {
 // To change a preset, change its values here. To add a setting to the presets, add a line with its name and values as
 // in monado.ini. Vanilla has to have the defaults. test_config finds names and values that do not exist.
 //
-// Not here: what is a matter of taste (glow, sharpening, colors, darkness but not bluer nights, baked shading, the moving sun) or belongs to
+// Not here: what is a matter of taste (glow, sharpening, colors, blurred backgrounds, darkness but not bluer nights, baked shading, the moving sun) or belongs to
 // the player's screen and files (window, aspect ratio, frame rate, HUD size, texture packs).
 constexpr const char* PRESET_NAMES[GRAPHICS_PRESET_COUNT] = {"Vanilla", "Medium", "High", "Ultra"};
 constexpr struct {
@@ -24,6 +24,7 @@ constexpr struct {
     {"ambient_occlusion",        {"0",        "0",        "60",       "100"}},
     {"ambient_occlusion_method", {"standard", "standard", "standard", "gtao"}},
     {"painted_distance",         {"0",        "0",        "100",      "100"}},
+    {"soft_sunsets",             {"false",    "false",    "true",     "true"}},
     {"character_shadows",        {"round",    "real",     "real",     "real"}},
     {"scenery_shadows",          {"false",    "true",     "true",     "true"}},
     {"scenery_lamps",            {"false",    "true",     "true",     "true"}},
@@ -38,6 +39,7 @@ constexpr struct {
     {"grass_density",            {"1",        "1",        "2",        "4"}},
     {"grass_distance",           {"1",        "1",        "2",        "5"}},
     {"better_grass",             {"false",    "false",    "true",     "true"}},
+    {"soft_far_grass",           {"0",        "0",        "70",       "70"}},
     {"better_water",             {"false",    "false",    "true",     "true"}},
     {"full_reflections",         {"false",    "false",    "false",    "true"}},
     // clang-format on
