@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Two people who play for a long time in split screen, each doing something else: a search for crashes, for somebody who is
-stuck, and for memory that is not given back. What they do follows from --seed, so that a run can be repeated.
+"""Two people who play for a long time in split screen, each doing something else: a search for crashes, for somebody who
+is stuck, and for memory that is not given back. What they do follows from --seed, so that a run can be repeated.
 
     python3 tests/scenarios/long_play.py --binary ... --disc ... --save ... --minutes 10 --seed 1 --output /tmp/play
 
@@ -83,11 +83,11 @@ class Person:
             yield {"lstick": [math.sin(angle), math.cos(angle)], "buttons": ["b"] if number % 25 == 20 else []}
 
     def finish(self):
-        """Out of everything that is open."""
+        """Out of everything that is open. Only few windows need the other button, which also opens again what has closed."""
         for number in range(80):
             if not self.windows() and not self.talks():
                 return
-            yield from self.press("a" if number % 5 == 4 else "b", 5)
+            yield from self.press("a" if number % 13 == 12 else "b", 7)
         self.run.report(f"player {self.who} does not get out of {self.windows()}, talks: {self.talks()}")
 
     def menu(self):
@@ -166,6 +166,16 @@ class Run:
         self.frames += TICK
         self.update()
 
+    def leave_battle(self, who, number):
+        """They fight for a while. Whoever still has a target then has to choose "End battle": in the middle of the arts,
+        behind "down". The state does not tell where the cursor is, so this tries it at every place."""
+        if not self.state["members"][who]["in_battle"]:
+            return {}
+        number %= 330
+        if number < 200:
+            return {"buttons": ["a"]} if number % 40 == 0 else {}
+        return {"buttons": {0: ["right"], 4: ["down"], 8: ["a"]}.get(number % 12, [])}
+
     def settle(self):
         """Until there is nothing to wait for: a cutscene, a loading, the end of a lost fight."""
         for number in range(1500):
@@ -180,6 +190,9 @@ class Run:
                 except ScenarioFailure as failure:
                     self.log(str(failure))  # it has to load first
                 self.update()
+                continue
+            if self.state["busy"] == "a battle is on" and number > 20:
+                self.step(*[self.leave_battle(who, number) for who in (0, 1)])
                 continue
             buttons = [["plus"], ["a"], [], []][number // 2 % 4] if number > 20 else []
             self.step({"buttons": buttons}, {})

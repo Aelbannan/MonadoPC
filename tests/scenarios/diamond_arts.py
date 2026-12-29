@@ -80,7 +80,7 @@ def diamond_arts_controls_and_menu(game):
     # Close Arts and Main Menu cleanly with B.
     for _ in range(4):
         if windows(game):
-            press(game, "b", then=25)
+            press(game, "b", then=50)
     wait_for(game, lambda: not windows(game), "all menus closed", frames=300)
 
     # 2. L2 + X must not open the main menu, and L2 + B must not jump.
