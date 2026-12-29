@@ -1,6 +1,7 @@
 #include "kyoshin/WritableStr.hpp"
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CActParamAnimGame.hpp"
@@ -387,6 +388,7 @@ static bool isFacing(int slot, const ml::CVec3* point, const f32* rot) {
 bool cf::CfGimmick::canTrigger(int slot) {
     const cf::CfObjectActor* player = getGimmickPlayer(slot);
     return isGimmickPlayer(slot) && !(cf::talks::isApart() && cf::talks::isTalker(player)) &&
+           !cf::player_menus::isReading(player) &&
            !(cf::fights::isAnybodyLeftAlone() && cf::fights::isInVision(player));
 }
 
@@ -408,7 +410,7 @@ int cf::CfGimmick::checkTriggerGated(u32 mask, CfGimmickCollider* collider, cons
 // the others it is enough that one of the players does.
 static bool canMemberTrigger(int slot, u32 mask, const ml::CVec3* point, const f32* rot) {
     const cf::CfObjectActor* member = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(slot));
-    if (cf::talks::isApart() && cf::talks::isTalker(member)) {
+    if ((cf::talks::isApart() && cf::talks::isTalker(member)) || cf::player_menus::isReading(member)) {
         return false;
     }
     return (mask & cf::CfGimmick::RECT_FACING) == 0 || !cf::players::isPlayer(member) || isFacing(slot, point, rot);

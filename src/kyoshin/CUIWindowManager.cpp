@@ -1,4 +1,6 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
@@ -789,7 +791,11 @@ static bool isForCurrent(const IUIWindow& window) {
 }
 
 // A window is open that scripts and talks wait for (script command winTalkWait).
-bool CUIWindowManager::isBlocking(int) {
+bool CUIWindowManager::isBlocking(int) { return hasBlockingWindow(true); }
+
+bool CUIWindowManager::isInWay() { return hasBlockingWindow(!cf::fights::areSeparate()); }
+
+bool CUIWindowManager::hasBlockingWindow(bool withPassersBy) {
     CUIWindowManager* inst = CUIWindowManager::spInstance;
     if (inst == nullptr) {
         return false;
@@ -806,7 +812,7 @@ bool CUIWindowManager::isBlocking(int) {
     }
     for (WindowIter it = inst->mTalkWindowList.begin(); it != inst->mTalkWindowList.end(); ++it) {
         if (!isForCurrent(**it)) continue; // PC version
-        if ((*it)->mIsBlocking) {
+        if ((*it)->mIsBlocking && (withPassersBy || (*it)->mTalkId != 0)) {
             return true;
         }
     }
@@ -859,7 +865,7 @@ bool CUIWindowManager::fitsHalf() {
 
 // PC version. The windows of another talk that goes on do not count: one of the two waits then (talks::isHeld).
 bool CUIWindowManager::isTalkCovered() {
-    if (CMenuTutorial::isCreated() || CMainMenu::isAnyMenuOpen()) {
+    if (CMenuTutorial::isCreated() || cf::player_menus::isFull()) {
         return true;
     }
     CUIWindowManager* inst = CUIWindowManager::spInstance;

@@ -85,11 +85,14 @@ void releaseTime(bool& stopsTime);
 bool isBusy(const CfObject* object);
 // Nobody can hurt a player in a talk that goes on beside a fight, and enemies do not see them.
 bool isUntouchable(const CfObject* object);
+// Enemies that are after a player have to look for somebody else.
+void forget(const CfObject* player);
 // Whether this player may open a chest or a menu now: nobody else has a talk or something like that open.
 bool canBegin(const CfObject* player);
 // Whether this player may talk now, with this one or (null) at all.
 bool canTalk(const CfObject* player, const CfObject* person);
 // Whether the player may touch the marker of a lift, a door or the like now: also as soon as somebody else talks.
+// The same is true for the main menu.
 bool canTouch(const CfObject* player);
 // GAME_MASK_BUSY of the game flags, without talks that are apart.
 u32 getBusyFlags();

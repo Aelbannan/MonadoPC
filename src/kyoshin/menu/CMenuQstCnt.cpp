@@ -1,4 +1,5 @@
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
 #include <types.h>
 
@@ -121,7 +122,7 @@ void CMenuQstCnt::Move() {
         f32 visible = 1.0f - alpha;
         if (visible < 1.0f) return;
     }
-    if (CMenuQuestLog::isCreated()) return;
+    if (CMenuQuestLog::isCreated() && !cf::player_menus::isApart()) return; // PC version
     if (CMenuPTChangeNotice::isCreated()) return;
     if (CMenuTutorial::isCreated()) return;
     if (CMenuGetItemMulti::isActive()) return;

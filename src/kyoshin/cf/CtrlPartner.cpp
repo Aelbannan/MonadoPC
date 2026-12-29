@@ -1,5 +1,6 @@
 // See CtrlPartner.hpp. The code follows CtrlRemote, the controller of the leader.
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/CtrlPartner.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 
@@ -182,7 +183,7 @@ bool cf::CtrlPartner::isHeldStill() const {
            actor->isStatusActive(BATTLE_STATUS_SLEEP) || actor->isStatusActive(0xa) ||
            actor->isStatusActive(BATTLE_STATUS_SWAY) ||
            getGimmickGlobal()->isHeld(actor) || CMenuSkipTimer::isCreated() ||
-           CMainMenu::getInstance() != nullptr ||
+           player_menus::isMainMenuOpenFor(actor) || player_menus::isReading(actor) ||
            (gmGameFlags & (GAME_FLAG_PC_CTRL_OFF | GAME_FLAG_TBOX_OPENING | GAME_FLAG_TALK_EVENT)) != 0 ||
            CfMapMineManager::isMining(mMoveObj) ||
            gmTestPauseFlags(PAUSE_FLAG_WAIT_POP | PAUSE_FLAG_WAIT_NEAR_POP | PAUSE_FLAG_PAD_DISABLED) ||
@@ -455,7 +456,7 @@ void cf::CtrlPartner::updateObjectTarget() {
     mObjectTargetId = 0;
     CfObjectActor* actor = player();
     // A talk would close the window that the first person has open
-    if (isHeldStill() || CUIWindowManager::isBlocking(1) || !talks::canTouch(actor) || actor->isDead() || actor->getTargetId() != 0 ||
+    if (isHeldStill() || CUIWindowManager::isInWay() || !talks::canTouch(actor) || actor->isDead() || actor->getTargetId() != 0 ||
         !actor->hasActorStatus(ACTOR_STATE_IDLE) || fights::isOccupied(actor)) {
         return;
     }
@@ -522,7 +523,7 @@ bool cf::CtrlPartner::useObject() {
 }
 
 void cf::CtrlPartner::openMenu() {
-    if (!isHeldStill() && !CUIWindowManager::isBlocking(1) && talks::canBegin(player()) && !fights::isOccupied(player()) &&
+    if (!isHeldStill() && !CUIWindowManager::isInWay() && talks::canTouch(player()) && !fights::isOccupied(player()) &&
         isPressed(getPadConfigEntry(BUTTON_MENU))) {
         player_two::openMainMenu();
     }
@@ -573,7 +574,7 @@ void cf::CtrlPartner::pressTalentArtPrompt() {
     // Not with isHeldStill: the art holds the character itself, which does not keep the leader from it either
     // (CtrlPc::handleMenuSelect)
     if (menu != nullptr && menu->mKind == CMenuZeal::KIND_TALENT_ARTS && menu->mSlot == fights::getPromptSlot(player()) &&
-        !player()->isDead() && !player()->isStatusActive(BATTLE_STATUS_FAINT) && CMainMenu::getInstance() == nullptr &&
+        !player()->isDead() && !player()->isStatusActive(BATTLE_STATUS_FAINT) && !player_menus::isMainMenuOpenFor(player()) &&
         (getPad()->mPressedButtonFlags & getPadConfigEntry(BUTTON_PROMPT)) != 0) {
         useTalentArtPrompt(menu);
     }

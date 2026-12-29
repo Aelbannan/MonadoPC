@@ -5,6 +5,7 @@
 #include <iterator>
 
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp"
 
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -158,7 +159,7 @@ void clearOrders(CfObjectActor* member) {
 // With `seer` (findSeer) it is the place of that one that counts, not of the fight.
 bool isStopped(const CfObjectActor* member, CfObjectActor* starter, CfObjectActor* target,
                const CfObjectActor* seer = nullptr) {
-    if (talks::isTalker(member)) {
+    if (talks::isTalker(member) || player_menus::isReading(member)) {
         return false; // never one who talks
     }
     const CfObjectActor* side = getSide(member);
@@ -201,7 +202,8 @@ CfObjectActor* findShulk() {
 // Shulk, when he is there and close enough to this attack to foresee it.
 CfObjectActor* findSeer(const CfObjectActor* attacker, const CfObjectActor* target) {
     CfObjectActor* shulk = findShulk();
-    const bool isNear = shulk != nullptr && !talks::isTalker(shulk) && (shulk == target || isWithin(shulk, attacker, kReach) ||
+    const bool isNear = shulk != nullptr && !talks::isTalker(shulk) && !player_menus::isReading(shulk) &&
+                        (shulk == target || isWithin(shulk, attacker, kReach) ||
                                              (target != nullptr && isWithin(shulk, target, kReach)));
     return isNear ? shulk : nullptr;
 }
@@ -629,7 +631,7 @@ bool isInVision(const CfObject* object) {
 }
 
 bool isHalfBusy(int half) {
-    if (talks::isApart() && talks::isRunningOf(half)) {
+    if ((talks::isApart() && talks::isRunningOf(half)) || player_menus::isReading(getMember(half))) {
         return true;
     }
     return s_isApart && CBattleManager::getInstance()->mVision.isPlaying() && (s_halves[VISION] >> half & 1) != 0;

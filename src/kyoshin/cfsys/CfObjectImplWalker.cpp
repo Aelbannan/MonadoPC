@@ -1,4 +1,5 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "monolib/core/CView.hpp"
 
 #include "kyoshin/cf/CfCamBase.hpp"
@@ -766,7 +767,7 @@ void cf::CfObjectImplWalker::startTalk(cf::CfObjectActor* talker, cf::CfObject* 
         if (!gmScene->isFadeInDone()) return;
         if (cf::CfGameManager::isEventActive()) return;
         if (static_cast<cf::CtrlNpc*>(mgr->getController())->isActive()) return;
-        if (CMenuQuestLog::isCreated() ||
+        if (cf::player_menus::isQuestLogOpenFor(talker) || // PC version
             CMenuKizunagram::isCreated() ||
             CMenuTutorialList::isCreated() ||
             CSysWinBuff::getInstance() != nullptr) return;
@@ -835,7 +836,7 @@ void cf::CfObjectImplWalker::startTalk(cf::CfObjectActor* talker, cf::CfObject* 
             getGimmickGlobal()->mToucherId = talker->getObjectId(); // PC version
             return;
         }
-        if (CMenuQuestLog::isCreated() ||
+        if (cf::player_menus::isQuestLogOpenFor(talker) || // PC version
             CMenuKizunagram::isCreated() ||
             CMenuTutorialList::isCreated() ||
             CSysWinBuff::getInstance() != nullptr) return;
@@ -1068,7 +1069,7 @@ void cf::CfObjectImplWalker::startExchange(cf::CfObjectActor* talker, cf::CfObje
         if (mgr->checkObjState(cf::ACTOR_STATE_TURNS) != 0) return;
         if (!cf::talks::canTalk(talker, mgr)) return; // PC version
         CUIWindowManager::closeAll(1, 1);
-        if (CMenuQuestLog::isCreated() ||
+        if (cf::player_menus::isQuestLogOpenFor(talker) || // PC version
             CMenuKizunagram::isCreated() ||
             CMenuTutorialList::isCreated() ||
             CSysWinBuff::getInstance() != nullptr) return;

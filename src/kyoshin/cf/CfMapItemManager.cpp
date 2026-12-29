@@ -1,5 +1,6 @@
 #include "kyoshin/cf/Players.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfGimmick.hpp"
 #include "kyoshin/cf/CfMapMineManager.hpp"
@@ -464,7 +465,8 @@ void CfMapItemManager::pickUp(int index, int player) {
     cf::CfObjectActor* actor = players::get(player);
     if (actor == nullptr) return;
     if (player == 0 ? (gmGameFlags & GAME_FLAG_MINING) != 0 : CfMapMineManager::isMining(actor)) return;
-    if (CMainMenu::isAnyScreenOpen() != 0 || CMenuMapSelectSC::isCreated()) return;
+    if ((cf::player_menus::isApart() ? cf::player_menus::isReading(actor) : CMainMenu::isAnyScreenOpen()) || // PC version
+         CMenuMapSelectSC::isCreated()) return;
 
     // Not in battle, and only while he stands, walks or jumps.
     bool inBattle = cf::CBattleManager::getInstance() != nullptr && cf::fights::isInBattle(actor);

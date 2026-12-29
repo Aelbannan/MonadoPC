@@ -7,7 +7,12 @@
 #include "monolib/scn/CScn.hpp"
 #include "kyoshin/CTaskGame.hpp"
 #include "monolib/lib/CLayoutRegion.hpp"
+#include "kyoshin/CMainMenu.hpp" // PC version
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerTwo.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp"
+#include "kyoshin/cf/object/CfObjectActor.hpp" // PC version
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CHelpManager.hpp"
@@ -508,6 +513,25 @@ void CMenuUpdate::addMessage(int type, u32 id, u32 target, u32 delta) {
     }
 }
 
+// PC version: the player who has just pressed the button of the notice, or -1. The second one can only open the quest log,
+// and beside a talk nobody can open what takes the whole screen.
+static int findAsker(int type) {
+    if (!cf::fights::areSeparate()) {
+        return (cf::CfGameManager::getCurrentPad()->mPressedButtonFlags & PAD_INPUT_FLAG_PLUS) != 0 ? 0 : -1;
+    }
+    const bool isQuest = type == CUIWindowManager::NOTICE_QUEST;
+    // Just after a talk of the second one, or in their menu, the first one can open nothing
+    const int first = cf::player_two::hasControls() && !cf::talks::isApart() ? 1 : 0;
+    for (int i = first; i < cf::players::getCount(); i++) {
+        if ((cf::player_two::getPressesOf(i) & PAD_INPUT_FLAG_PLUS) != 0 && (i == 0 || isQuest) &&
+            (isQuest || cf::talks::countRunning() == 0) && !CMainMenu::isOpen() &&
+            cf::talks::canTouch(cf::players::get(i))) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 bool CMenuUpdate::isHeldBack() {
     if (!isKizunaTalk() && !cf::CfGameManager::testGameFlags(GAME_FLAG_TALK_EVENT) &&
         cf::CfGameManager::testGameFlags((int)(GAME_MASK_BUSY | GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT))) {
@@ -572,9 +596,11 @@ void CMenuUpdate::stepShow() {
 
         mCurrent = CMenuUpdateEntry();
     } else {
-        CPad* pad = cf::CfGameManager::getCurrentPad();
-        if (pad->mPressedButtonFlags & PAD_INPUT_FLAG_PLUS) {
-            if (isKizunaTalk() || CUICfManager::hasQuestRequest() || hasQuestWindow() ||
+        const int asker = findAsker(mCurrent.mType); // PC version: any player
+        if (asker >= 0) {
+            if (cf::fights::areSeparate() && cf::fights::isOccupied(cf::players::get(asker))) {
+                playUISound(5); // PC version: it would not stop the fight
+            } else if (isKizunaTalk() || CUICfManager::hasQuestRequest() || hasQuestWindow() ||
                 CMenuQstCnt::isCreated()) {
                 playUISound(5);
             } else {
@@ -582,7 +608,13 @@ void CMenuUpdate::stepShow() {
                 if (!(visible >= 1.0f) || !(mTutorialWait <= 0.0f)) {
                 } else {
                     switch (mCurrent.mType) {
-                    case CUIWindowManager::NOTICE_QUEST: CUICfManager::createQuestLogMenu(mCurrent.mId & 0xFFFF); break;
+                    case CUIWindowManager::NOTICE_QUEST:
+                        if (asker == 1) { // PC version
+                            cf::player_two::openQuestLog(mCurrent.mId & 0xFFFF);
+                            break;
+                        }
+                        CUICfManager::createQuestLogMenu(mCurrent.mId & 0xFFFF);
+                        break;
                     case CUIWindowManager::NOTICE_KIZUNAGRAM: CUICfManager::createKizunagramMenu(0); break;
                     case CUIWindowManager::NOTICE_BUFF: CUIWindowManager::createSysWinBuff(mCurrent.mId & 0xFFFF); break;
                     case CUIWindowManager::NOTICE_TUTORIAL: CUICfManager::createTutorialListMenu(mCurrent.mId & 0xFFFF); break;

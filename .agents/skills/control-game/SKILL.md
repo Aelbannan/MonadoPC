@@ -40,7 +40,7 @@ python3 tests/scenarios/live.py stop --name <your-task>
 | --- | --- |
 | Walk, turn the camera, press a button | `game.step(60, lstick=[0, 1])`, `game.step(30, rstick=[0.5, 0])`, `game.step(8, buttons=["a"])` |
 | Player 2 (with `--config second_player=gamepads`) | `game.step(60, player2={"lstick": [0, 1]})`, `game.place_member(1, [-236, 1, 80])` |
-| Items, money, windows | `game.give(item=2101, count=3)`, `game.skip_tutorials()`, `game.open_window("quest", id=1)`; see `talks`, `windows`, `items` in the state |
+| Items, money, windows | `game.give(item=2101, count=3)`, `game.skip_tutorials()`, `game.open_window("quest", entry=1)`; see `talks`, `windows`, `items` in the state |
 | Change a setting | `game.set_config({"scenery_lamps": "true"})`; the values are strings |
 | Wait for something | `game.wait_until({"game.busy": ""}, timeout_frames=1500)` |
 | Choose the party | `game.set_party([1, 3, 4])`, then wait until `game.busy` is empty |

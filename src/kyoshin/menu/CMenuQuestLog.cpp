@@ -2,6 +2,7 @@
 
 #include "kyoshin/menu/CMenuQuestLog.hpp"
 #include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -20,15 +21,32 @@
 CMenuQuestLog::CMenuQuestLog(CScn* scene, u32 questId)
     : mScene(scene), mBgTex(0), mTitleAHelp(nullptr, 0), mQstLogList(0),
       mQuestId(questId), mState(QUEST_LOG_STATE_INIT) {
-    cf::CfGameManager::setTimeStop(1);
-    pushMenuDepth();
+    mStopsTime = !cf::player_menus::canBeApart(); // PC version
+    if (mStopsTime) {
+        cf::CfGameManager::setTimeStop(1);
+        pushMenuDepth();
+    }
+}
+
+// PC version: the second player has joined or left meanwhile.
+void CMenuQuestLog::updateTime() {
+    const bool stopsTime = !cf::player_menus::isApart();
+    if (stopsTime == mStopsTime) return;
+    mStopsTime = stopsTime;
+    if (stopsTime) {
+        pushMenuDepth();
+        cf::CfGameManager::setTimeStop(true);
+    } else {
+        popMenuDepth();
+        if (getMenuDepth() == 0) cf::CfGameManager::setTimeStop(false);
+    }
 }
 
 CMenuQuestLog::~CMenuQuestLog() {}
 
 void CMenuQuestLog::Init() {
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     char* name = BdatGetStrByTableKey("MNU_quest", "name", 1);
     mTitleAHelp = CTitleAHelp(name, 0x3c);
@@ -51,9 +69,11 @@ void CMenuQuestLog::Term() {
     mQstLogList.Teardown();
     mQstLogInfo.release();
     sInstance = nullptr;
-    popMenuDepth();
-    if (getMenuDepth() == 0)
-        cf::CfGameManager::setTimeStop(false);
+    if (mStopsTime) {
+        popMenuDepth();
+        if (getMenuDepth() == 0)
+            cf::CfGameManager::setTimeStop(false);
+    }
     CUICfManager::startMapSelectWait();
 }
 
@@ -61,6 +81,15 @@ void CMenuQuestLog::Move() {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
+
+    // PC version
+    updateTime();
+    const cf::player_menus::Scope scope;
+    if (!mStopsTime && cf::player_menus::isInterrupted()) {
+        mRemoveRequest = true; // the row of icons goes as well (CMainMenu::moveMain)
+        return;
+    }
+    if (cf::player_menus::isWaiting()) return;
 
     CPad* pad = cf::CfGameManager::getCurrentPad();
     u32 close;
@@ -124,15 +153,20 @@ void CMenuQuestLog::cbRenderBefore(CScn*) {
         return;
     if (!isMenuEnabled())
         return;
+    if (cf::player_menus::isWaiting()) return; // PC version
 
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     {
         nw4r::lyt::DrawInfo drawInfo;
         SetWideLocAdjust(&drawInfo);
-        mBgTex.draw(&drawInfo);
-        mQstLogList.Draw(&drawInfo);
-        mQstLogInfo.draw(&drawInfo);
-        mTitleAHelp.drawHelp(&drawInfo);
+        // PC version: beside another player it is in the half of its owner, like a shop
+        const int half = cf::player_menus::getHalf();
+        drawInHalf(half, 1.0f, [&] { mBgTex.draw(&drawInfo); });
+        drawInHalf(half, SHOP_SPLIT_SCALE, [&] {
+            mQstLogList.Draw(&drawInfo);
+            mQstLogInfo.draw(&drawInfo);
+            mTitleAHelp.drawHelp(&drawInfo);
+        });
     }
 }
 
@@ -140,6 +174,7 @@ CMenuQuestLog* CMenuQuestLog::create(CProcess* owner, CScn* scene, u32 questId) 
     if (sInstance != nullptr) {
         return nullptr;
     }
+    if (!CMainMenu::isOpen()) cf::player_menus::begin(); // PC version
     CMenuQuestLog* obj = new (CWorkThreadSystem::getWorkMem()) CMenuQuestLog(scene, questId);
     CMenuQuestLog::sInstance = obj;
     obj->Regist(owner, false);

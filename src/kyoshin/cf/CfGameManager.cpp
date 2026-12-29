@@ -1,4 +1,5 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
 #include "kyoshin/cf/CfCamEventManager.hpp"
 #include "kyoshin/cf/TestJump.hpp"
@@ -622,6 +623,9 @@ void cf::CfGameManager::checkPauseButton() {
         return;
     }
     if (isKizunaTalk()) {
+        return;
+    }
+    if (player_menus::isReading(getPlayer(0))) { // PC version: beside another player the time does not stand still
         return;
     }
     CUICfManager::createPauseMenu();

@@ -1,5 +1,6 @@
 
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "monolib/work/CProcess.hpp"
 #include "monolib/work/IWorkEvent.hpp"
 #include "kyoshin/CUIBattleManager.hpp"
@@ -959,7 +960,7 @@ void CMenuArtsSelect::resetTargetCursors() {
 bool CMenuArtsSelect::isPartnerNeeded() {
     cf::CfObjectMove* user = cf::CfGameManager::getPlayer(1);
     if (!cf::player_two::isSteering(user) || cf::player_two::isPartyMoved() ||
-        (cf::player_two::isLeftToComputer() && cf::fights::getTurnSlot() == 0) || CMainMenu::isOpen() ||
+        (cf::player_two::isLeftToComputer() && cf::fights::getTurnSlot() == 0) || cf::player_menus::isOpenFor(user) ||
         cf::talks::isBusy(user)) {
         return false;
     }

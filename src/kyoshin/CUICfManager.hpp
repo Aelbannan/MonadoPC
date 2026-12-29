@@ -172,7 +172,8 @@ public:
         MENU_REFUSED = 1,
         MENU_REFUSED_WITH_SOUND = 2 // the caller plays the sound
     };
-    int checkMenuAllowed();
+    // PC version: the main menu can be there beside the talk of another player.
+    int checkMenuAllowed(bool isMainMenu = false);
     bool isMapMenuRefused();
 
     u16 getFlags() const { return mFlags; }

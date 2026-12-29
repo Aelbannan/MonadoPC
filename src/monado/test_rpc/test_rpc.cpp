@@ -877,8 +877,12 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
         const Json* money = request.find("money");
         const Json* item = request.find("item");
         const Json* count = request.find("count");
-        if ((money != nullptr) == (item != nullptr)) {
-            error = "give needs either money or an item";
+        const Json* quest = request.find("quest");
+        if ((money != nullptr) + (item != nullptr) + (quest != nullptr) != 1) {
+            error = "give needs money, an item or a quest";
+        } else if (quest != nullptr) {
+            error = isWhole(*quest, 1, 999) ? s_game.giveQuest(static_cast<uint32_t>(quest->number))
+                                            : "quest has to be a whole number from 1 to 999";
         } else if (money != nullptr) {
             if (!isWhole(*money, 1, 999999999)) {
                 error = "money has to be a whole number from 1 to 999999999";

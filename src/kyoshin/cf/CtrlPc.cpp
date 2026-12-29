@@ -24,6 +24,7 @@
 #include "kyoshin/CUIBattleManager.hpp" // getObjectActor
 #include "kyoshin/cf/CtrlPc.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -266,7 +267,7 @@ bool cf::CtrlPc::canTakeOrders() {
     if (owner != cf::CfGameManager::getPlayer(cf::fights::getPaletteSlot(player()))) { // PC version
         return false;
     }
-    if (CMainMenu::getInstance() != nullptr) {
+    if (cf::player_menus::isMainMenuOpenFor(player())) { // PC version
         return false;
     }
     if (player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_PAD_TURNS_CAMERA) && inChain == 0 &&
@@ -501,11 +502,11 @@ CPad* cf::CtrlPc::getActivePad() const {
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VOICE_EVENT)) {
         return CPadManager::getDummyPad();
     }
-    return cf::player_two::hasControls() ? cf::player_two::getLeaderPad() : mPad; // PC version
+    return cf::player_two::isLeaderPadReplaced() ? cf::player_two::getLeaderPad() : mPad; // PC version
 }
 
 CPad* cf::CtrlPc::getPad() {
-    return cf::player_two::hasControls() ? cf::player_two::getLeaderPad() : mPad; // PC version
+    return cf::player_two::isLeaderPadReplaced() ? cf::player_two::getLeaderPad() : mPad; // PC version
 }
 
 bool cf::CtrlPc::isMoveAngleAbsolute() { return true; }

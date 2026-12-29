@@ -1,6 +1,8 @@
 #include "kyoshin/menu/CMenuKizunagram.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/PlayerTwo.hpp" // PC version
+#include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/CUICfManager.hpp"
 #include <types.h>
 #include "monolib/lib/CLibLayout.hpp"
@@ -95,6 +97,14 @@ CMainMenu::CMainMenu(CScn* scene)
 
 CMainMenu::~CMainMenu() {}
 
+// PC version
+static bool isOtherTalking() { return cf::fights::areSeparate() && cf::talks::countRunning() != 0; }
+
+// PC version: beside the others nothing can take the whole screen while one of them talks or a quest waits to be shown.
+static bool isFullScreenBlocked() {
+    return isOtherTalking() || (cf::player_menus::isApart() && (hasQuestWindow() || CUICfManager::hasQuestRequest()));
+}
+
 CMainMenu* CMainMenu::getInstance() {
     return sInstance;
 }
@@ -153,6 +163,12 @@ void CMainMenu::updateMainCursor() {
     updateMainText();
 }
 
+// PC version: beside the others only what is for everybody ends it.
+bool CMainMenu::isInterrupted() {
+    return cf::player_menus::isApart() ? cf::player_menus::isInterrupted()
+                                       : (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT)) != 0;
+}
+
 // Waits for OnFileEvent.
 void CMainMenu::moveWaitLoad() {
     if (mArcFile != nullptr) {
@@ -162,13 +178,15 @@ void CMainMenu::moveWaitLoad() {
 }
 
 void CMainMenu::moveMain() {
+    const cf::player_menus::Scope scope; // PC version
     if (!isMenuEnabled()) {
         return;
     }
-    if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT)) {
+    if (isInterrupted()) {
         mRemoveRequest = true;
         return;
     }
+    if (cf::player_menus::isWaiting()) return; // PC version
     if (CSysWinScenarioLog::getInstance() != nullptr) return;
     if (CSysWinBuff::getInstance() != nullptr) return;
     if (CMenuPTState::isCreated()) return;
@@ -213,7 +231,7 @@ void CMainMenu::moveMain() {
         mState = MAIN_MENU_STATE_OPEN;
         break;
     case MAIN_MENU_STATE_OPEN_SCREEN:
-        if (!isMenuForbidden() && !CMenuTutorial::isCreated()) {
+        if (!isMenuForbidden() && !CMenuTutorial::isCreated() && !isFullScreenBlocked()) {
             switch (mCursor) {
             case MAIN_MENU_ENTRY_MAP:
                 CUICfManager::createMapSelectMenu();
@@ -305,14 +323,16 @@ void CMainMenu::cbRenderBefore(CScn*) {
         return;
     if (!isMenuEnabled())
         return;
-    if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT))
+    if (isInterrupted() || cf::player_menus::isWaiting()) // PC version
         return;
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    drawLayout(mpLayout, &drawInfo, 0, 1);
-    mMainCur.DrawLayout(&drawInfo);
-    mSubCur.DrawLayout(&drawInfo);
+    drawInHalf(cf::player_menus::getHalf(), TALK_SPLIT_SCALE, [&] { // PC version
+        drawLayout(mpLayout, &drawInfo, 0, 1);
+        mMainCur.DrawLayout(&drawInfo);
+        mSubCur.DrawLayout(&drawInfo);
+    });
 }
 
 CMainMenu* CMainMenu::sInstance;
@@ -322,6 +342,7 @@ CMainMenu* CMainMenu::create(CProcess* parent, CScn* scene) {
         return nullptr;
     }
     CMainMenu* menu = new (CWorkThreadSystem::getWorkMem()) CMainMenu(scene);
+    if (!isAnyMenuOpen()) cf::player_menus::begin(); // PC version
     sInstance = menu;
     menu->Regist(parent, false);
     return sInstance;
@@ -335,10 +356,11 @@ bool CMainMenu::isOpen() {
     return sInstance != nullptr;
 }
 
-bool CMainMenu::isAnyMenuOpen() {
+bool CMainMenu::isAnyMenuOpen() { return CMenuQuestLog::isCreated() || isAnyFullScreenOpen(); }
+
+bool CMainMenu::isAnyFullScreenOpen() {
     if (CMenuPTState::isCreated()) return true;
     if (CMenuItem::isCreated()) return true;
-    if (CMenuQuestLog::isCreated()) return true;
     if (CMenuMakeCrystal::isCreated()) return true;
     if (CMenuArtsSet::isCreated()) return true;
     if (CMenuMapSelect::isCreated()) return true;
@@ -540,7 +562,7 @@ void CMainMenu::handleInput() {
             mState = MAIN_MENU_STATE_OUT;
             return;
         }
-        if (openLog) {
+        if (openLog && !isOtherTalking()) {
             CUIWindowManager::createSysWinScenarioLog();
         }
     }
@@ -708,7 +730,7 @@ void CMainMenu::handleSubInput() {
         mSubCur.SetVisible(0);
         playUISound(6);
         mState = MAIN_MENU_STATE_SUB_OUT;
-    } else if (openLog) {
+    } else if (openLog && !isOtherTalking()) {
         CUIWindowManager::createSysWinScenarioLog();
     }
 
@@ -733,6 +755,14 @@ void CMainMenu::handleSubInput() {
 }
 
 void CMainMenu::openSubScreen() {
+    // PC version: since the button was pressed
+    if (isFullScreenBlocked() && !(mCursor == MAIN_MENU_ENTRY_RECORD && mSubCursor == RECORD_ENTRY_QUEST_LOG)) {
+        if (mCursor == MAIN_MENU_ENTRY_SYSTEM && mSubCursor == SYSTEM_ENTRY_SAVE && getMenuDepth() == 0) {
+            cf::CfGameManager::setTimeStop(false);
+        }
+        mState = MAIN_MENU_STATE_SUB_SELECT;
+        return;
+    }
     if (!isMenuForbidden() && !CMenuTutorial::isCreated()) {
         switch (mCursor) {
         case MAIN_MENU_ENTRY_ITEM:
@@ -795,14 +825,15 @@ bool CMainMenu::isMenuForbidden() {
     }
     // A battle
     if (cf::fights::isOccupied(player)) return true;
-    if (hasQuestWindow()) return true;
+    const bool isApart = cf::player_menus::isApart(); // PC version: then it waits instead (player_menus::isWaiting)
+    if (!isApart && hasQuestWindow()) return true;
     if (CSystemWindow::getInstance()) return true;
     if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_NO_MENU) return true;
     if (gmTestGameFlags(GAME_FLAG_MAP_JUMP) || gmTestGameFlags(GAME_FLAG_EVENT) ||
         cf::CfGameManager::isEventActive()) {
         return true;
     }
-    return CUICfManager::hasQuestRequest();
+    return !isApart && CUICfManager::hasQuestRequest();
 }
 
 // Finds out which entries are locked and shows it in the colour of their icons.
@@ -842,6 +873,12 @@ void CMainMenu::updateLocks() {
 
     mSubItemLocked[12] = (gmPauseFlags & PAUSE_FLAG_SAVE_DISABLED) != 0;
     mSubItemLocked[13] = 0;
+
+    // PC version: what takes the whole screen has to wait while another player talks
+    if (isOtherTalking()) {
+        for (int i = 0; i < 7; i++) mItemLocked[i] = mItemLocked[i] || i != MAIN_MENU_ENTRY_RECORD;
+        for (int i = 0; i < 14; i++) mSubItemLocked[i] = mSubItemLocked[i] || i != 5; // the quest log
+    }
 
     for (u8 i = 0; i < 7; i++) {
         char buf[0x20];

@@ -148,7 +148,32 @@ class Players:
 
     def end_talk(self, who, button="a"):
         self.press_until(who, button, lambda: who not in self.talks(), f"the end of the talk of player {who}", then=30)
-        self.wait_until(lambda: "talk" not in self.windows(-1), "the end of the last window", 120)
+
+    # The main menu
+
+    def accept_quest(self):
+        self.game.give(quest=QUEST)
+        self.step(40)
+
+    def open_menu(self, who):
+        self.press(who, "x", 60)
+        expect(self.windows(who) == ["main_menu"], f"no main menu: {self.windows()}")
+
+    def close_menu(self, who):
+        self.press_until(who, "b", lambda: "main_menu" not in self.windows(), "the end of the main menu", times=4)
+
+    def open_quest_log(self, who):
+        self.open_menu(who)
+        self.press(who, "right", 20)  # it starts at the party, and the quest log is the first record
+        self.press(who, "a", 50)
+        self.press(who, "a", 90)
+        expect("quest_log" in self.windows(who), f"no quest log: {self.windows()}")
+
+    def close_quest_log(self, who):
+        """With the page of a quest and the main menu."""
+        self.press_until(who, "b", lambda: "quest_log" not in self.windows(), "the end of the quest log", times=4,
+                         then=60)
+        self.close_menu(who)
 
     # Trades
 
@@ -157,8 +182,10 @@ class Players:
 
     def open_trade(self, who):
         """Up to the last question, with the cursor at the answer that trades."""
+        owned = self.items()
         for item in MATERIALS:
-            self.game.give(item=item, count=3)
+            if owned.get(str(item), 0) < 3:
+                self.game.give(item=item, count=3)
         self.start_talk(who, TRADER, "y")
         self.press_until(who, "a", lambda: "trade" in self.windows(who), "the trade")
         self.step(150)  # it loads
@@ -348,6 +375,165 @@ def screen_over_trade(team, window, button):
     team.expect_free(0)
     team.finish_trade(1, before)
     team.expect_free(0, 1)
+
+
+@test("quest_log_player1", who=0)
+@test("quest_log_player2", who=1)
+@test("quest_log_alone", players=1, who=0)
+def quest_log(team, who):
+    """One reads it, and the other one plays on."""
+    team.accept_quest()
+    team.open_quest_log(who)
+    team.press(who, "a", 90)  # the page of the quest
+    if team.count > 1:
+        team.expect_free(1 - who)
+        expect(team.windows(1 - who) == [], "the quest log is there for both")
+    team.expect_held(who)
+    team.close_quest_log(who)
+    team.expect_free(*range(team.count))
+
+
+@test("quest_log_from_notice", who=0)
+@test("quest_log_from_notice_player2", who=1)
+def quest_log_from_notice(team, who):
+    """The notice of a new quest opens it for the player who presses its button."""
+    team.accept_quest()
+    team.press_until(who, "plus", lambda: "quest_log" in team.windows(who), "the quest log", times=4, then=20)
+    team.expect_free(1 - who)
+    team.expect_held(who)
+    team.press_until(who, "b", lambda: "quest_log" not in team.windows(), "the end of the quest log", times=4, then=60)
+    team.expect_free(0, 1)
+
+
+@test("quest_log_beside_trade_player1", who=0)
+@test("quest_log_beside_trade_player2", who=1)
+def quest_log_beside_trade(team, who):
+    """One trades, and the other one opens the quest log, reads a quest and closes it. Then the other way round."""
+    reader = 1 - who
+    team.accept_quest()
+    team.open_trade(who)
+    before = team.items()
+    team.open_quest_log(reader)
+    team.press(reader, "a", 90)
+    expect(team.items() == before and team.is_trading(who), "the trade listens to the one who reads")
+    team.close_quest_log(reader)
+    team.expect_free(reader)
+    team.open_quest_log(reader)
+    team.finish_trade(who, before)
+    expect("quest_log" in team.windows(reader), "the end of the trade has closed the quest log")
+    team.expect_free(who)
+    team.start_talk(who, RESIDENT)
+    team.end_talk(who)
+    team.close_quest_log(reader)
+    team.expect_free(0, 1)
+
+
+@test("menu_beside_talk", who=0)
+def menu_beside_talk(team, who):
+    """What takes the whole screen stays closed while somebody talks."""
+    team.start_talk(1 - who, RESIDENT)
+    team.open_menu(who)
+    team.press(who, "a", 90)  # the party
+    expect(team.windows(who) == ["main_menu"] and not team.talks()[1 - who]["waiting"], "the menu stops the talk")
+    team.end_talk(1 - who)
+    team.close_menu(who)
+    team.expect_free(0, 1)
+
+
+@test("quest_over_quest_log", who=0)
+@test("quest_over_quest_log_player2", who=1)
+def quest_over_quest_log(team, who):
+    """The window of a quest is for both, and the quest log waits for it."""
+    team.accept_quest()
+    team.open_quest_log(who)
+    team.game.open_window("quest_reward", entry=FINISHED_QUEST)
+    team.wait_until(lambda: "quest" in team.windows(), "the window of the quest")
+    team.step(80)
+    team.press(who, "b", 60)
+    team.press_until(0, "a", lambda: not {"quest", "items"} & set(team.windows()), "the end of the quest", then=60)
+    expect("quest_log" in team.windows(who), "the window of the quest or its items has closed the quest log")
+    team.expect_free(1 - who)
+    team.close_quest_log(who)
+    team.expect_free(0, 1)
+
+
+@test("menu_under_greeting")
+def menu_under_greeting(team):
+    """What passers-by call out keeps nobody from anything."""
+    team.go_to(0, SHOPKEEPER)
+    team.wait_until(lambda: "talk" in team.windows(-1), "the greeting of the shopkeeper")
+    team.open_menu(1)
+    team.close_menu(1)
+    team.start_talk(1, RESIDENT)
+    team.end_talk(1)
+    team.expect_free(0, 1)
+
+
+@test("quest_over_menu")
+def quest_over_menu(team):
+    """The row of icons waits as well."""
+    team.open_menu(1)
+    team.game.open_window("quest_reward", entry=FINISHED_QUEST)
+    team.wait_until(lambda: "quest" in team.windows(), "the window of the quest")
+    team.step(80)
+    team.press_until(0, "a", lambda: not {"quest", "items"} & set(team.windows()), "the end of the quest", then=60)
+    expect(team.windows() == ["main_menu"], f"the window of the quest has closed the main menu: {team.windows()}")
+    team.close_menu(1)
+    team.expect_free(0, 1)
+
+
+@test("tutorial_over_quest_log", who=0)
+@test("tutorial_over_quest_log_player2", who=1)
+def tutorial_over_quest_log(team, who):
+    """The one who reads can close it, which does nothing in the quest log."""
+    team.accept_quest()
+    team.open_quest_log(who)
+    team.game.open_window("tutorial", entry=TUTORIAL)
+    team.step(90)
+    team.press_until(who, "a", lambda: "tutorial" not in team.windows(), "the end of the tutorial", then=60)
+    expect("quest_log" in team.windows(who), "the tutorial has closed the quest log")
+    team.close_quest_log(who)
+    team.expect_free(0, 1)
+
+
+@test("quest_log_player2_leaves")
+def quest_log_player_leaves(team):
+    """The first one can close what the second one has left open."""
+    team.accept_quest()
+    team.open_quest_log(1)
+    team.game.step(60, player2={"connected": False})
+    for _ in range(4):
+        team.game.step(8, buttons=["b"], player2={"connected": False})
+        team.game.step(60, player2={"connected": False})
+    expect(team.windows() == [], f"still open: {team.windows()}")
+    before = team.position(0)
+    team.game.step(25, lstick=[0, 1], player2={"connected": False})
+    team.game.step(25, lstick=[1, 0], player2={"connected": False})
+    expect(math.dist(before, team.position(0)) > 0.5, "the first player cannot walk")
+
+
+@test("quest_log_beside_fight", place=FIELD, reader=0)
+@test("quest_log_beside_fight_player2", place=FIELD, reader=1)
+def quest_log_beside_fight(team, reader):
+    """Nobody attacks the one who reads, even next to the enemies."""
+    team.accept_quest()
+    team.open_quest_log(reader)
+    team.game.place_member(1 - reader, ENEMIES)
+    team.game.place_member(reader, [ENEMIES[0] + 3, ENEMIES[1], ENEMIES[2]])
+    fighter = 1 - reader
+    hurt = False
+    for number in range(60):
+        if not team.state()["members"][fighter]["in_battle"]:
+            team.press(fighter, "r", 10)
+            team.press(fighter, "a", 10)
+        team.step(30)
+        members = team.state()["members"]
+        expect(members[reader]["hp_ratio"] >= 1, "the one who reads was hurt")
+        hurt = hurt or members[fighter]["hp_ratio"] < 1
+        expect("quest_log" in team.windows(reader), "the fight has closed the quest log")
+        if hurt and number > 25:
+            return
+    raise ScenarioFailure("the enemies did not attack the other one either")
 
 
 @test("separate_fight", place=FIELD)

@@ -49,7 +49,7 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `place_member` | Puts a member of the party (0 is the leader, 1 the second player) at `position` on the same map, also while somebody else talks. |
-| `give` | `{"item": 2101, "count": 3}` or `{"money": 1000}` |
+| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}` or `{"quest": 1}`, which accepts it |
 | `skip_tutorials` | `true`: no tutorial comes up by itself any more. |
 | `open_window` | Opens a window as a script or a talk would, also during a talk. See below. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
@@ -123,11 +123,12 @@ place of the camera and three for what it looks at, and with a second player six
 `game.talks` lists who talks, shops or trades: `player` (0 is the leader) and `waiting`, which is true while something
 else has the whole screen. `game.windows` has what a player has to answer or close: `name` and `player`, or -1 if it
 belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`, `trade`,
-`quest`, `party_notice`, `tutorial`, `main_menu`, `crafting`, `save` and `other`. `game.money` and `game.items` (the
+`quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `crafting`, `save` and `other`. `game.money` and `game.items` (the
 number of each material and collectable) tell what a purchase or a trade did.
 
 `open_window` knows `quest` and `quest_reward` with the number of the quest as `entry`, `tutorial` with its number, `party_notice`,
-`crafting` and `save`. With `player` it is part of the talk that this player has, without it of nobody's. A window that
+`crafting` and `save`. With `player` it opens from the talk that this player has, without it from nobody's. Only the window of a quest is then listed as
+theirs in `game.windows`. A window that
 has to wait for another one opens later, so look for it in `game.windows`. `quest_reward` finishes the quest.
 
 ### The split screen
@@ -249,7 +250,7 @@ tests.
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
-| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` | at once |
+| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |
 | `{"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}` | at once; wait until it is in `game.windows` |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
