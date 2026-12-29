@@ -5,6 +5,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/ExtendedTexObj.hpp"
+#include "monolib/scn/SmallPicture.hpp"
 #include "monolib/core/CView.hpp"
 #include "monolib/device/CDeviceGX.hpp"
 #include "monolib/math/CMat34.hpp"
@@ -60,15 +61,16 @@ void CScnBloom::drawFilter(CScn* scene) {
             GXInitTexObjFilter(&tex->mTexObj, (GXTexFilter)mMinFilter, (GXTexFilter)mMagFilter);
             GXLoadTexObj(&tex->mTexObj, GX_TEXMAP0);
 
-            ml::CRect16 rect2;
-            rect2.set(rect.mPos.x, rect.mPos.y, tileW, tileH);
-            drawTexturedQuad(&rect2, &col2, &col3);
-
             ExtendedTexObj* bufs[10];
             memset(bufs, 0, sizeof(bufs));
-            ml::CRect16 rc;
-            rc.set(rect.mPos.x, rect.mPos.y, tileW, tileH);
-            int count = extractBright(texWork, bufs, 10, &rc, 1);
+            int count;
+            {
+                const ml::SmallPicture ownPicture(tileW, tileH); // PC version
+                ml::CRect16 rc;
+                rc.set(ownPicture.isOn ? 0 : rect.mPos.x, ownPicture.isOn ? 0 : rect.mPos.y, tileW, tileH);
+                drawTexturedQuad(&rc, &col2, &col3);
+                count = extractBright(texWork, bufs, 10, &rc, 1);
+            }
 
             CDeviceGX::getCacheInstance()->setBlend(GX_BM_NONE, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR, 0);
             GXLoadTexObj(&tex->mTexObj, GX_TEXMAP0);

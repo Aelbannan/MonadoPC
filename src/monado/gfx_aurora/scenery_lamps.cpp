@@ -539,6 +539,7 @@ void start() {
     gfx::EncoderTaskDescriptor light;
     light.label = "Light of the scenery lamps";
     light.callback = &lightSquares;
+    light.beforePass = true; // it only needs the copy of the picture and the shadow maps
     s_lightTask = gfx::register_encoder_task_type(light);
 }
 

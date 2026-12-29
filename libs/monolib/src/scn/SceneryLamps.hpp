@@ -21,9 +21,11 @@ void setMap(CScnItemModelNw4r* map);
 // Whether the scene has any. False while the setting is off, and while a cutscene shows another map in the place of
 // this one: that keeps its painted light.
 bool areOn(CScn* scene);
+// Finds the lamps for the `draw` of this frame. False if none is in the picture: then it needs no takePicture().
+bool find(CScn* scene, const ml::DepthView& picture);
 // Takes what is drawn so far, which should be only the scenery, for `draw`.
 void takePicture();
-// Adds the light of the lamps to that.
+// Adds the light of the lamps to that. Needed after every `find`: it also ends the shadows of lamps that are gone.
 void draw(CScn* scene, const ml::DepthView& picture);
 // Draws the characters near the strongest lamps into their shadow maps, before `draw` of the same frame. Leaves as much
 // of GX changed as drawShadowMap.

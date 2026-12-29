@@ -9,6 +9,8 @@ namespace ml {
 struct SceneryLampHost {
     // Sets `distance` and `angle` to the factors of a GXLightObj.
     void (*getFactors)(const void* light, monado::Lamp& lamp);
+    // Whether `draw` would light anything in that picture. Of the view it only needs the lamps.
+    bool (*areInView)(const DepthView& picture, const monado::LampView& view);
     // Takes the picture that the next `draw` lights. False if there is none.
     bool (*takePicture)();
     // Lights everything that was in the picture then. Changes nothing of GX.

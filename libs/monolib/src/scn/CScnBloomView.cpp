@@ -6,6 +6,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
 #include "monolib/scn/ExtendedTexObj.hpp"
+#include "monolib/scn/SmallPicture.hpp"
 #include "monolib/core/CView.hpp"
 #include "monolib/device/CDeviceGX.hpp"
 #include "monolib/device/CDeviceVI.hpp"
@@ -148,17 +149,18 @@ void CScnBloomView::drawBloom() {
     GXSetCurrentMtx(GX_PNMTX0);
     GXLoadTexObj(&tex->mTexObj, GX_TEXMAP0);
 
-    ml::CRect16 rect2;
-    rect2.set(rect.mPos.x, rect.mPos.y, tileW, tileH);
-    drawTexturedQuad(&rect2, &white, &wholeTex);
-    GXPixModeSync();
-    texWork->release(tex);
-
     ExtendedTexObj* bufs[10];
     memset(bufs, 0, sizeof(bufs));
-    ml::CRect16 rc;
-    rc.set(rect.mPos.x, rect.mPos.y, tileW, tileH);
-    int count = extractBright(texWork, bufs, 10, &rc, 0);
+    int count;
+    {
+        const ml::SmallPicture ownPicture(tileW, tileH); // PC version
+        ml::CRect16 rc;
+        rc.set(ownPicture.isOn ? 0 : rect.mPos.x, ownPicture.isOn ? 0 : rect.mPos.y, tileW, tileH);
+        drawTexturedQuad(&rc, &white, &wholeTex);
+        GXPixModeSync();
+        texWork->release(tex);
+        count = extractBright(texWork, bufs, 10, &rc, 0);
+    }
 
     setupLightVtxFormat(GX_VTXFMT0, 1);
     GXSetNumTevStages(1);

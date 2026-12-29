@@ -49,6 +49,22 @@ void testTiles() {
     CHECK(isInTile(found, 2, 2, 1) && !isInTile(found, 2, 2, 7) && !isInTile(found, 2, 13, 1));
 }
 
+void testInView() {
+    const auto isInView = [](const Lamp& lamp) {
+        LampView view = {};
+        view.lamps = &lamp;
+        view.count = 1;
+        return isAnyInView(PICTURE, view);
+    };
+    CHECK(!isAnyInView(PICTURE, {}));
+    CHECK(isInView(makeLamp(0.0f, 0.0f, -20.0f, 1.0f)));
+    CHECK(!isInView(makeLamp(0.0f, 0.0f, 20.0f, 1.0f)) && !isInView(makeLamp(0.0f, 100.0f, -20.0f, 1.0f)));
+    // The scenery is darker further away than its light gets
+    Lamp lamp = makeLamp(0.0f, 0.0f, 20.0f, 1.0f);
+    lamp.reach = 30.0f;
+    CHECK(isInView(lamp));
+}
+
 // Every point that a lamp reaches is in one of its tiles.
 void testCoverage() {
     for (float x = -30.0f; x <= 30.0f; x += 7.0f) {
@@ -114,6 +130,7 @@ void testShareAtTime() {
 
 int main() {
     testTiles();
+    testInView();
     testCoverage();
     testLimit();
     testShareAtTime();

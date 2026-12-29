@@ -20,6 +20,7 @@
 #include <monolib/scn/ModelLighting.hpp>
 #include <monolib/scn/AntiAliasing.hpp>
 #include <monolib/scn/PictureFinish.hpp>
+#include <monolib/scn/SmallPicture.hpp>
 #include <monolib/scn/SplitScreen.hpp>
 #include <monolib/scn/VertexArray.hpp>
 #include <monolib/scn/WaterHost.hpp>
@@ -246,13 +247,18 @@ static const ml::PlantMarkHost s_plantMarkHost = {host::beginPlantMarks, host::e
                                                     host::forgetPlantMarks};
 static const ml::PlantMarkHost* const s_plantMarks = ml::gpPlantMarkHost = &s_plantMarkHost;
 
+static bool areLampsInView(const ml::DepthView& picture, const monado::LampView& view) {
+    return host::areLampsInView({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,
+                                picture.y, picture.width, picture.height, view);
+}
+
 static void drawSceneryLamps(const ml::DepthView& picture, const monado::LampView& view) {
     host::drawSceneryLamps({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,
                            picture.y, picture.width, picture.height, view);
 }
 
-static const ml::SceneryLampHost s_sceneryLampHost = {host::getLampFactors, host::takeLampPicture, drawSceneryLamps,
-                                                     host::beginLampShadow, host::endLampShadow};
+static const ml::SceneryLampHost s_sceneryLampHost = {host::getLampFactors, areLampsInView, host::takeLampPicture,
+                                                     drawSceneryLamps, host::beginLampShadow, host::endLampShadow};
 static const ml::SceneryLampHost* const s_sceneryLamps = ml::gpSceneryLampHost = &s_sceneryLampHost;
 
 static bool endSceneryShadows(const ml::DepthView& picture, const monado::SceneryShadowView& view) {
@@ -298,6 +304,8 @@ static const bool s_sceneHooks = [] {
                              view.height, sharpEnd, strength);
     };
     ml::gpHostFinishPicture = host::finishPicture;
+    ml::gpHostBeginSmallPicture = host::beginSmallPicture;
+    ml::gpHostEndSmallPicture = host::endSmallPicture;
     ml::gpHostGetDrawBufferShare = host::getDrawBufferShare;
     ml::gpHostReserveDrawBuffers = host::reserveDrawBuffers;
     return true;
