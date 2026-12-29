@@ -68,6 +68,10 @@ struct Uniforms {
 // What fsCoarse draws, for fsFill
 @group(0) @binding(8) var coarseColor: texture_2d<f32>;
 @group(0) @binding(9) var coarseWet: texture_2d<f32>;
+// What fsMirrored draws: the mirrored picture for what is blurred. Samples far apart in the large one take long
+@group(0) @binding(10) var softScenery: texture_2d<f32>;
+@group(0) @binding(11) var softSky: texture_2d<f32>;
+@group(0) @binding(12) var softHaze: texture_2d<f32>;
 
 struct Point {
     @builtin(position) position: vec4f,
@@ -371,6 +375,7 @@ fn getMirrored(start: vec3f, direction: vec3f) -> vec4f {
 }
 
 const SKY_DISTANCE = 40000.0; // it has no fog, and all that is closer has
+const SOFT_SAMPLES = 8; // of softScenery and softSky, each of which covers some of the mirrored picture
 
 // How far away it is what the mirrored picture shows there, as the camera below the surface sees it.
 fn getMirrorDistance(pixel: vec2i, size: vec2f) -> f32 {
@@ -411,24 +416,61 @@ fn getFullMirrored(start: vec3f, direction: vec3f, distance: f32, withSky: bool)
                                          dot(u.toMirror[2], origin))), 0.3, 2e5);
     }
     let softness = size.y * mix(0.0205, 0.010, u.mirror) * clamp(way / 20.0, 0.15, 1.0);
-    let inFront = getHaze(u.haze, distance);
-    var sum = vec4f(0.0);
-    const SAMPLES = 12; // with fewer an edge would become some thin lines
+    var scenery = vec4f(0.0);
+    var sky = vec4f(0.0);
+    var hazy = vec2f(0.0);
     var turned = vec2f(1.0, 0.0);
-    for (var i = 0; i < SAMPLES; i++) {
-        let offset = sqrt((f32(i) + 0.5) / f32(SAMPLES)) * softness * turned;
+    for (var i = 0; i < SOFT_SAMPLES; i++) {
+        let offset = sqrt((f32(i) + 0.5) / f32(SOFT_SAMPLES)) * softness * turned;
         turned = turnOn(turned);
-        let sample = clamp(place + offset, vec2f(0.5), size - 0.5);
-        let away = getMirrorDistance(vec2i(sample), size);
-        if (away < 1e6) {
-            let isScenery = away < SKY_DISTANCE;
-            let fog = select(0.0, getFog(away), isScenery);
-            let haze = select(0.0, getMissing(getHaze(u.haze, away), max(fog, inFront)), isScenery);
-            let seen = textureSampleLevel(mirrorPicture, pictureSampler, sample / size, 0.0).rgb;
-            sum += select(0.0, 1.0, withSky || isScenery) * vec4f(mix(mix(seen, u.fogColor, fog), u.haze.color, haze), 1.0);
+        scenery += textureSampleLevel(softScenery, pictureSampler, (place + offset) / size, 0.0);
+        if (withSky) {
+            sky += textureSampleLevel(softSky, pictureSampler, (place + offset) / size, 0.0);
+        }
+        if (u.haze.most > 0.0) {
+            hazy += textureSampleLevel(softHaze, pictureSampler, (place + offset) / size, 0.0).xy;
         }
     }
-    return vec4f(sum.rgb / max(sum.a, 1.0), sum.a / f32(SAMPLES));
+    // The haze of the scenery, without what lies in front of the water, which gets that later
+    hazy /= max(scenery.a, 1e-4);
+    let haze = getMissing(hazy.x, max(hazy.y, getHaze(u.haze, distance)));
+    let color = sky.rgb + mix(scenery.rgb, u.haze.color * scenery.a, haze);
+    let amount = sky.a + scenery.a;
+    return vec4f(color / max(amount, 1e-4), amount / f32(SOFT_SAMPLES));
+}
+
+struct Full {
+    @builtin(position) position: vec4f,
+}
+@vertex fn vsFull(@builtin(vertex_index) i: u32) -> Full {
+    return Full(vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0));
+}
+
+struct Mirrored { // all premultiplied
+    @location(0) scenery: vec4f, // with its fog
+    @location(1) sky: vec4f,
+    @location(2) haze: vec4f, // of the scenery: how much it should have in x, and its fog in y
+}
+// The mirrored picture, half as large
+@fragment fn fsMirrored(in: Full) -> Mirrored {
+    let size = textureDimensions(mirrorPicture);
+    var result = Mirrored(vec4f(0.0), vec4f(0.0), vec4f(0.0));
+    for (var i = 0u; i < 4u; i++) {
+        let texel = min(2u * vec2u(in.position.xy) + vec2u(i & 1u, i >> 1u), size - 1u);
+        let away = getMirrorDistance(vec2i(texel), vec2f(size));
+        if (away >= 1e6) {
+            continue;
+        }
+        let color = textureLoad(mirrorPicture, texel, 0).rgb;
+        if (away >= SKY_DISTANCE) {
+            result.sky += 0.25 * vec4f(color, 1.0);
+        } else {
+            let fog = getFog(away);
+            result.scenery += 0.25 * vec4f(mix(color, u.fogColor, fog), 1.0);
+            result.haze += 0.25 * vec4f(getHaze(u.haze, away), fog, 0.0, 0.0);
+        }
+    }
+    return result;
 }
 
 const RISE = 0.30; // the part of its time in which a wave runs up a beach
@@ -1082,20 +1124,16 @@ fn getMirroredSky(direction: vec3f) -> vec4f {
     }
     let size = vec2f(textureDimensions(mirrorPicture));
     let ndc = u.projection.xy * point.xy / -point.z;
-    let place = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * size;
+    let place = vec2f(ndc.x, -ndc.y) * 0.5 + 0.5;
+    let reach = vec2f(0.045 * size.y / size.x, 0.10);
     var sum = vec4f(0.0);
-    const SAMPLES = 10;
     var turned = vec2f(1.0, 0.0);
-    for (var i = 0; i < SAMPLES; i++) {
-        let offset = sqrt((f32(i) + 0.5) / f32(SAMPLES)) * size.y * vec2f(0.045, 0.10) * turned;
+    for (var i = 0; i < SOFT_SAMPLES; i++) {
+        let offset = sqrt((f32(i) + 0.5) / f32(SOFT_SAMPLES)) * reach * turned;
         turned = turnOn(turned);
-        let sample = clamp(place + offset, vec2f(0.5), size - 0.5);
-        let away = getMirrorDistance(vec2i(sample), size);
-        if (away >= SKY_DISTANCE && away < 1e6) {
-            sum += vec4f(textureSampleLevel(mirrorPicture, pictureSampler, sample / size, 0.0).rgb, 1.0);
-        }
+        sum += textureSampleLevel(softSky, pictureSampler, place + offset, 0.0);
     }
-    return vec4f(sum.rgb / max(sum.a, 1.0), sum.a / f32(SAMPLES));
+    return vec4f(sum.rgb / max(sum.a, 1e-4), sum.a / f32(SOFT_SAMPLES));
 }
 
 fn getWater(in: Point) -> Water {

@@ -93,6 +93,8 @@ struct Frame {
     gfx::Range points;
     host::NormalizedView view;
     uint32_t coarseWidth, coarseHeight; // 0 to draw it at once
+    uint32_t mirrorKind;                // the kind with the surface of the mirrored picture, WATER_KINDS without one
+    uint32_t mirrorWidth, mirrorHeight;
 };
 
 // A ring. The render thread is at most two frames behind, and few scenes are drawn in each.
@@ -121,6 +123,13 @@ struct Coarse {
     uint32_t width = 0, height = 0;
     wgpu::TextureView color, wet;
 } s_coarse;
+struct SoftMirror { // see fsMirrored
+    uint32_t width = 0, height = 0;
+    wgpu::TextureView scenery, sky, haze;
+    wgpu::RenderPipeline pipeline;
+} s_softMirror;
+constexpr wgpu::TextureFormat SOFT_MIRROR = wgpu::TextureFormat::RGBA8Unorm;
+constexpr wgpu::TextureFormat SOFT_MIRROR_HAZE = wgpu::TextureFormat::RG8Unorm;
 constexpr wgpu::TextureFormat COARSE_COLOR = wgpu::TextureFormat::RGBA16Float;
 constexpr wgpu::TextureFormat COARSE_WET = wgpu::TextureFormat::R8Unorm;
 // Painted water needs no more lines than this, and each of its pixels takes long
@@ -250,7 +259,7 @@ void createInputs(const wgpu::Device& device) {
 
 wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPipeline& pipeline,
                                 const wgpu::Buffer& uniforms, const Frame& frame, const Frame::Kind& kind) {
-    std::array<wgpu::BindGroupEntry, 8> entries;
+    std::array<wgpu::BindGroupEntry, 11> entries;
     entries[0].binding = 0;
     entries[0].buffer = uniforms;
     entries[0].offset = kind.uniforms.offset;
@@ -269,6 +278,14 @@ wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPi
     entries[6].textureView = frame.surface;
     entries[7].binding = 7;
     entries[7].textureView = s_slopes;
+    // Without a mirrored picture the shader does not look at them
+    const bool isMirrored = frame.mirrorKind < frame.kindCount;
+    entries[8].binding = 10;
+    entries[8].textureView = isMirrored ? s_softMirror.scenery : frame.color;
+    entries[9].binding = 11;
+    entries[9].textureView = isMirrored ? s_softMirror.sky : frame.color;
+    entries[10].binding = 12;
+    entries[10].textureView = isMirrored ? s_softMirror.haze : frame.color;
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -323,11 +340,74 @@ wgpu::RenderPipeline createCoarsePipeline(const wgpu::Device& device, bool isSea
     return device.CreateRenderPipeline(&descriptor);
 }
 
-void drawCoarse(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder& encoder, const void* payload,
-                size_t, void*) {
-    const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
+void drawSoftMirror(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder& encoder, const Frame& frame) {
+    SoftMirror& soft = s_softMirror;
+    const uint32_t width = frame.mirrorWidth / 2, height = frame.mirrorHeight / 2;
+    if (soft.width != width || soft.height != height) {
+        soft.width = width;
+        soft.height = height;
+        wgpu::TextureDescriptor descriptor;
+        descriptor.label = "Water: soft mirror";
+        descriptor.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
+        descriptor.size = {width, height, 1};
+        descriptor.format = SOFT_MIRROR;
+        soft.scenery = context.device.CreateTexture(&descriptor).CreateView();
+        soft.sky = context.device.CreateTexture(&descriptor).CreateView();
+        descriptor.format = SOFT_MIRROR_HAZE;
+        soft.haze = context.device.CreateTexture(&descriptor).CreateView();
+    }
+    if (soft.pipeline == nullptr) {
+        const wgpu::ShaderModule shader = host::createShader(context.device, getShader(false).c_str());
+        std::array<wgpu::ColorTargetState, 3> targets;
+        targets[0].format = targets[1].format = SOFT_MIRROR;
+        targets[2].format = SOFT_MIRROR_HAZE;
+        wgpu::FragmentState fragment;
+        fragment.module = shader;
+        fragment.entryPoint = "fsMirrored";
+        fragment.targetCount = targets.size();
+        fragment.targets = targets.data();
+        wgpu::RenderPipelineDescriptor descriptor;
+        descriptor.label = "Water: soft mirror";
+        descriptor.vertex.module = shader;
+        descriptor.vertex.entryPoint = "vsFull";
+        descriptor.fragment = &fragment;
+        soft.pipeline = context.device.CreateRenderPipeline(&descriptor);
+    }
+    std::array<wgpu::BindGroupEntry, 3> entries;
+    entries[0].binding = 0;
+    entries[0].buffer = context.uniformBuffer;
+    entries[0].offset = frame.kinds[frame.mirrorKind].uniforms.offset;
+    entries[0].size = sizeof(Uniforms);
+    entries[1].binding = 4;
+    entries[1].textureView = frame.mirrorColor;
+    entries[2].binding = 5;
+    entries[2].textureView = frame.mirrorDepth;
+    wgpu::BindGroupDescriptor group;
+    group.layout = soft.pipeline.GetBindGroupLayout(0);
+    group.entryCount = entries.size();
+    group.entries = entries.data();
+    std::array<wgpu::RenderPassColorAttachment, 3> attachments;
+    attachments[0].view = soft.scenery;
+    attachments[1].view = soft.sky;
+    attachments[2].view = soft.haze;
+    for (wgpu::RenderPassColorAttachment& attachment : attachments) {
+        attachment.loadOp = wgpu::LoadOp::Clear;
+        attachment.storeOp = wgpu::StoreOp::Store;
+    }
+    wgpu::RenderPassDescriptor descriptor;
+    descriptor.label = "Water: soft mirror";
+    descriptor.timestampWrites = gfx::time_pass("Water: soft mirror");
+    descriptor.colorAttachmentCount = attachments.size();
+    descriptor.colorAttachments = attachments.data();
+    const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
+    pass.SetPipeline(soft.pipeline);
+    pass.SetBindGroup(0, context.device.CreateBindGroup(&group));
+    pass.Draw(3);
+    pass.End();
+}
+
+void drawCoarse(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder& encoder, const Frame& frame) {
     Coarse& coarse = s_coarse;
-    createInputs(context.device);
     if (coarse.width != frame.coarseWidth || coarse.height != frame.coarseHeight) {
         coarse.width = frame.coarseWidth;
         coarse.height = frame.coarseHeight;
@@ -377,6 +457,19 @@ void drawCoarse(const gfx::EncoderTaskContext& context, const wgpu::CommandEncod
     pass.End();
 }
 
+// All that has to be there before the water gets into the picture
+void prepare(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder& encoder, const void* payload, size_t,
+             void*) {
+    const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
+    createInputs(context.device);
+    if (frame.mirrorKind < frame.kindCount) {
+        drawSoftMirror(context, encoder, frame);
+    }
+    if (frame.coarseWidth != 0) {
+        drawCoarse(context, encoder, frame);
+    }
+}
+
 void drawWater(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass, const void* payload, size_t,
                void*) {
     const Frame& frame = s_frames[*static_cast<const uint32_t*>(payload)];
@@ -413,8 +506,9 @@ void start() {
     draw.draw = &drawWater;
     s_drawType = gfx::register_draw_type(draw);
     gfx::EncoderTaskDescriptor task;
-    task.label = "Water, coarse";
-    task.callback = &drawCoarse;
+    task.label = "Water";
+    task.callback = &prepare;
+    task.beforePass = true; // it only needs copies of the pictures
     s_task = gfx::register_encoder_task_type(task);
 }
 
@@ -428,15 +522,16 @@ void shutdown() {
     s_sampler = nullptr;
     s_slopes = nullptr;
     s_coarse = {};
+    s_softMirror = {};
 }
 
 bool beginMirror(float width, float height, const WaterMirror& mirror) {
     s_mirrorPicture = {};
     uint32_t pictureWidth = 0, pictureHeight = 0;
     AuroraGetRenderSize(&pictureWidth, &pictureHeight);
-    // Half as fine as the picture: the waves blur it anyway
+    // Half as fine as the picture: the waves blur it anyway. Even, for the soft one that is half of it
     const auto toPixels = [](float share, uint32_t size) {
-        return std::max(static_cast<uint32_t>(0.5f * share * static_cast<float>(size)), 16u);
+        return std::max(2 * static_cast<uint32_t>(0.25f * share * static_cast<float>(size)), 16u);
     };
     const uint32_t mirrorWidth = toPixels(width, pictureWidth), mirrorHeight = toPixels(height, pictureHeight);
     if (!gfx::create_pass(mirrorWidth, mirrorHeight)) {
@@ -577,9 +672,15 @@ bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds,
         return false;
     }
     frame.kindCount = 0;
+    frame.mirrorKind = WATER_KINDS;
+    frame.mirrorWidth = mirror.width;
+    frame.mirrorHeight = mirror.height;
     for (const WaterView& view : kinds.first(std::min(kinds.size(), frame.kinds.size()))) {
         Uniforms uniforms = getUniforms(picture, view, scene, mirror, surface);
         std::copy(std::begin(toPixels), std::end(toPixels), uniforms.toPixels);
+        if (uniforms.heightScale > 0.0f) {
+            frame.mirrorKind = frame.kindCount;
+        }
         Frame::Kind& kind = frame.kinds[frame.kindCount++];
         kind.uniforms = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms));
         kind.firstPoint = view.firstPoint;
@@ -589,7 +690,8 @@ bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds,
             return false;
         }
     }
-    if (frame.coarseWidth != 0 && !gfx::push_encoder_task(s_task, &index, sizeof(index))) {
+    const bool hasTask = frame.coarseWidth != 0 || frame.mirrorKind < frame.kindCount;
+    if (hasTask && !gfx::push_encoder_task(s_task, &index, sizeof(index))) {
         return false;
     }
     return gfx::push_custom_draw(s_drawType, &index, sizeof(index));
