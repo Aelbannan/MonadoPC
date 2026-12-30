@@ -20,7 +20,7 @@ class CScn;
 
 // PC version: the page of Expert Mode in the main menu (cf::expert_mode), on which the levels of the characters go up and
 // down. The first player sees the whole party, another one only their own character. The game has no layout for it, so it
-// draws itself, with the fonts and pictures of the game.
+// draws itself, with the panels, cursors and number fonts of the others.
 class CMenuExpertMode : public IUICf, public IWorkEvent, public IScnRender {
 public:
     CMenuExpertMode(CScn* scene);
@@ -68,11 +68,16 @@ private:
 
     void handleInput();
     void updateMembers();
+    // From one of the archives, or nothing while they load
+    TPLPalette* getPicture(const char* name);
     TPLPalette* getFace(int character);
     void select(int step);
     void moveTarget(int step);
     void decide();
     void drawPage(u8 alpha);
+    void drawPanel(f32 x, f32 y, f32 width, f32 height, u8 alpha);
+    void drawTag(const wchar_t* text, f32 x, f32 y, f32 width, u8 alpha);
+    void drawArrow(f32 x, f32 y, f32 height, int direction, bool isActive, u8 alpha);
     void drawMembers(u8 alpha);
     void drawTarget(u8 alpha);
     void drawStats(u8 alpha);
@@ -81,12 +86,15 @@ private:
     cf::player_menus::Page mPage{false};
     CBgTex mBgTex;
     CTitleAHelp mTitleAHelp;
-    CFileHandle* mFaceFile = nullptr;
-    nw4r::lyt::ArcResourceAccessor* mFaces = nullptr;
+    // Of the pages for the party and for the achievements, for the pictures that are not in the common one
+    static constexpr int kArchives = 2;
+    CFileHandle* mFiles[kArchives] = {};
+    nw4r::lyt::ArcResourceAccessor* mArchives[kArchives] = {};
     Panel mPanel;
     PanelLayout mLayout;
     State mState = STATE_LOADING;
     int mAlpha = 0;
+    int mFrame = 0; // for the cursors, which glow
 
     std::vector<Member> mMembers;
     int mCharacter = 0; // the selected one. 0: nobody

@@ -12,7 +12,6 @@
 #include "kyoshin/cf/CfPadData.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/PartyChanges.hpp"
-#include "kyoshin/menu/CMenuPTChangeNotice.hpp"
 #include "monolib/core/CPadManager.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/device/CDeviceFont.hpp"
@@ -26,6 +25,7 @@
 #include <revolution/tpl/TPL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cwchar>
 
@@ -35,23 +35,41 @@ using nw4r::ut::Color;
 
 constexpr int kFadeStep = 32; // of the alpha, per frame
 constexpr int kPartySize = 9; // places of CtrlObjectParamSlots
+const char* const kArchivePaths[] = {"menu/jp/PartyState.arc", "menu/jp/PlayAwardList.arc"};
 
 // In the units of the layouts, with the origin in the middle and y downwards. What the game's own pages take up.
-constexpr f32 kLeft = -336.0f, kTop = -150.0f, kWidth = 672.0f, kHeight = 304.0f;
-constexpr f32 kMembersWidth = 212.0f;
-constexpr f32 kMemberHeight = 40.0f;
-constexpr f32 kGap = 12.0f;
-constexpr f32 kRightX = kLeft + kGap * 2 + kMembersWidth;
-constexpr f32 kRightWidth = kWidth - kMembersWidth - kGap * 3;
-constexpr f32 kBarHeight = 24.0f;
-constexpr f32 kTargetHeight = 122.0f;
-constexpr f32 kRowHeight = 25.0f;
+constexpr f32 kLeft = -336.0f, kTop = -152.0f, kWidth = 672.0f, kHeight = 308.0f;
+constexpr f32 kGap = 14.0f;
+constexpr f32 kMembersWidth = 222.0f;
+constexpr f32 kRightX = kLeft + kMembersWidth + kGap;
+constexpr f32 kRightWidth = kWidth - kMembersWidth - kGap;
+constexpr f32 kTargetHeight = 142.0f;
+constexpr f32 kStatsY = kTop + kTargetHeight + kGap;
+constexpr f32 kStatsHeight = kHeight - kTargetHeight - kGap;
+constexpr f32 kMemberHeight = 37.0f, kRowHeight = 26.0f;
+constexpr f32 kHeaderHeight = 38.0f; // of a panel, with its tag
+constexpr f32 kTextHeight = 18.0f;
 
-constexpr u32 kPaper = 0xCFCCC6E6, kStripe = 0xB9B6B0C8, kBox = 0xE4E1DAE0;
-constexpr u32 kBar = 0x3B3733F0, kBarText = 0xF2EFE8FF, kText = 0x3A342CFF, kFaint = 0x3A342C70;
-constexpr u32 kGreen = 0x3FB52AFF, kBetter = 0x237A18FF, kWorse = 0xB03020FF;
+// The colors of the materials in the layouts of those pages
+constexpr u32 kPaper = 0xDCDBD9FF, kBelt = 0x8D8A8648, kLine = 0x8D8A86FF, kTag = 0x3F3D3AFF, kTagText = 0xFFFFFAFF;
+constexpr u32 kText = 0x483A21FF, kBetter = 0x18741AFF, kWorse = 0xB0301CFF;
+
+// Black and white in a picture or font become these two, and the text goes from the one color to the other downwards
+struct Style {
+    u32 black, white, top, bottom;
+};
+constexpr Style kPlain = {0x00000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF};
+constexpr Style kCursor = {0x00400800, 0x189012FF, 0xFFFFFFFF, 0xFFFFFFFF};
+constexpr Style kCursorGlow = {0xAEFA7B00, 0xE1FFCDFF, 0xFFFFFFFF, 0xFFFFFFFF};
+constexpr Style kArrowOff = {0x60605E00, 0x9C9A96FF, 0xFFFFFFFF, 0xFFFFFFFF};
+constexpr Style kCard = {0x00000000, 0x9A9690FF, 0xFFFFFFFF, 0xFFFFFFFF};
+constexpr Style kIcon = {0x2A221800, 0xF0EEE4FF, 0xFFFFFFFF, 0xFFFFFFFF};
+constexpr Style kDamage = {0x3F475500, 0xFFFFFFFF, 0xF4F4F2FF, 0x68789DFF}; // txt_hit of mf71_battle15_damege
+constexpr Style kLevel = {0x20180C00, 0xFFFFFFFF, 0xFFFACBFF, 0xC89F38FF}; // txt_pc01value700 of mf02_pt00
 
 enum class Align { Left, Center, Right };
+
+constexpr Style inColor(u32 color) { return {color & 0xFFFFFF00, 0xFFFFFFFF, color, color}; }
 
 Color fade(u32 color, u8 alpha) { return nw4r::lyt::detail::MultipleAlpha(Color(color), alpha); }
 
@@ -71,31 +89,33 @@ void setupPlainColor() {
     GXSetCullMode(GX_CULL_NONE);
 }
 
-void drawQuad(f32 x, f32 y, f32 width, f32 height, Color color, bool hasTexture) {
+// The part of a picture from (u0, v0) to (u1, v1)
+struct Part {
+    f32 u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+};
+
+void drawQuad(f32 x, f32 y, f32 width, f32 height, Color color, const Part* part) {
     const Color colors[nw4r::lyt::VERTEXCOLOR_MAX] = {color, color, color, color};
     nw4r::lyt::detail::TexCoord coord[1];
-    coord[0][nw4r::lyt::VERTEXCOLOR_LT] = {0.0f, 0.0f};
-    coord[0][nw4r::lyt::VERTEXCOLOR_RT] = {1.0f, 0.0f};
-    coord[0][nw4r::lyt::VERTEXCOLOR_LB] = {0.0f, 1.0f};
-    coord[0][nw4r::lyt::VERTEXCOLOR_RB] = {1.0f, 1.0f};
-    nw4r::lyt::detail::SetVertexFormat(true, hasTexture ? 1 : 0);
+    if (part != nullptr) {
+        coord[0][nw4r::lyt::VERTEXCOLOR_LT] = {part->u0, part->v0};
+        coord[0][nw4r::lyt::VERTEXCOLOR_RT] = {part->u1, part->v0};
+        coord[0][nw4r::lyt::VERTEXCOLOR_LB] = {part->u0, part->v1};
+        coord[0][nw4r::lyt::VERTEXCOLOR_RB] = {part->u1, part->v1};
+    }
+    const u8 count = part != nullptr ? 1 : 0;
+    nw4r::lyt::detail::SetVertexFormat(true, count);
     // The height is negative as y goes downwards here
-    nw4r::lyt::detail::DrawQuad({x, y}, {width, -height}, hasTexture ? 1 : 0, coord, colors);
+    nw4r::lyt::detail::DrawQuad({x, y}, {width, -height}, count, coord, colors);
 }
 
 void drawRect(f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha) {
     setupPlainColor();
-    drawQuad(x, y, width, height, fade(color, alpha), false);
+    drawQuad(x, y, width, height, fade(color, alpha), nullptr);
 }
 
-void drawFrame(f32 x, f32 y, f32 width, f32 height, f32 line, u32 color, u8 alpha) {
-    drawRect(x - line, y - line, width + 2 * line, line, color, alpha);
-    drawRect(x - line, y + height, width + 2 * line, line, color, alpha);
-    drawRect(x - line, y, line, height, color, alpha);
-    drawRect(x + width, y, line, height, color, alpha);
-}
-
-void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha) {
+void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style = kPlain,
+                 const Part& part = {}) {
     if (palette == nullptr) {
         return;
     }
@@ -113,49 +133,64 @@ void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u32 c
     GXSetNumTexGens(1);
     GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, FALSE, GX_PTIDENTITY);
     GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
-    GXSetTevOp(GX_TEVSTAGE0, GX_MODULATE);
-    drawQuad(x, y, width, height, fade(color, alpha), true);
+    // As the materials of the layouts
+    GXSetTevColor(GX_TEVREG0, Color(style.black));
+    GXSetTevColor(GX_TEVREG1, Color(style.white));
+    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_C0, GX_CC_C1, GX_CC_TEXC, GX_CC_ZERO);
+    GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
+    GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    drawQuad(x, y, width, height, Color(255, 255, 255, alpha), &part);
 }
 
-// Points to the left (-1) or to the right (1)
-void drawArrow(f32 x, f32 y, f32 size, int direction, u32 color, u8 alpha) {
-    setupPlainColor();
-    nw4r::lyt::detail::SetVertexFormat(true, 0);
-    const u32 value = static_cast<u32>(fade(color, alpha));
-    GXBegin(GX_TRIANGLES, GX_VTXFMT0, 3);
-    GXPosition2f32(x + direction * size, y);
-    GXColor1u32(value);
-    GXPosition2f32(x - direction * size * 0.7f, y - size);
-    GXColor1u32(value);
-    GXPosition2f32(x - direction * size * 0.7f, y + size);
-    GXColor1u32(value);
-    GXEnd();
+// Its corners keep their size, and the middle fills the rest. `border` is that of the picture, in its pixels
+void drawStretched(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32 border, u8 alpha, const Style& style = kPlain) {
+    if (palette == nullptr) {
+        return;
+    }
+    const nw4r::lyt::Size size = nw4r::lyt::TexMap(palette, 0).GetSize();
+    const f32 xs[] = {x, x + border, x + width - border, x + width}, ys[] = {y, y + border, y + height - border, y + height};
+    const f32 us[] = {0.0f, border / size.width, 1.0f - border / size.width, 1.0f};
+    const f32 vs[] = {0.0f, border / size.height, 1.0f - border / size.height, 1.0f};
+    for (int row = 0; row < 3; row++) {
+        for (int column = 0; column < 3; column++) {
+            drawPicture(palette, xs[column], ys[row], xs[column + 1] - xs[column], ys[row + 1] - ys[row], alpha, style,
+                        {us[column], vs[row], us[column + 1], vs[row + 1]});
+        }
+    }
 }
 
 // `y` is the middle of the line
-void drawText(const wchar_t* text, f32 x, f32 y, f32 height, u32 color, u8 alpha, Align align = Align::Left) {
-    const nw4r::ut::Font* font = CDeviceFont::getFontInfo(1)->getFont();
+void drawText(const wchar_t* text, f32 x, f32 y, f32 height, const Style& style, u8 alpha, Align align = Align::Left,
+              const nw4r::ut::Font* font = nullptr) {
+    if (font == nullptr) {
+        font = CDeviceFont::getFontInfo(1)->getFont();
+    }
     nw4r::ut::TextWriterBase<wchar_t> writer;
     writer.SetFont(*font);
     const f32 scale = height / static_cast<f32>(font->GetHeight());
     writer.SetScale(scale, scale);
     const f32 width = align == Align::Left ? 0.0f : writer.CalcStringWidth(text, static_cast<int>(std::wcslen(text)));
-    writer.SetTextColor(fade(color, alpha));
+    writer.SetColorMapping(Color(style.black), Color(style.white));
+    writer.SetGradationMode(nw4r::ut::CharWriter::GRADMODE_V);
+    writer.SetTextColor(fade(style.top, alpha), fade(style.bottom, alpha));
     writer.SetCursor(align == Align::Left ? x : align == Align::Center ? x - width * 0.5f : x - width, y - height * 0.5f);
     writer.SetupGX();
     GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
     writer.Print(text);
 }
 
-void drawNumber(u32 value, f32 x, f32 y, f32 height, u32 color, u8 alpha, Align align = Align::Left) {
+void drawNumber(u32 value, f32 x, f32 y, f32 height, const Style& style, u8 alpha, Align align,
+                const nw4r::ut::Font* font = nullptr) {
     wchar_t text[16];
     std::swprintf(text, 16, L"%u", static_cast<unsigned>(value));
-    drawText(text, x, y, height, color, alpha, align);
+    drawText(text, x, y, height, style, alpha, align, font);
 }
 
-void drawBar(const wchar_t* text, f32 x, f32 y, f32 width, u8 alpha) {
-    drawRect(x, y, width, kBarHeight, kBar, alpha);
-    drawText(text, x + 10.0f, y + kBarHeight * 0.5f, 19.0f, kBarText, alpha);
+void drawLevel(int level, f32 x, f32 y, f32 height, u8 alpha) {
+    wchar_t text[16];
+    std::swprintf(text, 16, L"LV%02d", level);
+    drawText(text, x, y, height, kLevel, alpha, Align::Right, CUICfManager::getBattleFont03());
 }
 
 void getName(int character, wchar_t (&name)[32]) {
@@ -207,28 +242,41 @@ void CMenuExpertMode::Init() {
     mTitleAHelp = CTitleAHelp(title, 0x66);
     mTitleAHelp.load();
 
-    // Has the faces of the whole party
-    mFaceFile = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), sPtChangeNoticeArcPath, this, 0, 0);
+    for (int i = 0; i < kArchives; i++) {
+        mFiles[i] = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), kArchivePaths[i], this, 0, 0);
+    }
 
     mScene->addRenderCB(this, 0xd, 0);
 }
 
 bool CMenuExpertMode::OnFileEvent(CEventFile* event) {
-    if (mFaceFile == nullptr || event->mFileHandle != mFaceFile) {
-        return false;
+    for (int i = 0; i < kArchives; i++) {
+        if (mFiles[i] != nullptr && event->mFileHandle == mFiles[i]) {
+            u8* data = mFiles[i]->mData;
+            mFiles[i]->mData = nullptr;
+            mFiles[i] = nullptr;
+            mArchives[i] = CLibLayout::createArcResourceAccessor();
+            mArchives[i]->Attach(data, "arc");
+            return true;
+        }
     }
-    u8* data = mFaceFile->mData;
-    mFaceFile->mData = nullptr;
-    mFaceFile = nullptr;
-    mFaces = CLibLayout::createArcResourceAccessor();
-    mFaces->Attach(data, "arc");
-    return true;
+    return false;
+}
+
+TPLPalette* CMenuExpertMode::getPicture(const char* name) {
+    for (nw4r::lyt::ArcResourceAccessor* archive : {CUICfManager::getArcResourceAccessor(), mArchives[0], mArchives[1]}) {
+        void* picture = archive == nullptr
+                            ? nullptr
+                            : archive->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr);
+        if (picture != nullptr) {
+            return static_cast<TPLPalette*>(picture);
+        }
+    }
+    return nullptr;
 }
 
 TPLPalette* CMenuExpertMode::getFace(int character) {
-    const u16 row = BdatGetU16Direct(::cf::CfBdat::spBtlPcListFileData, "icon_type2", character);
-    return static_cast<TPLPalette*>(
-        mFaces->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, MakeTplNameSysFile(row), nullptr));
+    return getPicture(MakeTplNameSysFile(BdatGetU16Direct(::cf::CfBdat::spBtlPcListFileData, "icon_type2", character)));
 }
 
 void CMenuExpertMode::Term() {
@@ -236,9 +284,11 @@ void CMenuExpertMode::Term() {
     mScene->removeRenderCB(this);
     mBgTex.release();
     mTitleAHelp.teardown();
-    closeFileHandle(&mFaceFile);
-    releaseArcResourceAccessor(mFaces);
-    mFaces = nullptr;
+    for (int i = 0; i < kArchives; i++) {
+        closeFileHandle(&mFiles[i]);
+        releaseArcResourceAccessor(mArchives[i]);
+        mArchives[i] = nullptr;
+    }
     sInstance = nullptr;
     mPage.end();
 }
@@ -262,7 +312,7 @@ void CMenuExpertMode::Move() {
 
     switch (mState) {
     case STATE_LOADING:
-        if (mFaces != nullptr && mBgTex.isLoaded() && mTitleAHelp.isInitialized()) {
+        if (mArchives[0] != nullptr && mArchives[1] != nullptr && mBgTex.isLoaded() && mTitleAHelp.isInitialized()) {
             mLayout.setSize(mTitleAHelp.mLayout->GetLayoutRect());
             mTitleAHelp.beginOpen();
             mState = STATE_OPENING;
@@ -296,6 +346,7 @@ void CMenuExpertMode::Move() {
         updateMembers();
         mTitleAHelp.layoutHelpRow(HELP_ROW_DECIDE, "Change Level");
     }
+    mFrame++;
     mPanel.SetAlpha(static_cast<u8>(mAlpha));
     mBgTex.update();
     mTitleAHelp.updateHelp();
@@ -407,9 +458,45 @@ void CMenuExpertMode::cbRenderBefore(CScn*) {
     });
 }
 
+// Part of win_01 in the layouts of the other pages: paper with round corners and a shadow, which lies outside of the size
+void CMenuExpertMode::drawPanel(f32 x, f32 y, f32 width, f32 height, u8 alpha) {
+    constexpr Style style = {0x00000000, kPaper, 0xFFFFFFFF, 0xFFFFFFFF};
+    constexpr f32 kCorner = 32.0f, kOutside = 12.0f;
+    const f32 xs[] = {x - kOutside, x - kOutside + kCorner, x + width + kOutside - kCorner, x + width + kOutside};
+    const f32 ys[] = {y - kOutside, y - kOutside + kCorner, y + height + kOutside - kCorner, y + height + kOutside};
+    static const char* const names[3][3] = {
+        {"mf00_reg00_win04loc.tpl", "mf00_reg00_win04o.tpl", "mf00_reg00_win04roc.tpl"},
+        {"mf00_reg00_win04l.tpl", "mf00_reg00_win04c.tpl", "mf00_reg00_win04r.tpl"},
+        {"mf00_reg00_win04luc.tpl", "mf00_reg00_win04u.tpl", "mf00_reg00_win04ruc.tpl"},
+    };
+    for (int row = 0; row < 3; row++) {
+        for (int column = 0; column < 3; column++) {
+            drawPicture(getPicture(names[row][column]), xs[column], ys[row], xs[column + 1] - xs[column],
+                        ys[row + 1] - ys[row], alpha, style);
+        }
+    }
+}
+
+// The title of a panel
+void CMenuExpertMode::drawTag(const wchar_t* text, f32 x, f32 y, f32 width, u8 alpha) {
+    constexpr Style style = {kTag & 0xFFFFFF00, kTag, 0xFFFFFFFF, 0xFFFFFFFF};
+    drawStretched(getPicture("mf00_reg00_sbj03.tpl"), x, y, width, 26.0f, 12.0f, alpha, style);
+    drawText(text, x + width * 0.5f, y + 13.0f, 17.0f, inColor(kTagText), alpha, Align::Center);
+}
+
+// To the left (-1) or to the right (1)
+void CMenuExpertMode::drawArrow(f32 x, f32 y, f32 height, int direction, bool isActive, u8 alpha) {
+    const f32 width = height * 20.0f / 26.0f;
+    const Part part = direction < 0 ? Part{} : Part{1.0f, 0.0f, 0.0f, 1.0f};
+    TPLPalette* picture = getPicture("mf00_cursor09.tpl");
+    drawPicture(picture, x - width * 0.5f, y - height * 0.5f, width, height, alpha, isActive ? kCursor : kArrowOff, part);
+    if (isActive) {
+        const f32 glow = 0.5f + 0.5f * std::sin(static_cast<f32>(mFrame) * 0.15f);
+        drawPicture(picture, x - width * 0.5f, y - height * 0.5f, width, height, static_cast<u8>(alpha * glow * 0.5f), kCursorGlow, part);
+    }
+}
+
 void CMenuExpertMode::drawPage(u8 alpha) {
-    drawRect(kLeft + 3.0f, kTop + 3.0f, kWidth, kHeight, 0x00000050, alpha);
-    drawRect(kLeft, kTop, kWidth, kHeight, kPaper, alpha);
     drawMembers(alpha);
     if (mCharacter != 0) {
         drawTarget(alpha);
@@ -418,68 +505,85 @@ void CMenuExpertMode::drawPage(u8 alpha) {
 }
 
 void CMenuExpertMode::drawMembers(u8 alpha) {
-    const f32 x = kLeft + kGap;
-    f32 y = kTop + kGap;
+    drawPanel(kLeft, kTop, kMembersWidth, kHeight, alpha);
+    drawTag(L"Party", kLeft + 10.0f, kTop + 7.0f, 120.0f, alpha);
+    f32 y = kTop + kHeaderHeight + 4.0f;
+    for (int row = 0; row < 7; row += 2) {
+        drawRect(kLeft, y + row * kMemberHeight, kMembersWidth, kMemberHeight, kBelt, alpha);
+    }
     for (const Member& member : mMembers) {
-        const f32 height = kMemberHeight - 3.0f, middle = y + height * 0.5f;
-        const bool isSelected = member.character == mCharacter;
-        drawRect(x, y, kMembersWidth, height, isSelected ? kBox : kStripe, alpha);
-        drawPicture(member.face, x + 2.0f, y + 1.0f, height - 2.0f, height - 2.0f, 0xFFFFFFFF, alpha);
+        const f32 middle = y + kMemberHeight * 0.5f;
+        const f32 faceHeight = kMemberHeight - 2.0f, faceWidth = faceHeight * 88.0f / 76.0f;
+        drawPicture(member.face, kLeft + 22.0f, y + 1.0f, faceWidth, faceHeight, alpha);
         wchar_t name[32];
         getName(member.character, name);
-        drawText(name, x + height + 8.0f, middle, 19.0f, kText, alpha);
-        wchar_t level[16];
-        std::swprintf(level, 16, L"Lv %d", member.level);
-        drawText(level, x + kMembersWidth - 8.0f, middle, 18.0f, kText, alpha, Align::Right);
-        if (isSelected) {
-            drawFrame(x, y, kMembersWidth, height, 2.0f, kGreen, alpha);
+        drawText(name, kLeft + 28.0f + faceWidth, middle, kTextHeight, inColor(kText), alpha);
+        drawLevel(member.level, kLeft + kMembersWidth - 10.0f, middle, 21.0f, alpha);
+        if (member.character == mCharacter) {
+            const f32 glow = 0.5f + 0.5f * std::sin(static_cast<f32>(mFrame) * 0.15f);
+            TPLPalette* cursor = getPicture("mf00_cursor06.tpl");
+            drawPicture(cursor, kLeft - 14.0f, middle - 12.0f, 32.0f, 24.0f, alpha, kCursor);
+            drawPicture(cursor, kLeft - 14.0f, middle - 12.0f, 32.0f, 24.0f, static_cast<u8>(alpha * glow * 0.5f), kCursorGlow);
         }
         y += kMemberHeight;
     }
 }
 
 void CMenuExpertMode::drawTarget(u8 alpha) {
-    const f32 y = kTop + kGap, middle = kRightX + kRightWidth * 0.5f;
-    drawRect(kRightX, y, kRightWidth, kTargetHeight, kBox, alpha);
-    drawBar(L"Target Level", kRightX, y, kRightWidth, alpha);
+    drawPanel(kRightX, kTop, kRightWidth, kTargetHeight, alpha);
+    drawTag(L"Target Level", kRightX + 10.0f, kTop + 7.0f, 150.0f, alpha);
 
-    const f32 numbers = y + kBarHeight + 34.0f;
-    drawNumber(mTarget, middle, numbers, 42.0f, kText, alpha, Align::Center);
-    const auto drawSide = [&](int direction, bool isPossible) {
-        const u32 color = isPossible && mCanChange ? kText : kFaint;
-        drawArrow(middle + direction * 62.0f, numbers, 9.0f, direction, isPossible && mCanChange ? kGreen : kFaint, alpha);
+    const f32 middle = kRightX + kRightWidth * 0.5f, cardY = kTop + kHeaderHeight + 2.0f, numbers = cardY + 32.0f;
+    for (int i = 0; i < 2; i++) { // half transparent, and the numbers need a dark ground
+        drawStretched(getPicture("mf00_reg00_btn00.tpl"), middle - 150.0f, cardY, 300.0f, 64.0f, 12.0f, alpha, kCard);
+    }
+    const nw4r::ut::Font* font = CUICfManager::getBattleFont01();
+    drawNumber(mTarget, middle, numbers, 58.0f, kDamage, alpha, Align::Center, font);
+    for (const int direction : {-1, 1}) {
+        const bool isPossible = (direction < 0 ? mCanLower : mCanRaise) && mCanChange;
+        drawArrow(middle + direction * 62.0f, numbers, 28.0f, direction, isPossible, alpha);
         const int level = mTarget + direction;
         if (level >= cf::expert_mode::getLowestLevel(mCharacter) && level <= monado::expert_mode::kMaxLevel) {
-            drawNumber(level, middle + direction * 105.0f, numbers, 28.0f, color, alpha, Align::Center);
+            drawNumber(level, middle + direction * 108.0f, numbers, 36.0f, kDamage,
+                       static_cast<u8>(alpha * (isPossible ? 0.75f : 0.3f)), Align::Center, font);
         }
-    };
-    drawSide(-1, mCanLower);
-    drawSide(1, mCanRaise);
+    }
 
-    const f32 reserve = y + kTargetHeight - 20.0f;
-    drawRect(middle - 150.0f, reserve - 13.0f, 300.0f, 26.0f, kBar, alpha);
-    drawText(L"Reserve EXP", middle - 138.0f, reserve, 18.0f, kBarText, alpha);
-    drawNumber(mPreview.reserve, middle + 138.0f, reserve, 20.0f, kBarText, alpha, Align::Right);
+    const f32 reserve = kTop + kTargetHeight - 20.0f;
+    drawRect(middle - 150.0f, reserve + 11.0f, 300.0f, 2.0f, kLine, alpha);
+    drawPicture(getPicture("mf00_com00_exp.tpl"), middle - 148.0f, reserve - 8.0f, 32.0f, 16.0f, alpha, kIcon);
+    drawText(L"Reserve", middle - 110.0f, reserve, kTextHeight, inColor(kText), alpha);
+    drawNumber(mPreview.reserve, middle + 146.0f, reserve, kTextHeight, inColor(kText), alpha, Align::Right);
 }
 
 void CMenuExpertMode::drawStats(u8 alpha) {
-    f32 y = kTop + kGap * 2 + kTargetHeight;
-    wchar_t name[32], title[64];
+    drawPanel(kRightX, kStatsY, kRightWidth, kStatsHeight, alpha);
+    wchar_t name[32];
     getName(mCharacter, name);
-    std::swprintf(title, 64, L"%ls   Lv %d", name, mShownLevel);
-    drawBar(title, kRightX, y, kRightWidth, alpha);
-    y += kBarHeight;
+    const f32 header = kStatsY + 20.0f, right = kRightX + kRightWidth - 16.0f;
+    drawTag(name, kRightX + 10.0f, kStatsY + 7.0f, 150.0f, alpha);
+    if (mCanChange) {
+        drawLevel(mShownLevel, right - (mTarget != mShownLevel ? 96.0f : 0.0f), header, 23.0f, alpha);
+        if (mTarget != mShownLevel) {
+            drawArrow(right - 78.0f, header, 20.0f, 1, true, alpha);
+            drawLevel(mTarget, right, header, 23.0f, alpha);
+        }
+    } else {
+        drawText(L"In battle or talking", right, header, 16.0f, inColor(kWorse), alpha, Align::Right);
+    }
 
     const auto drawRow = [&](int row, const wchar_t* label, u32 before, u32 after) {
-        const f32 middle = y + (row + 0.5f) * kRowHeight;
-        drawRect(kRightX, y + row * kRowHeight, kRightWidth, kRowHeight, row % 2 == 0 ? kBox : kStripe, alpha);
-        drawText(label, kRightX + 10.0f, middle, 18.0f, kText, alpha);
-        if (before != after) {
-            drawNumber(before, kRightX + kRightWidth - 110.0f, middle, 18.0f, kText, alpha, Align::Right);
-            drawArrow(kRightX + kRightWidth - 88.0f, middle, 5.0f, 1, kText, alpha);
+        const f32 y = kStatsY + kHeaderHeight + row * kRowHeight, middle = y + kRowHeight * 0.5f;
+        if (row % 2 == 0) {
+            drawRect(kRightX, y, kRightWidth, kRowHeight, kBelt, alpha);
         }
-        drawNumber(after, kRightX + kRightWidth - 14.0f, middle, 18.0f,
-                   after > before ? kBetter : after < before ? kWorse : kText, alpha, Align::Right);
+        drawText(label, kRightX + 22.0f, middle, kTextHeight, inColor(kText), alpha);
+        if (before != after) {
+            drawNumber(before, right - 104.0f, middle, kTextHeight, inColor(kText), alpha, Align::Right);
+            drawArrow(right - 78.0f, middle, 16.0f, 1, true, alpha);
+        }
+        const u32 color = after > before ? kBetter : after < before ? kWorse : kText;
+        drawNumber(after, right, middle, kTextHeight, inColor(color), alpha, Align::Right);
     };
     const cf::expert_mode::Stats& before = mCurrent.stats;
     const cf::expert_mode::Stats& after = mPreview.stats;
@@ -487,9 +591,6 @@ void CMenuExpertMode::drawStats(u8 alpha) {
     drawRow(1, L"Strength", before.strength, after.strength);
     drawRow(2, L"Ether", before.ether, after.ether);
     drawRow(3, L"Agility", before.agility, after.agility);
-    if (!mCanChange) {
-        drawText(L"Not possible while in battle or talking.", kRightX + 10.0f, y + 4.5f * kRowHeight, 16.0f, kWorse, alpha);
-    }
 }
 
 CMenuExpertMode* CMenuExpertMode::create(CProcess* parent, CScn* scene) {
