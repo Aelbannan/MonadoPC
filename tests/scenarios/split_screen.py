@@ -2485,6 +2485,47 @@ def expert_new_game_plus(team):
     expect(after["skill_points"] == joined["skill_points"] + 5, f"coins are lost: {after}, before {joined}")
 
 
+@test("expert_new_game_plus_reyn", config=EXPERT_MODE)
+def expert_new_game_plus_reyn(team):
+    """The game does not count the coins of Shulk and Reyn anew, so that those of the levels before are not due again."""
+    raise_party(team)
+    team.open_page(0, "expert_mode")
+    change_level(team, 0, "left", 5)
+    team.close_page(0, "expert_mode")
+    lower = get_levels(team)[0]
+    team.game.set_flag(FLAG_GAME_CLEAR, 1)
+    set_party(team, 1, 3)
+    team.game.set_flag(FLAG_JOINED, 1 << 1 | 1 << 3)
+    set_party(team, 2, 1, 3)
+    expect(get_levels(team)[0] == lower, f"changed: {get_levels(team)[0]}, before {lower}")
+    team.open_page(0, "expert_mode")
+    change_level(team, 0, "right", 5)
+    after = get_levels(team)[0]
+    expect(after["level"] == lower["level"] + 5, f"not up again: {after}")
+    expect(after["skill_points"] == lower["skill_points"], f"coins twice: {after}, before {lower}")
+
+
+@test("expert_does_not_heal", config=EXPERT_MODE)
+def expert_does_not_heal(team):
+    """Down by several levels and up again leaves a wounded character wounded."""
+    def health():
+        return team.state()["members"][0]["hp_ratio"]
+
+    raise_party(team)
+    team.open_page(0, "expert_mode")
+    team.game.give(hp_gem=100)  # the HP themselves stay as they are
+    for button in ("left", "right"):
+        for _ in range(8):
+            team.press(0, button, 6)
+        # HP come back by themselves, 5% about once a second, so only the moment of the change counts
+        before, level = health(), get_levels(team)[0]["level"]
+        expect(before < 0.95, f"not wounded: {before}")
+        team.press(0, "a", 4)
+        after = health()
+        expect(get_levels(team)[0]["level"] != level, "the level has not changed")
+        expect(abs(after - before) < 0.08, f"healed: {before} -> {after}")
+
+
 @test("expert_turned_off", config=EXPERT_MODE)
 def expert_turned_off(team):
     """The open page closes when the setting goes off, and changes nothing any more."""

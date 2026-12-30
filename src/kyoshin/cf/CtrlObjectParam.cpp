@@ -14,6 +14,8 @@
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/cf/ExpertMode.hpp" // PC version
+#include <cmath>
+#include <algorithm>
 
 #include "kyoshin/cf/CItemImpl.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"  // findPcByDataId result (CActorParam base)
@@ -1075,7 +1077,8 @@ cf::CActorStats cf::CtrlObjectParamEntry::getStatsAt(u16 level) {
 void cf::CtrlObjectParamEntry::changeLevel(u16 level, u32 usedExp, u32 exp) {
     cf::CfObjectPc* actor = static_cast<cf::CfObjectPc*>(findPcByDataId(mCharaId));
     copyParamFromActor();
-    const bool isHealthy = mParam.getCurrentStats()->hp >= mParam.getCurrentStats()->maxHp;
+    // The same share of the HP, so that going down and up again does not heal
+    const f32 health = std::clamp(mParam.getCurrentStats()->hp / std::max(mParam.getCurrentStats()->maxHp, 1.0f), 0.0f, 1.0f);
     cf::CActorStats* stats = mParam.getTableStats();
     *stats = getStatsAt(level);
     stats->hp = stats->maxHp;
@@ -1091,7 +1094,7 @@ void cf::CtrlObjectParamEntry::changeLevel(u16 level, u32 usedExp, u32 exp) {
     updateParam(0);
     learnLevelArts();
     cf::CActorStats* current = mParam.getCurrentStats();
-    current->hp = isHealthy ? current->maxHp : std::min(current->hp, current->maxHp);
+    current->hp = std::floor(current->maxHp * health);
     if (actor != nullptr) {
         actor->getCurrentStats()->hp = current->hp;
     }

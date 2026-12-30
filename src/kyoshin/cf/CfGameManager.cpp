@@ -1732,7 +1732,9 @@ void cf::CfGameManager::setParty(const s16* list, s32 compacts) {
                     chara->setLinkPoints((level - 1) + defeated + bonus);
                 }
             }
-            expert_mode::forgetHighestLevel(charaId); // PC version: setLinkPoints has started from the level of now
+            if (cf::CHARA_FIORA <= charaId && charaId <= cf::CHARA_FIORA_MECHON) {
+                expert_mode::forgetHighestLevel(charaId); // PC version: setLinkPoints has started from the level of now
+            }
             if (charaId == cf::CHARA_FIORA_MECHON) {
                 cf::CtrlObjectParamEntry* fiora = CtrlObjectParamWork::getCharEntry(cf::CHARA_FIORA);
                 chara->mSkillTable.SetActiveSlot(fiora->mSkillTable.mActiveSlot);
