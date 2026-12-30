@@ -1139,7 +1139,8 @@ def both_menus(team):
     team.picture("start")
     team.press(1, "left", 40)
     team.picture("left")
-    team.compare("left", "start", 0.9, (0, 0.6, 0.5, 1))
+    # The bar with the name of the selected icon: between the icons the party moves. With another name it is 0.43
+    team.compare("left", "start", 0.8, (0, 0.825, 0.5, 0.86))
     team.close_menu(0)
     expect("main_menu" in team.windows(1), "the menu of the other player has closed as well")
     team.expect_free(0)

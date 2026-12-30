@@ -67,14 +67,15 @@ state, with dots for nested ones.
 
 Advice:
 
-- **Wait for a state instead of counting frames.** Loading takes real time, so the number of frames
-  that it takes differs between runs. Count only for animations that follow a state.
+- **Wait for a state instead of counting frames.** Loading takes equally many frames in each run (see "Steady frames"),
+  but any change to the game can change that number. Count only for animations that follow a state.
 - **Hold a button for 2 frames.** The game reads the buttons every second frame, so that is exactly one press, however
   fast or busy the computer is: what a step holds goes to the game with its frames and not in real time. A single frame
   counts as well, but can count one read later. Between two presses of the same button leave at least 2 frames without
   it, and 4 after a press of a single frame. Hold it for longer only
   where the game wants that. With `player2` in the same step both players press in the same frame.
-- **What still takes real time is loading.** After it wait for a state, never for a number of frames.
+- **What still takes real time is sound.** The game goes faster than its sounds, and a fight waits for some of the voices,
+  so late in a fight two runs can differ. Loading takes real time too with `--realtime`.
 - **Compare a region that stands still.** On the title screen two good runs have an SSIM of only 0.90
   over the whole picture, because the grass sways, and a missing sword still has 0.97. With the
   sword's region it is 0.98 against 0.55.
@@ -177,6 +178,12 @@ lines in `game.log` for fatal/assertion/validation errors, checks `free_memory` 
 If a test only fails after others, or only passes after them, `--shuffle <number>` finds more of these, and
 `--fresh-session` starts the game for every test. If a reset leaves something behind, put it back in `reset_session` or
 `load_save` and add it to the states in `reset.py`; do not work around it in the test.
+
+**Steady frames.** Tests start the game with `MONADO_STEADY_FRAMES=1`: it waits for a file within the frame, so a load
+takes equally many frames however busy the computer is, and the same buttons after a load lead to the same place, the
+same enemies and the same random numbers. The game of a player never waits like that. `set_read_delay` makes the reads in
+the background slower, to find a test that depends on fast ones. `same_every_time` and `many_times` in `reset.py` check all this.
+Some hundred frames into a fight, runs can still differ, also the first load of a game from the later ones.
 
 At most 4 games of tests run on a computer, in all worktrees together. Other runs wait for a place and say so.
 `MONADO_GAME_SLOTS` changes the number, for every run that has it. `live.py` and `run_scenarios.py` do not count.
@@ -358,6 +365,7 @@ tests.
 | `{"cmd": "record_stop"}` | when the file is complete, or with an error |
 | `{"cmd": "load_save", "slot": 1, "timeout_frames": 20000}` | when the party can walk, or with an error. Without a slot the newest save. From the title screen or out of a running game, whatever goes on there. The random numbers begin anew |
 | `{"cmd": "reset_session"}` | when no save file is being read or written; the settings and controllers are as when the client connected. `Session.reset` does this, the files and `load_save` |
+| `{"cmd": "set_read_delay", "ms": 20}` | at once; every read that the game does in the background, like maps, characters and menus, takes that much longer, up to 1000 ms. `reset_session` ends it. `delayed_reads` in the state counts them |
 | `{"cmd": "dump_save", "path": "/tmp/directory"}` | at once; writes what a save would have in it now and the settings, one file for each part, to compare |
 | `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |
 
@@ -367,7 +375,7 @@ window and without the black of `"black": true`. Relative paths are relative to 
 directory.
 
 ```json
-{"ok": true, "frame": 1908, "copy_count": 1650, "black": false, "ui_open": false, "draw_buffers": 0.1, "window": [1280, 720],
+{"ok": true, "frame": 1908, "copy_count": 1650, "delayed_reads": 0, "black": false, "ui_open": false, "draw_buffers": 0.1, "window": [1280, 720],
  "game": {"running": true, "boot_frames": 630, "title_menu": true, "menu": "title", "mission_running": false,
           "map": 0, "map_area": 0, "mission": "", "busy": "no mission is running", "story_progress": 0, "clock": [],
           "party": [], "cutscene": "", "cutscene_frame": 0, "cutscene_step": 0, "cutscene_step_frame": 0,

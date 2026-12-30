@@ -169,6 +169,12 @@ def cutscene(team):
     team.game.wait_until({"game.cutscene": CUTSCENE, "game.cutscene_frame": {"ge": 60}}, timeout_frames=6000)
 
 
+def cutscene_that_begins(team):
+    """It still waits for its sound, and the time of the scene stands still."""
+    team.game.play_cutscene(CUTSCENE)
+    team.game.wait_until({"game.cutscene": CUTSCENE}, timeout_frames=6000)
+
+
 def cutscene_that_loads(team):
     go_to_colony(team)
     team.game.play_cutscene(CUTSCENE)
@@ -208,7 +214,7 @@ def saved_game(team):
 STATES = {
     "party_and_menus": [another_party, items_and_quests, menus_of_both, page_of_player2],
     "talks_and_windows": [two_talks, trade, quest_window, tutorial],
-    "fights_and_scenes": [crafting, fight, cutscene, cutscene_that_loads],
+    "fights_and_scenes": [crafting, fight, cutscene, cutscene_that_begins, cutscene_that_loads],
     "loads_and_settings": [map_that_loads, player2_unplugged, settings, saved_game],
 }
 
@@ -317,13 +323,64 @@ def many_times(game, output, save_dir):
     reference = Reference(game, output, save_dir)
     reference.reset("first")  # what stays loaded for good is there after this one
     before = game.state()["game"]["free_memory"]
+    frames = []
     for number in range(RESETS):
         game.jump(**COLONY)
+        start = game.state()["frame"]
         reference.reset(f"round_{number % 2}")
+        frames.append(game.state()["frame"] - start)
     after = game.state()["game"]["free_memory"]
     lost = [a - b for a, b in zip(before, after)]
     expect(max(lost) <= MAX_LOSS_KB and lost[-1] <= MAX_LOSS_WORK_KB,
            f"{RESETS} resets have lost {lost} KB: {before} -> {after}")
+    expect(len(set(frames)) == 1, f"the resets took different numbers of frames: {frames}")
+
+
+@test("same_every_time")
+def same_every_time(game, output, save_dir):
+    """However long the files take to load, the same buttons lead to the same game after the same number of frames."""
+    def play(delay):
+        game.request({"cmd": "set_read_delay", "ms": delay})
+        before, steps = game.state()["frame"], []
+        game.load_save()
+
+        def note(name):
+            state = game.state()
+            entry = {"at": name, "frames": state["frame"] - before, "members": state["game"]["members"],
+                     "nearest_enemy": state["game"]["nearest_enemy"], "windows": state["game"]["windows"],
+                     "busy": state["game"]["busy"]}
+            if state["game"]["busy"] == "":
+                entry["random"] = game.dump_save(output / "now")["random"]
+            steps.append(entry)
+
+        note("start")
+        game.jump(**COLONY)
+        note("colony")
+        press(game, "x", then=30)
+        note("menu")
+        press(game, "a", then=100)
+        note("page")
+        press(game, "x", then=120)
+        game.wait_until({"game.busy": ""}, timeout_frames=900)
+        game.jump(**{"story_progress": COLONY["story_progress"], **FIELD})
+        note("field")
+        game.step(300)
+        note("end")
+        game.request({"cmd": "set_read_delay", "ms": 0})
+        return steps
+
+    game.load_save()  # the first one is another: the title screen goes before it
+    quick_steps = play(0)
+    before = game.state()["delayed_reads"]
+    slow_steps = play(20)
+    delayed = game.state()["delayed_reads"] - before
+    expect(before == 0 and delayed > 20, f"set_read_delay slowed {before} reads down before and {delayed} after it")
+    opened = [step["windows"] for step in quick_steps if step["at"] in ("menu", "page")]
+    expect(all(opened) and opened[0] != opened[1], f"the menu or its page did not open: {opened}")
+    for quick, slow in zip(quick_steps, slow_steps):
+        different = [key if key == "random" else f"{key}: {quick.get(key)} -> {slow.get(key)}"
+                     for key in {**quick, **slow} if quick.get(key) != slow.get(key)]
+        expect(not different, f"with slow files the game is another one at '{quick['at']}': " + "; ".join(different))
 
 
 @test("load_errors")

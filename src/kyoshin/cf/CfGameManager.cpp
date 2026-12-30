@@ -1306,6 +1306,9 @@ void cf::CfGameManager::teardown() {
         delete gmSoundMan;
         gmSoundMan = nullptr;
     }
+    if (gmScene != nullptr) {
+        gmScene->setTimeScale(1.0f); // PC version: a cutscene that waits for its sound has stopped it, and the scene stays
+    }
     gmScene = nullptr;
     gmGameFlags &= ~(GAME_FLAG_INITIALIZED | GAME_FLAG_MAP_ENTERED);
     cf::CfScriptManager::resetInstance();

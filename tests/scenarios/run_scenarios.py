@@ -145,6 +145,7 @@ class Session:
             env["MONADO_SKIP_SHADER_WARMUP"] = "1"
         if not realtime:
             env["MONADO_FAST_FORWARD"] = "1"
+            env["MONADO_STEADY_FRAMES"] = "1"
         command = [str(binary), "--test-rpc", "0", "--config", str(ini), "--save-dir", str(save_dir)]
         if disc:
             command += ["--disc", str(Path(disc).resolve())]

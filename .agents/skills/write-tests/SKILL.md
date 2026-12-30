@@ -80,7 +80,8 @@ What a step holds goes to the game with exactly these frames, not in real time. 
   talk. `press(who, button, then)` is for a cursor, which the state does not show.
 - **Two players at the same moment**: `press_both("a", "a")` presses in the same frame. For one right after the other use
   `press(who, "a", 0)` and then the other one. Try both wherever two players want the same thing.
-- **Loading takes real time**, so the number of frames differs: `wait_until` / `wait_for` with a state.
+- **Loading**: `wait_until` / `wait_for` with a state. It takes equally many frames in each run, but not after the next
+  change to the game. Sounds take real time, so late in a fight two runs can differ.
 
 ## What the harness does (`tests/scenarios/harness.py`)
 

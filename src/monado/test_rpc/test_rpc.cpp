@@ -29,6 +29,7 @@
 #include "../gfx_aurora/aurora_host.hpp"
 #include "../gfx_aurora/input_aurora.hpp"
 #include "../../../include/monado/config.hpp"
+#include "../../../include/monado/disc_read.hpp"
 #include "../../../include/monado/timings.hpp"
 #include "../../../include/monado/transmog.hpp"
 #include "../recording/recorder.hpp"
@@ -646,6 +647,7 @@ Json getState() {
     Json result = Json::object();
     result.add("frame", Json(s_frame));
     result.add("copy_count", Json(s_copyCount));
+    result.add("delayed_reads", Json(fs::getDelayedReads()));
     result.add("black", Json(s_black));
     result.add("ui_open", Json(ui::isOpen()));
     result.add("draw_buffers", Json(aurora_host::getDrawBufferShare()));
@@ -697,6 +699,7 @@ void releaseInput() {
 
 void disconnect() {
     timings::setWanted(timings::Reader::Test, false);
+    fs::setReadDelay(0);
     if (s_activity == Activity::Screenshot && s_capture == CaptureStep::Started) {
         s_hostCalls.cancelCapture();
     }
@@ -1281,7 +1284,16 @@ void handle(const std::string& line) {
                 startActivity(Activity::LoadSave, frames);
             }
         }
+    } else if (command == "set_read_delay") {
+        const Json* delay = request.find("ms");
+        if (delay == nullptr || !isWhole(*delay, 0, 1000)) {
+            error = "ms has to be a number from 0 to 1000";
+        } else {
+            fs::setReadDelay(static_cast<uint32_t>(delay->number));
+            reply("");
+        }
     } else if (command == "reset_session") {
+        fs::setReadDelay(0);
         timings::setWanted(timings::Reader::Test, false);
         input_aurora::clearOverrides();
         if (s_isRecording) {

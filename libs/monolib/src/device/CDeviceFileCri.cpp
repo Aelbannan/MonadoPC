@@ -3,6 +3,14 @@
 #include <revolution/DVD.h>
 #include <revolution/OS.h>
 #include <string.h>
+#ifdef TARGET_PC
+#include "monado/steady_frames.hpp"
+
+#include <chrono>
+#include <thread>
+
+extern "C" void adxm_host_exec_fs(void);
+#endif
 
 // Not used. (name-guess)
 static ml::FixStr<128> sFileCriState;
@@ -170,6 +178,30 @@ void CDeviceFileCri::abortRead() {
     spInstance->mState = FILE_STATE_OPEN;
 }
 
+#ifdef TARGET_PC
+// With steady frames: until the stream has done what the state waits for, so that the number of frames is always the same.
+// Directly before each look at the stream: a state can begin in the frame of the one before, and the stream is sometimes
+// ready by then and sometimes not.
+void CDeviceFileCri::awaitStream() {
+    if (!monado::steady_frames::isOn() || mADXFHandle == nullptr) {
+        return;
+    }
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (std::chrono::steady_clock::now() < end) {
+        const int status = ADXF_GetNumReqSct(mADXFHandle);
+        const bool isWaiting = mState == FILE_STATE_BEGIN_READ
+                                   ? ADXF_IsOpened(mADXFHandle) == 0 && status != ADXF_STAT_ERROR
+                                   : status == ADXF_STAT_STOP || status == ADXF_STAT_READING;
+        if (!isWaiting) {
+            return;
+        }
+        adxm_host_exec_fs();
+        std::this_thread::sleep_for(std::chrono::microseconds(50));
+    }
+    OSReport("CDeviceFileCri: gave up waiting for a file within the frame (state %u)\n", mState);
+}
+#endif
+
 // FILE_STATE_OPEN: opens the stream of the first job once that job is running.
 inline bool CDeviceFileCri::openFile() {
     if (mChildren.empty()) {
@@ -190,6 +222,9 @@ inline bool CDeviceFileCri::openFile() {
 bool CDeviceFileCri::beginRead() {
     CDeviceFileJobReadDvd* job = getFirstJob();
     if (job == nullptr) return false;
+#ifdef TARGET_PC
+    awaitStream();
+#endif
 
     CFileHandle* handle = job->mHandle;
     if (ADXF_IsOpened(mADXFHandle) == 0) {
@@ -259,6 +294,9 @@ inline bool CDeviceFileCri::seekToOffset() {
 // FILE_STATE_COPY_HEAD: copies the first, partly wanted sector out of the scratch buffer.
 bool CDeviceFileCri::copyHead() {
     CDeviceFileJobReadDvd* job = getFirstJob();
+#ifdef TARGET_PC
+    awaitStream();
+#endif
     int status = ADXF_GetNumReqSct(mADXFHandle);
     if (status == ADXF_STAT_STOP || status == ADXF_STAT_READING) return false;
 
@@ -318,6 +356,9 @@ inline void CDeviceFileCri::readSectors() {
 // FILE_STATE_WAIT_SECTORS: waits for the whole sectors.
 bool CDeviceFileCri::waitSectors() {
     CDeviceFileJobReadDvd* job = getFirstJob();
+#ifdef TARGET_PC
+    awaitStream();
+#endif
     int status = ADXF_GetNumReqSct(mADXFHandle);
     if (status == ADXF_STAT_STOP || status == ADXF_STAT_READING) return false;
 
@@ -358,6 +399,9 @@ inline void CDeviceFileCri::readTail() {
 // FILE_STATE_COPY_TAIL: copies the last sector out of the scratch buffer.
 bool CDeviceFileCri::copyTail() {
     CDeviceFileJobReadDvd* job = getFirstJob();
+#ifdef TARGET_PC
+    awaitStream();
+#endif
     int status = ADXF_GetNumReqSct(mADXFHandle);
     if (status == ADXF_STAT_STOP || status == ADXF_STAT_READING) return false;
 

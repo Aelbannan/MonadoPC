@@ -215,6 +215,15 @@ void adxm_fs_proc(void* arg) {
     adxm_fs_end = 1;
 }
 
+#ifdef TARGET_PC
+/* What the fs thread does after a retrace, for a caller that waits for a file within a frame. */
+void adxm_host_exec_fs(void) {
+    ADXM_HOST_LOCK();
+    SVM_ExecSvrFs();
+    ADXM_HOST_UNLOCK();
+}
+#endif
+
 void adxm_mwidle_proc(void* arg) {
     s32 busy;
 

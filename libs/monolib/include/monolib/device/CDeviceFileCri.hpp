@@ -63,6 +63,9 @@ private:
     void readSectors();
     void readTail();
     void waitForJobEnd();
+#ifdef TARGET_PC
+    void awaitStream();
+#endif
 
     u32 mState;                         //0x1C8 FileState
     WORK_ID mActiveWorkID;              //0x1CC

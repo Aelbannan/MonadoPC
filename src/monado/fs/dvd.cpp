@@ -32,6 +32,8 @@
 #include "host_path.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -45,6 +47,9 @@ namespace stdfs = std::filesystem;
 using monado::os::InterruptLock;
 
 namespace {
+
+std::atomic<u32> s_readDelay{0}; // in ms
+std::atomic<u32> s_delayedReads{0};
 
 struct Entry {
     std::string name; // lower case
@@ -363,6 +368,10 @@ void runAsyncReads() {
         // `info` belongs to the game: not used without the lock
         const DVDFileInfo copy = *info;
         OSEnableInterrupts();
+        if (const u32 delay = s_readDelay.load(std::memory_order_relaxed); delay != 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+            s_delayedReads++;
+        }
         const ReadResult result = readFile(
             copy.offset, copy.size, static_cast<u8*>(copy.block.addr),
             static_cast<s32>(copy.block.length), static_cast<s32>(copy.block.offset), [&reads] {
@@ -572,3 +581,6 @@ bool readDiscFile(const char* path, std::vector<uint8_t>& out) {
 }
 
 } // namespace monado::fs
+
+void monado::fs::setReadDelay(uint32_t milliseconds) { s_readDelay = milliseconds; }
+uint32_t monado::fs::getDelayedReads() { return s_delayedReads; }

@@ -326,10 +326,11 @@ bool canStartLoad() {
 }
 
 // A test begins with the same random numbers, whether the game has just started, which takes them from the clock, or has
-// used many already.
-void restartRandomNumbers() {
+// used many already. Also with the same work in the first frame: some is done in every second frame only.
+void startTheSame() {
     ml::math::mtInit(0);
     std::srand(1);
+    gmFrameCounter = 0;
 }
 
 // Reads the slots for the load alone: a save menu can be open that has its own.
@@ -370,7 +371,6 @@ void onSaveRead(u32, u32, u32 ok, s32, void*) {
     s_requestedCutscene = -1;
     cf::test_jump::cancel();
     gSaveLoadOperation = CSaveLoad::OPERATION_LOAD;
-    restartRandomNumbers(); // for whom and what the map begins with
     CTaskGame::startLoadedGame();
     s_loadStep = LoadStep::Starting;
 }
@@ -412,9 +412,13 @@ void updateLoad() {
     case LoadStep::Starting: {
         // The old mission still looks ready until the new one has taken over
         const CTaskGame* game = CTaskGame::getInstance();
+        if (game == nullptr || (gmGameFlags & GAME_FLAG_MAP_ENTERED) == 0) {
+            // Also for the enemies that the map begins with. The old mission has used some until its end.
+            startTheSame();
+        }
         if (game != nullptr && !game->mFlags.test(CTaskGame::FLAG_NEW_MISSION) &&
             game->isMoveFunc(&CTaskGame::moveMission) && getBusyReason() == nullptr) {
-            restartRandomNumbers();
+            startTheSame();
             s_loadStep = LoadStep::Done;
         }
         break;

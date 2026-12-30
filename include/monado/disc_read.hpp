@@ -10,4 +10,9 @@ namespace monado::fs {
 
 bool readDiscFile(const char* path, std::vector<uint8_t>& out);
 
+// For tests: how much longer each read in the background takes, as if the computer was busy.
+void setReadDelay(uint32_t milliseconds);
+// How many reads have been slowed down like that since the start.
+uint32_t getDelayedReads();
+
 } // namespace monado::fs
