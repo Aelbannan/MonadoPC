@@ -2455,6 +2455,72 @@ def expect_at_once(before, after):
         expect((new["level"], new["exp"]) > (old["level"], old["exp"]), f"no EXP: {after}, before {before}")
 
 
+@test("expert_level_cap", config={**EXPERT_MODE, "level_cap": "story_boss"})
+def expert_level_cap(team):
+    """Nobody gets beyond the level of the next story boss, by any EXP or with the reserve, until that boss is beaten."""
+    expect(team.state()["level_cap"] == 8, f"not the level of the first boss: {team.state()['level_cap']}")
+    set_party(team, 2, 1, 3, RESERVE)  # the last one is not on the field
+    team.game.give(exp=100000)
+    team.step(60)
+    capped = get_levels(team)
+    expect(all(new["level"] == 8 and new["exp"] == 0 for new in capped), f"not at the cap: {capped}")
+    expect(all(new["reserve_exp"] > 90000 for new in capped), f"the rest is lost: {capped}")
+    finish_quest(team)
+    after = get_levels(team)
+    expect(all(new["level"] == 8 and new["exp"] == 0 for new in after), f"a quest went beyond the cap: {after}")
+    expect(all(new["reserve_exp"] > old["reserve_exp"] for old, new in zip(capped, after)), f"the EXP of a quest is lost: {after}")
+    team.open_page(0, "expert_mode")
+    team.picture("cap_8")
+    change_level(team, 0, "right", 1)
+    expect(get_levels(team) == after, f"raised beyond the cap: {get_levels(team)}")
+    change_level(team, 0, "left", 1)
+    change_level(team, 0, "right", 3)
+    expect(get_levels(team)[0]["level"] == 8, f"not back at the cap: {get_levels(team)}")
+    team.close_page(0, "expert_mode")
+
+    set_party(team, RESERVE, 1, 2)
+    absent = get_levels(team)[0]
+    expect(absent["reserve_exp"] > 90000 and absent["level"] <= 20, f"no cap for the one out of the field: {absent}")
+    set_party(team, 2, 1)  # Fiora gets no EXP later
+
+    team.game.set_story_progress(MECHON_STORY)  # before that there are cutscenes and Mechon in the colony
+    team.step(60)
+    expect(team.state()["level_cap"] == 12, f"not the level of the next boss: {team.state()['level_cap']}")
+    team.open_page(0, "expert_mode")
+    change_level(team, 0, "right", 7)
+    expect(get_levels(team)[0]["level"] == 12, f"not the new cap: {get_levels(team)}")
+    team.close_page(0, "expert_mode")
+
+    team.game.set_profile_options(level_cap="off")
+    team.game.give(exp=100000)
+    team.step(60)
+    free = get_levels(team)
+    expect(all(new["level"] > 12 for new in free), f"still a cap: {free}")
+    team.game.set_profile_options(level_cap="story_boss")
+    team.game.give(exp=1000)
+    team.step(60)
+    above = get_levels(team)
+    for old, new in zip(free, above):  # who is above it keeps what they have, and gains nothing
+        expect((new["level"], new["exp"]) == (old["level"], old["exp"]) and new["reserve_exp"] == old["reserve_exp"] + 1000,
+               f"not the same: {above}, before {free}")
+
+
+@test("expert_level_cap_in_a_fight", place=FIELD, players=1, config={**EXPERT_MODE, "level_cap": "story_boss"})
+def expert_level_cap_in_a_fight(team):
+    """The EXP of a beaten enemy goes into the reserve too."""
+    team.game.set_profile_options(level_cap="off")
+    team.game.give(exp=20000)  # they have to win
+    team.step(60)
+    team.game.set_profile_options(level_cap="story_boss")
+    before = get_levels(team)
+    expect(before[0]["level"] > 8, f"too weak: {before}")
+    team.fight(0)
+    team.wait_until(lambda: get_levels(team)[0]["reserve_exp"] != before[0]["reserve_exp"], "the EXP of an enemy", frames=6000)
+    after = get_levels(team)
+    expect(after[0]["reserve_exp"] > before[0]["reserve_exp"], f"no EXP of a fight: {after}, before {before}")
+    expect((after[0]["level"], after[0]["exp"]) == (before[0]["level"], before[0]["exp"]), f"beyond the cap: {after}, {before}")
+
+
 @test("expert_quest_at_once", config=EXPERT_MODE)
 def expert_quest_at_once(team):
     """Unless the player wants something else, it counts at once."""
@@ -2537,8 +2603,11 @@ def set_party(team, *members):
 
 
 @test("expert_fiora_returns", config=WITH_RESERVE)
+@test("expert_fiora_returns_with_cap", config={**EXPERT_MODE, "level_cap": "story_boss"})
 def expert_fiora_returns(team):
     """Achievements give EXP to everybody, also to both bodies of Fiora. She brings hers along once."""
+    team.game.give(exp=5000)  # to the cap, if there is one
+    team.step(60)
     before = get_levels(team)[2]["reserve_exp"]
     for number in range(1, 11):
         team.game.set_flag(FLAG_AWARD + number, 0)

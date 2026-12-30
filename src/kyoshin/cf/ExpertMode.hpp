@@ -25,6 +25,11 @@ void forgetHighestLevel(int character);
 // Of Fiora, who comes back as another character.
 void moveReserve(int from, int to);
 
+// The level that nobody can get beyond at the moment, with the option hasBossLevelCap of the profile. 0: none.
+int getLevelCap();
+// What a character gets now of EXP from a fight or anything else. What is too much for the cap goes into the reserve.
+u32 limitExp(int character, int level, u32 current, u32 gained);
+
 // As CtrlObjectParamEntry::gainExpApSp, for everything but fights.
 void gainReward(CtrlObjectParamEntry* entry, u32 exp, u32 ap, u32 sp);
 

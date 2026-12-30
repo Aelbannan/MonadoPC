@@ -29,6 +29,8 @@ enum class Mode { Vanilla, Enhanced };
 struct Options {
     // Expert Mode: EXP of quests, places and achievements goes into the reserve, and not to the characters at once
     bool keepsRewards = false;
+    // Nobody gets beyond the level of the next story boss. EXP that would do that goes into the reserve
+    bool hasBossLevelCap = false;
 };
 
 struct Profile {

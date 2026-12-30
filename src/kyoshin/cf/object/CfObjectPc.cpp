@@ -296,7 +296,7 @@ int cf::CfObjectPc::getExpToNextLevel() {
 void cf::CfObjectPc::gainExpApSp(u32 exp, u32 ap, u32 sp) {
     cf::CtrlObjectParamEntry* entry =
         CtrlObjectParamWork::getCharEntry(mDataIndex);
-    mExp += exp;
+    mExp += cf::expert_mode::limitExp(mDataIndex, getBaseLevel(), mExp, exp); // PC version: all of it is shown below
     if (mExp > 99999999) {
         mExp = 99999999;
     }

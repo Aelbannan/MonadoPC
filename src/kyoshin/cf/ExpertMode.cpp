@@ -4,6 +4,7 @@
 
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
@@ -40,6 +41,18 @@ rules::Progress getProgress(CtrlObjectParamEntry* entry) {
     return {static_cast<int>(entry->getTableLevel()), entry->mParam.getExp()};
 }
 
+// The Fiora of later in the story, who has no reserve yet: the one of now gets the EXP, and brings it along (moveReserve).
+bool isFioraToCome(int character) {
+    return character == CHARA_FIORA_MECHON && CfGameManager::getStoryProgress() < 0x1D &&
+           !CfGameManager::isCharJoined(CHARA_FIORA_MECHON);
+}
+
+// Raising to that level is not possible because of the cap.
+bool isAboveCap(int from, int to) {
+    const int cap = getLevelCap();
+    return cap != 0 && to > from && to > cap;
+}
+
 } // namespace
 
 bool isEnabled() { return monado::profiles::isEnhanced(); }
@@ -59,6 +72,26 @@ void moveReserve(int from, int to) {
     s_state[from].reserve = 0;
 }
 
+int getLevelCap() {
+    if (!isEnabled() || !monado::profiles::getOptions().hasBossLevelCap) {
+        return 0;
+    }
+    constexpr int kObart = 139; // NAMED_FLG of Obelis Obart
+    return rules::getBossLevel(static_cast<int>(CfGameManager::getStoryProgress()), isGameFlagSet(FLAG_NAMED + kObart));
+}
+
+u32 limitExp(int character, int level, u32 current, u32 gained) {
+    const int cap = isCharacter(character) ? getLevelCap() : 0;
+    if (cap == 0 || gained == 0) {
+        return gained;
+    }
+    const u32 now = level >= cap ? 0 : rules::getExpBelowCap(getLevelExp(), cap, {level, current}, gained);
+    if (!isFioraToCome(character)) {
+        rules::addReserve(s_state[character], gained - now);
+    }
+    return now;
+}
+
 void gainReward(CtrlObjectParamEntry* entry, u32 exp, u32 ap, u32 sp) {
     if (!isEnabled() || !monado::profiles::getOptions().keepsRewards || !isCharacter(entry->mCharaId)) {
         entry->gainExpApSp(exp, ap, sp);
@@ -67,9 +100,8 @@ void gainReward(CtrlObjectParamEntry* entry, u32 exp, u32 ap, u32 sp) {
     if (entry->mCharaId == CHARA_FIORA && CfGameManager::getStoryProgress() >= 0x1D) {
         return; // as in gainExpApSp
     }
-    if (entry->mCharaId == CHARA_FIORA_MECHON && CfGameManager::getStoryProgress() < 0x1D &&
-        !CfGameManager::isCharJoined(CHARA_FIORA_MECHON)) {
-        return; // Fiora gets it now, and brings it along: moveReserve
+    if (isFioraToCome(entry->mCharaId)) {
+        return;
     }
     rules::addReserve(s_state[entry->mCharaId], exp);
     if (ap != 0 || sp != 0) {
@@ -91,7 +123,7 @@ Preview getPreview(int character, int level) {
     CtrlObjectParamEntry* entry = getEntry(character);
     rules::Progress progress = getProgress(entry);
     preview.reserve = s_state[character].reserve;
-    preview.isPossible = level >= getLowestLevel(character) &&
+    preview.isPossible = level >= getLowestLevel(character) && !isAboveCap(progress.level, level) &&
                          rules::moveTo(getLevelExp(), level, progress, preview.reserve);
 
     constexpr f32 kMaxHp = 9999.0f; // as in CActorParam::updateStats
@@ -123,7 +155,7 @@ bool changeLevel(int character, int level) {
     rules::Character& state = s_state[character];
     rules::Progress progress = getProgress(entry);
     const int before = progress.level;
-    if (!rules::moveTo(table, level, progress, state.reserve)) {
+    if (isAboveCap(before, level) || !rules::moveTo(table, level, progress, state.reserve)) {
         return false;
     }
     if (level == before) {

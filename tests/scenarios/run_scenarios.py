@@ -120,8 +120,8 @@ class Session:
         self._config = {**DEFAULT_CONFIG, **(config or {})}
         # Not a setting: "vanilla" or "enhanced" for one profile with all saves, "player" for what a player gets
         self._profile = self._config.pop("profile", "vanilla")
-        # Where the EXP of quests goes in an Enhanced profile, which has that instead of monado.ini
-        self._quest_exp = self._config.pop("quest_exp", "at_once")
+        # Options of an Enhanced profile, which are in its own file instead of monado.ini
+        self._profile_options = {key: self._config.pop(key) for key in ("quest_exp", "level_cap") if key in self._config}
         self._directory = tempfile.TemporaryDirectory(prefix="monado_scenario_")
         root = Path(self._directory.name)
         self.save_dir = root / "nand"
@@ -178,8 +178,12 @@ class Session:
         self._socket.settimeout(self._timeout)
 
     def _set_profile_options(self):
-        if self._quest_exp != "at_once":
-            self.request({"cmd": "set_profile_options", "quest_exp": self._quest_exp})
+        if self._profile_options:
+            self.set_profile_options(**self._profile_options)
+
+    def set_profile_options(self, **options):
+        """`quest_exp`: at_once or reserve, `level_cap`: off or story_boss. Only an Enhanced profile uses them."""
+        return self.request({"cmd": "set_profile_options", **options})
 
     def _await_port(self):
         deadline = time.monotonic() + 120  # long enough on a busy computer

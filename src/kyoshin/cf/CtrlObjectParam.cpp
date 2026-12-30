@@ -1457,6 +1457,7 @@ void cf::CtrlObjectParamEntry::gainExpApSp(u32 exp, u32 ap, u32 sp) {
         actor->gainExpApSp(exp, ap, sp);
         return;
     }
+    exp = cf::expert_mode::limitExp(mCharaId, mParam.getBaseLevel(), mParam.getExp(), exp); // PC version
     mParam.addExp(exp);
     mParam.addAp(ap);
     mSkillTable.AddRowSp(mSkillTable.mActiveSlot, sp);

@@ -363,9 +363,9 @@ def open_profile_tab(game):
         type_in(game, key="PageUp")
 
 
-@test("quest_exp_in_f1", tags=("settings",))
-def quest_exp_in_f1(game, output, profiles):
-    """Where the EXP of quests goes is in the F1 menu, and in the profile."""
+@test("expert_options_in_f1", tags=("settings",))
+def expert_options_in_f1(game, output, profiles):
+    """The options of Expert Mode are in the F1 menu, and in the profile."""
     open_page(game, "profile-1")
     go(game, "a", "profiles/profile-1/use")
     go(game, "down", "profiles/profile-1/copy")
@@ -377,10 +377,13 @@ def quest_exp_in_f1(game, output, profiles):
     for _ in range(2):  # from the mode over the name
         type_in(game, key="Down")
     type_in(game, key="Return")
-    game.screenshot(output / "f1.png")
     expect("quest_exp = reserve\n" in ini.read_text(), f"not in the reserve: {ini.read_text()}")
     type_in(game, key="Return")
     expect("quest_exp = at_once\n" in ini.read_text(), f"not at once again: {ini.read_text()}")
+    expect("level_cap = off\n" in ini.read_text(), f"a level cap at first: {ini.read_text()}")
+    type_in(game, key="Down")
+    type_in(game, key="Return")
+    expect("level_cap = story_boss\n" in ini.read_text(), f"no level cap: {ini.read_text()}")
 
 
 @test("rename_in_f1", tags=("settings",))

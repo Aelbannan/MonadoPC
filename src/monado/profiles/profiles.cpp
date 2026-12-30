@@ -38,6 +38,7 @@ std::string s_current;
 // Of the current one
 std::atomic<bool> s_isEnhanced{false};
 std::atomic<bool> s_keepsRewards{false};
+std::atomic<bool> s_hasBossLevelCap{false};
 bool s_hasImportFailed = false;
 
 // ---------------------------------------------------------------------------
@@ -97,7 +98,9 @@ std::string writeDescription(const Profile& profile) {
                 ? "vanilla\n"
                 : std::string("enhanced\n; EXP of quests, landmarks and achievements: at_once (default) or reserve, for Expert "
                               "Mode in the System menu\nquest_exp = ") +
-                      (profile.options.keepsRewards ? "reserve" : "at_once") + "\n");
+                      (profile.options.keepsRewards ? "reserve" : "at_once") +
+                      "\n; The highest level that EXP leads to: off (default) or story_boss, that of the next boss of the story\n"
+                      "level_cap = " + (profile.options.hasBossLevelCap ? "story_boss" : "off") + "\n");
 }
 
 std::string trim(const std::string& text) {
@@ -156,6 +159,8 @@ std::optional<Profile> readDescription(const stdfs::path& directory) {
             hasMode = true;
         } else if (key == "quest_exp") {
             profile.options.keepsRewards = value == "reserve";
+        } else if (key == "level_cap") {
+            profile.options.hasBossLevelCap = value == "story_boss";
         }
     }
     if (format != kFormat || !hasMode) {
@@ -377,6 +382,7 @@ void publishCurrent() {
     const bool isEnhanced = profile != nullptr && profile->mode == Mode::Enhanced;
     s_isEnhanced = isEnhanced;
     s_keepsRewards = isEnhanced && profile->options.keepsRewards;
+    s_hasBossLevelCap = isEnhanced && profile->options.hasBossLevelCap;
 }
 
 // Writes the description of a profile, and takes it over if that worked.
@@ -515,6 +521,7 @@ bool isEnhanced() { return s_isEnhanced; }
 Options getOptions() {
     Options options;
     options.keepsRewards = s_keepsRewards;
+    options.hasBossLevelCap = s_hasBossLevelCap;
     return options;
 }
 

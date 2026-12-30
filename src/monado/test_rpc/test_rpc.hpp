@@ -149,6 +149,7 @@ struct GameState {
     std::string mission;
     std::string busy; // why the commands of Game would be refused now; empty if they are not
     uint32_t storyProgress = 0;
+    int levelCap = 0; // of the option hasBossLevelCap, 0: none
     std::vector<uint32_t> clock; // hour and minute of the day; empty without a mission
     std::vector<int> party; // the characters, the leader first
     std::vector<MemberState> members; // those on the field, the leader first

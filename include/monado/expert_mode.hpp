@@ -80,6 +80,60 @@ inline bool moveTo(const LevelExp& table, int target, Progress& progress, uint32
     return true;
 }
 
+// The level of the next story boss, for the option that nobody gets stronger than that. 0: there is none any more.
+// `storyProgress` is the step of the story, FLAG_SCENARIO of the game. A boss who is weaker than one before does not lower
+// it, and those of side quests do not count. At one step two are fought: `isObartBeaten` tells whether the first one is.
+inline int getBossLevel(int storyProgress, bool isObartBeaten) {
+    struct Boss {
+        int step; // at which they are fought, from the lists of enemies (S_FLG_MIN of poplist)
+        int level; // lv of BTL_enelist
+    };
+    constexpr Boss kBosses[] = {
+        {20, 8},   // Ancient Machine
+        {35, 10},  // Metal Face
+        {55, 12},  // Arachno Queen
+        {78, 18},  // Mechon M71
+        {99, 25},  // Xord
+        {124, 28}, // Satorl Guardian, Puera Telethia
+        {178, 36}, // Leone Telethia, Orluga Rufus
+        {180, 38}, // Tyrea, Solidum Telethia
+        {200, 40}, // Skyray
+        {213, 42}, // Metal Face
+        {239, 48}, // Mumkhar
+        {252, 52}, // Mumkhar
+        {314, 60}, // Gold Face, Jade Face
+        {332, 68}, // Gadolt
+        {337, 70}, // Egil
+        {377, 72}, // Yaldabaoth, Apocrypha Generator (70), Zanza (50), Sureny Telethia (70), Sani Telethia
+        {385, 75}, // Disciple Lorithia
+        {389, 78}, // Obelis Obart (75), Demon Pavlovsk
+        {392, 79}, // Dragon King Alcar
+        {395, 80}, // Disciple Dickson
+        {399, 81}, // Zanza
+        {401, 82}, // Zanza
+    };
+    for (const Boss& boss : kBosses) {
+        if (storyProgress <= boss.step) {
+            return boss.step == 389 && !isObartBeaten ? 75 : boss.level;
+        }
+    }
+    return 0;
+}
+
+// How much of `exp` a character may have now, so that they do not get beyond level `cap` (0: no cap). The rest is for the
+// reserve. Whoever is at that level or above it keeps what they have.
+inline uint32_t getExpBelowCap(const LevelExp& table, int cap, const Progress& progress, uint32_t exp) {
+    if (cap == 0) {
+        return exp;
+    }
+    if (progress.level >= cap) {
+        return 0;
+    }
+    const uint32_t missing = getExpUpTo(table, cap) - getExpUpTo(table, progress.level);
+    const uint32_t room = missing > progress.exp ? missing - progress.exp : 0;
+    return exp < room ? exp : room;
+}
+
 // The character leaves this level downwards.
 inline void noteLowered(Character& character, int fromLevel) {
     if (fromLevel > character.highestLevel) {

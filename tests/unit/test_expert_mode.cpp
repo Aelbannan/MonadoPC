@@ -67,6 +67,30 @@ void testLevels() {
     CHECK(reserve == expert::kMaxReserve);
 }
 
+void testLevelCap() {
+    CHECK(expert::getBossLevel(0, false) == 8);
+    CHECK(expert::getBossLevel(20, false) == 8); // until the boss is beaten
+    CHECK(expert::getBossLevel(21, false) == 10);
+    CHECK(expert::getBossLevel(100, false) == 28 && expert::getBossLevel(124, false) == 28);
+    CHECK(expert::getBossLevel(358, false) == 72); // Zanza has 50 there
+    CHECK(expert::getBossLevel(389, false) == 75 && expert::getBossLevel(389, true) == 78);
+    CHECK(expert::getBossLevel(388, true) == 78 && expert::getBossLevel(385, true) == 75);
+    CHECK(expert::getBossLevel(390, true) == 79);
+    CHECK(expert::getBossLevel(401, true) == 82);
+    CHECK(expert::getBossLevel(402, true) == 0);
+    for (int step = 1; step <= 401; step++) {
+        CHECK(expert::getBossLevel(step, true) >= expert::getBossLevel(step - 1, true)); // never lower
+    }
+
+    const expert::LevelExp table = makeTable();
+    CHECK(expert::getExpBelowCap(table, 0, {5, 70}, 123456) == 123456);
+    CHECK(expert::getExpBelowCap(table, 7, {5, 70}, 100) == 100);
+    CHECK(expert::getExpBelowCap(table, 7, {5, 70}, 99999) == 600 + 700 - 70); // just the level
+    CHECK(expert::getExpBelowCap(table, 7, {7, 0}, 1) == 0);
+    CHECK(expert::getExpBelowCap(table, 7, {9, 20}, 1000) == 0);
+    CHECK(expert::getExpBelowCap(table, 7, {6, 5000}, 10) == 0); // has more than it takes already
+}
+
 void testCoins() {
     expert::Character character;
     CHECK(expert::noteReached(character, 6)); // as in the original game
@@ -112,6 +136,7 @@ void testSidecar() {
 
 int main() {
     testLevels();
+    testLevelCap();
     testCoins();
     testReserve();
     testSidecar();

@@ -271,6 +271,11 @@ void testOptions() {
     CHECK(profiles::select(enhanced));
     profiles::open(directory.path());
     CHECK(profiles::getOptions().keepsRewards && profiles::getCurrent()->name == "Mine");
+    CHECK(!profiles::getOptions().hasBossLevelCap);
+    options.hasBossLevelCap = true;
+    CHECK(profiles::setOptions(enhanced, options));
+    profiles::open(directory.path());
+    CHECK(profiles::getOptions().hasBossLevelCap && profiles::getOptions().keepsRewards);
     options.keepsRewards = false;
     CHECK(profiles::setOptions(enhanced, options) && !profiles::getOptions().keepsRewards);
 }

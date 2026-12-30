@@ -540,6 +540,7 @@ Json getState() {
     game.add("mission", Json(state.mission));
     game.add("busy", Json(state.busy));
     game.add("story_progress", Json(state.storyProgress));
+    game.add("level_cap", Json(static_cast<uint32_t>(state.levelCap)));
     Json clock = Json::array();
     for (const uint32_t value : state.clock) {
         clock.items.emplace_back(value);
@@ -1405,17 +1406,24 @@ void handle(const std::string& line) {
             reply("");
         }
     } else if (command == "set_profile_options") {
-        const Json* questExp = request.find("quest_exp");
+        const Json *questExp = request.find("quest_exp"), *levelCap = request.find("level_cap");
         const auto profile = profiles::getCurrent();
         if (!profile) {
             error = "there is no profile";
         } else if (profile->mode != profiles::Mode::Enhanced) {
             error = "only an Enhanced profile has options";
-        } else if (questExp == nullptr || (questExp->string != "at_once" && questExp->string != "reserve")) {
+        } else if (questExp != nullptr && questExp->string != "at_once" && questExp->string != "reserve") {
             error = "quest_exp has to be at_once or reserve";
+        } else if (levelCap != nullptr && levelCap->string != "off" && levelCap->string != "story_boss") {
+            error = "level_cap has to be off or story_boss";
         } else {
             profiles::Options options = profile->options;
-            options.keepsRewards = questExp->string == "reserve";
+            if (questExp != nullptr) {
+                options.keepsRewards = questExp->string == "reserve";
+            }
+            if (levelCap != nullptr) {
+                options.hasBossLevelCap = levelCap->string == "story_boss";
+            }
             error = profiles::setOptions(profile->id, options) ? "" : "the profile cannot be written";
         }
         if (error.empty()) {

@@ -250,7 +250,8 @@ after changes to talks, windows, menus, the controls or fights**, and add a test
 action under the cursor: `/use`, `/copy`, `/vanilla` or `/enhanced`.
 
 Appearances, loadouts, Expert Mode and changing the character in a fight need an Enhanced profile: `config={"profile": "enhanced"}`.
-The tests of Expert Mode start with `expert_`. With `"quest_exp": "reserve"` the EXP of quests goes into the reserve. `give` with `exp` raises
+The tests of Expert Mode start with `expert_`. With `"quest_exp": "reserve"` the EXP of quests goes into the reserve,
+and with `"level_cap": "story_boss"` all that is beyond `game.level_cap`. `game.set_profile_options` changes both. `give` with `exp` raises
 levels as a fight does, `open_window` with `quest_reward` fills it then, and so does `set_flag` for an achievement.
 For somebody who joins anew, as in New Game+, take them out of the party, clear their bit in `FLAG_JOINED_CHARS` and set
 `FLAG_GAME_CLEAR`. HP come back by themselves, 5% about once a second, so compare them right before and after a change.

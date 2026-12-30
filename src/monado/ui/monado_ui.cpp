@@ -1296,16 +1296,22 @@ void drawProfile() {
 
 void drawExpertMode(const profiles::Profile& profile) {
     heading("Expert Mode");
-    profiles::Options options = profile.options;
-    const RowInteraction row = beginSettingRow(
-        "quest_exp", "Keep Quest EXP in Reserve",
-        "On: EXP from quests, landmarks and achievements goes into the reserve, and Expert Mode in the System menu raises levels "
-        "with it. Off: it counts at once. Saved in the profile.", options.keepsRewards);
-    if (row.activate || row.stepLeft || row.stepRight) {
-        options.keepsRewards = !options.keepsRewards;
-        profiles::setOptions(profile.id, options);
-    }
-    drawToggleVisual(ImGui::GetWindowDrawList(), row, options.keepsRewards, false);
+    const auto drawOption = [&](const char* key, const char* name, const char* help, bool profiles::Options::* option) {
+        profiles::Options options = profile.options;
+        const RowInteraction row = beginSettingRow(key, name, help, options.*option);
+        if (row.activate || row.stepLeft || row.stepRight) {
+            options.*option = !(options.*option);
+            profiles::setOptions(profile.id, options);
+        }
+        drawToggleVisual(ImGui::GetWindowDrawList(), row, options.*option, false);
+    };
+    drawOption("quest_exp", "Keep Quest EXP in Reserve",
+               "On: EXP from quests, landmarks and achievements goes into the reserve, and Expert Mode in the System menu raises "
+               "levels with it. Off: it counts at once. Saved in the profile.", &profiles::Options::keepsRewards);
+    drawOption("level_cap", "Story Boss Level Cap",
+               "On: nobody gets beyond the level of the next story boss. EXP beyond that goes into the reserve, for Expert Mode in the "
+               "System menu after the boss. Who is above that level keeps it. Off: no limit. Saved in the profile.",
+               &profiles::Options::hasBossLevelCap);
 }
 
 void drawProfileTab(const config::Config&) {

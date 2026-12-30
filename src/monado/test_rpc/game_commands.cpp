@@ -1182,6 +1182,7 @@ GameState getState() {
     state.busy = reason != nullptr ? reason : "";
     if (isMissionRunning()) {
         state.storyProgress = GameManager::getStoryProgress();
+        state.levelCap = cf::expert_mode::getLevelCap();
         u16 hour = 0, minute = 0;
         GameManager::getClockTime(&hour, &minute);
         state.clock = {hour, minute};

@@ -414,6 +414,12 @@ void CMenuExpertMode::drawTarget(u8 alpha) {
     drawPanel(mPictures, kRightX, kTop, kRightWidth, kTargetHeight, alpha);
     drawTag(mPictures, L"Target Level", kRightX + 10.0f, kTop + 7.0f, 150.0f, alpha);
 
+    if (const int cap = cf::expert_mode::getLevelCap(); cap != 0) {
+        wchar_t text[32];
+        std::swprintf(text, 32, L"Next Boss: LV %d", cap);
+        drawText(text, kRightX + kRightWidth - 16.0f, kTop + 20.0f, 16.0f, inColor(mTarget >= cap ? kWorse : kText), alpha, Align::Right);
+    }
+
     const f32 middle = kRightX + kRightWidth * 0.5f, cardY = kTop + kHeaderHeight + 2.0f, numbers = cardY + 32.0f;
     for (int i = 0; i < 2; i++) { // half transparent, and the numbers need a dark ground
         drawStretched(mPictures("mf00_reg00_btn00.tpl"), middle - 150.0f, cardY, 300.0f, 64.0f, 12.0f, alpha, kCard);
