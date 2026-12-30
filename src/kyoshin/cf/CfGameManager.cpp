@@ -199,6 +199,7 @@ cf::CfObject* createObjectFromRecord(
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/menu/CMenuItemExchange.hpp"
 #include "kyoshin/menu/CMenuMapSelectSC.hpp"
+#include "kyoshin/cf/BattleSwap.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerTwo.hpp" // PC version
 
@@ -409,6 +410,7 @@ void cf::CfGameManager::resetManagerState() {
     manager->mCamEvents = nullptr;
     split_view::release(); // PC version
     talks::clear();
+    battle_swap::reset(); // PC version
     manager->mBattleUiFrames = 0;
     memset(&manager->mPlayers[0], 0, sizeof(manager->mPlayers));
     CfResBuffer* commands = manager->mResBuffer;
@@ -1002,6 +1004,7 @@ void cf::CfGameManager::leaveScene() {
     if (gmManagerFlags.test(MANAGER_FLAG_EVENT_SEQUENCE)) {
         gmManagerFlags.reset(MANAGER_FLAG_EVENT_SEQUENCE);
     }
+    battle_swap::reset(); // PC version
     memset(&mPlayers[0], 0, sizeof(mPlayers));
     mMap = nullptr;
     float zero = 0.0f;
@@ -1962,6 +1965,7 @@ cf::CfObjectMove* cf::CfGameManager::createLeader(u16 leaderId, const ml::CVec3*
 }
 
 cf::CfObjectMove* cf::CfGameManager::spawnParty(u16 leaderId, const ml::CVec3* pos, u32 exactPos, float yaw) {
+    battle_swap::revertToLeader(); // PC version
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
     bool usePos = cf::CfGameManager::testGameFlags(GAME_FLAG_RESTORE_SAVE) || exactPos != 0;
     for (int i = 1; i < 3; ++i) {
@@ -2018,6 +2022,7 @@ void cf::CfGameManager::getFollowPos(cf::CfObject* obj, s32 index, ml::CVec3* ou
 }
 
 cf::CfObjectMove* cf::CfGameManager::spawnPartyActor(const ml::CVec3* pos, float yaw) {
+    battle_swap::revertToLeader(); // PC version
     cf::CfGameManager::getInstance();
     cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
     if (player != nullptr) {
@@ -2036,6 +2041,7 @@ cf::CfObjectMove* cf::CfGameManager::spawnPartyActor(const ml::CVec3* pos, float
 // Make `id` the leader and rebuild the party around it. With the leader unchanged only the
 // members that differ from the party list are respawned.
 cf::CfObjectMove* cf::CfGameManager::changeLeader(u16 id, u32 reset) {
+    battle_swap::revertToLeader(); // PC version
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
     cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
     bool keepPos = id != 0 && reset == 0;
@@ -2794,7 +2800,7 @@ bool cf::CfGameManager::isSceneStopped() {
 void cf::CfGameManager::resetCameraTarget() {
     CfCamEventManager* cameraManager = CfCamEventManager::getInstance();
     if (cameraManager != nullptr) {
-        cf::CfObjectMove* data = cf::CfGameManager::getLeader();
+        cf::CfObjectMove* data = cf::battle_swap::getControlledActor();
         if (data != nullptr) {
             cf::CfCam* cam = cameraManager->getFollowCam();
             if (cam != nullptr) {
@@ -2849,6 +2855,7 @@ void cf::CfGameManager::reorderPlayers() {
 // locks its model list, moves its character to the head of the slot table and
 // lets the new and previous leaders refresh their actions.
 void cf::CfGameManager::setFieldLeader(cf::CfObjectMove* player) {
+    battle_swap::revertToLeader(); // PC version
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
     cf::CfObjectMove* previous = manager->mPlayers[0];
     manager->mPlayers[0] = player;

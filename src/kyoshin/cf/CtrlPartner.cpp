@@ -1,4 +1,5 @@
 // See CtrlPartner.hpp. The code follows CtrlRemote, the controller of the leader.
+#include "kyoshin/cf/BattleSwap.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/CtrlPartner.hpp"
@@ -86,7 +87,7 @@ bool cf::CtrlPartner::isTurnAllowed() {
 }
 
 CPad* cf::CtrlPartner::getActivePad() const {
-    if (!mIsSteered) {
+    if (!mIsSteered || battle_swap::isControlling(mMoveObj)) {
         return CtrlPc::getActivePad();
     }
     return player()->mImpl->hasAnyFlags(CfObjectImpl::FLAG_NO_CONTROL) ? CPadManager::getDummyPad()
@@ -94,21 +95,32 @@ CPad* cf::CtrlPartner::getActivePad() const {
 }
 
 CPad* cf::CtrlPartner::getPad() {
+    if (battle_swap::isControlling(mMoveObj)) {
+        return CtrlPc::getPad();
+    }
     return mIsSteered || fights::getPaletteSlot(mMoveObj) != 0 ? player_two::getPad() : CtrlPc::getPad();
 }
 
 CScnItemCamera* cf::CtrlPartner::getMoveCamera(CScn* scene) {
+    if (battle_swap::isControlling(mMoveObj)) {
+        return CtrlPc::getMoveCamera(scene);
+    }
     return split_view::isOwnCamera(mMoveObj) ? split_view::getSceneCamera(mMoveObj) : CtrlPc::getMoveCamera(scene);
 }
 
 void cf::CtrlPartner::updateInput() {
-    const bool hasPerson = player_two::isSteering(mMoveObj);
+    const bool isP1 = battle_swap::isControlling(mMoveObj);
+    const bool hasPerson = isP1 || player_two::isSteering(mMoveObj);
     // A turn in a chain attack or for a warning only lends the place in the party. What was picked in it stays queued.
     const CBattleManager* battle = CBattleManager::getInstance();
     if (hasPerson != mHasPerson && !battle->mChain.isRunning() && !battle->mVisionTell.isRunning()) {
         setHasPerson(hasPerson);
     }
-    const bool isSteered = hasPerson && player()->mTarget[0] != nullptr && !player_two::isLeftToComputer();
+    const bool isLeftToComputer =
+        isP1 ? (battle->mChain.isRunningFor(player()) || battle->mVisionTell.isRunningFor(player()) ||
+                fights::isInVision(player()) || player_two::isPartyMoved())
+             : player_two::isLeftToComputer();
+    const bool isSteered = hasPerson && player()->mTarget[0] != nullptr && !isLeftToComputer;
     if (isSteered != mIsSteered) {
         setSteered(isSteered);
     }
@@ -121,20 +133,27 @@ void cf::CtrlPartner::updateInput() {
     CfObjectActor* leader = static_cast<CfObjectActor*>(CfGameManager::getPlayer(0));
     followBattle();
     updateTarget();
-    updateObjectTarget();
-    if (useObject()) {
-        return;
+    if (!isP1) {
+        updateObjectTarget();
+        if (useObject()) {
+            return;
+        }
+        openMenu();
     }
-    openMenu();
     aim();
     steer();
     updateBattleState();
     updateJump();
+    if (isP1) {
+        dispatchOrderButtons();
+    }
     pressTalentArtPrompt();
     startPartyCommand();
     runNextAction();
     useSelectedArts();
-    keepNearLeader(leader);
+    if (!isP1) {
+        keepNearLeader(leader);
+    }
 }
 
 void cf::CtrlPartner::setHasPerson(bool hasPerson) {
@@ -326,10 +345,14 @@ void cf::CtrlPartner::aim() {
     const bool isInBattle = player()->hasActorStatus(ACTOR_STATE_IN_BATTLE);
     const bool hasJoined = isInBattle && !mWasInBattle;
     mWasInBattle = isInBattle;
-    if (!split_view::isOwnCamera(mMoveObj)) {
+    const bool isP1 = battle_swap::isControlling(mMoveObj);
+    if (!isP1 && !split_view::isOwnCamera(mMoveObj)) {
         return;
     }
-    CfCam* camera = split_view::getCamera(mMoveObj);
+    CfCam* camera = isP1 ? CfGameManager::getFollowCamera() : split_view::getCamera(mMoveObj);
+    if (camera == nullptr) {
+        return;
+    }
     CfObjectMove* target = static_cast<CfObjectMove*>(findObjectById(static_cast<int>(player()->getTargetId())));
     if (hasJoined && target != nullptr) {
         camera->setFlag(CfCam::CAM_AIM, 1);
@@ -351,7 +374,10 @@ void cf::CtrlPartner::setDirectionFlags(CfObjectActor* target) {
     const ml::CVec3 way = *target->getPosVector() - *actor->getPosVector();
     mFaceAngle = ml::math::atan2Rad(way.x, way.z);
     if (mInputFlags.test(INPUT_STICK)) {
-        const f32 moveAngle = ml::pi + split_view::getCamera(mMoveObj)->getDir()->y - mMoveAngle;
+        CfCam* camera = battle_swap::isControlling(mMoveObj) ? CfGameManager::getFollowCamera()
+                                                             : split_view::getCamera(mMoveObj);
+        const f32 camYaw = camera != nullptr ? camera->getDir()->y : 0.0f;
+        const f32 moveAngle = ml::pi + camYaw - mMoveAngle;
         const f32 angle = wrapAnglePi(moveAngle - mFaceAngle) * ml::rad2deg;
         mInputFlags.set(INPUT_LEFT, angle > 35.0f && angle < 140.0f);
         mInputFlags.set(INPUT_RIGHT, angle < -35.0f && angle > -140.0f);
@@ -445,7 +471,10 @@ void cf::CtrlPartner::steer() {
 
     if (!actor->isVisible()) {
         // CfObjectMove::moveByController, which knows no camera
-        mMoveAngle = ml::pi + split_view::getCamera(mMoveObj)->getDir()->y - mMoveAngle;
+        CfCam* camera = battle_swap::isControlling(mMoveObj) ? CfGameManager::getFollowCamera()
+                                                             : split_view::getCamera(mMoveObj);
+        const f32 camYaw = camera != nullptr ? camera->getDir()->y : 0.0f;
+        mMoveAngle = ml::pi + camYaw - mMoveAngle;
     }
 }
 
@@ -572,7 +601,7 @@ void cf::CtrlPartner::startPartyCommand() {
     case PARTY_COMMAND_VISION_TELL:
         if (impl->mPartyCommand.mVisionPick == 1 && CVisionTell::warn(actor, impl->mPartyCommand.mTarget)) {
             actor->setObjFlags(ACTOR_WANTS_COMMAND);
-            CMenuBattleCommu::brightOut(1);
+            CMenuBattleCommu::brightOut(battle_swap::isControlling(mMoveObj) ? 0 : 1);
         }
         return;
     default:
@@ -583,7 +612,7 @@ void cf::CtrlPartner::startPartyCommand() {
     actor->startAct(ACTION_IDLE, 0, -1, 1);
     actor->pushActionFront(&action);
     actor->setObjFlags(ACTOR_WANTS_COMMAND);
-    CMenuBattleCommu::brightOut(1);
+    CMenuBattleCommu::brightOut(battle_swap::isControlling(mMoveObj) ? 0 : 1);
 }
 
 // Between the parts of Dunban's talent art (CtrlPc::handleMenuSelect).
@@ -598,10 +627,12 @@ void cf::CtrlPartner::pressTalentArtPrompt() {
     }
 }
 
-// What was picked in the second arts palette.
+// What was picked in the arts palette.
 void cf::CtrlPartner::useSelectedArts() {
     CfObjectActor* actor = player();
-    const CArtsSelectState* selection = CMenuArtsSelect::getPartnerSelectState();
+    const CArtsSelectState* selection =
+        battle_swap::isControlling(mMoveObj) ? CMenuArtsSelect::getSelectState()
+                                             : CMenuArtsSelect::getPartnerSelectState();
     if (selection == nullptr || selection->mIndex == -1 || isHeldStill()) {
         return;
     }
@@ -627,7 +658,12 @@ void cf::CtrlPartner::useSelectedArts() {
         }
         queueCommand(selection->mIndex);
     } else if (actor->getArtsSet2()->getParamAt(selection->mIndex)->isForAllies()) {
-        useArtsOnAlly(selection->mIndex, selection->mTarget);
+        if (battle_swap::isControlling(mMoveObj)) {
+            // Main palette encodes mTarget as an mPlayers[] slot index (0..2), which queueArts expects.
+            queueArts(selection->mIndex, selection->mTarget);
+        } else {
+            useArtsOnAlly(selection->mIndex, selection->mTarget);
+        }
     } else {
         queueArts(selection->mIndex, -1);
     }

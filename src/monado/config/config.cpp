@@ -90,6 +90,7 @@ constexpr struct {
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
     {"MONADO_TRANSMOG", "transmog"},
+    {"MONADO_BATTLE_CHARACTER_SWAP", "battle_character_swap"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
     {"MONADO_PROCEDURAL_CAVE", "procedural_cave"},
     {"MONADO_PROCEDURAL_CAVE_SEED", "procedural_cave_seed"},
@@ -197,6 +198,7 @@ std::atomic<Coop> s_coop{Config{}.coop};
 std::atomic<int> s_hudScale{Config{}.hudScale};
 std::atomic<bool> s_diamondArts{Config{}.diamondArts};
 std::atomic<bool> s_diamondArtsPrompts{Config{}.diamondArtsPrompts};
+std::atomic<bool> s_battleCharacterSwap{Config{}.battleCharacterSwap};
 std::atomic<bool> s_proceduralCave{Config{}.proceduralCave};
 std::atomic<int> s_proceduralCaveSeed{Config{}.proceduralCaveSeed};
 
@@ -259,6 +261,7 @@ void publish() {
     s_hudScale.store(s_config.hudScale, std::memory_order_relaxed);
     s_diamondArts.store(s_config.diamondArts, std::memory_order_relaxed);
     s_diamondArtsPrompts.store(s_config.diamondArtsPrompts, std::memory_order_relaxed);
+    s_battleCharacterSwap.store(s_config.battleCharacterSwap, std::memory_order_relaxed);
     s_proceduralCave.store(s_config.proceduralCave, std::memory_order_relaxed);
     s_proceduralCaveSeed.store(s_config.proceduralCaveSeed, std::memory_order_relaxed);
 }
@@ -418,6 +421,7 @@ void copyValues(Config& to, const Config& from) {
     to.recordingQuality = from.recordingQuality;
     to.fixCntAtkBug = from.fixCntAtkBug;
     to.transmog = from.transmog;
+    to.battleCharacterSwap = from.battleCharacterSwap;
     to.checkForUpdates = from.checkForUpdates;
     to.proceduralCave = from.proceduralCave;
     to.proceduralCaveSeed = from.proceduralCaveSeed;
@@ -722,6 +726,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "transmog") {
         return parseBool(value, config.transmog);
+    }
+    if (key == "battle_character_swap") {
+        return parseBool(value, config.battleCharacterSwap);
     }
     if (key == "check_for_updates") {
         return parseBool(value, config.checkForUpdates);
@@ -1065,6 +1072,9 @@ std::string toIni(const Config& config) {
             "[gameplay]\n"
             "; Appearance (transmog) mode on the Equipment screen: true or false (default).\n";
     text += std::string("transmog = ") + boolName(config.transmog) + "\n";
+    text += "; Switch control between active party members during battle (Order + D-pad Left on Classic/Diamond,\n"
+            "; Z + C on Nunchuk; reverts to leader after battle): true or false (default).\n";
+    text += std::string("battle_character_swap = ") + boolName(config.battleCharacterSwap) + "\n";
     text += "\n"
             "[updates]\n"
             "; Ask GitHub for a newer release at every start: true or false (default). Nothing is\n"
@@ -1427,6 +1437,10 @@ bool getDiamondArts() {
 
 bool getDiamondArtsPrompts() {
     return s_diamondArtsPrompts.load(std::memory_order_relaxed);
+}
+
+bool getBattleCharacterSwap() {
+    return s_battleCharacterSwap.load(std::memory_order_relaxed);
 }
 
 bool getProceduralCave() {

@@ -1243,6 +1243,11 @@ void drawFixes(const config::Config& c) {
               "Adds an Appearance mode (Y on Classic / C on Nunchuk) to the Equipment screen so characters can "
               "display any armor or weapon you have ever obtained, without changing stats. Off plays like the Wii.",
               "transmog", c.transmog, false);
+    toggleRow("In-Battle Character Swap",
+              "Switch control to another active party member during battle (ZR + D-pad Left on Classic, "
+              "L2/R2 + D-pad Left with Diamond Arts, 3 + Left on Keyboard, Z + C on Nunchuk). "
+              "Control reverts to the party leader when battle ends. Off plays like the Wii.",
+              "battle_character_swap", c.battleCharacterSwap, false);
 
     heading("Bugs of the Wii Version");
     toggleRow("Fix Wii cnt_atk Counter Bug",

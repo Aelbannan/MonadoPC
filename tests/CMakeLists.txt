@@ -155,6 +155,12 @@ monado_add_unit_test(test_transmog
     LIBRARIES monado_test_os
 )
 
+monado_add_unit_test(test_battle_swap
+    SOURCES
+        unit/test_battle_swap.cpp
+)
+target_include_directories(test_battle_swap PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
 monado_add_unit_test(test_fs_and_formats
     SOURCES
         unit/test_fs_and_formats.cpp
