@@ -24,7 +24,7 @@
 #include "monolib/work/CWorkThreadSystem.hpp"
 
 #include <nw4r/ut.h>
-#include <revolution/gx.h>
+#include <revolution/GX.h>
 #include <revolution/tpl/TPL.h>
 
 #include <algorithm>
