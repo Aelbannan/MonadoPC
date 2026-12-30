@@ -187,7 +187,7 @@ wgpu::VertexBufferLayout getVertexLayout() {
         all[0].format = wgpu::VertexFormat::Float32x4;
         all[0].offset = 0;
         all[0].shaderLocation = 0;
-        all[1].format = wgpu::VertexFormat::Float32;
+        all[1].format = wgpu::VertexFormat::Snorm8x4; // steep, flow and pace
         all[1].offset = offsetof(WaterPoint, steep);
         all[1].shaderLocation = 1;
         return all;
@@ -670,11 +670,11 @@ KindUniforms getKindUniforms(const WaterView& view) {
     kind.glints = view.glints;
     for (int i = 0; i < 2; i++) {
         kind.current[i] = view.current[i];
-        kind.carried[i] = static_cast<float>(view.carried[i]);
     }
     kind.wind[0] = std::cos(view.wind);
     kind.wind[1] = std::sin(view.wind);
     kind.foam = view.foam;
+    kind.carried[0] = static_cast<float>(view.carried); // the shader sets the other one
     kind.stir = view.stir;
     kind.isRiver = view.isRiver ? 1.0f : 0.0f;
     kind.dazzle = view.dazzle;

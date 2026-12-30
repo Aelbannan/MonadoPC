@@ -23,7 +23,10 @@ struct WaterPoint {
     float x, y, z;
     float added; // 1 for what is not in the game: only drawn where the ground is close below. Otherwise 0, or in rivers
                  // the distance to their edge in meters, as a negative number
-    float steep; // how far a river falls there, in meters for each meter. 0 for other water
+    // As parts of 127: how far it falls there, in meters for each meter, if it is a river, the way it flows, along x and z,
+    // and how fast, as a part of WaterView::current. All of a river has the same pace: that would tear its pattern apart. In
+    // few bytes, as large rivers have many points
+    int8_t steep, flow[2], pace;
 };
 
 // Where a waterfall lands: a line on the water, in the world. With a negative height, spray where a current hits a rock:
@@ -35,7 +38,7 @@ struct WaterFall {
     float height;  // from there to its top
     float seed;    // a whole number, another one for each
     float color[3]; // of the water where it lands, in white light
-    float unused;
+    float pace;     // of the river that runs down a low one, see WaterPoint
 };
 
 // Where a river runs into a lake: a part of the line between them, in the world. The lake turns into the river there. A map
@@ -43,8 +46,8 @@ struct WaterFall {
 struct WaterInflow {
     float line[4]; // x and z of both ends
     float level;
-    float steep; // see WaterPoint
-    float unused[2];
+    float steep;   // see WaterPoint, but not in parts
+    float flow[2]; // the way that the river flows there, along x and z, as long as its pace, see WaterPoint. 0 without a current
 };
 
 // How one kind of water looks, and which of the points it has. A map can have several, up to WATER_KINDS.
@@ -72,9 +75,11 @@ struct WaterView {
     float reflections;  // how much it mirrors, 0 to 1
     float dazzle;       // how bright and lively it is, with twinkling lights all over it, 0 to 1
     float wind;         // the way the waves run, as an angle from x to z
-    float current[2];   // the way it flows and how fast, along x and z in meters a second
+    // How fast it flows, in meters a second, and the angle of the first of the ways that the shader has patterns for. Which
+    // way that is, each point knows
+    float current[2];
     float stir;         // how rough the current makes it, with froth at walls. 0 for calm water
-    double carried[2];  // how far its pattern has moved with it so far, in meters
+    double carried;     // how far its pattern has moved with that so far, in meters
     std::shared_ptr<const WallMap> walls; // null without froth at them
     float rain;         // 0 to 1
     float foam;         // how much of it is at the edges and around things, besides that of the surf, 0 to 1

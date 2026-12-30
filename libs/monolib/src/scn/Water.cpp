@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <queue>
 #include <utility>
 #include <tuple>
 #include <vector>
@@ -236,7 +237,7 @@ const Look kLooks[] = {
      .shallow = {0.74f, 0.82f, 0.64f},
      .deep = {0.38f, 0.47f, 0.39f},
      .skyColor = {1.10f, 1.10f, 1.05f},
-     .murk = 1.20f,
+     .murk = 1.70f,
      .skyTint = 0.35f,
      .foam = 0.4f,
      .flows = true,
@@ -288,18 +289,18 @@ const Look kLooks[] = {
      .foam = 0.4f},
     {.map = 1301, // Valak Mountain
      .materials = {"m13_water"},
-     .shallow = {0.38f, 0.43f, 0.48f},
-     .deep = {0.15f, 0.19f, 0.23f},
-     .skyColor = {1.00f, 0.96f, 0.95f},
+     .shallow = {0.40f, 0.54f, 0.64f},
+     .deep = {0.14f, 0.23f, 0.31f},
+     .skyColor = {0.92f, 1.00f, 1.08f},
      .murk = 0.90f,
      .skyTint = 0.30f,
      .glints = 0.12f,
      .foam = 0.4f},
     {.map = 1301, // the lake in its cave
      .materials = {"wat_naka"},
-     .shallow = {0.36f, 0.46f, 0.45f},
-     .deep = {0.066f, 0.13f, 0.18f},
-     .skyColor = {0.41f, 0.38f, 0.39f},
+     .shallow = {0.40f, 0.58f, 0.66f},
+     .deep = {0.075f, 0.175f, 0.26f},
+     .skyColor = {0.38f, 0.44f, 0.51f},
      .murk = 0.90f,
      .skyTint = 0.15f,
      .foam = 0.4f},
@@ -377,6 +378,7 @@ struct Current {
     f32 x, z; // in meters a second
     int volume;  // that it is a face of, see CColiVolume::idFlags. Below falls they lie on the others, with a stronger current.
                  // -1 for none
+    bool isAdded = false; // one of a river that the game has none for, see addStreams
 };
 std::vector<Current> s_currents;
 u32 s_currentsSerial = 0; // sColiFileSerial of the collision they are from, 0 for none
@@ -384,12 +386,21 @@ struct Flow { // of one kind of water, in the picture of one player
     const Look* look;
     f32 left, top; // of the picture, in pixels
     f64 time; // when it was drawn last, see s_age
-    f64 x, z; // how far it has flowed
-    f32 currentX, currentZ;
+    f64 far; // how far it has flowed
+    ml::CVec3 eye; // of the camera
     std::shared_ptr<const monado::WallMap> walls;
 };
 std::vector<Flow> s_flows;
+struct Pace {
+    f32 speed; // in meters a second
+    f32 turn;  // the angle of the first of the WAYS
+};
+std::map<const Look*, Pace> s_paces; // see addFlows
+bool s_hasFlows = false; // whether addFlows is done for these s_points and s_currents,
+std::vector<bool> s_flowsWithout; // without these of them, see isOff
 constexpr f64 FLOW_PACE = 2.5; // of the pattern on the water, compared to who swims in it
+constexpr f32 SLOWEST = 0.05f; // in meters a second. What is slower stands still
+constexpr f32 FASTEST = 2.5f;  // in meters a second. Above falls the game pulls swimmers with up to 11
 struct Walls { // that come out of the water at one level
     f32 level;
     std::vector<monado::WallLine> lines; // with the rock on their right side, seen from the start
@@ -583,10 +594,10 @@ void addShores(const Look* look) {
         const bool isLeft = alongX * (c.z - a.z) - alongZ * (c.x - a.x) > 0.0f; // the triangle
         const f32 outX = isLeft ? alongZ : -alongZ, outZ = isLeft ? -alongX : alongX;
         // Longer at both ends, for the corners
-        const monado::WaterPoint innerA = {a.x - alongX, a.y, a.z - alongZ, 1.0f, 0.0f};
-        const monado::WaterPoint innerB = {b.x + alongX, b.y, b.z + alongZ, 1.0f, 0.0f};
-        const monado::WaterPoint outerA = {innerA.x + outX, a.y, innerA.z + outZ, 1.0f, 0.0f};
-        const monado::WaterPoint outerB = {innerB.x + outX, b.y, innerB.z + outZ, 1.0f, 0.0f};
+        const monado::WaterPoint innerA = {a.x - alongX, a.y, a.z - alongZ, 1.0f, 0, {0, 0}, 0};
+        const monado::WaterPoint innerB = {b.x + alongX, b.y, b.z + alongZ, 1.0f, 0, {0, 0}, 0};
+        const monado::WaterPoint outerA = {innerA.x + outX, a.y, innerA.z + outZ, 1.0f, 0, {0, 0}, 0};
+        const monado::WaterPoint outerB = {innerB.x + outX, b.y, innerB.z + outZ, 1.0f, 0, {0, 0}, 0};
         s_points.insert(s_points.end(), {innerA, innerB, outerA, outerA, innerB, outerB});
     }
 }
@@ -719,6 +730,9 @@ void addBanks(const Point& a, const Point& b, const Point& opposite, std::vector
     }
 }
 
+// Of WaterPoint.
+int8_t toByte(f32 part) { return (int8_t)std::lround(127.0f * std::clamp(part, -1.0f, 1.0f)); }
+
 // The triangles of a river, in small pieces that know how far they are from its edge.
 void addRiver(const Look* look) {
     constexpr f32 PIECE = 1.5f, FARTHEST = 4.0f, LONG = 2000.0f; // in meters
@@ -835,7 +849,7 @@ void addRiver(const Look* look) {
                     for (const Side& side : near) {
                         distance = std::min(distance, monado::WallLine{side.first.x, side.first.z, side.second.x, side.second.z}.getDistance(point.x, point.z));
                     }
-                    s_points.push_back({point.x, point.y, point.z, -std::max(distance, 0.001f), piece.steep[i]});
+                    s_points.push_back({point.x, point.y, point.z, -std::max(distance, 0.001f), toByte(piece.steep[i]), {0, 0}, 0});
                 }
             }
         }
@@ -1171,17 +1185,32 @@ f32 getSideDistance(const ml::CVec3 (&corners)[3], f32 x, f32 z) {
     return left == 3 || right == 3 ? 0.0f : closest;
 }
 
+constexpr f32 MOUTH_WIDTH = 60.0f; // in meters. Different mouths of rivers are further apart in all maps
+
+bool isSameMouth(const monado::WaterInflow& a, const monado::WaterInflow& b) {
+    const auto getMiddle = [](const monado::WaterInflow& i, int k) { return 0.5f * (i.line[k] + i.line[k + 2]); };
+    return std::hypot(getMiddle(a, 0) - getMiddle(b, 0), getMiddle(a, 1) - getMiddle(b, 1)) < MOUTH_WIDTH && std::fabs(a.level - b.level) < 0.5f;
+}
+
+// The story does that to some.
+bool isOff(const Current& current) {
+    return current.volume >= 0 && sColiDisabledVolumes[(current.volume >> 5) & 0x7F] & (1u << (current.volume & 0x1F));
+}
+
+bool isAtLevel(const Current& current, f32 level) {
+    const auto [low, high] = std::minmax({current.corners[0].y, current.corners[1].y, current.corners[2].y});
+    return low < level + 3.0f && high > level - 3.0f;
+}
+
 // The current of the water at a level that is closest to a place, evened out over a few meters. That of a
 // river leaves out what stands still, or it would stop where it runs into a lake.
 std::pair<f32, f32> getCurrent(f32 x, f32 z, f32 level, bool isRiver) {
     f32 sumX = 0.0f, sumZ = 0.0f, total = 0.0f;
     for (const Current& current : s_currents) {
-        const auto [low, high] = std::minmax({current.corners[0].y, current.corners[1].y, current.corners[2].y});
-        const bool isOff = current.volume >= 0 &&
-                           sColiDisabledVolumes[(current.volume >> 5) & 0x7F] & (1u << (current.volume & 0x1F));
         const bool isStill = current.x == 0.0f && current.z == 0.0f;
-        if (low < level + 3.0f && high > level - 3.0f && !isOff && !(isRiver && isStill)) {
-            const f32 share = (current.volume >= 0 ? 30.0f : 1.0f) * std::pow(getSideDistance(current.corners, x, z) + 3.0f, -4.0f);
+        if (isAtLevel(current, level) && !isOff(current) && !(isRiver && isStill) && (isRiver || !current.isAdded)) {
+            const f32 away = getSideDistance(current.corners, x, z) + 3.0f;
+            const f32 share = (current.volume >= 0 ? 30.0f : 1.0f) / (away * away * away * away);
             sumX += share * current.x;
             sumZ += share * current.z;
             total += share;
@@ -1226,6 +1255,7 @@ void readCurrents() {
     s_currents.clear();
     s_walls.clear();
     s_flows.clear();
+    s_hasFlows = false;
     const CColiMoverState& collision = sColiMoverState;
     if (!hasFaces() || collision.mScrolls == nullptr) {
         return;
@@ -1259,6 +1289,372 @@ void readCurrents() {
     });
     if (std::none_of(s_currents.begin(), s_currents.end(), [](const Current& c) { return c.x != 0.0f || c.z != 0.0f; })) {
         s_currents.clear();
+    }
+}
+
+// Currents for the parts of a river where the game has none, along the river to or from where it has some.
+void addStreams(const Look* look) {
+    constexpr f32 AHEAD = 25.0f, SPEED = 1.0f; // in meters, and meters a second
+    using Corner = std::array<s32, 3>; // in units of 2 cm
+    struct Part {
+        const Triangle* triangle;
+        Point middle;
+        f32 toCurrent = std::numeric_limits<f32>::max(); // along the river
+        int next = -1; // the part on the way there
+        int river = -1; // those of one river touch each other
+    };
+    struct River {
+        f32 heightWith = 0.0f, heightWithout = 0.0f; // sums
+        int with = 0, without = 0; // current, how many parts
+    };
+    std::vector<Part> parts;
+    std::map<Corner, std::vector<int>> corners; // the parts that have it
+    std::priority_queue<std::pair<f32, int>, std::vector<std::pair<f32, int>>, std::greater<>> waiting;
+    for (const Area& area : s_areas) {
+        for (const Triangle& triangle : area.triangles) {
+            if (area.look != look) {
+                continue;
+            }
+            const auto& [a, b, c] = triangle.corners;
+            Part part = {&triangle, {(a.x + b.x + c.x) / 3.0f, (a.y + b.y + c.y) / 3.0f, (a.z + b.z + c.z) / 3.0f}};
+            const auto [x, z] = getCurrent(part.middle.x, part.middle.z, part.middle.y, true);
+            const int index = (int)parts.size();
+            if (std::hypot(x, z) > SLOWEST) {
+                part.toCurrent = 0.0f;
+                waiting.push({0.0f, index});
+            }
+            for (const Point& p : triangle.corners) {
+                corners[{(s32)std::lround(p.x * 50.0f), (s32)std::lround(p.y * 50.0f), (s32)std::lround(p.z * 50.0f)}].push_back(index);
+            }
+            parts.push_back(part);
+        }
+    }
+    if (waiting.empty() || waiting.size() == parts.size()) {
+        return;
+    }
+    std::vector<std::vector<int>> neighbors(parts.size());
+    for (const auto& [corner, all] : corners) {
+        for (const int part : all) {
+            neighbors[part].insert(neighbors[part].end(), all.begin(), all.end());
+        }
+    }
+    std::vector<River> rivers;
+    for (int first = 0; first < (int)parts.size(); first++) {
+        if (parts[first].river >= 0) {
+            continue;
+        }
+        River river;
+        parts[first].river = (int)rivers.size();
+        std::vector<int> found = {first};
+        while (!found.empty()) {
+            const int index = found.back();
+            found.pop_back();
+            const bool isWith = parts[index].toCurrent == 0.0f;
+            (isWith ? river.heightWith : river.heightWithout) += parts[index].middle.y;
+            (isWith ? river.with : river.without)++;
+            for (const int other : neighbors[index]) {
+                if (parts[other].river < 0) {
+                    parts[other].river = (int)rivers.size();
+                    found.push_back(other);
+                }
+            }
+        }
+        rivers.push_back(river);
+    }
+    while (!waiting.empty()) {
+        const auto [distance, index] = waiting.top();
+        waiting.pop();
+        if (distance > parts[index].toCurrent) {
+            continue;
+        }
+        for (const int other : neighbors[index]) {
+            const Point &a = parts[index].middle, &b = parts[other].middle;
+            const f32 further = distance + std::hypot(b.x - a.x, b.z - a.z);
+            if (further < parts[other].toCurrent) {
+                parts[other].toCurrent = further;
+                parts[other].next = index;
+                waiting.push({further, other});
+            }
+        }
+    }
+    std::vector<Current> added;
+    for (const Part& part : parts) {
+        if (part.next < 0) {
+            continue;
+        }
+        const River& river = rivers[part.river]; // it flows downhill
+        const f32 down = river.heightWithout * river.with >= river.heightWith * river.without ? SPEED : -SPEED;
+        int ahead = part.next; // some way on, or each triangle would have a way of its own
+        while (parts[ahead].next >= 0 && part.toCurrent - parts[ahead].toCurrent < AHEAD) {
+            ahead = parts[ahead].next;
+        }
+        const f32 x = parts[ahead].middle.x - part.middle.x, z = parts[ahead].middle.z - part.middle.z;
+        const f32 length = std::max(std::hypot(x, z), 0.01f);
+        Current current = {{}, down * x / length, down * z / length, -1, true};
+        for (int i = 0; i < 3; i++) {
+            const Point& corner = part.triangle->corners[i];
+            current.corners[i] = ml::CVec3(corner.x, corner.y, corner.z);
+        }
+        added.push_back(current);
+    }
+    s_currents.insert(s_currents.end(), added.begin(), added.end());
+}
+
+// Of the rivers, or of one of them.
+const monado::WaterPoint* findRiverPoint(f32 x, f32 z, f32 level, const Look* look = nullptr) {
+    const monado::WaterPoint* closest = nullptr;
+    f32 distance = std::numeric_limits<f32>::max();
+    for (const Kind& kind : s_kinds) {
+        for (u32 i = kind.firstPoint; i < kind.firstPoint + kind.pointCount && kind.look->isRiver && (look == nullptr || kind.look == look); i++) {
+            const monado::WaterPoint& point = s_points[i];
+            const f32 away = std::hypot(point.x - x, point.y - level, point.z - z);
+            if (away < distance) {
+                distance = away;
+                closest = &point;
+            }
+        }
+    }
+    return closest;
+}
+
+// Cuts the triangles of a lake into smaller ones where it flows, for their corners to have the way of each bend.
+void cutLake(Kind& kind) {
+    constexpr size_t MOST = 40000; // points
+    using Piece = std::array<monado::WaterPoint, 3>;
+    std::vector<monado::WaterPoint> points;
+    std::vector<Piece> pieces;
+    f32 smallest = 16.0f; // in meters
+    for (u32 i = kind.firstPoint; i < kind.firstPoint + kind.pointCount; i += 3) {
+        if (points.size() > MOST && points.size() > kind.pointCount) { // in larger ones then, but the same everywhere
+            smallest *= 1.5f;
+            points.clear();
+            i = kind.firstPoint;
+        }
+        pieces.push_back({s_points[i], s_points[i + 1], s_points[i + 2]});
+        while (!pieces.empty()) {
+            const Piece piece = pieces.back();
+            pieces.pop_back();
+            int longest = 0;
+            f32 length = 0.0f;
+            for (int k = 0; k < 3; k++) {
+                const f32 side = std::hypot(piece[(k + 1) % 3].x - piece[k].x, piece[(k + 1) % 3].z - piece[k].z);
+                if (side > length) {
+                    length = side;
+                    longest = k;
+                }
+            }
+            if (length > smallest) {
+                f32 away = std::numeric_limits<f32>::max();
+                for (const Current& current : s_currents) {
+                    if ((current.x != 0.0f || current.z != 0.0f) && !current.isAdded && isAtLevel(current, piece[0].y)) {
+                        away = std::min(away, getSideDistance(current.corners, (piece[0].x + piece[1].x + piece[2].x) / 3.0f, (piece[0].z + piece[1].z + piece[2].z) / 3.0f));
+                    }
+                }
+                if (length > smallest + 0.5f * std::max(away - length, 0.0f)) {
+                    const monado::WaterPoint &a = piece[longest], &b = piece[(longest + 1) % 3], &c = piece[(longest + 2) % 3];
+                    monado::WaterPoint middle = a;
+                    middle.x = 0.5f * (a.x + b.x);
+                    middle.y = 0.5f * (a.y + b.y);
+                    middle.z = 0.5f * (a.z + b.z);
+                    middle.added = 0.5f * (a.added + b.added);
+                    pieces.push_back({a, middle, c});
+                    pieces.push_back({middle, b, c});
+                    continue;
+                }
+            }
+            points.insert(points.end(), piece.begin(), piece.end());
+        }
+    }
+    const u32 more = (u32)points.size() - kind.pointCount;
+    s_points.erase(s_points.begin() + kind.firstPoint, s_points.begin() + kind.firstPoint + kind.pointCount);
+    s_points.insert(s_points.begin() + kind.firstPoint, points.begin(), points.end());
+    for (Kind& other : s_kinds) {
+        other.firstPoint += other.firstPoint > kind.firstPoint ? more : 0;
+    }
+    kind.pointCount += more;
+}
+
+// Gives the points of the water, and the lines at which rivers run into lakes, the way that they flow.
+void addFlows() {
+    constexpr f32 CELL = 3.0f; // in meters
+    constexpr f32 WAY = 6.28318531f / 16.0f; // between two of the WAYS in the shader
+    constexpr int STEPS = 32;
+    constexpr int SMOOTH = 10; // times
+    s_paces.clear();
+    s_currents.erase(std::remove_if(s_currents.begin(), s_currents.end(), [](const Current& current) { return current.isAdded; }), s_currents.end());
+    if (s_currents.empty()) {
+        return;
+    }
+    using Place = std::pair<int, int>;
+    struct Way {
+        f32 x = 0.0f, z = 0.0f, speed = 0.0f;
+    };
+    const auto getWay = [](f32 x, f32 z, f32 level, bool isRiver) {
+        const auto [wayX, wayZ] = getCurrent(x, z, level, isRiver);
+        const f32 speed = std::hypot(wayX, wayZ);
+        return speed > 0.0f ? Way{wayX / speed, wayZ / speed, std::min(speed, FASTEST)} : Way{};
+    };
+    for (Kind& kind : s_kinds) {
+        if (!kind.look->flows) {
+            continue;
+        }
+        const bool isRiver = kind.look->isRiver;
+        if (isRiver) {
+            addStreams(kind.look);
+        } else {
+            cutLake(kind);
+        }
+        std::vector<Way> ways(kind.pointCount); // of its points
+        std::map<std::tuple<f32, f32, f32>, Way> known; // the points of a river are close together: from a grid
+        std::map<Place, Way> grid;
+        for (u32 i = kind.firstPoint; i < kind.firstPoint + kind.pointCount && isRiver; i++) {
+            const monado::WaterPoint& point = s_points[i];
+            const int left = (int)std::floor(point.x / CELL), top = (int)std::floor(point.z / CELL);
+            for (int k = 0; k < 4; k++) {
+                const auto [cell, isNew] = grid.try_emplace({left + k % 2, top + k / 2});
+                if (isNew) {
+                    cell->second = getWay(CELL * (left + k % 2), CELL * (top + k / 2), point.y, true);
+                }
+            }
+        }
+        // Some currents turn at once, from one triangle to the next. The two patterns there would meet in a line
+        for (int pass = 0; pass < SMOOTH; pass++) {
+            const std::map<Place, Way> before = grid;
+            for (auto& [cell, way] : grid) {
+                way = {};
+                int count = 0;
+                for (int k = 0; k < 9; k++) {
+                    const auto near = before.find({cell.first + k % 3 - 1, cell.second + k / 3 - 1});
+                    if (near != before.end()) {
+                        way.x += near->second.x;
+                        way.z += near->second.z;
+                        way.speed += near->second.speed;
+                        count++;
+                    }
+                }
+                way = {way.x / count, way.z / count, way.speed / count};
+            }
+        }
+        std::array<int, STEPS> pointsAt = {}; // by where their way lies between two of the WAYS
+        for (u32 i = 0; i < kind.pointCount; i++) {
+            monado::WaterPoint& point = s_points[kind.firstPoint + i];
+            const auto [found, isNew] = known.try_emplace({point.x, point.y, point.z});
+            Way& way = found->second;
+            if (isNew && !isRiver) {
+                way = getWay(point.x, point.z, point.y, false);
+            } else if (isNew) {
+                const f32 x = point.x / CELL, z = point.z / CELL;
+                const int left = (int)std::floor(x), top = (int)std::floor(z);
+                for (int k = 0; k < 4; k++) {
+                    const auto cell = grid.find({left + k % 2, top + k / 2});
+                    const f32 share = (k % 2 ? x - left : 1.0f - (x - left)) * (k / 2 ? z - top : 1.0f - (z - top));
+                    way.x += share * cell->second.x;
+                    way.z += share * cell->second.z;
+                    way.speed += share * cell->second.speed;
+                }
+            }
+            const f32 length = std::hypot(way.x, way.z);
+            point.flow[0] = point.flow[1] = 0;
+            if (length > 0.01f && way.speed > SLOWEST) {
+                point.flow[0] = toByte(way.x / length);
+                point.flow[1] = toByte(way.z / length);
+                const f32 between = std::atan2(way.z, way.x) / WAY;
+                pointsAt[std::min((int)(STEPS * (between - std::floor(between))), STEPS - 1)]++;
+                ways[i] = way;
+            }
+        }
+        // The shader draws two patterns where the water flows between two of the ways: turned so that most of it has one
+        Pace& pace = s_paces[kind.look];
+        int fewest = std::numeric_limits<int>::max();
+        for (int turn = 0; turn < STEPS; turn++) {
+            int between = 0;
+            for (int i = 0; i < STEPS; i++) {
+                const int away = (i - turn + STEPS) % STEPS; // STEPS / 2 is in the middle between two
+                between += pointsAt[i] * std::max(STEPS / 4 - std::abs(away - STEPS / 2), 0);
+            }
+            if (between < fewest) {
+                fewest = between;
+                pace.turn = WAY * (turn + 0.5f) / STEPS;
+            }
+        }
+        // All of a river has its mean speed, but each river another one. In a lake all currents have the same
+        std::map<Place, Place> touching; // to one with more of the same river
+        const auto getRiver = [&](Place place) {
+            for (auto next = touching.find(place); next->second != place; next = touching.find(place)) {
+                place = next->second = touching.find(next->second)->second;
+            }
+            return place;
+        };
+        const auto getPlace = [&](u32 i) {
+            const monado::WaterPoint& point = s_points[kind.firstPoint + i];
+            return isRiver ? Place((int)std::floor(point.x / CELL), (int)std::floor(point.z / CELL)) : Place(0, 0);
+        };
+        for (u32 i = 0; i < kind.pointCount; i++) {
+            const Place place = getPlace(i);
+            touching.try_emplace(place, place);
+            if (i % 3 != 0) { // of the same triangle
+                const Place first = getRiver(getPlace(i - i % 3)), own = getRiver(place);
+                touching[own] = first;
+            }
+        }
+        for (const auto& [place, next] : touching) {
+            for (int k = 0; k < 9; k++) {
+                const Place other = {place.first + k % 3 - 1, place.second + k / 3 - 1};
+                if (touching.count(other) != 0) {
+                    const Place first = getRiver(other), own = getRiver(place);
+                    touching.find(own)->second = first;
+                }
+            }
+        }
+        std::map<Place, std::pair<f32, int>> speeds; // the sum, and of how many points
+        for (u32 i = 0; i < kind.pointCount; i++) {
+            if (ways[i].speed > 0.0f) {
+                auto& [sum, count] = speeds[getRiver(getPlace(i))];
+                sum += ways[i].speed;
+                count++;
+            }
+        }
+        for (const auto& [river, speed] : speeds) {
+            pace.speed = std::max(pace.speed, speed.first / speed.second);
+        }
+        for (u32 i = 0; i < kind.pointCount; i++) {
+            const auto speed = speeds.find(getRiver(getPlace(i)));
+            const f32 own = !isRiver ? ways[i].speed : speed != speeds.end() ? speed->second.first / speed->second.second : 0.0f;
+            s_points[kind.firstPoint + i].pace = toByte(own / std::max(pace.speed, SLOWEST));
+        }
+    }
+    // The same for all parts of a mouth
+    const auto getMiddle = [](const f32 (&line)[4], int k) { return 0.5f * (line[k] + line[k + 2]); };
+    for (monado::WaterInflow& inflow : s_inflows) {
+        f32 x = 0.0f, z = 0.0f;
+        for (const monado::WaterInflow& other : s_inflows) {
+            if (isSameMouth(inflow, other)) {
+                const auto [wayX, wayZ] = getCurrent(getMiddle(other.line, 0), getMiddle(other.line, 1), other.level, true);
+                const f32 length = std::hypot(other.line[2] - other.line[0], other.line[3] - other.line[1]);
+                x += length * wayX;
+                z += length * wayZ;
+            }
+        }
+        const f32 speed = std::hypot(x, z);
+        const monado::WaterPoint* river = findRiverPoint(getMiddle(inflow.line, 0), getMiddle(inflow.line, 1), inflow.level);
+        const f32 pace = river != nullptr ? river->pace / 127.0f : 0.0f;
+        inflow.flow[0] = speed > 0.0f ? pace * x / speed : 0.0f;
+        inflow.flow[1] = speed > 0.0f ? pace * z / speed : 0.0f;
+    }
+    // The shader moves the foam below a ramp along (-z, x) of its line
+    for (monado::WaterFall& fall : s_falls) {
+        for (const monado::WaterInflow& inflow : s_inflows) {
+            const f32 x = fall.line[2] - fall.line[0], z = fall.line[3] - fall.line[1];
+            if (fall.height > 0.0f && fall.height < 1.0f && std::fabs(fall.level - inflow.level) < 0.5f &&
+                std::hypot(getMiddle(fall.line, 0) - getMiddle(inflow.line, 0), getMiddle(fall.line, 1) - getMiddle(inflow.line, 1)) < MOUTH_WIDTH) {
+                if (-z * inflow.flow[0] + x * inflow.flow[1] < 0.0f) {
+                    std::swap(fall.line[0], fall.line[2]);
+                    std::swap(fall.line[1], fall.line[3]);
+                }
+                fall.pace = std::hypot(inflow.flow[0], inflow.flow[1]);
+                break;
+            }
+        }
     }
 }
 
@@ -1362,31 +1758,27 @@ void addSprays(monado::WaterView& view, const Look* look, f32 level) {
 
 // Lets the water flow on since the picture before.
 void setCurrent(monado::WaterView& view, const Look* look) {
-    if (s_currents.empty() || !look->flows || s_currentsSerial != sColiFileSerial) {
+    const auto pace = s_paces.find(look);
+    if (s_currents.empty() || pace == s_paces.end() || s_currentsSerial != sColiFileSerial) {
         return;
     }
     const f64 now = s_age + ml::picture_pair::gShift * s_step;
     auto flow = std::find_if(s_flows.begin(), s_flows.end(),
                              [&](const Flow& other) { return other.look == look && other.left == s_picture.x && other.top == s_picture.y; });
-    const auto [x, z] = getCurrent(view.eye[0], view.eye[2], view.level, look->isRiver);
     if (flow == s_flows.end()) {
-        flow = s_flows.insert(flow, {look, s_picture.x, s_picture.y, now, 0.0, 0.0, x, z});
+        flow = s_flows.insert(flow, {look, s_picture.x, s_picture.y, now, 0.0, {}, {}});
     }
     const f64 passed = std::clamp(now - flow->time, 0.0, 0.5);
     flow->time = std::max(flow->time, now); // the second picture of an update is ahead of a paused one after it
-    // Not at once, when the camera jumps
-    const f32 part = std::min((f32)passed * 2.0f, 1.0f);
-    flow->currentX += part * (x - flow->currentX);
-    flow->currentZ += part * (z - flow->currentZ);
-    flow->x += passed * FLOW_PACE * flow->currentX;
-    flow->z += passed * FLOW_PACE * flow->currentZ;
-    if (std::hypot(flow->x, flow->z) > 65536.0) { // once in hours. The shader has only floats
-        flow->x = flow->z = 0.0;
+    flow->eye = ml::CVec3(view.eye[0], view.level, view.eye[2]);
+    // Not by the current at the camera: far away it would flow another way, or stand still
+    flow->far += passed * FLOW_PACE * pace->second.speed;
+    if (flow->far > 65536.0) { // once in hours. The shader has only floats
+        flow->far = 0.0;
     }
-    view.current[0] = flow->currentX;
-    view.current[1] = flow->currentZ;
-    view.carried[0] = flow->x;
-    view.carried[1] = flow->z;
+    view.current[0] = pace->second.speed;
+    view.current[1] = pace->second.turn;
+    view.carried = flow->far;
     if (look->stir <= 0.0f || look->isRiver) {
         return;
     }
@@ -1652,12 +2044,9 @@ void addInflows() {
     // The same for all parts of a mouth, or the white water would have breaks between them
     const std::vector<monado::WaterInflow> parts = s_inflows;
     for (monado::WaterInflow& inflow : s_inflows) {
-        constexpr f32 WIDE = 60.0f; // in meters. Different mouths are further apart in all maps
-        const auto getMiddle = [](const monado::WaterInflow& i, int k) { return 0.5f * (i.line[k] + i.line[k + 2]); };
         f32 steep = 0.0f, all = 0.0f;
         for (const monado::WaterInflow& other : parts) {
-            if (std::hypot(getMiddle(other, 0) - getMiddle(inflow, 0), getMiddle(other, 1) - getMiddle(inflow, 1)) < WIDE &&
-                std::fabs(other.level - inflow.level) < 0.5f) {
+            if (isSameMouth(other, inflow)) {
                 const f32 length = std::hypot(other.line[2] - other.line[0], other.line[3] - other.line[1]);
                 steep += length * other.steep;
                 all += length;
@@ -1669,7 +2058,7 @@ void addInflows() {
 
 // Where a steep river runs into a lake, the water gets a little of what is below waterfalls: foam, low waves and thin mist.
 void addRapids() {
-    constexpr f32 STEEP = 0.2f, WIDE = 60.0f; // see addInflows
+    constexpr f32 STEEP = 0.2f;
     const auto getMiddle = [](const f32 (&line)[4], int k) { return 0.5f * (line[k] + line[k + 2]); };
     std::vector<monado::WaterFall> rapids;
     for (const monado::WaterInflow& inflow : s_inflows) {
@@ -1677,7 +2066,7 @@ void addRapids() {
             continue;
         }
         const auto same = std::find_if(rapids.begin(), rapids.end(), [&](const monado::WaterFall& other) {
-            return std::hypot(getMiddle(other.line, 0) - getMiddle(inflow.line, 0), getMiddle(other.line, 1) - getMiddle(inflow.line, 1)) < WIDE &&
+            return std::hypot(getMiddle(other.line, 0) - getMiddle(inflow.line, 0), getMiddle(other.line, 1) - getMiddle(inflow.line, 1)) < MOUTH_WIDTH &&
                    std::fabs(other.level - inflow.level) < 0.5f;
         });
         if (same == rapids.end()) {
@@ -1727,6 +2116,7 @@ void build(LOD::LODManager* things) {
     s_falls.clear();
     s_inflows.clear();
     s_hasOpaque = false;
+    s_hasFlows = false;
     s_isBuilt = isChosen(); // or update() does it, once it is
     if (s_map == nullptr || !s_isBuilt) {
         return;
@@ -1799,7 +2189,7 @@ void build(LOD::LODManager* things) {
             for (const Triangle& triangle : area.triangles) {
                 for (int i = 0; i < 3 && area.look == &look && !look.isRiver; i++) {
                     const Point& point = triangle.corners[i];
-                    s_points.push_back({point.x, point.y, point.z, 0.0f, 0.0f});
+                    s_points.push_back({point.x, point.y, point.z, 0.0f, 0, {0, 0}, 0});
                 }
             }
         }
@@ -1870,6 +2260,20 @@ void update() {
             s_currentsSerial = sColiFileSerial;
             readCurrents();
         }
+        if (!s_isBuilt || s_currentsSerial != sColiFileSerial || !isChosen()) {
+            return;
+        }
+        std::vector<bool> without;
+        for (const Current& current : s_currents) {
+            if (current.volume >= 0) {
+                without.push_back(isOff(current));
+            }
+        }
+        if (!s_hasFlows || without != s_flowsWithout) {
+            s_hasFlows = true;
+            s_flowsWithout = without;
+            addFlows();
+        }
     }
 }
 
@@ -1877,7 +2281,12 @@ std::vector<f32> getRiverCurrents() {
     std::vector<f32> currents;
     for (const Flow& flow : s_flows) {
         if (flow.look->isRiver && s_age - flow.time < 0.5) { // the others are not drawn any more
-            currents.insert(currents.end(), {flow.currentX, flow.currentZ});
+            const monado::WaterPoint* point = findRiverPoint(flow.eye.x, flow.eye.z, flow.eye.y, flow.look);
+            const auto pace = s_paces.find(flow.look);
+            if (point != nullptr && pace != s_paces.end()) {
+                const f32 speed = pace->second.speed * (point->pace / 127.0f);
+                currents.insert(currents.end(), {speed * (point->flow[0] / 127.0f), speed * (point->flow[1] / 127.0f)});
+            }
         }
     }
     return currents;
