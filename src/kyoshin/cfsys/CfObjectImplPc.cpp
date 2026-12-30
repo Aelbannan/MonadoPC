@@ -1,5 +1,6 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/BattleSwap.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/menu/CArtsSelectState.hpp"
@@ -146,7 +147,7 @@ void cf::CfObjectImplPc::updateBattle()
             }
         }
     }
-    if (cf::players::isOther(mActor)) {
+    if (cf::players::isOther(mActor) || cf::battle_swap::isControlling(mActor)) {
         noteSafePos(); // PC version
     }
     if (mActor->getMaxHp() != 0.0f) {

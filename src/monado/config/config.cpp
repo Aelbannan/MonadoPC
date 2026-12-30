@@ -91,6 +91,7 @@ constexpr struct {
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
     {"MONADO_TRANSMOG", "transmog"},
     {"MONADO_EXPERT_MODE", "expert_mode"},
+    {"MONADO_BATTLE_CHARACTER_SWAP", "battle_character_swap"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
     {"MONADO_PROCEDURAL_CAVE", "procedural_cave"},
     {"MONADO_PROCEDURAL_CAVE_SEED", "procedural_cave_seed"},
@@ -198,6 +199,7 @@ std::atomic<Coop> s_coop{Config{}.coop};
 std::atomic<int> s_hudScale{Config{}.hudScale};
 std::atomic<bool> s_diamondArts{Config{}.diamondArts};
 std::atomic<bool> s_diamondArtsPrompts{Config{}.diamondArtsPrompts};
+std::atomic<bool> s_battleCharacterSwap{Config{}.battleCharacterSwap};
 std::atomic<bool> s_proceduralCave{Config{}.proceduralCave};
 std::atomic<int> s_proceduralCaveSeed{Config{}.proceduralCaveSeed};
 
@@ -260,6 +262,7 @@ void publish() {
     s_hudScale.store(s_config.hudScale, std::memory_order_relaxed);
     s_diamondArts.store(s_config.diamondArts, std::memory_order_relaxed);
     s_diamondArtsPrompts.store(s_config.diamondArtsPrompts, std::memory_order_relaxed);
+    s_battleCharacterSwap.store(s_config.battleCharacterSwap, std::memory_order_relaxed);
     s_proceduralCave.store(s_config.proceduralCave, std::memory_order_relaxed);
     s_proceduralCaveSeed.store(s_config.proceduralCaveSeed, std::memory_order_relaxed);
 }
@@ -420,6 +423,7 @@ void copyValues(Config& to, const Config& from) {
     to.fixCntAtkBug = from.fixCntAtkBug;
     to.transmog = from.transmog;
     to.expertMode = from.expertMode;
+    to.battleCharacterSwap = from.battleCharacterSwap;
     to.checkForUpdates = from.checkForUpdates;
     to.proceduralCave = from.proceduralCave;
     to.proceduralCaveSeed = from.proceduralCaveSeed;
@@ -727,6 +731,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "expert_mode") {
         return parseBool(value, config.expertMode);
+    }
+    if (key == "battle_character_swap") {
+        return parseBool(value, config.battleCharacterSwap);
     }
     if (key == "check_for_updates") {
         return parseBool(value, config.checkForUpdates);
@@ -1074,6 +1081,9 @@ std::string toIni(const Config& config) {
     text += "; Expert Mode: EXP of quests, landmarks and achievements goes into a reserve, and the System menu can\n"
             "; lower and raise levels with it: true or false (default).\n";
     text += std::string("expert_mode = ") + boolName(config.expertMode) + "\n";
+    text += "; Switch control between active party members during battle (D-pad Left/Right with Diamond Arts,\n"
+            "; ZR + D-pad Left on Classic, Z + C on Nunchuk; reverts to leader after battle): true or false (default).\n";
+    text += std::string("battle_character_swap = ") + boolName(config.battleCharacterSwap) + "\n";
     text += "\n"
             "[updates]\n"
             "; Ask GitHub for a newer release at every start: true or false (default). Nothing is\n"
@@ -1436,6 +1446,10 @@ bool getDiamondArts() {
 
 bool getDiamondArtsPrompts() {
     return s_diamondArtsPrompts.load(std::memory_order_relaxed);
+}
+
+bool getBattleCharacterSwap() {
+    return s_battleCharacterSwap.load(std::memory_order_relaxed);
 }
 
 bool getProceduralCave() {
