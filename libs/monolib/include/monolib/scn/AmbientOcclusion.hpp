@@ -11,4 +11,9 @@ typedef void (*DrawAmbientOcclusionFn)(const DepthView& view);
 // Set by the host's GX. It decides by the settings whether there is anything to do.
 inline DrawAmbientOcclusionFn gpHostDrawAmbientOcclusion = nullptr;
 
+// The glow around the lines of energy on Mechon with a face, after all shadows and before anything transparent. The same as
+// above.
+typedef void (*DrawEnergyLinesFn)(const DepthView& view);
+inline DrawEnergyLinesFn gpHostDrawEnergyLines = nullptr;
+
 } // namespace ml

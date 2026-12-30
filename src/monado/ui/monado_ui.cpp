@@ -914,6 +914,9 @@ void drawGraphics(const config::Config& c) {
                "Mechon shine like metal. So do Sword Valley, Galahad Fortress and the maps of Mechonis, where metal without "
                "rust also mirrors what is in the picture.",
                "metal_shine", c.metalShine, 100);
+    percentRow("Energy Lines",
+               "The light that runs along the lines on Mechon with a face is brighter, and glows.",
+               "energy_lines", c.energyLines, 100);
     toggleRow("Moving Sun",
               "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
               "They are long in the morning and evening. Cutscenes keep their own light.",
