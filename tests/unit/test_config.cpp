@@ -47,7 +47,7 @@ const struct {
     {"wide_targeting", "true"},
     {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
     {"timing_overlay", "true"},
-    {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
+    {"async_shaders", "false"}, {"fast_loading", "true"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
     {"transmog", "true"}, {"loadouts", "true"}, {"expert_mode", "true"},
     {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "5"},
@@ -89,6 +89,7 @@ void checkChanged(const Config& config) {
     CHECK(config.fpsMode == FpsMode::Uncapped);
     CHECK(config.fpsOverlay == OverlayCorner::BottomLeft);
     CHECK(!config.asyncShaders);
+    CHECK(config.fastLoading);
     CHECK(config.bakedShading == 35);
     CHECK(config.mapBakedShading[monado::maps::find(402)] == 15);
     CHECK(config.mapBakedShading[monado::maps::find(401)] == -1);

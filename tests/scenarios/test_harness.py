@@ -77,7 +77,7 @@ class FakeGame:
     started, log = 0, []
     fails_to_reset = fails_to_quit = False
 
-    def __init__(self, binary, disc, config, save, timeout=0, warmup=False):
+    def __init__(self, binary, disc, config, save, timeout=0, warmup=False, realtime=False):
         FakeGame.started += 1
         self.launch_id, self.save_dir = FakeGame.started, None
         FakeGame.log.append("start with warmup" if warmup else "start")

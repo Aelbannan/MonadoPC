@@ -1239,6 +1239,8 @@ void drawCoop(const config::Config&) {
 
 void drawFixes(const config::Config& c) {
     heading("Gameplay");
+    toggleRow("Fast Loading", "Shorter loading screens. Everything else keeps its speed.",
+              "fast_loading", c.fastLoading, false);
     toggleRow("Appearance (Transmog)",
               "Adds an Appearance mode (Y on Classic / C on Nunchuk) to the Equipment screen so characters can "
               "display any armor or weapon you have ever obtained, without changing stats. Off plays like the Wii.",

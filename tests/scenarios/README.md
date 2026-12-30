@@ -218,6 +218,7 @@ has compiled shaders ready only for the first few games that run at the same tim
 
 The games of tests compile only the shaders that they draw with (`MONADO_SKIP_SHADER_WARMUP=1`). A test with
 `warmup=True` compiles all that were ever used, as the game of a player does at its start.
+`realtime=True` runs the test at the speed for a player instead of as fast as possible, for what is about time.
 
 A test that changes what the next one could notice, like items, money, quests or points, needs `isolated=True`. The
 others need no reset between them. `fresh=True` is for the few that need a process of their own, and with
@@ -410,6 +411,7 @@ directory.
  "game": {"running": true, "boot_frames": 630, "title_menu": true, "menu": "title", "mission_running": false,
           "map": 0, "map_area": 0, "mission": "", "busy": "no mission is running", "story_progress": 0, "clock": [],
           "party": [], "cutscene": "", "cutscene_frame": 0, "cutscene_step": 0, "cutscene_step_frame": 0,
+          "black": 1.0, "fast_loading": false,
           "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
           "members": [], "cameras": [], "river_currents": [], "nearest_enemy": [], "nearest_npc": [],
@@ -422,7 +424,8 @@ directory.
 If `ok` is false there is an `error`. An `id` in the request comes back in the reply. `map`, `map_area` and
 `mission` are only set while `mission_running` is true. `menu` is what waits for a button on the way to a saved game,
 see `test_rpc.hpp`; `title_menu` is already true while the title screen loads. `cutscene_step` is the shot, counted from 0, and
-`cutscene_step_frame` the frame of it. To add a field, extend `GameState` in
+`cutscene_step_frame` the frame of it.
+`black` tells how much of the scene is faded out, and `fast_loading` whether the setting of that name speeds this frame up. To add a field, extend `GameState` in
 `src/monado/test_rpc/test_rpc.hpp`, `getState` in `test_rpc.cpp` and `getState` in `game_commands.cpp`.
 
 ## Setting up CI

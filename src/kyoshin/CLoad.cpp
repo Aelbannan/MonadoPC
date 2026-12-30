@@ -1,4 +1,8 @@
 #include "kyoshin/CLoad.hpp"
+#include "monado/fast_loading.hpp"
+
+#include <chrono>
+
 #include "monolib/device.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/IWorkEvent.hpp"
@@ -21,6 +25,16 @@ void CLoad::load() {
     CDeviceFile::setHandleOptimalAlloc(mFileHandle);
 }
 
+// PC version: the picture moves as fast as ever when the frames of the game do not, see fast_loading.hpp.
+static f32 getLoopStep() {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point last;
+    const Clock::time_point now = Clock::now();
+    const f32 frames = std::chrono::duration<f32>(now - last).count() * 30.0f;
+    last = now;
+    return monado::fast_loading::isOn() && frames < 1.0f ? frames : 1.0f;
+}
+
 void CLoad::update() {
     if (mIsLoaded && mAnimStep != ANIM_STEP_IDLE) {
         switch (mAnimStep) {
@@ -28,7 +42,7 @@ void CLoad::update() {
             stepFadeIn();
             break;
         case ANIM_STEP_LOOP:
-            advanceAnimTransform(mAnimLoop, 1.0f);
+            advanceAnimTransform(mAnimLoop, getLoopStep());
             break;
         case ANIM_STEP_FADE_OUT:
             stepFadeOut();

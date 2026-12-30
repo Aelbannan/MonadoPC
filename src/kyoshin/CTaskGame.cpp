@@ -14,6 +14,7 @@
 #include "monolib/device/CDeviceSC.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/lib/CLibCri.hpp"
+#include "monolib/lib/CLibCriMoviePlay.hpp"
 
 #include "kyoshin/cf/object/CfObjectSelectorObj.hpp"
 #include "kyoshin/cf/CTaskREvtSequence.hpp"
@@ -25,6 +26,10 @@
 #include "kyoshin/cf/CfPadTask.hpp"
 #include "kyoshin/CGame.hpp"
 #include "kyoshin/CLoad.hpp"
+#include "kyoshin/CUIWindowManager.hpp"
+#include "kyoshin/CSysWinSave.hpp"
+#include "monado/config.hpp"
+#include "monado/fast_loading.hpp"
 #include "kyoshin/CBattery.hpp"
 #include "kyoshin/CSaveLoad.hpp"
 #include "kyoshin/CTaskGamePic.hpp"
@@ -1006,6 +1011,36 @@ u32 CTaskGame::checkInterrupt() {
 
 bool CTaskGame::hasLoadScreen() {
     return gLoadScreen != nullptr;
+}
+
+// A window over the load screen waits for the player: the save menu and the question before it, or an error.
+static bool isWaitingForPlayer() {
+    return gCSaveLoadInstance != nullptr || CSysWinSave::isCreated() || CMenuSave::isCreated() || spErrMesWin != nullptr ||
+           CUIWindowManager::isBlocking(0) || CLibHbm::isHbmActive();
+}
+
+// Black, and not about to change. A fade from black to black counts too.
+static bool isSceneBlack() {
+    const ml::CCol4& color = *gmScene->getFadeColor();
+    return color.r == 0.0f && color.g == 0.0f && color.b == 0.0f && color.a > 0.999f && gmScene->isFadeSettled();
+}
+
+// PC version. An event can be black on purpose, with its own timing and sounds: it is never fast.
+bool monado::fast_loading::isOn() {
+    const auto& config = monado::config::get();
+    if (!config.fastLoading || config.fpsMode == monado::config::FpsMode::Uncapped || gTaskGameInstance == nullptr ||
+        gmScene == nullptr || !isSceneBlack() || CTaskGame::isExiting() || cf::CfGameManager::isSceneStopped() ||
+        cf::CTaskREvtSequence::isStarted() || CMenuGCItem::isCreated() ||
+        CLibCriMoviePlay::isMoviePlaying(0xFFFFFFFF) || CTaskGame::isStreamOpen() || isWaitingForPlayer() ||
+        (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT))) {
+        return false;
+    }
+    if (gLoadScreen != nullptr && gLoadStep != 0) {
+        return gLoadStep == 1 && gLoadScreen->mAnimStep == CLoad::ANIM_STEP_LOOP; // between its fades
+    }
+    // The way to the loading screen: the old mission or map ends, then the file of that screen is read
+    return gLoadScreen != nullptr || (gmGameFlags & GAME_FLAG_MAP_JUMP) ||
+           gTaskGameInstance->mFlags.test(CTaskGame::FLAG_NEW_MISSION);
 }
 // Stop and delete the load screen.
 void CTaskGame::deleteLoad() {

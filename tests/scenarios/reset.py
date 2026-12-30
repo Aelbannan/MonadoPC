@@ -7,7 +7,8 @@ The measure is always a new process that has loaded the save through the menus, 
 """
 
 import sys
-from itertools import zip_longest
+import time
+from itertools import groupby, zip_longest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -15,7 +16,7 @@ sys.path.insert(0, str(HERE))
 
 from harness import ScenarioFailure, SuiteRegistry, expect, expect_free, press, run_suite_cli, wait_for, windows  # noqa: E402
 from split_screen import (  # noqa: E402
-    COLONY, CUTSCENE, FIELD, QUEST, RESIDENT, SHOPKEEPER, TUTORIAL, Players, change_level, get_in_reach, raise_party)
+    COLONY, CUTSCENE, FIELD, LAKE, QUEST, RESIDENT, SHOPKEEPER, TUTORIAL, Players, change_level, get_in_reach, raise_party)
 
 REGISTRY = SuiteRegistry("reset", default_tags=("reset",))
 RESETS = 25
@@ -24,10 +25,10 @@ MAX_LOSS_WORK_KB = 4  # of the work heap, which has less than 200 KB left and lo
 FIGHT_NOTES = 10  # of 120 frames each
 
 
-def test(name, *, tags=(), config=None, warmup=False):
+def test(name, *, tags=(), config=None, warmup=False, realtime=False):
     def add(function):
         REGISTRY.register(name, lambda game, output, save_dir: function(game, output, save_dir), tags=tags,
-                          config={"async_shaders": "false", **(config or {})}, warmup=warmup, loads_save=False,
+                          config={"async_shaders": "false", **(config or {})}, warmup=warmup, realtime=realtime, loads_save=False,
                           timeout=300, description=(function.__doc__ or "").strip())
         return function
     return add
@@ -424,6 +425,74 @@ def same_every_time(game, output, save_dir):
         different = [key if key == "random" else f"{key}: {quick.get(key)} -> {slow.get(key)}"
                      for key in {**quick, **slow} if quick.get(key) != slow.get(key)]
         expect(not different, f"with slow files the game is another one at '{quick['at']}': " + "; ".join(different))
+
+
+@test("fast_loading", tags=("graphics",))
+def fast_loading(game, output, save_dir):
+    """The setting only speeds up what is black or behind the loading screen, never an event, and the game takes the
+    same frames without it."""
+    def watch(is_done):
+        samples = []
+        while len(samples) < 600 and not is_done(game.state()["game"]):
+            game.step(2)
+            state = game.state()["game"]
+            samples.append((state["fast_loading"], state["black"], state["busy"]))
+        expect(len(samples) < 600, f"it did not end: {samples[-1]}")
+        return samples
+
+    def load(setting):
+        game.set_config({"fast_loading": setting})
+        game.load_save()
+        game.jump(**COLONY)
+        game.jump(**FIELD)  # ends the music that plays from a file: with that a jump keeps its speed
+        try:
+            game.jump(**LAKE, timeout_frames=90)  # it begins after 60, and goes on when the command gives up
+        except ScenarioFailure:
+            pass
+        jump = watch(lambda state: state["field_map"] == LAKE["map"] and state["busy"] == "")
+        game.play_cutscene("07160100")  # on another map
+        return jump, watch(lambda state: state["cutscene_frame"] > 100)
+
+    slow, fast = load("false"), load("true")
+    for name, before, after in zip(("jump", "cutscene"), slow, fast):
+        expect(not any(is_fast for is_fast, _, _ in before), f"the {name} is fast although the setting is off")
+        expect(all(black == 1 for is_fast, black, _ in after if is_fast), f"a fade of the {name} was fast: {after}")
+        expect(not after[0][0] and not after[-1][0], f"it is fast before or after the {name}")
+        expect(not any(is_fast and ("event" in busy or "cutscene" in busy) for is_fast, _, busy in after),
+               f"an event of the {name} was fast: {after}")
+        expect([sample[1:] for sample in before] == [sample[1:] for sample in after],
+               f"the {name} took other frames than without the setting")
+    # In the black before the loading screen, and between the fades of that screen
+    parts = [len(list(part)) for is_fast, part in groupby(is_fast for is_fast, _, _ in fast[0]) if is_fast]
+    expect(len(parts) == 2 and min(parts) >= 3, f"the parts of the jump that are fast have {parts} samples")
+
+
+def check_speed(game):
+    """A load without and with the setting, and the speed after it. A busy computer only makes things slower."""
+    def measure(go):
+        start = time.monotonic()
+        go()
+        return round(time.monotonic() - start, 2)
+
+    game.load_save()
+    slow = measure(game.load_save)
+    game.set_config({"fast_loading": "true"})
+    fast = measure(game.load_save)
+    expect(fast < slow * 0.7, f"a load takes {fast} s with the setting, {slow} s without")
+    after = measure(lambda: game.step(60))
+    expect(after > 0.9, f"60 frames after the load take {after} s instead of 1 s")
+
+
+@test("fast_loading_speed", realtime=True)
+def fast_loading_speed(game, output, save_dir):
+    """At the speed for a player a load is really shorter, and the game has its normal speed after it."""
+    check_speed(game)
+
+
+@test("fast_loading_speed_60", realtime=True, config={"fps_mode": "60"})
+def fast_loading_speed_60(game, output, save_dir):
+    """The same with 60 fps."""
+    check_speed(game)
 
 
 @test("load_errors")

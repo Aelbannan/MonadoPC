@@ -102,6 +102,7 @@ struct Config {
     // Leaves draws with a new shader out until it is compiled, so the game does not stutter. False
     // waits for it: objects are then never missing from the picture, as on the Wii.
     bool asyncShaders = true;
+    bool fastLoading = false; // see fast_loading.hpp
     // How much is left of the light and shade that is painted into the colors of the maps, in
     // percent. 100 is the picture of the Wii, 0 gives each surface one brightness.
     int bakedShading = 100;

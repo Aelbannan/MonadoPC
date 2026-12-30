@@ -79,6 +79,7 @@ class TestSpec:
     loads_save: bool = True  # False: the test begins while the game starts, with the save there. For `fresh` ones
     fresh: bool = False  # needs a process of its own
     warmup: bool = False  # and one that compiles all shaders at its start, as for a player
+    realtime: bool = False  # at the speed for a player, for what is about time
     timeout: int = 180
     description: str = ""
 
@@ -88,7 +89,7 @@ class TestSpec:
 
     @property
     def session_key(self) -> Tuple[Any, ...]:
-        return (tuple(sorted(self.config.items())), self.needs_save)
+        return (tuple(sorted(self.config.items())), self.needs_save, self.realtime)
 
 
 class SuiteRegistry:
@@ -113,6 +114,7 @@ class SuiteRegistry:
         fresh: bool = False,
         warmup: bool = False,
         loads_save: bool = True,
+        realtime: bool = False,
         timeout: int = 180,
         description: str = "",
     ) -> TestSpec:
@@ -132,6 +134,7 @@ class SuiteRegistry:
             fresh=fresh or warmup or not loads_save,
             warmup=warmup,
             loads_save=loads_save,
+            realtime=realtime,
             timeout=timeout,
             description=description,
         )
@@ -456,7 +459,7 @@ class _Worker:
         self.slot = slot
         self.starts += 1
         self.game = self.session_type(self.binary, self.disc, spec.config, self.save if spec.needs_save else None,
-                                      timeout=spec.timeout, warmup=spec.warmup)
+                                      timeout=spec.timeout, warmup=spec.warmup, realtime=spec.realtime)
         if spec.needs_save and spec.loads_save:
             self.game.load_save()
 

@@ -162,6 +162,8 @@ struct GameState {
     uint32_t cutsceneFrame = 0; // since it began
     uint32_t cutsceneStep = 0;  // the shot, from 0
     uint32_t cutsceneStepFrame = 0;
+    float black = 0.0f;       // how much of the scene is faded out, 0 to 1
+    bool fastLoading = false; // this frame, see fast_loading.hpp
     uint32_t fieldMap = 0; // where the party is, or the map that is loading
     uint32_t fieldArea = 0;
     uint32_t enemies = 0; // on the map around the party

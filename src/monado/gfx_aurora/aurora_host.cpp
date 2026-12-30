@@ -3,6 +3,7 @@
 #include "aurora_host.hpp"
 #include "../../../include/monado/maps.hpp"
 #include "../../../include/monado/config.hpp"
+#include "../../../include/monado/fast_loading.hpp"
 #include "../../../include/monado/steady_frames.hpp"
 #include "../../../include/monado/timings.hpp"
 #include "ambient_occlusion.hpp"
@@ -742,6 +743,10 @@ bool isShownInWindow() {
             (status.state == recording::State::Recording && status.timeSource == recording::TimeSource::Frames)) {
             return false;
         }
+    }
+    // Enough for the loading screen, and the others do not have to wait for the window
+    if (fast_loading::isOn() && !ui::isOpen() && !timings::isWanted() && now - last < std::chrono::milliseconds(33)) {
+        return false;
     }
     last = now;
     return true;

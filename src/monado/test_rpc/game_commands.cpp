@@ -9,6 +9,7 @@
 
 #include "game_commands.hpp"
 
+#include "monado/fast_loading.hpp"
 #include "monado/steady_frames.hpp"
 #include "test_rpc.hpp"
 
@@ -1263,6 +1264,10 @@ GameState getState() {
         addVoices(state);
         addItems(state);
     }
+    if (gmScene != nullptr) {
+        state.black = gmScene->getFadeColor()->a;
+    }
+    state.fastLoading = monado::fast_loading::isOn();
     if (cf::CTaskREvtSequence::isStarted()) {
         const cf::CTaskREvtSequence* sequence = cf::CTaskREvtSequence::getInstance();
         // "/ev/realtime/vs07160100.rev"

@@ -20,6 +20,7 @@
 #include <revolution/VI.h>
 
 #include <monado/config.hpp>
+#include <monado/fast_loading.hpp>
 #include <monado/retrace.hpp>
 #include <monado/steady_frames.hpp>
 #include <monado/timings.hpp>
@@ -111,6 +112,11 @@ bool isFastForward() {
     return enabled || monado::config::get().fpsMode == monado::config::FpsMode::Uncapped;
 }
 
+// Not under the settings, which the player can open at any time
+bool isLoadingFast() {
+    return monado::fast_loading::isOn() && !monado::ui::isOpen();
+}
+
 [[noreturn]] void quit(const char* reason) {
     std::printf("[monado] %s: %u Aurora frames, %u display copies, %d retraces\n", reason, s_frames,
                 s_displayCopies, s_retraceCount.load());
@@ -164,7 +170,7 @@ void retrace() {
     const Clock::time_point now = Clock::now();
     // A fast game must not get ahead of the clock either: it would have to wait for all of that time
     // once the setting changes back
-    if (s_nextRetrace < now || isFastForward()) {
+    if (s_nextRetrace < now || isFastForward() || isLoadingFast()) {
         s_nextRetrace = now + kRetracePeriod;
     }
 
@@ -198,7 +204,7 @@ bool isRetraceOverdue() {
 }
 
 void waitAndRetrace() {
-    if (!isFastForward()) {
+    if (!isFastForward() && !isLoadingFast()) {
         const monado::timings::Scope scope("Waiting for the screen");
         std::this_thread::sleep_until(s_nextRetrace);
     }

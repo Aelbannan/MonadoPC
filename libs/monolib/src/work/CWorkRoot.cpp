@@ -15,6 +15,7 @@
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/work/PicturePace.hpp"
 #include "monolib/work/PicturePair.hpp"
+#include "monado/fast_loading.hpp"
 #include "monado/config.hpp"
 #include "monado/timings.hpp"
 #include <chrono>
@@ -203,7 +204,9 @@ static void advancePicture(){
 
     const FpsMode mode = monado::config::get().fpsMode;
     const bool isDouble = (mode == FpsMode::Sixty || mode == FpsMode::SixtyBlended) &&
-        CDeviceVI::getInstance() != nullptr && !CDeviceVI::isNoRetraceWait() && CDeviceVI::getVisPerFrame() == 2;
+        CDeviceVI::getInstance() != nullptr && !CDeviceVI::isNoRetraceWait() && CDeviceVI::getVisPerFrame() == 2 &&
+        // The second picture still has to follow the first
+        (gPicture == Picture::First || !monado::fast_loading::isOn());
     static ml::PicturePace pace;
 
     if(isDouble && gPicture == Picture::First){

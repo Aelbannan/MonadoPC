@@ -661,6 +661,8 @@ Json getState() {
     game.add("cutscene_frame", Json(state.cutsceneFrame));
     game.add("cutscene_step", Json(state.cutsceneStep));
     game.add("cutscene_step_frame", Json(state.cutsceneStepFrame));
+    game.add("black", Json(state.black));
+    game.add("fast_loading", Json(state.fastLoading));
     game.add("field_map", Json(state.fieldMap));
     game.add("field_area", Json(state.fieldArea));
     game.add("enemies", Json(state.enemies));

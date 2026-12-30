@@ -37,6 +37,7 @@ constexpr struct {
     {"MONADO_FPS_OVERLAY", "fps_overlay"},
     {"MONADO_TIMING_OVERLAY", "timing_overlay"},
     {"MONADO_ASYNC_SHADERS", "async_shaders"},
+    {"MONADO_FAST_LOADING", "fast_loading"},
     {"MONADO_BAKED_SHADING", "baked_shading"},
     {"MONADO_AMBIENT_OCCLUSION", "ambient_occlusion"},
     {"MONADO_AMBIENT_OCCLUSION_METHOD", "ambient_occlusion_method"},
@@ -370,6 +371,7 @@ void copyValues(Config& to, const Config& from) {
     to.fpsOverlay = from.fpsOverlay;
     to.timingOverlay = from.timingOverlay;
     to.asyncShaders = from.asyncShaders;
+    to.fastLoading = from.fastLoading;
     to.bakedShading = from.bakedShading;
     to.mapBakedShading = from.mapBakedShading;
     to.ambientOcclusion = from.ambientOcclusion;
@@ -537,6 +539,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "async_shaders") {
         return parseBool(value, config.asyncShaders);
+    }
+    if (key == "fast_loading") {
+        return parseBool(value, config.fastLoading);
     }
     // Older versions wrote this one, with its default, into every file: it is not the player's choice
     if (key == "wait_for_shaders") {
@@ -921,6 +926,8 @@ std::string toIni(const Config& config) {
     text += "; Compile new shaders in the background: true (default) leaves objects out until theirs are\n"
             "; ready. false shows every object at once, as on the Wii, but can stutter the first time.\n";
     text += std::string("async_shaders = ") + boolName(config.asyncShaders) + "\n";
+    text += "; Run as fast as possible behind the loading screen and the black before it: true or false (default).\n";
+    text += std::string("fast_loading = ") + boolName(config.fastLoading) + "\n";
     text += "; How much is left of the light and shade that is painted into the maps, in percent: 100\n"
             "; (default) to 0, where every surface is evenly bright. Plants follow the ground they grow on.\n";
     text += "baked_shading = " + std::to_string(config.bakedShading) + "\n";
