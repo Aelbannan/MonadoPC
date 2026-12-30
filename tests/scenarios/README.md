@@ -137,6 +137,8 @@ belongs to nobody in particular. The names are `talk`, `question`, `message`, `s
 
 `game.level_previews` has an entry for each open page of Expert Mode, with what it shows: `player`, `character`, the
 `level` chosen there, and the `max_hp` and `strength` that the character would have.
+`game.voices` has the files of the lines that somebody says at the moment, like `snd/ahx/pc01/pc01_15_01.ahx`: the
+character, then the number of the line. They end in real time, however fast the game runs.
 `game.money` and `game.items` (the number of each material, collectable, crystal and gem; a crafted crystal is 1) tell
 what a purchase, a trade or crafting did.
 
@@ -365,7 +367,7 @@ directory.
           "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
           "members": [], "cameras": [], "nearest_enemy": [], "nearest_npc": [],
-          "people": [], "talks": [], "windows": [], "level_previews": [], "money": 0, "items": {},
+          "people": [], "talks": [], "windows": [], "level_previews": [], "voices": [], "money": 0, "items": {},
           "free_memory": [0, 0, 0, 0, 0, 0]},
  "recording": {"state": "idle", "path": "", "error": "", "width": 0, "height": 0, "seconds": 0, "pictures": 0,
                "lost": 0, "bytes": 0}}

@@ -632,6 +632,11 @@ Json getState() {
         previews.items.push_back(std::move(entry));
     }
     game.add("level_previews", std::move(previews));
+    Json voices = Json::array();
+    for (const std::string& voice : state.voices) {
+        voices.items.push_back(Json(voice));
+    }
+    game.add("voices", std::move(voices));
     game.add("money", Json(state.money));
     Json items = Json::object();
     for (const ItemState& item : state.items) {

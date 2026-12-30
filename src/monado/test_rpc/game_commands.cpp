@@ -62,6 +62,7 @@
 #include "kyoshin/menu/CMenuTitle.hpp"
 #include "kyoshin/menu/CMenuTutorial.hpp"
 #include "kyoshin/menu/CMenuTutorialList.hpp"
+#include "kyoshin/menu/MenuSnd.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
@@ -682,6 +683,14 @@ void addTalks(GameState& state) {
     }
 }
 
+void addVoices(GameState& state) {
+    for (s32 i = MenuSndManager::SLOT_SE_FIRST; i <= MenuSndManager::SLOT_SE_LAST; i++) {
+        if (MenuSndManager::isSlotLive(i)) {
+            state.voices.push_back(MenuSndManager::getSlot(i)->live.name.c_str());
+        }
+    }
+}
+
 void addItems(GameState& state) {
     state.money = CItemBlock::getMoney();
     for (const u32 kind : {ITEM_KIND_MATERIAL, ITEM_KIND_COLLECT, ITEM_KIND_CRYSTAL, ITEM_KIND_GEM}) {
@@ -877,6 +886,7 @@ GameState getState() {
             state.people.push_back(person);
         }
         addTalks(state);
+        addVoices(state);
         addItems(state);
     }
     if (cf::CTaskREvtSequence::isStarted()) {

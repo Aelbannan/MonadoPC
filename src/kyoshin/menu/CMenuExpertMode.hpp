@@ -74,6 +74,7 @@ private:
     void select(int step);
     void moveTarget(int step);
     void decide();
+    void sayCatchphrase();
     f32 getFlash() const;
     void drawPage(u8 alpha);
     void drawPanel(f32 x, f32 y, f32 width, f32 height, u8 alpha);
@@ -100,6 +101,10 @@ private:
 
     int mFlash = 0; // frames that what a change of the level has changed still stands out
     cf::expert_mode::Stats mStatsBefore = {}; // that change
+
+    int mCatchphrase = -1; // which one of theirs somebody said last about a change
+    int mVoiceSlot = -1; // where that plays, and as what: the same line can also come from a fight in the other half
+    u32 mVoiceHandle = static_cast<u32>(-1);
 
     std::vector<Member> mMembers;
     int mCharacter = 0; // the selected one. 0: nobody

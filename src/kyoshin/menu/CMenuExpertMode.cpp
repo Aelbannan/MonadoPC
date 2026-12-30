@@ -12,11 +12,14 @@
 #include "kyoshin/cf/CfPadData.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/PartyChanges.hpp"
+#include "kyoshin/cf/voice/CCharVoice.hpp"
+#include "kyoshin/menu/MenuSnd.hpp"
 #include "monolib/core/CPadManager.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/device/CDeviceFont.hpp"
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/lib/CLibLayout.hpp"
+#include "monolib/math/Random.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/work/CWorkThreadSystem.hpp"
 
@@ -34,6 +37,8 @@ using nw4r::ut::Color;
 
 constexpr int kFadeStep = 32; // of the alpha, per frame
 constexpr int kFlashFrames = 24; // after a change of the level
+// Everybody's lines for a high tension, like "I'm really feeling it!" of Shulk. Those after a fight are about the fight.
+constexpr int kCatchphrases[] = {0x5DD, 0x5DE};
 constexpr int kPartySize = 9; // places of CtrlObjectParamSlots
 const char* const kArchivePaths[] = {"menu/jp/PartyState.arc", "menu/jp/PlayAwardList.arc", "menu/jp/ItemBoxInfo.arc"};
 
@@ -467,6 +472,25 @@ void CMenuExpertMode::decide() {
     mStatsBefore = mCurrent.stats;
     mFlash = kFlashFrames;
     playUISound(3);
+    sayCatchphrase();
+}
+
+// The character need not be on the field: each line is a file of its own. The next one cuts it off.
+void CMenuExpertMode::sayCatchphrase() {
+    SoundSlot* last = mVoiceSlot >= MenuSndManager::SLOT_SE_FIRST ? MenuSndManager::getSlot(mVoiceSlot) : nullptr;
+    if (last != nullptr && last->live.isValid() && last->live.handle == mVoiceHandle) {
+        last->fadeOut(0.0f, SoundSlot::FADE_ACTION_STOP);
+    }
+    mVoiceSlot = -1;
+
+    const int count = static_cast<int>(std::size(kCatchphrases));
+    mCatchphrase = mCatchphrase < 0 ? ml::math::mtRand(count) : (mCatchphrase + 1) % count;
+    ml::FixStr<32> file;
+    if (!formatVoiceFilePath(file, mCharacter, kCatchphrases[mCatchphrase])) return;
+    mVoiceSlot = MenuSndManager::playSe(file.c_str(), 1, 0.0f); // no slot of effects if it does not play
+    if (mVoiceSlot >= MenuSndManager::SLOT_SE_FIRST) {
+        mVoiceHandle = MenuSndManager::getSlot(mVoiceSlot)->live.handle;
+    }
 }
 
 void CMenuExpertMode::updateMembers() {

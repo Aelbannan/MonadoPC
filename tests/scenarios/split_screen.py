@@ -2267,6 +2267,35 @@ def expert_lowest_level(team):
     expect(get_levels(team) == after, f"EXP for a level below {lowest}: {get_levels(team)}")
 
 
+@test("expert_voices", config=EXPERT_MODE)
+def expert_voices(team):
+    """Whose level has changed says something about it, also in reserve, where they have no body to speak with. The next
+    line cuts off the last one, and a refused change says nothing."""
+    def voices():
+        return [voice for voice in team.state()["voices"] if "/ahx/" in voice]
+
+    def change(button, folder):
+        team.press(0, button, 20)
+        team.press(0, "a", 4)
+        lines = voices()
+        expect(len(lines) == 1 and f"/{folder}/" in lines[0], f"not one line of {folder}: {lines}")
+        return lines[0]
+
+    set_party(team, 2, 1, 3, 4)  # Dunban is in reserve
+    raise_party(team)
+    team.open_page(0, "expert_mode")
+    first = change("left", "pc02")
+    second = change("left", "pc02")
+    expect(first != second, f"the same line twice: {first}")
+    team.press(0, "up", 20)  # from Reyn around to Dunban
+    change("left", "pc04")
+    change("right", "pc04")
+    team.wait_until(lambda: not voices(), "somebody still speaks", 6000)  # the lines take real time
+    team.press(0, "right", 20)  # the reserve is not enough
+    team.press(0, "a", 4)
+    expect(not voices(), f"a line for nothing: {voices()}")
+
+
 @test("both_change_level", config=EXPERT_MODE)
 def both_change_level(team):
     """Both want to lower the same character in the same frame. It happens once, and both pages then show it."""

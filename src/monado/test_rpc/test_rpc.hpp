@@ -144,6 +144,7 @@ struct GameState {
     std::vector<TalkState> talks;
     std::vector<WindowState> windows;
     std::vector<LevelPreviewState> levelPreviews;
+    std::vector<std::string> voices; // files of the lines that are being said
     uint32_t money = 0;
     std::vector<ItemState> items; // materials and collectables, which can be traded and collected
     // Of the cutscene that plays. Loading does not count yet.
