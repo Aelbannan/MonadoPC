@@ -318,6 +318,19 @@ bool isInBattle(CfObjectActor* member) {
     return battle->isBattleMember(member) || hasEnemies(member, false);
 }
 
+bool isCharacterInBattle(int character) {
+    if (!isAnybodyElseInBattle()) {
+        return false;
+    }
+    for (int i = 0; i < 3; i++) {
+        auto* member = static_cast<CfObjectActor*>(CfGameManager::getPlayer(i));
+        if (member != nullptr && member->mDataIndex == character) {
+            return isInBattle(member);
+        }
+    }
+    return false;
+}
+
 bool isAnybodyElseInBattle() {
     return areSeparate() && CfGameManager::isInBattle();
 }

@@ -3,6 +3,7 @@
 #include "monolib/scn/SplitScreen.hpp"
 
 #include "CScnCameraMan.hpp"
+#include "CScnEnvLgtCtrlResList.hpp"
 #include "CScnItemModel.hpp"
 #include "monolib/core/CView.hpp"
 #include "monolib/core/CViewRoot.hpp"
@@ -56,6 +57,7 @@ void CSplitScreen::useSecondCamera(CScn* scene) {
     second->mNearZ = first->mNearZ;
     second->mFarZ = first->mFarZ;
     useCamera(scene, SECOND_CAMERA);
+    scene->mLgtCtrl->useView(1);
 }
 
 void CSplitScreen::drawHalf(CScn* scene) {
@@ -68,11 +70,33 @@ void CSplitScreen::drawHalf(CScn* scene) {
     }
     for (int i = 0; i < scene->mRenderCBCount; i++) {
         if (scene->mRenderCBs[i].cb->isInWorld()) {
-            scene->mRenderCBs[i].cb->cbRenderBefore(scene);
+            scene->mRenderCBs[i].draw(scene);
         }
     }
     // GX reads the matrices of the models from memory that the next half overwrites
     GXDrawDone();
+}
+
+void CSplitScreen::drawInHalf(CScn* scene, CView* view) {
+    const ml::CRect16 full = view->getScreenRect();
+    const s16 half = full.mSize.x / COUNT;
+    const ml::CRect16 area(full.mPos.x + scene->mHalf * half, full.mPos.y, half, full.mSize.y);
+    const s16 width = full.mSize.x * scene->mHalfScale;
+    const s16 height = full.mSize.y * scene->mHalfScale;
+    const int camera = scene->mCamWork->mCamId;
+
+    display_motion::endCamera(); // useCamera puts it where the game has it
+    sIsDrawing = true;
+    sRect.set(area.mPos.x + (half - width) / 2, area.mPos.y + (full.mSize.y - height) / 2, width, height);
+    CViewRoot::pushScissorRects(sRect, area, ml::CRect16(0, 0, width, height));
+    useCamera(scene, camera);
+    display_motion::beginCamera(scene);
+    scene->mRoot->DrawFrame();
+    display_motion::endCamera();
+    CDeviceGX::getCacheInstance()->resetGXStateA();
+    CViewRoot::popScissorRects();
+    sIsDrawing = false;
+    useCamera(scene, camera);
 }
 
 void CSplitScreen::draw(CScn* scene, CView* view) {
@@ -92,9 +116,11 @@ void CSplitScreen::draw(CScn* scene, CView* view) {
 
     sIsDrawing = true;
     for (sHalf = 0; sHalf < COUNT; sHalf++) {
+        const ButtonScope buttons(sHalf);
         sRect.set(full.mPos.x + sHalf * width, full.mPos.y, width, full.mSize.y);
         CViewRoot::pushScissorRects(sRect, sRect, ml::CRect16(0, 0, width, full.mSize.y));
         useCamera(scene, sHalf == 0 ? 0 : SECOND_CAMERA);
+        scene->mLgtCtrl->useView(sHalf);
         display_motion::beginCamera(scene); // useCamera puts it where the game has it
         drawHalf(scene);
         display_motion::endCamera();

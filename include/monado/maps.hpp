@@ -38,6 +38,7 @@ constexpr Map MAPS[] = {
     {2201, "Memory Space"},
     {2301, "Mechonis Core"},
     {2401, "Junks"},
+    {2501, "Procedural Cave"},
 };
 constexpr int MAP_COUNT = static_cast<int>(std::size(MAPS));
 
@@ -96,6 +97,7 @@ constexpr LampLook LAMP_LOOKS[] = {
     {1901, 30, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 20, -1, 0.45f}, // its lamps are in bright rooms
     {2001, 20, 30, 2.5f, 0.75f, 0.3f}, // its lamps do not reach far
     {2101, 10, 50, 0.0f, 1.0f, 0.0f, false, 1.0f, 1.0f, {}, 0},
+    {2501, 50, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 35},
 };
 
 constexpr const LampLook* findLampLook(int index) {
@@ -121,6 +123,20 @@ constexpr bool hasYellowNights(int index) { return index >= 0 && MAPS[index].id 
 
 // Whether the sky shines into what the game has as indoors, so that it gets dark there at night.
 constexpr bool isIndoorsOpen(int index) { return index >= 0 && MAPS[index].id == 701; }
+
+// Whether most of the scenery is of metal.
+constexpr bool isOfMetal(int index) {
+    if (index < 0) {
+        return false;
+    }
+    const int id = MAPS[index].id;
+    return id == 1401 || id == 1501 || id == 1701 || id == 1901 || id == 2001 || id == 2301;
+}
+
+// How much of the depth of surface_relief the map gets. Wood gets lumpy, and the straight edges of metal bend.
+constexpr float getReliefDepth(int index) {
+    return isOfMetal(index) ? 0.36f : index >= 0 && MAPS[index].id == 701 ? 0.35f : 1.0f;
+}
 
 // The one that is loaded: an index into MAPS, or -1. The game sets it, any thread may read it.
 inline std::atomic<int> s_current{-1};

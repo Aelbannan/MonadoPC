@@ -151,6 +151,9 @@ struct Config {
     int openDarkness = 25;
     int openCharacterDarkness = 25; // the same for characters, enemies and objects
     int blueNights = 0; // percent
+    // How deep the surfaces of the scenery seem, from their textures, and how much metal shines on the maps of Mechonis. Percent
+    int surfaceRelief = 0;
+    int metalShine = 0;
     MapValues mapDarkness; // in the place of both
     MapValues mapCharacterDarkness; // the same for characters, enemies and objects only
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
@@ -180,6 +183,13 @@ struct Config {
     Coop coop = Coop::Off;
     ButtonPrompts buttonPrompts = ButtonPrompts::Original;
     int hudScale = 100; // in percent, 50 to 125: the size of the displays over the field
+    // Alternate Classic Controller battle scheme: L2/R2 + face buttons cast arts arranged in two
+    // diamonds around the talent slot, L1/R1 target, L2/R2 + D-pad issue party orders, R3 resets
+    // camera, and L1+R1+R-stick zooms. Off plays like the Wii.
+    bool diamondArts = false;
+    // Shows small face-button icons on each diamond slot and L2/R2 in the center of each diamond
+    // when diamondArts is enabled.
+    bool diamondArtsPrompts = false;
 
     float audioVolume = 1.0f; // 0 to 1
     bool audioMute = false;
@@ -199,6 +209,10 @@ struct Config {
     // Asks GitHub for a newer release when the game starts. Without it the game never uses the
     // network by itself.
     bool checkForUpdates = false;
+
+    // Experimental: enables procedural cave dungeon on dedicated Map 2501 (Tephra Cave ma0201 stays untouched).
+    bool proceduralCave = false;
+    int proceduralCaveSeed = 1337;
 };
 
 struct CommandLine {
@@ -306,6 +320,8 @@ CharacterShadows getCharacterShadows();
 bool getDetailedFaces();
 bool getPixelLighting();
 bool getSceneryPixelLighting();
+int getSurfaceRelief();
+int getMetalShine();
 bool getSoftHighlights();
 bool getBetterWater();
 bool getFullReflections();
@@ -316,6 +332,10 @@ int getMapDistance();
 int getCharacterDistance();
 Coop getCoop();
 float getHudScale(); // 1 is the Wii's
+bool getDiamondArts();
+bool getDiamondArtsPrompts();
+bool getProceduralCave();
+int getProceduralCaveSeed();
 
 // --- Changes while the game runs ---
 

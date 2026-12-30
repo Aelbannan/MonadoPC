@@ -72,6 +72,33 @@ static const f32 kSplitPaletteY = -69.0f;
 static const s16 sCursorPosX[9] = {-214, -164, -114, -64, 0, 64, 114, 164, 214};
 static const s16 sCursorPosY[9] = {-154, -154, -154, -154, -146, -154, -154, -154, -154};
 static const f32 sCursorScale[9] = {0.8f, 0.8f, 0.8f, 0.8f, 0.9f, 0.8f, 0.8f, 0.8f, 0.8f};
+
+// PC version: diamond layout for alternate L2/R2 + face-button controls.
+// Each diamond maps physical face-button directions: Left=Y, Top=X, Bottom=B, Right=A.
+// The bottom help text bar is hidden in diamond mode so the diamonds sit low and out of the combat view.
+// Left diamond (L2): slots 0..3; Talent: slot 4; Right diamond (R2): slots 5..8.
+static const s16 sDiamondPosX[9] = {-148, -112, -112, -76, 0, 76, 112, 112, 148};
+static const s16 sDiamondPosY[9] = {-142, -112, -172, -142, -142, -142, -112, -172, -142};
+static const f32 sDiamondScale[9] = {0.66f, 0.66f, 0.66f, 0.66f, 0.82f, 0.66f, 0.66f, 0.66f, 0.66f};
+
+static inline bool isDiamondArtsMode() {
+    return monado::config::getDiamondArts() && cf::CfGameManager::isClassicController(-1);
+}
+
+static inline s16 getSlotPosX(s32 slot, bool diamond) { return diamond ? sDiamondPosX[slot] : sCursorPosX[slot]; }
+static inline s16 getSlotPosY(s32 slot, bool diamond) { return diamond ? sDiamondPosY[slot] : sCursorPosY[slot]; }
+static inline f32 getSlotScale(s32 slot, bool diamond) { return diamond ? sDiamondScale[slot] : sCursorScale[slot]; }
+
+static s8 matchVanillaSlotByPos(const nw4r::math::VEC3& pos) {
+    for (s8 s = 0; s < 9; s++) {
+        const f32 dx = pos.x - static_cast<f32>(sCursorPosX[s]);
+        const f32 dy = pos.y - static_cast<f32>(sCursorPosY[s]);
+        if (dx * dx + dy * dy <= 144.0f) { // within 12 px
+            return s;
+        }
+    }
+    return -1;
+}
 // MNU_battle row with the name and help text of each talent slot mode.
 static const s16 sModeTextIds[5] = {1, 2, 3, 4, 1};
 
@@ -86,6 +113,7 @@ static const s16 sModeTextIds[5] = {1, 2, 3, 4, 1};
 #include "kyoshin/cf/object/CfObjectObj.hpp"
 #include "kyoshin/menu/CMenuTutorial.hpp"
 #include "kyoshin/menu/CMenuSelectShop.hpp"
+#include "kyoshin/menu/CMenuBattleCommu.hpp"
 
 CMenuArtsSelect::CMenuArtsSelect(CScn* scn, int place)
     : mScn(scn), mAccessor(nullptr), mSelState(), mBaseLayout(nullptr),
@@ -141,15 +169,15 @@ void CMenuArtsSelect::clearGaugeEffect() { CMenuArtsSelect::spGaugeEffect = null
 // Puts the cursor pane onto the selected slot.
 inline void CMenuArtsSelect::placeCursor(nw4r::lyt::Pane* pane) {
     nw4r::math::VEC3 trans = pane->GetTranslate();
-    trans.x = sCursorPosX[mSlot];
-    trans.y = sCursorPosY[mSlot];
+    trans.x = getSlotPosX(mSlot, mDiamondLayout);
+    trans.y = getSlotPosY(mSlot, mDiamondLayout);
     pane->SetTranslate(trans);
-    f32 scale = sCursorScale[mSlot];
+    f32 scale = getSlotScale(mSlot, mDiamondLayout);
     pane->SetScale(nw4r::math::VEC2(scale, scale));
 }
 
 void CMenuArtsSelect::Init() {
-    mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x17a00, "CMenuArtsSelect", 0);
+    mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x1c000, "CMenuArtsSelect", 0);
     CLayoutRegionScope regionGuard(&mMemRegion);
 
     mtl::MemManager::setMemInitFlag(0);
@@ -324,6 +352,39 @@ void CMenuArtsSelect::Init() {
 
     placeLayouts(); // PC version
     findPanes();
+    // PC version: attach native nw4r::lyt::Picture button prompt panes using the game's common button TPLs.
+    {
+        static const char* kFaceTpls[4] = {
+            "mf00_com00_btn33.tpl", // Left (Y)
+            "mf00_com00_btn32.tpl", // Top (X)
+            "mf00_com00_btn31.tpl", // Bottom (B)
+            "mf00_com00_btn30.tpl", // Right (A)
+        };
+        static const s8 kArtSlots[8] = {0, 1, 2, 3, 5, 6, 7, 8};
+        nw4r::lyt::Pane* root = mBaseLayout->GetRootPane();
+        nw4r::lyt::Pane* parent = (mArtsPanes[0] != nullptr && mArtsPanes[0]->GetParent() != nullptr)
+                                      ? mArtsPanes[0]->GetParent()
+                                      : root;
+        auto makePrompt = [&](const char* tplName, f32 x, f32 y, f32 scale) -> nw4r::lyt::Pane* {
+            void* res = mAccessor->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, tplName, nullptr);
+            if (res == nullptr) return nullptr;
+            TPLPalette* pal = static_cast<TPLPalette*>(res);
+            nw4r::lyt::Picture* pic = new (CLibLayout::getAllocHandle()) nw4r::lyt::Picture(nw4r::lyt::TexMap(pal, 0));
+            pic->SetScale(nw4r::math::VEC2(scale, scale));
+            pic->SetTranslate(nw4r::math::VEC3(x, y, 0.0f));
+            pic->SetVisible(false);
+            parent->AppendChild(pic);
+            return pic;
+        };
+        for (int i = 0; i < 8; i++) {
+            const s8 slot = kArtSlots[i];
+            mPromptPanes[i] = makePrompt(kFaceTpls[i % 4], static_cast<f32>(sDiamondPosX[slot]) + 13.0f,
+                                         static_cast<f32>(sDiamondPosY[slot]) - 13.0f, 0.62f);
+        }
+        mPromptPanes[8] = makePrompt("mf00_com00_btn34.tpl", -112.0f, -142.0f, 1.15f);
+        mPromptPanes[9] = makePrompt("mf00_com00_btn35.tpl", 112.0f, -142.0f, 1.15f);
+    }
+    applySlotLayout(); // PC version
     updatePartyList(0);
     mPartyCount = getPartyCount();
 
@@ -387,7 +448,7 @@ void CMenuArtsSelect::Term() {
 
     resetTargetCursors();
     if (mOpenMainMenu) {
-        CUICfManager::createMainMenu();
+        cf::player_two::openMainMenu(isPartner() ? 1 : 0); // PC version
     }
 }
 
@@ -475,10 +536,15 @@ void CMenuArtsSelect::Move() {
 
     // PC version
     placeLayouts();
+    if (mDiamondLayout != isDiamondArtsMode()) {
+        applySlotLayout();
+    }
     updateArts();
+    updateDiamondDim();
+    updatePromptVisibility();
 
     {
-        bool visible = isArtsHelpShown();
+        bool visible = !mDiamondLayout && isArtsHelpShown();
         mHelpPanes[0]->SetVisible(visible);
         mHelpPanes[1]->SetVisible(visible);
         mHelpPanes[2]->SetVisible(visible);
@@ -625,6 +691,10 @@ void CMenuArtsSelect::Move() {
                     u32 menu;
                     if (cf::CfGameManager::isClassicController(-1)) {
                         menu = (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_X) & 1;
+                        if (isDiamondArtsMode() &&
+                            (pad->mHeldButtonFlags & (PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R)) != 0) {
+                            menu = 0;
+                        }
                     } else {
                         menu = (pad->mPressedButtonFlags >> PAD_INPUT_MINUS) & 1;
                     }
@@ -721,6 +791,10 @@ void CMenuArtsSelect::Move() {
 
     if (mDrawFlags & (DRAW_BASE_ANIMATE | DRAW_BASE_CHANGED)) {
         mBaseLayout->Animate(0);
+        // PC version: re-apply diamond pane offsets after base animation so open/close anims don't overwrite them.
+        if (mDiamondLayout && mSlotPaneCount > 0) {
+            applySlotPaneTransforms(true);
+        }
     }
     mCursorLayout->Animate(0);
     if (mDrawFlags & DRAW_GAUGE_ANIMATE) {
@@ -916,6 +990,150 @@ void CMenuArtsSelect::placeLayouts() {
     mGaugeFlags &= ~drawn;
     mLockFlags &= ~drawn;
     mRangeFlags &= ~drawn;
+}
+
+void CMenuArtsSelect::applySlotPaneTransforms(bool diamond) {
+    for (int i = 0; i < mSlotPaneCount; i++) {
+        const SlotPaneEntry& e = mSlotPanes[i];
+        const f32 dx = diamond ? static_cast<f32>(sDiamondPosX[e.slot] - sCursorPosX[e.slot]) : 0.0f;
+        const f32 dy = diamond ? static_cast<f32>(sDiamondPosY[e.slot] - sCursorPosY[e.slot]) : 0.0f;
+        const f32 ratio = diamond ? (sDiamondScale[e.slot] / sCursorScale[e.slot]) : 1.0f;
+        nw4r::math::VEC3 p = e.origPos;
+        p.x += dx;
+        p.y += dy;
+        e.pane->SetTranslate(p);
+        e.pane->SetScale(nw4r::math::VEC2(e.origScale.x * ratio, e.origScale.y * ratio));
+    }
+}
+
+// PC version: repositions all slot panes and overlay layouts for either vanilla strip or diamond layout.
+void CMenuArtsSelect::applySlotLayout() {
+    mDiamondLayout = isDiamondArtsMode();
+    const bool diamond = mDiamondLayout;
+
+    // Talent gauge
+    if (mTalentGaugeLayout != nullptr) {
+        nw4r::lyt::Pane* p = mTalentGaugeLayout->GetRootPane()->FindPaneByName("nul_gage", true);
+        if (p != nullptr) {
+            nw4r::math::VEC3 t = p->GetTranslate();
+            t.x = static_cast<f32>(getSlotPosX(SLOT_TALENT, diamond));
+            t.y = static_cast<f32>(getSlotPosY(SLOT_TALENT, diamond));
+            p->SetTranslate(t);
+            const f32 s = getSlotScale(SLOT_TALENT, diamond);
+            p->SetScale(nw4r::math::VEC2(s, s));
+        }
+    }
+
+    // Per-art recast gauges (0..7 -> slots 0..3, 5..8)
+    for (s32 i = 0; i < 8; i++) {
+        if (mGaugeLayouts[i] == nullptr) continue;
+        nw4r::lyt::Pane* p = mGaugeLayouts[i]->GetRootPane()->FindPaneByName("nul_gage", true);
+        if (p == nullptr) continue;
+        const s32 lookupIdx = i >= 4 ? i + 1 : i;
+        nw4r::math::VEC3 t = p->GetTranslate();
+        t.x = static_cast<f32>(getSlotPosX(lookupIdx, diamond));
+        t.y = static_cast<f32>(getSlotPosY(lookupIdx, diamond));
+        p->SetTranslate(t);
+        const f32 s = getSlotScale(lookupIdx, diamond);
+        p->SetScale(nw4r::math::VEC2(s, s));
+    }
+
+    // Lock, range, and kizuna glow overlays (0..7 -> arts, 8 -> talent)
+    for (s32 i = 0; i < 9; i++) {
+        s32 lookupIdx = i;
+        if (lookupIdx == 8) {
+            lookupIdx = SLOT_TALENT;
+        } else if (lookupIdx >= SLOT_TALENT) {
+            lookupIdx++;
+        }
+        const f32 x = static_cast<f32>(getSlotPosX(lookupIdx, diamond));
+        const f32 y = static_cast<f32>(getSlotPosY(lookupIdx, diamond));
+        const f32 s = getSlotScale(lookupIdx, diamond);
+        auto placeOverlay = [&](nw4r::lyt::Layout* lyt, const char* paneName) {
+            if (lyt == nullptr) return;
+            nw4r::lyt::Pane* p = lyt->GetRootPane()->FindPaneByName(paneName, true);
+            if (p == nullptr) return;
+            nw4r::math::VEC3 t = p->GetTranslate();
+            t.x = x;
+            t.y = y;
+            p->SetTranslate(t);
+            p->SetScale(nw4r::math::VEC2(s, s));
+        };
+        placeOverlay(mLockLayouts[i], "nul_lock");
+        placeOverlay(mRangeLayouts[i], "nul_range");
+        placeOverlay(mKizunaLayouts[i], "nul_kizuna");
+    }
+
+    // Cursor
+    if (mCursorLayout != nullptr) {
+        nw4r::lyt::Pane* p = mCursorLayout->GetRootPane()->FindPaneByName("nul_arts00", true);
+        if (p != nullptr) {
+            placeCursor(p);
+        }
+    }
+
+    // Base layout slot panes (icons, frames, and empty-slot backing circles)
+    applySlotPaneTransforms(diamond);
+    if (!diamond && mDimSide != 0) {
+        mDimSide = 0;
+        for (int i = 0; i < mSlotPaneCount; i++) {
+            if (mSlotPanes[i].slot != SLOT_TALENT) {
+                mSlotPanes[i].pane->SetAlpha(mSlotPanes[i].origAlpha);
+            }
+        }
+        for (int i = 0; i < 10; i++) {
+            if (mPromptPanes[i] != nullptr) {
+                mPromptPanes[i]->SetAlpha(255);
+            }
+        }
+    }
+
+    const u32 drawn = 0x1ff << 18;
+    mDrawFlags &= ~(DRAW_BASE_DRAWN | DRAW_GAUGE_DRAWN);
+    mDrawFlags |= DRAW_BASE_CHANGED;
+    mGaugeFlags &= ~drawn;
+    mLockFlags &= ~drawn;
+    mRangeFlags &= ~drawn;
+}
+
+// PC version: dims the inactive diamond while L2 or R2 is held for clear visual feedback.
+void CMenuArtsSelect::updateDiamondDim() {
+    if (!mDiamondLayout) return;
+    CPad* pad = getUserPad();
+    const bool l2 = pad != nullptr && (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_L) != 0;
+    const bool r2 = pad != nullptr && (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_R) != 0;
+    const s8 side = (l2 && !r2) ? 1 : ((r2 && !l2) ? 2 : 0);
+    if (side == mDimSide) return;
+    mDimSide = side;
+    for (int i = 0; i < mSlotPaneCount; i++) {
+        const s8 slot = mSlotPanes[i].slot;
+        if (slot == SLOT_TALENT) continue;
+        const bool isLeft = slot < SLOT_TALENT;
+        const bool active = (side == 0 || (side == 1 && isLeft) || (side == 2 && !isLeft));
+        const u8 orig = mSlotPanes[i].origAlpha;
+        const u8 alpha = active ? orig : static_cast<u8>((static_cast<u32>(orig) * 120u) / 255u);
+        mSlotPanes[i].pane->SetAlpha(alpha);
+    }
+    for (int i = 0; i < 10; i++) {
+        if (mPromptPanes[i] == nullptr) continue;
+        const bool isLeft = (i < 4) || (i == 8);
+        const u8 alpha = (side == 0 || (side == 1 && isLeft) || (side == 2 && !isLeft)) ? 255 : 120;
+        mPromptPanes[i]->SetAlpha(alpha);
+    }
+    mDrawFlags |= DRAW_BASE_CHANGED;
+}
+
+void CMenuArtsSelect::updatePromptVisibility() {
+    const bool want =
+        mDiamondLayout && monado::config::getDiamondArtsPrompts() && mState > ARTS_SELECT_OPENING && !(mDrawFlags & DRAW_CLOSING);
+    if (want == mPromptsVisible) return;
+    mPromptsVisible = want;
+    for (int i = 0; i < 10; i++) {
+        if (mPromptPanes[i] != nullptr) {
+            mPromptPanes[i]->SetVisible(want);
+        }
+    }
+    mDrawFlags |= DRAW_BASE_CHANGED;
 }
 
 // Whether the art can go to the party member of this row.
@@ -1175,32 +1393,78 @@ void CMenuArtsSelect::updateOpen() {
     }
 
     CPad* pad = getUserPad();
-    // Another menu's shortcut buttons are held down.
-    if (cf::CfGameManager::isClassicController(-1)) {
-        if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) ||
-            (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) ||
-            (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_L) || (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_R)) {
+    u32 up = 0, down = 0, left = 0, right = 0, confirm = 0;
+
+    if (isDiamondArtsMode()) {
+        // PC version: alternate Diamond Arts controls.
+        // L1/R1 (ZL/ZR) are targeting/camera zoom; ignore palette input while held.
+        if ((pad->mHeldButtonFlags & (PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR)) != 0) {
             return;
         }
-    } else {
-        if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_FS_C) || (pad->mHeldButtonFlags & PAD_INPUT_FLAG_FS_Z)) return;
-    }
+        const bool l2Held = (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_L) != 0;
+        const bool r2Held = (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_R) != 0;
+        const bool qteActive = CMenuBattleCommu::isActive(mPlace) || CMenuZeal::getInstance() != nullptr;
 
-    u32 up, down, left, right, confirm;
-    if (cf::CfGameManager::isClassicController(-1)) {
-        up = (pad->mTurboPressButtonFlags >> PAD_INPUT_UP) & 1;
-        down = (pad->mTurboPressButtonFlags >> PAD_INPUT_DOWN) & 1;
-        left = pad->mTurboPressButtonFlags & PAD_INPUT_FLAG_LEFT;
-        right = (pad->mTurboPressButtonFlags >> PAD_INPUT_RIGHT) & 1;
-        confirm = (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_A) & 1;
-        if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_B) confirm = 0;
+        if (l2Held != r2Held) {
+            // L2/R2 + face button casts the corresponding diamond slot (Left=Y, Top=X, Bottom=B, Right=A).
+            s32 chosenSlot = -1;
+            const s32 baseSlot = l2Held ? 0 : 5;
+            if ((pad->mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_Y) != 0) {
+                chosenSlot = baseSlot + 0;
+            } else if ((pad->mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_X) != 0) {
+                chosenSlot = baseSlot + 1;
+            } else if (!qteActive && (pad->mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_B) != 0) {
+                chosenSlot = baseSlot + 2;
+            } else if ((pad->mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_A) != 0) {
+                chosenSlot = baseSlot + 3;
+            }
+            if (chosenSlot >= 0) {
+                mSlot = chosenSlot;
+                showSlotHelp();
+                confirm = 1;
+            }
+        } else if (!l2Held && !r2Held) {
+            // Bare A uses the Talent slot; D-pad Up/Down cycles its mode.
+            up = (pad->mTurboPressButtonFlags >> PAD_INPUT_UP) & 1;
+            down = (pad->mTurboPressButtonFlags >> PAD_INPUT_DOWN) & 1;
+            if ((up || down) && mSlot != SLOT_TALENT) {
+                mSlot = SLOT_TALENT;
+                showSlotHelp();
+            }
+            confirm = (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_A) & 1;
+            if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_B) confirm = 0;
+            if (confirm && mSlot != SLOT_TALENT) {
+                mSlot = SLOT_TALENT;
+                showSlotHelp();
+            }
+        }
     } else {
-        up = (pad->mTurboPressButtonFlags >> PAD_INPUT_UP) & 1;
-        down = (pad->mTurboPressButtonFlags >> PAD_INPUT_DOWN) & 1;
-        left = pad->mTurboPressButtonFlags & PAD_INPUT_FLAG_LEFT;
-        right = (pad->mTurboPressButtonFlags >> PAD_INPUT_RIGHT) & 1;
-        confirm = (pad->mPressedButtonFlags >> PAD_INPUT_CORE_A) & 1;
-        if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CORE_B) confirm = 0;
+        // Another menu's shortcut buttons are held down.
+        if (cf::CfGameManager::isClassicController(-1)) {
+            if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) ||
+                (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) ||
+                (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_L) || (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_R)) {
+                return;
+            }
+        } else {
+            if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_FS_C) || (pad->mHeldButtonFlags & PAD_INPUT_FLAG_FS_Z)) return;
+        }
+
+        if (cf::CfGameManager::isClassicController(-1)) {
+            up = (pad->mTurboPressButtonFlags >> PAD_INPUT_UP) & 1;
+            down = (pad->mTurboPressButtonFlags >> PAD_INPUT_DOWN) & 1;
+            left = pad->mTurboPressButtonFlags & PAD_INPUT_FLAG_LEFT;
+            right = (pad->mTurboPressButtonFlags >> PAD_INPUT_RIGHT) & 1;
+            confirm = (pad->mPressedButtonFlags >> PAD_INPUT_CLASSIC_A) & 1;
+            if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_B) confirm = 0;
+        } else {
+            up = (pad->mTurboPressButtonFlags >> PAD_INPUT_UP) & 1;
+            down = (pad->mTurboPressButtonFlags >> PAD_INPUT_DOWN) & 1;
+            left = pad->mTurboPressButtonFlags & PAD_INPUT_FLAG_LEFT;
+            right = (pad->mTurboPressButtonFlags >> PAD_INPUT_RIGHT) & 1;
+            confirm = (pad->mPressedButtonFlags >> PAD_INPUT_CORE_A) & 1;
+            if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CORE_B) confirm = 0;
+        }
     }
 
     if (up && !isTalentModeFixed(this)) {
@@ -1509,8 +1773,11 @@ void CMenuArtsSelect::selectTarget() {
     if (cf::CfGameManager::isClassicController(-1)) {
         if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) return;
         if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) return;
-        if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_L) return;
-        if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_R) return;
+        // PC version: in diamond arts mode the player may still be holding L2/R2 right after casting an ally art.
+        if (!isDiamondArtsMode()) {
+            if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_L) return;
+            if (pad->mHeldButtonFlags & PAD_INPUT_FLAG_CLASSIC_R) return;
+        }
     } else {
         if ((pad->mHeldButtonFlags & PAD_INPUT_FLAG_FS_C) || (pad->mHeldButtonFlags & PAD_INPUT_FLAG_FS_Z)) return;
     }
@@ -2419,4 +2686,30 @@ void CMenuArtsSelect::findPanes() {
     mHelpPanes[4] = mBaseLayout->GetRootPane()->FindPaneByName("pic_messwin04", true);
     mHelpPanes[5] = mBaseLayout->GetRootPane()->FindPaneByName("txt_suject", true);
     mHelpPanes[6] = mBaseLayout->GetRootPane()->FindPaneByName("txt_helpmess", true);
+
+    // PC version: discover every top-level slot pane (icons, frames, and empty-slot backing circles)
+    // by matching initial pane positions against the 9 vanilla slot positions.
+    mSlotPaneCount = 0;
+    auto isHelpPane = [&](nw4r::lyt::Pane* p) {
+        for (s32 i = 0; i < 7; i++) {
+            if (p == mHelpPanes[i]) return true;
+        }
+        return false;
+    };
+    auto collect = [&](auto& self, nw4r::lyt::Pane* pane) -> void {
+        if (pane == nullptr || isHelpPane(pane)) return;
+        const s8 slot = matchVanillaSlotByPos(pane->GetTranslate());
+        if (slot >= 0) {
+            if (mSlotPaneCount < kMaxSlotPanes) {
+                mSlotPanes[mSlotPaneCount++] = {pane, slot, pane->GetTranslate(), pane->GetScale(), pane->GetAlpha()};
+            }
+            // Children of this pane move/scale with it, so don't transform them twice.
+            return;
+        }
+        nw4r::lyt::PaneList& children = pane->GetChildList();
+        for (nw4r::lyt::PaneList::Iterator it = children.GetBeginIter(); it != children.GetEndIter(); ++it) {
+            self(self, &(*it));
+        }
+    };
+    collect(collect, mBaseLayout->GetRootPane());
 }

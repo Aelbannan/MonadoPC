@@ -25,9 +25,12 @@
 
 // Skill table of the menu messages (names and help texts), found once its file has
 // loaded.
-BdatHeader* gpCrystalBoxSkillBdat;
+ml::task_owner::PerOwner<BdatHeader*> gpCrystalBoxSkillBdat;
 
 #include <math.h>
+#include <algorithm>
+#include "kyoshin/CItemBoxGrid.hpp" // PC version
+#include "kyoshin/makecrystal/CMenuMakeCrystal.hpp" // PC version
 #include "kyoshin/makecrystal/CMCCrystalData.hpp"
 #include "kyoshin/CUICfManager.hpp"
 struct CItemData;
@@ -278,7 +281,7 @@ void CMCCrystalBox::loadFiles() {
     mIconFile = CDeviceFile::readFile(
         mtl::MemManager::getHandleMEM2(), "menu/jp/tpl/ItemIcon.arc", this, 0, 0);
     mBdatFile = CDeviceFile::readFileToBuffer(
-        KyoshinHeap::getMenuBdatBuffer(), "common/jp/bdat_menu_mes.bin", this, 0, 0);
+        KyoshinHeap::getPageBdatBuffer(), "common/jp/bdat_menu_mes.bin", this, 0, 0);
 
     sortMenu = CSortMenu();
 
@@ -292,6 +295,7 @@ void CMCCrystalBox::loadFiles() {
     sysWin.loadSystemArc();
     gpCrystalBoxSkillBdat = nullptr;
     CItemBlock::setSortType(ITEM_KIND_CRYSTAL, ITEM_SORT_AGE);
+    mSortType = ITEM_SORT_AGE;
 }
 
 void CMCCrystalBox::update() {
@@ -348,7 +352,7 @@ void CMCCrystalBox::draw(nw4r::lyt::DrawInfo* di) {
 }
 
 void CMCCrystalBox::term() {
-    CBdat::clearEntry(2);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
     closeFileHandle(&mArcFile);
     closeFileHandle(&mIconFile);
     closeFileHandle(&mBdatFile);
@@ -460,6 +464,7 @@ void CMCCrystalBox::closePairSelect() {
     if (sortMenuOpen) return;
     state = STATE_PAIR_CLOSE_INFO;
     active = 0;
+    mHasLostCrystal = false;
     mCur07.SetVisible(0);
     mCur09.SetVisible(0);
     mCur16.SetVisible(0);
@@ -982,6 +987,7 @@ void CMCCrystalBox::confirm()
         if (!sortMenu.IsIdle()) return;
         u8 sel = sortMenu.GetSelect();
         CItemBlock::setSortType(ITEM_KIND_CRYSTAL, sel);
+        mSortType = sel;
         sortCursor = sortMenu.GetCursor();
         sortTop = sortMenu.GetTop();
         cancel(0);
@@ -1130,6 +1136,79 @@ CMCCrystalParamTable* CMCCrystalBox::takePlacedCrystals() {
     }
 
     return &mParamTable;
+}
+
+void CMCCrystalBox::copyPlacedCrystals(CItemData (&items)[8]) {
+    s32 places = 0;
+    s32 size = 0;
+    CItemBlock::getKindList(ITEM_KIND_CRYSTAL, &places, &size);
+    for (int i = 0; i < 8; i++) {
+        items[i] = CItemData();
+        if (CItemData* item = mSelTable.getItem(i)) {
+            memcpy(&items[i], item, std::min<size_t>(size, sizeof(items[i])));
+        }
+    }
+}
+
+// Not of its age, which every new item changes. 0: there is no item.
+u32 CMCCrystalBox::getItemHash(CItemData* item) {
+    if (item == nullptr || item->mBits == 0) return 0;
+    u32 hash = (2166136261u ^ item->mBits) * 16777619u;
+    for (int i = 0; i < 4; i++) {
+        hash = (hash ^ item->getImpl()->getSlotSkillId(item, i)) * 16777619u;
+        hash = (hash ^ item->getImpl()->getSlotSkillValue(item, i)) * 16777619u;
+    }
+    return hash | 1;
+}
+
+void CMCCrystalBox::followStock() {
+    if (loaded == 0 || state == STATE_LEAVE_START || state == STATE_LEAVE || state == STATE_CLOSED) return;
+    CItemBlock::setSortType(ITEM_KIND_CRYSTAL, mSortType);
+    const u32 stock = CItemBoxGrid::GetStockOf(ITEM_KIND_CRYSTAL);
+    if (stock != mShownStock && state == STATE_READY && !sysWin.isOpened()) {
+        mShownStock = stock;
+        for (int i = 0; i < 8; i++) {
+            CItemData* item = mSelTable.getItem(i);
+            if (item != nullptr && getItemHash(item) != mPlacedHashes[i]) {
+                mSelTable.removeItem(item);
+                mHasLostCrystal = pairSelectOpen != 0;
+            }
+        }
+        const s8 page = data.page;
+        data.collectByRank(tabRanks[rankTab]);
+        for (u16 i = 0; i < data.count; i++) {
+            CItemData* item = CItemBlock::getKindItem(ITEM_KIND_CRYSTAL, data.entries[i].id);
+            for (int j = 0; j < 8; j++) {
+                data.entries[i].placed = data.entries[i].placed || mSelTable.getItem(j) == item;
+            }
+        }
+        data.page = page < data.pageCount ? page : 0;
+        skillListActive = 0;
+        skillCursorRow = 0;
+        skillTopRow = 0;
+        const bool isComplete = mSelTable.mCount >= 2 && (mSelTable.mCount == 8 || hasFullSkill() || data.areAllPlaced());
+        if (isComplete) {
+            cursorRow = ROW_CRAFT_BUTTON;
+        } else if (cursorRow == ROW_CRAFT_BUTTON && mSelTable.mCount < 2) {
+            cursorRow = 0;
+        }
+        setLayoutTextBoxNumber(mLayout, "txt_pg01", data.getPageCount());
+        updateBoxSlots();
+        updatePlacedSlots();
+        refreshCursorItem();
+        refreshSortMenu();
+        refreshSkillList();
+        if (!sortMenuOpen) refreshCursors();
+        mLayout->GetRootPane()->FindPaneByName("pic_msk00", 1)->SetVisible(mSelTable.mCount < 2);
+    }
+    if (stock == mShownStock) rememberPlaced();
+}
+
+void CMCCrystalBox::rememberPlaced() {
+    if (loaded == 0 || CItemBoxGrid::GetStockOf(ITEM_KIND_CRYSTAL) != mShownStock) return;
+    for (int i = 0; i < 8; i++) {
+        mPlacedHashes[i] = getItemHash(mSelTable.getItem(i));
+    }
 }
 
 void CMCCrystalBox::nextRankTab() {
@@ -1369,6 +1448,7 @@ void CMCCrystalBox::onFileLoaded() {
     initRankTabs();
     data.collectByRank(tabRanks[rankTab]);
     mSelTable = CMCCrystalSelTable();
+    mShownStock = CItemBoxGrid::GetStockOf(ITEM_KIND_CRYSTAL); // PC version
 
     refreshBox();
     updatePlacedSlots();
@@ -2359,10 +2439,8 @@ bool CMCCrystalBox::OnFileEvent(CEventFile* event) {
     }
     if (mBdatFile == handle) {
         u8* bdatData = mBdatFile->getData();
-        if (CBdat::getInstance()->getFP("MNU_item_mes_a") == nullptr) {
-            CBdat::setBdatEntry(2, bdatData);
-        }
-        gpCrystalBoxSkillBdat = CBdat::getInstance()->getFP("MNU_skill");
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, bdatData);
+        gpCrystalBoxSkillBdat = CBdat::getPageFP("MNU_skill");
         onFileLoaded();
         mBdatFile = nullptr;
         return true;

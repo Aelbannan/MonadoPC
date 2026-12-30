@@ -14,6 +14,7 @@
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/CItemBoxInfo.hpp"
 #include "kyoshin/MenuUtil.hpp"
@@ -23,26 +24,33 @@
 CMenuPTState::~CMenuPTState() {}
 
 void CMenuPTState::Init() {
-    cf::CfGameManager::setTimeStop(true);
-    cf::CfGameManager::suspendNpcs();
+    mPage.begin(); // PC version
+    fillScreen(!cf::player_menus::canBeApart());
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) { // PC version: the shop of another player has it already
+        mBgTex.createLayout();
+    }
     mPartyStateWin = CPartyStateWin(this, mScene);
 
     mScene->addRenderCB(this, 0xd, 1);
-    mScene->setDrawEnabled(0);
+}
+
+void CMenuPTState::fillScreen(bool fills) {
+    if (fills == mFillsScreen) return;
+    mFillsScreen = fills;
+    fills ? cf::CfGameManager::suspendNpcs() : cf::CfGameManager::resumeNpcs();
+    mScene->setDrawEnabled(!fills);
 }
 
 void CMenuPTState::Term() {
     CDeviceVI::waitForDrawDone();
-    mScene->setDrawEnabled(1);
     mScene->removeRenderCB(this);
     mBgTex.release();
     mPartyStateWin.Term();
     sInstance = nullptr;
-    cf::CfGameManager::resumeNpcs();
-    cf::CfGameManager::setTimeStop(false);
-    CUICfManager::startMapSelectWait();
+    if (mFillsScreen) CUICfManager::startMapSelectWait(); // PC version: the condition
+    fillScreen(false);
+    mPage.end();
 }
 
 // Runs the menu; the cancel button closes it.
@@ -51,6 +59,17 @@ void CMenuPTState::Move() {
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
         return;
     }
+    // PC version
+    const cf::player_menus::Scope scope;
+    const bool goesOn = mPage.update(mRemoveRequest);
+    // Nothing of the page is there while it waits for a screen of another player
+    fillScreen(!cf::player_menus::isApart() && !cf::player_menus::isWaiting());
+    mPartyStateWin.updatePlace();
+    if (!goesOn) {
+        if (mRemoveRequest) mPartyStateWin.finishChanges();
+        return;
+    }
+    if (cf::fights::areSeparate()) updatePartyList(0); // the shop of another player may have changed it
     {
         if ((u8)(mPhase + 0xff) <= 1) {
             if (!mPartyStateWin.IsBusy()) {
@@ -111,19 +130,21 @@ void CMenuPTState::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
+    cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [] {}); // PC version
 }
 inline CMenuPTState::CMenuPTState(CScn* scene)
     : mScene(scene), mBgTex(0), mPartyStateWin(nullptr, nullptr), mPhase(MENU_PT_PHASE_LOADING) {}
 
-CMenuPTState* CMenuPTState::sInstance;
+ml::task_owner::PerOwner<CMenuPTState*> CMenuPTState::sInstance;
 
 CMenuPTState* CMenuPTState::create(CProcess* parent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
     CMenuPTState* menu = new (CWorkThreadSystem::getWorkMem()) CMenuPTState(scene);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }

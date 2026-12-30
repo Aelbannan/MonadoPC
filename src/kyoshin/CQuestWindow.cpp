@@ -1,3 +1,4 @@
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -208,7 +209,8 @@ void CQuestWindow::Term() {
 // Installs the Move hook only while no party change notice or party state menu is open
 // and the window has nothing left to load.
 void CQuestWindow::waitUntilReady() {
-    if (!CMenuPTChangeNotice::isCreated() && !CMenuPTState::isCreated() &&
+    if (!CMenuPTChangeNotice::isCreated() && (!CMenuPTState::isCreated() || cf::player_menus::isApart()) && // PC version
+       
         mpWindowArcFile == nullptr && mpCommonArcFile == nullptr) {
         mMoveFunc = static_cast<MoveFunc>(&CQuestWindow::updateWindow);
     }

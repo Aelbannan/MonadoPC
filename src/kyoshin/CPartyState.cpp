@@ -4,6 +4,8 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
 #include "kyoshin/CEquipItemBox.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PartyChanges.hpp" // PC version
 
 #include "monolib/util/MemManager.hpp"
 #include "monolib/device/CDeviceFile.hpp"
@@ -58,6 +60,7 @@ void CPartyState::loadLayoutArc() {
 void CPartyState::advancePanel() {
     if (mPanelActive != 0) {
         refreshPlayTime();
+        if (cf::fights::areSeparate()) followMembers(); // PC version
         switch (mPanelState) {
         case STATE_OPENING:
             stepOpenAnim();
@@ -73,8 +76,41 @@ void CPartyState::advancePanel() {
             break;
         }
         mLayout->Animate(0);
+        dimMembers(); // PC version
         mCur22.Update();
     }
+}
+
+// PC version: the time goes on beside another player.
+void CPartyState::followMembers() {
+    u32 values = CItemBlock::getMoney();
+    for (u8 i = 0; i < getPartyCount(); i++) {
+        cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(i));
+        entry->copyParamFromActor();
+        const cf::CActorParamSkillTable& skills = entry->mSkillTable;
+        for (const s32 value : {(s32)entry->mParam.getLevel(), (s32)entry->mParam.getHp(), (s32)entry->mParam.getMaxHp(),
+                                (s32)entry->mParam.getExp(), (s32)entry->mSkillTable.getSp(skills.mActiveSlot)}) {
+            values = (values ^ (u32)value) * 16777619u;
+        }
+    }
+    if (values != mShownValues) {
+        mShownValues = values;
+        refreshMembers();
+        refreshMoney();
+    }
+}
+
+// PC version: while a member is picked up, those that it cannot change places with now.
+void CPartyState::dimMembers() {
+    const bool isPicking = cf::fights::areSeparate() && mPanelState == STATE_OPEN && isMemberPicked();
+    for (u8 i = 0; (isPicking || mAreDimmed) && i < getPartyCount(); i++) {
+        char name[0x10];
+        sprintf(name, "nul_pc%02d", mSlotPanes[i]);
+        nw4r::lyt::Pane* pane = mLayout->GetRootPane()->FindPaneByName(name, true);
+        pane->SetInfluencedAlpha(true);
+        pane->SetAlpha(isPicking && i != mPickedIndex && !cf::party_changes::canSwap(mPickedIndex, i) ? 90 : 255);
+    }
+    mAreDimmed = isPicking;
 }
 
 // Draws the page and its cursor.
@@ -238,6 +274,10 @@ void CPartyState::decideMember() {
                 return;
             }
         }
+        if (!cf::party_changes::canSwap(mPickedIndex, mPartySelectIndex)) { // PC version
+            playUISound(5);
+            return;
+        }
         swapMembers();
         refreshCursor();
         playUISound(0x11);
@@ -267,11 +307,17 @@ u8 CPartyState::getPickState() {
 
 bool CPartyState::isEquipRequested() { return mEquipRequested; }
 
+int CPartyState::getPickedIndex() { return mPickedIndex; }
+
 int CPartyState::getPartySelectIndex() { return mPartySelectIndex; }
 
 // Button Y: picks the selected member up, or swaps it with the one picked up before.
 void CPartyState::pickMember() {
     if ((s8)mPickedIndex < 0) {
+        if (!cf::party_changes::canMove(mPartySelectIndex)) { // PC version
+            playUISound(5);
+            return;
+        }
         mPickedIndex = mPartySelectIndex;
         refreshCursor();
         playUISound(2);
@@ -290,6 +336,10 @@ void CPartyState::pickMember() {
                 playUISound(5);
                 return;
             }
+        }
+        if (!cf::party_changes::canSwap(mPickedIndex, mPartySelectIndex)) { // PC version
+            playUISound(5);
+            return;
         }
         swapMembers();
         refreshCursor();
@@ -500,10 +550,14 @@ void CPartyState::swapMembers() {
     u8 pickedPcId = (u8)getPartyPcId(mPickedIndex);
     party->swapMembers(pickedPcId, getPartyPcId(mPartySelectIndex));
     updatePartyList(0);
-    cf::CfGameManager::changeLeader(getPartyPcId(0), 0);
+    if (cf::fights::areSeparate()) { // PC version: the others play on, where they are
+        cf::CfGameManager::replaceMembers();
+    } else {
+        cf::CfGameManager::changeLeader(getPartyPcId(0), 0);
+    }
     refreshMembers();
     mPickedIndex = -1;
-    mIsPartyChanged = true;
+    mIsPartyChanged = !cf::fights::areSeparate() || mIsPartyChanged; // PC version: replaceMembers has done that too
 }
 
 // Shows the play time, up to 999 hours.
@@ -521,6 +575,14 @@ void CPartyState::refreshPlayTime() {
     time.raw = raw;
     sprintf(buf, "%02d", (hours > 999) ? 59 : time.minutes);
     LayoutSetTextBoxText(mLayout, "txt_othval03", buf, nullptr);
+}
+
+// PC version: was in OnFileEvent
+void CPartyState::refreshMoney() {
+    char* moneyUnit = BdatGetStrByTableKey("MNU_party", "name", 8);
+    char moneyText[0x20];
+    sprintf(moneyText, "%d%s", CItemBlock::getMoney(), moneyUnit);
+    LayoutSetTextBoxText(mLayout, "txt_othval01", moneyText, nullptr);
 }
 
 // Length of the skill gauge of a member: its skill points as a share of the cost of the next skill.
@@ -632,10 +694,7 @@ bool CPartyState::OnFileEvent(CEventFile* pEventFile) {
             LayoutSetTextBoxFmtValue(mLayout, paneName, thirdLabel, nullptr);
         }
         refreshPlayTime();
-        char* moneyUnit = BdatGetStrByTableKey("MNU_party", "name", 8);
-        char moneyText[0x20];
-        sprintf(moneyText, "%d%s", CItemBlock::getMoney(), moneyUnit);
-        LayoutSetTextBoxText(mLayout, "txt_othval01", moneyText, nullptr);
+        refreshMoney();
         char* otherUnit = BdatGetStrByTableKey("MNU_party", "name", 9);
         LayoutSetTextBoxFmtValue(mLayout, "txt_othunit02", otherUnit, nullptr);
 

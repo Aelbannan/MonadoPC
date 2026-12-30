@@ -28,10 +28,10 @@ CMenuPlayAward::CMenuPlayAward(CScn* scene)
 CMenuPlayAward::~CMenuPlayAward() {}
 
 void CMenuPlayAward::Init() {
-    cf::CfGameManager::setTimeStop(1);
+    mPage.begin();
 
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     mTitleAHelp = CTitleAHelp(BdatGetStrByTableKey("MNU_update", "info", 0x9), 0x66);
     mTitleAHelp.load();
@@ -52,13 +52,17 @@ void CMenuPlayAward::Term() {
     mPlayAwardList.ReleaseList();
 
     sInstance = nullptr;
-    cf::CfGameManager::setTimeStop(0);
+    mPage.end();
 }
 
 void CMenuPlayAward::Move() {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
+    // PC version
+    const cf::player_menus::Scope scope;
+    if (!mPage.update(mRemoveRequest)) return;
+
     // The button that closes the menu.
     CPad* pad = cf::CfGameManager::getCurrentPad();
     u32 close;
@@ -105,19 +109,23 @@ void CMenuPlayAward::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
-    mPlayAwardList.DrawList(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
+    // PC version: beside another player it is in the half of its owner
+    cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
+        mPlayAwardList.DrawList(&drawInfo);
+        mTitleAHelp.drawHelp(&drawInfo);
+    });
 }
 
-CMenuPlayAward* CMenuPlayAward::sInstance;
+ml::task_owner::PerOwner<CMenuPlayAward*> CMenuPlayAward::sInstance;
 
 CMenuPlayAward* CMenuPlayAward::create(CProcess* parent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
     CMenuPlayAward* menu = new (CWorkThreadSystem::getWorkMem()) CMenuPlayAward(scene);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }

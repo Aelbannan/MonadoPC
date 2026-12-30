@@ -180,6 +180,13 @@ public:
     virtual ~CMCCrystalBox();
     virtual bool OnFileEvent(CEventFile* event);
 
+    // PC version
+    void copyPlacedCrystals(CItemData (&items)[8]);
+    void rememberPlaced(); // after the input, so that followStock notices when one of the placed ones is gone
+    void followStock(); // once a frame: another player may have sold or found crystals
+    bool hasLostCrystal() const { return mHasLostCrystal; } // one of those placed, while the two members are chosen
+    static u32 getItemHash(CItemData* item);
+
     void refreshBox();
     void refreshCursorItem();
     void loadFiles();
@@ -303,6 +310,11 @@ public:
     u16 cursorSkillId;                   // +0x1504: skill under the cursor
     u8 sortCursor;                      // +0x1506: saved sort-menu cursor
     u8 sortTop;                      // +0x1507: saved sort-menu top
+    // PC version
+    u32 mSortType = 0; // its own, since the game keeps how the items are sorted in one place
+    u32 mShownStock = 0;
+    u32 mPlacedHashes[8] = {};
+    bool mHasLostCrystal = false;
 };
 
-extern BdatHeader* gpCrystalBoxSkillBdat;
+extern ml::task_owner::PerOwner<BdatHeader*> gpCrystalBoxSkillBdat;

@@ -9,6 +9,12 @@ on:
     branches: [main]
     paths-ignore: ['**.md', LICENSE]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to run for Python in-game suites (e.g. smoke, split_screen, graphics, transmog, procedural_cave, or all)"
+        required: false
+        default: "smoke"
+        type: string
 
 permissions:
   contents: read
@@ -71,8 +77,11 @@ jobs:
             libfreetype-dev libpng-dev zlib1g-dev \
             xvfb xauth mesa-vulkan-drivers python3-numpy python3-pil
 
-      - name: Check the scenarios
-        run: /usr/bin/python3 tests/scenarios/run_scenarios.py --check
+      - name: Check the scenarios and test harness
+        run: |
+          /usr/bin/python3 tests/scenarios/run_scenarios.py --check
+          /usr/bin/python3 -m unittest tests/scenarios/test_harness.py
+          /usr/bin/python3 tests/scenarios/run_tests.py --list-tags
 
       - name: Configure
         run: cmake --preset linux-x64-relwithdebinfo
@@ -107,6 +116,8 @@ jobs:
 
       # Mesa's lavapipe draws on the CPU, so the pictures do not depend on the machine
       - name: Run the scenarios
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
         run: |
           drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
           export VK_DRIVER_FILES="${drivers[0]}" SDL_VIDEO_DRIVER=x11
@@ -123,6 +134,36 @@ jobs:
             /usr/bin/python3 tests/scenarios/run_scenarios.py \
             --binary build/linux-x64-relwithdebinfo/ReplicaMonado \
             --disc "$RUNNER_TEMP/game.rvz" --output "$RUNNER_TEMP/scenarios" "${options[@]}"
+
+          # Also run Python in-game suites when a field save directory is present in test-data/saves
+          save_dir=""
+          if [[ -d test-data/saves/nand ]]; then
+            save_dir="test-data/saves/nand"
+          elif [[ -d test-data/saves/field ]]; then
+            save_dir="test-data/saves/field"
+          fi
+          if [[ -n "$save_dir" ]]; then
+            tag="${DISPATCH_TAG:-smoke}"
+            if [[ ! "$tag" =~ ^[A-Za-z0-9_,-]+$ ]]; then
+              echo "::error::Invalid tag input: $tag"
+              exit 2
+            fi
+            tag_args=()
+            if [[ "$tag" != "all" ]]; then
+              tag_args=(--tag "$tag")
+            fi
+            xvfb-run -a -s "-screen 0 1280x720x24" \
+              /usr/bin/python3 tests/scenarios/run_tests.py \
+              --no-scenarios \
+              --binary build/linux-x64-relwithdebinfo/ReplicaMonado \
+              --disc "$RUNNER_TEMP/game.rvz" \
+              --save "$save_dir" \
+              --output "$RUNNER_TEMP/scenarios" \
+              --jobs 2 \
+              "${tag_args[@]}"
+          else
+            echo "::warning::test-data/saves has no 'nand' or 'field' save directory. Python in-game suites were skipped."
+          fi
 
       - name: Delete the disc image
         if: always()

@@ -34,8 +34,9 @@ void endFrame();
 // True shows black in place of the picture, from the end of this frame on. The picture itself
 // stays, and is back with false. The user interface is shown either way.
 void setBlack(bool black);
-// False turns VSync off whatever the setting says, since it would hold up a fast game.
-void setVsyncAllowed(bool allowed);
+// True while the game does not keep to the speed of the Wii. VSync is off then whatever the setting says, since it
+// would hold up the game, and the window shows fewer pictures while a script records.
+void setFastForward(bool fastForward);
 // After the last frame. Also saves the settings.
 void shutdown();
 [[noreturn]] void shutdownAndExit(int code);
@@ -168,8 +169,19 @@ void reserveDrawBuffers(uint32_t players);
 
 void setArray(uint32_t attr, const void* data, uint32_t size, uint8_t stride, bool littleEndian);
 void setDrawsBlocking(bool blocking);
+// See button_prompts::useOf.
+void useButtonsOf(int player);
 // See monolib/scn/ModelLighting.hpp.
-void setModelLighting(bool isModel, bool isScenery);
+void setModelLighting(bool isModel, bool isOfMetal, bool isScenery);
+
+// See monolib/scn/ModelLighting.hpp.
+void setDullBall(float x, float y, float z, float radius);
+
+// See monolib/scn/Surroundings.hpp.
+bool beginSurroundings(int side, bool isNew);
+void endSurroundings();
+void showSurroundings(const float (*toWorld)[3]);
+void setViewUp(float x, float y, float z);
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,
             const uint8_t (&rgba)[4]);
 
@@ -201,6 +213,7 @@ void initPads();
 bool isPadConnected(int32_t chan);
 // Writes up to `count` samples, `stride` bytes apart. Returns their number.
 int32_t readPad(int32_t chan, void* samples, size_t stride, int32_t count);
+bool isPhysicalR3Held(int32_t chan);
 
 } // namespace aurora_host
 } // namespace monado

@@ -109,6 +109,32 @@ target_include_directories(test_wall_map PRIVATE ${CMAKE_SOURCE_DIR}/include)
 monado_add_unit_test(test_map_distance SOURCES unit/test_map_distance.cpp)
 target_link_libraries(test_map_distance PRIVATE monado_common)
 
+monado_add_unit_test(test_procedural_cave
+    SOURCES
+        unit/test_procedural_cave.cpp
+        ${CMAKE_SOURCE_DIR}/src/kyoshin/cf/ProceduralCaveGen.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/coli/CColiTriTree.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/coli/CColiMoverState.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/scn/ScnColiHits.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/scn/CWalkGraph.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/scn/CWalkerPool.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/math/CVec3.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/math/CMat34.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/math/MathConstants.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/math/FloatUtils.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/util/MemManager.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/os/cache.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/mtx/mtx.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/mtx/vec_quat.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
+        ${CMAKE_SOURCE_DIR}/libs/nw4r/src/math/math_triangular.cpp
+        ${CMAKE_SOURCE_DIR}/libs/nw4r/src/math/math_arithmetic.cpp
+        ${CMAKE_SOURCE_DIR}/libs/nw4r/src/math/math_types.cpp
+    LIBRARIES monado_test_os
+)
+target_link_libraries(test_procedural_cave PRIVATE monado_common)
+
 monado_add_unit_test(test_os_and_arena
     SOURCES unit/test_os_and_arena.cpp
     LIBRARIES monado_test_os
@@ -150,5 +176,5 @@ monado_add_unit_test(test_fs_and_formats
 
 # MemManager.cpp replaces the plain operators new and delete with malloc and free, but not the sized
 # ones, which the C++ library also calls. ASan would report each such pair on Linux.
-set_tests_properties(test_save_and_items test_fs_and_formats PROPERTIES
+set_tests_properties(test_save_and_items test_fs_and_formats test_procedural_cave PROPERTIES
     ENVIRONMENT "ASAN_OPTIONS=alloc_dealloc_mismatch=0")

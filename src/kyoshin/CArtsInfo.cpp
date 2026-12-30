@@ -61,7 +61,7 @@ void CArtsInfo::LoadFiles() {
 
     mBdatFile =
         CDeviceFile::readFileToBuffer(
-            KyoshinHeap::getMenuBdatBuffer(), "common/jp/bdat_menu_arts.bin",
+            KyoshinHeap::getPageBdatBuffer(), "common/jp/bdat_menu_arts.bin",
             this, 0, 0);
 }
 
@@ -100,7 +100,7 @@ void CArtsInfo::Draw(nw4r::lyt::DrawInfo* drawInfo) {
 }
 
 void CArtsInfo::Cleanup() {
-    CBdat::clearEntry(2);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
 
     closeFileHandle(&mArcFile);
     closeFileHandle(&mBdatFile);
@@ -1798,9 +1798,9 @@ bool CArtsInfo::OnFileEvent(CEventFile* event) {
 
     if (mBdatFile == event->mFileHandle) {
         u8* data = mBdatFile->getData();
-        CBdat::setBdatEntry(2, data);
-        mArtsBdat = CBdat::getInstance()->getFP("MNU_arts");
-        mTagBdat = CBdat::getInstance()->getFP("MNU_arts_tag");
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, data);
+        mArtsBdat = CBdat::getPageFP("MNU_arts");
+        mTagBdat = CBdat::getPageFP("MNU_arts_tag");
         OnFileLoaded();
         mBdatFile = nullptr;
         return true;

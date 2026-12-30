@@ -4,6 +4,7 @@
 
 #include "kyoshin/menu/CMenuArtsSet.hpp"
 #include "kyoshin/CMainMenu.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/CBgTex.hpp"
 #include "kyoshin/CTitleAHelp.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -22,10 +23,10 @@
 CMenuArtsSet::~CMenuArtsSet() {}
 
 void CMenuArtsSet::Init() {
-    cf::CfGameManager::setTimeStop(1);
+    mPage.begin();
 
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     char* name = BdatGetStrByTableKey("MNU_battle", "name", 0x16);
     mTitleAHelp = CTitleAHelp(name, 0);
@@ -44,13 +45,17 @@ void CMenuArtsSet::Term() {
     mTitleAHelp.teardown();
     mList.teardown();
     sInstance = nullptr;
-    cf::CfGameManager::setTimeStop(0);
+    mPage.end();
 }
 
 void CMenuArtsSet::Move() {
     if (CTaskGame::getInstance()->isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) {
         return;
     }
+    // PC version
+    const cf::player_menus::Scope scope;
+    if (!mPage.update(mRemoveRequest)) return;
+    if (cf::fights::areSeparate()) updatePartyList(1); // the shop of another player may have changed it
     switch (mState) {
     case STATE_LOADING:
         if (mBgTex.isLoaded() && mTitleAHelp.isInitialized() &&
@@ -89,19 +94,23 @@ void CMenuArtsSet::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
-    mList.draw(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
+    // PC version: beside another player it is in the half of its owner
+    cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
+        mList.draw(&drawInfo);
+        mTitleAHelp.drawHelp(&drawInfo);
+    });
 }
 
-CMenuArtsSet* CMenuArtsSet::sInstance;
+ml::task_owner::PerOwner<CMenuArtsSet*> CMenuArtsSet::sInstance;
 
 CMenuArtsSet* CMenuArtsSet::create(CProcess* parent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
     CMenuArtsSet* menu = new (CWorkThreadSystem::getWorkMem()) CMenuArtsSet(scene);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }

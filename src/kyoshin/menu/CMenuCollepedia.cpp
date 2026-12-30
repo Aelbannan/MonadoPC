@@ -17,7 +17,7 @@
 #include "kyoshin/menu/CMenuGetItemMulti.hpp"
 
 // name-guess
-CMenuCollepedia* CMenuCollepedia::sInstance;
+ml::task_owner::PerOwner<CMenuCollepedia*> CMenuCollepedia::sInstance;
 
 CMenuCollepedia::CMenuCollepedia(CScn* scene)
     : mScene(scene), mBgTex(0), mTitleAHelp(nullptr, 0), mState(COLLEPEDIA_STATE_LOADING), mTimer(0.0f) {}
@@ -25,11 +25,11 @@ CMenuCollepedia::CMenuCollepedia(CScn* scene)
 CMenuCollepedia::~CMenuCollepedia() {}
 
 void CMenuCollepedia::Init() {
-    cf::CfGameManager::setTimeStop(1);
+    mPage.begin();
 
     mBgTex = CBgTex(0);
 
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     char* name = BdatGetStrByTableKey("MNU_collect", "name", 0x9);
 
@@ -54,10 +54,14 @@ void CMenuCollepedia::Term() {
     mCollepedia.cleanup();
 
     sInstance = nullptr;
-    cf::CfGameManager::setTimeStop(0);
+    mPage.end();
 }
 
 void CMenuCollepedia::Move() {
+    // PC version
+    const cf::player_menus::Scope scope;
+    if (!mPage.update(mRemoveRequest)) return;
+
     switch (mState) {
     case COLLEPEDIA_STATE_LOADING:
         beginOpen();
@@ -88,17 +92,21 @@ void CMenuCollepedia::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
-    mCollepedia.draw(&drawInfo);
+    // PC version: beside another player it is in the half of its owner
+    cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
+        mTitleAHelp.drawHelp(&drawInfo);
+        mCollepedia.draw(&drawInfo);
+    });
 }
 
 CMenuCollepedia* CMenuCollepedia::create(CProcess* registParent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
     CMenuCollepedia* menu = new (CWorkThreadSystem::getWorkMem()) CMenuCollepedia(scene);
     CMenuCollepedia::sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(registParent, false);
     return CMenuCollepedia::sInstance;
 }
@@ -132,7 +140,7 @@ void CMenuCollepedia::waitOpen() {
 
 // Input while the menu is open.
 void CMenuCollepedia::handleInput() {
-    if (CMenuGetItemMulti::isActive()) {
+    if (CMenuGetItemMulti::isActiveForOwner()) {
         return;
     }
     mTimer += 1.0f;

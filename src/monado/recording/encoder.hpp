@@ -23,7 +23,6 @@ struct VideoSettings {
     uint32_t maxFps = 60; // frames have times of their own and can be further apart
     uint32_t videoBitRate = 0; // bits per second
     uint32_t audioBitRate = 0; // 0: a video without sound
-    bool realTime = true; // the game does not wait for the encoder
 };
 
 // NV12: the plane of Y, and one of half the size with Cb and Cr by turns. BT.709, 16 to 235.

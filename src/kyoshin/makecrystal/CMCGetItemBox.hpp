@@ -145,6 +145,6 @@ public:
 };
 
 // Item and message tables of the menu.
-extern BdatHeader* sItemMesATable;
-extern BdatHeader* sItemMesBTable;
-extern BdatHeader* sSkillMesTable;
+extern ml::task_owner::PerOwner<BdatHeader*> sItemMesATable;
+extern ml::task_owner::PerOwner<BdatHeader*> sItemMesBTable;
+extern ml::task_owner::PerOwner<BdatHeader*> sSkillMesTable;

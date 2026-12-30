@@ -3,6 +3,7 @@
 #include <types.h>
 #include "monolib/util.hpp"
 #include "monolib/monolib_types.hpp"
+#include "monolib/work/TaskOwner.hpp"
 
 class IWorkEvent;
 class CRsrc;
@@ -43,6 +44,7 @@ public:
     ml::FixStr<256> mName;  //0x5C (full request path)
     ml::FixStr<32> mRsrcPath; //0x160 (passed to CRsrc::entry)
     ml::FixStr<32> mPackPath; //0x184 (pack-base path)
+    int mTaskOwner = ml::task_owner::get(); // PC version: of the task that loads it (TaskOwner.hpp)
 
     // Reads into a buffer allocated from allocHandle.
     CFileHandle(const char* pPath, mtl::ALLOC_HANDLE allocHandle, IWorkEvent* pEvent);

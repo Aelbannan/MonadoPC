@@ -366,6 +366,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/DisplayMotion.cpp
     libs/monolib/src/scn/SceneryLamps.cpp
     libs/monolib/src/scn/SceneryShadows.cpp
+    libs/monolib/src/scn/Surroundings.cpp
     libs/monolib/src/scn/Water.cpp
     libs/monolib/src/scn/BackgroundBlur.cpp
     libs/monolib/src/scn/CScnTexWorkMan.cpp
@@ -676,6 +677,8 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CVision.cpp
     src/kyoshin/cf/CVisionSub.cpp
     src/kyoshin/cf/BakedShading.cpp
+    src/kyoshin/cf/ProceduralCave.cpp
+    src/kyoshin/cf/ProceduralCaveGen.cpp
     src/kyoshin/cf/DetailedFaces.cpp
     src/kyoshin/cf/CfAward.cpp
     src/kyoshin/cf/CfBdat.cpp
@@ -684,6 +687,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfCamEventManager.cpp
     src/kyoshin/cf/CfGameFlag.cpp
     src/kyoshin/cf/CfGameManager.cpp
+    src/kyoshin/cf/PartyChanges.cpp
     src/kyoshin/cf/PlayerMenus.cpp
     src/kyoshin/cf/PlayerTwo.cpp
     src/kyoshin/cf/Fights.cpp

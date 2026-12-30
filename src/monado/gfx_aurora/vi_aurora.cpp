@@ -117,7 +117,7 @@ bool isFastForward() {
 void openFrame() {
     monado::input_aurora::update(s_frames);
     for (;;) {
-        host::setVsyncAllowed(!isFastForward());
+        host::setFastForward(isFastForward());
         if (!host::pollEvents()) {
             quit("window closed");
         }

@@ -51,6 +51,7 @@ public:
     void selectNext();
     void selectPrev();
     int getAp();
+    void syncParam(); // PC version
     void useAp(int amount);
     void stepCursorLoop();
     void stepCursorOn();
@@ -74,7 +75,7 @@ public:
 };
 
 // name-guess: character 1 has a second art palette; while this is clear, its arts are shown and set there.
-extern u8 sArtsFirstPalette;
+extern ml::task_owner::PerOwner<u8> sArtsFirstPalette;
 
 // The eight arts set for the character and its talent art in the middle. Class name is a name-guess.
 class CArtsSlots {
@@ -95,7 +96,7 @@ public:
     void syncSlots(u8 charId);
     void dropPick();
     void setArts(s32 arts);
-    bool isFirstPalette() const { return sArtsFirstPalette != 0 || mPcId != cf::CHARA_SHULK; }
+    bool isFirstPalette() const { return sArtsFirstPalette.own() != 0 || mPcId != cf::CHARA_SHULK; }
     u8 getSelectedArts();
     u8 getSelectedLevel();
     bool isEmpty();
@@ -107,6 +108,8 @@ public:
     void stepPickOn();
     void refreshCursor();
     void refreshPickCursor();
+    void applySlotLayout(); // PC version: arranges equipped slots into two diamonds when diamond_arts is enabled
+    void applySlotPaneTransforms(bool diamond); // PC version: applies diamond/vanilla translate+scale to mSlotPanes
 
     nw4r::lyt::Layout* mpLayout; // 0x00 layout of the whole list
     nw4r::lyt::ArcResourceAccessor* mArcResAcc; // 0x04 menu/jp/ArtsList.arc
@@ -125,6 +128,20 @@ public:
     u8 mPcId; // 0x26
     bool mPicking; // 0x27 an art was picked up here (name-guess)
     u8 mDrawCursor; // 0x28 (name-guess)
+    bool mDiamondLayout = false; // PC version
+    bool mPromptsVisible = false; // PC version
+    bool mOrigCaptured = false; // PC version
+    nw4r::lyt::Pane* mPromptPanes[10] = {}; // PC version: 0..7 face buttons, 8=L2, 9=R2
+    struct SlotPaneEntry {
+        nw4r::lyt::Pane* pane = nullptr;
+        s8 slot = -1;
+        nw4r::math::VEC3 origPos;
+        nw4r::math::VEC2 origScale;
+    };
+    static constexpr int kMaxSlotPanes = 48;
+    SlotPaneEntry mSlotPanes[kMaxSlotPanes];
+    int mSlotPaneCount = 0;
+    nw4r::math::VEC3 mOrigSlotPos[9]; // PC version
 };
 
 // The arts the character has learned, five rows of them visible. Class name is a name-guess.
@@ -145,6 +162,7 @@ public:
     u8 getSelectedArts();
     u8 getLevel(int arts);
     u16 getNeedAp(int arts);
+    bool syncLevels(); // PC version
     void levelUp(int arts);
     bool isLevelCapped(int arts);
     bool isAtTop();
@@ -158,7 +176,7 @@ public:
     void stepPickOn();
     void refreshCursor();
     void renderRows();
-    bool isFirstPalette() const { return sArtsFirstPalette != 0 || mPcId != cf::CHARA_SHULK; }
+    bool isFirstPalette() const { return sArtsFirstPalette.own() != 0 || mPcId != cf::CHARA_SHULK; }
     u8 getPalette() const {
         u8 palette = isFirstPalette() ? 1 : 0;
         palette = palette ? 0 : 1;
@@ -208,6 +226,7 @@ public:
     bool isBusy();
     void selectPrevPc();
     void selectNextPc();
+    bool isFixed(); // PC version
     void confirm();
     void cancel();
     void beginClose();

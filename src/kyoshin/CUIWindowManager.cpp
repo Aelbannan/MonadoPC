@@ -1,6 +1,7 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
-#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp"
+#include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
@@ -56,8 +57,8 @@ CUIWindowManager::CUIWindowManager(CScn* pScene, mtl::ALLOC_HANDLE mHandle)
     mRemoveAll = false;
     mCloseAll = false;
 
-    mWindowList.reserve(pScene->getAllocHandle(), 8);
-    mTalkWindowList.reserve(pScene->getAllocHandle(), 8);
+    mWindowList.reserve(pScene->getAllocHandle(), 8 * cf::players::kMaxCount); // PC version: more than 8
+    mTalkWindowList.reserve(pScene->getAllocHandle(), 8 * cf::players::kMaxCount);
 
     CCol6System::clearInstances();
     resetQuestWindow();
@@ -787,6 +788,9 @@ IUIWindow* CUIWindowManager::createBattleChain(u32 id) {
 
 // PC version: whether the talk that goes on now, or what is outside of all talks, has to wait for the window.
 static bool isForCurrent(const IUIWindow& window) {
+    if (window.mTalkId == 0 && cf::player_menus::isOpenOf(window.mPlayer) && cf::player_menus::isApart()) {
+        return false; // from the menu of one player, who does nothing else then
+    }
     return cf::talks::isCurrent(window.mTalkId) && (window.mPlayer < 0 || cf::talks::getId() == 0);
 }
 

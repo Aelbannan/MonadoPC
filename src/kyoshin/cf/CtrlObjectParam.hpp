@@ -298,6 +298,7 @@ namespace cf {
         void growStatsTo(u16 value);
         // Copies mParam to the live actor, if there is one.
         void copyParamToActor();
+        void copyParamFromActor(); // PC version: as updateParam, but nothing happens to the actor
         void gainExpApSp(u32 exp, u32 ap, u32 sp);
         void setLinkPoints(u32 points);
         // Row of artsTable for the current weapon.

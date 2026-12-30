@@ -2,6 +2,7 @@
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/IScnRender.hpp"
 #include "monolib/scn/CScn.hpp"
+#include "monolib/work/TaskOwner.hpp"
 #include "monolib/scn/DisplayMotion.hpp"
 #include "monolib/scn/CScnMem.hpp"
 #include "monolib/scn/CScnTexWorkMan.hpp"
@@ -81,33 +82,16 @@ CScnItemId* CScn::createItemId(void* data, const char* name) {
 }
 
 void CScn::addRenderCB(IScnRender* cb, u32 prio, u32 flag) {
-    mRenderCBs[mRenderCBCount].cb = cb;
-    mRenderCBs[mRenderCBCount].prio = prio;
-    mRenderCBs[mRenderCBCount].flag = flag;
-
-    u32 count = mRenderCBCount + 1;
-    mRenderCBCount = count;
-
-    s32 i = count - 2;
-    CScn* p = (CScn*)((u8*)this + i * sizeof(ScnRenderCB));
-    for (; i >= 0; i--) {
-        ScnRenderCB& a = p->mRenderCBs[0];
-        ScnRenderCB& b = ((CScn*)((u8*)p + sizeof(ScnRenderCB)))->mRenderCBs[0];
-        if (a.prio > b.prio) {
-            IScnRender* tmpCb = a.cb;
-            s32 tmpPrio = a.prio;
-            u8 tmpFlag = a.flag;
-
-            a.cb = b.cb;
-            a.prio = b.prio;
-            a.flag = b.flag;
-
-            b.cb = tmpCb;
-            b.prio = tmpPrio;
-            b.flag = tmpFlag;
-        }
-        p = (CScn*)((u8*)p - sizeof(ScnRenderCB));
+    int i = mRenderCBCount++;
+    for (; i > 0 && mRenderCBs[i - 1].prio > static_cast<s32>(prio); i--) {
+        mRenderCBs[i] = mRenderCBs[i - 1];
     }
+    mRenderCBs[i] = {cb, static_cast<s32>(prio), static_cast<u8>(flag), ml::task_owner::get()};
+}
+
+void ScnRenderCB::draw(CScn* scene) const {
+    const ml::task_owner::Scope scope(owner);
+    cb->cbRenderBefore(scene);
 }
 
 void CScn::removeRenderCB(IScnRender* cb) {
@@ -350,7 +334,9 @@ void CScn::Draw() {
                 if (isSplit) {
                     CSplitScreen::draw(this, view);
                 } else if (mDrawEnabled != 0) {
-                    if (mModelDrawEnabled != 0) {
+                    if (mModelDrawEnabled != 0 && mHalf >= 0) {
+                        CSplitScreen::drawInHalf(this, view);
+                    } else if (mModelDrawEnabled != 0) {
                         mRoot->DrawFrame();
                     }
                 }
@@ -360,11 +346,12 @@ void CScn::Draw() {
                         continue;
                     }
                     if (mDrawEnabled != 0 || mRenderCBs[i].flag != 0) {
-                        mRenderCBs[i].cb->cbRenderBefore(this);
+                        mRenderCBs[i].draw(this);
                     }
                 }
 
                 display_motion::end(this);
+                mLgtCtrl->useView(0); // PC version
                 sCurrentScene = nullptr;
                 mCanAddModels = 1;
                 mRoot->AttachQueued();
@@ -418,3 +405,5 @@ CScnNw4r* CScnNw4r::create(CProcess* parent, const char* name, u32 size, u32 han
 void CScn::setPalFixed(u8 flag) {
     mPalFixed = flag;
 }
+
+bool CScn::isIndoor(int view) const { return mLgtCtrl != nullptr && mLgtCtrl->isIndoor(view); }

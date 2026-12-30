@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+
 #include <types.h>
 #include <monolib/scn/IScnRender.hpp>
 
@@ -24,7 +26,7 @@ public:
 
     static CMenuCollepedia* create(CProcess* registParent, CScn* scene);
     static bool isCreated();
-    static CMenuCollepedia* sInstance;
+    static ml::task_owner::PerOwner<CMenuCollepedia*> sInstance; // PC version: one for each player
 
     void navigateBack();
     void closeMenu();
@@ -34,6 +36,7 @@ public:
     void waitClose();
 
     CScn* mScene;                 // 0x5C: owning scene
+    cf::player_menus::Page mPage{false}; // PC version
     CBgTex mBgTex;                // 0x60
     CTitleAHelp mTitleAHelp;      // 0x80
     CCollepedia mCollepedia;      // 0xB8 (0x28FC bytes -> 0x29B4)

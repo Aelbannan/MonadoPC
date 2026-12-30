@@ -1205,6 +1205,13 @@ int CScnEnvLgtCtrl::applyBlend(CScnBlend* blend, int indoor) {
     return 0;
 }
 
+// PC version
+void CScnEnvLgtCtrl::changeView(int last, int next) {
+    for (int i = 0; mFilterCtl != nullptr && i < mFilterCtl->mFilterNum; i++) {
+        mFilters[i].changeView(last, next);
+    }
+}
+
 // Applies the first scene bloom filter to `view`. Returns 0 when there is none.
 int CScnEnvLgtCtrl::applySceneBloom(CScnBloomView* view, int indoor) {
     const CScnEnvLgtFilterCtl* ctl = mFilterCtl;

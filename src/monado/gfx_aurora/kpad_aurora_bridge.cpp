@@ -67,6 +67,13 @@ s32 KPADReadEx(s32 chan, KPADStatus* samples, s32 count, KPADResult* result) {
                 }
                 read = 1;
             }
+            // PC version: apply live physical R3 bit after s_lastSamples repeat so s_lastSamples stays clean
+            // and other held inputs are never wiped on 0-sample frames.
+            if (read > 0 && host::isPhysicalR3Held(chan)) {
+                for (s32 i = 0; i < read; i++) {
+                    samples[i].hold |= 0x00010000u;
+                }
+            }
         }
         if (read == 0) {
             error = kReadNoData;

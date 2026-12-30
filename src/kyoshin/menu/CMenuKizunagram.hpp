@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+
 #include <types.h>
 
 #include "kyoshin/IUICf.hpp"
@@ -25,7 +27,7 @@ public:
 
     static CMenuKizunagram* create(CProcess* parent, CScn* pScene, int showAll);
     static bool isCreated();
-    static CMenuKizunagram* sInstance;
+    static ml::task_owner::PerOwner<CMenuKizunagram*> sInstance; // PC version: one for each player
 
 private:
     // One for each State.
@@ -43,6 +45,8 @@ private:
 
 public:
 
+    cf::player_menus::Page mPage{true}; // PC version
+    bool mIsApart; // PC version: opened beside another player, whose map and voices stay
     /* 0x5C */ CScn* mScene;
     /* 0x60 */ CTitleAHelp mTitleAHelp;
     /* 0x98 */ CKizunagram mKizunagram;

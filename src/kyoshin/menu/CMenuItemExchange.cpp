@@ -16,6 +16,7 @@
 #include <monolib/util/FixStr.hpp>
 #include "kyoshin/CTitleAHelp.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CMenuTutorial.hpp"
 #include "kyoshin/cf/CItem.hpp" // ItemKind
 
@@ -85,6 +86,7 @@ void CMenuItemExchange::Move() {
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
     cf::talks::releaseTime(mStopsTime); // PC version
+    if (cf::fights::areSeparate()) updatePartyList(0); // PC version: the menu of another player may have changed it
     switch (mPhase) {
     case ITEM_EXCHANGE_PHASE_LOAD: beginOpen(); break;
     case ITEM_EXCHANGE_PHASE_WAIT_OPEN: waitOpen(); break;

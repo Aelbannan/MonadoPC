@@ -22,6 +22,7 @@
 #include "kyoshin/cf/CfPartyCommandPick.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
+#include "monado/config.hpp"
 #include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/menu/CMenuBattleCommu.hpp"
@@ -297,8 +298,17 @@ void cf::CtrlPartner::updateTarget() {
     }
     returnToEnemy();
     // As CtrlRemote::updateTargetButtons. With the Nunchuk the same buttons select the art.
-    const bool canSwitch = CfGameManager::isClassicController(-1) ? !isHeld(PAD_INPUT_FLAG_CLASSIC_ZR)
-                                                                 : isHeld(getPadConfigEntry(BUTTON_TARGET));
+    bool canSwitch = false;
+    if (CfGameManager::isClassicController(-1)) {
+        if (monado::config::getDiamondArts()) {
+            canSwitch = !isHeld(PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R) &&
+                        !(isHeld(PAD_INPUT_FLAG_CLASSIC_ZL) && isHeld(PAD_INPUT_FLAG_CLASSIC_ZR));
+        } else {
+            canSwitch = !isHeld(PAD_INPUT_FLAG_CLASSIC_ZR);
+        }
+    } else {
+        canSwitch = isHeld(getPadConfigEntry(BUTTON_TARGET));
+    }
     if (actor->getTargetId() == 0) {
         pickTarget(0);
     } else if (!actor->isStatusActive(BATTLE_STATUS_TARGET_LOCK) && canSwitch) {
@@ -441,8 +451,11 @@ void cf::CtrlPartner::steer() {
 
 void cf::CtrlPartner::updateJump() {
     CfObjectActor* actor = player();
-    // With L the button belongs to another command
-    const bool isTaken = CfGameManager::isClassicController(-1) && isHeld(PAD_INPUT_FLAG_CLASSIC_L);
+    // With L (or L/R in diamond arts mode) the button belongs to another command
+    const u32 jumpBlockMask = monado::config::getDiamondArts()
+                                  ? (PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R)
+                                  : PAD_INPUT_FLAG_CLASSIC_L;
+    const bool isTaken = CfGameManager::isClassicController(-1) && isHeld(jumpBlockMask);
     if ((actor->hasActorStatus(ACTOR_STATE_IDLE) || actor->hasActorStatus(ACTOR_STATE_JUMP)) && !isTaken &&
         !actor->isStatusActive(BATTLE_STATUS_BIND) && isPressed(getPadConfigEntry(BUTTON_JUMP))) {
         mInputFlags |= INPUT_JUMP;
@@ -496,7 +509,9 @@ bool cf::CtrlPartner::useObject() {
     mIsUsingPoint = false;
     CfObject* object = mObjectTargetId != 0 ? findObjectById(static_cast<int>(mObjectTargetId)) : nullptr;
     // Together with the camera button it zooms (CtrlRemote::interactTarget)
-    if (object == nullptr || isHeld(getPadConfigEntry(BUTTON_CAMERA))) {
+    if (object == nullptr || isHeld(getPadConfigEntry(BUTTON_CAMERA)) ||
+        (monado::config::getDiamondArts() && CfGameManager::isClassicController(-1) &&
+         isHeld(PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R))) {
         return false;
     }
     CfObjectImplWalker* leader = dynamic_cast<CfObjectImplWalker*>(CfGameManager::getPlayer(0)->mImpl);
@@ -523,9 +538,12 @@ bool cf::CtrlPartner::useObject() {
 }
 
 void cf::CtrlPartner::openMenu() {
-    if (!isHeldStill() && !CUIWindowManager::isInWay() && talks::canTouch(player()) && !fights::isOccupied(player()) &&
-        isPressed(getPadConfigEntry(BUTTON_MENU))) {
-        player_two::openMainMenu();
+    const bool diamondModifier =
+        monado::config::getDiamondArts() && CfGameManager::isClassicController(-1) &&
+        isHeld(PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R);
+    if (!diamondModifier && !isHeldStill() && !CUIWindowManager::isInWay() && talks::canTouch(player()) &&
+        !fights::isOccupied(player()) && isPressed(getPadConfigEntry(BUTTON_MENU))) {
+        player_two::openMainMenu(1);
     }
 }
 

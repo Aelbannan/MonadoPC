@@ -37,6 +37,7 @@ public:
     bool IsGemBoxOpen();
     bool IsMenuBusy();
     bool IsBusy();
+    bool followChanges(); // PC version
     void Open();
     void Close();
     void SetAppearanceMode(bool enabled);
@@ -114,6 +115,7 @@ public:
     u8 mSlotMarks[8];                         // 0x9A a GemMark for each GemSlot from 1 on
     CItemBoxInfo mItemBoxInfo;                // 0xA4
     CEquipItemBox mEquipItemBox;              // 0x2B0
+    u32 mShownValues = 0; // PC version: what followChanges has seen last
     bool mAppearanceMode;                     // PC version: Appearance (transmog) mode
     bool mHasOrigSlotPosY;                    // PC version: cached original Y positions of pic_btn00..05
     f32 mOrigSlotPosY[6];                     // PC version: original Y positions of pic_btn00..05

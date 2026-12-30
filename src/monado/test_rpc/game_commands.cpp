@@ -37,17 +37,29 @@
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/object/CfObjectNpc.hpp"
 #include "kyoshin/makecrystal/CMenuMakeCrystal.hpp"
+#include "kyoshin/menu/CMenuArtsSet.hpp"
+#include "kyoshin/menu/CMenuCollepedia.hpp"
+#include "kyoshin/menu/CMenuItem.hpp"
+#include "kyoshin/menu/CMenuPTState.hpp"
+#include "kyoshin/menu/CMenuPassiveSkill.hpp"
 #include "kyoshin/menu/CMenuGetItem.hpp"
 #include "kyoshin/menu/CMenuGetItemMulti.hpp"
 #include "kyoshin/menu/CMenuItemExchange.hpp"
+#include "kyoshin/menu/CMenuKizunaTalkList.hpp"
+#include "kyoshin/menu/CMenuKizunagram.hpp"
+#include "kyoshin/menu/CMenuMapSelect.hpp"
 #include "kyoshin/menu/CMenuPTChangeNotice.hpp"
+#include "kyoshin/menu/CMenuPlayAward.hpp"
 #include "kyoshin/menu/CMenuQuestLog.hpp"
 #include "kyoshin/menu/CMenuSave.hpp"
+#include "kyoshin/menu/CMenuSkipTimer.hpp"
+#include "kyoshin/menu/CMenuOption.hpp"
 #include "kyoshin/menu/CMenuSelectShop.hpp"
 #include "kyoshin/menu/CMenuShopBuy.hpp"
 #include "kyoshin/menu/CMenuShopSell.hpp"
 #include "kyoshin/menu/CMenuTitle.hpp"
 #include "kyoshin/menu/CMenuTutorial.hpp"
+#include "kyoshin/menu/CMenuTutorialList.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
@@ -249,6 +261,8 @@ std::string playCutscene(const std::string& name) {
     for (int i = 0; i < kEventCount; i++) {
         if (name == sCTaskREventNameSuffixes[i]) {
             // The game's own list of all events. It goes to the right map first.
+            // In a real game the map changes after one that was skipped. Else the next one cannot be skipped
+            gmPauseFlags &= ~PAUSE_FLAG_EVENT_SKIP;
             gEventMgr->mListIndex = i;
             s_requestedCutscene = i;
             return "";
@@ -327,6 +341,27 @@ std::string placeMember(int member, const float (&position)[3]) {
     return "";
 }
 
+// A crystal is nothing without a skill: each has the first one that gems can have, and two make a gem
+bool addCrystals(uint32_t count) {
+    BdatHeader* skills = cf::CfBdat::spBtlSkillListFileData;
+    u16 skill = CBdat::getRowBase(skills);
+    while (skill < CBdat::getRowBase(skills) + CBdat::getMaxRow(skills) && BdatGetU8Direct(skills, "lower_E", skill) == 0) {
+        skill++;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        CItemData crystal;
+        crystal.initMadeCrystal(1);
+        for (int slot = 0; slot < 4; slot++) {
+            crystal.getImpl()->setSlotSkill(&crystal, slot, slot == 0 ? skill : 0);
+            crystal.getImpl()->setSlotSkillValue(&crystal, slot, slot == 0 ? 60 : 0);
+        }
+        if (crystal.addToItemBlock(nullptr) == nullptr) {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::string giveItem(uint32_t id, uint32_t count) {
     if (!isMissionRunning()) {
         return "no mission is running";
@@ -335,6 +370,9 @@ std::string giveItem(uint32_t id, uint32_t count) {
     if (list == nullptr || id < CBdat::getRowBase(list) || id >= CBdat::getRowBase(list) + CBdat::getMaxRow(list) ||
         BdatGetItemType(static_cast<u16>(id)) == 0) {
         return "there is no item " + std::to_string(id);
+    }
+    if (BdatGetItemType(static_cast<u16>(id)) == ITEM_KIND_CRYSTAL) {
+        return addCrystals(count) ? "" : "there is no room for the crystals";
     }
     return CItemBlock::addItem(static_cast<u16>(id), count) != nullptr ? "" : "there is no room for the item";
 }
@@ -346,6 +384,38 @@ std::string giveMoney(uint32_t amount) {
     const u32 before = CItemBlock::getMoney();
     CItemBlock::addMoney(amount);
     return CItemBlock::getMoney() - before == amount ? "" : "there is no room for all of the money";
+}
+
+std::string givePoints(int arts, int skills) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    for (int i = 0; i < 3; i++) {
+        cf::CfObjectActor* actor = getObjectActor(cf::CfGameManager::getPlayer(i));
+        if (actor == nullptr) {
+            continue;
+        }
+        cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(actor->mDataIndex);
+        entry->copyParamFromActor();
+        if (arts >= 0) {
+            entry->mParam.setAp(static_cast<u32>(arts));
+        }
+        if (skills >= 0) {
+            entry->mSkillTable.mLinkPoints = skills;
+            for (auto& slot : entry->mSkillTable.linkedSlots) { // which open as the friendship grows
+                for (int i = 1; i <= 5; i++) {
+                    slot.entries[i].mFlag |= CActorSkillEntry::FLAG_OPEN;
+                }
+            }
+            for (int tree = 0; tree < 3; tree++) { // only what somebody has learned can be linked
+                for (int skill = 1; skill <= 5; skill++) {
+                    entry->mSkillTable.storeSkill(tree, skill, skill + tree * 5 + (actor->mDataIndex - 1) * 25);
+                }
+            }
+        }
+        entry->copyParamToActor();
+    }
+    return "";
 }
 
 // They come up by themselves the first time that something happens
@@ -377,7 +447,7 @@ bool hasQuest(uint32_t id) {
            BdatGetU8Direct(quests, "qst_genre", id) != QUEST_GENRE_HIDDEN;
 }
 
-std::string giveQuest(uint32_t id) {
+std::string giveQuest(uint32_t id, bool isFinished) {
     if (!isMissionRunning()) {
         return "no mission is running";
     }
@@ -386,6 +456,9 @@ std::string giveQuest(uint32_t id) {
     }
     setGameFlag(FLAG_QUEST + id, QUEST_STATE_NONE); // so that it does not depend on the save
     setGameFlag(FLAG_QUEST + id, QUEST_STATE_ACCEPTED);
+    if (isFinished) {
+        setGameFlag(FLAG_QUEST + id, QUEST_STATE_FINISHED_A); // the window with the reward follows
+    }
     return "";
 }
 
@@ -406,7 +479,8 @@ std::string openQuestWindow(uint32_t id, bool isReward) {
 }
 
 // Why no window can open now. nullptr if one can. Some of them load their texts into the same memory.
-const char* getWindowObstacle(bool canQueue, bool isTutorial) {
+// With `player` a talk of theirs opens it.
+const char* getWindowObstacle(bool canQueue, bool isTutorial, int player) {
     if (!isMissionRunning() || GameManager::testGameFlags(GAME_FLAG_MAP_JUMP) || !GameManager::isFieldReady() ||
         CUICfManager::getArcResourceAccessor() == nullptr) {
         return "the map is loading";
@@ -416,7 +490,8 @@ const char* getWindowObstacle(bool canQueue, bool isTutorial) {
                                    GAME_FLAG_EVENT_QUIT | GAME_FLAG_GAME_OVER)) {
         return "a cutscene or an event is active";
     }
-    const bool isMenuInWay = cf::player_menus::isApart() ? !canQueue && !isTutorial : CMainMenu::isOpen();
+    const bool isOfTalk = player >= 0 && !cf::player_menus::isOpenOf(player);
+    const bool isMenuInWay = cf::player_menus::isApart() ? !canQueue && !isTutorial && !isOfTalk : CMainMenu::isOpen();
     if (isMenuInWay ||
         (!canQueue && (hasQuestWindow() || CMenuTutorial::isCreated() || CMenuPTChangeNotice::isCreated() ||
                        CMenuGetItemMulti::isActive()))) {
@@ -432,7 +507,7 @@ const char* getWindowObstacle(bool canQueue, bool isTutorial) {
 std::string openWindow(const WindowRequest& request) {
     const std::string& window = request.window;
     const bool isQuest = window == "quest" || window == "quest_reward";
-    if (const char* obstacle = getWindowObstacle(isQuest || window == "party_notice", window == "tutorial")) {
+    if (const char* obstacle = getWindowObstacle(isQuest || window == "party_notice", window == "tutorial", request.player)) {
         return obstacle;
     }
     // Whose it is follows from the scope, as when a script or a talk opens it
@@ -464,6 +539,7 @@ std::string openWindow(const WindowRequest& request) {
         return "";
     }
     if (window == "crafting") {
+        const cf::player_menus::OwnerScope owner(request.player);
         return CUICfManager::createMakeCrystalMenu() != nullptr ? "" : "the game refused to open it";
     }
     if (window == "save") {
@@ -486,14 +562,26 @@ const char* getWindowName(IUIWindow* window) {
 
 // Null for the display of the field, which is a list of menus as well
 const char* getMenuName(IUICf* menu) {
-    return dynamic_cast<CMenuShopBuy*>(menu) != nullptr       ? "shop_buy"
-           : dynamic_cast<CMenuShopSell*>(menu) != nullptr    ? "shop_sell"
-           : dynamic_cast<CMenuTutorial*>(menu) != nullptr    ? "tutorial"
-           : dynamic_cast<CMainMenu*>(menu) != nullptr        ? "main_menu"
-           : dynamic_cast<CMenuQuestLog*>(menu) != nullptr    ? "quest_log"
-           : dynamic_cast<CMenuMakeCrystal*>(menu) != nullptr ? "crafting"
-           : dynamic_cast<CMenuSave*>(menu) != nullptr        ? "save"
-                                                              : nullptr;
+    return dynamic_cast<CMenuShopBuy*>(menu) != nullptr          ? "shop_buy"
+           : dynamic_cast<CMenuShopSell*>(menu) != nullptr       ? "shop_sell"
+           : dynamic_cast<CMenuTutorial*>(menu) != nullptr       ? "tutorial"
+           : dynamic_cast<CMainMenu*>(menu) != nullptr           ? "main_menu"
+           : dynamic_cast<CMenuQuestLog*>(menu) != nullptr       ? "quest_log"
+           : dynamic_cast<CMenuCollepedia*>(menu) != nullptr     ? "collectopaedia"
+           : dynamic_cast<CMenuMapSelect*>(menu) != nullptr      ? "map"
+           : dynamic_cast<CMenuKizunagram*>(menu) != nullptr     ? "affinity_chart"
+           : dynamic_cast<CMenuItem*>(menu) != nullptr           ? "item_list"
+           : dynamic_cast<CMenuArtsSet*>(menu) != nullptr        ? "arts"
+           : dynamic_cast<CMenuPassiveSkill*>(menu) != nullptr   ? "skills"
+           : dynamic_cast<CMenuPlayAward*>(menu) != nullptr      ? "achievements"
+           : dynamic_cast<CMenuKizunaTalkList*>(menu) != nullptr ? "heart_to_hearts"
+           : dynamic_cast<CMenuTutorialList*>(menu) != nullptr   ? "tutorial_list"
+           : dynamic_cast<CMenuMakeCrystal*>(menu) != nullptr    ? "crafting"
+           : dynamic_cast<CMenuPTState*>(menu) != nullptr        ? "party"
+           : dynamic_cast<CMenuSave*>(menu) != nullptr           ? "save"
+           : dynamic_cast<CMenuOption*>(menu) != nullptr         ? "options"
+           : dynamic_cast<CMenuSkipTimer*>(menu) != nullptr      ? "skip_time"
+                                                                 : nullptr;
 }
 
 void addTalks(GameState& state) {
@@ -515,9 +603,11 @@ void addTalks(GameState& state) {
     if (CUICfManager* manager = CUICfManager::getInstance()) {
         for (IUICf* menu : manager->mMenuList) {
             const char* name = getMenuName(menu);
-            if (name != nullptr && !menu->mRemoveRequest) {
-                const bool isOfMainMenu = dynamic_cast<CMainMenu*>(menu) != nullptr || dynamic_cast<CMenuQuestLog*>(menu) != nullptr;
-                state.windows.push_back({name, isOfMainMenu ? cf::player_menus::getOwner()
+            const auto* mainMenu = dynamic_cast<CMainMenu*>(menu);
+            const bool isOpening = mainMenu != nullptr && mainMenu->mState <= CMainMenu::MAIN_MENU_STATE_IN;
+            if (name != nullptr && !menu->mRemoveRequest && !isOpening) {
+                const bool isOfMainMenu = menu->mTalkId == 0 && dynamic_cast<CMenuTutorial*>(menu) == nullptr;
+                state.windows.push_back({name, isOfMainMenu ? menu->getTaskOwner()
                                                             : cf::talks::getOwnerOfId(menu->mTalkId)});
             }
         }
@@ -526,7 +616,7 @@ void addTalks(GameState& state) {
 
 void addItems(GameState& state) {
     state.money = CItemBlock::getMoney();
-    for (const u32 kind : {ITEM_KIND_MATERIAL, ITEM_KIND_COLLECT}) {
+    for (const u32 kind : {ITEM_KIND_MATERIAL, ITEM_KIND_COLLECT, ITEM_KIND_CRYSTAL, ITEM_KIND_GEM}) {
         for (u32 i = 0; i < CItemBlock::countPlaces(kind); i++) {
             CItemData* item = CItemBlock::getKindItem(kind, static_cast<s16>(i));
             if (item == nullptr || item->getId() == 0) {
@@ -659,6 +749,9 @@ GameState getState() {
             member.hpRatio = actor->getHpRatio();
             member.action = actor->getActionNo();
             member.isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+            for (const u16 item : cf::CtrlObjectParamWork::getCharEntry(actor->mDataIndex)->mItemIds) {
+                member.equipment.push_back(item);
+            }
             for (int slot = 0; slot < 6; ++slot) {
                 member.partRes[slot] = static_cast<uint32_t>(actor->getResId(slot + 1));
             }
@@ -666,12 +759,25 @@ GameState getState() {
                 for (int slot = 0; slot < 6; ++slot) {
                     member.equipRows[slot] = entry->mItemRows[slot];
                 }
+                member.artsPoints = static_cast<int>(entry->mParam.getAp());
+                member.skillPoints = entry->mSkillTable.mLinkPoints;
+                for (const auto& art : entry->getArtsTable()->rows[entry->getWeaponType()].arts) {
+                    member.artsLevels.push_back(art.mLevel);
+                }
+                for (auto& slot : entry->mSkillTable.linkedSlots) {
+                    for (int i = 1; i <= 5; i++) {
+                        if (slot.entries[i].mRow != 0) {
+                            member.links.push_back(slot.entries[i].mRow);
+                        }
+                    }
+                }
             }
             state.members.push_back(member);
         }
         CScn* scene = cf::CfRes::getScene();
         for (int i = 0; scene != nullptr && i < (CSplitScreen::isActive() ? CSplitScreen::COUNT : 1); i++) {
             const CScnItemCamera* camera = scene->findCamera(i);
+            state.indoors.push_back(scene->isIndoor(i) ? 1 : 0);
             for (const ml::CVec3& point : {camera->mTransform.mPrevPos, camera->mTarget}) {
                 state.cameras.insert(state.cameras.end(), {point.x, point.y, point.z});
             }
@@ -720,7 +826,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &giveQuest, &skipTutorials, &openWindow});
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &givePoints, &giveQuest, &skipTutorials, &openWindow});
 }
 
 } // namespace test_rpc

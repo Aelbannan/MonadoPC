@@ -133,7 +133,7 @@ public:
     };
 };
 
-extern BdatHeader* sKizunaTalkBdatData;   // CBdat::getFP("JNL_kizunalist")
+extern ml::task_owner::PerOwner<BdatHeader*> sKizunaTalkBdatData;   // CBdat::getFP("JNL_kizunalist")
 extern CColorS10 sKizunaTalkClosedBlack;
 extern CColorS10 sKizunaTalkClosedWhite;
 extern CColorS10 sKizunaTalkOpenBlack;

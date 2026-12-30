@@ -12,6 +12,7 @@
 //   {"cmd": "step", "frames": 8, "buttons": ["a"], "lstick": [0, 1], "rstick": [0, 0]}
 //   {"cmd": "step", "player2": {"buttons": ["a"], "lstick": [0, 1]}}    with second_player = gamepads
 //     The first of them plugs the second controller in, {"player2": {"connected": false}} pulls it out.
+//     "device": "playstation" says whose buttons a player has from then on, for button_prompts = auto.
 //   {"cmd": "wait_until", "until": {"game.title_menu": true, "frame": {"ge": 100}}, "timeout_frames": 3600}
 //   {"cmd": "jump", "map": 4, "area": 1, "position": [0, 10, 0], "yaw": 90, "timeout_frames": 3600}
 //   {"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}
@@ -22,6 +23,8 @@
 //   {"cmd": "open_tutorial", "tutorial": 17}
 //   {"cmd": "place_member", "member": 1, "position": [0, 10, 0]}    0: the leader
 //   {"cmd": "give", "item": 2101, "count": 3} or {"cmd": "give", "money": 1000} or {"cmd": "give", "quest": 1}
+//   or {"cmd": "give", "arts_points": 100, "skill_points": 5}: everybody has exactly that many then
+//     A quest with "finished": true also ends with its first outcome.
 //   {"cmd": "skip_tutorials"}
 //   {"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}
 //     "quest" and "quest_reward" with the id of the quest, "tutorial" with its id, "party_notice", "crafting" or "save".
@@ -63,6 +66,7 @@ struct Host {
 // What needs the game's headers
 struct MemberState {
     int id = 0;
+    std::vector<int> equipment; // the items by EquipSlots, the weapon last. 0: none
     float position[3] = {};
     uint32_t target = 0; // 0: none
     float hp = 0.0f;
@@ -70,6 +74,10 @@ struct MemberState {
     int action = 0;
     bool isInBattle = false;
     uint32_t partRes[6] = {};   // rendered Head..Legg + Weapon resource tokens on field actor
+    int artsPoints = 0;
+    int skillPoints = 0;        // for links, including what the links use
+    std::vector<int> artsLevels; // of all that the character can have, 0: not learned
+    std::vector<int> links;     // the linked skills
     uint16_t equipRows[6] = {}; // real equipped BDAT rows (Head..Legg + Weapon)
 };
 
@@ -116,6 +124,7 @@ struct GameState {
     std::vector<MemberState> members; // those on the field, the leader first
     std::vector<float> cameras; // place and target of each, three numbers each; the second one in split screen
     std::vector<float> riverCurrents; // of Better Water, along x and z in meters a second, for each kind and picture
+    std::vector<int> indoors; // for each of the cameras whether its light is that of a room (1)
     std::vector<float> nearestEnemy; // its position; empty without enemies
     std::vector<float> nearestNpc;
     std::vector<PersonState> people;
@@ -169,7 +178,8 @@ struct Game {
     std::string (*placeMember)(int member, const float (&position)[3]);
     std::string (*giveItem)(uint32_t id, uint32_t count);
     std::string (*giveMoney)(uint32_t amount);
-    std::string (*giveQuest)(uint32_t id); // as if somebody had accepted it
+    std::string (*givePoints)(int arts, int skills); // to everybody, who has exactly that many then. -1: as before
+    std::string (*giveQuest)(uint32_t id, bool isFinished); // as if somebody had accepted it, and finished it
     std::string (*skipTutorials)();
     std::string (*openWindow)(const WindowRequest& request);
 };

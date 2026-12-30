@@ -3,9 +3,6 @@
 #include "kyoshin/CTutorial.hpp"
 #include <nw4r/ut/ut_PackedFont.h>
 
-// The MNU_ttrl table. name-guess
-BdatHeader* gTutorialBdatTable;
-
 #include "monolib/device/CDeviceVI.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
@@ -118,7 +115,6 @@ void CTutorial::teardown() {
         mtl::MemManager::deallocate(mBdatData);
         mBdatData = nullptr;
     }
-    gTutorialBdatTable = nullptr;
     mMemRegion.deleteRegion();
     mTexMemRegion.deleteRegion();
 }
@@ -218,12 +214,11 @@ void CTutorial::setReady() {
     } else {
         if (mArcResAcc == nullptr || mTexArcResAcc == nullptr)
             return;
-        gTutorialBdatTable = CBdat::getInstance()->getFP("MNU_ttrl");
     }
     mReady = true;
     mLoaded = 1;
     mPage = 0;
-    mPageCount = (s8)BdatGetU8Direct(gTutorialBdatTable, "page", mTutorialId);
+    mPageCount = (s8)BdatGetU8Direct(CBdat::getInstance()->getFP("MNU_ttrl"), "page", mTutorialId);
     refreshPage();
 }
 
@@ -291,7 +286,6 @@ bool CTutorial::OnFileEvent(CEventFile* pEventFile) {
         mBdatFile->mData = nullptr;
         mBdatData = data;
         CBdat::setBdatEntry(4, data);
-        gTutorialBdatTable = CBdat::getInstance()->getFP("MNU_ttrl");
         setReady();
         mBdatFile = nullptr;
         return true;

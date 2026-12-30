@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <types.h>
 #include "kyoshin/cf/CfPadData.hpp"
 
@@ -27,12 +28,14 @@ CPad* getPad();
 
 // The second person has just opened a menu or begun a talk.
 void takeControls();
-void openMainMenu();
-void openQuestLog(u32 questId);
+// Of either one, by their number.
+void openMainMenu(int player);
+// `open` opens a page of the menu for them, and returns whether it has.
+void openMenu(int player, const std::function<bool()>& open);
 // The first one has them again, though the menu of the second one stays open beside them (PlayerMenus.hpp).
 void returnControls();
 bool hasControls();
-// Whose menu it is: the one who has the controls
+// Whose menu it is: that of the task that runs (TaskOwner.hpp), or the one who has the controls
 CfObjectActor* getMenuUser();
 // Whether the pad of the first one is not that of the game now, but getLeaderPad.
 bool isLeaderPadReplaced();
@@ -44,7 +47,7 @@ void updatePadData();
 // While the second person has the controls and both talk: puts the controller of the first (0) or of the second one in its
 // place, for what is updated now.
 void usePadOf(int player);
-// What the first person plays with. Nothing while a menu of the second one stops the game, or they read the quest log.
+// What the first person plays with. Nothing while a menu of the second one stops the game, or they are in a page of theirs.
 CPad* getLeaderPad();
 // The game switches off all other buttons in the middle of a frame.
 void dropPresses(u32 enabledFlags);

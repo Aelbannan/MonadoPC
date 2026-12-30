@@ -21,6 +21,7 @@
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
+#include "kyoshin/IUIWindow.hpp"
 #include "kyoshin/CQuestData.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
@@ -370,7 +371,10 @@ void cf::CtrlNpc::updateTalk() {
 
                 const char* text = getBdatStringColumnValue(talkList, "auto_mes", row).str;
                 message = text;
-                CUIWindowManager::createTalk(mMoveObj->mObjectId, message.c_str(), 0);
+                // PC version: right after a talk of this resident it is not part of that either
+                if (IUIWindow* window = CUIWindowManager::createTalk(mMoveObj->mObjectId, message.c_str(), 0)) {
+                    window->mTalkId = 0;
+                }
                 mMutterRow = row;
                 break;
             }

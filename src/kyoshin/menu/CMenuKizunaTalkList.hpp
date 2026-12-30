@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+
 #include <types.h>
 #include <monolib/work/CProcess.hpp>
 #include <monolib/scn/IScnRender.hpp>
@@ -27,9 +29,10 @@ public:
     void waitOpen();
     void handleInput();
     void waitClose();
-    static CMenuKizunaTalkList* sInstance;
+    static ml::task_owner::PerOwner<CMenuKizunaTalkList*> sInstance; // PC version: one for each player
 
     CScn* mScene;  // 0x5C
+    cf::player_menus::Page mPage{false}; // PC version
     CBgTex mBgTex;                   // 0x60
     CTitleAHelp mTitleAHelp;         // 0x80
     CKizunaTalkList mKizunaTalkList; // 0xB8

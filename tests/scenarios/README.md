@@ -49,7 +49,7 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `place_member` | Puts a member of the party (0 is the leader, 1 the second player) at `position` on the same map, also while somebody else talks. |
-| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}` or `{"quest": 1}`, which accepts it |
+| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}` or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. `{"arts_points": 100, "skill_points": 5}` is what everybody on the field then has; with the second they also have all skills of their first three trees and all places for links. |
 | `skip_tutorials` | `true`: no tutorial comes up by itself any more. |
 | `open_window` | Opens a window as a script or a talk would, also during a talk. See below. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
@@ -69,8 +69,12 @@ Advice:
 
 - **Wait for a state instead of counting frames.** Loading takes real time, so the number of frames
   that it takes differs between runs. Count only for animations that follow a state.
-- **Hold a button for about 8 frames**, then let a few pass without it. The controller is sampled every
-  5 ms of real time, so a very short press can get lost when frames are faster than that.
+- **Hold a button for 2 frames.** The game reads the buttons every second frame, so that is exactly one press, however
+  fast or busy the computer is: what a step holds goes to the game with its frames and not in real time. A single frame
+  counts as well, but can count one read later. Between two presses of the same button leave at least 2 frames without
+  it, and 4 after a press of a single frame. Hold it for longer only
+  where the game wants that. With `player2` in the same step both players press in the same frame.
+- **What still takes real time is loading.** After it wait for a state, never for a number of frames.
 - **Compare a region that stands still.** On the title screen two good runs have an SSIM of only 0.90
   over the whole picture, because the grass sways, and a missing sword still has 0.97. With the
   sword's region it is 0.98 against 0.55.
@@ -115,7 +119,8 @@ state of quests stay as they were.
 
 The second player needs the setting `"second_player": "gamepads"`. The first `step` with `player2` plugs in their
 controller, `{"connected": false}` pulls it out. `game.members` has the party from the leader on, with `id`,
-`position`, `target`, `hp`, `hp_ratio`, `action` and `in_battle`. `game.nearest_enemy` and `game.nearest_npc`
+`position`, `target`, `hp`, `hp_ratio`, `action`, `in_battle` and `equipment`, the rows in ITM_itemlist of what they wear
+from the head to the feet and of the weapon, 0 for nothing. `game.nearest_enemy` and `game.nearest_npc`
 are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
 place of the camera and three for what it looks at, and with a second player six more for theirs.
 
@@ -123,14 +128,57 @@ place of the camera and three for what it looks at, and with a second player six
 
 `game.talks` lists who talks, shops or trades: `player` (0 is the leader) and `waiting`, which is true while something
 else has the whole screen. `game.windows` has what a player has to answer or close: `name` and `player`, or -1 if it
-belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`, `trade`,
-`quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `crafting`, `save` and `other`. `game.money` and `game.items` (the
-number of each material and collectable) tell what a purchase or a trade did.
+belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`,
+`trade`, `quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `collectopaedia`, `heart_to_hearts`,
+`achievements`, `tutorial_list`, `item_list`, `arts`, `skills`, `map`, `affinity_chart`, `crafting`, `save`, `options`,
+`skip_time` and `other`.
+`game.money` and `game.items` (the number of each material, collectable, crystal and gem; a crafted crystal is 1) tell
+what a purchase, a trade or crafting did.
 
-`open_window` knows `quest` and `quest_reward` with the number of the quest as `entry`, `tutorial` with its number, `party_notice`,
-`crafting` and `save`. With `player` it opens from the talk that this player has, without it from nobody's. Only the window of a quest is then listed as
-theirs in `game.windows`. A window that
-has to wait for another one opens later, so look for it in `game.windows`. `quest_reward` finishes the quest.
+`open_window` knows `quest` and `quest_reward` with the number of the quest as `entry`, `tutorial` with its number,
+`party_notice`, `crafting` and `save`. With `player` it opens from the talk that this player has, without it from
+nobody's; `crafting` then belongs to whoever has the controls. Only the windows of quests and crafting are listed as
+theirs in `game.windows`. A window that has to wait for another
+one opens later, so look for it in `game.windows`. `quest_reward` finishes the quest.
+
+### Running all in-game suites and filtering by tag
+
+`run_tests.py` is the unified entry point for all Python in-game suites (`split_screen.py`, `transmog.py`,
+`graphics.py`, `procedural_cave.py`, `long_play.py`) and JSON scenarios (`*.json`). Every test can carry multiple tags:
+
+```sh
+# List all available tags and test counts (no disc or binary needed)
+python3 tests/scenarios/run_tests.py --list-tags
+
+# List tests matching a tag
+python3 tests/scenarios/run_tests.py --tag smoke --list
+
+# Run all tests with tag 'smoke'
+python3 tests/scenarios/run_tests.py --binary <ReplicaMonado> --disc game.rvz --save <save directory> --tag smoke
+
+# Run tests with multiple tags (any match by default; add --require-all-tags for intersection)
+python3 tests/scenarios/run_tests.py --binary <ReplicaMonado> --disc game.rvz --save <save directory> \
+    --tag graphics --tag procedural_cave
+
+# Exclude a tag or force a fresh game process per test
+python3 tests/scenarios/run_tests.py --binary <ReplicaMonado> --disc game.rvz --save <save directory> \
+    --tag split_screen --exclude-tag combat --fresh-session
+```
+
+By default, compatible non-isolated tests reuse a single booted `Session` per worker thread to avoid
+re-booting the title screen for every test. On any failure or crash, the session is discarded immediately
+so subsequent tests start clean, and `failure.png`, `failure.json`, and `game.log` are saved under
+`build/scenario_output/<suite>/<test>/`. After each test, the harness automatically scans newly logged
+lines in `game.log` for fatal/assertion/validation errors, checks `free_memory` arena health, and calls
+`game.quit()` at the end of each session to verify clean shutdown.
+
+A test that changes what the next one could notice, like items, money, quests or points, needs `isolated=True`. All
+others can share a game, which saves the start. Tests that compare pictures should have
+`config={"async_shaders": "false"}`: otherwise a picture can miss what is still being compiled.
+
+Standalone suite scripts (`split_screen.py`, `transmog.py`, `graphics.py`, `procedural_cave.py`) all use
+the same shared `harness.py` and accept the same `--tag`, `--exclude-tag`, `--require-all-tags`, `--list`,
+`--list-tags`, `--jobs`, and `--fresh-session` flags.
 
 ### The split screen
 
@@ -140,10 +188,10 @@ has to wait for another one opens later, so look for it in `game.windows`. `ques
 python3 tests/scenarios/split_screen.py --binary <ReplicaMonado> --disc game.rvz --save <save directory>
 ```
 
-It runs four games at a time (`--jobs`) and takes about four minutes. Names of tests after the options run only those.
+It runs four games at a time (`--jobs`). Names of tests or `--tag` filters after the options run only those.
 Any save works that stands in the field: the tests change the party, the story, the items and the money of their copy.
-A test that fails leaves a picture and the log in `build/scenario_output/split_screen/<test>/`. **Run it after changes to
-talks, windows, menus, the controls or fights**, and add a test for every bug that you fix there. CI does not run it.
+A test that fails leaves a picture, state dump, and log in `build/scenario_output/split_screen/<test>/`. **Run it
+after changes to talks, windows, menus, the controls or fights**, and add a test for every bug that you fix there.
 
 ### Videos
 
@@ -156,7 +204,8 @@ video = game.stop_recording()["recording"]  # path, seconds, pictures, lost, wid
 ```
 
 The video has the speed of the Wii however fast the game runs, and leaves out the time that you take between
-two commands. For pictures of it: `ffmpeg -i /tmp/jump.mp4 -vf "fps=6,scale=480:-1,tile=4x3" strip.png`.
+two commands. Meanwhile the window only shows about four pictures a second, because waiting for it would slow the
+game down; the video has them all. For pictures of it: `ffmpeg -i /tmp/jump.mp4 -vf "fps=6,scale=480:-1,tile=4x3" strip.png`.
 
 It has no sound, because that always plays in real time. With `"sound": true` the video shows what a player
 would see and hear, with every pause, so use `--realtime` (`realtime=True`) and as few commands as possible.
@@ -282,7 +331,7 @@ tests.
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
-| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` | at once |
+| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |
 | `{"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}` | at once; wait until it is in `game.windows` |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+
 #include <types.h>
 #include "kyoshin/MenuUtil.hpp"
 
@@ -39,9 +41,10 @@ public:
 
     static CMenuPlayAward* create(CProcess* parent, CScn* scene);
     static bool isCreated();
-    static CMenuPlayAward* sInstance;
+    static ml::task_owner::PerOwner<CMenuPlayAward*> sInstance; // PC version: one for each player
 
     CScn* mScene;
+    cf::player_menus::Page mPage{false}; // PC version
     CBgTex mBgTex;
     CTitleAHelp mTitleAHelp;
     CPlayAwardList mPlayAwardList;

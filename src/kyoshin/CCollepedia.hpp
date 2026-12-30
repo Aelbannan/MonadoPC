@@ -80,6 +80,7 @@ struct CLPCatalog {
     u16 getCellIcon(u8, u8);
     u8 getItemCount(u8, u8);
     void updateProgress();
+    bool updateHeld(); // PC version
     void setCell(u8 page, u8 row, u8 col, u16 itemId);
     bool getRowDone(u8 index);
     u8 getRowType(u8 index);
@@ -181,6 +182,9 @@ struct CCollepedia : public IWorkEvent {
     /* 0xDC */ nw4r::math::VEC3 mPageHolePos; // position of the last page mark
     /* 0xE8 */ CLPCatalog mCatalog;
     /* 0x28EC */ CLPPageInfo mPageInfo;
+    // PC version: this player has put in the last one, and the reward has not been given yet
+    bool mOwesRowReward = false;
+    bool mOwesPageReward = false;
     // mState. name-guess
     enum State {
         COLLEPEDIA_STATE_CLOSED = 0,
@@ -241,8 +245,12 @@ struct CCollepedia : public IWorkEvent {
     void setCellFrame(u8 slot, u8 state);
     void setCellIcon(u8 slot, u8 state, u16 icon);
 
+    u16 getRowReward();
+    u16 getPageReward();
+    void giveOwedRewards(); // PC version
+    void countPageAwards();
     void giveRowReward();
 };
 
-extern BdatHeader* gpClpRewardTable;
-extern BdatHeader* gpClpItemMesTable;
+extern ml::task_owner::PerOwner<BdatHeader*> gpClpRewardTable;
+extern ml::task_owner::PerOwner<BdatHeader*> gpClpItemMesTable;

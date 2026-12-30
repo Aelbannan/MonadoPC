@@ -7,6 +7,7 @@
 #include "monolib/scn/IScnRender.hpp"
 #include "monolib/work/CProcess.hpp"
 #include "kyoshin/makecrystal/CMakeCrystalWin.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 
 class CScn;
 
@@ -26,8 +27,11 @@ public:
 
     static bool isCreated();
     static CScn* getScene(); // scene of the crystal window
-    static CMenuMakeCrystal* sInstance;
+    static ml::task_owner::PerOwner<CMenuMakeCrystal*> sInstance; // PC version: one for each player
 
+    // PC version
+    cf::player_menus::Page mPage{false};
+    bool mIsApart = false; // opened beside another player, whose map and voices stay
     /* 0x5C */ CScn* mScene;
     /* 0x60 */ CBgTex mBgTex;
     /* 0x80 */ CMakeCrystalWin mCrystalWin;

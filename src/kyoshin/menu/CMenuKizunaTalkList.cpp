@@ -28,11 +28,11 @@ CMenuKizunaTalkList::CMenuKizunaTalkList(CScn* scene)
 CMenuKizunaTalkList::~CMenuKizunaTalkList() {}
 
 void CMenuKizunaTalkList::Init() {
-    cf::CfGameManager::setTimeStop(1);
+    mPage.begin();
 
     mBgTex = CBgTex(0);
 
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     mTitleAHelp = CTitleAHelp(BdatGetStrByTableKey("MNU_update", "info", 0x11), 0);
 
@@ -55,7 +55,7 @@ void CMenuKizunaTalkList::Term() {
     mKizunaTalkList.teardown();
 
     sInstance = nullptr;
-    cf::CfGameManager::setTimeStop(0);
+    mPage.end();
 }
 
 // Runs the list; the cancel button closes it.
@@ -63,6 +63,9 @@ void CMenuKizunaTalkList::Move() {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
+    // PC version
+    const cf::player_menus::Scope scope;
+    if (!mPage.update(mRemoveRequest)) return;
 
     CPad* pad = cf::CfGameManager::getCurrentPad();
     u32 cancel;
@@ -111,21 +114,25 @@ void CMenuKizunaTalkList::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
-    mKizunaTalkList.draw(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
+    // PC version: beside another player it is in the half of its owner
+    cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
+        mKizunaTalkList.draw(&drawInfo);
+        mTitleAHelp.drawHelp(&drawInfo);
+    });
 }
 
-CMenuKizunaTalkList* CMenuKizunaTalkList::sInstance;
+ml::task_owner::PerOwner<CMenuKizunaTalkList*> CMenuKizunaTalkList::sInstance;
 
 // nullptr when the screen is open already.
 CMenuKizunaTalkList* CMenuKizunaTalkList::create(CProcess* registParent, CScn* scene) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
 
     CMenuKizunaTalkList* menu = new (CWorkThreadSystem::getWorkMem()) CMenuKizunaTalkList(scene);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(registParent, false);
     return sInstance;
 }

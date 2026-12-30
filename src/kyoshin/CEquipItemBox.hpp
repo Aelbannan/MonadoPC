@@ -177,6 +177,10 @@ public:
     void toggleSortMenu();
     void cancel(int isSilent);
     void closeMessage();
+    // PC version, for the time that goes on beside another player
+    void useOwnSorting(); // the game keeps how the items are sorted in one place
+    bool uncover(); // closes what is open on top, and returns whether nothing is any more
+    bool isInUse(); // the selected item belongs to somebody who has no time to give it away
     void setTarget(u32 target, CItemData* focusItem, int keepTab);
     int takeEquipChanged();
     void setItemBoxInfo(CItemBoxInfo* info);
@@ -262,6 +266,7 @@ public:
     bool mIsEquipKept;                                  // 0x37C the worn item cannot be taken off (column "item_keep")
     CEquipItemGrid mGrid;                     // 0x37E
     CItemData* mFocusItem;                                 // 0x27A4 name-guess: item to put the cursor on when the page is rebuilt
+    u16 mSortTypes[ITEM_KIND_ARTS + 1] = {};               // PC version: those of CItemBlock, for this screen
     bool mAppearanceMode;                                  // PC version: Appearance (transmog) picker mode
 
     enum State {
@@ -274,7 +279,7 @@ public:
     };
 };
 
-extern BdatHeader* equipItemBoxSkillTextTable;
+extern ml::task_owner::PerOwner<BdatHeader*> equipItemBoxSkillTextTable;
 
 // A piece of equipment that findGemSlot searches for a gem.
 struct CEquipItemBoxSlotDef {

@@ -7,6 +7,7 @@
 #include "kyoshin/CBgTex.hpp"
 #include "kyoshin/CTitleAHelp.hpp"
 #include "kyoshin/CItemBoxGrid.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp"
 
 class CScn;
 
@@ -36,10 +37,14 @@ public:
     static CMenuItem* create(CProcess* parent, CScn* scene, u8 category, u32 loadBdatFiles);
 
     static bool isCreated();
-    static CMenuItem* sInstance;
+    static bool isOwnCreated() { return sInstance.own() != nullptr; } // PC version: that of the task that runs
+    static bool isForEverybody(); // PC version: opened by a window that is
+    void requestClose() { mRemoveRequest = true; } // PC version
+    static ml::task_owner::PerOwner<CMenuItem*> sInstance; // PC version: one for each player
 
     void HandleInput();
 
+    cf::player_menus::Page mPage{false}; // PC version: when no other window has opened it
     CScn* mScene;                  // 0x5C - owning scene
     CBgTex mBgTex;                 // 0x60 - background layout widget
     CTitleAHelp mTitleAHelp;       // 0x80 - title/help bar

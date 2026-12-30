@@ -21,7 +21,7 @@
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 
 // The MNU_ttrl table. name-guess
-BdatHeader* sTutorialListBdatData;
+ml::task_owner::PerOwner<BdatHeader*> sTutorialListBdatData;
 
 CTutorialIdTable::CTutorialIdTable() {
     mCount = 0;
@@ -102,7 +102,7 @@ void CTutorialList::load() {
     mArcFile = CDeviceFile::readFile(
         mtl::MemManager::getHandleMEM2(), "menu/jp/TutorialList.arc", this, 0, 0);
     mBdatFile = CDeviceFile::readFileToBuffer(
-        KyoshinHeap::getMenuBdatBuffer(),
+        KyoshinHeap::getPageBdatBuffer(),
         "/common/jp/bdat_menu_ttrl.bin", this, 0, 0);
     mScrollBar.loadLayoutArc();
     mSortMenu.Init();
@@ -141,7 +141,7 @@ void CTutorialList::draw(nw4r::lyt::DrawInfo* drawInfo) {
 }
 
 void CTutorialList::teardown() {
-    CBdat::clearEntry(4);
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
     closeFileHandle(&mArcFile);
     closeFileHandle(&mBdatFile);
     mLoaded = 0;
@@ -553,8 +553,8 @@ bool CTutorialList::OnFileEvent(CEventFile* event) {
     }
     if (mBdatFile == event->mFileHandle) {
         u8* bdatData = mBdatFile->getData();
-        CBdat::setBdatEntry(4, bdatData);
-        sTutorialListBdatData = CBdat::getInstance()->getFP("MNU_ttrl");
+        CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, bdatData);
+        sTutorialListBdatData = CBdat::getPageFP("MNU_ttrl");
         mBdatFile = nullptr;
         setReady();
         return true;

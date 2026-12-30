@@ -247,5 +247,5 @@ extern CColorS10 kizunaBgColorMap26White;
 
 
 // Rows that addFaces and addLines have reached; they go on in the next frame.
-extern u16 sKizunaFaceRow;
-extern u16 sKizunaLineRow;
+extern ml::task_owner::PerOwner<u16> sKizunaFaceRow;
+extern ml::task_owner::PerOwner<u16> sKizunaLineRow;

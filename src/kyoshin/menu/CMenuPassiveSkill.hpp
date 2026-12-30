@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+
 #include <types.h>
 
 #include "kyoshin/IUICf.hpp"
@@ -35,8 +37,9 @@ public:
     void cancel();
     void trySwitchPage();
     void exitMenus();
-    static CMenuPassiveSkill* sInstance;
+    static ml::task_owner::PerOwner<CMenuPassiveSkill*> sInstance; // PC version: one for each player
 
+    cf::player_menus::Page mPage{false}; // PC version
     /* 0x5C */ CScn* mScnRef;            // owning scene (addRenderCB / removeRenderCB target)
     /* 0x60 */ CBgTex mBgTex;
     /* 0x80 */ CTitleAHelp mTitleAHelp;

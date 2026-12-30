@@ -5,6 +5,7 @@
 
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfPopManager.hpp"
+#include "kyoshin/cf/ProceduralCave.hpp"
 #include "kyoshin/CMiniMap.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
@@ -155,6 +156,29 @@ void MiniMapTable::BuildMarkerPanes(BdatHeader* table, nw4r::lyt::Layout* layout
     mScale = scale;
     mMarkerParentPane = layout->GetRootPane()->FindPaneByName("txt_land", true);
 
+    if (procedural_cave::isActive()) {
+        mScale = procedural_cave::getMiniMapScale();
+        size_t lmCount = procedural_cave::getLandmarkCount();
+        u8 n = 0;
+        for (size_t i = 0; i < lmCount && n < 15; i++) {
+            f32 lx = 0.0f, ly = 0.0f, lz = 0.0f;
+            u8 cat = 0;
+            if (!procedural_cave::getLandmarkInfo(i, &lx, &ly, &lz, &cat, nullptr, nullptr)) continue;
+            if (cat == 2) continue; // Area markers don't get landmark diamond icons
+            char buf[0x20];
+            sprintf(buf, "pic_land%zu", i);
+            nw4r::lyt::Pane* pane = MiniMapCreatePicture(CMenuSymbolMark::ICON_LANDMARK, buf, 0.0f, 0.0f, -1);
+            if (pane != nullptr) {
+                mMarkerPanes[n] = pane;
+                mMarkerIds[n] = static_cast<u16>(procedural_cave::kLandmarkIdBase + i);
+                mMarkerPositions[n] = ml::CVec3(lx, ly, lz);
+                mPaneAttached[n] = 0;
+                n++;
+            }
+        }
+        return;
+    }
+
     CBdat::getInstance();
     u16 count = CBdat::getMaxRow(mLandmarkTable);
     u8 n = 0;
@@ -188,6 +212,42 @@ void MiniMapTable::PlaceMarkers(u32 row) {
     cf::CfObjectActor* player =
         static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
     if (player == nullptr) return;
+
+    if (procedural_cave::isActive()) {
+        mScale = procedural_cave::getMiniMapScale();
+        f32 range = 45.0f * mScale + getExtraReach();
+        f32 rangeSq = range * range;
+        for (u8 j = 0; j < 15; j++) {
+            u16 markerId = mMarkerIds[j];
+            if (markerId == 0) break;
+            if (mMarkerPanes[j] == nullptr) continue;
+            bool discovered = false;
+            if (markerId >= procedural_cave::kLandmarkIdBase) {
+                procedural_cave::getLandmarkInfo(markerId - procedural_cave::kLandmarkIdBase,
+                                                 nullptr, nullptr, nullptr, nullptr, &discovered, nullptr);
+            }
+            if (!discovered) continue;
+
+            ml::CVec3 diff = *player->getPosVector() - mMarkerPositions[j];
+            diff.y = 0.0f;
+            if (diff.lenSq() > rangeSq) {
+                if (mPaneAttached[j] != 0) {
+                    mMarkerParentPane->RemoveChild(mMarkerPanes[j]);
+                    mPaneAttached[j] = 0;
+                }
+            } else {
+                if (mPaneAttached[j] == 0) {
+                    mMarkerParentPane->PrependChild(mMarkerPanes[j]);
+                    mMarkerPanes[j]->SetVisible(true);
+                    mPaneAttached[j] = 1;
+                }
+                s32 gx = static_cast<s32>(-diff.x / mScale);
+                s32 gz = static_cast<s32>(diff.z / mScale);
+                mMarkerPanes[j]->SetTranslate(nw4r::math::VEC3(gx, gz, 0.0f));
+            }
+        }
+        return;
+    }
 
     BdatHeader* bdat = spMiniMapBdat;
     u8 count = CBdat::getMaxRow(bdat);
@@ -734,6 +794,11 @@ CMiniMap::CMiniMap()
     mMinimapY = BdatGetS16Direct(bdat, "minimap_y", row);
     mMarkerScale = BdatGetU8Direct(bdat, "minimap_rate", row);
     mMarkerScale *= 0.1f;
+    if (procedural_cave::isActive()) {
+        mMinimapX = 0;
+        mMinimapY = 0;
+        mMarkerScale = procedural_cave::getMiniMapScale();
+    }
     mMarkerListTable = CBdat::getFP("scmarkerlist");
     mGimmickTable = CBdat::getFP(sMiniMapMarkerListNames[gCurFldMapRow - 1]);
 }
@@ -815,7 +880,10 @@ void CMiniMap::UpdateSubobject() {
         if (mSub.mReady == 0) break;
         mState = MINIMAP_STATE_REFRESH_OUT;
         {
-            TPLPalette* res = mSub.mData;
+            TPLPalette* res = procedural_cave::getMiniMapTpl();
+            if (res == nullptr) {
+                res = mSub.mData;
+            }
             if (res == nullptr) {
                 TPLPalette* dummy = static_cast<TPLPalette*>(mAccessor->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE,
                                                    "mf00_com00_dmy.tpl", nullptr));
@@ -1294,14 +1362,23 @@ void CMiniMap::UpdateMapView(cf::CfObjectMove* player) {
     }
 
     // Offset of the player and of the map origin from the image centre.
-    srt.translate.x = 1.0f / size.width * (0.5f * size.width + mMinimapX) - 0.5f;
-    srt.translate.y = 1.0f / size.height * (0.5f * size.height + mMinimapY) - 0.5f;
-    s32 x = pos.x / mMarkerScale;
-    s32 z = pos.z / mMarkerScale;
-    s32 width = size.width;
-    s32 height = size.height;
-    srt.translate.x += 1.0f / width * (0.5f * width + x) - 0.5f;
-    srt.translate.y += 1.0f / height * (0.5f * height + z) - 0.5f;
+    if (procedural_cave::isActive()) {
+        mMinimapX = 0;
+        mMinimapY = 0;
+        mMarkerScale = procedural_cave::getMiniMapScale();
+        const f32 span = procedural_cave::getMiniMapWorldSpan();
+        srt.translate.x = pos.x / span;
+        srt.translate.y = pos.z / span;
+    } else {
+        srt.translate.x = 1.0f / size.width * (0.5f * size.width + mMinimapX) - 0.5f;
+        srt.translate.y = 1.0f / size.height * (0.5f * size.height + mMinimapY) - 0.5f;
+        s32 x = pos.x / mMarkerScale;
+        s32 z = pos.z / mMarkerScale;
+        s32 width = size.width;
+        s32 height = size.height;
+        srt.translate.x += 1.0f / width * (0.5f * width + x) - 0.5f;
+        srt.translate.y += 1.0f / height * (0.5f * height + z) - 0.5f;
+    }
     material->SetTexSRT(0, srt);
 
     nw4r::lyt::Pane* arrow = mLayout->GetRootPane()->FindPaneByName("pic_pc", true);
@@ -1459,7 +1536,7 @@ void CMenuMiniMap2::Term() {
 void CMenuMiniMap2::Move() {
     if (CTaskGame::getInstance()->isExiting() ||
         (gmPauseFlags & PAUSE_FLAG_EXITING)) return;
-    if (CMenuMapSelect::isCreated() || CMenuMapSelectSC::isCreated()) return;
+    if ((CMenuMapSelect::isCreated() && !cf::player_menus::isApart()) || CMenuMapSelectSC::isCreated()) return; // PC version: isApart
 
     switch (mDisplayState) {
     case DISPLAY_STATE_HIDDEN: {
@@ -1467,7 +1544,10 @@ void CMenuMiniMap2::Move() {
         if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & (GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT)) != 0) break; // PC version
         if (mClock.mReady == 0) break;
         if ((mMiniMap.mSub.mReady != 0 ? mMiniMap.mReady : 0) == 0) break;
-        TPLPalette* res = mMiniMap.mSub.mData;
+        TPLPalette* res = procedural_cave::getMiniMapTpl();
+        if (res == nullptr) {
+            res = mMiniMap.mSub.mData;
+        }
         mDisplayState = DISPLAY_STATE_FADE_IN;
         mClock.mState = CMMClock::CLOCK_STATE_FADE_IN;
         mClock.mTransDone = 0;

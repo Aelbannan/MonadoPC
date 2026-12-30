@@ -13,11 +13,14 @@ A test is only done when it **checks the result itself** and has been **seen to 
 | --- | --- | --- |
 | Calculations, parsing, settings, file formats: works without the game | Unit test | `tests/unit`, in C++ |
 | A fixed series of steps in the real game, or a picture that has to stay the same | Scenario | `tests/scenarios/*.json` |
-| Talks, shops, trades, windows, controls or fights, with one or two players | Split-screen test | `tests/scenarios/split_screen.py`, in Python |
+| Crashes, leaks and stuck players that nobody has thought of | Long play | `tests/scenarios/long_play.py`, random but repeatable with `--seed` |
+| Gameplay, UI, rendering toggles, dungeons, or two-player flows in the real game | Python suite | `tests/scenarios/*.py` (via `harness.py` & `run_tests.py`) |
 
 Take the first kind that can show the bug. Unit tests take seconds and run on GitHub for Linux, Windows and macOS.
-Everything with the real game needs a disc image. GitHub runs only the `*.json` ones, and those only on `main` and with
-the secrets set up, so run the split-screen tests yourself.
+Everything with the real game needs a disc image. GitHub runs `*.json` scenarios and the `smoke` tag of Python suites on
+`main` (and any chosen tag via `workflow_dispatch`) when the secrets are set up. Run the full suite or relevant `--tag`
+locally with `python3 tests/scenarios/run_tests.py --binary ... --disc ... --save ... --tag <tag>`. Every test can
+have multiple tags (e.g. `tags=("smoke", "vanilla")`).
 
 ## Unit test
 
@@ -47,14 +50,16 @@ user's computer. All commands and fields of the state are in `tests/scenarios/RE
        team.game.open_window("tutorial", entry=TUTORIAL)
        team.step(90)
        expect("tutorial" in team.windows(), "there is no tutorial")
-       team.press_until(1, "a", lambda: "tutorial" not in team.windows(), "the end of the tutorial", then=60)
+       team.press_until(1, "a", lambda: "tutorial" not in team.windows(), "the end of the tutorial")
        expect(team.items() == before, "the button that closed the tutorial has traded an item")
        team.finish_trade(1, before)
        team.expect_free(0, 1)
    ```
 
    Options in `@test` make variants of it: `who=0`, `players=1` for the game without a second player.
-3. **Run it**, then several times and next to three others: a busy computer changes the timing.
+3. **Run it**, then several times and next to others (at most 4 games on the computer). Buttons do not depend on the
+   speed of the computer, but loading does. A test that fails now and then has a wait of a fixed length for something
+   that loads, or has found a bug.
 4. **Prove that it notices the bug**, see below. Then run all tests of that kind.
 
 ```sh
@@ -62,6 +67,36 @@ MAIN=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 python3 tests/scenarios/split_screen.py --binary build/macos-arm64-relwithdebinfo/ReplicaMonado \
     --disc "$(ls "$MAIN"/orig/us/*.rvz | head -1)" --save "$MAIN/saves/nand" tutorial_over_trade
 ```
+
+## Buttons and waiting
+
+What a step holds goes to the game with exactly these frames, not in real time. The game reads it every second frame.
+
+- **A press is 2 frames**: `game.step(2, buttons=["a"])`, and always counts once. Never hold a button longer or press it
+  again "to be sure": that hides a press that the game has lost, or makes two of one.
+- **Say how many presses it takes.** In `split_screen.py` `press_once(who, button, is_done, what)` fails if one was not
+  enough, and goes on as soon as it is done. `press_until` is only for a number that is not known, like the pages of a
+  talk. `press(who, button, then)` is for a cursor, which the state does not show.
+- **Two players at the same moment**: `press_both("a", "a")` presses in the same frame. For one right after the other use
+  `press(who, "a", 0)` and then the other one. Try both wherever two players want the same thing.
+- **Loading takes real time**, so the number of frames differs: `wait_until` / `wait_for` with a state.
+
+## What the harness does (`tests/scenarios/harness.py`)
+
+Use it for every Python suite; do not write your own.
+
+| For | Use |
+| --- | --- |
+| A check, waiting, a press, open windows, whether somebody can walk | `expect`, `wait_for`, `press(game, "a")`, `windows`, `expect_free` |
+| A picture that shows something at all | `assert_not_black`; `team.picture(name)` does it in `split_screen.py` |
+| Whether a graphics setting has an effect | `compare_setting_effect` |
+| Pictures that are the same in every run | `config={"async_shaders": "false"}`; compare a `region` that stands still |
+| Faster runs | `isolated=False`, which shares a game. Only if the test leaves no items, money, quests, points or party behind |
+| Choosing tests | `tags`; `smoke` runs on GitHub, so keep those few and quick |
+
+After every test it looks by itself for errors in the log and for memory that has run out, and that the game quits
+cleanly. `--fresh-session` gives every test a game of its own: if a test only passes with it, another one leaves
+something behind.
 
 ## Rules for a good check
 
@@ -84,7 +119,8 @@ fail, with the message that you expect. If it passes, it checks the wrong thing.
 
 ## When a test fails
 
-1. Look at its picture and log first: `build/scenario_output/split_screen/<test>/failure.png` and `game.log`.
+1. Look at its picture and log first: `build/scenario_output/split_screen/<test>/failure.png`, `game.log` and
+   `failure.json`, which has the state and the last requests.
 2. Find out whether the game or the test is wrong, and say which. Do not raise a wait, loosen a check or repeat a run
    until it passes without knowing the cause.
 3. If you suspect the computer, run the test alone. If you suspect your change, run it on a build without it.

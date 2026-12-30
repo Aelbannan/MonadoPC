@@ -1,12 +1,14 @@
 // See aurora_host.hpp. This file only sees Aurora's headers.
 
 #include "aurora_host.hpp"
+#include "../../../include/monado/maps.hpp"
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/timings.hpp"
 #include "ambient_occlusion.hpp"
 #include "painted_distance.hpp"
 #include "soft_picture.hpp"
 #include "button_prompts.hpp"
+#include "metal_reflections.hpp"
 #include "character_shadows.hpp"
 #include "fxaa.hpp"
 #include "picture_finish.hpp"
@@ -53,6 +55,7 @@
 #include <utility>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -136,7 +139,7 @@ uint32_t s_screenshotFrameLimit = 0;
 
 bool s_black = false;
 bool s_uiFrame = false; // ImGui has a frame that is not rendered yet
-bool s_vsyncAllowed = true;
+bool s_fastForward = false;
 std::optional<bool> s_requestedFullscreen;
 bool s_reloadTexturePacks = false;
 bool s_drawsWait = false; // what updateDrawsBlocking last chose
@@ -216,7 +219,11 @@ uint8_t getModelLightOptions() {
            (config::getSoftHighlights() ? AURORA_LIGHT_SOFT_HIGHLIGHTS : 0);
 }
 
-uint8_t getSceneryLightOptions() { return config::getSceneryPixelLighting() ? AURORA_LIGHT_PER_PIXEL : 0; }
+uint8_t getSceneryLightOptions() {
+    return (config::getSceneryPixelLighting() ? AURORA_LIGHT_PER_PIXEL : 0) |
+           (config::getSurfaceRelief() > 0 ? AURORA_LIGHT_RELIEF : 0) |
+           (config::getMetalShine() > 0 && maps::isOfMetal(maps::s_current) ? AURORA_LIGHT_METAL : 0);
+}
 
 std::atomic<uint32_t> s_players{1}; // that have a picture of their own
 
@@ -231,7 +238,7 @@ void applySettings() {
     ui::applyChanges();
     const config::Config& config = config::get();
     updateDrawBuffers();
-    const Applied wanted = {config.resolutionScale, config.vsync && s_vsyncAllowed,
+    const Applied wanted = {config.resolutionScale, config.vsync && !s_fastForward,
                             config.audioVolume, config.audioMute, config.texturePacks,
                             config.anisotropicFiltering,
                             config.windowWidth, config.windowHeight};
@@ -605,6 +612,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     scenery_shadows::start();
     water::start();
     scenery_lamps::start();
+    metal_reflections::start();
     fxaa::start();
     smaa::start();
     picture_finish::start();
@@ -635,7 +643,11 @@ bool pollEvents() {
     return open && !ui::wantsQuit();
 }
 
-void requestShaders() { AuroraPrecompileLightOptions(getModelLightOptions(), getSceneryLightOptions()); }
+void requestShaders() {
+    const uint8_t models = getModelLightOptions();
+    AuroraPrecompileLightOptions(models, getSceneryLightOptions(),
+                                 config::getMetalShine() > 0 ? models | AURORA_LIGHT_POLISHED : 0);
+}
 
 namespace {
 
@@ -705,15 +717,36 @@ bool beginFrame() {
     return true;
 }
 
+namespace {
+
+// While a script records as fast as it can, waiting for the window would take most of the time. The video has
+// every picture, and the window only shows that something happens.
+bool isShownInWindow() {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point last;
+    const Clock::time_point now = Clock::now();
+    if (s_fastForward && now - last < std::chrono::milliseconds(250)) {
+        const recording::Status status = recording::getStatus();
+        if (status.state == recording::State::Recording && status.timeSource == recording::TimeSource::Frames) {
+            return false;
+        }
+    }
+    last = now;
+    return true;
+}
+
+} // namespace
+
 void endFrame() {
     const timings::Scope scope("Handing over the picture");
     drawBlack();
+    aurora_enable_present(isShownInWindow());
     aurora_end_frame();
 }
 
 void setBlack(bool black) { s_black = black; }
 
-void setVsyncAllowed(bool allowed) { s_vsyncAllowed = allowed; }
+void setFastForward(bool fastForward) { s_fastForward = fastForward; }
 
 void shutdown() {
     ui::shutdown();
@@ -731,6 +764,7 @@ void shutdown() {
     scenery_shadows::shutdown();
     water::shutdown();
     scenery_lamps::shutdown();
+    metal_reflections::shutdown();
     fxaa::shutdown();
     smaa::shutdown();
     picture_finish::shutdown();
@@ -965,7 +999,8 @@ bool takeLampPicture() {
         return false;
     }
     GXFlush();
-    if (!gfx::resolve_pass({.color = true, .depth = true}, s_lampPicture)) {
+    const bool withNormals = config::getMetalShine() > 0;
+    if (!gfx::resolve_pass({.color = true, .depth = true, .normal = withNormals}, s_lampPicture)) {
         return false;
     }
     if (s_lampPicture.color == nullptr || s_lampPicture.depth == nullptr) {
@@ -1016,6 +1051,14 @@ void blurBackground(const float (&projection)[4], float x, float y, float width,
 void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height) {
     if (!std::exchange(s_isSceneStarted, false)) {
         s_sceneDepth = {};
+    }
+    const bool isOfMetal = maps::isOfMetal(maps::s_current);
+    if (config::getMetalShine() > 0 && (isOfMetal || metal_reflections::hasSurroundings()) && !gfx::is_offscreen()) {
+        GXFlush();
+        gfx::ResolvedTargets scene;
+        if (gfx::resolve_pass({.color = true, .depth = true, .normal = true}, scene)) {
+            metal_reflections::draw(normalizeView(projection, x, y, width, height), scene, isOfMetal);
+        }
     }
     if (config::getAmbientOcclusion() > 0 && (s_sceneDepth.depth != nullptr || takeSceneDepth())) {
         ambient_occlusion::draw(normalizeView(projection, x, y, width, height), s_sceneDepth);
@@ -1173,11 +1216,31 @@ void setDrawsBlocking(bool blocking) {
     updateDrawsBlocking();
 }
 
-void setModelLighting(bool isModel, bool isScenery) {
+void useButtonsOf(int player) { button_prompts::useOf(player); }
+
+// Before the scene is drawn. The strengths are set here too: they are for all of it.
+void setViewUp(float x, float y, float z) {
+    const float relief = 0.01f * static_cast<float>(config::getSurfaceRelief());
+    const float shine = 0.01f * static_cast<float>(config::getMetalShine());
+    if (relief <= 0.0f && shine <= 0.0f) {
+        return;
+    }
+    const int map = maps::s_current;
+    AuroraSetSurface(AuroraSurface{
+        .up = {x, y, z},
+        .depth = relief * maps::getReliefDepth(map),
+        .shade = relief,
+        .shine = shine,
+    });
+}
+
+void setDullBall(float x, float y, float z, float radius) { AuroraSetDullBall(x, y, z, radius); }
+
+void setModelLighting(bool isModel, bool isOfMetal, bool isScenery) {
     static u8 s_applied = 0;
     u8 options = 0;
     if (isModel) {
-        options = getModelLightOptions();
+        options = getModelLightOptions() | (isOfMetal && config::getMetalShine() > 0 ? AURORA_LIGHT_POLISHED : 0);
     } else if (isScenery) {
         options = getSceneryLightOptions();
     }
@@ -1186,6 +1249,27 @@ void setModelLighting(bool isModel, bool isScenery) {
         s_applied = options;
     }
 }
+
+bool beginSurroundings(int side, bool isNew) {
+    if (gfx::is_offscreen()) {
+        return false;
+    }
+    GXFlush();
+    if (!metal_reflections::beginSurroundings(side, isNew)) {
+        return false;
+    }
+    GXSetFog(GX_FOG_NONE, 0.0f, 1.0f, 0.1f, 1.0f, GXColor{0, 0, 0, 0});
+    s_isFogOff = true;
+    return true;
+}
+
+void endSurroundings() {
+    s_isFogOff = false;
+    GXFlush();
+    metal_reflections::endSurroundings();
+}
+
+void showSurroundings(const float (*toWorld)[3]) { metal_reflections::showSurroundings(toWorld); }
 
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,
             const uint8_t (&rgba)[4]) {
@@ -1294,8 +1378,10 @@ int32_t readPad(int32_t chan, void* samples, size_t stride, int32_t count) {
         std::memset(sample, 0, stride);
         std::memcpy(sample, &read[i], sizeof(read[i]));
     }
-    return got;
+    return input_aurora::applyOverrideToKpad(chan, samples, stride, got, wanted);
 }
+
+bool isPhysicalR3Held(int32_t chan) { return input_aurora::isPhysicalR3Held(chan); }
 
 } // namespace aurora_host
 } // namespace monado

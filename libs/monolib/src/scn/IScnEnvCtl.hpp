@@ -64,4 +64,7 @@ public:
     virtual void pickSunLight(int enable) = 0; // slot 39 (+0x9C)
     // PC version. Adds the lamps that are on and only light models, not the map.
     virtual void collectLamps(std::vector<monado::Lamp>& lamps, const ml::CMat34& toView) = 0;
+
+    // PC version. The values that ease towards those for indoors or outdoors are of another view from now on.
+    virtual void changeView(int last, int next) = 0;
 };

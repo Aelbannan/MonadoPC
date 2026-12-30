@@ -25,6 +25,7 @@
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/menu/CMenuTutorial.hpp"
 #include "kyoshin/CQuestWindow.hpp"
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
 
 // Arc holding the notice layout and its in animation.
 const char* sPtChangeNoticeArcPath = "menu/jp/PtChangeNotice.arc";
@@ -61,7 +62,8 @@ void CMenuPTChangeNotice::Term() {
     mMemRegion.deleteRegion();
     sInstance = nullptr;
     // Unless the notice handed over to the party menu, give the field back.
-    if (!mOpenPTMenu && !hasQuestWindow()) {
+    // PC version: beside another player the time goes on under that menu
+    if ((!mOpenPTMenu || cf::player_menus::isApart()) && !hasQuestWindow()) {
         cf::CfGameManager::setTimeStop(false);
         CUICfManager::startMapSelectWait();
     }

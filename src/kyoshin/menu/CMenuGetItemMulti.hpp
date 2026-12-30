@@ -86,6 +86,9 @@ public:
                                      bool hasItemData, bool pauseItemMenu, bool hasSpecialItem);
     static CMenuGetItemMulti* createSimple(CProcess* parent, CScn* pScene, CItemFour* pItems);
     static bool isActive();
+    static bool isForEverybody(); // PC version: not only for one player (mPlayer)
+    static bool isActiveForOwner(); // PC version: not that of another player than the one whose task runs
+    virtual bool fitsHalf() const { return mPlayer >= 0; } // PC version
 
     CScn* mScn;                              // +0x74
     CLayoutRegion mRegion;               // +0x78

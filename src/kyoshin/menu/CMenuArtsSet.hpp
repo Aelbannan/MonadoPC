@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+
 #include "kyoshin/CArtsList.hpp"
 #include "kyoshin/IUICf.hpp"
 #include "monolib/scn/CScn.hpp"
@@ -30,8 +32,9 @@ public:
     void switchToNextPc();
     void cancel();
     void leaveMainMenu();
-    static CMenuArtsSet* sInstance;
+    static ml::task_owner::PerOwner<CMenuArtsSet*> sInstance; // PC version: one for each player
 
+    cf::player_menus::Page mPage{false}; // PC version
     CScn* mScene;           // 0x5C
     CBgTex mBgTex;          // 0x60
     CTitleAHelp mTitleAHelp; // 0x80

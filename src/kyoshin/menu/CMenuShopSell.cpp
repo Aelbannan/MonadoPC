@@ -15,6 +15,7 @@
 #include <revolution/GX.h>
 #include "kyoshin/CTitleAHelp.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/CBgTex.hpp"
 
 #include "kyoshin/cf/CfGameManagerData.hpp"
@@ -78,6 +79,7 @@ void CMenuShopSell::Move() {
         return;
 
     cf::talks::releaseTime(mStopsTime); // PC version
+    if (cf::fights::areSeparate()) updatePartyList(0); // PC version: the menu of another player may have changed it
     switch (mState) {
     case SHOP_SELL_STATE_LOADING:
         beginOpen();

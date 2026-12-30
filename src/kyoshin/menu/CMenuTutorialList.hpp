@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+
 #include <types.h>
 #include <monolib/work/CProcess.hpp>
 #include <monolib/scn/IScnRender.hpp>
@@ -35,9 +37,10 @@ public:
 
     static CMenuTutorialList* create(CProcess* parent, CScn* scene, u16 tutorialId);
     static bool isCreated();
-    static CMenuTutorialList* sInstance;
+    static ml::task_owner::PerOwner<CMenuTutorialList*> sInstance; // PC version: one for each player
 
     /* 0x5C */ CScn* mScene;
+    cf::player_menus::Page mPage{true}; // PC version
     /* 0x60 */ CBgTex mBgTex;                            // size 0x20
     /* 0x80 */ CTitleAHelp mTitleAHelp;                  // size 0x38
     /* 0xB8 */ CTutorialList mTutorialList;                      // size 0x288

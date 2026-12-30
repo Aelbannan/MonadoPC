@@ -9,23 +9,28 @@ step of the story, items and money. So any save will do that stands in the field
 Exit code: 0 if everything passed, 1 if a test failed, 2 for wrong usage.
 """
 
-import argparse
-import concurrent.futures
 import math
-import os
 import sys
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from run_scenarios import ScenarioFailure, Session  # noqa: E402
+from harness import (  # noqa: E402
+    SuiteRegistry,
+    assert_not_black,
+    expect,
+    run_suite_cli,
+    wait_for,
+    windows as get_windows,
+)
+from run_scenarios import ScenarioFailure, compare_pictures  # noqa: E402
 
 # People of Colony 9 at that step of the story, by their row in FLD_npclist
 COLONY = {"map": 1, "area": 1, "position": [-240, 1, 80], "story_progress": 6}
 SHOPKEEPER, TRADER, RESIDENT = 151, 102, 227
 MATERIALS = range(2190, 2215)  # worth enough for anything that the trader has
+COLLECTIBLES = [1852, 1853, 1854, 1855]  # the first row of the first page of the collectopaedia
 
 # Outside of it: the leader is 60 m from the enemies there, and the other player next to them
 FIELD = {"map": 1, "area": 1, "position": [-459, -16, 266]}
@@ -35,14 +40,34 @@ RIVER = {"map": 6, "area": 1, "position": [1662, -84, 107]}
 LAKE = {"map": 3, "area": 1, "position": [250, 30, 255], "yaw": 70}  # a river runs into it from the east
 
 QUEST = 1  # its window offers a choice
+FURNACE_QUEST = 80  # its reward is what gem crafting in the main menu needs
+CRYSTAL = 0x610
+MAX_CRYSTALS = 300
+CRYSTAL_ROW = 1  # what a crafted crystal counts as in the list of items
 FINISHED_QUEST = 80
 TUTORIAL = 59
+# The pages of the main menu that open in one half: the way from the party, where it starts, and the place in the column.
+# None: it has none and opens at once
+PAGES = {
+    "party": ("left", 0, None),
+    "crafting": ("left", 2, 1),
+    "map": ("left", 3, None),
+    "item_list": ("left", 2, 0),
+    "collectopaedia": ("left", 2, 2),
+    "arts": ("left", 1, 0),
+    "skills": ("left", 1, 1),
+    "quest_log": ("right", 1, 0),
+    "affinity_chart": ("right", 1, 1),
+    "heart_to_hearts": ("right", 1, 2),
+    "achievements": ("right", 1, 3),
+    "tutorial_list": ("right", 2, 1),
+}
+RESERVE = 4  # Dunban, for the tests of the party
+INDOORS = [-308, 1, 36]  # a house in the colony
+FAR = [-300, 1, 80]  # from the start in the colony
 CUTSCENE = "01110100"  # in Colony 9, so that no way to another map closes the menus
-
-
-def expect(condition, message):
-    if not condition:
-        raise ScenarioFailure(message)
+TICK = 2  # frames for one time that the game reads the buttons. So it is a press that counts exactly once
+STEP = 4  # frames between two looks at the state
 
 
 class Players:
@@ -51,6 +76,7 @@ class Players:
     def __init__(self, game, count):
         self.game = game
         self.count = count
+        self.has_furnace = False
 
     # State
 
@@ -65,7 +91,7 @@ class Players:
 
     def windows(self, player=None):
         """The names, or only those of a player. -1 are those of nobody."""
-        return [window["name"] for window in self.state()["windows"] if player in (None, window["player"])]
+        return get_windows(self.game, player=player)
 
     def person(self, row):
         for person in self.state()["people"]:
@@ -76,6 +102,8 @@ class Players:
     # Controls
 
     def step(self, frames, who=None, **controls):
+        if frames == 0:
+            return  # the next step follows at once
         if self.count == 1:
             self.game.step(frames, **controls)
         elif who == 1:
@@ -84,13 +112,27 @@ class Players:
             self.game.step(frames, player2={}, **controls)
 
     def press(self, who, button, then=40):
-        self.step(8, who, buttons=[button])
+        """Exactly one press. `then` is for what the state does not show, like the cursor on its way."""
+        self.step(TICK, who, buttons=[button])
         self.step(then)
 
+    def press_both(self, first, second, then=40):
+        """In the same frame."""
+        self.game.step(TICK, buttons=[first], player2={"buttons": [second]})
+        self.step(then)
+
+    def press_once(self, who, button, is_done, what, frames=200):
+        """One press has to be enough. Goes on as soon as it is done."""
+        expect(not is_done(), f"{what} was there before the {button} of player {who}")
+        self.step(TICK, who, buttons=[button])
+        self.wait_until(is_done, f"{what} after one {button} of player {who}", frames)
+
     def press_until(self, who, button, is_done, what, times=15, then=40):
+        """For a number of presses that is not known, like the pages of a talk. No press comes after it is done, but
+        `then` passes: a window that has just come back does not listen yet."""
         for _ in range(times):
             if is_done():
-                return
+                break
             self.press(who, button, then)
         expect(is_done(), f"{what} did not happen after {times} times {button} of player {who}")
 
@@ -103,11 +145,7 @@ class Players:
         raise ScenarioFailure(f"still open: {self.windows()}")
 
     def wait_until(self, is_done, what, frames=900):
-        for _ in range(0, frames, 10):
-            if is_done():
-                return
-            self.step(10)
-        raise ScenarioFailure(f"{what} did not happen within {frames} frames")
+        wait_for(self.game, is_done, what, frames, STEP)
 
     def get_way(self, who):
         """How far they get with the stick. A wall can be in one of the directions."""
@@ -147,11 +185,22 @@ class Players:
     # Talks
 
     def start_talk(self, who, row, button="a"):
-        self.go_to(who, row)
-        self.press_until(who, button, lambda: who in self.talks(), f"a talk with row {row}", times=3, then=20)
+        """The game chooses whom it is about while somebody walks up to them, and nobody when they are not in the picture
+        at that moment. Then only another step helps."""
+        for _ in range(4):
+            self.go_to(who, row)
+            self.press(who, button, 60)
+            if who in self.talks():
+                return
+        raise ScenarioFailure(f"player {who} got no talk with the person of row {row}")
 
     def end_talk(self, who, button="a"):
         self.press_until(who, button, lambda: who not in self.talks(), f"the end of the talk of player {who}", then=30)
+
+    def skip_cutscene(self):
+        self.step(120)  # it cannot be skipped at once
+        self.press(0, "plus", 60)
+        self.press_until(0, "a", lambda: self.state()["cutscene"] == "", "the end of the cutscene", times=4, then=60)
 
     # The main menu
 
@@ -159,25 +208,142 @@ class Players:
         self.game.give(quest=QUEST)
         self.step(40)
 
-    def open_menu(self, who):
-        self.press(who, "x", 60)
-        expect(self.windows(who) == ["main_menu"], f"no main menu: {self.windows()}")
+    def get_furnace(self):
+        """The main menu has gem crafting only after this quest."""
+        self.game.give(quest=FURNACE_QUEST, finished=True)
+        self.wait_until(lambda: "quest" in self.windows(), "the reward for the furnace", 100)
+        self.press_until(0, "a", lambda: "quest" not in self.windows(), "the end of the quest", times=5, then=60)
+        self.press_until(0, "a", lambda: "items" not in self.windows(), "the end of the reward", times=5, then=60)
+        self.has_furnace = True
 
-    def close_menu(self, who):
-        self.press_until(who, "b", lambda: "main_menu" not in self.windows(), "the end of the main menu", times=4)
+    def open_menu(self, who):
+        self.press_once(who, "x", lambda: "main_menu" in self.windows(who), "the main menu", 300)
+
+    def close_menu(self, who, has_column=False):
+        """`has_column`: below one of the icons there is a column open, which closes first."""
+        if has_column:
+            self.press(who, "b", 50)
+            expect("main_menu" in self.windows(who), "one press has closed the column and the menu")
+        self.press_once(who, "b", lambda: "main_menu" not in self.windows(who), "the end of the main menu")
+        self.step(20)  # no other one opens right after it has closed
+
+    def open_page(self, who, page):
+        """A page of the main menu, with the buttons to get there."""
+        if page == "crafting" and not self.has_furnace:
+            self.get_furnace()
+        self.open_menu(who)
+        direction, column, row = PAGES[page]
+        for _ in range(column):
+            self.press(who, direction, 20)
+        if row is not None:
+            self.press(who, "a", 50)
+            for _ in range(row):
+                self.press(who, "right", 20)
+        self.press_once(who, "a", lambda: page in self.windows(who), page)
+        self.step(90)
+
+    def close_page(self, who, page):
+        """With what is open in it and the main menu."""
+        self.press_until(who, "b", lambda: page not in self.windows(who), f"the end of {page}", times=4, then=60)
+        self.close_menu(who, has_column=PAGES[page][2] is not None)
 
     def open_quest_log(self, who):
-        self.open_menu(who)
-        self.press(who, "right", 20)  # it starts at the party, and the quest log is the first record
-        self.press(who, "a", 50)
-        self.press(who, "a", 90)
-        expect("quest_log" in self.windows(who), f"no quest log: {self.windows()}")
+        self.open_page(who, "quest_log")
 
     def close_quest_log(self, who):
-        """With the page of a quest and the main menu."""
-        self.press_until(who, "b", lambda: "quest_log" not in self.windows(), "the end of the quest log", times=4,
-                         then=60)
-        self.close_menu(who)
+        self.close_page(who, "quest_log")
+
+    def start_crafting(self, who):
+        """Up to the furnace, with all crystals that there are."""
+        self.game.give(item=CRYSTAL, count=2)
+        self.open_page(who, "crafting")
+        self.step(60)
+        self.press(who, "a", 20)
+        self.press(who, "right", 20)
+        self.press(who, "a", 60)  # both are in, and the cursor is at the button
+        self.press(who, "a", 100)
+        for _ in range(3):  # the two who craft, and the start
+            self.press(who, "a", 60)
+
+    def crystals(self):
+        return self.items().get(str(CRYSTAL_ROW), 0)
+
+    # Equipment
+
+    def headgear(self):
+        """Of everybody, 0 for none."""
+        return [member["equipment"][0] for member in self.state()["members"]]
+
+    def open_equipment(self, who, wearer=None):
+        """The headgear of a player, with the cursor at what they wear."""
+        self.open_page(who, "party")
+        self.step(60)
+        if wearer not in (None, who):
+            self.press(who, "right" if who == 1 else "left", 20)  # Shulk is in the first place, and Reyn in the second
+        self.press(who, "a", 120)
+        # Past the gems of Shulk's weapon. That of Reyn has none.
+        self.press(who, "right" if (who if wearer is None else wearer) == 1 else "down", 20)
+        self.press(who, "a", 90)
+
+    def equipment(self):
+        return [member["equipment"] for member in self.state()["members"][:2]]
+
+    # Other members
+
+    def ids(self):
+        return [member["id"] for member in self.state()["members"]]
+
+    def open_party(self, who):
+        """With somebody in reserve. The cursor is at the character of the player."""
+        self.game.set_party([2, 1, 3, RESERVE])
+        self.game.wait_until({"game.busy": ""}, timeout_frames=3000)
+        self.game.skip_tutorials()
+        self.step(200)
+        self.open_page(who, "party")
+        self.step(60)
+
+    def press_divided(self, who, button, then):
+        """And the screen stays divided in every frame, also while a character loads. Otherwise there is one camera."""
+        for frame in range(then):
+            self.step(1, who, buttons=[button] if frame < TICK else [])
+            expect(len(self.state()["cameras"]) == 12, f"the screen is not divided in frame {frame}")
+
+    def swap(self, who, *way):
+        """The member at the cursor with another one. On the page the second stands in front of the first and the third,
+        and next to the third is the reserve."""
+        self.press(who, "y", 20)
+        for direction in way:
+            self.press(who, direction, 20)
+        self.press_divided(who, "y", 60)
+
+    def look(self):
+        """What the first two seem to wear on the body."""
+        return [member["part_res"][1] for member in self.state()["members"][:2]]
+
+    def is_fighting(self, who):
+        return self.state()["members"][who]["in_battle"]
+
+    def fight(self, who):
+        for number in range(12):
+            if self.is_fighting(who):
+                return
+            if number % 4 == 0:
+                self.game.place_member(who, self.state()["nearest_enemy"] if number else ENEMIES)
+                self.step(20)
+            self.press(who, "r", 10)
+            self.press(who, "a", 20)
+        raise ScenarioFailure("there is no fight")
+
+    def picture(self, name):
+        """Saved beside the log of the test, and the game has to show something."""
+        path = self.output / f"{name}.png"
+        self.game.screenshot(path)
+        assert_not_black(path)
+        return path
+
+    def compare(self, name, reference, min_ssim, region):
+        compare_pictures(self.output / f"{name}.png", self.output / f"{reference}.png",
+                         self.output / f"{name}_diff.png", min_ssim, region)
 
     # Trades
 
@@ -215,21 +381,103 @@ class Players:
 
 
 # ---------------------------------------------------------------------------
-# Tests: (players, where they start, what they do)
+# Tests: registered in REGISTRY with automatic multi-tags
 # ---------------------------------------------------------------------------
 
-TESTS = {}
+REGISTRY = SuiteRegistry("split_screen", default_tags=("split_screen",))
+
+SMOKE_TESTS = {
+    "talk_player1",
+    "two_talks",
+    "shop_player1",
+    "trade_player1",
+    "party_notice_after_trade",
+    "separate_fight",
+    "both_menus",
+    "both_level_up",
+}
 
 
-def test(name, place=COLONY, players=2, **options):
+def _infer_tags(name, place, players):
+    tags = set()
+    if players == 1:
+        tags.update(("single_player", "vanilla"))
+    if place == FIELD or "fight" in name:
+        tags.add("combat")
+    if "talk" in name or "resident" in name or "greeting" in name:
+        tags.add("talks")
+    if "shop" in name or "sell" in name:
+        tags.add("shops")
+    if "trade" in name:
+        tags.add("trades")
+    if "quest" in name:
+        tags.add("quests")
+    if "craft" in name or "crystal" in name:
+        tags.add("crafting")
+    if "equip" in name or "headgear" in name:
+        tags.add("equipment")
+    if "reward" in name or "collect" in name:
+        tags.add("rewards")
+    if name.startswith(("light_", "buttons_of_")):
+        tags.add("graphics")
+    if name.startswith("both_") or "all_pages" in name or "beside" in name or "at_once" in name:
+        tags.add("both_players")
+    if "party" in name or "swap" in name:
+        tags.add("party")
+    if "cutscene" in name:
+        tags.add("cutscene")
+    if any(k in name for k in ("menu", "page", "log", "collect", "arts", "skills", "map",
+                               "affinity", "heart", "achieve", "tutorial", "notice", "save", "options", "load",
+                               "skip_time", "reward", "level_up", "link_skill")):
+        tags.add("menus")
+    if "leaves" in name or "unplug" in name:
+        tags.add("controller")
+    if name in SMOKE_TESTS:
+        tags.add("smoke")
+    return tags
+
+
+def test(name, place=COLONY, players=2, config=None, tags=(), isolated=True, **options):
+    """Registers a split-screen test. Defaults to isolated=True so tests that mutate quests,
+    money, items, or combat state never leak into later tests; stateless tests can opt in with
+    isolated=False."""
     def add(function):
-        TESTS[name] = (players, place, lambda team: function(team, **options))
+        extra = dict(config or {})
+        # Without async_shaders a picture never misses what is still being compiled
+        session_config = {"async_shaders": "false", **({"second_player": "gamepads"} if players > 1 else {}), **extra}
+        all_tags = _infer_tags(name, place, players) | set(tags)
+
+        def runner(game, output, _save_dir):
+            team = Players(game, players)
+            team.output = output
+            # When reusing a session, dismiss any lingering closing talk/window from the prior test
+            if team.windows():
+                team.close_windows("b")
+            game.wait_until({"game.busy": ""}, timeout_frames=600)
+            # Fiora is only there at a step that the save may not have reached, or passed
+            game.set_party([2, 1])
+            game.wait_until({"game.busy": ""}, timeout_frames=3000)
+            game.jump(**{"story_progress": COLONY["story_progress"], **place})
+            game.set_party([2, 1, 3])
+            game.wait_until({"game.busy": ""}, timeout_frames=3000)
+            game.skip_tutorials()
+            team.step(200)
+            function(team, **options)
+
+        REGISTRY.register(
+            name,
+            runner,
+            tags=sorted(all_tags),
+            config=session_config,
+            isolated=isolated,
+            description=(function.__doc__ or "").strip(),
+        )
         return function
     return add
 
 
-@test("talk_player1", who=0)
-@test("talk_player2", who=1)
+@test("talk_player1", who=0, isolated=False)
+@test("talk_player2", who=1, isolated=False)
 def talk(team, who):
     """The other one plays on."""
     team.start_talk(who, RESIDENT)
@@ -239,7 +487,7 @@ def talk(team, who):
     team.expect_free(0, 1)
 
 
-@test("two_talks")
+@test("two_talks", isolated=False)
 def two_talks(team):
     team.start_talk(0, RESIDENT)
     team.start_talk(1, SHOPKEEPER)
@@ -252,7 +500,7 @@ def two_talks(team):
     team.expect_free(0, 1)
 
 
-@test("same_resident")
+@test("same_resident", isolated=False)
 def same_resident(team):
     """Two players cannot talk to the same one at once."""
     team.start_talk(0, SHOPKEEPER)
@@ -263,6 +511,46 @@ def same_resident(team):
     team.start_talk(1, SHOPKEEPER)
     team.end_talk(1, "b")
     team.expect_free(0, 1)
+
+
+@test("same_resident_at_once")
+def same_resident_at_once(team):
+    """Both press in the same frame. One of them gets the talk, and the other one is not stuck."""
+    for who in (0, 1):
+        team.go_to(who, SHOPKEEPER)
+    team.press_both("a", "a", 60)
+    talks = team.talks()
+    expect(len(talks) == 1, f"not one talk: {talks}")
+    talker = next(iter(talks))
+    team.expect_held(talker)
+    team.expect_free(1 - talker)
+    team.end_talk(talker, "b")
+    team.expect_free(0, 1)
+
+
+@test("menus_at_once", isolated=False)
+def menus_at_once(team):
+    """Both open and close the main menu in the same frame."""
+    for _ in range(3):
+        team.press_both("x", "x", 0)
+        team.wait_until(lambda: "main_menu" in team.windows(0) and "main_menu" in team.windows(1), "both menus", 300)
+        team.press_both("b", "b", 0)
+        team.wait_until(lambda: not team.windows(), "the end of both menus", 100)
+        team.step(20)  # no other one opens right after it has closed
+    team.expect_free(0, 1)
+
+
+@test("short_presses", isolated=False)
+def short_presses(team):
+    """The input of the tests: a press of a single frame counts, whether the game reads the buttons in it or not."""
+    for number in range(8):
+        who = number % 2
+        team.step(1, who, buttons=["x"])
+        team.wait_until(lambda: "main_menu" in team.windows(who), "the main menu", 100)
+        team.step(number)  # not always as many, so that the next one is in another place
+        team.step(1, who, buttons=["b"])
+        team.wait_until(lambda: not team.windows(), "the end of the main menu", 100)
+        team.step(20)
 
 
 @test("shop_player1", who=0)
@@ -316,6 +604,22 @@ def quest_offer(team, who):
     team.expect_free(0, 1)
 
 
+@test("buttons_after_talk")
+def buttons_after_talk(team):
+    """What one player presses right after their talk does not reach the trade of the other one, in any frame."""
+    for first in (0, 1):
+        team.open_trade(0)
+        before = team.items()
+        team.start_talk(1, RESIDENT)
+        team.press_until(1, "a", lambda: 1 not in team.talks(), "the end of the talk", times=150, then=TICK)
+        for number in range(first, first + 20):  # the second time in the frames between those of the first time
+            team.step(TICK, 1, buttons=["down"] if number % 2 == 0 else [])
+        team.step(20)
+        team.picture(f"after_{first}")
+        team.finish_trade(0, before)  # the cursor is still at the answer that trades
+    team.expect_free(0, 1)
+
+
 @test("quest_reward_after_trade")
 def quest_reward(team):
     """A quest that is finished elsewhere waits until nobody talks."""
@@ -361,7 +665,6 @@ def party_notice(team):
     team.expect_free(0, 1)
 
 
-@test("crafting_over_trade", window="crafting", button="x")
 @test("save_over_trade", window="save", button="b")
 def screen_over_trade(team, window, button):
     """From the talk of player 0. It shares its background with the trade of the other one."""
@@ -378,6 +681,28 @@ def screen_over_trade(team, window, button):
     team.end_talk(0)
     team.expect_free(0)
     team.finish_trade(1, before)
+    team.expect_free(0, 1)
+
+
+@test("crafting_in_talk", who=0)
+@test("crafting_in_talk_player2", who=1)
+def crafting_in_talk(team, who):
+    """As at the furnace in the colony. The trade of the other one goes on beside it."""
+    other = 1 - who
+    team.open_trade(other)
+    before = team.items()
+    team.start_talk(who, RESIDENT)
+    team.game.open_window("crafting", player=who)
+    team.step(150)
+    team.picture("crafting")
+    expect("crafting" in team.windows(who), "the furnace has not opened")
+    expect(not team.talks()[other]["waiting"], "the trade waits")
+    team.finish_trade(other, before)
+    expect("crafting" in team.windows(who), "the trade has closed the furnace")
+    team.expect_free(other)
+    team.press_until(who, "x", lambda: "crafting" not in team.windows(), "the end of the crafting", times=6, then=60)
+    if who in team.talks():
+        team.end_talk(who)
     team.expect_free(0, 1)
 
 
@@ -432,15 +757,17 @@ def quest_log_beside_trade(team, who):
     team.expect_free(0, 1)
 
 
-@test("menu_beside_talk", who=0)
+@test("menu_beside_talk", who=0, isolated=False)
 def menu_beside_talk(team, who):
     """What takes the whole screen stays closed while somebody talks."""
     team.start_talk(1 - who, RESIDENT)
     team.open_menu(who)
-    team.press(who, "a", 90)  # the party
+    for button, then in (("right", 20), ("right", 20), ("right", 20), ("a", 60), ("a", 90)):  # the system, with saving
+        team.press(who, button, then)
+        team.picture(f"{button}")
     expect(team.windows(who) == ["main_menu"] and not team.talks()[1 - who]["waiting"], "the menu stops the talk")
     team.end_talk(1 - who)
-    team.close_menu(who)
+    team.close_menu(who)  # the system has not opened
     team.expect_free(0, 1)
 
 
@@ -461,7 +788,70 @@ def quest_over_quest_log(team, who):
     team.expect_free(0, 1)
 
 
-@test("menu_under_greeting")
+@test("shout_after_shop")
+def shout_after_shop(team):
+    """The shopkeeper calls out to passers-by right after the shop. That keeps nobody from the menu."""
+    team.start_talk(0, SHOPKEEPER)
+    team.press_until(0, "a", lambda: "shop_buy" in team.windows(0), "the list of the shop", then=60)
+    team.press_until(0, "b", lambda: "shop_buy" not in team.windows(0), "the end of the list", then=60)
+    team.press_until(0, "b", lambda: not team.talks(), "the end of the talk", then=5)
+    for who in (1, 0):
+        expect("talk" in team.windows(), f"nobody shouts: {team.windows()}")
+        team.open_menu(who)
+        team.close_menu(who)
+
+
+@test("light_of_a_room", isolated=False)
+def light_of_a_room(team):
+    """Each half has the light of the place that it shows."""
+    outside = [team.position(0), COLONY["position"]]
+    for inside in ([1, 0], [1, 1], [0, 1], [0, 0], [0, 1], [1, 0]):
+        for who in (0, 1):
+            team.game.place_member(who, INDOORS if inside[who] else outside[who])
+            team.step(30)  # the party comes along when the first one is moved, and has to be moved back
+        expect(team.state()["indoors"] == inside, f"{team.state()['indoors']} instead of {inside}")
+
+
+@test("light_of_a_room_alone", players=1, isolated=False)
+def light_of_a_room_alone(team):
+    for place, inside in ((INDOORS, [1]), (COLONY["position"], [0])):
+        team.game.place_member(0, place)
+        team.step(60)
+        expect(team.state()["indoors"] == inside, f"{team.state()['indoors']} instead of {inside}")
+
+
+@test("buttons_of_each", config={"button_prompts": "auto"})
+def buttons_of_each(team):
+    """Each half shows the buttons of the device that its player has, also in the menu and the talk of one of them."""
+    def look(name):
+        team.picture(f"{name}")
+
+    def expect_changed(name, half, is_changed):
+        """Against the picture of the same place with an Xbox controller for both. Buttons are in the line at the bottom."""
+        area = (0.5 * half + 0.3, 0.69, 0.5 * half + 0.4, 0.72)
+        try:
+            team.compare(name, "xbox", 0.98, area)
+            has_changed = False
+        except ScenarioFailure:
+            has_changed = True
+        expect(has_changed == is_changed, f"the buttons of player {half} are wrong in {name}")
+
+    def use(first, second):
+        team.game.step(10, device=first, player2={"device": second})
+
+    use("xbox", "xbox")
+    team.open_page(0, "arts")
+    team.open_page(1, "arts")
+    team.step(90)
+    look("xbox")
+    for first, second in (("xbox", "playstation"), ("keyboard", "xbox"), ("switch", "playstation"), ("xbox", "xbox")):
+        use(first, second)
+        look(f"{first}_{second}")
+        expect_changed(f"{first}_{second}", 0, first != "xbox")
+        expect_changed(f"{first}_{second}", 1, second != "xbox")
+
+
+@test("menu_under_greeting", isolated=False)
 def menu_under_greeting(team):
     """What passers-by call out keeps nobody from anything."""
     team.go_to(0, SHOPKEEPER)
@@ -500,32 +890,1070 @@ def tutorial_over_quest_log(team, who):
     team.expect_free(0, 1)
 
 
-@test("quest_log_player2_leaves")
-def quest_log_player_leaves(team):
-    """The first one can close what the second one has left open."""
+@test("quest_log_player2_leaves", page="quest_log")
+@test("party_player2_leaves", page="party")
+@test("crafting_player2_leaves", page="crafting")
+def page_player_leaves(team, page):
+    """The menu of the second player closes with them, that of the first one stays, and both start again."""
     team.accept_quest()
-    team.open_quest_log(1)
-    team.game.step(60, player2={"connected": False})
+    if page == "crafting":
+        team.get_furnace()
+        before = team.crystals()
+        team.start_crafting(1)
+        expect(team.crystals() == before, "the crystals are still there")
+    else:
+        team.open_page(1, page)
+    team.open_menu(0)
+    team.game.step(120, player2={"connected": False})
+    expect(team.windows() == ["main_menu"] and team.windows(0) == ["main_menu"], f"wrong windows: {team.windows()}")
+    if page == "crafting":
+        expect(team.crystals() == before + 2, f"the crystals are lost: {team.items()}")
+    team.step(60)
+    expect(team.windows(1) == [], f"open again: {team.windows()}")
+    team.close_menu(0)
+    team.expect_free(0, 1)
+    for who in (1, 0):
+        team.open_page(who, page)
+        team.close_page(who, page)
+    team.expect_free(0, 1)
+
+
+# ---------------------------------------------------------------------------
+# The other pages of the main menu
+
+
+@test("page_party", page="party", isolated=False)
+@test("page_collectopaedia", page="collectopaedia", isolated=False)
+@test("page_heart_to_hearts", page="heart_to_hearts", isolated=False)
+@test("page_achievements", page="achievements", isolated=False)
+@test("page_item_list", page="item_list", isolated=False)
+@test("page_crafting", page="crafting")
+@test("page_arts", page="arts", isolated=False)
+@test("page_skills", page="skills", isolated=False)
+@test("page_map", page="map", isolated=False)
+@test("page_affinity_chart", page="affinity_chart", isolated=False)
+@test("page_tutorial_list", page="tutorial_list", isolated=False)
+def page_of_menu(team, page):
+    """Either player opens it, and the other one plays on, also in a shop."""
+    for who in (0, 1):
+        team.open_page(who, page)
+        team.expect_held(who)
+        team.expect_free(1 - who)
+        team.close_page(who, page)
+        team.expect_free(0, 1)
+    team.game.place_member(1, COLONY["position"])  # out of the way
+    team.start_talk(0, SHOPKEEPER)
+    team.press_until(0, "a", lambda: "shop_buy" in team.windows(0), "the list of the shop", then=60)
+    team.open_page(1, page)
+    expect("shop_buy" in team.windows(0), "the page has closed the shop")
+    team.end_talk(0, "b")
+    expect(page in team.windows(1), "the end of the shop has closed the page")
+    team.close_page(1, page)
+    team.expect_free(0, 1)
+
+
+@test("collect_items", who=0)
+@test("collect_items_player2", who=1)
+def collect_items(team, who):
+    """The items are found while the page is open, and the reward of the row is only for the one who reads."""
+    team.open_page(who, "collectopaedia")
+    before = team.items()
+    for item in COLLECTIBLES:
+        team.game.give(item=item)
+    team.step(10)
+    for number, item in enumerate(COLLECTIBLES):
+        if number > 0:
+            team.press(who, "right", 20)
+        team.press(who, "a")
+        team.press(who, "a", 90)
+    expect(team.items() == before, f"not all of them are in the collection: {team.items()}")
+    team.press_until(who, "a", lambda: "items" in team.windows(who), "the reward", times=4)
+    team.step(60)
+    team.picture("reward")
+    team.press(1 - who, "a")
+    expect("items" in team.windows(who), "the other player has taken the reward")
+    team.expect_free(1 - who)
+    team.press_until(who, "a", lambda: "items" not in team.windows(who), "the end of the reward", times=4)
+    team.close_page(who, "collectopaedia")
+    team.expect_free(0, 1)
+
+
+@test("craft", who=0)
+@test("craft_player2", who=1)
+@test("craft_alone", players=1, who=0)
+def craft(team, who):
+    """Two crystals become a gem, while the other player goes on."""
+    others = team.items()
+    team.start_crafting(who)
+    expect(team.crystals() == others.get(str(CRYSTAL_ROW), 0), "the crystals are still there")
+    team.step(200)
+    team.picture("furnace")
+    if team.count > 1:
+        team.expect_free(1 - who)
+
+    def has_gem():
+        return sum(team.items().values()) > sum(others.values())
+
+    team.press_until(who, "a", has_gem, "the gem", times=60, then=60)
+    team.close_page(who, "crafting")
+    team.expect_free(*range(team.count))
+
+
+@test("travel", who=0)
+@test("travel_player2", who=1)
+def travel(team, who):
+    """The map takes everybody along, but not while the other player talks."""
+    def choose_landmark():
+        team.open_page(who, "map")
+        team.press(who, "a", 200)
+        for button in ("down", "down", "a"):  # the second one of the list
+            team.press(who, button, 60)
+        team.press(who, "a", 200)
+
+    other = 1 - who
+    team.start_talk(other, SHOPKEEPER)
+    before = [team.position(player) for player in (0, 1)]
+    choose_landmark()
+    expect("map" in team.windows(who), "the map has closed")
+    expect(math.dist(team.position(other), before[other]) < 1, "the other player was taken out of the talk")
+    team.close_page(who, "map")
+    team.end_talk(other, "b")
+    team.wait_until(lambda: team.windows() == [], "the end of the windows")
+    for player in (0, 1):  # the landmark is close to the shop
+        team.game.place_member(player, FIELD["position"])
+    team.step(60)
+    before = [team.position(player) for player in (0, 1)]
+    choose_landmark()
+    team.wait_until(lambda: team.windows() == [], "the end of the travel")
+    for player in (0, 1):
+        expect(math.dist(team.position(player), before[player]) > 50, f"player {player} has stayed behind")
+    team.expect_free(0, 1)
+
+
+@test("sell_placed_crystal", who=0)
+@test("sell_placed_crystal_player2", who=1)
+def sell_placed_crystal(team, who):
+    """The other player sells a crystal that is already chosen: it is not made into anything."""
+    seller = 1 - who
+    team.get_furnace()
+    before = team.items()
+    team.game.give(item=CRYSTAL, count=2)
+    team.game.place_member(who, COLONY["position"])  # out of the way
+    team.start_talk(seller, SHOPKEEPER)
+    team.press_until(seller, "a", lambda: "shop" in team.windows(seller), "the shop", then=60)
+    team.press(seller, "down", 20)
+    team.press(seller, "a", 200)
+    for button in ("minus", "left", "left", "down"):  # to the crystals
+        team.press(seller, button, 30)
+
+    team.open_page(who, "crafting")
+    team.step(60)
+    for button in ("a", "right", "a"):
+        team.press(who, button, 60)
+    team.press(who, "a", 100)
+    team.press(who, "a", 60)  # one of the two who craft
+    team.picture("before")
+    count = team.crystals()
+    team.press_until(seller, "a", lambda: team.crystals() < count, "the sale", times=5)
+    team.step(200)
+    team.picture("after")
     for _ in range(4):
-        team.game.step(8, buttons=["b"], player2={"connected": False})
-        team.game.step(60, player2={"connected": False})
+        team.press(who, "a", 80)
+    team.picture("end")
+    expect(team.crystals() == count - 1, "the crystal that is left was used alone")
+    team.close_page(who, "crafting")
+    expect("shop_sell" in team.windows(seller), "the crafting has closed the shop")
+    expect(team.crystals() == before.get(str(CRYSTAL_ROW), 0) + 1, f"wrong crystals: {team.items()}")
+
+
+@test("cutscene_over_crafting", who=0)
+@test("cutscene_over_crafting_player2", who=1)
+def cutscene_over_crafting(team, who):
+    """It ends the crafting, and the crystals come back."""
+    team.get_furnace()
+    before = team.items()
+    team.start_crafting(who)
+    team.step(100)
+    expect(team.items() == before, "the crystals are still there")
+    team.game.play_cutscene(CUTSCENE)
+    team.wait_until(lambda: team.state()["cutscene"] == CUTSCENE, "the cutscene", 3000)
+    team.step(30)
     expect(team.windows() == [], f"still open: {team.windows()}")
+    expect(team.crystals() == before.get(str(CRYSTAL_ROW), 0) + 2, f"the crystals are lost: {team.items()}")
+
+
+@test("cutscene_over_crafting_full")
+def cutscene_over_crafting_full(team):
+    """There is no room for the crystals any more: a window offers them after the cutscene."""
+    team.get_furnace()
+    team.start_crafting(0)
+    team.step(100)
+    while team.crystals() < MAX_CRYSTALS:
+        team.game.give(item=CRYSTAL, count=min(99, MAX_CRYSTALS - team.crystals()))
+    team.game.play_cutscene(CUTSCENE)
+    team.wait_until(lambda: team.state()["cutscene"] == CUTSCENE, "the cutscene", 3000)
+    team.skip_cutscene()
+    team.wait_until(lambda: "items" in team.windows(), "the window with the crystals", 1200)
+    expect(team.crystals() == MAX_CRYSTALS, f"wrong crystals: {team.items()}")
+    team.step(60)
+    team.picture("items")
+
+
+@test("save_over_page", reader=1, page="item_list", window="save", button="b")
+@test("save_over_page_player1", reader=0, page="arts", window="save", button="x")
+def screen_over_page(team, reader, page, window, button):
+    """From the talk of the other one. The page waits, and is there again afterwards with its own texts."""
+    talker = 1 - reader
+    team.game.give(item=COLLECTIBLES[0], count=1)
+    team.open_page(reader, page)
+    team.start_talk(talker, RESIDENT)
+    team.press(reader, "down", 30)  # what the cursor is on is read from the texts of the page
+    team.picture("before")
+    team.press(reader, "up", 30)
+    team.game.open_window(window, player=talker)
+    team.step(150)
+    team.picture("over")
+    expect(window in team.windows(), "the screen has not opened")
+    team.press(reader, "b", 60)
+    expect(window in team.windows() and page in team.windows(reader), "the one who reads has the controls")
+    team.press_until(talker, button, lambda: window not in team.windows(), "the end of the screen", times=6, then=60)
+    expect(page in team.windows(reader) and "main_menu" in team.windows(reader), "the page has closed")
+    team.press(reader, "down", 30)
+    team.picture("after")
+    team.compare("after", "before", 0.97, get_half(reader))
+    if talker in team.talks():
+        team.end_talk(talker)
+    team.expect_free(talker)
+    team.close_page(reader, page)
+    team.expect_free(0, 1)
+
+
+def get_half(who):
+    """Of a picture, without the background at the top and the bottom, which moves."""
+    return (0.5 * who, 0.28, 0.5 * who + 0.5, 0.73)
+
+
+@test("both_menus", isolated=False)
+def both_menus(team):
+    """Each player has the row of icons for themselves."""
+    team.open_menu(0)
+    team.open_menu(1)
+    team.step(60)
+    team.picture("start")
+    team.press(1, "left", 40)
+    team.picture("left")
+    team.compare("left", "start", 0.9, (0, 0.6, 0.5, 1))
+    team.close_menu(0)
+    expect("main_menu" in team.windows(1), "the menu of the other player has closed as well")
+    team.expect_free(0)
+    team.close_menu(1)
+    team.expect_free(0, 1)
+
+
+@test("both_party", page="party", moves=True)
+@test("both_crafting", page="crafting", moves=True)
+@test("both_map", page="map")
+@test("both_item_list", page="item_list")
+@test("both_collectopaedia", page="collectopaedia")
+@test("both_arts", page="arts")
+@test("both_skills", page="skills")
+@test("both_quest_log", page="quest_log")
+@test("both_affinity_chart", page="affinity_chart", moves=True)
+@test("both_heart_to_hearts", page="heart_to_hearts")
+@test("both_achievements", page="achievements")
+@test("both_tutorial_list", page="tutorial_list")
+def both_pages(team, page, moves=False):
+    """The same page twice. That of one player does not change with what the other one does in theirs."""
+    team.accept_quest()
+    for first in (0, 1):
+        second = 1 - first
+        team.open_page(first, page)
+        team.step(90)  # some of them load for longer
+        team.picture(f"alone_{first}")
+        team.open_page(second, page)
+        for button in ("down", "right", "a"):
+            team.press(second, button, 60)
+        team.picture(f"both_{first}")
+        if page == "tutorial_list":
+            for _ in range(2):  # only this button gets out of the tutorial that has opened
+                team.press(second, "a", 60)
+        expect(page in team.windows(0) and page in team.windows(1), f"not open for both: {team.windows()}")
+        if not moves:
+            team.compare(f"both_{first}", f"alone_{first}", 0.97, get_half(first))
+        team.press_until(second, "b", lambda: not team.windows(second), "the end of the second page", times=6, then=60)
+        team.expect_free(second)
+        expect(page in team.windows(first), "the other page has closed as well")
+        # It still has its own texts and pictures
+        team.press(first, "down", 40)
+        team.press(first, "up", 40)
+        team.picture(f"after_{first}")
+        if not moves:
+            team.compare(f"after_{first}", f"alone_{first}", 0.97, get_half(first))
+        team.press_until(first, "b", lambda: not team.windows(), "the end of the first page", times=6, then=60)
+        team.expect_free(0, 1)
+
+
+@test("all_pages_at_once")
+def all_pages_at_once(team):
+    """Every page beside another one, which change in turns."""
+    team.accept_quest()
+    team.get_furnace()
+    pages = [*PAGES]
+    for number, page in enumerate(pages):
+        who = number % 2
+        team.open_page(who, page)
+        team.picture(f"{number:02}_{page}")
+        if number > 0:
+            expect(pages[number - 1] in team.windows(1 - who), f"{page} has closed {pages[number - 1]}")
+            team.close_page(1 - who, pages[number - 1])
+            expect(page in team.windows(who), f"the end of {pages[number - 1]} has closed {page}")
+    team.close_page(who, page)
+    team.expect_free(0, 1)
+
+
+@test("both_craft")
+def both_craft(team):
+    """The same crystals are there for both. What one of them uses the other one does not get as well."""
+    team.get_furnace()
+    others = team.items()
+    crystals = team.crystals()
+    team.start_crafting(0)
+    team.start_crafting(1)
+    expect(team.crystals() == crystals, "the crystals are still there")
+    team.picture("furnaces")
+
+    def count_gems():
+        return sum(team.items().values()) - sum(others.values())
+
+    for _ in range(80):
+        if count_gems() >= 2:
+            break
+        for who in (0, 1):
+            if "crafting" in team.windows(who):
+                team.press(who, "a", 30)
+    expect(count_gems() == 2, f"{count_gems()} gems: {team.items()}")
+    for who in (0, 1):
+        team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+    expect(team.crystals() == crystals, f"crystals from nowhere: {team.items()}")
+    team.expect_free(0, 1)
+
+
+@test("both_place_crystal", who=0)
+@test("both_place_crystal_player2", who=1)
+def both_place_crystal(team, who):
+    """Two crystals, and both players choose them. Only the first one who crafts gets a gem."""
+    team.get_furnace()
+    before = team.crystals()
+    team.game.give(item=CRYSTAL, count=2)
+    for player in (0, 1):
+        team.open_page(player, "crafting")
+        team.step(60)
+        for button in ("a", "right", "a"):
+            team.press(player, button, 60)
+    team.picture("chosen")
+    team.press(who, "a", 100)
+    for _ in range(3):
+        team.press(who, "a", 60)
+    expect(team.crystals() == before, "the first one has not begun")
+    total = sum(team.items().values())
+    team.press(1 - who, "a", 100)
+    for _ in range(3):
+        team.press(1 - who, "a", 60)
+    team.picture("after")
+    expect(team.crystals() == before and sum(team.items().values()) == total, f"wrong items: {team.items()}")
+    # Whoever closes the page gets back what they have put in
+    for player in (1 - who, who):
+        for _ in range(60):
+            if not team.windows(player):
+                break
+            team.press(player, "a" if player == who and _ < 40 else "b", 30)
+    expect(team.windows() == [], f"still open: {team.windows()}")
+    expect(team.crystals() == before, f"crystals from nowhere: {team.items()}")
+    expect(sum(team.items().values()) == total + 1, f"not one gem: {team.items()}")
+
+
+@test("both_equip", who=0, isolated=False)
+@test("both_equip_player2", who=1, isolated=False)
+def both_equip(team, who):
+    """Both look at the headgear of the same character. What one of them takes off is off for the other one, too."""
+    worn = team.headgear()
+    team.open_equipment(who, 0)
+    team.open_equipment(1 - who, 0)
+    team.press(who, "a", 90)
+    expect(team.headgear() == [0, *worn[1:]], f"nothing was taken off: {team.headgear()}")
+    team.picture("off")
+    team.press(1 - who, "a", 90)
+    expect(team.headgear() == worn, f"not on again: {team.headgear()}")
+    team.picture("on")
+    for player in (who, 1 - who):
+        team.press_until(player, "b", lambda: not team.windows(player), "the end of the page", times=6, then=60)
+    expect(team.headgear() == worn, "the end of the page has changed something")
+    team.expect_free(0, 1)
+
+
+@test("swap_beside_page", who=0)
+@test("swap_beside_page_player2", who=1)
+def swap_beside_page(team, who):
+    """Nobody changes places while the other player has a page open that may show them, and then again."""
+    team.open_party(who)
+    team.open_page(1 - who, "arts")
+    ids = team.ids()
+    team.swap(who, *TO_RESERVE[who])
+    expect(team.ids() == ids, f"swapped beside a page: {team.ids()}")
+    team.close_page(1 - who, "arts")
+    for direction in FROM_RESERVE[who]:
+        team.press(who, direction, 20)
+    team.swap(who, *TO_RESERVE[who])
+    expect(team.ids()[who] == RESERVE, f"not swapped afterwards: {team.ids()}")
+
+
+@test("travel_beside_page", who=0)
+@test("travel_beside_page_player2", who=1)
+def travel_beside_page(team, who):
+    """The map takes nobody away from what they read."""
+    for player in (0, 1):  # away from the landmark
+        team.game.place_member(player, FIELD["position"])
+        team.step(30)
+    team.open_page(1 - who, "item_list")
+    before = [team.position(player) for player in (0, 1)]
+    team.open_page(who, "map")
+    team.press(who, "a", 200)
+    for button in ("down", "down", "a"):
+        team.press(who, button, 60)
+    team.press(who, "a", 200)
+    expect("map" in team.windows(who) and "item_list" in team.windows(1 - who), f"closed: {team.windows()}")
+    for player in (0, 1):
+        expect(math.dist(team.position(player), before[player]) < 1, f"player {player} was taken away")
+    team.close_page(who, "map")
+    team.close_page(1 - who, "item_list")
+    team.expect_free(0, 1)
+
+
+SCREENS = {"save": (3, 1), "options": (3, 2), "skip_time": (2, 0)}  # the icon, and the one below it; save: that to load
+
+
+@test("load_beside_page", who=0, screen="save", isolated=False)
+@test("load_beside_page_player2", who=1, screen="save", isolated=False)
+@test("options_beside_page", who=0, screen="options", isolated=False)
+@test("options_beside_page_player2", who=1, screen="options", isolated=False)
+@test("skip_time_beside_page", who=0, screen="skip_time", isolated=False)
+@test("skip_time_beside_page_player2", who=1, screen="skip_time", isolated=False)
+@test("options_beside_party", who=0, screen="options", page="party")
+@test("options_beside_party_player2", who=1, screen="options", page="party")
+def screens_beside_page(team, who, screen, page="item_list"):
+    """What takes the whole screen looks as without the page of the other player, which waits and is there afterwards."""
+    def open_screen(name):
+        team.open_menu(who)
+        icon, entry = SCREENS[screen]
+        for _ in range(icon):
+            team.press(who, "right", 20)
+        team.press(who, "a", 60)
+        for _ in range(entry):
+            team.press(who, "right", 20)
+        team.press(who, "a", 200)
+        expect(screen in team.windows(), f"it has not opened: {team.windows()}")
+        team.picture(name)
+
+    def close_screen():
+        team.press_until(who, "b", lambda: screen not in team.windows(), "the end of the screen", times=6, then=60)
+
+    open_screen("alone")
+    close_screen()
+    team.press_until(who, "b", lambda: not team.windows(who), "the end of the menu", times=4)
+
+    reader = 1 - who
+    team.open_page(reader, page)
+    team.step(90)
+    team.picture("before")
+    open_screen("over")
+    # Without the background, which moves
+    team.compare("over", "alone", 0.9, (0, 0.2, 1, 0.8))
+    team.press(reader, "b", 60)
+    expect(screen in team.windows() and page in team.windows(reader), "the one who reads has the controls")
+    close_screen()
+    expect(page in team.windows(reader), f"the page has closed: {team.windows()}")
+    team.press_until(who, "b", lambda: not team.windows(who), "the end of the menu", times=4)
+    team.step(60)
+    team.picture("after")
+    if page != "party":  # there somebody moves
+        team.compare("after", "before", 0.97, get_half(reader))
+    team.expect_free(who)
+    team.close_page(reader, page)
+    team.expect_free(0, 1)
+
+
+@test("both_level_up", who=0)
+@test("both_level_up_player2", who=1)
+@test("level_up_at_once", who=None)
+def both_level_up(team, who):
+    """Both want to raise the same art of the same character, whose points are enough for one level. Without `who` they
+    confirm it in the same frame."""
+    def reyn():
+        return team.state()["members"][0]
+
+    team.game.give(arts_points=200)
+    team.step(20)
+    for player in (0, 1):
+        team.open_page(player, "arts")
+    team.press(1, "l", 60)  # from Shulk to Reyn
+    levels = reyn()["arts"]
+    for player in (0, 1):
+        team.press(player, "down", 30)
+        team.press(player, "a", 120)
+    team.picture("both")
+    expect(reyn()["arts"] == levels and reyn()["arts_points"] == 200, "a level too early")
+    if who is None:
+        team.press_both("a", "a", 120)
+    else:
+        team.press(who, "a", 120)
+    team.picture("first")
+    after = reyn()
+    # The first one in the list. The game also teaches arts that the character should have by now
+    expect(after["arts"][0] == levels[0] + 1, f"not one level: {levels} -> {after['arts']}")
+    expect(0 < after["arts_points"] < 200, f"wrong points: {after['arts_points']}")
+    for number in range(3):
+        team.press(number % 2 if who is None else 1 - who, "a", 120)
+        team.picture(f"second_{number}")
+        expect(reyn()["arts"] == after["arts"] and reyn()["arts_points"] == after["arts_points"],
+               f"a level without points: {reyn()['arts']}, {reyn()['arts_points']} points left")
+    for player in (0, 1):
+        team.press_until(player, "b", lambda: not team.windows(player), "the end of the page", times=6, then=60)
+    team.expect_free(0, 1)
+
+
+@test("both_link_skill", who=0)
+@test("both_link_skill_player2", who=1)
+def both_link_skill(team, who):
+    """Both link another skill for the same character, whose points are enough for one of them."""
+    team.game.give(skill_points=25)
+    team.step(20)
+    for player in (0, 1):
+        team.open_page(player, "skills")
+    team.press(1, "l", 60)  # from Shulk to Reyn
+    for player in (0, 1):
+        team.press(player, "minus", 60)
+    team.press(1 - who, "down", 30)  # to the second place
+    for player in (0, 1):
+        team.press(player, "a", 90)
+    team.press(who, "down", 30)  # to the skill for 20 points; the other one is for 10
+    team.picture("both")
+    expect(team.state()["members"][0]["links"] == [], "linked too early")
+    team.press(who, "a", 90)
+    links = team.state()["members"][0]["links"]
+    expect(len(links) == 1, f"not linked: {links}")
+    team.press(1 - who, "a", 90)
+    team.picture("after")
+    expect(team.state()["members"][0]["links"] == links, f"too few points for {team.state()['members'][0]['links']}")
+    for player in (0, 1):
+        team.press_until(player, "b", lambda: not team.windows(player), "the end of the page", times=6, then=60)
+    team.expect_free(0, 1)
+
+
+FRUIT, VEGETABLES = [1888, 1889], [1852, 1853, 1854, 1855]  # rows of the collectopaedia, for Colony 9
+
+
+def take_rewards(team, players=(0, 1)):
+    """Who has got one, with the buttons of both."""
+    rewarded = []
+    was_open = {0: False, 1: False}
+    for number in range(80):
+        for player in (0, 1):
+            is_open = "items" in team.windows(player)
+            if is_open and not was_open[player]:
+                rewarded.append(player)
+                team.picture(f"reward_{len(rewarded)}")
+            was_open[player] = is_open
+        team.press(players[number % len(players)], "a", 20)
+    return rewarded
+
+
+@test("both_collect", who=0)
+@test("both_collect_player2", who=1)
+@test("collect_at_once", who=None)
+def both_collect(team, who):
+    """Both put in the same item, the last one of a row. It is used up once, and one of them gets the reward. Without
+    `who` they do it in the same frame."""
+    for item in FRUIT:
+        team.game.give(item=item, count=2)
+    for player in (0, 1):
+        team.open_page(player, "collectopaedia")
+        team.press(player, "down", 30)
+    team.press(who or 0, "a", 60)
+    team.press(who or 0, "a", 90)
+    expect(team.items().get(str(FRUIT[0])) == 1, f"not put in: {team.items()}")
+    for player in (0, 1):
+        team.press(player, "right", 30)
+        team.press(player, "a", 60)
+    team.picture("both")
+    if who is None:
+        team.press_both("a", "a", 30)
+    else:  # one time that the game reads the buttons after the other
+        team.press(who, "a", 0)
+        team.press(1 - who, "a", 30)
+    expect(team.items().get(str(FRUIT[1])) == 1, f"used up twice: {team.items()}")
+    rewarded = take_rewards(team)
+    expect(rewarded == [who] if who is not None else len(rewarded) == 1, f"rewards for {rewarded}, not only for {who}")
+    expect([team.items().get(str(item)) for item in FRUIT] == [1, 1], f"used up afterwards: {team.items()}")
+    for player in (0, 1):
+        team.press_until(player, "b", lambda: not team.windows(player), "the end of the page", times=6, then=60)
+
+
+@test("both_rewards")
+def both_rewards(team):
+    """Each completes a row of their own at the same time, and gets the reward for it."""
+    for item in FRUIT + VEGETABLES:
+        team.game.give(item=item)
+    rows = {0: FRUIT, 1: VEGETABLES}
+    for player in (0, 1):
+        team.open_page(player, "collectopaedia")
+    team.press(0, "down", 30)
+    for player in (0, 1):
+        for number, item in enumerate(rows[player]):
+            if number > 0:
+                team.press(player, "right", 30)
+            if item != rows[player][-1]:
+                team.press(player, "a", 60)
+                team.press(player, "a", 90)
+                expect(str(item) not in team.items(), f"{item} was not put in: {team.items()}")
+        team.press(player, "a", 60)
+    team.press_until(0, "a", lambda: "items" in team.windows(0), "the reward for player 0", then=60)
+    for _ in range(6):  # there is one such window at a time, so that the second one waits
+        team.press(1, "a", 60)
+    expect("items" in team.windows(0) and "items" not in team.windows(1), f"wrong windows: {team.windows()}")
+    rewarded = take_rewards(team)
+    expect(sorted(rewarded) == [0, 1], f"rewards for {rewarded}, not for both")
+
+
+@test("reward_beside_page", who=0)
+@test("reward_beside_page_player2", who=1)
+def reward_beside_page(team, who):
+    """While one player looks at the reward of a row the other one uses the same page, and closes it."""
+    for item in FRUIT:
+        team.game.give(item=item)
+    for player in (0, 1):
+        team.open_page(player, "collectopaedia")
+    team.press(who, "down", 30)
+    team.press(who, "a", 60)
+    team.press(who, "a", 90)
+    team.press(who, "right", 30)
+    team.press(who, "a", 60)
+    team.press_until(who, "a", lambda: "items" in team.windows(who), "the reward", then=60)
+    team.close_page(1 - who, "collectopaedia")
+    expect("items" in team.windows(who), "the reward has closed")
+    team.expect_free(1 - who)
+
+
+@test("cutscene_over_reward")
+def cutscene_over_reward(team):
+    """It closes the page when the row is complete, but nobody has the reward yet. That comes afterwards."""
+    for item in FRUIT:
+        team.game.give(item=item)
+    team.open_page(1, "collectopaedia")
+    team.press(1, "down", 30)
+    team.press(1, "a", 60)
+    team.press(1, "a", 90)
+    team.press(1, "right", 30)
+    team.press(1, "a", 60)
+    team.game.play_cutscene(CUTSCENE)
+    team.press(1, "a", 1)
+    team.wait_until(lambda: team.state()["cutscene"] == CUTSCENE, "the cutscene", 3000)
+    expect(str(FRUIT[1]) not in team.items(), "the last one was not put in")
+    owned = {*team.items()}
+    team.skip_cutscene()
+    # The window can already be there while the cutscene ends, and is confirmed with it then
+    team.press_until(0, "a", lambda: {*team.items()} - owned, "the reward", times=20, then=30)
+
+
+@test("crafting_beside_page", who=0)
+@test("crafting_beside_page_player2", who=1)
+def crafting_beside_page(team, who):
+    """That of the trader, who talks to one player, opens in their half and leaves the menu of the other one alone."""
+    reader = 1 - who
+    team.open_page(reader, "crafting")
+    team.start_talk(who, RESIDENT)
+    team.game.open_window("crafting", player=who)
+    team.wait_until(lambda: "crafting" in team.windows(who), "the crafting of the trader")
+    team.step(90)
+    team.picture("both")
+    team.close_page(reader, "crafting")
+    expect("crafting" in team.windows(who), "the page of the menu has closed that of the trader")
+    team.expect_free(reader)
+    team.press_until(who, "b", lambda: "crafting" not in team.windows(who), "the end of the crafting", times=6, then=60)
+    if who in team.talks():
+        team.end_talk(who)
+    team.expect_free(0, 1)
+
+
+@test("cutscene_over_menus")
+def cutscene_over_menus(team):
+    """It closes those of both."""
+    team.open_page(0, "party")
+    team.open_page(1, "crafting")
+    team.game.play_cutscene(CUTSCENE)
+    team.wait_until(lambda: team.state()["cutscene"] == CUTSCENE, "the cutscene", 3000)
+    team.step(30)
+    expect(team.windows() == [], f"still open: {team.windows()}")
+
+
+@test("equip", who=0)
+@test("equip_player2", who=1)
+def equip(team, who):
+    """Either player takes off and puts on the headgear of both, also while the other one walks."""
+    worn = team.headgear()
+    team.open_equipment(who)
+    for wearer in (who, 1 - who):
+        if wearer != who:
+            team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+            team.open_equipment(who, wearer)
+        team.press_divided(who, "a", 60)
+        expect(team.headgear()[wearer] == 0, f"nothing was taken off: {team.headgear()}")
+        team.expect_free(1 - who)
+        team.press(who, "a", 60)
+        expect(team.headgear() == worn, f"not as before: {team.headgear()}")
+        team.expect_free(1 - who)
+    team.press(who, "a", 60)
+    worn[1 - who] = 0
+    team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+    team.expect_free(0, 1)
+    expect(team.headgear() == worn, "the end of the page has changed something")
+
+
+@test("equip_beside_fight", place=FIELD, reader=0)
+@test("equip_beside_fight_player2", place=FIELD, reader=1)
+def equip_beside_fight(team, reader):
+    """What the fighter wears stays, also when somebody else wants it."""
+    fighter = 1 - reader
+    worn = team.headgear()
+
+    # Reyn wants what Shulk wears, which takes a question. Shulk cannot wear the headgear of Reyn, and takes it off.
+    team.open_equipment(reader, reader if reader == 0 else fighter)
+    if reader == 0:
+        team.press(reader, "right", 20)
+    team.fight(fighter)
+    team.press(reader, "a", 60)
+    team.press(reader, "a", 60)
+    team.picture("refused")
+    expect(team.is_fighting(fighter), "the fight is over too early")
+    expect(team.headgear() == worn, f"it was taken from the one who fights: {team.headgear()}")
+    expect("party" in team.windows(reader), "the fight has closed the page")
+
+
+# On the party page, from the place of a member to the reserve and back
+TO_RESERVE = {0: ["right", "right"], 1: ["left"], 2: ["right"]}
+FROM_RESERVE = {0: ["left", "left"], 1: ["right"], 2: ["left"]}
+
+
+@test("swap", who=0)
+@test("swap_player2", who=1)
+def swap(team, who):
+    """The own character with the reserve, and back. The new one stands there, and nobody is moved or stopped."""
+    team.open_party(who)
+    ids = team.ids()
+    for expected in (RESERVE, ids[who]):
+        places = [team.position(i) for i in range(2)]
+        team.swap(who, *TO_RESERVE[who])
+        team.picture(f"with_{expected}")
+        wanted = [*ids]
+        wanted[who] = expected
+        expect(team.ids() == wanted, f"wrong members: {team.ids()}, not {wanted}")
+        for i in range(2):
+            way = math.dist(places[i], team.position(i))
+            expect(way < 0.5, f"player {i} was moved by {way:.1f} m")
+        team.expect_free(1 - who)
+        for direction in FROM_RESERVE[who]:
+            team.press(who, direction, 20)
+    team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+    team.expect_free(0, 1)
+
+
+@test("swap_third", who=0)
+@test("swap_third_player2", who=1)
+def swap_third(team, who):
+    """The one that the computer moves, by a player who is with them and not by one who is far away."""
+    team.open_party(who)
+    ids = team.ids()
+    for direction in {0: ["right"], 1: ["left", "left"]}[who]:
+        team.press(who, direction, 20)
+    # The computer lets them follow the first player
+    near = team.position(0)
+    team.game.place_member(1, [near[0] + 2, near[1] + 0.5, near[2]])
+    team.step(30)
+    team.swap(who, *TO_RESERVE[2])
+    team.picture("near")
+    expect(team.ids() == [*ids[:2], RESERVE], f"wrong members: {team.ids()}")
+    team.expect_free(1 - who)
+
+    for direction in FROM_RESERVE[2]:
+        team.press(who, direction, 20)
+    team.game.place_member(2, FAR)
+    team.step(5)
+    expect(math.dist(team.position(who), team.position(2)) > 25, "the third one is not far away")
+    team.swap(who, *TO_RESERVE[2])
+    team.picture("far")
+    expect(team.ids() == [*ids[:2], RESERVE], f"somebody far away was swapped: {team.ids()}")
+
+
+@test("swap_refused", who=0)
+@test("swap_refused_player2", who=1)
+def swap_refused(team, who):
+    """The character of the other player, picked up first or second."""
+    team.open_party(who)
+    ids = team.ids()
+    to_other = {0: "left", 1: "right"}[who]
+    team.swap(who, to_other)
+    team.picture("second")
+    expect(team.ids() == ids, f"the other player got the own character: {team.ids()}")
+    team.press(who, "b", 20)
+    team.swap(who, *TO_RESERVE[1 - who])
+    team.picture("first")
+    expect(team.ids() == ids, f"the other player got one of the reserve: {team.ids()}")
+    expect("party" in team.windows(who), "the page is closed")
+
+
+@test("swap_beside_fight", place=FIELD, reader=0)
+@test("swap_beside_fight_player2", place=FIELD, reader=1)
+def swap_beside_fight(team, reader):
+    """The one who fights goes on with it, and the new one is not drawn into it."""
+    fighter = 1 - reader
+    team.open_party(reader)
+    ids = team.ids()
+    team.fight(fighter)
+    hp = team.state()["members"][fighter]["hp"]
+    team.swap(reader, *TO_RESERVE[reader])
+    team.step(100)
+    team.picture("swapped")
+    wanted = [*ids]
+    wanted[reader] = RESERVE
+    expect(team.ids()[:2] == wanted[:2], f"wrong members: {team.ids()}, not {wanted}")
+    expect(team.is_fighting(fighter), f"the fight is over (HP {hp} at the start)")
+    expect(not team.is_fighting(reader), "the new one fights")
+    expect("party" in team.windows(reader), "the page is closed")
+
+
+@test("swap_beside_shop", who=0)
+@test("swap_beside_shop_player2", who=1)
+def swap_beside_shop(team, who):
+    """Nobody can change places while a shop shows the party, and then again."""
+    seller = 1 - who
+    team.game.set_party([2, 1, 3, RESERVE])
+    team.game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    team.game.skip_tutorials()
+    team.step(200)
+    ids = team.ids()
+    team.game.place_member(who, COLONY["position"])  # out of the way
+    team.start_talk(seller, SHOPKEEPER)
+    team.press_until(seller, "a", lambda: "shop" in team.windows(seller), "the shop", then=60)
+    team.open_page(who, "party")
+    team.step(60)
+    team.swap(who, *TO_RESERVE[who])
+    expect(team.ids() == ids, f"swapped beside a shop: {team.ids()}")
+    team.end_talk(seller, "b")
+    team.step(60)
+    for direction in FROM_RESERVE[who]:
+        team.press(who, direction, 20)
+    team.swap(who, *TO_RESERVE[who])
+    expect(team.ids()[who] == RESERVE, f"not swapped after the shop: {team.ids()}")
+    team.expect_free(seller)
+
+
+def open_looks(team, who, wearer):
+    """Appearance mode, with the cursor at "Default (None)" of the body armour. The first headgear looks like none."""
+    team.open_page(who, "party")
+    team.step(60)
+    if wearer != who:
+        team.press(who, "right" if who == 1 else "left", 20)
+    team.press(who, "a", 120)
+    team.press(who, "y", 40)
+    team.press(who, "down", 20)
+    team.press(who, "down", 20)
+    team.press(who, "a", 90)
+    team.press(who, "right", 20)
+
+
+@test("appearance", config={"transmog": "true"}, who=0)
+@test("appearance_player2", config={"transmog": "true"}, who=1)
+def appearance(team, who):
+    """Another look for the own character, while the other player walks. What it wears stays."""
+    worn, looks = team.equipment(), team.look()
+    open_looks(team, who, who)
+    team.press(who, "a", 90)
+    team.picture("chosen")
+    changed = team.look()
+    expect(changed[who] != looks[who], f"the look has not changed: {changed}")
+    expect(changed[1 - who] == looks[1 - who], f"the look of the other one has changed: {changed}")
+    team.expect_free(1 - who)
+    team.press(who, "b", 60)
+    team.press(who, "zr", 90)
+    expect(team.look() == looks, f"not as before: {team.look()}, not {looks}")
+    team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+    expect(team.equipment() == worn, f"other equipment: {team.equipment()}, not {worn}")
+    team.expect_free(0, 1)
+
+
+@test("appearance_beside_fight", place=FIELD, config={"transmog": "true"}, reader=0)
+@test("appearance_beside_fight_player2", place=FIELD, config={"transmog": "true"}, reader=1)
+def appearance_beside_fight(team, reader):
+    """The look of the fighter stays, also when the choice was open before the fight."""
+    fighter = 1 - reader
+    looks = team.look()
+    open_looks(team, reader, fighter)
+    team.fight(fighter)
+    team.press(reader, "a", 90)
+    team.picture("refused")
+    expect(team.look() == looks, f"another look in the fight: {team.look()}, not {looks}")
+    expect(team.is_fighting(fighter), "the fight is over too early")
+    expect("party" in team.windows(reader), "the fight has closed the page")
+
+
+@test("equip_alone", players=1)
+def equip_alone(team):
+    worn = team.headgear()
+    team.open_equipment(0)
+    team.press(0, "a", 60)
+    expect(team.headgear() == [0, *worn[1:]], f"nothing was taken off: {team.headgear()}")
+    team.picture("off")
+    team.press(0, "a", 60)
+    expect(team.headgear() == worn, f"not as before: {team.headgear()}")
+    team.press_until(0, "b", lambda: not team.windows(), "the end of the page", times=6, then=60)
+    team.expect_free(0)
+
+
+@test("cutscene_over_equipment", who=0)
+@test("cutscene_over_equipment_player2", who=1)
+def cutscene_over_equipment(team, who):
+    """It closes the page right after something was taken off."""
+    worn = team.headgear()
+    team.open_equipment(who)
+    team.press(who, "a", 40)  # no cutscene can start while the character loads
+    team.game.play_cutscene(CUTSCENE)
+    team.wait_until(lambda: team.state()["cutscene"] == CUTSCENE, "the cutscene", 3000)
+    team.skip_cutscene()
+    team.wait_until(lambda: not team.state()["busy"], "the end of the loading", 3000)
+    team.step(60)
+    # Not all windows: the shopkeeper may call out to those who stand there
+    expect(not {"party", "main_menu"} & {*team.windows()}, f"still open: {team.windows()}")
+    worn[who] = 0
+    expect(team.headgear() == worn, f"not as at the start of the cutscene: {team.headgear()}")
+    team.expect_free(0, 1)
+
+
+@test("equipment_player2_leaves")
+def equipment_player2_leaves(team):
+    """The page closes while the character of the second player loads, and what was taken off stays off."""
+    worn = team.headgear()
+    team.open_equipment(1)
+    team.press(1, "a", 1)
+    for _ in range(3):
+        team.game.step(40, player2={"connected": False})
+    team.picture("whole")
+    expect(team.windows() == [], f"still open: {team.windows()}")
+    worn[1] = 0
+    expect(team.headgear() == worn, f"wrong headgear: {team.headgear()}")
     before = team.position(0)
     team.game.step(25, lstick=[0, 1], player2={"connected": False})
     team.game.step(25, lstick=[1, 0], player2={"connected": False})
     expect(math.dist(before, team.position(0)) > 0.5, "the first player cannot walk")
 
 
-@test("quest_log_player2_returns")
-def quest_log_player_returns(team):
-    """What the first one has taken over stays with them when the second controller comes back."""
-    team.accept_quest()
-    team.open_quest_log(1)
-    team.game.step(60, player2={"connected": False})
-    team.step(60)
-    expect("quest_log" in team.windows(0), f"the first one has lost the quest log: {team.windows()}")
+@test("sell_beside_equipment", who=0)
+@test("sell_beside_equipment_player2", who=1)
+def sell_beside_equipment(team, who):
+    """Headgear is put on while the other player has it in the question of the shop: it is not sold."""
+    seller = 1 - who
+    worn = team.headgear()
+    team.game.place_member(who, COLONY["position"])  # out of the way
+    team.start_talk(seller, SHOPKEEPER)
+    team.press_until(seller, "a", lambda: "shop" in team.windows(seller), "the shop", then=60)
+    team.open_equipment(who)
+    team.press(who, "a", 60)
+    expect(team.headgear()[who] == 0, "nothing was taken off")
+
+    for button, then in (("down", 20), ("a", 200), ("minus", 30), ("right", 30), ("down", 30)):
+        team.press(seller, button, then)
+    for _ in range(1 + who):  # after that of the others
+        team.press(seller, "right", 20)
+    team.press(seller, "a", 60)
+    team.picture("question")
+    money = team.state()["money"]
+    team.press(who, "a", 60)
+    expect(team.headgear() == worn, "it is not on again")
+    team.press(seller, "a", 90)
+    expect(team.state()["money"] == money, "what somebody wears was sold")
+    expect(team.headgear() == worn, "the shop has taken it off")
+
+    team.press(who, "a", 60)
+    team.press(seller, "a", 60)
+    team.press(seller, "a", 90)
+    expect(team.state()["money"] > money, "what nobody wears was not sold")
+    team.picture("sold")
+    team.press(who, "b", 60)
+    worn[who] = 0
+    expect(team.headgear() == worn, "something else was put on")
+    team.press_until(who, "b", lambda: not team.windows(who), "the end of the page", times=6, then=60)
+    team.end_talk(seller, "b")
+    team.expect_free(0, 1)
+
+
+@test("equip_beside_arts", place=FIELD)
+def equip_beside_arts(team):
+    """The arts of the first player are shown before a fight. New equipment loads their pictures again."""
+    team.open_equipment(1, 0)
+    for number in range(8):
+        if number % 2 == 0:
+            team.game.place_member(0, team.state()["nearest_enemy"] if number else ENEMIES)
+            team.step(20)
+        team.press(0, "r", 30)
+        if team.state()["members"][0]["target"]:
+            break
+    expect(team.state()["members"][0]["target"], "no target")
+    team.picture("before")
+    for number in range(4):
+        team.press(1, "a", 1)
+        team.picture(f"at{number}")
+        team.step(60)
+    expect(not team.state()["members"][0]["in_battle"], "the fight has started already")
+    team.step(200)
+    team.picture("after")
+
+
+@test("sell_beside_talk")
+def sell_beside_talk(team):
+    """What somebody wears who talks cannot be sold, but what the seller wears."""
+    worn = team.headgear()
+    team.start_talk(1, RESIDENT)
+    team.start_talk(0, SHOPKEEPER)
+    team.press_until(0, "a", lambda: "shop" in team.windows(0), "the shop", then=60)
+    for button, then in (("down", 20), ("a", 200), ("minus", 30), ("right", 30), ("down", 30), ("right", 20), ("right", 20)):
+        team.press(0, button, then)
+    money = team.state()["money"]
+
+    def sell(name):
+        """Shulk is the last of the three, Reyn before him. The question starts with "no"."""
+        for number, button in enumerate(("a", "up", "a", "a")):
+            team.press(0, button, 60)
+            team.picture(f"{name}{number}")
+
+    sell("other")
+    expect(1 in team.talks(), "the talk is over too early")
+    expect(team.headgear() == worn and team.state()["money"] == money, "it was sold")
+    if team.state()["windows"]:
+        team.press(0, "b", 60)  # the message, which the last button may have opened again
+    team.press(0, "left", 20)
+    sell("own")
+    expect(team.headgear() == [0, *worn[1:]] and team.state()["money"] > money, "the own one was not sold")
+
+
+@test("notice_opens_party")
+def notice_opens_party(team):
+    """The notice about the party leads to the page without the main menu, and the time goes on."""
+    team.game.open_window("party_notice")
+    team.wait_until(lambda: "party_notice" in team.windows(), "the notice")
+    team.step(80)
+    team.press_until(0, "x", lambda: "party" in team.windows(0), "the page", times=2)
+    team.step(120)
+    expect("party_notice" not in team.windows(), "the notice is still open")
     team.expect_free(1)
-    team.close_quest_log(0)
+    team.press_until(0, "b", lambda: not team.windows(), "the end of the page", times=4, then=60)
     team.expect_free(0, 1)
 
 
@@ -541,25 +1969,34 @@ def cutscene_over_quest_log(team, reader):
     expect(team.windows() == [], f"still open: {team.windows()}")
 
 
-@test("quest_log_beside_fight", place=FIELD, reader=0)
-@test("quest_log_beside_fight_player2", place=FIELD, reader=1)
-def quest_log_beside_fight(team, reader):
+@test("quest_log_beside_fight", place=FIELD, reader=0, page="quest_log")
+@test("quest_log_beside_fight_player2", place=FIELD, reader=1, page="quest_log")
+@test("arts_beside_fight", place=FIELD, reader=0, page="arts")
+@test("skills_beside_fight", place=FIELD, reader=1, page="skills")
+def page_beside_fight(team, reader, page):
     """Nobody attacks the one who reads, even next to the enemies."""
     team.accept_quest()
-    team.open_quest_log(reader)
-    team.game.place_member(1 - reader, ENEMIES)
-    team.game.place_member(reader, [ENEMIES[0] + 3, ENEMIES[1], ENEMIES[2]])
+    team.open_page(reader, page)
     fighter = 1 - reader
+
+    def join_enemies(place):
+        team.game.place_member(fighter, place)
+        team.game.place_member(reader, [place[0] + 3, place[1], place[2]])
+
+    join_enemies(ENEMIES)
     hurt = False
     for number in range(60):
         if not team.state()["members"][fighter]["in_battle"]:
+            if number and number % 5 == 0:
+                # They wander, and from about 9 m away there is nothing to target.
+                join_enemies(team.state()["nearest_enemy"])
             team.press(fighter, "r", 10)
             team.press(fighter, "a", 10)
         team.step(30)
         members = team.state()["members"]
         expect(members[reader]["hp_ratio"] >= 1, "the one who reads was hurt")
         hurt = hurt or members[fighter]["hp_ratio"] < 1
-        expect("quest_log" in team.windows(reader), "the fight has closed the quest log")
+        expect(page in team.windows(reader), f"the fight has closed {page}")
         if hurt and number > 25:
             return
     raise ScenarioFailure("the enemies did not attack the other one either")
@@ -616,70 +2053,181 @@ def river_into_lake(team):
     expect(currents == [], f"there are currents of rivers that are not drawn: {currents}")
 
 
+# With the setting diamond_arts, L1 and R1 target, L2 and R2 are held for the arts and R3 turns the camera back
+DIAMOND = {"diamond_arts": "true", "diamond_arts_prompts": "true"}
+# Of the first and the second player: what is held and pressed for an art, and the action the member then does
+DIAMOND_ARTS = [("l", "b", 27), ("r", "y", 26)]  # Bone Upper of Reyn, Light Heal of Shulk
+BLOWS = (1, 2, 3)  # the actions of the attack that a member does without a button
+CONFIRM_DELAY = 45  # frames until the choice of a member listens
+
+
+def start_diamond_fight(team, who):
+    """With R1 and A. Only this player gets another target and a fight."""
+    def targets():
+        return [member["target"] for member in team.state()["members"][:2]]
+
+    away = team.position(1)
+    place = ENEMIES
+    for number in range(6):
+        team.game.place_member(who, place)
+        team.step(20)
+        if who == 0:
+            # They wander, and it has to be the one beside the first player, or the art is out of reach
+            team.game.place_member(0, team.state()["nearest_enemy"])
+            team.step(4)
+            team.game.place_member(1, away)  # comes along when the game moves the first player
+            team.step(20)
+        before = targets()  # the second player has the nearest enemy already without a button
+        team.press(who, "zr", 20)
+        after = targets()
+        expect(after[1 - who] == before[1 - who], f"R1 of player {who} has changed the target of the other one")
+        if after[who] not in (0, before[who]):
+            break
+        place = team.state()["nearest_enemy"]
+    else:
+        raise ScenarioFailure(f"R1 of player {who} has found no other target")
+    was_fighting = team.is_fighting(1 - who)
+    team.press_once(who, "a", lambda: team.is_fighting(who), "the fight")
+    expect(team.is_fighting(1 - who) == was_fighting, "the other one was pulled into the fight")
+    team.step(60)  # until the arts are shown
+
+
+def see_arts(team, *arts, frames=300):
+    """What each of the first two does until all these pairs of player and action were seen."""
+    seen = [set(), set()]
+    for _ in range(frames // STEP):
+        for who, member in enumerate(team.state()["members"][:2]):
+            seen[who].add(member["action"])
+        if all(action in seen[who] for who, action in arts):
+            break
+        team.step(STEP)
+    return seen
+
+
+def get_in_reach(team):
+    """Until the first player strikes. Before that the game ignores an art that needs an enemy, as in single player."""
+    for number in range(250):
+        if team.state()["members"][0]["action"] in BLOWS:
+            return
+        enemy = team.state()["nearest_enemy"]
+        # Farther than 4 m in one frame would bring the second player along
+        if number % 10 == 0 and 1.5 < math.dist(team.position(0), enemy) < 4:
+            team.game.place_member(0, enemy)
+        if number % 25 == 24:
+            team.press(0, "zr", 0)  # the target is not the one beside them
+        team.step(STEP)
+    raise ScenarioFailure("the first player does not strike")
+
+
+@test("diamond_arts_player1", place=FIELD, config=DIAMOND, who=0)
+@test("diamond_arts_player2", place=FIELD, config=DIAMOND, who=1)
+def diamond_arts(team, who):
+    """Target, fight and an art with the two diamonds. The other one does nothing of it."""
+    start_diamond_fight(team, who)
+    if who == 0:
+        get_in_reach(team)
+    held, button, action = DIAMOND_ARTS[who]
+    team.step(6, who, buttons=[held])
+    team.step(TICK, who, buttons=[held, button])
+    if who == 1:
+        team.step(CONFIRM_DELAY)
+        team.press(who, "a", 0)
+    seen = see_arts(team, (who, action))
+    team.picture("art")
+    expect(action in seen[who], f"no art, only the actions {seen[who]}")
+    expect(seen[1 - who] == {0}, f"the other one did something too: {seen[1 - who]}")
+    expect(not team.is_fighting(1 - who), "the other one was pulled into the fight")
+    expect(not team.windows(), f"a window has opened: {team.windows()}")
+
+
+@test("diamond_arts_at_once", place=FIELD, config=DIAMOND)
+def diamond_arts_at_once(team):
+    """Both fight, hold and press in the same frame. Each one gets the own art."""
+    start_diamond_fight(team, 0)
+    start_diamond_fight(team, 1)
+    get_in_reach(team)
+    (held, button, action), (held2, button2, action2) = DIAMOND_ARTS
+    team.game.step(6, buttons=[held], player2={"buttons": [held2]})
+    team.game.step(TICK, buttons=[held, button], player2={"buttons": [held2, button2]})
+    team.picture("both")
+    before = see_arts(team, (0, action), (1, action2), frames=CONFIRM_DELAY)
+    expect(action2 not in before[1], "the heal did not wait for the choice of a member")
+    team.press(1, "a", 0)
+    seen = see_arts(team, (0, action), (1, action2)) if action not in before[0] else see_arts(team, (1, action2))
+    seen = [first | second for first, second in zip(before, seen)]
+    expect(action in seen[0] and action2 in seen[1], f"not both arts, only the actions {seen}")
+    expect(action2 not in seen[0] and action not in seen[1], f"the art of the other one: {seen}")
+
+
+@test("diamond_buttons_player1", config=DIAMOND, who=0)
+@test("diamond_buttons_player2", config=DIAMOND, who=1)
+def diamond_buttons(team, who):
+    """L2 takes X and B from the one who holds it, and not from the other one."""
+    def step_both(frames, own, other):
+        controls = [None, None]
+        controls[who], controls[1 - who] = own, other
+        team.game.step(frames, buttons=controls[0], player2={"buttons": controls[1]})
+
+    def jump(own, other):
+        """How high the two get."""
+        ground = [team.position(player)[1] for player in (0, 1)]
+        step_both(TICK, own, other)
+        height = [0, 0]
+        for _ in range(8):
+            team.step(STEP)
+            height = [max(height[player], team.position(player)[1] - ground[player]) for player in (0, 1)]
+        team.step(30)
+        return height[who], height[1 - who]
+
+    step_both(6, ["l"], [])
+    own, other = jump(["l", "b"], ["b"])
+    expect(own < 0.1, f"L2 and B is a jump of {own:.2f}")
+    expect(other > 0.5, f"L2 of player {who} holds back the jump of the other one ({other:.2f})")
+    own, _ = jump(["b"], [])
+    expect(own > 0.5, f"B alone is no jump ({own:.2f})")
+    step_both(6, ["l"], [])
+    step_both(TICK, ["l", "x"], ["x"])
+    team.wait_until(lambda: team.windows(1 - who), "the menu of the other one", 200)
+    team.step(60)
+    expect(not team.windows(who), f"L2 and X has opened {team.windows(who)}")
+
+
+@test("diamond_camera_player1", config=DIAMOND, who=0)
+@test("diamond_camera_player2", config=DIAMOND, who=1)
+def diamond_camera(team, who):
+    """R3 turns the own camera back, and L1 and R1 with the stick zoom it. That of the other one stays."""
+    def look(player):
+        eye = team.state()["cameras"][6 * player:6 * player + 6]
+        return math.atan2(eye[0] - eye[3], eye[2] - eye[5]), math.dist(eye[:3], eye[3:])
+
+    def turned(before, after):
+        return abs((after[0] - before[0] + math.pi) % (2 * math.pi) - math.pi)
+
+    start, other = look(who), look(1 - who)
+    team.step(30, who, rstick=[1, 0])
+    team.step(20)
+    aside = look(who)
+    expect(turned(start, aside) > 0.5, "the stick has not turned the camera")
+    team.press(who, "r3", 50)
+    back = look(who)
+    expect(turned(start, back) < 0.1, f"R3 has not turned the camera back ({turned(start, back):.2f} away)")
+    team.step(20, who, buttons=["zl", "zr"], rstick=[0, -1])
+    team.step(10)
+    expect(look(who)[1] - back[1] > 0.5, "no zoom")
+    after = look(1 - who)
+    expect(turned(other, after) < 0.05 and abs(after[1] - other[1]) < 0.05, "the other camera has moved too")
+
+
 # ---------------------------------------------------------------------------
 
 
-def play(name, args):
-    players, place, function = TESTS[name]
-    output = Path(args.output).resolve() / name
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "failure.png").unlink(missing_ok=True)
-    start = time.monotonic()
-    error = None
-    config = {"second_player": "gamepads"} if players > 1 else {}
-    try:
-        with Session(args.binary, args.disc, config, args.save, timeout=120, log_path=output / "game.log") as game:
-            try:
-                game.load_save()
-                team = Players(game, players)
-                # Fiora is only there at a step that the save may not have reached, or passed
-                game.set_party([2, 1])
-                game.wait_until({"game.busy": ""}, timeout_frames=3000)
-                game.jump(**{"story_progress": COLONY["story_progress"], **place})
-                game.set_party([2, 1, 3])
-                game.wait_until({"game.busy": ""}, timeout_frames=3000)
-                game.skip_tutorials()
-                team.step(200)
-                function(team)
-                game.quit()
-            except ScenarioFailure:
-                try:
-                    game.screenshot(output / "failure.png")
-                except ScenarioFailure:
-                    pass  # the game may be gone
-                raise
-    except ScenarioFailure as failure:
-        error = f"{failure}\n    See {output}"
-    return error, time.monotonic() - start
-
-
 def main():
-    parser = argparse.ArgumentParser(description="Tests of the split screen. See README.md.")
-    parser.add_argument("tests", nargs="*", metavar="test", help="all without one: " + ", ".join(TESTS))
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--disc", required=True)
-    parser.add_argument("--save", required=True, help="save directory, of which a copy is used")
-    parser.add_argument("--output", default="build/scenario_output/split_screen")
-    parser.add_argument("--jobs", type=int, default=4, help="games at the same time (4)")
-    args = parser.parse_args()
-    unknown = set(args.tests) - set(TESTS)
-    if unknown:
-        parser.error(f"unknown tests {', '.join(sorted(unknown))}")
-    for path in (args.binary, args.disc, args.save):
-        if not os.path.exists(path):
-            parser.error(f"there is no {path}")
-
-    names = args.tests or list(TESTS)
-    failed = 0
-    with concurrent.futures.ThreadPoolExecutor(max(args.jobs, 1)) as pool:
-        runs = {pool.submit(play, name, args): name for name in names}
-        for run in concurrent.futures.as_completed(runs):
-            error, seconds = run.result()
-            failed += error is not None
-            print(f"{'FAILED' if error else 'passed'} {runs[run]} ({seconds:.0f} s)" + (f": {error}" if error else ""),
-                  flush=True)
-    print(f"{len(names) - failed} of {len(names)} passed")
-    return 1 if failed else 0
+    return run_suite_cli(
+        REGISTRY,
+        description="Tests of the split screen. See README.md.",
+        default_output="build/scenario_output",
+        default_jobs=4,
+    )
 
 
 if __name__ == "__main__":

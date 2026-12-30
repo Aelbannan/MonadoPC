@@ -9,6 +9,7 @@ Exit code: 0 if everything passed, 1 if a scenario failed, 2 for wrong usage.
 """
 
 import argparse
+from collections import deque
 import json
 import operator
 import os
@@ -43,7 +44,7 @@ DEFAULT_CONFIG = {
     "check_for_updates": "false",
 }
 
-INPUT_KEYS = {"buttons", "lstick", "rstick", "player2"}
+INPUT_KEYS = {"buttons", "lstick", "rstick", "device", "player2"}
 STEP_KEYS = {
     "step": INPUT_KEYS,
     "wait_until": {"timeout_frames"},
@@ -64,8 +65,8 @@ STEP_KEYS = {
     "record_stop": set(),
 }
 CHARACTERS = range(1, 9)
-GIFT_KEYS = {"money": 999999999, "item": 65535, "count": 99, "quest": 999}  # and their highest values
-SCENARIO_KEYS = {"name", "description", "config", "save", "timeout_seconds", "steps"}
+GIFT_KEYS = {"money": 999999999, "item": 65535, "count": 99, "quest": 999, "arts_points": 99999, "skill_points": 999}  # and their highest values
+SCENARIO_KEYS = {"name", "description", "tags", "config", "save", "timeout_seconds", "steps"}
 
 
 class ScenarioError(Exception):
@@ -100,6 +101,8 @@ class Session:
     def __init__(self, binary, disc=None, config=None, save=None, realtime=False,
                  timeout=DEFAULT_TIMEOUT, log_path=None):
         self.steps = []  # what export() writes
+        self._recent_requests = deque(maxlen=15)
+        self._connection_broken = False
         self._socket = None
         self._process = None
         self._received = b""
@@ -108,6 +111,7 @@ class Session:
         self._config = {**DEFAULT_CONFIG, **(config or {})}
         self._directory = tempfile.TemporaryDirectory(prefix="monado_scenario_")
         root = Path(self._directory.name)
+        self.save_dir = root / "nand"
         self._log_path = Path(log_path) if log_path else root / "game.log"
         try:
             self._start(Path(binary).resolve(), disc, save, realtime, root)
@@ -172,6 +176,7 @@ class Session:
 
     def request(self, request):
         """Sends one request and returns the reply. Raises RpcError if it is not ok."""
+        self._recent_requests.append(request)
         try:
             self._socket.sendall(json.dumps(request).encode() + b"\n")
             while b"\n" not in self._received:
@@ -180,9 +185,11 @@ class Session:
                     raise ConnectionError("connection closed")
                 self._received += data
         except socket.timeout:
+            self._connection_broken = True
             raise ScenarioFailure(
                 f"no reply to {json.dumps(request)} within {self._timeout} s\n{self.log_tail()}") from None
         except OSError as error:
+            self._connection_broken = True
             try:
                 code = self._process.wait(5)
             except subprocess.TimeoutExpired:
@@ -275,9 +282,9 @@ class Session:
         return reply
 
     def give(self, **gift):
-        """item=2101, count=3 or money=1000 or quest=1, as if somebody had accepted it"""
+        """item=2101, count=3 or money=1000 or quest=1, as if somebody had accepted it, and with finished=True ended"""
         reply = self.request({"cmd": "give", **gift})
-        self.steps.append({"give": {k: v for k, v in gift.items() if k in GIFT_KEYS}})
+        self.steps.append({"give": {k: v for k, v in gift.items() if k in GIFT_KEYS or k == "finished"}})
         return reply
 
     def skip_tutorials(self):
@@ -388,6 +395,46 @@ class Session:
         text = json.dumps(head, indent=2)[:-2] + ',\n  "steps": [\n    '
         text += ",\n    ".join(json.dumps(step) for step in self.steps) + "\n  ]\n}\n"
         Path(path).write_text(text, encoding="utf-8")
+
+    def recent_trace(self):
+        return list(self._recent_requests)
+
+    def save_failure_artifacts(self, output_dir, timeout=10):
+        """Best-effort dump of failure.json (state + recent RPC calls) and failure.png.
+
+        Skips RPC calls if the connection already timed out or broke, and uses a short bounded
+        socket timeout so failure capture can never multiply a hung step's timeout.
+        """
+        output = Path(output_dir)
+        output.mkdir(parents=True, exist_ok=True)
+        payload = {"recent_requests": self.recent_trace()}
+        if (self._connection_broken or self._socket is None
+                or (self._process is not None and self._process.poll() is not None)):
+            try:
+                (output / "failure.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")
+            except OSError:
+                pass
+            return
+
+        old_timeout = self._socket.gettimeout()
+        self._socket.settimeout(min(timeout, old_timeout) if old_timeout else timeout)
+        try:
+            try:
+                payload["state"] = self.state()
+            except Exception:
+                pass
+            try:
+                (output / "failure.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")
+            except OSError:
+                pass
+            if not self._connection_broken:
+                try:
+                    self.screenshot(output / "failure.png")
+                except Exception:
+                    pass
+        finally:
+            if self._socket is not None:
+                self._socket.settimeout(old_timeout)
 
     def quit(self):
         """Ends the game. Raises ScenarioFailure if it does not end cleanly."""
@@ -502,26 +549,137 @@ def compute_ssim(np, a, b, size=7):
 def compare_pictures(actual_path, golden_path, diff_path, min_ssim, region=(0, 0, 1, 1)):
     np, Image = import_image_modules()
     with Image.open(actual_path) as image:
-        actual = np.asarray(image.convert("L"), dtype=np.float64)
+        actual = np.asarray(image.convert("RGB"), dtype=np.float64)
     with Image.open(golden_path) as image:
-        golden = np.asarray(image.convert("L"), dtype=np.float64)
+        golden = np.asarray(image.convert("RGB"), dtype=np.float64)
     if actual.shape != golden.shape:
         raise ScenarioFailure(
             f"the picture is {actual.shape[1]}x{actual.shape[0]}, but {golden_path} is "
             f"{golden.shape[1]}x{golden.shape[0]}")
-    height, width = golden.shape
+    height, width = golden.shape[:2]
     left, top, right, bottom = region
     crop = (slice(round(top * height), round(bottom * height)),
             slice(round(left * width), round(right * width)))
-    if min(golden[crop].shape) < 7:
+    if min(golden[crop].shape[:2]) < 7:
         raise ScenarioFailure(f"the region {list(region)} is smaller than 7 pixels")
-    ssim, ssim_map = compute_ssim(np, actual[crop], golden[crop])
+    channel_ssims = []
+    channel_maps = []
+    for channel in range(3):
+        c_ssim, c_map = compute_ssim(np, actual[crop][:, :, channel], golden[crop][:, :, channel])
+        channel_ssims.append(c_ssim)
+        channel_maps.append(c_map)
+    ssim = sum(channel_ssims) / 3.0
+    worst_map = np.minimum(np.minimum(channel_maps[0], channel_maps[1]), channel_maps[2])
     if ssim < min_ssim:
-        # Bright where they differ
-        diff = (255 * (1 - ssim_map.clip(0, 1))).astype(np.uint8)
+        # Bright where any RGB channel differs
+        diff = (255 * (1 - worst_map.clip(0, 1))).astype(np.uint8)
         Image.fromarray(diff).save(diff_path)
-        raise ScenarioFailure(f"SSIM {ssim:.4f} < {min_ssim} for {actual_path}; see {diff_path}")
+        raise ScenarioFailure(
+            f"RGB SSIM {ssim:.4f} (R={channel_ssims[0]:.4f}, G={channel_ssims[1]:.4f}, "
+            f"B={channel_ssims[2]:.4f}) < {min_ssim} for {actual_path}; see {diff_path}")
     return ssim
+
+
+def compare_settings(game, settings_off, settings_on, directory, name="compare",
+                     settle=8, warm_up=60, write_diff=True, min_peak=16):
+    """Takes pictures of the same place with two sets of settings, measuring only still pixels.
+
+    Each set is taken twice so moving pixels (grass, breathing, ripples) are masked out.
+    Returns {"still", "over_4", "over_16"} percentages, and writes <name>_diff.png when
+    `write_diff` is true.
+    """
+    np, Image = import_image_modules()
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+
+    def take(settings, suffix):
+        game.set_config(settings)
+        game.step(settle)
+        path = directory / f"{name}_{suffix}.png"
+        game.screenshot(path)
+        with Image.open(path) as image:
+            return np.asarray(image.convert("RGB"), dtype=int)
+
+    def differ(a, b):
+        return np.abs(a - b).max(axis=2)
+
+    # Warm up shaders/textures for both settings before capturing
+    for settings in (settings_on, settings_off):
+        game.set_config(settings)
+        game.step(warm_up)
+    off_again, off = take(settings_off, "off_again"), take(settings_off, "off")
+    game.set_config(settings_on)
+    game.step(settle)
+    on, on_again = take(settings_on, "on"), take(settings_on, "on_again")
+    if max(int(off.max()), int(on.max())) < min_peak:
+        raise ScenarioFailure(f"{name}: the pictures are black, so they say nothing")
+    still = (differ(off_again, off) <= 2) & (differ(on, on_again) <= 2)
+    change = differ(off, on) * still
+    if write_diff:
+        Image.fromarray(np.clip(change * 10, 0, 255).astype("uint8")).save(directory / f"{name}_diff.png")
+    for suffix in ("off_again", "on_again"):
+        (directory / f"{name}_{suffix}.png").unlink(missing_ok=True)
+    count = max(int(still.sum()), 1)
+    result = {
+        "still": round(100.0 * float(still.mean()), 1),
+        "over_4": round(100.0 * int((change > 4).sum()) / count, 2),
+        "over_16": round(100.0 * int((change > 16).sum()) / count, 2),
+    }
+    return result, change
+
+
+# ---------------------------------------------------------------------------
+# Tags (shared by run_scenarios.py, harness.py, and run_tests.py)
+# ---------------------------------------------------------------------------
+
+
+def validate_tags(tags):
+    validated = set()
+    for tag in tags:
+        if not is_name(tag):
+            raise ValueError(f"invalid tag '{tag}': use letters, digits, _ and -")
+        validated.add(tag)
+    return frozenset(validated)
+
+
+def parse_tags(values):
+    parts = []
+    for raw in values:
+        for part in raw.split(","):
+            tag = part.strip()
+            if tag:
+                parts.append(tag)
+    return set(validate_tags(parts))
+
+
+def matches_tags(item_tags, include_tags=(), exclude_tags=(), require_all_tags=False):
+    tags = set(item_tags)
+    inc = set(include_tags)
+    exc = set(exclude_tags)
+    if exc and (tags & exc):
+        return False
+    if inc:
+        return inc <= tags if require_all_tags else bool(tags & inc)
+    return True
+
+
+def summarize_tag_sets(tag_sets):
+    counts = {}
+    for tags in tag_sets:
+        for tag in tags:
+            counts[tag] = counts.get(tag, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def add_tag_cli_args(parser, item_label="tests"):
+    parser.add_argument("--tag", action="append", default=[],
+                        help=f"run only {item_label} with this tag (repeatable; comma-separated allowed)")
+    parser.add_argument("--exclude-tag", action="append", default=[],
+                        help=f"skip {item_label} with this tag (repeatable; comma-separated allowed)")
+    parser.add_argument("--require-all-tags", action="store_true",
+                        help="when multiple --tag values are given, require all of them instead of any")
+    parser.add_argument("--list-tags", action="store_true",
+                        help=f"list all tags found in {item_label} and exit")
 
 
 # ---------------------------------------------------------------------------
@@ -556,6 +714,9 @@ def validate(scenario):
     unknown = set(scenario) - SCENARIO_KEYS
     expect(not unknown, f"unknown keys {sorted(unknown)}")
     expect(is_name(scenario.get("name")), "name may only have letters, digits, _ and -")
+    tags = scenario.get("tags", [])
+    expect(isinstance(tags, list) and all(is_name(tag) for tag in tags),
+           "tags has to be a list of names (letters, digits, _ and -)")
     expect(isinstance(scenario.get("config", {}), dict), "config has to be an object")
     expect(is_number(scenario.get("timeout_seconds", 1)) and scenario.get("timeout_seconds", 1) > 0,
            "timeout_seconds has to be a positive number")
@@ -643,9 +804,11 @@ def validate(scenario):
             expect(isinstance(position, list) and len(position) == 3 and all(map(is_number, position)),
                    f"{where}: position has to be [x, y, z]")
         elif kind == "give":
-            expect(isinstance(value, dict) and set(value) in ({"money"}, {"quest"}, {"item"}, {"item", "count"})
-                   and all(is_whole(number, 1, GIFT_KEYS[key]) for key, number in value.items()),
-                   f"{where}: give needs money, a quest, or an item and its count (up to 99)")
+            expect(isinstance(value, dict) and set(value) in ({"money"}, {"quest"}, {"quest", "finished"}, {"item"}, {"item", "count"},
+                                                                 {"arts_points"}, {"skill_points"}, {"arts_points", "skill_points"})
+                   and isinstance(value.get("finished", True), bool)
+                   and all(is_whole(number, 1, GIFT_KEYS[key]) for key, number in value.items() if key != "finished"),
+                   f"{where}: give needs money, a quest and whether it is finished, points, or an item and its count (up to 99)")
         elif kind == "skip_tutorials":
             expect(value is True, f"{where}: skip_tutorials has to be true")
         elif kind == "open_window":
@@ -750,9 +913,11 @@ def run_scenario(scenario, args):
             try:
                 print(f"  {label}: {run_step(game, step, scenario, args, output)}", flush=True)
             except RpcError as error:
+                game.save_failure_artifacts(output)
                 state = {k: v for k, v in error.reply.items() if k not in ("ok", "error")}
                 raise ScenarioFailure(f"{label}: {error}\n    state: {json.dumps(state)}") from None
             except ScenarioFailure as error:
+                game.save_failure_artifacts(output)
                 raise ScenarioFailure(f"{label}: {error}") from None
         game.quit()
 
@@ -856,9 +1021,10 @@ def main():
                         help="control the game with JSON lines on stdin and write them as a scenario")
     parser.add_argument("--check", action="store_true",
                         help="only check the scenario files, without the game")
+    add_tag_cli_args(parser, item_label="scenarios")
     args = parser.parse_args()
     args.skipped_goldens = 0
-    if not args.check and not args.binary:
+    if not args.check and not args.list_tags and not args.binary:
         parser.error("--binary is missing")
     if args.binary and not Path(args.binary).is_file():
         parser.error(f"there is no {args.binary}")
@@ -883,6 +1049,29 @@ def main():
     if args.check:
         print(f"{len(scenarios)} scenarios are valid")
         return 0
+
+    def scenario_tags(scenario):
+        return set(scenario.get("tags", [])) | {"scenarios"}
+
+    if args.list_tags:
+        for tag, count in summarize_tag_sets(scenario_tags(sc) for sc in scenarios).items():
+            print(f"{tag} ({count})")
+        return 0
+
+    try:
+        include_tags = parse_tags(args.tag)
+        exclude_tags = parse_tags(args.exclude_tag)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    if include_tags or exclude_tags:
+        scenarios = [
+            sc for sc in scenarios
+            if matches_tags(scenario_tags(sc), include_tags, exclude_tags, args.require_all_tags)
+        ]
+        if not scenarios:
+            print("0 scenarios matched the requested tags", file=sys.stderr)
+            return 2
 
     failed = []
     for scenario in scenarios:

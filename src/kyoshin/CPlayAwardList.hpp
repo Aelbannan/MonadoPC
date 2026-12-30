@@ -104,4 +104,4 @@ public:
     };
 };
 
-extern BdatHeader* sPlayAwardBdat;
+extern ml::task_owner::PerOwner<BdatHeader*> sPlayAwardBdat;

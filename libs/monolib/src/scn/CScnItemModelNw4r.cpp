@@ -2,6 +2,9 @@
 #include "nw4r_g3d.mch"
 #include "monolib/math/CQuat.hpp"
 #include <types.h>
+#include <cmath>
+#include <cstring>
+#include "monado/config.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScn.hpp"
@@ -1226,14 +1229,43 @@ void CScnItemModelNw4r::ExecCallback_CALC_WORLD(nw4r::g3d::ScnObj::Timing timing
     }
 }
 
+// PC version. The head of Metal Face is a white mask, and the only part of a Mechon that does not shine like metal. Its jaw
+// is in one mesh with the body, so everything close to the bone counts as the head.
+static void setHeadWithoutShine(CScnItemModelNw4r* model, CScn* scene) {
+    if (ml::gpHostSetDullBall == nullptr || monado::config::getMetalShine() <= 0) {
+        return;
+    }
+    const nw4r::g3d::ResMdl mdl = model->getResMdl();
+    const char* texture = nullptr;
+    if (mdl.GetResMatNumEntries() > 0) {
+        nw4r::g3d::ResMat material = mdl.GetResMat(0);
+        if (material.IsValid() && material.GetNumResTexPlttInfo() > 0) {
+            texture = material.GetResTexPlttInfo(0).GetName();
+        }
+    }
+    const nw4r::g3d::ResNode head = mdl.GetResNode("JUhead");
+    f32 radius = 0.0f;
+    ml::CVec3 center = ml::CVec3::zero;
+    if (head.IsValid() && texture != nullptr && std::strncmp(texture, "en0151", 6) == 0) {
+        const nw4r::math::MTX34& bone = model->mScnMdl->GetWldMtxArray()[head.GetMtxID()];
+        center = ml::CVec3(bone.m[0][3], bone.m[1][3], bone.m[2][3]);
+        PSMTXMultVec(scene->getCameraMtxInv(-1)->mtx, center, center);
+        radius = 0.65f * std::sqrt(bone.m[0][0] * bone.m[0][0] + bone.m[1][0] * bone.m[1][0] + bone.m[2][0] * bone.m[2][0]);
+    }
+    ml::gpHostSetDullBall(center.x, center.y, center.z, radius);
+}
+
 // Loads the lights. A half-transparent model is first drawn once without colour, for the depth buffer.
 void CScnItemModelNw4r::ExecCallback_DRAW_OPA(nw4r::g3d::ScnObj::Timing timing,
                                               nw4r::g3d::ScnObj* pObj, u32 param, void* pInfo) {
+    if (timing == nw4r::g3d::ScnObj::CALLBACK_TIMING_A && getLitDraws() == ml::LitDraws::METAL_MODEL) {
+        setHeadWithoutShine(this, mParent);
+    }
     if (timing != nw4r::g3d::ScnObj::CALLBACK_TIMING_A) {
         ml::setModelLighting(ml::LitDraws::OTHER);
         return;
     }
-    ml::setModelLighting(mFlags.test(SCN_MODEL_OWN_LIGHT) ? ml::LitDraws::MODEL : ml::LitDraws::SCENERY);
+    ml::setModelLighting(getLitDraws());
     if (mFlags.test(SCN_MODEL_OWN_LIGHT)) {
         mParent->mLgtCtrl->loadModelLights(&mEnvLight);
     } else {
@@ -1249,15 +1281,16 @@ void CScnItemModelNw4r::ExecCallback_DRAW_OPA(nw4r::g3d::ScnObj::Timing timing,
         pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_OPA, param, pInfo);
         GXSetColorUpdate(GX_TRUE);
         // The end of that draw has switched it off
-        ml::setModelLighting(mFlags.test(SCN_MODEL_OWN_LIGHT) ? ml::LitDraws::MODEL : ml::LitDraws::SCENERY);
+        ml::setModelLighting(getLitDraws());
     }
 }
 
 void CScnItemModelNw4r::ExecCallback_DRAW_XLU(nw4r::g3d::ScnObj::Timing timing,
                                               nw4r::g3d::ScnObj* pObj, u32 param, void* pInfo) {
-    ml::setModelLighting(timing != nw4r::g3d::ScnObj::CALLBACK_TIMING_A ? ml::LitDraws::OTHER
-                         : mFlags.test(SCN_MODEL_OWN_LIGHT)               ? ml::LitDraws::MODEL
-                                                                          : ml::LitDraws::SCENERY);
+    if (timing == nw4r::g3d::ScnObj::CALLBACK_TIMING_A && getLitDraws() == ml::LitDraws::METAL_MODEL) {
+        setHeadWithoutShine(this, mParent);
+    }
+    ml::setModelLighting(timing != nw4r::g3d::ScnObj::CALLBACK_TIMING_A ? ml::LitDraws::OTHER : getLitDraws());
     if (timing == nw4r::g3d::ScnObj::CALLBACK_TIMING_A) {
         if (mFlags.test(SCN_MODEL_OWN_LIGHT)) {
             mParent->mLgtCtrl->loadModelLights(&mEnvLight);

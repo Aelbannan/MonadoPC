@@ -23,10 +23,12 @@ public:
     virtual bool OnFileEvent(CEventFile* pEventFile);
     bool isLoaded();
     bool isPartyIdle();
+    bool isClosed() const { return mPanelState == STATE_CLOSED; } // PC version
     bool isPartyChanged();
     bool isMemberPicked();
     bool isEquipRequested();
     int getPartySelectIndex();
+    int getPickedIndex(); // PC version
 
     void loadLayoutArc();
     void advancePanel();
@@ -54,6 +56,9 @@ public:
     void refreshMembers();
     void swapMembers();
     void refreshPlayTime();
+    void refreshMoney(); // PC version
+    void followMembers(); // PC version
+    void dimMembers(); // PC version
     void setSkillGauge(u16 pcId, const char* paneName);
     void setExpGauge(float value, float max, u32 member, const char* name);
 
@@ -85,6 +90,8 @@ public:
     u8 mSlotPanes[0x56 - 0x4F];                 // 0x4F - 7 per-member slot bytes (pane-name index)
     u8 mSlotWriteCount;                         // 0x56 - slot-write counter (CPartyState::refreshMembers) // name-guess
     bool mIsPartyChanged;                       // 0x57 - members have changed places // name-guess
+    bool mAreDimmed = false; // PC version
+    u32 mShownValues = 0; // PC version: what followMembers has seen last
 };
 
 // Five places, copied as a whole.

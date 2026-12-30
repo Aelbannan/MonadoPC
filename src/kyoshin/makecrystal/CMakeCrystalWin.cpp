@@ -23,6 +23,10 @@
 #include "monolib/scn/CScnVirtualLight.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "kyoshin/CTaskGameEff.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+#include "kyoshin/CUICfManager.hpp" // PC version
+#include "kyoshin/makecrystal/CMenuMakeCrystal.hpp" // PC version
 
 CMakeCrystalWin::CMakeCrystalWin(CMenuMakeCrystal* menu, CScn* menuScene)
     : mMenu(menu), mMenuScene(menuScene), mScene(nullptr), mView(nullptr), mTitleAHelp(nullptr, 0), mModelDisp(nullptr),
@@ -95,8 +99,30 @@ void CMakeCrystalWin::term() {
     }
 }
 
+void CMakeCrystalWin::updatePlace() {
+    if (mScene == nullptr) return;
+    mScene->mHalf = cf::player_menus::getHalf();
+    mScene->mHalfScale = getHalfScale(SHOP_SPLIT_SCALE);
+    mScene->setDrawEnabled(!cf::player_menus::isWaiting());
+}
+
+void CMakeCrystalWin::takeCrystals() {
+    if (mIsTaken) return;
+    mCrystalBox.copyPlacedCrystals(mUsedCrystals);
+    mTakenParams = mCrystalBox.takePlacedCrystals();
+    mIsTaken = true;
+}
+
+void CMakeCrystalWin::giveBack() {
+    if (!mIsTaken) return;
+    mIsTaken = false;
+    if (mState >= MAKE_CRYSTAL_STATE_MODEL_OPENING && mModelDisp.takeMade()) return;
+    CUICfManager::giveItems(mUsedCrystals, 8);
+}
+
 // Runs the current state, then updates the view and the parts.
 void CMakeCrystalWin::update() {
+    if (cf::fights::areSeparate()) mCrystalBox.followStock(); // PC version
     switch (mState) {
     case CMakeCrystalWin::MAKE_CRYSTAL_STATE_LOADING: stepLoading(); break;
     case CMakeCrystalWin::MAKE_CRYSTAL_STATE_OPENING: stepOpening(); break;
@@ -111,6 +137,7 @@ void CMakeCrystalWin::update() {
     case CMakeCrystalWin::MAKE_CRYSTAL_STATE_MODEL: stepModel(); break;
     case CMakeCrystalWin::MAKE_CRYSTAL_STATE_MODEL_CLOSING: stepModelClosing(); break;
     }
+    if (cf::fights::areSeparate()) mCrystalBox.rememberPlaced(); // PC version
     if (mView != nullptr) {
         mView->setRect(ml::CRect16(ml::CPnt16(0, 0), gmCurrentView->mRectData.mViewSize));
     }
@@ -281,9 +308,16 @@ void CMakeCrystalWin::handlePairInput() {
         cancel = (pressed >> PAD_INPUT_CORE_B) & 1;
     }
 
+    // PC version: another player has sold one of the crystals, so step by step back to the box
+    if (mCrystalBox.hasLostCrystal()) {
+        confirm = 0;
+        cancel = 1;
+    }
+
     if (confirm != 0) {
         mCrystalBox.confirm();
         if (mCrystalBox.isActive() == 0) {
+            if (cf::fights::areSeparate()) takeCrystals(); // PC version: before another player sells them
             mTitleAHelp.layoutHelpRow(0);
             mCrystalBox.leave();
             mState = CMakeCrystalWin::MAKE_CRYSTAL_STATE_BOX_CLOSING;
@@ -318,7 +352,8 @@ void CMakeCrystalWin::stepBoxClosing() {
     if (mTitleAHelp.isIdle()) {
         if (mCrystalBox.isActive() != 0) {
             mCrystalBox.term();
-            mModelDisp.setParamTable(mCrystalBox.takePlacedCrystals());
+            takeCrystals();
+            mModelDisp.setParamTable(mTakenParams);
 
             u8 mainMember = mCrystalBox.getMainMember();
             u8 partner = mCrystalBox.getPartner();
@@ -360,6 +395,7 @@ void CMakeCrystalWin::stepModel() {
 // The scene is over: starts anew with the crystal box, or closes the window.
 void CMakeCrystalWin::stepModelClosing() {
     if (mTitleAHelp.isIdle()) {
+        mIsTaken = false; // PC version
         if (mModelDisp.isAgain()) {
             mState = CMakeCrystalWin::MAKE_CRYSTAL_STATE_LOADING;
             mModelDisp.UnloadFiles();
@@ -385,8 +421,10 @@ void CMakeCrystalWin::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mModelDisp.Draw(&drawInfo);
-    mCrystalBox.draw(&drawInfo);
-    mLoad.draw(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
+    // PC version: beside another player it is in the half of its owner
+    cf::player_menus::Page::draw([] {}, [&] {
+        mModelDisp.Draw(&drawInfo);
+        mCrystalBox.draw(&drawInfo);
+    }, [&] { mLoad.draw(&drawInfo); });
+    cf::player_menus::Page::draw([] {}, [&] { mTitleAHelp.drawHelp(&drawInfo); });
 }

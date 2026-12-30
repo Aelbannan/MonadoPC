@@ -345,6 +345,9 @@ IScnEnvCtl* CScnEnvLgtCtrlResList::createController(void* data, s32 lightCap) {
         }
     }
     resetFilters();
+    for (View& view : mViews) { // PC version
+        view.isKnown = false;
+    }
     if (list->size() == 1) {
         for (reslist<IScnEnvCtl*>::iterator it = mCtrls.begin(); it != mCtrls.end(); ++it) {
             (*it)->pickSunLight(1);
@@ -428,7 +431,7 @@ void CScnEnvLgtCtrlResList::updateBlend(int indoor) {
     static int fallStart = 18 * 3600 + 30 * 60;  // 18:30
     static int fallEnd = 19 * 3600;              // 19:00
 
-    f32 speed = CSplitScreen::isRepeat() ? 0.0f : 0.06f; // PC version: no update before it
+    f32 speed = ml::picture_pair::isSecond() ? 0.0f : 0.06f; // PC version: no update before it
     f32 level = 0.5f;
     f32 tint;
     if (riseStart >= mTime || fallEnd <= mTime) {
@@ -459,6 +462,28 @@ void CScnEnvLgtCtrlResList::updateBlend(int indoor) {
     mBlend->mColors.tint = tintColor;
 }
 
+// PC version
+void CScnEnvLgtCtrlResList::useView(int view) {
+    if (view == mView) {
+        return;
+    }
+    CScnVirtualLight& light = *mOwner->mVirtualLight;
+    mViews[mView] = { true, isIndoor(), mIndoorTestCount, mBlendTint, mBlendLevel, light.mIndoorRate, light.mAmbient };
+    const View& next = mViews[view];
+    for (reslist<IScnEnvCtl*>::iterator it = mCtrls.begin(); it != mCtrls.end(); ++it) {
+        (*it)->changeView(mView, next.isKnown ? view : mView);
+    }
+    if (next.isKnown) { // otherwise it begins with what the last one has
+        mFlags.set(FLAG_INDOOR, next.isIndoor);
+        mIndoorTestCount = next.indoorTestCount;
+        mBlendTint = next.blendTint;
+        mBlendLevel = next.blendLevel;
+        light.mIndoorRate = next.indoorRate;
+        light.mAmbient = next.ambient;
+    }
+    mView = view;
+}
+
 // A ray down from the camera tells whether it is indoors; the state follows after more than five
 // frames of the other answer. Then every controller in use sets up the filters and the fog, and
 // filters nobody uses are turned off.
@@ -472,7 +497,7 @@ void CScnEnvLgtCtrlResList::updateFilters() {
     CScnCameraMan* cam = mOwner->mCamWork;
     CScnItemCamera* camera = cam->findItem(cam->mCamId);
     bool indoor = false;
-    const bool isUpdate = !CSplitScreen::isRepeat(); // PC version. In a split screen the first player decides
+    const bool isUpdate = !ml::picture_pair::isSecond(); // PC version: there is none before the second picture of one
     if (mFlags.test(FLAG_TEST_INDOOR) && isUpdate) {
         if (mOwner->mVirtualLight->mEnabled) {
             ml::CVec3 pos = camera->mTransform.mPrevPos + ml::CVec3(0.0f, 1.0f, 0.0f);

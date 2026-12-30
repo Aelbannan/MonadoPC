@@ -10,6 +10,7 @@
 #include "kyoshin/cf/CfWeather.hpp"
 
 #include "kyoshin/cf/CfPopManager.hpp"
+#include "kyoshin/cf/ProceduralCave.hpp"
 #include "kyoshin/cf/CfSpawnPose.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/object/CActorParam.hpp"
@@ -320,6 +321,7 @@ void cf::CfPopManager::loadPoints() {
         }
         mPoints.push_back(point);
     }
+    procedural_cave::relocatePopPoints();
 }
 
 // Moves pos out of the enemies closer than range. The average is taken when there are several. Whether there was one.

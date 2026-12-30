@@ -160,6 +160,7 @@ CSysWinScenarioLog* CSysWinScenarioLog::create(CProcess* parent, CScn* scene) {
     CSysWinScenarioLog* obj = new (CWorkThreadSystem::getWorkMem())
         CSysWinScenarioLog(scene);
     CSysWinScenarioLog::sInstance = obj;
+    obj->setTaskOwner(ml::task_owner::get()); // PC version: the player from whose main menu it opens
     obj->Regist(parent, false);
     return CSysWinScenarioLog::sInstance;
 }

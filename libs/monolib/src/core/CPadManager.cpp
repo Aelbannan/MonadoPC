@@ -304,6 +304,8 @@ u32 CPad::calculateFlagValue(KPADStatus* pPadStatus, const PadButtonMapping* pCl
             }
 
             if(pPadStatus->hold & WPAD_BUTTON_HOME) flagValue |= PAD_INPUT_FLAG_HOME;
+            // PC version: bit 16 of KPADStatus::hold carries gamepad R3 (right-stick click).
+            if(pPadStatus->hold & 0x00010000u) flagValue |= PAD_INPUT_FLAG_CLASSIC_R3;
             break;
         }
         case PAD_TYPE_CORE:

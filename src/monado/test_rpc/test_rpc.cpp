@@ -553,6 +553,20 @@ Json getState() {
         member.add("hp_ratio", Json(static_cast<double>(memberState.hpRatio)));
         member.add("action", Json(static_cast<double>(memberState.action)));
         member.add("in_battle", Json(memberState.isInBattle));
+        Json equipment = Json::array();
+        for (const int item : memberState.equipment) {
+            equipment.items.emplace_back(static_cast<double>(item));
+        }
+        member.add("equipment", std::move(equipment));
+        member.add("arts_points", Json(static_cast<double>(memberState.artsPoints)));
+        member.add("skill_points", Json(static_cast<double>(memberState.skillPoints)));
+        for (const auto& [name, values] : {std::pair("arts", &memberState.artsLevels), std::pair("links", &memberState.links)}) {
+            Json list = Json::array();
+            for (const int value : *values) {
+                list.items.emplace_back(static_cast<double>(value));
+            }
+            member.add(name, std::move(list));
+        }
         Json partRes = Json::array();
         for (const uint32_t token : memberState.partRes) {
             partRes.items.emplace_back(static_cast<double>(token));
@@ -575,6 +589,7 @@ Json getState() {
     };
     game.add("cameras", toArray(state.cameras));
     game.add("river_currents", toArray(state.riverCurrents));
+    game.add("indoors", toArray({state.indoors.begin(), state.indoors.end()}));
     game.add("nearest_enemy", toArray(state.nearestEnemy));
     game.add("nearest_npc", toArray(state.nearestNpc));
     Json people = Json::array();
@@ -689,7 +704,7 @@ void disconnect() {
         s_isRecording = false;
     }
     s_activity = Activity::None;
-    releaseInput();
+    input_aurora::clearOverrides();
     if (s_client != kNoSocket) {
         closeSocket(s_client);
         s_client = kNoSocket;
@@ -862,6 +877,18 @@ bool readInput(const Json& request, input_aurora::Override& out, std::string& er
             out.buttons.push_back(button.string);
         }
     }
+    if (const Json* device = request.find("device")) {
+        using config::ButtonPrompts;
+        out.device = device->string == "xbox"          ? ButtonPrompts::Xbox
+                     : device->string == "playstation" ? ButtonPrompts::PlayStation
+                     : device->string == "switch"      ? ButtonPrompts::Switch
+                     : device->string == "keyboard"    ? ButtonPrompts::Keyboard
+                                                       : ButtonPrompts::Automatic;
+        if (out.device == ButtonPrompts::Automatic) {
+            error = "device has to be xbox, playstation, switch or keyboard";
+            return false;
+        }
+    }
     if (const Json* connected = request.find("connected")) {
         out.connected = connected->type != Json::Type::Bool || connected->boolean;
     }
@@ -915,11 +942,27 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
         const Json* item = request.find("item");
         const Json* count = request.find("count");
         const Json* quest = request.find("quest");
-        if ((money != nullptr) + (item != nullptr) + (quest != nullptr) != 1) {
-            error = "give needs money, an item or a quest";
+        const Json* arts = request.find("arts_points");
+        const Json* skills = request.find("skill_points");
+        const bool isPoints = arts != nullptr || skills != nullptr;
+        if (isPoints + (money != nullptr) + (item != nullptr) + (quest != nullptr) != 1) {
+            error = "give needs money, an item, a quest or points";
+        } else if (isPoints) {
+            if ((arts != nullptr && !isWhole(*arts, 0, 99999)) || (skills != nullptr && !isWhole(*skills, 0, 999))) {
+                error = "arts_points has to be a whole number up to 99999, and skill_points one up to 999";
+            } else {
+                error = s_game.givePoints(arts != nullptr ? static_cast<int>(arts->number) : -1,
+                                          skills != nullptr ? static_cast<int>(skills->number) : -1);
+            }
         } else if (quest != nullptr) {
-            error = isWhole(*quest, 1, 999) ? s_game.giveQuest(static_cast<uint32_t>(quest->number))
-                                            : "quest has to be a whole number from 1 to 999";
+            const Json* finished = request.find("finished");
+            if (!isWhole(*quest, 1, 999)) {
+                error = "quest has to be a whole number from 1 to 999";
+            } else if (finished != nullptr && finished->type != Json::Type::Bool) {
+                error = "finished has to be true or false";
+            } else {
+                error = s_game.giveQuest(static_cast<uint32_t>(quest->number), finished != nullptr && finished->boolean);
+            }
         } else if (money != nullptr) {
             if (!isWhole(*money, 1, 999999999)) {
                 error = "money has to be a whole number from 1 to 999999999";

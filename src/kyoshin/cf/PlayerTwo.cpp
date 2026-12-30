@@ -33,7 +33,6 @@ CPad sLeaderPad; // that of the first controller, which it replaces
 CfPadData sMenuData; // and the same as CfPadData
 CfPadData sLeaderData;
 bool sHasControls = false;
-bool sIsAsking = false; // opens the main menu
 int sIdleFrames = 0; // since nothing is open any more
 
 // Between two menus, and between a talk and the shop, nothing is open for a moment.
@@ -51,14 +50,14 @@ void clearInput(CPad& pad) {
 bool isAnythingOpen() {
     // Not what belongs to the talk of somebody else
     const talks::ObjectScope scope(CfGameManager::getPlayer(1));
-    return player_menus::getOwner() == 1 || (gmGameFlags & (GAME_FLAG_TALK_EVENT | GAME_FLAG_TBOX_OPENING)) != 0 || CUIWindowManager::isInWay();
+    return player_menus::isOpenOf(1) || (gmGameFlags & (GAME_FLAG_TALK_EVENT | GAME_FLAG_TBOX_OPENING)) != 0 || CUIWindowManager::isInWay();
 }
 
 // For what is current now. That of the first person is for their talk while the second one has the controls.
 bool isLeaderPadUsed() { return talks::getPadOwner() == 0; }
 
 // Their menu beside the first person, who has the controls
-bool hasOwnMenu() { return !sHasControls && player_menus::isApart() && player_menus::getOwner() == 1; }
+bool hasOwnMenu() { return !sHasControls && player_menus::canBeApart() && player_menus::isOpenOf(1); }
 
 void updateControls() {
     if (hasOwnMenu()) {
@@ -76,8 +75,7 @@ void updateControls() {
     sIdleFrames = isAnythingOpen() ? 0 : sIdleFrames + 1;
     // A cutscene is for both, and the first person can skip it
     if (!sPad.mConnected || sIdleFrames > kIdleFrames || CfGameManager::getInstance()->isEventRunning()) {
-        sHasControls = false;
-        *CfGameManager::getCfPadData() = sLeaderData;
+        returnControls(); // with the pad: isAnythingOpen has put that of the second person there
         return;
     }
     sMenuPad = sPad;
@@ -146,22 +144,16 @@ static void beginMenu() {
     std::memset(&sMenuData, 0, sizeof(sMenuData));
 }
 
-void openMainMenu() {
-    sIsAsking = true; // whether it may open depends on who asks
-    const bool isOpened = CUICfManager::createMainMenu() != nullptr;
-    sIsAsking = false;
-    if (isOpened) {
+void openMenu(int player, const std::function<bool()>& open) {
+    const ml::task_owner::Scope owner(player); // whether it may open depends on who asks
+    const bool isOpened = open();
+    if (isOpened && player == 1) {
         beginMenu();
     }
 }
 
-void openQuestLog(u32 questId) {
-    sIsAsking = true;
-    const bool isOpened = CUICfManager::createQuestLogMenu(questId) != nullptr;
-    sIsAsking = false;
-    if (isOpened) {
-        beginMenu();
-    }
+void openMainMenu(int player) {
+    openMenu(player, [] { return CUICfManager::createMainMenu() != nullptr; });
 }
 
 void returnControls() {
@@ -173,10 +165,11 @@ void returnControls() {
 }
 
 CfObjectActor* getMenuUser() {
-    if (!sIsAsking && player_menus::isApart()) {
-        return static_cast<CfObjectActor*>(CfGameManager::getPlayer(player_menus::getOwner()));
+    int user = ml::task_owner::get();
+    if (user < 0) {
+        user = sHasControls && !isLeaderPadUsed() && !talks::isApart() ? 1 : 0;
     }
-    return static_cast<CfObjectActor*>(CfGameManager::getPlayer((sHasControls && !isLeaderPadUsed() && !talks::isApart()) || sIsAsking ? 1 : 0));
+    return static_cast<CfObjectActor*>(CfGameManager::getPlayer(user));
 }
 
 bool hasControls() {
@@ -277,8 +270,12 @@ u32 getPressesForMessage(u32 talkId, int player) {
     if (player >= 0) {
         return getPressesOf(player);
     }
-    if (player_menus::isApart() && !player_menus::isWaiting()) {
-        return getPressesOf(player_menus::getOwner() == 0 ? 1 : 0); // those of the other one are for the menu
+    const auto isInMenu = [](int index) {
+        const ml::task_owner::Scope owner(index);
+        return player_menus::isApart() && !player_menus::isWaiting();
+    };
+    if (isInMenu(0) != isInMenu(1)) {
+        return getPressesOf(isInMenu(0) ? 1 : 0); // those of the other one are for the menu
     }
     if (talks::isApart()) {
         // The button of somebody who talks is for the talk

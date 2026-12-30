@@ -17,6 +17,8 @@ namespace monado::button_prompts {
 void noteEvent(const SDL_Event& event);
 // Once a frame, after the events. Exchanges the pictures if the setting or the device has changed.
 void update();
+// The game draws for player 0 or 1 from now on, who can have another device than the other one.
+void useOf(int player);
 // Which prompt style the UI should display (pure read; resolves Original/Automatic to the active device without side effects).
 config::ButtonPrompts getDisplayStyle();
 

@@ -128,7 +128,9 @@ Talk decideTalk() {
 
 bool hasOwnCamera() {
     CfObjectMove* member = CfGameManager::getPlayer(1);
-    return player_two::isSteering(member) && member->isReady() &&
+    // On a page either player can change what the character wears, or its reader take another one, which loads then
+    const bool isPageOpen = CMainMenu::isAnyMenuOpen() && player_menus::isApart();
+    return player_two::isSteering(member) && (member->isReady() || isPageOpen) &&
            CfGameManager::getFollowCamera() != nullptr;
 }
 
@@ -160,7 +162,9 @@ void follow(CfObjectMove* member) {
     if (sCamera->getTarget() != member || (!CSplitScreen::isActive() && way.lenSq() > 25.0f)) {
         SharedScope scope;
         sCamera->setTarget(member);
-        sCamera->resetView(0);
+        if (way.lenSq() > 25.0f) {
+            sCamera->resetView(0); // and not for another character at the same place
+        }
     }
 }
 
@@ -191,6 +195,7 @@ void update() {
     }
     CSplitScreen::setActive(isActive);
     CSplitScreen::setSecondFull(isSecondFull);
+    CSplitScreen::setController(player_two::hasControls() ? 1 : 0);
 }
 
 int getTalkHalf() {
@@ -225,8 +230,10 @@ void forget(const CfObject* object) {
         shot->setTarget(nullptr);
     }
     if (sCamera && sCamera->getTarget() == object) {
-        CSplitScreen::setActive(false);
-        CSplitScreen::setSecondFull(false);
+        if (!player_menus::isReading(object)) { // whose page covers the half while they take another character
+            CSplitScreen::setActive(false);
+            CSplitScreen::setSecondFull(false);
+        }
         SharedScope scope;
         sCamera->setTarget(nullptr);
     }

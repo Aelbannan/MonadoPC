@@ -10,6 +10,7 @@
 #include <aurora/wpad.h>
 #include <aurora/wpad.hpp>
 #include <dolphin/pad.h>
+#include <revolution/kpad.h>
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
@@ -19,6 +20,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,6 +42,7 @@ struct Press {
     uint32_t begin;
     uint32_t end;
     bool down = false;
+    bool isR3 = false;
 };
 
 std::vector<Press> s_script;
@@ -48,7 +51,15 @@ aurora::binding::ProducerId s_producer = aurora::binding::kInvalidProducerId;
 struct PlayerOverride {
     Override input;
     bool changed = false;
-    aurora::binding::ProducerId producer = aurora::binding::kInvalidProducerId;
+    bool syncActive = false;
+    bool hasConnectedOnce = false;
+    uint32_t prevClHold = 0;
+    uint32_t prevCoreHold = 0;
+    uint32_t pendingClTrig = 0;
+    uint32_t pendingClRelease = 0;
+    uint32_t pendingCoreTrig = 0;
+    uint32_t pendingCoreRelease = 0;
+    bool edgesPending = false;
 };
 PlayerOverride s_overrides[kPlayers];
 
@@ -56,6 +67,8 @@ struct Button {
     std::string_view name;
     ControlId classic;
     ControlId core; // for the Nunchuk; may be invalid
+    uint32_t clMask;
+    uint32_t coreMask;
 };
 
 bool s_initialized = false;
@@ -236,15 +249,32 @@ void updatePlayers() {
 
 namespace {
 
-const std::array<Button, 15>& getButtons() {
-    static const std::array<Button, 15> buttons = [] {
+constexpr uint32_t kKpadHoldR3Bit = 0x00010000u; // PC version: carried in KPADStatus::hold bit 16
+bool s_r3Held[kPlayers] = {};
+SourceId s_r3Source[kPlayers] = {};
+bool s_r3KeyHeld = false; // keyboard R fallback for Classic players in diamond_arts mode
+bool s_r3ScriptHeld = false; // MONADO_INPUT_SCRIPT "r3" press
+
+const std::array<Button, 16>& getButtons() {
+    static const std::array<Button, 16> buttons = [] {
         const aurora::wpad::Controls& c = aurora::wpad::controls();
-        return std::array<Button, 15>{{
-            {"a", c.cl.a, c.a},          {"b", c.cl.b, c.b},          {"x", c.cl.x, c.one},
-            {"y", c.cl.y, c.two},        {"plus", c.cl.plus, c.plus}, {"minus", c.cl.minus, c.minus},
-            {"home", c.cl.home, c.home}, {"l", c.cl.l, c.fs.c},       {"r", c.cl.r, c.fs.z},
-            {"zl", c.cl.zl, 0},          {"zr", c.cl.zr, 0},          {"up", c.cl.up, c.up},
-            {"down", c.cl.down, c.down}, {"left", c.cl.left, c.left}, {"right", c.cl.right, c.right},
+        return std::array<Button, 16>{{
+            {"a", c.cl.a, c.a, WPAD_CL_BUTTON_A, WPAD_BUTTON_A},
+            {"b", c.cl.b, c.b, WPAD_CL_BUTTON_B, WPAD_BUTTON_B},
+            {"x", c.cl.x, c.one, WPAD_CL_BUTTON_X, WPAD_BUTTON_1},
+            {"y", c.cl.y, c.two, WPAD_CL_BUTTON_Y, WPAD_BUTTON_2},
+            {"plus", c.cl.plus, c.plus, WPAD_CL_BUTTON_PLUS, WPAD_BUTTON_PLUS},
+            {"minus", c.cl.minus, c.minus, WPAD_CL_BUTTON_MINUS, WPAD_BUTTON_MINUS},
+            {"home", c.cl.home, c.home, WPAD_CL_BUTTON_HOME, WPAD_BUTTON_HOME},
+            {"l", c.cl.l, c.fs.c, WPAD_CL_TRIGGER_L, WPAD_BUTTON_C},
+            {"r", c.cl.r, c.fs.z, WPAD_CL_TRIGGER_R, WPAD_BUTTON_Z},
+            {"zl", c.cl.zl, 0, WPAD_CL_TRIGGER_ZL, 0},
+            {"zr", c.cl.zr, 0, WPAD_CL_TRIGGER_ZR, 0},
+            {"r3", 0, 0, 0, kKpadHoldR3Bit},
+            {"up", c.cl.up, c.up, WPAD_CL_BUTTON_UP, WPAD_BUTTON_UP},
+            {"down", c.cl.down, c.down, WPAD_CL_BUTTON_DOWN, WPAD_BUTTON_DOWN},
+            {"left", c.cl.left, c.left, WPAD_CL_BUTTON_LEFT, WPAD_BUTTON_LEFT},
+            {"right", c.cl.right, c.right, WPAD_CL_BUTTON_RIGHT, WPAD_BUTTON_RIGHT},
         }};
     }();
     return buttons;
@@ -263,10 +293,10 @@ void parseScript() {
         unsigned frame = 0, held = 8;
         char name[8] = "";
         bool known = false;
-        if (std::sscanf(item.c_str(), "%u:%7[a-z]:%u", &frame, name, &held) >= 2) {
+        if (std::sscanf(item.c_str(), "%u:%7[a-z0-9]:%u", &frame, name, &held) >= 2) {
             for (const Button& button : getButtons()) {
                 if (button.name == name) {
-                    s_script.push_back({button.classic, button.core, frame, frame + held});
+                    s_script.push_back({button.classic, button.core, frame, frame + held, false, button.name == "r3"});
                     known = true;
                 }
             }
@@ -290,11 +320,25 @@ void updateController() {
     }
 }
 
+bool isGameInputBlocked() { return ui::isOpen(); }
+
+void computeOverrideMasks(const Override& input, uint32_t& clHold, uint32_t& coreHold) {
+    clHold = 0;
+    coreHold = 0;
+    if (isGameInputBlocked()) {
+        return;
+    }
+    for (const Button& button : getButtons()) {
+        if (std::find(input.buttons.begin(), input.buttons.end(), button.name) != input.buttons.end()) {
+            clHold |= button.clMask;
+            coreHold |= button.coreMask;
+        }
+    }
+}
+
 void updateOverride(int player) {
     PlayerOverride& override = s_overrides[player];
     const Override& input = override.input;
-    const bool isEmpty = input.buttons.empty() && input.leftStick[0] == 0.0f && input.leftStick[1] == 0.0f &&
-                         input.rightStick[0] == 0.0f && input.rightStick[1] == 0.0f;
     if (player != 0 && override.changed) {
         // Keeps the controller plugged in while nothing is held
         static const PADStatus sIdle = {};
@@ -304,29 +348,20 @@ void updateOverride(int player) {
             PADClearVirtualStatus(player);
         }
     }
-    if (isEmpty && !override.changed) {
+    override.changed = false;
+    if (!override.syncActive) {
         return;
     }
-    override.changed = false;
-
-    aurora::binding::State& state = aurora::pad::gameplay_state(player);
-    if (override.producer == aurora::binding::kInvalidProducerId) {
-        override.producer = state.add_producer();
-    }
-    // Every frame, because Aurora forgets the values when something blocks the input
-    for (const Button& button : getButtons()) {
-        const bool down = std::find(input.buttons.begin(), input.buttons.end(), button.name) !=
-                          input.buttons.end();
-        state.set_value(override.producer, button.classic, down ? 1.0f : 0.0f);
-        state.set_value(override.producer, button.core, down ? 1.0f : 0.0f);
-    }
-    const aurora::wpad::Controls& c = aurora::wpad::controls();
-    state.set_value(override.producer, c.cl.leftX, input.leftStick[0]);
-    state.set_value(override.producer, c.cl.leftY, input.leftStick[1]);
-    state.set_value(override.producer, c.fs.stickX, input.leftStick[0]);
-    state.set_value(override.producer, c.fs.stickY, input.leftStick[1]);
-    state.set_value(override.producer, c.cl.rightX, input.rightStick[0]);
-    state.set_value(override.producer, c.cl.rightY, input.rightStick[1]);
+    uint32_t clHold = 0;
+    uint32_t coreHold = 0;
+    computeOverrideMasks(input, clHold, coreHold);
+    override.pendingClTrig |= clHold & ~override.prevClHold;
+    override.pendingClRelease |= override.prevClHold & ~clHold;
+    override.pendingCoreTrig |= coreHold & ~override.prevCoreHold;
+    override.pendingCoreRelease |= override.prevCoreHold & ~coreHold;
+    override.prevClHold = clHold;
+    override.prevCoreHold = coreHold;
+    override.edgesPending = true;
 }
 
 } // namespace
@@ -406,6 +441,9 @@ void noteEvent(const SDL_Event& event) {
         if (event.key.repeat || (event.key.scancode >= SDL_SCANCODE_F1 && event.key.scancode <= SDL_SCANCODE_F12)) {
             return;
         }
+        if (event.key.scancode == SDL_SCANCODE_R) {
+            s_r3KeyHeld = true;
+        }
         s_lastGamepad = aurora::input::kInvalidSourceId;
         if (s_isJoining && event.key.scancode == SDL_SCANCODE_ESCAPE) {
             cancelJoining();
@@ -425,6 +463,14 @@ void noteEvent(const SDL_Event& event) {
             return;
         }
         s_lastGamepad = gamepad;
+        if (event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
+            for (int player = 0; player < kPlayers; player++) {
+                if (aurora::pad::port_controller(player) == gamepad) {
+                    s_r3Held[player] = true;
+                    s_r3Source[player] = gamepad;
+                }
+            }
+        }
         // Also closes them while somebody is to join, unless it is the first press of another gamepad
         if (event.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE && (!s_isJoining || gamepad == s_askingGamepad)) {
             ui::toggle();
@@ -439,18 +485,47 @@ void noteEvent(const SDL_Event& event) {
         return;
     }
     case SDL_EVENT_KEY_UP:
+        if (event.key.scancode == SDL_SCANCODE_R) {
+            s_r3KeyHeld = false;
+        }
         if (s_heldButton == std::pair(aurora::input::kInvalidSourceId, static_cast<int>(event.key.scancode))) {
             s_heldButton.reset();
         }
         return;
-    case SDL_EVENT_GAMEPAD_BUTTON_UP:
-        if (s_heldButton && s_heldButton->first == aurora::input::source_for_gamepad(event.gbutton.which) &&
+    case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+        const SourceId gamepad = aurora::input::source_for_gamepad(event.gbutton.which);
+        if (event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
+            for (int player = 0; player < kPlayers; player++) {
+                if (s_r3Source[player] == gamepad || aurora::pad::port_controller(player) == gamepad) {
+                    s_r3Held[player] = false;
+                    s_r3Source[player] = aurora::input::kInvalidSourceId;
+                }
+            }
+        }
+        if (s_heldButton && s_heldButton->first == gamepad &&
             s_heldButton->second == event.gbutton.button) {
             s_heldButton.reset();
         }
         return;
+    }
+    case SDL_EVENT_GAMEPAD_REMOVED: {
+        const SourceId gamepad = aurora::input::source_for_gamepad(event.gdevice.which);
+        for (int player = 0; player < kPlayers; player++) {
+            if (s_r3Held[player] &&
+                (s_r3Source[player] == gamepad || !aurora::pad::controller_identity(s_r3Source[player]))) {
+                s_r3Held[player] = false;
+                s_r3Source[player] = aurora::input::kInvalidSourceId;
+            }
+        }
+        return;
+    }
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         s_heldButton.reset(); // the release may never come
+        s_r3KeyHeld = false;
+        for (int player = 0; player < kPlayers; player++) {
+            s_r3Held[player] = false;
+            s_r3Source[player] = aurora::input::kInvalidSourceId;
+        }
         return;
     default:
         return;
@@ -463,18 +538,147 @@ bool isButton(const std::string& name) {
                        [&](const Button& button) { return button.name == name; });
 }
 
+config::ButtonPrompts getOverriddenDevice(int player) { return s_overrides[player].input.device; }
+
 void setOverride(int player, const Override* input) {
+    if (player < 0 || player >= kPlayers) {
+        return;
+    }
     PlayerOverride& override = s_overrides[player];
     // The second controller stays unplugged until a test uses it
-    if (player != 0 && input == nullptr && override.producer == aurora::binding::kInvalidProducerId) {
+    if (player != 0 && input == nullptr && !override.hasConnectedOnce) {
         return;
     }
     const bool wasConnected = override.input.connected;
+    const config::ButtonPrompts lastDevice = override.input.device;
     override.input = input != nullptr ? *input : Override();
     if (input == nullptr) {
         override.input.connected = wasConnected;
+    } else {
+        override.syncActive = true;
+        if (player != 0) {
+            override.hasConnectedOnce = true;
+        }
+    }
+    if (override.input.device == config::ButtonPrompts::Automatic) {
+        override.input.device = lastDevice; // it stays, as the controller does
     }
     override.changed = true;
+}
+
+void clearOverrides() {
+    for (int player = 0; player < kPlayers; player++) {
+        PlayerOverride& override = s_overrides[player];
+        override.input = Override();
+        override.syncActive = false;
+        override.prevClHold = 0;
+        override.prevCoreHold = 0;
+        override.pendingClTrig = 0;
+        override.pendingClRelease = 0;
+        override.pendingCoreTrig = 0;
+        override.pendingCoreRelease = 0;
+        override.edgesPending = false;
+        if (player != 0 && override.hasConnectedOnce) {
+            override.input.connected = false;
+            override.changed = true;
+            override.hasConnectedOnce = false;
+        }
+    }
+}
+
+bool isPhysicalR3Held(int32_t chan) {
+    if (chan < 0 || chan >= kPlayers || !config::getDiamondArts() || isGameInputBlocked()) {
+        return false;
+    }
+    if (s_r3Held[chan]) {
+        if (s_r3Source[chan] == aurora::input::kInvalidSourceId ||
+            aurora::pad::port_controller(chan) != s_r3Source[chan]) {
+            s_r3Held[chan] = false;
+            s_r3Source[chan] = aurora::input::kInvalidSourceId;
+        }
+    }
+    const bool keyForChan = s_r3KeyHeld && (s_isKeyboardLent ? chan == 1 : chan == 0);
+    const bool scriptForChan = (chan == 0) && s_r3ScriptHeld;
+    return s_r3Held[chan] || keyForChan || scriptForChan;
+}
+
+int32_t applyOverrideToKpad(int32_t chan, void* samples, size_t stride, int32_t count, int32_t capacity) {
+    if (chan < 0 || chan >= kPlayers || samples == nullptr || capacity <= 0) {
+        return count;
+    }
+    PlayerOverride& override = s_overrides[chan];
+    if (!override.syncActive) {
+        return count;
+    }
+    if (chan != 0 && !override.input.connected) {
+        return count;
+    }
+    const bool blocked = isGameInputBlocked();
+    const float lx = blocked ? 0.0f : override.input.leftStick[0];
+    const float ly = blocked ? 0.0f : override.input.leftStick[1];
+    const float rx = blocked ? 0.0f : override.input.rightStick[0];
+    const float ry = blocked ? 0.0f : override.input.rightStick[1];
+    const uint32_t clHold = blocked ? 0 : override.prevClHold;
+    const uint32_t coreHold = blocked ? 0 : override.prevCoreHold;
+    const bool hasInput = clHold != 0 || coreHold != 0 || lx != 0.0f || ly != 0.0f || rx != 0.0f || ry != 0.0f;
+    // Leave idle frames without pending edges alone so real controllers keep using KPADReadEx's repeat path.
+    if (!hasInput && !override.edgesPending) {
+        return count;
+    }
+    const bool nunchuk = config::get().controller == config::Controller::Nunchuk;
+    if (count == 0) {
+        KPADStatus synth = {};
+        synth.dev_type = nunchuk ? WPAD_DEV_FREESTYLE : WPAD_DEV_CLASSIC;
+        synth.wpad_err = WPAD_ERR_OK;
+        synth.data_format = nunchuk ? WPAD_FMT_FREESTYLE_ACC_DPD : WPAD_FMT_CLASSIC_ACC_DPD;
+        std::memset(samples, 0, stride);
+        std::memcpy(samples, &synth, std::min(stride, sizeof(synth)));
+        count = 1;
+    }
+
+    KPADStatus sample = {};
+    std::memcpy(&sample, samples, std::min(stride, sizeof(sample)));
+    const uint32_t clTrig = !blocked ? override.pendingClTrig : 0;
+    const uint32_t clRelease = !blocked ? override.pendingClRelease : 0;
+    const uint32_t coreTrig = !blocked ? override.pendingCoreTrig : 0;
+    const uint32_t coreRelease = !blocked ? override.pendingCoreRelease : 0;
+    override.pendingClTrig = 0;
+    override.pendingClRelease = 0;
+    override.pendingCoreTrig = 0;
+    override.pendingCoreRelease = 0;
+    override.edgesPending = false;
+
+    // The game goes by what is held, and reads it only every second frame: a press that is over by then counts as held
+    // for this one time.
+    sample.hold |= coreHold | coreTrig;
+    sample.trig |= coreTrig;
+    sample.release |= coreRelease;
+    if (sample.dev_type == WPAD_DEV_CLASSIC) {
+        sample.ex_status.cl.hold |= clHold | clTrig;
+        sample.ex_status.cl.trig |= clTrig;
+        sample.ex_status.cl.release |= clRelease;
+        if (lx != 0.0f || ly != 0.0f) {
+            sample.ex_status.cl.lstick.x = lx;
+            sample.ex_status.cl.lstick.y = ly;
+        }
+        if (rx != 0.0f || ry != 0.0f) {
+            sample.ex_status.cl.rstick.x = rx;
+            sample.ex_status.cl.rstick.y = ry;
+        }
+        if (clHold & WPAD_CL_TRIGGER_L) {
+            sample.ex_status.cl.ltrigger = 1.0f;
+        }
+        if (clHold & WPAD_CL_TRIGGER_R) {
+            sample.ex_status.cl.rtrigger = 1.0f;
+        }
+    } else if (sample.dev_type == WPAD_DEV_FREESTYLE) {
+        if (lx != 0.0f || ly != 0.0f) {
+            sample.ex_status.fs.stick.x = lx;
+            sample.ex_status.fs.stick.y = ly;
+        }
+    }
+    std::memcpy(samples, &sample, std::min(stride, sizeof(sample)));
+    return count;
 }
 
 void init() {
@@ -495,8 +699,8 @@ void update(uint32_t frame) {
     }
     updateController();
     // Aurora lets go of what is held, and does not report it again until it is pressed anew.
-    // This also blocks MONADO_INPUT_SCRIPT and test_rpc.
-    PADBlockInput(ui::isOpen());
+    // test_rpc overrides check the same isGameInputBlocked() helper in applyOverrideToKpad.
+    PADBlockInput(isGameInputBlocked());
     for (int player = 0; player < kPlayers; player++) {
         updateOverride(player);
     }
@@ -508,16 +712,23 @@ void update(uint32_t frame) {
     if (s_producer == aurora::binding::kInvalidProducerId) {
         s_producer = state.add_producer();
     }
+    bool anyScriptR3 = false;
     for (Press& press : s_script) {
         const bool down = frame >= press.begin && frame < press.end;
         if (down != press.down) {
             press.down = down;
-            state.set_value(s_producer, press.classic, down ? 1.0f : 0.0f);
-            if (press.core != aurora::binding::kInvalidControlId) {
-                state.set_value(s_producer, press.core, down ? 1.0f : 0.0f);
+            if (!press.isR3) {
+                state.set_value(s_producer, press.classic, down ? 1.0f : 0.0f);
+                if (press.core != aurora::binding::kInvalidControlId) {
+                    state.set_value(s_producer, press.core, down ? 1.0f : 0.0f);
+                }
             }
         }
+        if (press.isR3 && press.down) {
+            anyScriptR3 = true;
+        }
     }
+    s_r3ScriptHeld = anyScriptR3;
 }
 
 } // namespace input_aurora

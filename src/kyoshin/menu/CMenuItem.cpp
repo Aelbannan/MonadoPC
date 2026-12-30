@@ -1,6 +1,8 @@
 #include "kyoshin/KyoshinHeap.hpp"
 
 #include "kyoshin/menu/CMenuItem.hpp"
+#include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/menu/CMenuGetItemMulti.hpp" // PC version
 #include "kyoshin/CMainMenu.hpp"
 
 #include "kyoshin/menu/CMenuGCItem.hpp"
@@ -29,7 +31,7 @@ CMenuItem::~CMenuItem() {}
 
 void CMenuItem::Init() {
     if (mItemCategory == 0) {
-        cf::CfGameManager::setTimeStop(1);
+        mPage.begin();
     }
 
     mBgTex = CBgTex(0);
@@ -67,15 +69,19 @@ void CMenuItem::Term() {
     mItemBoxGrid.UnloadItemBox();
 
     sInstance = nullptr;
-    if (mItemCategory == 0) {
-        cf::CfGameManager::setTimeStop(0);
-    }
+    mPage.end();
 }
 
 void CMenuItem::Move() {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING))
         return;
+
+    // PC version
+    const cf::player_menus::Scope scope;
+    const bool isForAll = getTaskOwner() == ml::task_owner::kNobody;
+    if (!isForAll && (mItemCategory == 0 || cf::fights::areSeparate() || cf::player_menus::hasOwnerLeft()) && !mPage.update(mRemoveRequest)) return;
+    if (cf::fights::areSeparate()) updatePartyList(0); // the shop or the menu of another player may have changed it
 
     CPad* pad = cf::CfGameManager::getCurrentPad();
     u32 leave;
@@ -88,7 +94,7 @@ void CMenuItem::Move() {
         // Leaves the main menu too, unless a window is open on top of the items.
         if (!mItemBoxGrid.IsWindowOpen()) {
             CMainMenu* mainMenu = CMainMenu::getInstance();
-            if (mainMenu != nullptr) {
+            if (mainMenu != nullptr && !(isForAll && cf::fights::areSeparate())) { // PC version: else it is that of another player
                 mainMenu->requestClose();
             }
             playUISound(6);
@@ -138,27 +144,36 @@ void CMenuItem::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
-    mItemBoxGrid.draw(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
+    // PC version: beside another player it is in the half of its owner
+    cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
+        mItemBoxGrid.draw(&drawInfo);
+        mTitleAHelp.drawHelp(&drawInfo);
+    });
 }
 
-CMenuItem* CMenuItem::sInstance;
+ml::task_owner::PerOwner<CMenuItem*> CMenuItem::sInstance;
 
 CMenuItem* CMenuItem::create(CProcess* parent, CScn* scene, u8 category, u32 loadBdatFiles) {
-    if (sInstance != nullptr) {
+    // PC version: that of a category is opened by the window of the items, and belongs to whoever that is for
+    const ml::task_owner::Scope owner(category == 0 ? cf::player_menus::getAsker() : ml::task_owner::get());
+    if (sInstance.own() != nullptr) { // for nobody it would also be the page of a player
         return nullptr;
     }
 
     CMenuItem* obj = new (CWorkThreadSystem::getWorkMem()) CMenuItem(scene, category, loadBdatFiles);
 
     sInstance = obj;
+    obj->setTaskOwner(ml::task_owner::get());
     obj->Regist(parent, false);
 
     return sInstance;
 }
 
 bool CMenuItem::isCreated() { return sInstance != nullptr; }
+
+bool CMenuItem::isForEverybody() {
+    return sInstance.of(ml::task_owner::kNobody) != nullptr;
+}
 
 // Input while the menu is open.
 void CMenuItem::HandleInput() {

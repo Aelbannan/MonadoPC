@@ -12,6 +12,9 @@ namespace ml {
 // Makes room for what is drawn for this many players, before it is. Null without a limit.
 inline void (*gpHostReserveDrawBuffers)(u32 players) = nullptr;
 
+// Exchanges the pictures of the buttons for those of the device that this player has. Null without the host.
+inline void (*gpHostUseButtonsOf)(int player) = nullptr;
+
 } // namespace ml
 
 // PC version: the scene of the field drawn twice, side by side, for two players. Camera 0 of the scene shows the
@@ -36,6 +39,18 @@ public:
     static bool isSecondFull() { return sIsSecondFull; }
     static void useSecondCamera(CScn* scene);
 
+    // Whose buttons are shown in what is not in one of the halves: those of the player who has the controls.
+    static void setController(int player) { useButtonsOf(sController = player); }
+
+    // While something is drawn into a half: with the buttons of its player
+    class ButtonScope {
+    public:
+        explicit ButtonScope(int half) { useButtonsOf(half); }
+        ~ButtonScope() { useButtonsOf(sController); }
+        ButtonScope(const ButtonScope&) = delete;
+        ButtonScope& operator=(const ButtonScope&) = delete;
+    };
+
     // Between the begin and the end of a half
     static bool isDrawing() { return sIsDrawing; }
     // 0 for the left half and also for the full picture
@@ -50,13 +65,21 @@ public:
 
     static bool isSplit(const CScn* scene);
     static void draw(CScn* scene, CView* view);
+    // The models of a menu, all of its picture but smaller (CScn::mHalfScale) in the middle of its half
+    static void drawInHalf(CScn* scene, CView* view);
 
 private:
     static void drawHalf(CScn* scene);
+    static void useButtonsOf(int player) {
+        if (ml::gpHostUseButtonsOf != nullptr) {
+            ml::gpHostUseButtonsOf(player);
+        }
+    }
 
     static inline bool sIsActive = false;
     static inline bool sIsSecondFull = false;
     static inline bool sIsDrawing = false;
     static inline int sHalf = 0;
+    static inline int sController = 0;
     static inline ml::CRect16 sRect;
 };

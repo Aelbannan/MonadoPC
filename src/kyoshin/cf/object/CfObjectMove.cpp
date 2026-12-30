@@ -659,6 +659,13 @@ void cf::CfObjectMove::setupModel() {
         mModel->setFixedLight(0, 0);
     } else if (hasEneKind()) {
         mModel->setFixedLight(1, 0);
+        // PC version: only Mechon need arts that pierce armour
+        if (cf::CfObjectEne* enemy = getObjectEne(this)) {
+            const u32 family = enemy->getFamily();
+            if (family == CActorParam::FAMILY_ARMOURED || family == CActorParam::FAMILY_FULLY_ARMOURED) {
+                mModel->setMetal();
+            }
+        }
     } else if (hasObjKind()) {
         mModel->setFixedLight(2, 0);
         u32 lightFlags = getBdatStringColumnValue(::cf::CfBdat::spFldMapListFileData, "mapATR", gCurFldMapRow).b;

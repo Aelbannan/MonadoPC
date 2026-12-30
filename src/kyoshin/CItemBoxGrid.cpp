@@ -39,6 +39,7 @@
 #include <nw4r/ut/ut_PackedFont.h>
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/PtrUtil.hpp"
+#include "kyoshin/cf/PartyChanges.hpp" // PC version
 
 // The slots of the equipment: SLOT_HEAD to SLOT_WEAPON.
 typedef cf::CtrlObjectParamEquipStats EquipSlots;
@@ -1876,6 +1877,9 @@ CItemBoxGrid::CItemBoxGrid(u8 mode, u16 npcId, CScn* menuScene, u8 loadsBdat)
     CItemBlock::setSortType(ITEM_KIND_MATERIAL, ITEM_SORT_AGE);
     CItemBlock::setSortType(ITEM_KIND_VALUABLE, ITEM_SORT_AGE);
     CItemBlock::setSortType(ITEM_KIND_ARTS, ITEM_SORT_AGE);
+    for (size_t i = 0; i < std::size(mSortTypes); i++) {
+        mSortTypes[i] = CItemBlock::getSortType(i);
+    }
 }
 
 CItemBoxGrid::~CItemBoxGrid() {
@@ -1897,7 +1901,14 @@ void CItemBoxGrid::TakeSharedTexts() {
 
 // PC version: whether the other player sold, bought or found something of the shown kind meanwhile.
 bool CItemBoxGrid::IsStockChanged() {
-    return (mMode == ITEM_GRID_SELL || mMode == ITEM_GRID_EXCHANGE) && cf::fights::areSeparate() && mShownStock != GetStock();
+    return mMode != ITEM_GRID_GAME_CLEAR && cf::fights::areSeparate() && mShownStock != GetStock();
+}
+
+// PC version: the game keeps how the items are sorted in one place, and another player may have such a screen open too.
+void CItemBoxGrid::UseOwnSorting() {
+    for (size_t i = 0; cf::fights::areSeparate() && i < std::size(mSortTypes); i++) {
+        CItemBlock::setSortType(i, mSortTypes[i]);
+    }
 }
 
 // PC version: whether there is still a place for one more, as CItemBoxLine::Confirm has asked before.
@@ -1908,9 +1919,34 @@ static bool hasRoomFor(u16 itemNo) {
     return count >= 1 ? count < 99 : CItemBlock::countEmpty(kind) != 0;
 }
 
+// PC version: whether somebody who has no time for it wears what is under the cursor, or what that gem is set in.
+bool CItemBoxGrid::IsWornByBusy() {
+    const u8 cell = mCursorCol + mCursorRow * 10;
+    if (mGrid.GetCellEquipped(cell) != 1) return false;
+    const int kind = mTabCategories[mTabIndex];
+    const int id = mGrid.GetCellItemId(cell);
+    const int kinds[] = {ITEM_KIND_HEAD, ITEM_KIND_BODY, ITEM_KIND_ARM, ITEM_KIND_WAIST, ITEM_KIND_LEGG, ITEM_KIND_WEAPON}; // by EquipSlots
+    for (u8 i = 0; i < getPartyCount(); i++) {
+        const u16 character = getPartyPcId(i);
+        if (cf::party_changes::canTakeOff(character)) continue;
+        for (size_t slot = 0; slot < std::size(kinds); slot++) {
+            const s16 worn = cf::CtrlObjectParamWork::getCharEntry(character)->equip.items[slot];
+            if (worn == -1) continue;
+            if (kinds[slot] == kind && worn == id) return true;
+            CItemData* item = kind == ITEM_KIND_GEM ? CItemBlock::getKindItem(kinds[slot], worn) : nullptr;
+            const int count = item != nullptr && item->mBits != 0 ? (u8)item->getImpl()->getSlotNum(item) : 0;
+            for (int j = 0; j < count; j++) {
+                if (item->getImpl()->getSlotGemId(item, j) == id) return true;
+            }
+        }
+    }
+    return false;
+}
+
 // PC version: a number that changes with the places of the shown kind.
-u32 CItemBoxGrid::GetStock() {
-    u8 kind = mTabCategories[mTabIndex];
+u32 CItemBoxGrid::GetStock() { return GetStockOf(mTabCategories[mTabIndex]); }
+
+u32 CItemBoxGrid::GetStockOf(u8 kind) {
     u32 hash = 2166136261u;
     int count = CItemBlock::countPlaces(kind);
     s32 places = 0;
@@ -1926,6 +1962,18 @@ u32 CItemBoxGrid::GetStock() {
         memset(bytes + offsetof(CItemData, mAge), 0, sizeof(item->mAge));
         for (s32 j = 0; j < size; j++) {
             hash = (hash ^ bytes[j]) * 16777619u;
+        }
+    }
+    // Who wears it, and what the gems are set in
+    if (kind == ITEM_KIND_GEM) {
+        for (const u8 equipment : {ITEM_KIND_WEAPON, ITEM_KIND_HEAD, ITEM_KIND_BODY, ITEM_KIND_ARM, ITEM_KIND_WAIST, ITEM_KIND_LEGG}) {
+            hash = (hash ^ GetStockOf(equipment)) * 16777619u;
+        }
+    } else if (kind >= ITEM_KIND_WEAPON && kind <= ITEM_KIND_LEGG) {
+        for (u8 i = 0; i < getPartyCount(); i++) {
+            for (const s16 item : cf::CtrlObjectParamWork::getCharEntry(getPartyPcId(i))->equip.items) {
+                hash = (hash ^ (u16)item) * 16777619u;
+            }
         }
     }
     return hash;
@@ -2746,6 +2794,12 @@ void CItemBoxGrid::HandleConfirmBtn() {
     }
     if (mSubMenu.isVisible()) {
         if (!mSubMenu.isIdle()) return;
+        if (IsStockChanged()) { // PC version: by the other player, it may be another item now
+            RefreshStock();
+            HandleCancelBtn(1);
+            playUISound(5);
+            return;
+        }
         if (mSubMenu.getChosenAction() == CItemBoxGridSubMenu::ACTION_THROW_AWAY) {
             u8 cell = mCursorCol + mCursorRow * 10;
             CItemBoxGridFull* grid = &mGrid;
@@ -2804,6 +2858,15 @@ void CItemBoxGrid::HandleConfirmBtn() {
                 UpdateCursors();
                 mCur07.SetVisible(1);
                 mCur11.SetVisible(0);
+            } else if (IsStockChanged()) { // PC version: by the other player
+                RefreshStock();
+                mPresentWin.close();
+                mState = ITEM_GRID_STATE_PRESENT_CLOSING;
+                UpdateCursors();
+                mCur07.SetVisible(1);
+                mCur11.SetVisible(0);
+                playUISound(5);
+                return;
             } else {
                 u8 cell = mCursorCol + mCursorRow * 10;
                 CItemBoxGridFull* grid = &mGrid;
@@ -2855,6 +2918,7 @@ void CItemBoxGrid::HandleConfirmBtn() {
         if (mSortMenu.IsIdle()) {
             u32 sortType = mSortMenu.GetSelect();
             CItemBlock::setSortType(mTabCategories[mTabIndex], sortType & 0xFF);
+            mSortTypes[mTabCategories[mTabIndex]] = sortType & 0xFF;
             mSortCursor = (u8)mSortMenu.GetCursor();
             mSortTop = (u8)mSortMenu.GetTop();
             HandleCancelBtn(1);
@@ -2916,7 +2980,7 @@ void CItemBoxGrid::HandleConfirmBtn() {
         if (mPopupOpen) {
             if (!mNumSelect.IsIdle()) return;
             if (mState != ITEM_GRID_STATE_SELL) return;
-            if (IsStockChanged()) {
+            if (IsStockChanged() || IsWornByBusy()) {
                 // The other player may have sold it
                 RebuildGrid();
                 mNumSelect.Close();
@@ -2971,9 +3035,9 @@ void CItemBoxGrid::HandleConfirmBtn() {
                 mCur07.SetVisible(0);
             } else if ((u8)grid->GetCellEquipped(cell)) {
                 CItemData* wornItem = grid->GetCellItemPtr(cell);
-                if (wornItem->mWord.mKind == ITEM_KIND_WEAPON) {
+                if (wornItem->mWord.mKind == ITEM_KIND_WEAPON || IsWornByBusy()) { // PC version: or in a fight
                     mState = ITEM_GRID_STATE_MESSAGE_OPENING;
-                    char* text = BdatGetStrByTableKey("MNU_shop", "name", 0x16);
+                    char* text = BdatGetStrByTableKey("MNU_shop", "name", wornItem->mWord.mKind == ITEM_KIND_WEAPON ? 0x16 : 0x17);
                     mMessageWin.switchKindPane(CSysWin::SYS_WIN_KIND_CLOSE_SINGLE);
                     mMessageWin.setTexts(text, nullptr);
                     mMessageWin.setButtonHelp(1);
@@ -3325,10 +3389,25 @@ void CItemBoxGrid::ShowSubMenuCur() {
     mCur18.SetVisible(1);
 }
 
+// PC version: whether the item under the cursor is an arts book for somebody who fights beside the menu.
+bool CItemBoxGrid::IsBookOfFighter() {
+    if (mTabCategories[mTabIndex] != ITEM_KIND_ARTS) return false;
+    const u16 book = BdatGetItemId(mGrid.GetCellItemNo((u8)(mCursorRow * 10 + mCursorCol)));
+    return cf::fights::isCharacterInBattle(BdatGetU8Direct(::cf::CfBdat::spItmArtsListFileData, "pc_type", book));
+}
+
 // The small menu is closed: carries out what was chosen in it.
 void CItemBoxGrid::FinishSubMenu() {
     if (!mSubMenu.isIdle()) return;
     mState = ITEM_GRID_STATE_OPEN;
+    if (mSubMenu.getChosenAction() == CItemBoxGridSubMenu::ACTION_USE && (IsStockChanged() || IsBookOfFighter())) {
+        // PC version: it may be another item now, or its reader has no time
+        RefreshStock();
+        mCur07.SetVisible(1);
+        mPopupOpen = 0;
+        playUISound(5);
+        return;
+    }
     if (mSubMenu.getChosenAction() == CItemBoxGridSubMenu::ACTION_USE) {
         if (mTabCategories[mTabIndex] == ITEM_KIND_COLLECT) {
             // A collectable: give it to somebody.
@@ -3872,6 +3951,7 @@ void CItemBoxGrid::CheckExchangeable() {
 // PC version: fills the grid again when the other player has changed the box. The page stays.
 void CItemBoxGrid::RefreshStock() {
     const s8 page = mGrid.mPageIndex;
+    UseOwnSorting();
     CheckExchangeable();
     mGrid.PopulateGridEntries(mTabCategories[mTabIndex], 0, mExchangeItemId, mNpcId);
     mGrid.mPageIndex = page;
@@ -3880,8 +3960,9 @@ void CItemBoxGrid::RefreshStock() {
 
 void CItemBoxGrid::RebuildGrid() {
     CItemBoxGridFull* grid = &mGrid;
+    UseOwnSorting(); // PC version
     grid->PopulateGridEntries(mTabCategories[mTabIndex], 0, mExchangeItemId, mNpcId);
-    if (mMode == ITEM_GRID_SELL || mMode == ITEM_GRID_EXCHANGE) {
+    if (mMode != ITEM_GRID_GAME_CLEAR) { // PC version
         mShownStock = GetStock();
     }
     if (mMode == ITEM_GRID_GAME_CLEAR) {
@@ -4077,6 +4158,7 @@ void CItemBoxGrid::UpdateCursors() {
 
 // Shows the order that is in use and fills the sort menu with the orders of the kind.
 void CItemBoxGrid::RefreshSortMenu() {
+    UseOwnSorting(); // PC version
     u8 kind = mTabCategories[mTabIndex];
     mSortMenu.CalcSelect(kind, &mSortCursor, &mSortTop);
     int sortNames[16];
@@ -4168,6 +4250,7 @@ void CItemBoxGrid::RefreshSortMenu() {
 void CItemBoxGrid::TakeOffItem(int kind, int id) {
     for (u8 pcId = 1; pcId <= 8; pcId++) {
         cf::CtrlObjectParamEntry* member = cf::CtrlObjectParamWork::getCharEntry(pcId);
+        if (cf::fights::areSeparate()) member->copyParamFromActor(); // PC version: they may have got stronger meanwhile
         if ((u32)kind == ITEM_KIND_GEM) {
             int found = 0;
             u8 pieceKinds[6] = {ITEM_KIND_WEAPON, ITEM_KIND_HEAD, ITEM_KIND_BODY, ITEM_KIND_ARM, ITEM_KIND_WAIST, ITEM_KIND_LEGG};

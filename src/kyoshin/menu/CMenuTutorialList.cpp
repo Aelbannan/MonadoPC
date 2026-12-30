@@ -19,7 +19,7 @@
 
 #include "kyoshin/cf/CfGameManagerData.hpp"
 
-CMenuTutorialList* CMenuTutorialList::sInstance;
+ml::task_owner::PerOwner<CMenuTutorialList*> CMenuTutorialList::sInstance;
 
 CMenuTutorialList::CMenuTutorialList(CScn* scene, u16 tutorialId)
     : mScene(scene), mBgTex(0), mTitleAHelp(nullptr, 0), mTutorialList(0), mTutorial(0, 0),
@@ -28,11 +28,10 @@ CMenuTutorialList::CMenuTutorialList(CScn* scene, u16 tutorialId)
 CMenuTutorialList::~CMenuTutorialList() {}
 
 void CMenuTutorialList::Init() {
-    cf::CfGameManager::setTimeStop(1);
-    pushMenuDepth();
+    mPage.begin();
 
     mBgTex = CBgTex(0);
-    mBgTex.load();
+    if (mBgTex.load()) mBgTex.createLayout(); // PC version: another player is in a shop
 
     mTitleAHelp = CTitleAHelp(
         BdatGetStrByTableKey("MNU_main", "name", 0x23), 0x73);
@@ -56,15 +55,16 @@ void CMenuTutorialList::Term() {
 
     sInstance = nullptr;
 
-    popMenuDepth();
-    if (getMenuDepth() == 0) {
-        cf::CfGameManager::setTimeStop(0);
-    }
+    mPage.end();
 }
 
 void CMenuTutorialList::Move() {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) return;
+    // PC version
+    const cf::player_menus::Scope scope;
+    if (!mPage.update(mRemoveRequest)) return;
+
     CPad* pad = cf::CfGameManager::getCurrentPad();
     u32 close;
     if (cf::CfGameManager::isClassicController(-1)) {
@@ -122,19 +122,23 @@ void CMenuTutorialList::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mBgTex.draw(&drawInfo);
-    mTutorialList.draw(&drawInfo);
-    mTutorial.draw(&drawInfo);
-    mTitleAHelp.drawHelp(&drawInfo);
+    // PC version: beside another player it is in the half of its owner
+    cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
+        mTutorialList.draw(&drawInfo);
+        mTutorial.draw(&drawInfo);
+        mTitleAHelp.drawHelp(&drawInfo);
+    });
 }
 
 CMenuTutorialList* CMenuTutorialList::create(CProcess* parent, CScn* scene, u16 tutorialId) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
 
     CMenuTutorialList* menu = new (CWorkThreadSystem::getWorkMem()) CMenuTutorialList(scene, tutorialId);
     sInstance = menu;
+    menu->setTaskOwner(ml::task_owner::get());
     menu->Regist(parent, false);
     return sInstance;
 }

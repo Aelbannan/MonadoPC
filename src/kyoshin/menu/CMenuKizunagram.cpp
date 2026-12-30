@@ -24,7 +24,7 @@ class CScn;
 class CTaskGame;
 
 // name-guess
-CMenuKizunagram* CMenuKizunagram::sInstance;
+ml::task_owner::PerOwner<CMenuKizunagram*> CMenuKizunagram::sInstance;
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/CMiniMap.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
@@ -36,17 +36,19 @@ CMenuKizunagram::CMenuKizunagram(CScn* pScene, int showAll)
     mHelpVisible = 1;
     mShowAll = (u8)showAll;
     CTaskGame::deleteLoad();
-    CMenuMiniMap2::requestClose();
+    mIsApart = cf::player_menus::canBeApart(); // PC version
+    if (!mIsApart) CMenuMiniMap2::requestClose();
 }
 
 CMenuKizunagram::~CMenuKizunagram() {}
 
 void CMenuKizunagram::Init() {
-    cf::CCharVoiceMan::flushAll();
-    MenuSndManager::stopAll();
-    CTaskGame::stopVoice();
-    cf::CfGameManager::setTimeStop(1);
-    pushMenuDepth();
+    if (!mIsApart) { // PC version
+        cf::CCharVoiceMan::flushAll();
+        MenuSndManager::stopAll();
+        CTaskGame::stopVoice();
+    }
+    mPage.begin();
 
     mFade = CFade();
     mFade.StartLoad();
@@ -65,12 +67,13 @@ void CMenuKizunagram::Init() {
     mPcKizunagram.load();
 
     mScene->addRenderCB(this, 0xd, 1);
-    mScene->setDrawEnabled(0);
+    if (!mIsApart) mScene->setDrawEnabled(0); // PC version
 }
 
 void CMenuKizunagram::Term() {
     CDeviceVI::waitForDrawDone();
-    mScene->setDrawEnabled(1);
+    // PC version: the condition. The page of who stays may fill the screen already
+    if (!cf::player_menus::hasOwnerLeft()) mScene->setDrawEnabled(1);
 
     mScene->removeRenderCB(this);
 
@@ -81,11 +84,8 @@ void CMenuKizunagram::Term() {
     mFade.Unload();
 
     sInstance = nullptr;
-    popMenuDepth();
-    if (getMenuDepth() == 0) {
-        cf::CfGameManager::setTimeStop(0);
-    }
-    CUICfManager::createMiniMap();
+    mPage.end();
+    if (!mIsApart) CUICfManager::createMiniMap(); // PC version
 }
 
 void CMenuKizunagram::Move() {
@@ -93,6 +93,11 @@ void CMenuKizunagram::Move() {
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING)) {
         return;
     }
+    // PC version
+    const cf::player_menus::Scope scope;
+    if (!mPage.update(mRemoveRequest)) return;
+    if (cf::player_menus::isApart()) mScene->setDrawEnabled(1); // also when another player has just joined
+
     // X, or minus on the Wii Remote, closes the main menu too.
     if (mState != STATE_LOADING) {
         CPad* pad = cf::CfGameManager::getCurrentPad();
@@ -141,22 +146,26 @@ void CMenuKizunagram::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    mKizunagram.draw(&drawInfo);
-    mPcKizunagram.draw(&drawInfo);
-    if (mHelpVisible != 0 || mState >= STATE_OPENING_PAGE) {
-        mTitleAHelp.drawHelp(&drawInfo);
-    }
-    mFade.Draw(&drawInfo);
-    mLoad.draw(&drawInfo);
+    // PC version: beside another player it is in the half of its owner
+    cf::player_menus::Page::draw([] {}, [&] {
+        mKizunagram.draw(&drawInfo);
+        mPcKizunagram.draw(&drawInfo);
+        if (mHelpVisible != 0 || mState >= STATE_OPENING_PAGE) {
+            mTitleAHelp.drawHelp(&drawInfo);
+        }
+    }, [&] { mFade.Draw(&drawInfo); });
+    cf::player_menus::Page::draw([] {}, [&] { mLoad.draw(&drawInfo); });
 }
 
 CMenuKizunagram* CMenuKizunagram::create(CProcess* parent, CScn* pScene, int showAll) {
+    const cf::player_menus::OwnerScope owner; // PC version
     if (sInstance != nullptr) {
         return nullptr;
     }
 
     CMenuKizunagram* obj = new (CWorkThreadSystem::getWorkMem()) CMenuKizunagram(pScene, showAll);
     CMenuKizunagram::sInstance = obj;
+    obj->setTaskOwner(ml::task_owner::get());
     obj->Regist(parent, false);
     return CMenuKizunagram::sInstance;
 }

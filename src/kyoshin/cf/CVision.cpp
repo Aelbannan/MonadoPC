@@ -896,7 +896,7 @@ int CVision::tryStart(cf::CfObjectActor* obj, cf::CActorMove* move) {
     if (CBattleManager::getInstance()->checkFlag(cf::CBattleManager::BATTLE_FLAG_NO_VISION) != 0) {
         return 0;
     }
-    if (CMenuGetItemMulti::isActive()) {
+    if (CMenuGetItemMulti::isForEverybody()) {
         return 0;
     }
 
