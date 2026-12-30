@@ -124,11 +124,13 @@ struct CharLoadouts {
 using ActiveState = std::array<CharLoadouts, kMaxChars>;
 
 ActiveState makeEmptyActiveState();
+// An ActiveState has 141 KB, too much for the stack of some threads. These two need no temporary one.
+void clearState(ActiveState& state);
+void copyActiveState(ActiveState& out);
 bool hasAnyLoadout(const ActiveState& state);
 
 // Thread-safe access to the currently loaded save's loadouts.
 void resetActiveState();
-ActiveState getActiveState();
 void setActiveState(const ActiveState& state);
 
 GearLoadout getGearLoadout(uint32_t charId, int slot);

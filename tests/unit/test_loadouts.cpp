@@ -6,6 +6,7 @@
 #include "test_support.hpp"
 
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -54,9 +55,15 @@ loadouts::ArtsLoadout makeSampleArts() {
     return a;
 }
 
+bool hasAnyActiveLoadout() {
+    static loadouts::ActiveState state;
+    loadouts::copyActiveState(state);
+    return loadouts::hasAnyLoadout(state);
+}
+
 void testStateStorageAndBounds() {
     loadouts::resetActiveState();
-    CHECK(!loadouts::hasAnyLoadout(loadouts::getActiveState()));
+    CHECK(!hasAnyActiveLoadout());
 
     const auto g = makeSampleGear();
     const auto s = makeSampleSkills();
@@ -81,7 +88,7 @@ void testStateStorageAndBounds() {
     ch.arts = a;
     loadouts::setCharacterLoadout(4, 3, ch);
 
-    CHECK(loadouts::hasAnyLoadout(loadouts::getActiveState()));
+    CHECK(hasAnyActiveLoadout());
     CHECK(loadouts::isSlotUsed(1, loadouts::Category::Gear, 0));
     CHECK(!loadouts::isSlotUsed(1, loadouts::Category::Gear, 1));
     CHECK(loadouts::getGearLoadout(1, 0).slots == g.slots);
@@ -104,7 +111,7 @@ void testStateStorageAndBounds() {
 
     // Full reset wipes everything (as used on New Game / NG+).
     loadouts::resetActiveState();
-    CHECK(!loadouts::hasAnyLoadout(loadouts::getActiveState()));
+    CHECK(!hasAnyActiveLoadout());
 }
 
 void testJsonAndSidecarRoundTrip() {
@@ -123,14 +130,14 @@ void testJsonAndSidecarRoundTrip() {
     loadouts::setArtsLoadout(2, 4, a);
     loadouts::setCharacterLoadout(7, 6, ch);
 
-    save::SaveSidecar out;
+    static save::SaveSidecar out; // static: too large for the stack on Windows
     out.hasTransmog = true;
     out.transmog[1][0] = 42;
     out.hasLoadouts = true;
-    out.loadouts = loadouts::getActiveState();
+    loadouts::copyActiveState(out.loadouts);
 
     const std::string json = save::writeSidecarJson(out);
-    save::SaveSidecar parsed;
+    static save::SaveSidecar parsed;
     CHECK(save::parseSidecarJson(json, parsed));
     CHECK(parsed.hasTransmog);
     CHECK(parsed.transmog[1][0] == 42);
@@ -138,12 +145,12 @@ void testJsonAndSidecarRoundTrip() {
     CHECK(parsed.loadouts == out.loadouts);
 
     // Corrupt loadouts JSON is rejected without clobbering output.
-    loadouts::ActiveState untouched = out.loadouts;
+    static loadouts::ActiveState untouched = out.loadouts;
     CHECK(!loadouts::parseLoadoutsJson("{bad json", untouched));
     CHECK(untouched == out.loadouts);
 
     // Unknown fields inside loadouts object are skipped gracefully.
-    loadouts::ActiveState withExtra;
+    static loadouts::ActiveState withExtra;
     CHECK(loadouts::parseLoadoutsJson("{\"1\":{\"futureField\":[1,2,3],\"skills\":{\"0\":{\"b\":2,\"l\":[[5,0,0,0,0]]}}}}",
                                       withExtra));
     CHECK(withExtra[1].skills[0].used);
@@ -151,13 +158,21 @@ void testJsonAndSidecarRoundTrip() {
     CHECK(withExtra[1].skills[0].linkedRows[0][0] == 5);
 
     // An unreadable "loadouts" member inside SaveSidecar must NOT discard transmog in the same file.
-    save::SaveSidecar partial;
+    static save::SaveSidecar partial;
     CHECK(save::parseSidecarJson(
         "{\"formatVersion\":1,\"region\":\"US\",\"transmog\":{\"1\":[42,-1,-1,-1,-1,-1]},\"loadouts\":{\"1\":{\"gear\":{\"0\":[\"bad\"]}}}}",
         partial));
     CHECK(partial.hasTransmog);
     CHECK(partial.transmog[1][0] == 42);
     CHECK(!partial.hasLoadouts);
+
+    // A second member that cannot be read leaves nothing of the first one.
+    static save::SaveSidecar twice;
+    CHECK(save::parseSidecarJson("{\"formatVersion\":1,\"loadouts\":{\"1\":{\"skills\":{\"0\":{\"b\":2,\"l\":[[5,0,0,0,0]]}}}},"
+                                 "\"loadouts\":{\"1\":{\"gear\":{\"0\":[\"bad\"]}}}}",
+                                 twice));
+    CHECK(!twice.hasLoadouts);
+    CHECK(!loadouts::hasAnyLoadout(twice.loadouts));
 }
 
 void testConfigDefaultIsVanilla() {
@@ -169,7 +184,8 @@ void testConfigDefaultIsVanilla() {
 
 int main() {
     testStateStorageAndBounds();
-    testJsonAndSidecarRoundTrip();
+    // In a thread, whose stack is small on macOS too: reading and writing must not put a whole state on it
+    std::thread(testJsonAndSidecarRoundTrip).join();
     testConfigDefaultIsVanilla();
     return test::finish("test_loadouts");
 }

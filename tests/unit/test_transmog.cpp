@@ -128,17 +128,17 @@ void testUnlocksJsonAndFileRoundTrip() {
 
 void testSaveSidecarTransmogRoundTrip() {
     // Vanilla sidecar without transmog omits the field and parses cleanly.
-    save::SaveSidecar vanilla;
+    static save::SaveSidecar vanilla;
     const std::string vanillaJson = save::writeSidecarJson(vanilla);
     CHECK(vanillaJson.find("transmog") == std::string::npos);
 
-    save::SaveSidecar parsedVanilla;
+    static save::SaveSidecar parsedVanilla;
     CHECK(save::parseSidecarJson(vanillaJson, parsedVanilla));
     CHECK(!parsedVanilla.hasTransmog);
     CHECK(!transmog::hasAnyActiveOverride(parsedVanilla.transmog));
 
     // Sidecar with active transmog overrides round-trips accurately.
-    save::SaveSidecar withTransmog;
+    static save::SaveSidecar withTransmog;
     withTransmog.hasTransmog = true;
     withTransmog.transmog[1] = {42, 0, -1, 15, 22, 7};
     withTransmog.transmog[2] = {-1, 100, -1, -1, -1, -1};
@@ -146,7 +146,7 @@ void testSaveSidecarTransmogRoundTrip() {
     const std::string json = save::writeSidecarJson(withTransmog);
     CHECK(json.find("\"transmog\"") != std::string::npos);
 
-    save::SaveSidecar parsed;
+    static save::SaveSidecar parsed;
     CHECK(save::parseSidecarJson(json, parsed));
     CHECK(parsed.hasTransmog);
     CHECK(parsed.transmog[1][0] == 42);
@@ -159,7 +159,7 @@ void testSaveSidecarTransmogRoundTrip() {
     CHECK(parsed.transmog[3][0] == -1);
 
     // Malformed negative values (< -1) and weapon == 0 are clamped to -1.
-    save::SaveSidecar clamped;
+    static save::SaveSidecar clamped;
     CHECK(save::parseSidecarJson(
         "{\"formatVersion\":1,\"region\":\"US\",\"transmog\":{\"1\":[-5,-2,0,-1,-1,0]}}", clamped));
     CHECK(clamped.transmog[1][0] == -1);

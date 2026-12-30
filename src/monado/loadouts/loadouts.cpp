@@ -1,5 +1,6 @@
 #include "monado/loadouts.hpp"
 
+#include <memory>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -149,7 +150,8 @@ public:
     explicit LoadoutsJsonParser(const std::string& text) : mPos(text.data()), mEnd(text.data() + text.size()) {}
 
     bool parse(ActiveState& out) {
-        ActiveState state = makeEmptyActiveState();
+        const auto stateData = std::make_unique<ActiveState>(); // too large for the stack
+        ActiveState& state = *stateData;
         const bool ok = readObject([&](const std::string& charKey) {
             char* end = nullptr;
             unsigned long ch = std::strtoul(charKey.c_str(), &end, 10);
@@ -702,6 +704,17 @@ ActiveState makeEmptyActiveState() {
     return ActiveState{};
 }
 
+void clearState(ActiveState& state) {
+    for (auto& character : state) {
+        character = {};
+    }
+}
+
+void copyActiveState(ActiveState& out) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    out = gActive;
+}
+
 bool hasAnyLoadout(const ActiveState& state) {
     for (int ch = 0; ch < kMaxChars; ++ch) {
         if (state[ch].hasAny()) {
@@ -713,12 +726,7 @@ bool hasAnyLoadout(const ActiveState& state) {
 
 void resetActiveState() {
     std::lock_guard<std::mutex> lock(gMutex);
-    gActive = makeEmptyActiveState();
-}
-
-ActiveState getActiveState() {
-    std::lock_guard<std::mutex> lock(gMutex);
-    return gActive;
+    clearState(gActive);
 }
 
 void setActiveState(const ActiveState& state) {

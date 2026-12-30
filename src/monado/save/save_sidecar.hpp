@@ -7,6 +7,7 @@
 // MONADO_SAVE_SIDECAR=0 turns them off.
 
 // First, as the SDK headers include it (and with it C++ headers) inside extern "C".
+#include <memory>
 #include <types.h>
 
 #include <revolution/NAND.h>
@@ -43,7 +44,7 @@ struct SaveSidecar {
     bool hasTransmog = false;
     monado::transmog::ActiveState transmog = monado::transmog::makeEmptyActiveState();
     bool hasLoadouts = false;
-    monado::loadouts::ActiveState loadouts = monado::loadouts::makeEmptyActiveState();
+    monado::loadouts::ActiveState loadouts{};
     monado::expert_mode::State expertMode{};
 };
 
@@ -121,7 +122,8 @@ public:
 
     // `out` changes only on success. The format version is required.
     bool parse(SaveSidecar& out) {
-        SaveSidecar result;
+        const auto resultData = std::make_unique<SaveSidecar>(); // too large for the stack
+        SaveSidecar& result = *resultData;
         bool hasVersion = false;
         const bool ok = readObject([&](const std::string& key) {
             if (key == "formatVersion") {
@@ -254,7 +256,7 @@ private:
         if (monado::loadouts::parseLoadoutsJson(std::string(start, mPos), state)) {
             hasLoadouts = true;
         } else {
-            state = monado::loadouts::makeEmptyActiveState();
+            monado::loadouts::clearState(state);
             hasLoadouts = false;
         }
         return true;

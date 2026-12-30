@@ -1,3 +1,4 @@
+#include <memory>
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfCamUtil.hpp"
 #include <types.h>
@@ -242,7 +243,7 @@ static void NandUpdateSidecar(const CfNandEvent& request) {
         sHasPendingSidecarTransmog = false;
         sPendingSidecarTransmog = monado::transmog::makeEmptyActiveState();
         sHasPendingSidecarLoadouts = false;
-        sPendingSidecarLoadouts = monado::loadouts::makeEmptyActiveState();
+        monado::loadouts::clearState(sPendingSidecarLoadouts);
         sPendingExpertMode = {};
     }
     if (!monado::save::isSidecarEnabled()) {
@@ -250,14 +251,16 @@ static void NandUpdateSidecar(const CfNandEvent& request) {
     }
     ml::FixStr<32> name;
     NandMakeFileName(name, request.mSubtype);
-    monado::save::SaveSidecar sidecar;
+    // Not on the stack: with the loadouts it is large, and the stack is small on Windows and in other threads
+    const auto sidecarData = std::make_unique<monado::save::SaveSidecar>();
+    monado::save::SaveSidecar& sidecar = *sidecarData;
     switch (request.mType) {
     case NAND_REQ_SAVE:
     case NAND_REQ_SAVE_5:
     case NAND_REQ_SAVE_38:
         sidecar.transmog = monado::transmog::getActiveState();
         sidecar.hasTransmog = monado::transmog::hasAnyActiveOverride(sidecar.transmog);
-        sidecar.loadouts = monado::loadouts::getActiveState();
+        monado::loadouts::copyActiveState(sidecar.loadouts);
         sidecar.hasLoadouts = monado::loadouts::hasAnyLoadout(sidecar.loadouts);
         sidecar.expertMode = cf::expert_mode::getState();
         if (!monado::save::saveSidecar(name.c_str(), sidecar)) {

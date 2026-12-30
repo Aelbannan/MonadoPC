@@ -97,7 +97,8 @@ void CMenuGameClear::Init() {
     }
 #ifndef __MWERKS__
     if (monado::config::get().loadouts) {
-        mSavedLoadouts = std::make_unique<monado::loadouts::ActiveState>(monado::loadouts::getActiveState());
+        mSavedLoadouts = std::make_unique<monado::loadouts::ActiveState>();
+        monado::loadouts::copyActiveState(*mSavedLoadouts);
     }
 #endif
 
