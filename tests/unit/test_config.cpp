@@ -56,7 +56,7 @@ const struct {
     {"ambient_occlusion", "60"}, {"painted_distance", "70"}, {"haze_distance", "150"},
     {"soft_sunsets", "true"}, {"background_blur", "45"}, {"soft_far_grass", "55"},
     {"ambient_occlusion_method", "gtao"}, {"character_shadows", "real"},
-    {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"better_water", "true"}, {"enhanced_water", "true"}, {"full_reflections", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
+    {"scenery_shadows", "true"}, {"moving_sun", "true"}, {"better_water", "true"}, {"full_reflections", "true"}, {"scenery_lamps", "true"}, {"scenery_lamp_shadows", "true"}, {"scenery_lamps_0402", "true"},
     {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
     {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
     {"night_darkness", "55"}, {"open_darkness", "30"}, {"open_character_darkness", "20"}, {"blue_nights", "45"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"}, {"character_darkness_0402", "15"},
@@ -105,7 +105,6 @@ void checkChanged(const Config& config) {
     CHECK(config.sceneryShadows);
     CHECK(config.movingSun);
     CHECK(config.betterWater);
-    CHECK(config.enhancedWater);
     CHECK(config.fullReflections);
     CHECK(config.sceneryLamps);
     CHECK(config.sceneryLampShadows);
@@ -176,7 +175,6 @@ void testDefaultsAreVanilla() {
     CHECK(!getSceneryShadows(0));
     CHECK(!config.movingSun);
     CHECK(!config.betterWater);
-    CHECK(!config.enhancedWater);
     CHECK(!config.fullReflections);
     CHECK(!getFullReflections());
     CHECK(!getBetterWater());
@@ -636,9 +634,6 @@ void testGraphicsPresets() {
     config.mapDistance = 2;
     CHECK(findGraphicsPreset(config) == -1);
     CHECK(applyGraphicsPreset(config, 0));
-    config.enhancedWater = true; // or it would stay on in the place of what the preset has
-    CHECK(findGraphicsPreset(config) == -1);
-    CHECK(applyGraphicsPreset(config, 0) && !config.enhancedWater);
     CHECK(toIni(config) == before);
 
     // In the file as well

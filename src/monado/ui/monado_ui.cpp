@@ -909,18 +909,14 @@ void drawGraphics(const config::Config& c) {
               "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
               "They are long in the morning and evening. Cutscenes keep their own light.",
               "moving_sun", c.movingSun, false, !c.sceneryShadows);
-    toggleRow("Enhanced Water",
-              "New water in the style of the game: clear shallows, waves, surf that leaves wet sand, rivers that "
-              "flow, and mist below waterfalls. Goes before Better Water.",
-              "enhanced_water", c.enhancedWater, false);
     toggleRow("Better Water",
-              "Clear water with waves, foam and reflections. Replaces the game's water and that "
-              "of texture packs.",
+              "New water in the style of the game: clear shallows, waves, surf that leaves wet sand, rivers that "
+              "flow, and mist below waterfalls. Replaces the game's water and that of texture packs.",
               "better_water", c.betterWater, false);
     toggleRow("Water Reflections",
-              "The water mirrors the scenery and the sky. Draws the scenery a second time, which costs a lot of "
-              "speed. Without it, Better Water still mirrors what the picture shows.",
-              "full_reflections", c.fullReflections, false, !c.betterWater && !c.enhancedWater);
+              "Better Water mirrors the scenery and the sky. Draws the scenery a second time, which costs a lot of "
+              "speed.",
+              "full_reflections", c.fullReflections, false, !c.betterWater);
     toggleRow("Scenery Lamps",
               "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
               "Not in High Entia Tomb, Memory Space, Mechonis Core and Junks. Frontier Village also has Scenery "

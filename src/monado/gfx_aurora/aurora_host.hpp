@@ -139,10 +139,7 @@ bool drawWater(const float (&projection)[4], float x, float y, float width, floa
 bool beginWaterMirror(float width, float height, const WaterMirror& mirror);
 void endWaterMirror();
 
-// See ml::gpHostBeginOriginalWater.
-bool beginOriginalWater(const float (&projection)[4], float width, float height);
-void endOriginalWater();
-void forgetWaterPictures();
+void forgetWaterPicture();
 // See ml::gpHostDrawMist.
 void drawMist();
 

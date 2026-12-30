@@ -590,12 +590,12 @@ def separate_fight(team):
 @test("long_river_alone", players=1)
 def long_river(team):
     """The one in Makna Forest is so big that its water once filled Aurora's buffers, which ends the game."""
-    team.game.set_config({"enhanced_water": "true", "better_water": "false"})
+    team.game.set_config({"better_water": "true"})
     team.game.jump(**RIVER)
     team.step(300)
     expect(math.dist(team.position(0), RIVER["position"]) < 10, f"not at the river: {team.position(0)}")
     parts = team.game.measure(60)["gpu"]
-    expect(any("water" in name.lower() for name in parts), f"the new water is not drawn: {sorted(parts)}")
+    expect(any("water" in name.lower() for name in parts), f"Better Water is not drawn: {sorted(parts)}")
     team.expect_free(0)
 
 

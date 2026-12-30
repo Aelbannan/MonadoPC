@@ -41,7 +41,6 @@ constexpr struct {
     {"better_grass",             {"false",    "false",    "true",     "true"}},
     {"soft_far_grass",           {"0",        "0",        "70",       "70"}},
     {"better_water",             {"false",    "false",    "true",     "true"}},
-    {"enhanced_water",           {"false",    "false",    "false",    "false"}}, // goes before better_water
     {"full_reflections",         {"false",    "false",    "false",    "true"}},
     // clang-format on
 };

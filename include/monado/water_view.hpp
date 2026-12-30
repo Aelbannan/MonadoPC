@@ -13,12 +13,12 @@ namespace monado {
 // The host repeats its waves after so many seconds, so the time can start again there.
 constexpr float WATER_PERIOD = 8192.0f;
 
-constexpr int WATER_RIPPLES = 40;
 constexpr int WATER_SWIMMERS = 8;
 constexpr int WATER_KINDS = 4;
 constexpr int WATER_FALLS = 24;
+constexpr int WATER_INFLOWS = 12;
 
-// A corner of a triangle of the surface, in the world: `y` is the middle of the waves.
+// A corner of a triangle of the surface, in the world: `y` is the height of the water.
 struct WaterPoint {
     float x, y, z;
     float added; // 1 for what is not in the game: only drawn where the ground is close below. Otherwise 0, or in rivers
@@ -38,21 +38,32 @@ struct WaterFall {
     float unused;
 };
 
+// Where a river runs into a lake: a part of the line between them, in the world. The lake looks like the river there.
+struct WaterInflow {
+    float line[4];    // x and z of both ends
+    float shallow[3]; // of the river, see WaterView
+    float level;
+    float deep[3];
+    float murk;
+    float flow[2]; // the way it runs into the lake, 1 long
+    float steep;   // see WaterPoint
+    float grayness;
+};
+
 // How one kind of water looks, and which of the points it has. A map can have several, up to WATER_KINDS.
 struct WaterView {
     uint32_t firstPoint, pointCount;
     float toView[3][4]; // from the world
     float eye[3];       // in the world
     float time;         // in seconds, below WATER_PERIOD
-    float pace;         // how fast the waves are, 1 for those of a real sea
     float light[3];     // that the scenery is drawn with
     float shallow[3];   // the color of the water where the ground is close, in white light
     float deep[3];
     float murk;         // how fast the ground vanishes under it, 1 for clear water
+    float grayness;     // 0 for water that turns turquoise where it is shallow, to 1 for that of gray rivers
     float skyTint;      // how much of the color of the water its reflection of the sky has, 0 to 1
     float mirror;       // how clear full reflections are, 0 for a faint wash to 1
     float glints;       // how bright the light on the waves is, 0 for none
-    float swell;        // how high the waves are, from the middle to the top, in meters
     float level;        // the height of the surface that is closest to the camera
     bool isMirrored;    // that surface is the one of the mirrored picture
     float skyColor[3];  // that its reflection of the sky is multiplied with
@@ -60,13 +71,10 @@ struct WaterView {
     float surfReach;    // how high they run up, in meters. 0 for none of them
     float surfRun;      // how far at most, in meters along the ground. 0 for no end
     float floorEnd;     // how deep the ground is where it ends, in meters. 0 if it does not
-    bool isSea;         // drawn with the shader for seas
-    bool isEnhanced;    // drawn with the shader for Enhanced Water
-    bool isRiver;       // the same: its points have the distance to their edge, see WaterPoint
-    float reflections;  // with isEnhanced: how much it mirrors, 0 to 1
-    float dazzle;       // the same: how bright and lively it is, with twinkling lights all over it, 0 to 1
-    float wind;         // the way the waves of a sea run, as an angle from x to z
-    float broad;        // how broad the strokes of paint on a sea are, 0 for lines to 1 for patches
+    bool isRiver;       // its points have the distance to their edge, see WaterPoint
+    float reflections;  // how much it mirrors, 0 to 1
+    float dazzle;       // how bright and lively it is, with twinkling lights all over it, 0 to 1
+    float wind;         // the way the waves run, as an angle from x to z
     float current[2];   // the way it flows and how fast, along x and z in meters a second
     float stir;         // how rough the current makes it, with froth at walls. 0 for calm water
     double carried[2];  // how far its pattern has moved with it so far, in meters
@@ -75,9 +83,9 @@ struct WaterView {
     float foam;         // how much of it is at the edges and around things, besides that of the surf, 0 to 1
     float toSun[3];
     float sunLight[3];  // 0 without a sun
-    float ripples[WATER_RIPPLES][4];   // rings around swimmers: x and z of the middle, age from 0 to 4, strength
     float swimmers[WATER_SWIMMERS][4]; // x and z, from 0 to 1 how much it swims, height of the feet
-    int rippleCount, swimmerCount, fallCount;
+    int swimmerCount, fallCount, inflowCount;
+    WaterInflow inflows[WATER_INFLOWS];
     WaterFall falls[WATER_FALLS];
     int fogType; // GXFogType
     float fogStart, fogEnd;

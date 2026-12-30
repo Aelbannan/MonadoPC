@@ -1124,32 +1124,12 @@ void endWaterMirror() {
     water::endMirror();
 }
 
-bool beginOriginalWater(const float (&projection)[4], float width, float height) {
-    if (gfx::is_offscreen()) {
-        return false;
-    }
-    GXFlush();
-    if (!water::beginOriginal(width / static_cast<float>(s_renderMode.width),
-                              height / static_cast<float>(s_renderMode.height), projection)) {
-        return false;
-    }
-    GXSetFog(GX_FOG_NONE, 0.0f, 1.0f, 0.1f, 1.0f, GXColor{0, 0, 0, 0});
-    s_isFogOff = true;
-    return true;
-}
-
-void endOriginalWater() {
-    s_isFogOff = false;
-    GXFlush();
-    water::endOriginal();
-}
-
 void drawMist() {
     GXFlush(); // the waterfalls come first
     water::drawMist();
 }
 
-void forgetWaterPictures() { water::forgetPictures(); }
+void forgetWaterPicture() { water::forgetPicture(); }
 
 bool beginFarShadowMap() {
     return (s_sceneDepth.depth != nullptr || takeSceneDepth()) &&
