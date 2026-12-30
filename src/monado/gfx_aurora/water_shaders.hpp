@@ -212,7 +212,13 @@ fn getDistant(color: vec3f, distance: f32, shown: vec3f) -> vec3f {
 
 fn getFallSize(fall: Fall) -> f32 {
     // Those of Makna Forest are almost 300 m high
-    return clamp(0.35 + fall.height / 90.0, 0.4, 1.6) + max(fall.height - 185.0, 0.0) / 25.0;
+    let size = clamp(0.35 + fall.height / 90.0, 0.4, 1.6) + max(fall.height - 185.0, 0.0) / 25.0;
+    return size * mix(0.65, 1.0, isTall(fall));
+}
+
+// 0 for the foot of a steep river, see addRapids
+fn isTall(fall: Fall) -> f32 {
+    return step(1.0, fall.height);
 }
 
 struct Landing {
@@ -233,7 +239,9 @@ fn getLanding(place: vec2f, level: f32, pixel: f32) -> Landing {
         let way = place - fall.line.xy - clamp(along, 0.0, 1.0) * line;
         let toLine = length(way);
         let out = max(toLine - fall.width, 0.0);
-        if (fall.height < 0.0 || abs(level - fall.level) > 0.5 || out > 42.0 * size) {
+        let tall = isTall(fall); // otherwise only thin threads with gaps, low waves, and all of it reaches up the ramp
+        let high = select(0.5, mix(2.2, 0.5, tall), kind.isRiver > 0.0); // not in another lake close by
+        if (fall.height < 0.0 || abs(level - fall.level) > high || out > 42.0 * size) {
             continue;
         }
         let outward = way / max(toLine, 0.01);
@@ -248,17 +256,18 @@ fn getLanding(place: vec2f, level: f32, pixel: f32) -> Landing {
         // Whole at the line, then a net whose threads get thinner and break
         let near = out / size;
         let toThread = abs(middle.x + 0.55 * small.x + 0.25 * large.x);
-        let thick = 0.90 * exp(-near / 4.5) + 0.20 * exp(-near / 14.0);
+        let thick = mix(0.40, 1.0, tall) * (0.90 * exp(-near / 4.5) + 0.20 * exp(-near / 14.0));
         // Far away the threads are too thin for the pixels. Then it is even, as white as they are on average
         let threads = 1.0 - smoothstep(thick, thick + 0.05 + 0.10 * exp(-near / 4.0), toThread);
         let net = mix(threads, min(1.9 * thick, 1.0), smoothstep(0.15, 0.6, pixel));
-        let broken = smoothstep(-0.35, 0.15, large.x + 0.4 * middle.x + 1.0 * exp(-near / 9.0) - 0.022 * near);
-        landing.foam = max(landing.foam, net * broken * (0.45 + 0.52 * exp(-near / 11.0)) * (1.0 - smoothstep(26.0, 42.0, near)) * (0.88 + 0.5 * small.x));
+        let broken = smoothstep(-0.35, 0.15, large.x + 0.4 * middle.x + mix(0.25, 1.0, tall) * exp(-near / 9.0) - 0.022 * near);
+        let same = mix(1.0 - smoothstep(0.0, high, abs(level - fall.level)), 1.0, tall); // or it would end in a line there
+        landing.foam = max(landing.foam, mix(0.58, 1.0, tall) * same * net * broken * (0.45 + 0.52 * exp(-near / 11.0)) * (1.0 - smoothstep(26.0, 42.0, near)) * (0.88 + 0.5 * small.x));
         // About 5 m long, uneven
         let phase = 1.35 * out + 1.6 * large.x - 1.76714587 * u.time; // 2 pi * 9 / 32 a second
-        let strength = size * exp(-near / 12.0) * (1.0 - smoothstep(20.0, 40.0, near)) * (0.7 + large.x);
+        let strength = mix(0.35, 1.0, tall) * same * size * exp(-near / 12.0) * (1.0 - smoothstep(20.0, 40.0, near)) * (0.7 + large.x);
         landing.ripples += strength * vec3f(0.30 * sin(phase), 1.35 * 0.8 * cos(phase) * outward);
-        landing.ripples += exp(-near / 3.0) * vec3f(0.4 * middle.x, 1.2 * (middle.z * outward + middle.y * vec2f(-outward.y, outward.x)));
+        landing.ripples += mix(0.35, 1.0, tall) * same * exp(-near / 3.0) * vec3f(0.4 * middle.x, 1.2 * (middle.z * outward + middle.y * vec2f(-outward.y, outward.x)));
     }
     landing.foam = clamp(landing.foam, 0.0, 1.0);
     return landing;
@@ -1013,7 +1022,8 @@ fn getWaterOf(in: Point, sides: Sides) -> Water {
         toEdge -= 0.34 + bends + 0.04 * sin(1.96349541 * u.time + 9.0 * bends);
         toEdge = mix(toEdge, 4.0, smoothstep(0.6, 1.0, mouth.near)); // the banks end where the lake begins
         film = min(film, 0.30 * toEdge);
-        shore.wet = 0.8 * smoothstep(-0.11, -0.01, film) * smoothstep(0.0, 0.3, -in.added) * flatness;
+        // In the lake too, or its bed would be brighter there. All of it, or the edges of the ground would show
+        shore.wet = 0.8 * smoothstep(-0.11, -0.01, film) * smoothstep(0.0, 0.3, select(-in.added, 4.0, isInLake)) * select(mix(flatness, 1.0, mouth.near), 1.0, isInLake);
     }
     let steep = select(mix(in.steep, mouth.steep, mouth.near), mouth.steep, isInLake);
     // There is no shore between them, though the ground reaches the surface
@@ -1114,6 +1124,7 @@ fn getWaterOf(in: Point, sides: Sides) -> Water {
     // The water takes away red first, and has its own color the deeper it is
     let takesAway = select(mix(vec3f(1.7, 0.85, 0.75), vec3f(1.10, 1.0, 0.92), kind.grayness), vec3f(1.38, 1.0, 0.78), isRiver); // or shallow rivers would be teal
     let clearness = exp(-kind.murk * ((0.42 + 0.30 * kind.dazzle) * shownDepth + 0.03 * min(path, 40.0) * select(select(1.0, 1.0 - mouth.near, isRiver), 0.0, isInLake)) * takesAway) * (1.0 - noFloor) *
+                    select(1.0, mouth.near, isInLake) * // the ground gets deep there in one straight edge
                     select(1.0, mix(0.72, 0.30, smoothstep(12.0, 70.0, distance)), isRiver); // seen from below its bed would look dry
     let contrast = 1.0 - 0.85 * smoothstep(50.0, 250.0, u.eye.y - in.level); // from high above all waves would be noise
     var body = mix(kind.shallow, kind.deep, 1.0 - exp(-0.40 * shownDepth));
@@ -1200,10 +1211,6 @@ fn getWaterOf(in: Point, sides: Sides) -> Water {
         let group = max(smoothstep(0.08, 0.45, frothLumps.x), 0.7 * rapid);
         let streak = group * smoothstep(0.12, 0.60, frothLumps.z);
         white = max(white, streak * (0.38 + 0.30 * rapid) * free * seen);
-        // Down a ramp all of it tumbles, and in the lake below it breaks up into flakes
-        let falls = smoothstep(0.02, 0.30, steep);
-        let tumbling = smoothstep(0.0, 0.5, falls) * smoothstep(0.70 - falls, 1.35 - 0.90 * falls, frothLumps.z + 0.6 * small.x + 0.6 * fine.x + 0.4 * middle.x);
-        white = max(white, 0.85 * tumbling * free * mix(0.6, 1.0, seen));
     }
     let foam = getBubbles(white, onWater, pixel);
     color = mix(color, u.light * FOAM, foam);
@@ -1349,7 +1356,7 @@ fn getSpray(fall: Fall, puff: u32, index: u32) -> Puff {
     // The veil piles up seen from the side
     let side = abs(dot(normalize(u.eye.xz - ground + vec2f(1e-3, 0.0)), outward));
     out.alpha = select(0.30 * mix(0.6, 1.0, side), mix(0.62, 0.93, clamp(2.0 * wide - 2.0, 0.0, 1.0)), isCloud) * (1.0 - select(0.4, 0.15, isCloud) * min(abs(2.0 * along - 1.0), 1.0)) *
-                smoothstep(0.0, 0.15, age) * (1.0 - smoothstep(0.4, 1.0, age)) * smoothstep(2.0, 7.0, distance);
+                smoothstep(0.0, 0.15, age) * (1.0 - smoothstep(0.4, 1.0, age)) * smoothstep(2.0, 7.0, distance) * mix(0.2, 1.0, isTall(fall));
     return out;
 }
 

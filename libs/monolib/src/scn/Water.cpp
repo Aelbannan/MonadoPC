@@ -1665,6 +1665,54 @@ void addInflows() {
     }
 }
 
+// Where a steep river runs into a lake, the water gets a little of what is below waterfalls: foam, low waves and thin mist.
+void addRapids() {
+    constexpr f32 STEEP = 0.2f, WIDE = 60.0f; // see addInflows
+    const auto getMiddle = [](const f32 (&line)[4], int k) { return 0.5f * (line[k] + line[k + 2]); };
+    std::vector<monado::WaterFall> rapids;
+    for (const monado::WaterInflow& inflow : s_inflows) {
+        if (inflow.steep < STEEP) {
+            continue;
+        }
+        const auto same = std::find_if(rapids.begin(), rapids.end(), [&](const monado::WaterFall& other) {
+            return std::hypot(getMiddle(other.line, 0) - getMiddle(inflow.line, 0), getMiddle(other.line, 1) - getMiddle(inflow.line, 1)) < WIDE &&
+                   std::fabs(other.level - inflow.level) < 0.5f;
+        });
+        if (same == rapids.end()) {
+            // Lower than any waterfall: the shader makes less of it
+            monado::WaterFall fall = {{inflow.line[0], inflow.line[1], inflow.line[2], inflow.line[3]}, 0.4f, inflow.level, 0.5f, 0.0f, {}, 0.0f};
+            f32 closest = std::numeric_limits<f32>::max(); // of the lakes
+            for (const Look& look : kLooks) {
+                const Closest lake = look.map == s_mapId && !look.isRiver ? findSurface({inflow.line[0], inflow.level, inflow.line[1]}, &look) : Closest{};
+                const f32 away = std::hypot(lake.toSide, lake.level - inflow.level);
+                if (lake.look != nullptr && away < closest) {
+                    closest = away;
+                    std::copy(std::begin(look.shallow), std::end(look.shallow), fall.color);
+                }
+            }
+            rapids.push_back(fall);
+            continue;
+        }
+        // One line for the whole mouth, between the two corners that are the furthest apart
+        const f32 x[] = {same->line[0], same->line[2], inflow.line[0], inflow.line[2]};
+        const f32 z[] = {same->line[1], same->line[3], inflow.line[1], inflow.line[3]};
+        f32 longest = 0.0f;
+        for (int i = 0; i < 4; i++) {
+            for (int k = i + 1; k < 4; k++) {
+                const f32 length = std::hypot(x[k] - x[i], z[k] - z[i]);
+                if (length > longest) {
+                    longest = length;
+                    same->line[0] = x[i], same->line[1] = z[i], same->line[2] = x[k], same->line[3] = z[k];
+                }
+            }
+        }
+    }
+    for (monado::WaterFall& fall : rapids) {
+        fall.seed = (f32)s_falls.size();
+        s_falls.push_back(fall);
+    }
+}
+
 // Finds the water and the waterfalls of the map. Those among the things in `things` too, if it is not null.
 void build(LOD::LODManager* things) {
     s_surfaces.clear();
@@ -1733,6 +1781,7 @@ void build(LOD::LODManager* things) {
     addRiversToLakes();
     addInflows();
     addFalls(model, things);
+    addRapids();
     for (const Look& look : kLooks) {
         if (look.map != s_mapId) {
             continue;
