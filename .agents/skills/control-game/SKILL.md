@@ -43,6 +43,7 @@ python3 tests/scenarios/live.py stop --name <your-task>
 | Items, money, windows | `game.give(item=2101, count=3)`, `game.skip_tutorials()`, `game.open_window("quest", entry=1)`; see `talks`, `windows`, `items` in the state |
 | Change a setting | `game.set_config({"scenery_lamps": "true"})`; the values are strings |
 | Wait for something | `game.wait_until({"game.busy": ""}, timeout_frames=1500)` |
+| Levels, flags | `game.give(exp=500)`, `game.give(hp_gem=40)`, `game.set_flag(0x312C + 1, 1)` for an achievement; see `level`, `reserve_exp`, `max_hp` of the members |
 | Choose the party | `game.set_party([1, 3, 4])`, then wait until `game.busy` is empty |
 | Play a cutscene | `game.play_cutscene("07160100")` |
 | Record a video | `game.start_recording("/tmp/a.mp4", height=720)`, `game.step(120)`, `game.stop_recording()` (Mac only) |

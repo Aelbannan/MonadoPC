@@ -121,7 +121,8 @@ state of quests stay as they were.
 The second player needs the setting `"second_player": "gamepads"`. The first `step` with `player2` plugs in their
 controller, `{"connected": false}` pulls it out. `game.members` has the party from the leader on, with `id`,
 `position`, `target`, `hp`, `hp_ratio`, `action`, `in_battle` and `equipment`, the rows in ITM_itemlist of what they wear
-from the head to the feet and of the weapon, 0 for nothing. `game.nearest_enemy` and `game.nearest_npc`
+from the head to the feet and of the weapon, 0 for nothing. They also have `level`, `exp` since that level, `max_hp`,
+`strength`, `skill_points` (affinity coins) and `reserve_exp` (Expert Mode). `game.nearest_enemy` and `game.nearest_npc`
 are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
 place of the camera and three for what it looks at, and with a second player six more for theirs.
 
@@ -132,7 +133,10 @@ else has the whole screen. `game.windows` has what a player has to answer or clo
 belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`,
 `trade`, `quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `collectopaedia`, `heart_to_hearts`,
 `achievements`, `tutorial_list`, `item_list`, `arts`, `skills`, `map`, `affinity_chart`, `crafting`, `save`, `options`,
-`skip_time` and `other`.
+`skip_time`, `expert_mode` and `other`.
+
+`game.level_previews` has an entry for each open page of Expert Mode, with what it shows: `player`, `character`, the
+`level` chosen there, and the `max_hp` and `strength` that the character would have.
 `game.money` and `game.items` (the number of each material, collectable, crystal and gem; a crafted crystal is 1) tell
 what a purchase, a trade or crafting did.
 
@@ -193,6 +197,11 @@ It runs four games at a time (`--jobs`). Names of tests or `--tag` filters after
 Any save works that stands in the field: the tests change the party, the story, the items and the money of their copy.
 A test that fails leaves a picture, state dump, and log in `build/scenario_output/split_screen/<test>/`. **Run it
 after changes to talks, windows, menus, the controls or fights**, and add a test for every bug that you fix there.
+
+Expert Mode needs the setting `"expert_mode": "true"`; its tests start with `expert_`. `give` with `exp` raises
+levels as a fight does, `open_window` with `quest_reward` fills the reserve, and so does `set_flag` for an achievement.
+For somebody who joins anew, as in New Game+, take them out of the party, clear their bit in `FLAG_JOINED_CHARS` and set
+`FLAG_GAME_CLEAR`. HP come back by themselves, 5% about once a second, so compare them right before and after a change.
 
 ### Videos
 
@@ -333,7 +342,7 @@ tests.
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
-| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` | at once |
+| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` or `{"cmd": "give", "exp": 500}` or `{"cmd": "give", "hp_gem": 40}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |
 | `{"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}` | at once; wait until it is in `game.windows` |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
