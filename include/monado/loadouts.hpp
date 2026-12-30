@@ -12,7 +12,7 @@ namespace monado {
 namespace loadouts {
 
 constexpr int kMaxChars = 14;        // Character IDs 1..13 (index 0 unused)
-constexpr int kSlotCount = 8;        // 8 loadout slots per category per character (scrolls across Option.arc's 7 rows)
+constexpr int kSlotCount = 8;        // 8 loadout slots per category per character (all 8 fit on one screen)
 constexpr int kEquipSlots = 6;       // 0=head, 1=body, 2=arm, 3=waist, 4=leg, 5=weapon
 constexpr int kMaxGemSlots = 4;      // CItemData::mEntries[4]
 constexpr int kLinkedChars = 6;      // CActorParamSkillTable::linkedSlots[6]
