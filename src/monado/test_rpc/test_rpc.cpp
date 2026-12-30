@@ -539,6 +539,13 @@ Json getState() {
         party.items.emplace_back(static_cast<double>(id));
     }
     game.add("party", std::move(party));
+    const auto toArray = [](const std::vector<float>& values) {
+        Json array = Json::array();
+        for (const float value : values) {
+            array.items.emplace_back(static_cast<double>(value));
+        }
+        return array;
+    };
     Json members = Json::array();
     for (const MemberState& memberState : state.members) {
         Json position = Json::array();
@@ -549,6 +556,7 @@ Json getState() {
         member.add("id", Json(static_cast<double>(memberState.id)));
         member.add("position", std::move(position));
         member.add("target", Json(memberState.target));
+        member.add("target_position", toArray(memberState.targetPosition));
         member.add("hp", Json(static_cast<double>(memberState.hp)));
         member.add("hp_ratio", Json(static_cast<double>(memberState.hpRatio)));
         member.add("action", Json(static_cast<double>(memberState.action)));
@@ -580,13 +588,6 @@ Json getState() {
         members.items.push_back(std::move(member));
     }
     game.add("members", std::move(members));
-    const auto toArray = [](const std::vector<float>& values) {
-        Json array = Json::array();
-        for (const float value : values) {
-            array.items.emplace_back(static_cast<double>(value));
-        }
-        return array;
-    };
     game.add("cameras", toArray(state.cameras));
     game.add("river_currents", toArray(state.riverCurrents));
     game.add("indoors", toArray({state.indoors.begin(), state.indoors.end()}));
@@ -614,6 +615,7 @@ Json getState() {
         Json entry = Json::object();
         entry.add("name", Json(windowState.name));
         entry.add("player", Json(static_cast<double>(windowState.player)));
+        entry.add("cursor", Json(windowState.cursor));
         windows.items.push_back(std::move(entry));
     }
     game.add("windows", std::move(windows));
