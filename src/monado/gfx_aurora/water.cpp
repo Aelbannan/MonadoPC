@@ -24,18 +24,31 @@ namespace {
 
 namespace gfx = aurora::gfx;
 
-// One of the many waves that run with the wind, for the shader. They are the same for all pixels of a picture.
-struct Wave {
-    float number[2]; // 2 pi / length, along its way
-    float phase;     // at the middle of the world
-    float share;     // of the height of all
-    float slope[2];  // along its way
-    float push[2];   // of the smaller waves, along its way
-};
-constexpr int SMALL_WAVES = 26;
-constexpr int SWELL_WAVES = 7;
-
 // The uniforms of the shader
+struct KindUniforms { // see WaterView
+    float shallow[3];
+    float murk;
+    float deep[3];
+    float skyTint;
+    float skyColor[3];
+    float glints;
+    float current[2];
+    float carried[2];
+    float wind[2]; // the way the waves run
+    float foam;
+    float stir;
+    float isRiver; // 1 or 0
+    float dazzle;
+    float grayness;
+    float mirror;
+    float surfRun;
+    float surfRate;
+    float surfReach;
+    float floorEnd;
+    float level;
+    float hasWalls; // 1 or 0
+    float wallCorner[2]; // of the WallMap
+};
 struct Uniforms {
     host::ViewUniforms view;
     float toView[3][4];
@@ -43,53 +56,39 @@ struct Uniforms {
     float time;
     float light[3];
     float fogStart;
-    float shallow[3];
-    float fogEnd;
-    float deep[3];
-    uint32_t fogType;
     float fogColor[3];
-    float murk;
+    float fogEnd;
     host::HazeUniforms haze;
     float pictureSize[2];
-    float skyTint;
-    float glints;
+    float toPixels[2]; // from a pixel of what is drawn to those of the picture, 1 without the coarse picture
     float toSun[3];
-    float swell;
+    uint32_t fogType;
     float sunLight[3];
-    float level;
+    float rain;
     float toMirror[3][4];
     float heightScale; // 0 without a mirrored picture
-    uint32_t rippleCount;
+    float mirrorLevel;
+    float isRiverMirrored; // 1 or 0
+    float reflections;
     uint32_t swimmerCount;
-    float hasSurface; // 1 or 0
-    float skyColor[3];
-    float surfRun;
-    float surfRate;
-    float surfReach;
-    float rain;
-    float foam;
-    float toPixels[2]; // from a pixel of what is drawn to those of the picture, 1 without the coarse picture
-    float mirror;
-    float floorEnd;
-    float wind[2]; // the way the waves of a sea run
-    float broad;
     uint32_t fallCount;
-    float ripples[WATER_RIPPLES][4];
+    uint32_t inflowCount;
+    uint32_t unused;
+    KindUniforms kinds[2]; // the one that is drawn, and the river that runs into it
     float swimmers[WATER_SWIMMERS][4];
-    Wave smallWaves[SMALL_WAVES];
-    Wave swells[SWELL_WAVES];
     WaterFall falls[WATER_FALLS];
+    WaterInflow inflows[WATER_INFLOWS];
 };
-static_assert(offsetof(Uniforms, ripples) % 16 == 0 && sizeof(WaterFall) == 48 && sizeof(Uniforms) % 16 == 0);
+static_assert(offsetof(Uniforms, kinds) % 16 == 0 && sizeof(KindUniforms) == 128 && sizeof(WaterFall) == 48 && sizeof(WaterInflow) == 32 &&
+              sizeof(Uniforms) % 16 == 0);
 
 struct Frame {
     wgpu::TextureView color, depth;
     wgpu::TextureView mirrorColor, mirrorDepth; // the same as the others without a mirrored picture
-    wgpu::TextureView surface; // of the water of the game itself, the same as color without one
     struct Kind { // of water
         gfx::Range uniforms;
         uint32_t firstPoint, pointCount;
-        bool isSea;
+        std::shared_ptr<const WallMap> walls;
     };
     std::array<Kind, WATER_KINDS> kinds;
     uint32_t kindCount;
@@ -112,16 +111,13 @@ uint32_t s_nextFrame = 0;
 gfx::ResolvedTargets s_mirrorPicture;
 WaterMirror s_mirror;
 
-// Between beginOriginal() and the next draw()
-gfx::ResolvedTargets s_originalPicture;
-
 gfx::DrawTypeId s_drawType = gfx::InvalidDrawType, s_mistType = gfx::InvalidDrawType;
 gfx::EncoderTaskId s_task = gfx::InvalidEncoderTask, s_mistTask = gfx::InvalidEncoderTask;
 
 // Only for the render thread, until shutdown
 struct Pipelines {
     wgpu::RenderPipeline direct, coarse;
-} s_lake, s_sea;
+} s_surface;
 wgpu::RenderPipeline s_fillPipeline;
 struct MistPipelines {
     wgpu::RenderPipeline direct, coarse, fill;
@@ -129,6 +125,12 @@ struct MistPipelines {
 constexpr uint32_t MIST_POINTS = 72 * 6; // of each waterfall, see kMist
 wgpu::Sampler s_sampler;
 wgpu::TextureView s_slopes; // see getSlope
+struct Walls {
+    std::shared_ptr<const WallMap> map; // null for an empty one
+    wgpu::TextureView distances;
+};
+std::vector<Walls> s_walls; // the ones used last, at the end
+constexpr size_t WALL_MAPS = 4; // one for each player, and those before
 uint64_t s_layoutKey = 0;
 struct Coarse {
     uint32_t width = 0, height = 0;
@@ -151,75 +153,6 @@ constexpr wgpu::TextureFormat COARSE_WET = wgpu::TextureFormat::R8Unorm;
 constexpr uint32_t COARSE_LINES = 1080;
 // Mist is soft, and has many layers
 constexpr uint32_t MIST_LINES = 720;
-
-constexpr double TURN = 6.283185307179586;
-constexpr double WIND = 0.65; // the way it blows over lakes, as an angle from x to z
-
-// One wave, for the shader, and its way. The ways of all spread to both sides of the wind, never twice the same. `speed` is
-// how fast it is, 1 for one of a real sea.
-std::array<double, 2> setWave(Wave& wave, int i, double time, double length, double wind, double spread, double start,
-                              double speed, double shift) {
-    const double part = i * 0.61803399 + start;
-    const double angle = wind + spread * (part - std::floor(part) - 0.5);
-    const double number = TURN / length;
-    const double turns = std::round(std::sqrt(9.81 * number) * speed / TURN * WATER_PERIOD) / WATER_PERIOD; // a second
-    wave.number[0] = static_cast<float>(std::cos(angle) * number);
-    wave.number[1] = static_cast<float>(std::sin(angle) * number);
-    wave.phase = static_cast<float>(i * shift - TURN * std::fmod(turns * time, 1.0));
-    return {std::cos(angle), std::sin(angle)};
-}
-
-// Sets what of the waves is the same for all pixels. `pace` is how fast they are, 1 for those of a real sea.
-void setWaves(Uniforms& uniforms, double time, double pace) {
-    double length = 11.0;
-    for (int i = 0; i < SMALL_WAVES; i++) {
-        Wave& wave = uniforms.smallWaves[i];
-        const auto way = setWave(wave, i, time, length, WIND, 2.4, 0.31, 0.8 * pace, 1.7);
-        wave.share = static_cast<float>(std::pow(length / 11.0, 0.65));
-        for (int k = 0; k < 2; k++) {
-            wave.slope[k] = static_cast<float>(way[k] * std::pow(length / 11.0, 0.32));
-            wave.push[k] = static_cast<float>(way[k] * length * 0.035);
-        }
-        length *= 0.81;
-    }
-    double total = 0.0;
-    for (int i = 0; i < SWELL_WAVES; i++) {
-        total += std::pow(std::pow(0.72, i), 0.85);
-    }
-    length = 31.0;
-    for (int i = 0; i < SWELL_WAVES; i++) {
-        Wave& wave = uniforms.swells[i];
-        const auto way = setWave(wave, i, time, length, WIND, 1.5, 0.13, 0.7 * pace, 2.3);
-        const double share = std::pow(length / 31.0, 0.85) * 1.7 / total;
-        wave.share = static_cast<float>(share);
-        for (int k = 0; k < 2; k++) {
-            wave.slope[k] = static_cast<float>(share * 2.6 * way[k] * TURN / length);
-        }
-        length *= 0.72;
-    }
-}
-
-// The same for those of the sea, which are longer and run closer together. It has no smaller ones.
-void setSeaWaves(Uniforms& uniforms, double time, double pace, double wind) {
-    constexpr int WAVES = 5; // the same as SWELL_WAVES in its shader
-    constexpr double LONGEST = 52.0; // in meters
-    uniforms.wind[0] = static_cast<float>(std::cos(wind));
-    uniforms.wind[1] = static_cast<float>(std::sin(wind));
-    double length = LONGEST, total = 0.0;
-    for (int i = 0; i < WAVES; i++) {
-        total += std::pow(0.72, i);
-    }
-    for (int i = 0; i < WAVES; i++) {
-        Wave& wave = uniforms.swells[i];
-        const auto way = setWave(wave, i, time, length, wind, 0.6, 0.13, pace, 2.3);
-        const double share = std::pow(0.72, i) * 1.5 / total;
-        wave.share = static_cast<float>(share);
-        for (int k = 0; k < 2; k++) {
-            wave.slope[k] = static_cast<float>(share * 2.0 * way[k] * TURN / length);
-        }
-        length *= 0.72;
-    }
-}
 
 // The directions at the corners of the noise. As a picture, because the shader needs about 60 of them for each pixel.
 void createSlopes(const wgpu::Device& device) {
@@ -249,18 +182,21 @@ void createSlopes(const wgpu::Device& device) {
 }
 
 wgpu::VertexBufferLayout getVertexLayout() {
-    static const wgpu::VertexAttribute position = [] {
-        wgpu::VertexAttribute attribute;
-        attribute.format = wgpu::VertexFormat::Float32x4;
-        attribute.offset = 0;
-        attribute.shaderLocation = 0;
-        return attribute;
+    static const std::array<wgpu::VertexAttribute, 2> attributes = [] {
+        std::array<wgpu::VertexAttribute, 2> all;
+        all[0].format = wgpu::VertexFormat::Float32x4;
+        all[0].offset = 0;
+        all[0].shaderLocation = 0;
+        all[1].format = wgpu::VertexFormat::Float32;
+        all[1].offset = offsetof(WaterPoint, steep);
+        all[1].shaderLocation = 1;
+        return all;
     }();
     wgpu::VertexBufferLayout vertices;
     vertices.arrayStride = sizeof(WaterPoint);
     vertices.stepMode = wgpu::VertexStepMode::Vertex;
-    vertices.attributeCount = 1;
-    vertices.attributes = &position;
+    vertices.attributeCount = attributes.size();
+    vertices.attributes = attributes.data();
     return vertices;
 }
 
@@ -272,6 +208,33 @@ void createInputs(const wgpu::Device& device) {
         s_sampler = device.CreateSampler(&sampler);
         createSlopes(device);
     }
+}
+
+// How far the closest wall is
+wgpu::TextureView getWalls(const wgpu::Device& device, const std::shared_ptr<const WallMap>& map) {
+    const auto known = std::find_if(s_walls.begin(), s_walls.end(), [&](const Walls& walls) { return walls.map == map; });
+    if (known != s_walls.end()) {
+        std::rotate(known, known + 1, s_walls.end());
+        return s_walls.back().distances;
+    }
+    if (s_walls.size() >= WALL_MAPS) {
+        s_walls.erase(s_walls.begin());
+    }
+    const uint32_t size = map != nullptr ? WallMap::SIZE : 1;
+    const uint8_t none = 255;
+    wgpu::TextureDescriptor descriptor;
+    descriptor.label = "Water, distances of walls";
+    descriptor.usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
+    descriptor.size = {size, size, 1};
+    descriptor.format = wgpu::TextureFormat::R8Unorm;
+    const wgpu::Texture texture = device.CreateTexture(&descriptor);
+    wgpu::TexelCopyTextureInfo target;
+    target.texture = texture;
+    wgpu::TexelCopyBufferLayout layout;
+    layout.bytesPerRow = size;
+    layout.rowsPerImage = size;
+    device.GetQueue().WriteTexture(&target, map != nullptr ? map->distances.data() : &none, size * size, &layout, &descriptor.size);
+    return s_walls.emplace_back(map, texture.CreateView()).distances;
 }
 
 wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPipeline& pipeline,
@@ -291,18 +254,18 @@ wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPi
     entries[4].textureView = frame.mirrorColor;
     entries[5].binding = 5;
     entries[5].textureView = frame.mirrorDepth;
-    entries[6].binding = 6;
-    entries[6].textureView = frame.surface;
-    entries[7].binding = 7;
-    entries[7].textureView = s_slopes;
+    entries[6].binding = 7;
+    entries[6].textureView = s_slopes;
     // Without a mirrored picture the shader does not look at them
     const bool isMirrored = frame.mirrorKind < frame.kindCount;
-    entries[8].binding = 10;
-    entries[8].textureView = isMirrored ? s_softMirror.scenery : frame.color;
-    entries[9].binding = 11;
-    entries[9].textureView = isMirrored ? s_softMirror.sky : frame.color;
-    entries[10].binding = 12;
-    entries[10].textureView = isMirrored ? s_softMirror.haze : frame.color;
+    entries[7].binding = 10;
+    entries[7].textureView = isMirrored ? s_softMirror.scenery : frame.color;
+    entries[8].binding = 11;
+    entries[8].textureView = isMirrored ? s_softMirror.sky : frame.color;
+    entries[9].binding = 12;
+    entries[9].textureView = isMirrored ? s_softMirror.haze : frame.color;
+    entries[10].binding = 14;
+    entries[10].textureView = getWalls(device, kind.walls);
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -352,12 +315,11 @@ wgpu::BindGroup createMistBindGroup(const wgpu::Device& device, const wgpu::Rend
     return device.CreateBindGroup(&descriptor);
 }
 
-std::string getShader(bool isSea, const char* end) {
-    return std::string(host::kHazeShader) + kCommon + (isSea ? kSea : kLake) + end;
-}
+// `end` has the functions that a pipeline starts with
+std::string getShader(const char* end) { return std::string(host::kHazeShader) + kCommon + kFroth + kSurface + end; }
 
-wgpu::RenderPipeline createCoarsePipeline(const wgpu::Device& device, bool isSea) {
-    const wgpu::ShaderModule shader = host::createShader(device, getShader(isSea, kOutput).c_str());
+wgpu::RenderPipeline createCoarsePipeline(const wgpu::Device& device) {
+    const wgpu::ShaderModule shader = host::createShader(device, getShader(kOutput).c_str());
     const wgpu::VertexBufferLayout vertices = getVertexLayout();
     std::array<wgpu::ColorTargetState, 2> targets;
     targets[0].format = COARSE_COLOR;
@@ -394,7 +356,7 @@ void drawSoftMirror(const gfx::EncoderTaskContext& context, const wgpu::CommandE
         soft.haze = context.device.CreateTexture(&descriptor).CreateView();
     }
     if (soft.pipeline == nullptr) {
-        const wgpu::ShaderModule shader = host::createShader(context.device, getShader(false, kOutput).c_str());
+        const wgpu::ShaderModule shader = host::createShader(context.device, getShader(kOutput).c_str());
         std::array<wgpu::ColorTargetState, 3> targets;
         targets[0].format = targets[1].format = SOFT_MIRROR;
         targets[2].format = SOFT_MIRROR_HAZE;
@@ -460,7 +422,7 @@ bool setCoarseArea(const wgpu::RenderPassEncoder& pass, const host::NormalizedVi
 }
 
 wgpu::RenderPipeline createCoarseMistPipeline(const wgpu::Device& device) {
-    const wgpu::ShaderModule shader = host::createShader(device, getShader(false, kMist).c_str());
+    const wgpu::ShaderModule shader = host::createShader(device, getShader(kMist).c_str());
     wgpu::BlendState blend; // premultiplied, one puff over the others
     blend.color = {wgpu::BlendOperation::Add, wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrcAlpha};
     blend.alpha = blend.color;
@@ -546,9 +508,9 @@ void drawCoarse(const gfx::EncoderTaskContext& context, const wgpu::CommandEncod
     if (setCoarseArea(pass, frame.view, coarse.width, coarse.height)) {
         pass.SetVertexBuffer(0, context.vertexBuffer, frame.points.offset, frame.points.size);
         for (const Frame::Kind& kind : std::span(frame.kinds).first(frame.kindCount)) {
-            wgpu::RenderPipeline& pipeline = (kind.isSea ? s_sea : s_lake).coarse;
+            wgpu::RenderPipeline& pipeline = s_surface.coarse;
             if (pipeline == nullptr) {
-                pipeline = createCoarsePipeline(context.device, kind.isSea);
+                pipeline = createCoarsePipeline(context.device);
             }
             pass.SetPipeline(pipeline);
             pass.SetBindGroup(0, createBindGroup(context.device, pipeline, context.uniformBuffer, frame, kind));
@@ -574,7 +536,7 @@ void prepare(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder&
 // Before drawing into the picture itself
 void prepareInputs(const gfx::DrawContext& context) {
     if (s_layoutKey != context.layout.key) {
-        s_lake.direct = s_sea.direct = s_fillPipeline = s_mist.direct = s_mist.fill = nullptr;
+        s_surface.direct = s_fillPipeline = s_mist.direct = s_mist.fill = nullptr;
         s_layoutKey = context.layout.key;
     }
     createInputs(context.device);
@@ -590,10 +552,10 @@ void drawWater(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
     pass.SetVertexBuffer(0, context.vertexBuffer, frame.points.offset, frame.points.size);
     const bool isCoarse = frame.coarseWidth != 0;
     for (const Frame::Kind& kind : std::span(frame.kinds).first(frame.kindCount)) {
-        wgpu::RenderPipeline& pipeline = isCoarse ? s_fillPipeline : (kind.isSea ? s_sea : s_lake).direct;
+        wgpu::RenderPipeline& pipeline = isCoarse ? s_fillPipeline : s_surface.direct;
         if (pipeline == nullptr) {
             const wgpu::VertexBufferLayout vertices = getVertexLayout();
-            pipeline = host::createOverlayPipeline(context, "Water", getShader(kind.isSea, kOutput).c_str(),
+            pipeline = host::createOverlayPipeline(context, "Water", getShader(kOutput).c_str(),
                                                    isCoarse ? "fsFill" : "fs", host::OverlayTarget::Colors, &vertices,
                                                    wgpu::CompareFunction::GreaterEqual);
         }
@@ -615,7 +577,7 @@ void drawMist(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& pa
     wgpu::RenderPipeline& pipeline = isCoarse ? s_mist.fill : s_mist.direct;
     if (pipeline == nullptr) {
         pipeline = host::createOverlayPipeline(
-            context, "Mist", getShader(false, kMist).c_str(), isCoarse ? "fsMistFill" : "fsMist",
+            context, "Mist", getShader(kMist).c_str(), isCoarse ? "fsMistFill" : "fsMist",
             host::OverlayTarget::Colors, nullptr,
             isCoarse ? wgpu::CompareFunction::Always : wgpu::CompareFunction::GreaterEqual,
             isCoarse ? "vsMistFill" : "vsMist");
@@ -656,12 +618,13 @@ void shutdown() {
     gfx::unregister_draw_type(s_drawType);
     s_frames = {};
     s_mistFrame.reset();
-    forgetPictures();
-    s_lake = s_sea = {};
+    forgetPicture();
+    s_surface = {};
     s_fillPipeline = nullptr;
     s_mist = {};
     s_sampler = nullptr;
     s_slopes = nullptr;
+    s_walls.clear();
     s_coarse = {};
     s_softMirror = {};
     s_coarseMist = {};
@@ -693,86 +656,79 @@ void endMirror() {
     }
 }
 
-bool beginOriginal(float width, float height, const float (&projection)[4]) {
-    s_originalPicture = {};
-    uint32_t pictureWidth = 0, pictureHeight = 0;
-    AuroraGetRenderSize(&pictureWidth, &pictureHeight);
-    const uint32_t w = std::max(static_cast<uint32_t>(width * static_cast<float>(pictureWidth)), 16u);
-    const uint32_t h = std::max(static_cast<uint32_t>(height * static_cast<float>(pictureHeight)), 16u);
-    if (!gfx::create_pass(w, h)) {
-        return false;
-    }
-    gfx::name_pass("Water of the game");
-    float matrix[4][4] = {};
-    matrix[0][0] = projection[0];
-    matrix[1][1] = projection[1];
-    matrix[2][2] = projection[2];
-    matrix[2][3] = projection[3];
-    matrix[3][2] = -1.0f;
-    GXSetViewport(0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f);
-    GXSetProjectionFull(matrix);
-    return true;
-}
-
-void endOriginal() {
-    if (!gfx::resolve_pass({.color = true}, s_originalPicture)) {
-        s_originalPicture = {};
-    }
-}
-
-void forgetPictures() {
-    s_mirrorPicture = {};
-    s_originalPicture = {};
-}
+void forgetPicture() { s_mirrorPicture = {}; }
 
 namespace {
 
-Uniforms getUniforms(const host::NormalizedView& picture, const WaterView& view, const gfx::ResolvedTargets& scene,
-                     const gfx::ResolvedTargets& mirror, const gfx::ResolvedTargets& surface) {
+KindUniforms getKindUniforms(const WaterView& view) {
+    KindUniforms kind = {};
+    std::copy(std::begin(view.shallow), std::end(view.shallow), kind.shallow);
+    std::copy(std::begin(view.deep), std::end(view.deep), kind.deep);
+    std::copy(std::begin(view.skyColor), std::end(view.skyColor), kind.skyColor);
+    kind.murk = view.murk;
+    kind.skyTint = view.skyTint;
+    kind.glints = view.glints;
+    for (int i = 0; i < 2; i++) {
+        kind.current[i] = view.current[i];
+        kind.carried[i] = static_cast<float>(view.carried[i]);
+    }
+    kind.wind[0] = std::cos(view.wind);
+    kind.wind[1] = std::sin(view.wind);
+    kind.foam = view.foam;
+    kind.stir = view.stir;
+    kind.isRiver = view.isRiver ? 1.0f : 0.0f;
+    kind.dazzle = view.dazzle;
+    kind.grayness = view.grayness;
+    kind.mirror = view.mirror;
+    kind.surfRun = view.surfRun;
+    kind.surfRate = view.surfRate;
+    kind.surfReach = view.surfReach;
+    kind.floorEnd = view.floorEnd;
+    kind.level = view.level;
+    if (view.walls != nullptr) {
+        kind.hasWalls = 1.0f;
+        kind.wallCorner[0] = view.walls->x;
+        kind.wallCorner[1] = view.walls->z;
+    }
+    return kind;
+}
+
+// Of one of the kinds of water in the picture.
+Uniforms getUniforms(const host::NormalizedView& picture, const WaterView& view, std::span<const WaterView> kinds,
+                     const gfx::ResolvedTargets& scene, const gfx::ResolvedTargets& mirror) {
     Uniforms uniforms = {};
     uniforms.view = host::toUniforms(picture, scene.width, scene.height);
     std::memcpy(uniforms.toView, view.toView, sizeof(uniforms.toView));
     std::copy(std::begin(view.eye), std::end(view.eye), uniforms.eye);
     std::copy(std::begin(view.light), std::end(view.light), uniforms.light);
-    std::copy(std::begin(view.shallow), std::end(view.shallow), uniforms.shallow);
-    std::copy(std::begin(view.deep), std::end(view.deep), uniforms.deep);
     std::copy(std::begin(view.fogColor), std::end(view.fogColor), uniforms.fogColor);
-    uniforms.murk = view.murk;
     if (view.hazeFog != nullptr) {
         uniforms.haze = host::getHaze(*view.hazeFog);
     }
-    uniforms.skyTint = view.skyTint;
-    uniforms.glints = view.glints;
-    uniforms.mirror = view.mirror;
-    uniforms.floorEnd = view.floorEnd;
-    uniforms.broad = view.broad;
     std::copy(std::begin(view.toSun), std::end(view.toSun), uniforms.toSun);
     std::copy(std::begin(view.sunLight), std::end(view.sunLight), uniforms.sunLight);
-    std::memcpy(uniforms.ripples, view.ripples, sizeof(uniforms.ripples));
     std::memcpy(uniforms.swimmers, view.swimmers, sizeof(uniforms.swimmers));
-    uniforms.rippleCount = static_cast<uint32_t>(view.rippleCount);
     uniforms.swimmerCount = static_cast<uint32_t>(view.swimmerCount);
     uniforms.fallCount = static_cast<uint32_t>(view.fallCount);
     std::copy(std::begin(view.falls), std::end(view.falls), uniforms.falls);
-    uniforms.swell = view.swell;
-    uniforms.level = view.level;
-    if (mirror.color != nullptr && view.isMirrored) {
+    uniforms.kinds[0] = getKindUniforms(view);
+    const auto river = std::find_if(kinds.begin(), kinds.end(), [](const WaterView& kind) { return kind.isRiver; });
+    if (river != kinds.end()) {
+        uniforms.kinds[1] = getKindUniforms(*river);
+        uniforms.inflowCount = static_cast<uint32_t>(view.inflowCount);
+        std::copy(std::begin(view.inflows), std::end(view.inflows), uniforms.inflows);
+    }
+    // For all kinds, or it would end where a river runs into a lake. The shader looks where the water is at that level
+    const auto mirrored = std::find_if(kinds.begin(), kinds.end(), [](const WaterView& kind) { return kind.isMirrored; });
+    if (mirror.color != nullptr && mirrored != kinds.end()) {
         std::memcpy(uniforms.toMirror, s_mirror.toMirror, sizeof(uniforms.toMirror));
         uniforms.heightScale = s_mirror.heightScale;
+        uniforms.mirrorLevel = mirrored->level;
+        uniforms.isRiverMirrored = mirrored->isRiver ? 1.0f : 0.0f;
     }
-    uniforms.hasSurface = surface.color != nullptr ? 1.0f : 0.0f;
-    std::copy(std::begin(view.skyColor), std::end(view.skyColor), uniforms.skyColor);
-    uniforms.surfRun = view.surfRun;
-    uniforms.surfRate = view.surfRate;
-    uniforms.surfReach = view.surfReach;
     uniforms.rain = view.rain;
-    uniforms.foam = view.foam;
+    uniforms.reflections = view.reflections;
     uniforms.time = view.time;
-    if (view.isSea) {
-        setSeaWaves(uniforms, view.time, view.pace, view.wind);
-    } else {
-        setWaves(uniforms, view.time, view.pace);
-    }
     uniforms.fogStart = view.fogStart;
     uniforms.fogEnd = view.fogEnd;
     uniforms.fogType = static_cast<uint32_t>(view.fogType);
@@ -787,7 +743,6 @@ bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds,
           std::span<const WaterPoint> points) {
     s_mistFrame.reset();
     const gfx::ResolvedTargets mirror = std::exchange(s_mirrorPicture, {});
-    const gfx::ResolvedTargets surface = std::exchange(s_originalPicture, {});
     if (picture.isEmpty() || points.empty()) {
         return true;
     }
@@ -817,7 +772,6 @@ bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds,
     frame.depth = scene.depth;
     frame.mirrorColor = mirror.color != nullptr ? mirror.color : scene.color;
     frame.mirrorDepth = mirror.color != nullptr ? mirror.depth : scene.depth;
-    frame.surface = surface.color != nullptr ? surface.color : scene.color;
     frame.view = picture;
     frame.points = gfx::push_verts(reinterpret_cast<const uint8_t*>(points.data()), points.size_bytes(), 4);
     if (frame.points.size == 0) {
@@ -828,17 +782,18 @@ bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds,
     frame.mirrorWidth = mirror.width;
     frame.mirrorHeight = mirror.height;
     frame.fallCount = kinds.empty() ? 0 : static_cast<uint32_t>(kinds[0].fallCount);
-    for (const WaterView& view : kinds.first(std::min(kinds.size(), frame.kinds.size()))) {
-        Uniforms uniforms = getUniforms(picture, view, scene, mirror, surface);
+    kinds = kinds.first(std::min(kinds.size(), frame.kinds.size()));
+    for (const WaterView& view : kinds) {
+        Uniforms uniforms = getUniforms(picture, view, kinds, scene, mirror);
         std::copy(std::begin(toPixels), std::end(toPixels), uniforms.toPixels);
-        if (uniforms.heightScale > 0.0f) {
+        if (uniforms.heightScale > 0.0f && view.isMirrored) {
             frame.mirrorKind = frame.kindCount;
         }
         Frame::Kind& kind = frame.kinds[frame.kindCount++];
         kind.uniforms = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms));
         kind.firstPoint = view.firstPoint;
         kind.pointCount = view.pointCount;
-        kind.isSea = view.isSea;
+        kind.walls = view.walls;
         if (kind.uniforms.size == 0) {
             return false;
         }

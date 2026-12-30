@@ -366,7 +366,7 @@ directory.
           "party": [], "cutscene": "", "cutscene_frame": 0, "cutscene_step": 0, "cutscene_step_frame": 0,
           "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
-          "members": [], "cameras": [], "nearest_enemy": [], "nearest_npc": [],
+          "members": [], "cameras": [], "river_currents": [], "nearest_enemy": [], "nearest_npc": [],
           "people": [], "talks": [], "windows": [], "level_previews": [], "voices": [], "money": 0, "items": {},
           "free_memory": [0, 0, 0, 0, 0, 0]},
  "recording": {"state": "idle", "path": "", "error": "", "width": 0, "height": 0, "seconds": 0, "pictures": 0,

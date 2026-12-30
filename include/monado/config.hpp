@@ -131,9 +131,10 @@ struct Config {
     MapValues mapSceneryShadows; // 0 or 1, see hasSceneryShadowsIndoors
     // With sceneryShadows, moves the light of the sun and the moon over the sky with the time of day. The Wii's never moves.
     bool movingSun = false;
-    // Draws the lakes and seas anew, with ripples and depth. Neither the game's textures nor those of a pack are in it.
+    // Draws the lakes, rivers and seas anew in the style of the game, with surf, wet sand, froth and mist. Neither the
+    // game's textures nor those of a pack are in it.
     bool betterWater = false;
-    // With betterWater, draws the scenery a second time for its reflections. Without, they only have what the picture shows.
+    // With betterWater, draws the scenery a second time for its reflections. Without, it has none.
     bool fullReflections = false;
     // Lights the scenery with the lamps of the map, at each pixel, and takes the light painted into it away indoors. On
     // the Wii they only light characters and objects.

@@ -36,6 +36,9 @@ COLLECTIBLES = [1852, 1853, 1854, 1855]  # the first row of the first page of th
 FIELD = {"map": 1, "area": 1, "position": [-459, -16, 266]}
 ENEMIES = [-456, -20, 331]
 
+RIVER = {"map": 6, "area": 1, "position": [1662, -84, 107]}
+LAKE = {"map": 3, "area": 1, "position": [250, 30, 255], "yaw": 70}  # a river runs into it from the east
+
 QUEST = 1  # its window offers a choice
 FURNACE_QUEST = 80  # its reward is what gem crafting in the main menu needs
 CRYSTAL = 0x610
@@ -2023,6 +2026,35 @@ def separate_fight(team):
     team.press(1, "a", 20)
     team.wait_until(lambda: not any(fighting()), "the end of the battle", 300)
     team.expect_free(0, 1)
+
+
+@test("long_river")
+@test("long_river_alone", players=1)
+def long_river(team):
+    """The one in Makna Forest is so big that its water once filled Aurora's buffers, which ends the game."""
+    team.game.set_config({"better_water": "true"})
+    team.game.jump(**RIVER)
+    team.step(300)
+    expect(math.dist(team.position(0), RIVER["position"]) < 10, f"not at the river: {team.position(0)}")
+    parts = team.game.measure(60)["gpu"]
+    expect(any("water" in name.lower() for name in parts), f"Better Water is not drawn: {sorted(parts)}")
+    team.expect_free(0)
+
+
+@test("river_into_lake", players=1)
+def river_into_lake(team):
+    """A river stood still for who looked at it from the calm lake that it runs into."""
+    team.game.set_config({"better_water": "true"})
+    team.game.jump(**LAKE)
+    team.step(300)
+    expect(math.dist(team.position(0), LAKE["position"]) < 10, f"not in the lake: {team.position(0)}")
+    currents = team.game.state()["game"]["river_currents"]
+    expect(len(currents) == 2, f"there is no river: {currents}")
+    expect(currents[0] < -0.5, f"the river does not flow into the lake: {currents}")
+    team.game.set_config({"better_water": "false"})
+    team.step(60)
+    currents = team.game.state()["game"]["river_currents"]
+    expect(currents == [], f"there are currents of rivers that are not drawn: {currents}")
 
 
 # With the setting diamond_arts, L1 and R1 target, L2 and R2 are held for the arts and R3 turns the camera back

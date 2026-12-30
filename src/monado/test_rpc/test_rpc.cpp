@@ -593,6 +593,7 @@ Json getState() {
         return array;
     };
     game.add("cameras", toArray(state.cameras));
+    game.add("river_currents", toArray(state.riverCurrents));
     game.add("indoors", toArray({state.indoors.begin(), state.indoors.end()}));
     game.add("nearest_enemy", toArray(state.nearestEnemy));
     game.add("nearest_npc", toArray(state.nearestNpc));

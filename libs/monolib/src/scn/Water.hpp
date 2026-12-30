@@ -1,21 +1,24 @@
 #pragma once
 
 #include <types.h>
+#include <vector>
 #include "monolib/scn/DepthView.hpp"
 
 class CScn;
 class CScnItemModelNw4r;
 
-// PC version. Draws the lakes and seas of a map anew, in the place of the game's scrolling textures. Only with
+// PC version. Draws the lakes, rivers and seas of a map anew, in the place of the game's scrolling textures. Only with
 // better_water, see config::getBetterWater.
 namespace better_water {
 
 // The map whose water this is, null before it is freed. `id` is that of its files, 402 for ma0402.
 void setMap(CScnItemModelNw4r* map, int id = 0);
-// Whether it rains. Then drops make rings on the water, and it sparkles less. That comes and goes slowly, if not `now`.
+// Whether it rains. Then drops make rings on the water. That comes and goes slowly, if not `now`.
 void setRain(bool rains, bool now);
 // Moves the waves on, once for each update of the game.
 void update();
+// The currents that the rivers are drawn with, along x and z in meters a second, one pair for each kind and picture.
+std::vector<f32> getRiverCurrents();
 
 // While one of these exists, the game draws the scenery without water that it has as part of the ground.
 class OpaquePass {

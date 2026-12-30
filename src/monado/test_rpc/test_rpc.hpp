@@ -137,6 +137,7 @@ struct GameState {
     std::vector<int> party; // the characters, the leader first
     std::vector<MemberState> members; // those on the field, the leader first
     std::vector<float> cameras; // place and target of each, three numbers each; the second one in split screen
+    std::vector<float> riverCurrents; // of Better Water, along x and z in meters a second, for each kind and picture
     std::vector<int> indoors; // for each of the cameras whether its light is that of a room (1)
     std::vector<float> nearestEnemy; // its position; empty without enemies
     std::vector<float> nearestNpc;

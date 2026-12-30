@@ -294,15 +294,10 @@ static const bool s_sceneHooks = [] {
         return host::beginWaterMirror(picture.width, picture.height, mirror);
     };
     ml::gpHostEndMirror = host::endWaterMirror;
+    ml::gpHostForgetWaterPicture = host::forgetWaterPicture;
     ml::gpHostBeginSurroundings = host::beginSurroundings;
     ml::gpHostEndSurroundings = host::endSurroundings;
     ml::gpHostShowSurroundings = host::showSurroundings;
-    ml::gpHostBeginOriginalWater = [](const ml::DepthView& picture) {
-        return host::beginOriginalWater({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset},
-                                        picture.width, picture.height);
-    };
-    ml::gpHostEndOriginalWater = host::endOriginalWater;
-    ml::gpHostForgetWaterPictures = host::forgetWaterPictures;
     ml::gpHostDrawMist = host::drawMist;
     ml::gpHostAntiAlias = antiAlias;
     ml::gpHostSoftenFarGrass = [](const ml::DepthView& view) {

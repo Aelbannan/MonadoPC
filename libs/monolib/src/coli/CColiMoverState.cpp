@@ -27,6 +27,8 @@ u32* Coli_GetDisabledVolumes(){ return sColiDisabledVolumes; }
 
 CColiTriTree::~CColiTriTree() { reset(); }
 
+u32 sColiFileSerial = 0;
+
 CColiMoverState::~CColiMoverState() { initColiMover(); }
 
 void CColiMoverState::ignoreFace(CColiFace* face) {}
@@ -572,6 +574,7 @@ void CColiMoverState::setMovers(CColiMoverDef* defs, int count) {
 }
 
 void CColiMoverState::initColiMover() {
+    sColiFileSerial++; // PC version
     mFile = nullptr;
     mVerts = nullptr;
     mNormals = nullptr;
@@ -583,6 +586,7 @@ void CColiMoverState::initColiMover() {
     mVolumeRefs = nullptr;
     mVolumes = nullptr;
     mMoverDefs = nullptr;
+    mScrolls = nullptr; // PC version: it kept pointing into the file that was closed
     mFaceCount = 0;
     mVolumeRefCount = 0;
     mMoverCount = 0;

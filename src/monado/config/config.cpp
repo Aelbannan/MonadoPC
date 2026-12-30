@@ -927,11 +927,12 @@ std::string toIni(const Config& config) {
     text += "; With scenery_shadows, the sun and the moon move over the sky, and the shadows with them: true or\n"
             "; false (default). Not in cutscenes.\n";
     text += std::string("moving_sun = ") + boolName(config.movingSun) + "\n";
-    text += "; Clear water with waves and reflections, in the place of the game's and that\n"
-            "; of texture packs: true or false (default). On nearly all maps.\n";
+    text += "; New water in the style of the game, with surf and wet sand, rivers that flow, mist where waterfalls land and\n"
+            "; rings of rain, in the place of the game's and that of texture packs: true or false (default). On nearly all\n"
+            "; maps.\n";
     text += std::string("better_water = ") + boolName(config.betterWater) + "\n";
-    text += "; With better_water, reflections of the scenery outside of the picture too, by drawing it a second time: true\n"
-            "; or false (default). Costs a lot of speed.\n";
+    text += "; With better_water, reflections of the scenery and the sky, by drawing it a second time: true or false\n"
+            "; (default). Costs a lot of speed.\n";
     text += std::string("full_reflections = ") + boolName(config.fullReflections) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away in caves and the\n"
             "; like: true or false (default). Not in High Entia Tomb, Memory Space, Mechonis Core and Junks, unless\n"

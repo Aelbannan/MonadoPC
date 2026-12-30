@@ -69,6 +69,7 @@
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/SplitScreen.hpp"
+#include "../../../libs/monolib/src/scn/Water.hpp"
 #include "monolib/util/MemManager.hpp"
 
 #include <algorithm>
@@ -864,6 +865,7 @@ GameState getState() {
                 state.cameras.insert(state.cameras.end(), {point.x, point.y, point.z});
             }
         }
+        state.riverCurrents = better_water::getRiverCurrents();
         if (cf::CfObjectMove* leader = cf::CfGameManager::getPlayer(0)) {
             const ml::CVec3 place = *leader->getPosVector();
             state.nearestEnemy = getNearest(getEneObjList(), place);
