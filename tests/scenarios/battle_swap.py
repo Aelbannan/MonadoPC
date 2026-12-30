@@ -4,13 +4,13 @@
     battle_swap.py --binary <ReplicaMonado> --disc <game.rvz> --save <directory> [test ...]
 
 Verifies that:
-1. With battle_character_swap=false (vanilla default):
+1. In a Vanilla profile:
    - Pressing ZR + D-pad Left during battle does not switch the controlled character.
-2. With battle_character_swap=true:
+2. In an Enhanced profile:
    - Pressing ZR + D-pad Left cycles slot 0 through the active party in stable slot order
      (Shulk -> Reyn -> Sharla -> Shulk).
    - While controlling a swapped-in member, stick input moves that character.
-   - Turning the setting off mid-battle (or leaving battle) cleanly reverts control to the original leader.
+   - Leaving the battle cleanly reverts control to the original leader.
 """
 
 import math
@@ -21,8 +21,9 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from harness import SuiteRegistry, assert_not_black, expect, run_suite_cli, wait_for  # noqa: E402
+from harness import SuiteRegistry, assert_not_black, expect, press, run_suite_cli, wait_for  # noqa: E402
 
+ENDS_BATTLE = 1  # of `arts_cursor`, see README.md
 REGISTRY = SuiteRegistry("battle_swap", default_tags=("battle_swap", "gameplay"))
 
 
@@ -80,18 +81,18 @@ def test(name, *, tags=(), config=None, isolated=True):
     return wrap
 
 
-@test("battle_swap_vanilla_off", tags=("vanilla",), config={"battle_character_swap": "false"})
+@test("battle_swap_vanilla_off", tags=("vanilla",))
 def battle_swap_vanilla_off(game, _out_dir):
-    """With battle_character_swap=false, ZR + Left during battle must leave slot 0 on Shulk."""
+    """In a Vanilla profile ZR + Left during battle must leave slot 0 on Shulk."""
     enter_battle(game)
     expect(slot0(game)["id"] == 1, f"expected Shulk (1) at slot 0, got {member_ids(game)}")
     press_swap(game)
     expect(slot0(game)["id"] == 1, f"vanilla mode swapped leader on ZR+Left: {member_ids(game)}")
 
 
-@test("battle_swap_cycle_move_and_revert", tags=("smoke",), config={"battle_character_swap": "true"})
+@test("battle_swap_cycle_move_and_revert", tags=("smoke",), config={"profile": "enhanced"})
 def battle_swap_cycle_move_and_revert(game, out_dir):
-    """With battle_character_swap=true, cycle Shulk -> Reyn -> Sharla -> Shulk, steer Reyn, and verify clean revert."""
+    """In an Enhanced profile, cycle Shulk -> Reyn -> Fiora -> Shulk, steer Reyn, and verify clean revert."""
     enter_battle(game)
     expect(slot0(game)["id"] == 1, f"expected Shulk (1) at slot 0, got {member_ids(game)}")
 
@@ -118,20 +119,28 @@ def battle_swap_cycle_move_and_revert(game, out_dir):
     wait_for(game, lambda: slot0(game)["id"] == 1, f"slot 0 to wrap back to Shulk (1), got {member_ids(game)}", frames=60)
     expect(member_ids(game) == [1, 2, 3], f"expected canonical slot order [1, 2, 3] after cycling back, got {member_ids(game)}")
 
-    # 4. Swap to Reyn again, then turn setting off mid-battle and verify clean revert to Shulk.
+    # 4. Swap to Reyn again, then run away from the battle and verify clean revert to Shulk.
     press_swap(game)
     wait_for(game, lambda: slot0(game)["id"] == 2, f"slot 0 to become Reyn (2) again, got {member_ids(game)}", frames=60)
-    game.set_config({"battle_character_swap": "false"})
-    wait_for(game, lambda: slot0(game)["id"] == 1, f"slot 0 to revert to Shulk (1) when disabled, got {member_ids(game)}", frames=60)
+    for _ in range(12):
+        if game.state()["game"]["members"][0]["arts_cursor"][1:] == [ENDS_BATTLE]:
+            break
+        press(game, "down", then=10)  # what the middle slot does
+    expect(slot0(game)["arts_cursor"][1:] == [ENDS_BATTLE], f"no way out of the battle: {slot0(game)['arts_cursor']}")
+    expect(slot0(game)["id"] == 2, f"not Reyn (2) any more before the end: {member_ids(game)}")
+    press(game, "a", then=2)
+    wait_for(game, lambda: not game.state()["game"]["in_battle"], "the end of the battle", frames=1500)
+    wait_for(game, lambda: slot0(game)["id"] == 1, "slot 0 to revert to Shulk (1) after the battle", frames=120)
+    expect(member_ids(game) == [1, 2, 3], f"expected canonical [1, 2, 3], got {member_ids(game)}")
 
 
 @test(
     "battle_swap_diamond_arts_dpad",
     tags=("diamond_arts",),
-    config={"battle_character_swap": "true", "diamond_arts": "true"},
+    config={"profile": "enhanced", "diamond_arts": "true"},
 )
 def battle_swap_diamond_arts_dpad(game, _out_dir):
-    """With diamond_arts=true and battle_character_swap=true, bare D-pad Right/Left swaps next/prev character."""
+    """With diamond_arts=true in an Enhanced profile, bare D-pad Right/Left swaps next/prev character."""
     game.step(20)
     game.step(120, lstick=[0, -1])
     game.step(3, buttons=["r3"])

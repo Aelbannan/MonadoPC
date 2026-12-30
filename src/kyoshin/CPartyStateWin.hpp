@@ -37,6 +37,7 @@ public:
     CSysWin mSysWin;                       // 0x6BA8
     CLoadoutWin mLoadoutWin;               // PC version: native Loadouts overlay
     bool mEquipLoadoutGearChanged = false; // PC version: reload 3D preview after gear loadout
+    bool mHasLoadouts = false; // PC version: mLoadoutWin has loaded
     u8 mState;                             // 0x6BE4 State
     bool mClosed;                          // 0x6BE5 the party screen has gone out. name-guess
     f32 mInputTimer;                       // 0x6BE8 frames since the shoulder button was let go, up to 10. name-guess

@@ -6,7 +6,7 @@
 //
 // In the save directory:
 //     profiles/last_used               the id of the profile that the next start of the game takes
-//     profiles/<id>/profile.ini        its name and mode
+//     profiles/<id>/profile.ini        its name, mode and options
 //     profiles/<id>/title/...          its save files, as in the memory of the console
 //
 // Saves from before there were profiles lie in the save directory itself. They are copied into profiles once, and stay
@@ -25,10 +25,17 @@ namespace profiles {
 
 enum class Mode { Vanilla, Enhanced };
 
+// Can be changed at any time. A Vanilla profile always has the defaults.
+struct Options {
+    // Expert Mode: EXP of quests, places and achievements goes into the reserve, and not to the characters at once
+    bool keepsRewards = false;
+};
+
 struct Profile {
     std::string id; // the name of its directory
     std::string name;
     Mode mode = Mode::Vanilla;
+    Options options;
 };
 
 constexpr size_t kMaxNameLength = 24; // in bytes
@@ -46,7 +53,9 @@ bool hasImportFailed();
 
 std::vector<Profile> getAll(); // in the order in which they were made
 std::optional<Profile> getCurrent();
-bool isEnhanced(); // the current one. Any thread may ask, as often as it likes
+// Of the current one. Any thread may ask, as often as it likes
+bool isEnhanced();
+Options getOptions(); // the defaults for a Vanilla one
 std::filesystem::path getDirectory(const std::string& id);
 int countSaves(const std::string& id);
 
@@ -58,6 +67,7 @@ bool select(const std::string& id);
 std::optional<Profile> create(Mode mode);
 std::optional<Profile> copyToEnhanced(const std::string& id); // only of a Vanilla one
 bool rename(const std::string& id, const std::string& name);
+bool setOptions(const std::string& id, const Options& options); // only of an Enhanced one
 
 } // namespace profiles
 } // namespace monado

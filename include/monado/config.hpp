@@ -200,26 +200,6 @@ struct Config {
     int recordingHeight = 1080; // 720, 1080 or 1440
     RecordingQuality recordingQuality = RecordingQuality::Normal;
 
-    // BTL_enelist1301 stores cnt_atk in 16 bits, of which the game reads the first byte. On the
-    // Wii that is the high one, always 0, so these enemies never counter. True reads all 16 bits.
-    bool fixCntAtkBug = false;
-
-    // Enables Appearance (transmog) mode on the Equipment screen so characters can display any
-    // previously obtained armor or weapon without changing stats. Off plays like the Wii.
-    bool transmog = false;
-
-    // Enables per-character Gear+Gems, Skills, Arts, and Character Loadouts menus. Off plays
-    // like the Wii.
-    bool loadouts = false;
-
-    // Expert Mode, as in the Definitive Edition: EXP of quests, places and achievements goes into a reserve, and the
-    // System menu has a page to lower and raise the levels of the party with it. Off plays like the Wii.
-    bool expertMode = false;
-
-    // Allows Player 1 to switch control to other active party members during battle (D-pad Left/Right with
-    // Diamond Arts, ZR + D-pad Left on Classic, Z + C on Nunchuk). Control reverts to the party leader after battle.
-    bool battleCharacterSwap = false;
-
     // Asks GitHub for a newer release when the game starts. Without it the game never uses the
     // network by itself.
     bool checkForUpdates = false;
@@ -349,7 +329,6 @@ Coop getCoop();
 float getHudScale(); // 1 is the Wii's
 bool getDiamondArts();
 bool getDiamondArtsPrompts();
-bool getBattleCharacterSwap();
 bool getProceduralCave();
 int getProceduralCaveSeed();
 

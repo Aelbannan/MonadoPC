@@ -127,7 +127,6 @@ def items_and_quests(team):
 
 def expert_level(team):
     """The EXP of the levels is in a reserve then, which the console's save has no place for."""
-    team.game.set_config({"expert_mode": "true"})
     go_to_colony(team)
     raise_party(team)
     team.open_page(0, "expert_mode")
@@ -342,7 +341,8 @@ def reset_out_of(states):
 
 # Four tests, so that they can run at the same time
 for group, group_states in STATES.items():
-    test(f"out_of_{group}", config={"second_player": "gamepads"})(reset_out_of(group_states))
+    test(f"out_of_{group}", config={"second_player": "gamepads", **({"profile": "enhanced"} if expert_level in group_states else {})})(
+        reset_out_of(group_states))
 
 
 @test("many_times")

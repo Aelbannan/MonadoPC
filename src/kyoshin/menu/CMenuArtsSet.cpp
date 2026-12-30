@@ -19,7 +19,7 @@
 
 #include "kyoshin/cf/CfPadData.hpp"
 #include "kyoshin/menu/CMenuTutorial.hpp"
-#include "monado/config.hpp"
+#include "monado/profiles.hpp"
 
 CMenuArtsSet::~CMenuArtsSet() {}
 
@@ -36,7 +36,7 @@ void CMenuArtsSet::Init() {
     mList = CArtsList();
     mList.startLoad();
 
-    if (monado::config::get().loadouts) {
+    if (monado::profiles::isEnhanced()) {
         mLoadoutWin.load();
     }
 
@@ -65,7 +65,7 @@ void CMenuArtsSet::Move() {
     switch (mState) {
     case STATE_LOADING:
         if (mBgTex.isLoaded() && mTitleAHelp.isInitialized() &&
-            mList.isReady() && mLoadoutWin.isReady()) {
+            mList.isReady()) {
             mTitleAHelp.beginOpen();
             mList.beginOpen();
             mState = STATE_OPENING;
@@ -248,7 +248,7 @@ void CMenuArtsSet::handleInput() {
             // Leave the whole main menu.
             leaveMainMenu();
         } else if ((pad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) != 0) {
-            if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mList.isBusy() && !mList.isWindowOpen()) {
+            if (monado::profiles::isEnhanced() && mLoadoutWin.isLoaded() && !mList.isBusy() && !mList.isWindowOpen()) {
                 u8 pcId = mList.mPcSelect.getPcId(mList.mPcSelect.mIndex);
                 mTitleAHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Arts)));
                 CLoadoutWin::applyOverlayHelpBar(mTitleAHelp);
@@ -295,7 +295,7 @@ void CMenuArtsSet::handleInput() {
                    !mList.isLevelUpOpen()) {
             leaveMainMenu();
         } else if ((pad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_PLUS) != 0) {
-            if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mList.isBusy() && !mList.isWindowOpen()) {
+            if (monado::profiles::isEnhanced() && mLoadoutWin.isLoaded() && !mList.isBusy() && !mList.isWindowOpen()) {
                 u8 pcId = mList.mPcSelect.getPcId(mList.mPcSelect.mIndex);
                 mTitleAHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Arts)));
                 CLoadoutWin::applyOverlayHelpBar(mTitleAHelp);
@@ -304,7 +304,7 @@ void CMenuArtsSet::handleInput() {
         }
     }
     u32 helpMode = mList.getKeyHelpId();
-    if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mList.isBusy() && !mList.isWindowOpen()) {
+    if (monado::profiles::isEnhanced() && mLoadoutWin.isLoaded() && !mList.isBusy() && !mList.isWindowOpen()) {
         CLoadoutWin::applyOpenPromptHelp(mTitleAHelp);
     } else {
         mTitleAHelp.clearExtraHelp();

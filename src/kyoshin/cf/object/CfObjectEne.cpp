@@ -18,7 +18,7 @@
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
-#include "monado/config.hpp"
+#include "monado/profiles.hpp"
 
 
 
@@ -100,13 +100,13 @@ void cf::CfObjectEne::update() {
 
 
 // The counter rate of an enemy in percent. The column has 8 bits, but 16 in BTL_enelist1301. The Wii version reads the
-// first byte of either, which is the high one of the 16 bits and always 0. The setting fix_cnt_atk_bug reads them all.
+// first byte of either, which is the high one of the 16 bits and always 0. An Enhanced profile reads them all.
 static u8 readCounterRate(const BdatHeader* bdat, s32 row) {
     BdatValue value = getBdatStringColumnValue(bdat, "cnt_atk", row);
     if (CBdat::getElemType(bdat, "cnt_atk") != BDAT_CELL_U16) {
         return value.b;
     }
-    if (monado::config::get().fixCntAtkBug) {
+    if (monado::profiles::isEnhanced()) {
         return value.h > 0xFF ? 0xFF : value.h;
     }
     return value.h >> 8;

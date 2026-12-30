@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from harness import SuiteRegistry, expect, expect_free, press, run_suite_cli, wait_for, windows  # noqa: E402
+from harness import SuiteRegistry, expect, expect_free, get_cursor, press, run_suite_cli, wait_for, windows  # noqa: E402
 
 REGISTRY = SuiteRegistry("loadouts", default_tags=("loadouts", "equipment"))
 
@@ -59,7 +59,25 @@ def open_equipment(game):
     press(game, "a", then=240)
 
 
-@test("gear_loadout_save_and_apply", tags=("smoke",), config={"loadouts": "true"})
+@test("pages_do_not_wait", tags=("smoke",), config={"profile": "enhanced"})
+def pages_do_not_wait(game, _save_dir):
+    """The files of the loadouts take longer than the party page, which opens without them, and may close before they are
+    there."""
+    for _ in range(2):
+        press(game, "x", then=10)
+        wait_for(game, lambda: "main_menu" in windows(game), "window 'main_menu'", frames=600)
+        game.step(30)
+        press(game, "a", then=0)
+        wait_for(game, lambda: "party" in windows(game), "window 'party'", frames=600, step_size=1)
+        wait_for(game, lambda: get_cursor(game) == "members", "the party page without the loadouts", frames=80, step_size=1)
+        press(game, "x", then=0)
+        wait_for(game, lambda: not windows(game), "the field without menus")
+        game.wait_until({"game.busy": ""}, timeout_frames=600)
+        game.step(30)
+    expect_free(game)
+
+
+@test("gear_loadout_save_and_apply", tags=("smoke",), config={"profile": "enhanced"})
 def gear_loadout_save_and_apply(game, save_dir):
     """Save Shulk's gear to Gear Loadout 1, take off Body armor, then re-apply Loadout 1
     and verify Body armor is restored on the field."""
@@ -109,7 +127,7 @@ def gear_loadout_save_and_apply(game, save_dir):
     expect_free(game)
 
 
-@test("character_loadout_from_party", config={"loadouts": "true"})
+@test("character_loadout_from_party", config={"profile": "enhanced"})
 def character_loadout_from_party(game, save_dir):
     """Save full Character Loadout 1 from the Party screen, unequip Body armor, then apply
     Character Loadout 1 from the Party screen and verify Body armor is restored."""

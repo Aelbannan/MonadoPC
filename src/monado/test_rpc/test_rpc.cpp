@@ -1404,6 +1404,23 @@ void handle(const std::string& line) {
         if (error.empty()) {
             reply("");
         }
+    } else if (command == "set_profile_options") {
+        const Json* questExp = request.find("quest_exp");
+        const auto profile = profiles::getCurrent();
+        if (!profile) {
+            error = "there is no profile";
+        } else if (profile->mode != profiles::Mode::Enhanced) {
+            error = "only an Enhanced profile has options";
+        } else if (questExp == nullptr || (questExp->string != "at_once" && questExp->string != "reserve")) {
+            error = "quest_exp has to be at_once or reserve";
+        } else {
+            profiles::Options options = profile->options;
+            options.keepsRewards = questExp->string == "reserve";
+            error = profiles::setOptions(profile->id, options) ? "" : "the profile cannot be written";
+        }
+        if (error.empty()) {
+            reply("");
+        }
     } else if (command == "dump_save") {
         const Json* path = request.find("path");
         if (path == nullptr || path->type != Json::Type::String || path->string.empty()) {

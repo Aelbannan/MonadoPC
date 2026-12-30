@@ -249,8 +249,9 @@ after changes to talks, windows, menus, the controls or fights**, and add a test
 `profiles.py` tests the Profiles page of the title screen, and the save files of the two modes. `game.menu` is `profiles/<id or new>` there, followed by the
 action under the cursor: `/use`, `/copy`, `/vanilla` or `/enhanced`.
 
-Expert Mode needs the setting `"expert_mode": "true"`; its tests start with `expert_`. `give` with `exp` raises
-levels as a fight does, `open_window` with `quest_reward` fills the reserve, and so does `set_flag` for an achievement.
+Appearances, loadouts, Expert Mode and changing the character in a fight need an Enhanced profile: `config={"profile": "enhanced"}`.
+The tests of Expert Mode start with `expert_`. With `"quest_exp": "reserve"` the EXP of quests goes into the reserve. `give` with `exp` raises
+levels as a fight does, `open_window` with `quest_reward` fills it then, and so does `set_flag` for an achievement.
 For somebody who joins anew, as in New Game+, take them out of the party, clear their bit in `FLAG_JOINED_CHARS` and set
 `FLAG_GAME_CLEAR`. HP come back by themselves, 5% about once a second, so compare them right before and after a change.
 

@@ -315,27 +315,6 @@ static bool NandEncodeFile(const CfNandEvent& request, const CfNandSaveImage* im
     return size != 0;
 }
 
-// Keeps the sidecar of a save in step with it. A failure here is no failure of the save.
-static void NandUpdateSidecar(const CfNandEvent& request) {
-    if (monado::profiles::isEnhanced() || !monado::save::isSidecarEnabled()) {
-        return;
-    }
-    ml::FixStr<32> name;
-    NandMakeFileName(name, request.mSubtype);
-    if (NandIsSave(request.mType)) {
-        if (!monado::save::saveSidecar(name.c_str(), *NandCollectExtras())) {
-            OSReport("NAND: cannot write the sidecar of '%s'\n", name.c_str());
-        }
-    } else if (NandIsLoad(request.mType)) {
-        auto extras = std::make_unique<monado::save::SaveExtras>();
-        if (monado::save::loadSidecar(name.c_str(), *extras)) {
-            sPendingExtras = std::move(extras);
-        }
-    } else if (request.mType == NAND_REQ_REMOVE || request.mType == NAND_REQ_REMOVE_STALE ||
-               request.mType == NAND_REQ_CREATE_SLOT || request.mType == NAND_REQ_CLEAR_SLOT) {
-        monado::save::removeSidecar(name.c_str());
-    }
-}
 #endif
 
 // The order of the initializations is that of the members.
@@ -1190,7 +1169,6 @@ void cf::CfNandManager::finishRequest() {
             isRefused = !NandOpenFile(mPending);
             if (!isRefused) {
                 NandDecodeFile(mPending);
-                NandUpdateSidecar(mPending);
             } else if (NandIsLoad(type)) {
                 success = false;
             }

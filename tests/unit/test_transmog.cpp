@@ -1,6 +1,6 @@
 #include <types.h>
 
-#include "monado/config.hpp"
+#include "monado/profiles.hpp"
 #include "monado/save/save_sidecar.hpp"
 #include "monado/transmog.hpp"
 #include "test_support.hpp"
@@ -13,7 +13,7 @@
 namespace {
 
 namespace transmog = monado::transmog;
-namespace config = monado::config;
+namespace profiles = monado::profiles;
 namespace save = monado::save;
 
 void testResolveVanillaVsEnabled() {
@@ -22,19 +22,17 @@ void testResolveVanillaVsEnabled() {
     transmog::setSlot(1, 1, transmog::kDefaultAppearance); // Shulk Body -> default/unequipped
     transmog::setSlot(1, 5, 17);                  // Shulk Weapon -> row 17
 
-    // With config.transmog == false (vanilla default), all slots pass through realRow unchanged.
-    config::Config off;
-    off.transmog = false;
-    config::set(off);
+    // In a Vanilla profile all slots pass through realRow unchanged.
+    test::TempDir directory;
+    profiles::open(directory.path(), profiles::Mode::Vanilla);
     CHECK(transmog::resolveArmorRow(1, 0, 99) == 99);
     CHECK(transmog::resolveArmorRow(1, 1, 88) == 88);
     CHECK(transmog::resolveArmorRow(1, 2, 77) == 77);
     CHECK(transmog::resolveWeaponRow(1, 12) == 12);
 
-    // With config.transmog == true, overrides apply while unset slots still pass through realRow.
-    config::Config on;
-    on.transmog = true;
-    config::set(on);
+    // In an Enhanced one overrides apply while unset slots still pass through realRow.
+    test::TempDir enhanced;
+    profiles::open(enhanced.path(), profiles::Mode::Enhanced);
     CHECK(transmog::resolveArmorRow(1, 0, 99) == 42);
     CHECK(transmog::resolveArmorRow(1, 1, 88) == 0);
     CHECK(transmog::resolveArmorRow(1, 2, 77) == 77);
@@ -52,16 +50,14 @@ void testResolveVanillaVsEnabled() {
 }
 
 void testUnlocks() {
-    // When config.transmog == false (vanilla default), unlocks are not recorded.
-    config::Config off;
-    off.transmog = false;
-    config::set(off);
+    // In a Vanilla profile unlocks are not recorded.
+    test::TempDir directory;
+    profiles::open(directory.path(), profiles::Mode::Vanilla);
     CHECK(!transmog::unlockEquipRow(10));
     CHECK(!transmog::unlockWeaponRow(3));
 
-    config::Config on;
-    on.transmog = true;
-    config::set(on);
+    test::TempDir enhanced;
+    profiles::open(enhanced.path(), profiles::Mode::Enhanced);
     CHECK(!transmog::unlockEquipRow(0));
     CHECK(!transmog::unlockWeaponRow(0));
     CHECK(transmog::unlockEquipRow(25));
@@ -90,24 +86,16 @@ void testUnlocks() {
 }
 
 void testSidecarTransmogRoundTrip() {
-    // Vanilla sidecar without transmog omits the field and parses cleanly.
-    static save::SaveExtras vanilla;
-    const std::string vanillaJson = save::writeSidecarJson(vanilla);
-    CHECK(vanillaJson.find("transmog") == std::string::npos);
-
     static save::SaveExtras parsedVanilla;
-    CHECK(save::parseSidecarJson(vanillaJson, parsedVanilla));
+    CHECK(save::parseSidecarJson("{\"formatVersion\":1,\"region\":\"US\"}", parsedVanilla));
     CHECK(!parsedVanilla.hasTransmog);
     CHECK(!transmog::hasAnyActiveOverride(parsedVanilla.transmog));
 
-    // Sidecar with active transmog overrides round-trips accurately.
+    // Overrides round-trip accurately.
     static save::SaveExtras withTransmog;
-    withTransmog.hasTransmog = true;
     withTransmog.transmog[1] = {42, 0, -1, 15, 22, 7};
     withTransmog.transmog[2] = {-1, 100, -1, -1, -1, -1};
-
-    const std::string json = save::writeSidecarJson(withTransmog);
-    CHECK(json.find("\"transmog\"") != std::string::npos);
+    const std::string json = "{\"formatVersion\":1,\"transmog\":" + save::writeTransmogJson(withTransmog.transmog) + "}";
 
     static save::SaveExtras parsed;
     CHECK(save::parseSidecarJson(json, parsed));

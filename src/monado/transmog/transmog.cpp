@@ -1,6 +1,6 @@
 #include "monado/transmog.hpp"
 
-#include "monado/config.hpp"
+#include "monado/profiles.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -238,7 +238,7 @@ bool hasAnyActiveOverride(const ActiveState& state) {
 }
 
 uint16_t resolveArmorRow(uint32_t charId, uint32_t slot, uint16_t realRow) {
-    if (!config::get().transmog || charId >= kMaxChars || slot >= kSlotWeapon) {
+    if (!profiles::isEnhanced() || charId >= kMaxChars || slot >= kSlotWeapon) {
         return realRow;
     }
     std::lock_guard<std::mutex> lock(gMutex);
@@ -250,7 +250,7 @@ uint16_t resolveArmorRow(uint32_t charId, uint32_t slot, uint16_t realRow) {
 }
 
 uint16_t resolveWeaponRow(uint32_t charId, uint16_t realRow) {
-    if (!config::get().transmog || charId >= kMaxChars) {
+    if (!profiles::isEnhanced() || charId >= kMaxChars) {
         return realRow;
     }
     std::lock_guard<std::mutex> lock(gMutex);
@@ -262,7 +262,7 @@ uint16_t resolveWeaponRow(uint32_t charId, uint16_t realRow) {
 }
 
 bool unlockEquipRow(uint16_t row) {
-    if (row == 0 || !config::get().transmog) {
+    if (row == 0 || !profiles::isEnhanced()) {
         return false;
     }
     std::lock_guard<std::mutex> lock(gMutex);
@@ -270,7 +270,7 @@ bool unlockEquipRow(uint16_t row) {
 }
 
 bool unlockWeaponRow(uint16_t row) {
-    if (row == 0 || !config::get().transmog) {
+    if (row == 0 || !profiles::isEnhanced()) {
         return false;
     }
     std::lock_guard<std::mutex> lock(gMutex);

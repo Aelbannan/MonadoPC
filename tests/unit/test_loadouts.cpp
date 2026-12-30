@@ -136,7 +136,8 @@ void testJsonAndSidecarRoundTrip() {
     out.hasLoadouts = true;
     loadouts::copyActiveState(out.loadouts);
 
-    const std::string json = save::writeSidecarJson(out);
+    const std::string json = "{\"formatVersion\":1,\"transmog\":" + save::writeTransmogJson(out.transmog) +
+                             ",\"loadouts\":" + loadouts::writeLoadoutsJson(out.loadouts) + "}";
     static save::SaveExtras parsed;
     CHECK(save::parseSidecarJson(json, parsed));
     CHECK(parsed.hasTransmog);
@@ -175,17 +176,11 @@ void testJsonAndSidecarRoundTrip() {
     CHECK(!loadouts::hasAnyLoadout(twice.loadouts));
 }
 
-void testConfigDefaultIsVanilla() {
-    monado::config::Config defaults;
-    CHECK(!defaults.loadouts);
-}
-
 } // namespace
 
 int main() {
     testStateStorageAndBounds();
     // In a thread, whose stack is small on macOS too: reading and writing must not put a whole state on it
     std::thread(testJsonAndSidecarRoundTrip).join();
-    testConfigDefaultIsVanilla();
     return test::finish("test_loadouts");
 }

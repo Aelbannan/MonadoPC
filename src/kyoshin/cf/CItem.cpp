@@ -2,7 +2,7 @@
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CItem.hpp"
-#include "monado/config.hpp"
+#include "monado/profiles.hpp"
 #include "monado/transmog.hpp"
 #include "monolib/device/CDeviceSC.hpp" // CDeviceSC::getLanguage
 #include "kyoshin/CUIWindowManager.hpp"
@@ -1297,7 +1297,7 @@ CItemData* CItemBlock::addItem(u16 itemId, u32 num) {
 }
 
 void CItemBlock::unlockAllOwnedTransmog() {
-    if (!monado::config::get().transmog) {
+    if (!monado::profiles::isEnhanced()) {
         return;
     }
     const u32 armorKinds[5] = {ITEM_KIND_HEAD, ITEM_KIND_BODY, ITEM_KIND_ARM, ITEM_KIND_WAIST, ITEM_KIND_LEGG};

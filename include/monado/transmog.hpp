@@ -40,7 +40,7 @@ void setActiveState(const ActiveState& state);
 bool hasAnyActiveOverride(const ActiveState& state);
 
 // Resolves the BDAT row to render for a character slot. Returns `realRow` unchanged when
-// the `transmog` config toggle is off or no override is set for that slot.
+// the profile is a Vanilla one or no override is set for that slot.
 uint16_t resolveArmorRow(uint32_t charId, uint32_t slot, uint16_t realRow);
 uint16_t resolveWeaponRow(uint32_t charId, uint16_t realRow);
 

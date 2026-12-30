@@ -1037,6 +1037,7 @@ void drawGraphics(const config::Config& c) {
             kCorners, static_cast<int>(c.fpsOverlay));
     toggleRow("Timing Overlay", "How long the CPU and the GPU work on each part of a picture, the slowest first.",
               "timing_overlay", c.timingOverlay, false);
+    toggleRow("Fast Loading", "Shorter loading screens. Everything else keeps its speed.", "fast_loading", c.fastLoading, false);
 
     heading("Grass");
     listRow("Grass Density", "More of the grass and flowers that are scattered on the ground.",
@@ -1251,8 +1252,11 @@ void drawProfile() {
         return;
     }
     infoValueRow("profile_mode", "Mode",
-                 "It is chosen when a profile is made, and stays. Profiles on the title screen changes to another one, or "
-                 "copies a Vanilla profile to an Enhanced one.",
+                 profile->mode == profiles::Mode::Enhanced
+                     ? "With appearances, loadouts, Expert Mode, changing the character in a fight, and enemies that counterattack "
+                       "as intended. The mode was chosen when the profile was made, and stays."
+                     : "Plays by the rules of the Wii. The mode was chosen when the profile was made, and stays. Profiles on the "
+                       "title screen makes an Enhanced copy.",
                  profiles::getModeName(profile->mode));
     if (std::exchange(s_focusNameRow, false)) {
         ImGui::SetKeyboardFocusHere();
@@ -1290,40 +1294,31 @@ void drawProfile() {
     ImGui::Dummy({0.0f, 0.0f});
 }
 
-void drawFixes(const config::Config& c) {
+void drawExpertMode(const profiles::Profile& profile) {
+    heading("Expert Mode");
+    profiles::Options options = profile.options;
+    const RowInteraction row = beginSettingRow(
+        "quest_exp", "Keep Quest EXP in Reserve",
+        "On: EXP from quests, landmarks and achievements goes into the reserve, and Expert Mode in the System menu raises levels "
+        "with it. Off: it counts at once. Saved in the profile.", options.keepsRewards);
+    if (row.activate || row.stepLeft || row.stepRight) {
+        options.keepsRewards = !options.keepsRewards;
+        profiles::setOptions(profile.id, options);
+    }
+    drawToggleVisual(ImGui::GetWindowDrawList(), row, options.keepsRewards, false);
+}
+
+void drawProfileTab(const config::Config&) {
     drawProfile();
 
-    heading("Gameplay");
-    toggleRow("Fast Loading", "Shorter loading screens. Everything else keeps its speed.",
-              "fast_loading", c.fastLoading, false);
-    toggleRow("Appearance (Transmog)",
-              "Adds an Appearance mode (Y on Classic / C on Nunchuk) to the Equipment screen so characters can "
-              "display any armor or weapon you have ever obtained, without changing stats. Off plays like the Wii.",
-              "transmog", c.transmog, false);
-    toggleRow("Character Loadouts",
-              "Adds native Loadouts menus to the Party (full Character Loadouts), Equipment (Gear + Gems), "
-              "Skills, and Arts screens so each character can save and swap builds. Off plays like the Wii.",
-              "loadouts", c.loadouts, false);
-    toggleRow("Expert Mode",
-              "EXP from quests, landmarks and achievements goes into a reserve instead of raising levels at once. "
-              "Expert Mode in the System menu lowers and raises levels with it. In split screen player 1 can change "
-              "everybody's level, player 2 only their own. Off plays like the Wii; the reserve stays with the save.",
-              "expert_mode", c.expertMode, false);
-    toggleRow("In-Battle Character Swap",
-              "Switch control to another active party member during battle (D-pad Left/Right with Diamond Arts, "
-              "ZR + D-pad Left on Classic, 3 + Left on Keyboard, Z + C on Nunchuk). "
-              "Control reverts to the party leader when battle ends. Off plays like the Wii.",
-              "battle_character_swap", c.battleCharacterSwap, false);
-
-    heading("Bugs of the Wii Version");
-    toggleRow("Fix Wii cnt_atk Counter Bug",
-              "BTL_enelist1301 stores cnt_atk in 16 bits, while the game reads 8 (always getting 0 on Wii). "
-              "On reads all 16 bits so these enemies counterattack as intended. Off plays like the Wii.",
-              "fix_cnt_atk_bug", c.fixCntAtkBug, false);
+    // Read once: another thread may change to another profile
+    if (const auto profile = profiles::getCurrent(); profile && profile->mode == profiles::Mode::Enhanced) {
+        drawExpertMode(*profile);
+    }
 
     heading("Defaults");
     if (actionRow("reset_vanilla", "Reset All to Vanilla Defaults",
-                  "Turns every enhancement off, in all tabs. The paths of the disc, the saves and the texture packs stay.",
+                  "Turns every setting off, in all tabs. The profile and the paths of the disc, the saves and the texture packs stay.",
                   "Reset to Vanilla", true)) {
         reset();
     }
@@ -1555,7 +1550,7 @@ constexpr TabDef kTabs[] = {
     {"Controls", &drawControls},
     {"Co-op", &drawCoop},
     {"Recording", &drawRecordingSettings},
-    {"Fixes", &drawFixes},
+    {"Profile", &drawProfileTab},
     {"Debug", &drawDebug},
     {"About", &drawAbout},
 };

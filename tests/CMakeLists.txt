@@ -156,8 +156,6 @@ monado_add_unit_test(test_profiles
         ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
-        ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
-        ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/fs/nand.cpp
         ${CMAKE_SOURCE_DIR}/libs/monolib/src/util/MemManager.cpp
     LIBRARIES monado_test_os
@@ -169,8 +167,7 @@ monado_add_unit_test(test_enhanced_save
         ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
-        ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
-        ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
     LIBRARIES monado_test_os
 )
 
@@ -179,8 +176,8 @@ monado_add_unit_test(test_transmog
         unit/test_transmog.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
-        ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
-        ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
     LIBRARIES monado_test_os
 )
 
@@ -189,8 +186,8 @@ monado_add_unit_test(test_loadouts
         unit/test_loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
-        ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
-        ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
     LIBRARIES monado_test_os
 )
 
@@ -199,8 +196,8 @@ monado_add_unit_test(test_expert_mode
         unit/test_expert_mode.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
-        ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
-        ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
     LIBRARIES monado_test_os
 )
 

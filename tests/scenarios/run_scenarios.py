@@ -120,12 +120,15 @@ class Session:
         self._config = {**DEFAULT_CONFIG, **(config or {})}
         # Not a setting: "vanilla" or "enhanced" for one profile with all saves, "player" for what a player gets
         self._profile = self._config.pop("profile", "vanilla")
+        # Where the EXP of quests goes in an Enhanced profile, which has that instead of monado.ini
+        self._quest_exp = self._config.pop("quest_exp", "at_once")
         self._directory = tempfile.TemporaryDirectory(prefix="monado_scenario_")
         root = Path(self._directory.name)
         self.save_dir = root / "nand"
         self._log_path = Path(log_path) if log_path else root / "game.log"
         try:
             self._start(Path(binary).resolve(), disc, save, realtime, root)
+            self._set_profile_options()
         except BaseException:
             self.close()
             raise
@@ -173,6 +176,10 @@ class Session:
                 f"could not connect to test RPC on port {port}: {error} (exit code {code})\n"
                 f"{self.log_tail()}") from None
         self._socket.settimeout(self._timeout)
+
+    def _set_profile_options(self):
+        if self._quest_exp != "at_once":
+            self.request({"cmd": "set_profile_options", "quest_exp": self._quest_exp})
 
     def _await_port(self):
         deadline = time.monotonic() + 120  # long enough on a busy computer
@@ -261,6 +268,7 @@ class Session:
             shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
         shutil.copytree(save, self.save_dir, dirs_exist_ok=True)
         self.request({"cmd": "open_profile", "directory": str(self.save_dir), "mode": self._profile})
+        self._set_profile_options()
         return self.load_save()
 
     def dump_save(self, directory):

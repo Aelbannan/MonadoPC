@@ -12,7 +12,7 @@
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfGameFlag.hpp"
-#include "monado/config.hpp"
+#include "monado/profiles.hpp"
 
 CMenuPassiveSkill::CMenuPassiveSkill(CScn* scene)
     : mScnRef(scene), mBgTex(0), mTitleAHelp(nullptr, 0) {
@@ -39,7 +39,7 @@ void CMenuPassiveSkill::Init() {
 
     mPassiveSkill.loadSkillData();
 
-    if (monado::config::get().loadouts) {
+    if (monado::profiles::isEnhanced()) {
         mLoadoutWin.load();
     }
 
@@ -132,7 +132,7 @@ bool CMenuPassiveSkill::isCreated() { return sInstance != nullptr; }
 // Everything has loaded: open.
 void CMenuPassiveSkill::beginOpen() {
     if (mBgTex.isLoaded() && mTitleAHelp.isInitialized() &&
-        mPassiveSkill.isReady() && mLoadoutWin.isReady()) {
+        mPassiveSkill.isReady()) {
         mTitleAHelp.beginOpen();
         mPassiveSkill.open();
         mState = PASSIVE_SKILL_MENU_STATE_OPENING;
@@ -218,7 +218,7 @@ void CMenuPassiveSkill::handleInput() {
             } else if ((pressed & PAD_INPUT_FLAG_CLASSIC_X) != 0) {
                 exitMenus();
             } else if ((pressed & PAD_INPUT_FLAG_CLASSIC_ZL) != 0) {
-                if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mPassiveSkill.isSysWinOrChoice()) {
+                if (monado::profiles::isEnhanced() && mLoadoutWin.isLoaded() && !mPassiveSkill.isSysWinOrChoice()) {
                     mTitleAHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Skills)));
                     CLoadoutWin::applyOverlayHelpBar(mTitleAHelp);
                     mLoadoutWin.open(getPartyPcId(mPassiveSkill.mLine.mPartyIndex), monado::loadouts::Category::Skills);
@@ -263,7 +263,7 @@ void CMenuPassiveSkill::handleInput() {
                 } else if ((pressed & PAD_INPUT_FLAG_MINUS) != 0) {
                     exitMenus();
                 } else if ((pressed & PAD_INPUT_FLAG_PLUS) != 0) {
-                    if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mPassiveSkill.isSysWinOrChoice()) {
+                    if (monado::profiles::isEnhanced() && mLoadoutWin.isLoaded() && !mPassiveSkill.isSysWinOrChoice()) {
                         mTitleAHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Skills)));
                         CLoadoutWin::applyOverlayHelpBar(mTitleAHelp);
                         mLoadoutWin.open(getPartyPcId(mPassiveSkill.mLine.mPartyIndex), monado::loadouts::Category::Skills);
@@ -274,7 +274,7 @@ void CMenuPassiveSkill::handleInput() {
     }
 
     u8 helpId = mPassiveSkill.getKeyHelpId();
-    if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mPassiveSkill.isSysWinOrChoice()) {
+    if (monado::profiles::isEnhanced() && mLoadoutWin.isLoaded() && !mPassiveSkill.isSysWinOrChoice()) {
         CLoadoutWin::applyOpenPromptHelp(mTitleAHelp);
     } else {
         mTitleAHelp.clearExtraHelp();

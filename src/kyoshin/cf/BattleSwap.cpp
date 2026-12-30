@@ -25,6 +25,7 @@
 #include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
 #include "monado/config.hpp"
+#include "monado/profiles.hpp"
 #include "monolib/core/CPadManager.hpp"
 
 namespace cf {
@@ -195,7 +196,7 @@ bool isGlobalEvent() {
 
 SwapContext buildSwapContext() {
     SwapContext ctx{};
-    ctx.enabled = monado::config::getBattleCharacterSwap();
+    ctx.enabled = monado::profiles::isEnhanced();
     if (!ctx.enabled) {
         return ctx;
     }
@@ -283,7 +284,7 @@ void handleFatalFall(CfObjectActor* controlled) {
 } // namespace
 
 bool isSwapped() {
-    return monado::config::getBattleCharacterSwap() && sActiveCharId != 0;
+    return monado::profiles::isEnhanced() && sActiveCharId != 0;
 }
 
 bool isControlling(const CfObject* obj) {
@@ -308,7 +309,7 @@ CfObjectActor* getControlledActor() {
 }
 
 bool swapTo(CfObjectActor* target) {
-    if (target == nullptr || !monado::config::getBattleCharacterSwap()) {
+    if (target == nullptr || !monado::profiles::isEnhanced()) {
         return false;
     }
     if (player_two::isSteering(target)) {
@@ -446,12 +447,7 @@ void reset() {
 }
 
 void update() {
-    // If the toggle was turned off mid-battle while swapped, revert immediately.
-    if (sActiveCharId != 0 && !monado::config::getBattleCharacterSwap()) {
-        revertToLeader();
-        return;
-    }
-    if (!monado::config::getBattleCharacterSwap()) {
+    if (!monado::profiles::isEnhanced()) {
         return;
     }
 

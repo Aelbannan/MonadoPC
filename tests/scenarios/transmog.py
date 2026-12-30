@@ -4,11 +4,11 @@
     transmog.py --binary <ReplicaMonado> --disc <game.rvz> --save <directory> [test ...]
 
 Verifies that:
-1. With transmog=true, toggling Appearance mode on the Change Equipment screen, applying
+1. In an Enhanced profile, toggling Appearance mode on the Change Equipment screen, applying
    Default (None) to Shulk's Body slot, and resetting it with ZR changes and restores the
    rendered field model resource token (`part_res[1]`) while keeping real equipped gear
    (`equip_rows`) untouched and leaving the player free to walk.
-2. With transmog=false (vanilla default), nothing gets unlocked and Appearance mode stays disabled.
+2. In a Vanilla profile nothing gets unlocked and Appearance mode stays disabled.
 
 Exit code: 0 if everything passed, 1 if a test failed, 2 for wrong usage.
 """
@@ -83,7 +83,7 @@ def close_equipment(game):
     game.wait_until({"game.busy": ""}, timeout_frames=600)
 
 
-@test("appearance_apply_and_reset", tags=("smoke",), config={"transmog": "true"})
+@test("appearance_apply_and_reset", tags=("smoke",), config={"profile": "enhanced"})
 def appearance_apply_and_reset(game, output):
     """Apply Default (None) to Shulk's Body in Appearance mode, verify field model changes while
     real equipped gear stays intact, then reset with ZR and verify the original model returns."""
@@ -141,9 +141,9 @@ def appearance_apply_and_reset(game, output):
     expect(initial_equip[1] in get_unlocked(game, output), "what Shulk wears is not unlocked")
 
 
-@test("vanilla_toggle_keeps_off", tags=("smoke", "vanilla"), config={"transmog": "false"})
-def vanilla_toggle_keeps_off(game, output):
-    """With transmog=false (vanilla default), nothing gets unlocked and Y on the Equipment
+@test("vanilla_profile_has_none", tags=("smoke", "vanilla"))
+def vanilla_profile_has_none(game, output):
+    """In a Vanilla profile nothing gets unlocked and Y on the Equipment
     screen does not enter Appearance mode."""
     game.step(30)
     initial = leader(game)
@@ -152,7 +152,7 @@ def vanilla_toggle_keeps_off(game, output):
     # Open Equipment, press Y (should be ignored), then close back to field
     open_equipment(game)
     press(game, "y", then=60)
-    expect(get_cursor(game) == "equipment/weapon", f"Y did something with transmog=false: {get_cursor(game)}")
+    expect(get_cursor(game) == "equipment/weapon", f"Y did something in a Vanilla profile: {get_cursor(game)}")
     close_equipment(game)
     game.step(60)  # for a model that must not change
 

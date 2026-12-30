@@ -103,7 +103,7 @@ def first_start(game, output, profiles):
     wait_for(game, lambda: get_menu(game) == "title_new_game", "the title menu without a save")
 
 
-@test("copy_and_switch", tags=("smoke", "save", "transmog"), config={"transmog": "true"})
+@test("copy_and_switch", tags=("smoke", "save", "transmog"))
 def copy_and_switch(game, output, profiles):
     """A copy of a Vanilla profile has its saves, and what happens in it leaves the original alone."""
     open_page(game, "profile-1")
@@ -231,8 +231,7 @@ def everything_in_one_file(game, output, _save_dir):
 
 
 REGISTRY.register("everything_in_one_file", everything_in_one_file, tags=("smoke", "save", "transmog", "loadouts"),
-                  config={"async_shaders": "false", "profile": "enhanced", "transmog": "true", "loadouts": "true",
-                          "expert_mode": "true"}, timeout=300, description=everything_in_one_file.__doc__)
+                  config={"async_shaders": "false", "profile": "enhanced"}, timeout=300, description=everything_in_one_file.__doc__)
 
 
 @test("unreadable_slots", tags=("save",))
@@ -322,27 +321,80 @@ def enhanced_save_in_a_vanilla_profile(game, output, profiles):
     expect(get_files(profiles / "profile-1") == files, "the files have changed")
 
 
+def vanilla_save(game, output, _save_dir):
+    """A Vanilla profile has only the files of the console's game, in its format, and ignores what older versions put beside
+    them."""
+    game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    game.skip_tutorials()
+    wait_for(game, lambda: not windows(game) and game.state()["game"]["busy"] == "", "the field without menus")
+    game.step(60)
+    parts = ("transmog", "transmog_unlocks", "loadouts", "expert_mode")
+    before = game.dump_save(output / "before")
+    for slot in find_slots(game.profile_dir):
+        slot.with_name(slot.name + ".mpc.json").write_text(json.dumps(
+            {"formatVersion": 1, "transmog": {"1": [0, 0, 0, 0, 0, 0]}, "expertMode": {"1": [5000, 50]}}))
+    game.load_save()
+    files = {path: path.read_bytes() for path in game.profile_dir.rglob("*") if path.is_file()}
+    save(game)
+    changed = [path for path in game.profile_dir.rglob("*") if path.is_file() and files.get(path) != path.read_bytes()]
+    expect([path.suffix for path in changed] == [""], f"the save has changed {[path.name for path in changed]}")
+    expect(changed[0].read_bytes()[:4] == b"USRD" and changed[0].stat().st_size == 0x28000, "not the console's format")
+    after = game.dump_save(output / "after")
+    for part in parts:
+        expect(after[part] == before[part], f"there is something in '{part}'")
+
+
+REGISTRY.register("vanilla_save", vanilla_save, tags=("smoke", "save", "vanilla"), config={"async_shaders": "false"},
+                  timeout=300, description=vanilla_save.__doc__)
+
+
+def type_in(game, **what):
+    before = game.state()["ui_frames"]
+    game.request({"cmd": "type", **what})
+    wait_for(game, lambda: game.state()["ui_frames"] >= before + 5, "the next pictures of the menu", frames=20000)
+
+
+def open_profile_tab(game):
+    """Of the F1 menu."""
+    game.wait_until({"game.menu": "title"}, timeout_frames=20000)
+    type_in(game, key="F1")
+    expect(game.state()["ui_open"], "F1 did nothing")
+    for _ in range(3):  # Profile is the third tab from the end
+        type_in(game, key="PageUp")
+
+
+@test("quest_exp_in_f1", tags=("settings",))
+def quest_exp_in_f1(game, output, profiles):
+    """Where the EXP of quests goes is in the F1 menu, and in the profile."""
+    open_page(game, "profile-1")
+    go(game, "a", "profiles/profile-1/use")
+    go(game, "down", "profiles/profile-1/copy")
+    go(game, "a", "profiles/profile-2/use")
+    press(game, "a", then=8)
+    ini = profiles / "profile-2" / "profile.ini"
+    open_profile_tab(game)
+    expect("quest_exp = at_once\n" in ini.read_text(), f"not at once at first: {ini.read_text()}")
+    for _ in range(2):  # from the mode over the name
+        type_in(game, key="Down")
+    type_in(game, key="Return")
+    game.screenshot(output / "f1.png")
+    expect("quest_exp = reserve\n" in ini.read_text(), f"not in the reserve: {ini.read_text()}")
+    type_in(game, key="Return")
+    expect("quest_exp = at_once\n" in ini.read_text(), f"not at once again: {ini.read_text()}")
+
+
 @test("rename_in_f1", tags=("settings",))
 def rename_in_f1(game, output, profiles):
     """The F1 menu changes the name, but only with Enter."""
-    def type_in(**what):
-        before = game.state()["ui_frames"]
-        game.request({"cmd": "type", **what})
-        wait_for(game, lambda: game.state()["ui_frames"] >= before + 5, "the next pictures of the menu", frames=20000)
-
-    game.wait_until({"game.menu": "title"}, timeout_frames=20000)
-    type_in(key="F1")
-    expect(game.state()["ui_open"], "F1 did nothing")
-    for _ in range(3):  # Fixes is the third tab from the end
-        type_in(key="PageUp")
-    type_in(key="Down")  # from the mode to the name
-    type_in(key="Return")
-    type_in(text="Lost")
-    type_in(key="Escape")
+    open_profile_tab(game)
+    type_in(game, key="Down")  # from the mode to the name
+    type_in(game, key="Return")
+    type_in(game, text="Lost")
+    type_in(game, key="Escape")
     expect_profile(game, "Vanilla (Vanilla)")
-    type_in(key="Return")
-    type_in(text="My run")
-    type_in(key="Return")
+    type_in(game, key="Return")
+    type_in(game, text="My run")
+    type_in(game, key="Return")
     expect_profile(game, "My run (Vanilla)")
     expect("name = My run\n" in (profiles / "profile-1" / "profile.ini").read_text(), "the name is not in the file")
 

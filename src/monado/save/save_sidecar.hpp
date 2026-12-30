@@ -1,16 +1,12 @@
 #pragma once
 
-// A small JSON file beside each save, "monado01.mpc.json" beside "monado01", for what the console's format has no room
-// for. The save never depends on it: one without it, such as a save from a console or from Dolphin, is complete, and a
-// broken one counts as missing. The game does not see these files, as their names are too long for the console.
-//
-// MONADO_SAVE_SIDECAR=0 turns them off.
+// What this port saves beyond the console's image, and its JSON texts. An Enhanced profile has it in its saves
+// (enhanced_save.hpp). Versions before there were profiles had it in a file beside each save, "monado01.mpc.json" beside
+// "monado01", which is only read now, to copy such a save into a profile. A broken one counts as missing.
 
 // First, as the SDK headers include it (and with it C++ headers) inside extern "C".
 #include <memory>
 #include <types.h>
-
-#include <revolution/NAND.h>
 
 #include "monado/expert_mode.hpp"
 #include "monado/fs/host_path.hpp"
@@ -39,13 +35,12 @@ const u32 SIDECAR_FORMAT_VERSION = 1;
 #define MONADO_SAVE_REGION_NAME "US"
 #endif
 
-// What this port saves beyond the console's image
 struct SaveExtras {
     u32 formatVersion = SIDECAR_FORMAT_VERSION;
     std::string region = MONADO_SAVE_REGION_NAME;
     bool hasTransmog = false;
     monado::transmog::ActiveState transmog = monado::transmog::makeEmptyActiveState();
-    std::vector<u16> unlockedEquip, unlockedWeapons; // appearances; not in a sidecar
+    std::vector<u16> unlockedEquip, unlockedWeapons; // appearances, which such a file does not have
     bool hasLoadouts = false;
     monado::loadouts::ActiveState loadouts{};
     monado::expert_mode::State expertMode{};
@@ -97,34 +92,6 @@ inline std::string writeExpertModeJson(const monado::expert_mode::State& state) 
         isFirst = false;
     }
     return json + '}';
-}
-
-inline std::string writeSidecarJson(const SaveExtras& sidecar) {
-    std::string json = "{\"formatVersion\":" + std::to_string(sidecar.formatVersion) + ",\"region\":\"";
-    for (const char c : sidecar.region) {
-        char escaped[8];
-        if (c == '"' || c == '\\') {
-            json += '\\';
-            json += c;
-        } else if (static_cast<unsigned char>(c) < 0x20) {
-            std::snprintf(escaped, sizeof(escaped), "\\u%04x", c);
-            json += escaped;
-        } else {
-            json += c;
-        }
-    }
-    json += "\"";
-    if (sidecar.hasTransmog && monado::transmog::hasAnyActiveOverride(sidecar.transmog)) {
-        json += ",\"transmog\":" + writeTransmogJson(sidecar.transmog);
-    }
-    if (sidecar.hasLoadouts && monado::loadouts::hasAnyLoadout(sidecar.loadouts)) {
-        json += ",\"loadouts\":";
-        json += monado::loadouts::writeLoadoutsJson(sidecar.loadouts);
-    }
-    if (!monado::expert_mode::isEmpty(sidecar.expertMode)) {
-        json += ",\"expertMode\":" + writeExpertModeJson(sidecar.expertMode);
-    }
-    return json + "}\n";
 }
 
 // Reads one JSON object. Members it does not know are skipped, whatever they hold.
@@ -423,22 +390,6 @@ inline bool parseExpertModeJson(const std::string& json, monado::expert_mode::St
     return SidecarParser(json).parseExpertMode(out);
 }
 
-inline bool isSidecarEnabled() {
-    const char* value = std::getenv("MONADO_SAVE_SIDECAR");
-    return value == nullptr || std::strcmp(value, "0") != 0;
-}
-
-// `saveName` is the name of the save file, such as "monado01".
-inline std::filesystem::path getSidecarPath(const char* saveName) {
-    char home[FS_MAX_PATH];
-    NANDGetHomeDir(home);
-    return SaveRoot::get() / (home + 1) / (std::string(saveName) + ".mpc.json");
-}
-
-inline bool saveSidecar(const char* saveName, const SaveExtras& sidecar) {
-    return writeHostFile(getSidecarPath(saveName), writeSidecarJson(sidecar));
-}
-
 // False when there is no sidecar or none that can be read; `out` keeps its values then.
 inline bool loadSidecar(const std::filesystem::path& path, SaveExtras& out) {
     const size_t MAX_SIZE = 0x100000;
@@ -449,13 +400,6 @@ inline bool loadSidecar(const std::filesystem::path& path, SaveExtras& out) {
     std::string json(MAX_SIZE + 1, '\0');
     json.resize(std::fread(&json[0], 1, json.size(), file.get()));
     return json.size() <= MAX_SIZE && parseSidecarJson(json, out);
-}
-
-inline bool loadSidecar(const char* saveName, SaveExtras& out) { return loadSidecar(getSidecarPath(saveName), out); }
-
-inline void removeSidecar(const char* saveName) {
-    std::error_code error;
-    std::filesystem::remove(getSidecarPath(saveName), error);
 }
 
 } // namespace save

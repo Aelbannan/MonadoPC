@@ -8,10 +8,10 @@ namespace cf {
 
 class CtrlObjectParamEntry;
 
-// PC version: Expert Mode, as in the Definitive Edition (setting expert_mode). EXP of quests, places and achievements goes
-// into the reserve of the character, and the page of the main menu (CMenuExpertMode) moves it between the reserve and the
-// level. EXP of fights counts at once as always. What there is in reserve is kept, also while the setting is off, and it
-// is part of the save (save_sidecar.hpp, enhanced_save.hpp).
+// PC version: Expert Mode, as in the Definitive Edition, in Enhanced profiles. The page of the main menu (CMenuExpertMode)
+// moves EXP between the level of a character and their reserve, which is part of the save (enhanced_save.hpp). With the
+// option keepsRewards of the profile, EXP of quests, places and achievements goes into the reserve first. EXP of fights
+// always counts at once.
 namespace expert_mode {
 
 bool isEnabled();

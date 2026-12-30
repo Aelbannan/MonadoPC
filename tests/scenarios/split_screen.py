@@ -64,7 +64,8 @@ PAGES = {
     "tutorial_list": ("right", 2, 1),
     "expert_mode": ("right", 3, 3),  # only with EXPERT_MODE
 }
-EXPERT_MODE = {"expert_mode": "true"}
+EXPERT_MODE = {"profile": "enhanced"}
+WITH_RESERVE = {**EXPERT_MODE, "quest_exp": "reserve"}  # the EXP of quests, landmarks and achievements goes there
 RESERVE = 4  # Dunban, for the tests of the party
 INDOORS = [-308, 1, 36]  # a house in the colony
 FAR = [-300, 1, 80]  # from the start in the colony
@@ -99,6 +100,14 @@ class Players:
     def cursor(self, player):
         """In the main menu and on the party page. Empty while a button would be lost there."""
         return get_cursor(self.game, player)
+
+    def move_cursor(self, who, button, target):
+        """One press, which has to bring the cursor of that player to `target`, however long the menus load."""
+        self.wait_until(lambda: self.cursor(who), f"a cursor for the {button} to {target}")
+        before = self.cursor(who)
+        self.press(who, button, 4)
+        self.wait_until(lambda: self.cursor(who) not in ("", before), f"{button} from {before} to {target}")
+        expect(self.cursor(who) == target, f"{button} moved the cursor from {before} to {self.cursor(who)}, not to {target}")
 
     def person(self, row):
         for person in self.state()["people"]:
@@ -826,7 +835,8 @@ def light_of_a_room(team):
         for who in (0, 1):
             team.game.place_member(who, INDOORS if inside[who] else outside[who])
             team.step(30)  # the party comes along when the first one is moved, and has to be moved back
-        expect(team.state()["indoors"] == inside, f"{team.state()['indoors']} instead of {inside}")
+        # The light follows the camera, which takes nearly 30 frames
+        team.wait_until(lambda: team.state()["indoors"] == inside, f"the light of {inside}", frames=90)
 
 
 @test("light_of_a_room_alone", players=1, isolated=False)
@@ -1784,19 +1794,19 @@ def swap_beside_shop(team, who):
 def open_looks(team, who, wearer):
     """Appearance mode, with the cursor at "Default (None)" of the body armour. The first headgear looks like none."""
     team.open_page(who, "party")
-    team.step(60)
+    team.wait_until(lambda: team.cursor(who), "the party")
     if wearer != who:
         team.press(who, "right" if who == 1 else "left", 20)
-    team.press(who, "a", 120)
-    team.press(who, "y", 40)
-    team.press(who, "down", 20)
-    team.press(who, "down", 20)
-    team.press(who, "a", 90)
-    team.press(who, "right", 20)
+    team.move_cursor(who, "a", "equipment/weapon")
+    team.move_cursor(who, "y", "appearance/weapon")
+    team.move_cursor(who, "down", "appearance/head")
+    team.move_cursor(who, "down", "appearance/body")
+    team.move_cursor(who, "a", "appearance/body/0")
+    team.move_cursor(who, "right", "appearance/body/1")
 
 
-@test("appearance", config={"transmog": "true"}, who=0)
-@test("appearance_player2", config={"transmog": "true"}, who=1)
+@test("appearance", config={"profile": "enhanced"}, who=0)
+@test("appearance_player2", config={"profile": "enhanced"}, who=1)
 def appearance(team, who):
     """Another look for the own character, while the other player walks. What it wears stays."""
     worn, looks = team.equipment(), team.look()
@@ -1815,8 +1825,8 @@ def appearance(team, who):
     team.expect_free(0, 1)
 
 
-@test("appearance_beside_fight", place=FIELD, config={"transmog": "true"}, reader=0)
-@test("appearance_beside_fight_player2", place=FIELD, config={"transmog": "true"}, reader=1)
+@test("appearance_beside_fight", place=FIELD, config={"profile": "enhanced"}, reader=0)
+@test("appearance_beside_fight_player2", place=FIELD, config={"profile": "enhanced"}, reader=1)
 def appearance_beside_fight(team, reader):
     """The look of the fighter stays, also when the choice was open before the fight."""
     fighter = 1 - reader
@@ -2430,22 +2440,31 @@ def finish_quest(team):
     return before, get_levels(team)
 
 
-@test("expert_quest_reward", config=EXPERT_MODE)
+@test("expert_quest_reward", config=WITH_RESERVE)
 def expert_quest_reward(team):
-    """The EXP of a quest waits in the reserve."""
+    """The EXP of a quest waits in the reserve if the player wants that."""
     before, after = finish_quest(team)
     for old, new in zip(before, after):
         expect(new["reserve_exp"] > old["reserve_exp"], f"no reserve: {after}, before {before}")
         expect((new["level"], new["exp"]) == (old["level"], old["exp"]), f"used at once: {after}, before {before}")
 
 
-@test("expert_mode_off")
-def expert_mode_off(team):
-    """Without the setting a quest gives its EXP at once, and the menu has only the three entries of the game."""
-    before, after = finish_quest(team)
+def expect_at_once(before, after):
     for old, new in zip(before, after):
         expect(new["reserve_exp"] == 0, f"there is a reserve: {after}")
         expect((new["level"], new["exp"]) > (old["level"], old["exp"]), f"no EXP: {after}, before {before}")
+
+
+@test("expert_quest_at_once", config=EXPERT_MODE)
+def expert_quest_at_once(team):
+    """Unless the player wants something else, it counts at once."""
+    expect_at_once(*finish_quest(team))
+
+
+@test("vanilla_quest_reward", tags=("vanilla",))
+def vanilla_quest_reward(team):
+    """In a Vanilla profile too, and the menu has only the three entries of the game."""
+    expect_at_once(*finish_quest(team))
     team.open_menu(0)
     for _ in range(3):
         team.press(0, "right", 20)
@@ -2517,7 +2536,7 @@ def set_party(team, *members):
     team.step(60)
 
 
-@test("expert_fiora_returns", config=EXPERT_MODE)
+@test("expert_fiora_returns", config=WITH_RESERVE)
 def expert_fiora_returns(team):
     """Achievements give EXP to everybody, also to both bodies of Fiora. She brings hers along once."""
     before = get_levels(team)[2]["reserve_exp"]
@@ -2640,20 +2659,6 @@ def expert_does_not_heal(team):
         after = health()
         expect(get_levels(team)[0]["level"] != level, "the level has not changed")
         expect(abs(after - before) < 0.08, f"healed: {before} -> {after}")
-
-
-@test("expert_turned_off", config=EXPERT_MODE)
-def expert_turned_off(team):
-    """The open page closes when the setting goes off, and changes nothing any more."""
-    before = raise_party(team)
-    team.open_page(0, "expert_mode")
-    team.press(0, "left", 20)
-    team.game.set_config({"expert_mode": "false"})
-    team.press(0, "a", 90)
-    expect("expert_mode" not in team.windows(0), "the page is still open")
-    expect(get_levels(team) == before, f"changed: {get_levels(team)}, before {before}")
-    team.close_menu(0, has_column=True)
-    team.expect_free(0, 1)
 
 
 def main():

@@ -48,8 +48,7 @@ const struct {
     {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
     {"timing_overlay", "true"},
     {"async_shaders", "false"}, {"fast_loading", "true"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
-    {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
-    {"transmog", "true"}, {"loadouts", "true"}, {"expert_mode", "true"},
+    {"audio_volume", "0.3"},   {"audio_mute", "true"},
     {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "5"},
     {"better_grass", "true"},
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
@@ -140,10 +139,6 @@ void checkChanged(const Config& config) {
     CHECK(config.recordingHeight == 1440);
     CHECK(config.recordingQuality == RecordingQuality::High);
     CHECK(config.wideTargeting);
-    CHECK(config.fixCntAtkBug);
-    CHECK(config.transmog);
-    CHECK(config.loadouts);
-    CHECK(config.expertMode);
     CHECK(config.checkForUpdates);
     CHECK(config.grassDensity == 8);
     CHECK(config.grassDistance == 5);
@@ -215,10 +210,6 @@ void testDefaultsAreVanilla() {
     CHECK(!getWideTargeting());
     CHECK(config.pictureFinish.isVanilla() && getPictureFinish().isVanilla());
     CHECK(!config.pictureFinish.protectDarkAreas && !config.pictureFinish.protectVividColors);
-    CHECK(!config.fixCntAtkBug);
-    CHECK(!config.transmog);
-    CHECK(!config.loadouts);
-    CHECK(!config.expertMode);
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
     CHECK(config.grassDistance == 1);
@@ -243,6 +234,12 @@ void testIniRoundTrip() {
     Config defaults = changed;
     applyIni(defaults, toIni(Config{}), warnings);
     CHECK(warnings.empty());
+    // Of older versions, which are part of the profile's mode now
+    applyIni(defaults, "transmog = true\nLoadouts = true\nexpert_mode = 1\nbattle_character_swap = x\nfix_cnt_atk_bug=\n", warnings);
+    CHECK(warnings.empty());
+    applyIni(defaults, "transmog\n", warnings); // no setting at all
+    CHECK(warnings.size() == 1);
+    warnings.clear();
     CHECK(toIni(defaults) == toIni(Config{})); // so the file has every setting
 }
 

@@ -118,8 +118,10 @@ void testImport() {
     CHECK(readImage(saves.slot(all[1].id, 1), 4, &extras) == "DMMY" && extras.unlockedEquip.empty());
     CHECK(profiles::countSaves(all[0].id) == 1);
     CHECK(profiles::countSaves(all[1].id) == 1);
+    write(saves.slot(all[0].id, 1).string() + ".mpc.json", kEnhancedSidecar); // whatever it is from, not from this save
     const auto copy = profiles::copyToEnhanced(all[0].id); // the Vanilla one has kept the unlocks for this
     CHECK(copy && readImage(saves.slot(copy->id, 1), 10, &extras) == "USRD first" && extras.unlockedEquip.size() == 2);
+    CHECK(extras.expertMode[1].reserve == 0);
     for (const auto& profile : all) {
         // Without these the game would make all three slots anew
         CHECK_NOTE(read(profiles::getDirectory(profile.id) / kData / "banner.bin") == "banner", profile.id);
@@ -252,6 +254,27 @@ void testUnreadableProfiles() {
     CHECK(read(root / "profile-1" / "profile.ini").find("Newer") != std::string::npos);
 }
 
+void testOptions() {
+    test::TempDir directory;
+    profiles::open(directory.path());
+    const std::string enhanced = profiles::create(Mode::Enhanced)->id, vanilla = profiles::create(Mode::Vanilla)->id;
+    CHECK(profiles::select(enhanced));
+    CHECK(!profiles::getOptions().keepsRewards); // EXP counts at once unless the player wants something else
+    profiles::Options options;
+    options.keepsRewards = true;
+    CHECK(profiles::setOptions(enhanced, options) && profiles::getOptions().keepsRewards);
+    CHECK(profiles::rename(enhanced, "Mine") && profiles::getOptions().keepsRewards);
+    CHECK(!profiles::setOptions("profile-9", options));
+    CHECK(profiles::select(vanilla) && !profiles::getOptions().keepsRewards);
+    CHECK(!profiles::setOptions(vanilla, options) && !profiles::getOptions().keepsRewards); // no part of that mode
+    CHECK(!profiles::getCurrent()->options.keepsRewards);
+    CHECK(profiles::select(enhanced));
+    profiles::open(directory.path());
+    CHECK(profiles::getOptions().keepsRewards && profiles::getCurrent()->name == "Mine");
+    options.keepsRewards = false;
+    CHECK(profiles::setOptions(enhanced, options) && !profiles::getOptions().keepsRewards);
+}
+
 void ignore(s32, NANDCommandBlock*) {}
 
 void testSwitch() {
@@ -284,6 +307,7 @@ int main() {
     testCopy();
     testRename();
     testUnreadableProfiles();
+    testOptions();
     testSwitch();
     return test::finish("profiles");
 }

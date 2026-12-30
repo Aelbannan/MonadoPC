@@ -35,7 +35,9 @@ std::mutex s_mutex;
 stdfs::path s_saveDirectory;
 std::vector<Profile> s_profiles;
 std::string s_current;
-std::atomic<bool> s_isEnhanced{false}; // the current one
+// Of the current one
+std::atomic<bool> s_isEnhanced{false};
+std::atomic<bool> s_keepsRewards{false};
 bool s_hasImportFailed = false;
 
 // ---------------------------------------------------------------------------
@@ -90,7 +92,12 @@ void copyFile(const stdfs::path& from, const stdfs::path& to) {
 std::string writeDescription(const Profile& profile) {
     return "; A profile of Replica Monado. Its mode cannot be changed: the saves of the two modes are different.\n"
            "format = " + std::to_string(kFormat) + "\nname = " + profile.name +
-           "\nmode = " + (profile.mode == Mode::Enhanced ? "enhanced" : "vanilla") + "\n";
+           "\nmode = " +
+           (profile.mode == Mode::Vanilla
+                ? "vanilla\n"
+                : std::string("enhanced\n; EXP of quests, landmarks and achievements: at_once (default) or reserve, for Expert "
+                              "Mode in the System menu\nquest_exp = ") +
+                      (profile.options.keepsRewards ? "reserve" : "at_once") + "\n");
 }
 
 std::string trim(const std::string& text) {
@@ -147,10 +154,15 @@ std::optional<Profile> readDescription(const stdfs::path& directory) {
         } else if (key == "mode" && (value == "vanilla" || value == "enhanced")) {
             profile.mode = value == "enhanced" ? Mode::Enhanced : Mode::Vanilla;
             hasMode = true;
+        } else if (key == "quest_exp") {
+            profile.options.keepsRewards = value == "reserve";
         }
     }
     if (format != kFormat || !hasMode) {
         return {};
+    }
+    if (profile.mode == Mode::Vanilla) {
+        profile.options = {};
     }
     return profile;
 }
@@ -215,12 +227,15 @@ bool hasEnhancedData(const stdfs::path& slot) {
 }
 
 // What older versions kept beside the save and for all of them together. Throws if it cannot be read, but a file with
-// nonsense in it counts as missing, as it always did.
-std::unique_ptr<save::SaveExtras> readExtras(const stdfs::path& slot, const stdfs::path& root) {
+// nonsense in it counts as missing, as it always did. A Vanilla profile has no sidecars (`hasSidecar`): one that lies there
+// need not belong to the save.
+std::unique_ptr<save::SaveExtras> readExtras(const stdfs::path& slot, const stdfs::path& root, bool hasSidecar) {
     auto extras = std::make_unique<save::SaveExtras>();
-    readIfThere(getSidecar(slot), 1);
-    if (stdfs::exists(getSidecar(slot)) && !save::loadSidecar(getSidecar(slot), *extras)) {
-        std::fprintf(stderr, "[profiles] cannot understand '%s'\n", getSidecar(slot).u8string().c_str());
+    if (hasSidecar) {
+        readIfThere(getSidecar(slot), 1);
+        if (stdfs::exists(getSidecar(slot)) && !save::loadSidecar(getSidecar(slot), *extras)) {
+            std::fprintf(stderr, "[profiles] cannot understand '%s'\n", getSidecar(slot).u8string().c_str());
+        }
     }
     const std::string unlocks = readIfThere(root / kUnlocks, 0x100000);
     if (!unlocks.empty() && !transmog::parseUnlocksJson(unlocks, extras->unlockedEquip, extras->unlockedWeapons)) {
@@ -240,6 +255,7 @@ std::string encodeEnhanced(std::string image, const save::SaveExtras& extras, co
 template <typename Filter>
 void copySaves(const stdfs::path& from, const stdfs::path& to, const Profile& profile, Filter isWanted) {
     const bool isEnhanced = profile.mode == Mode::Enhanced;
+    const bool isImport = from == s_saveDirectory;
     for (const stdfs::path& data : findDataDirectories(from)) {
         const stdfs::path target = to / stdfs::relative(data, from);
         stdfs::create_directories(target);
@@ -258,7 +274,7 @@ void copySaves(const stdfs::path& from, const stdfs::path& to, const Profile& pr
             }
             std::string file = isCopied ? readIfThere(slot, kSaveFileSize) : makeUnusedSlot();
             if (isEnhanced) {
-                const auto extras = isCopied ? readExtras(slot, from) : std::make_unique<save::SaveExtras>();
+                const auto extras = isCopied ? readExtras(slot, from, isImport) : std::make_unique<save::SaveExtras>();
                 file = encodeEnhanced(std::move(file), *extras, profile.id);
             }
             if (file.empty() || !writeHostFile(target / name, file)) {
@@ -355,12 +371,32 @@ template <typename Fill> std::optional<Profile> addProfile(Profile profile, Fill
     return {};
 }
 
+// What any thread may ask for
+void publishCurrent() {
+    const Profile* profile = find(s_current);
+    const bool isEnhanced = profile != nullptr && profile->mode == Mode::Enhanced;
+    s_isEnhanced = isEnhanced;
+    s_keepsRewards = isEnhanced && profile->options.keepsRewards;
+}
+
+// Writes the description of a profile, and takes it over if that worked.
+bool replace(const Profile& changed) {
+    const Profile* found = find(changed.id);
+    if (found == nullptr ||
+        !writeHostFile(s_saveDirectory / kDirectory / changed.id / "profile.ini", writeDescription(changed))) {
+        return false;
+    }
+    s_profiles[static_cast<size_t>(found - s_profiles.data())] = changed;
+    publishCurrent();
+    return true;
+}
+
 bool setCurrent(const std::string& id) {
     if (find(id) == nullptr) {
         return false;
     }
     s_current = id;
-    s_isEnhanced = find(id)->mode == Mode::Enhanced;
+    publishCurrent();
     if (!writeHostFile(s_saveDirectory / kDirectory / "last_used", id + "\n")) {
         std::fprintf(stderr, "[profiles] cannot remember the profile for the next start\n");
     }
@@ -445,7 +481,6 @@ void open(const stdfs::path& saveDirectory, std::optional<Mode> only) {
     std::lock_guard<std::mutex> lock(s_mutex);
     s_saveDirectory = saveDirectory;
     s_current.clear();
-    s_isEnhanced = false;
     std::error_code error;
     const bool isThere = stdfs::exists(saveDirectory / kDirectory, error);
     s_hasImportFailed = error || (!isThere && !importSaves(only));
@@ -454,9 +489,9 @@ void open(const stdfs::path& saveDirectory, std::optional<Mode> only) {
         const std::string id = trim(lastUsed->substr(0, lastUsed->find('\n')));
         if (find(id) != nullptr) {
             s_current = id;
-            s_isEnhanced = find(id)->mode == Mode::Enhanced;
         }
     }
+    publishCurrent();
 }
 
 bool hasImportFailed() {
@@ -476,6 +511,12 @@ std::optional<Profile> getCurrent() {
 }
 
 bool isEnhanced() { return s_isEnhanced; }
+
+Options getOptions() {
+    Options options;
+    options.keepsRewards = s_keepsRewards;
+    return options;
+}
 
 stdfs::path getDirectory(const std::string& id) {
     std::lock_guard<std::mutex> lock(s_mutex);
@@ -527,11 +568,18 @@ bool rename(const std::string& id, const std::string& name) {
     }
     Profile renamed = *found;
     renamed.name = cleaned;
-    if (!writeHostFile(s_saveDirectory / kDirectory / id / "profile.ini", writeDescription(renamed))) {
+    return replace(renamed);
+}
+
+bool setOptions(const std::string& id, const Options& options) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    const Profile* found = find(id);
+    if (found == nullptr || found->mode != Mode::Enhanced) {
         return false;
     }
-    s_profiles[static_cast<size_t>(found - s_profiles.data())] = renamed;
-    return true;
+    Profile changed = *found;
+    changed.options = options;
+    return replace(changed);
 }
 
 } // namespace profiles

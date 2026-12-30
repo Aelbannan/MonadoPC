@@ -7,7 +7,7 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
-#include "monado/config.hpp"
+#include "monado/profiles.hpp"
 
 #include <algorithm>
 
@@ -42,7 +42,7 @@ rules::Progress getProgress(CtrlObjectParamEntry* entry) {
 
 } // namespace
 
-bool isEnabled() { return monado::config::get().expertMode; }
+bool isEnabled() { return monado::profiles::isEnhanced(); }
 
 const rules::State& getState() { return s_state; }
 
@@ -60,7 +60,7 @@ void moveReserve(int from, int to) {
 }
 
 void gainReward(CtrlObjectParamEntry* entry, u32 exp, u32 ap, u32 sp) {
-    if (!isEnabled() || !isCharacter(entry->mCharaId)) {
+    if (!isEnabled() || !monado::profiles::getOptions().keepsRewards || !isCharacter(entry->mCharaId)) {
         entry->gainExpApSp(exp, ap, sp);
         return;
     }

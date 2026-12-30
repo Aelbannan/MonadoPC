@@ -36,11 +36,10 @@ public:
     virtual ~CLoadoutWin();
     virtual bool OnFileEvent(CEventFile* pEventFile);
 
-    // Begins to load the archives. Safe to skip when config.loadouts is false.
+    // Begins to load the archives. Not needed in a Vanilla profile.
     void load();
     void teardown();
 
-    bool isReady() const { return mReady; }
     bool isLoaded() const { return mLoaded; }
     bool isOpen() const { return mState != STATE_CLOSED; }
     bool isIdle() const { return !isOpen() || mState == STATE_OPEN; }
