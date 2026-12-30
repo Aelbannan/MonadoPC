@@ -33,6 +33,7 @@ namespace {
 using nw4r::ut::Color;
 
 constexpr int kFadeStep = 32; // of the alpha, per frame
+constexpr int kFlashFrames = 24; // after a change of the level
 constexpr int kPartySize = 9; // places of CtrlObjectParamSlots
 const char* const kArchivePaths[] = {"menu/jp/PartyState.arc", "menu/jp/PlayAwardList.arc", "menu/jp/ItemBoxInfo.arc"};
 
@@ -51,7 +52,7 @@ constexpr f32 kTextHeight = 18.0f;
 
 // The colors of the materials in the layouts of those pages
 constexpr u32 kPaper = 0xDCDBD9FF, kBelt = 0x8D8A8648, kLine = 0x8D8A86FF, kTag = 0x3F3D3AFF, kTagText = 0xFFFFFAFF;
-constexpr u32 kText = 0x483A21FF, kBetter = 0x18741AFF, kWorse = 0xB0301CFF;
+constexpr u32 kText = 0x483A21FF, kBetter = 0x18741AFF, kWorse = 0xB0301CFF, kFlash = 0xFFD860FF;
 
 // Black and white in a picture or font become these two, and the text goes from the one color to the other downwards
 struct Style {
@@ -69,6 +70,16 @@ constexpr Style kLevel = {0x20180C00, 0xFFFFFFFF, 0xFFFACBFF, 0xC89F38FF}; // tx
 enum class Align { Left, Center, Right };
 
 constexpr Style inColor(u32 color) { return {color & 0xFFFFFF00, 0xFFFFFFFF, color, color}; }
+
+// From the first color (0) to the second (1), both opaque
+u32 mix(u32 from, u32 to, f32 part) {
+    u32 color = 0xFF;
+    for (const int shift : {8, 16, 24}) {
+        const f32 a = static_cast<f32>((from >> shift) & 0xFF), b = static_cast<f32>((to >> shift) & 0xFF);
+        color |= static_cast<u32>(a + (b - a) * part) << shift;
+    }
+    return color;
+}
 
 Color fade(u32 color, u8 alpha) { return nw4r::lyt::detail::MultipleAlpha(Color(color), alpha); }
 
@@ -213,11 +224,12 @@ void drawValue(u32 value, f32 x, f32 y, u32 color, u8 alpha) {
 void drawLevel(int level, f32 x, f32 y, u8 alpha) {
     constexpr f32 kNumberScale = 0.76f, kLettersScale = 0.7f;
     const nw4r::ut::Font* font = CUICfManager::getBattleFont03();
+    wchar_t number[16];
     if (font == nullptr) {
-        drawNumber(level, x, y, kTextHeight, inColor(kText), alpha, Align::Right);
+        std::swprintf(number, 16, L"LV%02d", level);
+        drawText(number, x, y, kTextHeight, inColor(kText), alpha, Align::Right);
         return;
     }
-    wchar_t number[16];
     std::swprintf(number, 16, L"%02d", level);
     nw4r::ut::TextWriterBase<wchar_t> writer;
     writer.SetFont(*font);
@@ -392,6 +404,7 @@ void CMenuExpertMode::Move() {
         mTitleAHelp.layoutHelpRow(HELP_ROW_DECIDE, "Change Level");
     }
     mFrame++;
+    mFlash = std::max(mFlash - 1, 0);
     mPanel.SetAlpha(static_cast<u8>(mAlpha));
     mBgTex.update();
     mTitleAHelp.updateHelp();
@@ -434,6 +447,7 @@ void CMenuExpertMode::select(int step) {
     const Member& member = mMembers[(index + step + count) % count];
     mCharacter = member.character;
     mTarget = mShownLevel = member.level;
+    mFlash = 0;
     playUISound(1);
 }
 
@@ -450,6 +464,8 @@ void CMenuExpertMode::decide() {
         return;
     }
     mShownLevel = mTarget;
+    mStatsBefore = mCurrent.stats;
+    mFlash = kFlashFrames;
     playUISound(3);
 }
 
@@ -471,6 +487,7 @@ void CMenuExpertMode::updateMembers() {
     if (selected == mMembers.end()) {
         selected = mMembers.begin(); // somebody else is in their place
         mCharacter = mMembers.empty() ? 0 : selected->character;
+        mFlash = 0;
         mShownLevel = 0;
     }
     if (mCharacter == 0) {
@@ -483,6 +500,7 @@ void CMenuExpertMode::updateMembers() {
     if (selected->level != mShownLevel || !mPreview.isPossible) {
         mTarget = mShownLevel = selected->level; // another player or a fight has changed it
         mPreview = mCurrent;
+        mFlash = 0;
     }
     mCanChange = cf::party_changes::canChangeLevel(mCharacter);
     mCanLower = cf::expert_mode::getPreview(mCharacter, mTarget - 1).isPossible;
@@ -551,6 +569,12 @@ void CMenuExpertMode::drawPage(u8 alpha) {
     }
 }
 
+// 1 right after a change of the level, then down to 0
+f32 CMenuExpertMode::getFlash() const {
+    const f32 left = static_cast<f32>(mFlash) / static_cast<f32>(kFlashFrames);
+    return left * left;
+}
+
 void CMenuExpertMode::drawMembers(u8 alpha) {
     drawPanel(kLeft, kTop, kMembersWidth, kHeight, alpha);
     drawTag(L"Party", kLeft + 10.0f, kTop + 7.0f, 120.0f, alpha);
@@ -560,6 +584,9 @@ void CMenuExpertMode::drawMembers(u8 alpha) {
     }
     for (const Member& member : mMembers) {
         const f32 middle = y + kMemberHeight * 0.5f;
+        if (member.character == mCharacter && mFlash > 0) {
+            drawRect(kLeft, y, kMembersWidth, kMemberHeight, kFlash, static_cast<u8>(alpha * getFlash() * 0.6f));
+        }
         const f32 faceHeight = kMemberHeight - 2.0f, faceWidth = faceHeight * 88.0f / 76.0f;
         drawPicture(member.face, kLeft + 22.0f, y + 1.0f, faceWidth, faceHeight, alpha);
         wchar_t name[32];
@@ -585,6 +612,11 @@ void CMenuExpertMode::drawTarget(u8 alpha) {
         drawStretched(getPicture("mf00_reg00_btn00.tpl"), middle - 150.0f, cardY, 300.0f, 64.0f, 12.0f, alpha, kCard);
     }
     const nw4r::ut::Font* font = CUICfManager::getBattleFont01();
+    if (mFlash > 0 && mTarget == mShownLevel) { // a copy grows out of the number and fades
+        const f32 flash = getFlash();
+        drawNumber(mTarget, middle, numbers, 58.0f * (1.6f - 0.6f * std::sqrt(flash)), kDamage, static_cast<u8>(alpha * flash * 0.6f),
+                   Align::Center, font);
+    }
     drawNumber(mTarget, middle, numbers, 58.0f, kDamage, alpha, Align::Center, font);
     for (const int direction : {-1, 1}) {
         const bool isPossible = (direction < 0 ? mCanLower : mCanRaise) && mCanChange;
@@ -619,25 +651,36 @@ void CMenuExpertMode::drawStats(u8 alpha) {
         drawText(L"In battle or talking", right, header, 16.0f, inColor(kWorse), alpha, Align::Right);
     }
 
-    const auto drawRow = [&](int row, const wchar_t* label, u32 before, u32 after) {
+    // `former` is the value before the last change of the level
+    const auto drawRow = [&](int row, const wchar_t* label, int former, int before, int after) {
+        for (int* value : {&former, &before, &after}) {
+            *value = std::max(*value, 0); // heavy armor can take more agility than there is
+        }
         const f32 y = kStatsY + kHeaderHeight + row * kRowHeight, middle = y + kRowHeight * 0.5f;
         if (row % 2 == 0) {
             drawRect(kRightX, y, kRightWidth, kRowHeight, kBelt, alpha);
+        }
+        const bool isFlashing = mFlash > 0 && former != before;
+        if (isFlashing) {
+            drawRect(kRightX, y, kRightWidth, kRowHeight, kFlash, static_cast<u8>(alpha * getFlash() * 0.6f));
         }
         drawText(label, kRightX + 22.0f, middle, kTextHeight, inColor(kText), alpha);
         if (before != after) {
             drawValue(before, right - 104.0f, middle, kText, alpha);
             drawChange(right - 78.0f, middle, alpha);
         }
-        const u32 color = after > before ? kBetter : after < before ? kWorse : kText;
+        u32 color = after > before ? kBetter : after < before ? kWorse : kText;
+        if (isFlashing && before == after) {
+            color = mix(kText, before > former ? kBetter : kWorse, getFlash());
+        }
         drawValue(after, right, middle, color, alpha);
     };
     const cf::expert_mode::Stats& before = mCurrent.stats;
     const cf::expert_mode::Stats& after = mPreview.stats;
-    drawRow(0, L"HP", before.hp, after.hp);
-    drawRow(1, L"Strength", before.strength, after.strength);
-    drawRow(2, L"Ether", before.ether, after.ether);
-    drawRow(3, L"Agility", before.agility, after.agility);
+    drawRow(0, L"HP", mStatsBefore.hp, before.hp, after.hp);
+    drawRow(1, L"Strength", mStatsBefore.strength, before.strength, after.strength);
+    drawRow(2, L"Ether", mStatsBefore.ether, before.ether, after.ether);
+    drawRow(3, L"Agility", mStatsBefore.agility, before.agility, after.agility);
 }
 
 CMenuExpertMode* CMenuExpertMode::create(CProcess* parent, CScn* scene) {
