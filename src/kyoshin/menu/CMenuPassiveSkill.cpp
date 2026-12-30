@@ -180,6 +180,7 @@ void CMenuPassiveSkill::handleInput() {
         } else if (res == CLoadoutWin::INPUT_APPLIED || res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
             mPassiveSkill.mLine.updateOwnTree();
             mPassiveSkill.mLine.updateFriendPage();
+            mPassiveSkill.mLine.updateCursor();
         }
         return;
     }

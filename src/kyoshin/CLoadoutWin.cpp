@@ -183,6 +183,7 @@ void CLoadoutWin::load() {
     }
     mReady = false;
     mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x50000, "CLoadoutWin", 0);
+    mContentRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x30000, "CLoadoutWinContent", 0);
     mRegionCreated = true;
     for (int i = 0; i < ARC_COUNT; ++i) {
         mArcDone[i] = false;
@@ -342,6 +343,7 @@ void CLoadoutWin::teardown() {
         }
     }
     if (mRegionCreated) {
+        mContentRegion.deleteRegion();
         mMemRegion.deleteRegion();
         mRegionCreated = false;
     }
@@ -482,6 +484,9 @@ void CLoadoutWin::clearContent() {
     }
     mContent.clear();
     mFlashPane = nullptr;
+    if (mRegionCreated) {
+        mContentRegion.clearFrmHeap();
+    }
 }
 
 TPLPalette* CLoadoutWin::findTexture(Archive archive, const char* name) {
@@ -496,7 +501,7 @@ nw4r::lyt::Pane* CLoadoutWin::addPicture(TPLPalette* texture, f32 x, f32 y, f32 
     if (texture == nullptr || mContentParent == nullptr) {
         return nullptr;
     }
-    const CLayoutRegionScope memHost(&mMemRegion);
+    const CLayoutRegionScope memHost(&mContentRegion);
     auto* picture = new (CLibLayout::getAllocHandle()) nw4r::lyt::Picture(nw4r::lyt::TexMap(texture, 0));
     if (picture == nullptr) {
         return nullptr;
@@ -520,7 +525,7 @@ void CLoadoutWin::addText(const std::string& text, f32 x, f32 y, f32 width, int 
     if (text.empty() || mContentParent == nullptr) {
         return;
     }
-    const CLayoutRegionScope memHost(&mMemRegion);
+    const CLayoutRegionScope memHost(&mContentRegion);
     auto* box = new (CLibLayout::getAllocHandle()) nw4r::lyt::TextBox(static_cast<u16>(text.size() + 8));
     if (box == nullptr) {
         return;
@@ -530,11 +535,16 @@ void CLoadoutWin::addText(const std::string& text, f32 x, f32 y, f32 width, int 
     box->SetFont(font);
     box->SetFontSize(fontSize);
     SetLayoutSelfText(box, text.c_str(), nullptr);
+    const wchar_t* wide = box->GetString();
+    if (wide == nullptr) {
+        delete box;
+        return;
+    }
 
     nw4r::ut::WideTextWriter writer;
     writer.SetFont(*font);
     writer.SetFontSize(fontSize.width, fontSize.height);
-    const f32 textWidth = writer.CalcStringWidth(box->GetString(), static_cast<int>(std::wcslen(box->GetString()))) + 2.0f;
+    const f32 textWidth = writer.CalcStringWidth(wide, static_cast<int>(std::wcslen(wide))) + 2.0f;
 
     box->SetSize(nw4r::lyt::Size(textWidth, fontSize.height));
     box->SetScale(VEC2(std::min(scale, width / textWidth), scale));
@@ -604,7 +614,11 @@ void CLoadoutWin::addEquipBar(const cf::loadouts::EquipPreview& piece, int kind,
     } else {
         char name[32];
         std::snprintf(name, sizeof(name), "mf00_reg20_cat%02d.tpl", kind);
-        addPicture(ARC_BARS, name, left + 18.0f, y + 2.0f, 25.0f, 25.0f, icon);
+        TPLPalette* catTex = findTexture(ARC_ITEM, name);
+        if (catTex == nullptr) {
+            catTex = findTexture(ARC_BARS, name);
+        }
+        addPicture(catTex, left + 18.0f, y + 2.0f, 25.0f, 25.0f, icon);
     }
     for (int i = 0; i < 2; ++i) { // twice, as on that page: it makes the text stronger
         addText(piece.present ? piece.name : "---", left + 35.0f, y + 2.0f, kBarWidth - 46.0f, ALIGN_LEFT,
@@ -893,9 +907,18 @@ void CLoadoutWin::showCharacter(const cf::loadouts::SlotPreview& p) {
     std::snprintf(text, sizeof(text), "Gems  %d / %d", p.gemCount, p.gemSlotCount);
     addFooter(text);
     if (mMessage.empty()) {
-        // Those of the weapon and the armor, beside their number
-        for (size_t i = 0; i < gems.size(); ++i) {
-            addGem(gems[i], kBodyMiddle + 60.0f + 21.0f * static_cast<f32>(i), kFooterY, 19.0f);
+        // Show present gems first (then empty sockets), clamped to stay cleanly inside the footer width.
+        std::vector<cf::loadouts::GemPreview> shown;
+        for (const auto& g : gems) {
+            if (g.present) shown.push_back(g);
+        }
+        for (const auto& g : gems) {
+            if (!g.present) shown.push_back(g);
+        }
+        const size_t maxIcons = 8;
+        const size_t count = std::min(shown.size(), maxIcons);
+        for (size_t i = 0; i < count; ++i) {
+            addGem(shown[i], kBodyMiddle + 60.0f + 20.0f * static_cast<f32>(i), kFooterY, 18.0f);
         }
     }
 }
@@ -978,8 +1001,9 @@ CLoadoutWin::InputResult CLoadoutWin::handleInput(cf::CfPadData* pad) {
         return INPUT_NONE;
     }
     if ((pressed & confirmBtn) != 0) {
-        if (cf::fights::isCharacterInBattle(mCharId)) {
-            mMessage = "Cannot apply while in battle.";
+        if (!cf::loadouts::canApplyLoadout(mCharId)) {
+            mMessage = cf::fights::isCharacterInBattle(mCharId) ? "Cannot apply while in battle."
+                                                                : "Cannot change this character right now.";
             refresh();
             playUISound(5);
             return INPUT_NONE;

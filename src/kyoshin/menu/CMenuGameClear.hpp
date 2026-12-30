@@ -7,6 +7,7 @@
 #include "kyoshin/CSysWin.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #ifndef __MWERKS__
+#include <memory>
 #include "monado/loadouts.hpp"
 #endif
 #include "monolib/scn/IScnRender.hpp"
@@ -49,7 +50,7 @@ public:
     /* 0x121E8 */ u8 mCharItemIds[14][0x18];  // mItemIds of every CtrlObjectParamEntry
     /* 0x12338 */ cf::CtrlObjectParamEquipStats mParams[14];
 #ifndef __MWERKS__
-    monado::loadouts::ActiveState mSavedLoadouts; // PC version: restored on rollback if player declines clear save
+    std::unique_ptr<monado::loadouts::ActiveState> mSavedLoadouts; // PC version: restored on rollback if player declines clear save
 #endif
 
     // Two questions, seven item menus and the save menu, one after the other (name-guess). The item

@@ -56,7 +56,7 @@ def open_party(game):
 
 def open_equipment(game):
     open_party(game)
-    press(game, "a", then=180)
+    press(game, "a", then=240)
 
 
 @test("gear_loadout_save_and_apply", tags=("smoke",), config={"loadouts": "true"})
@@ -126,7 +126,7 @@ def character_loadout_from_party(game, save_dir):
     press(game, "b", then=90)
 
     # Enter Equipment, take off Body armor (4 downs past 2 weapon gem slots + Head), verify stripped, return to Party
-    press(game, "a", then=180)
+    press(game, "a", then=240)
     for _ in range(4):
         press(game, "down", then=15)
     press(game, "zr", then=90)

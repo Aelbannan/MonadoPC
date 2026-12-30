@@ -116,6 +116,7 @@ private:
     void addTreeName(int branch, f32 x, f32 y, f32 scale);
 
     CLayoutRegion mMemRegion;
+    CLayoutRegion mContentRegion; // frame heap cleared on every refresh so dynamic panes never leak
     CFileHandle* mFiles[ARC_COUNT];
     nw4r::lyt::ArcResourceAccessor* mArcs[ARC_COUNT];
     bool mArcDone[ARC_COUNT];

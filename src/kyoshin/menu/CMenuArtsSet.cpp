@@ -203,6 +203,7 @@ void CMenuArtsSet::handleInput() {
         } else if (res == CLoadoutWin::INPUT_APPLIED || res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
             u8 pcId = mList.mPcSelect.getPcId(mList.mPcSelect.mIndex);
             mList.mSlots.syncSlots(pcId);
+            mList.mTable.renderRows();
             mList.refreshArtsInfo();
         }
         return;

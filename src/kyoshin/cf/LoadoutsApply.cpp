@@ -7,6 +7,7 @@
 #include "kyoshin/cf/CItemImpl.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/Fights.hpp"
+#include "kyoshin/cf/PartyChanges.hpp"
 #include "kyoshin/CfEnumListHolder.hpp"
 #include "kyoshin/cf/CfObjEnumList.hpp"
 #include "kyoshin/cf/object/CfObjectObj.hpp"
@@ -48,7 +49,13 @@ bool isWeaponStoryLocked(const CtrlObjectParamEntry* entry) {
     if (entry == nullptr) {
         return false;
     }
+    if (getGameFlag(FLAG_GAME_CLEAR) != 0) {
+        return false;
+    }
     const u16 itemNo = entry->mItemIds[CtrlObjectParamEquipStats::SLOT_WEAPON];
+    if (CfBdat::spItmItemListFileData != nullptr && itemNo != 0) {
+        return BdatGetU8Direct(CfBdat::spItmItemListFileData, "item_keep", itemNo) == 1;
+    }
     return itemNo == 0x296 || itemNo == 0x2A0;
 }
 
@@ -292,13 +299,27 @@ monado::loadouts::CharacterLoadout captureCharacter(u16 charId) {
     return out;
 }
 
+bool canApplyLoadout(u16 charId) {
+    if (!isValidCharId(charId)) {
+        return false;
+    }
+    if (cf::fights::isCharacterInBattle(charId) || !cf::party_changes::canEquip(charId)) {
+        return false;
+    }
+    CtrlObjectParamEntry* entry = CtrlObjectParamWork::getCharEntry(charId);
+    if (entry == nullptr || entry->mParam.mNamed == 1) {
+        return false;
+    }
+    return true;
+}
+
 ApplyReport applyGear(u16 charId, const monado::loadouts::GearLoadout& loadout, bool enforceArmorWeight,
                       bool refreshFieldActor) {
     ApplyReport report;
     if (!loadout.used || !isValidCharId(charId)) {
         return report;
     }
-    if (cf::fights::isCharacterInBattle(charId)) {
+    if (!canApplyLoadout(charId)) {
         report.blockedInBattle = true;
         return report;
     }
@@ -317,7 +338,10 @@ ApplyReport applyGear(u16 charId, const monado::loadouts::GearLoadout& loadout, 
         const s16 currentIdx = entry->equip.items[s];
 
         if (s == CtrlObjectParamEquipStats::SLOT_WEAPON && isWeaponStoryLocked(entry)) {
-            if (ref.slotIndex != currentIdx) {
+            CItemData* curWpn = (currentIdx >= 0 && static_cast<u16>(currentIdx) < CItemBlock::countPlaces(kind))
+                                    ? CItemBlock::getKindItem(kind, currentIdx)
+                                    : nullptr;
+            if (!equipMatchesFingerprint(curWpn, ref)) {
                 report.skippedLockedGear++;
             } else {
                 equipApplied[s] = true;
@@ -511,7 +535,7 @@ ApplyReport applySkills(u16 charId, const monado::loadouts::SkillLoadout& loadou
     if (!loadout.used || !isValidCharId(charId)) {
         return report;
     }
-    if (cf::fights::isCharacterInBattle(charId)) {
+    if (!canApplyLoadout(charId)) {
         report.blockedInBattle = true;
         return report;
     }
@@ -590,7 +614,7 @@ ApplyReport applyArts(u16 charId, const monado::loadouts::ArtsLoadout& loadout) 
     if (!loadout.used || !isValidCharId(charId)) {
         return report;
     }
-    if (cf::fights::isCharacterInBattle(charId)) {
+    if (!canApplyLoadout(charId)) {
         report.blockedInBattle = true;
         return report;
     }
@@ -841,9 +865,9 @@ u16 lookupEquipIconId(const monado::loadouts::EquipSlotRef& ref, const CItemData
     if (item != nullptr) {
         return BdatGetU16Direct(CfBdat::spItmItemListFileData, "icon", item->mWord.mId);
     }
-    CItemRec rec;
-    rec.mBits = ref.itemBits;
-    return BdatGetU16Direct(CfBdat::spItmItemListFileData, "icon", rec.mWord.mId);
+    CItemData tmp;
+    tmp.mBits = ref.itemBits;
+    return BdatGetU16Direct(CfBdat::spItmItemListFileData, "icon", tmp.mWord.mId);
 }
 
 std::string formatGemNameAndRank(const CItemRec& rec) {

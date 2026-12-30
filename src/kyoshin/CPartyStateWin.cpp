@@ -273,8 +273,11 @@ void CPartyStateWin::StateParty() {
             mTitleHelp.setNameText(BdatGetStrByTableKey("MNU_party", "name", 1));
             RefreshTitleHelp();
         } else if (res == CLoadoutWin::INPUT_APPLIED || res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
+            const u8 savedIdx = mPartyState.getPartySelectIndex();
             mPartyState.refreshMembers();
             mPartyState.refreshPanel();
+            mPartyState.mPartySelectIndex = savedIdx;
+            mPartyState.refreshCursor();
             if (res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
                 mModelDisp.teardown();
                 mModelDisp.refreshModels();
@@ -822,6 +825,7 @@ void CPartyStateWin::StateMessage() {
 
 // To the display of the model alone.
 void CPartyStateWin::StateEquipToView() {
+    mTitleHelp.clearExtraHelp();
     mTitleHelp.setCautionVisible(false);
     if (mModelDispEquip.IsFadeDone()) {
         mState = PARTY_STATE_VIEW_IN;

@@ -1,5 +1,6 @@
 #include "kyoshin/menu/CMenuGameClear.hpp"
 #ifndef __MWERKS__
+#include "monado/config.hpp"
 #include "monado/loadouts.hpp"
 #endif
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -95,7 +96,9 @@ void CMenuGameClear::Init() {
         memcpy(&mParams[i], &entry->equip, sizeof(mParams[i]));
     }
 #ifndef __MWERKS__
-    mSavedLoadouts = monado::loadouts::getActiveState();
+    if (monado::config::get().loadouts) {
+        mSavedLoadouts = std::make_unique<monado::loadouts::ActiveState>(monado::loadouts::getActiveState());
+    }
 #endif
 
     mSysWin = CSysWin(CSysWin::SYS_WIN_KIND_CLOSE_SINGLE);
@@ -251,7 +254,9 @@ void CMenuGameClear::Move() {
                     memcpy(&entry->equip, &mParams[i], sizeof(mParams[i]));
                 }
 #ifndef __MWERKS__
-                monado::loadouts::setActiveState(mSavedLoadouts);
+                if (mSavedLoadouts) {
+                    monado::loadouts::setActiveState(*mSavedLoadouts);
+                }
 #endif
             } else {
                 mState = GAME_CLEAR_END;

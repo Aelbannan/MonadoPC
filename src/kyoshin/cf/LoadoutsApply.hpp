@@ -33,6 +33,9 @@ monado::loadouts::SkillLoadout captureSkills(u16 charId);
 monado::loadouts::ArtsLoadout captureArts(u16 charId);
 monado::loadouts::CharacterLoadout captureCharacter(u16 charId);
 
+// True when the character is eligible to have a loadout applied (not in battle, not guest, canEquip).
+bool canApplyLoadout(u16 charId);
+
 // Apply a saved loadout to a character. Busy items/gems worn by other characters are skipped.
 ApplyReport applyGear(u16 charId, const monado::loadouts::GearLoadout& loadout, bool enforceArmorWeight = true,
                       bool refreshFieldActor = true);
