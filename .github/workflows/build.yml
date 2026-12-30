@@ -44,9 +44,15 @@ jobs:
         run: cmake --build --preset macos-arm64-relwithdebinfo
 
       - name: Test
-        run: |
-          cmake --build build/macos-arm64-relwithdebinfo --target monado_unit_tests
-          ctest --test-dir build/macos-arm64-relwithdebinfo --output-on-failure --no-tests=error
+        id: test
+        run: python3 .github/scripts/run_unit_tests.py build/macos-arm64-relwithdebinfo
+
+      - name: Keep the output of failed tests
+        if: failure() && steps.test.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-tests-macos-arm64
+          path: build/macos-arm64-relwithdebinfo/unit-tests.log
 
       # In an archive, because artifacts lose the executable bit
       - name: Package
@@ -94,9 +100,15 @@ jobs:
         run: cmake --build --preset linux-x64-relwithdebinfo
 
       - name: Test
-        run: |
-          cmake --build build/linux-x64-relwithdebinfo --target monado_unit_tests
-          ctest --test-dir build/linux-x64-relwithdebinfo --output-on-failure --no-tests=error
+        id: test
+        run: python3 .github/scripts/run_unit_tests.py build/linux-x64-relwithdebinfo
+
+      - name: Keep the output of failed tests
+        if: failure() && steps.test.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-tests-linux-x64
+          path: build/linux-x64-relwithdebinfo/unit-tests.log
 
       - name: Package
         run: |
@@ -139,10 +151,16 @@ jobs:
         run: cmake --build --preset windows-x64-relwithdebinfo -- -k 0
 
       - name: Test
+        id: test
         shell: bash
-        run: |
-          cmake --build build/windows-x64-relwithdebinfo --target monado_unit_tests
-          ctest --test-dir build/windows-x64-relwithdebinfo --output-on-failure --no-tests=error
+        run: python .github/scripts/run_unit_tests.py build/windows-x64-relwithdebinfo
+
+      - name: Keep the output of failed tests
+        if: failure() && steps.test.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-tests-windows-x64
+          path: build/windows-x64-relwithdebinfo/unit-tests.log
 
       # Aurora links SDL, Dawn and nod as DLLs on Windows
       - name: Package
