@@ -1645,31 +1645,21 @@ void addInflows() {
         if (!isInLake) {
             continue;
         }
-        monado::WaterInflow inflow = {{a.x, a.z, b.x, b.z}, {}, middle.y, {}, side.look->murk, {sign * z / length, -sign * x / length}, side.steep, side.look->grayness};
-        std::copy(std::begin(side.look->shallow), std::end(side.look->shallow), inflow.shallow);
-        std::copy(std::begin(side.look->deep), std::end(side.look->deep), inflow.deep);
-        s_inflows.push_back(inflow);
+        s_inflows.push_back({{a.x, a.z, b.x, b.z}, middle.y, side.steep, {}});
     }
-    // One way for all parts of a mouth, or the pattern on the water would have breaks between them
+    // The same for all parts of a mouth, or the white water would have breaks between them
     const std::vector<monado::WaterInflow> parts = s_inflows;
     for (monado::WaterInflow& inflow : s_inflows) {
         constexpr f32 WIDE = 60.0f; // in meters. Different mouths are further apart in all maps
         const auto getMiddle = [](const monado::WaterInflow& i, int k) { return 0.5f * (i.line[k] + i.line[k + 2]); };
-        f32 x = 0.0f, z = 0.0f, steep = 0.0f, all = 0.0f;
+        f32 steep = 0.0f, all = 0.0f;
         for (const monado::WaterInflow& other : parts) {
             if (std::hypot(getMiddle(other, 0) - getMiddle(inflow, 0), getMiddle(other, 1) - getMiddle(inflow, 1)) < WIDE &&
                 std::fabs(other.level - inflow.level) < 0.5f) {
                 const f32 length = std::hypot(other.line[2] - other.line[0], other.line[3] - other.line[1]);
-                x += length * other.flow[0];
-                z += length * other.flow[1];
                 steep += length * other.steep;
                 all += length;
             }
-        }
-        const f32 length = std::hypot(x, z);
-        if (length > 0.1f) {
-            inflow.flow[0] = x / length;
-            inflow.flow[1] = z / length;
         }
         inflow.steep = steep / all; // it is one of them, so there is a length
     }

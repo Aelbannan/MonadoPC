@@ -38,16 +38,13 @@ struct WaterFall {
     float unused;
 };
 
-// Where a river runs into a lake: a part of the line between them, in the world. The lake looks like the river there.
+// Where a river runs into a lake: a part of the line between them, in the world. The lake turns into the river there. A map
+// can have several of them, but only one kind of river with any.
 struct WaterInflow {
-    float line[4];    // x and z of both ends
-    float shallow[3]; // of the river, see WaterView
+    float line[4]; // x and z of both ends
     float level;
-    float deep[3];
-    float murk;
-    float flow[2]; // the way it runs into the lake, 1 long
-    float steep;   // see WaterPoint
-    float grayness;
+    float steep; // see WaterPoint
+    float unused[2];
 };
 
 // How one kind of water looks, and which of the points it has. A map can have several, up to WATER_KINDS.

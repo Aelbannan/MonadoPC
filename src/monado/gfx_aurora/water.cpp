@@ -25,6 +25,30 @@ namespace {
 namespace gfx = aurora::gfx;
 
 // The uniforms of the shader
+struct KindUniforms { // see WaterView
+    float shallow[3];
+    float murk;
+    float deep[3];
+    float skyTint;
+    float skyColor[3];
+    float glints;
+    float current[2];
+    float carried[2];
+    float wind[2]; // the way the waves run
+    float foam;
+    float stir;
+    float isRiver; // 1 or 0
+    float dazzle;
+    float grayness;
+    float mirror;
+    float surfRun;
+    float surfRate;
+    float surfReach;
+    float floorEnd;
+    float level;
+    float hasWalls; // 1 or 0
+    float wallCorner[2]; // of the WallMap
+};
 struct Uniforms {
     host::ViewUniforms view;
     float toView[3][4];
@@ -32,49 +56,31 @@ struct Uniforms {
     float time;
     float light[3];
     float fogStart;
-    float shallow[3];
-    float fogEnd;
-    float deep[3];
-    uint32_t fogType;
     float fogColor[3];
-    float murk;
+    float fogEnd;
     host::HazeUniforms haze;
     float pictureSize[2];
-    float skyTint;
-    float glints;
+    float toPixels[2]; // from a pixel of what is drawn to those of the picture, 1 without the coarse picture
     float toSun[3];
-    float isRiver; // 1 or 0
+    uint32_t fogType;
     float sunLight[3];
-    float level;
+    float rain;
     float toMirror[3][4];
     float heightScale; // 0 without a mirrored picture
-    uint32_t swimmerCount;
+    float mirrorLevel;
+    float isRiverMirrored; // 1 or 0
     float reflections;
-    float dazzle;
-    float skyColor[3];
-    float surfRun;
-    float surfRate;
-    float surfReach;
-    float rain;
-    float foam;
-    float toPixels[2]; // from a pixel of what is drawn to those of the picture, 1 without the coarse picture
-    float mirror;
-    float floorEnd;
-    float wind[2]; // the way the waves run
+    uint32_t swimmerCount;
     uint32_t fallCount;
     uint32_t inflowCount;
-    float current[2];
-    float carried[2];
-    float stir;
-    float hasWalls; // 1 or 0
-    float wallCorner[2]; // of the WallMap
-    float grayness;
-    float unused[3];
+    uint32_t unused;
+    KindUniforms kinds[2]; // the one that is drawn, and the river that runs into it
     float swimmers[WATER_SWIMMERS][4];
     WaterFall falls[WATER_FALLS];
     WaterInflow inflows[WATER_INFLOWS];
 };
-static_assert(offsetof(Uniforms, swimmers) % 16 == 0 && sizeof(WaterFall) == 48 && sizeof(WaterInflow) == 64 && sizeof(Uniforms) % 16 == 0);
+static_assert(offsetof(Uniforms, kinds) % 16 == 0 && sizeof(KindUniforms) == 128 && sizeof(WaterFall) == 48 && sizeof(WaterInflow) == 32 &&
+              sizeof(Uniforms) % 16 == 0);
 
 struct Frame {
     wgpu::TextureView color, depth;
@@ -654,60 +660,75 @@ void forgetPicture() { s_mirrorPicture = {}; }
 
 namespace {
 
-Uniforms getUniforms(const host::NormalizedView& picture, const WaterView& view, const gfx::ResolvedTargets& scene,
-                     const gfx::ResolvedTargets& mirror) {
+KindUniforms getKindUniforms(const WaterView& view) {
+    KindUniforms kind = {};
+    std::copy(std::begin(view.shallow), std::end(view.shallow), kind.shallow);
+    std::copy(std::begin(view.deep), std::end(view.deep), kind.deep);
+    std::copy(std::begin(view.skyColor), std::end(view.skyColor), kind.skyColor);
+    kind.murk = view.murk;
+    kind.skyTint = view.skyTint;
+    kind.glints = view.glints;
+    for (int i = 0; i < 2; i++) {
+        kind.current[i] = view.current[i];
+        kind.carried[i] = static_cast<float>(view.carried[i]);
+    }
+    kind.wind[0] = std::cos(view.wind);
+    kind.wind[1] = std::sin(view.wind);
+    kind.foam = view.foam;
+    kind.stir = view.stir;
+    kind.isRiver = view.isRiver ? 1.0f : 0.0f;
+    kind.dazzle = view.dazzle;
+    kind.grayness = view.grayness;
+    kind.mirror = view.mirror;
+    kind.surfRun = view.surfRun;
+    kind.surfRate = view.surfRate;
+    kind.surfReach = view.surfReach;
+    kind.floorEnd = view.floorEnd;
+    kind.level = view.level;
+    if (view.walls != nullptr) {
+        kind.hasWalls = 1.0f;
+        kind.wallCorner[0] = view.walls->x;
+        kind.wallCorner[1] = view.walls->z;
+    }
+    return kind;
+}
+
+// Of one of the kinds of water in the picture.
+Uniforms getUniforms(const host::NormalizedView& picture, const WaterView& view, std::span<const WaterView> kinds,
+                     const gfx::ResolvedTargets& scene, const gfx::ResolvedTargets& mirror) {
     Uniforms uniforms = {};
     uniforms.view = host::toUniforms(picture, scene.width, scene.height);
     std::memcpy(uniforms.toView, view.toView, sizeof(uniforms.toView));
     std::copy(std::begin(view.eye), std::end(view.eye), uniforms.eye);
     std::copy(std::begin(view.light), std::end(view.light), uniforms.light);
-    std::copy(std::begin(view.shallow), std::end(view.shallow), uniforms.shallow);
-    std::copy(std::begin(view.deep), std::end(view.deep), uniforms.deep);
     std::copy(std::begin(view.fogColor), std::end(view.fogColor), uniforms.fogColor);
-    uniforms.murk = view.murk;
     if (view.hazeFog != nullptr) {
         uniforms.haze = host::getHaze(*view.hazeFog);
     }
-    uniforms.skyTint = view.skyTint;
-    uniforms.glints = view.glints;
-    uniforms.mirror = view.mirror;
-    uniforms.floorEnd = view.floorEnd;
     std::copy(std::begin(view.toSun), std::end(view.toSun), uniforms.toSun);
     std::copy(std::begin(view.sunLight), std::end(view.sunLight), uniforms.sunLight);
     std::memcpy(uniforms.swimmers, view.swimmers, sizeof(uniforms.swimmers));
     uniforms.swimmerCount = static_cast<uint32_t>(view.swimmerCount);
     uniforms.fallCount = static_cast<uint32_t>(view.fallCount);
     std::copy(std::begin(view.falls), std::end(view.falls), uniforms.falls);
-    uniforms.inflowCount = static_cast<uint32_t>(view.inflowCount);
-    std::copy(std::begin(view.inflows), std::end(view.inflows), uniforms.inflows);
-    uniforms.grayness = view.grayness;
-    uniforms.level = view.level;
-    if (mirror.color != nullptr && view.isMirrored) {
+    uniforms.kinds[0] = getKindUniforms(view);
+    const auto river = std::find_if(kinds.begin(), kinds.end(), [](const WaterView& kind) { return kind.isRiver; });
+    if (river != kinds.end()) {
+        uniforms.kinds[1] = getKindUniforms(*river);
+        uniforms.inflowCount = static_cast<uint32_t>(view.inflowCount);
+        std::copy(std::begin(view.inflows), std::end(view.inflows), uniforms.inflows);
+    }
+    // For all kinds, or it would end where a river runs into a lake. The shader looks where the water is at that level
+    const auto mirrored = std::find_if(kinds.begin(), kinds.end(), [](const WaterView& kind) { return kind.isMirrored; });
+    if (mirror.color != nullptr && mirrored != kinds.end()) {
         std::memcpy(uniforms.toMirror, s_mirror.toMirror, sizeof(uniforms.toMirror));
         uniforms.heightScale = s_mirror.heightScale;
+        uniforms.mirrorLevel = mirrored->level;
+        uniforms.isRiverMirrored = mirrored->isRiver ? 1.0f : 0.0f;
     }
-    std::copy(std::begin(view.skyColor), std::end(view.skyColor), uniforms.skyColor);
-    uniforms.surfRun = view.surfRun;
-    uniforms.surfRate = view.surfRate;
-    uniforms.surfReach = view.surfReach;
     uniforms.rain = view.rain;
-    uniforms.stir = view.stir;
-    if (view.walls != nullptr) {
-        uniforms.hasWalls = 1.0f;
-        uniforms.wallCorner[0] = view.walls->x;
-        uniforms.wallCorner[1] = view.walls->z;
-    }
-    for (int i = 0; i < 2; i++) {
-        uniforms.current[i] = view.current[i];
-        uniforms.carried[i] = static_cast<float>(view.carried[i]);
-    }
-    uniforms.foam = view.foam;
     uniforms.reflections = view.reflections;
-    uniforms.dazzle = view.dazzle;
-    uniforms.isRiver = view.isRiver ? 1.0f : 0.0f;
     uniforms.time = view.time;
-    uniforms.wind[0] = std::cos(view.wind);
-    uniforms.wind[1] = std::sin(view.wind);
     uniforms.fogStart = view.fogStart;
     uniforms.fogEnd = view.fogEnd;
     uniforms.fogType = static_cast<uint32_t>(view.fogType);
@@ -761,10 +782,11 @@ bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds,
     frame.mirrorWidth = mirror.width;
     frame.mirrorHeight = mirror.height;
     frame.fallCount = kinds.empty() ? 0 : static_cast<uint32_t>(kinds[0].fallCount);
-    for (const WaterView& view : kinds.first(std::min(kinds.size(), frame.kinds.size()))) {
-        Uniforms uniforms = getUniforms(picture, view, scene, mirror);
+    kinds = kinds.first(std::min(kinds.size(), frame.kinds.size()));
+    for (const WaterView& view : kinds) {
+        Uniforms uniforms = getUniforms(picture, view, kinds, scene, mirror);
         std::copy(std::begin(toPixels), std::end(toPixels), uniforms.toPixels);
-        if (uniforms.heightScale > 0.0f) {
+        if (uniforms.heightScale > 0.0f && view.isMirrored) {
             frame.mirrorKind = frame.kindCount;
         }
         Frame::Kind& kind = frame.kinds[frame.kindCount++];
