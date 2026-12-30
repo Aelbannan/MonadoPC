@@ -3,6 +3,7 @@
 #include "aurora_host.hpp"
 #include "../../../include/monado/maps.hpp"
 #include "../../../include/monado/config.hpp"
+#include "../../../include/monado/steady_frames.hpp"
 #include "../../../include/monado/timings.hpp"
 #include "ambient_occlusion.hpp"
 #include "painted_distance.hpp"
@@ -728,15 +729,17 @@ bool beginFrame() {
 
 namespace {
 
-// While a script records as fast as it can, waiting for the window would take most of the time. The video has
-// every picture, and the window only shows that something happens.
+// While a test or a recording runs as fast as it can, waiting for the window would take most of the time, also without
+// VSync. Everything is drawn and the video has every picture, but the window only shows that something happens.
 bool isShownInWindow() {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point last;
     const Clock::time_point now = Clock::now();
     if (s_fastForward && now - last < std::chrono::milliseconds(250)) {
         const recording::Status status = recording::getStatus();
-        if (status.state == recording::State::Recording && status.timeSource == recording::TimeSource::Frames) {
+        // To show a picture belongs to what timings measure
+        if ((steady_frames::isOn() && !timings::isWanted()) ||
+            (status.state == recording::State::Recording && status.timeSource == recording::TimeSource::Frames)) {
             return false;
         }
     }

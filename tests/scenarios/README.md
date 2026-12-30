@@ -13,7 +13,9 @@ python3 tests/scenarios/run_scenarios.py \
 - It needs Python 3.9, and numpy and Pillow (`pip install numpy Pillow`) to compare pictures.
 - The binary has to be built with `MONADO_HAS_TEST_RPC=1`.
 - Each run has its own settings file and an empty save directory. Your own ones are not touched.
-- The game runs as fast as it can. `--realtime` gives it the speed of the Wii.
+- The game runs as fast as it can. `--realtime` gives it the speed of the Wii. Without it the window only shows about four
+  pictures a second, because waiting for the screen would take most of the time. All pictures are drawn, and screenshots
+  and videos have them.
 - Logs, screenshots and pictures of the differences go to `build/scenario_output/<scenario>/` (`--output`),
   which git ignores.
 - Exit code: 0 if all passed, 1 if one failed, 2 for wrong usage or a broken scenario file.
