@@ -2021,6 +2021,171 @@ def separate_fight(team):
     team.expect_free(0, 1)
 
 
+# With the setting diamond_arts, L1 and R1 target, L2 and R2 are held for the arts and R3 turns the camera back
+DIAMOND = {"diamond_arts": "true", "diamond_arts_prompts": "true"}
+# Of the first and the second player: what is held and pressed for an art, and the action the member then does
+DIAMOND_ARTS = [("l", "b", 27), ("r", "y", 26)]  # Bone Upper of Reyn, Light Heal of Shulk
+BLOWS = (1, 2, 3)  # the actions of the attack that a member does without a button
+CONFIRM_DELAY = 45  # frames until the choice of a member listens
+
+
+def start_diamond_fight(team, who):
+    """With R1 and A. Only this player gets another target and a fight."""
+    def targets():
+        return [member["target"] for member in team.state()["members"][:2]]
+
+    away = team.position(1)
+    place = ENEMIES
+    for number in range(6):
+        team.game.place_member(who, place)
+        team.step(20)
+        if who == 0:
+            # They wander, and it has to be the one beside the first player, or the art is out of reach
+            team.game.place_member(0, team.state()["nearest_enemy"])
+            team.step(4)
+            team.game.place_member(1, away)  # comes along when the game moves the first player
+            team.step(20)
+        before = targets()  # the second player has the nearest enemy already without a button
+        team.press(who, "zr", 20)
+        after = targets()
+        expect(after[1 - who] == before[1 - who], f"R1 of player {who} has changed the target of the other one")
+        if after[who] not in (0, before[who]):
+            break
+        place = team.state()["nearest_enemy"]
+    else:
+        raise ScenarioFailure(f"R1 of player {who} has found no other target")
+    was_fighting = team.is_fighting(1 - who)
+    team.press_once(who, "a", lambda: team.is_fighting(who), "the fight")
+    expect(team.is_fighting(1 - who) == was_fighting, "the other one was pulled into the fight")
+    team.step(60)  # until the arts are shown
+
+
+def see_arts(team, *arts, frames=300):
+    """What each of the first two does until all these pairs of player and action were seen."""
+    seen = [set(), set()]
+    for _ in range(frames // STEP):
+        for who, member in enumerate(team.state()["members"][:2]):
+            seen[who].add(member["action"])
+        if all(action in seen[who] for who, action in arts):
+            break
+        team.step(STEP)
+    return seen
+
+
+def get_in_reach(team):
+    """Until the first player strikes. Before that the game ignores an art that needs an enemy, as in single player."""
+    for number in range(250):
+        if team.state()["members"][0]["action"] in BLOWS:
+            return
+        enemy = team.state()["nearest_enemy"]
+        # Farther than 4 m in one frame would bring the second player along
+        if number % 10 == 0 and 1.5 < math.dist(team.position(0), enemy) < 4:
+            team.game.place_member(0, enemy)
+        if number % 25 == 24:
+            team.press(0, "zr", 0)  # the target is not the one beside them
+        team.step(STEP)
+    raise ScenarioFailure("the first player does not strike")
+
+
+@test("diamond_arts_player1", place=FIELD, config=DIAMOND, who=0)
+@test("diamond_arts_player2", place=FIELD, config=DIAMOND, who=1)
+def diamond_arts(team, who):
+    """Target, fight and an art with the two diamonds. The other one does nothing of it."""
+    start_diamond_fight(team, who)
+    if who == 0:
+        get_in_reach(team)
+    held, button, action = DIAMOND_ARTS[who]
+    team.step(6, who, buttons=[held])
+    team.step(TICK, who, buttons=[held, button])
+    if who == 1:
+        team.step(CONFIRM_DELAY)
+        team.press(who, "a", 0)
+    seen = see_arts(team, (who, action))
+    team.picture("art")
+    expect(action in seen[who], f"no art, only the actions {seen[who]}")
+    expect(seen[1 - who] == {0}, f"the other one did something too: {seen[1 - who]}")
+    expect(not team.is_fighting(1 - who), "the other one was pulled into the fight")
+    expect(not team.windows(), f"a window has opened: {team.windows()}")
+
+
+@test("diamond_arts_at_once", place=FIELD, config=DIAMOND)
+def diamond_arts_at_once(team):
+    """Both fight, hold and press in the same frame. Each one gets the own art."""
+    start_diamond_fight(team, 0)
+    start_diamond_fight(team, 1)
+    get_in_reach(team)
+    (held, button, action), (held2, button2, action2) = DIAMOND_ARTS
+    team.game.step(6, buttons=[held], player2={"buttons": [held2]})
+    team.game.step(TICK, buttons=[held, button], player2={"buttons": [held2, button2]})
+    team.picture("both")
+    before = see_arts(team, (0, action), (1, action2), frames=CONFIRM_DELAY)
+    expect(action2 not in before[1], "the heal did not wait for the choice of a member")
+    team.press(1, "a", 0)
+    seen = see_arts(team, (0, action), (1, action2)) if action not in before[0] else see_arts(team, (1, action2))
+    seen = [first | second for first, second in zip(before, seen)]
+    expect(action in seen[0] and action2 in seen[1], f"not both arts, only the actions {seen}")
+    expect(action2 not in seen[0] and action not in seen[1], f"the art of the other one: {seen}")
+
+
+@test("diamond_buttons_player1", config=DIAMOND, who=0)
+@test("diamond_buttons_player2", config=DIAMOND, who=1)
+def diamond_buttons(team, who):
+    """L2 takes X and B from the one who holds it, and not from the other one."""
+    def step_both(frames, own, other):
+        controls = [None, None]
+        controls[who], controls[1 - who] = own, other
+        team.game.step(frames, buttons=controls[0], player2={"buttons": controls[1]})
+
+    def jump(own, other):
+        """How high the two get."""
+        ground = [team.position(player)[1] for player in (0, 1)]
+        step_both(TICK, own, other)
+        height = [0, 0]
+        for _ in range(8):
+            team.step(STEP)
+            height = [max(height[player], team.position(player)[1] - ground[player]) for player in (0, 1)]
+        team.step(30)
+        return height[who], height[1 - who]
+
+    step_both(6, ["l"], [])
+    own, other = jump(["l", "b"], ["b"])
+    expect(own < 0.1, f"L2 and B is a jump of {own:.2f}")
+    expect(other > 0.5, f"L2 of player {who} holds back the jump of the other one ({other:.2f})")
+    own, _ = jump(["b"], [])
+    expect(own > 0.5, f"B alone is no jump ({own:.2f})")
+    step_both(6, ["l"], [])
+    step_both(TICK, ["l", "x"], ["x"])
+    team.wait_until(lambda: team.windows(1 - who), "the menu of the other one", 200)
+    team.step(60)
+    expect(not team.windows(who), f"L2 and X has opened {team.windows(who)}")
+
+
+@test("diamond_camera_player1", config=DIAMOND, who=0)
+@test("diamond_camera_player2", config=DIAMOND, who=1)
+def diamond_camera(team, who):
+    """R3 turns the own camera back, and L1 and R1 with the stick zoom it. That of the other one stays."""
+    def look(player):
+        eye = team.state()["cameras"][6 * player:6 * player + 6]
+        return math.atan2(eye[0] - eye[3], eye[2] - eye[5]), math.dist(eye[:3], eye[3:])
+
+    def turned(before, after):
+        return abs((after[0] - before[0] + math.pi) % (2 * math.pi) - math.pi)
+
+    start, other = look(who), look(1 - who)
+    team.step(30, who, rstick=[1, 0])
+    team.step(20)
+    aside = look(who)
+    expect(turned(start, aside) > 0.5, "the stick has not turned the camera")
+    team.press(who, "r3", 50)
+    back = look(who)
+    expect(turned(start, back) < 0.1, f"R3 has not turned the camera back ({turned(start, back):.2f} away)")
+    team.step(20, who, buttons=["zl", "zr"], rstick=[0, -1])
+    team.step(10)
+    expect(look(who)[1] - back[1] > 0.5, "no zoom")
+    after = look(1 - who)
+    expect(turned(other, after) < 0.05 and abs(after[1] - other[1]) < 0.05, "the other camera has moved too")
+
+
 # ---------------------------------------------------------------------------
 
 
