@@ -211,6 +211,10 @@ struct Config {
     // System menu has a page to lower and raise the levels of the party with it. Off plays like the Wii.
     bool expertMode = false;
 
+    // Allows Player 1 to switch control to other active party members during battle (D-pad Left/Right with
+    // Diamond Arts, ZR + D-pad Left on Classic, Z + C on Nunchuk). Control reverts to the party leader after battle.
+    bool battleCharacterSwap = false;
+
     // Asks GitHub for a newer release when the game starts. Without it the game never uses the
     // network by itself.
     bool checkForUpdates = false;
@@ -340,6 +344,7 @@ Coop getCoop();
 float getHudScale(); // 1 is the Wii's
 bool getDiamondArts();
 bool getDiamondArtsPrompts();
+bool getBattleCharacterSwap();
 bool getProceduralCave();
 int getProceduralCaveSeed();
 

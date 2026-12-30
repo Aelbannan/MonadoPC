@@ -11,6 +11,7 @@
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "kyoshin/cf/BattleSwap.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"  // cf::CfGameManager::getInstance (owner)
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
 #include "kyoshin/cfsys/CfObjectImplMove.hpp"
@@ -520,7 +521,7 @@ void cf::CfObjectImplMove::updateGroundContact() {
         removeLinkEffect();
     }
     if ((evt->mMoveFlags & cf::CActParamAnimGame::MOVE_LANDED_HARD) != 0) {
-        const bool isLeader = mActor == cf::CfGameManager::getLeader();
+        const bool isLeader = mActor == cf::battle_swap::getControlledActor();
         const bool isPlayer = isLeader || cf::players::isOther(mActor); // PC version
         if (!mActor->isDead()) {
             s16 rate = evt->mFallDamage;

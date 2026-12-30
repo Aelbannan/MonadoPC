@@ -1248,6 +1248,11 @@ void drawFixes(const config::Config& c) {
               "Expert Mode in the System menu lowers and raises levels with it. In split screen player 1 can change "
               "everybody's level, player 2 only their own. Off plays like the Wii; the reserve stays with the save.",
               "expert_mode", c.expertMode, false);
+    toggleRow("In-Battle Character Swap",
+              "Switch control to another active party member during battle (D-pad Left/Right with Diamond Arts, "
+              "ZR + D-pad Left on Classic, 3 + Left on Keyboard, Z + C on Nunchuk). "
+              "Control reverts to the party leader when battle ends. Off plays like the Wii.",
+              "battle_character_swap", c.battleCharacterSwap, false);
 
     heading("Bugs of the Wii Version");
     toggleRow("Fix Wii cnt_atk Counter Bug",

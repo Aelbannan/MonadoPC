@@ -39,6 +39,7 @@ public:
     void queueArts(char index, char target);
     void queueCommand(s8 command);
     void useTalentArtPrompt(CMenuZeal* menu); // PC version: was a part of handleMenuSelect
+    void dispatchOrderButtons(); // PC version: shared party-order handler for CtrlRemote and P1-swapped CtrlPartner
     u32 findNearEnemyId();
 
     // Button queries on the active pad.

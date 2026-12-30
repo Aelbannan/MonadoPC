@@ -17,6 +17,7 @@
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/cf/CfSpawnPose.hpp"
+#include "kyoshin/cf/BattleSwap.hpp"
 #include "kyoshin/cf/Players.hpp"
 #include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
@@ -351,6 +352,10 @@ void cf::CfObjectImplWalker::updateBattle() {
 // Looks after the target of the player: drops it when it is gone, takes the nearest one when there is none, and follows
 // the target selection.
 void cf::CfObjectImplWalker::updateTarget() {
+    if (cf::battle_swap::isSwappedOut(mActor)) {
+        CfObjectImplPc::updateTarget();
+        return;
+    }
     if (gmGameFlags & (GAME_FLAG_TALK_EVENT | GAME_FLAG_VISION_EVENT)) return;
     if (gmScene->getFrameDelta() == 0.0f) return;
     u32 targetId = CfObjectSelectorData::getInstance()->getTargetId();
@@ -422,6 +427,9 @@ void cf::CfObjectImplWalker::updateTarget() {
 
 // Passes what the controller asks for on to the target selection.
 void cf::CfObjectImplWalker::updateTargetSelection() {
+    if (cf::battle_swap::isSwappedOut(mActor)) {
+        return;
+    }
     cf::CtrlBase* cast = dynamic_cast<cf::CtrlBase*>(mActor->getController());
     if (gmScene->getFrameDelta() != 0.0f && cast != nullptr) {
         if (cast->isNextTargetRequested()) {
@@ -650,6 +658,10 @@ void cf::CfObjectImplWalker::onTransition(CActParamAnim* src, u32 kind, const CA
 
 // Points the camera at the target and calls the party to the battle.
 void cf::CfObjectImplWalker::onJoinBattle() {
+    if (cf::battle_swap::isSwappedOut(mActor)) {
+        CfObjectImplPc::onJoinBattle();
+        return;
+    }
     if (CfObjectSelectorData::getInstance()->getTargetId() != 0) {
         findTarget();
     }
@@ -1233,6 +1245,10 @@ int cf::CfObjectImplWalker::stepExchangeTalk(int, int) {
 
 // Changes the target of the player.
 void cf::CfObjectImplWalker::changeTarget(u32 id) {
+    if (cf::battle_swap::isSwappedOut(mActor)) {
+        CfObjectImplPc::changeTarget(id);
+        return;
+    }
     u32 bound = mActor->getTargetId();
     if (bound != id) {
         mActor->setTargetId(id);

@@ -124,6 +124,7 @@ CBattleManager* cf::CBattleManager::spInstance = nullptr;
 #include "kyoshin/cf/CArtsParam.hpp"
 #include "kyoshin/cf/CfResReloadImpl.hpp"
 #include "kyoshin/cf/CfPopManager.hpp"
+#include "kyoshin/cf/BattleSwap.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/CSysWinBuff.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
@@ -145,6 +146,7 @@ static inline void resetMemberAfterBattle(cf::CActorParam* actor) {
 }
 
 static inline void resetPartyAfterBattle() {
+    cf::battle_swap::revertToLeader(); // PC version
     CfEnumListHolder holder;
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
 
@@ -588,6 +590,7 @@ void cf::CBattleManager::update() {
         gmGameFlags |= GAME_FLAG_VOICE_EVENT;
     }
 
+    battle_swap::update(); // PC version
     fights::update(); // PC version
     mVision.update();
     mPartyGauge.tickDecay();
