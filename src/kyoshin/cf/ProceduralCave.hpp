@@ -26,6 +26,8 @@ bool shouldReplaceMap(u32 mapId, u32 areaId);
 
 // Sets a one-shot seed override for the next procedural cave entry and resets floor offset to 0.
 void setPendingSeed(u32 seed);
+// At the end of a mission: the next one begins on the first floor.
+void forgetFloor();
 
 // Redirects procedural cave map ID (25, 1) to its donor asset map (2, 1) for disc/BDAT lookups.
 inline void resolveDonorMap(int& mapId, int& areaId) {

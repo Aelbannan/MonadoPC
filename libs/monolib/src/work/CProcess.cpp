@@ -102,6 +102,12 @@ void CProcess::Remove() {
     CProcessMan::GetFreeProcessList().InsertEnd(this);
     SetParent(nullptr);
     mIsRegist = false;
+#ifndef __MWERKS__
+    //CProcessMan::Delete only frees what is marked. Retail does not mark the children that go with their parent, nor the
+    //tasks that CfGameManager::teardown removes, so that every end of a mission leaves 11 of them (28 KB) on the work heap:
+    //after about seven loads of a saved game it was full, and the game crashed.
+    SetRemove();
+#endif
 }
 
 void CProcessMan::Init() {

@@ -548,6 +548,14 @@ void setPendingSeed(u32 seed) {
     sPortalDescent = false;
 }
 
+void forgetFloor() {
+    sHasPendingSeed = false;
+    sPendingSeed = 0;
+    sLastBaseSeed = 0;
+    sFloorOffset = 0;
+    sPortalDescent = false;
+}
+
 void* attachMap(CScn* scn, nw4r::g3d::ResFileData* mapResData, u32 mapId, u32 areaId) {
     release();
     if (!shouldReplaceMap(mapId, areaId) || scn == nullptr) {

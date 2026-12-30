@@ -514,6 +514,26 @@ void onInterruptionStart(Interruption kind, CfObjectActor* starter, CfObjectActo
     s_places[2] = seer != nullptr ? *const_cast<CfObjectActor*>(seer)->getPosVector() : s_places[0];
 }
 
+void reset() {
+    s_hiddenFrames = 0;
+    s_restFrames = 0;
+    for (int i = 0; i < players::kMaxCount; i++) {
+        s_shownFrames[i] = 0;
+        s_isShown[i] = true;
+        s_helped[i] = kNobody;
+        s_isResetDue[i] = false;
+        s_hasStolen[i] = false;
+        s_apartIds[i] = 0;
+        s_playerIds[i] = 0;
+    }
+    s_interruption = CHAIN;
+    s_isApart = false;
+    s_concernedIds[0] = s_concernedIds[1] = 0;
+    std::fill(std::begin(s_halves), std::end(s_halves), ~0u);
+    s_turnSlot = 0;
+    s_starter = 0;
+}
+
 void onInterruptionEnd(Interruption kind) {
     if (s_interruption == kind) {
         s_isApart = false;

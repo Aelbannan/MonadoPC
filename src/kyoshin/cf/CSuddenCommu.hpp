@@ -75,7 +75,7 @@ namespace cf{
         /* 0x18 */ float mTimer;      // frames until the next one may start
         /* 0x1C */ float mCueTimer;   // frames since the cue appeared
         /* 0x20 */ union {
-            u32 mCueRaw;
+            uintptr_t mCueRaw; // as wide as mCue, which it clears
             // Effect that announces the button.
             CfObjectEff* mCue;
         };

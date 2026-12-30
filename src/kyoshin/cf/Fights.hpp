@@ -20,6 +20,9 @@ bool areSeparate();
 // Once a frame: whom each member helps, and who is done with a fight while others go on.
 void update();
 
+// At the end of a mission, which can come in the middle of a fight: nothing of it is there in the next one.
+void reset();
+
 // The player whose side the member is on: a player their own, others the one they help, or the leader.
 CfObjectActor* getLeader(const CfObjectActor* member);
 // The one that a member walks with and is put next to. For players that is always the first one.

@@ -1256,6 +1256,8 @@ bool cf::CfGameManager::isManagerInitialized() {
 // Destroys the game manager's subsystems, resets the global state and removes its processes.
 void cf::CfGameManager::teardown() {
     gmPauseFlags |= PAUSE_FLAG_EXITING;
+    fights::reset();                 // PC version
+    procedural_cave::forgetFloor();  // PC version
     CUIBattleManager::removeAll(0);
     CUICfManager::closeAll(0);
     CCharVoiceMan::destroy();
