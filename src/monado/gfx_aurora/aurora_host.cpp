@@ -9,6 +9,7 @@
 #include "soft_picture.hpp"
 #include "button_prompts.hpp"
 #include "metal_reflections.hpp"
+#include "energy_lines.hpp"
 #include "character_shadows.hpp"
 #include "fxaa.hpp"
 #include "picture_finish.hpp"
@@ -219,10 +220,15 @@ uint8_t getModelLightOptions() {
            (config::getSoftHighlights() ? AURORA_LIGHT_SOFT_HIGHLIGHTS : 0);
 }
 
-uint8_t getSceneryLightOptions() {
+uint8_t getMetalModelLightOptions(bool hasEnergyLines) {
+    return getModelLightOptions() | (config::getMetalShine() > 0 ? AURORA_LIGHT_POLISHED : 0) |
+           (config::getEnergyLines() > 0 && hasEnergyLines ? AURORA_LIGHT_GLOWING_LINES : 0);
+}
+
+uint8_t getSceneryLightOptions(bool isOfMetal) {
     return (config::getSceneryPixelLighting() ? AURORA_LIGHT_PER_PIXEL : 0) |
            (config::getSurfaceRelief() > 0 ? AURORA_LIGHT_RELIEF : 0) |
-           (config::getMetalShine() > 0 && maps::isOfMetal(maps::s_current) ? AURORA_LIGHT_METAL : 0);
+           (config::getMetalShine() > 0 && isOfMetal ? AURORA_LIGHT_METAL : 0);
 }
 
 std::atomic<uint32_t> s_players{1}; // that have a picture of their own
@@ -613,6 +619,7 @@ void start(uint32_t windowWidth, uint32_t windowHeight, const char* userDir) {
     water::start();
     scenery_lamps::start();
     metal_reflections::start();
+    energy_lines::start();
     fxaa::start();
     smaa::start();
     picture_finish::start();
@@ -645,8 +652,10 @@ bool pollEvents() {
 
 void requestShaders() {
     const uint8_t models = getModelLightOptions();
-    AuroraPrecompileLightOptions(models, getSceneryLightOptions(),
-                                 config::getMetalShine() > 0 ? models | AURORA_LIGHT_POLISHED : 0);
+    const bool hasShine = config::getMetalShine() > 0;
+    AuroraPrecompileLightOptions(models, getSceneryLightOptions(false),
+                                 hasShine || config::getEnergyLines() > 0 ? getMetalModelLightOptions(true) : 0,
+                                 hasShine && maps::hasMetal(maps::s_current) ? getSceneryLightOptions(true) : 0);
 }
 
 namespace {
@@ -765,6 +774,7 @@ void shutdown() {
     water::shutdown();
     scenery_lamps::shutdown();
     metal_reflections::shutdown();
+    energy_lines::shutdown();
     fxaa::shutdown();
     smaa::shutdown();
     picture_finish::shutdown();
@@ -1052,12 +1062,12 @@ void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float 
     if (!std::exchange(s_isSceneStarted, false)) {
         s_sceneDepth = {};
     }
-    const bool isOfMetal = maps::isOfMetal(maps::s_current);
-    if (config::getMetalShine() > 0 && (isOfMetal || metal_reflections::hasSurroundings()) && !gfx::is_offscreen()) {
+    const bool hasMetal = maps::hasMetal(maps::s_current);
+    if (config::getMetalShine() > 0 && (hasMetal || metal_reflections::hasSurroundings()) && !gfx::is_offscreen()) {
         GXFlush();
         gfx::ResolvedTargets scene;
         if (gfx::resolve_pass({.color = true, .depth = true, .normal = true}, scene)) {
-            metal_reflections::draw(normalizeView(projection, x, y, width, height), scene, isOfMetal);
+            metal_reflections::draw(normalizeView(projection, x, y, width, height), scene, hasMetal);
         }
     }
     if (config::getAmbientOcclusion() > 0 && (s_sceneDepth.depth != nullptr || takeSceneDepth())) {
@@ -1218,35 +1228,61 @@ void setDrawsBlocking(bool blocking) {
 
 void useButtonsOf(int player) { button_prompts::useOf(player); }
 
-// Before the scene is drawn. The strengths are set here too: they are for all of it.
-void setViewUp(float x, float y, float z) {
+namespace {
+
+std::array<float, 3> s_viewUp{};
+bool s_isSurfaceOfMetal = false;
+bool s_hasEnergyLines = false; // drawn since the last glow
+
+void setSurface(bool isOfMetal) {
     const float relief = 0.01f * static_cast<float>(config::getSurfaceRelief());
     const float shine = 0.01f * static_cast<float>(config::getMetalShine());
-    if (relief <= 0.0f && shine <= 0.0f) {
+    const float lines = 0.01f * static_cast<float>(config::getEnergyLines());
+    if (relief <= 0.0f && shine <= 0.0f && lines <= 0.0f) {
         return;
     }
-    const int map = maps::s_current;
     AuroraSetSurface(AuroraSurface{
-        .up = {x, y, z},
-        .depth = relief * maps::getReliefDepth(map),
+        .up = {s_viewUp[0], s_viewUp[1], s_viewUp[2]},
+        .depth = relief * maps::getReliefDepth(maps::s_current, isOfMetal),
         .shade = relief,
         .shine = shine,
+        .lines = lines,
     });
+    s_isSurfaceOfMetal = isOfMetal;
+}
+
+} // namespace
+
+// Before the scene is drawn. The strengths are set here too: they are for all of it.
+void setViewUp(float x, float y, float z) {
+    s_viewUp = {x, y, z};
+    s_hasEnergyLines = false; // of see-through things in the scene before
+    setSurface(false);
 }
 
 void setDullBall(float x, float y, float z, float radius) { AuroraSetDullBall(x, y, z, radius); }
 
-void setModelLighting(bool isModel, bool isOfMetal, bool isScenery) {
+void setModelLighting(bool isModel, bool isOfMetal, bool isScenery, bool hasEnergyLines) {
     static u8 s_applied = 0;
     u8 options = 0;
     if (isModel) {
-        options = getModelLightOptions() | (isOfMetal && config::getMetalShine() > 0 ? AURORA_LIGHT_POLISHED : 0);
+        options = isOfMetal ? getMetalModelLightOptions(hasEnergyLines) : getModelLightOptions();
+        s_hasEnergyLines |= (options & AURORA_LIGHT_GLOWING_LINES) != 0 && !gfx::is_offscreen();
     } else if (isScenery) {
-        options = getSceneryLightOptions();
+        options = getSceneryLightOptions(isOfMetal);
+        if (isOfMetal != s_isSurfaceOfMetal) {
+            setSurface(isOfMetal);
+        }
     }
     if (options != s_applied) {
         AuroraSetLightOptions(options);
         s_applied = options;
+    }
+}
+
+void drawEnergyLines(const float (&projection)[4], float x, float y, float width, float height) {
+    if (std::exchange(s_hasEnergyLines, false)) {
+        energy_lines::draw(normalizeView(projection, x, y, width, height));
     }
 }
 

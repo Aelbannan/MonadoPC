@@ -25,6 +25,7 @@
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/CCol6System.hpp"
 #include "kyoshin/menu/CMenuGetItemMulti.hpp"
+#include "kyoshin/cf/ExpertMode.hpp" // PC version
 
 // PC version: whoever talks to the one who gives the quest, else the leader.
 static cf::CfObjectMove* getReader() {
@@ -466,7 +467,7 @@ void CQuestWindow::close() {
                 (i == cf::CHARA_DUNBAN && obj->getWeaponType() != 0)) {
                 int v = 0x64;
                 obj->mSkillTable.ApplyBonusPercent(cf::SKILL_QUEST_EXP_UP, v);
-                obj->gainExpApSp(ml::math::round((f32)(mRewardExp * v) * 0.01f), 0, 0);
+                cf::expert_mode::gainReward(obj, ml::math::round((f32)(mRewardExp * v) * 0.01f), 0, 0); // PC version
             }
         }
     }

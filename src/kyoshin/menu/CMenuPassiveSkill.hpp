@@ -8,6 +8,7 @@
 #include "monolib/scn/IScnRender.hpp"
 #include "kyoshin/CBgTex.hpp"
 #include "kyoshin/CTitleAHelp.hpp"
+#include "kyoshin/CLoadoutWin.hpp"
 #include "kyoshin/cf/CfPadData.hpp"
 #include "kyoshin/CPassiveSkill.hpp"
 #include <nw4r/lyt.h>
@@ -44,6 +45,7 @@ public:
     /* 0x60 */ CBgTex mBgTex;
     /* 0x80 */ CTitleAHelp mTitleAHelp;
     /* 0xB8 */ UI::CPassiveSkill mPassiveSkill;
+    CLoadoutWin mLoadoutWin; // PC version: native Skill Loadouts overlay
     u8 mState;                  // 0x2AC step of Move, 0 to 4
     u8 _pad2AD[3];            // 0x2AD..0x2AF
     f32 mIdleTimer;             // 0x2B0 - idle timer, seeded with 0.0f, ticked +1.0f/frame clamped at 10.0f

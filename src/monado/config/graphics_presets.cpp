@@ -34,6 +34,7 @@ constexpr struct {
     {"scenery_pixel_lighting",   {"false",    "false",    "true",     "true"}},
     {"surface_relief",           {"0",        "0",        "100",      "100"}},
     {"metal_shine",              {"0",        "0",        "0",        "100"}},
+    {"energy_lines",             {"0",        "0",        "100",      "100"}},
     {"soft_highlights",          {"false",    "true",     "true",     "true"}},
     {"detailed_faces",           {"false",    "false",    "true",     "true"}},
     {"map_distance",             {"1",        "1",        "2",        "3"}},

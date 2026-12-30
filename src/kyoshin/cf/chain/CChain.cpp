@@ -11,6 +11,7 @@
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/CUIErrMesWin.hpp"
 #include "kyoshin/cf/chain/CChainCombo.hpp"
+#include "kyoshin/cf/BattleSwap.hpp" // PC version
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfSoundMan.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
@@ -190,6 +191,7 @@ inline void cf::CChain::endChain() {
     mChainMember.setChainModes(0);
     mChainActorList.setMoveLocks(0);
     cf::CfGameManager::reorderPlayers();
+    cf::battle_swap::reapplyAfterReorder(); // PC version
     mCamera.restoreFollowCamera();
     if (mHead.mIsPcChain != 0) {
         mChainChance.mTotalDamage.showTotal();

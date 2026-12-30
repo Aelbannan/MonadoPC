@@ -214,6 +214,7 @@ set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/config/config.cpp
     src/monado/config/graphics_presets.cpp
     src/monado/transmog/transmog.cpp
+    src/monado/loadouts/loadouts.cpp
     src/monado/timings/timings.cpp
     src/monado/fs/arc.cpp
     src/monado/fs/disc_nod.cpp
@@ -335,6 +336,8 @@ if (MONADO_ENABLE_AURORA)
         src/monado/gfx_aurora/input_aurora.cpp
         src/monado/gfx_aurora/scenery_lamps.cpp
         src/monado/gfx_aurora/metal_reflections.cpp
+        src/monado/gfx_aurora/blur_chain.cpp
+        src/monado/gfx_aurora/energy_lines.cpp
         src/monado/gfx_aurora/scenery_shadows.cpp
         src/monado/gfx_aurora/water.cpp
         src/monado/gfx_aurora/screenshot.cpp

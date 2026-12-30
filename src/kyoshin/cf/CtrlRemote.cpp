@@ -1,3 +1,4 @@
+#include "kyoshin/cf/BattleSwap.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/action/CActParamAnim.hpp"
@@ -136,6 +137,10 @@ f32 cf::CtrlRemote::getStickY()
 // Update of the party leader: reads the pad, then runs the actions.
 void cf::CtrlRemote::updateInput()
 {
+    if (cf::battle_swap::isSwappedOut(mMoveObj)) {
+        CtrlPc::updateInput();
+        return;
+    }
     if (((gmGameFlags & GAME_FLAG_REALTIME_EVENT) | (gmGameFlags & GAME_FLAG_EVENT_SEQUENCE)) != 0) {
         return;
     }
@@ -191,6 +196,10 @@ void cf::CtrlRemote::updateInput()
 // player can't steer, the leader stands still or, in a chain attack, walks to its target.
 void cf::CtrlRemote::decideAction()
 {
+    if (cf::battle_swap::isSwappedOut(mMoveObj)) {
+        CtrlPc::decideAction();
+        return;
+    }
     cf::CfGameManager::getInstance();
     cf::CfCam* camera = cf::CfGameManager::getCamera();
     cf::CfObjectMove* target = (cf::CfObjectMove*)findObjectById(CfObjectSelectorData::getInstance()->mPrimary.mResult);
@@ -924,6 +933,11 @@ void cf::CtrlRemote::updateBattleButton()
 
 void cf::CtrlRemote::updateOrderButtons()
 {
+    dispatchOrderButtons();
+}
+
+void cf::CtrlPc::dispatchOrderButtons()
+{
     cf::CfObject* target = findObjectById(CfObjectSelectorData::getInstance()->mPrimary.mResult);
     if (target == nullptr) {
         return;
@@ -1171,6 +1185,9 @@ void cf::CfObjectImplPc::onZealSuccess(u32 result) {}
 // Asks to draw the weapon at the target, talk or open a treasure box.
 void cf::CtrlRemote::interactTarget()
 {
+    if (cf::battle_swap::isSwappedOut(mMoveObj)) {
+        return;
+    }
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
         return;
     }
@@ -1208,11 +1225,17 @@ void cf::CtrlRemote::interactTarget()
 
 bool cf::CtrlRemote::isMoveAngleAbsolute()
 {
+    if (cf::battle_swap::isSwappedOut(mMoveObj)) {
+        return true;
+    }
     return player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_NO_CONTROL);
 }
 
 bool cf::CtrlRemote::isTurnAllowed()
 {
+    if (cf::battle_swap::isSwappedOut(mMoveObj)) {
+        return true;
+    }
     if (player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_NO_CONTROL)) {
         return true;
     }

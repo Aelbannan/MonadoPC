@@ -53,6 +53,7 @@ STEP_KEYS = {
     "screenshot": {"golden", "min_ssim", "region", "timeout_frames"},
     "set_party": set(),
     "set_story_progress": set(),
+    "set_flag": {"value"},
     "set_clock": set(),
     "play_cutscene": set(),
     "open_tutorial": set(),
@@ -65,7 +66,8 @@ STEP_KEYS = {
     "record_stop": set(),
 }
 CHARACTERS = range(1, 9)
-GIFT_KEYS = {"money": 999999999, "item": 65535, "count": 99, "quest": 999, "arts_points": 99999, "skill_points": 999}  # and their highest values
+GIFT_KEYS = {"money": 999999999, "item": 65535, "count": 99, "quest": 999, "arts_points": 99999, "skill_points": 999, "exp": 99999999,
+             "hp_gem": 100}  # and their highest values
 SCENARIO_KEYS = {"name", "description", "tags", "config", "save", "timeout_seconds", "steps"}
 
 
@@ -253,6 +255,12 @@ class Session:
     def set_story_progress(self, value):
         reply = self.request({"cmd": "set_story_progress", "value": value})
         self.steps.append({"set_story_progress": value})
+        return reply
+
+    def set_flag(self, flag, value):
+        """A number of enum GameFlag in CfGameFlag.hpp. The game reacts as if it had changed it by itself."""
+        reply = self.request({"cmd": "set_flag", "flag": flag, "value": value})
+        self.steps.append({"set_flag": flag, "value": value})
         return reply
 
     def set_clock(self, hour, minute=0):
@@ -787,6 +795,9 @@ def validate(scenario):
         elif kind == "set_story_progress":
             expect(isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 999,
                    f"{where}: set_story_progress has to be a whole number from 0 to 999")
+        elif kind == "set_flag":
+            expect(is_whole(value, 1, 65535) and is_whole(step.get("value"), 0, 65535),
+                   f"{where}: set_flag and its value have to be whole numbers up to 65535")
         elif kind == "set_clock":
             expect(isinstance(value, list) and len(value) == 2
                    and all(isinstance(part, int) and not isinstance(part, bool) for part in value)
@@ -805,7 +816,8 @@ def validate(scenario):
                    f"{where}: position has to be [x, y, z]")
         elif kind == "give":
             expect(isinstance(value, dict) and set(value) in ({"money"}, {"quest"}, {"quest", "finished"}, {"item"}, {"item", "count"},
-                                                                 {"arts_points"}, {"skill_points"}, {"arts_points", "skill_points"})
+                                                                 {"arts_points"}, {"skill_points"}, {"arts_points", "skill_points"}, {"exp"},
+                                                                 {"hp_gem"})
                    and isinstance(value.get("finished", True), bool)
                    and all(is_whole(number, 1, GIFT_KEYS[key]) for key, number in value.items() if key != "finished"),
                    f"{where}: give needs money, a quest and whether it is finished, points, or an item and its count (up to 99)")
@@ -888,6 +900,8 @@ def run_step(game, step, scenario, args, output):
     if "open_window" in step:
         options = {k: step[k] for k in STEP_KEYS["open_window"] if k in step}
         return f"done at frame {game.open_window(step['open_window'], **options)['frame']}"
+    if "set_flag" in step:
+        return f"done at frame {game.set_flag(step['set_flag'], step['value'])['frame']}"
     for kind in ("set_party", "set_story_progress", "play_cutscene", "open_tutorial", "set_config"):
         if kind in step:
             return f"done at frame {getattr(game, kind)(step[kind])['frame']}"
@@ -963,6 +977,8 @@ def record(args):
                         reply = game.set_party(request["members"])
                     elif command == "set_story_progress":
                         reply = game.set_story_progress(request["value"])
+                    elif command == "set_flag":
+                        reply = game.set_flag(request["flag"], request["value"])
                     elif command == "set_clock":
                         reply = game.set_clock(request["hour"], request.get("minute", 0))
                     elif command == "play_cutscene":

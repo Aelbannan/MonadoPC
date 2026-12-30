@@ -2,6 +2,7 @@
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
+#include "kyoshin/cf/ExpertMode.hpp" // PC version
 
 #include "kyoshin/menu/CMenuLandTelop.hpp"
 #include "kyoshin/cf/ProceduralCave.hpp"
@@ -129,13 +130,13 @@ void CMenuLandTelop::Move() {
                                        ((0.01f * (u32)(exp * percent) > 0.0f) ? 0.5 : -0.5));
                     switch (kind) {
                     case LAND_CATEGORY_LANDMARK:
-                        entry->gainExpApSp(gain, ap, sp);
+                        cf::expert_mode::gainReward(entry, gain, ap, sp); // PC version
                         break;
                     case LAND_CATEGORY_SECRET:
-                        entry->gainExpApSp(gain, ap, sp);
+                        cf::expert_mode::gainReward(entry, gain, ap, sp); // PC version
                         break;
                     case LAND_CATEGORY_AREA:
-                        entry->gainExpApSp(gain, ap, sp);
+                        cf::expert_mode::gainReward(entry, gain, ap, sp); // PC version
                         break;
                     }
                 }

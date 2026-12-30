@@ -1210,6 +1210,18 @@ CArtsSelectState* CMenuArtsSelect::getTurnSelectState() {
     return menu != nullptr ? &menu->mSelState : nullptr;
 }
 void CMenuArtsSelect::setDisabled() { if (getTurnInstance() != nullptr) getTurnInstance()->mDisabled = true; }
+void CMenuArtsSelect::disableMainInstance() {
+    if (spInstance != nullptr) {
+        spInstance->mDisabled = true;
+    }
+}
+void CMenuArtsSelect::clearMainSelection() {
+    if (spInstance != nullptr) {
+        spInstance->mSelState.mKind = -1;
+        spInstance->mSelState.mIndex = -1;
+        spInstance->mSelState.mTarget = -1;
+    }
+}
 bool CMenuArtsSelect::isFinished() { return false; }
 CMenuArtsSelect* CMenuArtsSelect::getInstance() { return CMenuArtsSelect::spInstance; }
 bool CMenuArtsSelect::isCreated() { return CMenuArtsSelect::spInstance != nullptr; }

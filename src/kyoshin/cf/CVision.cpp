@@ -43,6 +43,7 @@
 #include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/Players.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/BattleSwap.hpp" // PC version
 #include "kyoshin/cf/CtrlPc.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 
@@ -330,10 +331,12 @@ void CVision::waitZeal() {
 
 
 
-// PC version: the button of another player than the first one, whose controller reads it itself (CtrlRemote)
+// PC version: the button of another player than the first one, whose controller reads it itself (CtrlRemote),
+// or player 0 while swapped in via battle_swap (when CtrlRemote is handed to AI).
 void CVision::pressZeal() {
     CMenuZeal* menu = CMenuZeal::getInstance();
-    if (mZealPlayer <= 0 || menu == nullptr || menu->mKind != CMenuZeal::KIND_VISION ||
+    const bool handledHere = mZealPlayer > 0 || (mZealPlayer == 0 && battle_swap::isSwapped());
+    if (!handledHere || menu == nullptr || menu->mKind != CMenuZeal::KIND_VISION ||
         (player_two::getPressesOf(mZealPlayer) & getPadConfigEntry(BUTTON_PROMPT)) == 0) {
         return;
     }

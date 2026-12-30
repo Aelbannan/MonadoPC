@@ -2,6 +2,8 @@
 
 #include <nw4r/ut.h>
 
+#include <monolib/scn/ModelLighting.hpp>
+
 #include <revolution/BASE.h>
 #include <revolution/GX.h>
 
@@ -148,6 +150,12 @@ void Draw1Mat1ShpDirectly(
         }
     } else {
         bIgnoreMaterial = true;
+    }
+
+    if (!bIgnoreMaterial) { // PC version
+        ml::setSceneryTexture(mat.GetNumResTexPlttInfo() > 0 ? mat.GetResTexPlttInfo(0).GetName() : NULL);
+        ml::setModelTextures(mat.GetNumResTexPlttInfo(),
+                             [&](u32 i) { return mat.GetResTexPlttInfo(i).GetName(); });
     }
 
     detail::LoadMaterial(mat, ctrl, pSwap, pIndMtxOp, bIgnoreMaterial);

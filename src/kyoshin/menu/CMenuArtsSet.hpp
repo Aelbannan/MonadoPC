@@ -8,6 +8,7 @@
 #include "monolib/scn/IScnRender.hpp"
 #include "kyoshin/CBgTex.hpp"
 #include "kyoshin/CTitleAHelp.hpp"
+#include "kyoshin/CLoadoutWin.hpp"
 #include "kyoshin/cf/object/CfObjectObj.hpp"
 #include "kyoshin/cf/object/CfObjectPc.hpp"
 
@@ -39,6 +40,7 @@ public:
     CBgTex mBgTex;          // 0x60
     CTitleAHelp mTitleAHelp; // 0x80
     CArtsList mList;        // 0xB8
+    CLoadoutWin mLoadoutWin; // PC version: native Arts Loadouts overlay
     // mState (name-guess): CLOSED when the button for the main menu was pressed
     enum State {
         STATE_LOADING = 0,

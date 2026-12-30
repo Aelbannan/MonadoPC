@@ -88,6 +88,8 @@ public:
     static void clearGaugeEffect();
     static CMenuArtsSelect* create(CProcess* parent, CScn* scn);
     static void setDisabled();
+    static void disableMainInstance(); // PC version: directly closes spInstance without depending on s_turnSlot
+    static void clearMainSelection();  // PC version: clears spInstance->mSelState before an in-battle swap
     static bool isFinished();
     static CMenuArtsSelect* getInstance();
     static bool isCreated();

@@ -589,6 +589,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/CKizunaTalkList.cpp
     src/kyoshin/CKizunagram.cpp
     src/kyoshin/CLoad.cpp
+    src/kyoshin/CLoadoutWin.cpp
     src/kyoshin/CMainMenu.cpp
     src/kyoshin/CMapSel.cpp
     src/kyoshin/CMapSounds.cpp
@@ -687,6 +688,8 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfCamEventManager.cpp
     src/kyoshin/cf/CfGameFlag.cpp
     src/kyoshin/cf/CfGameManager.cpp
+    src/kyoshin/cf/ExpertMode.cpp
+    src/kyoshin/cf/BattleSwap.cpp
     src/kyoshin/cf/PartyChanges.cpp
     src/kyoshin/cf/PlayerMenus.cpp
     src/kyoshin/cf/PlayerTwo.cpp
@@ -742,6 +745,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CtrlMovePC.cpp
     src/kyoshin/cf/CtrlNpc.cpp
     src/kyoshin/cf/CtrlObjectParam.cpp
+    src/kyoshin/cf/LoadoutsApply.cpp
     src/kyoshin/cf/CtrlPad.cpp
     src/kyoshin/cf/CtrlPc.cpp
     src/kyoshin/cf/CtrlPartner.cpp
@@ -880,6 +884,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuPTState.cpp
     src/kyoshin/menu/CMenuPassiveSkill.cpp
     src/kyoshin/menu/CMenuPause.cpp
+    src/kyoshin/menu/CMenuExpertMode.cpp
     src/kyoshin/menu/CMenuPlayAward.cpp
     src/kyoshin/menu/CMenuQstCnt.cpp
     src/kyoshin/menu/CMenuQuestLog.cpp

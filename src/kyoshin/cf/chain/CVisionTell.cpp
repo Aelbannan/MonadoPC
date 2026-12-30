@@ -13,6 +13,7 @@
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
+#include "kyoshin/cf/BattleSwap.hpp" // PC version
 #include "kyoshin/cf/CfGameManager.hpp" // cf::CfGameManager::isSceneStopped
 #include "kyoshin/cf/chain/CChainActorList.hpp"
 #include <math.h>
@@ -219,6 +220,7 @@ void cf::CVisionTell::setActive(int active) {
         CMenuArtsSelect::playGlow();
     } else {
         cf::CfGameManager::reorderPlayers();
+        cf::battle_swap::reapplyAfterReorder(); // PC version
         CMenuArtsSelect::setDisabled();
     }
 }

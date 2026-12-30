@@ -391,6 +391,13 @@ static void drawAmbientOcclusion(CScn* scene) {
     }
 }
 
+// PC version
+static void drawEnergyLines(CScn* scene) {
+    if (scene->mHasDepthEffects && ml::gpHostDrawEnergyLines != nullptr) {
+        ml::gpHostDrawEnergyLines(getDepthView(scene));
+    }
+}
+
 // PC version. After markPlants(), and before the shadows, which stay as they are.
 static void softenFarGrass(CScn* scene) {
     if (scene->mHasDepthEffects && ml::gpHostSoftenFarGrass != nullptr && monado::config::getSoftFarGrass() > 0) {
@@ -471,6 +478,7 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         drawCharacterShadows(mpScn, getDepthView(mpScn));
         MpfMapPart::forgetPlants();
         scenery_lamps::drawShadowMap(mpScn);
+        drawEnergyLines(mpScn);
         {
             const monado::timings::Scope scope("Scene: water and see-through things");
             const better_water::Replacement water(mpScn, getDepthView(mpScn));
