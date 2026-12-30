@@ -32,6 +32,7 @@ FIELD = {"map": 1, "area": 1, "position": [-459, -16, 266]}
 ENEMIES = [-456, -20, 331]
 
 RIVER = {"map": 6, "area": 1, "position": [1662, -84, 107]}
+LAKE = {"map": 3, "area": 1, "position": [250, 30, 255], "yaw": 70}  # a river runs into it from the east
 
 QUEST = 1  # its window offers a choice
 FINISHED_QUEST = 80
@@ -597,6 +598,22 @@ def long_river(team):
     parts = team.game.measure(60)["gpu"]
     expect(any("water" in name.lower() for name in parts), f"Better Water is not drawn: {sorted(parts)}")
     team.expect_free(0)
+
+
+@test("river_into_lake", players=1)
+def river_into_lake(team):
+    """A river stood still for who looked at it from the calm lake that it runs into."""
+    team.game.set_config({"better_water": "true"})
+    team.game.jump(**LAKE)
+    team.step(300)
+    expect(math.dist(team.position(0), LAKE["position"]) < 10, f"not in the lake: {team.position(0)}")
+    currents = team.game.state()["game"]["river_currents"]
+    expect(len(currents) == 2, f"there is no river: {currents}")
+    expect(currents[0] < -0.5, f"the river does not flow into the lake: {currents}")
+    team.game.set_config({"better_water": "false"})
+    team.step(60)
+    currents = team.game.state()["game"]["river_currents"]
+    expect(currents == [], f"there are currents of rivers that are not drawn: {currents}")
 
 
 # ---------------------------------------------------------------------------

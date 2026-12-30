@@ -574,6 +574,7 @@ Json getState() {
         return array;
     };
     game.add("cameras", toArray(state.cameras));
+    game.add("river_currents", toArray(state.riverCurrents));
     game.add("nearest_enemy", toArray(state.nearestEnemy));
     game.add("nearest_npc", toArray(state.nearestNpc));
     Json people = Json::array();

@@ -247,6 +247,13 @@ fn getLanding(place: vec2f, level: f32, pixel: f32) -> Landing {
         let outward = way / max(toLine, 0.01);
         // Moves away from the line
         var moving = vec2f(along * sqrt(length2), toLine);
+        if (tall == 0.0) { // with the river, down the ramp and on into the lake
+            let onWater = place - fall.line.xy - u.kinds[1].carried;
+            let way = line / sqrt(length2);
+            let across = vec2f(-way.y, way.x);
+            let down = select(-1.0, 1.0, dot(across, u.kinds[1].current) >= 0.0); // the line can start at either end
+            moving = vec2f(dot(onWater, way), down * dot(onWater, across));
+        }
         let eddy = getWaves(moving, 11.0, vec2f(1.0, 0.0), vec2f(0.0, -0.0625), pixel);
         moving += 2.2 * eddy.zy * vec2f(1.0, -1.0); // it swirls
         let large = getWaves(moving, 4.6, vec2f(1.0, 0.0), vec2f(0.0, -0.15625), pixel);
@@ -717,7 +724,7 @@ struct Mouth {
     steep: f32, // how steep the river is there, and less further out in the lake
 }
 fn getMouth(place: vec2f, level: f32, pixel: f32) -> Mouth {
-    const REACH = 20.0; // in meters
+    const REACH = 34.0; // in meters
     const HIGH = 2.2; // up the river, which can be steep
     var closest = REACH;
     var nearest = 0u;
@@ -738,9 +745,9 @@ fn getMouth(place: vec2f, level: f32, pixel: f32) -> Mouth {
     let onWater = place - u.kinds[1].carried;
     let out = closest * (1.0 + 0.7 * getWaves(onWater, 7.3, vec2f(0.8, 0.6), vec2f(0.0), pixel).x + 0.35 * getWaves(onWater, 2.3, vec2f(-0.28, 0.96), vec2f(0.0), pixel).x);
     let inReach = 1.0 - smoothstep(0.7 * REACH, REACH, closest); // or the furthest of it would be cut off
-    // Narrow, because both waters are drawn where they mix. Not in another lake close by that lies higher or lower
+    // Far enough to see the current run into the lake, but no farther: both waters are drawn where they mix. Not in another lake close by that lies higher or lower
     let isSame = step(abs(level - u.inflows[nearest].level), 0.5);
-    return Mouth((1.0 - smoothstep(5.0, 13.0, out)) * inReach * isSame, low * (1.0 - smoothstep(0.5, 6.0, closest)),
+    return Mouth((1.0 - smoothstep(6.0, 28.0, out)) * inReach * isSame, low * (1.0 - smoothstep(0.5, 6.0, closest)),
                  u.inflows[nearest].steep * (1.0 - smoothstep(0.0, 15.0, out)));
 }
 

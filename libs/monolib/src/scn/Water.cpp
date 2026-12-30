@@ -1171,14 +1171,16 @@ f32 getSideDistance(const ml::CVec3 (&corners)[3], f32 x, f32 z) {
     return left == 3 || right == 3 ? 0.0f : closest;
 }
 
-// The current of the water at a level that is closest to a place, evened out over a few meters.
-std::pair<f32, f32> getCurrent(f32 x, f32 z, f32 level) {
+// The current of the water at a level that is closest to a place, evened out over a few meters. That of a
+// river leaves out what stands still, or it would stop where it runs into a lake.
+std::pair<f32, f32> getCurrent(f32 x, f32 z, f32 level, bool isRiver) {
     f32 sumX = 0.0f, sumZ = 0.0f, total = 0.0f;
     for (const Current& current : s_currents) {
         const auto [low, high] = std::minmax({current.corners[0].y, current.corners[1].y, current.corners[2].y});
         const bool isOff = current.volume >= 0 &&
                            sColiDisabledVolumes[(current.volume >> 5) & 0x7F] & (1u << (current.volume & 0x1F));
-        if (low < level + 3.0f && high > level - 3.0f && !isOff) {
+        const bool isStill = current.x == 0.0f && current.z == 0.0f;
+        if (low < level + 3.0f && high > level - 3.0f && !isOff && !(isRiver && isStill)) {
             const f32 share = (current.volume >= 0 ? 30.0f : 1.0f) * std::pow(getSideDistance(current.corners, x, z) + 3.0f, -4.0f);
             sumX += share * current.x;
             sumZ += share * current.z;
@@ -1332,7 +1334,7 @@ void addSprays(monado::WaterView& view, const Look* look, f32 level) {
         looked += count;
         for (int i = 0; i < count; i++) {
             const f32 part = (i + 0.5f) / count, atX = line.ax + part * x, atZ = line.az + part * z;
-            const auto [flowX, flowZ] = getCurrent(atX, atZ, level);
+            const auto [flowX, flowZ] = getCurrent(atX, atZ, level, false);
             const f32 against = -(flowX * outX + flowZ * outZ);
             const bool isNew = std::none_of(walls->sprays.begin(), walls->sprays.end(), [&](const monado::WaterFall& other) {
                 return std::hypot(other.line[0] - atX, other.line[1] - atZ) < 0.8f * APART;
@@ -1366,7 +1368,7 @@ void setCurrent(monado::WaterView& view, const Look* look) {
     const f64 now = s_age + ml::picture_pair::gShift * s_step;
     auto flow = std::find_if(s_flows.begin(), s_flows.end(),
                              [&](const Flow& other) { return other.look == look && other.left == s_picture.x && other.top == s_picture.y; });
-    const auto [x, z] = getCurrent(view.eye[0], view.eye[2], view.level);
+    const auto [x, z] = getCurrent(view.eye[0], view.eye[2], view.level, look->isRiver);
     if (flow == s_flows.end()) {
         flow = s_flows.insert(flow, {look, s_picture.x, s_picture.y, now, 0.0, 0.0, x, z});
     }
@@ -1869,6 +1871,16 @@ void update() {
             readCurrents();
         }
     }
+}
+
+std::vector<f32> getRiverCurrents() {
+    std::vector<f32> currents;
+    for (const Flow& flow : s_flows) {
+        if (flow.look->isRiver && s_age - flow.time < 0.5) { // the others are not drawn any more
+            currents.insert(currents.end(), {flow.currentX, flow.currentZ});
+        }
+    }
+    return currents;
 }
 
 OpaquePass::OpaquePass(CScn* scene) {

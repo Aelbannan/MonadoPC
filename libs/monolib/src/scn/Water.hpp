@@ -1,6 +1,7 @@
 #pragma once
 
 #include <types.h>
+#include <vector>
 #include "monolib/scn/DepthView.hpp"
 
 class CScn;
@@ -16,6 +17,8 @@ void setMap(CScnItemModelNw4r* map, int id = 0);
 void setRain(bool rains, bool now);
 // Moves the waves on, once for each update of the game.
 void update();
+// The currents that the rivers are drawn with, along x and z in meters a second, one pair for each kind and picture.
+std::vector<f32> getRiverCurrents();
 
 // While one of these exists, the game draws the scenery without water that it has as part of the ground.
 class OpaquePass {
