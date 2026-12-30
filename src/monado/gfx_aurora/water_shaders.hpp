@@ -711,13 +711,14 @@ struct Mixed {
 }
 fn getMixed(place: vec2f, level: f32, pixel: f32) -> Mixed {
     const REACH = 26.0; // in meters
+    const HIGH = 2.2; // up the river, which can be steep
     var closest = REACH;
     var nearest = 0u;
     for (var i = 0u; i < u.inflowCount; i++) {
         let line = u.inflows[i].line;
         let along = line.zw - line.xy;
         let away = length(place - line.xy - clamp(dot(place - line.xy, along) / max(dot(along, along), 1e-4), 0.0, 1.0) * along);
-        if (away < closest && abs(level - u.inflows[i].level) < 0.5) {
+        if (away < closest && abs(level - u.inflows[i].level) < HIGH) {
             closest = away;
             nearest = i;
         }
@@ -726,6 +727,7 @@ fn getMixed(place: vec2f, level: f32, pixel: f32) -> Mixed {
         return Mixed(0.0, 0.0, 0.0, vec3f(0.0), vec3f(0.0), 0.0, 0.0);
     }
     let inflow = u.inflows[nearest];
+    let low = 1.0 - smoothstep(0.1, HIGH, abs(level - inflow.level));
     // It runs on in its own way, and gets slower
     let moving = vec2f(dot(place, vec2f(-inflow.flow.y, inflow.flow.x)), dot(place, inflow.flow));
     let large = getWaves(moving, 7.3, vec2f(1.0, 0.0), vec2f(0.0, -0.09375), pixel);
@@ -741,7 +743,7 @@ fn getMixed(place: vec2f, level: f32, pixel: f32) -> Mixed {
     let much = (1.0 - smoothstep(0.0, 13.0, out)) * inReach;
     let torn = 0.8 * streaks + 0.7 * small + 0.9 * fine + 0.4 * middle.x;
     let white = smoothstep(0.16, 0.30, inflow.steep) * mix(0.55, 0.85, much) * smoothstep(0.0, 0.25, much) * smoothstep(0.85 - 1.15 * much, 1.25 - 0.80 * much, torn);
-    return Mixed(share, 1.0 - smoothstep(0.5, 5.0, closest), white, inflow.shallow, inflow.deep, inflow.murk, inflow.grayness);
+    return Mixed(share, low * (1.0 - smoothstep(0.5, 6.0, closest)), low * white, inflow.shallow, inflow.deep, inflow.murk, inflow.grayness);
 }
 
 // Waves that all run with the wind, `turn` away from it as a sine, with crests `wide` times as long as they are apart:
