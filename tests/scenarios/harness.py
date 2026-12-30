@@ -227,6 +227,21 @@ def wait_for(game: Session, is_done: Callable[[], Any], what: str, frames: int =
         raise ScenarioFailure(f"{what} did not happen within {frames} frames")
 
 
+def get_cursor(game: Session, player: int = 0) -> str:
+    """Where the cursor of a player is, in the main menu or on the party page. Empty while a button would be lost there."""
+    cursors = [w["cursor"] for w in game.state()["game"]["windows"] if w["player"] == player and w["cursor"]]
+    return cursors[-1] if cursors else ""
+
+
+def move_cursor(game: Session, button: str, target: str, frames: int = 900) -> None:
+    """One press of the first player, which has to bring the cursor to `target`, however long the menus load."""
+    wait_for(game, lambda: get_cursor(game), f"a cursor for the {button} to {target}", frames, step_size=2)
+    before = get_cursor(game)
+    press(game, button, then=4)  # so that the game sees it released, or the next press is none
+    wait_for(game, lambda: get_cursor(game) not in ("", before), f"{button} from {before} to {target}", frames, step_size=2)
+    expect(get_cursor(game) == target, f"{button} moved the cursor from {before} to {get_cursor(game)}, not to {target}")
+
+
 def press(game: Session, button: str, then: int = 40, hold: int = 2) -> None:
     game.step(hold, buttons=[button])
     if then > 0:

@@ -11,10 +11,12 @@
 
 #include <revolution/NAND.h>
 
+#include "monado/expert_mode.hpp"
 #include "monado/fs/host_path.hpp"
 #include "monado/loadouts.hpp"
 #include "monado/transmog.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -42,6 +44,7 @@ struct SaveSidecar {
     monado::transmog::ActiveState transmog = monado::transmog::makeEmptyActiveState();
     bool hasLoadouts = false;
     monado::loadouts::ActiveState loadouts = monado::loadouts::makeEmptyActiveState();
+    monado::expert_mode::State expertMode{};
 };
 
 inline std::string writeSidecarJson(const SaveSidecar& sidecar) {
@@ -93,6 +96,21 @@ inline std::string writeSidecarJson(const SaveSidecar& sidecar) {
         json += ",\"loadouts\":";
         json += monado::loadouts::writeLoadoutsJson(sidecar.loadouts);
     }
+    if (!monado::expert_mode::isEmpty(sidecar.expertMode)) {
+        // By character: the reserve of EXP and the highest level
+        json += ",\"expertMode\":{";
+        bool isFirst = true;
+        for (int ch = 0; ch < monado::expert_mode::kMaxCharacters; ++ch) {
+            const auto& character = sidecar.expertMode[ch];
+            if (monado::expert_mode::isEmpty(character)) {
+                continue;
+            }
+            json += (isFirst ? "\"" : ",\"") + std::to_string(ch) + "\":[" + std::to_string(character.reserve) + "," +
+                    std::to_string(character.highestLevel) + "]";
+            isFirst = false;
+        }
+        json += '}';
+    }
     return json + "}\n";
 }
 
@@ -119,6 +137,9 @@ public:
             }
             if (key == "loadouts") {
                 return readLoadouts(result.loadouts, result.hasLoadouts);
+            }
+            if (key == "expertMode") {
+                return readExpertMode(result.expertMode);
             }
             return skipValue(0);
         });
@@ -237,6 +258,39 @@ private:
             hasLoadouts = false;
         }
         return true;
+    }
+
+    bool readExpertMode(monado::expert_mode::State& state) {
+        state = {};
+        return readObject([&](const std::string& charKey) {
+            char* end = nullptr;
+            const unsigned long ch = std::strtoul(charKey.c_str(), &end, 10);
+            const bool isValid = !charKey.empty() && *end == '\0' && ch < state.size();
+            u32 values[2] = {};
+            if (!accept('[')) {
+                return false;
+            }
+            if (!accept(']')) {
+                size_t count = 0;
+                do {
+                    u32 value = 0;
+                    if (!readUnsigned(value)) {
+                        return false;
+                    }
+                    if (count < 2) {
+                        values[count++] = value;
+                    }
+                } while (accept(','));
+                if (!accept(']')) {
+                    return false;
+                }
+            }
+            if (isValid) {
+                state[ch].reserve = std::min(values[0], monado::expert_mode::kMaxReserve);
+                state[ch].highestLevel = static_cast<u8>(std::min<u32>(values[1], monado::expert_mode::kMaxLevel));
+            }
+            return true;
+        });
     }
 
     bool readUnsigned(u32& out) {

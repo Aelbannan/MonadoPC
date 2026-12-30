@@ -65,6 +65,15 @@ bool canEquip(int character) {
     return member == nullptr || hasTime(member);
 }
 
+bool canChangeLevel(int character) {
+    return (player_menus::getAsker() == 0 || isOwnCharacter(character)) && canEquip(character);
+}
+
+bool isOwnCharacter(int character) {
+    const CfObjectActor* own = players::get(player_menus::getAsker());
+    return own != nullptr && own->mDataIndex == character;
+}
+
 bool canTakeOff(int character) {
     CfObjectActor* member = findMember(character);
     return member == nullptr || hasTime(member) || member == talks::getTalker();

@@ -100,6 +100,8 @@ target_link_libraries(test_baked_shading PRIVATE monado_common)
 monado_add_unit_test(test_character_shadows SOURCES unit/test_character_shadows.cpp)
 target_link_libraries(test_character_shadows PRIVATE monado_common)
 
+monado_add_unit_test(test_maps SOURCES unit/test_maps.cpp)
+target_include_directories(test_maps PRIVATE ${CMAKE_SOURCE_DIR}/include)
 monado_add_unit_test(test_scenery_lamps SOURCES unit/test_scenery_lamps.cpp)
 target_link_libraries(test_scenery_lamps PRIVATE monado_common)
 
@@ -162,6 +164,16 @@ monado_add_unit_test(test_loadouts
         unit/test_loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
+    LIBRARIES monado_test_os
+)
+
+monado_add_unit_test(test_expert_mode
+    SOURCES
+        unit/test_expert_mode.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
     LIBRARIES monado_test_os

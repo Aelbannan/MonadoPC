@@ -9,6 +9,7 @@
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
+#include "kyoshin/cf/ExpertMode.hpp" // PC version
 
 #include "monolib/util/MemManager.hpp"
 #include "monolib/nand/CNand.hpp"
@@ -233,6 +234,7 @@ static bool sHasPendingSidecarTransmog = false;
 static monado::transmog::ActiveState sPendingSidecarTransmog = monado::transmog::makeEmptyActiveState();
 static bool sHasPendingSidecarLoadouts = false;
 static monado::loadouts::ActiveState sPendingSidecarLoadouts = monado::loadouts::makeEmptyActiveState();
+static monado::expert_mode::State sPendingExpertMode{};
 
 // Keeps the sidecar of a save in step with it. A failure here is no failure of the save.
 static void NandUpdateSidecar(const CfNandEvent& request) {
@@ -241,6 +243,7 @@ static void NandUpdateSidecar(const CfNandEvent& request) {
         sPendingSidecarTransmog = monado::transmog::makeEmptyActiveState();
         sHasPendingSidecarLoadouts = false;
         sPendingSidecarLoadouts = monado::loadouts::makeEmptyActiveState();
+        sPendingExpertMode = {};
     }
     if (!monado::save::isSidecarEnabled()) {
         return;
@@ -256,6 +259,7 @@ static void NandUpdateSidecar(const CfNandEvent& request) {
         sidecar.hasTransmog = monado::transmog::hasAnyActiveOverride(sidecar.transmog);
         sidecar.loadouts = monado::loadouts::getActiveState();
         sidecar.hasLoadouts = monado::loadouts::hasAnyLoadout(sidecar.loadouts);
+        sidecar.expertMode = cf::expert_mode::getState();
         if (!monado::save::saveSidecar(name.c_str(), sidecar)) {
             OSReport("NAND: cannot write the sidecar of '%s'\n", name.c_str());
         }
@@ -267,6 +271,7 @@ static void NandUpdateSidecar(const CfNandEvent& request) {
             if (sidecar.formatVersion > monado::save::SIDECAR_FORMAT_VERSION) {
                 OSReport("NAND: the sidecar of '%s' is from a newer version (%u)\n", name.c_str(), sidecar.formatVersion);
             }
+            sPendingExpertMode = sidecar.expertMode;
             if (sidecar.hasTransmog) {
                 sPendingSidecarTransmog = sidecar.transmog;
                 sHasPendingSidecarTransmog = true;
@@ -1032,6 +1037,8 @@ int cf::CfNandManager::applyPendingImage() {
         sHasPendingSidecarLoadouts = false;
     }
     CItemBlock::unlockAllOwnedTransmog();
+    cf::expert_mode::setState(sPendingExpertMode);
+    sPendingExpertMode = {};
 #endif
     CfNandSaveImage* still = gpCfNandManager->mImageBuf;
     if (still != nullptr) {

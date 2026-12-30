@@ -213,7 +213,10 @@ fn lookAround(way: vec3f) -> vec3f {
     let isNight = 1.0 - smoothstep(0.12, 0.22, usual);
     let light = dot(shiny, luma);
     let golden = light / (1.0 + 0.45 * light) * vec3f(1.42, 1.0, 0.42);
-    let bright = mix(shiny, golden, 0.85 * min(strength, 1.0) * metal * isGold * isNight * smoothstep(0.05, 0.28, light));
+    let gold = min(mix(shiny, golden, 0.85 * min(strength, 1.0) * metal * isGold * isNight * smoothstep(0.05, 0.28, light)), vec3f(1.0));
+    // By day it would be too bright. All of the color gets darker, so that it stays the same
+    let tooBright = smoothstep(0.35, 1.0, max(gold.r, max(gold.g, gold.b)));
+    let bright = gold * (1.0 - 0.17 * tooBright * min(strength, 1.0) * metal * isGold * (1.0 - isNight));
     let edge = 1.0 - facing;
     // Like polished black stone: only the brightest of the surroundings, but much of that. Or all of it would turn gray
     let brightest = smoothstep(1.1, 2.0, dot(seen, luma) / usual);
@@ -288,7 +291,7 @@ fn lookAround(way: vec3f) -> vec3f {
     let known = select(0.0, smoothstep(0.0, 0.15, min(border.x, border.y)), isInPicture) *
                 (1.0 - smoothstep(-0.15, 0.35, way.z));
     let edge = 1.0 - facing;
-    let share = clamp(u.strength * nearness * known * (0.3 + 0.7 * edge * edge * edge), 0.0, 0.9);
+    let share = clamp(0.85 * u.strength * nearness * known * (0.3 + 0.7 * edge * edge * edge), 0.0, 0.9);
     if (share <= 0.0) {
         return vec4f(0.0);
     }

@@ -914,6 +914,9 @@ void drawGraphics(const config::Config& c) {
                "Mechon shine like metal. So do Sword Valley, Galahad Fortress and the maps of Mechonis, where metal without "
                "rust also mirrors what is in the picture.",
                "metal_shine", c.metalShine, 100);
+    percentRow("Energy Lines",
+               "The light that runs along the lines on Mechon with a face is brighter, and glows.",
+               "energy_lines", c.energyLines, 100);
     toggleRow("Moving Sun",
               "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
               "They are long in the morning and evening. Cutscenes keep their own light.",
@@ -1244,6 +1247,11 @@ void drawFixes(const config::Config& c) {
               "Adds native Loadouts menus to the Party (full Character Loadouts), Equipment (Gear + Gems), "
               "Skills, and Arts screens so each character can save and swap builds. Off plays like the Wii.",
               "loadouts", c.loadouts, false);
+    toggleRow("Expert Mode",
+              "EXP from quests, landmarks and achievements goes into a reserve instead of raising levels at once. "
+              "Expert Mode in the System menu lowers and raises levels with it. In split screen player 1 can change "
+              "everybody's level, player 2 only their own. Off plays like the Wii; the reserve stays with the save.",
+              "expert_mode", c.expertMode, false);
 
     heading("Bugs of the Wii Version");
     toggleRow("Fix Wii cnt_atk Counter Bug",

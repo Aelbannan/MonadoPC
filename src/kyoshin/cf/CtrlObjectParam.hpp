@@ -296,6 +296,8 @@ namespace cf {
         // Stats of level `val`: those of the starting level, from the bdat columns, raised step by step.
         void setTableLevel(u16 val);
         void growStatsTo(u16 value);
+        CActorStats getStatsAt(u16 level); // PC version
+        void changeLevel(u16 level, u32 usedExp, u32 exp); // PC version
         // Copies mParam to the live actor, if there is one.
         void copyParamToActor();
         void copyParamFromActor(); // PC version: as updateParam, but nothing happens to the actor

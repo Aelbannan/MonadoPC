@@ -49,8 +49,7 @@ const struct {
     {"timing_overlay", "true"},
     {"async_shaders", "false"}, {"texture_packs", "true"}, {"controller", "nunchuk"},
     {"audio_volume", "0.3"},   {"audio_mute", "true"},     {"fix_cnt_atk_bug", "true"},
-    {"transmog", "true"},
-    {"loadouts", "true"},
+    {"transmog", "true"}, {"loadouts", "true"}, {"expert_mode", "true"},
     {"check_for_updates", "true"}, {"grass_density", "8"}, {"grass_distance", "5"},
     {"better_grass", "true"},
     {"baked_shading", "35"}, {"baked_shading_0402", "15"}, {"scenery_shadows_0402", "true"},
@@ -62,7 +61,7 @@ const struct {
     {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
     {"night_darkness", "55"}, {"open_darkness", "30"}, {"open_character_darkness", "20"}, {"blue_nights", "45"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"}, {"character_darkness_0402", "15"},
     {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"scenery_pixel_lighting", "true"},
-    {"soft_highlights", "true"}, {"surface_relief", "70"}, {"metal_shine", "80"},
+    {"soft_highlights", "true"}, {"surface_relief", "70"}, {"metal_shine", "80"}, {"energy_lines", "60"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"}, {"button_prompts", "playstation"},
     {"hud_scale", "70"}, {"diamond_arts", "true"}, {"diamond_arts_prompts", "true"}, {"recording_height", "1440"}, {"recording_quality", "high"},
@@ -143,6 +142,7 @@ void checkChanged(const Config& config) {
     CHECK(config.fixCntAtkBug);
     CHECK(config.transmog);
     CHECK(config.loadouts);
+    CHECK(config.expertMode);
     CHECK(config.checkForUpdates);
     CHECK(config.grassDensity == 8);
     CHECK(config.grassDistance == 5);
@@ -217,6 +217,7 @@ void testDefaultsAreVanilla() {
     CHECK(!config.fixCntAtkBug);
     CHECK(!config.transmog);
     CHECK(!config.loadouts);
+    CHECK(!config.expertMode);
     CHECK(!config.checkForUpdates);
     CHECK(config.grassDensity == 1);
     CHECK(config.grassDistance == 1);
@@ -586,6 +587,7 @@ void testRuntimeChanges() {
     CHECK(getSceneryPixelLighting());
     CHECK(change("surface_relief", "100") && !change("surface_relief", "101") && getSurfaceRelief() == 100);
     CHECK(change("metal_shine", "50") && !change("metal_shine", "-1") && getMetalShine() == 50);
+    CHECK(change("energy_lines", "100") && !change("energy_lines", "101") && getEnergyLines() == 100);
     CHECK(change("soft_highlights", "true"));
     CHECK(getSoftHighlights());
     CHECK(change("better_grass", "true"));
@@ -602,7 +604,7 @@ void testRuntimeChanges() {
     CHECK(!getDetailedFaces());
     CHECK(!getPixelLighting());
     CHECK(!getSceneryPixelLighting());
-    CHECK(getSurfaceRelief() == 0 && getMetalShine() == 0);
+    CHECK(getSurfaceRelief() == 0 && getMetalShine() == 0 && getEnergyLines() == 0);
     CHECK(!getSoftHighlights());
     CHECK(getBakedShading(-1, false) == 100);
     CHECK(getBakedShading(map, false) == 100 && getBakedShading(map, true) == 100);
