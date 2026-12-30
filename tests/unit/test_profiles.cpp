@@ -7,6 +7,7 @@
 #include "monado/fs/host_path.hpp"
 #include "monado/fs/save_root.hpp"
 #include "monado/profiles.hpp"
+#include "monado/save/enhanced_save.hpp"
 #include "monado/save/save_serializer.hpp"
 
 #include "test_support.hpp"
@@ -54,6 +55,15 @@ struct OldSaves {
     }
 };
 
+// The save of the console that is in an Enhanced one, up to the length that it had
+std::string readImage(const stdfs::path& slot, size_t length, monado::save::SaveExtras* extras = nullptr) {
+    const std::string file = read(slot);
+    std::string image(monado::save::enhanced::kImageSize, '\0');
+    const auto status = monado::save::enhanced::decode(reinterpret_cast<const u8*>(file.data()), file.size(),
+                                                       reinterpret_cast<u8*>(image.data()), extras);
+    return status == monado::save::enhanced::Status::Ok ? image.substr(0, length) : "";
+}
+
 const char* const kPlainSidecar = "{\"formatVersion\":1,\"region\":\"US\"}";
 const char* const kEnhancedSidecar = "{\"formatVersion\":1,\"region\":\"US\",\"expertMode\":{\"1\":[500,0]}}";
 
@@ -85,7 +95,8 @@ void testImport() {
     saves.add(1, "USRD first", 5, kPlainSidecar);
     saves.add(2, "USRD second", 1, kEnhancedSidecar);
     saves.add(3, "DMMY", 0);
-    write(saves.directory.path() / "transmog_unlocks.json", "unlocks");
+    write(saves.directory.path() / "transmog_unlocks.json",
+          "{\"formatVersion\":1,\"equip\":[10,25],\"weapons\":[3]}");
     profiles::open(saves.directory.path());
 
     const auto all = profiles::getAll();
@@ -93,14 +104,22 @@ void testImport() {
     if (all.size() != 2) return;
     CHECK(all[0].mode == Mode::Vanilla && all[0].name == "Vanilla");
     CHECK(all[1].mode == Mode::Enhanced && all[1].name == "Enhanced");
+    CHECK(profiles::isEnhanced());
     CHECK(profiles::getCurrent()->id == all[1].id); // the newest save, and not the unused slot, which is newer
 
     CHECK(read(saves.slot(all[0].id, 1)) == "USRD first");
-    CHECK(read(saves.slot(all[1].id, 2)) == "USRD second");
-    CHECK(read(saves.slot(all[1].id, 2).string() + ".mpc.json") == kEnhancedSidecar);
+    CHECK(!stdfs::exists(saves.slot(all[0].id, 1).string() + ".mpc.json"));
+    static monado::save::SaveExtras extras; // all that was in files of its own is in the save
+    CHECK(readImage(saves.slot(all[1].id, 2), 11, &extras) == "USRD second");
+    CHECK(extras.expertMode[1].reserve == 500);
+    // What a short file lacks must not become zeros, whose CRC is right
+    CHECK(readImage(saves.slot(all[1].id, 2), monado::save::enhanced::kImageSize).substr(11, 100) == std::string(100, '\xFF'));
+    CHECK(extras.unlockedEquip.size() == 2 && extras.unlockedWeapons.size() == 1);
+    CHECK(readImage(saves.slot(all[1].id, 1), 4, &extras) == "DMMY" && extras.unlockedEquip.empty());
     CHECK(profiles::countSaves(all[0].id) == 1);
     CHECK(profiles::countSaves(all[1].id) == 1);
-    CHECK(read(profiles::getDirectory(all[1].id) / "transmog_unlocks.json") == "unlocks");
+    const auto copy = profiles::copyToEnhanced(all[0].id); // the Vanilla one has kept the unlocks for this
+    CHECK(copy && readImage(saves.slot(copy->id, 1), 10, &extras) == "USRD first" && extras.unlockedEquip.size() == 2);
     for (const auto& profile : all) {
         // Without these the game would make all three slots anew
         CHECK_NOTE(read(profiles::getDirectory(profile.id) / kData / "banner.bin") == "banner", profile.id);
@@ -119,7 +138,7 @@ void testImport() {
     // Only once, also if somebody saves with an older version of the game again
     saves.add(1, "USRD later", 0);
     profiles::open(saves.directory.path());
-    CHECK(profiles::getAll().size() == 2);
+    CHECK(profiles::getAll().size() == 3); // with the copy
     CHECK(read(saves.slot(all[0].id, 1)) == "USRD first");
 }
 
@@ -181,16 +200,21 @@ void testCopy() {
     CHECK(vanilla.has_value());
     if (!vanilla) return;
     const auto copy = profiles::copyToEnhanced(vanilla->id);
+    // Somebody puts a file of an Enhanced profile into a Vanilla one: it is copied, not wrapped a second time
+    const std::string enhancedFile = copy ? read(saves.slot(copy->id, 1)) : "";
     CHECK(copy && copy->mode == Mode::Enhanced && copy->name == "Enhanced" && copy->id != vanilla->id);
     if (!copy) return;
-    CHECK(read(saves.slot(copy->id, 1)) == "USRD first");
-    CHECK(profiles::getCurrent()->id == vanilla->id);
+    CHECK(readImage(saves.slot(copy->id, 1), 10) == "USRD first");
+    CHECK(profiles::getCurrent()->id == vanilla->id && !profiles::isEnhanced());
     write(saves.slot(copy->id, 1), "USRD changed");
     CHECK(read(saves.slot(vanilla->id, 1)) == "USRD first");
 
     CHECK(!profiles::copyToEnhanced(copy->id)); // one way, and only once
     CHECK(!profiles::copyToEnhanced("profile-9"));
     CHECK(profiles::copyToEnhanced(vanilla->id)->name == "Enhanced 2");
+    write(saves.slot(vanilla->id, 1), enhancedFile);
+    const auto another = profiles::copyToEnhanced(vanilla->id);
+    CHECK(another && read(saves.slot(another->id, 1)) == enhancedFile && readImage(saves.slot(another->id, 1), 10) == "USRD first");
     const std::string longest = std::string(21, 'a') + "\xC3\xA9" + "b";
     CHECK(profiles::rename(vanilla->id, longest));
     CHECK(profiles::copyToEnhanced(vanilla->id)->name == std::string(21, 'a') + " 2");

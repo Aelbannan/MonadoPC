@@ -1,15 +1,12 @@
 #pragma once
 
-// Appearance override (transmog) state and global permanent unlock registry.
-// Active transmog slots are stored per-save in the save sidecar; unlocked equipment/weapon
-// BDAT rows are stored globally in transmog_unlocks.json so once obtained they remain
-// available across all saves.
+// Appearance override (transmog) state, and which equipment the player has had and can choose from. Both belong to the
+// save (src/monado/save/enhanced_save.hpp).
 //
 // Plain C++ standard library types only (no game SDK headers).
 
 #include <array>
 #include <cstdint>
-#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -47,22 +44,14 @@ bool hasAnyActiveOverride(const ActiveState& state);
 uint16_t resolveArmorRow(uint32_t charId, uint32_t slot, uint16_t realRow);
 uint16_t resolveWeaponRow(uint32_t charId, uint16_t realRow);
 
-// Global permanent unlocks (BDAT rows in ITM_equiplist and ITM_wpnlist).
-bool unlockEquipRow(uint16_t row, bool persist = true);
-bool unlockWeaponRow(uint16_t row, bool persist = true);
+// Everything that the player has had (BDAT rows in ITM_equiplist and ITM_wpnlist), also what was sold since.
+bool unlockEquipRow(uint16_t row);
+bool unlockWeaponRow(uint16_t row);
+void setUnlocks(const std::vector<uint16_t>& equipRows, const std::vector<uint16_t>& weaponRows);
 std::vector<uint16_t> getUnlockedEquipRows();
 std::vector<uint16_t> getUnlockedWeaponRows();
 bool isEquipRowUnlocked(uint16_t row);
 bool isWeaponRowUnlocked(uint16_t row);
-void clearUnlocks();
-void forgetUnlocks(); // without a change of the file, which is read again when they are needed next
-
-// Persistence for global unlocks.
-std::filesystem::path getDefaultUnlocksPath();
-void setUnlocksPath(const std::filesystem::path& path);
-bool loadUnlocks();
-bool saveUnlocks();
-bool flushUnlocksIfDirty();
 
 // JSON helpers (exposed for unit tests).
 std::string writeUnlocksJson(const std::vector<uint16_t>& equipRows, const std::vector<uint16_t>& weaponRows);

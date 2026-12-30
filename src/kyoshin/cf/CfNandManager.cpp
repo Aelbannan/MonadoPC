@@ -57,6 +57,8 @@ class CScn;
 #include "kyoshin/cf/CfSoundMan.hpp"
 
 #ifndef __MWERKS__
+#include "monado/profiles.hpp"
+#include "monado/save/enhanced_save.hpp"
 #include "monado/save/save_serializer.hpp"
 #include "monado/save/save_sidecar.hpp"
 
@@ -73,6 +75,7 @@ void NandMakeFileName(ml::FixStr<32>& name, u8 slot);
 // between the two; on the console they hand the image through.
 #ifdef __MWERKS__
 static inline void* NandGetReadBuffer(void* payload) { return payload; }
+static inline u32 NandGetReadSize(u32 size) { return size; }
 static inline const void* NandGetWriteBuffer(const CfNandSaveImage* image) { return image; }
 static inline const CfNandSaveImageV1* NandGetFileView(const CfNandSaveImageV1* image) { return image; }
 #else
@@ -84,11 +87,27 @@ alignas(32) static u8 sNandCrcBuffer[NAND_SAVE_FILE_SIZE];
 static_assert(sizeof(CfNandSaveImage) <= NAND_SAVE_FILE_SIZE && sizeof(CfNandSaveImageV1) <= NAND_SAVE_FILE_SIZE,
               "an image fits into its file");
 
+// A file of an Enhanced profile (enhanced_save.hpp), which has the one above in it. In a Vanilla profile only its
+// beginning is looked at, to know such a file.
+static u8 sNandEnhancedBuffer[monado::save::enhanced::kMaxFileSize];
+static std::string sNandEnhancedFile; // being written
+
+static_assert(monado::save::enhanced::kImageSize == NAND_SAVE_FILE_SIZE, "an image is a whole file of the console");
+
 // A file that is too short must not be completed by the one read before. Nor by zeros: the CRC of zeros is zero, so a
 // part that is missing with its CRC would pass. No CRC of 16 bits has the value that 0xFF bytes make.
 static void* NandGetReadBuffer(void*) {
     std::memset(sNandFileBuffer, 0xFF, sizeof(sNandFileBuffer));
+    if (monado::profiles::isEnhanced()) {
+        std::memset(sNandEnhancedBuffer, 0xFF, sizeof(sNandEnhancedBuffer));
+        return sNandEnhancedBuffer;
+    }
     return sNandFileBuffer;
+}
+
+// An Enhanced file is always read as a whole, as its CRCs cover all of it.
+static u32 NandGetReadSize(u32 size) {
+    return monado::profiles::isEnhanced() ? sizeof(sNandEnhancedBuffer) : size;
 }
 
 // The version tells which of the two layouts an image has.
@@ -127,10 +146,6 @@ static bool NandHasAllBlocks(const u8* file) {
         return hasTag(monado::save::SAVE_REGIONS[0]);
     }
     return std::all_of(std::begin(monado::save::SAVE_REGIONS), std::end(monado::save::SAVE_REGIONS), hasTag);
-}
-
-static const void* NandGetWriteBuffer(const CfNandSaveImage* image) {
-    return image != nullptr ? NandEncodeImage(image, sNandFileBuffer) : nullptr;
 }
 
 static const CfNandSaveImageV1* NandGetFileView(const CfNandSaveImageV1* image) {
@@ -231,68 +246,94 @@ static void NandDecodeFile(const CfNandEvent& request) {
     }
 }
 
-static bool sHasPendingSidecarTransmog = false;
-static monado::transmog::ActiveState sPendingSidecarTransmog = monado::transmog::makeEmptyActiveState();
-static bool sHasPendingSidecarLoadouts = false;
-static monado::loadouts::ActiveState sPendingSidecarLoadouts = monado::loadouts::makeEmptyActiveState();
-static monado::expert_mode::State sPendingExpertMode{};
+// What belongs to the image that waits for applyPendingImage. None: the save has nothing but the image.
+static std::unique_ptr<monado::save::SaveExtras> sPendingExtras;
+
+static bool NandIsLoad(u32 type) { return type == NAND_REQ_LOAD || type == NAND_REQ_LOAD_OR_STOP; }
+static bool NandIsSave(u32 type) { return type == NAND_REQ_SAVE || type == NAND_REQ_SAVE_5 || type == NAND_REQ_SAVE_38; }
+static bool NandReadsSlot(u32 type) {
+    return NandIsLoad(type) || type == NAND_REQ_CHECK_SLOT || type == NAND_REQ_READ_SLOT || type == NAND_REQ_READ_MAGIC;
+}
+
+// Not on the stack: with the loadouts it is large, and the stack is small on Windows and in other threads.
+static std::unique_ptr<monado::save::SaveExtras> NandCollectExtras() {
+    auto extras = std::make_unique<monado::save::SaveExtras>();
+    extras->transmog = monado::transmog::getActiveState();
+    extras->hasTransmog = monado::transmog::hasAnyActiveOverride(extras->transmog);
+    extras->unlockedEquip = monado::transmog::getUnlockedEquipRows();
+    extras->unlockedWeapons = monado::transmog::getUnlockedWeaponRows();
+    monado::loadouts::copyActiveState(extras->loadouts);
+    extras->hasLoadouts = monado::loadouts::hasAnyLoadout(extras->loadouts);
+    extras->expertMode = cf::expert_mode::getState();
+    return extras;
+}
+
+// The profile's mode decides which format is read and written. False if the file that was read has the other format, is
+// of a newer version or damaged. The file of an Enhanced profile leaves that of the console in sNandFileBuffer.
+static bool NandOpenFile(const CfNandEvent& request) {
+    using namespace monado::save::enhanced;
+    if (!NandReadsSlot(request.mType)) {
+        return true;
+    }
+    if (NandIsLoad(request.mType)) {
+        sPendingExtras.reset();
+    }
+    Status status = Status::OtherFormat;
+    if (monado::profiles::isEnhanced()) {
+        auto extras = NandIsLoad(request.mType) ? std::make_unique<monado::save::SaveExtras>() : nullptr;
+        status = decode(sNandEnhancedBuffer, sizeof(sNandEnhancedBuffer), sNandFileBuffer, extras.get());
+        if (status == Status::Ok && extras != nullptr) { // reading a list leaves those of a load alone
+            sPendingExtras = std::move(extras);
+        }
+    } else if (!isEnhancedFile(sNandFileBuffer, sizeof(sNandFileBuffer))) {
+        return true;
+    }
+    if (status != Status::Ok) {
+        OSReport("NAND: slot %d %s\n", request.mSubtype,
+                 status == Status::Newer    ? "is from a newer version of the game"
+                 : status == Status::Broken ? "is damaged"
+                                            : "belongs to a profile of the other mode");
+    }
+    return status == Status::Ok;
+}
+
+static bool NandKeepsDamagedSlots() { return monado::profiles::isEnhanced(); }
+
+// The file for a request that writes a slot. False if there is none.
+static bool NandEncodeFile(const CfNandEvent& request, const CfNandSaveImage* image, const void*& file, u32& size) {
+    if (image == nullptr) {
+        return false;
+    }
+    file = NandEncodeImage(image, sNandFileBuffer);
+    size = NAND_SAVE_FILE_SIZE;
+    if (const auto profile = monado::profiles::getCurrent(); profile && profile->mode == monado::profiles::Mode::Enhanced) {
+        const auto extras = NandIsSave(request.mType) ? NandCollectExtras() : std::make_unique<monado::save::SaveExtras>();
+        sNandEnhancedFile = monado::save::enhanced::encode(sNandFileBuffer, *extras, profile->id);
+        file = sNandEnhancedFile.data();
+        size = static_cast<u32>(sNandEnhancedFile.size());
+    }
+    return size != 0;
+}
 
 // Keeps the sidecar of a save in step with it. A failure here is no failure of the save.
 static void NandUpdateSidecar(const CfNandEvent& request) {
-    if (request.mType == NAND_REQ_LOAD || request.mType == NAND_REQ_LOAD_OR_STOP) {
-        sHasPendingSidecarTransmog = false;
-        sPendingSidecarTransmog = monado::transmog::makeEmptyActiveState();
-        sHasPendingSidecarLoadouts = false;
-        monado::loadouts::clearState(sPendingSidecarLoadouts);
-        sPendingExpertMode = {};
-    }
-    if (!monado::save::isSidecarEnabled()) {
+    if (monado::profiles::isEnhanced() || !monado::save::isSidecarEnabled()) {
         return;
     }
     ml::FixStr<32> name;
     NandMakeFileName(name, request.mSubtype);
-    // Not on the stack: with the loadouts it is large, and the stack is small on Windows and in other threads
-    const auto sidecarData = std::make_unique<monado::save::SaveSidecar>();
-    monado::save::SaveSidecar& sidecar = *sidecarData;
-    switch (request.mType) {
-    case NAND_REQ_SAVE:
-    case NAND_REQ_SAVE_5:
-    case NAND_REQ_SAVE_38:
-        sidecar.transmog = monado::transmog::getActiveState();
-        sidecar.hasTransmog = monado::transmog::hasAnyActiveOverride(sidecar.transmog);
-        monado::loadouts::copyActiveState(sidecar.loadouts);
-        sidecar.hasLoadouts = monado::loadouts::hasAnyLoadout(sidecar.loadouts);
-        sidecar.expertMode = cf::expert_mode::getState();
-        if (!monado::save::saveSidecar(name.c_str(), sidecar)) {
+    if (NandIsSave(request.mType)) {
+        if (!monado::save::saveSidecar(name.c_str(), *NandCollectExtras())) {
             OSReport("NAND: cannot write the sidecar of '%s'\n", name.c_str());
         }
-        monado::transmog::flushUnlocksIfDirty();
-        break;
-    case NAND_REQ_LOAD:
-    case NAND_REQ_LOAD_OR_STOP:
-        if (monado::save::loadSidecar(name.c_str(), sidecar)) {
-            if (sidecar.formatVersion > monado::save::SIDECAR_FORMAT_VERSION) {
-                OSReport("NAND: the sidecar of '%s' is from a newer version (%u)\n", name.c_str(), sidecar.formatVersion);
-            }
-            sPendingExpertMode = sidecar.expertMode;
-            if (sidecar.hasTransmog) {
-                sPendingSidecarTransmog = sidecar.transmog;
-                sHasPendingSidecarTransmog = true;
-            }
-            if (sidecar.hasLoadouts) {
-                sPendingSidecarLoadouts = sidecar.loadouts;
-                sHasPendingSidecarLoadouts = true;
-            }
+    } else if (NandIsLoad(request.mType)) {
+        auto extras = std::make_unique<monado::save::SaveExtras>();
+        if (monado::save::loadSidecar(name.c_str(), *extras)) {
+            sPendingExtras = std::move(extras);
         }
-        break;
-    case NAND_REQ_REMOVE:
-    case NAND_REQ_REMOVE_STALE:
-    case NAND_REQ_CREATE_SLOT:
-    case NAND_REQ_CLEAR_SLOT:
+    } else if (request.mType == NAND_REQ_REMOVE || request.mType == NAND_REQ_REMOVE_STALE ||
+               request.mType == NAND_REQ_CREATE_SLOT || request.mType == NAND_REQ_CLEAR_SLOT) {
         monado::save::removeSidecar(name.c_str());
-        break;
-    default:
-        break;
     }
 }
 #endif
@@ -1029,19 +1070,15 @@ int cf::CfNandManager::applyPendingImage() {
     int result = img->apply();
     gNandIsApplying = 0;
 #ifndef __MWERKS__
-    monado::transmog::resetActiveState();
-    if (sHasPendingSidecarTransmog) {
-        monado::transmog::setActiveState(sPendingSidecarTransmog);
-        sHasPendingSidecarTransmog = false;
+    if (sPendingExtras == nullptr) {
+        sPendingExtras = std::make_unique<monado::save::SaveExtras>();
     }
-    monado::loadouts::resetActiveState();
-    if (sHasPendingSidecarLoadouts) {
-        monado::loadouts::setActiveState(sPendingSidecarLoadouts);
-        sHasPendingSidecarLoadouts = false;
-    }
+    monado::transmog::setActiveState(sPendingExtras->transmog);
+    monado::transmog::setUnlocks(sPendingExtras->unlockedEquip, sPendingExtras->unlockedWeapons);
     CItemBlock::unlockAllOwnedTransmog();
-    cf::expert_mode::setState(sPendingExpertMode);
-    sPendingExpertMode = {};
+    monado::loadouts::setActiveState(sPendingExtras->loadouts);
+    cf::expert_mode::setState(sPendingExtras->expertMode);
+    sPendingExtras.reset();
 #endif
     CfNandSaveImage* still = gpCfNandManager->mImageBuf;
     if (still != nullptr) {
@@ -1102,6 +1139,11 @@ void cf::CfNandManager::verifyBlock(u16 type, u8* ok, s32* result) {
             } else {
                 *ok = 0;
                 *result = NAND_RESULT_NONE;
+#ifndef __MWERKS__
+                if (NandKeepsDamagedSlots()) {
+                    *result = NAND_RESULT_BROKEN; // it is no unused slot
+                }
+#endif
             }
         }
     }
@@ -1142,19 +1184,28 @@ void cf::CfNandManager::finishRequest() {
         if (nand.mSuccess && cf::CfNandManager::isCheckOk()) {
             success = true;
         }
+        bool isRefused = false; // PC version: by the reader of the profile
 #ifndef __MWERKS__
         if (success) {
-            NandDecodeFile(mPending);
-            NandUpdateSidecar(mPending);
+            isRefused = !NandOpenFile(mPending);
+            if (!isRefused) {
+                NandDecodeFile(mPending);
+                NandUpdateSidecar(mPending);
+            } else if (NandIsLoad(type)) {
+                success = false;
+            }
         }
 #endif
         u8 ok = success;
         s32 result = NAND_RESULT_NONE;
-        if (mPending.mType == NAND_REQ_READ_SLOT) {
+        if (mPending.mType == NAND_REQ_READ_SLOT && isRefused) {
+            ok = 0;
+            result = NAND_RESULT_BROKEN;
+        } else if (mPending.mType == NAND_REQ_READ_SLOT) {
             verifyBlock(type, &ok, &result);
         } else if (mPending.mType == NAND_REQ_READ_MAGIC) {
             if (success) {
-                if (static_cast<CfNandSaveBlock*>(mPending.mPayload)->magic != 'DMMY') {
+                if (isRefused || static_cast<CfNandSaveBlock*>(mPending.mPayload)->magic != 'DMMY') {
                     mUsedSlotCount++;
                 }
             } else {
@@ -1215,7 +1266,10 @@ void cf::CfNandManager::finishRequest() {
                         result = NAND_RESULT_BROKEN;
                     }
                 } else if (type == NAND_REQ_CHECK_SLOT) {
-                    if (NandCheckSave(static_cast<CfNandSaveImage*>(mPending.mPayload)) == 0) {
+                    // PC version: the console's game deletes a slot that fails here. One that this version only cannot
+                    // read stays, and so do all of an Enhanced profile. The list of the slots shows it as damaged, and
+                    // the player decides.
+                    if (!isRefused && !NandKeepsDamagedSlots() && NandCheckSave(static_cast<CfNandSaveImage*>(mPending.mPayload)) == 0) {
                         result = NAND_RESULT_BROKEN;
                         ok = 0;
                         mEventQueue.clear();
@@ -1340,7 +1394,7 @@ void cf::CfNandManager::startNextRequest() {
         NandMakeFileName(fileName, event.mSubtype);
         if (type == NAND_REQ_LOAD || type == NAND_REQ_CHECK_SLOT || type == NAND_REQ_LOAD_OR_STOP) {
             mPending.mPayload = gpCfNandManager->allocImageBuf();
-            nand.load(fileName.c_str(), NandGetReadBuffer(mPending.mPayload), mPending.mTag);
+            nand.load(fileName.c_str(), NandGetReadBuffer(mPending.mPayload), NandGetReadSize(mPending.mTag));
             return;
         }
         if (type == NAND_REQ_LOAD_BANNER || type == NAND_REQ_FIND_BANNER) {
@@ -1355,11 +1409,11 @@ void cf::CfNandManager::startNextRequest() {
             return;
         }
         if (type == NAND_REQ_READ_SLOT) {
-            nand.load(fileName.c_str(), NandGetReadBuffer(mPending.mPayload), mPending.mTag);
+            nand.load(fileName.c_str(), NandGetReadBuffer(mPending.mPayload), NandGetReadSize(mPending.mTag));
             return;
         }
         if (type == NAND_REQ_READ_MAGIC) {
-            nand.load(fileName.c_str(), NandGetReadBuffer(mPending.mPayload), mPending.mTag);
+            nand.load(fileName.c_str(), NandGetReadBuffer(mPending.mPayload), NandGetReadSize(mPending.mTag));
             return;
         }
         if (type == NAND_REQ_DELAY) {
@@ -1411,6 +1465,14 @@ void cf::CfNandManager::startNextRequest() {
             return;
         } else if (type == NAND_REQ_SAVE || type == NAND_REQ_SAVE_5 || type == NAND_REQ_CREATE_SLOT ||
                    type == NAND_REQ_CLEAR_SLOT || type == NAND_REQ_SAVE_38 || type == NAND_REQ_SAVE_BANNER) {
+            const void* file = nullptr;
+            u32 fileSize = mPending.mTag;
+#ifndef __MWERKS__
+            if (type != NAND_REQ_SAVE_BANNER && cf::CfNandManager::isCheckOk() &&
+                !NandEncodeFile(mPending, gpCfNandManager->getImageBuf(), file, fileSize)) {
+                mCheckResult = 2; // no bit for the space: the writing failed
+            }
+#endif
             if (cf::CfNandManager::isCheckOk()) {
                 if (type == NAND_REQ_SAVE_BANNER) {
                     nand.saveBanner(&CNandData::instance().mNandBanner);
@@ -1418,13 +1480,15 @@ void cf::CfNandManager::startNextRequest() {
                 }
                 CfNandSaveImage* image = gpCfNandManager->getImageBuf();
                 mPending.mPayload = image;
-                const void* file = NandGetWriteBuffer(image);
+#ifdef __MWERKS__
+                file = NandGetWriteBuffer(image);
+#endif
                 if (type == NAND_REQ_CREATE_SLOT) {
-                    nand.save(fileName.c_str(), file, mPending.mTag, nullptr, 0x34);
+                    nand.save(fileName.c_str(), file, fileSize, nullptr, 0x34);
                 } else if (type == NAND_REQ_CLEAR_SLOT && gmIsPauseMode()) {
-                    nand.save(fileName.c_str(), file, mPending.mTag, nullptr, 0x34);
+                    nand.save(fileName.c_str(), file, fileSize, nullptr, 0x34);
                 } else {
-                    nand.save(fileName.c_str(), file, mPending.mTag,
+                    nand.save(fileName.c_str(), file, fileSize,
                               &CNandData::instance().mNandBanner, 0x34);
                 }
                 return;
@@ -1493,6 +1557,12 @@ int cf::CfNandManager::queueBannerSave(CfNandCallback cb) {
 int cf::CfNandManager::queueSlotsCreate(CfNandCallback cb) {
     if (gpCfNandManager == nullptr) return 0;
     for (u8 slot = 1; slot <= 3; slot++) {
+#ifndef __MWERKS__
+        // PC version: only those that queueSlotsCheck has not found. It asks for this only if the last one is missing.
+        if (slot != 3 && (gNandSlotsFound & (1 << slot)) != 0) {
+            continue;
+        }
+#endif
         gpCfNandManager->queueEvent(nullptr, 2, nullptr, NAND_REQ_DELAY, 0, 0);
         gpCfNandManager->queueEvent(nullptr, NAND_SAVE_FILE_SIZE, nullptr, NAND_REQ_MAKE_UNUSED, slot, 0);
         gpCfNandManager->queueEvent(nullptr, NAND_SAVE_FILE_SIZE, nullptr, NAND_REQ_CHECK_SPACE, slot, 0);
@@ -1550,11 +1620,15 @@ int cf::CfNandManager::queueBannerLoad(CfNandCallback cb) {
 // Deletes the files of the three save slots when there is no banner that can be read.
 int cf::CfNandManager::queueStaleRemove(CfNandCallback cb) {
     if (gpCfNandManager == nullptr) return 0;
+#ifndef __MWERKS__
+    return 1; // PC version: no reason to lose the saves, the banner is written again (CTaskGame::moveBannerSave)
+#else
     gpCfNandManager->queueEvent(cb, NAND_BANNER_FILE_SIZE, nullptr, NAND_REQ_FIND_BANNER, 0, 0);
     for (int slot = 1; slot <= 3; slot++) {
         gpCfNandManager->queueEvent(nullptr, 0, nullptr, NAND_REQ_REMOVE_STALE, slot, 0);
     }
     return 1;
+#endif
 }
 
 // Finds out whether one of the three slots is used: the callback is called for the last one, with `ok` for a yes.

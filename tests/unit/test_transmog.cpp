@@ -51,56 +51,35 @@ void testResolveVanillaVsEnabled() {
     CHECK(!transmog::hasAnyActiveOverride(transmog::getActiveState()));
 }
 
-void testUnlocksJsonAndFileRoundTrip() {
-    const std::filesystem::path tempPath =
-        std::filesystem::temp_directory_path() / "monado_test_transmog_unlocks.json";
-    std::error_code ec;
-    std::filesystem::remove(tempPath, ec);
-
-    transmog::setUnlocksPath(tempPath);
-    transmog::clearUnlocks();
-
-    // When config.transmog == false (vanilla default), unlocks are not recorded or written to disk.
+void testUnlocks() {
+    // When config.transmog == false (vanilla default), unlocks are not recorded.
     config::Config off;
     off.transmog = false;
     config::set(off);
-    CHECK(!transmog::unlockEquipRow(10, true));
-    CHECK(!transmog::unlockWeaponRow(3, true));
-    CHECK(!std::filesystem::exists(tempPath, ec));
+    CHECK(!transmog::unlockEquipRow(10));
+    CHECK(!transmog::unlockWeaponRow(3));
 
-    // When config.transmog == true, unlocks are recorded and persisted.
     config::Config on;
     on.transmog = true;
     config::set(on);
-
-    CHECK(!transmog::unlockEquipRow(0, false));
-    CHECK(!transmog::unlockWeaponRow(0, false));
-    CHECK(transmog::unlockEquipRow(10, false));
-    CHECK(!transmog::unlockEquipRow(10, false)); // duplicate
-    CHECK(transmog::unlockEquipRow(25, false));
-    CHECK(transmog::unlockWeaponRow(3, false));
-    CHECK(transmog::unlockWeaponRow(9, true)); // persists to tempPath
-
+    CHECK(!transmog::unlockEquipRow(0));
+    CHECK(!transmog::unlockWeaponRow(0));
+    CHECK(transmog::unlockEquipRow(25));
+    CHECK(transmog::unlockEquipRow(10));
+    CHECK(!transmog::unlockEquipRow(10)); // duplicate
+    CHECK(transmog::unlockWeaponRow(3));
     CHECK(transmog::isEquipRowUnlocked(10));
-    CHECK(transmog::isEquipRowUnlocked(25));
     CHECK(!transmog::isEquipRowUnlocked(99));
     CHECK(transmog::isWeaponRowUnlocked(3));
-    CHECK(transmog::isWeaponRowUnlocked(9));
 
-    // Reload from disk into a fresh state.
-    transmog::clearUnlocks();
-    CHECK(!transmog::isEquipRowUnlocked(10));
-    CHECK(transmog::loadUnlocks());
-    CHECK(transmog::isEquipRowUnlocked(10));
-    CHECK(transmog::isEquipRowUnlocked(25));
-    CHECK(transmog::isWeaponRowUnlocked(3));
-    CHECK(transmog::isWeaponRowUnlocked(9));
+    const std::string json = transmog::writeUnlocksJson(transmog::getUnlockedEquipRows(), transmog::getUnlockedWeaponRows());
+    std::vector<uint16_t> equip, weapons;
+    CHECK(transmog::parseUnlocksJson(json, equip, weapons));
+    CHECK((equip == std::vector<uint16_t>{10, 25} && weapons == std::vector<uint16_t>{3}));
 
-    // Forgotten ones come back from the file, without a call of loadUnlocks. Those that are not in it do not.
-    CHECK(transmog::unlockEquipRow(42, false));
-    transmog::forgetUnlocks();
-    CHECK(!transmog::isEquipRowUnlocked(42));
-    CHECK(transmog::isEquipRowUnlocked(10));
+    // Another save has others, and nothing of the last one
+    transmog::setUnlocks({7}, {});
+    CHECK(transmog::isEquipRowUnlocked(7) && !transmog::isEquipRowUnlocked(10) && !transmog::isWeaponRowUnlocked(3));
 
     // Corrupt JSON is rejected without touching output vectors.
     std::vector<uint16_t> eq = {7};
@@ -108,37 +87,21 @@ void testUnlocksJsonAndFileRoundTrip() {
     CHECK(!transmog::parseUnlocksJson("{not valid json", eq, wp));
     CHECK(eq.size() == 1 && eq[0] == 7);
     CHECK(wp.size() == 1 && wp[0] == 8);
-
-    // A corrupt file on disk must NOT be silently overwritten on subsequent unlocks.
-    {
-        std::ofstream bad(tempPath, std::ios::binary | std::ios::trunc);
-        bad << "{corrupt unlocks file";
-    }
-    transmog::setUnlocksPath(tempPath);
-    CHECK(!transmog::loadUnlocks());
-    CHECK(transmog::unlockEquipRow(77, true)); // recorded in memory, but disk write refused
-    {
-        std::ifstream verify(tempPath, std::ios::binary);
-        std::string contents((std::istreambuf_iterator<char>(verify)), std::istreambuf_iterator<char>());
-        CHECK(contents == "{corrupt unlocks file");
-    }
-
-    std::filesystem::remove(tempPath, ec);
 }
 
-void testSaveSidecarTransmogRoundTrip() {
+void testSidecarTransmogRoundTrip() {
     // Vanilla sidecar without transmog omits the field and parses cleanly.
-    static save::SaveSidecar vanilla;
+    static save::SaveExtras vanilla;
     const std::string vanillaJson = save::writeSidecarJson(vanilla);
     CHECK(vanillaJson.find("transmog") == std::string::npos);
 
-    static save::SaveSidecar parsedVanilla;
+    static save::SaveExtras parsedVanilla;
     CHECK(save::parseSidecarJson(vanillaJson, parsedVanilla));
     CHECK(!parsedVanilla.hasTransmog);
     CHECK(!transmog::hasAnyActiveOverride(parsedVanilla.transmog));
 
     // Sidecar with active transmog overrides round-trips accurately.
-    static save::SaveSidecar withTransmog;
+    static save::SaveExtras withTransmog;
     withTransmog.hasTransmog = true;
     withTransmog.transmog[1] = {42, 0, -1, 15, 22, 7};
     withTransmog.transmog[2] = {-1, 100, -1, -1, -1, -1};
@@ -146,7 +109,7 @@ void testSaveSidecarTransmogRoundTrip() {
     const std::string json = save::writeSidecarJson(withTransmog);
     CHECK(json.find("\"transmog\"") != std::string::npos);
 
-    static save::SaveSidecar parsed;
+    static save::SaveExtras parsed;
     CHECK(save::parseSidecarJson(json, parsed));
     CHECK(parsed.hasTransmog);
     CHECK(parsed.transmog[1][0] == 42);
@@ -159,7 +122,7 @@ void testSaveSidecarTransmogRoundTrip() {
     CHECK(parsed.transmog[3][0] == -1);
 
     // Malformed negative values (< -1) and weapon == 0 are clamped to -1.
-    static save::SaveSidecar clamped;
+    static save::SaveExtras clamped;
     CHECK(save::parseSidecarJson(
         "{\"formatVersion\":1,\"region\":\"US\",\"transmog\":{\"1\":[-5,-2,0,-1,-1,0]}}", clamped));
     CHECK(clamped.transmog[1][0] == -1);
@@ -172,7 +135,7 @@ void testSaveSidecarTransmogRoundTrip() {
 
 int main() {
     testResolveVanillaVsEnabled();
-    testUnlocksJsonAndFileRoundTrip();
-    testSaveSidecarTransmogRoundTrip();
+    testUnlocks();
+    testSidecarTransmogRoundTrip();
     return test::finish("transmog");
 }

@@ -214,6 +214,7 @@ set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/config/config.cpp
     src/monado/config/graphics_presets.cpp
     src/monado/profiles/profiles.cpp
+    src/monado/save/enhanced_save.cpp
     src/monado/transmog/transmog.cpp
     src/monado/loadouts/loadouts.cpp
     src/monado/timings/timings.cpp

@@ -88,6 +88,17 @@ public:
     CfNandSaveBlock* mBuf[3]; // 0x00
     bool mRead[3];   // 0x0C the slot has been read
     u8 mValid[3];    // 0x0F the slot holds a save
+#ifndef __MWERKS__
+    bool mUnreadable[3] = {}; // PC version: there is a save, but it is damaged or has another format
+#endif
+
+    bool isUnreadable(u8 index) const {
+#ifndef __MWERKS__
+        return index < 3 && mUnreadable[index];
+#else
+        return false; // the console's list shows it as an unused slot
+#endif
+    }
 };
 
 // The slots of the save files, to save, load or delete one.

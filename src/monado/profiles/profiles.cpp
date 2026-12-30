@@ -3,9 +3,12 @@
 #include "monado/profiles.hpp"
 
 #include "monado/fs/host_path.hpp"
+#include "monado/save/enhanced_save.hpp"
+#include "monado/transmog.hpp"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -22,16 +25,17 @@ namespace stdfs = std::filesystem;
 constexpr int kFormat = 1;
 constexpr const char* kDirectory = "profiles";
 constexpr const char* kUnfinished = "profiles.new"; // what an import has made so far
-constexpr const char* kUnlocks = "transmog_unlocks.json";
+constexpr const char* kUnlocks = "transmog_unlocks.json"; // of older versions, beside their saves
 constexpr const char* kIdPrefix = "profile-";
 constexpr const char* kSlots[] = {"monado01", "monado02", "monado03"};
 constexpr const char* kSidecarSuffix = ".mpc.json";
-constexpr size_t kSaveFileSize = 0x28000;
+constexpr size_t kSaveFileSize = save::enhanced::kImageSize; // of the console
 
 std::mutex s_mutex;
 stdfs::path s_saveDirectory;
 std::vector<Profile> s_profiles;
 std::string s_current;
+std::atomic<bool> s_isEnhanced{false}; // the current one
 bool s_hasImportFailed = false;
 
 // ---------------------------------------------------------------------------
@@ -63,15 +67,20 @@ std::string readIfThere(const stdfs::path& path, size_t most) {
     return *data;
 }
 
-// Throws, like everything that builds a directory which is thrown away on a failure
-void copyFile(const stdfs::path& from, const stdfs::path& to) {
-    stdfs::create_directories(to.parent_path());
-    stdfs::copy_file(from, to, stdfs::copy_options::overwrite_existing);
-    std::error_code error; // not every file system can keep the time, and it is only nice to have
+// Not every file system can keep the time, and it is only nice to have
+void copyTime(const stdfs::path& from, const stdfs::path& to) {
+    std::error_code error;
     const auto time = stdfs::last_write_time(from, error);
     if (!error) {
         stdfs::last_write_time(to, time, error);
     }
+}
+
+// Throws, like everything that builds a directory which is thrown away on a failure
+void copyFile(const stdfs::path& from, const stdfs::path& to) {
+    stdfs::create_directories(to.parent_path());
+    stdfs::copy_file(from, to, stdfs::copy_options::overwrite_existing);
+    copyTime(from, to);
 }
 
 // ---------------------------------------------------------------------------
@@ -150,7 +159,7 @@ std::optional<Profile> readDescription(const stdfs::path& directory) {
 // Saves
 // ---------------------------------------------------------------------------
 
-// The game deletes all slots if one of the files is missing or has nothing in it. This is what it writes for an empty
+// The game makes all slots anew if one of the files is missing or has nothing in it. This is what it writes for an empty
 // one: a header, and a first block whose data, and so also the CRC of it, is zero.
 std::string makeUnusedSlot() {
     constexpr uint32_t kHeader[] = {0x444D4D59 /* DMMY */, 0x248F0, 0x10, 0x70002, 0x444D4D59, 0xA010, 0x10, 0};
@@ -178,9 +187,17 @@ std::vector<stdfs::path> findDataDirectories(const stdfs::path& root) {
     return found;
 }
 
-// Also if it is damaged: that is for the game to say. Throws if it cannot be read.
+const u8* getBytes(const std::string& data) { return reinterpret_cast<const u8*>(data.data()); }
+
+// In the format of either mode. Also if it is damaged: that is for the game to say. Throws if it cannot be read.
 bool isUsed(const stdfs::path& slot) {
-    const std::string magic = readIfThere(slot, 4);
+    std::string magic = readIfThere(slot, 4);
+    if (save::enhanced::isEnhancedFile(getBytes(magic), magic.size())) {
+        const std::string file = readIfThere(slot, save::enhanced::kMaxFileSize);
+        std::string image(kSaveFileSize, '\0');
+        save::enhanced::decode(getBytes(file), file.size(), reinterpret_cast<u8*>(image.data()), nullptr);
+        magic = image.substr(0, 4);
+    }
     return !magic.empty() && magic != "DMMY";
 }
 
@@ -197,8 +214,32 @@ bool hasEnhancedData(const stdfs::path& slot) {
            sidecar.find("\"expertMode\":") != std::string::npos;
 }
 
-// Copies the save files for which `isWanted` is true, and makes the other slots unused ones. Throws.
-template <typename Filter> void copySaves(const stdfs::path& from, const stdfs::path& to, Filter isWanted) {
+// What older versions kept beside the save and for all of them together. Throws if it cannot be read, but a file with
+// nonsense in it counts as missing, as it always did.
+std::unique_ptr<save::SaveExtras> readExtras(const stdfs::path& slot, const stdfs::path& root) {
+    auto extras = std::make_unique<save::SaveExtras>();
+    readIfThere(getSidecar(slot), 1);
+    if (stdfs::exists(getSidecar(slot)) && !save::loadSidecar(getSidecar(slot), *extras)) {
+        std::fprintf(stderr, "[profiles] cannot understand '%s'\n", getSidecar(slot).u8string().c_str());
+    }
+    const std::string unlocks = readIfThere(root / kUnlocks, 0x100000);
+    if (!unlocks.empty() && !transmog::parseUnlocksJson(unlocks, extras->unlockedEquip, extras->unlockedWeapons)) {
+        std::fprintf(stderr, "[profiles] cannot understand '%s'\n", kUnlocks);
+    }
+    return extras;
+}
+
+std::string encodeEnhanced(std::string image, const save::SaveExtras& extras, const std::string& id) {
+    // As the game reads it: the end of a file that is too short is no zeros, whose CRC would be right
+    image.resize(kSaveFileSize, '\xFF');
+    return save::enhanced::encode(getBytes(image), extras, id);
+}
+
+// Copies the save files for which `isWanted` is true, which have the format of the console, into those of the profile, and
+// makes the other slots unused ones. Throws.
+template <typename Filter>
+void copySaves(const stdfs::path& from, const stdfs::path& to, const Profile& profile, Filter isWanted) {
+    const bool isEnhanced = profile.mode == Mode::Enhanced;
     for (const stdfs::path& data : findDataDirectories(from)) {
         const stdfs::path target = to / stdfs::relative(data, from);
         stdfs::create_directories(target);
@@ -208,18 +249,28 @@ template <typename Filter> void copySaves(const stdfs::path& from, const stdfs::
         }
         for (const char* name : kSlots) {
             const stdfs::path slot = data / name;
-            if (isUsed(slot) && isWanted(slot)) {
+            const bool isCopied = isUsed(slot) && isWanted(slot);
+            const std::string magic = isCopied ? readIfThere(slot, 4) : "";
+            // One that already has the format of an Enhanced profile, though it is in a place for the other, stays as it is
+            if (isCopied && (!isEnhanced || save::enhanced::isEnhancedFile(getBytes(magic), magic.size()))) {
                 copyFile(slot, target / name);
-                if (stdfs::exists(getSidecar(slot))) {
-                    copyFile(getSidecar(slot), getSidecar(target / name));
-                }
-            } else if (!writeHostFile(target / name, makeUnusedSlot())) {
+                continue;
+            }
+            std::string file = isCopied ? readIfThere(slot, kSaveFileSize) : makeUnusedSlot();
+            if (isEnhanced) {
+                const auto extras = isCopied ? readExtras(slot, from) : std::make_unique<save::SaveExtras>();
+                file = encodeEnhanced(std::move(file), *extras, profile.id);
+            }
+            if (file.empty() || !writeHostFile(target / name, file)) {
                 throw stdfs::filesystem_error("cannot write", target / name, std::make_error_code(std::errc::io_error));
+            }
+            if (isCopied) {
+                copyTime(slot, target / name);
             }
         }
     }
-    if (stdfs::exists(from / kUnlocks)) {
-        copyFile(from / kUnlocks, to / kUnlocks);
+    if (!isEnhanced && stdfs::exists(from / kUnlocks)) {
+        copyFile(from / kUnlocks, to / kUnlocks); // not for the game, but for a copy into an Enhanced profile
     }
 }
 
@@ -291,7 +342,7 @@ template <typename Fill> std::optional<Profile> addProfile(Profile profile, Fill
     try {
         stdfs::remove_all(unfinished);
         stdfs::create_directories(unfinished);
-        fill(unfinished);
+        fill(unfinished, profile);
         if (writeHostFile(unfinished / "profile.ini", writeDescription(profile))) {
             stdfs::rename(unfinished, directory / profile.id);
             s_profiles.push_back(profile);
@@ -309,6 +360,7 @@ bool setCurrent(const std::string& id) {
         return false;
     }
     s_current = id;
+    s_isEnhanced = find(id)->mode == Mode::Enhanced;
     if (!writeHostFile(s_saveDirectory / kDirectory / "last_used", id + "\n")) {
         std::fprintf(stderr, "[profiles] cannot remember the profile for the next start\n");
     }
@@ -360,10 +412,11 @@ bool importSaves(std::optional<Mode> only) {
                 continue;
             }
             const std::string id = kIdPrefix + std::to_string(number++);
+            const Profile profile = {id, getModeName(part.mode), part.mode};
             const stdfs::path directory = unfinished / id;
             stdfs::create_directories(directory);
-            copySaves(s_saveDirectory, directory, [&](const stdfs::path& slot) { return &getPart(slot) == &part; });
-            if (!writeHostFile(directory / "profile.ini", writeDescription({id, getModeName(part.mode), part.mode}))) {
+            copySaves(s_saveDirectory, directory, profile, [&](const stdfs::path& slot) { return &getPart(slot) == &part; });
+            if (!writeHostFile(directory / "profile.ini", writeDescription(profile))) {
                 throw stdfs::filesystem_error("cannot write", directory, std::make_error_code(std::errc::io_error));
             }
             if (lastUsed.empty() || part.newest > parts[0].newest) {
@@ -392,6 +445,7 @@ void open(const stdfs::path& saveDirectory, std::optional<Mode> only) {
     std::lock_guard<std::mutex> lock(s_mutex);
     s_saveDirectory = saveDirectory;
     s_current.clear();
+    s_isEnhanced = false;
     std::error_code error;
     const bool isThere = stdfs::exists(saveDirectory / kDirectory, error);
     s_hasImportFailed = error || (!isThere && !importSaves(only));
@@ -400,6 +454,7 @@ void open(const stdfs::path& saveDirectory, std::optional<Mode> only) {
         const std::string id = trim(lastUsed->substr(0, lastUsed->find('\n')));
         if (find(id) != nullptr) {
             s_current = id;
+            s_isEnhanced = find(id)->mode == Mode::Enhanced;
         }
     }
 }
@@ -419,6 +474,8 @@ std::optional<Profile> getCurrent() {
     const Profile* profile = find(s_current);
     return profile != nullptr ? std::optional<Profile>(*profile) : std::nullopt;
 }
+
+bool isEnhanced() { return s_isEnhanced; }
 
 stdfs::path getDirectory(const std::string& id) {
     std::lock_guard<std::mutex> lock(s_mutex);
@@ -445,7 +502,7 @@ bool select(const std::string& id) {
 
 std::optional<Profile> create(Mode mode) {
     std::lock_guard<std::mutex> lock(s_mutex);
-    return addProfile({"", makeName(getModeName(mode)), mode}, [](const stdfs::path&) {});
+    return addProfile({"", makeName(getModeName(mode)), mode}, [](const stdfs::path&, const Profile&) {});
 }
 
 std::optional<Profile> copyToEnhanced(const std::string& id) {
@@ -456,8 +513,8 @@ std::optional<Profile> copyToEnhanced(const std::string& id) {
     }
     const std::string name = source->name == getModeName(Mode::Vanilla) ? getModeName(Mode::Enhanced) : source->name;
     const stdfs::path from = s_saveDirectory / kDirectory / id;
-    return addProfile({"", makeName(name), Mode::Enhanced}, [&](const stdfs::path& to) {
-        copySaves(from, to, [](const stdfs::path&) { return true; });
+    return addProfile({"", makeName(name), Mode::Enhanced}, [&](const stdfs::path& to, const Profile& copy) {
+        copySaves(from, to, copy, [](const stdfs::path&) { return true; });
     });
 }
 

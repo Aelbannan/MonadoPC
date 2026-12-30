@@ -1,7 +1,7 @@
 #pragma once
 
 // Per-character loadouts (Gear+Gems, Skills, Arts, and combined Character Loadouts).
-// Stored per-save in the save sidecar JSON (monadoXX.mpc.json). Wiped on New Game+.
+// Stored in each save (save_sidecar.hpp, enhanced_save.hpp). Wiped on New Game+.
 // Pure C++ types with no game-header dependencies so unit tests can build directly against this.
 
 #include <array>

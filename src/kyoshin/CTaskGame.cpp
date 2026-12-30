@@ -45,7 +45,6 @@
 #include "kyoshin/cf/CfRes.hpp"
 #include "monado/fs/save_root.hpp"
 #include "monado/profiles.hpp"
-#include "monado/transmog.hpp"
 
 #ifdef TARGET_PC
 #include <cstdio>
@@ -868,12 +867,10 @@ void CTaskGame::moveSwitchProfile() {
     if (checkInterrupt() != 0 || CMenuTitle::sInstance != nullptr || cf::CfNandManager::isQueueBusy()) {
         return;
     }
-    monado::transmog::flushUnlocksIfDirty();
     if (!monado::fs::switchSaveRoot(monado::profiles::getDirectory(mNextProfile))) {
         return; // a file is still open
     }
     monado::profiles::select(mNextProfile);
-    monado::transmog::forgetUnlocks();
     mNextProfile.clear();
     mFlags.reset(FLAG_NO_SAVING); // that was about the files of the last one
     gmPauseFlags &= ~PAUSE_FLAG_SAVE_DISABLED;

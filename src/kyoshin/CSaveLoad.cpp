@@ -142,6 +142,9 @@ void CSLData::onSlotRead(u32 type, u32 slot, u32 ok, s32 result, void* payload) 
     if (gCSLDataInstance == nullptr) return;
     gCSLDataInstance->mRead[slot - 1] = true;
     gCSLDataInstance->mValid[slot - 1] = ok;
+#ifndef __MWERKS__
+    gCSLDataInstance->mUnreadable[slot - 1] = ok == 0 && result == NAND_RESULT_BROKEN;
+#endif
 }
 
 CSLCur::CSLCur(nw4r::lyt::ArcResourceAccessor* accessor)
@@ -658,9 +661,11 @@ void CSaveLoad::confirm() {
         }
     } else {
         if (mLoadMode != 0) return;
-        question = BdatGetStrByTableKey("MNU_sysmes", "name", 0x38);
-        choiceA = BdatGetStrByTableKey("MNU_sysmes", "name", 0x39);
-        choiceB = BdatGetStrByTableKey("MNU_sysmes", "name", 0x3a);
+        // PC version: 0x33 asks whether to save over what is there
+        const bool isThere = mData.isUnreadable(mCursorRow);
+        question = BdatGetStrByTableKey("MNU_sysmes", "name", isThere ? 0x33 : 0x38);
+        choiceA = BdatGetStrByTableKey("MNU_sysmes", "name", isThere ? 0x34 : 0x39);
+        choiceB = BdatGetStrByTableKey("MNU_sysmes", "name", isThere ? 0x35 : 0x3a);
     }
 
     mConfirmWin.setTexts(question, nullptr);
@@ -693,7 +698,7 @@ void CSaveLoad::askDelete() {
     if (mConfirmWin.isOpened()) return;
     if (mResultWin.isOpened()) return;
     if (mBusyWin.mShown) return;
-    if (mData.getSlot(mCursorRow) == nullptr) return;
+    if (mData.getSlot(mCursorRow) == nullptr && !mData.isUnreadable(mCursorRow)) return;
 
     char* question = BdatGetStrByTableKey("MNU_sysmes", "name", 0x3b);
     char* choiceA = BdatGetStrByTableKey("MNU_sysmes", "name", 0x3c);
@@ -718,7 +723,7 @@ u8 CSaveLoad::getKeyHelpId() {
     u8 kind;
     if (mLoadMode != 0) {
         kind = mData.getSlot(mCursorRow) != nullptr ? 0x6B : 0;
-    } else if (mData.getSlot(mCursorRow) != nullptr) {
+    } else if (mData.getSlot(mCursorRow) != nullptr || mData.isUnreadable(mCursorRow)) {
         kind = 0x6A;
     } else {
         kind = 0x69;
@@ -985,6 +990,11 @@ void CSaveLoad::updateSlots() {
         LayoutSetTextBoxFmtValue(mLayout, slotNameBuf, levelLabel, nullptr);
 
         CfNandSaveBuf* slotData = mData.getSlot(slot);
+#ifndef __MWERKS__
+        // The picture of an empty slot says that there is no data, which is not true for these
+        sprintf(slotNameBuf, "pic_sh16_%02d", slotNum);
+        mLayout->GetRootPane()->FindPaneByName(slotNameBuf, 1)->SetVisible(!mData.isUnreadable(slot));
+#endif
         char textBuf[0x20];
         if (slotData == nullptr) {
             sprintf(textBuf, "%s%s", noDigit, noDigit);
@@ -1029,7 +1039,7 @@ void CSaveLoad::updateSlots() {
             }
 
             sprintf(slotNameBuf, "txt_map%02d", slotNum);
-            LayoutSetTextBoxFmtValue(mLayout, slotNameBuf, "", nullptr);
+            LayoutSetTextBoxFmtValue(mLayout, slotNameBuf, mData.isUnreadable(slot) ? "Cannot be read" : "", nullptr);
 
             // The picture of an empty slot
             TPLPalette* emptyPicture = static_cast<TPLPalette*>(

@@ -80,6 +80,7 @@
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 #include "../../../libs/monolib/src/scn/Water.hpp"
+#include "../save/save_sidecar.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/CWorkThreadSystem.hpp"
 
@@ -591,6 +592,12 @@ std::string dumpSave(const std::string& directory) {
         expertMode.push_back(character.reserve);
         expertMode.push_back(character.highestLevel);
     }
+    const auto loadouts = std::make_unique<monado::loadouts::ActiveState>(); // too large for the stack
+    monado::loadouts::copyActiveState(*loadouts);
+    const std::string texts[] = {monado::save::writeTransmogJson(monado::transmog::getActiveState()),
+                                 monado::transmog::writeUnlocksJson(monado::transmog::getUnlockedEquipRows(),
+                                                                    monado::transmog::getUnlockedWeaponRows()),
+                                 monado::loadouts::writeLoadoutsJson(*loadouts)};
     std::string battle;
     for (int id = 1; id < 14; ++id) {
         describeBattleState(battle, "kept" + std::to_string(id), cf::CtrlObjectParamWork::getCharEntry(static_cast<u16>(id))->mParam, false);
@@ -607,6 +614,9 @@ std::string dumpSave(const std::string& directory) {
                            write("items", spItemBlock, 0x12120) &&
                            write("mines", mines, sizeof(mines)) &&
                            write("expert_mode", expertMode.data(), expertMode.size() * sizeof(u32)) &&
+                           write("transmog", texts[0].data(), texts[0].size()) &&
+                           write("transmog_unlocks", texts[1].data(), texts[1].size()) &&
+                           write("loadouts", texts[2].data(), texts[2].size()) &&
                            write("random", ml::MTRand::getInstance(), 625 * sizeof(u32)) /* without a pointer that may be old */ &&
                            write("options", CGameOption::getInstance(), 0x40);
     return isWritten ? "" : "cannot write into " + directory;

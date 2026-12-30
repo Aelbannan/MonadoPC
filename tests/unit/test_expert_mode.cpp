@@ -92,13 +92,13 @@ void testReserve() {
 
 void testSidecar() {
     // Without it the file is the same as before
-    static const save::SaveSidecar empty; // static: too large for the stack on Windows
+    static const save::SaveExtras empty; // static: too large for the stack on Windows
     CHECK(save::writeSidecarJson(empty).find("expertMode") == std::string::npos);
 
-    static save::SaveSidecar sidecar;
+    static save::SaveExtras sidecar;
     sidecar.expertMode[1] = {2579494, 73};
     sidecar.expertMode[8] = {0, 12};
-    static save::SaveSidecar read;
+    static save::SaveExtras read;
     CHECK(save::parseSidecarJson(save::writeSidecarJson(sidecar), read));
     CHECK(read.expertMode[1].reserve == 2579494 && read.expertMode[1].highestLevel == 73);
     CHECK(read.expertMode[8].reserve == 0 && read.expertMode[8].highestLevel == 12);

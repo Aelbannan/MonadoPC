@@ -46,7 +46,7 @@ class Reference:
         self.data.pop("random")
         self.random = None  # that of the first reset
         self.look = self.get_look()
-        expect(len(self.data) == 9 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
+        expect(len(self.data) == 12 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
 
     def get_look(self):
         """What the state shows and a save does not have. Without what moves by itself."""
@@ -126,7 +126,7 @@ def items_and_quests(team):
 
 
 def expert_level(team):
-    """The EXP of the levels is in a reserve then, which is only in the file beside the save."""
+    """The EXP of the levels is in a reserve then, which the console's save has no place for."""
     team.game.set_config({"expert_mode": "true"})
     go_to_colony(team)
     raise_party(team)

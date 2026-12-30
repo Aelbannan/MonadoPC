@@ -1381,7 +1381,6 @@ void handle(const std::string& line) {
         }
         config::set(s_initialConfig);
         config::setFile(config::getFilePath(), s_initialConfig);
-        transmog::forgetUnlocks(); // the harness puts the files of the save back
         startActivity(Activity::ResetSession, kDefaultLoadFrames);
     } else if (command == "open_profile") {
         // After reset_session, when the files of the save directory are others
@@ -1401,7 +1400,6 @@ void handle(const std::string& line) {
             if (!fs::switchSaveRoot(profile ? profiles::getDirectory(profile->id) : root)) {
                 error = "the profile cannot be opened";
             }
-            transmog::forgetUnlocks();
         }
         if (error.empty()) {
             reply("");

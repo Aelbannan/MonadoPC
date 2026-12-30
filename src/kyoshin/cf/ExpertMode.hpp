@@ -11,7 +11,7 @@ class CtrlObjectParamEntry;
 // PC version: Expert Mode, as in the Definitive Edition (setting expert_mode). EXP of quests, places and achievements goes
 // into the reserve of the character, and the page of the main menu (CMenuExpertMode) moves it between the reserve and the
 // level. EXP of fights counts at once as always. What there is in reserve is kept, also while the setting is off, and it
-// is saved in the file beside the save (save_sidecar.hpp).
+// is part of the save (save_sidecar.hpp, enhanced_save.hpp).
 namespace expert_mode {
 
 bool isEnabled();

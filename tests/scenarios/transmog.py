@@ -8,12 +8,12 @@ Verifies that:
    Default (None) to Shulk's Body slot, and resetting it with ZR changes and restores the
    rendered field model resource token (`part_res[1]`) while keeping real equipped gear
    (`equip_rows`) untouched and leaving the player free to walk.
-2. With transmog=false (vanilla default), no transmog_unlocks.json file is created and
-   Appearance mode stays disabled.
+2. With transmog=false (vanilla default), nothing gets unlocked and Appearance mode stays disabled.
 
 Exit code: 0 if everything passed, 1 if a test failed, 2 for wrong usage.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -36,11 +36,11 @@ def test(name, *, tags=(), config=None, isolated=True):
     base_config = {"async_shaders": "false", "fps_mode": "vanilla", **(config or {})}
 
     def wrap(fn):
-        def runner(game, _out_dir, save_dir):
+        def runner(game, output, _save_dir):
             game.set_party([1, 2])
             game.wait_until({"game.busy": ""}, timeout_frames=3000)
             game.skip_tutorials()
-            fn(game, save_dir)
+            fn(game, output)
 
         REGISTRY.register(
             name,
@@ -53,6 +53,11 @@ def test(name, *, tags=(), config=None, isolated=True):
         return fn
 
     return wrap
+
+
+def get_unlocked(game, output):
+    """The rows of the armor whose look can be chosen."""
+    return json.loads(game.dump_save(output / "save")["transmog_unlocks"])["equip"]
 
 
 def open_equipment(game):
@@ -79,7 +84,7 @@ def close_equipment(game):
 
 
 @test("appearance_apply_and_reset", tags=("smoke",), config={"transmog": "true"})
-def appearance_apply_and_reset(game, save_dir):
+def appearance_apply_and_reset(game, output):
     """Apply Default (None) to Shulk's Body in Appearance mode, verify field model changes while
     real equipped gear stays intact, then reset with ZR and verify the original model returns."""
     game.step(30)
@@ -133,15 +138,13 @@ def appearance_apply_and_reset(game, save_dir):
     )
     expect_free(game)
 
-    # Unlocks file should have been created when transmog=true
-    unlocks_file = game.profile_dir / "transmog_unlocks.json"
-    expect(unlocks_file.exists(), f"expected {unlocks_file} to exist with transmog=true")
+    expect(initial_equip[1] in get_unlocked(game, output), "what Shulk wears is not unlocked")
 
 
 @test("vanilla_toggle_keeps_off", tags=("smoke", "vanilla"), config={"transmog": "false"})
-def vanilla_toggle_keeps_off(game, save_dir):
-    """With transmog=false (vanilla default), no transmog_unlocks.json is written and Y on the
-    Equipment screen does not enter Appearance mode."""
+def vanilla_toggle_keeps_off(game, output):
+    """With transmog=false (vanilla default), nothing gets unlocked and Y on the Equipment
+    screen does not enter Appearance mode."""
     game.step(30)
     initial = leader(game)
     initial_res = list(initial["part_res"])
@@ -155,8 +158,8 @@ def vanilla_toggle_keeps_off(game, save_dir):
 
     after = leader(game)
     expect(after["part_res"] == initial_res, f"part_res changed in vanilla mode: {initial_res} -> {after['part_res']}")
-    unlocks_file = game.profile_dir / "transmog_unlocks.json"
-    expect(not unlocks_file.exists(), f"vanilla mode must not create {unlocks_file}")
+    unlocked = get_unlocked(game, output)
+    expect(not unlocked, f"unlocked in vanilla mode: {unlocked}")
     expect_free(game)
 
 

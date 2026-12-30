@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <string>
 #include <system_error>
+#include <vector>
 
 namespace monado {
 namespace save {
@@ -38,17 +39,67 @@ const u32 SIDECAR_FORMAT_VERSION = 1;
 #define MONADO_SAVE_REGION_NAME "US"
 #endif
 
-struct SaveSidecar {
+// What this port saves beyond the console's image
+struct SaveExtras {
     u32 formatVersion = SIDECAR_FORMAT_VERSION;
     std::string region = MONADO_SAVE_REGION_NAME;
     bool hasTransmog = false;
     monado::transmog::ActiveState transmog = monado::transmog::makeEmptyActiveState();
+    std::vector<u16> unlockedEquip, unlockedWeapons; // appearances; not in a sidecar
     bool hasLoadouts = false;
     monado::loadouts::ActiveState loadouts{};
     monado::expert_mode::State expertMode{};
 };
 
-inline std::string writeSidecarJson(const SaveSidecar& sidecar) {
+// The overridden slots of each character
+inline std::string writeTransmogJson(const monado::transmog::ActiveState& state) {
+    std::string json = "{";
+    bool firstChar = true;
+    for (int ch = 0; ch < monado::transmog::kMaxChars; ++ch) {
+        const auto& slots = state[ch];
+        bool any = false;
+        for (int16_t v : slots) {
+            if (v != monado::transmog::kUseEquipped) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) {
+            continue;
+        }
+        if (!firstChar) {
+            json += ',';
+        }
+        firstChar = false;
+        json += "\"" + std::to_string(ch) + "\":[";
+        for (int s = 0; s < monado::transmog::kSlotCount; ++s) {
+            if (s != 0) {
+                json += ',';
+            }
+            json += std::to_string(slots[s]);
+        }
+        json += ']';
+    }
+    return json + '}';
+}
+
+// By character: the reserve of EXP and the highest level
+inline std::string writeExpertModeJson(const monado::expert_mode::State& state) {
+    std::string json = "{";
+    bool isFirst = true;
+    for (int ch = 0; ch < monado::expert_mode::kMaxCharacters; ++ch) {
+        const auto& character = state[ch];
+        if (monado::expert_mode::isEmpty(character)) {
+            continue;
+        }
+        json += (isFirst ? "\"" : ",\"") + std::to_string(ch) + "\":[" + std::to_string(character.reserve) + "," +
+                std::to_string(character.highestLevel) + "]";
+        isFirst = false;
+    }
+    return json + '}';
+}
+
+inline std::string writeSidecarJson(const SaveExtras& sidecar) {
     std::string json = "{\"formatVersion\":" + std::to_string(sidecar.formatVersion) + ",\"region\":\"";
     for (const char c : sidecar.region) {
         char escaped[8];
@@ -64,53 +115,14 @@ inline std::string writeSidecarJson(const SaveSidecar& sidecar) {
     }
     json += "\"";
     if (sidecar.hasTransmog && monado::transmog::hasAnyActiveOverride(sidecar.transmog)) {
-        json += ",\"transmog\":{";
-        bool firstChar = true;
-        for (int ch = 0; ch < monado::transmog::kMaxChars; ++ch) {
-            const auto& slots = sidecar.transmog[ch];
-            bool any = false;
-            for (int16_t v : slots) {
-                if (v != monado::transmog::kUseEquipped) {
-                    any = true;
-                    break;
-                }
-            }
-            if (!any) {
-                continue;
-            }
-            if (!firstChar) {
-                json += ',';
-            }
-            firstChar = false;
-            json += "\"" + std::to_string(ch) + "\":[";
-            for (int s = 0; s < monado::transmog::kSlotCount; ++s) {
-                if (s != 0) {
-                    json += ',';
-                }
-                json += std::to_string(slots[s]);
-            }
-            json += ']';
-        }
-        json += '}';
+        json += ",\"transmog\":" + writeTransmogJson(sidecar.transmog);
     }
     if (sidecar.hasLoadouts && monado::loadouts::hasAnyLoadout(sidecar.loadouts)) {
         json += ",\"loadouts\":";
         json += monado::loadouts::writeLoadoutsJson(sidecar.loadouts);
     }
     if (!monado::expert_mode::isEmpty(sidecar.expertMode)) {
-        // By character: the reserve of EXP and the highest level
-        json += ",\"expertMode\":{";
-        bool isFirst = true;
-        for (int ch = 0; ch < monado::expert_mode::kMaxCharacters; ++ch) {
-            const auto& character = sidecar.expertMode[ch];
-            if (monado::expert_mode::isEmpty(character)) {
-                continue;
-            }
-            json += (isFirst ? "\"" : ",\"") + std::to_string(ch) + "\":[" + std::to_string(character.reserve) + "," +
-                    std::to_string(character.highestLevel) + "]";
-            isFirst = false;
-        }
-        json += '}';
+        json += ",\"expertMode\":" + writeExpertModeJson(sidecar.expertMode);
     }
     return json + "}\n";
 }
@@ -121,9 +133,9 @@ public:
     explicit SidecarParser(const std::string& text) : mPos(text.data()), mEnd(text.data() + text.size()) {}
 
     // `out` changes only on success. The format version is required.
-    bool parse(SaveSidecar& out) {
-        const auto resultData = std::make_unique<SaveSidecar>(); // too large for the stack
-        SaveSidecar& result = *resultData;
+    bool parse(SaveExtras& out) {
+        const auto resultData = std::make_unique<SaveExtras>(); // too large for the stack
+        SaveExtras& result = *resultData;
         bool hasVersion = false;
         const bool ok = readObject([&](const std::string& key) {
             if (key == "formatVersion") {
@@ -145,15 +157,21 @@ public:
             }
             return skipValue(0);
         });
-        if (!ok || !hasVersion || peek() != '\0' || mPos != mEnd) {
+        if (!ok || !hasVersion || !isAtEnd()) {
             return false;
         }
         out = result;
         return true;
     }
 
+    // Only that member, in a text of its own
+    bool parseTransmog(monado::transmog::ActiveState& state) { return readTransmog(state) && isAtEnd(); }
+    bool parseExpertMode(monado::expert_mode::State& state) { return readExpertMode(state) && isAtEnd(); }
+
 private:
     static const int MAX_DEPTH = 32;
+
+    bool isAtEnd() { return peek() == '\0' && mPos == mEnd; }
 
     // The next character that is not white space, '\0' at the end.
     char peek() {
@@ -396,7 +414,14 @@ private:
     const char* mEnd;
 };
 
-inline bool parseSidecarJson(const std::string& json, SaveSidecar& out) { return SidecarParser(json).parse(out); }
+inline bool parseSidecarJson(const std::string& json, SaveExtras& out) { return SidecarParser(json).parse(out); }
+
+inline bool parseTransmogJson(const std::string& json, monado::transmog::ActiveState& out) {
+    return SidecarParser(json).parseTransmog(out);
+}
+inline bool parseExpertModeJson(const std::string& json, monado::expert_mode::State& out) {
+    return SidecarParser(json).parseExpertMode(out);
+}
 
 inline bool isSidecarEnabled() {
     const char* value = std::getenv("MONADO_SAVE_SIDECAR");
@@ -410,14 +435,14 @@ inline std::filesystem::path getSidecarPath(const char* saveName) {
     return SaveRoot::get() / (home + 1) / (std::string(saveName) + ".mpc.json");
 }
 
-inline bool saveSidecar(const char* saveName, const SaveSidecar& sidecar) {
+inline bool saveSidecar(const char* saveName, const SaveExtras& sidecar) {
     return writeHostFile(getSidecarPath(saveName), writeSidecarJson(sidecar));
 }
 
 // False when there is no sidecar or none that can be read; `out` keeps its values then.
-inline bool loadSidecar(const char* saveName, SaveSidecar& out) {
+inline bool loadSidecar(const std::filesystem::path& path, SaveExtras& out) {
     const size_t MAX_SIZE = 0x100000;
-    const FilePtr file = openHostFile(getSidecarPath(saveName), false);
+    const FilePtr file = openHostFile(path, false);
     if (file == nullptr) {
         return false;
     }
@@ -425,6 +450,8 @@ inline bool loadSidecar(const char* saveName, SaveSidecar& out) {
     json.resize(std::fread(&json[0], 1, json.size(), file.get()));
     return json.size() <= MAX_SIZE && parseSidecarJson(json, out);
 }
+
+inline bool loadSidecar(const char* saveName, SaveExtras& out) { return loadSidecar(getSidecarPath(saveName), out); }
 
 inline void removeSidecar(const char* saveName) {
     std::error_code error;

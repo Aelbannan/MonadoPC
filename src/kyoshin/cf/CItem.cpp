@@ -1270,9 +1270,9 @@ CItemData* CItemBlock::findOrCreateItem(u16 itemId, s16* pOutIndex, u32 num, u32
         result->getImpl()->setup(result);
         u32 resultKind = (result->mBits >> 16) & 0xF;
         if (resultKind == ITEM_KIND_WEAPON) {
-            monado::transmog::unlockWeaponRow(result->mWord.mRow, true);
+            monado::transmog::unlockWeaponRow(result->mWord.mRow);
         } else if (resultKind >= ITEM_KIND_HEAD && resultKind <= ITEM_KIND_LEGG) {
-            monado::transmog::unlockEquipRow(result->mWord.mRow, true);
+            monado::transmog::unlockEquipRow(result->mWord.mRow);
         }
         if (resultKind == ITEM_KIND_GEM) {
             percent = getBdatStringColumnValue(::cf::CfBdat::spItmItemListFileData, "percent", itemId);
@@ -1306,7 +1306,7 @@ void CItemBlock::unlockAllOwnedTransmog() {
         for (u32 i = 0; i < count; ++i) {
             CItemData* item = getKindItem(armorKinds[k], (s16)i);
             if (item != nullptr && item->mBits != 0 && item->mWord.mRow != 0) {
-                monado::transmog::unlockEquipRow(item->mWord.mRow, false);
+                monado::transmog::unlockEquipRow(item->mWord.mRow);
             }
         }
     }
@@ -1314,7 +1314,7 @@ void CItemBlock::unlockAllOwnedTransmog() {
     for (u32 i = 0; i < wpnCount; ++i) {
         CItemData* item = getKindItem(ITEM_KIND_WEAPON, (s16)i);
         if (item != nullptr && item->mBits != 0 && item->mWord.mRow != 0) {
-            monado::transmog::unlockWeaponRow(item->mWord.mRow, false);
+            monado::transmog::unlockWeaponRow(item->mWord.mRow);
         }
     }
     for (u16 ch = 1; ch <= 13; ++ch) {
@@ -1324,14 +1324,13 @@ void CItemBlock::unlockAllOwnedTransmog() {
         }
         for (int s = 0; s < cf::CtrlObjectParamEquipStats::SLOT_WEAPON; ++s) {
             if (cd->mItemRows[s] != 0) {
-                monado::transmog::unlockEquipRow(cd->mItemRows[s], false);
+                monado::transmog::unlockEquipRow(cd->mItemRows[s]);
             }
         }
         if (cd->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WEAPON] != 0) {
-            monado::transmog::unlockWeaponRow(cd->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WEAPON], false);
+            monado::transmog::unlockWeaponRow(cd->mItemRows[cf::CtrlObjectParamEquipStats::SLOT_WEAPON]);
         }
     }
-    monado::transmog::flushUnlocksIfDirty();
 }
 
 // Finds a free place for this item; *pStride is the size of the record there and *pOut its number.

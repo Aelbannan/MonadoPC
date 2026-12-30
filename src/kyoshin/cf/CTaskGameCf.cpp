@@ -94,6 +94,7 @@ void CTaskGameCf::Draw() {}
 
     void CTaskGameCf::initNewGame(){
         monado::transmog::resetActiveState();
+        monado::transmog::setUnlocks({}, {});
         monado::loadouts::resetActiveState();
         cf::expert_mode::setState({});
         mMapId = 1;

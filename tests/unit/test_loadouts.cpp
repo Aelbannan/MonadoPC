@@ -130,14 +130,14 @@ void testJsonAndSidecarRoundTrip() {
     loadouts::setArtsLoadout(2, 4, a);
     loadouts::setCharacterLoadout(7, 6, ch);
 
-    static save::SaveSidecar out; // static: too large for the stack on Windows
+    static save::SaveExtras out; // static: too large for the stack on Windows
     out.hasTransmog = true;
     out.transmog[1][0] = 42;
     out.hasLoadouts = true;
     loadouts::copyActiveState(out.loadouts);
 
     const std::string json = save::writeSidecarJson(out);
-    static save::SaveSidecar parsed;
+    static save::SaveExtras parsed;
     CHECK(save::parseSidecarJson(json, parsed));
     CHECK(parsed.hasTransmog);
     CHECK(parsed.transmog[1][0] == 42);
@@ -157,8 +157,8 @@ void testJsonAndSidecarRoundTrip() {
     CHECK(withExtra[1].skills[0].activeBranch == 2);
     CHECK(withExtra[1].skills[0].linkedRows[0][0] == 5);
 
-    // An unreadable "loadouts" member inside SaveSidecar must NOT discard transmog in the same file.
-    static save::SaveSidecar partial;
+    // An unreadable "loadouts" member inside SaveExtras must NOT discard transmog in the same file.
+    static save::SaveExtras partial;
     CHECK(save::parseSidecarJson(
         "{\"formatVersion\":1,\"region\":\"US\",\"transmog\":{\"1\":[42,-1,-1,-1,-1,-1]},\"loadouts\":{\"1\":{\"gear\":{\"0\":[\"bad\"]}}}}",
         partial));
@@ -167,7 +167,7 @@ void testJsonAndSidecarRoundTrip() {
     CHECK(!partial.hasLoadouts);
 
     // A second member that cannot be read leaves nothing of the first one.
-    static save::SaveSidecar twice;
+    static save::SaveExtras twice;
     CHECK(save::parseSidecarJson("{\"formatVersion\":1,\"loadouts\":{\"1\":{\"skills\":{\"0\":{\"b\":2,\"l\":[[5,0,0,0,0]]}}}},"
                                  "\"loadouts\":{\"1\":{\"gear\":{\"0\":[\"bad\"]}}}}",
                                  twice));

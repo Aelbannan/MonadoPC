@@ -46,6 +46,7 @@ bool hasImportFailed();
 
 std::vector<Profile> getAll(); // in the order in which they were made
 std::optional<Profile> getCurrent();
+bool isEnhanced(); // the current one. Any thread may ask, as often as it likes
 std::filesystem::path getDirectory(const std::string& id);
 int countSaves(const std::string& id);
 
