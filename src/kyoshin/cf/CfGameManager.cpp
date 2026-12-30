@@ -2855,8 +2855,12 @@ void cf::CfGameManager::reorderPlayers() {
 // locks its model list, moves its character to the head of the slot table and
 // lets the new and previous leaders refresh their actions.
 void cf::CfGameManager::setFieldLeader(cf::CfObjectMove* player) {
-    battle_swap::revertToLeader(); // PC version
     cf::CfGameManager* manager = cf::CfGameManager::getInstance();
+    const bool wasSlot0 = (player == manager->mPlayers[0]);
+    battle_swap::revertToLeader(); // PC version
+    if (wasSlot0 && manager->mPlayers[0] != nullptr) {
+        player = manager->mPlayers[0];
+    }
     cf::CfObjectMove* previous = manager->mPlayers[0];
     manager->mPlayers[0] = player;
 

@@ -32,6 +32,7 @@ namespace battle_swap {
 namespace {
 
 u16 sActiveCharId = 0;
+u16 sPendingRevertCharId = 0;
 
 CfObjectActor* findPartyActorByCharId(u16 charId) {
     if (charId == 0) {
@@ -107,11 +108,13 @@ void applyClimbPlayerFlag(CfObjectActor* actor, bool enabled) {
     }
 }
 
-void refreshActorForAi(CfObjectActor* oldActor, CfObjectActor* newLeader) {
+void refreshActorForAi(CfObjectActor* oldActor, CfObjectActor* newLeader, bool clearQueue = true) {
     if (oldActor == nullptr) {
         return;
     }
-    oldActor->ring.queue.clear();
+    if (clearQueue) {
+        oldActor->ring.queue.clear();
+    }
     if (oldActor->mImpl != nullptr) {
         oldActor->mImpl->clearFlags(CfObjectImpl::FLAG_NO_CONTROL | CfObjectImpl::FLAG_FACE_TARGET);
     }
@@ -126,11 +129,13 @@ void refreshActorForAi(CfObjectActor* oldActor, CfObjectActor* newLeader) {
     }
 }
 
-void refreshActorForPlayer(CfObjectActor* newActor) {
+void refreshActorForPlayer(CfObjectActor* newActor, bool clearQueue = true) {
     if (newActor == nullptr) {
         return;
     }
-    newActor->ring.queue.clear();
+    if (clearQueue) {
+        newActor->ring.queue.clear();
+    }
     applyClimbPlayerFlag(newActor, true);
     if (newActor->mTarget[0] != nullptr) {
         // Clear AI edge-holding flags left by CtrlMovePC::updateBattle so the player can walk off ledges normally.
@@ -211,7 +216,7 @@ SwapContext buildSwapContext() {
 
     const bool blockedByInterruption =
         bm->mChain.isRunningFor(p1) || bm->mVisionTell.isRunningFor(p1) || fights::isInVision(p1) ||
-        fights::getBusyFlags() != 0 || isGlobalEvent() || CMenuBattleCommu::isActive() ||
+        bm->mSuddenCommu.isActive() || fights::getBusyFlags() != 0 || isGlobalEvent() ||
         CMenuZeal::getInstance() != nullptr || CMenuArtsSelect::isAvailable() ||
         player_menus::isOpenFor(p1) ||
         (p1->mImpl != nullptr && p1->mImpl->hasAnyFlags(CfObjectImpl::FLAG_PAD_TURNS_CAMERA));
@@ -228,11 +233,21 @@ SwapContext buildSwapContext() {
             ctx.slots[i].ready = actor->isReady();
             ctx.slots[i].inBattle =
                 actor->hasActorStatus(ACTOR_STATE_IN_BATTLE) &&
-                (!fights::areSeparate() || fights::getLeader(actor) == p1Side);
+                (id == gmLeaderId || !fights::areSeparate() || fights::getLeader(actor) == p1Side);
             ctx.slots[i].steeredByOtherPlayer = player_two::isSteering(actor);
         }
     }
     return ctx;
+}
+
+bool isSafeGroundAlly(CfObjectActor* cand, CfObjectActor* falling) {
+    if (cand == nullptr || cand == falling || cand->isDead() || cand->mTarget[0] == nullptr) {
+        return false;
+    }
+    const CActParamAnimGame* anim = cand->mTarget[0];
+    return !anim->isFatal() &&
+           (anim->mFlags.test(CActParamAnim::ANIM_ON_GROUND) ||
+            anim->mMoveFlags.test(CActParamAnimGame::MOVE_IN_WATER));
 }
 
 void handleFatalFall(CfObjectActor* controlled) {
@@ -242,23 +257,25 @@ void handleFatalFall(CfObjectActor* controlled) {
     if ((controlled->mTarget[0]->mMoveFlags & CActParamAnimGame::MOVE_FATAL) == 0) {
         return;
     }
-    // Revert to original leader and warp controlled actor beside a living ally.
+    // Revert to original leader and warp controlled actor beside a grounded living ally.
     CfObjectActor* safeAlly = findOriginalLeader();
-    if (safeAlly == nullptr || safeAlly->isDead() || safeAlly == controlled) {
+    if (!isSafeGroundAlly(safeAlly, controlled)) {
         safeAlly = players::findOther(controlled, false);
     }
-    if (safeAlly == nullptr) {
+    if (!isSafeGroundAlly(safeAlly, controlled)) {
+        safeAlly = nullptr;
         for (int i = 0; i < 3; ++i) {
             CfObjectActor* cand = static_cast<CfObjectActor*>(CfGameManager::getPlayer(i));
-            if (cand != nullptr && cand != controlled && !cand->isDead()) {
+            if (isSafeGroundAlly(cand, controlled)) {
                 safeAlly = cand;
                 break;
             }
         }
     }
     revertToLeader();
-    if (safeAlly != nullptr && !safeAlly->isDead()) {
-        ml::CVec3 pos = *safeAlly->getPosVector();
+    if (safeAlly != nullptr) {
+        ml::CVec3 pos;
+        CfGameManager::getFollowPos(safeAlly, 1, &pos);
         controlled->warpToGround(&pos, 10.0f);
     }
 }
@@ -350,10 +367,22 @@ bool cycleNext() {
 
 void reapplyAfterReorder() {
     if (!isSwapped()) {
-        // If a revert occurred during a chain/warning turn, ensure the restored leader has player flags/tables.
-        if (CfObjectActor* leader = static_cast<CfObjectActor*>(CfGameManager::getPlayer(0))) {
-            if (leader->mDataIndex == gmLeaderId) {
-                refreshActorForPlayer(leader);
+        // Nothing was swapped and no mid-interruption revert is pending: keep vanilla completely untouched.
+        if (sPendingRevertCharId == 0) {
+            return;
+        }
+        CfObjectActor* prevControlled = findPartyActorByCharId(sPendingRevertCharId);
+        sPendingRevertCharId = 0;
+        CfObjectActor* leader = static_cast<CfObjectActor*>(CfGameManager::getPlayer(0));
+        if (prevControlled != nullptr && prevControlled != leader) {
+            refreshActorForAi(prevControlled, leader, /*clearQueue=*/false);
+        }
+        if (leader != nullptr) {
+            refreshActorForPlayer(leader, /*clearQueue=*/false);
+            const u32 targetId = pickValidEnemyTarget(leader, prevControlled);
+            syncSelectorOwner(leader, targetId);
+            if (CfCam* cam = CfGameManager::getFollowCamera()) {
+                cam->setTarget(leader);
             }
         }
         return;
@@ -365,8 +394,9 @@ void reapplyAfterReorder() {
     }
     CfObjectActor* leader = findOriginalLeader();
     CfGameManager::swapLeader(active, 0);
-    refreshActorForAi(leader, active);
-    refreshActorForPlayer(active);
+    // Preserve ring.queue so an art queued during a chain turn or vision warning is not dropped.
+    refreshActorForAi(leader, active, /*clearQueue=*/false);
+    refreshActorForPlayer(active, /*clearQueue=*/false);
 
     const u32 targetId = pickValidEnemyTarget(active, leader);
     syncSelectorOwner(active, targetId);
@@ -379,14 +409,18 @@ void revertToLeader() {
     if (sActiveCharId == 0) {
         return;
     }
-    CfObjectActor* prevControlled = findPartyActorByCharId(sActiveCharId);
+    const u16 prevCharId = sActiveCharId;
+    CfObjectActor* prevControlled = findPartyActorByCharId(prevCharId);
     sActiveCharId = 0;
 
-    // Never reorder mPlayers mid-turn during a chain attack or vision warning; endChain/CVisionTell will reorder.
+    // Never reorder mPlayers mid-turn during a chain attack or vision warning; endChain/CVisionTell will reorder
+    // and reapplyAfterReorder() will finish restoring selector owner, camera, and AI tables.
     CBattleManager* bm = CBattleManager::getInstance();
     if (bm != nullptr && (bm->mChain.isRunning() || bm->mVisionTell.isRunning())) {
+        sPendingRevertCharId = prevCharId;
         return;
     }
+    sPendingRevertCharId = 0;
 
     CMenuArtsSelect::clearMainSelection();
     CfGameManager::reorderPlayers();
@@ -408,6 +442,7 @@ void revertToLeader() {
 
 void reset() {
     sActiveCharId = 0;
+    sPendingRevertCharId = 0;
 }
 
 void update() {
@@ -459,6 +494,12 @@ void update() {
             const bool coopSideDone = fights::areSeparate() && !fights::isInBattle(controlled);
             if (noEnemiesWhileDown || leftBattle || coopSideDone) {
                 CfObjectActor* leader = findOriginalLeader();
+                // If P1 fled while the original leader is downed and enemies are still registered, keep the swap
+                // until enemies disengage (reverting to a downed leader mid-fight would trigger immediate game over).
+                if (leftBattle && leader != nullptr && leader->isDead() && bm != nullptr &&
+                    bm->mEnemyActors.size() != 0) {
+                    return;
+                }
                 revertToLeader();
                 // Pass P1's flee/sheathe command on to the restored leader so the whole party leaves battle.
                 if (leftBattle && leader != nullptr && leader->hasActorStatus(ACTOR_STATE_IN_BATTLE)) {

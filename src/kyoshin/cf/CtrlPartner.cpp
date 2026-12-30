@@ -354,7 +354,7 @@ void cf::CtrlPartner::aim() {
         return;
     }
     CfObjectMove* target = static_cast<CfObjectMove*>(findObjectById(static_cast<int>(player()->getTargetId())));
-    if (hasJoined && target != nullptr) {
+    if (!isP1 && hasJoined && target != nullptr) {
         camera->setFlag(CfCam::CAM_AIM, 1);
         camera->setLookatSrc(target->getPosVector());
     }
