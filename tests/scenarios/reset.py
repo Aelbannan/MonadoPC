@@ -21,6 +21,7 @@ REGISTRY = SuiteRegistry("reset", default_tags=("reset",))
 RESETS = 25
 MAX_LOSS_KB = 256  # for all of these together; the arenas move by a few KB with what is on the map
 MAX_LOSS_WORK_KB = 4  # of the work heap, which has less than 200 KB left and lost 28 KB with every end of a mission
+FIGHT_NOTES = 10  # of 120 frames each
 
 
 def test(name, *, tags=(), config=None, warmup=False):
@@ -365,6 +366,7 @@ def many_times(game, output, save_dir):
 def same_every_time(game, output, save_dir):
     """However long the files take to load, the same buttons lead to the same game after the same number of frames."""
     def play(delay):
+        game.load_save()  # the load below always leaves the same: no title screen and no fight
         game.request({"cmd": "set_read_delay", "ms": delay})
         before, steps = game.state()["frame"], []
         game.load_save()
@@ -391,10 +393,24 @@ def same_every_time(game, output, save_dir):
         note("field")
         game.step(300)
         note("end")
+        # What everybody says in a fight decides when the next one speaks, and with it all random numbers after that
+        game.give(exp=100000)
+        for _ in range(6):
+            game.place_member(0, game.state()["game"]["nearest_enemy"])
+            game.step(20)
+            for _ in range(4):
+                press(game, "r", then=10)
+                press(game, "a", then=20)
+            if game.state()["game"]["members"][0]["in_battle"]:
+                break
+        note("fight")
+        for number in range(FIGHT_NOTES):
+            for button in ("a", "right", "a", "left"):
+                press(game, button, then=28)
+            note(f"fight_{number}")
         game.request({"cmd": "set_read_delay", "ms": 0})
         return steps
 
-    game.load_save()  # the first one is another: the title screen goes before it
     quick_steps = play(0)
     before = game.state()["delayed_reads"]
     slow_steps = play(20)
@@ -402,6 +418,8 @@ def same_every_time(game, output, save_dir):
     expect(before == 0 and delayed > 20, f"set_read_delay slowed {before} reads down before and {delayed} after it")
     opened = [step["windows"] for step in quick_steps if step["at"] in ("menu", "page")]
     expect(all(opened) and opened[0] != opened[1], f"the menu or its page did not open: {opened}")
+    fighting = sum(step["members"][0]["in_battle"] for step in quick_steps if step["at"].startswith("fight"))
+    expect(fighting >= 3, f"the party fought at only {fighting} of {FIGHT_NOTES} notes")
     for quick, slow in zip(quick_steps, slow_steps):
         different = [key if key == "random" else f"{key}: {quick.get(key)} -> {slow.get(key)}"
                      for key in {**quick, **slow} if quick.get(key) != slow.get(key)]

@@ -9,6 +9,7 @@
 
 #include "game_commands.hpp"
 
+#include "monado/steady_frames.hpp"
 #include "test_rpc.hpp"
 
 #include "kyoshin/CMainMenu.hpp"
@@ -346,6 +347,7 @@ void startTheSame() {
     ml::math::mtInit(0);
     std::srand(1);
     gmFrameCounter = 0;
+    monado::steady_frames::restartSound();
 }
 
 // Reads the slots for the load alone: a save menu can be open that has its own.

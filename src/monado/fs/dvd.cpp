@@ -350,6 +350,7 @@ void endAsyncRead(DVDFileInfo* info, ReadResult result) {
         info->block.transferTotal = info->block.transferSize;
         info->callback(value, info);
     }
+    monado::os::noteRead(-1);
 }
 
 void runAsyncReads() {
@@ -479,6 +480,7 @@ BOOL DVDReadAsyncPrio(DVDFileInfo* info, void* dst, s32 size, s32 offset,
     AsyncReads& reads = asyncReads();
     beginCommand(info, dst, size, offset, DVD_STATE_WAITING);
     reads.waiting.push_back(info);
+    monado::os::noteRead(1);
     if (!reads.hasWorker) {
         reads.hasWorker = true;
         std::thread(runAsyncReads).detach();

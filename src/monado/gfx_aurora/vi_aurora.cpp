@@ -21,6 +21,7 @@
 
 #include <monado/config.hpp>
 #include <monado/retrace.hpp>
+#include <monado/steady_frames.hpp>
 #include <monado/timings.hpp>
 
 #include "../ui/monado_ui.hpp"
@@ -60,6 +61,8 @@ constexpr u32 kMaxScreenshotFrames = 60;
 // How long other threads wait for a retrace before they go on without one. They
 // must not hang while the display thread is busy or waits for them to end.
 constexpr std::chrono::milliseconds kMaxWait{17};
+// With steady frames each time without a retrace can change what happens, so only if the game would hang
+constexpr std::chrono::milliseconds kMaxSteadyWait{2000};
 
 struct RetraceSignal {
     std::mutex mutex;
@@ -180,8 +183,18 @@ void retrace() {
     }
     OSRestoreInterrupts(enabled);
 
+    if (monado::steady_frames::isOn()) {
+        monado::steady_frames::awaitOthers(); // what the game has given them to do since the last one
+        monado::steady_frames::playRetrace();
+        monado::steady_frames::giveTurns();
+    }
     retraceSignal().condition.notify_all();
     s_inRetrace = false;
+}
+
+// Never with steady frames: a slow frame, such as one that waits for a file, would get a retrace more than a fast one.
+bool isRetraceOverdue() {
+    return !monado::steady_frames::isOn() && Clock::now() >= s_nextRetrace;
 }
 
 void waitAndRetrace() {
@@ -193,6 +206,10 @@ void waitAndRetrace() {
 }
 
 void awaitRetrace() {
+    if (monado::steady_frames::isOn()) {
+        monado::steady_frames::awaitTurn(kMaxSteadyWait);
+        return;
+    }
     const s32 start = s_retraceCount;
     {
         RetraceSignal& signal = retraceSignal();
@@ -252,7 +269,7 @@ void VIWaitForRetrace(void) {
 
 s32 VIGetRetraceCount(void) {
     if (isDisplayThread() && !s_inRetrace) {
-        if (Clock::now() >= s_nextRetrace) {
+        if (isRetraceOverdue()) {
             retrace();
         } else if (++s_polls >= kPollsBeforeSleep) {
             waitAndRetrace();
@@ -276,7 +293,7 @@ void VIFlush(void) {
     s_polls = 0;
     if (s_copyPending) {
         waitAndRetrace();
-    } else if (Clock::now() >= s_nextRetrace) {
+    } else if (isRetraceOverdue()) {
         retrace();
     }
 }

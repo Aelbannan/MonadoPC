@@ -14,6 +14,7 @@
 #include <revolution/OS.h>
 #include <revolution/VI.h>
 #include "monolib/work/PicturePair.hpp"
+#include "../../../include/monado/steady_frames.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -35,6 +36,8 @@ constexpr u32 kPollsPerRetrace = 1024;
 // the Wii the display never stops, so they must not hang while the main thread
 // is busy or waits for them to end.
 constexpr std::chrono::milliseconds kMaxWait{17};
+// With steady frames each time without a retrace can change what happens, so only if the game would hang
+constexpr std::chrono::milliseconds kMaxSteadyWait{2000};
 
 struct RetraceSignal {
     std::mutex mutex;
@@ -105,6 +108,11 @@ void retrace() {
     t_inRetrace = false;
 
     OSRestoreInterrupts(enabled);
+    if (monado::steady_frames::isOn()) {
+        monado::steady_frames::awaitOthers(); // what the game has given them to do since the last one
+        monado::steady_frames::playRetrace();
+        monado::steady_frames::giveTurns();
+    }
     retraceSignal().condition.notify_all();
 
     const s32 limit = frameLimit();
@@ -117,6 +125,10 @@ void retrace() {
 }
 
 void awaitRetrace() {
+    if (monado::steady_frames::isOn()) {
+        monado::steady_frames::awaitTurn(kMaxSteadyWait);
+        return;
+    }
     const s32 start = s_retraceCount;
     {
         RetraceSignal& signal = retraceSignal();

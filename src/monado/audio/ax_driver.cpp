@@ -6,12 +6,16 @@
 // same but silent.
 //
 // MONADO_AUDIO_NULL=1 never opens a device.
+//
+// With steady frames there is neither a thread nor a device: each retrace asks for its part of the frames.
 
 #include "ax_internal.hpp"
 
 #include "audio_output.hpp"
 
 #include "../os/os_internal.hpp"
+#include "../../../include/monado/retrace.hpp"
+#include "../../../include/monado/steady_frames.hpp"
 
 #include <revolution/AI.h>
 
@@ -42,6 +46,8 @@ AIDMACallback sDmaCallback;
 // Counts AXInit and AXQuit, so that a thread notices that it is not wanted
 // anymore. Nobody has to wait for it, which the interrupt lock would not allow.
 std::atomic<u32> sGeneration;
+
+std::chrono::nanoseconds sDue{0}; // with steady frames, only for the thread of the retraces
 
 std::atomic<monado::audio::OutputTap> sOutputTap{nullptr};
 
@@ -131,6 +137,25 @@ void shutdown() {
 } // namespace audio
 } // namespace monado
 
+void monado::steady_frames::restartSound() { sDue = std::chrono::nanoseconds(0); }
+
+void monado::steady_frames::playRetrace() {
+    s16 samples[AX_SAMPLES_PER_FRAME * audio::OUTPUT_CHANNELS];
+    for (sDue += std::chrono::nanoseconds(RETRACE_PERIOD_NS); sDue >= FRAME_TIME; sDue -= FRAME_TIME) {
+        bool isInitialized;
+        u32 generation;
+        {
+            InterruptLock lock;
+            isInitialized = sInitialized;
+            generation = sGeneration;
+        }
+        if (isInitialized && renderNext(generation, samples)) {
+            tapOutput(samples, -1);
+            awaitOthers(); // the sound thread answers each frame
+        }
+    }
+}
+
 extern "C" {
 
 void AXInit(void) {
@@ -150,6 +175,9 @@ void AXInit(void) {
     static const bool registered = std::atexit(monado::audio::shutdown) == 0;
     (void)registered;
 
+    if (monado::steady_frames::isOn()) {
+        return;
+    }
     if (!isNullRequested()) {
         monado::audio::openOutput(AX_SAMPLE_RATE);
     }

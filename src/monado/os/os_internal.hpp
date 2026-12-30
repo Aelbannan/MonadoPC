@@ -26,6 +26,10 @@ std::recursive_mutex& interruptMutex();
 // cancelled. The interrupt lock must be held.
 void threadSafepoint();
 
+// For steady_frames::awaitOthers(). The interrupt lock must be held.
+void noteWaiting(); // a thread has begun to wait
+void noteRead(int change); // 1 for a read that goes on in the background, -1 when the game knows of its end
+
 class InterruptLock {
 public:
     InterruptLock() : mEnabled(OSDisableInterrupts()) {}

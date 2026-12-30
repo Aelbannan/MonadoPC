@@ -52,7 +52,7 @@ LOG_ERROR_PATTERNS = (
     re.compile(r"Abort trap"),
     re.compile(r"AddressSanitizer:"),
     re.compile(r"UndefinedBehaviorSanitizer:"),
-    re.compile(r"gave up waiting for a file"),
+    re.compile(r"gave up waiting for (a file|the other threads)"),
 )
 
 

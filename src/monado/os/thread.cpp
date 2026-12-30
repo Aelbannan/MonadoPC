@@ -17,6 +17,9 @@
 
 #include "os_internal.hpp"
 
+#include "../../../include/monado/steady_frames.hpp"
+
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -24,6 +27,7 @@
 #include <memory>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 using monado::os::InterruptLock;
 using monado::os::interruptMutex;
@@ -39,6 +43,10 @@ struct NativeThread {
     std::condition_variable_any wake;
     bool started = false;
     bool finished = false; // `wake` is notified when this is set, too
+    bool isWaiting = false;  // for `wake`
+    bool awaitsTurn = false; // see steady_frames.hpp
+    bool isInSleepTicks = false;
+    u32 number = 0;          // in the order in which they were created
     // What OSJoinThread hands out; OSThread::val has no room for a pointer.
     void* exitValue = reinterpret_cast<void*>(~uintptr_t{0});
 };
@@ -55,6 +63,12 @@ thread_local NativeThread* tCurrent = nullptr;
 thread_local bool tExiting = false;
 
 std::atomic<s32> sSchedulerDisabled(0);
+int sReads = 0; // in the background; protected by the interrupt lock
+
+std::condition_variable_any& someoneWaits() {
+    static std::condition_variable_any& cond = *new std::condition_variable_any;
+    return cond;
+}
 
 NativeThread* findNative(OSThread* thread) {
     auto it = threadMap().find(thread);
@@ -114,11 +128,14 @@ NativeThread* currentNative() {
 // Waits until the current thread may run. The interrupt lock is released
 // meanwhile. Does not return if the thread is finished.
 void waitUntilRunnable(NativeThread* native) {
+    native->isWaiting = true;
+    monado::os::noteWaiting();
     native->wake.wait(interruptMutex(), [native] {
         return native->finished ||
                (native->thread->suspend <= 0 &&
                 native->thread->state != OS_THREAD_STATE_SLEEPING);
     });
+    native->isWaiting = false;
     if (native->finished) {
         leaveThread(native);
     }
@@ -168,6 +185,7 @@ void finishThread(OSThread* thread, void* val) {
     if (NativeThread* native = findNative(thread)) {
         native->finished = true;
         native->exitValue = val;
+        monado::os::noteWaiting();
         // It may be asleep or suspended, and now has to end
         native->wake.notify_all();
         // A thread of threadMain holds its own reference. For an adopted one, the
@@ -202,7 +220,89 @@ void runThread(NativeThread* native) {
 
 void threadMain(std::shared_ptr<NativeThread> native) { runThread(native.get()); }
 
+// Whether a thread does nothing until somebody wakes it up. One that was woken up may not know yet.
+bool isIdle(const NativeThread& native) {
+    if (!native.started || native.finished) {
+        return true;
+    }
+    // The only one that sleeps by the clock does nothing else (adxm_safe_proc)
+    if (native.isInSleepTicks) {
+        return true;
+    }
+    return native.isWaiting && (native.awaitsTurn || native.thread->suspend > 0 ||
+                                native.thread->state == OS_THREAD_STATE_SLEEPING);
+}
+
+bool areOthersIdle() {
+    if (sReads != 0) {
+        return false;
+    }
+    for (const auto& [thread, native] : threadMap()) {
+        if (native->func != nullptr && native.get() != tCurrent && !isIdle(*native)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
+
+void monado::os::noteWaiting() { someoneWaits().notify_all(); }
+
+void monado::os::noteRead(int change) {
+    sReads += change;
+    noteWaiting();
+}
+
+void monado::steady_frames::awaitOthers() {
+    InterruptLock lock;
+    if (!someoneWaits().wait_for(interruptMutex(), std::chrono::seconds(10), areOthersIdle)) {
+        OSReport("steady frames: gave up waiting for the other threads\n");
+    }
+}
+
+void monado::steady_frames::awaitTurn(std::chrono::milliseconds longest) {
+    NativeThread* native = currentNative();
+    InterruptLock lock;
+    native->awaitsTurn = true;
+    native->isWaiting = true;
+    os::noteWaiting();
+    native->wake.wait_for(interruptMutex(), longest, [native] { return native->finished || !native->awaitsTurn; });
+    native->awaitsTurn = false;
+    native->isWaiting = false;
+    os::threadSafepoint();
+}
+
+void monado::steady_frames::giveTurns() {
+    // A suspended thread waits for the first retrace after that. The thread before can suspend or end one.
+    const auto canRun = [](const NativeThread& native) {
+        return native.awaitsTurn && !native.finished && native.thread->suspend <= 0;
+    };
+    std::vector<std::shared_ptr<NativeThread>> waiting;
+    {
+        InterruptLock lock;
+        for (const auto& [thread, native] : threadMap()) {
+            if (canRun(*native)) {
+                waiting.push_back(native);
+            }
+        }
+        std::sort(waiting.begin(), waiting.end(), [](const auto& a, const auto& b) {
+            return a->thread->priority != b->thread->priority ? a->thread->priority < b->thread->priority
+                                                              : a->number < b->number;
+        });
+    }
+    for (const auto& native : waiting) {
+        {
+            InterruptLock lock;
+            if (!canRun(*native)) {
+                continue;
+            }
+            native->awaitsTurn = false;
+            native->wake.notify_all();
+        }
+        awaitOthers();
+    }
+}
 
 void monado::os::threadSafepoint() {
     if (tExiting) {
@@ -242,12 +342,20 @@ void OSYieldThread(void) {
 
 // Can be suspended before and after the sleep, not during it.
 void OSSleepTicks(s64 ticks) {
-    { InterruptLock lock; }
+    NativeThread* native = currentNative();
+    {
+        InterruptLock lock;
+        native->isInSleepTicks = true;
+        monado::os::noteWaiting();
+    }
     if (ticks > 0) {
         std::this_thread::sleep_for(
             std::chrono::duration<double>(static_cast<double>(ticks) / OS_TIME_SPEED));
     }
-    { InterruptLock lock; }
+    {
+        InterruptLock lock;
+        native->isInSleepTicks = false;
+    }
 }
 
 BOOL OSCreateThread(OSThread* thread, OSThreadFunc func, void* funcArg,
@@ -262,6 +370,8 @@ BOOL OSCreateThread(OSThread* thread, OSThreadFunc func, void* funcArg,
     native->arg = funcArg;
 
     InterruptLock lock;
+    static u32 count = 0;
+    native->number = ++count;
 
     // The memory may still belong to a thread that never ended
     if (NativeThread* old = findNative(thread)) {
@@ -280,6 +390,7 @@ BOOL OSCreateThread(OSThread* thread, OSThreadFunc func, void* funcArg,
     *thread->stackEnd = OS_THREAD_STACK_MAGIC;
 
     threadMap()[thread] = native;
+    monado::os::noteWaiting(); // instead of the old one
     return TRUE;
 }
 
@@ -373,6 +484,7 @@ s32 OSSuspendThread(OSThread* thread) {
     InterruptLock lock;
 
     const s32 suspend = thread->suspend++;
+    monado::os::noteWaiting(); // one that was just woken up stays where it is
 
     // Another thread stops by itself, at its next safepoint
     if (tCurrent != nullptr && tCurrent->thread == thread) {

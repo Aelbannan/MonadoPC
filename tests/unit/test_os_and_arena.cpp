@@ -4,6 +4,7 @@
 #include <types.h>
 
 #include "monado/arena.hpp"
+#include "monado/steady_frames.hpp"
 #include "test_support.hpp"
 
 #include <revolution/OS.h>
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <thread>
+#include <vector>
 
 namespace arena = monado::arena;
 
@@ -311,6 +313,100 @@ void testCancel() {
     CHECK(after.join() == WIDE);
 }
 
+// With steady frames the threads take turns: by priority, each until it waits again, and the caller only goes on then.
+
+std::vector<int> order; // without a lock: the turns have to keep the threads apart
+
+template <int number> void* takeTurns(void* arg) {
+    for (;;) {
+        monado::steady_frames::awaitTurn(std::chrono::seconds(10));
+        std::this_thread::sleep_for(std::chrono::milliseconds(2)); // time for the others, if they did not wait
+        order.push_back(number);
+        static_cast<Thread*>(arg)->returned++;
+    }
+}
+
+void* answer(void* arg) {
+    Thread& self = *static_cast<Thread*>(arg);
+    for (;;) {
+        OSSleepThread(&self.queue);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        self.returned++;
+    }
+}
+
+void* nap(void* arg) {
+    static_cast<Thread*>(arg)->started = 1;
+    for (;;) {
+        OSSleepTicks(OS_MSEC_TO_TICKS(1000));
+    }
+}
+
+void testTurns() {
+    Thread* threads[] = {&Thread::create(takeTurns<0>), &Thread::create(takeTurns<1>), &Thread::create(takeTurns<2>)};
+    const int priorities[] = {14, 12, 14}; // the lowest number goes first, then the one that was created first
+    for (int i = 0; i < 3; i++) {
+        OSSetThreadPriority(&threads[i]->thread, priorities[i]);
+        OSResumeThread(&threads[i]->thread);
+    }
+    Thread& answering = Thread::create(answer);
+    OSResumeThread(&answering.thread);
+    monado::steady_frames::awaitOthers();
+    CHECK(order.empty());
+    CHECK(answering.isSleeping());
+
+    std::vector<int> expected;
+    for (int round = 1; round <= 5; round++) {
+        monado::steady_frames::giveTurns();
+        expected.insert(expected.end(), {1, 0, 2});
+        CHECK_NOTE(order == expected, std::to_string(round));
+
+        // Woken up, but maybe not awake yet
+        OSWakeupThread(&answering.queue);
+        monado::steady_frames::awaitOthers();
+        CHECK_NOTE(answering.returned == round, std::to_string(round));
+    }
+
+    // One that is suspended keeps nobody waiting, and has no turn
+    OSSuspendThread(&threads[1]->thread);
+    monado::steady_frames::giveTurns();
+    expected.insert(expected.end(), {0, 2});
+    CHECK(order == expected);
+    OSResumeThread(&threads[1]->thread);
+    monado::steady_frames::awaitOthers();
+    CHECK(order == expected); // it waits for the next one
+    monado::steady_frames::giveTurns();
+    expected.insert(expected.end(), {1, 0, 2});
+    CHECK(order == expected);
+
+    // Ended, but not joined
+    OSCancelThread(&threads[2]->thread);
+    monado::steady_frames::giveTurns();
+    expected.insert(expected.end(), {1, 0});
+    CHECK(order == expected);
+
+    for (Thread* thread : {threads[0], threads[1], threads[2], &answering}) {
+        OSCancelThread(&thread->thread);
+        CHECK(thread->join() == CANCELLED);
+    }
+    monado::steady_frames::awaitOthers(); // nor does one that has ended
+
+    // One that sleeps by the clock does not either, as it may never stop doing so
+    Thread& napping = Thread::create(nap);
+    OSResumeThread(&napping.thread);
+    CHECK(waitFor([&] { return napping.started == 1; }));
+    const auto before = std::chrono::steady_clock::now();
+    monado::steady_frames::awaitOthers();
+    CHECK(std::chrono::steady_clock::now() - before < std::chrono::seconds(5));
+    OSCancelThread(&napping.thread);
+    CHECK(napping.join() == CANCELLED);
+
+    // Without a retrace it goes on some time
+    const auto start = std::chrono::steady_clock::now();
+    monado::steady_frames::awaitTurn(std::chrono::milliseconds(20));
+    CHECK(std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(20));
+}
+
 } // namespace
 
 int main() {
@@ -320,5 +416,6 @@ int main() {
     testExit();
     testCancel();
     testSleepTicks();
+    testTurns();
     return test::finish("test_os_and_arena");
 }

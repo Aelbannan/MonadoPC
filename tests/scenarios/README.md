@@ -75,8 +75,7 @@ Advice:
   counts as well, but can count one read later. Between two presses of the same button leave at least 2 frames without
   it, and 4 after a press of a single frame. Hold it for longer only
   where the game wants that. With `player2` in the same step both players press in the same frame.
-- **What still takes real time is sound.** The game goes faster than its sounds, and a fight waits for some of the voices,
-  so late in a fight two runs can differ. Loading takes real time too with `--realtime`.
+- **With `--realtime` loading and sound take real time,** so two runs can differ: a fight waits for some of the voices.
 - **Compare a region that stands still.** On the title screen two good runs have an SSIM of only 0.90
   over the whole picture, because the grass sways, and a missing sword still has 0.97. With the
   sword's region it is 0.98 against 0.55.
@@ -201,9 +200,13 @@ If a test only fails after others, or only passes after them, `--shuffle <number
 
 **Steady frames.** Tests start the game with `MONADO_STEADY_FRAMES=1`: it waits for a file within the frame, so a load
 takes equally many frames however busy the computer is, and the same buttons after a load lead to the same place, the
-same enemies and the same random numbers. The game of a player never waits like that. `set_read_delay` makes the reads in
+same enemies and the same random numbers. The threads for sound and streams do their work at the retraces, one after the
+other, while the game waits, so a voice lasts equally many frames too. There is no sound to hear then. The game of a
+player never waits like that. `set_read_delay` makes the reads in
 the background slower, to find a test that depends on fast ones. `same_every_time` and `many_times` in `reset.py` check all this.
-Some hundred frames into a fight, runs can still differ, also the first load of a game from the later ones.
+So a run of `long_play` with the same seed is the same to its end, and what went wrong late can be repeated. Only the
+first load of a game differs from the later ones. If two runs ever differ again, note each call of `MTRand` with its
+caller: the first difference leads to the cause.
 
 At most 4 games of tests run on a computer, in all worktrees together. Other runs wait for a place and say so.
 `MONADO_GAME_SLOTS` changes the number, for every run that has it. `live.py` and `run_scenarios.py` do not count.
