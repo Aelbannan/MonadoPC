@@ -727,7 +727,8 @@ int countLinkedSkills(const monado::loadouts::SkillLoadout& sk) {
     return n;
 }
 
-int countEquippedArts(u16 charId, const monado::loadouts::ArtsLoadout& a) {
+// Which arts belong to the weapon: Shulk has a second set for the Monado.
+int getArtsRow(u16 charId) {
     int row = 0;
     if (isValidCharId(charId)) {
         CtrlObjectParamEntry* entry = CtrlObjectParamWork::getCharEntry(charId);
@@ -738,6 +739,11 @@ int countEquippedArts(u16 charId, const monado::loadouts::ArtsLoadout& a) {
             }
         }
     }
+    return row;
+}
+
+int countEquippedArts(u16 charId, const monado::loadouts::ArtsLoadout& a) {
+    const int row = getArtsRow(charId);
     int n = 0;
     for (int s = 0; s < monado::loadouts::kArtsSlots; ++s) {
         if (a.palettes[row][0][s] != 0) n++;
@@ -745,27 +751,18 @@ int countEquippedArts(u16 charId, const monado::loadouts::ArtsLoadout& a) {
     return n;
 }
 
-const char* lookupWeaponName(const monado::loadouts::GearLoadout& g) {
-    const auto& wpn = g.slots[CtrlObjectParamEquipStats::SLOT_WEAPON];
-    if (wpn.empty()) {
+// The item of a saved slot, nullptr when it has left the inventory.
+CItemData* findSavedItem(const monado::loadouts::EquipSlotRef& ref, ItemKind kind) {
+    if (ref.empty() || static_cast<u16>(ref.slotIndex) >= CItemBlock::countPlaces(kind)) {
         return nullptr;
     }
-    const u16 places = CItemBlock::countPlaces(ITEM_KIND_WEAPON);
-    if (wpn.slotIndex >= 0 && static_cast<u16>(wpn.slotIndex) < places) {
-        CItemData* item = CItemBlock::getKindItem(ITEM_KIND_WEAPON, wpn.slotIndex);
-        if (equipMatchesFingerprint(item, wpn)) {
-            return item->getImpl()->getName(item);
-        }
-    }
-    return nullptr;
+    CItemData* item = CItemBlock::getKindItem(kind, ref.slotIndex);
+    return equipMatchesFingerprint(item, ref) ? item : nullptr;
 }
 
-int countArmorPieces(const monado::loadouts::GearLoadout& g) {
-    int n = 0;
-    for (int s = 0; s < CtrlObjectParamEquipStats::SLOT_WEAPON; ++s) {
-        if (!g.slots[s].empty()) n++;
-    }
-    return n;
+const char* lookupWeaponName(const monado::loadouts::GearLoadout& g) {
+    CItemData* item = findSavedItem(g.slots[CtrlObjectParamEquipStats::SLOT_WEAPON], ITEM_KIND_WEAPON);
+    return item != nullptr ? item->getImpl()->getName(item) : nullptr;
 }
 
 std::string lookupSkillTreeName(u16 charId, int branch) {
@@ -782,39 +779,6 @@ std::string lookupSkillTreeName(u16 charId, int branch) {
     char buf[16];
     std::snprintf(buf, sizeof(buf), "Tree %d", branch + 1);
     return buf;
-}
-
-std::string formatArtsNameList(u16 charId, const monado::loadouts::ArtsLoadout& a, int maxNames) {
-    int row = 0;
-    if (isValidCharId(charId)) {
-        CtrlObjectParamEntry* entry = CtrlObjectParamWork::getCharEntry(charId);
-        if (entry != nullptr) {
-            const u32 wt = entry->getWeaponType();
-            if (wt < static_cast<u32>(monado::loadouts::kArtsRows)) {
-                row = static_cast<int>(wt);
-            }
-        }
-    }
-    std::string list;
-    int shown = 0;
-    int total = 0;
-    for (int s = 0; s < monado::loadouts::kArtsSlots; ++s) {
-        const u8 artId = a.palettes[row][0][s];
-        if (artId == 0) continue;
-        total++;
-        if (shown < maxNames) {
-            const char* name = BdatGetStrByTableKey("pc_arts", "name", artId);
-            if (name != nullptr && name[0] != '\0') {
-                if (!list.empty()) list += ", ";
-                list += name;
-                shown++;
-            }
-        }
-    }
-    if (total > shown && !list.empty()) {
-        list += ", ...";
-    }
-    return list;
 }
 
 } // namespace
@@ -838,7 +802,7 @@ std::string formatSlotSummary(u16 charId, monado::loadouts::Category category, i
     case monado::loadouts::Category::Gear: {
         const auto g = monado::loadouts::getGearLoadout(charId, slot);
         const char* wpn = lookupWeaponName(g);
-        if (wpn != nullptr && wpn[0] != '\0' && std::strlen(wpn) <= 11) {
+        if (wpn != nullptr && wpn[0] != '\0') {
             return wpn;
         }
         std::snprintf(buf, sizeof(buf), "%d Pieces", countEquippedPieces(g));
@@ -860,118 +824,26 @@ std::string formatSlotSummary(u16 charId, monado::loadouts::Category category, i
         return buf;
     }
     case monado::loadouts::Category::Character: {
-        return "Saved";
+        const auto c = monado::loadouts::getCharacterLoadout(charId, slot);
+        const char* wpn = lookupWeaponName(c.gear);
+        return wpn != nullptr && wpn[0] != '\0' ? wpn : "Saved";
     }
     }
     return "Empty";
 }
 
-std::string formatSlotDetail(u16 charId, monado::loadouts::Category category, int slot) {
-    if (!monado::loadouts::isSlotUsed(charId, category, slot)) {
-        return "No loadout saved in this slot.";
-    }
-    char buf[256];
-    switch (category) {
-    case monado::loadouts::Category::Gear: {
-        const auto g = monado::loadouts::getGearLoadout(charId, slot);
-        const char* wpn = lookupWeaponName(g);
-        const int armor = countArmorPieces(g);
-        const int gems = countSocketedGems(g);
-        if (wpn != nullptr && wpn[0] != '\0') {
-            std::snprintf(buf, sizeof(buf), "Weapon: %s   Armor: %d/5   Gems: %d", wpn, armor, gems);
-        } else {
-            std::snprintf(buf, sizeof(buf), "Gear: %d/6   Armor: %d/5   Gems: %d", countEquippedPieces(g), armor, gems);
-        }
-        return buf;
-    }
-    case monado::loadouts::Category::Skills: {
-        const auto sk = monado::loadouts::getSkillLoadout(charId, slot);
-        const std::string tree = lookupSkillTreeName(charId, sk.activeBranch);
-        const int links = countLinkedSkills(sk);
-        std::snprintf(buf, sizeof(buf), "Skill Tree: %s   Linked Skills: %d", tree.c_str(), links);
-        return buf;
-    }
-    case monado::loadouts::Category::Arts: {
-        const auto a = monado::loadouts::getArtsLoadout(charId, slot);
-        const int n = countEquippedArts(charId, a);
-        const std::string names = formatArtsNameList(charId, a, 4);
-        if (!names.empty()) {
-            std::snprintf(buf, sizeof(buf), "Battle Arts (%d): %s", n, names.c_str());
-        } else {
-            std::snprintf(buf, sizeof(buf), "Battle Arts: %d/8", n);
-        }
-        return buf;
-    }
-    case monado::loadouts::Category::Character: {
-        const auto c = monado::loadouts::getCharacterLoadout(charId, slot);
-        const char* wpn = lookupWeaponName(c.gear);
-        const std::string tree = lookupSkillTreeName(charId, c.skills.activeBranch);
-        const int armor = countArmorPieces(c.gear);
-        const int gems = countSocketedGems(c.gear);
-        const int links = countLinkedSkills(c.skills);
-        const int arts = countEquippedArts(charId, c.arts);
-        if (wpn != nullptr && wpn[0] != '\0') {
-            std::snprintf(buf, sizeof(buf), "%s (%d/5 Armor, %d Gems)  |  %s (%d Links)  |  %d Arts",
-                          wpn, armor, gems, tree.c_str(), links, arts);
-        } else {
-            std::snprintf(buf, sizeof(buf), "%d/6 Gear (%d Gems)  |  %s (%d Links)  |  %d Arts",
-                          countEquippedPieces(c.gear), gems, tree.c_str(), links, arts);
-        }
-        return buf;
-    }
-    }
-    return "";
-}
-
 namespace {
 
-u16 lookupEquipIconId(const monado::loadouts::EquipSlotRef& ref, ItemKind kind) {
-    if (ref.empty() || CfBdat::spItmItemListFileData == nullptr) {
+u16 lookupEquipIconId(const monado::loadouts::EquipSlotRef& ref, const CItemData* item) {
+    if (CfBdat::spItmItemListFileData == nullptr) {
         return 0;
     }
-    const u16 places = CItemBlock::countPlaces(kind);
-    if (ref.slotIndex >= 0 && static_cast<u16>(ref.slotIndex) < places) {
-        CItemData* item = CItemBlock::getKindItem(kind, ref.slotIndex);
-        if (equipMatchesFingerprint(item, ref)) {
-            return BdatGetU16Direct(CfBdat::spItmItemListFileData, "icon", item->mWord.mId);
-        }
+    if (item != nullptr) {
+        return BdatGetU16Direct(CfBdat::spItmItemListFileData, "icon", item->mWord.mId);
     }
     CItemRec rec;
     rec.mBits = ref.itemBits;
     return BdatGetU16Direct(CfBdat::spItmItemListFileData, "icon", rec.mWord.mId);
-}
-
-u16 lookupWeaponIconId(const monado::loadouts::GearLoadout& g) {
-    return lookupEquipIconId(g.slots[CtrlObjectParamEquipStats::SLOT_WEAPON], ITEM_KIND_WEAPON);
-}
-
-void collectArmorIconIds(const monado::loadouts::GearLoadout& g, u16 out[5]) {
-    for (int s = 0; s < 5; ++s) {
-        out[s] = lookupEquipIconId(g.slots[s], static_cast<ItemKind>(kEquipKinds[s]));
-    }
-}
-
-void collectArtsIconIds(u16 charId, const monado::loadouts::ArtsLoadout& a, u16 outBase[8], u16 outIcon[8]) {
-    int row = 0;
-    if (isValidCharId(charId)) {
-        CtrlObjectParamEntry* entry = CtrlObjectParamWork::getCharEntry(charId);
-        if (entry != nullptr) {
-            const u32 wt = entry->getWeaponType();
-            if (wt < static_cast<u32>(monado::loadouts::kArtsRows)) {
-                row = static_cast<int>(wt);
-            }
-        }
-    }
-    for (int s = 0; s < 8; ++s) {
-        const u8 artId = a.palettes[row][0][s];
-        if (artId != 0) {
-            outIcon[s] = BdatGetU16ByTableKey("pc_arts", "icon", artId);
-            outBase[s] = BdatGetU16ByTableKey("pc_arts", "icon_base", artId);
-        } else {
-            outIcon[s] = 0;
-            outBase[s] = 0;
-        }
-    }
 }
 
 std::string formatGemNameAndRank(const CItemRec& rec) {
@@ -990,40 +862,104 @@ std::string formatGemNameAndRank(const CItemRec& rec) {
     return "Gem";
 }
 
-void collectWeaponGemPreviews(const monado::loadouts::GearLoadout& g, std::vector<GemPreview>& out) {
-    out.clear();
-    const auto& wpn = g.slots[CtrlObjectParamEquipStats::SLOT_WEAPON];
-    if (wpn.empty()) {
-        return;
+GemPreview makeGemPreview(u32 bits, u16 slotBits) {
+    CItemRec rec;
+    rec.mBits = bits;
+    rec.mSlotBits = slotBits;
+    GemPreview gem;
+    gem.present = true;
+    gem.element = CfBdat::spBtlSkillListFileData != nullptr
+                      ? BdatGetU8Direct(CfBdat::spBtlSkillListFileData, "atr_type", rec.mSlot.mId)
+                      : 0;
+    gem.label = formatGemNameAndRank(rec);
+    return gem;
+}
+
+EquipPreview makeEquipPreview(const monado::loadouts::EquipSlotRef& ref, ItemKind kind) {
+    EquipPreview p;
+    if (ref.empty()) {
+        return p;
     }
-    const int slots = wpn.slotCount < 3 ? wpn.slotCount : 3;
+    CItemData* item = findSavedItem(ref, kind);
+    p.present = true;
+    p.available = item != nullptr;
+    p.iconId = lookupEquipIconId(ref, item);
+    p.name = item != nullptr ? item->getImpl()->getName(item) : "Not in inventory";
+    const int slots = std::min<int>(ref.slotCount, 3);
     for (int i = 0; i < slots; ++i) {
-        GemPreview gp;
-        if (i == 0 && (wpn.fixedGemBits != 0 || wpn.fixedGemSlot != 0)) {
-            CItemRec rec;
-            rec.mBits = wpn.fixedGemBits;
-            rec.mSlotBits = wpn.fixedGemSlot;
-            gp.present = true;
-            gp.element = CfBdat::spBtlSkillListFileData != nullptr
-                             ? BdatGetU8Direct(CfBdat::spBtlSkillListFileData, "atr_type", rec.mSlot.mId)
-                             : 0;
-            gp.label = formatGemNameAndRank(rec);
-        } else if (!wpn.gems[i].empty()) {
-            CItemRec rec;
-            rec.mBits = wpn.gems[i].gemBits;
-            rec.mSlotBits = wpn.gems[i].gemSlotBits;
-            gp.present = true;
-            gp.element = CfBdat::spBtlSkillListFileData != nullptr
-                             ? BdatGetU8Direct(CfBdat::spBtlSkillListFileData, "atr_type", rec.mSlot.mId)
-                             : 0;
-            gp.label = formatGemNameAndRank(rec);
+        if (i == 0 && (ref.fixedGemBits != 0 || ref.fixedGemSlot != 0)) {
+            p.gems.push_back(makeGemPreview(ref.fixedGemBits, ref.fixedGemSlot));
+        } else if (!ref.gems[i].empty()) {
+            p.gems.push_back(makeGemPreview(ref.gems[i].gemBits, ref.gems[i].gemSlotBits));
         } else {
-            gp.present = false;
-            gp.element = 0;
-            gp.label = "Empty";
+            p.gems.push_back(GemPreview{});
         }
-        out.push_back(gp);
     }
+    return p;
+}
+
+void fillGearPreview(const monado::loadouts::GearLoadout& g, SlotPreview& p) {
+    p.weapon = makeEquipPreview(g.slots[CtrlObjectParamEquipStats::SLOT_WEAPON], ITEM_KIND_WEAPON);
+    const auto countGems = [&p](const EquipPreview& piece) {
+        p.gemSlotCount += static_cast<int>(piece.gems.size());
+        for (const GemPreview& gem : piece.gems) {
+            p.gemCount += gem.present ? 1 : 0;
+        }
+    };
+    countGems(p.weapon);
+    for (int s = 0; s < 5; ++s) {
+        p.armor[s] = makeEquipPreview(g.slots[s], static_cast<ItemKind>(kEquipKinds[s]));
+        countGems(p.armor[s]);
+    }
+}
+
+ArtPreview makeArtPreview(u8 artId) {
+    ArtPreview art;
+    if (artId != 0) {
+        art.iconId = BdatGetU16ByTableKey("pc_arts", "icon", artId);
+        art.baseId = BdatGetU16ByTableKey("pc_arts", "icon_base", artId);
+        const char* name = BdatGetStrByTableKey("pc_arts", "name", artId);
+        art.name = name != nullptr ? name : "";
+    }
+    return art;
+}
+
+// The talent art as the slots of the Arts menu show it. Seven's depends on what is worn, so there is none.
+u8 getTalentArt(u16 charId) {
+    switch (charId) {
+    case CHARA_SHULK: return getArtsRow(charId) == 0 ? 1 : 2;
+    case CHARA_REYN: return 0x13;
+    case CHARA_FIORA: return 0x24;
+    case CHARA_DUNBAN: return 0x29;
+    case CHARA_SHARLA: return 0x3D;
+    case CHARA_RIKI: return 0x4F;
+    case CHARA_MELIA: return 0x60;
+    default: return 0;
+    }
+}
+
+void fillArtsPreview(u16 charId, const monado::loadouts::ArtsLoadout& a, SlotPreview& p) {
+    const auto& palette = a.palettes[getArtsRow(charId)][0];
+    p.talentArt = makeArtPreview(getTalentArt(charId));
+    for (int s = 0; s < monado::loadouts::kArtsSlots; ++s) {
+        p.arts[s] = makeArtPreview(palette[s]);
+        p.artsCount += palette[s] != 0 ? 1 : 0;
+    }
+}
+
+constexpr int kTreesPerChar = 5;
+constexpr int kSkillsPerTree = 5;
+constexpr int kSkillsPerChar = kTreesPerChar * kSkillsPerTree;
+
+SkillPreview makeSkillPreview(int row, bool learned) {
+    SkillPreview skill;
+    if (row != 0 && CfBdat::spBtlPsvSkillFileData != nullptr) {
+        skill.shape = BdatGetU8Direct(CfBdat::spBtlPsvSkillFileData, "shape", row);
+        skill.target = BdatGetU8Direct(CfBdat::spBtlPsvSkillFileData, "target", row);
+        skill.iconId = gpPassiveSkillHelpBdat != nullptr ? BdatGetU16Direct(gpPassiveSkillHelpBdat, "icon", row) : 0;
+        skill.learned = learned;
+    }
+    return skill;
 }
 
 int countLinkedSkillCoins(const monado::loadouts::SkillLoadout& sk) {
@@ -1041,90 +977,94 @@ int countLinkedSkillCoins(const monado::loadouts::SkillLoadout& sk) {
 
 } // namespace
 
+namespace {
+
+void fillSkillSummary(const monado::loadouts::SkillLoadout& sk, SlotPreview& p) {
+    p.skillBranch = static_cast<u8>(sk.activeBranch + 1);
+    p.linkedCount = countLinkedSkills(sk);
+    p.linkedCoins = countLinkedSkillCoins(sk);
+}
+
+// Only for the Skill Trees menu: gpPassiveSkillHelpBdat and gpPassiveSkillIconBdat belong to it, and still point to its
+// freed tables once it has closed.
+void fillSkillPreview(u16 charId, const monado::loadouts::SkillLoadout& sk, SlotPreview& p) {
+    fillSkillSummary(sk, p);
+    CtrlObjectParamEntry* entry = CtrlObjectParamWork::getCharEntry(charId);
+    if (entry == nullptr || sk.activeBranch < 0 || sk.activeBranch >= kTreesPerChar) {
+        return;
+    }
+    for (int i = 0; i < kSkillsPerTree; ++i) {
+        const int row = (charId - 1) * kSkillsPerChar + sk.activeBranch * kSkillsPerTree + i + 1;
+        p.tree[i] = makeSkillPreview(row, entry->getSkillTable()->treeSlots[sk.activeBranch].entries[i + 1].mRow != 0);
+    }
+
+    // The partner of each link: the owner of its skills, or who of the party belongs there
+    int partners[monado::loadouts::kLinkedChars] = {};
+    constexpr int kLinkChars = 8; // sPassiveSkillCharRows
+    if (charId <= kLinkChars) {
+        for (u8 i = 0; i < getPartyCount(); ++i) {
+            const int other = getPartyPcId(i);
+            if (other != 0 && other != charId && other <= kLinkChars) {
+                partners[sPassiveSkillCharRows[charId - 1][other - 1]] = other;
+            }
+        }
+    }
+    int shown = 0;
+    for (int r = 0; r < monado::loadouts::kLinkedChars; ++r) {
+        for (const u16 row : sk.linkedRows[r]) {
+            if (row != 0) {
+                partners[r] = (row - 1) / kSkillsPerChar + 1;
+                break;
+            }
+        }
+        if (partners[r] == 0 || CfBdat::spBtlPcListFileData == nullptr) {
+            continue;
+        }
+        SkillLinkPreview& link = p.links[shown++];
+        link.faceId = BdatGetU16Direct(CfBdat::spBtlPcListFileData, "tag_icon", partners[r]);
+        for (int e = 0; e < monado::loadouts::kLinkedEntries; ++e) {
+            SkillPreview& skill = link.skills[e];
+            const u8 flags = entry->getSkillTable()->linkedSlots[r].entries[e + 1].mFlag;
+            skill = makeSkillPreview(sk.linkedRows[r][e], true);
+            skill.learned = skill.target != 0 || (flags & CActorSkillEntry::FLAG_OPEN) != 0;
+            if (gpPassiveSkillIconBdat != nullptr && charId <= kLinkChars) { // the shape belongs to the slot
+                char column[16];
+                std::snprintf(column, sizeof(column), "rvs_effect%02d", e + 1);
+                skill.shape = BdatGetU8Direct(gpPassiveSkillIconBdat, column, (charId - 1) * kLinkChars + partners[r]);
+            }
+        }
+    }
+}
+
+} // namespace
+
+u16 getPortraitIconId(u16 charId) {
+    return isValidCharId(charId) && CfBdat::spBtlPcListFileData != nullptr
+               ? BdatGetU16Direct(CfBdat::spBtlPcListFileData, "icon_type2", charId)
+               : 0;
+}
+
 SlotPreview buildSlotPreview(u16 charId, monado::loadouts::Category category, int slot) {
     SlotPreview p;
-    if (!monado::loadouts::isSlotUsed(charId, category, slot)) {
-        p.used = false;
-        p.line1 = "No loadout saved in this slot.";
+    if (!isValidCharId(charId) || !monado::loadouts::isSlotUsed(charId, category, slot)) {
         return p;
     }
     p.used = true;
-    char buf[256];
     switch (category) {
-    case monado::loadouts::Category::Gear: {
-        const auto g = monado::loadouts::getGearLoadout(charId, slot);
-        p.weaponIconId = lookupWeaponIconId(g);
-        collectArmorIconIds(g, p.armorIconIds);
-        const char* wpn = lookupWeaponName(g);
-        const int gems = countSocketedGems(g);
-        if (wpn != nullptr && wpn[0] != '\0') {
-            p.line1 = wpn;
-        } else {
-            std::snprintf(buf, sizeof(buf), "%d/6 Gear", countEquippedPieces(g));
-            p.line1 = buf;
-        }
-        collectWeaponGemPreviews(g, p.gems);
-        if (p.gems.empty()) {
-            std::snprintf(buf, sizeof(buf), "Total Gems: %d", gems);
-            p.line2 = buf;
-        }
+    case monado::loadouts::Category::Gear:
+        fillGearPreview(monado::loadouts::getGearLoadout(charId, slot), p);
         break;
-    }
-    case monado::loadouts::Category::Skills: {
-        const auto sk = monado::loadouts::getSkillLoadout(charId, slot);
-        const std::string tree = lookupSkillTreeName(charId, sk.activeBranch);
-        const int links = countLinkedSkills(sk);
-        const int coins = countLinkedSkillCoins(sk);
-        p.skillBranch = static_cast<u8>(sk.activeBranch + 1);
-        p.linkedIconCount = 0;
-        for (int r = 0; r < monado::loadouts::kLinkedChars && p.linkedIconCount < 10; ++r) {
-            for (int e = 0; e < monado::loadouts::kLinkedEntries && p.linkedIconCount < 10; ++e) {
-                const u16 row = sk.linkedRows[r][e];
-                if (row != 0) {
-                    u8 target = CfBdat::spBtlPsvSkillFileData != nullptr
-                                    ? BdatGetU8Direct(CfBdat::spBtlPsvSkillFileData, "target", row)
-                                    : 1;
-                    p.linkedTargets[p.linkedIconCount++] = target;
-                }
-            }
-        }
-        std::snprintf(buf, sizeof(buf), "Skill Tree: %s    |    Linked: %d    |    Coins: %d",
-                      tree.c_str(), links, coins);
-        p.line2 = buf;
+    case monado::loadouts::Category::Skills:
+        fillSkillPreview(charId, monado::loadouts::getSkillLoadout(charId, slot), p);
         break;
-    }
-    case monado::loadouts::Category::Arts: {
-        const auto a = monado::loadouts::getArtsLoadout(charId, slot);
-        const int n = countEquippedArts(charId, a);
-        p.hasArtsRow = true;
-        collectArtsIconIds(charId, a, p.artsBaseIds, p.artsIconIds);
-        const std::string names = formatArtsNameList(charId, a, 5);
-        if (names.empty()) {
-            std::snprintf(buf, sizeof(buf), "No arts equipped  (0/8)");
-        } else {
-            std::snprintf(buf, sizeof(buf), "%s  (%d/8)", names.c_str(), n);
-        }
-        p.line2 = buf;
+    case monado::loadouts::Category::Arts:
+        fillArtsPreview(charId, monado::loadouts::getArtsLoadout(charId, slot), p);
         break;
-    }
     case monado::loadouts::Category::Character: {
         const auto c = monado::loadouts::getCharacterLoadout(charId, slot);
-        p.weaponIconId = lookupWeaponIconId(c.gear);
-        collectArmorIconIds(c.gear, p.armorIconIds);
-        const char* wpn = lookupWeaponName(c.gear);
-        const std::string tree = lookupSkillTreeName(charId, c.skills.activeBranch);
-        const int gems = countSocketedGems(c.gear);
-        const int links = countLinkedSkills(c.skills);
-        const int arts = countEquippedArts(charId, c.arts);
-        if (wpn != nullptr && wpn[0] != '\0') {
-            p.line1 = wpn;
-        } else {
-            std::snprintf(buf, sizeof(buf), "%d/6 Gear", countEquippedPieces(c.gear));
-            p.line1 = buf;
-        }
-        std::snprintf(buf, sizeof(buf), "%s (%d Links)    |    %d Arts    |    %d Gems",
-                      tree.c_str(), links, arts, gems);
-        p.line2 = buf;
+        fillGearPreview(c.gear, p);
+        fillSkillSummary(c.skills, p);
+        fillArtsPreview(charId, c.arts, p);
         break;
     }
     }

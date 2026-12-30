@@ -40,36 +40,63 @@ ApplyReport applySkills(u16 charId, const monado::loadouts::SkillLoadout& loadou
 ApplyReport applyArts(u16 charId, const monado::loadouts::ArtsLoadout& loadout);
 ApplyReport applyCharacter(u16 charId, const monado::loadouts::CharacterLoadout& loadout);
 
-// Rich icon+text preview data for the bottom panel of CLoadoutWin.
+// What the preview pane of CLoadoutWin shows of a saved loadout.
 struct GemPreview {
     bool present = false; // false = empty gem slot
     u8 element = 0;       // 0..6 -> mf00_reg30_crys00..06.tpl
-    std::string label;    // e.g. "Strength Up IV" or "Empty"
+    std::string label;    // e.g. "Strength Up IV"
+};
+
+struct EquipPreview {
+    bool present = false;   // false = nothing worn there
+    bool available = false; // the item is still in the inventory
+    u16 iconId = 0;         // ItemIcon.arc MakeTplNameSysFile(id)
+    std::string name;
+    std::vector<GemPreview> gems; // one for each gem slot, up to 3
+};
+
+struct ArtPreview {
+    u16 baseId = 0; // ArtsList.arc icon_base, 0 if the slot is empty
+    u16 iconId = 0; // ArtsList.arc icon
+    std::string name;
+};
+
+struct SkillPreview {
+    u8 shape = 0;   // 1..5, also of an empty link slot
+    u8 target = 0;  // 1 = the character, 2 = others, 0 if the link slot is empty
+    u16 iconId = 0; // of the figures in it
+    bool learned = false; // or for a link slot: open
+};
+
+struct SkillLinkPreview {
+    u16 faceId = 0; // tag_icon of the partner, 0 if this link is not shown
+    SkillPreview skills[monado::loadouts::kLinkedEntries];
 };
 
 struct SlotPreview {
     bool used = false;
-    u16 weaponIconId = 0;         // ItemIcon.arc MakeTplNameSysFile(id), 0 if none
-    u16 armorIconIds[5] = {0};    // Head, Body, Arms, Legs, Feet icon IDs (0 if unequipped)
-    u16 artsBaseIds[8] = {0};     // ArtsList.arc icon_base IDs for slots 0..7
-    u16 artsIconIds[8] = {0};     // ArtsList.arc icon IDs for slots 0..7
-    bool hasArtsRow = false;      // true for Arts loadouts (render 8-slot arts icon row)
-    u8 skillBranch = 0;           // 1..5 for Skills loadouts (0 if not Skills)
-    u8 linkedTargets[10] = {0};   // targetKind (1/2/3) of linked skills for shape icons
-    int linkedIconCount = 0;
-    std::string line1;            // Top row text (or empty when top row is pure icons)
-    std::string line2;            // Bottom row text (when gems row is not shown)
-    std::vector<GemPreview> gems; // Weapon gem slots (up to 3) for bottom row
+    EquipPreview weapon;
+    EquipPreview armor[5]; // head, body, arms, legs, feet
+    ArtPreview talentArt;
+    ArtPreview arts[monado::loadouts::kArtsSlots];
+    int artsCount = 0;
+    int gemCount = 0;
+    int gemSlotCount = 0;
+    u8 skillBranch = 0; // 1..5, 0 if the category has no skills
+    SkillPreview tree[5];
+    SkillLinkPreview links[monado::loadouts::kLinkedChars];
+    int linkedCount = 0;
+    int linkedCoins = 0;
 };
 
 SlotPreview buildSlotPreview(u16 charId, monado::loadouts::Category category, int slot);
 
+// Picture of the character for the medallion (icon_type2, in ArtsList.arc).
+u16 getPortraitIconId(u16 charId);
 // Character display name from BTL_pclist (e.g. "Shulk").
 std::string formatCharName(u16 charId);
-// Short right-column label for a loadout row in CLoadoutWin (fits pill on one line).
+// Short label at the right of a loadout row in CLoadoutWin.
 std::string formatSlotSummary(u16 charId, monado::loadouts::Category category, int slot);
-// Detailed bottom-bar description for the highlighted loadout slot (no controls text).
-std::string formatSlotDetail(u16 charId, monado::loadouts::Category category, int slot);
 // Human-readable notification when applying a loadout skips items or is blocked.
 std::string formatApplyReport(const ApplyReport& report);
 

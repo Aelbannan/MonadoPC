@@ -413,7 +413,10 @@ void CPartyStateWin::StateEquip() {
         CLoadoutWin::InputResult res = mLoadoutWin.handleInput(cfPad);
         if (res == CLoadoutWin::INPUT_CLOSED) {
             mTitleHelp.clearCustomHelp();
-            mTitleHelp.setNameText(BdatGetStrByTableKey("MNU_party", "name", 2));
+            mTitleHelp.setNameText(BdatGetStrByTableKey("MNU_item", "name", 0x6b));
+            // Now, as after a change of the equipment the character loads first
+            CLoadoutWin::applyOpenPromptHelp(mTitleHelp);
+            mTitleHelp.layoutHelpRow(static_cast<u8>(mEquipChange.GetHelpRow()));
         } else if (res == CLoadoutWin::INPUT_APPLIED || res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
             mEquipChange.RefreshEquipment();
             if (res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
@@ -971,7 +974,14 @@ void CPartyStateWin::cbRenderBefore(CScn*) {
             mEquipChange.Draw(&drawInfo);
         }
         mSysWin.drawLayout(&drawInfo);
-        mLoadoutWin.draw(&drawInfo);
-        mTitleHelp.drawHelp(&drawInfo);
+        if (!mLoadoutWin.isOpen()) {
+            mTitleHelp.drawHelp(&drawInfo);
+        }
     });
+    if (mLoadoutWin.isOpen()) { // PC version
+        cf::player_menus::Page::draw([&] { mLoadoutWin.drawBackground(&drawInfo); }, [&] {
+            mLoadoutWin.draw(&drawInfo);
+            mTitleHelp.drawHelp(&drawInfo);
+        });
+    }
 }

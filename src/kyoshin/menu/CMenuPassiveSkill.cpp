@@ -99,9 +99,16 @@ void CMenuPassiveSkill::cbRenderBefore(CScn*) {
         // PC version: beside another player it is in the half of its owner
         cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
             mPassiveSkill.draw(&drawInfo);
-            mLoadoutWin.draw(&drawInfo);
-            mTitleAHelp.drawHelp(&drawInfo);
+            if (!mLoadoutWin.isOpen()) {
+                mTitleAHelp.drawHelp(&drawInfo);
+            }
         });
+        if (mLoadoutWin.isOpen()) { // PC version
+            cf::player_menus::Page::draw([&] { mLoadoutWin.drawBackground(&drawInfo); }, [&] {
+                mLoadoutWin.draw(&drawInfo);
+                mTitleAHelp.drawHelp(&drawInfo);
+            });
+        }
     }
 }
 

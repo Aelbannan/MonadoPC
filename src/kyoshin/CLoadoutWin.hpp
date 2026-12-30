@@ -5,9 +5,10 @@
 #include <nw4r/math/math_types.h>
 
 #include "kyoshin/CBaseCur.hpp"
-#include "kyoshin/CScrollBar.hpp"
+#include "kyoshin/CBgTex.hpp"
 #include "kyoshin/CTitleAHelp.hpp"
 #include "kyoshin/cf/CfPadData.hpp"
+#include "kyoshin/cf/LoadoutsApply.hpp"
 #include "monado/loadouts.hpp"
 #include "monolib/device/CFileHandle.hpp"
 #include "monolib/lib/CLayoutRegion.hpp"
@@ -17,9 +18,11 @@
 #include <string>
 #include <vector>
 
-// Reusable native nw4r Loadouts overlay window, repurposing Option.arc (mf85_opt00_opt00.brlyt).
-// Supports 8 scrollable slots per character per category, L/R preset names, warm dimmed backdrop,
-// native button-icon prompts, confirm glow, and 2-row icon+text previews (weapon + gem icons).
+struct TPLPalette;
+
+// The page of the loadouts of a character, over the menu that opened it. It is built like the Arts menu, from its
+// frame (ArtsList.arc) and its grey pane (ArtsInfo.arc): the eight loadouts at the left, what is in the highlighted
+// one at the right. The right side has the color and the parts of the menu that the category belongs to.
 class CLoadoutWin : public IWorkEvent {
 public:
     enum InputResult {
@@ -33,18 +36,21 @@ public:
     virtual ~CLoadoutWin();
     virtual bool OnFileEvent(CEventFile* pEventFile);
 
-    // Begin async load of Option.arc + icon archives. Safe to skip when config.loadouts is false.
+    // Begins to load the archives. Safe to skip when config.loadouts is false.
     void load();
     void teardown();
 
     bool isReady() const { return mReady; }
     bool isLoaded() const { return mLoaded; }
     bool isOpen() const { return mState != STATE_CLOSED; }
-    bool isIdle() const { return mIdle; }
+    bool isIdle() const { return !isOpen() || mState == STATE_OPEN; }
 
     void open(u16 charId, monado::loadouts::Category category);
     void close();
     void update();
+    // Over the menu: in split screen the background fills the half, and the page has the size of the other menus.
+    // The title of the menu belongs over the page.
+    void drawBackground(nw4r::lyt::DrawInfo* drawInfo);
     void draw(nw4r::lyt::DrawInfo* drawInfo);
     InputResult handleInput(cf::CfPadData* pad);
 
@@ -54,76 +60,82 @@ public:
     static void applyOverlayHelpBar(CTitleAHelp& help);
 
 private:
-    static constexpr int kVisibleRows = 7;
-
     enum State {
         STATE_CLOSED = 0,
         STATE_IN = 1,
-        STATE_INFO_IN = 2,
-        STATE_OPEN = 3,
-        STATE_INFO_OUT = 4,
-        STATE_OUT = 5,
+        STATE_OPEN = 2,
+        STATE_OUT = 3,
     };
 
-    enum LoadingKind {
-        LOAD_NONE = 0,
-        LOAD_OPTION = 1,
-        LOAD_QST_WIN = 2,
-        LOAD_ITEM_ICON = 3,
-        LOAD_CRYSTAL_ICON = 4,
-        LOAD_ARTS_ICON = 5,
-        LOAD_SKILL_ICON = 6,
+    enum Archive {
+        ARC_FRAME,   // ArtsList.arc: the frame, portraits and arts
+        ARC_PANE,    // ArtsInfo.arc: the grey pane
+        ARC_BARS,    // EquipChange.arc: the bars of the worn items
+        ARC_ITEM,    // ItemIcon.arc
+        ARC_CRYSTAL, // CrystalIcon.arc
+        ARC_SKILL,   // PassiveSkill.arc
+        ARC_COUNT,
     };
 
-    int selectedSlot() const { return mTopRow + mCursorRow; }
-    void ensureMemRegion();
-    void bindInAnim();
-    void bindInfoAnim();
-    void drawBackdrop(nw4r::lyt::DrawInfo* drawInfo);
-    void refreshRows();
+    struct Look; // how a picture or a text is drawn
+
+    void buildLayouts();
+    void setupFrame();
+    void setupPane();
+    void setBodyTop(f32 top);
+    void refresh();
+    void refreshList();
     void refreshPreview();
-    void updateRowFlash();
-    void triggerRowFlash(int visibleRow);
+    void showGear(const cf::loadouts::SlotPreview& p);
+    void showArts(const cf::loadouts::SlotPreview& p);
+    void showSkills(const cf::loadouts::SlotPreview& p);
+    void showCharacter(const cf::loadouts::SlotPreview& p);
+    void moveCursor(int slot);
     void placeCursor();
-    void syncScrollBar();
-    void setCommentText(const std::string& text);
-    void clearPreviewIcons();
-    bool addPreviewIcon(nw4r::lyt::Pane* parent, nw4r::lyt::ArcResourceAccessor* acc, const char* tplName,
-                        f32 x, f32 y, f32 w, f32 h, bool dimmed = false);
+    void triggerRowFlash();
+    void applyFade();
+    // Equipment has the blue of the item boxes, arts and skills the sand color of the Arts menu.
+    bool isBodyBlue() const {
+        return mCategory == monado::loadouts::Category::Gear || mCategory == monado::loadouts::Category::Character;
+    }
+    u32 getBodyTextColor() const;
+
+    void clearContent();
+    TPLPalette* findTexture(Archive archive, const char* name);
+    nw4r::lyt::Pane* addPicture(TPLPalette* texture, f32 x, f32 y, f32 w, f32 h, const Look& look);
+    nw4r::lyt::Pane* addPicture(Archive archive, const char* name, f32 x, f32 y, f32 w, f32 h, const Look& look);
+    // x is the edge or the middle that `align` names. A text that is too long becomes narrower.
+    void addText(const std::string& text, f32 x, f32 y, f32 width, int align, u32 color, f32 scale = 0.83f);
+    void addHeading(const std::string& text, f32 x, f32 y, f32 width);
+    void addFooter(const std::string& text);
+    void addEquipBar(const cf::loadouts::EquipPreview& piece, int kind, f32 x, f32 y);
+    void addGemBar(const cf::loadouts::GemPreview& gem, f32 x, f32 y);
+    void addGem(const cf::loadouts::GemPreview& gem, f32 x, f32 y, f32 size);
+    void addArt(const cf::loadouts::ArtPreview& art, f32 x, f32 y, f32 scale, bool isOnBand);
+    void addSkill(const cf::loadouts::SkillPreview& skill, f32 x, f32 y, f32 scale);
+    void addTreeName(int branch, f32 x, f32 y, f32 scale);
 
     CLayoutRegion mMemRegion;
-    CFileHandle* mFileHandle;
-    CFileHandle* mBgFile;
-    CFileHandle* mItemIconFile;
-    CFileHandle* mCrystalIconFile;
-    CFileHandle* mArtsIconFile;
-    CFileHandle* mSkillIconFile;
-    nw4r::lyt::ArcResourceAccessor* mArcAccessor;
-    nw4r::lyt::ArcResourceAccessor* mBgArcAcc;
-    nw4r::lyt::ArcResourceAccessor* mItemIconAcc;
-    nw4r::lyt::ArcResourceAccessor* mCrystalIconAcc;
-    nw4r::lyt::ArcResourceAccessor* mArtsIconAcc;
-    nw4r::lyt::ArcResourceAccessor* mSkillIconAcc;
-    nw4r::lyt::Layout* mLayout;
-    nw4r::lyt::Layout* mBgLayout;
-    nw4r::lyt::Pane* mBgWinPane;
-    nw4r::lyt::AnimTransform* mAnimIn;
-    nw4r::lyt::AnimTransform* mAnimInfoIn;
-    std::vector<nw4r::lyt::Picture*> mPreviewPanes;
+    CFileHandle* mFiles[ARC_COUNT];
+    nw4r::lyt::ArcResourceAccessor* mArcs[ARC_COUNT];
+    bool mArcDone[ARC_COUNT];
+    int mStartingArc; // the archive that readFile is called for, which can finish before it returns; -1 none
+    CBgTex mBgTex;
+    bool mBgUsed;
+    nw4r::lyt::Layout* mFrameLayout;
+    nw4r::lyt::Layout* mPaneLayout;
+    nw4r::lyt::Pane* mContentParent;
+    std::vector<nw4r::lyt::Pane*> mContent; // the pictures and texts that are made again with each change
+    nw4r::lyt::Pane* mFlashPane;
     CCur18 mCur;
-    CScrollBar mScrollBar;
     State mState;
     bool mReady;
     bool mLoaded;
-    bool mIdle;
     bool mRegionCreated;
-    LoadingKind mLoadingKind;
     u16 mCharId;
     monado::loadouts::Category mCategory;
-    int mTopRow;
-    int mCursorRow;
-    int mFlashRow;
+    int mSlot;
     int mFlashFrames;
-    f32 mDimAlpha;
-    std::string mWarningOverride;
+    f32 mFade; // 0 hidden, 1 shown
+    std::string mMessage; // instead of the footer, after something could not be applied
 };

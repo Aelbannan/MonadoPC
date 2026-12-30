@@ -4,132 +4,136 @@
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/Fights.hpp"
-#include "kyoshin/cf/LoadoutsApply.hpp"
+#include "kyoshin/cf/object/CBattleState.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/device/CDeviceFont.hpp"
 #include "monolib/lib/CLibLayout.hpp"
 #include "monolib/util/MemManager.hpp"
 
-#include <revolution/GX.h>
-#include <revolution/MTX.h>
-
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
+
+using monado::loadouts::Category;
+using nw4r::math::VEC2;
+using nw4r::math::VEC3;
+
+// All places are in the units of the pane nul_proportion of the menus: about 405 to each side, 228 up and down.
+struct CLoadoutWin::Look {
+    u8 alpha = 255;
+    GXColorS10 black = {0, 0, 0, 0};
+    GXColorS10 white = {255, 255, 255, 255};
+    u32 top = 0xffffffff; // corner colors
+    u32 bottom = 0xffffffff;
+};
 
 namespace {
 
-constexpr int kFlashDurationFrames = 20;
+constexpr int kFlashFrames = 20;
+constexpr f32 kFadeStep = 1.0f / 8.0f;
 
-const char* gemElementTplName(u8 element) {
-    switch (element) {
-    case 1: return "mf00_reg30_crys01.tpl";
-    case 2: return "mf00_reg30_crys02.tpl";
-    case 3: return "mf00_reg30_crys03.tpl";
-    case 4: return "mf00_reg30_crys04.tpl";
-    case 5: return "mf00_reg30_crys05.tpl";
-    case 6: return "mf00_reg30_crys06.tpl";
-    default: return "mf00_reg30_crys00.tpl";
-    }
+const char* const kArchiveNames[] = {
+    "menu/jp/ArtsList.arc",     "menu/jp/ArtsInfo.arc",        "menu/jp/EquipChange.arc",
+    "menu/jp/tpl/ItemIcon.arc", "menu/jp/tpl/CrystalIcon.arc", "menu/jp/PassiveSkill.arc",
+};
+
+enum Align { ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT };
+
+// The grey pane with the list
+constexpr f32 kPaneLeft = -360.0f;
+constexpr f32 kPaneRight = -72.0f;
+constexpr f32 kPaneMiddle = (kPaneLeft + kPaneRight) / 2.0f;
+constexpr f32 kPaneY = -14.0f;
+constexpr f32 kPaneShadow = 23.0f; // how much wider the window is than what is seen of it
+constexpr f32 kRowTop = 92.0f;
+constexpr f32 kRowHeight = 31.0f;
+
+// The colored body
+constexpr f32 kBodyLeft = -64.0f;
+constexpr f32 kBodyRight = 368.0f;
+constexpr f32 kBodyWidth = kBodyRight - kBodyLeft;
+constexpr f32 kBodyMiddle = (kBodyLeft + kBodyRight) / 2.0f;
+constexpr f32 kBodyBottom = -164.0f;
+constexpr f32 kBodyTop = 100.0f;
+constexpr f32 kBodyTopArts = 72.0f; // as in the Arts menu, under the slots
+constexpr f32 kBandY = 119.0f;      // of the dark band over the body
+constexpr f32 kFooterY = -147.0f;
+
+// The two columns of bars
+constexpr f32 kBarWidth = 203.0f;
+constexpr f32 kColumnLeft = 49.0f;
+constexpr f32 kColumnRight = 257.0f;
+
+constexpr u32 kTextLight = 0xfffffaff;
+constexpr u32 kTextFaint = 0xfffffa90;
+constexpr u32 kTextBrown = 0x483a21ff; // on the grey pane
+constexpr u32 kTextBrownFaint = 0x483a2180;
+
+const GXColorS10 kGrey = {141, 138, 134, 255}; // stripes and lines of the grey panes
+const GXColorS10 kDark = {63, 61, 58, 255};    // bands and lines on dark or colored ground
+
+const char* const kGemTextures[] = {
+    "mf00_reg30_crys00.tpl", "mf00_reg30_crys01.tpl", "mf00_reg30_crys02.tpl", "mf00_reg30_crys03.tpl",
+    "mf00_reg30_crys04.tpl", "mf00_reg30_crys05.tpl", "mf00_reg30_crys06.tpl",
+};
+
+const char* getGemTexture(int element) {
+    const bool hasElement = element >= cf::ELEMENT_FIRE && element <= cf::ELEMENT_EARTH;
+    return kGemTextures[hasElement ? element - cf::ELEMENT_FIRE + 1 : 0];
 }
 
-bool isAncestorOf(nw4r::lyt::Pane* candidate, nw4r::lyt::Pane* target) {
-    for (nw4r::lyt::Pane* p = target; p != nullptr; p = p->GetParent()) {
-        if (p == candidate) return true;
-    }
-    return false;
+nw4r::lyt::Pane* find(nw4r::lyt::Layout* layout, const char* name) {
+    return layout->GetRootPane()->FindPaneByName(name, true);
 }
 
-void hideAllExceptWindow(nw4r::lyt::Pane* pane, nw4r::lyt::Pane* keepWin) {
-    if (pane == nullptr) return;
-    if (pane == keepWin) {
-        pane->SetVisible(true);
-        // Hide any text/label children inside win_main while keeping the window frame itself visible.
-        nw4r::lyt::PaneList& children = pane->GetChildList();
-        for (auto it = children.GetBeginIter(); it != children.GetEndIter(); ++it) {
-            it->SetVisible(false);
-        }
-        return;
-    }
-    if (isAncestorOf(pane, keepWin)) {
-        pane->SetVisible(true);
-        nw4r::lyt::PaneList& children = pane->GetChildList();
-        for (auto it = children.GetBeginIter(); it != children.GetEndIter(); ++it) {
-            hideAllExceptWindow(&(*it), keepWin);
-        }
-    } else {
+void hide(nw4r::lyt::Layout* layout, const char* name) {
+    if (nw4r::lyt::Pane* pane = find(layout, name)) {
         pane->SetVisible(false);
     }
 }
 
-void drawColoredQuad(f32 x0, f32 y0, f32 x1, f32 y1, u8 r, u8 g, u8 b, u8 a) {
-    Mtx44 proj;
-    C_MTXOrtho(proj, 0.0f, 1.0f, 0.0f, 1.0f, -1.0f, 1.0f);
-    GXSetProjection(proj, GX_ORTHOGRAPHIC);
+// Hides the panes in `parent` except those of `names`.
+void keepOnly(nw4r::lyt::Pane* parent, std::initializer_list<const char*> names) {
+    if (parent == nullptr) return;
+    nw4r::lyt::PaneList& children = parent->GetChildList();
+    for (auto it = children.GetBeginIter(); it != children.GetEndIter(); ++it) {
+        it->SetVisible(std::any_of(names.begin(), names.end(),
+                                   [&](const char* name) { return std::strcmp(name, it->GetName()) == 0; }));
+    }
+}
 
-    Mtx mv;
-    PSMTXIdentity(mv);
-    GXLoadPosMtxImm(mv, GX_PNMTX0);
-    GXSetCurrentMtx(GX_PNMTX0);
-
-    GXClearVtxDesc();
-    GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
-    GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
-    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XY, GX_F32, 0);
-    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
-
-    GXSetNumChans(1);
-    GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_VTX, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
-    GXSetNumTexGens(0);
-    GXSetNumTevStages(1);
-    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
-    GXSetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
-
-    GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_NOOP);
-    GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE);
-    GXSetCullMode(GX_CULL_NONE);
-
-    GXBegin(GX_QUADS, GX_VTXFMT0, 4);
-    GXPosition2f32(x0, y0); GXColor4u8(r, g, b, a);
-    GXPosition2f32(x1, y0); GXColor4u8(r, g, b, a);
-    GXPosition2f32(x1, y1); GXColor4u8(r, g, b, a);
-    GXPosition2f32(x0, y1); GXColor4u8(r, g, b, a);
-    GXEnd();
+// So that the alpha of the root pane fades all of the layout.
+void passAlphaOn(nw4r::lyt::Pane* pane) {
+    pane->SetInfluencedAlpha(true);
+    nw4r::lyt::PaneList& children = pane->GetChildList();
+    for (auto it = children.GetBeginIter(); it != children.GetEndIter(); ++it) {
+        passAlphaOn(&*it);
+    }
 }
 
 } // namespace
 
 CLoadoutWin::CLoadoutWin()
-    : mFileHandle(nullptr),
-      mBgFile(nullptr),
-      mItemIconFile(nullptr),
-      mCrystalIconFile(nullptr),
-      mArtsIconFile(nullptr),
-      mSkillIconFile(nullptr),
-      mArcAccessor(nullptr),
-      mBgArcAcc(nullptr),
-      mItemIconAcc(nullptr),
-      mCrystalIconAcc(nullptr),
-      mArtsIconAcc(nullptr),
-      mSkillIconAcc(nullptr),
-      mLayout(nullptr),
-      mBgLayout(nullptr),
-      mBgWinPane(nullptr),
-      mAnimIn(nullptr),
-      mAnimInfoIn(nullptr),
+    : mFiles(),
+      mArcs(),
+      mArcDone(),
+      mStartingArc(-1),
+      mBgTex(0),
+      mBgUsed(false),
+      mFrameLayout(nullptr),
+      mPaneLayout(nullptr),
+      mContentParent(nullptr),
+      mFlashPane(nullptr),
       mCur(nullptr),
-      mScrollBar(1),
       mState(STATE_CLOSED),
       mReady(true),
       mLoaded(false),
-      mIdle(true),
       mRegionCreated(false),
-      mLoadingKind(LOAD_NONE),
       mCharId(1),
-      mCategory(monado::loadouts::Category::Gear),
-      mTopRow(0),
-      mCursorRow(0),
-      mFlashRow(-1),
+      mCategory(Category::Gear),
+      mSlot(0),
       mFlashFrames(0),
-      mDimAlpha(0.0f) {}
+      mFade(0.0f) {}
 
 CLoadoutWin::~CLoadoutWin() {}
 
@@ -171,155 +175,29 @@ void CLoadoutWin::applyOverlayHelpBar(CTitleAHelp& help) {
     help.layoutHelpRow(0);
 }
 
-void CLoadoutWin::ensureMemRegion() {
-    if (!mRegionCreated) {
-        mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x50000, "CLoadoutWin", 0);
-        mRegionCreated = true;
-    }
-}
+// --- loading ---
 
 void CLoadoutWin::load() {
-    if (mLoaded || mFileHandle != nullptr) {
+    if (mRegionCreated) {
         return;
     }
     mReady = false;
-    mScrollBar.loadLayoutArc();
-
-    mLoadingKind = LOAD_OPTION;
-    CFileHandle* handle = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), "menu/jp/Option.arc", this, 0, 0);
-    mLoadingKind = LOAD_NONE;
-    if (!mLoaded) {
-        mFileHandle = handle;
-        if (mFileHandle == nullptr) {
-            mReady = true;
+    mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x50000, "CLoadoutWin", 0);
+    mRegionCreated = true;
+    for (int i = 0; i < ARC_COUNT; ++i) {
+        mArcDone[i] = false;
+    }
+    for (int i = 0; i < ARC_COUNT; ++i) {
+        mStartingArc = i;
+        CFileHandle* file = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), kArchiveNames[i], this, 0, 0);
+        mStartingArc = -1;
+        if (!mArcDone[i]) {
+            mFiles[i] = file;
+            mArcDone[i] = file == nullptr;
         }
     }
-
-    mLoadingKind = LOAD_QST_WIN;
-    CFileHandle* bgHandle = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), "menu/jp/QstWin.arc", this, 0, 0);
-    mLoadingKind = LOAD_NONE;
-    if (mBgLayout == nullptr) {
-        mBgFile = bgHandle;
-    }
-
-    mLoadingKind = LOAD_ITEM_ICON;
-    CFileHandle* itemHandle =
-        CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), "menu/jp/tpl/ItemIcon.arc", this, 0, 0);
-    mLoadingKind = LOAD_NONE;
-    if (mItemIconAcc == nullptr) {
-        mItemIconFile = itemHandle;
-    }
-
-    mLoadingKind = LOAD_CRYSTAL_ICON;
-    CFileHandle* crysHandle =
-        CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), "menu/jp/tpl/CrystalIcon.arc", this, 0, 0);
-    mLoadingKind = LOAD_NONE;
-    if (mCrystalIconAcc == nullptr) {
-        mCrystalIconFile = crysHandle;
-    }
-
-    mLoadingKind = LOAD_ARTS_ICON;
-    CFileHandle* artsHandle =
-        CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), "menu/jp/ArtsList.arc", this, 0, 0);
-    mLoadingKind = LOAD_NONE;
-    if (mArtsIconAcc == nullptr) {
-        mArtsIconFile = artsHandle;
-    }
-
-    mLoadingKind = LOAD_SKILL_ICON;
-    CFileHandle* skillHandle =
-        CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), "menu/jp/PassiveSkill.arc", this, 0, 0);
-    mLoadingKind = LOAD_NONE;
-    if (mSkillIconAcc == nullptr) {
-        mSkillIconFile = skillHandle;
-    }
-}
-
-void CLoadoutWin::clearPreviewIcons() {
-    for (nw4r::lyt::Picture* pic : mPreviewPanes) {
-        if (pic != nullptr) {
-            if (nw4r::lyt::Pane* parent = pic->GetParent()) {
-                parent->RemoveChild(pic);
-            }
-            delete pic;
-        }
-    }
-    mPreviewPanes.clear();
-}
-
-bool CLoadoutWin::addPreviewIcon(nw4r::lyt::Pane* parent, nw4r::lyt::ArcResourceAccessor* acc, const char* tplName,
-                                 f32 x, f32 y, f32 w, f32 h, bool dimmed) {
-    if (parent == nullptr || acc == nullptr || tplName == nullptr || !mRegionCreated) {
-        return false;
-    }
-    TPLPalette* pal = static_cast<TPLPalette*>(
-        acc->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, tplName, nullptr));
-    if (pal == nullptr) {
-        return false;
-    }
-    CLayoutRegionScope memHost(&mMemRegion);
-    nw4r::lyt::Picture* pic = new (CLibLayout::getAllocHandle()) nw4r::lyt::Picture(nw4r::lyt::TexMap(pal, 0));
-    if (pic == nullptr) {
-        return false;
-    }
-    pic->SetSize(nw4r::lyt::Size(w, h));
-    pic->SetTranslate(nw4r::math::VEC3(x, y, 0.0f));
-    if (dimmed) {
-        const nw4r::ut::Color dimCol(95, 95, 95, 200);
-        for (u32 v = 0; v < 4; ++v) {
-            pic->SetVtxColor(v, dimCol);
-        }
-    }
-    parent->AppendChild(pic);
-    mPreviewPanes.push_back(pic);
-    return true;
-}
-
-void CLoadoutWin::teardown() {
-    closeFileHandle(&mFileHandle);
-    closeFileHandle(&mBgFile);
-    closeFileHandle(&mItemIconFile);
-    closeFileHandle(&mCrystalIconFile);
-    closeFileHandle(&mArtsIconFile);
-    closeFileHandle(&mSkillIconFile);
-    mLoaded = false;
-    mReady = true;
-    mState = STATE_CLOSED;
-    mIdle = true;
-    mDimAlpha = 0.0f;
-    mTopRow = 0;
-    mCursorRow = 0;
-    mFlashRow = -1;
-    mFlashFrames = 0;
-    mAnimIn = nullptr;
-    mAnimInfoIn = nullptr;
-    mBgWinPane = nullptr;
-    clearPreviewIcons();
-    if (mLayout != nullptr) {
-        delete mLayout;
-        mLayout = nullptr;
-    }
-    if (mBgLayout != nullptr) {
-        delete mBgLayout;
-        mBgLayout = nullptr;
-    }
-    releaseArcResourceAccessor(mArcAccessor);
-    mArcAccessor = nullptr;
-    releaseArcResourceAccessor(mBgArcAcc);
-    mBgArcAcc = nullptr;
-    releaseArcResourceAccessor(mItemIconAcc);
-    mItemIconAcc = nullptr;
-    releaseArcResourceAccessor(mCrystalIconAcc);
-    mCrystalIconAcc = nullptr;
-    releaseArcResourceAccessor(mArtsIconAcc);
-    mArtsIconAcc = nullptr;
-    releaseArcResourceAccessor(mSkillIconAcc);
-    mSkillIconAcc = nullptr;
-    mCur.cleanup();
-    mScrollBar.Teardown();
-    if (mRegionCreated) {
-        mMemRegion.deleteRegion();
-        mRegionCreated = false;
+    if (!mReady && mArcDone[ARC_FRAME] && mArcDone[ARC_PANE]) {
+        buildLayouts();
     }
 }
 
@@ -327,202 +205,181 @@ bool CLoadoutWin::OnFileEvent(CEventFile* pEventFile) {
     if (pEventFile == nullptr || pEventFile->mFileHandle == nullptr) {
         return false;
     }
-    CFileHandle* fh = pEventFile->mFileHandle;
-
-    const bool isQstWin =
-        (mBgFile != nullptr && fh == mBgFile) || (mBgFile == nullptr && mLoadingKind == LOAD_QST_WIN);
-    if (isQstWin) {
-        u8* data = fh->getData();
-        if (pEventFile->mResult == CBM_DONE && pEventFile->mLength != 0 && data != nullptr) {
-            ensureMemRegion();
-            CLayoutRegionScope memHost(&mMemRegion);
-            mtl::MemManager::setMemInitFlag(false);
-            mBgArcAcc = CLibLayout::createArcResourceAccessor();
-            mBgArcAcc->Attach(data, "arc");
-            buildLayout(&mBgLayout, mBgArcAcc, "mf70_cf60_qst_acp.brlyt");
-            if (mBgLayout != nullptr) {
-                mBgWinPane = mBgLayout->GetRootPane()->FindPaneByName("win_main", true);
-                if (mBgWinPane != nullptr) {
-                    hideAllExceptWindow(mBgLayout->GetRootPane(), mBgWinPane);
-                    mBgWinPane->SetSize(nw4r::lyt::Size(486.0f, 336.0f));
-                    mBgWinPane->SetTranslate(nw4r::math::VEC3(0.0f, 6.0f, 0.0f));
-                }
-            }
+    CFileHandle* file = pEventFile->mFileHandle;
+    int index = mStartingArc;
+    for (int i = 0; i < ARC_COUNT; ++i) {
+        if (mFiles[i] == file) {
+            index = i;
         }
-        mBgFile = nullptr;
-        return true;
     }
-
-    const bool isItemIcon =
-        (mItemIconFile != nullptr && fh == mItemIconFile) || (mItemIconFile == nullptr && mLoadingKind == LOAD_ITEM_ICON);
-    if (isItemIcon) {
-        u8* data = fh->getData();
-        if (pEventFile->mResult == CBM_DONE && pEventFile->mLength != 0 && data != nullptr) {
-            ensureMemRegion();
-            CLayoutRegionScope memHost(&mMemRegion);
-            mItemIconAcc = CLibLayout::createArcResourceAccessor();
-            mItemIconAcc->Attach(data, "arc");
-        }
-        mItemIconFile = nullptr;
-        if (mState == STATE_OPEN) refreshPreview();
-        return true;
+    if (index < 0) {
+        return false;
     }
-
-    const bool isCrystalIcon = (mCrystalIconFile != nullptr && fh == mCrystalIconFile) ||
-                               (mCrystalIconFile == nullptr && mLoadingKind == LOAD_CRYSTAL_ICON);
-    if (isCrystalIcon) {
-        u8* data = fh->getData();
-        if (pEventFile->mResult == CBM_DONE && pEventFile->mLength != 0 && data != nullptr) {
-            ensureMemRegion();
-            CLayoutRegionScope memHost(&mMemRegion);
-            mCrystalIconAcc = CLibLayout::createArcResourceAccessor();
-            mCrystalIconAcc->Attach(data, "arc");
-        }
-        mCrystalIconFile = nullptr;
-        if (mState == STATE_OPEN) refreshPreview();
-        return true;
-    }
-
-    const bool isArtsIcon =
-        (mArtsIconFile != nullptr && fh == mArtsIconFile) || (mArtsIconFile == nullptr && mLoadingKind == LOAD_ARTS_ICON);
-    if (isArtsIcon) {
-        u8* data = fh->getData();
-        if (pEventFile->mResult == CBM_DONE && pEventFile->mLength != 0 && data != nullptr) {
-            ensureMemRegion();
-            CLayoutRegionScope memHost(&mMemRegion);
-            mArtsIconAcc = CLibLayout::createArcResourceAccessor();
-            mArtsIconAcc->Attach(data, "arc");
-        }
-        mArtsIconFile = nullptr;
-        if (mState == STATE_OPEN) refreshPreview();
-        return true;
-    }
-
-    const bool isSkillIcon = (mSkillIconFile != nullptr && fh == mSkillIconFile) ||
-                             (mSkillIconFile == nullptr && mLoadingKind == LOAD_SKILL_ICON);
-    if (isSkillIcon) {
-        u8* data = fh->getData();
-        if (pEventFile->mResult == CBM_DONE && pEventFile->mLength != 0 && data != nullptr) {
-            ensureMemRegion();
-            CLayoutRegionScope memHost(&mMemRegion);
-            mSkillIconAcc = CLibLayout::createArcResourceAccessor();
-            mSkillIconAcc->Attach(data, "arc");
-        }
-        mSkillIconFile = nullptr;
-        if (mState == STATE_OPEN) refreshPreview();
-        return true;
-    }
-
-    const bool isOption =
-        (mFileHandle != nullptr && fh == mFileHandle) || (mFileHandle == nullptr && mLoadingKind == LOAD_OPTION);
-    if (isOption) {
-        u8* fileData = fh->getData();
-        if (pEventFile->mResult != CBM_DONE || pEventFile->mLength == 0 || fileData == nullptr) {
-            OSReport("CLoadoutWin: failed to load Option.arc (result=%d len=%d)\n",
-                     (int)pEventFile->mResult, (int)pEventFile->mLength);
-            mFileHandle = nullptr;
-            mReady = true;
-            return true;
-        }
-        ensureMemRegion();
-        CLayoutRegionScope memHost(&mMemRegion);
+    u8* data = file->getData();
+    if (pEventFile->mResult == CBM_DONE && pEventFile->mLength != 0 && data != nullptr) {
+        const CLayoutRegionScope memHost(&mMemRegion);
         mtl::MemManager::setMemInitFlag(false);
-        mArcAccessor = CLibLayout::createArcResourceAccessor();
-        mArcAccessor->Attach(fileData, "arc");
-        buildLayout(&mLayout, mArcAccessor, "mf85_opt00_opt00.brlyt");
-        bindLayoutAnimTransform(mLayout, &mAnimIn, mArcAccessor, "mf85_opt00_opt00_in.brlan");
-        bindLayoutAnimTransform(mLayout, &mAnimInfoIn, mArcAccessor, "mf85_opt00_opt00_info_in.brlan");
-        if (mLayout == nullptr || mAnimIn == nullptr || mAnimInfoIn == nullptr) {
-            teardown();
-            return true;
-        }
-        nw4r::lyt::Pane* rootPane = mLayout->GetRootPane();
-        ApplyFontToTxtPanes(rootPane, CDeviceFont::getFontInfo(1)->getFont());
-        // Center the list columns cleanly now that the left category column (pic_cat01..07) is hidden.
-        for (int i = 1; i <= kVisibleRows; ++i) {
-            char name[32];
-            std::snprintf(name, sizeof(name), "txt_head%02d", i);
-            if (nw4r::lyt::Pane* head = rootPane->FindPaneByName(name, true)) {
-                nw4r::math::VEC3 pos = head->GetTranslate();
-                pos.x -= 56.0f;
-                head->SetTranslate(pos);
-            }
-            std::snprintf(name, sizeof(name), "nul_btn%02d", i);
-            if (nw4r::lyt::Pane* btn = rootPane->FindPaneByName(name, true)) {
-                nw4r::math::VEC3 pos = btn->GetTranslate();
-                pos.x -= 28.0f;
-                btn->SetTranslate(pos);
-            }
-        }
-        bindInAnim();
-        mCur = CCur18(CUICfManager::getArcResourceAccessor());
-        mCur.initLayout();
-        mCur.SetVisible(0);
-        mFileHandle = nullptr;
-        mMemRegion.validateHeap();
-        mLoaded = true;
-        mReady = true;
-        return true;
+        mArcs[index] = CLibLayout::createArcResourceAccessor();
+        mArcs[index]->Attach(data, "arc");
+    } else {
+        OSReport("CLoadoutWin: cannot load %s\n", kArchiveNames[index]);
     }
-    return false;
+    mFiles[index] = nullptr;
+    mArcDone[index] = true;
+    if (mStartingArc >= 0) {
+        return true; // load goes on when all have been started
+    }
+    if (!mReady && mArcDone[ARC_FRAME] && mArcDone[ARC_PANE]) {
+        buildLayouts(); // the menu does not wait for the others
+    } else if (mState != STATE_CLOSED) {
+        refresh();
+    }
+    return true;
 }
 
-void CLoadoutWin::drawBackdrop(nw4r::lyt::DrawInfo* drawInfo) {
-    if (mDimAlpha <= 0.001f || drawInfo == nullptr) return;
-    // Soft full-screen dim behind the native Quest Window frame (no sharp-cornered custom rect).
-    drawColoredQuad(0.0f, 0.0f, 1.0f, 1.0f, 18, 14, 10, static_cast<u8>(mDimAlpha * 95.0f));
-    if (mBgLayout != nullptr && mBgWinPane != nullptr) {
-        mBgWinPane->SetAlpha(static_cast<u8>(mDimAlpha * 245.0f));
-        drawLayout(mBgLayout, drawInfo, 0, 1);
+void CLoadoutWin::buildLayouts() {
+    mReady = true;
+    if (mArcs[ARC_FRAME] == nullptr || mArcs[ARC_PANE] == nullptr) {
+        return;
+    }
+    const CLayoutRegionScope memHost(&mMemRegion);
+    mtl::MemManager::setMemInitFlag(false);
+    buildLayout(&mFrameLayout, mArcs[ARC_FRAME], "mf15_arts30_set_box.brlyt");
+    buildLayout(&mPaneLayout, mArcs[ARC_PANE], "mf15_arts30_set_inf.brlyt");
+    if (mFrameLayout == nullptr || mPaneLayout == nullptr) {
+        return;
+    }
+    setupFrame();
+    setupPane();
+    mCur = CCur18(CUICfManager::getArcResourceAccessor());
+    mCur.initLayout();
+    mCur.SetVisible(0);
+    mMemRegion.validateHeap();
+    mLoaded = true;
+}
+
+void CLoadoutWin::setupFrame() {
+    hide(mFrameLayout, "nul_artsinf");
+    hide(mFrameLayout, "pic_pcbs01"); // the neighbours of the character
+    hide(mFrameLayout, "pic_pcbs02");
+
+    // The body begins farther to the left than in the Arts menu.
+    const f32 right = kBodyWidth - 16.0f;
+    const f32 middle = kBodyWidth - 32.0f;
+    if (nw4r::lyt::Pane* body = find(mFrameLayout, "nul_bxbcw")) {
+        body->SetTranslate(VEC3(kBodyLeft, kBodyTop, 0.0f));
+    }
+    for (const char* name : {"pic_bxbcw02", "pic_bxbcw03", "pic_bxbcw06"}) {
+        if (nw4r::lyt::Pane* pane = find(mFrameLayout, name)) {
+            pane->SetTranslate(VEC3(right, pane->GetTranslate().y, 0.0f));
+        }
+    }
+    for (const char* name : {"pic_bxbcw07", "pic_bxbcw08", "pic_bxbcw09"}) {
+        if (nw4r::lyt::Pane* pane = find(mFrameLayout, name)) {
+            pane->SetSize(nw4r::lyt::Size(middle, pane->GetSize().height));
+        }
+    }
+    passAlphaOn(mFrameLayout->GetRootPane());
+}
+
+void CLoadoutWin::setBodyTop(f32 top) {
+    const f32 height = top - kBodyBottom;
+    if (nw4r::lyt::Pane* body = find(mFrameLayout, "nul_bxbcw")) {
+        body->SetTranslate(VEC3(kBodyLeft, top, 0.0f));
+    }
+    for (const char* name : {"pic_bxbcw03", "pic_bxbcw04", "pic_bxbcw08"}) {
+        if (nw4r::lyt::Pane* pane = find(mFrameLayout, name)) {
+            pane->SetTranslate(VEC3(pane->GetTranslate().x, 16.0f - height, 0.0f));
+        }
+    }
+    for (const char* name : {"pic_bxbcw05", "pic_bxbcw06", "pic_bxbcw09"}) {
+        if (nw4r::lyt::Pane* pane = find(mFrameLayout, name)) {
+            pane->SetSize(nw4r::lyt::Size(pane->GetSize().width, height - 32.0f));
+        }
     }
 }
 
-void CLoadoutWin::bindInAnim() {
-    if (mLayout == nullptr || mAnimIn == nullptr) return;
-    mLayout->UnbindAllAnimation();
-    mLayout->BindAnimation(mAnimIn);
-    mLayout->SetAnimationEnable(mAnimIn, true);
-    mLayout->Animate(0);
+void CLoadoutWin::setupPane() {
+    ApplyFontToTxtPanes(mPaneLayout->GetRootPane(), CDeviceFont::getFontInfo(1)->getFont());
+    mContentParent = find(mPaneLayout, "nul_proportion");
+    keepOnly(mContentParent, {"nul_inf"});
+    keepOnly(find(mPaneLayout, "nul_inf"), {"nul_pos"});
+    nw4r::lyt::Pane* place = find(mPaneLayout, "nul_pos");
+    keepOnly(place, {"win_01", "nul_sbj"});
+    if (place != nullptr) {
+        place->SetTranslate(VEC3(kPaneMiddle, kPaneY, 0.0f));
+    }
+    if (nw4r::lyt::Pane* window = find(mPaneLayout, "win_01")) {
+        window->SetSize(nw4r::lyt::Size(kPaneRight - kPaneLeft + kPaneShadow, window->GetSize().height));
+    }
+    passAlphaOn(mPaneLayout->GetRootPane());
 }
 
-void CLoadoutWin::bindInfoAnim() {
-    if (mLayout == nullptr || mAnimInfoIn == nullptr) return;
-    mLayout->UnbindAllAnimation();
-    mLayout->BindAnimation(mAnimInfoIn);
-    mLayout->SetAnimationEnable(mAnimInfoIn, true);
-    mLayout->Animate(0);
+void CLoadoutWin::teardown() {
+    for (CFileHandle*& file : mFiles) {
+        closeFileHandle(&file);
+    }
+    mLoaded = false;
+    mReady = true;
+    mState = STATE_CLOSED;
+    mFade = 0.0f;
+    mFlashFrames = 0;
+    if (mBgUsed) {
+        mBgTex.release();
+        mBgUsed = false;
+    }
+    clearContent();
+    mContentParent = nullptr;
+    delete mFrameLayout;
+    mFrameLayout = nullptr;
+    delete mPaneLayout;
+    mPaneLayout = nullptr;
+    mCur.cleanup();
+    for (nw4r::lyt::ArcResourceAccessor*& arc : mArcs) {
+        if (arc != nullptr) {
+            releaseArcResourceAccessor(arc);
+            arc = nullptr;
+        }
+    }
+    if (mRegionCreated) {
+        mMemRegion.deleteRegion();
+        mRegionCreated = false;
+    }
 }
 
-void CLoadoutWin::syncScrollBar() {
-    if (mScrollBar.mLoaded == 0) return;
-    mScrollBar.UpdateThumb(kVisibleRows, monado::loadouts::kSlotCount);
-    nw4r::math::VEC3 pos(176.0f, 150.0f, 0.0f);
-    mScrollBar.setRootPaneTranslate(&pos);
-    mScrollBar.PlaceThumb(static_cast<u16>(mTopRow));
-}
+// --- opening and drawing ---
 
-void CLoadoutWin::open(u16 charId, monado::loadouts::Category category) {
+void CLoadoutWin::open(u16 charId, Category category) {
     if (!mLoaded || mState != STATE_CLOSED) {
         return;
     }
+    if (!mBgUsed) { // only now: the menu has loaded the picture that both use
+        mBgUsed = true;
+        if (mBgTex.load()) mBgTex.createLayout();
+    }
     mCharId = charId;
     mCategory = category;
-    mTopRow = 0;
-    mCursorRow = 0;
-    mFlashRow = -1;
+    mSlot = 0;
     mFlashFrames = 0;
-    mWarningOverride.clear();
-    refreshRows();
-    bindInAnim();
-    mAnimIn->SetFrame(0.0f);
-    mLayout->Animate(0);
-    mCur.SetVisible(0);
-    if (mScrollBar.mLoaded != 0) {
-        syncScrollBar();
-        mScrollBar.requestScrollIn();
+    mMessage.clear();
+
+    setBodyTop(category == Category::Arts ? kBodyTopArts : kBodyTop);
+    const GXColorS10 black = isBodyBlue() ? GXColorS10{36, 62, 72, 0} : GXColorS10{107, 86, 49, 0};
+    const GXColorS10 white = isBodyBlue() ? GXColorS10{186, 222, 232, 255} : GXColorS10{242, 223, 171, 255};
+    for (int i = 1; i <= 9; ++i) {
+        char name[16];
+        std::snprintf(name, sizeof(name), "pic_bxbcw%02d", i);
+        PaneSetTevColorsByName(mFrameLayout, name, &black, &white);
     }
+    PaneSetTexPaletteByName(mFrameLayout, "pic_face00",
+                            findTexture(ARC_FRAME, MakeTplNameSysFile(cf::loadouts::getPortraitIconId(charId))));
+    LayoutSetTextBoxFmtValue(mPaneLayout, "txt_tit", cf::loadouts::formatCharName(charId).c_str(), nullptr);
+
+    refresh();
+    mCur.SetVisible(0);
+    mFade = 0.0f;
     mState = STATE_IN;
-    mIdle = false;
+    applyFade();
     playUISound(0xD);
 }
 
@@ -531,289 +388,526 @@ void CLoadoutWin::close() {
         return;
     }
     mCur.SetVisible(0);
-    mFlashRow = -1;
-    mFlashFrames = 0;
-    if (mScrollBar.mLoaded != 0) {
-        mScrollBar.requestScrollOut();
-    }
-    bindInfoAnim();
-    mState = STATE_INFO_OUT;
-    mIdle = false;
+    mState = STATE_OUT;
     playUISound(0xE);
-}
-
-void CLoadoutWin::triggerRowFlash(int visibleRow) {
-    mFlashRow = visibleRow;
-    mFlashFrames = kFlashDurationFrames;
-    mCur.SetActive();
-}
-
-void CLoadoutWin::updateRowFlash() {
-    if (mLayout == nullptr) return;
-    for (int i = 0; i < kVisibleRows; ++i) {
-        char name[32];
-        std::snprintf(name, sizeof(name), "nul_btn%02d", i + 1);
-        nw4r::lyt::Pane* btnPane = mLayout->GetRootPane()->FindPaneByName(name, true);
-        if (btnPane != nullptr) {
-            f32 scale = 1.0f;
-            if (i == mFlashRow && mFlashFrames > 0) {
-                const f32 t = static_cast<f32>(mFlashFrames) / static_cast<f32>(kFlashDurationFrames);
-                scale = 1.0f + 0.10f * t;
-            }
-            btnPane->SetScale(nw4r::math::VEC2(scale, scale));
-        }
-    }
-    if (mFlashFrames > 0) {
-        mFlashFrames--;
-        if (mFlashFrames == 0) {
-            mFlashRow = -1;
-        }
-    }
 }
 
 void CLoadoutWin::update() {
     if (!mLoaded || mState == STATE_CLOSED) {
         return;
     }
-    switch (mState) {
-    case STATE_IN:
-        mDimAlpha += 0.12f;
-        if (mDimAlpha > 1.0f) mDimAlpha = 1.0f;
-        if (advanceAnimTransform(mAnimIn, 1.0f) != 0) {
-            bindInfoAnim();
-            mAnimInfoIn->SetFrame(0.0f);
-            mState = STATE_INFO_IN;
-        }
-        break;
-    case STATE_INFO_IN:
-        mDimAlpha = 1.0f;
-        if (advanceAnimTransform(mAnimInfoIn, 1.0f) != 0) {
+    if (mState == STATE_IN) {
+        mFade = std::min(mFade + kFadeStep, 1.0f);
+        if (mFade == 1.0f) {
             mState = STATE_OPEN;
-            mIdle = true;
             mCur.SetVisible(1);
             placeCursor();
         }
-        break;
-    case STATE_OPEN:
-        mDimAlpha = 1.0f;
-        placeCursor();
-        updateRowFlash();
-        break;
-    case STATE_INFO_OUT:
-        if (AnimRewindFrame(mAnimInfoIn, 1.0f) != 0) {
-            bindInAnim();
-            mState = STATE_OUT;
-        }
-        break;
-    case STATE_OUT:
-        mDimAlpha -= 0.12f;
-        if (mDimAlpha < 0.0f) mDimAlpha = 0.0f;
-        if (AnimRewindFrame(mAnimIn, 1.0f) != 0) {
-            mState = STATE_CLOSED;
-            mIdle = true;
-            mDimAlpha = 0.0f;
-        }
-        break;
-    default:
-        break;
+    } else if (mState == STATE_OUT) {
+        mFade = std::max(mFade - kFadeStep, 0.0f); // handleInput tells the page once it is gone
     }
-    mLayout->Animate(0);
-    mScrollBar.UpdateDispatch();
+    if (mFlashFrames > 0) {
+        mFlashFrames--;
+    }
+    if (mFlashPane != nullptr) {
+        mFlashPane->SetAlpha(static_cast<u8>(200 * mFlashFrames / kFlashFrames));
+    }
+    applyFade();
+    mBgTex.update();
+    mFrameLayout->Animate(0);
+    mPaneLayout->Animate(0);
     mCur.Update();
+}
+
+// The page rises a little while it appears.
+void CLoadoutWin::applyFade() {
+    const f32 rest = 1.0f - mFade;
+    for (nw4r::lyt::Layout* layout : {mFrameLayout, mPaneLayout}) {
+        layout->GetRootPane()->SetAlpha(static_cast<u8>(255.0f * mFade));
+        layout->GetRootPane()->SetTranslate(VEC3(0.0f, -24.0f * rest * rest, 0.0f));
+    }
+}
+
+void CLoadoutWin::drawBackground(nw4r::lyt::DrawInfo* drawInfo) {
+    if (!mLoaded || mState == STATE_CLOSED || !mBgTex.mLayoutReady) {
+        return;
+    }
+    nw4r::lyt::Pane* root = mBgTex.mLayout->GetRootPane();
+    passAlphaOn(root);
+    root->SetAlpha(static_cast<u8>(255.0f * mFade));
+    mBgTex.draw(drawInfo);
 }
 
 void CLoadoutWin::draw(nw4r::lyt::DrawInfo* drawInfo) {
     if (!mLoaded || mState == STATE_CLOSED) {
         return;
     }
-    drawBackdrop(drawInfo);
-    drawLayout(mLayout, drawInfo, 0, 1);
-    if (mScrollBar.mLoaded != 0) {
-        mScrollBar.draw(drawInfo);
-    }
+    drawLayout(mFrameLayout, drawInfo, 0, 1);
+    drawLayout(mPaneLayout, drawInfo, 0, 1);
     if (mState == STATE_OPEN) {
         mCur.DrawLayout(drawInfo);
     }
 }
 
+void CLoadoutWin::moveCursor(int slot) {
+    constexpr int count = monado::loadouts::kSlotCount;
+    mSlot = (slot + count) % count;
+    mFlashFrames = 0;
+    mMessage.clear();
+    refresh();
+    placeCursor();
+    playUISound(2);
+}
+
 void CLoadoutWin::placeCursor() {
-    if (mLayout == nullptr) return;
-    char name[32];
-    std::snprintf(name, sizeof(name), "txt_head%02d", mCursorRow + 1);
-    nw4r::lyt::Pane* pane = mLayout->GetRootPane()->FindPaneByName(name, true);
-    nw4r::lyt::Pane* scale = mLayout->GetRootPane()->FindPaneByName("nul_proportion", true);
-    if (pane != nullptr && scale != nullptr) {
-        nw4r::math::VEC3 pos = ScalePaneWorldPos(pane, scale, mLayout->GetRootPane());
-        mCur.setRootPaneTranslate(&pos);
-    }
+    if (mContentParent == nullptr) return;
+    VEC3 pos(kPaneLeft + 28.0f, kRowTop - (mSlot + 0.5f) * kRowHeight, 0.0f);
+    pos.x *= mContentParent->GetScale().x;
+    mCur.setRootPaneTranslate(&pos);
 }
 
-void CLoadoutWin::setCommentText(const std::string& text) {
-    if (mLayout == nullptr) return;
-    LayoutSetTextBoxFmtValue(mLayout, "txt_comment", const_cast<char*>(text.c_str()), nullptr);
+void CLoadoutWin::triggerRowFlash() {
+    mFlashFrames = kFlashFrames;
+    mCur.SetActive();
 }
 
-void CLoadoutWin::refreshPreview() {
-    if (mLayout == nullptr) return;
-    clearPreviewIcons();
+// --- pictures and texts ---
 
-    if (!mWarningOverride.empty()) {
-        setCommentText(mWarningOverride);
-        return;
-    }
-
-    const int slot = selectedSlot();
-    const cf::loadouts::SlotPreview preview = cf::loadouts::buildSlotPreview(mCharId, mCategory, slot);
-    if (!preview.used) {
-        setCommentText(preview.line1);
-        return;
-    }
-
-    nw4r::lyt::Pane* commentPane = mLayout->GetRootPane()->FindPaneByName("txt_comment", true);
-    nw4r::lyt::Pane* parentPane = commentPane != nullptr ? commentPane->GetParent() : nullptr;
-    const nw4r::math::VEC3 cPos = commentPane != nullptr ? commentPane->GetTranslate() : nw4r::math::VEC3(0, 0, 0);
-    const nw4r::lyt::Size cSz = commentPane != nullptr ? commentPane->GetSize() : nw4r::lyt::Size(400, 48);
-    const f32 leftX = cPos.x - cSz.width * 0.5f + 40.0f;
-    const f32 row1Y = cPos.y + cSz.height * 0.5f - 27.0f;
-    const f32 row2Y = cPos.y + cSz.height * 0.5f - 49.0f;
-
-    std::string text;
-
-    // 1) Arts Loadout: all equipped arts icons packed left-to-right on row 1, names + count on row 2.
-    if (preview.hasArtsRow) {
-        int drawn = 0;
-        for (int s = 0; s < 8; ++s) {
-            if (preview.artsBaseIds[s] == 0 && preview.artsIconIds[s] == 0) {
-                continue;
-            }
-            const f32 ix = leftX + drawn * 30.0f;
-            if (preview.artsBaseIds[s] != 0) {
-                addPreviewIcon(parentPane, mArtsIconAcc, MakeTplNameSysFile(preview.artsBaseIds[s]), ix, row1Y, 24.0f,
-                               24.0f, false);
-            }
-            if (preview.artsIconIds[s] != 0) {
-                addPreviewIcon(parentPane, mArtsIconAcc, MakeTplNameSysFile(preview.artsIconIds[s]), ix, row1Y, 24.0f,
-                               24.0f, false);
-            }
-            drawn++;
+void CLoadoutWin::clearContent() {
+    for (nw4r::lyt::Pane* pane : mContent) {
+        if (pane->GetParent() != nullptr) {
+            pane->GetParent()->RemoveChild(pane);
         }
-        text = " \n" + preview.line2;
-        setCommentText(text);
-        return;
+        delete pane;
     }
-
-    // 2) Skills Loadout: Skill Tree emblem + linked skill shape icons on row 1, text on row 2.
-    if (preview.skillBranch != 0) {
-        f32 cursorX = leftX;
-        char crestTpl[48];
-        std::snprintf(crestTpl, sizeof(crestTpl), "mf20_skl01_pc%02dcat%02d.tpl", (int)mCharId, (int)preview.skillBranch);
-        if (addPreviewIcon(parentPane, mSkillIconAcc, crestTpl, cursorX + 28.0f, row1Y, 76.0f, 22.0f, false)) {
-            cursorX += 84.0f;
-        }
-        if (preview.linkedIconCount > 0) {
-            for (int i = 0; i < preview.linkedIconCount; ++i) {
-                const char group = (preview.linkedTargets[i] == 2) ? 'b' : (preview.linkedTargets[i] == 3 ? 'c' : 'a');
-                char shapeTpl[48];
-                std::snprintf(shapeTpl, sizeof(shapeTpl), "mf20_skl02_icnbs_%c%02d.tpl", group, i % 5);
-                addPreviewIcon(parentPane, mSkillIconAcc, shapeTpl, cursorX + i * 24.0f, row1Y, 20.0f, 20.0f, false);
-            }
-        } else {
-            // Show 5 subtle empty skill link sockets when no skills are linked yet.
-            for (int i = 0; i < 5; ++i) {
-                char shapeTpl[48];
-                std::snprintf(shapeTpl, sizeof(shapeTpl), "mf20_skl02_icnbs_e%02d.tpl", i);
-                addPreviewIcon(parentPane, mSkillIconAcc, shapeTpl, cursorX + i * 24.0f, row1Y, 18.0f, 18.0f, true);
-            }
-        }
-        text = " \n" + preview.line2;
-        setCommentText(text);
-        return;
-    }
-
-    // 3) Equipment / Character Loadout:
-    //    Row 1: [Weapon Icon] Weapon Name   [Head] [Body] [Arms] [Legs] [Feet]
-    //    Row 2: [Gem Icon] Gem ... (Equipment) or Skills/Arts/Gems summary (Character)
-    bool hasWeaponIcon = false;
-    if (preview.weaponIconId != 0) {
-        hasWeaponIcon =
-            addPreviewIcon(parentPane, mItemIconAcc, MakeTplNameSysFile(preview.weaponIconId), leftX, row1Y, 20.0f, 20.0f);
-    }
-    for (int s = 0; s < 5; ++s) {
-        if (preview.armorIconIds[s] != 0) {
-            addPreviewIcon(parentPane, mItemIconAcc, MakeTplNameSysFile(preview.armorIconIds[s]),
-                           leftX + 188.0f + s * 28.0f, row1Y, 21.0f, 21.0f);
-        }
-    }
-
-    if (hasWeaponIcon) {
-        text += "     ";
-    }
-    text += preview.line1;
-
-    if (!preview.gems.empty()) {
-        text += "\n";
-        const int count = static_cast<int>(preview.gems.size()) < 3 ? static_cast<int>(preview.gems.size()) : 3;
-        for (int i = 0; i < count; ++i) {
-            const auto& gp = preview.gems[i];
-            const bool drewIcon = addPreviewIcon(parentPane, mCrystalIconAcc, gemElementTplName(gp.element),
-                                                 leftX + i * 116.0f, row2Y, 18.0f, 18.0f, !gp.present);
-            if (i > 0) {
-                text += "   ";
-            }
-            if (drewIcon) {
-                text += "     ";
-            }
-            std::string lbl = gp.label;
-            if (lbl.size() > 14) {
-                lbl.resize(14);
-            }
-            text += lbl;
-            while (lbl.size() < 14 && i + 1 < count) {
-                text += ' ';
-                lbl += ' ';
-            }
-        }
-    } else if (!preview.line2.empty()) {
-        text += "\n";
-        text += preview.line2;
-    }
-
-    setCommentText(text);
+    mContent.clear();
+    mFlashPane = nullptr;
 }
 
-void CLoadoutWin::refreshRows() {
-    if (mLayout == nullptr) return;
-    for (int i = 0; i < kVisibleRows; ++i) {
-        const int slotIdx = mTopRow + i;
+TPLPalette* CLoadoutWin::findTexture(Archive archive, const char* name) {
+    if (mArcs[archive] == nullptr) {
+        return nullptr;
+    }
+    return static_cast<TPLPalette*>(
+        mArcs[archive]->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr));
+}
+
+nw4r::lyt::Pane* CLoadoutWin::addPicture(TPLPalette* texture, f32 x, f32 y, f32 w, f32 h, const Look& look) {
+    if (texture == nullptr || mContentParent == nullptr) {
+        return nullptr;
+    }
+    const CLayoutRegionScope memHost(&mMemRegion);
+    auto* picture = new (CLibLayout::getAllocHandle()) nw4r::lyt::Picture(nw4r::lyt::TexMap(texture, 0));
+    if (picture == nullptr) {
+        return nullptr;
+    }
+    picture->SetSize(nw4r::lyt::Size(w, h));
+    picture->SetTranslate(VEC3(x, y, 0.0f));
+    picture->SetAlpha(look.alpha);
+    PaneSetTevColors(picture, &look.black, &look.white);
+    PaneSetVtxColorPairs(picture, look.top, look.bottom);
+    mContentParent->AppendChild(picture);
+    mContent.push_back(picture);
+    return picture;
+}
+
+nw4r::lyt::Pane* CLoadoutWin::addPicture(Archive archive, const char* name, f32 x, f32 y, f32 w, f32 h,
+                                         const Look& look) {
+    return addPicture(findTexture(archive, name), x, y, w, h, look);
+}
+
+void CLoadoutWin::addText(const std::string& text, f32 x, f32 y, f32 width, int align, u32 color, f32 scale) {
+    if (text.empty() || mContentParent == nullptr) {
+        return;
+    }
+    const CLayoutRegionScope memHost(&mMemRegion);
+    auto* box = new (CLibLayout::getAllocHandle()) nw4r::lyt::TextBox(static_cast<u16>(text.size() + 8));
+    if (box == nullptr) {
+        return;
+    }
+    const nw4r::ut::Font* font = CDeviceFont::getFontInfo(1)->getFont();
+    const nw4r::lyt::Size fontSize(18.0f, 19.0f);
+    box->SetFont(font);
+    box->SetFontSize(fontSize);
+    SetLayoutSelfText(box, text.c_str(), nullptr);
+
+    nw4r::ut::WideTextWriter writer;
+    writer.SetFont(*font);
+    writer.SetFontSize(fontSize.width, fontSize.height);
+    const f32 textWidth = writer.CalcStringWidth(box->GetString(), static_cast<int>(std::wcslen(box->GetString()))) + 2.0f;
+
+    box->SetSize(nw4r::lyt::Size(textWidth, fontSize.height));
+    box->SetScale(VEC2(std::min(scale, width / textWidth), scale));
+    box->SetBasePositionH(static_cast<u8>(align));
+    box->SetTextPositionH(static_cast<u8>(align));
+    box->SetTranslate(VEC3(x, y, 0.0f));
+    // Like the texts of the menus: the material has the color, the font only the shape.
+    const nw4r::ut::Color rgba(color);
+    const GXColorS10 black = {rgba.r, rgba.g, rgba.b, 0};
+    const GXColorS10 white = {rgba.r, rgba.g, rgba.b, 255};
+    PaneSetTevColors(box, &black, &white);
+    const nw4r::ut::Color shade(255, 255, 255, rgba.a);
+    box->SetTextColor(shade, shade);
+    mContentParent->AppendChild(box);
+    mContent.push_back(box);
+}
+
+// White on the blue body and brown on the sand-colored one, as in the menus they come from.
+u32 CLoadoutWin::getBodyTextColor() const {
+    return isBodyBlue() ? kTextLight : kTextBrown;
+}
+
+// A title with a line under it, as in the info panes of the menus.
+void CLoadoutWin::addHeading(const std::string& text, f32 x, f32 y, f32 width) {
+    addText(text, x, y, width, ALIGN_LEFT, getBodyTextColor());
+    Look line;
+    line.alpha = 160;
+    line.white = kDark;
+    line.black = {kDark.r, kDark.g, kDark.b, 0};
+    addPicture(ARC_PANE, "mf00_com00_line.tpl", x + width / 2.0f, y - 12.0f, width, 6.0f, line);
+}
+
+void CLoadoutWin::addFooter(const std::string& text) {
+    const bool isMessage = !mMessage.empty();
+    Look line;
+    line.alpha = isMessage ? 255 : 160;
+    line.white = kDark;
+    line.black = {kDark.r, kDark.g, kDark.b, 0};
+    if (isMessage) {
+        addPicture(ARC_PANE, "mf00_com00_plan.tpl", kBodyMiddle - 2.0f, kFooterY, kBodyWidth - 20.0f, 24.0f, line);
+    } else {
+        addPicture(ARC_PANE, "mf00_com00_line.tpl", kBodyMiddle, kFooterY + 15.0f, kBodyWidth - 20.0f, 6.0f, line);
+    }
+    addText(isMessage ? mMessage : text, kBodyMiddle, kFooterY, kBodyWidth - 24.0f, ALIGN_CENTER,
+            isMessage ? kTextLight : getBodyTextColor());
+}
+
+// The bars are those of the page Change Equipment.
+void CLoadoutWin::addEquipBar(const cf::loadouts::EquipPreview& piece, int kind, f32 x, f32 y) {
+    Look bar;
+    bar.top = 0x928d89ff;
+    bar.alpha = piece.present ? 255 : 150;
+    addPicture(ARC_BARS, "mf00_reg00_btn01.tpl", x, y, kBarWidth, 32.0f, bar);
+    Look shine;
+    shine.alpha = 128;
+    shine.black = {255, 255, 255, 0};
+    addPicture(ARC_BARS, "mf00_reg00_btnref01.tpl", x - 2.0f, y + 6.0f, kBarWidth - 4.0f, 20.0f, shine);
+
+    Look icon;
+    icon.bottom = 0xa29c8eff;
+    icon.black = {42, 34, 24, 0};
+    icon.white = {240, 238, 228, 255};
+    icon.alpha = piece.present && piece.available ? 255 : 110;
+    const f32 left = x - kBarWidth / 2.0f;
+    if (piece.present && piece.iconId != 0) {
+        addPicture(ARC_ITEM, MakeTplNameSysFile(piece.iconId), left + 18.0f, y + 2.0f, 26.0f, 26.0f, icon);
+    } else {
         char name[32];
-        // Hide the left Option category column completely (no character name beside Loadout 1).
-        std::snprintf(name, sizeof(name), "pic_cat%02d", i + 1);
-        if (nw4r::lyt::Pane* catPane = mLayout->GetRootPane()->FindPaneByName(name, true)) {
-            catPane->SetVisible(false);
-        }
-        std::snprintf(name, sizeof(name), "txt_cat%02d", i + 1);
-        LayoutSetTextBoxFmtValue(mLayout, name, const_cast<char*>(""), nullptr);
-
-        std::string title = monado::loadouts::formatSlotTitle(mCharId, mCategory, slotIdx);
-        std::snprintf(name, sizeof(name), "txt_head%02d", i + 1);
-        LayoutSetTextBoxFmtValue(mLayout, name, const_cast<char*>(title.c_str()), nullptr);
-
-        std::string summary = cf::loadouts::formatSlotSummary(mCharId, mCategory, slotIdx);
-        std::snprintf(name, sizeof(name), "txt_btn%02d", i + 1);
-        LayoutSetTextBoxFmtValue(mLayout, name, const_cast<char*>(summary.c_str()), nullptr);
-
-        std::snprintf(name, sizeof(name), "pic_bcln%02d", i + 1);
-        if (nw4r::lyt::Pane* bcln = mLayout->GetRootPane()->FindPaneByName(name, true)) {
-            bcln->SetVisible(false);
-        }
+        std::snprintf(name, sizeof(name), "mf00_reg20_cat%02d.tpl", kind);
+        addPicture(ARC_BARS, name, left + 18.0f, y + 2.0f, 25.0f, 25.0f, icon);
     }
+    for (int i = 0; i < 2; ++i) { // twice, as on that page: it makes the text stronger
+        addText(piece.present ? piece.name : "---", left + 35.0f, y + 2.0f, kBarWidth - 46.0f, ALIGN_LEFT,
+                piece.present && piece.available ? kTextLight : kTextFaint);
+    }
+}
 
-    syncScrollBar();
+void CLoadoutWin::addGem(const cf::loadouts::GemPreview& gem, f32 x, f32 y, f32 size) {
+    addPicture(ARC_BARS, "mf00_reg30_crysbs.tpl", x, y, size, size, Look{});
+    if (gem.present) {
+        addPicture(ARC_CRYSTAL, getGemTexture(gem.element), x, y, size, size, Look{});
+    }
+}
+
+void CLoadoutWin::addGemBar(const cf::loadouts::GemPreview& gem, f32 x, f32 y) {
+    const f32 width = kBarWidth - 28.0f;
+    x += 14.0f;
+    Look bar;
+    bar.top = 0x928d89ff;
+    addPicture(ARC_BARS, "mf00_reg00_btn02.tpl", x, y, width, 22.0f, bar);
+    Look shine;
+    shine.alpha = 128;
+    shine.black = {255, 255, 255, 0};
+    addPicture(ARC_BARS, "mf00_reg00_btnref02.tpl", x - 2.0f, y + 5.0f, width - 5.0f, 12.0f, shine);
+    const f32 left = x - width / 2.0f;
+    addGem(gem, left + 13.0f, y + 2.0f, 17.0f);
+    addText(gem.present ? gem.label : BdatGetStrByTableKey("MNU_item", "name", 42), left + 25.0f, y + 2.0f,
+            width - 34.0f, ALIGN_LEFT, gem.present ? kTextLight : kTextFaint, 0.75f);
+}
+
+void CLoadoutWin::addArt(const cf::loadouts::ArtPreview& art, f32 x, f32 y, f32 scale, bool isOnBand) {
+    const f32 size = 50.0f * scale;
+    if (art.iconId == 0) {
+        Look socket; // light on the dark band, dark on the body
+        socket.alpha = isOnBand ? 80 : 110;
+        socket.black = {255, 255, 255, 0};
+        if (!isOnBand) {
+            socket.black = {kDark.r, kDark.g, kDark.b, 0};
+            socket.white = kDark;
+        }
+        addPicture(ARC_FRAME, "mf15_artsf20_frame00.tpl", x, y, size, size, socket);
+        return;
+    }
+    if (art.baseId != 0) {
+        addPicture(ARC_FRAME, MakeTplNameSysFile(art.baseId), x, y, size, size, Look{});
+    }
+    Look icon;
+    icon.bottom = 0x666666ff;
+    addPicture(ARC_FRAME, MakeTplNameSysFile(art.iconId), x, y, size, size, icon);
+    Look shine;
+    shine.alpha = 128;
+    shine.black = {255, 255, 255, 0};
+    shine.bottom = 0x000000ff;
+    addPicture(ARC_FRAME, "mf15_artsf20_ref.tpl", x, y, size, size, shine);
+}
+
+// As in the Skill Trees menu: blue for the character, orange for others, grey if it is not learned. An empty link slot
+// is black, or darker still while the friendship is not enough for it.
+void CLoadoutWin::addSkill(const cf::loadouts::SkillPreview& skill, f32 x, f32 y, f32 scale) {
+    if (skill.shape == 0) {
+        return;
+    }
+    const bool isEmpty = skill.target == 0;
+    const char group = isEmpty ? (skill.learned ? 'd' : 'e') : !skill.learned ? 'c' : skill.target == 1 ? 'a' : 'b';
+    char name[32];
+    std::snprintf(name, sizeof(name), "mf20_skl02_icnbs_%c%02d.tpl", group, skill.shape - 1);
+    addPicture(ARC_SKILL, name, x, y, 43.0f * scale, 43.0f * scale, Look{});
+    if (isEmpty || skill.iconId == 0) {
+        return;
+    }
+    Look icon;
+    const GXColorS10 color = skill.learned ? GXColorS10{42, 34, 24, 255} : GXColorS10{240, 240, 235, 255};
+    icon.white = color;
+    icon.black = {color.r, color.g, color.b, 0};
+    addPicture(ARC_SKILL, MakeTplNameSysFile(skill.iconId), x, y, 25.0f * scale, 25.0f * scale, icon);
+}
+
+// The lit name plate of a tree in the Skill Trees menu.
+void CLoadoutWin::addTreeName(int branch, f32 x, f32 y, f32 scale) {
+    Look plate;
+    plate.black = {42, 34, 24, 0};
+    plate.white = {42, 34, 24, 255};
+    addPicture(ARC_SKILL, "mf20_skl01_catbs00.tpl", x, y, 106.0f * scale, 55.0f * scale, plate);
+    Look glow;
+    glow.alpha = 200;
+    glow.black = {179, 78, 1, 0};
+    glow.white = {255, 226, 133, 255};
+    addPicture(ARC_SKILL, "mf20_skl01_catbs01.tpl", x, y, 106.0f * scale, 55.0f * scale, glow);
+    Look text;
+    text.black = {187, 121, 0, 0};
+    char name[40];
+    std::snprintf(name, sizeof(name), "mf20_skl01_pc%02dcat%02d.tpl", mCharId, branch);
+    addPicture(ARC_SKILL, name, x, y, 103.0f * scale, 32.0f * scale, text);
+}
+
+// --- the page ---
+
+void CLoadoutWin::refresh() {
+    clearContent();
+    refreshList();
     refreshPreview();
 }
 
+void CLoadoutWin::refreshList() {
+    const f32 width = kPaneRight - kPaneLeft;
+    Look line;
+    line.white = kGrey;
+    line.black = {kGrey.r, kGrey.g, kGrey.b, 0};
+    addPicture(ARC_PANE, "mf00_com00_line.tpl", kPaneMiddle, kRowTop + 2.0f, width, 8.0f, line);
+
+    for (int i = 0; i < monado::loadouts::kSlotCount; ++i) {
+        const f32 y = kRowTop - (i + 0.5f) * kRowHeight;
+        const bool isSelected = i == mSlot;
+        const bool isUsed = monado::loadouts::isSlotUsed(mCharId, mCategory, i);
+        Look stripe;
+        stripe.white = isSelected ? kDark : kGrey;
+        stripe.alpha = isSelected ? 255 : 80;
+        if (isSelected || i % 2 == 0) {
+            addPicture(ARC_PANE, "mf00_com00_plan.tpl", kPaneMiddle, y, width, kRowHeight, stripe);
+        }
+        const u32 color = isSelected ? kTextLight : kTextBrown;
+        const u32 faint = isSelected ? kTextFaint : kTextBrownFaint;
+        addText(monado::loadouts::formatSlotTitle(mCharId, mCategory, i), kPaneLeft + 34.0f, y, 118.0f, ALIGN_LEFT,
+                color, 0.89f);
+        addText(cf::loadouts::formatSlotSummary(mCharId, mCategory, i), kPaneRight - 10.0f, y, 122.0f, ALIGN_RIGHT,
+                isUsed ? color : faint, 0.83f);
+    }
+    Look flash;
+    flash.alpha = 0;
+    mFlashPane = addPicture(ARC_PANE, "mf00_com00_plan.tpl", kPaneMiddle, kRowTop - (mSlot + 0.5f) * kRowHeight, width,
+                            kRowHeight, flash);
+}
+
+void CLoadoutWin::refreshPreview() {
+    const cf::loadouts::SlotPreview preview = cf::loadouts::buildSlotPreview(mCharId, mCategory, mSlot);
+    if (mCategory != Category::Arts) {
+        addText(monado::loadouts::formatSlotTitle(mCharId, mCategory, mSlot), kBodyLeft + 12.0f, kBandY, 220.0f,
+                ALIGN_LEFT, kTextLight, 0.89f);
+    }
+    if (!preview.used) {
+        if (mCategory == Category::Arts) {
+            showArts(preview);
+        }
+        addText("No loadout saved in this slot.", kBodyMiddle, -20.0f, kBodyWidth - 40.0f, ALIGN_CENTER,
+                getBodyTextColor());
+        if (!mMessage.empty()) {
+            addFooter("");
+        }
+        return;
+    }
+    switch (mCategory) {
+    case Category::Gear: showGear(preview); break;
+    case Category::Arts: showArts(preview); break;
+    case Category::Skills: showSkills(preview); break;
+    case Category::Character: showCharacter(preview); break;
+    }
+}
+
+void CLoadoutWin::showGear(const cf::loadouts::SlotPreview& p) {
+    // The rows are as far apart as their gems and the page allow
+    const cf::loadouts::EquipPreview* rows[3][2] = {{&p.weapon, &p.armor[2]}, {&p.armor[0], &p.armor[3]}, {&p.armor[1], &p.armor[4]}};
+    f32 heights[3];
+    f32 space = 214.0f;
+    for (int i = 0; i < 3; ++i) {
+        heights[i] = 36.0f + 20.0f * static_cast<f32>(std::max(rows[i][0]->gems.size(), rows[i][1]->gems.size()));
+        space -= heights[i];
+    }
+    const f32 gap = std::clamp(space / 2.0f, 0.0f, 36.0f);
+    f32 rowTops[3] = {74.0f, 0.0f, 0.0f};
+    for (int i = 1; i < 3; ++i) {
+        rowTops[i] = rowTops[i - 1] - heights[i - 1] - gap;
+    }
+    const auto addPiece = [this](const cf::loadouts::EquipPreview& piece, int kind, f32 x, f32 y) {
+        addEquipBar(piece, kind, x, y);
+        for (size_t i = 0; i < piece.gems.size(); ++i) {
+            addGemBar(piece.gems[i], x, y - 25.0f - 20.0f * static_cast<f32>(i));
+        }
+    };
+    addPiece(p.weapon, 0, kColumnLeft, rowTops[0]);
+    addPiece(p.armor[0], 1, kColumnLeft, rowTops[1]);
+    addPiece(p.armor[1], 2, kColumnLeft, rowTops[2]);
+    addPiece(p.armor[2], 3, kColumnRight, rowTops[0]);
+    addPiece(p.armor[3], 4, kColumnRight, rowTops[1]);
+    addPiece(p.armor[4], 5, kColumnRight, rowTops[2]);
+    char text[64];
+    std::snprintf(text, sizeof(text), "Gems  %d / %d", p.gemCount, p.gemSlotCount);
+    addFooter(text);
+}
+
+void CLoadoutWin::showArts(const cf::loadouts::SlotPreview& p) {
+    // The slots of the battle palette, around the talent art
+    constexpr f32 y = 105.0f;
+    const auto slotX = [](int i) { return kBodyMiddle + (i < 4 ? -56.0f - 46.0f * (3 - i) : 56.0f + 46.0f * (i - 4)); };
+    addPicture(ARC_FRAME, "mf15_arts20_frm.tpl", kBodyMiddle, y, 58.0f, 58.0f, Look{});
+    if (p.talentArt.iconId != 0) {
+        addArt(p.talentArt, kBodyMiddle, y, 0.8f, true);
+    }
+    for (int i = 0; i < monado::loadouts::kArtsSlots; ++i) {
+        addArt(p.arts[i], slotX(i), y, 0.7f, true);
+    }
+    if (!p.used) {
+        return;
+    }
+    int shown = 0;
+    for (const cf::loadouts::ArtPreview& art : p.arts) {
+        if (art.iconId == 0) {
+            continue;
+        }
+        const f32 x = shown < 4 ? kBodyLeft + 32.0f : kBodyMiddle + 24.0f;
+        const f32 rowY = 44.0f - 45.0f * static_cast<f32>(shown % 4);
+        addArt(art, x, rowY, 0.75f, false);
+        addText(art.name, x + 26.0f, rowY, 150.0f, ALIGN_LEFT, getBodyTextColor(), 0.89f);
+        shown++;
+    }
+    char text[64];
+    std::snprintf(text, sizeof(text), "Arts  %d / %d", p.artsCount, monado::loadouts::kArtsSlots);
+    addFooter(text);
+}
+
+void CLoadoutWin::showSkills(const cf::loadouts::SlotPreview& p) {
+    constexpr f32 treeX = 0.0f;
+    constexpr f32 linkLeft = 92.0f;
+    constexpr f32 linkStep = 47.0f;
+    constexpr f32 headY = 72.0f;
+    const auto skillY = [](int i) { return 32.0f - 33.0f * static_cast<f32>(i); };
+    constexpr f32 plateY = -30.0f;
+
+    addPicture(ARC_SKILL, "mf20_skl00_plbs00.tpl", treeX, plateY, 48.0f, 184.0f, Look{});
+    addTreeName(p.skillBranch, treeX, headY, 1.0f);
+    for (int i = 0; i < 5; ++i) {
+        addSkill(p.tree[i], treeX, skillY(i), 0.8f);
+    }
+    for (int r = 0; r < monado::loadouts::kLinkedChars; ++r) {
+        const cf::loadouts::SkillLinkPreview& link = p.links[r];
+        if (link.faceId == 0) {
+            continue;
+        }
+        const f32 x = linkLeft + linkStep * static_cast<f32>(r);
+        addPicture(ARC_SKILL, "mf20_skl00_plbs00.tpl", x, plateY, 44.0f, 184.0f, Look{});
+        Look frame;
+        frame.black = {152, 150, 145, 0};
+        frame.white = {129, 126, 116, 255};
+        addPicture(ARC_SKILL, "mf00_reg00_btn04.tpl", x, headY, 38.0f, 38.0f, frame);
+        nw4r::lyt::ArcResourceAccessor* faces = CUICfManager::getArcResourceAccessor();
+        if (faces != nullptr) {
+            addPicture(static_cast<TPLPalette*>(faces->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE,
+                                                                   MakeTplNameSysFile(link.faceId), nullptr)),
+                       x, headY, 34.0f, 34.0f, Look{});
+        }
+        for (int e = 0; e < monado::loadouts::kLinkedEntries; ++e) {
+            addSkill(link.skills[e], x, skillY(e), 0.75f);
+        }
+    }
+    char text[64];
+    std::snprintf(text, sizeof(text), "Linked Skills  %d        Affinity Coins  %d", p.linkedCount, p.linkedCoins);
+    addFooter(text);
+}
+
+void CLoadoutWin::showCharacter(const cf::loadouts::SlotPreview& p) {
+    constexpr f32 top = 76.0f;
+    constexpr f32 step = 37.5f;
+    addEquipBar(p.weapon, 0, kColumnLeft, top);
+    for (int i = 0; i < 5; ++i) {
+        addEquipBar(p.armor[i], i + 1, kColumnLeft, top - step * static_cast<f32>(i + 1));
+    }
+
+    const f32 left = kColumnRight - kBarWidth / 2.0f + 6.0f;
+    const f32 width = kBarWidth - 12.0f;
+    addHeading("Arts", left, 82.0f, width);
+    for (int i = 0; i < monado::loadouts::kArtsSlots; ++i) {
+        addArt(p.arts[i], left + 24.0f + 47.5f * static_cast<f32>(i % 4), i < 4 ? 48.0f : 10.0f, 0.7f, false);
+    }
+
+    addHeading("Skills", left, -30.0f, width);
+    addTreeName(p.skillBranch, left + 50.0f, -78.0f, 0.95f);
+    char text[64];
+    std::snprintf(text, sizeof(text), "Links  %d", p.linkedCount);
+    addText(text, left + 110.0f, -67.0f, 80.0f, ALIGN_LEFT, kTextLight);
+    std::snprintf(text, sizeof(text), "Coins  %d", p.linkedCoins);
+    addText(text, left + 110.0f, -89.0f, 80.0f, ALIGN_LEFT, kTextLight);
+
+    std::vector<cf::loadouts::GemPreview> gems = p.weapon.gems;
+    for (const cf::loadouts::EquipPreview& piece : p.armor) {
+        gems.insert(gems.end(), piece.gems.begin(), piece.gems.end());
+    }
+    std::snprintf(text, sizeof(text), "Gems  %d / %d", p.gemCount, p.gemSlotCount);
+    addFooter(text);
+    if (mMessage.empty()) {
+        // Those of the weapon and the armor, beside their number
+        for (size_t i = 0; i < gems.size(); ++i) {
+            addGem(gems[i], kBodyMiddle + 60.0f + 21.0f * static_cast<f32>(i), kFooterY, 19.0f);
+        }
+    }
+}
+
+// --- input ---
+
 CLoadoutWin::InputResult CLoadoutWin::handleInput(cf::CfPadData* pad) {
-    if (mState != STATE_OPEN || !mIdle || pad == nullptr) {
+    if (mState == STATE_OUT && mFade == 0.0f) {
+        mState = STATE_CLOSED;
+        return INPUT_CLOSED;
+    }
+    if (mState != STATE_OPEN || pad == nullptr) {
         return INPUT_NONE;
     }
 
@@ -831,47 +925,25 @@ CLoadoutWin::InputResult CLoadoutWin::handleInput(cf::CfPadData* pad) {
         classic ? ((turbo & PAD_INPUT_FLAG_CLASSIC_R) != 0) : ((turbo & (PAD_INPUT_FLAG_RIGHT | PAD_INPUT_FLAG_LSTICK_RIGHT)) != 0);
 
     if ((turbo & (PAD_INPUT_FLAG_UP | PAD_INPUT_FLAG_LSTICK_UP)) != 0) {
-        if (mCursorRow > 0) {
-            mCursorRow--;
-        } else if (mTopRow > 0) {
-            mTopRow--;
-        } else {
-            mTopRow = monado::loadouts::kSlotCount - kVisibleRows;
-            mCursorRow = kVisibleRows - 1;
-        }
-        mWarningOverride.clear();
-        refreshRows();
-        placeCursor();
-        playUISound(2);
+        moveCursor(mSlot - 1);
         return INPUT_NONE;
     }
     if ((turbo & (PAD_INPUT_FLAG_DOWN | PAD_INPUT_FLAG_LSTICK_DOWN)) != 0) {
-        if (mCursorRow + 1 < kVisibleRows) {
-            mCursorRow++;
-        } else if (mTopRow + kVisibleRows < monado::loadouts::kSlotCount) {
-            mTopRow++;
-        } else {
-            mTopRow = 0;
-            mCursorRow = 0;
-        }
-        mWarningOverride.clear();
-        refreshRows();
-        placeCursor();
-        playUISound(2);
+        moveCursor(mSlot + 1);
         return INPUT_NONE;
     }
     if (renamePrev || renameNext) {
-        monado::loadouts::cycleSlotPresetName(mCharId, mCategory, selectedSlot(), renameNext ? 1 : -1);
-        mWarningOverride.clear();
-        refreshRows();
+        monado::loadouts::cycleSlotPresetName(mCharId, mCategory, mSlot, renameNext ? 1 : -1);
+        mMessage.clear();
+        refresh();
         playUISound(2);
         return INPUT_NONE;
     }
     if ((pressed & cancelBtn) != 0) {
         close();
-        return INPUT_CLOSED;
+        return INPUT_NONE;
     }
-    const int slot = selectedSlot();
+    const int slot = mSlot;
     if ((pressed & saveBtn) != 0) {
         switch (mCategory) {
         case monado::loadouts::Category::Gear:
@@ -887,18 +959,18 @@ CLoadoutWin::InputResult CLoadoutWin::handleInput(cf::CfPadData* pad) {
             monado::loadouts::setCharacterLoadout(mCharId, slot, cf::loadouts::captureCharacter(mCharId));
             break;
         }
-        mWarningOverride.clear();
-        refreshRows();
-        triggerRowFlash(mCursorRow);
+        mMessage.clear();
+        refresh();
+        triggerRowFlash();
         playUISound(0x93);
         return INPUT_NONE;
     }
     if ((pressed & clearBtn) != 0) {
         if (monado::loadouts::isSlotUsed(mCharId, mCategory, slot)) {
             monado::loadouts::clearSlot(mCharId, mCategory, slot);
-            mWarningOverride.clear();
-            refreshRows();
-            triggerRowFlash(mCursorRow);
+            mMessage.clear();
+            refresh();
+            triggerRowFlash();
             playUISound(0x77);
         } else {
             playUISound(5);
@@ -907,14 +979,14 @@ CLoadoutWin::InputResult CLoadoutWin::handleInput(cf::CfPadData* pad) {
     }
     if ((pressed & confirmBtn) != 0) {
         if (cf::fights::isCharacterInBattle(mCharId)) {
-            mWarningOverride = "Cannot apply while in battle.";
-            refreshRows();
+            mMessage = "Cannot apply while in battle.";
+            refresh();
             playUISound(5);
             return INPUT_NONE;
         }
         if (!monado::loadouts::isSlotUsed(mCharId, mCategory, slot)) {
-            mWarningOverride.clear();
-            refreshRows();
+            mMessage.clear();
+            refresh();
             playUISound(5);
             return INPUT_NONE;
         }
@@ -934,12 +1006,12 @@ CLoadoutWin::InputResult CLoadoutWin::handleInput(cf::CfPadData* pad) {
             break;
         }
         if (report.totalSkipped() > 0 || report.unequippedArmor > 0 || report.blockedInBattle) {
-            mWarningOverride = cf::loadouts::formatApplyReport(report);
+            mMessage = cf::loadouts::formatApplyReport(report);
         } else {
-            mWarningOverride.clear();
+            mMessage.clear();
         }
-        refreshRows();
-        triggerRowFlash(mCursorRow);
+        refresh();
+        triggerRowFlash();
         playUISound(report.totalSkipped() > 0 ? 0x12 : 3);
         return report.gearChanged ? INPUT_APPLIED_GEAR_CHANGED : INPUT_APPLIED;
     }
