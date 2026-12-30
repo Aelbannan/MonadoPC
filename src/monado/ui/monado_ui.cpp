@@ -1243,6 +1243,10 @@ void drawFixes(const config::Config& c) {
               "Adds an Appearance mode (Y on Classic / C on Nunchuk) to the Equipment screen so characters can "
               "display any armor or weapon you have ever obtained, without changing stats. Off plays like the Wii.",
               "transmog", c.transmog, false);
+    toggleRow("Character Loadouts",
+              "Adds native Loadouts menus to the Party (full Character Loadouts), Equipment (Gear + Gems), "
+              "Skills, and Arts screens so each character can save and swap builds. Off plays like the Wii.",
+              "loadouts", c.loadouts, false);
     toggleRow("Expert Mode",
               "EXP from quests, landmarks and achievements goes into a reserve instead of raising levels at once. "
               "Expert Mode in the System menu lowers and raises levels with it. In split screen player 1 can change "

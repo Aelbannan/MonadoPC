@@ -242,30 +242,75 @@ void CTitleAHelp::setNameText(char* text) {
     LayoutSetTextBoxFmtValue(mLayout, "txt_tit", text, nullptr);
 }
 
+void CTitleAHelp::setExtraHelp(u16 kyeassignRow, const char* label, const char* texName) {
+    mExtraHelp.kyeassignRow = kyeassignRow;
+    mExtraHelp.label = label;
+    mExtraHelp.texName = texName;
+}
+
+void CTitleAHelp::clearExtraHelp() {
+    mExtraHelp.kyeassignRow = 0;
+    mExtraHelp.label = nullptr;
+    mExtraHelp.texName = nullptr;
+}
+
+void CTitleAHelp::setCustomHelp(const CustomHelpItem* items, int count) {
+    mCustomHelpCount = 0;
+    if (items == nullptr || count <= 0) {
+        return;
+    }
+    if (count > 6) count = 6;
+    for (int i = 0; i < count; ++i) {
+        mCustomHelp[i] = items[i];
+    }
+    mCustomHelpCount = count;
+}
+
+void CTitleAHelp::clearCustomHelp() {
+    mCustomHelpCount = 0;
+}
+
 // Shows a row of the button help.
 void CTitleAHelp::layoutHelpRow(u8 index, const char* text) {
     if (mLayout == nullptr) return;
 
     HelpRow* row = &sTitleAHelpRowTable[index];
 
+    CustomHelpItem effective[6];
+    int effectiveCount = 0;
+    if (mCustomHelpCount > 0) {
+        for (int i = 0; i < mCustomHelpCount && i < 6; ++i) {
+            effective[effectiveCount++] = mCustomHelp[i];
+        }
+    } else {
+        for (int i = 0; i < 6; ++i) {
+            if (row->cell[i] != 0) {
+                effective[effectiveCount++] = {row->cell[i], nullptr};
+            }
+        }
+        if ((mExtraHelp.kyeassignRow != 0 || mExtraHelp.texName != nullptr) && mExtraHelp.label != nullptr &&
+            effectiveCount < 6) {
+            effective[effectiveCount++] = mExtraHelp;
+        }
+    }
+
+    const char* fileID = cf::CfGameManager::isClassicController(-1) ? "fileID_2" : "fileID_1";
+
     for (u8 i = 0; i < 6; i++) {
         char buf1[0x20];
-        sprintf(buf1, "pic_btn%02d", i);
         char buf2[0x20];
+        sprintf(buf1, "pic_btn%02d", i);
         sprintf(buf2, "txt_hlp%02d", i);
 
-        u16 tableVal = row->cell[i];
-        if (tableVal != 0) {
+        if (i < effectiveCount && (effective[i].kyeassignRow != 0 || effective[i].texName != nullptr)) {
             mLayout->GetRootPane()->FindPaneByName(buf1, true)->SetVisible(true);
             mLayout->GetRootPane()->FindPaneByName(buf2, true)->SetVisible(true);
 
-            const char* fileID = "fileID_1";
-            if (cf::CfGameManager::isClassicController(-1)) {
-                fileID = "fileID_2";
+            const char* texName = effective[i].texName;
+            if (texName == nullptr) {
+                u16 keyVal = BdatGetU16ByTableKey("MNU_kyeassign", fileID, effective[i].kyeassignRow);
+                texName = MakeTplNameSysFile(keyVal);
             }
-
-            u16 keyVal = BdatGetU16ByTableKey("MNU_kyeassign", fileID, tableVal);
-            char* texName = MakeTplNameSysFile(keyVal);
 
             nw4r::lyt::ArcResourceAccessor* accessor = CUICfManager::getArcResourceAccessor();
             TPLPalette* resource = (TPLPalette*)accessor->GetResource(
@@ -282,7 +327,11 @@ void CTitleAHelp::layoutHelpRow(u8 index, const char* text) {
                 }
             }
 
-            const char* helpText = i == 0 && text != nullptr ? text : BdatGetStrByTableKey("MNU_kyeassign", "help", tableVal);
+            const char* helpText = (i == 0 && text != nullptr)
+                ? text
+                : (effective[i].label != nullptr
+                    ? effective[i].label
+                    : BdatGetStrByTableKey("MNU_kyeassign", "help", effective[i].kyeassignRow));
             LayoutSetTextBoxFmtValue(mLayout, buf2, helpText, nullptr);
         } else {
             mLayout->GetRootPane()->FindPaneByName(buf1, true)->SetVisible(false);

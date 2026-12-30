@@ -90,6 +90,7 @@ constexpr struct {
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
     {"MONADO_TRANSMOG", "transmog"},
+    {"MONADO_LOADOUTS", "loadouts"},
     {"MONADO_EXPERT_MODE", "expert_mode"},
     {"MONADO_BATTLE_CHARACTER_SWAP", "battle_character_swap"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
@@ -422,6 +423,7 @@ void copyValues(Config& to, const Config& from) {
     to.recordingQuality = from.recordingQuality;
     to.fixCntAtkBug = from.fixCntAtkBug;
     to.transmog = from.transmog;
+    to.loadouts = from.loadouts;
     to.expertMode = from.expertMode;
     to.battleCharacterSwap = from.battleCharacterSwap;
     to.checkForUpdates = from.checkForUpdates;
@@ -728,6 +730,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "transmog") {
         return parseBool(value, config.transmog);
+    }
+    if (key == "loadouts") {
+        return parseBool(value, config.loadouts);
     }
     if (key == "expert_mode") {
         return parseBool(value, config.expertMode);
@@ -1078,6 +1083,8 @@ std::string toIni(const Config& config) {
             "[gameplay]\n"
             "; Appearance (transmog) mode on the Equipment screen: true or false (default).\n";
     text += std::string("transmog = ") + boolName(config.transmog) + "\n";
+    text += "; Per-character Gear+Gems, Skills, Arts, and Character Loadouts menus: true or false (default).\n";
+    text += std::string("loadouts = ") + boolName(config.loadouts) + "\n";
     text += "; Expert Mode: EXP of quests, landmarks and achievements goes into a reserve, and the System menu can\n"
             "; lower and raise levels with it: true or false (default).\n";
     text += std::string("expert_mode = ") + boolName(config.expertMode) + "\n";

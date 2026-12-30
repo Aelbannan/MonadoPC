@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CTaskGameCf.hpp"
+#include "monado/loadouts.hpp"
 #include "monado/transmog.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CTaskEnvironment.hpp"
@@ -93,6 +94,7 @@ void CTaskGameCf::Draw() {}
 
     void CTaskGameCf::initNewGame(){
         monado::transmog::resetActiveState();
+        monado::loadouts::resetActiveState();
         cf::expert_mode::setState({});
         mMapId = 1;
         mMapSub = 1;

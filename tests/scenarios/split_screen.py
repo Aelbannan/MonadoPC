@@ -2078,6 +2078,17 @@ def river_into_lake(team):
     expect(currents == [], f"there are currents of rivers that are not drawn: {currents}")
 
 
+@test("river_without_current", players=1)
+def river_without_current(team):
+    """Most of the stream in Makna Forest carries no swimmers, so its water stood still. It flows to the falls, at z 470."""
+    team.game.set_config({"better_water": "true"})
+    team.game.jump(**RIVER)
+    team.step(300)
+    currents = team.game.state()["game"]["river_currents"]
+    expect(len(currents) == 2, f"there is no river: {currents}")
+    expect(currents[1] > 0.5, f"the stream does not flow to the falls: {currents}")
+
+
 # With the setting diamond_arts, L1 and R1 target, L2 and R2 are held for the arts and R3 turns the camera back
 DIAMOND = {"diamond_arts": "true", "diamond_arts_prompts": "true"}
 # Of the first and the second player: what is held and pressed for an art, and the action the member then does

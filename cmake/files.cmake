@@ -589,6 +589,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/CKizunaTalkList.cpp
     src/kyoshin/CKizunagram.cpp
     src/kyoshin/CLoad.cpp
+    src/kyoshin/CLoadoutWin.cpp
     src/kyoshin/CMainMenu.cpp
     src/kyoshin/CMapSel.cpp
     src/kyoshin/CMapSounds.cpp
@@ -744,6 +745,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CtrlMovePC.cpp
     src/kyoshin/cf/CtrlNpc.cpp
     src/kyoshin/cf/CtrlObjectParam.cpp
+    src/kyoshin/cf/LoadoutsApply.cpp
     src/kyoshin/cf/CtrlPad.cpp
     src/kyoshin/cf/CtrlPc.cpp
     src/kyoshin/cf/CtrlPartner.cpp
