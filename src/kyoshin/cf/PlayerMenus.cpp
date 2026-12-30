@@ -17,6 +17,7 @@
 #include "kyoshin/menu/CMenuItem.hpp"
 #include "kyoshin/menu/CMenuKizunagram.hpp"
 #include "kyoshin/menu/CMenuPTChangeNotice.hpp"
+#include "kyoshin/menu/CMenuEnhancements.hpp"
 #include "kyoshin/menu/CMenuOption.hpp"
 #include "kyoshin/menu/CMenuQuestLog.hpp"
 #include "kyoshin/menu/CMenuSave.hpp"
@@ -54,6 +55,8 @@ int getFullOwner() {
         screen = CMenuSave::sInstance;
     } else if (CMenuOption::isCreated()) {
         screen = CMenuOption::sInstance;
+    } else if (CMenuEnhancements::isCreated()) {
+        screen = CMenuEnhancements::sInstance;
     } else if (CMenuSkipTimer::isCreated()) {
         screen = CMenuSkipTimer::sInstance;
     } else {

@@ -19,6 +19,7 @@
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/ExpertMode.hpp" // PC version
+#include "kyoshin/menu/CMenuEnhancements.hpp" // PC version
 #include "kyoshin/menu/CMenuExpertMode.hpp" // PC version
 #include "kyoshin/menu/CMenuProfiles.hpp" // PC version
 
@@ -1099,6 +1100,19 @@ CMenuPlayAward* CUICfManager::createPlayAwardMenu() {
         return nullptr;
     }
     CMenuPlayAward* menu = CMenuPlayAward::create(spInstance->mMenuParent, spInstance->mScene);
+    if (menu == nullptr) {
+        return nullptr;
+    }
+    spInstance->addMenu(menu);
+    return menu;
+}
+
+// PC version: the settings of this version.
+CMenuEnhancements* CUICfManager::createEnhancementsMenu() {
+    if (spInstance == nullptr) {
+        return nullptr;
+    }
+    CMenuEnhancements* menu = CMenuEnhancements::create(spInstance->mMenuParent, spInstance->mScene);
     if (menu == nullptr) {
         return nullptr;
     }

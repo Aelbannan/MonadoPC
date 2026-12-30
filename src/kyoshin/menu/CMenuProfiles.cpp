@@ -23,11 +23,6 @@ namespace {
 
 using namespace page_drawing;
 
-constexpr int kFadeStep = 32; // of the alpha, per frame
-
-// The size of the game's own pages, see CMenuExpertMode.cpp
-constexpr f32 kLeft = -336.0f, kTop = -152.0f, kWidth = 672.0f, kHeight = 308.0f;
-constexpr f32 kGap = 14.0f;
 constexpr f32 kListWidth = 290.0f;
 constexpr f32 kRightX = kLeft + kListWidth + kGap;
 constexpr f32 kRightWidth = kWidth - kListWidth - kGap;

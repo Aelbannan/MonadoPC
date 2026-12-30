@@ -11,6 +11,7 @@ Exit code: 0 if everything passed, 1 if a test failed, 2 for wrong usage.
 
 import math
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -47,7 +48,7 @@ MAX_CRYSTALS = 300
 CRYSTAL_ROW = 1  # what a crafted crystal counts as in the list of items
 FINISHED_QUEST = 80
 TUTORIAL = 59
-# The pages of the main menu that open in one half: the way from the party, where it starts, and the place in the column.
+# The pages of the main menu, most of which open in one half: the way from the party, where it starts, and the place in the column.
 # None: it has none and opens at once
 PAGES = {
     "party": ("left", 0, None),
@@ -62,7 +63,8 @@ PAGES = {
     "heart_to_hearts": ("right", 1, 2),
     "achievements": ("right", 1, 3),
     "tutorial_list": ("right", 2, 1),
-    "expert_mode": ("right", 3, 3),  # only with EXPERT_MODE
+    "enhancements": ("right", 3, 3),  # takes the whole screen
+    "expert_mode": ("right", 3, 4),  # only with EXPERT_MODE
 }
 EXPERT_MODE = {"profile": "enhanced"}
 WITH_RESERVE = {**EXPERT_MODE, "quest_exp": "reserve"}  # the EXP of quests, landmarks and achievements goes there
@@ -1233,7 +1235,7 @@ def all_pages_at_once(team):
     """Every page beside another one, which change in turns."""
     team.accept_quest()
     team.get_furnace()
-    pages = [*PAGES]
+    pages = [page for page in PAGES if page != "enhancements"]  # that one takes the whole screen
     for number, page in enumerate(pages):
         who = number % 2
         team.open_page(who, page)
@@ -1364,13 +1366,15 @@ def travel_beside_page(team, who):
     team.expect_free(0, 1)
 
 
-SCREENS = {"save": (3, 1), "options": (3, 2), "skip_time": (2, 0)}  # the icon, and the one below it; save: that to load
+SCREENS = {"save": (3, 1), "options": (3, 2), "enhancements": (3, 3), "skip_time": (2, 0)}  # the icon, and the one below it; save: that to load
 
 
 @test("load_beside_page", who=0, screen="save", isolated=False)
 @test("load_beside_page_player2", who=1, screen="save", isolated=False)
 @test("options_beside_page", who=0, screen="options", isolated=False)
 @test("options_beside_page_player2", who=1, screen="options", isolated=False)
+@test("enhancements_beside_page", who=0, screen="enhancements", isolated=False)
+@test("enhancements_beside_page_player2", who=1, screen="enhancements", isolated=False)
 @test("skip_time_beside_page", who=0, screen="skip_time", isolated=False)
 @test("skip_time_beside_page_player2", who=1, screen="skip_time", isolated=False)
 @test("options_beside_party", who=0, screen="options", page="party")
@@ -2529,16 +2533,162 @@ def expert_quest_at_once(team):
 
 @test("vanilla_quest_reward", tags=("vanilla",))
 def vanilla_quest_reward(team):
-    """In a Vanilla profile too, and the menu has only the three entries of the game."""
+    """In a Vanilla profile too, whose menu has no Expert Mode."""
     expect_at_once(*finish_quest(team))
     team.open_menu(0)
     for _ in range(3):
         team.press(0, "right", 20)
     team.press(0, "a", 50)
     team.picture("system")
+    for _ in range(4):
+        team.press(0, "right", 20)
+    team.press_once(0, "a", lambda: "save" in team.windows(), "the first entry after four")
+
+
+SHARED_ROWS = ["graphics_preset", "hud_scale", "button_prompts", "audio_volume", "audio_mute"]
+
+
+def expect_rows(team, who, rows):
+    """All rows of the page, once around in both directions. Ends on the first."""
+    def get_row():
+        return team.cursor(who).split("/")[1]
+
+    team.wait_until(lambda: team.cursor(who), "the first row")
+    for button, order in (("down", [*rows, rows[0]]), ("up", [rows[0], *reversed(rows)])):
+        found = [get_row()]
+        for _ in rows:
+            team.press(who, button, 4)
+            found.append(get_row())
+        expect(found == order, f"wrong rows with {button}: {found}")
+
+
+def expect_in_file(team, path, line):
+    """The file is written a moment after the change, by the clock."""
+    end = time.monotonic() + 20
+    while line not in path.read_text().splitlines():
+        expect(time.monotonic() < end, f"no '{line}' in {path.name}: {path.read_text()}")
+        team.step(10)
+        time.sleep(0.05)
+
+
+@test("enhancements", who=0, tags=("settings", "vanilla"))
+@test("enhancements_player2", who=1, tags=("settings", "vanilla"))
+def enhancements(team, who):
+    """What the page changes counts at once and is saved, and it shows what has changed elsewhere."""
+    ini = team.game.save_dir.parent / "monado.ini"
+    team.open_page(who, "enhancements")
+    team.picture("page")
+    expect_rows(team, who, SHARED_ROWS)
+    team.game.set_config({"hud_scale": "100", "audio_volume": "1.00", "audio_mute": "false", "button_prompts": "original"})
+    team.step(4)
+    team.move_cursor(who, "down", "enhancements/hud_scale/100%")
+    team.move_cursor(who, "left", "enhancements/hud_scale/95%")
+    team.move_cursor(who, "a", "enhancements/hud_scale/100%")
+    team.move_cursor(who, "right", "enhancements/hud_scale/105%")
+    expect_in_file(team, ini, "hud_scale = 105")
+    team.game.set_config({"hud_scale": "123"})
+    team.wait_until(lambda: team.cursor(who) == "enhancements/hud_scale/123%", "the value from elsewhere")
+    team.move_cursor(who, "right", "enhancements/hud_scale/125%")
+    team.press(who, "right", 10)
+    expect(team.cursor(who) == "enhancements/hud_scale/125%", f"beyond the end: {team.cursor(who)}")
+    team.move_cursor(who, "down", "enhancements/button_prompts/Original (Vanilla)")
+    team.move_cursor(who, "left", "enhancements/button_prompts/Keyboard")
+    team.picture("changed")
+    expect_in_file(team, ini, "button_prompts = keyboard")
+    team.move_cursor(who, "right", "enhancements/button_prompts/Original (Vanilla)")
+    team.move_cursor(who, "down", "enhancements/audio_volume/100%")
+    team.move_cursor(who, "left", "enhancements/audio_volume/95%")
+    team.move_cursor(who, "down", "enhancements/audio_mute/Off")
+    team.move_cursor(who, "a", "enhancements/audio_mute/On")
+    expect_in_file(team, ini, "audio_mute = true")
+    expect(any(line.startswith("audio_volume = 0.9") for line in ini.read_text().splitlines()), "the volume is not in the file")
+    team.close_page(who, "enhancements")
+    team.expect_free(*range(team.count))
+
+
+@test("enhancements_stop_time", players=1, tags=("settings",))
+def enhancements_stop_time(team):
+    """The game waits behind the page, as behind its own options."""
+    def get_minutes_in(frames):
+        before = team.state()["clock"]
+        team.step(frames)
+        after = team.state()["clock"]
+        return (after[0] * 60 + after[1] - before[0] * 60 - before[1]) % (24 * 60)
+
+    expect(get_minutes_in(300) > 0, "the clock stands still on the field")
+    team.open_page(0, "enhancements")
+    expect(get_minutes_in(300) == 0, "the clock goes on behind the page")
+    team.close_page(0, "enhancements")
+    expect(get_minutes_in(300) > 0, "the clock still stands still after the page")
+
+
+@test("system_icons_beside_talk", config=EXPERT_MODE)
+def system_icons_beside_talk(team):
+    """While the other player talks, the entries that take the whole screen are dark and do not open. Expert Mode is not."""
+    _, Image = import_image_modules()
+
+    def open_system(name):
+        team.open_menu(0)
+        for _ in range(3):
+            team.press(0, "right", 20)
+        team.press(0, "a", 60)
+        picture = Image.open(team.picture(name)).convert("L")
+        scale = picture.width / 1280
+        # The middle of the icons, and none of the ground around them
+        boxes = {key: (x - 12, 489, x + 12, 513) for key, x in (("options", 514), ("enhancements", 563), ("expert_mode", 612))}
+        pictures = {key: picture.crop([round(edge * scale) for edge in box]) for key, box in boxes.items()}
+        return {key: sum(part.getdata()) / (part.width * part.height) for key, part in pictures.items()}
+
+    free = open_system("free")
+    team.press_until(0, "b", lambda: not team.windows(0), "the end of the menu", times=4)
+    team.start_talk(1, RESIDENT)
+    beside = open_system("beside")
+    parts = {key: beside[key] / free[key] for key in free}
+    expect(parts["options"] < 0.8 and parts["enhancements"] < 0.8 and parts["expert_mode"] > 0.9, f"wrong icons: {parts}")
     for _ in range(3):
         team.press(0, "right", 20)
-    team.press_once(0, "a", lambda: "save" in team.windows(), "the first entry after three")
+    team.press(0, "a", 90)
+    expect(team.windows(0) == ["main_menu"], f"it has opened: {team.windows()}")
+
+
+@test("enhancements_preset", players=1, tags=("settings",))
+def enhancements_preset(team):
+    """The graphics preset, and Custom once one of its settings is another."""
+    ini = team.game.save_dir.parent / "monado.ini"
+    team.game.set_config({"grass_distance": "3"})  # that of no preset
+    team.open_page(0, "enhancements")
+    expect(team.cursor(0) == "enhancements/graphics_preset/Custom", f"a preset with a change: {team.cursor(0)}")
+    team.picture("custom")
+    team.move_cursor(0, "right", "enhancements/graphics_preset/Vanilla")
+    expect_in_file(team, ini, "grass_distance = 1")
+    team.move_cursor(0, "left", "enhancements/graphics_preset/Ultra")
+    expect_in_file(team, ini, "grass_distance = 5")
+    team.move_cursor(0, "right", "enhancements/graphics_preset/Vanilla")
+
+
+@test("enhancements_of_expert_mode", players=1, config=EXPERT_MODE, tags=("settings",))
+def enhancements_of_expert_mode(team):
+    """An Enhanced profile has two more rows, which count at once for that profile."""
+    ini = team.game.profile_dir / "profile.ini"
+    expect(team.state()["level_cap"] == 0, "a level cap at first")
+    team.open_page(0, "enhancements")
+    expect_rows(team, 0, [*SHARED_ROWS, "quest_exp", "level_cap"])
+    team.move_cursor(0, "up", "enhancements/level_cap/Off")
+    team.move_cursor(0, "right", "enhancements/level_cap/On")
+    team.step(4)
+    team.picture("level_cap")
+    expect(team.state()["level_cap"] == 8, f"not the level of the first boss: {team.state()['level_cap']}")
+    expect_in_file(team, ini, "level_cap = story_boss")
+    team.move_cursor(0, "left", "enhancements/level_cap/Off")
+    team.step(4)
+    expect(team.state()["level_cap"] == 0, "still a level cap")
+    team.move_cursor(0, "up", "enhancements/quest_exp/Off")
+    team.move_cursor(0, "a", "enhancements/quest_exp/On")
+    expect_in_file(team, ini, "quest_exp = reserve")
+    expect_in_file(team, ini, "level_cap = off")
+    team.close_page(0, "enhancements")
+    for old, new in zip(*finish_quest(team)):
+        expect(new["reserve_exp"] > old["reserve_exp"] and new["exp"] == old["exp"], f"used at once: {new}, before {old}")
 
 
 @test("expert_save", config=EXPERT_MODE)

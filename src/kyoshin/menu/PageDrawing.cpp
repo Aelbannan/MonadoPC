@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <string>
 #include <iterator>
 #include <utility>
 
@@ -126,6 +127,32 @@ void drawText(const wchar_t* text, f32 x, f32 y, f32 height, const Style& style,
     writer.SetupGX();
     GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
     writer.Print(text);
+}
+
+f32 drawParagraph(const wchar_t* text, f32 x, f32 y, f32 width, f32 height, f32 lineHeight, const Style& style, u8 alpha) {
+    const nw4r::ut::Font* font = CDeviceFont::getFontInfo(1)->getFont();
+    nw4r::ut::TextWriterBase<wchar_t> writer;
+    writer.SetFont(*font);
+    const f32 scale = height / static_cast<f32>(font->GetHeight());
+    writer.SetScale(scale, scale);
+    std::wstring line;
+    for (const wchar_t* word = text; *word != L'\0';) {
+        const wchar_t* end = word;
+        while (*end != L'\0' && *end != L' ') {
+            end++;
+        }
+        const std::wstring longer = (line.empty() ? line : line + L' ') + std::wstring(word, end);
+        if (!line.empty() && writer.CalcStringWidth(longer.c_str(), static_cast<int>(longer.size())) > width) {
+            drawText(line.c_str(), x, y, height, style, alpha);
+            y += lineHeight;
+            line.assign(word, end);
+        } else {
+            line = longer;
+        }
+        word = *end == L' ' ? end + 1 : end;
+    }
+    drawText(line.c_str(), x, y, height, style, alpha);
+    return y + lineHeight;
 }
 
 void drawNumber(u32 value, f32 x, f32 y, f32 height, const Style& style, u8 alpha, Align align,

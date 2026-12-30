@@ -35,15 +35,11 @@ namespace {
 using namespace page_drawing;
 using nw4r::ut::Color;
 
-constexpr int kFadeStep = 32; // of the alpha, per frame
 constexpr int kFlashFrames = 24; // after a change of the level
 // Everybody's lines for a high tension, like "I'm really feeling it!" of Shulk. Those after a fight are about the fight.
 constexpr int kCatchphrases[] = {0x5DD, 0x5DE};
 constexpr int kPartySize = 9; // places of CtrlObjectParamSlots
 
-// In the units of the layouts, with the origin in the middle and y downwards. What the game's own pages take up.
-constexpr f32 kLeft = -336.0f, kTop = -152.0f, kWidth = 672.0f, kHeight = 308.0f;
-constexpr f32 kGap = 14.0f;
 constexpr f32 kMembersWidth = 222.0f;
 constexpr f32 kRightX = kLeft + kMembersWidth + kGap;
 constexpr f32 kRightWidth = kWidth - kMembersWidth - kGap;

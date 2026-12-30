@@ -884,6 +884,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuPTState.cpp
     src/kyoshin/menu/CMenuPassiveSkill.cpp
     src/kyoshin/menu/CMenuPause.cpp
+    src/kyoshin/menu/CMenuEnhancements.cpp
     src/kyoshin/menu/CMenuExpertMode.cpp
     src/kyoshin/menu/CMenuProfiles.cpp
     src/kyoshin/menu/PageDrawing.cpp

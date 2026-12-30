@@ -1,7 +1,7 @@
 #pragma once
 
-// PC version: what the pages draw themselves with that the game has no layout for (CMenuExpertMode, CMenuProfiles), in the
-// look of the game's own pages. Units and origin are those of the layouts, but y goes downwards.
+// PC version: what the pages draw themselves with that the game has no layout for (CMenuExpertMode, CMenuProfiles,
+// CMenuEnhancements), in the look of the game's own pages. Units and origin are those of the layouts, but y goes downwards.
 
 #include <types.h>
 
@@ -16,6 +16,11 @@ class CFileHandle;
 class IWorkEvent;
 
 namespace page_drawing {
+
+// What the game's own pages take up, and the space between two panels
+constexpr f32 kLeft = -336.0f, kTop = -152.0f, kWidth = 672.0f, kHeight = 308.0f;
+constexpr f32 kGap = 14.0f;
+constexpr int kFadeStep = 32; // of the alpha of a page that opens or closes, per frame
 
 // The colors of the materials in the layouts of those pages
 constexpr u32 kPaper = 0xDCDBD9FF, kBelt = 0x8D8A8648, kLine = 0x8D8A86FF, kTag = 0x3F3D3AFF, kTagText = 0xFFFFFAFF;
@@ -49,6 +54,8 @@ void drawStretched(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32
 // `y` is the middle of the line. Without a font it is that of the menus
 void drawText(const wchar_t* text, f32 x, f32 y, f32 height, const Style& style, u8 alpha, Align align = Align::Left,
               const nw4r::ut::Font* font = nullptr);
+// Text that is broken into lines at its spaces. `y` is the middle of the first line. Returns that of the line after the last
+f32 drawParagraph(const wchar_t* text, f32 x, f32 y, f32 width, f32 height, f32 lineHeight, const Style& style, u8 alpha);
 void drawNumber(u32 value, f32 x, f32 y, f32 height, const Style& style, u8 alpha, Align align,
                 const nw4r::ut::Font* font = nullptr);
 

@@ -48,6 +48,7 @@
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/menu/CMenuArtsSet.hpp"
 #include "kyoshin/menu/CMenuCollepedia.hpp"
+#include "kyoshin/menu/CMenuEnhancements.hpp"
 #include "kyoshin/menu/CMenuExpertMode.hpp"
 #include "kyoshin/menu/CMenuItem.hpp"
 #include "kyoshin/menu/CMenuPTState.hpp"
@@ -961,6 +962,7 @@ const char* getMenuName(IUICf* menu) {
            : dynamic_cast<CMenuArtsSet*>(menu) != nullptr        ? "arts"
            : dynamic_cast<CMenuPassiveSkill*>(menu) != nullptr   ? "skills"
            : dynamic_cast<CMenuPlayAward*>(menu) != nullptr      ? "achievements"
+           : dynamic_cast<CMenuEnhancements*>(menu) != nullptr   ? "enhancements"
            : dynamic_cast<CMenuExpertMode*>(menu) != nullptr     ? "expert_mode"
            : dynamic_cast<CMenuKizunaTalkList*>(menu) != nullptr ? "heart_to_hearts"
            : dynamic_cast<CMenuTutorialList*>(menu) != nullptr   ? "tutorial_list"
@@ -1049,11 +1051,13 @@ void addTalks(GameState& state) {
             if (name != nullptr && !menu->mRemoveRequest && !isOpening) {
                 const bool isOfMainMenu = menu->mTalkId == 0 && dynamic_cast<CMenuTutorial*>(menu) == nullptr;
                 auto* party = dynamic_cast<CMenuPTState*>(menu);
+                auto* enhancements = dynamic_cast<CMenuEnhancements*>(menu);
                 state.windows.push_back({name,
                                          isOfMainMenu ? menu->getTaskOwner() : cf::talks::getOwnerOfId(menu->mTalkId),
                                          mainMenu != nullptr ? getMainMenuCursor(*mainMenu)
                                          : party != nullptr  ? getPartyCursor(*party)
-                                                             : ""});
+                                         : enhancements != nullptr ? enhancements->getCursor()
+                                                                   : ""});
             }
         }
     }

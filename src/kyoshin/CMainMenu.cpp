@@ -46,6 +46,7 @@
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/menu/CMenuArtsSet.hpp"
 #include "kyoshin/menu/CMenuCollepedia.hpp"
+#include "kyoshin/menu/CMenuEnhancements.hpp" // PC version
 #include "kyoshin/menu/CMenuExpertMode.hpp" // PC version
 #include "kyoshin/menu/CMenuItem.hpp"
 #include "kyoshin/menu/CMenuKizunaTalkList.hpp"
@@ -120,7 +121,7 @@ static bool opensInHalf(int entry) {
     case 7: // heart-to-hearts
     case 8: // achievements
     case 10: // tutorials
-    case 14: // Expert Mode
+    case 15: // Expert Mode
         return true;
     default:
         return false;
@@ -227,7 +228,7 @@ void CMainMenu::moveMain() {
     if (CMenuKizunagram::isCreated()) return;
     if (CMenuPassiveSkill::isCreated()) return;
     if (CMenuPlayAward::isCreated()) return;
-    if (CMenuExpertMode::isCreated()) return; // PC version
+    if (CMenuExpertMode::isCreated() || CMenuEnhancements::isCreated()) return; // PC version
     if (CMenuKizunaTalkList::isCreated()) return;
     if (CMenuSave::isCreated()) return;
     if (CMenuOption::isCreated()) return;
@@ -298,7 +299,7 @@ void CMainMenu::moveMain() {
 bool CMainMenu::OnFileEvent(CEventFile* pEventFile) {
     if (mArcFile == pEventFile->mFileHandle) {
         mMemRegion.createRegion(
-            mtl::MemManager::getHandleMEM2(), 0xCC00 + 0x800, "CMainMenu", 0); // PC version: 0x800 for addExpertMode
+            mtl::MemManager::getHandleMEM2(), 0xCC00 + 0x1000, "CMainMenu", 0); // PC version: 0x1000 for addSystemEntries
         CLayoutRegionScope memHost(&mMemRegion);
 
         u8* fileData = mArcFile->getData();
@@ -330,7 +331,7 @@ bool CMainMenu::OnFileEvent(CEventFile* pEventFile) {
         mpLayout->SetAnimationEnable(mAnimIn, true);
         mAnimIn->SetFrame(0.0f);
         mpLayout->Animate(0);
-        addExpertMode(); // PC version
+        addSystemEntries(); // PC version
 
         mMainCur = CMainCur(mArcResAcc);
         mMainCur.initLayout();
@@ -411,6 +412,7 @@ bool CMainMenu::isAnyFullScreenOpen() {
     if (CMenuItem::isForEverybody()) return true;
     if (CMenuSave::isCreated()) return true;
     if (CMenuOption::isCreated()) return true;
+    if (CMenuEnhancements::isCreated()) return true; // PC version
     return CMenuSkipTimer::isCreated();
 }
 
@@ -710,7 +712,7 @@ void CMainMenu::handleSubInput() {
             if (--mSubCursor < 0) mSubCursor = 1;
             break;
         case MAIN_MENU_ENTRY_SYSTEM:
-            if (--mSubCursor < 0) mSubCursor = mHasExpertMode ? 3 : 2; // PC version
+            if (--mSubCursor < 0) mSubCursor = getSystemEntryCount() - 1; // PC version
             break;
         }
         updateSubCursor();
@@ -730,7 +732,7 @@ void CMainMenu::handleSubInput() {
             if (++mSubCursor > 1) mSubCursor = 0;
             break;
         case MAIN_MENU_ENTRY_SYSTEM:
-            if (++mSubCursor > (mHasExpertMode ? 3 : 2)) mSubCursor = 0; // PC version
+            if (++mSubCursor >= getSystemEntryCount()) mSubCursor = 0; // PC version
             break;
         }
         updateSubCursor();
@@ -775,7 +777,12 @@ void CMainMenu::handleSubInput() {
     case MAIN_MENU_ENTRY_RECORD: textId = mSubCursor + 0xd; break;
     case MAIN_MENU_ENTRY_OTHER: textId = mSubCursor + 0x11; break;
     case MAIN_MENU_ENTRY_SYSTEM:
-        if (mSubCursor == SYSTEM_ENTRY_EXPERT_MODE) { // PC version: the table has no text for it
+        if (mSubCursor == SYSTEM_ENTRY_ENHANCEMENTS) { // PC version: the table has no text for these
+            LayoutSetTextBoxFmtValue(mpLayout, "txt_suject", "Enhancements", nullptr);
+            LayoutSetTextBoxFmtValue(mpLayout, "txt_helpmess", "Change graphics, display and sound settings.", nullptr);
+            return;
+        }
+        if (mSubCursor == SYSTEM_ENTRY_EXPERT_MODE) {
             LayoutSetTextBoxFmtValue(mpLayout, "txt_suject", "Expert Mode", nullptr);
             LayoutSetTextBoxFmtValue(mpLayout, "txt_helpmess", "Lower or raise levels with reserve EXP.", nullptr);
             return;
@@ -847,6 +854,7 @@ void CMainMenu::openSubScreen() {
             case SYSTEM_ENTRY_SAVE: CUICfManager::createSaveMenu(0, 1); break;
             case SYSTEM_ENTRY_LOAD: CUICfManager::createTitleLoadMenu(); break;
             case SYSTEM_ENTRY_OPTIONS: CUICfManager::createOptionMenu(1); break;
+            case SYSTEM_ENTRY_ENHANCEMENTS: CUICfManager::createEnhancementsMenu(); break; // PC version
             case SYSTEM_ENTRY_EXPERT_MODE: CUICfManager::createExpertModeMenu(); break; // PC version
             }
             break;
@@ -887,12 +895,12 @@ bool CMainMenu::isMenuForbidden() {
     return !isApart && CUICfManager::hasQuestRequest();
 }
 
-// PC version: a fourth entry for the page of the system, which the layout does not have, from the pictures of the others.
-void CMainMenu::addExpertMode() {
+// PC version: a fourth and a fifth entry for the page of the system, which the layout does not have, from the pictures of
+// the others.
+void CMainMenu::addSystemEntries() {
     nw4r::lyt::Pane* root = mpLayout->GetRootPane();
     nw4r::lyt::Pane* last = root->FindPaneByName("pic_base07_03", true);
     nw4r::lyt::Pane* icon = root->FindPaneByName("pic_icon07_03", true);
-    nw4r::lyt::Pane* party = root->FindPaneByName("pic_icon04", true); // the one that fits best
     const auto copy = [](nw4r::lyt::Pane* picture, nw4r::lyt::Pane* place, const char* name) {
         auto* pane = new (CLibLayout::getAllocHandle()) nw4r::lyt::Picture(picture->GetMaterial()->GetTexture(0));
         pane->SetName(name);
@@ -901,19 +909,28 @@ void CMainMenu::addExpertMode() {
         pane->SetScale(place->GetScale());
         pane->SetInfluencedAlpha(true);
         pane->SetLocationAdjust(place->IsLocationAdjust());
+        for (u32 i = 0; i < 2; i++) { // for black and white. Else the new ones are brighter than the others
+            pane->GetMaterial()->SetTevColor(i, picture->GetMaterial()->GetTevColor(i));
+        }
         return pane;
     };
-    nw4r::lyt::Pane* base = copy(last, last, "pic_base07_04");
-    base->AppendChild(copy(party, icon, "pic_icon07_04"));
-    last->GetParent()->AppendChild(base);
-    base->SetVisible(false);
+    // The ones that fit best
+    constexpr struct {
+        const char *base, *icon, *picture;
+    } kEntries[] = {{"pic_base07_04", "pic_icon07_04", "pic_icon07"}, {"pic_base07_05", "pic_icon07_05", "pic_icon04"}};
+    for (const auto& entry : kEntries) {
+        nw4r::lyt::Pane* base = copy(last, last, entry.base);
+        base->AppendChild(copy(root->FindPaneByName(entry.picture, true), icon, entry.icon));
+        last->GetParent()->AppendChild(base);
+        base->SetVisible(false);
+    }
 }
 
-// PC version: the four move with the animation of the three, one place further to the left, as there is no room on the
-// right. The game's three go back first, because the animation does not set their places in every frame.
+// PC version: the new ones move with the animation of the three, and all of them further to the left, as there is no room
+// on the right. The game's three go back first, because the animation does not set their places in every frame.
 void CMainMenu::animateSystemEntries() {
-    nw4r::lyt::Pane* panes[4];
-    for (int i = 0; i < 4; i++) {
+    nw4r::lyt::Pane* panes[5];
+    for (int i = 0; i < 5; i++) {
         char name[0x20];
         sprintf(name, "pic_base07_%02d", i + 1);
         panes[i] = mpLayout->GetRootPane()->FindPaneByName(name, true);
@@ -928,11 +945,17 @@ void CMainMenu::animateSystemEntries() {
     shift(mSystemShift);
     mpLayout->Animate(0);
 
-    panes[3]->SetVisible(mHasExpertMode && panes[2]->IsVisible());
-    panes[3]->SetAlpha(panes[2]->GetAlpha());
-    panes[3]->SetTranslate(panes[2]->GetTranslate());
-    panes[3]->SetScale(panes[2]->GetScale());
-    mSystemShift = mHasExpertMode ? panes[2]->GetTranslate().x - panes[1]->GetTranslate().x : 0.0f;
+    const int count = getSystemEntryCount();
+    const f32 distance = panes[2]->GetTranslate().x - panes[1]->GetTranslate().x;
+    mSystemShift = distance * static_cast<f32>(count - 3);
+    for (int i = 3; i < 5; i++) {
+        nw4r::math::VEC3 position = panes[2]->GetTranslate();
+        position.x += distance * static_cast<f32>(i - 2) - mSystemShift;
+        panes[i]->SetVisible(i < count && panes[2]->IsVisible());
+        panes[i]->SetAlpha(panes[2]->GetAlpha());
+        panes[i]->SetTranslate(position);
+        panes[i]->SetScale(panes[2]->GetScale());
+    }
     shift(-mSystemShift);
 }
 
@@ -973,11 +996,12 @@ void CMainMenu::updateLocks() {
 
     mSubItemLocked[12] = (gmPauseFlags & PAUSE_FLAG_SAVE_DISABLED) != 0;
     mSubItemLocked[13] = 0;
-    mSubItemLocked[14] = 0; // PC version
+    mSubItemLocked[14] = 0; // PC version, like the next one
+    mSubItemLocked[15] = 0;
 
     // PC version: what takes the whole screen has to wait while another player talks
     if (isOtherTalking()) {
-        for (int i = 0; i < 15; i++) mSubItemLocked[i] = mSubItemLocked[i] || !opensInHalf(i);
+        for (int i = 0; i < 16; i++) mSubItemLocked[i] = mSubItemLocked[i] || !opensInHalf(i);
         mItemLocked[MAIN_MENU_ENTRY_SYSTEM] = !cf::expert_mode::isEnabled(); // else it opens nothing now
     }
 
@@ -1001,13 +1025,14 @@ void CMainMenu::updateLocks() {
         }
     }
 
-    const char* names[14] = {
+    const char* names[] = {
         "pic_icon02_01", "pic_icon02_02", "pic_icon02_03", "pic_icon03_01",
         "pic_icon03_02", "pic_icon05_01", "pic_icon05_02", "pic_icon05_03",
         "pic_icon05_04", "pic_icon06_01", "pic_icon06_02", "pic_icon07_01",
-        "pic_icon07_02", "pic_icon07_03",
+        "pic_icon07_02", "pic_icon07_03", "pic_icon07_04", "pic_icon07_05", // PC version: the last two
     };
-    for (u8 i = 0; i < 14; i++) {
+    static_assert(ARRAY_SIZE(names) == sizeof(mSubItemLocked));
+    for (u8 i = 0; i < ARRAY_SIZE(names); i++) {
         if (mSubItemLocked[i] != 0) {
             GXColorS10 color;
             color.a = 0xff;

@@ -107,6 +107,7 @@ class CMenuArtsSet;
 class CMenuBattleMode;
 class CMenuCollepedia;
 class CMenuEnemyState;
+class CMenuEnhancements;
 class CMenuExpertMode;
 class CMenuProfiles;
 class CMenuFade;
@@ -208,6 +209,7 @@ public:
     static CMenuKizunagram* createKizunagramMenu(u32 showAll);
     static CMenuPassiveSkill* createPassiveSkillMenu();
     static CMenuPlayAward* createPlayAwardMenu();
+    static CMenuEnhancements* createEnhancementsMenu(); // PC version
     static CMenuExpertMode* createExpertModeMenu(); // PC version
     static CMenuProfiles* createProfilesMenu(); // PC version
     static CMenuKizunaTalkList* createKizunaTalkListMenu();

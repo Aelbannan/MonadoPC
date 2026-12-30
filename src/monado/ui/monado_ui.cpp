@@ -11,6 +11,7 @@
 #include "../../../include/monado/graphics_presets.hpp"
 #include "../../../include/monado/procedural_cave_bridge.hpp"
 #include "../../../include/monado/profiles.hpp"
+#include "../../../include/monado/shared_settings.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
 #include "../gfx_aurora/input_aurora.hpp"
 #include "../gfx_aurora/ui_assets.hpp"
@@ -132,6 +133,12 @@ std::vector<std::function<void()>> s_changes;
 
 void change(const char* key, const std::string& value) {
     s_changes.push_back([key = std::string(key), value] { config::change(key, value); });
+    s_lastChange = Clock::now();
+    s_saveFailed = false;
+}
+
+void change(const shared_settings::Setting& setting, int value) {
+    s_changes.push_back([&setting, value] { setting.write(value); });
     s_lastChange = Clock::now();
     s_saveFailed = false;
 }
@@ -565,10 +572,7 @@ void toggleRow(const char* name, const char* description, const char* key, bool 
     drawToggleVisual(ImGui::GetWindowDrawList(), row, value, disabled);
 }
 
-struct Choice {
-    const char* label;
-    const char* value; // in monado.ini
-};
+using shared_settings::Choice;
 
 template <size_t COUNT>
 void cycleRow(const char* name, const char* description, const char* key,
@@ -734,12 +738,6 @@ constexpr Choice kCorners[] = {{"Off", "off"},
                                {"Bottom-Right", "bottom-right"}};
 constexpr Choice kControllers[] = {{"Classic Controller", "classic"},
                                    {"Wii Remote + Nunchuk", "nunchuk"}};
-constexpr Choice kButtonPrompts[] = {{"Original (Vanilla)", "original"},
-                                     {"Automatic", "auto"},
-                                     {"Xbox", "xbox"},
-                                     {"PlayStation", "playstation"},
-                                     {"Switch", "switch"},
-                                     {"Keyboard", "keyboard"}};
 constexpr Choice kRecordingHeights[] = {{"720p", "720"}, {"1080p", "1080"}, {"1440p", "1440"}};
 constexpr Choice kRecordingQualities[] = {{"Normal", "normal"}, {"High", "high"}};
 
@@ -799,9 +797,7 @@ void graphicsPresetRow(const config::Config& c) {
     const int selected = config::findGraphicsPreset(c);
     RowInteraction row = beginSettingRow(
         "graphics_preset", selected < 0 ? "Graphics Preset: Custom" : "Graphics Preset",
-        "Sets resolution, edges, distances, shadows, lamps, bluer nights and grass at once. Colors, glow, darkness, "
-        "the window and the frame rate stay as they are.",
-        selected != 0);
+        shared_settings::find("graphics_preset").help, selected != 0);
     applyMouseArrowClick(row);
     int next = -1;
     if (row.stepLeft) {
@@ -810,9 +806,7 @@ void graphicsPresetRow(const config::Config& c) {
         next = (selected < 0 || selected >= config::GRAPHICS_PRESET_COUNT - 1) ? 0 : selected + 1;
     }
     if (next >= 0) {
-        s_changes.push_back([next] { config::changeToGraphicsPreset(next); });
-        s_lastChange = Clock::now();
-        s_saveFailed = false;
+        change(shared_settings::find("graphics_preset"), next);
     }
     const char* text = selected >= 0 ? config::getGraphicsPresetName(selected) : "Custom";
     drawValueBox(ImGui::GetWindowDrawList(), row, text, true, false);
@@ -846,9 +840,8 @@ void drawGraphics(const config::Config& c) {
         drawToggleVisual(ImGui::GetWindowDrawList(), row, fullscreen, false);
     }
 
-    percentRow("HUD Size",
-               "Of the health, map, button help, arts and target displays. Split screen shows them at most at 100%.",
-               "hud_scale", c.hudScale, 125, 50, 100);
+    const shared_settings::Setting& hud = shared_settings::find("hud_scale");
+    percentRow(hud.name, hud.help, hud.key, c.hudScale, hud.max, hud.min, hud.vanilla, hud.step);
     toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
               "vsync", c.vsync, true);
     toggleRow("Async Shaders",
@@ -1079,16 +1072,15 @@ void drawGraphics(const config::Config& c) {
 
 void drawAudio(const config::Config& c) {
     heading("Output");
-    const int before = static_cast<int>(std::lround(c.audioVolume * 100.0f));
-    const int percent = sliderRow("audio_volume", "Master Volume", "Volume of everything the game plays.",
-                                  before, 0, 100, 100);
+    const shared_settings::Setting& volume = shared_settings::find("audio_volume");
+    const int before = volume.read();
+    const int percent = sliderRow(volume.key, volume.name, volume.help, before, volume.min, volume.max, volume.vanilla, volume.step);
     if (percent != before) {
-        char value[16];
-        std::snprintf(value, sizeof(value), "%d.%02d", percent / 100, percent % 100);
-        change("audio_volume", value);
+        change(volume, percent);
     }
 
-    toggleRow("Mute", "Mutes all audio while keeping the volume level for later.", "audio_mute", c.audioMute, false);
+    const shared_settings::Setting& mute = shared_settings::find("audio_mute");
+    toggleRow(mute.name, mute.help, mute.key, c.audioMute, mute.vanilla != 0);
 }
 
 void drawRecordingSettings(const config::Config& c) {
@@ -1177,10 +1169,8 @@ void drawControls(const config::Config& c) {
     heading("Controller");
     choiceRow("Controller Mode", "What controller the game believes is connected.", "controller",
               kControllers, static_cast<int>(c.controller));
-    listRow("Button Prompts",
-            "Whose buttons menus and hints show. Automatic follows the device that you used last. "
-            "Screenshots in the tutorials keep the buttons of the Wii.",
-            "button_prompts", kButtonPrompts, static_cast<int>(c.buttonPrompts));
+    const shared_settings::Setting& prompts = shared_settings::find("button_prompts");
+    listRow(prompts.name, prompts.help, prompts.key, shared_settings::kButtonPrompts, static_cast<int>(c.buttonPrompts));
     toggleRow("Diamond Arts Controls",
               "Alternate Classic Controller battle controls: L2/R2 + face buttons cast arts arranged in two "
               "diamonds, A uses the talent slot (D-pad Up/Down switches mode), L1/R1 target, L2/R2 + D-pad "
@@ -1296,22 +1286,16 @@ void drawProfile() {
 
 void drawExpertMode(const profiles::Profile& profile) {
     heading("Expert Mode");
-    const auto drawOption = [&](const char* key, const char* name, const char* help, bool profiles::Options::* option) {
-        profiles::Options options = profile.options;
-        const RowInteraction row = beginSettingRow(key, name, help, options.*option);
-        if (row.activate || row.stepLeft || row.stepRight) {
-            options.*option = !(options.*option);
-            profiles::setOptions(profile.id, options);
+    for (const auto& [key, isOn] : {std::pair("quest_exp", profile.options.keepsRewards),
+                                    std::pair("level_cap", profile.options.hasBossLevelCap)}) {
+        const shared_settings::Setting& setting = shared_settings::find(key);
+        const RowInteraction row = beginSettingRow(setting.key, setting.name, setting.help, isOn);
+        const bool isChanging = row.activate || row.stepLeft || row.stepRight;
+        if (isChanging) {
+            change(setting, !isOn);
         }
-        drawToggleVisual(ImGui::GetWindowDrawList(), row, options.*option, false);
-    };
-    drawOption("quest_exp", "Keep Quest EXP in Reserve",
-               "On: EXP from quests, landmarks and achievements goes into the reserve, and Expert Mode in the System menu raises "
-               "levels with it. Off: it counts at once. Saved in the profile.", &profiles::Options::keepsRewards);
-    drawOption("level_cap", "Story Boss Level Cap",
-               "On: nobody gets beyond the level of the next story boss. EXP beyond that goes into the reserve, for Expert Mode in the "
-               "System menu after the boss. Who is above that level keeps it. Off: no limit. Saved in the profile.",
-               &profiles::Options::hasBossLevelCap);
+        drawToggleVisual(ImGui::GetWindowDrawList(), row, isOn != isChanging, false);
+    }
 }
 
 void drawProfileTab(const config::Config&) {
@@ -2204,6 +2188,10 @@ void draw() {
 void applyChanges() {
     for (const std::function<void()>& apply : std::exchange(s_changes, {})) {
         apply();
+    }
+    if (shared_settings::applyRequests()) { // from the menu of the game
+        s_lastChange = Clock::now();
+        s_saveFailed = false;
     }
 }
 

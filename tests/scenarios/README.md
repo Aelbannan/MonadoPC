@@ -141,13 +141,14 @@ else has the whole screen. `game.windows` has what a player has to answer or clo
 belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`,
 `trade`, `quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `collectopaedia`, `heart_to_hearts`,
 `achievements`, `tutorial_list`, `item_list`, `arts`, `skills`, `map`, `affinity_chart`, `crafting`, `save`, `options`,
-`skip_time`, `expert_mode` and `other`.
-The third entry, `cursor`, tells where the cursor is in the main menu and on the party page, and is empty in all other windows
+`skip_time`, `enhancements`, `expert_mode` and `other`.
+The third entry, `cursor`, tells where the cursor is in the main menu, on the party page and on Enhancements, and is empty in all other windows
 and while a button would be lost because the page still opens, closes or loads:
 
 - main menu: `map`, `items`, `arts`, `party`, `records`, `other` or `system`, with `/` and the number of the entry in an open column
 - party page: `members`; on Change Equipment `equipment/` or `appearance/` with `weapon`, `head`, `body`, `arms`, `waist` or `legs`
   and `_gem` for a slot (`weapon_gem_1`), then `/` and the number of the item in an open list, or `/tabs`
+- Enhancements: `enhancements/`, the name of the setting, `/` and its value as the page shows it, like `enhancements/hud_scale/100%`
 
 Wait for the cursor instead of a number of frames: `get_cursor` and `move_cursor` in `harness.py` do that. A picture is no good
 to tell where a cursor is as long as people move behind it.

@@ -149,6 +149,21 @@ monado_add_unit_test(test_save_and_items
     LIBRARIES monado_test_os
 )
 
+monado_add_unit_test(test_shared_settings
+    SOURCES
+        unit/test_shared_settings.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/shared_settings.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/fs/nand.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/util/MemManager.cpp
+    LIBRARIES monado_test_os
+)
+
 monado_add_unit_test(test_profiles
     SOURCES
         unit/test_profiles.cpp
@@ -227,5 +242,6 @@ monado_add_unit_test(test_fs_and_formats
 
 # MemManager.cpp replaces the plain operators new and delete with malloc and free, but not the sized
 # ones, which the C++ library also calls. ASan would report each such pair on Linux.
-set_tests_properties(test_save_and_items test_fs_and_formats test_procedural_cave test_profiles test_enhanced_save PROPERTIES
+set_tests_properties(test_save_and_items test_fs_and_formats test_procedural_cave test_profiles test_enhanced_save
+    test_shared_settings PROPERTIES
     ENVIRONMENT "ASAN_OPTIONS=alloc_dealloc_mismatch=0")
