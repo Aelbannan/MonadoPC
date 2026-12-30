@@ -58,6 +58,7 @@ constexpr struct {
     {"MONADO_BLUE_NIGHTS", "blue_nights"},
     {"MONADO_SURFACE_RELIEF", "surface_relief"},
     {"MONADO_METAL_SHINE", "metal_shine"},
+    {"MONADO_ENERGY_LINES", "energy_lines"},
     {"MONADO_GLOW", "glow"},
     {"MONADO_SHARPENING", "sharpening"},
     {"MONADO_PICTURE_BRIGHTNESS", "picture_brightness"},
@@ -175,6 +176,7 @@ std::atomic<int> s_openCharacterDarkness{Config{}.openCharacterDarkness};
 std::atomic<int> s_blueNights{Config{}.blueNights};
 std::atomic<int> s_surfaceRelief{Config{}.surfaceRelief};
 std::atomic<int> s_metalShine{Config{}.metalShine};
+std::atomic<int> s_energyLines{Config{}.energyLines};
 std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
 std::atomic<bool> s_sceneryPixelLighting{Config{}.sceneryPixelLighting};
@@ -238,6 +240,7 @@ void publish() {
     s_blueNights.store(s_config.blueNights, std::memory_order_relaxed);
     s_surfaceRelief.store(s_config.surfaceRelief, std::memory_order_relaxed);
     s_metalShine.store(s_config.metalShine, std::memory_order_relaxed);
+    s_energyLines.store(s_config.energyLines, std::memory_order_relaxed);
     s_detailedFaces.store(s_config.detailedFaces, std::memory_order_relaxed);
     s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
     s_sceneryPixelLighting.store(s_config.sceneryPixelLighting, std::memory_order_relaxed);
@@ -387,6 +390,7 @@ void copyValues(Config& to, const Config& from) {
     to.blueNights = from.blueNights;
     to.surfaceRelief = from.surfaceRelief;
     to.metalShine = from.metalShine;
+    to.energyLines = from.energyLines;
     to.mapDarkness = from.mapDarkness;
     to.mapCharacterDarkness = from.mapCharacterDarkness;
     to.mapSceneryLamps = from.mapSceneryLamps;
@@ -603,6 +607,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "metal_shine") {
         return parseInt(value, 0, 100, config.metalShine);
+    }
+    if (key == "energy_lines") {
+        return parseInt(value, 0, 100, config.energyLines);
     }
     if (key == "blue_nights") {
         return parseInt(value, 0, 100, config.blueNights);
@@ -956,6 +963,8 @@ std::string toIni(const Config& config) {
     text += "surface_relief = " + std::to_string(config.surfaceRelief) + "\n";
     text += "; How much Mechon and the metal on the maps of Mechonis shine: 0 (default) to 100.\n";
     text += "metal_shine = " + std::to_string(config.metalShine) + "\n";
+    text += "; How much the light that runs along the lines on Mechon with a face glows: 0 (default) to 100.\n";
+    text += "energy_lines = " + std::to_string(config.energyLines) + "\n";
     text += "; Soft glow (bloom) around lamps, flames and other lights in dark places, in percent: 0 (default) to 100.\n";
     text += "glow = " + std::to_string(config.pictureFinish.glow) + "\n";
     text += "; Sharpen the picture, in percent: 0 (default) to 100.\n";
@@ -1359,6 +1368,10 @@ int getSurfaceRelief() {
 
 int getMetalShine() {
     return s_metalShine.load(std::memory_order_relaxed);
+}
+
+int getEnergyLines() {
+    return s_energyLines.load(std::memory_order_relaxed);
 }
 
 bool getSceneryPixelLighting() {

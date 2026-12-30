@@ -27,6 +27,7 @@
 #include "../scn/CScnItemLight.hpp"
 #include "monolib/util/FastCastGQR5.hpp"
 #include "monado/config.hpp"
+#include "monolib/scn/ModelLighting.hpp"
 
 using namespace LOD;
 
@@ -279,9 +280,24 @@ static u32 setupSoftGlowStages(u32 first) {
     return 3;
 }
 
+// PC version. The name of the first texture of a state record, or null.
+static const char* getFirstTexture(const LodStateRec& rec) {
+    if (rec.mTexCount == 0) {
+        return nullptr;
+    }
+    const LodTexSel& first = LodTexSelRecords[rec.mTexSelIndex];
+    if ((first.mFlags & (LodTexSel::FLAG_NAMED | LodTexSel::FLAG_ANIMATED)) != 0) {
+        return nullptr;
+    }
+    const nw4r::g3d::ResTex texture = LodCurrentResFile->GetResTex((int)first.mTexIndex);
+    return texture.IsValid() ? texture.GetName() : nullptr;
+}
+
 // Sets up a state record.
 void LOD::LODBillboard::applyState(s32 value) {
     LodStateRec* rec = &LodStateRecords[value];
+
+    ml::setSceneryTexture(getFirstTexture(*rec)); // PC version
 
     if ((rec->mFlags & LodStateRec::FLAG_ALPHA_CURVE) != 0) {
         f32 cur = LOD::LODElemDraw::getCurveValue(rec->mAlphaCurve);

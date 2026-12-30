@@ -154,6 +154,7 @@ struct Config {
     // How deep the surfaces of the scenery seem, from their textures, and how much metal shines on the maps of Mechonis. Percent
     int surfaceRelief = 0;
     int metalShine = 0;
+    int energyLines = 0; // on Mechon with a face, percent
     MapValues mapDarkness; // in the place of both
     MapValues mapCharacterDarkness; // the same for characters, enemies and objects only
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
@@ -326,6 +327,7 @@ bool getPixelLighting();
 bool getSceneryPixelLighting();
 int getSurfaceRelief();
 int getMetalShine();
+int getEnergyLines();
 bool getSoftHighlights();
 bool getBetterWater();
 bool getFullReflections();
