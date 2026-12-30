@@ -125,6 +125,35 @@ def battle_swap_cycle_move_and_revert(game, out_dir):
     wait_for(game, lambda: slot0(game)["id"] == 1, f"slot 0 to revert to Shulk (1) when disabled, got {member_ids(game)}", frames=60)
 
 
+@test(
+    "battle_swap_diamond_arts_dpad",
+    tags=("diamond_arts",),
+    config={"battle_character_swap": "true", "diamond_arts": "true"},
+)
+def battle_swap_diamond_arts_dpad(game, _out_dir):
+    """With diamond_arts=true and battle_character_swap=true, bare D-pad Right/Left swaps next/prev character."""
+    game.step(20)
+    game.step(120, lstick=[0, -1])
+    game.step(3, buttons=["r3"])
+    game.step(30)
+    game.step(3, buttons=["zl"])
+    game.step(40)
+    game.step(3, buttons=["a"])
+    wait_for(game, lambda: game.state()["game"].get("in_battle", False), "in_battle in diamond arts", frames=240)
+    game.step(90)
+
+    expect(slot0(game)["id"] == 1, f"expected Shulk (1) at slot 0, got {member_ids(game)}")
+    # Bare D-pad Right -> next (Reyn)
+    game.step(2, buttons=["right"])
+    game.step(10)
+    wait_for(game, lambda: slot0(game)["id"] == 2, f"D-pad Right to swap to Reyn (2), got {member_ids(game)}", frames=60)
+    # Bare D-pad Left -> previous (back to Shulk)
+    game.step(2, buttons=["left"])
+    game.step(10)
+    wait_for(game, lambda: slot0(game)["id"] == 1, f"D-pad Left to swap back to Shulk (1), got {member_ids(game)}", frames=60)
+    expect(member_ids(game) == [1, 2, 3], f"expected canonical [1, 2, 3], got {member_ids(game)}")
+
+
 if __name__ == "__main__":
     sys.exit(
         run_suite_cli(

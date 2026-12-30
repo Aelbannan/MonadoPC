@@ -143,20 +143,42 @@ void refreshActorForPlayer(CfObjectActor* newActor) {
     }
 }
 
-bool isSwapButtonPressed() {
+// Returns +1 (next), -1 (previous), or 0 (not pressed).
+int pollSwapDirection() {
     CPad* pad = player_two::getLeaderPad();
     if (pad == nullptr || pad->mConnected == 0) {
-        return false;
-    }
-    const u32 orderMask = getPadConfigEntry(BUTTON_ORDER);
-    if ((pad->mHeldButtonFlags & orderMask) == 0) {
-        return false;
+        return 0;
     }
     if (CfGameManager::isClassicController(-1)) {
-        return (pad->mPressedButtonFlags & PAD_INPUT_FLAG_LEFT) != 0;
+        if (monado::config::getDiamondArts()) {
+            // In Diamond Arts mode there is no horizontal arts bar: bare D-pad Left/Right swaps characters
+            // (when no shoulder/trigger modifier is held for targeting, zoom, arts, or party commands).
+            constexpr u32 kShoulderMask =
+                PAD_INPUT_FLAG_CLASSIC_L | PAD_INPUT_FLAG_CLASSIC_R |
+                PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR;
+            if ((pad->mHeldButtonFlags & kShoulderMask) != 0) {
+                return 0;
+            }
+            if ((pad->mPressedButtonFlags & PAD_INPUT_FLAG_RIGHT) != 0) {
+                return 1;
+            }
+            if ((pad->mPressedButtonFlags & PAD_INPUT_FLAG_LEFT) != 0) {
+                return -1;
+            }
+            return 0;
+        }
+        const u32 orderMask = getPadConfigEntry(BUTTON_ORDER);
+        if ((pad->mHeldButtonFlags & orderMask) != 0 && (pad->mPressedButtonFlags & PAD_INPUT_FLAG_LEFT) != 0) {
+            return 1;
+        }
+        return 0;
     }
     // Wii Remote + Nunchuk: Z (BUTTON_ORDER) + C.
-    return (pad->mPressedButtonFlags & PAD_INPUT_FLAG_FS_C) != 0;
+    const u32 orderMask = getPadConfigEntry(BUTTON_ORDER);
+    if ((pad->mHeldButtonFlags & orderMask) != 0 && (pad->mPressedButtonFlags & PAD_INPUT_FLAG_FS_C) != 0) {
+        return 1;
+    }
+    return 0;
 }
 
 bool isGlobalEvent() {
@@ -312,14 +334,18 @@ bool swapTo(CfObjectActor* target) {
     return true;
 }
 
-bool cycleNext() {
+bool cycle(int direction) {
     const SwapContext ctx = buildSwapContext();
-    const int nextIdx = pickNextSwapTarget(ctx);
+    const int nextIdx = pickNextSwapTarget(ctx, direction);
     if (nextIdx < 0) {
         return false;
     }
     CfObjectActor* nextActor = findPartyActorByCharId(ctx.slots[nextIdx].charId);
     return swapTo(nextActor);
+}
+
+bool cycleNext() {
+    return cycle(1);
 }
 
 void reapplyAfterReorder() {
@@ -445,9 +471,9 @@ void update() {
         }
     }
 
-    // Poll manual swap chord (works both while alive in battle and while downed in an active battle).
-    if (isSwapButtonPressed()) {
-        cycleNext();
+    // Poll manual swap input (works both while alive in battle and while downed in an active battle).
+    if (const int dir = pollSwapDirection(); dir != 0) {
+        cycle(dir);
     }
 }
 

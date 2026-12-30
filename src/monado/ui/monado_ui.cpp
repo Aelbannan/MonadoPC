@@ -1244,8 +1244,8 @@ void drawFixes(const config::Config& c) {
               "display any armor or weapon you have ever obtained, without changing stats. Off plays like the Wii.",
               "transmog", c.transmog, false);
     toggleRow("In-Battle Character Swap",
-              "Switch control to another active party member during battle (ZR + D-pad Left on Classic, "
-              "L2/R2 + D-pad Left with Diamond Arts, 3 + Left on Keyboard, Z + C on Nunchuk). "
+              "Switch control to another active party member during battle (D-pad Left/Right with Diamond Arts, "
+              "ZR + D-pad Left on Classic, 3 + Left on Keyboard, Z + C on Nunchuk). "
               "Control reverts to the party leader when battle ends. Off plays like the Wii.",
               "battle_character_swap", c.battleCharacterSwap, false);
 

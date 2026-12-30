@@ -22,7 +22,8 @@ struct SwapContext {
 };
 
 // Returns the index in [0..2] of the next eligible swap target after currentCharId, or -1 if none.
-inline int pickNextSwapTarget(const SwapContext& ctx) {
+// direction >= 0 cycles forward (+1), direction < 0 cycles backward (-1).
+inline int pickNextSwapTarget(const SwapContext& ctx, int direction = 1) {
     if (!ctx.enabled || !ctx.inBattle || ctx.blockedByState || ctx.currentCharId == 0) {
         return -1;
     }
@@ -36,8 +37,9 @@ inline int pickNextSwapTarget(const SwapContext& ctx) {
     if (currentIdx < 0) {
         return -1;
     }
+    const int dir = direction < 0 ? -1 : 1;
     for (int step = 1; step < 3; ++step) {
-        const int idx = (currentIdx + step) % 3;
+        const int idx = (currentIdx + dir * step + 3) % 3;
         const SwapCandidate& cand = ctx.slots[idx];
         if (cand.charId != 0 && cand.charId != ctx.currentCharId && cand.alive && cand.ready &&
             cand.inBattle && !cand.steeredByOtherPlayer) {

@@ -43,9 +43,12 @@ void testDisabledOrNotInBattle() {
 }
 
 void testCyclesInStableSlotOrder() {
-    CHECK(pickNextSwapTarget(makeThreeMemberContext(1)) == 1); // Shulk -> Reyn
-    CHECK(pickNextSwapTarget(makeThreeMemberContext(2)) == 2); // Reyn -> Sharla
-    CHECK(pickNextSwapTarget(makeThreeMemberContext(4)) == 0); // Sharla -> Shulk
+    CHECK(pickNextSwapTarget(makeThreeMemberContext(1), 1) == 1);  // Shulk -> Reyn
+    CHECK(pickNextSwapTarget(makeThreeMemberContext(2), 1) == 2);  // Reyn -> Sharla
+    CHECK(pickNextSwapTarget(makeThreeMemberContext(4), 1) == 0);  // Sharla -> Shulk
+    CHECK(pickNextSwapTarget(makeThreeMemberContext(1), -1) == 2); // Shulk -> Sharla (prev)
+    CHECK(pickNextSwapTarget(makeThreeMemberContext(4), -1) == 1); // Sharla -> Reyn (prev)
+    CHECK(pickNextSwapTarget(makeThreeMemberContext(2), -1) == 0); // Reyn -> Shulk (prev)
 }
 
 void testSkipsDeadNotReadyAndP2() {

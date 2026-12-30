@@ -31,7 +31,8 @@ CfObjectActor* getControlledActor();
 // Once per frame before fights::update() and before object controllers update.
 void update();
 
-// Cycle to the next eligible party member in stable slot order. Returns true if swapped.
+// Cycle to the next (+1) or previous (-1) eligible party member in stable slot order. Returns true if swapped.
+bool cycle(int direction = 1);
 bool cycleNext();
 
 // Swap P1 control to a specific live party actor (or back to the original field leader).

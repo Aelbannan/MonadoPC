@@ -1072,8 +1072,8 @@ std::string toIni(const Config& config) {
             "[gameplay]\n"
             "; Appearance (transmog) mode on the Equipment screen: true or false (default).\n";
     text += std::string("transmog = ") + boolName(config.transmog) + "\n";
-    text += "; Switch control between active party members during battle (Order + D-pad Left on Classic/Diamond,\n"
-            "; Z + C on Nunchuk; reverts to leader after battle): true or false (default).\n";
+    text += "; Switch control between active party members during battle (D-pad Left/Right with Diamond Arts,\n"
+            "; ZR + D-pad Left on Classic, Z + C on Nunchuk; reverts to leader after battle): true or false (default).\n";
     text += std::string("battle_character_swap = ") + boolName(config.battleCharacterSwap) + "\n";
     text += "\n"
             "[updates]\n"
