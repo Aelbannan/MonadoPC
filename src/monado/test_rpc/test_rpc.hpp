@@ -69,6 +69,7 @@ struct MemberState {
     std::vector<int> equipment; // the items by EquipSlots, the weapon last. 0: none
     float position[3] = {};
     uint32_t target = 0; // 0: none
+    std::vector<float> targetPosition; // empty without a target
     float hp = 0.0f;
     float hpRatio = 0.0f;
     int action = 0;
@@ -103,6 +104,7 @@ struct TalkState {
 struct WindowState {
     std::string name; // see getWindowName in game_commands.cpp; "other" for the rare ones
     int player = -1;  // -1: it belongs to nobody in particular
+    std::string cursor; // where it is in the main menu and the party page, while they take buttons; see the README
 };
 
 // The page of Expert Mode that a player has open: the stats that it shows for the level chosen there

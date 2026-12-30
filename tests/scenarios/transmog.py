@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from harness import SuiteRegistry, expect, expect_free, press, run_suite_cli, wait_for, windows  # noqa: E402
+from harness import SuiteRegistry, expect, expect_free, get_cursor, move_cursor, press, run_suite_cli, wait_for, windows  # noqa: E402
 
 REGISTRY = SuiteRegistry("transmog", default_tags=("transmog", "equipment"))
 
@@ -55,16 +55,27 @@ def test(name, *, tags=(), config=None, isolated=True):
     return wrap
 
 
-def open_equipment_appearance(game):
-    """Opens Main Menu -> Party -> Change Equipment -> Appearance Mode (Y), waiting for menus to load."""
-    press(game, "x", then=10)
-    wait_for(game, lambda: "main_menu" in windows(game), "window 'main_menu'", frames=600)
-    game.step(30)
-    press(game, "a", then=10)
-    wait_for(game, lambda: "party" in windows(game), "window 'party'", frames=600)
-    game.step(60)
-    press(game, "a", then=120)
-    press(game, "y", then=30)
+def open_equipment(game):
+    """Opens Main Menu -> Party -> Change Equipment."""
+    press(game, "x", then=0)
+    wait_for(game, lambda: get_cursor(game) == "party", "the cursor of the main menu on the party")
+    move_cursor(game, "a", "members")
+    move_cursor(game, "a", "equipment/weapon")
+
+
+def open_body_appearance(game):
+    """From there to the body in Appearance mode."""
+    move_cursor(game, "y", "appearance/weapon")
+    move_cursor(game, "down", "appearance/head")
+    move_cursor(game, "down", "appearance/body")
+
+
+def close_equipment(game):
+    """Back to the field in one press."""
+    wait_for(game, lambda: get_cursor(game), "a cursor on the page")
+    press(game, "x", then=0)
+    wait_for(game, lambda: not windows(game), "the field without menus")
+    game.wait_until({"game.busy": ""}, timeout_frames=600)
 
 
 @test("appearance_apply_and_reset", tags=("smoke",), config={"transmog": "true"})
@@ -79,21 +90,15 @@ def appearance_apply_and_reset(game, save_dir):
     expect(initial_equip[1] != 0, f"expected Shulk to wear body armor, got equip_rows={initial_equip}")
     expect(initial_res[1] != 0, f"expected non-zero body part_res, got {initial_res}")
 
-    # Open Main Menu -> Party -> Change Equipment -> Appearance Mode (Y)
-    open_equipment_appearance(game)
-
-    # Navigate to Body (Weapon -> Head -> Body), open picker, select Default (None) (index 1)
-    press(game, "down", then=15)
-    press(game, "down", then=15)
-    press(game, "a", then=60)
-    press(game, "right", then=15)
-    press(game, "a", then=90)
-
-    # Close picker and return to the field
-    press(game, "b", then=75)
-    press(game, "x", then=90)
-    game.wait_until({"game.busy": ""}, timeout_frames=600)
-    game.step(30)
+    # Open the picker and select Default (None) (index 1)
+    open_equipment(game)
+    open_body_appearance(game)
+    move_cursor(game, "a", "appearance/body/0")
+    move_cursor(game, "right", "appearance/body/1")
+    press(game, "a", then=10)
+    move_cursor(game, "b", "appearance/body")
+    close_equipment(game)
+    wait_for(game, lambda: leader(game)["part_res"][1] != initial_res[1], "another model of the body after Default (None)")
 
     after_apply = leader(game)
     expect(
@@ -111,13 +116,11 @@ def appearance_apply_and_reset(game, save_dir):
     expect_free(game)
 
     # Re-open Change Equipment -> Appearance Mode -> Body -> ZR to reset to Use Equipped
-    open_equipment_appearance(game)
-    press(game, "down", then=15)
-    press(game, "down", then=15)
-    press(game, "zr", then=90)
-    press(game, "x", then=90)
-    game.wait_until({"game.busy": ""}, timeout_frames=600)
-    game.step(30)
+    open_equipment(game)
+    open_body_appearance(game)
+    press(game, "zr", then=10)
+    close_equipment(game)
+    wait_for(game, lambda: leader(game)["part_res"][1] == initial_res[1], "the original model of the body after ZR")
 
     after_reset = leader(game)
     expect(
@@ -144,9 +147,11 @@ def vanilla_toggle_keeps_off(game, save_dir):
     initial_res = list(initial["part_res"])
 
     # Open Equipment, press Y (should be ignored), then close back to field
-    open_equipment_appearance(game)
-    press(game, "x", then=90)
-    game.wait_until({"game.busy": ""}, timeout_frames=600)
+    open_equipment(game)
+    press(game, "y", then=60)
+    expect(get_cursor(game) == "equipment/weapon", f"Y did something with transmog=false: {get_cursor(game)}")
+    close_equipment(game)
+    game.step(60)  # for a model that must not change
 
     after = leader(game)
     expect(after["part_res"] == initial_res, f"part_res changed in vanilla mode: {initial_res} -> {after['part_res']}")

@@ -20,11 +20,12 @@ from harness import (  # noqa: E402
     SuiteRegistry,
     assert_not_black,
     expect,
+    get_cursor,
     run_suite_cli,
     wait_for,
     windows as get_windows,
 )
-from run_scenarios import ScenarioFailure, compare_pictures  # noqa: E402
+from run_scenarios import ScenarioFailure, compare_pictures, compute_ssim, import_image_modules  # noqa: E402
 
 # People of Colony 9 at that step of the story, by their row in FLD_npclist
 COLONY = {"map": 1, "area": 1, "position": [-240, 1, 80], "story_progress": 6}
@@ -94,6 +95,10 @@ class Players:
     def windows(self, player=None):
         """The names, or only those of a player. -1 are those of nobody."""
         return get_windows(self.game, player=player)
+
+    def cursor(self, player):
+        """In the main menu and on the party page. Empty while a button would be lost there."""
+        return get_cursor(self.game, player)
 
     def person(self, row):
         for person in self.state()["people"]:
@@ -342,6 +347,16 @@ class Players:
         self.game.screenshot(path)
         assert_not_black(path)
         return path
+
+    def similarity(self, name, reference, region):
+        """1: that part of the two pictures is the same."""
+        np, image_module = import_image_modules()
+        crops = []
+        for picture in (name, reference):
+            with image_module.open(self.output / f"{picture}.png") as image:
+                box = [round(part * size) for part, size in zip(region, image.size * 2)]
+                crops.append(np.asarray(image.convert("L").crop(box), dtype=np.float64))
+        return compute_ssim(np, *crops)[0]
 
     def compare(self, name, reference, min_ssim, region):
         compare_pictures(self.output / f"{name}.png", self.output / f"{reference}.png",
@@ -1141,11 +1156,17 @@ def both_menus(team):
     """Each player has the row of icons for themselves."""
     team.open_menu(0)
     team.open_menu(1)
-    team.step(60)
-    team.picture("start")
-    team.press(1, "left", 40)
-    team.picture("left")
-    team.compare("left", "start", 0.9, (0, 0.6, 0.5, 1))
+    team.wait_until(lambda: team.cursor(0) and team.cursor(1), "both menus take buttons")
+    for who, button, target in ((1, "left", "arts"), (0, "right", "records"), (1, "left", "items")):
+        other = team.cursor(1 - who)
+        team.picture("before")
+        team.press(who, button)
+        team.picture("after")
+        expect(team.cursor(who) == target, f"{button} of player {who} went to {team.cursor(who)}, not to {target}")
+        expect(team.cursor(1 - who) == other, f"{button} of player {who} moved the other one's cursor from {other}")
+        # The bar with the text for the entry. It is almost opaque, so that the people who move behind it do not matter
+        same = [team.similarity("before", "after", (0.5 * half, 0.83, 0.5 * half + 0.5, 0.86)) for half in (0, 1)]
+        expect(same[1 - who] > 0.75 > same[who], f"{button} of player {who} changed the wrong text: similarity {same}")
     team.close_menu(0)
     expect("main_menu" in team.windows(1), "the menu of the other player has closed as well")
     team.expect_free(0)
@@ -2065,8 +2086,8 @@ BLOWS = (1, 2, 3)  # the actions of the attack that a member does without a butt
 CONFIRM_DELAY = 45  # frames until the choice of a member listens
 
 
-def start_diamond_fight(team, who):
-    """With R1 and A. Only this player gets another target and a fight."""
+def start_diamond_fight(team, who, may_be_attacked=False):
+    """With R1 and A. Only this player gets another target and a fight. `may_be_attacked`: or an enemy starts it."""
     def targets():
         return [member["target"] for member in team.state()["members"][:2]]
 
@@ -2091,7 +2112,8 @@ def start_diamond_fight(team, who):
     else:
         raise ScenarioFailure(f"R1 of player {who} has found no other target")
     was_fighting = team.is_fighting(1 - who)
-    team.press_once(who, "a", lambda: team.is_fighting(who), "the fight")
+    if not (may_be_attacked and team.is_fighting(who)):
+        team.press_once(who, "a", lambda: team.is_fighting(who), "the fight")
     expect(team.is_fighting(1 - who) == was_fighting, "the other one was pulled into the fight")
     team.step(60)  # until the arts are shown
 
@@ -2110,15 +2132,26 @@ def see_arts(team, *arts, frames=300):
 
 def get_in_reach(team):
     """Until the first player strikes. Before that the game ignores an art that needs an enemy, as in single player."""
+    side, waited = 0, 0
     for number in range(250):
-        if team.state()["members"][0]["action"] in BLOWS:
+        leader = team.state()["members"][0]
+        if leader["action"] in BLOWS:
             return
-        enemy = team.state()["nearest_enemy"]
-        # Farther than 4 m in one frame would bring the second player along
-        if number % 10 == 0 and 1.5 < math.dist(team.position(0), enemy) < 4:
-            team.game.place_member(0, enemy)
-        if number % 25 == 24:
-            team.press(0, "zr", 0)  # the target is not the one beside them
+        expect(leader["hp"] > 0, "the first player was knocked out before they could strike")
+        # To their own target, which can be far away and walk on. They strike no other enemy, also not one beside them
+        place, target = leader["position"], leader["target_position"]
+        if target:
+            distance = math.dist(place, target)
+            waited = waited + 1 if distance <= 1.5 else 0
+            if waited == 20:
+                # They only strike what is in front of them, and a move does not turn them. So to the next side of the enemy
+                side, waited = side + 1, 0
+                angle = side * math.pi / 2
+                team.game.place_member(0, [target[0] + 1.2 * math.cos(angle), target[1], target[2] + 1.2 * math.sin(angle)])
+            elif number % 2 == 0 and distance > 1.5:
+                # Farther than 4 m in one frame would bring the second player along
+                part = min(1, 3.5 / distance)
+                team.game.place_member(0, [a + (b - a) * part for a, b in zip(place, target)])
         team.step(STEP)
     raise ScenarioFailure("the first player does not strike")
 
@@ -2148,7 +2181,7 @@ def diamond_arts(team, who):
 def diamond_arts_at_once(team):
     """Both fight, hold and press in the same frame. Each one gets the own art."""
     start_diamond_fight(team, 0)
-    start_diamond_fight(team, 1)
+    start_diamond_fight(team, 1, may_be_attacked=True)  # the enemies around the first player
     get_in_reach(team)
     (held, button, action), (held2, button2, action2) = DIAMOND_ARTS
     team.game.step(6, buttons=[held], player2={"buttons": [held2]})

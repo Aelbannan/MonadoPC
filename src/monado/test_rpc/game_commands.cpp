@@ -13,6 +13,8 @@
 
 #include "kyoshin/CMainMenu.hpp"
 #include "kyoshin/CQuestWindow.hpp"
+#include "kyoshin/CSysWinBuff.hpp"
+#include "kyoshin/CSysWinScenarioLog.hpp"
 #include "kyoshin/CSysWinSelect.hpp"
 #include "kyoshin/CSystemWindow.hpp"
 #include "kyoshin/CTalkWindow.hpp"
@@ -649,6 +651,53 @@ const char* getMenuName(IUICf* menu) {
                                                                  : nullptr;
 }
 
+// Empty while the menu would ignore a button: on its way in or out, or with something on top. As in CMainMenu::moveMain.
+std::string getMainMenuCursor(CMainMenu& menu) {
+    const ml::task_owner::Scope scope(menu.getTaskOwner());
+    if (CMainMenu::isAnyMenuOpen() || cf::player_menus::isWaiting() || CMenuTutorial::isCreated() ||
+        CSysWinScenarioLog::getInstance() != nullptr || CSysWinBuff::getInstance() != nullptr) {
+        return "";
+    }
+    static const char* const entries[] = {"map", "items", "arts", "party", "records", "other", "system"};
+    if (menu.mCursor < 0 || menu.mCursor >= static_cast<s32>(std::size(entries))) {
+        return "";
+    }
+    const std::string entry = entries[menu.mCursor];
+    return menu.mState == CMainMenu::MAIN_MENU_STATE_SELECT       ? entry
+           : menu.mState == CMainMenu::MAIN_MENU_STATE_SUB_SELECT ? entry + "/" + std::to_string(menu.mSubCursor)
+                                                                   : "";
+}
+
+std::string getPartyCursor(CMenuPTState& menu) {
+    const ml::task_owner::Scope scope(menu.getTaskOwner());
+    CPartyStateWin& page = menu.mPartyStateWin;
+    if (menu.mPhase != CMenuPTState::MENU_PT_PHASE_INPUT || cf::player_menus::isWaiting() || page.IsBusy()) {
+        return "";
+    }
+    if (page.mState == CPartyStateWin::PARTY_STATE_PARTY) {
+        return "members";
+    }
+    CEquipChange& equipment = page.mEquipChange;
+    if (page.mState != CPartyStateWin::PARTY_STATE_EQUIP || !equipment.IsIdle()) {
+        return "";
+    }
+    static const char* const places[] = {"weapon", "weapon_gem_1", "weapon_gem_2", "weapon_gem_3", "head", "head_gem", "body",
+                                         "body_gem", "arms", "arms_gem", "waist", "waist_gem", "legs", "legs_gem"};
+    if (equipment.mCursor < 0 || equipment.mCursor >= static_cast<s8>(std::size(places))) {
+        return "";
+    }
+    const std::string place = std::string(equipment.IsAppearanceMode() ? "appearance/" : "equipment/") + places[equipment.mCursor];
+    CEquipItemBox& list = equipment.mEquipItemBox;
+    if (!list.isOpen()) {
+        return place;
+    }
+    if (!list.isIdle() || list.mState != CEquipItemBox::EIB_STATE_OPEN || list.isCovered() || list.mMessageWin.isOpened() ||
+        !list.mSortMenu.IsIdle()) {
+        return "";
+    }
+    return list.mCursorRow < 0 ? place + "/tabs" : place + "/" + std::to_string(list.mGrid.mPageIndex * 30 + list.mCursorCol + list.mCursorRow * 5);
+}
+
 void addTalks(GameState& state) {
     for (int i = 0; i < cf::talks::kMaxCount; i++) {
         if (cf::talks::getTalkerAt(i) != nullptr) {
@@ -668,7 +717,7 @@ void addTalks(GameState& state) {
     if (CUICfManager* manager = CUICfManager::getInstance()) {
         for (IUICf* menu : manager->mMenuList) {
             const char* name = getMenuName(menu);
-            const auto* mainMenu = dynamic_cast<CMainMenu*>(menu);
+            auto* mainMenu = dynamic_cast<CMainMenu*>(menu);
             const bool isOpening = mainMenu != nullptr && mainMenu->mState <= CMainMenu::MAIN_MENU_STATE_IN;
             if (const auto* expertMode = dynamic_cast<CMenuExpertMode*>(menu)) {
                 const cf::expert_mode::Stats& stats = expertMode->getPreview().stats;
@@ -677,8 +726,12 @@ void addTalks(GameState& state) {
             }
             if (name != nullptr && !menu->mRemoveRequest && !isOpening) {
                 const bool isOfMainMenu = menu->mTalkId == 0 && dynamic_cast<CMenuTutorial*>(menu) == nullptr;
-                state.windows.push_back({name, isOfMainMenu ? menu->getTaskOwner()
-                                                            : cf::talks::getOwnerOfId(menu->mTalkId)});
+                auto* party = dynamic_cast<CMenuPTState*>(menu);
+                state.windows.push_back({name,
+                                         isOfMainMenu ? menu->getTaskOwner() : cf::talks::getOwnerOfId(menu->mTalkId),
+                                         mainMenu != nullptr ? getMainMenuCursor(*mainMenu)
+                                         : party != nullptr  ? getPartyCursor(*party)
+                                                             : ""});
             }
         }
     }
@@ -823,6 +876,10 @@ GameState getState() {
             member.position[2] = position.z;
             member.id = actor->mDataIndex;
             member.target = actor->getTargetId();
+            if (cf::CfObject* target = member.target != 0 ? findObjectById(member.target) : nullptr) {
+                const ml::CVec3& place = *target->getPosVector();
+                member.targetPosition = {place.x, place.y, place.z};
+            }
             member.hp = actor->getHp();
             member.hpRatio = actor->getHpRatio();
             member.action = actor->getActionNo();
