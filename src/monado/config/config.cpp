@@ -58,6 +58,7 @@ constexpr struct {
     {"MONADO_BLUE_NIGHTS", "blue_nights"},
     {"MONADO_SURFACE_RELIEF", "surface_relief"},
     {"MONADO_METAL_SHINE", "metal_shine"},
+    {"MONADO_ENERGY_LINES", "energy_lines"},
     {"MONADO_GLOW", "glow"},
     {"MONADO_SHARPENING", "sharpening"},
     {"MONADO_PICTURE_BRIGHTNESS", "picture_brightness"},
@@ -89,6 +90,7 @@ constexpr struct {
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
     {"MONADO_TRANSMOG", "transmog"},
+    {"MONADO_EXPERT_MODE", "expert_mode"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
     {"MONADO_PROCEDURAL_CAVE", "procedural_cave"},
     {"MONADO_PROCEDURAL_CAVE_SEED", "procedural_cave_seed"},
@@ -174,6 +176,7 @@ std::atomic<int> s_openCharacterDarkness{Config{}.openCharacterDarkness};
 std::atomic<int> s_blueNights{Config{}.blueNights};
 std::atomic<int> s_surfaceRelief{Config{}.surfaceRelief};
 std::atomic<int> s_metalShine{Config{}.metalShine};
+std::atomic<int> s_energyLines{Config{}.energyLines};
 std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
 std::atomic<bool> s_sceneryPixelLighting{Config{}.sceneryPixelLighting};
@@ -237,6 +240,7 @@ void publish() {
     s_blueNights.store(s_config.blueNights, std::memory_order_relaxed);
     s_surfaceRelief.store(s_config.surfaceRelief, std::memory_order_relaxed);
     s_metalShine.store(s_config.metalShine, std::memory_order_relaxed);
+    s_energyLines.store(s_config.energyLines, std::memory_order_relaxed);
     s_detailedFaces.store(s_config.detailedFaces, std::memory_order_relaxed);
     s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
     s_sceneryPixelLighting.store(s_config.sceneryPixelLighting, std::memory_order_relaxed);
@@ -386,6 +390,7 @@ void copyValues(Config& to, const Config& from) {
     to.blueNights = from.blueNights;
     to.surfaceRelief = from.surfaceRelief;
     to.metalShine = from.metalShine;
+    to.energyLines = from.energyLines;
     to.mapDarkness = from.mapDarkness;
     to.mapCharacterDarkness = from.mapCharacterDarkness;
     to.mapSceneryLamps = from.mapSceneryLamps;
@@ -414,6 +419,7 @@ void copyValues(Config& to, const Config& from) {
     to.recordingQuality = from.recordingQuality;
     to.fixCntAtkBug = from.fixCntAtkBug;
     to.transmog = from.transmog;
+    to.expertMode = from.expertMode;
     to.checkForUpdates = from.checkForUpdates;
     to.proceduralCave = from.proceduralCave;
     to.proceduralCaveSeed = from.proceduralCaveSeed;
@@ -602,6 +608,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "metal_shine") {
         return parseInt(value, 0, 100, config.metalShine);
     }
+    if (key == "energy_lines") {
+        return parseInt(value, 0, 100, config.energyLines);
+    }
     if (key == "blue_nights") {
         return parseInt(value, 0, 100, config.blueNights);
     }
@@ -715,6 +724,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "transmog") {
         return parseBool(value, config.transmog);
+    }
+    if (key == "expert_mode") {
+        return parseBool(value, config.expertMode);
     }
     if (key == "check_for_updates") {
         return parseBool(value, config.checkForUpdates);
@@ -922,11 +934,12 @@ std::string toIni(const Config& config) {
     text += "; With scenery_shadows, the sun and the moon move over the sky, and the shadows with them: true or\n"
             "; false (default). Not in cutscenes.\n";
     text += std::string("moving_sun = ") + boolName(config.movingSun) + "\n";
-    text += "; Clear water with waves and reflections, in the place of the game's and that\n"
-            "; of texture packs: true or false (default). On nearly all maps.\n";
+    text += "; New water in the style of the game, with surf and wet sand, rivers that flow, mist where waterfalls land and\n"
+            "; rings of rain, in the place of the game's and that of texture packs: true or false (default). On nearly all\n"
+            "; maps.\n";
     text += std::string("better_water = ") + boolName(config.betterWater) + "\n";
-    text += "; With better_water, reflections of the scenery outside of the picture too, by drawing it a second time: true\n"
-            "; or false (default). Costs a lot of speed.\n";
+    text += "; With better_water, reflections of the scenery and the sky, by drawing it a second time: true or false\n"
+            "; (default). Costs a lot of speed.\n";
     text += std::string("full_reflections = ") + boolName(config.fullReflections) + "\n";
     text += "; Light the scenery with the lamps of the map, and take the painted light away in caves and the\n"
             "; like: true or false (default). Not in High Entia Tomb, Memory Space, Mechonis Core and Junks, unless\n"
@@ -950,6 +963,8 @@ std::string toIni(const Config& config) {
     text += "surface_relief = " + std::to_string(config.surfaceRelief) + "\n";
     text += "; How much Mechon and the metal on the maps of Mechonis shine: 0 (default) to 100.\n";
     text += "metal_shine = " + std::to_string(config.metalShine) + "\n";
+    text += "; How much the light that runs along the lines on Mechon with a face glows: 0 (default) to 100.\n";
+    text += "energy_lines = " + std::to_string(config.energyLines) + "\n";
     text += "; Soft glow (bloom) around lamps, flames and other lights in dark places, in percent: 0 (default) to 100.\n";
     text += "glow = " + std::to_string(config.pictureFinish.glow) + "\n";
     text += "; Sharpen the picture, in percent: 0 (default) to 100.\n";
@@ -1056,6 +1071,9 @@ std::string toIni(const Config& config) {
             "[gameplay]\n"
             "; Appearance (transmog) mode on the Equipment screen: true or false (default).\n";
     text += std::string("transmog = ") + boolName(config.transmog) + "\n";
+    text += "; Expert Mode: EXP of quests, landmarks and achievements goes into a reserve, and the System menu can\n"
+            "; lower and raise levels with it: true or false (default).\n";
+    text += std::string("expert_mode = ") + boolName(config.expertMode) + "\n";
     text += "\n"
             "[updates]\n"
             "; Ask GitHub for a newer release at every start: true or false (default). Nothing is\n"
@@ -1350,6 +1368,10 @@ int getSurfaceRelief() {
 
 int getMetalShine() {
     return s_metalShine.load(std::memory_order_relaxed);
+}
+
+int getEnergyLines() {
+    return s_energyLines.load(std::memory_order_relaxed);
 }
 
 bool getSceneryPixelLighting() {

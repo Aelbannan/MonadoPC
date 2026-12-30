@@ -45,11 +45,12 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `screenshot` | Saves the game's next picture. With `"golden": true` it is compared with `<goldens>/<scenario>/<screenshot>.png`. `min_ssim` is 0.95 by default. `region` is the part to compare, `[left, top, right, bottom]` from 0 to 1. |
 | `set_party` | Replaces the party, e.g. `[1, 3, 4]`. See below. |
 | `set_story_progress` | Moves the story to that step, from 0 to 999. |
+| `set_flag` | Gives the flag of the game with that number (`enum GameFlag` in `CfGameFlag.hpp`) the `value`, as the game does, e.g. `12589` and `1` for an achievement. |
 | `set_clock` | Changes the time of day to `[hour, minute]`, e.g. `[17, 30]`. The light follows within about 60 frames. |
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `place_member` | Puts a member of the party (0 is the leader, 1 the second player) at `position` on the same map, also while somebody else talks. |
-| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}` or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. `{"arts_points": 100, "skill_points": 5}` is what everybody on the field then has; with the second they also have all skills of their first three trees and all places for links. |
+| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}`, `{"exp": 500}` to everybody in the party as after a fight, `{"hp_gem": 40}`, a gem with 40% more HP that the leader wears, or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. `{"arts_points": 100, "skill_points": 5}` is what everybody on the field then has; with the second they also have all skills of their first three trees and all places for links. |
 | `skip_tutorials` | `true`: no tutorial comes up by itself any more. |
 | `open_window` | Opens a window as a script or a talk would, also during a talk. See below. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
@@ -120,8 +121,10 @@ state of quests stay as they were.
 
 The second player needs the setting `"second_player": "gamepads"`. The first `step` with `player2` plugs in their
 controller, `{"connected": false}` pulls it out. `game.members` has the party from the leader on, with `id`,
-`position`, `target`, `hp`, `hp_ratio`, `action`, `in_battle` and `equipment`, the rows in ITM_itemlist of what they wear
-from the head to the feet and of the weapon, 0 for nothing. `game.nearest_enemy` and `game.nearest_npc`
+`position`, `target`, `target_position` (empty without a target), `hp`, `hp_ratio`, `action`, `in_battle` and
+`equipment`, the rows in ITM_itemlist of what they wear from the head to the feet and of the weapon, 0 for nothing. They
+also have `level`, `exp` since that level, `max_hp`, `strength`, `skill_points` (affinity coins) and `reserve_exp`
+(Expert Mode). `game.nearest_enemy` and `game.nearest_npc`
 are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
 place of the camera and three for what it looks at, and with a second player six more for theirs.
 
@@ -132,7 +135,21 @@ else has the whole screen. `game.windows` has what a player has to answer or clo
 belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`,
 `trade`, `quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `collectopaedia`, `heart_to_hearts`,
 `achievements`, `tutorial_list`, `item_list`, `arts`, `skills`, `map`, `affinity_chart`, `crafting`, `save`, `options`,
-`skip_time` and `other`.
+`skip_time`, `expert_mode` and `other`.
+The third entry, `cursor`, tells where the cursor is in the main menu and on the party page, and is empty in all other windows
+and while a button would be lost because the page still opens, closes or loads:
+
+- main menu: `map`, `items`, `arts`, `party`, `records`, `other` or `system`, with `/` and the number of the entry in an open column
+- party page: `members`; on Change Equipment `equipment/` or `appearance/` with `weapon`, `head`, `body`, `arms`, `waist` or `legs`
+  and `_gem` for a slot (`weapon_gem_1`), then `/` and the number of the item in an open list, or `/tabs`
+
+Wait for the cursor instead of a number of frames: `get_cursor` and `move_cursor` in `harness.py` do that. A picture is no good
+to tell where a cursor is as long as people move behind it.
+
+`game.level_previews` has an entry for each open page of Expert Mode, with what it shows: `player`, `character`, the
+`level` chosen there, and the `max_hp` and `strength` that the character would have.
+`game.voices` has the files of the lines that somebody says at the moment, like `snd/ahx/pc01/pc01_15_01.ahx`: the
+character, then the number of the line. They end in real time, however fast the game runs.
 `game.money` and `game.items` (the number of each material, collectable, crystal and gem; a crafted crystal is 1) tell
 what a purchase, a trade or crafting did.
 
@@ -215,6 +232,11 @@ It runs four games at a time (`--jobs`). Names of tests or `--tag` filters after
 Any save works that stands in the field: the tests change the party, the story, the items and the money of their copy.
 A test that fails leaves a picture, state dump, and log in `build/scenario_output/split_screen/<test>/`. **Run it
 after changes to talks, windows, menus, the controls or fights**, and add a test for every bug that you fix there.
+
+Expert Mode needs the setting `"expert_mode": "true"`; its tests start with `expert_`. `give` with `exp` raises
+levels as a fight does, `open_window` with `quest_reward` fills the reserve, and so does `set_flag` for an achievement.
+For somebody who joins anew, as in New Game+, take them out of the party, clear their bit in `FLAG_JOINED_CHARS` and set
+`FLAG_GAME_CLEAR`. HP come back by themselves, 5% about once a second, so compare them right before and after a change.
 
 ### Videos
 
@@ -351,11 +373,12 @@ tests.
 | `{"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}` | when the file is written |
 | `{"cmd": "set_party", "members": [1, 3, 4]}` | at once; wait until `game.busy` is empty |
 | `{"cmd": "set_story_progress", "value": 42}` | at once |
+| `{"cmd": "set_flag", "flag": 12589, "value": 1}` | at once |
 | `{"cmd": "set_clock", "hour": 17, "minute": 30}` | at once; `minute` can be left out |
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
-| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` | at once |
+| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` or `{"cmd": "give", "exp": 500}` or `{"cmd": "give", "hp_gem": 40}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |
 | `{"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}` | at once; wait until it is in `game.windows` |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
@@ -381,8 +404,8 @@ directory.
           "party": [], "cutscene": "", "cutscene_frame": 0, "cutscene_step": 0, "cutscene_step_frame": 0,
           "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
-          "members": [], "cameras": [], "nearest_enemy": [], "nearest_npc": [],
-          "people": [], "talks": [], "windows": [], "money": 0, "items": {},
+          "members": [], "cameras": [], "river_currents": [], "nearest_enemy": [], "nearest_npc": [],
+          "people": [], "talks": [], "windows": [], "level_previews": [], "voices": [], "money": 0, "items": {},
           "free_memory": [0, 0, 0, 0, 0, 0, 0]},
  "recording": {"state": "idle", "path": "", "error": "", "width": 0, "height": 0, "seconds": 0, "pictures": 0,
                "lost": 0, "bytes": 0}}

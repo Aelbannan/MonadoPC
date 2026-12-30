@@ -1,3 +1,4 @@
+#include <cstring>
 #include "libs/monolib/src/scn/CScnItemAnim.hpp"
 #include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
@@ -553,6 +554,16 @@ void cf::CfObjectMove::updatePosition() {
 }
 
 
+// PC version. All Mechon and other machines of Mechonis, whatever family they are of.
+static bool isOfMetal(const char* model) {
+    if (model == nullptr || std::strncmp(model, "en01", 4) != 0) {
+        return false;
+    }
+    // The Antibodies of Mechonis Core glow, and are no machines
+    return std::strcmp(model, "en010851") != 0 && std::strcmp(model, "en011251") != 0 &&
+           std::strcmp(model, "en014951") != 0;
+}
+
 void cf::CfObjectMove::setupModel() {
     if (mModel == nullptr) {
         return;
@@ -659,12 +670,8 @@ void cf::CfObjectMove::setupModel() {
         mModel->setFixedLight(0, 0);
     } else if (hasEneKind()) {
         mModel->setFixedLight(1, 0);
-        // PC version: only Mechon need arts that pierce armour
-        if (cf::CfObjectEne* enemy = getObjectEne(this)) {
-            const u32 family = enemy->getFamily();
-            if (family == CActorParam::FAMILY_ARMOURED || family == CActorParam::FAMILY_FULLY_ARMOURED) {
-                mModel->setMetal();
-            }
+        if (isOfMetal(getModelName())) { // PC version
+            mModel->setMetal();
         }
     } else if (hasObjKind()) {
         mModel->setFixedLight(2, 0);

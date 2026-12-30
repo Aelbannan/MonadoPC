@@ -18,6 +18,8 @@
 #include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/ExpertMode.hpp" // PC version
+#include "kyoshin/menu/CMenuExpertMode.hpp" // PC version
 
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/device/CDevice.hpp"
@@ -723,7 +725,7 @@ void CUICfManager::FlagEvent1(int id, int value, int oldValue) {
         u16 exp = BdatGetU16ByTableKey("JNL_playaward", "exp", award);
         if (exp != 0) {
             for (int i = 1; i <= 8; i++) {
-                cf::CtrlObjectParamWork::getCharEntry(i)->gainExpApSp(exp, 0, 0);
+                cf::expert_mode::gainReward(cf::CtrlObjectParamWork::getCharEntry(i), exp, 0, 0); // PC version
             }
         }
         break;
@@ -1096,6 +1098,19 @@ CMenuPlayAward* CUICfManager::createPlayAwardMenu() {
         return nullptr;
     }
     CMenuPlayAward* menu = CMenuPlayAward::create(spInstance->mMenuParent, spInstance->mScene);
+    if (menu == nullptr) {
+        return nullptr;
+    }
+    spInstance->addMenu(menu);
+    return menu;
+}
+
+// PC version: Expert Mode.
+CMenuExpertMode* CUICfManager::createExpertModeMenu() {
+    if (spInstance == nullptr) {
+        return nullptr;
+    }
+    CMenuExpertMode* menu = CMenuExpertMode::create(spInstance->mMenuParent, spInstance->mScene);
     if (menu == nullptr) {
         return nullptr;
     }

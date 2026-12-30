@@ -1,7 +1,9 @@
 #pragma once
 
 #include <atomic>
+#include <initializer_list>
 #include <iterator>
+#include <string_view>
 
 // The maps of the game, for settings that a map can have its own value of.
 namespace monado {
@@ -124,18 +126,85 @@ constexpr bool hasYellowNights(int index) { return index >= 0 && MAPS[index].id 
 // Whether the sky shines into what the game has as indoors, so that it gets dark there at night.
 constexpr bool isIndoorsOpen(int index) { return index >= 0 && MAPS[index].id == 701; }
 
-// Whether most of the scenery is of metal.
-constexpr bool isOfMetal(int index) {
-    if (index < 0) {
-        return false;
+// The textures of bare metal in the scenery, chosen by looking at them, without rust and wreckage: by the color, gold can
+// not be told from rust. Those of small things have numbers, which each map has its own of: the 12 of "test012".
+struct MetalTextures {
+    int id; // of the map
+    std::initializer_list<int> numbers;
+};
+constexpr MetalTextures METAL_TEXTURES[] = {
+    {1401, {47, 48, 49, 50, 53, 62, 63, 64, 65, 67, 71, 73, 75, 76}},
+    {1501, {8,  9,  10, 11, 12, 13, 17, 19, 21, 22, 23, 24, 26, 28, 29,
+            31, 32, 33, 34, 41, 42, 49, 52, 58, 59}},
+    {1601, {72, 73, 77, 78, 79, 81, 82, 85, 91}}, // Junks
+    {1701, {24, 25, 26, 27, 28, 29, 37, 39, 42, 43, 44}},
+    {1901, {22, 24, 26, 29, 30, 31, 32, 33, 34, 35, 36, 37, 40, 43, 49, 50, 53,
+            62, 63, 77, 78, 80, 83, 84, 86, 92, 93, 95, 96, 97}},
+    {2001, {3,  4,  6,  7,  8,  9,  10, 11, 12, 15, 16, 17, 18, 19, 28, 29, 30, 31, 33, 34, 35, 36, 37, 38, 42,
+            43, 46, 48, 49, 54, 55, 65, 67, 68, 69, 73, 74, 75, 77, 78, 81, 86, 94, 95, 96}},
+    {2301, {7, 8, 9, 11, 13, 14, 15, 16, 43, 46, 51, 52}},
+    {2401, {9, 10, 14, 15, 16, 18, 19, 22, 28}},
+};
+
+constexpr const MetalTextures* findMetalTextures(int index) {
+    for (const MetalTextures& textures : METAL_TEXTURES) {
+        if (index >= 0 && textures.id == MAPS[index].id) {
+            return &textures;
+        }
     }
-    const int id = MAPS[index].id;
-    return id == 1401 || id == 1501 || id == 1701 || id == 1901 || id == 2001 || id == 2301;
+    return nullptr;
 }
 
-// How much of the depth of surface_relief the map gets. Wood gets lumpy, and the straight edges of metal bend.
-constexpr float getReliefDepth(int index) {
-    return isOfMetal(index) ? 0.36f : index >= 0 && MAPS[index].id == 701 ? 0.35f : 1.0f;
+constexpr bool hasMetal(int index) { return findMetalTextures(index) != nullptr; }
+
+// Those of the ground and the walls have names, the same on all maps.
+constexpr std::string_view METAL_PREFIXES[] = {
+    "conpane", "ctrl_clndr", "ctwlk", "elv_swth", "enkintou", "houhouhou", "m14_tori", "ma14_Circle",
+    "ma15_", "ma163_", "ma17_", "ma1901_", "ma20_", "shin", "sokumen",
+};
+// But not these: "soto", outside, is rusty
+constexpr std::string_view NO_METAL_PARTS[] = {"_soto", "ma163_grayW01_03", "ma163_grayW02_03", "ma1901_kabe_05"};
+
+// `name` is that of the first texture of a surface.
+constexpr bool isOfMetal(int index, std::string_view name) {
+    const MetalTextures* textures = findMetalTextures(index);
+    if (textures == nullptr) {
+        return false;
+    }
+    if (name.size() == 7 && name.substr(0, 4) == "test") {
+        int number = 0;
+        for (const char digit : name.substr(4)) {
+            if (digit < '0' || digit > '9') {
+                return false;
+            }
+            number = number * 10 + (digit - '0');
+        }
+        for (const int metal : textures->numbers) {
+            if (metal == number) {
+                return true;
+            }
+        }
+        return false;
+    }
+    for (const std::string_view part : NO_METAL_PARTS) {
+        if (name.find(part) != std::string_view::npos) {
+            return false;
+        }
+    }
+    for (const std::string_view prefix : METAL_PREFIXES) {
+        if (name.substr(0, prefix.size()) == prefix) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// How much of the depth of surface_relief a surface gets. Wood gets lumpy, and the straight edges of metal bend, also
+// those of the rusty metal that most of the scenery of these maps is of.
+constexpr float getReliefDepth(int index, bool isOfMetal) {
+    const int id = index >= 0 ? MAPS[index].id : 0;
+    const bool isMetalMap = id == 1401 || id == 1501 || id == 1701 || id == 1901 || id == 2001 || id == 2301;
+    return isOfMetal || isMetalMap ? 0.36f : id == 701 ? 0.35f : 1.0f;
 }
 
 // The one that is loaded: an index into MAPS, or -1. The game sets it, any thread may read it.

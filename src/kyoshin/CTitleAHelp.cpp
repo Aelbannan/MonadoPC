@@ -243,7 +243,7 @@ void CTitleAHelp::setNameText(char* text) {
 }
 
 // Shows a row of the button help.
-void CTitleAHelp::layoutHelpRow(u8 index) {
+void CTitleAHelp::layoutHelpRow(u8 index, const char* text) {
     if (mLayout == nullptr) return;
 
     HelpRow* row = &sTitleAHelpRowTable[index];
@@ -282,7 +282,7 @@ void CTitleAHelp::layoutHelpRow(u8 index) {
                 }
             }
 
-            char* helpText = BdatGetStrByTableKey("MNU_kyeassign", "help", tableVal);
+            const char* helpText = i == 0 && text != nullptr ? text : BdatGetStrByTableKey("MNU_kyeassign", "help", tableVal);
             LayoutSetTextBoxFmtValue(mLayout, buf2, helpText, nullptr);
         } else {
             mLayout->GetRootPane()->FindPaneByName(buf1, true)->SetVisible(false);
@@ -310,11 +310,11 @@ void CTitleAHelp::layoutHelpRow(u8 index) {
         textBox->SetTranslate(newVec);
 
         const nw4r::ut::Font* font = textBox->GetFont();
-        const wchar_t* text = textBox->GetString();
+        const wchar_t* shownText = textBox->GetString();
 
         u8 j = 0;
-        while (text[j] != 0) {
-            usedWidth += font->GetCharWidth(text[j]);
+        while (shownText[j] != 0) {
+            usedWidth += font->GetCharWidth(shownText[j]);
             j++;
         }
         usedWidth -= 4;

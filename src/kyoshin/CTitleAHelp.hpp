@@ -9,6 +9,9 @@
 #include <nw4r/lyt.h>
 #include "kyoshin/CColorS10.hpp"
 
+// PC version: a row of the button help with only the button that decides. See sTitleAHelpRowTable.
+constexpr u8 HELP_ROW_DECIDE = 0x44;
+
 // The bar with the title of a menu and the help for its buttons.
 class CTitleAHelp : public IWorkEvent {
 public:
@@ -26,7 +29,8 @@ public:
     void reopenFromClose();
     void markReplayClose();
     void setNameText(char*);
-    void layoutHelpRow(u8);
+    // PC version: `text` replaces that of the first button, for pages that the game does not have.
+    void layoutHelpRow(u8, const char* text = nullptr);
     void setTitleVisible(bool visible);
     void setInfoText(char*);
     void setCautionVisible(bool visible);

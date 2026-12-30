@@ -14,7 +14,7 @@ sys.path.insert(0, str(HERE))
 
 from harness import ScenarioFailure, SuiteRegistry, expect, expect_free, press, run_suite_cli, wait_for, windows  # noqa: E402
 from split_screen import (  # noqa: E402
-    COLONY, CUTSCENE, FIELD, QUEST, RESIDENT, SHOPKEEPER, TUTORIAL, Players)
+    COLONY, CUTSCENE, FIELD, QUEST, RESIDENT, SHOPKEEPER, TUTORIAL, Players, change_level, raise_party)
 
 REGISTRY = SuiteRegistry("reset", default_tags=("reset",))
 RESETS = 25
@@ -43,7 +43,7 @@ class Reference:
         self.data.pop("random")
         self.random = None  # that of the first reset
         self.look = self.get_look()
-        expect(len(self.data) == 7 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
+        expect(len(self.data) == 8 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
 
     def get_look(self):
         """What the state shows and a save does not have. Without what moves by itself."""
@@ -114,6 +114,16 @@ def items_and_quests(team):
     team.accept_quest()
     team.get_furnace()
     team.game.set_clock(23, 30)
+
+
+def expert_level(team):
+    """The EXP of the levels is in a reserve then, which is only in the file beside the save."""
+    team.game.set_config({"expert_mode": "true"})
+    go_to_colony(team)
+    raise_party(team)
+    team.open_page(0, "expert_mode")
+    change_level(team, 0, "left", 3)
+    expect(team.state()["members"][0]["reserve_exp"] > 0, "nothing is in the reserve")
 
 
 def menus_of_both(team):
@@ -212,7 +222,7 @@ def saved_game(team):
 
 
 STATES = {
-    "party_and_menus": [another_party, items_and_quests, menus_of_both, page_of_player2],
+    "party_and_menus": [another_party, items_and_quests, expert_level, menus_of_both, page_of_player2],
     "talks_and_windows": [two_talks, trade, quest_window, tutorial],
     "fights_and_scenes": [crafting, fight, cutscene, cutscene_that_begins, cutscene_that_loads],
     "loads_and_settings": [map_that_loads, player2_unplugged, settings, saved_game],

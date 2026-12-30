@@ -215,8 +215,11 @@ static const ml::SetDrawsBlockingFn s_setDrawsBlocking = ml::gpHostSetDrawsBlock
 
 // For monolib/scn/ModelLighting.hpp
 static const ml::SetModelLightingFn s_setModelLighting = ml::gpHostSetModelLighting = [](ml::LitDraws draws) {
-    const bool isOfMetal = draws == ml::LitDraws::METAL_MODEL;
-    host::setModelLighting(draws == ml::LitDraws::MODEL || isOfMetal, isOfMetal, draws == ml::LitDraws::SCENERY);
+    const bool hasLines = draws == ml::LitDraws::GLOWING_METAL_MODEL;
+    const bool isMetalModel = draws == ml::LitDraws::METAL_MODEL || hasLines;
+    host::setModelLighting(draws == ml::LitDraws::MODEL || isMetalModel,
+                           isMetalModel || draws == ml::LitDraws::METAL_SCENERY,
+                           draws == ml::LitDraws::SCENERY || draws == ml::LitDraws::METAL_SCENERY, hasLines);
 };
 
 static const auto s_setDullBall = ml::gpHostSetDullBall = host::setDullBall;
@@ -231,6 +234,11 @@ static void drawAmbientOcclusion(const ml::DepthView& view) {
 
 static const ml::DrawAmbientOcclusionFn s_drawAmbientOcclusion = ml::gpHostDrawAmbientOcclusion =
     drawAmbientOcclusion;
+
+static const ml::DrawEnergyLinesFn s_drawEnergyLines = ml::gpHostDrawEnergyLines = [](const ml::DepthView& view) {
+    host::drawEnergyLines({view.scaleX, view.scaleY, view.depthScale, view.depthOffset}, view.x, view.y, view.width,
+                          view.height);
+};
 
 // For monolib/scn/PaintedDistance.hpp
 static const ml::DrawPaintedDistanceFn s_drawPaintedDistance = ml::gpHostDrawPaintedDistance =
@@ -294,15 +302,10 @@ static const bool s_sceneHooks = [] {
         return host::beginWaterMirror(picture.width, picture.height, mirror);
     };
     ml::gpHostEndMirror = host::endWaterMirror;
+    ml::gpHostForgetWaterPicture = host::forgetWaterPicture;
     ml::gpHostBeginSurroundings = host::beginSurroundings;
     ml::gpHostEndSurroundings = host::endSurroundings;
     ml::gpHostShowSurroundings = host::showSurroundings;
-    ml::gpHostBeginOriginalWater = [](const ml::DepthView& picture) {
-        return host::beginOriginalWater({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset},
-                                        picture.width, picture.height);
-    };
-    ml::gpHostEndOriginalWater = host::endOriginalWater;
-    ml::gpHostForgetWaterPictures = host::forgetWaterPictures;
     ml::gpHostDrawMist = host::drawMist;
     ml::gpHostAntiAlias = antiAlias;
     ml::gpHostSoftenFarGrass = [](const ml::DepthView& view) {

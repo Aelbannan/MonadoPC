@@ -343,3 +343,4 @@ public:
 };
 
 extern CColiMoverState sColiMoverState;
+extern u32 sColiFileSerial; // PC version: another one whenever its file is opened or closed

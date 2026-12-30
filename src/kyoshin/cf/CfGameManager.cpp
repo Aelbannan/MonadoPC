@@ -38,6 +38,7 @@
 #include "kyoshin/cf/TownScripts.hpp"
 #include "kyoshin/menu/MenuSnd.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
+#include "kyoshin/cf/ExpertMode.hpp" // PC version
 
 #include "monolib/scn/CScn.hpp"
 #include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
@@ -1736,10 +1737,14 @@ void cf::CfGameManager::setParty(const s16* list, s32 compacts) {
                     chara->setLinkPoints((level - 1) + defeated + bonus);
                 }
             }
+            if (cf::CHARA_FIORA <= charaId && charaId <= cf::CHARA_FIORA_MECHON) {
+                expert_mode::forgetHighestLevel(charaId); // PC version: setLinkPoints has started from the level of now
+            }
             if (charaId == cf::CHARA_FIORA_MECHON) {
                 cf::CtrlObjectParamEntry* fiora = CtrlObjectParamWork::getCharEntry(cf::CHARA_FIORA);
                 chara->mSkillTable.SetActiveSlot(fiora->mSkillTable.mActiveSlot);
                 chara->mParam.setAp(fiora->mParam.getAp());
+                expert_mode::moveReserve(cf::CHARA_FIORA, cf::CHARA_FIORA_MECHON); // PC version
             }
         }
     }

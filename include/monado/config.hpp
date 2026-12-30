@@ -131,9 +131,10 @@ struct Config {
     MapValues mapSceneryShadows; // 0 or 1, see hasSceneryShadowsIndoors
     // With sceneryShadows, moves the light of the sun and the moon over the sky with the time of day. The Wii's never moves.
     bool movingSun = false;
-    // Draws the lakes and seas anew, with ripples and depth. Neither the game's textures nor those of a pack are in it.
+    // Draws the lakes, rivers and seas anew in the style of the game, with surf, wet sand, froth and mist. Neither the
+    // game's textures nor those of a pack are in it.
     bool betterWater = false;
-    // With betterWater, draws the scenery a second time for its reflections. Without, they only have what the picture shows.
+    // With betterWater, draws the scenery a second time for its reflections. Without, it has none.
     bool fullReflections = false;
     // Lights the scenery with the lamps of the map, at each pixel, and takes the light painted into it away indoors. On
     // the Wii they only light characters and objects.
@@ -153,6 +154,7 @@ struct Config {
     // How deep the surfaces of the scenery seem, from their textures, and how much metal shines on the maps of Mechonis. Percent
     int surfaceRelief = 0;
     int metalShine = 0;
+    int energyLines = 0; // on Mechon with a face, percent
     MapValues mapDarkness; // in the place of both
     MapValues mapCharacterDarkness; // the same for characters, enemies and objects only
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
@@ -204,6 +206,10 @@ struct Config {
     // Enables Appearance (transmog) mode on the Equipment screen so characters can display any
     // previously obtained armor or weapon without changing stats. Off plays like the Wii.
     bool transmog = false;
+
+    // Expert Mode, as in the Definitive Edition: EXP of quests, places and achievements goes into a reserve, and the
+    // System menu has a page to lower and raise the levels of the party with it. Off plays like the Wii.
+    bool expertMode = false;
 
     // Asks GitHub for a newer release when the game starts. Without it the game never uses the
     // network by itself.
@@ -321,6 +327,7 @@ bool getPixelLighting();
 bool getSceneryPixelLighting();
 int getSurfaceRelief();
 int getMetalShine();
+int getEnergyLines();
 bool getSoftHighlights();
 bool getBetterWater();
 bool getFullReflections();

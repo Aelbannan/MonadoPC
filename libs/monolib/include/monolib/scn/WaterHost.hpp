@@ -17,15 +17,11 @@ inline bool (*gpHostDrawWater)(const DepthView& picture, const monado::WaterView
 inline bool (*gpHostBeginMirror)(const DepthView& picture, const monado::WaterMirror& mirror) = nullptr;
 inline void (*gpHostEndMirror)() = nullptr;
 
-// The same for the water of the game itself, on black: the next gpHostDrawWater takes the sparkle from it.
-inline bool (*gpHostBeginOriginalWater)(const DepthView& picture) = nullptr;
-inline void (*gpHostEndOriginalWater)() = nullptr;
-
 // Draws the mist where the waterfalls of the last gpHostDrawWater land. Only once the falls are drawn: they are
 // transparent and would cover it.
 inline void (*gpHostDrawMist)() = nullptr;
 
-// Drops the pictures above that no gpHostDrawWater has taken. They are only good for the view they were drawn for.
-inline void (*gpHostForgetWaterPictures)() = nullptr;
+// Drops the mirrored picture if no gpHostDrawWater has taken it. It is only good for the view it was drawn for.
+inline void (*gpHostForgetWaterPicture)() = nullptr;
 
 } // namespace ml

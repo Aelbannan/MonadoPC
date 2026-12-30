@@ -100,6 +100,9 @@ void copyDisplay(void* xfb, bool clear);
 // the one that it was drawn with, and the rectangle its viewport.
 void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height);
 
+// The glow around the lines of energy on Mechon with a face, if any have been drawn.
+void drawEnergyLines(const float (&projection)[4], float x, float y, float width, float height);
+
 // Haze over what is far away, of what is drawn so far. The parameters are as above.
 void drawPaintedDistance(const float (&projection)[4], float x, float y, float width, float height,
                          const DistanceFog& fog);
@@ -140,10 +143,7 @@ bool drawWater(const float (&projection)[4], float x, float y, float width, floa
 bool beginWaterMirror(float width, float height, const WaterMirror& mirror);
 void endWaterMirror();
 
-// See ml::gpHostBeginOriginalWater.
-bool beginOriginalWater(const float (&projection)[4], float width, float height);
-void endOriginalWater();
-void forgetWaterPictures();
+void forgetWaterPicture();
 // See ml::gpHostDrawMist.
 void drawMist();
 
@@ -175,7 +175,7 @@ void setDrawsBlocking(bool blocking);
 // See button_prompts::useOf.
 void useButtonsOf(int player);
 // See monolib/scn/ModelLighting.hpp.
-void setModelLighting(bool isModel, bool isOfMetal, bool isScenery);
+void setModelLighting(bool isModel, bool isOfMetal, bool isScenery, bool hasEnergyLines);
 
 // See monolib/scn/ModelLighting.hpp.
 void setDullBall(float x, float y, float z, float radius);

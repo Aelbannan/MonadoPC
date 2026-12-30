@@ -23,6 +23,7 @@
 #include "kyoshin/menu/CMenuBattlePlayerState.hpp"
 #include "kyoshin/menu/CMenuLvUp.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
+#include "kyoshin/cf/ExpertMode.hpp" // PC version
 
 // Gravity (32.2 ft/s^2). CfResPcImpl reads it by name, the uses below as a number.
 const float gCharacterGravity = 32.2f;
@@ -309,7 +310,9 @@ void cf::CfObjectPc::gainExpApSp(u32 exp, u32 ap, u32 sp) {
     // One level at a time, for as long as the experience is enough.
     while (this->levelUp() != 0) {
         levelled = 1;
-        entry->addLinkPoints(1);
+        if (cf::expert_mode::reachLevel(mDataIndex, entry->getTableLevel())) { // PC version
+            entry->addLinkPoints(1);
+        }
     }
     CMenuBattlePlayerState::queueReward(mObjectId, exp, ap, sp);
     if (sp != 0 && entry->learnSkills() != 0) {

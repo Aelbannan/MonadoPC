@@ -914,17 +914,20 @@ void drawGraphics(const config::Config& c) {
                "Mechon shine like metal. So do Sword Valley, Galahad Fortress and the maps of Mechonis, where metal without "
                "rust also mirrors what is in the picture.",
                "metal_shine", c.metalShine, 100);
+    percentRow("Energy Lines",
+               "The light that runs along the lines on Mechon with a face is brighter, and glows.",
+               "energy_lines", c.energyLines, 100);
     toggleRow("Moving Sun",
               "The light of the sun and the moon moves over the sky with the time of day, and the shadows with it. "
               "They are long in the morning and evening. Cutscenes keep their own light.",
               "moving_sun", c.movingSun, false, !c.sceneryShadows);
     toggleRow("Better Water",
-              "Clear water with waves, foam and reflections. Replaces the game's water and that "
-              "of texture packs.",
+              "New water in the style of the game: clear shallows, waves, surf that leaves wet sand, rivers that "
+              "flow, and mist below waterfalls. Replaces the game's water and that of texture packs.",
               "better_water", c.betterWater, false);
-    toggleRow("Full Reflections",
-              "Better Water also mirrors what is outside of the picture. Draws the scenery a second time, which "
-              "costs a lot of speed.",
+    toggleRow("Water Reflections",
+              "Better Water mirrors the scenery and the sky. Draws the scenery a second time, which costs a lot of "
+              "speed.",
               "full_reflections", c.fullReflections, false, !c.betterWater);
     toggleRow("Scenery Lamps",
               "Lamps light the ground, walls and ceilings around them, in the place of the painted light there. "
@@ -1240,6 +1243,11 @@ void drawFixes(const config::Config& c) {
               "Adds an Appearance mode (Y on Classic / C on Nunchuk) to the Equipment screen so characters can "
               "display any armor or weapon you have ever obtained, without changing stats. Off plays like the Wii.",
               "transmog", c.transmog, false);
+    toggleRow("Expert Mode",
+              "EXP from quests, landmarks and achievements goes into a reserve instead of raising levels at once. "
+              "Expert Mode in the System menu lowers and raises levels with it. In split screen player 1 can change "
+              "everybody's level, player 2 only their own. Off plays like the Wii; the reserve stays with the save.",
+              "expert_mode", c.expertMode, false);
 
     heading("Bugs of the Wii Version");
     toggleRow("Fix Wii cnt_atk Counter Bug",

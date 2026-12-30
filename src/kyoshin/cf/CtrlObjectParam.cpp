@@ -13,6 +13,9 @@
 #include "kyoshin/cf/object/CObjectParam.hpp"
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/object/CAIAction.hpp"
+#include "kyoshin/cf/ExpertMode.hpp" // PC version
+#include <cmath>
+#include <algorithm>
 
 #include "kyoshin/cf/CItemImpl.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"  // findPcByDataId result (CActorParam base)
@@ -970,22 +973,26 @@ u32 cf::CtrlObjectParamEntry::getTableLevel() {
     return p->level & 0xFFFF;
 }
 
+// The columns of BTL_pclist that grow with the level.
+static void readStartingStats(u32 charaId, cf::CActorStats* stats) {
+    BdatHeader* statBdat = ::cf::CfBdat::spBtlPcListFileData;
+    BdatValue rawHead = getBdatStringColumnValue(statBdat, "lv", charaId);
+    stats->level = rawHead.b;
+    BdatValue rawHp = getBdatStringColumnValue(statBdat, "hp", charaId);
+    stats->maxHp = (f32)(u32)rawHp.h;
+    BdatValue rawA = getBdatStringColumnValue(statBdat, "str", charaId);
+    stats->str = rawA.s;
+    BdatValue rawB = getBdatStringColumnValue(statBdat, "agi", charaId);
+    stats->agi = rawB.s;
+    BdatValue rawC = getBdatStringColumnValue(statBdat, "eth", charaId);
+    stats->eth = rawC.s;
+}
+
 // Sets the stats of the starting level (column "lv") from the bdat row of the character, then raises them step by step
 // to level `val`.
 void cf::CtrlObjectParamEntry::setTableLevel(u16 val) {
-    BdatHeader* statBdat = ::cf::CfBdat::spBtlPcListFileData;
     cf::CActorStats* stats = mParam.getTableStats();
-
-    BdatValue rawHead = getBdatStringColumnValue(statBdat, "lv", mCharaId);
-    stats->level = rawHead.b;
-    BdatValue rawHp = getBdatStringColumnValue(statBdat, "hp", mCharaId);
-    stats->maxHp = (f32)(u32)rawHp.h;
-    BdatValue rawA = getBdatStringColumnValue(statBdat, "str", mCharaId);
-    stats->str = rawA.s;
-    BdatValue rawB = getBdatStringColumnValue(statBdat, "agi", mCharaId);
-    stats->agi = rawB.s;
-    BdatValue rawC = getBdatStringColumnValue(statBdat, "eth", mCharaId);
-    stats->eth = rawC.s;
+    readStartingStats(mCharaId, stats);
     cf::CfObjectActor* actor = findPcByDataId(mCharaId);
     if (actor != nullptr) {
         updateParam(0);
@@ -1020,16 +1027,15 @@ const char* sCtrlObjParamStatNames[4] = {
     "eth_lv99"
 };
 
-void cf::CtrlObjectParamEntry::growStatsTo(u16 valueArg) {
+static void growStats(u32 charaId, cf::CActorStats* tableStats, u16 valueArg) {
     const char* const* pCol;
-    cf::CActorStats* tableStats = mParam.getTableStats();
     if (tableStats->level == valueArg) return;
     if (valueArg > 99) return;
     pCol = sCtrlObjParamStatNames;
     BdatHeader* statBdat = static_cast<BdatHeader*>(::cf::CfBdat::spBtlPcListFileData);
     int i = 0;
     do {
-        BdatValue colRaw = getBdatStringColumnValue(statBdat, pCol[i], mCharaId);
+        BdatValue colRaw = getBdatStringColumnValue(statBdat, pCol[i], charaId);
         u32 highest = colRaw.h;
         u32 current = 0;
         if (i == 0) current = (u32)tableStats->maxHp;
@@ -1047,8 +1053,51 @@ void cf::CtrlObjectParamEntry::growStatsTo(u16 valueArg) {
         ++i;
     } while ((u32)i < 4);
     tableStats->level = valueArg;
+}
+
+void cf::CtrlObjectParamEntry::growStatsTo(u16 valueArg) {
+    cf::CActorStats* tableStats = mParam.getTableStats();
+    if (tableStats->level == valueArg || valueArg > 99) return;
+    growStats(mCharaId, tableStats, valueArg);
     cf::CActorStats* other = mParam.getCurrentStats();
     *other = *tableStats;
+}
+
+// PC version: the stats of the tables at another level, also a lower one. All others stay as they are.
+cf::CActorStats cf::CtrlObjectParamEntry::getStatsAt(u16 level) {
+    cf::CActorStats stats = *mParam.getTableStats();
+    readStartingStats(mCharaId, &stats);
+    while (stats.level < level && stats.level < 99) {
+        growStats(mCharaId, &stats, (u16)(stats.level + 1));
+    }
+    return stats;
+}
+
+// PC version: goes to another level, up or down, without the notices of a level-up. Arts that were learned stay.
+void cf::CtrlObjectParamEntry::changeLevel(u16 level, u32 usedExp, u32 exp) {
+    cf::CfObjectPc* actor = static_cast<cf::CfObjectPc*>(findPcByDataId(mCharaId));
+    copyParamFromActor();
+    // The same share of the HP, so that going down and up again does not heal
+    const f32 health = std::clamp(mParam.getCurrentStats()->hp / std::max(mParam.getCurrentStats()->maxHp, 1.0f), 0.0f, 1.0f);
+    cf::CActorStats* stats = mParam.getTableStats();
+    *stats = getStatsAt(level);
+    stats->hp = stats->maxHp;
+    mParam.mUsedExp = usedExp;
+    mParam.mExp = exp;
+    updateWeaponPower(this);
+    if (actor != nullptr) {
+        // The one in the field is what counts, updateParam takes everything from there
+        actor->setTableStats(stats);
+        actor->mUsedExp = usedExp;
+        actor->mExp = exp;
+    }
+    updateParam(0);
+    learnLevelArts();
+    cf::CActorStats* current = mParam.getCurrentStats();
+    current->hp = std::floor(current->maxHp * health);
+    if (actor != nullptr) {
+        actor->getCurrentStats()->hp = current->hp;
+    }
 }
 
 void cf::CtrlObjectParamEntry::raiseLevelBy(int amount) {
@@ -1383,7 +1432,9 @@ static bool levelUpIfDue(cf::CtrlObjectParamEntry* entry) { // name-guess
     if (missing <= 0) {
         entry->raiseLevelBy(1);
         entry->mParam.addPastExp(missing + entry->mParam.getExp());
-        entry->addLinkPoints(1);
+        if (cf::expert_mode::reachLevel(entry->mCharaId, entry->getTableLevel())) { // PC version
+            entry->addLinkPoints(1);
+        }
         entry->mParam.setExp(-missing);
         return true;
     }

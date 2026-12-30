@@ -1,14 +1,14 @@
 // See picture_finish.hpp.
 //
 // 1. For the glow, an encoder task takes the bright parts of the picture, in linear light, at half its size or less.
-// 2. It shrinks them again and again, and then blurs its way back from the smallest to the largest: each size adds a
-//    glow twice as wide as the one before, so together they fade out softly.
+// 2. It blurs them, see blur_chain.hpp.
 // 3. A draw sharpens the picture, adds the glow and changes the colors.
 //
 // The picture has 8 bits for each color, so what is brighter than white is lost before this: a lamp glows by its size
 // and color, not by how strong it is.
 
 #include "picture_finish.hpp"
+#include "blur_chain.hpp"
 #include "overlay_pipeline.hpp"
 #include "../../../include/monado/config.hpp"
 
@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
 
 namespace monado {
 namespace picture_finish {
@@ -53,31 +54,14 @@ uint32_t s_nextFrame = 0;
 gfx::EncoderTaskId s_task = gfx::InvalidEncoderTask;
 gfx::DrawTypeId s_drawType = gfx::InvalidDrawType;
 
-constexpr size_t MAX_SIZES = 10;
-// The smallest size has this many rows, whatever the resolution is: so the glow is as wide in all of them
-constexpr uint32_t LEAST_ROWS = 11;
-constexpr wgpu::TextureFormat GLOW_FORMAT = wgpu::TextureFormat::RGBA16Float;
-
-// The textures of the glow for viewports of one size
-struct GlowTextures {
-    uint32_t width = 0, height = 0; // of the viewport
-    uint64_t lastUse = 0;
-    size_t sizeCount = 0;
-    std::array<wgpu::TextureView, MAX_SIZES> shrunk; // the largest first
-    std::array<wgpu::TextureView, MAX_SIZES> grown;  // the last one is the same as in `shrunk`
-};
-
 // Only for the render thread, until shutdown
 struct {
     wgpu::RenderPipeline brightPipeline;
-    wgpu::RenderPipeline shrinkPipeline;
-    wgpu::RenderPipeline growPipeline;
     wgpu::RenderPipeline averagePipeline;
     wgpu::RenderPipeline applyPipeline;
     uint64_t applyLayoutKey = 0;
     wgpu::Sampler sampler;
-    std::array<GlowTextures, 4> glows; // for split views, which can differ in size
-    uint64_t glowUses = 0;
+    host::BlurChain chain{"Glow", 11};
     wgpu::TextureView glow;    // of the last glow: the picture of it,
     wgpu::TextureView average; // and one pixel with its average
     wgpu::TextureView black;
@@ -103,8 +87,6 @@ struct Uniforms {
 
 const GLOW_START = 0.55;  // the brightness from which on something glows,
 const GLOW_FULL = 0.95;   // and that of its full glow
-const GLOW_SPREAD = 0.68; // the share of the wider glow in each size
-const SPREAD_ROWS = 352u; // larger sizes add no glow of their own: it would be narrower the higher the resolution is
 const GLOW_STRENGTH = 3.0;
 const GLOW_LIMIT = 1.0;   // how much less large bright areas glow than small ones
 // How much of the picture is bright: up to the first it glows in full, from the second on not at all. Night, caves and
@@ -163,35 +145,6 @@ fn sampleSource(uv: vec2f) -> vec3f {
     return textureSampleLevel(source, linear, uv, 0.0).rgb;
 }
 
-// After Marius Bjorge, "Bandwidth-efficient rendering", 2015
-@fragment fn shrink(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    let pixel = 1.0 / vec2f(textureDimensions(source));
-    let uv = position.xy * 2.0 * pixel;
-    let sum = 4.0 * sampleSource(uv) + sampleSource(uv + vec2f(-pixel.x, -pixel.y)) +
-              sampleSource(uv + vec2f(pixel.x, -pixel.y)) + sampleSource(uv + vec2f(-pixel.x, pixel.y)) +
-              sampleSource(uv + pixel);
-    return vec4f(sum / 8.0, 1.0);
-}
-
-fn sampleSmaller(uv: vec2f) -> vec3f {
-    return textureSampleLevel(smaller, linear, uv, 0.0).rgb;
-}
-
-fn blurSmaller(uv: vec2f) -> vec3f {
-    let pixel = 1.0 / vec2f(textureDimensions(smaller));
-    let near = sampleSmaller(uv + vec2f(-pixel.x, 0.0)) + sampleSmaller(uv + vec2f(pixel.x, 0.0)) +
-               sampleSmaller(uv + vec2f(0.0, -pixel.y)) + sampleSmaller(uv + vec2f(0.0, pixel.y));
-    let far = sampleSmaller(uv + vec2f(-pixel.x, -pixel.y)) + sampleSmaller(uv + vec2f(pixel.x, -pixel.y)) +
-              sampleSmaller(uv + vec2f(-pixel.x, pixel.y)) + sampleSmaller(uv + pixel);
-    return (4.0 * sampleSmaller(uv) + 2.0 * near + far) / 16.0;
-}
-
-@fragment fn grow(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    let uv = position.xy / vec2f(textureDimensions(source));
-    let spread = select(GLOW_SPREAD, 1.0, textureDimensions(source).y > SPREAD_ROWS);
-    return vec4f(mix(sampleSource(uv), blurSmaller(uv), spread), 1.0);
-}
-
 // Of what is bright in the whole picture. `source` is the smallest size here
 @fragment fn average() -> @location(0) vec4f {
     var sum = vec3f(0.0);
@@ -223,7 +176,7 @@ fn sharpen(position: vec2f) -> vec3f {
     var color = sharpen(position.xy);
     if (uniforms.glow > 0.0) {
         let uv = (position.xy - uniforms.rect.xy) / uniforms.rect.zw;
-        var glow = blurSmaller(uv) * GLOW_STRENGTH;
+        var glow = blur(smaller, linear, uv) * GLOW_STRENGTH;
         let average = getHighest(textureLoad(source, vec2i(0), 0).rgb);
         let daylight = smoothstep(DAYLIGHT_START, DAYLIGHT_FULL, average);
         glow *= uniforms.glow * (1.0 - daylight) / (1.0 + GLOW_LIMIT * getHighest(glow));
@@ -251,15 +204,6 @@ fn sharpen(position: vec2f) -> vec3f {
     return vec4f(clamp(color + noise * 0.98 / 255.0, vec3f(0.0), vec3f(1.0)), 1.0);
 }
 )";
-
-wgpu::TextureView createTexture(const wgpu::Device& device, uint32_t width, uint32_t height) {
-    wgpu::TextureDescriptor descriptor;
-    descriptor.label = "Glow";
-    descriptor.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
-    descriptor.size = {width, height, 1};
-    descriptor.format = GLOW_FORMAT;
-    return device.CreateTexture(&descriptor).CreateView();
-}
 
 // Null for what the entry point does not use: the layout comes from the shader.
 wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPipeline& pipeline,
@@ -293,62 +237,11 @@ wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPi
 
 void createSampler(const wgpu::Device& device) {
     if (s_render.sampler == nullptr) {
-        wgpu::SamplerDescriptor sampler;
-        sampler.magFilter = wgpu::FilterMode::Linear;
-        sampler.minFilter = wgpu::FilterMode::Linear;
-        s_render.sampler = device.CreateSampler(&sampler);
+        s_render.sampler = host::createLinearSampler(device);
     }
 }
 
-struct Size {
-    uint32_t width, height;
-};
-
-// The largest one of the glow: the smallest doubled as often as it stays within half the picture. Each pixel then
-// covers less than 4x4 of the picture, which is what the shader reads.
-Size getLargestSize(uint32_t width, uint32_t height) {
-    Size size = {std::max(1u, (width * LEAST_ROWS + height / 2) / height), LEAST_ROWS};
-    for (size_t i = 1; i < MAX_SIZES && size.height * 4 <= height; i++) {
-        size = {size.width * 2, size.height * 2};
-    }
-    return size;
-}
-
-GlowTextures& getGlowTextures(const wgpu::Device& device, const Frame& frame) {
-    auto& r = s_render;
-    r.glowUses++;
-    GlowTextures* oldest = &r.glows[0];
-    for (GlowTextures& glow : r.glows) {
-        if (glow.width == frame.width && glow.height == frame.height) {
-            glow.lastUse = r.glowUses;
-            return glow;
-        }
-        if (glow.lastUse < oldest->lastUse) {
-            oldest = &glow;
-        }
-    }
-    // While the size of the window changes, those of before are not needed any more
-    constexpr uint64_t KEPT_USES = 8;
-    for (GlowTextures& glow : r.glows) {
-        if (glow.lastUse + KEPT_USES < r.glowUses) {
-            glow = {};
-        }
-    }
-    GlowTextures& glow = *oldest;
-    glow = {};
-    glow.width = frame.width;
-    glow.height = frame.height;
-    glow.lastUse = r.glowUses;
-    for (Size size = getLargestSize(frame.width, frame.height);; size = {size.width / 2, size.height / 2}) {
-        const bool isSmallest = size.height == LEAST_ROWS;
-        const size_t i = glow.sizeCount++;
-        glow.shrunk[i] = createTexture(device, size.width, size.height);
-        glow.grown[i] = isSmallest ? glow.shrunk[i] : createTexture(device, size.width, size.height);
-        if (isSmallest) {
-            return glow;
-        }
-    }
-}
+std::string getShaderCode() { return std::string(host::BLUR_FUNCTION) + kShader; }
 
 void makeGlow(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder& encoder, const void* payload, size_t,
               void*) {
@@ -356,35 +249,23 @@ void makeGlow(const gfx::EncoderTaskContext& context, const wgpu::CommandEncoder
     const wgpu::Device& device = context.device;
     auto& r = s_render;
     if (r.brightPipeline == nullptr) {
-        const wgpu::ShaderModule shader = host::createShader(device, kShader);
-        r.brightPipeline = host::createStepPipeline(device, "Glow", shader, "bright", GLOW_FORMAT);
-        r.shrinkPipeline = host::createStepPipeline(device, "Glow", shader, "shrink", GLOW_FORMAT);
-        r.growPipeline = host::createStepPipeline(device, "Glow", shader, "grow", GLOW_FORMAT);
-        r.averagePipeline = host::createStepPipeline(device, "Glow", shader, "average", GLOW_FORMAT);
-        r.average = createTexture(device, 1, 1);
+        const std::string code = getShaderCode();
+        const wgpu::ShaderModule shader = host::createShader(device, code.c_str());
+        r.brightPipeline = host::createStepPipeline(device, "Glow", shader, "bright", host::BlurChain::FORMAT);
+        r.averagePipeline = host::createStepPipeline(device, "Glow", shader, "average", host::BlurChain::FORMAT);
+        r.average = host::createBlurTexture(device, "Glow", 1, 1);
     }
     createSampler(device);
-    GlowTextures& glow = getGlowTextures(device, frame);
-    const size_t last = glow.sizeCount - 1;
-
-    host::drawStep(encoder, "Glow", r.brightPipeline,
-                   createBindGroup(device, r.brightPipeline, context.uniformBuffer, frame.uniforms, frame.picture,
-                                   nullptr, nullptr),
-                   glow.shrunk[0]);
-    for (size_t i = 1; i <= last; i++) {
-        host::drawStep(encoder, "Glow", r.shrinkPipeline,
-                       createBindGroup(device, r.shrinkPipeline, nullptr, {}, nullptr, glow.shrunk[i - 1], nullptr),
-                       glow.shrunk[i]);
-    }
-    for (size_t i = last; i-- > 0;) {
-        host::drawStep(encoder, "Glow", r.growPipeline,
-                       createBindGroup(device, r.growPipeline, nullptr, {}, nullptr, glow.shrunk[i], glow.grown[i + 1]),
-                       glow.grown[i]);
-    }
+    const auto drawBright = [&](const wgpu::TextureView& target) {
+        host::drawStep(encoder, "Glow", r.brightPipeline,
+                       createBindGroup(device, r.brightPipeline, context.uniformBuffer, frame.uniforms, frame.picture,
+                                       nullptr, nullptr),
+                       target);
+    };
+    const host::BlurChain::Result glow = r.chain.blur(device, encoder, frame.width, frame.height, drawBright);
     host::drawStep(encoder, "Glow", r.averagePipeline,
-                   createBindGroup(device, r.averagePipeline, nullptr, {}, nullptr, glow.shrunk[last], nullptr),
-                   r.average);
-    r.glow = glow.grown[0];
+                   createBindGroup(device, r.averagePipeline, nullptr, {}, nullptr, glow.smallest, nullptr), r.average);
+    r.glow = glow.blurred;
 }
 
 void drawFinish(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& pass, const void* payload, size_t,
@@ -395,12 +276,12 @@ void drawFinish(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& 
         return;
     }
     if (r.applyPipeline == nullptr || r.applyLayoutKey != context.layout.key) {
-        r.applyPipeline = host::createOverlayPipeline(context, "Finish of the picture", kShader, "apply");
+        r.applyPipeline = host::createOverlayPipeline(context, "Finish of the picture", getShaderCode().c_str(), "apply");
         r.applyLayoutKey = context.layout.key;
     }
     createSampler(context.device);
     if (r.black == nullptr) {
-        r.black = createTexture(context.device, 1, 1);
+        r.black = host::createBlurTexture(context.device, "Glow", 1, 1);
     }
     pass.SetPipeline(r.applyPipeline);
     pass.SetBindGroup(0, createBindGroup(context.device, r.applyPipeline, context.uniformBuffer, frame.uniforms,
@@ -453,7 +334,7 @@ void draw(const host::NormalizedView& view) {
 
     const uint32_t width = std::max(1u, static_cast<uint32_t>(area.rect[2] + 0.5f));
     const uint32_t height = std::max(1u, static_cast<uint32_t>(area.rect[3] + 0.5f));
-    const Size largest = getLargestSize(width, height);
+    const host::BlurChain::Size largest = s_render.chain.getLargestSize(width, height);
     uniforms.brightStep[0] = area.rect[2] / static_cast<float>(largest.width);
     uniforms.brightStep[1] = area.rect[3] / static_cast<float>(largest.height);
 

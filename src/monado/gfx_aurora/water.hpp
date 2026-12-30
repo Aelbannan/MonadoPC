@@ -27,12 +27,8 @@ void drawMist();
 bool beginMirror(float width, float height, const WaterMirror& mirror);
 void endMirror();
 
-// The same for the water of the game itself. `projection` is [0][0], [1][1], [2][2] and [2][3] of that of the scene.
-bool beginOriginal(float width, float height, const float (&projection)[4]);
-void endOriginal();
-
 // Drops what the next draw() would have taken.
-void forgetPictures();
+void forgetPicture();
 
 } // namespace water
 } // namespace monado

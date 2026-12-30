@@ -112,6 +112,10 @@ void cf::CCharVoice::updatePosition()
             return;
         }
 
+        // playSe answers 0 when somebody else plays the file already, like the page of Expert Mode. That is no slot of
+        // this voice but the one of the BGM, which would stay quiet and on one side.
+        if (mSoundHandle < MenuSndManager::SLOT_SE_FIRST) return;
+
         CScnItemCamera* camera = gmScene->findCamera(-1);
 
         ml::CVec3 pos = getSoundPos();

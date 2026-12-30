@@ -14,6 +14,8 @@
 #include "kyoshin/CMainMenu.hpp"
 #include "kyoshin/CQuestWindow.hpp"
 #include "kyoshin/CSaveLoad.hpp"
+#include "kyoshin/CSysWinBuff.hpp"
+#include "kyoshin/CSysWinScenarioLog.hpp"
 #include "kyoshin/CSysWinSelect.hpp"
 #include "kyoshin/CSystemWindow.hpp"
 #include "kyoshin/CTalkWindow.hpp"
@@ -30,6 +32,7 @@
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/cf/TestJump.hpp"
@@ -42,6 +45,7 @@
 #include "kyoshin/makecrystal/CMenuMakeCrystal.hpp"
 #include "kyoshin/menu/CMenuArtsSet.hpp"
 #include "kyoshin/menu/CMenuCollepedia.hpp"
+#include "kyoshin/menu/CMenuExpertMode.hpp"
 #include "kyoshin/menu/CMenuItem.hpp"
 #include "kyoshin/menu/CMenuPTState.hpp"
 #include "kyoshin/menu/CMenuPassiveSkill.hpp"
@@ -63,6 +67,7 @@
 #include "kyoshin/menu/CMenuTitle.hpp"
 #include "kyoshin/menu/CMenuTutorial.hpp"
 #include "kyoshin/menu/CMenuTutorialList.hpp"
+#include "kyoshin/menu/MenuSnd.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/math.hpp"
 #include "monolib/scn/CScn.hpp"
@@ -70,6 +75,7 @@
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/SplitScreen.hpp"
+#include "../../../libs/monolib/src/scn/Water.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/CWorkThreadSystem.hpp"
 
@@ -250,6 +256,14 @@ std::string setStoryProgress(uint32_t value) {
     }
     GameManager::setStoryProgress(value, true);
     return "";
+}
+
+std::string setFlag(uint32_t flag, uint32_t value) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    setGameFlag(flag, value);
+    return getGameFlag(flag) == value ? "" : "the flag cannot have that value";
 }
 
 std::string setClock(int hour, int minute) {
@@ -478,11 +492,17 @@ std::string dumpSave(const std::string& directory) {
     MineSaveRecord mines[150];
     std::memset(static_cast<void*>(mines), 0, sizeof(mines));
     cf::CfMapMineManager::saveToRecords(mines);
+    std::vector<u32> expertMode; // one by one: the struct has unused bytes
+    for (const monado::expert_mode::Character& character : cf::expert_mode::getState()) {
+        expertMode.push_back(character.reserve);
+        expertMode.push_back(character.highestLevel);
+    }
     const bool isWritten = write("flags", getGameFlagData(), getGameFlagDataSize()) &&
                            write("characters_head", work->head, sizeof(work->head)) &&
                            write("characters", work->entry, sizeof(work->entry)) &&
                            write("items", spItemBlock, 0x12120) &&
                            write("mines", mines, sizeof(mines)) &&
+                           write("expert_mode", expertMode.data(), expertMode.size() * sizeof(u32)) &&
                            write("random", ml::MTRand::getInstance(), 625 * sizeof(u32)) /* without a pointer that may be old */ &&
                            write("options", CGameOption::getInstance(), 0x40);
     return isWritten ? "" : "cannot write into " + directory;
@@ -584,6 +604,59 @@ std::string giveMoney(uint32_t amount) {
     const u32 before = CItemBlock::getMoney();
     CItemBlock::addMoney(amount);
     return CItemBlock::getMoney() - before == amount ? "" : "there is no room for all of the money";
+}
+
+// In the body armour, which gets a place for it if it has none
+std::string giveHpGem(int percent) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    const BdatHeader* skills = cf::CfBdat::spBtlSkillListFileData;
+    const u32 skillEnd = CBdat::getRowBase(skills) + CBdat::getMaxRow(skills);
+    u32 skill = CBdat::getRowBase(skills);
+    while (skill < skillEnd &&
+           (getBdatStringColumnValue(skills, "rvs_status", skill).h != cf::BATTLE_STATUS_MAX_HP_UP ||
+            getBdatStringColumnValue(skills, "atr_type", skill).b == 0)) {
+        skill++;
+    }
+    const BdatHeader* items = cf::CfBdat::getItmItemList();
+    u32 row = CBdat::getRowBase(items) + CBdat::getMaxRow(items) - 1;
+    while (row != 0 && BdatGetItemType(static_cast<u16>(row)) != ITEM_KIND_GEM) {
+        row--;
+    }
+    cf::CtrlObjectParamEntry* leader =
+        cf::CtrlObjectParamWork::getCharEntry(cf::CtrlObjectParamWork::getSlots()->getIds()[0]);
+    CItemData* armour = leader->equip.getItem(1);
+    if (skill == skillEnd || row == 0 || armour == nullptr) {
+        return "there is no such gem, or no armour for it";
+    }
+    CItemData gem;
+    gem.initGem(row, skill, 6);
+    gem.getImpl()->setSkillId(&gem, static_cast<u16>(skill));
+    gem.getImpl()->setSkillValue(&gem, static_cast<u32>(percent));
+    s16 place = -1;
+    if (gem.addToItemBlock(&place) == nullptr) {
+        return "there is no room for the gem";
+    }
+    if (armour->getImpl()->getSlotNum(armour) == 0) {
+        armour->getImpl()->setSlotNum(armour, 1);
+    }
+    armour->getImpl()->setSlotGemId(armour, 0, place);
+    leader->updateParam(0);
+    return "";
+}
+
+std::string giveExp(uint32_t exp) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    const int* ids = cf::CtrlObjectParamWork::getSlots()->getIds();
+    for (size_t i = 0; i < kPartySize; i++) {
+        if (ids[i] != 0) {
+            cf::CtrlObjectParamWork::getCharEntry(ids[i])->gainExpApSp(exp, 0, 0);
+        }
+    }
+    return "";
 }
 
 std::string givePoints(int arts, int skills) {
@@ -774,6 +847,7 @@ const char* getMenuName(IUICf* menu) {
            : dynamic_cast<CMenuArtsSet*>(menu) != nullptr        ? "arts"
            : dynamic_cast<CMenuPassiveSkill*>(menu) != nullptr   ? "skills"
            : dynamic_cast<CMenuPlayAward*>(menu) != nullptr      ? "achievements"
+           : dynamic_cast<CMenuExpertMode*>(menu) != nullptr     ? "expert_mode"
            : dynamic_cast<CMenuKizunaTalkList*>(menu) != nullptr ? "heart_to_hearts"
            : dynamic_cast<CMenuTutorialList*>(menu) != nullptr   ? "tutorial_list"
            : dynamic_cast<CMenuMakeCrystal*>(menu) != nullptr    ? "crafting"
@@ -782,6 +856,53 @@ const char* getMenuName(IUICf* menu) {
            : dynamic_cast<CMenuOption*>(menu) != nullptr         ? "options"
            : dynamic_cast<CMenuSkipTimer*>(menu) != nullptr      ? "skip_time"
                                                                  : nullptr;
+}
+
+// Empty while the menu would ignore a button: on its way in or out, or with something on top. As in CMainMenu::moveMain.
+std::string getMainMenuCursor(CMainMenu& menu) {
+    const ml::task_owner::Scope scope(menu.getTaskOwner());
+    if (CMainMenu::isAnyMenuOpen() || cf::player_menus::isWaiting() || CMenuTutorial::isCreated() ||
+        CSysWinScenarioLog::getInstance() != nullptr || CSysWinBuff::getInstance() != nullptr) {
+        return "";
+    }
+    static const char* const entries[] = {"map", "items", "arts", "party", "records", "other", "system"};
+    if (menu.mCursor < 0 || menu.mCursor >= static_cast<s32>(std::size(entries))) {
+        return "";
+    }
+    const std::string entry = entries[menu.mCursor];
+    return menu.mState == CMainMenu::MAIN_MENU_STATE_SELECT       ? entry
+           : menu.mState == CMainMenu::MAIN_MENU_STATE_SUB_SELECT ? entry + "/" + std::to_string(menu.mSubCursor)
+                                                                   : "";
+}
+
+std::string getPartyCursor(CMenuPTState& menu) {
+    const ml::task_owner::Scope scope(menu.getTaskOwner());
+    CPartyStateWin& page = menu.mPartyStateWin;
+    if (menu.mPhase != CMenuPTState::MENU_PT_PHASE_INPUT || cf::player_menus::isWaiting() || page.IsBusy()) {
+        return "";
+    }
+    if (page.mState == CPartyStateWin::PARTY_STATE_PARTY) {
+        return "members";
+    }
+    CEquipChange& equipment = page.mEquipChange;
+    if (page.mState != CPartyStateWin::PARTY_STATE_EQUIP || !equipment.IsIdle()) {
+        return "";
+    }
+    static const char* const places[] = {"weapon", "weapon_gem_1", "weapon_gem_2", "weapon_gem_3", "head", "head_gem", "body",
+                                         "body_gem", "arms", "arms_gem", "waist", "waist_gem", "legs", "legs_gem"};
+    if (equipment.mCursor < 0 || equipment.mCursor >= static_cast<s8>(std::size(places))) {
+        return "";
+    }
+    const std::string place = std::string(equipment.IsAppearanceMode() ? "appearance/" : "equipment/") + places[equipment.mCursor];
+    CEquipItemBox& list = equipment.mEquipItemBox;
+    if (!list.isOpen()) {
+        return place;
+    }
+    if (!list.isIdle() || list.mState != CEquipItemBox::EIB_STATE_OPEN || list.isCovered() || list.mMessageWin.isOpened() ||
+        !list.mSortMenu.IsIdle()) {
+        return "";
+    }
+    return list.mCursorRow < 0 ? place + "/tabs" : place + "/" + std::to_string(list.mGrid.mPageIndex * 30 + list.mCursorCol + list.mCursorRow * 5);
 }
 
 void addTalks(GameState& state) {
@@ -803,13 +924,30 @@ void addTalks(GameState& state) {
     if (CUICfManager* manager = CUICfManager::getInstance()) {
         for (IUICf* menu : manager->mMenuList) {
             const char* name = getMenuName(menu);
-            const auto* mainMenu = dynamic_cast<CMainMenu*>(menu);
+            auto* mainMenu = dynamic_cast<CMainMenu*>(menu);
             const bool isOpening = mainMenu != nullptr && mainMenu->mState <= CMainMenu::MAIN_MENU_STATE_IN;
+            if (const auto* expertMode = dynamic_cast<CMenuExpertMode*>(menu)) {
+                const cf::expert_mode::Stats& stats = expertMode->getPreview().stats;
+                state.levelPreviews.push_back({menu->getTaskOwner(), expertMode->getCharacter(), expertMode->getTarget(),
+                                               stats.hp, stats.strength});
+            }
             if (name != nullptr && !menu->mRemoveRequest && !isOpening) {
                 const bool isOfMainMenu = menu->mTalkId == 0 && dynamic_cast<CMenuTutorial*>(menu) == nullptr;
-                state.windows.push_back({name, isOfMainMenu ? menu->getTaskOwner()
-                                                            : cf::talks::getOwnerOfId(menu->mTalkId)});
+                auto* party = dynamic_cast<CMenuPTState*>(menu);
+                state.windows.push_back({name,
+                                         isOfMainMenu ? menu->getTaskOwner() : cf::talks::getOwnerOfId(menu->mTalkId),
+                                         mainMenu != nullptr ? getMainMenuCursor(*mainMenu)
+                                         : party != nullptr  ? getPartyCursor(*party)
+                                                             : ""});
             }
+        }
+    }
+}
+
+void addVoices(GameState& state) {
+    for (s32 i = MenuSndManager::SLOT_SE_FIRST; i <= MenuSndManager::SLOT_SE_LAST; i++) {
+        if (MenuSndManager::isSlotLive(i)) {
+            state.voices.push_back(MenuSndManager::getSlot(i)->live.name.c_str());
         }
     }
 }
@@ -946,6 +1084,10 @@ GameState getState() {
             member.position[2] = position.z;
             member.id = actor->mDataIndex;
             member.target = actor->getTargetId();
+            if (cf::CfObject* target = member.target != 0 ? findObjectById(member.target) : nullptr) {
+                const ml::CVec3& place = *target->getPosVector();
+                member.targetPosition = {place.x, place.y, place.z};
+            }
             member.hp = actor->getHp();
             member.hpRatio = actor->getHpRatio();
             member.action = actor->getActionNo();
@@ -960,6 +1102,11 @@ GameState getState() {
                 for (int slot = 0; slot < 6; ++slot) {
                     member.equipRows[slot] = entry->mItemRows[slot];
                 }
+                member.level = static_cast<int>(actor->getBaseLevel());
+                member.exp = actor->getExp();
+                member.reserveExp = cf::expert_mode::getState()[actor->mDataIndex].reserve;
+                member.maxHp = actor->getMaxHp();
+                member.strength = actor->getCurrentStats()->str;
                 member.artsPoints = static_cast<int>(entry->mParam.getAp());
                 member.skillPoints = entry->mSkillTable.mLinkPoints;
                 for (const auto& art : entry->getArtsTable()->rows[entry->getWeaponType()].arts) {
@@ -983,6 +1130,7 @@ GameState getState() {
                 state.cameras.insert(state.cameras.end(), {point.x, point.y, point.z});
             }
         }
+        state.riverCurrents = better_water::getRiverCurrents();
         if (cf::CfObjectMove* leader = cf::CfGameManager::getPlayer(0)) {
             const ml::CVec3 place = *leader->getPosVector();
             state.nearestEnemy = getNearest(getEneObjList(), place);
@@ -1005,6 +1153,7 @@ GameState getState() {
             state.people.push_back(person);
         }
         addTalks(state);
+        addVoices(state);
         addItems(state);
     }
     if (cf::CTaskREvtSequence::isStarted()) {
@@ -1025,8 +1174,8 @@ GameState getState() {
 } // namespace
 
 void connectGame() {
-    setGame({&update, &getState, &setParty, &setStoryProgress, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &givePoints, &giveQuest, &skipTutorials, &openWindow,
+    setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &giveHpGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &openWindow,
              &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 
