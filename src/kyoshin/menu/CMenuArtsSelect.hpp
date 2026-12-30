@@ -94,6 +94,7 @@ public:
     static CMenuArtsSelect* getInstance();
     static bool isCreated();
     static bool isAvailable();
+    static CMenuArtsSelect* getPartnerInstance(); // PC version: the palette of the second player
     static bool isPartnerSelectingTarget(); // PC version: the same for the palette of the second player
     static bool isInteractable();
     static CArtsSelectState* getSelectState();

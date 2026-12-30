@@ -14,7 +14,7 @@ sys.path.insert(0, str(HERE))
 
 from harness import ScenarioFailure, SuiteRegistry, expect, expect_free, press, run_suite_cli, wait_for, windows  # noqa: E402
 from split_screen import (  # noqa: E402
-    COLONY, CUTSCENE, FIELD, QUEST, RESIDENT, SHOPKEEPER, TUTORIAL, Players, change_level, raise_party)
+    COLONY, CUTSCENE, FIELD, QUEST, RESIDENT, SHOPKEEPER, TUTORIAL, Players, change_level, get_in_reach, raise_party)
 
 REGISTRY = SuiteRegistry("reset", default_tags=("reset",))
 RESETS = 25
@@ -51,7 +51,7 @@ class Reference:
         look = {key: state[key] for key in ("field_map", "field_area", "story_progress", "party", "money", "items",
                                             "in_battle", "talks", "windows", "cutscene", "busy")}
         look["cameras"] = len(state["cameras"])  # 12 numbers while the screen is divided
-        look["members"] = [{key: member[key] for key in ("id", "equipment", "part_res", "hp", "in_battle")}
+        look["members"] = [{key: member[key] for key in ("id", "equipment", "part_res", "hp", "in_battle", "action")}
                            for member in state["members"]]
         look["places"] = [[round(number) for number in member["position"]] for member in state["members"]]
         return look
@@ -173,6 +173,15 @@ def fight(team):
     team.fight(1)
 
 
+def strike(team):
+    """The number of the last action once stayed for the next game, where a test took it for one of its own."""
+    go_to_colony(team)
+    team.game.jump(**{"story_progress": COLONY["story_progress"], **FIELD})
+    team.step(100)
+    team.fight(0)
+    get_in_reach(team)
+
+
 def cutscene(team):
     go_to_colony(team)
     team.game.play_cutscene(CUTSCENE)
@@ -224,7 +233,7 @@ def saved_game(team):
 STATES = {
     "party_and_menus": [another_party, items_and_quests, expert_level, menus_of_both, page_of_player2],
     "talks_and_windows": [two_talks, trade, quest_window, tutorial],
-    "fights_and_scenes": [crafting, fight, cutscene, cutscene_that_begins, cutscene_that_loads],
+    "fights_and_scenes": [crafting, fight, strike, cutscene, cutscene_that_begins, cutscene_that_loads],
     "loads_and_settings": [map_that_loads, player2_unplugged, settings, saved_game],
 }
 

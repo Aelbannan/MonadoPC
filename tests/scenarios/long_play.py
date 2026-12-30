@@ -33,6 +33,8 @@ PLACES = [
     {"map": 4, "area": 1, "position": [0, 10, 0]},
     {"map": 5, "area": 1, "position": [1047, 166, 1258]},
 ]
+MIDDLE_SLOT, ENDS_BATTLE = 4, 1  # of `arts_cursor`
+DIRECTIONS = [[0, 1], [1, 0], [0, -1], [-1, 0]]
 BUTTONS = ["a", "a", "a", "b", "x", "y", "up", "down", "left", "right", "l", "r", "zl", "zr", "plus", "minus"]
 
 
@@ -167,14 +169,22 @@ class Run:
         self.update()
 
     def leave_battle(self, who, number):
-        """They fight for a while. Whoever still has a target then has to choose "End battle": in the middle of the arts,
-        behind "down". The state does not tell where the cursor is, so this tries it at every place."""
-        if not self.state["members"][who]["in_battle"]:
-            return {}
-        number %= 330
+        """They fight for a while. Whoever is still in the battle then chooses "End battle": in the middle of the arts,
+        behind "down". Any other choice would be an art, and while that goes on nobody can end anything. Then they run
+        away, as the enemies do not let go of somebody who stands beside them."""
+        member = self.state["members"][who]
         if number < 200:
-            return {"buttons": ["a"]} if number % 40 == 0 else {}
-        return {"buttons": {0: ["right"], 4: ["down"], 8: ["a"]}.get(number % 12, [])}
+            return {"buttons": ["a"]} if number % 40 == 0 and member["in_battle"] else {}
+        if not member["in_battle"]:
+            return {"lstick": DIRECTIONS[number // 200 % len(DIRECTIONS)]}  # another one, if there is a wall
+        if number % 100 >= 60:
+            # The cursor stays where it is while a member is chosen for an art, and what the middle does cannot be changed
+            # in a chain attack or a vision. An art, or its member, gets them out of these
+            return {"buttons": {0: ["right"], 4: ["down"], 8: ["a"]}.get(number % 12, [])}
+        if not member["arts_cursor"] or number % 4 != 0:
+            return {}
+        slot, does = member["arts_cursor"]
+        return {"buttons": ["right"] if slot != MIDDLE_SLOT else ["down"] if does != ENDS_BATTLE else ["a"]}
 
     def settle(self):
         """Until there is nothing to wait for: a cutscene, a loading, the end of a lost fight."""

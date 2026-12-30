@@ -1233,6 +1233,7 @@ bool CMenuArtsSelect::isAvailable() {
     }
     return false;
 }
+CMenuArtsSelect* CMenuArtsSelect::getPartnerInstance() { return spPartnerInstance; }
 bool CMenuArtsSelect::isPartnerSelectingTarget() {
     return spPartnerInstance != nullptr && spPartnerInstance->mState >= ARTS_SELECT_TARGET_OPENING;
 }

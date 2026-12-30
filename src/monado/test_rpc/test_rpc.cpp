@@ -567,6 +567,11 @@ Json getState() {
         member.add("hp_ratio", Json(static_cast<double>(memberState.hpRatio)));
         member.add("action", Json(static_cast<double>(memberState.action)));
         member.add("in_battle", Json(memberState.isInBattle));
+        Json artsCursor = Json::array();
+        for (const int value : memberState.artsCursor) {
+            artsCursor.items.emplace_back(static_cast<double>(value));
+        }
+        member.add("arts_cursor", std::move(artsCursor));
         Json equipment = Json::array();
         for (const int item : memberState.equipment) {
             equipment.items.emplace_back(static_cast<double>(item));

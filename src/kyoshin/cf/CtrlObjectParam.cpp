@@ -508,6 +508,12 @@ void cf::CtrlObjectParamWork::resetWorkBuffer() {
         for (int j = 0; j < 6; ++j) entries[i].equip.items[j] = -1;
         cf::CtrlObjectParamEntry* e = &entries[i];
         memset(e->equip.stats, 0, sizeof(e->equip.stats));
+        // PC version: what is left of the last fight. CfObjectPc::release has put it here, and the character of the next
+        // mission would take it over
+        e->mParam.clearAllMoves();
+        e->mParam.initHateTable();
+        e->mParam.setLastTargetId(0);
+        e->mParam.setAttackTimer(0.0f);
     }
     for (u32 i = 0; i < 0x3E8; ++i) {
         memset(mQuestRoutes[i].mBytes, 0, sizeof(mQuestRoutes[i].mBytes));

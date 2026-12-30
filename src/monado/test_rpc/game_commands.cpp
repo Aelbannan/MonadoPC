@@ -43,6 +43,7 @@
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/object/CfObjectNpc.hpp"
 #include "kyoshin/makecrystal/CMenuMakeCrystal.hpp"
+#include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/menu/CMenuArtsSet.hpp"
 #include "kyoshin/menu/CMenuCollepedia.hpp"
 #include "kyoshin/menu/CMenuExpertMode.hpp"
@@ -1092,6 +1093,12 @@ GameState getState() {
             member.hpRatio = actor->getHpRatio();
             member.action = actor->getActionNo();
             member.isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+            const CMenuArtsSelect* arts = i == 0   ? CMenuArtsSelect::getInstance()
+                                          : i == 1 ? CMenuArtsSelect::getPartnerInstance()
+                                                   : nullptr;
+            if (arts != nullptr) {
+                member.artsCursor = {arts->mSlot, arts->mTalentMode};
+            }
             for (const u16 item : cf::CtrlObjectParamWork::getCharEntry(actor->mDataIndex)->mItemIds) {
                 member.equipment.push_back(item);
             }

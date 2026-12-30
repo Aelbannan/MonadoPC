@@ -123,7 +123,8 @@ The second player needs the setting `"second_player": "gamepads"`. The first `st
 controller, `{"connected": false}` pulls it out. `game.members` has the party from the leader on, with `id`,
 `position`, `target`, `target_position` (empty without a target), `hp`, `hp_ratio`, `action`, `in_battle` and
 `equipment`, the rows in ITM_itemlist of what they wear from the head to the feet and of the weapon, 0 for nothing. They
-also have `level`, `exp` since that level, `max_hp`, `strength`, `skill_points` (affinity coins) and `reserve_exp`
+also have `arts_cursor` (of a player whose arts are shown: the slot, 4 is the middle one, and what that does: 0 begins
+the battle, 1 ends it, 2 lures, 3 is the chain attack, 4 the talent art), `level`, `exp` since that level, `max_hp`, `strength`, `skill_points` (affinity coins) and `reserve_exp`
 (Expert Mode). `game.nearest_enemy` and `game.nearest_npc`
 are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
 place of the camera and three for what it looks at, and with a second player six more for theirs.

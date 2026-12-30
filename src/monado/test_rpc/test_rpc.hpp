@@ -80,6 +80,7 @@ struct MemberState {
     float hpRatio = 0.0f;
     int action = 0;
     bool isInBattle = false;
+    std::vector<int> artsCursor; // of a player: the slot, and what the middle one does (TalentMode). Empty without the arts
     uint32_t partRes[6] = {};   // rendered Head..Legg + Weapon resource tokens on field actor
     int artsPoints = 0;
     int level = 0;
