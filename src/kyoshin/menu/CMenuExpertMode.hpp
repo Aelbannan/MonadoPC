@@ -77,7 +77,8 @@ private:
     void drawPage(u8 alpha);
     void drawPanel(f32 x, f32 y, f32 width, f32 height, u8 alpha);
     void drawTag(const wchar_t* text, f32 x, f32 y, f32 width, u8 alpha);
-    void drawArrow(f32 x, f32 y, f32 height, int direction, bool isActive, u8 alpha);
+    void drawArrow(f32 x, f32 y, int direction, bool isActive, u8 alpha);
+    void drawChange(f32 x, f32 y, u8 alpha);
     void drawMembers(u8 alpha);
     void drawTarget(u8 alpha);
     void drawStats(u8 alpha);
@@ -86,8 +87,8 @@ private:
     cf::player_menus::Page mPage{false};
     CBgTex mBgTex;
     CTitleAHelp mTitleAHelp;
-    // Of the pages for the party and for the achievements, for the pictures that are not in the common one
-    static constexpr int kArchives = 2;
+    // Of the pages for the party and the achievements and of the box about an item, for the pictures that are not in the common one
+    static constexpr int kArchives = 3;
     CFileHandle* mFiles[kArchives] = {};
     nw4r::lyt::ArcResourceAccessor* mArchives[kArchives] = {};
     Panel mPanel;

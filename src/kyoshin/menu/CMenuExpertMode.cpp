@@ -26,7 +26,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cwchar>
 
 namespace {
@@ -35,7 +34,7 @@ using nw4r::ut::Color;
 
 constexpr int kFadeStep = 32; // of the alpha, per frame
 constexpr int kPartySize = 9; // places of CtrlObjectParamSlots
-const char* const kArchivePaths[] = {"menu/jp/PartyState.arc", "menu/jp/PlayAwardList.arc"};
+const char* const kArchivePaths[] = {"menu/jp/PartyState.arc", "menu/jp/PlayAwardList.arc", "menu/jp/ItemBoxInfo.arc"};
 
 // In the units of the layouts, with the origin in the middle and y downwards. What the game's own pages take up.
 constexpr f32 kLeft = -336.0f, kTop = -152.0f, kWidth = 672.0f, kHeight = 308.0f;
@@ -61,7 +60,7 @@ struct Style {
 constexpr Style kPlain = {0x00000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF};
 constexpr Style kCursor = {0x00400800, 0x189012FF, 0xFFFFFFFF, 0xFFFFFFFF};
 constexpr Style kCursorGlow = {0xAEFA7B00, 0xE1FFCDFF, 0xFFFFFFFF, 0xFFFFFFFF};
-constexpr Style kArrowOff = {0x60605E00, 0x9C9A96FF, 0xFFFFFFFF, 0xFFFFFFFF};
+constexpr Style kArrow = {0x3F475500, 0xD4DAE6FF, 0xFFFFFFFF, 0xFFFFFFFF}; // like the numbers between them
 constexpr Style kCard = {0x00000000, 0x9A9690FF, 0xFFFFFFFF, 0xFFFFFFFF};
 constexpr Style kIcon = {0x2A221800, 0xF0EEE4FF, 0xFFFFFFFF, 0xFFFFFFFF};
 constexpr Style kDamage = {0x3F475500, 0xFFFFFFFF, 0xF4F4F2FF, 0x68789DFF}; // txt_hit of mf71_battle15_damege
@@ -212,8 +211,7 @@ void drawValue(u32 value, f32 x, f32 y, u32 color, u8 alpha) {
 // As on the cards of the party page: gold, with smaller letters close to the number (txt_pc01para700 and txt_pc01value700 of
 // mf02_pt00). Its number ends at `x`
 void drawLevel(int level, f32 x, f32 y, u8 alpha) {
-    constexpr f32 kSize = 1.2f; // 1: as large as there
-    constexpr f32 kNumberScale = 0.76f * kSize, kLettersScale = 0.7f * kSize;
+    constexpr f32 kNumberScale = 0.76f, kLettersScale = 0.7f;
     const nw4r::ut::Font* font = CUICfManager::getBattleFont03();
     if (font == nullptr) {
         drawNumber(level, x, y, kTextHeight, inColor(kText), alpha, Align::Right);
@@ -236,7 +234,7 @@ void drawLevel(int level, f32 x, f32 y, u8 alpha) {
     writer.Print(number);
     writer.SetScale(kLettersScale, kLettersScale);
     writer.SetCharSpace(-kLettersScale);
-    writer.SetCursor(left - 14.4f * kSize, top + 1.6f * kSize);
+    writer.SetCursor(left - 14.4f, top + 1.6f);
     writer.Print(L"LV");
 }
 
@@ -311,7 +309,7 @@ bool CMenuExpertMode::OnFileEvent(CEventFile* event) {
 }
 
 TPLPalette* CMenuExpertMode::getPicture(const char* name) {
-    for (nw4r::lyt::ArcResourceAccessor* archive : {CUICfManager::getArcResourceAccessor(), mArchives[0], mArchives[1]}) {
+    for (nw4r::lyt::ArcResourceAccessor* archive : {CUICfManager::getArcResourceAccessor(), mArchives[0], mArchives[1], mArchives[2]}) {
         void* picture = archive == nullptr
                             ? nullptr
                             : archive->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr);
@@ -359,7 +357,7 @@ void CMenuExpertMode::Move() {
 
     switch (mState) {
     case STATE_LOADING:
-        if (mArchives[0] != nullptr && mArchives[1] != nullptr && mBgTex.isLoaded() && mTitleAHelp.isInitialized()) {
+        if (std::all_of(std::begin(mArchives), std::end(mArchives), [](const auto* archive) { return archive != nullptr; }) && mBgTex.isLoaded() && mTitleAHelp.isInitialized()) {
             mLayout.setSize(mTitleAHelp.mLayout->GetLayoutRect());
             mTitleAHelp.beginOpen();
             mState = STATE_OPENING;
@@ -531,16 +529,18 @@ void CMenuExpertMode::drawTag(const wchar_t* text, f32 x, f32 y, f32 width, u8 a
     drawText(text, x + width * 0.5f, y + 13.0f, 17.0f, inColor(kTagText), alpha, Align::Center);
 }
 
-// To the left (-1) or to the right (1)
-void CMenuExpertMode::drawArrow(f32 x, f32 y, f32 height, int direction, bool isActive, u8 alpha) {
-    const f32 width = height * 20.0f / 26.0f;
+// Beside the level that is chosen: to the left (-1) or to the right (1)
+void CMenuExpertMode::drawArrow(f32 x, f32 y, int direction, bool isActive, u8 alpha) {
+    constexpr f32 kArrowWidth = 20.0f, kArrowHeight = 26.0f;
     const Part part = direction < 0 ? Part{} : Part{1.0f, 0.0f, 0.0f, 1.0f};
-    TPLPalette* picture = getPicture("mf00_cursor09.tpl");
-    drawPicture(picture, x - width * 0.5f, y - height * 0.5f, width, height, alpha, isActive ? kCursor : kArrowOff, part);
-    if (isActive) {
-        const f32 glow = 0.5f + 0.5f * std::sin(static_cast<f32>(mFrame) * 0.15f);
-        drawPicture(picture, x - width * 0.5f, y - height * 0.5f, width, height, static_cast<u8>(alpha * glow * 0.5f), kCursorGlow, part);
-    }
+    drawPicture(getPicture("mf00_cursor09.tpl"), x - kArrowWidth * 0.5f, y - kArrowHeight * 0.5f, kArrowWidth, kArrowHeight,
+                static_cast<u8>(alpha * (isActive ? 1.0f : 0.3f)), kArrow, part);
+}
+
+// From the value now to the one at the chosen level, as in the box about an item
+void CMenuExpertMode::drawChange(f32 x, f32 y, u8 alpha) {
+    constexpr Style style = {kText & 0xFFFFFF00, kText, 0xFFFFFFFF, 0xFFFFFFFF};
+    drawPicture(getPicture("mf00_com00_arw01.tpl"), x - 7.0f, y - 6.0f, 14.0f, 12.0f, alpha, style, {1.0f, 0.0f, 0.0f, 1.0f});
 }
 
 void CMenuExpertMode::drawPage(u8 alpha) {
@@ -588,7 +588,7 @@ void CMenuExpertMode::drawTarget(u8 alpha) {
     drawNumber(mTarget, middle, numbers, 58.0f, kDamage, alpha, Align::Center, font);
     for (const int direction : {-1, 1}) {
         const bool isPossible = (direction < 0 ? mCanLower : mCanRaise) && mCanChange;
-        drawArrow(middle + direction * 62.0f, numbers, 28.0f, direction, isPossible, alpha);
+        drawArrow(middle + direction * 62.0f, numbers, direction, isPossible, alpha);
         const int level = mTarget + direction;
         if (level >= cf::expert_mode::getLowestLevel(mCharacter) && level <= monado::expert_mode::kMaxLevel) {
             drawNumber(level, middle + direction * 108.0f, numbers, 36.0f, kDamage,
@@ -610,9 +610,9 @@ void CMenuExpertMode::drawStats(u8 alpha) {
     const f32 header = kStatsY + 20.0f, right = kRightX + kRightWidth - 16.0f;
     drawTag(name, kRightX + 10.0f, kStatsY + 7.0f, 150.0f, alpha);
     if (mCanChange) {
-        drawLevel(mShownLevel, right - (mTarget != mShownLevel ? 96.0f : 0.0f), header, alpha);
+        drawLevel(mShownLevel, right - (mTarget != mShownLevel ? 104.0f : 0.0f), header, alpha);
         if (mTarget != mShownLevel) {
-            drawArrow(right - 78.0f, header, 20.0f, 1, true, alpha);
+            drawChange(right - 78.0f, header, alpha);
             drawLevel(mTarget, right, header, alpha);
         }
     } else {
@@ -627,7 +627,7 @@ void CMenuExpertMode::drawStats(u8 alpha) {
         drawText(label, kRightX + 22.0f, middle, kTextHeight, inColor(kText), alpha);
         if (before != after) {
             drawValue(before, right - 104.0f, middle, kText, alpha);
-            drawArrow(right - 78.0f, middle, 16.0f, 1, true, alpha);
+            drawChange(right - 78.0f, middle, alpha);
         }
         const u32 color = after > before ? kBetter : after < before ? kWorse : kText;
         drawValue(after, right, middle, color, alpha);
