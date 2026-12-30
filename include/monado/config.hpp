@@ -207,6 +207,10 @@ struct Config {
     // previously obtained armor or weapon without changing stats. Off plays like the Wii.
     bool transmog = false;
 
+    // Enables per-character Gear+Gems, Skills, Arts, and Character Loadouts menus. Off plays
+    // like the Wii.
+    bool loadouts = false;
+
     // Expert Mode, as in the Definitive Edition: EXP of quests, places and achievements goes into a reserve, and the
     // System menu has a page to lower and raise the levels of the party with it. Off plays like the Wii.
     bool expertMode = false;
