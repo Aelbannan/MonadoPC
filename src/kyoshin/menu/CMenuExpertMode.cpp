@@ -187,10 +187,57 @@ void drawNumber(u32 value, f32 x, f32 y, f32 height, const Style& style, u8 alph
     drawText(text, x, y, height, style, alpha, align, font);
 }
 
-void drawLevel(int level, f32 x, f32 y, f32 height, u8 alpha) {
+// As on the light panels of the other pages, like txt_value700 of mf02_box02_inf. It ends at `x`
+void drawValue(u32 value, f32 x, f32 y, u32 color, u8 alpha) {
+    const nw4r::ut::Font* font = CUICfManager::getBattleFont02();
+    if (font == nullptr) {
+        drawNumber(value, x, y, kTextHeight, inColor(color), alpha, Align::Right);
+        return;
+    }
+    constexpr f32 kDigitWidth = 14.3f, kDigitHeight = 15.4f; // a bit larger than there, as the rows are higher
     wchar_t text[16];
-    std::swprintf(text, 16, L"LV%02d", level);
-    drawText(text, x, y, height, kLevel, alpha, Align::Right, CUICfManager::getBattleFont03());
+    std::swprintf(text, 16, L"%u", static_cast<unsigned>(value));
+    nw4r::ut::TextWriterBase<wchar_t> writer;
+    writer.SetFont(*font);
+    writer.SetScale(kDigitWidth / static_cast<f32>(font->GetWidth()), kDigitHeight / static_cast<f32>(font->GetHeight()));
+    writer.SetCharSpace(1.0f);
+    writer.SetColorMapping(Color(0xFFFFFA00), Color(color));
+    writer.SetTextColor(Color(255, 255, 255, alpha));
+    writer.SetCursor(x - writer.CalcStringWidth(text, static_cast<int>(std::wcslen(text))), y + 1.5f - kDigitHeight * 0.5f); // level with the text beside it
+    writer.SetupGX();
+    GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+    writer.Print(text);
+}
+
+// As on the cards of the party page: gold, with smaller letters close to the number (txt_pc01para700 and txt_pc01value700 of
+// mf02_pt00). Its number ends at `x`
+void drawLevel(int level, f32 x, f32 y, u8 alpha) {
+    constexpr f32 kSize = 1.2f; // 1: as large as there
+    constexpr f32 kNumberScale = 0.76f * kSize, kLettersScale = 0.7f * kSize;
+    const nw4r::ut::Font* font = CUICfManager::getBattleFont03();
+    if (font == nullptr) {
+        drawNumber(level, x, y, kTextHeight, inColor(kText), alpha, Align::Right);
+        return;
+    }
+    wchar_t number[16];
+    std::swprintf(number, 16, L"%02d", level);
+    nw4r::ut::TextWriterBase<wchar_t> writer;
+    writer.SetFont(*font);
+    writer.SetColorMapping(Color(kLevel.black), Color(kLevel.white));
+    writer.SetGradationMode(nw4r::ut::CharWriter::GRADMODE_V);
+    writer.SetTextColor(fade(kLevel.top, alpha), fade(kLevel.bottom, alpha));
+    writer.SetScale(kNumberScale, kNumberScale);
+    writer.SetCharSpace(-kNumberScale);
+    const f32 left = x - writer.CalcStringWidth(number, static_cast<int>(std::wcslen(number)));
+    const f32 top = y - static_cast<f32>(font->GetHeight()) * kNumberScale * 0.5f;
+    writer.SetupGX();
+    GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+    writer.SetCursor(left, top);
+    writer.Print(number);
+    writer.SetScale(kLettersScale, kLettersScale);
+    writer.SetCharSpace(-kLettersScale);
+    writer.SetCursor(left - 14.4f * kSize, top + 1.6f * kSize);
+    writer.Print(L"LV");
 }
 
 void getName(int character, wchar_t (&name)[32]) {
@@ -518,7 +565,7 @@ void CMenuExpertMode::drawMembers(u8 alpha) {
         wchar_t name[32];
         getName(member.character, name);
         drawText(name, kLeft + 28.0f + faceWidth, middle, kTextHeight, inColor(kText), alpha);
-        drawLevel(member.level, kLeft + kMembersWidth - 10.0f, middle, 21.0f, alpha);
+        drawLevel(member.level, kLeft + kMembersWidth - 10.0f, middle, alpha);
         if (member.character == mCharacter) {
             const f32 glow = 0.5f + 0.5f * std::sin(static_cast<f32>(mFrame) * 0.15f);
             TPLPalette* cursor = getPicture("mf00_cursor06.tpl");
@@ -553,7 +600,7 @@ void CMenuExpertMode::drawTarget(u8 alpha) {
     drawRect(middle - 150.0f, reserve + 11.0f, 300.0f, 2.0f, kLine, alpha);
     drawPicture(getPicture("mf00_com00_exp.tpl"), middle - 148.0f, reserve - 8.0f, 32.0f, 16.0f, alpha, kIcon);
     drawText(L"Reserve", middle - 110.0f, reserve, kTextHeight, inColor(kText), alpha);
-    drawNumber(mPreview.reserve, middle + 146.0f, reserve, kTextHeight, inColor(kText), alpha, Align::Right);
+    drawValue(mPreview.reserve, middle + 146.0f, reserve, kText, alpha);
 }
 
 void CMenuExpertMode::drawStats(u8 alpha) {
@@ -563,10 +610,10 @@ void CMenuExpertMode::drawStats(u8 alpha) {
     const f32 header = kStatsY + 20.0f, right = kRightX + kRightWidth - 16.0f;
     drawTag(name, kRightX + 10.0f, kStatsY + 7.0f, 150.0f, alpha);
     if (mCanChange) {
-        drawLevel(mShownLevel, right - (mTarget != mShownLevel ? 96.0f : 0.0f), header, 23.0f, alpha);
+        drawLevel(mShownLevel, right - (mTarget != mShownLevel ? 96.0f : 0.0f), header, alpha);
         if (mTarget != mShownLevel) {
             drawArrow(right - 78.0f, header, 20.0f, 1, true, alpha);
-            drawLevel(mTarget, right, header, 23.0f, alpha);
+            drawLevel(mTarget, right, header, alpha);
         }
     } else {
         drawText(L"In battle or talking", right, header, 16.0f, inColor(kWorse), alpha, Align::Right);
@@ -579,11 +626,11 @@ void CMenuExpertMode::drawStats(u8 alpha) {
         }
         drawText(label, kRightX + 22.0f, middle, kTextHeight, inColor(kText), alpha);
         if (before != after) {
-            drawNumber(before, right - 104.0f, middle, kTextHeight, inColor(kText), alpha, Align::Right);
+            drawValue(before, right - 104.0f, middle, kText, alpha);
             drawArrow(right - 78.0f, middle, 16.0f, 1, true, alpha);
         }
         const u32 color = after > before ? kBetter : after < before ? kWorse : kText;
-        drawNumber(after, right, middle, kTextHeight, inColor(color), alpha, Align::Right);
+        drawValue(after, right, middle, color, alpha);
     };
     const cf::expert_mode::Stats& before = mCurrent.stats;
     const cf::expert_mode::Stats& after = mPreview.stats;
