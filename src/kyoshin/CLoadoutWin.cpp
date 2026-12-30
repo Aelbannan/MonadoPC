@@ -344,8 +344,8 @@ bool CLoadoutWin::OnFileEvent(CEventFile* pEventFile) {
                 mBgWinPane = mBgLayout->GetRootPane()->FindPaneByName("win_main", true);
                 if (mBgWinPane != nullptr) {
                     hideAllExceptWindow(mBgLayout->GetRootPane(), mBgWinPane);
-                    mBgWinPane->SetSize(nw4r::lyt::Size(486.0f, 304.0f));
-                    mBgWinPane->SetTranslate(nw4r::math::VEC3(0.0f, 20.0f, 0.0f));
+                    mBgWinPane->SetSize(nw4r::lyt::Size(486.0f, 336.0f));
+                    mBgWinPane->SetTranslate(nw4r::math::VEC3(0.0f, 6.0f, 0.0f));
                 }
             }
         }
@@ -679,10 +679,14 @@ void CLoadoutWin::refreshPreview() {
 
     std::string text;
 
-    // 1) Arts Loadout: all 8 equipped arts icons on row 1, names + count on row 2.
+    // 1) Arts Loadout: all equipped arts icons packed left-to-right on row 1, names + count on row 2.
     if (preview.hasArtsRow) {
+        int drawn = 0;
         for (int s = 0; s < 8; ++s) {
-            const f32 ix = leftX + s * 34.0f;
+            if (preview.artsBaseIds[s] == 0 && preview.artsIconIds[s] == 0) {
+                continue;
+            }
+            const f32 ix = leftX + drawn * 30.0f;
             if (preview.artsBaseIds[s] != 0) {
                 addPreviewIcon(parentPane, mArtsIconAcc, MakeTplNameSysFile(preview.artsBaseIds[s]), ix, row1Y, 24.0f,
                                24.0f, false);
@@ -691,6 +695,7 @@ void CLoadoutWin::refreshPreview() {
                 addPreviewIcon(parentPane, mArtsIconAcc, MakeTplNameSysFile(preview.artsIconIds[s]), ix, row1Y, 24.0f,
                                24.0f, false);
             }
+            drawn++;
         }
         text = " \n" + preview.line2;
         setCommentText(text);
