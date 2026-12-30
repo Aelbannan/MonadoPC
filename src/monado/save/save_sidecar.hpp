@@ -407,34 +407,11 @@ inline bool isSidecarEnabled() {
 inline std::filesystem::path getSidecarPath(const char* saveName) {
     char home[FS_MAX_PATH];
     NANDGetHomeDir(home);
-    return getRootDir("MONADO_SAVE_DIR", "./saves/nand") / (home + 1) / (std::string(saveName) + ".mpc.json");
+    return SaveRoot::get() / (home + 1) / (std::string(saveName) + ".mpc.json");
 }
 
-// Replaces the file in one step, so that a crash leaves the old one or the new one.
 inline bool saveSidecar(const char* saveName, const SaveSidecar& sidecar) {
-    const std::filesystem::path path = getSidecarPath(saveName);
-    std::filesystem::path temp = path;
-    temp += ".tmp";
-#ifdef _WIN32
-    FilePtr file(_wfopen(temp.c_str(), L"wb"));
-#else
-    FilePtr file(std::fopen(temp.c_str(), "wb"));
-#endif
-    if (file == nullptr) {
-        return false;
-    }
-    const std::string json = writeSidecarJson(sidecar);
-    const bool written = std::fwrite(json.data(), 1, json.size(), file.get()) == json.size();
-    const bool closed = std::fclose(file.release()) == 0;
-    std::error_code error;
-    if (written && closed) {
-        std::filesystem::rename(temp, path, error);
-        if (!error) {
-            return true;
-        }
-    }
-    std::filesystem::remove(temp, error);
-    return false;
+    return writeHostFile(getSidecarPath(saveName), writeSidecarJson(sidecar));
 }
 
 // False when there is no sidecar or none that can be read; `out` keeps its values then.

@@ -30,6 +30,7 @@
 //     "quest" and "quest_reward" with the id of the quest, "tutorial" with its id, "party_notice", "crafting" or "save".
 //     Even during a talk: with a player it is part of their talk, without one of nobody's.
 //   {"cmd": "set_config", "key": "detailed_faces", "value": "true"}
+//   {"cmd": "type", "key": "Return"} or {"cmd": "type", "text": "abc"}    on the keyboard, e.g. for the F1 menu
 //   {"cmd": "record_start", "path": "/tmp/out.mp4", "height": 720, "quality": "high", "sound": false}
 //   {"cmd": "record_stop"}
 //   {"cmd": "timings_start"}
@@ -39,6 +40,8 @@
 //     The newest save without a slot. The reply comes when the party can walk.
 //   {"cmd": "reset_session"}    the settings, controllers and measurements are as when the client connected,
 //     and what the game knows from the save directory is read again
+//   {"cmd": "open_profile", "directory": "/tmp/nand", "mode": "vanilla"}    after reset_session: puts the saves there
+//     into one profile, and uses it. With the mode "player" as for a player
 //   {"cmd": "dump_save", "path": "/tmp/directory"}    what a save would have in it now, to compare
 //   {"cmd": "quit"}
 //
@@ -67,6 +70,10 @@ struct Host {
     enum class Capture { Pending, Written, Failed };
     Capture (*finishCapture)(const std::string& path);
     void (*cancelCapture)();
+
+    // As if the window had got it from the keyboard. False if SDL knows no key with that name.
+    bool (*pressKey)(const std::string& name);
+    void (*enterText)(const std::string& text);
 };
 
 // What needs the game's headers

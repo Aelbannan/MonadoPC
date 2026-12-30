@@ -1,0 +1,96 @@
+#pragma once
+
+// PC version: what the pages draw themselves with that the game has no layout for (CMenuExpertMode, CMenuProfiles), in the
+// look of the game's own pages. Units and origin are those of the layouts, but y goes downwards.
+
+#include <types.h>
+
+#include <nw4r/lyt.h>
+#include <nw4r/ut.h>
+#include <revolution/tpl/TPL.h>
+
+#include <functional>
+
+class CEventFile;
+class CFileHandle;
+class IWorkEvent;
+
+namespace page_drawing {
+
+// The colors of the materials in the layouts of those pages
+constexpr u32 kPaper = 0xDCDBD9FF, kBelt = 0x8D8A8648, kLine = 0x8D8A86FF, kTag = 0x3F3D3AFF, kTagText = 0xFFFFFAFF;
+constexpr u32 kText = 0x483A21FF, kBetter = 0x18741AFF, kWorse = 0xB0301CFF, kFlash = 0xFFD860FF;
+
+// Black and white in a picture or font become these two, and the text goes from the one color to the other downwards
+struct Style {
+    u32 black, white, top, bottom;
+};
+constexpr Style kPlain = {0x00000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF};
+constexpr Style kCursor = {0x00400800, 0x189012FF, 0xFFFFFFFF, 0xFFFFFFFF};
+constexpr Style kCursorGlow = {0xAEFA7B00, 0xE1FFCDFF, 0xFFFFFFFF, 0xFFFFFFFF};
+
+enum class Align { Left, Center, Right };
+
+constexpr Style inColor(u32 color) { return {color & 0xFFFFFF00, 0xFFFFFFFF, color, color}; }
+
+nw4r::ut::Color fade(u32 color, u8 alpha);
+
+// The part of a picture from (u0, v0) to (u1, v1)
+struct Part {
+    f32 u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+};
+
+void drawRect(f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha);
+void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style = kPlain,
+                 const Part& part = {});
+// Its corners keep their size, and the middle fills the rest. `border` is that of the picture, in its pixels
+void drawStretched(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32 border, u8 alpha,
+                   const Style& style = kPlain);
+// `y` is the middle of the line. Without a font it is that of the menus
+void drawText(const wchar_t* text, f32 x, f32 y, f32 height, const Style& style, u8 alpha, Align align = Align::Left,
+              const nw4r::ut::Font* font = nullptr);
+void drawNumber(u32 value, f32 x, f32 y, f32 height, const Style& style, u8 alpha, Align align,
+                const nw4r::ut::Font* font = nullptr);
+
+// Finds a picture by its name, or nothing while the archives load
+using Pictures = std::function<TPLPalette*(const char* name)>;
+
+// The archives of the pages for the party and the achievements and of the box about an item, for the pictures that are not
+// in the common one. The page forwards its file events, and calls release() in Term.
+class Archives {
+public:
+    void load(IWorkEvent* page);
+    bool attach(CEventFile* event); // whether it was a file of these
+    bool isLoaded() const;
+    void release();
+    TPLPalette* getPicture(const char* name) const;
+
+private:
+    static constexpr int kCount = 3;
+    CFileHandle* mFiles[kCount] = {};
+    nw4r::lyt::ArcResourceAccessor* mArchives[kCount] = {};
+};
+
+// Part of win_01 in the layouts of the other pages: paper with round corners and a shadow, which lies outside of the size
+void drawPanel(const Pictures& pictures, f32 x, f32 y, f32 width, f32 height, u8 alpha);
+// The title of a panel
+void drawTag(const Pictures& pictures, const wchar_t* text, f32 x, f32 y, f32 width, u8 alpha);
+// The hand in front of a row, which glows. `frame` counts up
+void drawCursor(const Pictures& pictures, f32 x, f32 y, int frame, u8 alpha);
+
+// A layout whose only pane draws the page
+class Pane : public nw4r::lyt::Pane {
+public:
+    Pane(const nw4r::lyt::Size& size, std::function<void(u8 alpha)> draw);
+    virtual void DrawSelf(const nw4r::lyt::DrawInfo& info);
+
+private:
+    std::function<void(u8 alpha)> mDraw;
+};
+class Layout : public nw4r::lyt::Layout {
+public:
+    explicit Layout(Pane& pane) { mpRootPane = &pane; }
+    void setSize(const nw4r::ut::Rect& rect);
+};
+
+} // namespace page_drawing

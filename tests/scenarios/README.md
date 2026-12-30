@@ -65,6 +65,10 @@ Every step can have a `comment`. A scenario can also have:
 - `save`: a directory below `--saves` that is copied and used as the save directory
 - `timeout_seconds`: how long a single step may take in real time (300)
 
+`config` also takes `profile`, which is no setting: `vanilla` (default) or `enhanced` puts all saves of the directory into
+one profile with that mode, `profile-1`. With `player` the game does what it does for a player: it sorts the saves into
+profiles, or asks for one. `game.profile` has the name and mode of the current one, and `Session.profile_dir` its files.
+
 A condition is a value, or an object with `eq`, `ne`, `lt`, `le`, `gt`, `ge`. Its name is a field of the
 state, with dots for nested ones.
 
@@ -242,6 +246,9 @@ Any save works that stands in the field: the tests change the party, the story, 
 A test that fails leaves a picture, state dump, and log in `build/scenario_output/split_screen/<test>/`. **Run it
 after changes to talks, windows, menus, the controls or fights**, and add a test for every bug that you fix there.
 
+`profiles.py` tests the Profiles page of the title screen. `game.menu` is `profiles/<id or new>` there, followed by the
+action under the cursor: `/use`, `/copy`, `/vanilla` or `/enhanced`.
+
 Expert Mode needs the setting `"expert_mode": "true"`; its tests start with `expert_`. `give` with `exp` raises
 levels as a fight does, `open_window` with `quest_reward` fills the reserve, and so does `set_flag` for an achievement.
 For somebody who joins anew, as in New Game+, take them out of the party, clear their bit in `FLAG_JOINED_CHARS` and set
@@ -397,6 +404,8 @@ tests.
 | `{"cmd": "record_stop"}` | when the file is complete, or with an error |
 | `{"cmd": "load_save", "slot": 1, "timeout_frames": 20000}` | when the party can walk, or with an error. Without a slot the newest save. From the title screen or out of a running game, whatever goes on there. The random numbers begin anew |
 | `{"cmd": "reset_session"}` | when no save file is being read or written; the settings and controllers are as when the client connected. `Session.reset` does this, the files and `load_save` |
+| `{"cmd": "type", "key": "F1"}`, `{"cmd": "type", "text": "abc"}` | at once; the window gets it from the keyboard with the next frame, e.g. for the F1 menu. The names of the keys are those of SDL. The menu is drawn much less often than the game: wait until `ui_frames` in the state is 5 higher before the next one |
+| `{"cmd": "open_profile", "directory": "/tmp/nand", "mode": "vanilla"}` | at once; after `reset_session`: all saves of that directory are in one profile then, see `profile` above |
 | `{"cmd": "set_read_delay", "ms": 20}` | at once; every read that the game does in the background, like maps, characters and menus, takes that much longer, up to 1000 ms. `reset_session` ends it. `delayed_reads` in the state counts them |
 | `{"cmd": "dump_save", "path": "/tmp/directory"}` | at once; writes what a save would have in it now, the settings, and what a fight leaves in the characters (`battle`, as text), one file for each part, to compare |
 | `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |

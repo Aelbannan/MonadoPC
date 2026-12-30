@@ -412,7 +412,7 @@ void clearUnlocks() {
 }
 
 std::filesystem::path getDefaultUnlocksPath() {
-    return getRootDir("MONADO_SAVE_DIR", "./saves/nand") / "transmog_unlocks.json";
+    return SaveRoot::get() / "transmog_unlocks.json";
 }
 
 void setUnlocksPath(const std::filesystem::path& path) {

@@ -118,6 +118,8 @@ class Session:
         self._warmup = warmup
         self.launch_id = next(_launches)
         self._config = {**DEFAULT_CONFIG, **(config or {})}
+        # Not a setting: "vanilla" or "enhanced" for one profile with all saves, "player" for what a player gets
+        self._profile = self._config.pop("profile", "vanilla")
         self._directory = tempfile.TemporaryDirectory(prefix="monado_scenario_")
         root = Path(self._directory.name)
         self.save_dir = root / "nand"
@@ -127,6 +129,11 @@ class Session:
         except BaseException:
             self.close()
             raise
+
+    @property
+    def profile_dir(self):
+        """Where the save files of the only profile are."""
+        return self.save_dir / "profiles" / "profile-1"
 
     def _start(self, binary, disc, save, realtime, root):
         ini = root / "monado.ini"
@@ -142,6 +149,8 @@ class Session:
         if env.get("MONADO_DATA_DIR"):
             env["MONADO_DATA_DIR"] = str(Path(env["MONADO_DATA_DIR"]).resolve())
         env["MONADO_AUDIO_NULL"] = "1"
+        if self._profile != "player":
+            env["MONADO_TEST_PROFILE"] = self._profile
         env["MONADO_TEST_RPC_QUIT"] = "1"  # when this process is gone
         if not self._warmup:
             env["MONADO_SKIP_SHADER_WARMUP"] = "1"
@@ -251,6 +260,7 @@ class Session:
         for entry in self.save_dir.iterdir():
             shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
         shutil.copytree(save, self.save_dir, dirs_exist_ok=True)
+        self.request({"cmd": "open_profile", "directory": str(self.save_dir), "mode": self._profile})
         return self.load_save()
 
     def dump_save(self, directory):

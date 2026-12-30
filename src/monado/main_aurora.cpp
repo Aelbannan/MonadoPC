@@ -2,6 +2,9 @@
 // only sees Aurora's headers.
 
 #include "../../include/monado/config.hpp"
+#include "../../include/monado/profiles.hpp"
+#include "fs/host_path.hpp"
+#include "fs/save_root.hpp"
 #include "gfx_aurora/aurora_host.hpp"
 #include "gfx_aurora/vi_aurora.hpp"
 #ifdef MONADO_HAS_TEST_RPC
@@ -23,10 +26,15 @@
 #include <SDL3/SDL_stdinc.h>
 #ifdef MONADO_HAS_TEST_RPC
 #include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_video.h>
 #endif
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <optional>
 #include <string>
 #ifdef MONADO_HAS_TEST_RPC
 #include <vector>
@@ -97,6 +105,20 @@ void loadConfig(const monado::config::CommandLine& commandLine, const char* data
     }
 }
 
+void openProfiles() {
+    std::optional<monado::profiles::Mode> only;
+#ifdef MONADO_HAS_TEST_RPC
+    // Tests want one profile with all saves of their directory
+    if (const char* mode = std::getenv("MONADO_TEST_PROFILE")) {
+        only = std::strcmp(mode, "enhanced") == 0 ? monado::profiles::Mode::Enhanced : monado::profiles::Mode::Vanilla;
+    }
+#endif
+    monado::profiles::open(monado::SaveRoot::get(), only);
+    if (const auto profile = monado::profiles::getCurrent()) {
+        monado::fs::switchSaveRoot(monado::profiles::getDirectory(profile->id));
+    }
+}
+
 #ifdef MONADO_HAS_TEST_RPC
 // ---------------------------------------------------------------------------
 // Test RPC: what test_rpc.cpp needs of Aurora
@@ -148,6 +170,49 @@ monado::test_rpc::Host::Capture finishCapture(const std::string& path) {
     SDL_DestroySurface(source);
     cancelCapture();
     return saved ? Result::Written : Result::Failed;
+}
+
+SDL_WindowID getWindowId() {
+    SDL_Window** windows = SDL_GetWindows(nullptr);
+    const SDL_WindowID id = windows != nullptr && windows[0] != nullptr ? SDL_GetWindowID(windows[0]) : 0;
+    SDL_free(windows);
+    return id;
+}
+
+// Without it Aurora ignores text, and another window has it, or nobody while the screen is locked
+void focusWindow() {
+    SDL_Event event = {};
+    event.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    event.window.windowID = getWindowId();
+    SDL_PushEvent(&event);
+}
+
+bool pressKey(const std::string& name) {
+    const SDL_Scancode scancode = SDL_GetScancodeFromName(name.c_str());
+    if (scancode == SDL_SCANCODE_UNKNOWN) {
+        return false;
+    }
+    focusWindow();
+    for (const bool isDown : {true, false}) {
+        SDL_Event event = {};
+        event.type = isDown ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        event.key.windowID = getWindowId();
+        event.key.scancode = scancode;
+        event.key.key = SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false);
+        event.key.down = isDown;
+        SDL_PushEvent(&event);
+    }
+    return true;
+}
+
+void enterText(const std::string& text) {
+    static std::string s_text; // SDL does not copy it
+    s_text = text;
+    SDL_Event event = {};
+    event.type = SDL_EVENT_TEXT_INPUT;
+    event.text.windowID = getWindowId();
+    event.text.text = s_text.c_str();
+    SDL_PushEvent(&event);
 }
 
 // Removes "--test-rpc <endpoint>" and "--test-rpc=<endpoint>", which the other parsers do not know.
@@ -212,7 +277,8 @@ int main(int argc, char* argv[]) {
     if (!testRpcEndpoint.empty()) {
         std::string error;
         if (!monado::test_rpc::start(testRpcEndpoint,
-                                     {&getWindowSize, &beginCapture, &finishCapture, &cancelCapture},
+                                     {&getWindowSize, &beginCapture, &finishCapture, &cancelCapture,
+                                      &pressKey, &enterText},
                                      error)) {
             std::fprintf(stderr, "ReplicaMonado: --test-rpc: %s\n", error.c_str());
             return 2;
@@ -223,6 +289,7 @@ int main(int argc, char* argv[]) {
     // Never freed: Aurora copies it, and the process ends with it
     const char* dataPath = SDL_GetPrefPath(nullptr, "ReplicaMonado");
     loadConfig(commandLine, dataPath);
+    openProfiles();
 
     AuroraConfig config = {};
     config.appName = "Replica Monado — Xenoblade Chronicles";

@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include "kyoshin/CSysWin.hpp"
 #include "kyoshin/cf/CfNandManager.hpp"
+#include "monado/profiles.hpp"
 
 void (CTitleLogo::*CTitleLogo::sStateFuncs[4])() = {
     &CTitleLogo::stepClosed,
@@ -186,10 +187,46 @@ void CTitleMenu::build(nw4r::lyt::ArcResourceAccessor* arcResAcc) {
     bindLayoutAnimTransform(mpLayout, &mAnimLoop, mArcResAcc, "mf99_title01_roop.brlan");
     bindLayoutAnimTransform(mpLayout, &mAnimOut, mArcResAcc, "mf99_title01_out.brlan");
     mpLayout->UnbindAllAnimation();
+    addProfiles(); // PC version
     if ((gmPauseFlags & PAUSE_FLAG_SAVE_DISABLED) != 0) {
         PaneSetTevColorsByName(mpLayout, "pic_menu01_00",
             &static_cast<const GXColorS10&>(CColorS10(0x80, 0x80, 0x80, 0x00)),
             &static_cast<const GXColorS10&>(CColorS10(0x80, 0x80, 0x80, 0xff)));
+    }
+}
+
+// PC version: the texts of the others are pictures, so this one is drawn to look like them. It comes and goes with their
+// parent.
+void CTitleMenu::addProfiles() {
+    constexpr f32 kX = -39.0f, kY = -164.0f; // below the others, each 26 lower
+    mProfiles = std::make_unique<page_drawing::Pane>(nw4r::lyt::Size(128.0f, 20.0f), [this](u8 alpha) { drawProfiles(alpha); });
+    mProfiles->SetName("nul_menu03");
+    mProfiles->SetTranslate({kX, kY, 0.0f});
+    nw4r::lyt::Pane* menu = mpLayout->GetRootPane()->FindPaneByName("nul_menu", true);
+    mProfiles->SetLocationAdjust(mpLayout->GetRootPane()->FindPaneByName("nul_menu02", true)->IsLocationAdjust());
+    menu->AppendChild(mProfiles.get());
+}
+
+void CTitleMenu::drawProfiles(u8 alpha) {
+    using namespace page_drawing;
+    const auto draw = [alpha](const wchar_t* text, f32 x, f32 y, f32 height, Align align) {
+        constexpr Style kOutline = inColor(0x3A4458FF), kLight = {0xFFFFFF00, 0xFFFFFFFF, 0xFFFFFFFF, 0xD8DCE6FF};
+        for (const f32 dx : {-1.2f, 0.0f, 1.2f}) {
+            for (const f32 dy : {-1.2f, 0.0f, 1.2f}) {
+                drawText(text, x + dx, y + dy, height, kOutline, static_cast<u8>(alpha / 2), align);
+            }
+        }
+        for (const f32 dx : {-0.3f, 0.3f}) { // as bold as the pictures
+            drawText(text, x + dx, y, height, kLight, alpha, align);
+        }
+    };
+    draw(L"Profiles", 39.0f, 0.0f, 20.0f, Align::Center);
+    if (const auto profile = monado::profiles::getCurrent()) { // on the other side of the copyright, at its height
+        const std::string mode = monado::profiles::getModeName(profile->mode);
+        const std::string text = profile->name.compare(0, mode.size(), mode) == 0 ? profile->name : profile->name + " (" + mode + ")";
+        wchar_t name[64];
+        Utf8ToWcsCopyFix(text.c_str(), name, 64);
+        draw(name, -245.0f, 21.0f, 17.0f, Align::Left);
     }
 }
 
@@ -215,6 +252,7 @@ void CTitleMenu::release() {
     }
     delete mpLayout;
     mpLayout = nullptr;
+    mProfiles.reset();
 }
 
 void CTitleMenu::beginAnyKey() {
@@ -366,7 +404,8 @@ void CTitle::startLoad() {
     mArcFile = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(),
                                               "menu/jp/Title.arc", this, 0, 0);
     CDeviceFile::setHandleTailAlloc(mArcFile);
-    if (cf::CfNandManager::queueSlotHeaders(onSlotHeadersRead) == 0) {
+    // PC version: no saves before there is a profile
+    if (!monado::profiles::getCurrent() || cf::CfNandManager::queueSlotHeaders(onSlotHeadersRead) == 0) {
         mCursor = ITitleMenu::TITLE_ENTRY_START;
     }
     mLoaded = 0;

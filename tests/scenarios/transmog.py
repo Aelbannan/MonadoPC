@@ -134,7 +134,7 @@ def appearance_apply_and_reset(game, save_dir):
     expect_free(game)
 
     # Unlocks file should have been created when transmog=true
-    unlocks_file = Path(save_dir) / "transmog_unlocks.json"
+    unlocks_file = game.profile_dir / "transmog_unlocks.json"
     expect(unlocks_file.exists(), f"expected {unlocks_file} to exist with transmog=true")
 
 
@@ -155,7 +155,7 @@ def vanilla_toggle_keeps_off(game, save_dir):
 
     after = leader(game)
     expect(after["part_res"] == initial_res, f"part_res changed in vanilla mode: {initial_res} -> {after['part_res']}")
-    unlocks_file = Path(save_dir) / "transmog_unlocks.json"
+    unlocks_file = game.profile_dir / "transmog_unlocks.json"
     expect(not unlocks_file.exists(), f"vanilla mode must not create {unlocks_file}")
     expect_free(game)
 

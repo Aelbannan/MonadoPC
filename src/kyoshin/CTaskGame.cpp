@@ -36,12 +36,16 @@
 #include "kyoshin/menu/CMenuTitle.hpp"
 #include "kyoshin/menu/CMenuGCItem.hpp"
 #include "kyoshin/menu/CMenuOption.hpp"
+#include "kyoshin/menu/CMenuProfiles.hpp" // PC version
 #include "kyoshin/menu/CMenuSave.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/CMainMenu.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/CTaskGameEff.hpp"
 #include "kyoshin/cf/CfRes.hpp"
+#include "monado/fs/save_root.hpp"
+#include "monado/profiles.hpp"
+#include "monado/transmog.hpp"
 
 #ifdef TARGET_PC
 #include <cstdio>
@@ -500,6 +504,10 @@ void CTaskGame::moveRemoveStraps() {
 }
 // Check the save files, with the HOME menu locked.
 void CTaskGame::moveSlotsCheck() {
+    if (!monado::profiles::getCurrent()) { // PC version: there are no saves until the player has chosen a profile
+        mMoveFunc = &CTaskGame::moveShowTitle;
+        return;
+    }
     CWorkSystem::setSaveLoadInvalidReset(true);
     CLibHbm::setHomeIgnored(false);
     CLibHbm::setHbmForbidden(true);
@@ -745,6 +753,9 @@ void CTaskGame::moveTitle() {
         if (mEvt != nullptr) {
             mEvt->releaseSeqStart();
         }
+        if (!monado::profiles::getCurrent() && mMenuTitle != nullptr && mMenuTitle->isAtAnyKey()) { // PC version
+            onTitleMenuSelect(TITLE_ENTRY_PROFILES);
+        }
         if (mFlags.test(FLAG_TITLE_SELECTED)) {
             mFlags.reset(FLAG_TITLE_SELECTED);
             if (mTitleSelect == TITLE_ENTRY_START) {
@@ -757,6 +768,9 @@ void CTaskGame::moveTitle() {
                 mWasFadeSettled = mScene->isFadeSettled();
             } else if (mTitleSelect == TITLE_ENTRY_OPTIONS) {
                 CUICfManager::createOptionMenu(0);
+                mWasFadeSettled = mScene->isFadeSettled();
+            } else if (mTitleSelect == TITLE_ENTRY_PROFILES) { // PC version
+                CUICfManager::createProfilesMenu();
                 mWasFadeSettled = mScene->isFadeSettled();
             }
             mScene->startFade(CDeviceVI::getTargetFramerate() >> 1,
@@ -786,6 +800,11 @@ void CTaskGame::moveTitleSelected() {
                 mMenuTitle->setActive(0);
             }
             mMoveFunc = &CTaskGame::moveOptionMenu;
+        } else if (mTitleSelect == TITLE_ENTRY_PROFILES) { // PC version
+            if (mMenuTitle != nullptr) {
+                mMenuTitle->setActive(0);
+            }
+            mMoveFunc = &CTaskGame::moveProfilesMenu;
         }
     }
 }
@@ -798,6 +817,21 @@ void CTaskGame::moveLoadMenu() {
     if (CMenuSave::isCreated()) {
         return;
     }
+    returnToTitle(); // PC version: the same for all menus
+}
+
+// The option menu is open. When it closes, fade back to the title screen.
+void CTaskGame::moveOptionMenu() {
+    if (checkInterrupt() != 0) {
+        return;
+    }
+    if (CMenuOption::isCreated()) {
+        return;
+    }
+    returnToTitle();
+}
+
+void CTaskGame::returnToTitle() {
     mMoveFunc = &CTaskGame::moveTitle;
     if (mWasFadeSettled) {
         mScene->startFade(0, ml::CCol4(0.0f, 0.0f, 0.0f, 1.0f));
@@ -812,26 +846,39 @@ void CTaskGame::moveLoadMenu() {
     mFlags.reset(FLAG_TITLE_SELECTED);
 }
 
-// The option menu is open. When it closes, fade back to the title screen.
-void CTaskGame::moveOptionMenu() {
-    if (checkInterrupt() != 0) {
+// The page of the profiles is open. When it closes with another profile, the title screen begins anew.
+void CTaskGame::moveProfilesMenu() {
+    if (checkInterrupt() != 0 || CMenuProfiles::isCreated()) {
         return;
     }
-    if (CMenuOption::isCreated()) {
+    mNextProfile = CMenuProfiles::takeChoice();
+    if (mNextProfile.empty()) {
+        returnToTitle();
         return;
     }
-    mMoveFunc = &CTaskGame::moveTitle;
-    if (mWasFadeSettled) {
-        mScene->startFade(0, ml::CCol4(0.0f, 0.0f, 0.0f, 1.0f));
-    } else {
-        mScene->startFade(CDeviceVI::getTargetFramerate() >> 1,
-                         ml::CCol4(0.0f, 0.0f, 0.0f, 0.0f));
-    }
-    mWasFadeSettled = false;
     if (mMenuTitle != nullptr) {
-        mMenuTitle->setActive(1);
+        mMenuTitle->SetRemove();
+        mMenuTitle = nullptr;
     }
-    mFlags.reset(FLAG_TITLE_SELECTED);
+    mMoveFunc = &CTaskGame::moveSwitchProfile;
+}
+
+// The next steps look at the save files as after the start of the game, and create the title menu again.
+void CTaskGame::moveSwitchProfile() {
+    if (checkInterrupt() != 0 || CMenuTitle::sInstance != nullptr || cf::CfNandManager::isQueueBusy()) {
+        return;
+    }
+    monado::transmog::flushUnlocksIfDirty();
+    if (!monado::fs::switchSaveRoot(monado::profiles::getDirectory(mNextProfile))) {
+        return; // a file is still open
+    }
+    monado::profiles::select(mNextProfile);
+    monado::transmog::forgetUnlocks();
+    mNextProfile.clear();
+    mFlags.reset(FLAG_NO_SAVING); // that was about the files of the last one
+    gmPauseFlags &= ~PAUSE_FLAG_SAVE_DISABLED;
+    returnToTitle();
+    mMoveFunc = &CTaskGame::moveSlotsCheck;
 }
 
 // Leave the title screen or the mission: remove what is on screen, and end the mission or fade out.

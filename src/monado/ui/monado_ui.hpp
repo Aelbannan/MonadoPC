@@ -23,6 +23,7 @@ void shutdown();
 
 // Whether the settings window is open. The game gets no input meanwhile.
 bool isOpen();
+int getFrameCount(); // of the pictures of the UI, fewer than those of the game in tests
 void toggle();
 // Whether the last draw() put anything on the screen.
 bool isVisible();

@@ -11,6 +11,10 @@
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/CTitleAHelp.hpp"
+#include "kyoshin/menu/PageDrawing.hpp"
+
+#include <memory>
+#include <string>
 
 class ITitleMenu;
 
@@ -82,6 +86,11 @@ public:
         MENU_STATE_LOOP = 5,
         MENU_STATE_OUT = 6
     };
+
+    // PC version: a fourth entry for the profiles, which the layout does not have, and the name of the current one
+    std::unique_ptr<page_drawing::Pane> mProfiles;
+    void addProfiles();
+    void drawProfiles(u8 alpha);
 
     void build(nw4r::lyt::ArcResourceAccessor* arcResAcc);
     void update();

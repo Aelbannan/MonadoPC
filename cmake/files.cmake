@@ -885,6 +885,8 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuPassiveSkill.cpp
     src/kyoshin/menu/CMenuPause.cpp
     src/kyoshin/menu/CMenuExpertMode.cpp
+    src/kyoshin/menu/CMenuProfiles.cpp
+    src/kyoshin/menu/PageDrawing.cpp
     src/kyoshin/menu/CMenuPlayAward.cpp
     src/kyoshin/menu/CMenuQstCnt.cpp
     src/kyoshin/menu/CMenuQuestLog.cpp

@@ -1,4 +1,4 @@
-// NAND: the console's internal storage, kept in a host directory (MONADO_SAVE_DIR).
+// NAND: the console's internal storage, kept in a host directory (that of the profile, see save_root.hpp).
 //
 // The game sees the console's paths ("/title/.../data/name", "/tmp/name"); the host
 // directory holds the same tree. "Async" calls do their work at once and invoke the
@@ -12,12 +12,14 @@
 #include <revolution/OS.h>
 
 #include "host_path.hpp"
+#include "save_root.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <mutex>
 #include <string.h>
 #include <string>
+#include <optional>
 #include <vector>
 
 namespace stdfs = std::filesystem;
@@ -47,7 +49,9 @@ struct State {
     std::string currentDir = HOME_DIR;
     std::vector<OpenFile> files; // indexed by NANDFileInfo::fd
 
-    State() : root(monado::getRootDir("MONADO_SAVE_DIR", "./saves/nand")) {
+    State() : root(monado::SaveRoot::get()) { prepare(); }
+
+    void prepare() const {
         // Only a directory that has held our saves before may be cleaned: a wrong
         // MONADO_SAVE_DIR must not cost the player files that are not ours.
         std::error_code homeError;
@@ -99,6 +103,10 @@ struct State {
         return path == "/" ? root : root / stdfs::u8path(path.substr(1));
     }
 
+    bool hasOpenFiles() const {
+        return std::any_of(files.begin(), files.end(), [](const OpenFile& f) { return f.file != nullptr; });
+    }
+
     bool isInUse(const std::string& path) const {
         const std::string prefix = path + "/";
         return std::any_of(files.begin(), files.end(), [&](const OpenFile& f) {
@@ -119,9 +127,13 @@ struct State {
 // Never held during a callback: those may issue the next request.
 std::mutex sMutex;
 
+std::optional<State> sState; // from the first use on, so that nothing is made in a directory that is never used
+
 State& getState() {
-    static State sState;
-    return sState;
+    if (!sState) {
+        sState.emplace();
+    }
+    return *sState;
 }
 
 s32 toResult(const std::error_code& error) {
@@ -432,6 +444,16 @@ void writeBannerText(u8* dst, const wchar_t* text) {
 }
 
 } // namespace
+
+bool monado::fs::switchSaveRoot(const stdfs::path& directory) {
+    std::lock_guard<std::mutex> lock(sMutex);
+    if (sState && sState->hasOpenFiles()) {
+        return false;
+    }
+    monado::SaveRoot::set(directory);
+    sState.emplace();
+    return true;
+}
 
 extern "C" {
 

@@ -9,13 +9,13 @@
 #include "kyoshin/IUICf.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
+#include "kyoshin/menu/PageDrawing.hpp"
 #include "monolib/scn/IScnRender.hpp"
 #include "monolib/work/CProcess.hpp"
 #include "monolib/work/IWorkEvent.hpp"
 
 #include <vector>
 
-class CFileHandle;
 class CScn;
 
 // PC version: the page of Expert Mode in the main menu (cf::expert_mode), on which the levels of the characters go up and
@@ -44,21 +44,6 @@ public:
 private:
     enum State { STATE_LOADING, STATE_OPENING, STATE_INPUT, STATE_CLOSING };
 
-    // A layout whose only pane draws the page
-    class Panel : public nw4r::lyt::Pane {
-    public:
-        explicit Panel(CMenuExpertMode& menu);
-        virtual void DrawSelf(const nw4r::lyt::DrawInfo& info);
-
-    private:
-        CMenuExpertMode& mMenu;
-    };
-    class PanelLayout : public nw4r::lyt::Layout {
-    public:
-        explicit PanelLayout(Panel& panel) { mpRootPane = &panel; }
-        void setSize(const nw4r::ut::Rect& rect);
-    };
-
     // What the page shows, from the last Move
     struct Member {
         int character = 0;
@@ -68,8 +53,6 @@ private:
 
     void handleInput();
     void updateMembers();
-    // From one of the archives, or nothing while they load
-    TPLPalette* getPicture(const char* name);
     TPLPalette* getFace(int character);
     void select(int step);
     void moveTarget(int step);
@@ -77,8 +60,6 @@ private:
     void sayCatchphrase();
     f32 getFlash() const;
     void drawPage(u8 alpha);
-    void drawPanel(f32 x, f32 y, f32 width, f32 height, u8 alpha);
-    void drawTag(const wchar_t* text, f32 x, f32 y, f32 width, u8 alpha);
     void drawArrow(f32 x, f32 y, int direction, bool isActive, u8 alpha);
     void drawChange(f32 x, f32 y, u8 alpha);
     void drawMembers(u8 alpha);
@@ -89,12 +70,10 @@ private:
     cf::player_menus::Page mPage{false};
     CBgTex mBgTex;
     CTitleAHelp mTitleAHelp;
-    // Of the pages for the party and the achievements and of the box about an item, for the pictures that are not in the common one
-    static constexpr int kArchives = 3;
-    CFileHandle* mFiles[kArchives] = {};
-    nw4r::lyt::ArcResourceAccessor* mArchives[kArchives] = {};
-    Panel mPanel;
-    PanelLayout mLayout;
+    page_drawing::Archives mArchives;
+    const page_drawing::Pictures mPictures = [this](const char* name) { return mArchives.getPicture(name); };
+    page_drawing::Pane mPanel;
+    page_drawing::Layout mLayout;
     State mState = STATE_LOADING;
     int mAlpha = 0;
     int mFrame = 0; // for the cursors, which glow

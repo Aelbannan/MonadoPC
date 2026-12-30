@@ -92,7 +92,8 @@ class Reference:
 def copy_directory(source, target):
     import shutil
     shutil.rmtree(target, ignore_errors=True)
-    shutil.copytree(source, target)
+    # The game makes its profiles out of the rest, perhaps right now
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("profiles", "profiles.new"))
 
 
 # ---------------------------------------------------------------------------

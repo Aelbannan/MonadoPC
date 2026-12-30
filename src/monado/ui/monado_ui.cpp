@@ -10,6 +10,7 @@
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/graphics_presets.hpp"
 #include "../../../include/monado/procedural_cave_bridge.hpp"
+#include "../../../include/monado/profiles.hpp"
 #include "../gfx_aurora/aurora_host.hpp"
 #include "../gfx_aurora/input_aurora.hpp"
 #include "../gfx_aurora/ui_assets.hpp"
@@ -99,6 +100,11 @@ Clock::time_point s_lastChange;
 bool s_saveFailed = false;
 bool s_coopShown = false; // the tab, in this frame
 bool s_wasJoining = false; // until the button that has ended it is let go
+
+bool s_isRenaming = false; // the profile
+bool s_focusName = false; // the text field
+bool s_focusNameRow = false; // the row again, once the field is gone
+char s_profileName[profiles::kMaxNameLength + 1] = "";
 
 std::string s_infoTitle;
 std::string s_infoDesc;
@@ -1237,7 +1243,56 @@ void drawCoop(const config::Config&) {
     ImGui::PopStyleColor();
 }
 
+void drawProfile() {
+    heading("Profile");
+    const std::optional<profiles::Profile> profile = profiles::getCurrent();
+    if (!profile) {
+        infoValueRow("profile", "Profile", "The title screen asks for one.", "None", kDim);
+        return;
+    }
+    infoValueRow("profile_mode", "Mode",
+                 "It is chosen when a profile is made, and stays. Profiles on the title screen changes to another one, or "
+                 "copies a Vanilla profile to an Enhanced one.",
+                 profiles::getModeName(profile->mode));
+    if (std::exchange(s_focusNameRow, false)) {
+        ImGui::SetKeyboardFocusHere();
+        ImGui::SetNavCursorVisible(true);
+    }
+    const RowInteraction row = beginSettingRow("profile_name", "Name", "Press Enter to change it with the keyboard.", false);
+    if (row.activate && !s_isRenaming) {
+        s_isRenaming = s_focusName = true;
+        std::snprintf(s_profileName, sizeof(s_profileName), "%s", profile->name.c_str());
+        return;
+    }
+    if (!s_isRenaming) {
+        const ImVec2 size = ImGui::CalcTextSize(profile->name.c_str());
+        ImGui::GetWindowDrawList()->AddText(
+            {row.ctrlMax.x - size.x - 6.0f, (row.ctrlMin.y + row.ctrlMax.y - size.y) * 0.5f}, toU32(kText), profile->name.c_str());
+        return;
+    }
+    const ImVec2 next = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos({row.ctrlMin.x, row.ctrlMin.y + 1.0f});
+    ImGui::SetNextItemWidth(row.ctrlMax.x - row.ctrlMin.x);
+    const bool isFirstFrame = std::exchange(s_focusName, false);
+    if (isFirstFrame) {
+        ImGui::SetKeyboardFocusHere();
+    }
+    const bool isDone = ImGui::InputText("##profile_name_text", s_profileName, sizeof(s_profileName),
+                                         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    if (isDone) {
+        profiles::rename(profile->id, s_profileName);
+    }
+    if (isDone || (!isFirstFrame && ImGui::IsItemDeactivated())) { // Escape and a click elsewhere leave the old name
+        s_isRenaming = false;
+        s_focusNameRow = !ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    }
+    ImGui::SetCursorScreenPos(next);
+    ImGui::Dummy({0.0f, 0.0f});
+}
+
 void drawFixes(const config::Config& c) {
+    drawProfile();
+
     heading("Gameplay");
     toggleRow("Fast Loading", "Shorter loading screens. Everything else keeps its speed.",
               "fast_loading", c.fastLoading, false);
@@ -1512,14 +1567,17 @@ void drawSettings(float top) {
     const bool joining = input_aurora::isJoining() || input_aurora::isJoiningButtonHeld();
     if (!joining) {
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_PageUp, false)) {
+            s_isRenaming = false;
             s_activeTab = (s_activeTab + kTabCount - 1) % kTabCount;
             s_focusFirstRow = true;
         }
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) {
+            s_isRenaming = false;
             s_activeTab = (s_activeTab + 1) % kTabCount;
             s_focusFirstRow = true;
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        if (!s_isRenaming &&
+            (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
             toggle();
             return;
         }
@@ -1621,6 +1679,7 @@ void drawSettings(float top) {
                 const bool hovered = ImGui::IsItemHovered() || ImGui::IsItemFocused();
                 ImGui::PopID();
                 if (clicked && s_activeTab != i) {
+                    s_isRenaming = false;
                     s_activeTab = i;
                     s_focusFirstRow = true;
                 }
@@ -2154,9 +2213,11 @@ void shutdown() {
 }
 
 bool isOpen() { return s_open; }
+int getFrameCount() { return s_lastFrame; }
 
 void toggle() {
     s_open = !s_open;
+    s_isRenaming = false;
     if (s_open) {
         s_focusFirstRow = true;
         s_infoTitle.clear();

@@ -30,8 +30,10 @@
 #include "../gfx_aurora/input_aurora.hpp"
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/disc_read.hpp"
+#include "../../../include/monado/profiles.hpp"
 #include "../../../include/monado/timings.hpp"
 #include "../../../include/monado/transmog.hpp"
+#include "../fs/save_root.hpp"
 #include "../recording/recorder.hpp"
 #include "../ui/monado_ui.hpp"
 
@@ -40,6 +42,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -529,6 +532,8 @@ Json getState() {
     game.add("boot_frames", Json(state.bootFrames));
     game.add("title_menu", Json(state.titleMenu));
     game.add("menu", Json(state.menu));
+    const auto profile = profiles::getCurrent();
+    game.add("profile", Json(profile ? profile->name + " (" + profiles::getModeName(profile->mode) + ")" : ""));
     game.add("mission_running", Json(state.missionRunning));
     game.add("map", Json(state.map));
     game.add("map_area", Json(state.mapArea));
@@ -681,6 +686,7 @@ Json getState() {
     result.add("delayed_reads", Json(fs::getDelayedReads()));
     result.add("black", Json(s_black));
     result.add("ui_open", Json(ui::isOpen()));
+    result.add("ui_frames", Json(static_cast<double>(ui::getFrameCount())));
     result.add("draw_buffers", Json(aurora_host::getDrawBufferShare()));
     result.add("window", std::move(window));
     result.add("game", std::move(game));
@@ -1300,6 +1306,19 @@ void handle(const std::string& line) {
             timings::setWanted(timings::Reader::Test, false);
             reply("", true, &measured);
         }
+    } else if (command == "type") {
+        const Json* key = request.find("key");
+        const Json* text = request.find("text");
+        if ((key != nullptr) == (text != nullptr) || (key != nullptr ? key : text)->type != Json::Type::String) {
+            error = "needs either key or text, as a string";
+        } else if (key != nullptr && !s_hostCalls.pressKey(key->string)) {
+            error = "there is no key '" + key->string + "'";
+        } else {
+            if (text != nullptr) {
+                s_hostCalls.enterText(text->string);
+            }
+            reply("");
+        }
     } else if (command == "set_config") {
         const Json* key = request.find("key");
         const Json* value = request.find("value");
@@ -1364,6 +1383,29 @@ void handle(const std::string& line) {
         config::setFile(config::getFilePath(), s_initialConfig);
         transmog::forgetUnlocks(); // the harness puts the files of the save back
         startActivity(Activity::ResetSession, kDefaultLoadFrames);
+    } else if (command == "open_profile") {
+        // After reset_session, when the files of the save directory are others
+        const Json* directory = request.find("directory");
+        const Json* mode = request.find("mode");
+        if (directory == nullptr || directory->type != Json::Type::String || mode == nullptr ||
+            (mode->string != "vanilla" && mode->string != "enhanced" && mode->string != "player")) {
+            error = "directory has to be a string, and mode vanilla, enhanced or player";
+        } else {
+            const std::filesystem::path root = std::filesystem::u8path(directory->string);
+            std::optional<profiles::Mode> only;
+            if (mode->string != "player") {
+                only = mode->string == "enhanced" ? profiles::Mode::Enhanced : profiles::Mode::Vanilla;
+            }
+            profiles::open(root, only);
+            const auto profile = profiles::getCurrent();
+            if (!fs::switchSaveRoot(profile ? profiles::getDirectory(profile->id) : root)) {
+                error = "the profile cannot be opened";
+            }
+            transmog::forgetUnlocks();
+        }
+        if (error.empty()) {
+            reply("");
+        }
     } else if (command == "dump_save") {
         const Json* path = request.find("path");
         if (path == nullptr || path->type != Json::Type::String || path->string.empty()) {

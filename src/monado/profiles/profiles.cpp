@@ -1,0 +1,481 @@
+// See profiles.hpp.
+
+#include "monado/profiles.hpp"
+
+#include "monado/fs/host_path.hpp"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <system_error>
+#include <utility>
+
+namespace monado {
+namespace profiles {
+namespace {
+
+namespace stdfs = std::filesystem;
+
+constexpr int kFormat = 1;
+constexpr const char* kDirectory = "profiles";
+constexpr const char* kUnfinished = "profiles.new"; // what an import has made so far
+constexpr const char* kUnlocks = "transmog_unlocks.json";
+constexpr const char* kIdPrefix = "profile-";
+constexpr const char* kSlots[] = {"monado01", "monado02", "monado03"};
+constexpr const char* kSidecarSuffix = ".mpc.json";
+constexpr size_t kSaveFileSize = 0x28000;
+
+std::mutex s_mutex;
+stdfs::path s_saveDirectory;
+std::vector<Profile> s_profiles;
+std::string s_current;
+bool s_hasImportFailed = false;
+
+// ---------------------------------------------------------------------------
+// Files
+// ---------------------------------------------------------------------------
+
+std::optional<std::string> readFile(const stdfs::path& path, size_t most) {
+    const FilePtr file = openHostFile(path, false);
+    if (file == nullptr) {
+        return {};
+    }
+    std::string data(most, '\0');
+    data.resize(std::fread(data.data(), 1, data.size(), file.get()));
+    if (std::ferror(file.get()) != 0) {
+        return {};
+    }
+    return data;
+}
+
+// Empty if there is no such file. Throws if there is one that cannot be read, which must not pass for an unused save.
+std::string readIfThere(const stdfs::path& path, size_t most) {
+    if (!stdfs::exists(path)) {
+        return "";
+    }
+    const std::optional<std::string> data = readFile(path, most);
+    if (!data) {
+        throw stdfs::filesystem_error("cannot read", path, std::make_error_code(std::errc::io_error));
+    }
+    return *data;
+}
+
+// Throws, like everything that builds a directory which is thrown away on a failure
+void copyFile(const stdfs::path& from, const stdfs::path& to) {
+    stdfs::create_directories(to.parent_path());
+    stdfs::copy_file(from, to, stdfs::copy_options::overwrite_existing);
+    std::error_code error; // not every file system can keep the time, and it is only nice to have
+    const auto time = stdfs::last_write_time(from, error);
+    if (!error) {
+        stdfs::last_write_time(to, time, error);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// profile.ini
+// ---------------------------------------------------------------------------
+
+std::string writeDescription(const Profile& profile) {
+    return "; A profile of Replica Monado. Its mode cannot be changed: the saves of the two modes are different.\n"
+           "format = " + std::to_string(kFormat) + "\nname = " + profile.name +
+           "\nmode = " + (profile.mode == Mode::Enhanced ? "enhanced" : "vanilla") + "\n";
+}
+
+std::string trim(const std::string& text) {
+    const size_t first = text.find_first_not_of(" \t\r");
+    return first == std::string::npos ? "" : text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
+}
+
+// No longer than that many bytes, without half a character at the end.
+std::string shorten(const std::string& text, size_t length) {
+    if (text.size() <= length) {
+        return text;
+    }
+    while (length > 0 && (static_cast<unsigned char>(text[length]) & 0xC0) == 0x80) {
+        length--;
+    }
+    return trim(text.substr(0, length));
+}
+
+// Valid as a line of profile.ini and as UTF-8 text of the game.
+std::string cleanName(const std::string& text) {
+    std::string name;
+    for (const char c : text) {
+        if (static_cast<unsigned char>(c) >= 0x20 && c != 0x7F) {
+            name += c;
+        }
+    }
+    return shorten(trim(name), kMaxNameLength);
+}
+
+// Nothing if this version cannot tell what kind of profile it is. Its saves are then left alone.
+std::optional<Profile> readDescription(const stdfs::path& directory) {
+    const std::optional<std::string> text = readFile(directory / "profile.ini", 0x10000);
+    if (!text) {
+        return {};
+    }
+    Profile profile;
+    profile.id = directory.filename().u8string();
+    profile.name = profile.id;
+    int format = 0;
+    bool hasMode = false;
+    for (size_t begin = 0; begin < text->size();) {
+        const size_t end = std::min(text->find('\n', begin), text->size());
+        const std::string line = text->substr(begin, end - begin);
+        begin = end + 1;
+        const size_t equals = line.find('=');
+        if (equals == std::string::npos || trim(line)[0] == ';') {
+            continue;
+        }
+        const std::string key = trim(line.substr(0, equals)), value = trim(line.substr(equals + 1));
+        if (key == "format") {
+            std::from_chars(value.data(), value.data() + value.size(), format);
+        } else if (key == "name" && !cleanName(value).empty()) {
+            profile.name = cleanName(value); // the player can have changed the file
+        } else if (key == "mode" && (value == "vanilla" || value == "enhanced")) {
+            profile.mode = value == "enhanced" ? Mode::Enhanced : Mode::Vanilla;
+            hasMode = true;
+        }
+    }
+    if (format != kFormat || !hasMode) {
+        return {};
+    }
+    return profile;
+}
+
+// ---------------------------------------------------------------------------
+// Saves
+// ---------------------------------------------------------------------------
+
+// The game deletes all slots if one of the files is missing or has nothing in it. This is what it writes for an empty
+// one: a header, and a first block whose data, and so also the CRC of it, is zero.
+std::string makeUnusedSlot() {
+    constexpr uint32_t kHeader[] = {0x444D4D59 /* DMMY */, 0x248F0, 0x10, 0x70002, 0x444D4D59, 0xA010, 0x10, 0};
+    std::string file(kSaveFileSize, '\0');
+    for (size_t i = 0; i < std::size(kHeader); i++) {
+        for (int byte = 0; byte < 4; byte++) {
+            file[i * 4 + byte] = static_cast<char>(kHeader[i] >> (24 - byte * 8));
+        }
+    }
+    return file;
+}
+
+// The directories that hold the save files: one for each region of the game. Throws.
+std::vector<stdfs::path> findDataDirectories(const stdfs::path& root) {
+    std::vector<stdfs::path> found;
+    if (!stdfs::exists(root / "title" / "00010000")) {
+        return found;
+    }
+    for (const stdfs::directory_entry& region : stdfs::directory_iterator(root / "title" / "00010000")) {
+        if (stdfs::is_directory(region.path() / "data")) {
+            found.push_back(region.path() / "data");
+        }
+    }
+    std::sort(found.begin(), found.end());
+    return found;
+}
+
+// Also if it is damaged: that is for the game to say. Throws if it cannot be read.
+bool isUsed(const stdfs::path& slot) {
+    const std::string magic = readIfThere(slot, 4);
+    return !magic.empty() && magic != "DMMY";
+}
+
+stdfs::path getSidecar(const stdfs::path& slot) {
+    stdfs::path path = slot;
+    path += kSidecarSuffix;
+    return path;
+}
+
+// Whether something of the features of an Enhanced profile is in the file beside the save. Throws if it cannot be read.
+bool hasEnhancedData(const stdfs::path& slot) {
+    const std::string sidecar = readIfThere(getSidecar(slot), 0x100000);
+    return sidecar.find("\"transmog\":") != std::string::npos || sidecar.find("\"loadouts\":") != std::string::npos ||
+           sidecar.find("\"expertMode\":") != std::string::npos;
+}
+
+// Copies the save files for which `isWanted` is true, and makes the other slots unused ones. Throws.
+template <typename Filter> void copySaves(const stdfs::path& from, const stdfs::path& to, Filter isWanted) {
+    for (const stdfs::path& data : findDataDirectories(from)) {
+        const stdfs::path target = to / stdfs::relative(data, from);
+        stdfs::create_directories(target);
+        // Without it the game takes the slots for those of a broken memory, and deletes them
+        if (stdfs::exists(data / "banner.bin")) {
+            copyFile(data / "banner.bin", target / "banner.bin");
+        }
+        for (const char* name : kSlots) {
+            const stdfs::path slot = data / name;
+            if (isUsed(slot) && isWanted(slot)) {
+                copyFile(slot, target / name);
+                if (stdfs::exists(getSidecar(slot))) {
+                    copyFile(getSidecar(slot), getSidecar(target / name));
+                }
+            } else if (!writeHostFile(target / name, makeUnusedSlot())) {
+                throw stdfs::filesystem_error("cannot write", target / name, std::make_error_code(std::errc::io_error));
+            }
+        }
+    }
+    if (stdfs::exists(from / kUnlocks)) {
+        copyFile(from / kUnlocks, to / kUnlocks);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The list
+// ---------------------------------------------------------------------------
+
+int getNumber(const std::string& id) {
+    const size_t length = std::strlen(kIdPrefix);
+    int number = 0;
+    if (id.compare(0, length, kIdPrefix) == 0) {
+        std::from_chars(id.data() + length, id.data() + id.size(), number);
+    }
+    return number;
+}
+
+const Profile* find(const std::string& id) {
+    const auto found = std::find_if(s_profiles.begin(), s_profiles.end(), [&](const Profile& p) { return p.id == id; });
+    return found != s_profiles.end() ? &*found : nullptr;
+}
+
+void readAll() {
+    s_profiles.clear();
+    std::error_code error;
+    for (stdfs::directory_iterator it(s_saveDirectory / kDirectory, error), end; !error && it != end; it.increment(error)) {
+        if (it->path().filename().u8string()[0] == '.') {
+            continue; // one that was not completed
+        }
+        if (std::optional<Profile> profile = readDescription(it->path())) {
+            s_profiles.push_back(std::move(*profile));
+        }
+    }
+    std::sort(s_profiles.begin(), s_profiles.end(), [](const Profile& a, const Profile& b) {
+        return std::pair(getNumber(a.id), a.id) < std::pair(getNumber(b.id), b.id);
+    });
+}
+
+// One that no directory has, also none of a profile that this version cannot read.
+std::string makeId() {
+    int number = 1;
+    std::error_code error;
+    for (stdfs::directory_iterator it(s_saveDirectory / kDirectory, error), end; !error && it != end; it.increment(error)) {
+        number = std::max(number, getNumber(it->path().filename().u8string()) + 1);
+    }
+    return kIdPrefix + std::to_string(number);
+}
+
+std::string makeName(const std::string& wanted) {
+    const auto isTaken = [](const std::string& name) {
+        return std::any_of(s_profiles.begin(), s_profiles.end(), [&](const Profile& p) { return p.name == name; });
+    };
+    std::string name = wanted;
+    for (int i = 2; isTaken(name); i++) {
+        const std::string number = " " + std::to_string(i);
+        name = shorten(wanted, kMaxNameLength - number.size()) + number;
+    }
+    return name;
+}
+
+// The directory only gets its name once `fill` has put everything into it.
+template <typename Fill> std::optional<Profile> addProfile(Profile profile, Fill fill) {
+    if (s_hasImportFailed) {
+        return {};
+    }
+    const stdfs::path directory = s_saveDirectory / kDirectory;
+    profile.id = makeId();
+    const stdfs::path unfinished = directory / ("." + profile.id);
+    std::error_code error;
+    try {
+        stdfs::remove_all(unfinished);
+        stdfs::create_directories(unfinished);
+        fill(unfinished);
+        if (writeHostFile(unfinished / "profile.ini", writeDescription(profile))) {
+            stdfs::rename(unfinished, directory / profile.id);
+            s_profiles.push_back(profile);
+            return profile;
+        }
+    } catch (const std::exception& exception) {
+        std::fprintf(stderr, "[profiles] %s\n", exception.what());
+    }
+    stdfs::remove_all(unfinished, error);
+    return {};
+}
+
+bool setCurrent(const std::string& id) {
+    if (find(id) == nullptr) {
+        return false;
+    }
+    s_current = id;
+    if (!writeHostFile(s_saveDirectory / kDirectory / "last_used", id + "\n")) {
+        std::fprintf(stderr, "[profiles] cannot remember the profile for the next start\n");
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Saves from before there were profiles
+// ---------------------------------------------------------------------------
+
+// False if something went wrong, and then nothing has changed. `only`: see open().
+bool importSaves(std::optional<Mode> only) {
+    struct Part {
+        Mode mode;
+        bool hasSaves = false;
+        stdfs::file_time_type newest = stdfs::file_time_type::min();
+    };
+    std::array<Part, 2> parts = {{{Mode::Vanilla}, {Mode::Enhanced}}};
+    const auto getPart = [&](const stdfs::path& slot) -> Part& {
+        const bool isEnhanced = only ? *only == Mode::Enhanced : hasEnhancedData(slot);
+        return parts[isEnhanced ? 1 : 0];
+    };
+
+    const stdfs::path unfinished = s_saveDirectory / kUnfinished;
+    std::error_code error;
+    try {
+        for (const stdfs::path& data : findDataDirectories(s_saveDirectory)) {
+            for (const char* name : kSlots) {
+                if (isUsed(data / name)) {
+                    Part& part = getPart(data / name);
+                    part.hasSaves = true;
+                    part.newest = std::max(part.newest, stdfs::last_write_time(data / name));
+                }
+            }
+        }
+        if (only) {
+            parts[*only == Mode::Enhanced ? 1 : 0].hasSaves = true;
+        }
+        if (!parts[0].hasSaves && !parts[1].hasSaves) {
+            return true;
+        }
+
+        stdfs::remove_all(unfinished);
+        stdfs::create_directories(unfinished);
+        int number = 1;
+        std::string lastUsed;
+        for (const Part& part : parts) {
+            if (!part.hasSaves) {
+                continue;
+            }
+            const std::string id = kIdPrefix + std::to_string(number++);
+            const stdfs::path directory = unfinished / id;
+            stdfs::create_directories(directory);
+            copySaves(s_saveDirectory, directory, [&](const stdfs::path& slot) { return &getPart(slot) == &part; });
+            if (!writeHostFile(directory / "profile.ini", writeDescription({id, getModeName(part.mode), part.mode}))) {
+                throw stdfs::filesystem_error("cannot write", directory, std::make_error_code(std::errc::io_error));
+            }
+            if (lastUsed.empty() || part.newest > parts[0].newest) {
+                lastUsed = id;
+            }
+        }
+        if (!writeHostFile(unfinished / "last_used", lastUsed + "\n")) {
+            throw stdfs::filesystem_error("cannot write", unfinished, std::make_error_code(std::errc::io_error));
+        }
+        stdfs::rename(unfinished, s_saveDirectory / kDirectory);
+        std::printf("[profiles] copied the saves of '%s' into profiles; the originals stay\n",
+                    s_saveDirectory.u8string().c_str());
+        return true;
+    } catch (const std::exception& exception) {
+        std::fprintf(stderr, "[profiles] cannot copy the saves into profiles: %s\n", exception.what());
+    }
+    stdfs::remove_all(unfinished, error);
+    return false;
+}
+
+} // namespace
+
+const char* getModeName(Mode mode) { return mode == Mode::Enhanced ? "Enhanced" : "Vanilla"; }
+
+void open(const stdfs::path& saveDirectory, std::optional<Mode> only) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_saveDirectory = saveDirectory;
+    s_current.clear();
+    std::error_code error;
+    const bool isThere = stdfs::exists(saveDirectory / kDirectory, error);
+    s_hasImportFailed = error || (!isThere && !importSaves(only));
+    readAll();
+    if (const std::optional<std::string> lastUsed = readFile(saveDirectory / kDirectory / "last_used", 0x100)) {
+        const std::string id = trim(lastUsed->substr(0, lastUsed->find('\n')));
+        if (find(id) != nullptr) {
+            s_current = id;
+        }
+    }
+}
+
+bool hasImportFailed() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    return s_hasImportFailed;
+}
+
+std::vector<Profile> getAll() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    return s_profiles;
+}
+
+std::optional<Profile> getCurrent() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    const Profile* profile = find(s_current);
+    return profile != nullptr ? std::optional<Profile>(*profile) : std::nullopt;
+}
+
+stdfs::path getDirectory(const std::string& id) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    return s_saveDirectory / kDirectory / id;
+}
+
+int countSaves(const std::string& id) {
+    int count = 0;
+    try {
+        for (const stdfs::path& data : findDataDirectories(getDirectory(id))) {
+            count += static_cast<int>(std::count_if(std::begin(kSlots), std::end(kSlots),
+                                                    [&](const char* name) { return isUsed(data / name); }));
+        }
+    } catch (const std::exception& exception) {
+        std::fprintf(stderr, "[profiles] %s\n", exception.what());
+    }
+    return count;
+}
+
+bool select(const std::string& id) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    return setCurrent(id);
+}
+
+std::optional<Profile> create(Mode mode) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    return addProfile({"", makeName(getModeName(mode)), mode}, [](const stdfs::path&) {});
+}
+
+std::optional<Profile> copyToEnhanced(const std::string& id) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    const Profile* source = find(id);
+    if (source == nullptr || source->mode != Mode::Vanilla) {
+        return {};
+    }
+    const std::string name = source->name == getModeName(Mode::Vanilla) ? getModeName(Mode::Enhanced) : source->name;
+    const stdfs::path from = s_saveDirectory / kDirectory / id;
+    return addProfile({"", makeName(name), Mode::Enhanced}, [&](const stdfs::path& to) {
+        copySaves(from, to, [](const stdfs::path&) { return true; });
+    });
+}
+
+bool rename(const std::string& id, const std::string& name) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    const std::string cleaned = cleanName(name);
+    const Profile* found = find(id);
+    if (found == nullptr || cleaned.empty()) {
+        return false;
+    }
+    Profile renamed = *found;
+    renamed.name = cleaned;
+    if (!writeHostFile(s_saveDirectory / kDirectory / id / "profile.ini", writeDescription(renamed))) {
+        return false;
+    }
+    s_profiles[static_cast<size_t>(found - s_profiles.data())] = renamed;
+    return true;
+}
+
+} // namespace profiles
+} // namespace monado

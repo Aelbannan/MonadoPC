@@ -67,6 +67,7 @@
 #include "kyoshin/menu/CMenuSelectShop.hpp"
 #include "kyoshin/menu/CMenuShopBuy.hpp"
 #include "kyoshin/menu/CMenuShopSell.hpp"
+#include "kyoshin/menu/CMenuProfiles.hpp"
 #include "kyoshin/menu/CMenuTitle.hpp"
 #include "kyoshin/menu/CMenuTutorial.hpp"
 #include "kyoshin/menu/CMenuTutorialList.hpp"
@@ -339,7 +340,8 @@ bool canStartLoad() {
     const CTaskGame* game = CTaskGame::getInstance();
     return game != nullptr && gpCfNandManager != nullptr && !cf::CfNandManager::isQueueBusy() &&
            (game->isMoveFunc(&CTaskGame::moveTitle) || game->isMoveFunc(&CTaskGame::moveMission) ||
-            game->isMoveFunc(&CTaskGame::moveLoadMenu) || game->isMoveFunc(&CTaskGame::moveOptionMenu));
+            game->isMoveFunc(&CTaskGame::moveLoadMenu) || game->isMoveFunc(&CTaskGame::moveOptionMenu) ||
+            game->isMoveFunc(&CTaskGame::moveProfilesMenu));
 }
 
 // A test begins with the same random numbers, whether the game has just started, which takes them from the clock, or has
@@ -956,6 +958,7 @@ const char* getMenuName(IUICf* menu) {
            : dynamic_cast<CMenuPTState*>(menu) != nullptr        ? "party"
            : dynamic_cast<CMenuSave*>(menu) != nullptr           ? "save"
            : dynamic_cast<CMenuOption*>(menu) != nullptr         ? "options"
+           : dynamic_cast<CMenuProfiles*>(menu) != nullptr       ? "profiles"
            : dynamic_cast<CMenuSkipTimer*>(menu) != nullptr      ? "skip_time"
                                                                  : nullptr;
 }
@@ -1093,7 +1096,10 @@ std::vector<float> getNearest(reslist<cf::CfObject*>* list, const ml::CVec3& pla
 }
 
 // What the menus on the way to a saved game wait for. Empty while they load or move.
-const char* getMenu() {
+std::string getMenu() {
+    if (const CMenuProfiles* menu = CMenuProfiles::sInstance) {
+        return menu->getCursor();
+    }
     if (const CMenuSave* menu = CMenuSave::sInstance) {
         CSaveLoad& saves = CMenuSave::sInstance->mSaveLoad;
         if (menu->mState != CMenuSave::MENU_SAVE_STATE_INPUT || !menu->mIsLoad || !saves.isReady()) {
@@ -1118,7 +1124,8 @@ const char* getMenu() {
             const int entry = menu->getTitle().mCursor;
             return entry == ITitleMenu::TITLE_ENTRY_START  ? "title_new_game"
                    : entry == ITitleMenu::TITLE_ENTRY_LOAD ? "title_continue"
-                                                           : "title_options";
+                   : entry == ITitleMenu::TITLE_ENTRY_PROFILES ? "title_profiles"
+                                                               : "title_options";
         }
     }
     return "";

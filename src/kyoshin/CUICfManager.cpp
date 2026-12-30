@@ -20,6 +20,7 @@
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/ExpertMode.hpp" // PC version
 #include "kyoshin/menu/CMenuExpertMode.hpp" // PC version
+#include "kyoshin/menu/CMenuProfiles.hpp" // PC version
 
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/device/CDevice.hpp"
@@ -1111,6 +1112,19 @@ CMenuExpertMode* CUICfManager::createExpertModeMenu() {
         return nullptr;
     }
     CMenuExpertMode* menu = CMenuExpertMode::create(spInstance->mMenuParent, spInstance->mScene);
+    if (menu == nullptr) {
+        return nullptr;
+    }
+    spInstance->addMenu(menu);
+    return menu;
+}
+
+// PC version: the profiles, from the title screen.
+CMenuProfiles* CUICfManager::createProfilesMenu() {
+    if (spInstance == nullptr) {
+        return nullptr;
+    }
+    CMenuProfiles* menu = CMenuProfiles::create(spInstance->mMenuParent, spInstance->mScene);
     if (menu == nullptr) {
         return nullptr;
     }

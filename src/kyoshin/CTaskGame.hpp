@@ -2,6 +2,7 @@
 
 #include "monolib/util/CFlag.hpp"
 #include <types.h>
+#include <string>
 #include "monolib/work/CTTask.hpp"
 #include "monolib/work/IWorkEvent.hpp"
 #include "monolib/scn/IScnRender.hpp"
@@ -28,7 +29,8 @@ public:
         TITLE_ENTRY_START = 0,
         TITLE_ENTRY_LOAD = 1,
         TITLE_ENTRY_OPTIONS = 2,
-        TITLE_ENTRY_NUM = 3
+        TITLE_ENTRY_PROFILES = 3, // PC version
+        TITLE_ENTRY_NUM = 4
     };
 
     // Tells the chosen Entry.
@@ -162,6 +164,9 @@ public:
     void moveTitleSelected();
     void moveLoadMenu();
     void moveOptionMenu();
+    void moveProfilesMenu();  // PC version
+    void moveSwitchProfile(); // PC version
+    void returnToTitle();     // PC version: from one of these menus
     void moveEndScene();
     void moveStartMission();
     void moveMission();
@@ -254,6 +259,7 @@ public:
     bool mWasFadeSettled; /* 0x188 the fade was over when the menu opened */
     u8 pad_189[0x18C - 0x189]; //padding? /* 0x189 */
     CTaskGameVoiceReq mVoiceReq; /* 0x18C */
+    std::string mNextProfile; // PC version: the id of the one that moveSwitchProfile changes to
 
 protected:
     CTaskGame();
