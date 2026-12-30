@@ -89,6 +89,7 @@ constexpr struct {
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_FIX_CNT_ATK_BUG", "fix_cnt_atk_bug"},
     {"MONADO_TRANSMOG", "transmog"},
+    {"MONADO_LOADOUTS", "loadouts"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
     {"MONADO_PROCEDURAL_CAVE", "procedural_cave"},
     {"MONADO_PROCEDURAL_CAVE_SEED", "procedural_cave_seed"},
@@ -414,6 +415,7 @@ void copyValues(Config& to, const Config& from) {
     to.recordingQuality = from.recordingQuality;
     to.fixCntAtkBug = from.fixCntAtkBug;
     to.transmog = from.transmog;
+    to.loadouts = from.loadouts;
     to.checkForUpdates = from.checkForUpdates;
     to.proceduralCave = from.proceduralCave;
     to.proceduralCaveSeed = from.proceduralCaveSeed;
@@ -715,6 +717,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "transmog") {
         return parseBool(value, config.transmog);
+    }
+    if (key == "loadouts") {
+        return parseBool(value, config.loadouts);
     }
     if (key == "check_for_updates") {
         return parseBool(value, config.checkForUpdates);
@@ -1057,6 +1062,8 @@ std::string toIni(const Config& config) {
             "[gameplay]\n"
             "; Appearance (transmog) mode on the Equipment screen: true or false (default).\n";
     text += std::string("transmog = ") + boolName(config.transmog) + "\n";
+    text += "; Per-character Gear+Gems, Skills, Arts, and Character Loadouts menus: true or false (default).\n";
+    text += std::string("loadouts = ") + boolName(config.loadouts) + "\n";
     text += "\n"
             "[updates]\n"
             "; Ask GitHub for a newer release at every start: true or false (default). Nothing is\n"

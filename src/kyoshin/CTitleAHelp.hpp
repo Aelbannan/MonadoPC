@@ -27,6 +27,16 @@ public:
     void markReplayClose();
     void setNameText(char*);
     void layoutHelpRow(u8);
+    // PC version: append a button-icon + label entry to the current help row, or override the whole bar.
+    struct CustomHelpItem {
+        u16 kyeassignRow = 0;       // row of MNU_kyeassign to read button icon from (used if texName == nullptr)
+        const char* label = nullptr;
+        const char* texName = nullptr; // optional direct TPL name in CUICfManager (e.g. "mf00_com00_btn34.tpl")
+    };
+    void setExtraHelp(u16 kyeassignRow, const char* label, const char* texName = nullptr);
+    void clearExtraHelp();
+    void setCustomHelp(const CustomHelpItem* items, int count);
+    void clearCustomHelp();
     void setTitleVisible(bool visible);
     void setInfoText(char*);
     void setCautionVisible(bool visible);
@@ -52,6 +62,10 @@ public:
     bool mReady;
     bool mIdle; // no animation runs
     u8 mReplaying; // opens again once it is closed (name-guess)
+    // PC version: extra or custom button-icon help entries
+    CustomHelpItem mExtraHelp;
+    CustomHelpItem mCustomHelp[6];
+    int mCustomHelpCount = 0;
     // Named after the animation that runs (name-guess).
     enum State {
         TITLE_HELP_CLOSED = 0,

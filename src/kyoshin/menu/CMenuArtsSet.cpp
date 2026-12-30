@@ -19,6 +19,7 @@
 
 #include "kyoshin/cf/CfPadData.hpp"
 #include "kyoshin/menu/CMenuTutorial.hpp"
+#include "monado/config.hpp"
 
 CMenuArtsSet::~CMenuArtsSet() {}
 
@@ -35,6 +36,10 @@ void CMenuArtsSet::Init() {
     mList = CArtsList();
     mList.startLoad();
 
+    if (monado::config::get().loadouts) {
+        mLoadoutWin.load();
+    }
+
     mScene->addRenderCB(this, 0xd, 0);
 }
 
@@ -44,6 +49,7 @@ void CMenuArtsSet::Term() {
     mBgTex.release();
     mTitleAHelp.teardown();
     mList.teardown();
+    mLoadoutWin.teardown();
     sInstance = nullptr;
     mPage.end();
 }
@@ -59,7 +65,7 @@ void CMenuArtsSet::Move() {
     switch (mState) {
     case STATE_LOADING:
         if (mBgTex.isLoaded() && mTitleAHelp.isInitialized() &&
-            mList.isReady()) {
+            mList.isReady() && mLoadoutWin.isReady()) {
             mTitleAHelp.beginOpen();
             mList.beginOpen();
             mState = STATE_OPENING;
@@ -83,6 +89,7 @@ void CMenuArtsSet::Move() {
     mBgTex.update();
     mTitleAHelp.updateHelp();
     mList.update();
+    mLoadoutWin.update();
 }
 
 void CMenuArtsSet::cbRenderBefore(CScn*) {
@@ -97,6 +104,7 @@ void CMenuArtsSet::cbRenderBefore(CScn*) {
     // PC version: beside another player it is in the half of its owner
     cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
         mList.draw(&drawInfo);
+        mLoadoutWin.draw(&drawInfo);
         mTitleAHelp.drawHelp(&drawInfo);
     });
 }
@@ -179,7 +187,22 @@ void CMenuArtsSet::handleInput() {
 
     cf::CfPadData* pad = cf::CfGameManager::getCfPadData();
 
-    if (cf::CfGameManager::isClassicController(-1)) {
+    if (mLoadoutWin.isOpen()) {
+        CLoadoutWin::applyOverlayHelpBar(mTitleAHelp);
+        CLoadoutWin::InputResult res = mLoadoutWin.handleInput(pad);
+        if (res == CLoadoutWin::INPUT_CLOSED) {
+            mTitleAHelp.clearCustomHelp();
+            mTitleAHelp.setNameText(BdatGetStrByTableKey("MNU_battle", "name", 0x16));
+        } else if (res == CLoadoutWin::INPUT_APPLIED || res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
+            u8 pcId = mList.mPcSelect.getPcId(mList.mPcSelect.mIndex);
+            mList.mSlots.syncSlots(pcId);
+            mList.refreshArtsInfo();
+        }
+        return;
+    }
+
+    const int isClassic = cf::CfGameManager::isClassicController(-1);
+    if (isClassic) {
         // Classic controller: the shoulder buttons switch character while
         // the list is idle and more than one character is in the party.
         int switchChar = 0;
@@ -216,6 +239,13 @@ void CMenuArtsSet::handleInput() {
                    !mList.isLevelUpOpen()) {
             // Leave the whole main menu.
             leaveMainMenu();
+        } else if ((pad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) != 0) {
+            if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mList.isBusy() && !mList.isWindowOpen()) {
+                u8 pcId = mList.mPcSelect.getPcId(mList.mPcSelect.mIndex);
+                mTitleAHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Arts)));
+                CLoadoutWin::applyOverlayHelpBar(mTitleAHelp);
+                mLoadoutWin.open(pcId, monado::loadouts::Category::Arts);
+            }
         }
     } else {
         // Wii Remote: holding the trigger switches character with the d-pad.
@@ -256,8 +286,21 @@ void CMenuArtsSet::handleInput() {
         } else if ((pad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_MINUS) != 0 &&
                    !mList.isLevelUpOpen()) {
             leaveMainMenu();
+        } else if ((pad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_PLUS) != 0) {
+            if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mList.isBusy() && !mList.isWindowOpen()) {
+                u8 pcId = mList.mPcSelect.getPcId(mList.mPcSelect.mIndex);
+                mTitleAHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Arts)));
+                CLoadoutWin::applyOverlayHelpBar(mTitleAHelp);
+                mLoadoutWin.open(pcId, monado::loadouts::Category::Arts);
+            }
         }
     }
     u32 helpMode = mList.getKeyHelpId();
+    if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mList.isBusy() && !mList.isWindowOpen()) {
+        CLoadoutWin::applyOpenPromptHelp(mTitleAHelp);
+    } else {
+        mTitleAHelp.clearExtraHelp();
+    }
     mTitleAHelp.layoutHelpRow((u8)helpMode);
+    mTitleAHelp.setCautionVisible(false);
 }

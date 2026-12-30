@@ -1240,6 +1240,10 @@ void drawFixes(const config::Config& c) {
               "Adds an Appearance mode (Y on Classic / C on Nunchuk) to the Equipment screen so characters can "
               "display any armor or weapon you have ever obtained, without changing stats. Off plays like the Wii.",
               "transmog", c.transmog, false);
+    toggleRow("Character Loadouts",
+              "Adds native Loadouts menus to the Party (full Character Loadouts), Equipment (Gear + Gems), "
+              "Skills, and Arts screens so each character can save and swap builds. Off plays like the Wii.",
+              "loadouts", c.loadouts, false);
 
     heading("Bugs of the Wii Version");
     toggleRow("Fix Wii cnt_atk Counter Bug",

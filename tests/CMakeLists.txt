@@ -151,6 +151,17 @@ monado_add_unit_test(test_transmog
     SOURCES
         unit/test_transmog.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
+    LIBRARIES monado_test_os
+)
+
+monado_add_unit_test(test_loadouts
+    SOURCES
+        unit/test_loadouts.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
     LIBRARIES monado_test_os

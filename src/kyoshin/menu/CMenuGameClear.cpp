@@ -1,4 +1,7 @@
 #include "kyoshin/menu/CMenuGameClear.hpp"
+#ifndef __MWERKS__
+#include "monado/loadouts.hpp"
+#endif
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CfPadData.hpp"
 
@@ -91,6 +94,9 @@ void CMenuGameClear::Init() {
         memcpy(mCharItemIds[i], entry->mItemIds, sizeof(mCharItemIds[i]));
         memcpy(&mParams[i], &entry->equip, sizeof(mParams[i]));
     }
+#ifndef __MWERKS__
+    mSavedLoadouts = monado::loadouts::getActiveState();
+#endif
 
     mSysWin = CSysWin(CSysWin::SYS_WIN_KIND_CLOSE_SINGLE);
     mSysWin.loadSystemArc();
@@ -244,6 +250,9 @@ void CMenuGameClear::Move() {
                     memcpy(entry->mItemIds, mCharItemIds[i], sizeof(mCharItemIds[i]));
                     memcpy(&entry->equip, &mParams[i], sizeof(mParams[i]));
                 }
+#ifndef __MWERKS__
+                monado::loadouts::setActiveState(mSavedLoadouts);
+#endif
             } else {
                 mState = GAME_CLEAR_END;
             }
@@ -417,6 +426,10 @@ void CMenuGameClear::Move() {
             mState = GAME_CLEAR_SAVE_MESSAGE_OPENING;
             CItemBlock::compactAllKinds();
             CItemBlock::clearItemLimit();
+#ifndef __MWERKS__
+            // NG+ compacts and shifts inventory indices, so wipe loadouts for the fresh NG+ clear save.
+            monado::loadouts::resetActiveState();
+#endif
         }
         break;
     case GAME_CLEAR_SAVE_MESSAGE_OPENING:

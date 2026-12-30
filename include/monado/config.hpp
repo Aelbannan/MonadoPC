@@ -206,6 +206,10 @@ struct Config {
     // previously obtained armor or weapon without changing stats. Off plays like the Wii.
     bool transmog = false;
 
+    // Enables per-character Gear+Gems, Skills, Arts, and Character Loadouts menus. Off plays
+    // like the Wii.
+    bool loadouts = false;
+
     // Asks GitHub for a newer release when the game starts. Without it the game never uses the
     // network by itself.
     bool checkForUpdates = false;

@@ -12,6 +12,7 @@
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfGameFlag.hpp"
+#include "monado/config.hpp"
 
 CMenuPassiveSkill::CMenuPassiveSkill(CScn* scene)
     : mScnRef(scene), mBgTex(0), mTitleAHelp(nullptr, 0) {
@@ -38,6 +39,10 @@ void CMenuPassiveSkill::Init() {
 
     mPassiveSkill.loadSkillData();
 
+    if (monado::config::get().loadouts) {
+        mLoadoutWin.load();
+    }
+
     mScnRef->addRenderCB(this, 0xd, 0);
 }
 
@@ -49,6 +54,7 @@ void CMenuPassiveSkill::Term() {
     mBgTex.release();
     mTitleAHelp.teardown();
     mPassiveSkill.teardown();
+    mLoadoutWin.teardown();
 
     sInstance = nullptr;
     mPage.end();
@@ -78,6 +84,7 @@ void CMenuPassiveSkill::Move() {
     mBgTex.update();
     mTitleAHelp.updateHelp();
     mPassiveSkill.update();
+    mLoadoutWin.update();
 }
 
 void CMenuPassiveSkill::cbRenderBefore(CScn*) {
@@ -92,6 +99,7 @@ void CMenuPassiveSkill::cbRenderBefore(CScn*) {
         // PC version: beside another player it is in the half of its owner
         cf::player_menus::Page::draw([&] { mBgTex.draw(&drawInfo); }, [&] {
             mPassiveSkill.draw(&drawInfo);
+            mLoadoutWin.draw(&drawInfo);
             mTitleAHelp.drawHelp(&drawInfo);
         });
     }
@@ -117,7 +125,7 @@ bool CMenuPassiveSkill::isCreated() { return sInstance != nullptr; }
 // Everything has loaded: open.
 void CMenuPassiveSkill::beginOpen() {
     if (mBgTex.isLoaded() && mTitleAHelp.isInitialized() &&
-        mPassiveSkill.isReady()) {
+        mPassiveSkill.isReady() && mLoadoutWin.isReady()) {
         mTitleAHelp.beginOpen();
         mPassiveSkill.open();
         mState = PASSIVE_SKILL_MENU_STATE_OPENING;
@@ -156,6 +164,18 @@ void CMenuPassiveSkill::handleInput() {
     }
 
     cf::CfPadData* pad = cf::CfGameManager::getCfPadData();
+    if (mLoadoutWin.isOpen()) {
+        CLoadoutWin::applyOverlayHelpBar(mTitleAHelp);
+        CLoadoutWin::InputResult res = mLoadoutWin.handleInput(pad);
+        if (res == CLoadoutWin::INPUT_CLOSED) {
+            mTitleAHelp.clearCustomHelp();
+            mTitleAHelp.setNameText(BdatGetStrByTableKey("MNU_passive", "name", 1));
+        } else if (res == CLoadoutWin::INPUT_APPLIED || res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
+            mPassiveSkill.mLine.updateOwnTree();
+            mPassiveSkill.mLine.updateFriendPage();
+        }
+        return;
+    }
     int isClassic = cf::CfGameManager::isClassicController(-1);
 
     if (isClassic != 0) {
@@ -189,6 +209,12 @@ void CMenuPassiveSkill::handleInput() {
                 mPassiveSkill.unlink();
             } else if ((pressed & PAD_INPUT_FLAG_CLASSIC_X) != 0) {
                 exitMenus();
+            } else if ((pressed & PAD_INPUT_FLAG_CLASSIC_ZL) != 0) {
+                if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mPassiveSkill.isSysWinOrChoice()) {
+                    mTitleAHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Skills)));
+                    CLoadoutWin::applyOverlayHelpBar(mTitleAHelp);
+                    mLoadoutWin.open(getPartyPcId(mPassiveSkill.mLine.mPartyIndex), monado::loadouts::Category::Skills);
+                }
             }
         }
     } else {
@@ -228,13 +254,25 @@ void CMenuPassiveSkill::handleInput() {
                     mPassiveSkill.unlink();
                 } else if ((pressed & PAD_INPUT_FLAG_MINUS) != 0) {
                     exitMenus();
+                } else if ((pressed & PAD_INPUT_FLAG_PLUS) != 0) {
+                    if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mPassiveSkill.isSysWinOrChoice()) {
+                        mTitleAHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Skills)));
+                        CLoadoutWin::applyOverlayHelpBar(mTitleAHelp);
+                        mLoadoutWin.open(getPartyPcId(mPassiveSkill.mLine.mPartyIndex), monado::loadouts::Category::Skills);
+                    }
                 }
             }
         }
     }
 
     u8 helpId = mPassiveSkill.getKeyHelpId();
+    if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mPassiveSkill.isSysWinOrChoice()) {
+        CLoadoutWin::applyOpenPromptHelp(mTitleAHelp);
+    } else {
+        mTitleAHelp.clearExtraHelp();
+    }
     mTitleAHelp.layoutHelpRow(helpId);
+    mTitleAHelp.setCautionVisible(false);
 }
 
 // Closed: the screen goes away.

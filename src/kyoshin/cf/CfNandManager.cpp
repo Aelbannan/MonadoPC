@@ -231,12 +231,16 @@ static void NandDecodeFile(const CfNandEvent& request) {
 
 static bool sHasPendingSidecarTransmog = false;
 static monado::transmog::ActiveState sPendingSidecarTransmog = monado::transmog::makeEmptyActiveState();
+static bool sHasPendingSidecarLoadouts = false;
+static monado::loadouts::ActiveState sPendingSidecarLoadouts = monado::loadouts::makeEmptyActiveState();
 
 // Keeps the sidecar of a save in step with it. A failure here is no failure of the save.
 static void NandUpdateSidecar(const CfNandEvent& request) {
     if (request.mType == NAND_REQ_LOAD || request.mType == NAND_REQ_LOAD_OR_STOP) {
         sHasPendingSidecarTransmog = false;
         sPendingSidecarTransmog = monado::transmog::makeEmptyActiveState();
+        sHasPendingSidecarLoadouts = false;
+        sPendingSidecarLoadouts = monado::loadouts::makeEmptyActiveState();
     }
     if (!monado::save::isSidecarEnabled()) {
         return;
@@ -250,6 +254,8 @@ static void NandUpdateSidecar(const CfNandEvent& request) {
     case NAND_REQ_SAVE_38:
         sidecar.transmog = monado::transmog::getActiveState();
         sidecar.hasTransmog = monado::transmog::hasAnyActiveOverride(sidecar.transmog);
+        sidecar.loadouts = monado::loadouts::getActiveState();
+        sidecar.hasLoadouts = monado::loadouts::hasAnyLoadout(sidecar.loadouts);
         if (!monado::save::saveSidecar(name.c_str(), sidecar)) {
             OSReport("NAND: cannot write the sidecar of '%s'\n", name.c_str());
         }
@@ -264,6 +270,10 @@ static void NandUpdateSidecar(const CfNandEvent& request) {
             if (sidecar.hasTransmog) {
                 sPendingSidecarTransmog = sidecar.transmog;
                 sHasPendingSidecarTransmog = true;
+            }
+            if (sidecar.hasLoadouts) {
+                sPendingSidecarLoadouts = sidecar.loadouts;
+                sHasPendingSidecarLoadouts = true;
             }
         }
         break;
@@ -1015,6 +1025,11 @@ int cf::CfNandManager::applyPendingImage() {
     if (sHasPendingSidecarTransmog) {
         monado::transmog::setActiveState(sPendingSidecarTransmog);
         sHasPendingSidecarTransmog = false;
+    }
+    monado::loadouts::resetActiveState();
+    if (sHasPendingSidecarLoadouts) {
+        monado::loadouts::setActiveState(sPendingSidecarLoadouts);
+        sHasPendingSidecarLoadouts = false;
     }
     CItemBlock::unlockAllOwnedTransmog();
 #endif

@@ -12,6 +12,7 @@
 #include <revolution/NAND.h>
 
 #include "monado/fs/host_path.hpp"
+#include "monado/loadouts.hpp"
 #include "monado/transmog.hpp"
 
 #include <cstdio>
@@ -39,6 +40,8 @@ struct SaveSidecar {
     std::string region = MONADO_SAVE_REGION_NAME;
     bool hasTransmog = false;
     monado::transmog::ActiveState transmog = monado::transmog::makeEmptyActiveState();
+    bool hasLoadouts = false;
+    monado::loadouts::ActiveState loadouts = monado::loadouts::makeEmptyActiveState();
 };
 
 inline std::string writeSidecarJson(const SaveSidecar& sidecar) {
@@ -86,6 +89,10 @@ inline std::string writeSidecarJson(const SaveSidecar& sidecar) {
         }
         json += '}';
     }
+    if (sidecar.hasLoadouts && monado::loadouts::hasAnyLoadout(sidecar.loadouts)) {
+        json += ",\"loadouts\":";
+        json += monado::loadouts::writeLoadoutsJson(sidecar.loadouts);
+    }
     return json + "}\n";
 }
 
@@ -109,6 +116,9 @@ public:
             if (key == "transmog") {
                 result.hasTransmog = true;
                 return readTransmog(result.transmog);
+            }
+            if (key == "loadouts") {
+                return readLoadouts(result.loadouts, result.hasLoadouts);
             }
             return skipValue(0);
         });
@@ -212,6 +222,21 @@ private:
             }
             return true;
         });
+    }
+
+    bool readLoadouts(monado::loadouts::ActiveState& state, bool& hasLoadouts) {
+        peek();
+        const char* start = mPos;
+        if (!skipValue(0)) {
+            return false;
+        }
+        if (monado::loadouts::parseLoadoutsJson(std::string(start, mPos), state)) {
+            hasLoadouts = true;
+        } else {
+            state = monado::loadouts::makeEmptyActiveState();
+            hasLoadouts = false;
+        }
+        return true;
     }
 
     bool readUnsigned(u32& out) {
@@ -358,7 +383,7 @@ inline bool saveSidecar(const char* saveName, const SaveSidecar& sidecar) {
 
 // False when there is no sidecar or none that can be read; `out` keeps its values then.
 inline bool loadSidecar(const char* saveName, SaveSidecar& out) {
-    const size_t MAX_SIZE = 0x10000;
+    const size_t MAX_SIZE = 0x100000;
     const FilePtr file = openHostFile(getSidecarPath(saveName), false);
     if (file == nullptr) {
         return false;

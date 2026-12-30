@@ -95,6 +95,10 @@ void CPartyStateWin::Init() {
     CSysWin* sysWin = &mSysWin;
     sysWin->loadSystemArc();
 
+    if (monado::config::get().loadouts) {
+        mLoadoutWin.load();
+    }
+
     mScene->addRenderCB(this, 0xd, 0);
 }
 
@@ -112,6 +116,7 @@ void CPartyStateWin::Term() {
     mModelDispEquip.Teardown();
     mEquipChange.UnloadFiles();
     mSysWin.termLayout();
+    mLoadoutWin.teardown();
     CScn* scene2 = mScene;
     if (scene2 != nullptr) {
         mScene->mStopped = 1;
@@ -161,6 +166,7 @@ void CPartyStateWin::Update() {
         mEquipChange.Update();
     }
     mSysWin.dispatchPhase();
+    mLoadoutWin.update();
     if (mView != nullptr) {
         mView->setRect(ml::CRect16(ml::CPnt16(0, 0), gmCurrentView->mRectData.mViewSize));
     }
@@ -229,12 +235,16 @@ bool CPartyStateWin::IsBusy() {
     if (mSysWin.isOpened()) {
         return true;
     }
+    if (mLoadoutWin.isOpen()) {
+        return true;
+    }
     return mEquipChange.IsBusy();
 }
 
 void CPartyStateWin::StateLoading() {
     if (mTitleHelp.isInitialized() &&
-        mPartyState.isLoaded()) {
+        mPartyState.isLoaded() &&
+        mLoadoutWin.isReady()) {
         mTitleHelp.beginOpen();
         mPartyState.open();
         mModelDisp.startFadeIn();
@@ -255,8 +265,25 @@ void CPartyStateWin::StatePartyIn() {
 // A opens the equipment of a member, or swaps it with the highlighted one. Y highlights a member, B goes back.
 void CPartyStateWin::StateParty() {
     cf::CfPadData* cfPad = cf::CfGameManager::getCfPadData();
+    if (mLoadoutWin.isOpen()) {
+        CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
+        CLoadoutWin::InputResult res = mLoadoutWin.handleInput(cfPad);
+        if (res == CLoadoutWin::INPUT_CLOSED) {
+            mTitleHelp.clearCustomHelp();
+            mTitleHelp.setNameText(BdatGetStrByTableKey("MNU_party", "name", 1));
+            RefreshTitleHelp();
+        } else if (res == CLoadoutWin::INPUT_APPLIED || res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
+            mPartyState.refreshMembers();
+            mPartyState.refreshPanel();
+            if (res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
+                mModelDisp.teardown();
+                mModelDisp.refreshModels();
+            }
+        }
+        return;
+    }
     bool up, down, left, right;
-    u32 a, b, y;
+    u32 a, b, y, loadoutsBtn;
     if (cf::CfGameManager::isClassicController(-1)) {
         up = (cfPad->mTurboPressButtonFlags & (PAD_INPUT_FLAG_LSTICK_UP | PAD_INPUT_FLAG_UP)) != 0;
         down = (cfPad->mTurboPressButtonFlags & (PAD_INPUT_FLAG_LSTICK_DOWN | PAD_INPUT_FLAG_DOWN)) != 0;
@@ -265,6 +292,7 @@ void CPartyStateWin::StateParty() {
         a = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_CLASSIC_A) & 1;
         b = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_CLASSIC_B) & 1;
         y = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_CLASSIC_Y) & 1;
+        loadoutsBtn = (cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) != 0;
     } else {
         up = (cfPad->mTurboPressButtonFlags & (PAD_INPUT_FLAG_LSTICK_UP | PAD_INPUT_FLAG_UP)) != 0;
         down = (cfPad->mTurboPressButtonFlags & (PAD_INPUT_FLAG_LSTICK_DOWN | PAD_INPUT_FLAG_DOWN)) != 0;
@@ -273,6 +301,15 @@ void CPartyStateWin::StateParty() {
         a = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_CORE_A) & 1;
         b = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_CORE_B) & 1;
         y = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_FS_C) & 1;
+        loadoutsBtn = (cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_PLUS) != 0;
+    }
+    if (loadoutsBtn && monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mPartyState.isMemberPicked()) {
+        u16 pcId = getPartyPcId(mPartyState.getPartySelectIndex());
+        mTitleHelp.setCautionVisible(false);
+        mTitleHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Character)));
+        CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
+        mLoadoutWin.open(pcId, monado::loadouts::Category::Character);
+        return;
     }
     if (cf::fights::areSeparate()) { // PC version: beside another player this can change at any time
         if (mPartyState.isMemberPicked() && !cf::party_changes::canMove(mPartyState.getPickedIndex())) {
@@ -371,6 +408,26 @@ void CPartyStateWin::StateEquip() {
         return;
     }
     cf::CfPadData* cfPad = cf::CfGameManager::getCfPadData();
+    if (mLoadoutWin.isOpen()) {
+        CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
+        CLoadoutWin::InputResult res = mLoadoutWin.handleInput(cfPad);
+        if (res == CLoadoutWin::INPUT_CLOSED) {
+            mTitleHelp.clearCustomHelp();
+            mTitleHelp.setNameText(BdatGetStrByTableKey("MNU_party", "name", 2));
+        } else if (res == CLoadoutWin::INPUT_APPLIED || res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
+            mEquipChange.RefreshEquipment();
+            if (res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
+                mEquipLoadoutGearChanged = true;
+            }
+        }
+        return;
+    }
+    if (mEquipLoadoutGearChanged) {
+        mEquipLoadoutGearChanged = false;
+        mModelDispEquip.StartFadeOut();
+        mState = PARTY_STATE_EQUIP_CHANGED;
+        return;
+    }
     if (cf::CfGameManager::isClassicController(-1)) {
         mEquipChange.ShowMemberCursor(0);
         if ((cfPad->mTurboPressButtonFlags & PAD_INPUT_FLAG_CLASSIC_L) != 0 &&
@@ -457,6 +514,16 @@ void CPartyStateWin::StateEquip() {
                 mTitleHelp.setNameText(nextMode ? (char*)"Appearance" : BdatGetStrByTableKey("MNU_party", "name", 2));
                 playUISound(nextMode ? 3 : 6);
             }
+        } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) != 0) {
+            if (monado::config::get().loadouts && mLoadoutWin.isLoaded() &&
+                !mEquipChange.IsItemBoxOpen() && !mEquipChange.IsMenuOrSlotSelectOpen() &&
+                !mEquipChange.IsAppearanceMode()) {
+                mEquipLoadoutGearChanged = false;
+                mTitleHelp.setCautionVisible(false);
+                mTitleHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Gear)));
+                CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
+                mLoadoutWin.open(getPartyPcId(mEquipChange.mPartyIndex), monado::loadouts::Category::Gear);
+            }
         } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) != 0) {
             if (!mEquipChange.IsMenuOrSlotSelectOpen()) {
                 u8 result = (u8)mEquipChange.TakeOff();
@@ -483,6 +550,14 @@ void CPartyStateWin::StateEquip() {
             if (!mEquipChange.IsMenuBusy() &&
                 mEquipChange.IsItemBoxOpen()) {
                 mEquipChange.ShowDescription();
+            } else if (monado::config::get().loadouts && mLoadoutWin.isLoaded() &&
+                       !mEquipChange.IsItemBoxOpen() && !mEquipChange.IsMenuOrSlotSelectOpen() &&
+                       !mEquipChange.IsAppearanceMode()) {
+                mEquipLoadoutGearChanged = false;
+                mTitleHelp.setCautionVisible(false);
+                mTitleHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Gear)));
+                CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
+                mLoadoutWin.open(getPartyPcId(mEquipChange.mPartyIndex), monado::loadouts::Category::Gear);
             }
         } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_MINUS) != 0) {
             if (!mEquipChange.IsMenuOrSlotSelectOpen() &&
@@ -611,6 +686,14 @@ void CPartyStateWin::StateEquip() {
             if (!mEquipChange.IsMenuBusy() &&
                 mEquipChange.IsItemBoxOpen()) {
                 mEquipChange.ShowDescription();
+            } else if (monado::config::get().loadouts && mLoadoutWin.isLoaded() &&
+                       !mEquipChange.IsItemBoxOpen() && !mEquipChange.IsMenuOrSlotSelectOpen() &&
+                       !mEquipChange.IsAppearanceMode()) {
+                mEquipLoadoutGearChanged = false;
+                mTitleHelp.setCautionVisible(false);
+                mTitleHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Gear)));
+                CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
+                mLoadoutWin.open(getPartyPcId(mEquipChange.mPartyIndex), monado::loadouts::Category::Gear);
             }
         } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_1) != 0) {
             if (!mEquipChange.IsMenuOrSlotSelectOpen() &&
@@ -625,10 +708,18 @@ void CPartyStateWin::StateEquip() {
         }
     }
     if (mSysWin.isOpened()) {
+        mTitleHelp.clearExtraHelp();
         mTitleHelp.layoutHelpRow(0);
         mTitleHelp.setCautionVisible(false);
     } else {
         u32 helpRow = mEquipChange.GetHelpRow();
+        const bool showLoadouts = monado::config::get().loadouts && mLoadoutWin.isLoaded() &&
+                                  !mEquipChange.IsItemBoxOpen() && !mEquipChange.IsAppearanceMode();
+        if (showLoadouts) {
+            CLoadoutWin::applyOpenPromptHelp(mTitleHelp);
+        } else {
+            mTitleHelp.clearExtraHelp();
+        }
         mTitleHelp.layoutHelpRow((u8)helpRow);
         if (monado::config::get().transmog && !mEquipChange.IsItemBoxOpen()) {
             const bool classic = cf::CfGameManager::isClassicController(-1);
@@ -851,7 +942,13 @@ void CPartyStateWin::RefreshTitleHelp() {
             pickState = 3;
         }
     }
+    if (monado::config::get().loadouts && mLoadoutWin.isLoaded() && !mPartyState.isMemberPicked()) {
+        CLoadoutWin::applyOpenPromptHelp(mTitleHelp);
+    } else {
+        mTitleHelp.clearExtraHelp();
+    }
     mTitleHelp.layoutHelpRow(helpRows[pickState]);
+    mTitleHelp.setCautionVisible(false);
 }
 
 void CPartyStateWin::cbRenderBefore(CScn*) {
@@ -874,6 +971,7 @@ void CPartyStateWin::cbRenderBefore(CScn*) {
             mEquipChange.Draw(&drawInfo);
         }
         mSysWin.drawLayout(&drawInfo);
+        mLoadoutWin.draw(&drawInfo);
         mTitleHelp.drawHelp(&drawInfo);
     });
 }
