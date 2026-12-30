@@ -1,4 +1,5 @@
 #include "kyoshin/menu/CMenuKizunagram.hpp"
+#include "kyoshin/cf/ExpertMode.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/PlayerTwo.hpp" // PC version
@@ -45,6 +46,7 @@
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/menu/CMenuArtsSet.hpp"
 #include "kyoshin/menu/CMenuCollepedia.hpp"
+#include "kyoshin/menu/CMenuExpertMode.hpp" // PC version
 #include "kyoshin/menu/CMenuItem.hpp"
 #include "kyoshin/menu/CMenuKizunaTalkList.hpp"
 #include "kyoshin/menu/CMenuMapSelect.hpp"
@@ -118,6 +120,7 @@ static bool opensInHalf(int entry) {
     case 7: // heart-to-hearts
     case 8: // achievements
     case 10: // tutorials
+    case 14: // Expert Mode
         return true;
     default:
         return false;
@@ -224,6 +227,7 @@ void CMainMenu::moveMain() {
     if (CMenuKizunagram::isCreated()) return;
     if (CMenuPassiveSkill::isCreated()) return;
     if (CMenuPlayAward::isCreated()) return;
+    if (CMenuExpertMode::isCreated()) return; // PC version
     if (CMenuKizunaTalkList::isCreated()) return;
     if (CMenuSave::isCreated()) return;
     if (CMenuOption::isCreated()) return;
@@ -286,7 +290,7 @@ void CMainMenu::moveMain() {
         break;
     }
 
-    mpLayout->Animate(0);
+    animateSystemEntries(); // PC version
     mMainCur.Update();
     mSubCur.Update();
 }
@@ -294,7 +298,7 @@ void CMainMenu::moveMain() {
 bool CMainMenu::OnFileEvent(CEventFile* pEventFile) {
     if (mArcFile == pEventFile->mFileHandle) {
         mMemRegion.createRegion(
-            mtl::MemManager::getHandleMEM2(), 0xCC00, "CMainMenu", 0);
+            mtl::MemManager::getHandleMEM2(), 0xCC00 + 0x800, "CMainMenu", 0); // PC version: 0x800 for addExpertMode
         CLayoutRegionScope memHost(&mMemRegion);
 
         u8* fileData = mArcFile->getData();
@@ -326,6 +330,7 @@ bool CMainMenu::OnFileEvent(CEventFile* pEventFile) {
         mpLayout->SetAnimationEnable(mAnimIn, true);
         mAnimIn->SetFrame(0.0f);
         mpLayout->Animate(0);
+        addExpertMode(); // PC version
 
         mMainCur = CMainCur(mArcResAcc);
         mMainCur.initLayout();
@@ -390,6 +395,7 @@ bool CMainMenu::isAnyPageOpen() {
     if (CMenuQuestLog::isCreated()) return true;
     if (CMenuCollepedia::isCreated()) return true;
     if (CMenuPlayAward::isCreated()) return true;
+    if (CMenuExpertMode::isCreated()) return true;
     if (CMenuKizunaTalkList::isCreated()) return true;
     if (CMenuTutorialList::isCreated()) return true;
     if (CMenuMapSelect::isCreated()) return true;
@@ -569,6 +575,7 @@ void CMainMenu::handleInput() {
             return;
         }
         case MAIN_MENU_ENTRY_SYSTEM: {
+            mHasExpertMode = cf::expert_mode::isEnabled(); // PC version
             showSubBasePanes(this, false, false, false, false, true);
             mpLayout->SetAnimationEnable(mAnimSubOut, false);
             mpLayout->SetAnimationEnable(mAnimIn, false);
@@ -703,7 +710,7 @@ void CMainMenu::handleSubInput() {
             if (--mSubCursor < 0) mSubCursor = 1;
             break;
         case MAIN_MENU_ENTRY_SYSTEM:
-            if (--mSubCursor < 0) mSubCursor = 2;
+            if (--mSubCursor < 0) mSubCursor = mHasExpertMode ? 3 : 2; // PC version
             break;
         }
         updateSubCursor();
@@ -723,7 +730,7 @@ void CMainMenu::handleSubInput() {
             if (++mSubCursor > 1) mSubCursor = 0;
             break;
         case MAIN_MENU_ENTRY_SYSTEM:
-            if (++mSubCursor > 2) mSubCursor = 0;
+            if (++mSubCursor > (mHasExpertMode ? 3 : 2)) mSubCursor = 0; // PC version
             break;
         }
         updateSubCursor();
@@ -768,6 +775,11 @@ void CMainMenu::handleSubInput() {
     case MAIN_MENU_ENTRY_RECORD: textId = mSubCursor + 0xd; break;
     case MAIN_MENU_ENTRY_OTHER: textId = mSubCursor + 0x11; break;
     case MAIN_MENU_ENTRY_SYSTEM:
+        if (mSubCursor == SYSTEM_ENTRY_EXPERT_MODE) { // PC version: the table has no text for it
+            LayoutSetTextBoxFmtValue(mpLayout, "txt_suject", "Expert Mode", nullptr);
+            LayoutSetTextBoxFmtValue(mpLayout, "txt_helpmess", "Lower or raise levels with reserve EXP.", nullptr);
+            return;
+        }
         textId = mSubCursor + 0x13;
         if (textId == 0x13) {
             if (isSaveLocked()) textId = 0x16;
@@ -835,6 +847,7 @@ void CMainMenu::openSubScreen() {
             case SYSTEM_ENTRY_SAVE: CUICfManager::createSaveMenu(0, 1); break;
             case SYSTEM_ENTRY_LOAD: CUICfManager::createTitleLoadMenu(); break;
             case SYSTEM_ENTRY_OPTIONS: CUICfManager::createOptionMenu(1); break;
+            case SYSTEM_ENTRY_EXPERT_MODE: CUICfManager::createExpertModeMenu(); break; // PC version
             }
             break;
         }
@@ -874,6 +887,55 @@ bool CMainMenu::isMenuForbidden() {
     return !isApart && CUICfManager::hasQuestRequest();
 }
 
+// PC version: a fourth entry for the page of the system, which the layout does not have, from the pictures of the others.
+void CMainMenu::addExpertMode() {
+    nw4r::lyt::Pane* root = mpLayout->GetRootPane();
+    nw4r::lyt::Pane* last = root->FindPaneByName("pic_base07_03", true);
+    nw4r::lyt::Pane* icon = root->FindPaneByName("pic_icon07_03", true);
+    nw4r::lyt::Pane* party = root->FindPaneByName("pic_icon04", true); // the one that fits best
+    const auto copy = [](nw4r::lyt::Pane* picture, nw4r::lyt::Pane* place, const char* name) {
+        auto* pane = new (CLibLayout::getAllocHandle()) nw4r::lyt::Picture(picture->GetMaterial()->GetTexture(0));
+        pane->SetName(name);
+        pane->SetSize(place->GetSize());
+        pane->SetTranslate(place->GetTranslate());
+        pane->SetScale(place->GetScale());
+        pane->SetInfluencedAlpha(true);
+        pane->SetLocationAdjust(place->IsLocationAdjust());
+        return pane;
+    };
+    nw4r::lyt::Pane* base = copy(last, last, "pic_base07_04");
+    base->AppendChild(copy(party, icon, "pic_icon07_04"));
+    last->GetParent()->AppendChild(base);
+    base->SetVisible(false);
+}
+
+// PC version: the four move with the animation of the three, one place further to the left, as there is no room on the
+// right. The game's three go back first, because the animation does not set their places in every frame.
+void CMainMenu::animateSystemEntries() {
+    nw4r::lyt::Pane* panes[4];
+    for (int i = 0; i < 4; i++) {
+        char name[0x20];
+        sprintf(name, "pic_base07_%02d", i + 1);
+        panes[i] = mpLayout->GetRootPane()->FindPaneByName(name, true);
+    }
+    const auto shift = [&](f32 distance) {
+        for (int i = 0; i < 3; i++) {
+            nw4r::math::VEC3 position = panes[i]->GetTranslate();
+            position.x += distance;
+            panes[i]->SetTranslate(position);
+        }
+    };
+    shift(mSystemShift);
+    mpLayout->Animate(0);
+
+    panes[3]->SetVisible(mHasExpertMode && panes[2]->IsVisible());
+    panes[3]->SetAlpha(panes[2]->GetAlpha());
+    panes[3]->SetTranslate(panes[2]->GetTranslate());
+    panes[3]->SetScale(panes[2]->GetScale());
+    mSystemShift = mHasExpertMode ? panes[2]->GetTranslate().x - panes[1]->GetTranslate().x : 0.0f;
+    shift(-mSystemShift);
+}
+
 // Finds out which entries are locked and shows it in the colour of their icons.
 void CMainMenu::updateLocks() {
     const bool isOtherFighting = cf::fights::isAnybodyElseInBattle(); // PC version
@@ -911,11 +973,12 @@ void CMainMenu::updateLocks() {
 
     mSubItemLocked[12] = (gmPauseFlags & PAUSE_FLAG_SAVE_DISABLED) != 0;
     mSubItemLocked[13] = 0;
+    mSubItemLocked[14] = 0; // PC version
 
     // PC version: what takes the whole screen has to wait while another player talks
     if (isOtherTalking()) {
-        for (int i = 0; i < 14; i++) mSubItemLocked[i] = mSubItemLocked[i] || !opensInHalf(i);
-        mItemLocked[MAIN_MENU_ENTRY_SYSTEM] = 1; // opens nothing now
+        for (int i = 0; i < 15; i++) mSubItemLocked[i] = mSubItemLocked[i] || !opensInHalf(i);
+        mItemLocked[MAIN_MENU_ENTRY_SYSTEM] = !cf::expert_mode::isEnabled(); // else it opens nothing now
     }
 
     for (u8 i = 0; i < 7; i++) {

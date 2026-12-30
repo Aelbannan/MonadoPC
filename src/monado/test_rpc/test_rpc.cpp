@@ -559,6 +559,11 @@ Json getState() {
         }
         member.add("equipment", std::move(equipment));
         member.add("arts_points", Json(static_cast<double>(memberState.artsPoints)));
+        member.add("level", Json(static_cast<double>(memberState.level)));
+        member.add("exp", Json(memberState.exp));
+        member.add("reserve_exp", Json(memberState.reserveExp));
+        member.add("max_hp", Json(static_cast<double>(memberState.maxHp)));
+        member.add("strength", Json(static_cast<double>(memberState.strength)));
         member.add("skill_points", Json(static_cast<double>(memberState.skillPoints)));
         for (const auto& [name, values] : {std::pair("arts", &memberState.artsLevels), std::pair("links", &memberState.links)}) {
             Json list = Json::array();
@@ -616,6 +621,17 @@ Json getState() {
         windows.items.push_back(std::move(entry));
     }
     game.add("windows", std::move(windows));
+    Json previews = Json::array();
+    for (const LevelPreviewState& previewState : state.levelPreviews) {
+        Json entry = Json::object();
+        entry.add("player", Json(static_cast<double>(previewState.player)));
+        entry.add("character", Json(static_cast<double>(previewState.character)));
+        entry.add("level", Json(static_cast<double>(previewState.level)));
+        entry.add("max_hp", Json(static_cast<double>(previewState.maxHp)));
+        entry.add("strength", Json(static_cast<double>(previewState.strength)));
+        previews.items.push_back(std::move(entry));
+    }
+    game.add("level_previews", std::move(previews));
     game.add("money", Json(state.money));
     Json items = Json::object();
     for (const ItemState& item : state.items) {
@@ -943,15 +959,29 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
         const Json* quest = request.find("quest");
         const Json* arts = request.find("arts_points");
         const Json* skills = request.find("skill_points");
+        const Json* exp = request.find("exp");
+        const Json* hpGem = request.find("hp_gem");
         const bool isPoints = arts != nullptr || skills != nullptr;
-        if (isPoints + (money != nullptr) + (item != nullptr) + (quest != nullptr) != 1) {
-            error = "give needs money, an item, a quest or points";
+        if (isPoints + (exp != nullptr) + (hpGem != nullptr) + (money != nullptr) + (item != nullptr) + (quest != nullptr) != 1) {
+            error = "give needs money, an item, a quest, EXP, a gem or points";
         } else if (isPoints) {
             if ((arts != nullptr && !isWhole(*arts, 0, 99999)) || (skills != nullptr && !isWhole(*skills, 0, 999))) {
                 error = "arts_points has to be a whole number up to 99999, and skill_points one up to 999";
             } else {
                 error = s_game.givePoints(arts != nullptr ? static_cast<int>(arts->number) : -1,
                                           skills != nullptr ? static_cast<int>(skills->number) : -1);
+            }
+        } else if (hpGem != nullptr) {
+            if (!isWhole(*hpGem, 1, 100)) {
+                error = "hp_gem has to be a whole number from 1 to 100";
+            } else {
+                error = s_game.giveHpGem(static_cast<int>(hpGem->number));
+            }
+        } else if (exp != nullptr) {
+            if (!isWhole(*exp, 1, 99999999)) {
+                error = "exp has to be a whole number from 1 to 99999999";
+            } else {
+                error = s_game.giveExp(static_cast<uint32_t>(exp->number));
             }
         } else if (quest != nullptr) {
             const Json* finished = request.find("finished");
@@ -1008,6 +1038,18 @@ bool changeGame(const std::string& command, const Json& request, std::string& er
         } else {
             error = s_game.openTutorial != nullptr ? s_game.openTutorial(static_cast<uint32_t>(id->number))
                                                    : "the game has not started";
+        }
+        return true;
+    }
+    if (command == "set_flag") {
+        const Json* flag = request.find("flag");
+        const Json* value = request.find("value");
+        if (flag == nullptr || value == nullptr || !isWhole(*flag, 1, 65535) || !isWhole(*value, 0, 65535)) {
+            error = "flag and value have to be whole numbers up to 65535";
+        } else {
+            error = s_game.setFlag != nullptr
+                        ? s_game.setFlag(static_cast<uint32_t>(flag->number), static_cast<uint32_t>(value->number))
+                        : "the game has not started";
         }
         return true;
     }

@@ -29,6 +29,7 @@
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/cf/TestJump.hpp"
@@ -39,6 +40,7 @@
 #include "kyoshin/makecrystal/CMenuMakeCrystal.hpp"
 #include "kyoshin/menu/CMenuArtsSet.hpp"
 #include "kyoshin/menu/CMenuCollepedia.hpp"
+#include "kyoshin/menu/CMenuExpertMode.hpp"
 #include "kyoshin/menu/CMenuItem.hpp"
 #include "kyoshin/menu/CMenuPTState.hpp"
 #include "kyoshin/menu/CMenuPassiveSkill.hpp"
@@ -245,6 +247,14 @@ std::string setStoryProgress(uint32_t value) {
     return "";
 }
 
+std::string setFlag(uint32_t flag, uint32_t value) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    setGameFlag(flag, value);
+    return getGameFlag(flag) == value ? "" : "the flag cannot have that value";
+}
+
 std::string setClock(int hour, int minute) {
     if (const char* reason = getBusyReason()) {
         return reason;
@@ -383,6 +393,59 @@ std::string giveMoney(uint32_t amount) {
     const u32 before = CItemBlock::getMoney();
     CItemBlock::addMoney(amount);
     return CItemBlock::getMoney() - before == amount ? "" : "there is no room for all of the money";
+}
+
+// In the body armour, which gets a place for it if it has none
+std::string giveHpGem(int percent) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    const BdatHeader* skills = cf::CfBdat::spBtlSkillListFileData;
+    const u32 skillEnd = CBdat::getRowBase(skills) + CBdat::getMaxRow(skills);
+    u32 skill = CBdat::getRowBase(skills);
+    while (skill < skillEnd &&
+           (getBdatStringColumnValue(skills, "rvs_status", skill).h != cf::BATTLE_STATUS_MAX_HP_UP ||
+            getBdatStringColumnValue(skills, "atr_type", skill).b == 0)) {
+        skill++;
+    }
+    const BdatHeader* items = cf::CfBdat::getItmItemList();
+    u32 row = CBdat::getRowBase(items) + CBdat::getMaxRow(items) - 1;
+    while (row != 0 && BdatGetItemType(static_cast<u16>(row)) != ITEM_KIND_GEM) {
+        row--;
+    }
+    cf::CtrlObjectParamEntry* leader =
+        cf::CtrlObjectParamWork::getCharEntry(cf::CtrlObjectParamWork::getSlots()->getIds()[0]);
+    CItemData* armour = leader->equip.getItem(1);
+    if (skill == skillEnd || row == 0 || armour == nullptr) {
+        return "there is no such gem, or no armour for it";
+    }
+    CItemData gem;
+    gem.initGem(row, skill, 6);
+    gem.getImpl()->setSkillId(&gem, static_cast<u16>(skill));
+    gem.getImpl()->setSkillValue(&gem, static_cast<u32>(percent));
+    s16 place = -1;
+    if (gem.addToItemBlock(&place) == nullptr) {
+        return "there is no room for the gem";
+    }
+    if (armour->getImpl()->getSlotNum(armour) == 0) {
+        armour->getImpl()->setSlotNum(armour, 1);
+    }
+    armour->getImpl()->setSlotGemId(armour, 0, place);
+    leader->updateParam(0);
+    return "";
+}
+
+std::string giveExp(uint32_t exp) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    const int* ids = cf::CtrlObjectParamWork::getSlots()->getIds();
+    for (size_t i = 0; i < kPartySize; i++) {
+        if (ids[i] != 0) {
+            cf::CtrlObjectParamWork::getCharEntry(ids[i])->gainExpApSp(exp, 0, 0);
+        }
+    }
+    return "";
 }
 
 std::string givePoints(int arts, int skills) {
@@ -573,6 +636,7 @@ const char* getMenuName(IUICf* menu) {
            : dynamic_cast<CMenuArtsSet*>(menu) != nullptr        ? "arts"
            : dynamic_cast<CMenuPassiveSkill*>(menu) != nullptr   ? "skills"
            : dynamic_cast<CMenuPlayAward*>(menu) != nullptr      ? "achievements"
+           : dynamic_cast<CMenuExpertMode*>(menu) != nullptr     ? "expert_mode"
            : dynamic_cast<CMenuKizunaTalkList*>(menu) != nullptr ? "heart_to_hearts"
            : dynamic_cast<CMenuTutorialList*>(menu) != nullptr   ? "tutorial_list"
            : dynamic_cast<CMenuMakeCrystal*>(menu) != nullptr    ? "crafting"
@@ -604,6 +668,11 @@ void addTalks(GameState& state) {
             const char* name = getMenuName(menu);
             const auto* mainMenu = dynamic_cast<CMainMenu*>(menu);
             const bool isOpening = mainMenu != nullptr && mainMenu->mState <= CMainMenu::MAIN_MENU_STATE_IN;
+            if (const auto* expertMode = dynamic_cast<CMenuExpertMode*>(menu)) {
+                const cf::expert_mode::Stats& stats = expertMode->getPreview().stats;
+                state.levelPreviews.push_back({menu->getTaskOwner(), expertMode->getCharacter(), expertMode->getTarget(),
+                                               stats.hp, stats.strength});
+            }
             if (name != nullptr && !menu->mRemoveRequest && !isOpening) {
                 const bool isOfMainMenu = menu->mTalkId == 0 && dynamic_cast<CMenuTutorial*>(menu) == nullptr;
                 state.windows.push_back({name, isOfMainMenu ? menu->getTaskOwner()
@@ -758,6 +827,11 @@ GameState getState() {
                 for (int slot = 0; slot < 6; ++slot) {
                     member.equipRows[slot] = entry->mItemRows[slot];
                 }
+                member.level = static_cast<int>(actor->getBaseLevel());
+                member.exp = actor->getExp();
+                member.reserveExp = cf::expert_mode::getState()[actor->mDataIndex].reserve;
+                member.maxHp = actor->getMaxHp();
+                member.strength = actor->getCurrentStats()->str;
                 member.artsPoints = static_cast<int>(entry->mParam.getAp());
                 member.skillPoints = entry->mSkillTable.mLinkPoints;
                 for (const auto& art : entry->getArtsTable()->rows[entry->getWeaponType()].arts) {
@@ -823,8 +897,8 @@ GameState getState() {
 } // namespace
 
 void connectGame() {
-    setGame({&update, &getState, &setParty, &setStoryProgress, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &givePoints, &giveQuest, &skipTutorials, &openWindow});
+    setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &giveHpGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &openWindow});
 }
 
 } // namespace test_rpc

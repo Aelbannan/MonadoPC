@@ -205,6 +205,10 @@ struct Config {
     // previously obtained armor or weapon without changing stats. Off plays like the Wii.
     bool transmog = false;
 
+    // Expert Mode, as in the Definitive Edition: EXP of quests, places and achievements goes into a reserve, and the
+    // System menu has a page to lower and raise the levels of the party with it. Off plays like the Wii.
+    bool expertMode = false;
+
     // Asks GitHub for a newer release when the game starts. Without it the game never uses the
     // network by itself.
     bool checkForUpdates = false;

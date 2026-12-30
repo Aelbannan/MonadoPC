@@ -45,11 +45,12 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `screenshot` | Saves the game's next picture. With `"golden": true` it is compared with `<goldens>/<scenario>/<screenshot>.png`. `min_ssim` is 0.95 by default. `region` is the part to compare, `[left, top, right, bottom]` from 0 to 1. |
 | `set_party` | Replaces the party, e.g. `[1, 3, 4]`. See below. |
 | `set_story_progress` | Moves the story to that step, from 0 to 999. |
+| `set_flag` | Gives the flag of the game with that number (`enum GameFlag` in `CfGameFlag.hpp`) the `value`, as the game does, e.g. `12589` and `1` for an achievement. |
 | `set_clock` | Changes the time of day to `[hour, minute]`, e.g. `[17, 30]`. The light follows within about 60 frames. |
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `place_member` | Puts a member of the party (0 is the leader, 1 the second player) at `position` on the same map, also while somebody else talks. |
-| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}` or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. `{"arts_points": 100, "skill_points": 5}` is what everybody on the field then has; with the second they also have all skills of their first three trees and all places for links. |
+| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}`, `{"exp": 500}` to everybody in the party as after a fight, `{"hp_gem": 40}`, a gem with 40% more HP that the leader wears, or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. `{"arts_points": 100, "skill_points": 5}` is what everybody on the field then has; with the second they also have all skills of their first three trees and all places for links. |
 | `skip_tutorials` | `true`: no tutorial comes up by itself any more. |
 | `open_window` | Opens a window as a script or a talk would, also during a talk. See below. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
@@ -327,6 +328,7 @@ tests.
 | `{"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}` | when the file is written |
 | `{"cmd": "set_party", "members": [1, 3, 4]}` | at once; wait until `game.busy` is empty |
 | `{"cmd": "set_story_progress", "value": 42}` | at once |
+| `{"cmd": "set_flag", "flag": 12589, "value": 1}` | at once |
 | `{"cmd": "set_clock", "hour": 17, "minute": 30}` | at once; `minute` can be left out |
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
@@ -354,7 +356,7 @@ directory.
           "field_map": 0, "field_area": 0, "enemies": 0,
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
           "members": [], "cameras": [], "nearest_enemy": [], "nearest_npc": [],
-          "people": [], "talks": [], "windows": [], "money": 0, "items": {},
+          "people": [], "talks": [], "windows": [], "level_previews": [], "money": 0, "items": {},
           "free_memory": [0, 0, 0, 0, 0, 0]},
  "recording": {"state": "idle", "path": "", "error": "", "width": 0, "height": 0, "seconds": 0, "pictures": 0,
                "lost": 0, "bytes": 0}}

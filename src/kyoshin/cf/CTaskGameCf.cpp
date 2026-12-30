@@ -17,6 +17,7 @@
 #include "monolib/util/MemManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/ExpertMode.hpp" // PC version
 
 
 
@@ -92,6 +93,7 @@ void CTaskGameCf::Draw() {}
 
     void CTaskGameCf::initNewGame(){
         monado::transmog::resetActiveState();
+        cf::expert_mode::setState({});
         mMapId = 1;
         mMapSub = 1;
         mClockHour = 12;

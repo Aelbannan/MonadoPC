@@ -1240,6 +1240,11 @@ void drawFixes(const config::Config& c) {
               "Adds an Appearance mode (Y on Classic / C on Nunchuk) to the Equipment screen so characters can "
               "display any armor or weapon you have ever obtained, without changing stats. Off plays like the Wii.",
               "transmog", c.transmog, false);
+    toggleRow("Expert Mode",
+              "EXP from quests, landmarks and achievements goes into a reserve instead of raising levels at once. "
+              "Expert Mode in the System menu lowers and raises levels with it. In split screen player 1 can change "
+              "everybody's level, player 2 only their own. Off plays like the Wii; the reserve stays with the save.",
+              "expert_mode", c.expertMode, false);
 
     heading("Bugs of the Wii Version");
     toggleRow("Fix Wii cnt_atk Counter Bug",

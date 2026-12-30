@@ -75,6 +75,11 @@ struct MemberState {
     bool isInBattle = false;
     uint32_t partRes[6] = {};   // rendered Head..Legg + Weapon resource tokens on field actor
     int artsPoints = 0;
+    int level = 0;
+    uint32_t exp = 0;           // since that level
+    uint32_t reserveExp = 0;    // Expert Mode
+    float maxHp = 0.0f;
+    int strength = 0;
     int skillPoints = 0;        // for links, including what the links use
     std::vector<int> artsLevels; // of all that the character can have, 0: not learned
     std::vector<int> links;     // the linked skills
@@ -98,6 +103,15 @@ struct TalkState {
 struct WindowState {
     std::string name; // see getWindowName in game_commands.cpp; "other" for the rare ones
     int player = -1;  // -1: it belongs to nobody in particular
+};
+
+// The page of Expert Mode that a player has open: the stats that it shows for the level chosen there
+struct LevelPreviewState {
+    int player = 0;
+    int character = 0;
+    int level = 0;
+    int maxHp = 0;
+    int strength = 0;
 };
 
 struct ItemState {
@@ -129,6 +143,7 @@ struct GameState {
     std::vector<PersonState> people;
     std::vector<TalkState> talks;
     std::vector<WindowState> windows;
+    std::vector<LevelPreviewState> levelPreviews;
     uint32_t money = 0;
     std::vector<ItemState> items; // materials and collectables, which can be traded and collected
     // Of the cutscene that plays. Loading does not count yet.
@@ -166,6 +181,7 @@ struct Game {
     GameState (*getState)();
     std::string (*setParty)(const std::vector<int>& members);
     std::string (*setStoryProgress)(uint32_t value);
+    std::string (*setFlag)(uint32_t flag, uint32_t value); // a number of cf::GameFlag
     std::string (*playCutscene)(const std::string& name);
     std::string (*openTutorial)(uint32_t id);
     // Changes the map as soon as the game can.
@@ -177,6 +193,8 @@ struct Game {
     std::string (*placeMember)(int member, const float (&position)[3]);
     std::string (*giveItem)(uint32_t id, uint32_t count);
     std::string (*giveMoney)(uint32_t amount);
+    std::string (*giveHpGem)(int percent); // the leader wears it
+    std::string (*giveExp)(uint32_t exp); // to everybody in the party, as after a fight
     std::string (*givePoints)(int arts, int skills); // to everybody, who has exactly that many then. -1: as before
     std::string (*giveQuest)(uint32_t id, bool isFinished); // as if somebody had accepted it, and finished it
     std::string (*skipTutorials)();

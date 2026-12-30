@@ -153,6 +153,15 @@ monado_add_unit_test(test_transmog
     LIBRARIES monado_test_os
 )
 
+monado_add_unit_test(test_expert_mode
+    SOURCES
+        unit/test_expert_mode.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/config.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/config/graphics_presets.cpp
+    LIBRARIES monado_test_os
+)
+
 monado_add_unit_test(test_fs_and_formats
     SOURCES
         unit/test_fs_and_formats.cpp

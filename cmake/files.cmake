@@ -687,6 +687,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfCamEventManager.cpp
     src/kyoshin/cf/CfGameFlag.cpp
     src/kyoshin/cf/CfGameManager.cpp
+    src/kyoshin/cf/ExpertMode.cpp
     src/kyoshin/cf/PartyChanges.cpp
     src/kyoshin/cf/PlayerMenus.cpp
     src/kyoshin/cf/PlayerTwo.cpp
@@ -880,6 +881,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuPTState.cpp
     src/kyoshin/menu/CMenuPassiveSkill.cpp
     src/kyoshin/menu/CMenuPause.cpp
+    src/kyoshin/menu/CMenuExpertMode.cpp
     src/kyoshin/menu/CMenuPlayAward.cpp
     src/kyoshin/menu/CMenuQstCnt.cpp
     src/kyoshin/menu/CMenuQuestLog.cpp

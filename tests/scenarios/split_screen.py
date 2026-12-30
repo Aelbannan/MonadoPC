@@ -58,7 +58,9 @@ PAGES = {
     "heart_to_hearts": ("right", 1, 2),
     "achievements": ("right", 1, 3),
     "tutorial_list": ("right", 2, 1),
+    "expert_mode": ("right", 3, 3),  # only with EXPERT_MODE
 }
+EXPERT_MODE = {"expert_mode": "true"}
 RESERVE = 4  # Dunban, for the tests of the party
 INDOORS = [-308, 1, 36]  # a house in the colony
 FAR = [-300, 1, 80]  # from the start in the colony
@@ -930,6 +932,7 @@ def page_player_leaves(team, page):
 @test("page_map", page="map", isolated=False)
 @test("page_affinity_chart", page="affinity_chart", isolated=False)
 @test("page_tutorial_list", page="tutorial_list", isolated=False)
+@test("page_expert_mode", page="expert_mode", config=EXPERT_MODE)
 def page_of_menu(team, page):
     """Either player opens it, and the other one plays on, also in a shop."""
     for who in (0, 1):
@@ -1159,6 +1162,7 @@ def both_menus(team):
 @test("both_heart_to_hearts", page="heart_to_hearts")
 @test("both_achievements", page="achievements")
 @test("both_tutorial_list", page="tutorial_list")
+@test("both_expert_mode", page="expert_mode", config=EXPERT_MODE)
 def both_pages(team, page, moves=False):
     """The same page twice. That of one player does not change with what the other one does in theirs."""
     team.accept_quest()
@@ -1190,7 +1194,7 @@ def both_pages(team, page, moves=False):
         team.expect_free(0, 1)
 
 
-@test("all_pages_at_once")
+@test("all_pages_at_once", config=EXPERT_MODE)
 def all_pages_at_once(team):
     """Every page beside another one, which change in turns."""
     team.accept_quest()
@@ -2187,6 +2191,312 @@ def diamond_camera(team, who):
 
 
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Expert Mode
+
+
+def get_levels(team):
+    """What a change of level changes, for each of the party. The coins only grow with a level that is new."""
+    return [{key: member[key] for key in ("level", "exp", "reserve_exp", "max_hp", "strength", "skill_points")}
+            for member in team.state()["members"]]
+
+
+def raise_party(team):
+    """Everybody to a level from which it goes down, and what they are then."""
+    team.game.give(exp=5000)
+    team.step(300)
+    levels = get_levels(team)
+    expect(all(member["level"] > 5 for member in levels), f"no EXP: {levels}")
+    return levels
+
+
+def change_level(team, who, button, times):
+    for _ in range(times):
+        team.press(who, button, 20)
+    team.press(who, "a", 30)
+
+
+@test("expert_levels", who=0, config=EXPERT_MODE)
+@test("expert_levels_player2", who=1, config=EXPERT_MODE)
+@test("expert_levels_alone", players=1, who=0, config=EXPERT_MODE)
+def expert_levels(team, who):
+    """The first player changes the level of everybody, the second one only their own. Down and up again leaves nobody
+    with more or less than before, and the EXP that they had since the level is in the reserve."""
+    before = raise_party(team)
+    team.open_page(who, "expert_mode")
+    for place in (who,) if who == 1 else (0, 1, 2):
+        change_level(team, who, "left", 3)
+        team.picture(f"lower_{place}")
+        lower = get_levels(team)
+        expect(lower[place]["level"] == before[place]["level"] - 3 and lower[place]["exp"] == 0, f"not lower: {lower}")
+        expect(lower[place]["max_hp"] < before[place]["max_hp"] and lower[place]["strength"] < before[place]["strength"],
+               f"as strong as before: {lower[place]}, {before[place]}")
+        expect(lower[place]["reserve_exp"] > before[place]["reserve_exp"] + before[place]["exp"], f"no reserve: {lower}")
+        change_level(team, who, "right", 3)
+        after = get_levels(team)
+        wanted = [*before]
+        wanted[place] = {**before[place], "exp": 0, "reserve_exp": before[place]["reserve_exp"] + before[place]["exp"]}
+        expect(after == wanted, f"not as before: {after}, not {wanted}")
+        before = after
+        change_level(team, who, "right", 1)  # the reserve is not enough
+        expect(get_levels(team) == before, f"raised without EXP: {get_levels(team)}")
+        team.press(who, "down", 20)
+    if who == 1:  # no way to the others: `down` has stayed at the own character
+        change_level(team, who, "left", 1)
+        after = get_levels(team)
+        expect([after[0], after[2]] == [before[0], before[2]], f"changed another character: {after}")
+        expect(after[1]["level"] == before[1]["level"] - 1, f"not their own character: {after}")
+    team.close_page(who, "expert_mode")
+    team.expect_free(*range(team.count))
+
+
+@test("expert_lowest_level", config=EXPERT_MODE)
+def expert_lowest_level(team):
+    """Not below the level with which the game starts them."""
+    lowest = 2  # Fiora
+    raise_party(team)
+    team.open_page(0, "expert_mode")
+    team.press(0, "up", 20)  # from Reyn around to Fiora
+    change_level(team, 0, "left", 20)
+    team.picture("lowest")
+    after = get_levels(team)
+    expect(after[2]["level"] == lowest, f"not level {lowest}: {after}")
+    change_level(team, 0, "left", 1)
+    expect(get_levels(team) == after, f"EXP for a level below {lowest}: {get_levels(team)}")
+
+
+@test("both_change_level", config=EXPERT_MODE)
+def both_change_level(team):
+    """Both want to lower the same character in the same frame. It happens once, and both pages then show it."""
+    before = raise_party(team)
+    for player in (0, 1):
+        team.open_page(player, "expert_mode")
+    team.press(0, "down", 20)  # from Reyn to Shulk
+    for player in (0, 1):
+        team.press(player, "left", 20)
+    team.press_both("a", "a", 40)
+    team.picture("lower")
+    after = get_levels(team)
+    expect(after[1]["level"] == before[1]["level"] - 1, f"not one level: {after}")
+    expect([after[0], after[2]] == [before[0], before[2]], f"changed another character: {after}")
+    team.press_both("a", "a", 40)  # both stand at the new level now
+    expect(get_levels(team) == after, f"changed again: {get_levels(team)}")
+    change_level(team, 1, "right", 1)
+    expect(get_levels(team)[1]["level"] == before[1]["level"], f"not up again: {get_levels(team)}")
+
+
+@test("expert_beside_fight", place=FIELD, config=EXPERT_MODE)
+def expert_beside_fight(team):
+    """Nobody changes the level of the one who fights."""
+    before = raise_party(team)
+    team.open_page(0, "expert_mode")
+    team.press(0, "down", 20)  # from Reyn to Shulk
+    team.press(0, "left", 20)
+    team.fight(1)
+    level = team.state()["members"][1]["level"]
+    team.press(0, "a", 40)
+    team.picture("refused")
+    expect(team.is_fighting(1), "the fight is over too early")
+    expect(level >= before[1]["level"] and team.state()["members"][1]["level"] >= level,
+           f"changed in the fight: {get_levels(team)}")
+    expect("expert_mode" in team.windows(0), "the fight has closed the page")
+
+
+def finish_quest(team):
+    before = get_levels(team)
+    team.game.open_window("quest_reward", entry=FINISHED_QUEST)
+    team.wait_until(lambda: "quest" in team.windows(), "the window of the quest")
+    team.step(80)
+    team.close_windows("a")
+    team.step(200)
+    return before, get_levels(team)
+
+
+@test("expert_quest_reward", config=EXPERT_MODE)
+def expert_quest_reward(team):
+    """The EXP of a quest waits in the reserve."""
+    before, after = finish_quest(team)
+    for old, new in zip(before, after):
+        expect(new["reserve_exp"] > old["reserve_exp"], f"no reserve: {after}, before {before}")
+        expect((new["level"], new["exp"]) == (old["level"], old["exp"]), f"used at once: {after}, before {before}")
+
+
+@test("expert_mode_off")
+def expert_mode_off(team):
+    """Without the setting a quest gives its EXP at once, and the menu has only the three entries of the game."""
+    before, after = finish_quest(team)
+    for old, new in zip(before, after):
+        expect(new["reserve_exp"] == 0, f"there is a reserve: {after}")
+        expect((new["level"], new["exp"]) > (old["level"], old["exp"]), f"no EXP: {after}, before {before}")
+    team.open_menu(0)
+    for _ in range(3):
+        team.press(0, "right", 20)
+    team.press(0, "a", 50)
+    team.picture("system")
+    for _ in range(3):
+        team.press(0, "right", 20)
+    team.press_once(0, "a", lambda: "save" in team.windows(), "the first entry after three")
+
+
+@test("expert_save", config=EXPERT_MODE)
+def expert_save(team):
+    """The reserve and the highest level are in the save, so that loading brings no coins a second time."""
+    raise_party(team)
+    team.open_page(0, "expert_mode")
+    change_level(team, 0, "left", 3)
+    team.close_page(0, "expert_mode")
+
+    def get_saved():
+        levels = get_levels(team)
+        del levels[2]["skill_points"]  # The game takes those of Fiora from her other body, as it does without Expert Mode
+        return levels
+
+    saved = get_saved()
+
+    def use_save(entry):
+        team.open_menu(0)
+        for _ in range(3):
+            team.press(0, "right", 20)
+        team.press(0, "a", 50)
+        for _ in range(entry):
+            team.press(0, "right", 20)
+        team.press_once(0, "a", lambda: "save" in team.windows(), "the list of the saves")
+        team.step(120)
+        team.press(0, "a", 60)
+        team.press(0, "up", 30)  # to "Yes"
+        team.press(0, "a", 200)
+        team.picture(f"entry_{entry}")
+
+    use_save(0)
+    team.press(0, "a", 60)  # "Save Complete"
+    team.press_until(0, "b", lambda: not team.windows(), "the end of the menu", times=5, then=60)
+    team.open_page(0, "expert_mode")
+    change_level(team, 0, "left", 2)
+    expect(get_saved() != saved, "nothing has changed since the save")
+    team.close_page(0, "expert_mode")
+    use_save(1)
+    team.press(0, "a", 60)
+    team.game.wait_until({"game.mission_running": True}, timeout_frames=20000)
+    team.game.wait_until({"game.busy": ""}, timeout_frames=20000)
+    team.step(200)
+    expect(get_saved() == saved, f"loaded {get_saved()}, not {saved}")
+    team.open_page(0, "expert_mode")
+    change_level(team, 0, "right", 3)
+    raised = get_levels(team)[0]
+    expect(raised["level"] == saved[0]["level"] + 3, f"not up again: {raised}")
+    expect(raised["skill_points"] == saved[0]["skill_points"], f"coins for a level of before: {raised}")
+
+
+# Of enum GameFlag in CfGameFlag.hpp
+FLAG_JOINED, FLAG_AWARD, FLAG_GAME_CLEAR = 0x108, 0x312C, 0x3508
+MECHON_STORY = 42  # from this step on Fiora is character 8
+
+
+def set_party(team, *members):
+    team.game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    team.game.set_party(members)
+    team.game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    team.step(60)
+
+
+@test("expert_fiora_returns", config=EXPERT_MODE)
+def expert_fiora_returns(team):
+    """Achievements give EXP to everybody, also to both bodies of Fiora. She brings hers along once."""
+    before = get_levels(team)[2]["reserve_exp"]
+    for number in range(1, 11):
+        team.game.set_flag(FLAG_AWARD + number, 0)
+        team.game.set_flag(FLAG_AWARD + number, 1)
+    team.step(300)
+    reserve = get_levels(team)[2]["reserve_exp"]
+    expect(reserve > before, f"no EXP for the achievements: {get_levels(team)}")
+    set_party(team, 2, 1)
+    team.game.set_story_progress(MECHON_STORY)
+    set_party(team, 2, 1, 8)
+    expect(team.state()["members"][2]["id"] == 8, f"she is not there: {team.ids()}")
+    after = get_levels(team)[2]["reserve_exp"]
+    expect(after == reserve, f"she comes back with {after} EXP, not with {reserve}")
+
+
+@test("expert_preview_with_gem", config=EXPERT_MODE)
+def expert_preview_with_gem(team):
+    """What the page shows for another level is what the character then has, with a gem and at the limit for HP."""
+    def member():
+        return team.state()["members"][0]
+
+    raise_party(team)
+    without = member()["max_hp"]
+    team.game.give(hp_gem=40)
+    team.step(60)
+    expect(member()["max_hp"] > without * 1.3, f"the gem does nothing: {without} -> {member()['max_hp']}")
+
+    def check(button, times):
+        for _ in range(times):
+            team.press(0, button, 12)
+        preview = team.state()["level_previews"][0]
+        team.picture(f"preview_{preview['level']}")
+        team.press(0, "a", 40)
+        now = member()
+        expect(now["level"] == preview["level"], f"not at level {preview['level']}: {now['level']}")
+        expect([now["max_hp"], now["strength"]] == [preview["max_hp"], preview["strength"]],
+               f"level {now['level']} has {now['max_hp']} HP, {now['strength']} strength, not as shown: {preview}")
+        return now["max_hp"]
+
+    team.open_page(0, "expert_mode")
+    check("left", 5)
+    check("right", 3)
+    team.close_page(0, "expert_mode")
+    team.game.give(exp=60000000)
+    team.step(300)
+    expect(member()["max_hp"] == 9999, f"not at the limit: {member()['max_hp']}")
+    team.open_page(0, "expert_mode")
+    expect(check("left", 45) < 9999, "still at the limit")
+    expect(check("right", 45) == 9999, "not at the limit again")
+
+
+@test("expert_new_game_plus", config=EXPERT_MODE)
+def expert_new_game_plus(team):
+    """After the end of the game the coins of those who join are counted from their level of now. What they had above it
+    comes back with the levels."""
+    def dunban():
+        return get_levels(team)[2]
+
+    set_party(team, 2, 1, 4)
+    team.game.give(exp=100000)
+    team.step(300)
+    team.open_page(0, "expert_mode")
+    team.press(0, "up", 20)  # from Reyn around to Dunban
+    change_level(team, 0, "left", 5)
+    team.close_page(0, "expert_mode")
+    lower = dunban()
+    set_party(team, 2, 1)
+    team.game.set_flag(FLAG_GAME_CLEAR, 1)
+    team.game.set_flag(FLAG_JOINED, 1 << 1 | 1 << 2)  # Shulk and Reyn, so that he joins anew
+    set_party(team, 2, 1, 4)
+    joined = dunban()
+    expect(joined["level"] == lower["level"] and joined["skill_points"] < lower["skill_points"],
+           f"the coins were not counted anew: {joined}, before {lower}")
+    team.open_page(0, "expert_mode")
+    team.press(0, "up", 20)
+    change_level(team, 0, "right", 5)
+    after = dunban()
+    expect(after["level"] == lower["level"] + 5, f"not up again: {after}")
+    expect(after["skill_points"] == joined["skill_points"] + 5, f"coins are lost: {after}, before {joined}")
+
+
+@test("expert_turned_off", config=EXPERT_MODE)
+def expert_turned_off(team):
+    """The open page closes when the setting goes off, and changes nothing any more."""
+    before = raise_party(team)
+    team.open_page(0, "expert_mode")
+    team.press(0, "left", 20)
+    team.game.set_config({"expert_mode": "false"})
+    team.press(0, "a", 90)
+    expect("expert_mode" not in team.windows(0), "the page is still open")
+    expect(get_levels(team) == before, f"changed: {get_levels(team)}, before {before}")
+    team.close_menu(0, has_column=True)
+    team.expect_free(0, 1)
 
 
 def main():
