@@ -165,15 +165,31 @@ python3 tests/scenarios/run_tests.py --binary <ReplicaMonado> --disc game.rvz --
     --tag split_screen --exclude-tag combat --fresh-session
 ```
 
-By default, compatible non-isolated tests reuse a single booted `Session` per worker thread to avoid
-re-booting the title screen for every test. On any failure or crash, the session is discarded immediately
+Tests with the same settings share a game, as its start takes several times as long as a reset. Around every test with
+`isolated=True` the game is **reset**: the files of the save, the settings and the controllers are put back, the running
+mission ends whatever goes on in it, and another one begins from the save, without the menus. `reset.py` checks
+that nothing is left of the one before. On any failure or crash, the game is ended immediately
 so subsequent tests start clean, and `failure.png`, `failure.json`, and `game.log` are saved under
 `build/scenario_output/<suite>/<test>/`. After each test, the harness automatically scans newly logged
 lines in `game.log` for fatal/assertion/validation errors, checks `free_memory` arena health, and calls
 `game.quit()` at the end of each session to verify clean shutdown.
 
-A test that changes what the next one could notice, like items, money, quests or points, needs `isolated=True`. All
-others can share a game, which saves the start. Tests that compare pictures should have
+If a test only fails after others, or only passes after them, `--shuffle <number>` finds more of these, and
+`--fresh-session` starts the game for every test. If a reset leaves something behind, put it back in `reset_session` or
+`load_save` and add it to the states in `reset.py`; do not work around it in the test.
+
+At most 4 games of tests run on a computer, in all worktrees together. Other runs wait for a place and say so.
+`MONADO_GAME_SLOTS` changes the number, for every run that has it. `live.py` and `run_scenarios.py` do not count.
+The game of a run that was killed ends by itself (`MONADO_TEST_RPC_QUIT=1`).
+A higher number is slower on a Mac: with ten games, loading a save took minutes instead of 10 to 20 seconds, as the system
+has compiled shaders ready only for the first few games that run at the same time.
+
+The games of tests compile only the shaders that they draw with (`MONADO_SKIP_SHADER_WARMUP=1`). A test with
+`warmup=True` compiles all that were ever used, as the game of a player does at its start.
+
+A test that changes what the next one could notice, like items, money, quests or points, needs `isolated=True`. The
+others need no reset between them. `fresh=True` is for the few that need a process of their own, and with
+`loads_save=False` a test begins at the start of the game, for the title screen. Tests that compare pictures should have
 `config={"async_shaders": "false"}`: otherwise a picture can miss what is still being compiled.
 
 Standalone suite scripts (`split_screen.py`, `transmog.py`, `graphics.py`, `procedural_cave.py`) all use
@@ -235,7 +251,8 @@ Look at each screenshot before the next step. Afterwards remove the detours, rep
 
 ### Keeping a game open
 
-Starting the game and loading a save takes about half a minute. To try things out, start it once:
+Starting the game and loading a save takes 10 seconds or more. To try things out, start it once, and use
+`game.load_save()` to go back to the save:
 
 ```sh
 python3 tests/scenarios/live.py start --binary <ReplicaMonado> --disc game.rvz --save <save directory>
@@ -339,6 +356,9 @@ tests.
 | `{"cmd": "timings_stop"}` | at once, with `timings`: how long the CPU and the GPU worked on each part of a picture |
 | `{"cmd": "record_start", "path": "/tmp/out.mp4", "height": 720, "quality": "high", "sound": false}` | when the file is open; all but `path` can be left out |
 | `{"cmd": "record_stop"}` | when the file is complete, or with an error |
+| `{"cmd": "load_save", "slot": 1, "timeout_frames": 20000}` | when the party can walk, or with an error. Without a slot the newest save. From the title screen or out of a running game, whatever goes on there. The random numbers begin anew |
+| `{"cmd": "reset_session"}` | when no save file is being read or written; the settings and controllers are as when the client connected. `Session.reset` does this, the files and `load_save` |
+| `{"cmd": "dump_save", "path": "/tmp/directory"}` | at once; writes what a save would have in it now and the settings, one file for each part, to compare |
 | `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |
 
 Buttons: `a b x y plus minus home l r zl zr up down left right`. Sticks are `[x, y]` from -1 to 1, with y up.
@@ -355,7 +375,7 @@ directory.
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
           "members": [], "cameras": [], "nearest_enemy": [], "nearest_npc": [],
           "people": [], "talks": [], "windows": [], "money": 0, "items": {},
-          "free_memory": [0, 0, 0, 0, 0, 0]},
+          "free_memory": [0, 0, 0, 0, 0, 0, 0]},
  "recording": {"state": "idle", "path": "", "error": "", "width": 0, "height": 0, "seconds": 0, "pictures": 0,
                "lost": 0, "bytes": 0}}
 ```

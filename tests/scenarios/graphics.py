@@ -36,6 +36,7 @@ def test(name, *, tags=(), place=GAUR_PLAIN, clock=(12, 0), config=None, isolate
 
     def wrap(fn):
         def runner(game, out_dir, _save_dir):
+            game.wait_until({"game.busy": ""}, timeout_frames=3000)  # a shopkeeper may call the party of the last test
             game.set_party([1, 2])
             game.wait_until({"game.busy": ""}, timeout_frames=3000)
             game.jump(**place)

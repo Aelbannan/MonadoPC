@@ -3,18 +3,24 @@
 Provides:
 - Multi-tag test registration (`Registry`, `@suite.test(..., tags=[...])`)
 - Tag filtering (`--tag`, `--exclude-tag`, `--require-all-tags`, `--list`, `--list-tags`)
-- Session reuse across compatible tests with automatic crash/failure isolation and clean `game.quit()`
+- One game for many tests: it is reset to the save between them, and replaced after a crash or a failure
+- A limit for the number of games on this computer, for all runs together
 - Automatic post-test invariants (log error scanning, arena free-memory health)
 - Shared gameplay and image assertion helpers
 """
 
 import argparse
+from collections import deque
 import concurrent.futures
+import contextlib
 from dataclasses import dataclass, field
 import math
 import os
+import random
 import re
 import sys
+import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -48,6 +54,12 @@ LOG_ERROR_PATTERNS = (
 )
 
 
+# The GPU and the memory do not carry more, however many worktrees run tests. macOS also has a file with compiled shaders
+# for each game that runs at the same time: those of the first few games know nearly all, a tenth game has to compile
+# every shader again and takes minutes to load a save.
+DEFAULT_GAME_SLOTS = 4
+
+
 def expect(condition: Any, message: str) -> None:
     if not condition:
         raise ScenarioFailure(message)
@@ -61,7 +73,10 @@ class TestSpec:
     tags: frozenset
     config: Dict[str, str] = field(default_factory=dict)
     needs_save: bool = True
-    isolated: bool = False
+    isolated: bool = False  # leaves something behind, and must not see what others left: the game is reset around it
+    loads_save: bool = True  # False: the test begins while the game starts, with the save there. For `fresh` ones
+    fresh: bool = False  # needs a process of its own
+    warmup: bool = False  # and one that compiles all shaders at its start, as for a player
     timeout: int = 180
     description: str = ""
 
@@ -71,7 +86,7 @@ class TestSpec:
 
     @property
     def session_key(self) -> Tuple[Any, ...]:
-        return (self.suite, tuple(sorted(self.config.items())), self.needs_save)
+        return (tuple(sorted(self.config.items())), self.needs_save)
 
 
 class SuiteRegistry:
@@ -93,6 +108,9 @@ class SuiteRegistry:
         config: Optional[Dict[str, str]] = None,
         needs_save: bool = True,
         isolated: bool = False,
+        fresh: bool = False,
+        warmup: bool = False,
+        loads_save: bool = True,
         timeout: int = 180,
         description: str = "",
     ) -> TestSpec:
@@ -109,6 +127,9 @@ class SuiteRegistry:
             config=dict(config or {}),
             needs_save=needs_save,
             isolated=isolated,
+            fresh=fresh or warmup or not loads_save,
+            warmup=warmup,
+            loads_save=loads_save,
             timeout=timeout,
             description=description,
         )
@@ -191,15 +212,16 @@ def check_memory_health(
 ) -> None:
     """Checks that no arena that started healthy collapsed below `min_free_kb`.
 
-    When a test jumped to a different map, only global arenas (MEM1, MEM2) are compared
+    When a test jumped to a different map, only global arenas (MEM1, MEM2, the work heap) are compared
     since scene-root arenas belong to a different scene.
     """
     if not before or not after or len(before) != len(after):
         return
-    names = ("MEM1", "MEM2", "scene_models", "scene_P", "scene_S", "scene_A")
-    limit = len(before) if same_map else min(2, len(before))
+    names = ("MEM1", "MEM2", "scene_models", "scene_P", "scene_S", "scene_A", "work")
     low = []
-    for idx in range(limit):
+    for idx in range(len(before)):
+        if not same_map and idx < len(names) and names[idx].startswith("scene_"):
+            continue
         pre, post = before[idx], after[idx]
         if pre >= min_free_kb and post < min_free_kb:
             label = names[idx] if idx < len(names) else f"arena_{idx}"
@@ -291,7 +313,7 @@ def compare_setting_effect(
 
 
 # ---------------------------------------------------------------------------
-# Execution engine (with session reuse + parallelism)
+# Running the tests
 # ---------------------------------------------------------------------------
 
 
@@ -303,129 +325,206 @@ class TestResult:
     error: Optional[str] = None
 
 
-def _build_chunks(specs: Sequence[TestSpec], jobs: int, reuse_session: bool) -> List[List[TestSpec]]:
-    """Groups tests into session chunks so compatible tests share a booted game while staying parallel."""
-    if not reuse_session:
-        return [[spec] for spec in specs]
+class TestQueue:
+    """The tests that are left, by the kind of game that they need. Several workers take from it."""
 
-    chunks: List[List[TestSpec]] = []
-    buckets: Dict[Tuple[Any, ...], List[TestSpec]] = {}
-    for spec in specs:
-        if spec.isolated:
-            chunks.append([spec])
+    def __init__(self, specs: Sequence[TestSpec], reuse_session: bool = True, shuffle: Optional[int] = None):
+        self._lock = threading.Lock()
+        self._reuse_session = reuse_session
+        self._groups: Dict[Tuple[Any, ...], deque] = {}
+        ordered = list(specs)
+        if shuffle is not None:
+            random.Random(shuffle).shuffle(ordered)
         else:
-            buckets.setdefault(spec.session_key, []).append(spec)
+            # Those that leave nothing behind come first, so that the game needs no reset between them
+            ordered.sort(key=lambda spec: spec.isolated)
+        for spec in ordered:
+            self._groups.setdefault(self.key(spec), deque()).append(spec)
 
-    workers = max(jobs, 1)
-    for group in buckets.values():
-        # Split each compatible group across up to `workers` chunks so parallelism is preserved.
-        num_chunks = min(workers, len(group))
-        for i in range(num_chunks):
-            chunk = group[i::num_chunks]
-            if chunk:
-                chunks.append(chunk)
-    return chunks
+    def key(self, spec: TestSpec) -> Tuple[Any, ...]:
+        """Tests with the same one can have the same game."""
+        return spec.session_key if self._reuse_session and not spec.fresh else ("fresh", spec.full_name)
+
+    def take(self, last: Optional[TestSpec] = None) -> Optional[TestSpec]:
+        """The next test, if possible for the game of the `last` one. None if nothing is left."""
+        with self._lock:
+            group = self._groups.get(self.key(last)) if last is not None else None
+            if not group:
+                left = [group for group in self._groups.values() if group]
+                if not left:
+                    return None
+                # Tests with a game of their own can take minutes, so not at the end; then where the most are left
+                group = max(left, key=lambda group: (group[0].fresh, len(group)))
+            return group.popleft()
 
 
-def _run_chunk(
-    chunk: Sequence[TestSpec],
-    *,
-    binary: str,
-    disc: Optional[str],
-    save: Optional[str],
-    out_root: Path,
-    check_logs: bool,
-    check_memory: bool,
-) -> List[TestResult]:
-    results: List[TestResult] = []
-    game: Optional[Session] = None
-    session_log: Optional[Path] = None
+def needs_reset(last: TestSpec, spec: TestSpec) -> bool:
+    return last.isolated or spec.isolated
 
-    def close_session(clean_quit: bool) -> Optional[str]:
-        nonlocal game
-        if game is None:
-            return None
-        quit_error = None
-        try:
-            if clean_quit:
-                game.quit()
-        except Exception as exc:
-            quit_error = f"clean quit failed: {exc}"
-        finally:
-            game.close()
-            game = None
-        return quit_error
 
+def _lock_file(file) -> bool:
     try:
-        for idx, spec in enumerate(chunk):
-            test_out = out_root / spec.suite / spec.name
-            test_out.mkdir(parents=True, exist_ok=True)
-            for artifact in ("failure.png", "failure.json"):
-                (test_out / artifact).unlink(missing_ok=True)
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
 
-            start = time.monotonic()
-            error: Optional[str] = None
-            log_offset = 0
+
+@contextlib.contextmanager
+def game_slot(count: Optional[int] = None, directory: Optional[Path] = None, poll: float = 0.5):
+    """Waits until fewer than `count` games of tests run on this computer, in all worktrees together. The system gives
+    the place back when a run is killed. MONADO_GAME_SLOTS changes the number."""
+    count = count or max(int(os.environ.get("MONADO_GAME_SLOTS", DEFAULT_GAME_SLOTS)), 1)
+    user = os.getuid() if hasattr(os, "getuid") else "user"
+    directory = Path(directory or Path(tempfile.gettempdir()) / f"monado_game_slots_{user}")
+    directory.mkdir(parents=True, exist_ok=True)
+    is_told = False
+    while True:
+        for number in range(count):
+            file = open(directory / f"{number}.lock", "a+")
+            if _lock_file(file):
+                try:
+                    yield number
+                finally:
+                    file.close()  # and unlocks it
+                return
+            file.close()
+        if not is_told:
+            print(f"waiting for one of the {count} places for games on this computer", flush=True)
+            is_told = True
+        time.sleep(poll)
+
+
+class _Worker:
+    """Runs tests one after the other in a game that it keeps as long as it can."""
+
+    def __init__(self, queue: TestQueue, report: Callable[[TestResult], None], *, binary, disc, save, out_root,
+                 check_logs, check_memory, session_type=Session):
+        self.queue, self.report = queue, report
+        self.binary, self.disc, self.save, self.out_root = binary, disc, save, out_root
+        self.check_logs, self.check_memory = check_logs, check_memory
+        self.session_type = session_type
+        self.game: Optional[Session] = None
+        self.slot = None
+        self.starts = 0
+        self.resets = 0
+
+    def run(self) -> None:
+        last: Optional[TestSpec] = None
+        spec = self.queue.take()
+        try:
+            while spec is not None:
+                result = self._run_test(spec, last)
+                last, spec = spec, self.queue.take(spec)
+                is_done = spec is None or self.queue.key(spec) != self.queue.key(last)
+                if is_done and self.game is not None:
+                    error = self._close(is_clean=True)
+                    if error and result.passed:
+                        result = TestResult(last, False, result.seconds, f"{error}\n    See {self._output(last)}")
+                self.report(result)
+        finally:
+            self._close(is_clean=False)
+
+    def _output(self, spec: TestSpec) -> Path:
+        return self.out_root / spec.suite / spec.name
+
+    def _start(self, spec: TestSpec) -> None:
+        slot = game_slot()
+        slot.__enter__()
+        self.slot = slot
+        self.starts += 1
+        self.game = self.session_type(self.binary, self.disc, spec.config, self.save if spec.needs_save else None,
+                                      timeout=spec.timeout, warmup=spec.warmup)
+        if spec.needs_save and spec.loads_save:
+            self.game.load_save()
+
+    def _close(self, is_clean: bool) -> Optional[str]:
+        error = None
+        if self.game is not None:
             try:
-                if game is None:
-                    # For multi-test reused chunks, let Session log to its own temp file so each
-                    # test directory gets only its own log slice.
-                    session_log = None if len(chunk) > 1 else test_out / "game.log"
-                    game = Session(
-                        binary,
-                        disc,
-                        spec.config,
-                        save if spec.needs_save else None,
-                        timeout=spec.timeout,
-                        log_path=session_log,
-                    )
-                    if spec.needs_save:
-                        game.load_save()
-
-                log_offset = len(game.read_log())
-                before_game = game.state()["game"] if spec.needs_save else {}
-                mem_before = before_game.get("free_memory", [])
-                map_before = before_game.get("field_map", 0)
-
-                spec.runner(game, test_out, game.save_dir)
-
-                if check_logs:
-                    check_log_errors(game.read_log(), log_offset)
-                if check_memory and mem_before:
-                    after_game = game.state()["game"]
-                    if after_game.get("mission_running"):
-                        check_memory_health(
-                            mem_before,
-                            after_game.get("free_memory", []),
-                            same_map=(after_game.get("field_map", 0) == map_before),
-                        )
-
-                if session_log != test_out / "game.log":
-                    (test_out / "game.log").write_text(game.read_log()[log_offset:], encoding="utf-8")
-
-                # If this is the last test in the chunk, verify clean shutdown now so any quit error
-                # is attributed clearly.
-                if idx == len(chunk) - 1:
-                    quit_err = close_session(clean_quit=True)
-                    if quit_err:
-                        raise ScenarioFailure(quit_err)
+                if is_clean:
+                    self.game.quit()
             except Exception as exc:
-                if game is not None:
-                    game.save_failure_artifacts(test_out)
-                    if session_log != test_out / "game.log":
-                        try:
-                            (test_out / "game.log").write_text(game.read_log()[log_offset:], encoding="utf-8")
-                        except OSError:
-                            pass
-                close_session(clean_quit=False)
-                error = f"{exc}\n    See {test_out}"
+                error = f"clean quit failed: {exc}"
+            finally:
+                self.game.close()
+                self.game = None
+        if self.slot is not None:
+            self.slot.__exit__(None, None, None)
+            self.slot = None
+        return error
 
-            elapsed = time.monotonic() - start
-            results.append(TestResult(spec=spec, passed=error is None, seconds=elapsed, error=error))
-    finally:
-        close_session(clean_quit=False)
+    def _prepare(self, spec: TestSpec, last: Optional[TestSpec]) -> None:
+        """The game as this test needs it."""
+        if self.game is not None and last is not None and needs_reset(last, spec):
+            if not spec.needs_save:
+                error = self._close(is_clean=True)
+                if error:
+                    self._report_after(last, "quit", error)
+            else:
+                offset = len(self.game.read_log())
+                try:
+                    self.game.set_timeout(spec.timeout)
+                    self.game.reset(self.save)
+                    self.resets += 1
+                except Exception as exc:
+                    # The test itself gets a new game, but this is a bug, of the reset or of what the last test did
+                    output = self._output(last)
+                    self.game.save_failure_artifacts(output)
+                    self._write_log(output, offset, "reset.log")
+                    self._close(is_clean=False)
+                    self._report_after(last, "reset", f"the game could not be reset: {exc}")
+        if self.game is None:
+            self._start(spec)
+        self.game.set_timeout(spec.timeout)
 
-    return results
+    def _run_test(self, spec: TestSpec, last: Optional[TestSpec]) -> TestResult:
+        output = self._output(spec)
+        output.mkdir(parents=True, exist_ok=True)
+        for artifact in ("failure.png", "failure.json"):
+            (output / artifact).unlink(missing_ok=True)
+        start = time.monotonic()
+        error: Optional[str] = None
+        offset = 0
+        try:
+            launch_id, offset = (self.game.launch_id, len(self.game.read_log())) if self.game is not None else (0, 0)
+            self._prepare(spec, last)
+            if self.game.launch_id != launch_id:
+                offset = 0
+            state = self.game.state()["game"] if spec.needs_save and spec.loads_save else {}
+            memory, field_map = state.get("free_memory", []), state.get("field_map", 0)
+
+            spec.runner(self.game, output, self.game.save_dir)
+
+            if self.check_logs:
+                check_log_errors(self.game.read_log(), offset)
+            if self.check_memory and memory:
+                state = self.game.state()["game"]
+                if state.get("mission_running"):
+                    check_memory_health(memory, state.get("free_memory", []),
+                                        same_map=state.get("field_map", 0) == field_map)
+            self._write_log(output, offset)
+        except Exception as exc:
+            if self.game is not None:
+                self.game.save_failure_artifacts(output)
+                self._write_log(output, offset)
+            self._close(is_clean=False)  # nobody knows what is left of it
+            error = f"{exc}\n    See {output}"
+        return TestResult(spec, error is None, time.monotonic() - start, error)
+
+    def _report_after(self, last: TestSpec, what: str, error: str) -> None:
+        """A failure between two tests, as one of its own, as `last` has been reported already."""
+        pseudo = TestSpec(f"{what}_after_{last.name}", last.suite, last.runner, last.tags)
+        self.report(TestResult(pseudo, False, 0.0, f"{error}\n    See {self._output(last)}"))
+
+    def _write_log(self, output: Path, offset: int, name: str = "game.log") -> None:
+        with contextlib.suppress(OSError):
+            (output / name).write_text(self.game.read_log()[offset:], encoding="utf-8")
 
 
 def run_specs(
@@ -439,37 +538,31 @@ def run_specs(
     reuse_session: bool = True,
     check_logs: bool = True,
     check_memory: bool = True,
+    shuffle: Optional[int] = None,
 ) -> List[TestResult]:
     """Runs the selected TestSpecs in parallel and prints live progress."""
-    out_root = Path(output).resolve()
-    chunks = _build_chunks(specs, jobs, reuse_session)
-    all_results: List[TestResult] = []
+    queue = TestQueue(specs, reuse_session, shuffle)
+    results: List[TestResult] = []
+    lock = threading.Lock()
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(jobs, 1)) as pool:
-        futures = {
-            pool.submit(
-                _run_chunk,
-                chunk,
-                binary=binary,
-                disc=disc,
-                save=save,
-                out_root=out_root,
-                check_logs=check_logs,
-                check_memory=check_memory,
-            ): chunk
-            for chunk in chunks
-        }
-        for fut in concurrent.futures.as_completed(futures):
-            for res in fut.result():
-                all_results.append(res)
-                status = "passed" if res.passed else "FAILED"
-                tags_str = ",".join(sorted(res.spec.tags))
-                suffix = f": {res.error}" if res.error else ""
-                print(
-                    f"{status} {res.spec.full_name} [{tags_str}] ({res.seconds:.1f}s){suffix}",
-                    flush=True,
-                )
-    return all_results
+    def report(res: TestResult) -> None:
+        with lock:
+            results.append(res)
+            status = "passed" if res.passed else "FAILED"
+            suffix = f": {res.error}" if res.error else ""
+            print(f"{status} {res.spec.full_name} [{','.join(sorted(res.spec.tags))}] ({res.seconds:.1f}s){suffix}",
+                  flush=True)
+
+    start = time.monotonic()
+    workers = [_Worker(queue, report, binary=binary, disc=disc, save=save, out_root=Path(output).resolve(),
+                       check_logs=check_logs, check_memory=check_memory) for _ in range(max(jobs, 1))]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(workers)) as pool:
+        for future in [pool.submit(worker.run) for worker in workers]:
+            future.result()
+    minutes, seconds = divmod(round(time.monotonic() - start), 60)
+    print(f"\n{len(results)} tests in {minutes}:{seconds:02d}, with {sum(w.starts for w in workers)} starts of the game "
+          f"and {sum(w.resets for w in workers)} resets")
+    return results
 
 
 def add_common_cli_args(parser: argparse.ArgumentParser, default_output: str, default_jobs: int = 4) -> None:
@@ -481,7 +574,9 @@ def add_common_cli_args(parser: argparse.ArgumentParser, default_output: str, de
     parser.add_argument("--jobs", type=int, default=default_jobs, help=f"parallel games ({default_jobs})")
     add_tag_cli_args(parser, item_label="tests")
     parser.add_argument("--fresh-session", action="store_true",
-                        help="start a fresh game process for every test instead of reusing sessions")
+                        help="start the game again for every test instead of resetting it")
+    parser.add_argument("--shuffle", type=int, metavar="SEED",
+                        help="run the tests in a random order, to find those that depend on another one")
     parser.add_argument("--no-log-check", action="store_true",
                         help="disable automatic game.log error scanning")
     parser.add_argument("--no-memory-check", action="store_true",
@@ -543,6 +638,7 @@ def run_suite_cli(registry: SuiteRegistry, description: str, default_output: str
         reuse_session=not args.fresh_session,
         check_logs=not args.no_log_check,
         check_memory=not args.no_memory_check,
+        shuffle=args.shuffle,
     )
     passed = sum(1 for r in results if r.passed)
     failed = len(results) - passed

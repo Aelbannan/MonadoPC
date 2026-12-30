@@ -181,7 +181,7 @@ class Run:
         for number in range(1500):
             if self.state["title_menu"]:
                 self.log("at the title")
-                self.game.load_save()
+                self.game.load_save_from_menu()
             elif self.state["busy"] == "" and len(self.state["members"]) >= 2 and not self.state["cutscene"]:
                 return
             if self.state["cutscene"]:
@@ -296,7 +296,7 @@ def register(registry, seed, minutes):
         run.play()
         expect(not run.problems, f"{len(run.problems)} problems: " + "; ".join(run.problems[:3]))
 
-    registry.register(f"seed_{seed}", runner, config={"second_player": "gamepads"}, isolated=True, timeout=300,
+    registry.register(f"seed_{seed}", runner, config={"second_player": "gamepads"}, warmup=True, timeout=300,
                       description=f"Two people play at random for {minutes:g} minutes.")
 
 

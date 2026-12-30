@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""Checks that a game that was reset is the same as one that has just started. All other suites depend on it.
+
+    reset.py --binary <ReplicaMonado> --disc <game.rvz> --save <directory> [test ...]
+
+The measure is always a new process that has loaded the save through the menus, like a player.
+"""
+
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from harness import ScenarioFailure, SuiteRegistry, expect, expect_free, press, run_suite_cli, wait_for, windows  # noqa: E402
+from split_screen import (  # noqa: E402
+    COLONY, CUTSCENE, FIELD, QUEST, RESIDENT, SHOPKEEPER, TUTORIAL, Players)
+
+REGISTRY = SuiteRegistry("reset", default_tags=("reset",))
+RESETS = 25
+MAX_LOSS_KB = 256  # for all of these together; the arenas move by a few KB with what is on the map
+MAX_LOSS_WORK_KB = 4  # of the work heap, which has less than 200 KB left and lost 28 KB with every end of a mission
+
+
+def test(name, *, tags=(), config=None, warmup=False):
+    def add(function):
+        REGISTRY.register(name, lambda game, output, save_dir: function(game, output, save_dir), tags=tags,
+                          config={"async_shaders": "false", **(config or {})}, warmup=warmup, loads_save=False,
+                          timeout=300, description=(function.__doc__ or "").strip())
+        return function
+    return add
+
+
+class Reference:
+    """What the game has after its start, and what it has to have again after every reset."""
+
+    def __init__(self, game, output, save_dir):
+        self.game, self.output = game, output
+        self.save = output / "save"  # the files as they were, as the harness has the player's
+        copy_directory(save_dir, self.save)
+        game.load_save_from_menu()
+        self.data = game.dump_save(output / "reference")
+        self.data.pop("random")
+        self.random = None  # that of the first reset
+        self.look = self.get_look()
+        expect(len(self.data) == 7 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
+
+    def get_look(self):
+        """What the state shows and a save does not have. Without what moves by itself."""
+        state = self.game.state()["game"]
+        look = {key: state[key] for key in ("field_map", "field_area", "story_progress", "party", "money", "items",
+                                            "in_battle", "talks", "windows", "cutscene", "busy")}
+        look["cameras"] = len(state["cameras"])  # 12 numbers while the screen is divided
+        look["members"] = [{key: member[key] for key in ("id", "equipment", "part_res", "hp", "in_battle")}
+                           for member in state["members"]]
+        look["places"] = [[round(number) for number in member["position"]] for member in state["members"]]
+        return look
+
+    def get_dump(self, name):
+        data = self.game.dump_save(self.output / name)
+        self.last_random = data.pop("random")
+        return data
+
+    def get_changes(self, name):
+        changes = []
+        for part, now in self.get_dump(name).items():
+            before = self.data[part]
+            places = [i for i, (a, b) in enumerate(zip(before, now)) if a != b]
+            if places or len(before) != len(now):
+                changes.append(f"{part}: {len(places)} bytes, the first at {places[0] if places else 'the end'}")
+        look = self.get_look()
+        changes += [f"{key}: {self.look[key]} -> {look[key]}" for key in look if look[key] != self.look[key]]
+        return changes
+
+    def reset(self, name):
+        self.game.reset(self.save)
+        changes = self.get_changes(name)
+        self.random = self.random or self.last_random
+        if self.last_random != self.random:
+            changes.append("other random numbers than after the first reset")
+        expect(not changes, f"after a reset out of '{name}' the game is not as after its start: " + "; ".join(changes))
+
+
+def copy_directory(source, target):
+    import shutil
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(source, target)
+
+
+# ---------------------------------------------------------------------------
+# What can go on when a test ends
+# ---------------------------------------------------------------------------
+
+
+def go_to_colony(team):
+    team.game.set_party([2, 1])
+    team.game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    team.game.jump(**COLONY)
+    team.game.set_party([2, 1, 3])
+    team.game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    team.game.skip_tutorials()
+    team.step(200)
+
+
+def another_party(team):
+    go_to_colony(team)
+
+
+def items_and_quests(team):
+    go_to_colony(team)
+    team.game.give(money=12345)
+    team.game.give(item=2190, count=7)
+    team.game.give(arts_points=777, skill_points=5)
+    team.accept_quest()
+    team.get_furnace()
+    team.game.set_clock(23, 30)
+
+
+def menus_of_both(team):
+    go_to_colony(team)
+    team.open_menu(0)
+    team.open_menu(1)
+
+
+def page_of_player2(team):
+    go_to_colony(team)
+    team.open_page(1, "skills")
+
+
+def two_talks(team):
+    go_to_colony(team)
+    team.start_talk(0, RESIDENT)
+    team.start_talk(1, SHOPKEEPER)
+    expect(set(team.talks()) == {0, 1}, "there are not two talks")
+
+
+def trade(team):
+    go_to_colony(team)
+    team.open_trade(1)
+
+
+def quest_window(team):
+    go_to_colony(team)
+    team.game.open_window("quest", entry=QUEST)
+    team.wait_until(lambda: "quest" in team.windows(), "the window of the quest")
+
+
+def tutorial(team):
+    go_to_colony(team)
+    team.game.open_window("tutorial", entry=TUTORIAL)
+    team.wait_until(lambda: "tutorial" in team.windows(), "the tutorial")
+
+
+def crafting(team):
+    go_to_colony(team)
+    team.start_crafting(1)
+
+
+def fight(team):
+    go_to_colony(team)
+    team.game.jump(**{"story_progress": COLONY["story_progress"], **FIELD})
+    team.step(100)
+    team.fight(1)
+
+
+def cutscene(team):
+    go_to_colony(team)
+    team.game.play_cutscene(CUTSCENE)
+    team.game.wait_until({"game.cutscene": CUTSCENE, "game.cutscene_frame": {"ge": 60}}, timeout_frames=6000)
+
+
+def cutscene_that_loads(team):
+    go_to_colony(team)
+    team.game.play_cutscene(CUTSCENE)
+    team.step(3)
+
+
+def map_that_loads(team):
+    go_to_colony(team)
+    team.game.give(quest=QUEST)
+    team.game.play_cutscene("07160100")  # on another map
+    team.step(40)
+    expect(team.state()["busy"] != "", "nothing loads")
+
+
+def player2_unplugged(team):
+    go_to_colony(team)
+    team.game.step(30, player2={"connected": False})
+
+
+def settings(team):
+    team.game.set_config({"hud_scale": "80", "soft_highlights": "true", "diamond_arts": "true", "controller": "nunchuk"})
+    team.step(30)
+
+
+def saved_game(team):
+    """The files are others then, and the newest save is one of a changed game."""
+    go_to_colony(team)
+    team.game.give(money=5000)
+    team.game.open_window("save")
+    team.wait_until(lambda: "save" in team.windows(), "the save menu")
+    team.step(120)
+    team.press(0, "a", 90)  # the slot
+    team.press(0, "up", 20)
+    team.press(0, "a", 300)  # yes
+
+
+STATES = {
+    "party_and_menus": [another_party, items_and_quests, menus_of_both, page_of_player2],
+    "talks_and_windows": [two_talks, trade, quest_window, tutorial],
+    "fights_and_scenes": [crafting, fight, cutscene, cutscene_that_loads],
+    "loads_and_settings": [map_that_loads, player2_unplugged, settings, saved_game],
+}
+
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+
+
+@test("title_and_load_menu", warmup=True, tags=("smoke", "title", "menus", "vanilla"))
+def title_and_load_menu(game, output, save_dir):
+    """The way of a player to a saved game, which all other tests leave out, leads to the same as theirs."""
+    seen = []
+    for before, button, after in (("", None, "title"), ("title", "a", "title_continue"), ("title_continue", "a", "saves"),
+                                  ("saves", "b", "title_continue"), ("title_continue", "a", "saves"),
+                                  ("saves", "a", "load_no"), ("load_no", "a", "saves"), ("saves", "a", "load_no"),
+                                  ("load_no", "up", "load_yes"), ("load_yes", "a", "load_result")):
+        if button is not None:
+            press(game, button, then=8)
+        game.wait_until({"game.menu": after}, timeout_frames=20000 if before == "" else 900)
+        seen.append(after)
+        game.step(10)
+    press(game, "a", then=8)
+    game.wait_until({"game.mission_running": True}, timeout_frames=20000)
+    game.wait_until({"game.busy": ""}, timeout_frames=20000)
+    through_menus = game.dump_save(output / "menus")
+    expect_free(game)
+    game.load_save()
+    direct = game.dump_save(output / "direct")
+    different = [part for part in through_menus if part != "random" and through_menus[part] != direct[part]]
+    expect(not different, f"other data than without the menus: {different}")
+    expect_free(game)
+
+
+@test("options_of_the_title", tags=("title", "menus", "vanilla"))
+def options_of_the_title(game, output, save_dir):
+    """The options open from the title screen and lead back to it, and the load menu still opens."""
+    game.wait_until({"game.menu": "title"}, timeout_frames=20000)
+    press(game, "a", then=8)
+    game.wait_until({"game.menu": "title_continue"}, timeout_frames=900)
+    for _ in range(3):
+        if game.state()["game"]["menu"] == "title_options":
+            break
+        press(game, "down", then=20)
+    game.wait_until({"game.menu": "title_options"}, timeout_frames=60)
+    press(game, "a", then=150)
+    expect(game.state()["game"]["menu"] == "", "the options did not open")
+    press(game, "b", then=8)
+    game.wait_until({"game.menu": "title_options"}, timeout_frames=900)
+    game.load_save()
+    expect_free(game)
+
+
+def title_menu(entry):
+    def run(game, output, save_dir):
+        """A load does not wait for somebody to close a menu of the title screen."""
+        game.wait_until({"game.menu": "title"}, timeout_frames=20000)
+        press(game, "a", then=8)
+        game.wait_until({"game.menu": "title_continue"}, timeout_frames=900)
+        for _ in range(3):
+            if game.state()["game"]["menu"] == entry:
+                break
+            press(game, "down", then=20)
+        press(game, "a", then=150)
+        expect(game.state()["game"]["menu"] == ("saves" if entry == "title_continue" else ""), "the menu did not open")
+        game.request({"cmd": "load_save", "timeout_frames": 5000})
+        expect_free(game)
+    return run
+
+
+for title_entry in ("title_options", "title_continue"):
+    test(f"load_over_{title_entry}", tags=("title",))(title_menu(title_entry))
+
+
+def reset_out_of(states):
+    def run(game, output, save_dir):
+        """Whatever goes on, a reset leads to the same game as a start."""
+        reference = Reference(game, output, save_dir)
+        reference.reset("nothing")
+        for state in states:
+            team = Players(game, 2)
+            try:
+                state(team)
+            except Exception as error:
+                raise ScenarioFailure(f"on the way to '{state.__name__}': {error}") from error
+            # A state that changes nothing would check nothing
+            if game.state()["game"]["busy"] == "":
+                expect(reference.get_changes("before_the_reset"), f"'{state.__name__}' has changed nothing")
+            reference.reset(state.__name__)
+        game.set_party([2, 1])
+        game.wait_until({"game.busy": ""}, timeout_frames=3000)
+        team = Players(game, 2)
+        team.step(60)
+        team.expect_free(0, 1)  # the second player has a controller again as well
+    return run
+
+
+# Four tests, so that they can run at the same time
+for group, group_states in STATES.items():
+    test(f"out_of_{group}", config={"second_player": "gamepads"})(reset_out_of(group_states))
+
+
+@test("many_times")
+def many_times(game, output, save_dir):
+    """The memory stays the same, so that a run of all tests has enough for the last one."""
+    reference = Reference(game, output, save_dir)
+    reference.reset("first")  # what stays loaded for good is there after this one
+    before = game.state()["game"]["free_memory"]
+    for number in range(RESETS):
+        game.jump(**COLONY)
+        reference.reset(f"round_{number % 2}")
+    after = game.state()["game"]["free_memory"]
+    lost = [a - b for a, b in zip(before, after)]
+    expect(max(lost) <= MAX_LOSS_KB and lost[-1] <= MAX_LOSS_WORK_KB,
+           f"{RESETS} resets have lost {lost} KB: {before} -> {after}")
+
+
+@test("load_errors")
+def load_errors(game, output, save_dir):
+    """A save that is not there ends with an error, and the game goes on."""
+    from run_scenarios import RpcError
+    game.load_save()
+    failed = 0
+    for slot in (1, 2, 3):
+        try:
+            game.load_save(slot)
+        except RpcError as error:
+            expect("no save in slot" in str(error), f"slot {slot}: {error}")
+            failed += 1
+        wait_for(game, lambda: game.state()["game"]["busy"] == "", "the end of the load")
+        expect_free(game)
+        expect(not windows(game), "a window is open")
+    expect(failed < 3, "no slot has a save")
+
+
+def main():
+    return run_suite_cli(REGISTRY, description=__doc__, default_output="build/scenario_output")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

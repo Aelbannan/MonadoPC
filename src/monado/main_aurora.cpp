@@ -245,6 +245,9 @@ int main(int argc, char* argv[]) {
     };
 #ifdef MONADO_HAS_TEST_RPC
     config.allowCpuAdapter = !testRpcEndpoint.empty(); // CI machines have no other
+    // Each short test would compile thousands of shaders that it never draws with
+    const char* skipsWarmup = std::getenv("MONADO_SKIP_SHADER_WARMUP");
+    config.skipPipelineWarmup = !testRpcEndpoint.empty() && skipsWarmup != nullptr && skipsWarmup[0] == '1';
 #endif
     monado::aurora_host::requestShaders();
     const AuroraInfo info = aurora_initialize(argc, argv, &config);

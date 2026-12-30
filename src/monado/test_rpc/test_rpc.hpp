@@ -34,6 +34,12 @@
 //   {"cmd": "record_stop"}
 //   {"cmd": "timings_start"}
 //   {"cmd": "timings_stop"}    its reply has "timings", in milliseconds for each picture of the game
+//   {"cmd": "load_save", "slot": 1, "timeout_frames": 20000}
+//     Without the menus, from the title screen or out of a running game, whatever goes on there. Nothing of that is left.
+//     The newest save without a slot. The reply comes when the party can walk.
+//   {"cmd": "reset_session"}    the settings, controllers and measurements are as when the client connected,
+//     and what the game knows from the save directory is read again
+//   {"cmd": "dump_save", "path": "/tmp/directory"}    what a save would have in it now, to compare
 //   {"cmd": "quit"}
 //
 // Every reply has "ok", and "error" if that is false. An "id" in a request comes back in its reply.
@@ -142,8 +148,9 @@ struct GameState {
     uint32_t enemiesReady = 0; // of these, the ones with a model
     uint32_t npcsReady = 0;
     bool inBattle = false;
-    // The largest free piece in KB: MEM1, MEM2, the four parts of the scene's memory (models, (P), (S), (A))
-    std::array<uint32_t, 6> freeMemory{};
+    // The largest free piece in KB: MEM1, MEM2, the four parts of the scene's memory (models, (P), (S), (A)), and the work
+    // heap, which holds the tasks and menus and never starts anew
+    std::array<uint32_t, 7> freeMemory{};
 };
 
 struct Jump {
@@ -181,6 +188,12 @@ struct Game {
     std::string (*giveQuest)(uint32_t id, bool isFinished); // as if somebody had accepted it, and finished it
     std::string (*skipTutorials)();
     std::string (*openWindow)(const WindowRequest& request);
+    std::string (*startLoad)(int slot); // 1 to 3, 0 for the newest
+    // Whether it is over, with an `error` if it failed. If not, `obstacle` is what it waits for.
+    bool (*hasLoaded)(std::string& error, std::string& obstacle);
+    void (*cancelLoad)();
+    bool (*isSaving)(); // whether save files are read or written
+    std::string (*dumpSave)(const std::string& directory);
 };
 
 // Starts to listen on "<port>" or "<host>:<port>", where the host has to be this computer. False with

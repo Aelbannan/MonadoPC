@@ -29,6 +29,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from harness import (  # noqa: E402
+    game_slot,
     SuiteRegistry,
     add_common_cli_args,
     filter_tests,
@@ -184,7 +185,8 @@ def main() -> int:
         for sc in selected_scenarios:
             print(f"scenarios.{sc['name']}", flush=True)
             try:
-                run_scenario(sc, args)
+                with game_slot():
+                    run_scenario(sc, args)
                 passed += 1
                 print(f"passed scenarios.{sc['name']}", flush=True)
             except ScenarioFailure as exc:
@@ -202,6 +204,7 @@ def main() -> int:
             reuse_session=not args.fresh_session,
             check_logs=not args.no_log_check,
             check_memory=not args.no_memory_check,
+            shuffle=args.shuffle,
         )
         passed += sum(1 for r in results if r.passed)
         failed += sum(1 for r in results if not r.passed)

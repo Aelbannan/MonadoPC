@@ -82,6 +82,7 @@ public:
     void readSlots();
     bool isReady();
     CfNandSaveBuf* getSlot(u8 index);
+    s32 findNewestSlot(); // -1: there is no save
     static void onSlotRead(u32 type, u32 slot, u32 ok, s32 result, void* payload);
 
     CfNandSaveBlock* mBuf[3]; // 0x00
@@ -192,4 +193,6 @@ public:
 };
 
 int getSaveLoadOp(void);
+extern u32 gSaveLoadOperation;
+extern CSLData* gCSLDataInstance; // whoever reads the slots now
 extern CSaveLoad* gCSaveLoadInstance;

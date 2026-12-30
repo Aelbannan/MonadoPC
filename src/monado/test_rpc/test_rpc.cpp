@@ -30,6 +30,7 @@
 #include "../gfx_aurora/input_aurora.hpp"
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/timings.hpp"
+#include "../../../include/monado/transmog.hpp"
 #include "../recording/recorder.hpp"
 #include "../ui/monado_ui.hpp"
 
@@ -401,6 +402,8 @@ std::string s_received;
 // The client sends no more, but may still read, like `echo ... | nc`
 bool s_receivedAll = false;
 
+config::Config s_initialConfig; // when the client connected
+
 void acceptClient() {
     const Socket client = accept(s_listener, nullptr, nullptr);
     if (client == kNoSocket) {
@@ -421,6 +424,7 @@ void acceptClient() {
     s_client = client;
     s_received.clear();
     s_receivedAll = false;
+    s_initialConfig = config::get();
 }
 
 // Waits up to that long for more from the client. False if the connection failed.
@@ -482,9 +486,10 @@ bool takeLine(std::string& line) {
 
 constexpr uint32_t kMaxFrames = 1000000;
 constexpr uint32_t kDefaultWaitFrames = 3600;
+constexpr uint32_t kDefaultLoadFrames = 20000;
 constexpr uint32_t kDefaultScreenshotFrames = 600;
 
-enum class Activity { None, Step, WaitUntil, Screenshot, Jump, RecordStop };
+enum class Activity { None, Step, WaitUntil, Screenshot, Jump, RecordStop, LoadSave, ResetSession };
 enum class CaptureStep { Wanted, Started, Failed };
 
 Host s_hostCalls = {}; // Winsock has a macro s_host
@@ -697,6 +702,8 @@ void disconnect() {
     }
     if (s_activity == Activity::Jump) {
         s_game.cancelJump();
+    } else if (s_activity == Activity::LoadSave) {
+        s_game.cancelLoad();
     }
     if (s_isRecording) {
         aurora_host::stopRecording();
@@ -707,6 +714,9 @@ void disconnect() {
     if (s_client != kNoSocket) {
         closeSocket(s_client);
         s_client = kNoSocket;
+        // The game of a test run that was killed would go on for ever
+        const char* quits = std::getenv("MONADO_TEST_RPC_QUIT");
+        s_quit = s_quit || (quits != nullptr && quits[0] == '1');
     }
     s_received.clear();
 }
@@ -1258,6 +1268,46 @@ void handle(const std::string& line) {
                 startActivity(Activity::Jump, frames);
             }
         }
+    } else if (command == "load_save") {
+        const Json* slot = request.find("slot");
+        if (s_game.startLoad == nullptr) {
+            error = "the game has not started";
+        } else if (slot != nullptr && !isWhole(*slot, 1, 3)) {
+            error = "slot has to be 1, 2 or 3";
+        } else if (readFrames(request, "timeout_frames", kDefaultLoadFrames, frames, error)) {
+            releaseInput();
+            error = s_game.startLoad(slot != nullptr ? static_cast<int>(slot->number) : 0);
+            if (error.empty()) {
+                startActivity(Activity::LoadSave, frames);
+            }
+        }
+    } else if (command == "reset_session") {
+        timings::setWanted(timings::Reader::Test, false);
+        input_aurora::clearOverrides();
+        if (s_isRecording) {
+            aurora_host::stopRecording();
+            s_isRecording = false;
+        }
+        if (config::get().fullscreen != s_initialConfig.fullscreen) {
+            aurora_host::requestFullscreen(s_initialConfig.fullscreen);
+        }
+        config::set(s_initialConfig);
+        config::setFile(config::getFilePath(), s_initialConfig);
+        transmog::forgetUnlocks(); // the harness puts the files of the save back
+        startActivity(Activity::ResetSession, kDefaultLoadFrames);
+    } else if (command == "dump_save") {
+        const Json* path = request.find("path");
+        if (path == nullptr || path->type != Json::Type::String || path->string.empty()) {
+            error = "path has to be a string";
+        } else {
+            error = s_game.dumpSave != nullptr ? s_game.dumpSave(path->string) : "the game has not started";
+            if (error.empty() && !config::saveIni(path->string + "/settings.bin", config::get())) {
+                error = "cannot write into " + path->string;
+            }
+        }
+        if (error.empty()) {
+            reply("");
+        }
     } else if (command == "quit") {
         reply("");
         s_quit = true;
@@ -1299,6 +1349,24 @@ void updateActivity() {
         }
         break;
     }
+    case Activity::LoadSave: {
+        std::string error, obstacle;
+        if (s_game.hasLoaded(error, obstacle)) {
+            finish(error);
+        } else if (isLate) {
+            s_game.cancelLoad();
+            finish("timeout after " + std::to_string(s_frames) + " frames, waiting for " + obstacle);
+        }
+        break;
+    }
+    case Activity::ResetSession:
+        // The caller changes the files of the save next
+        if (s_game.isSaving == nullptr || !s_game.isSaving()) {
+            finish("");
+        } else if (isLate) {
+            finish("timeout after " + std::to_string(s_frames) + " frames, waiting for the save files");
+        }
+        break;
     case Activity::RecordStop:
         if (!aurora_host::finishRecording()) {
             if (!isLate) {
@@ -1412,6 +1480,9 @@ bool onFrame(uint32_t frame, uint32_t copyCount, bool black) {
     updateActivity();
     recording::awaitEncoder();
 
+    if (s_quit) {
+        return false;
+    }
     if (s_client == kNoSocket) {
         acceptClient();
     }

@@ -55,6 +55,7 @@ std::vector<uint16_t> getUnlockedWeaponRows();
 bool isEquipRowUnlocked(uint16_t row);
 bool isWeaponRowUnlocked(uint16_t row);
 void clearUnlocks();
+void forgetUnlocks(); // without a change of the file, which is read again when they are needed next
 
 // Persistence for global unlocks.
 std::filesystem::path getDefaultUnlocksPath();

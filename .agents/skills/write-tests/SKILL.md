@@ -60,7 +60,8 @@ user's computer. All commands and fields of the state are in `tests/scenarios/RE
 3. **Run it**, then several times and next to others (at most 4 games on the computer). Buttons do not depend on the
    speed of the computer, but loading does. A test that fails now and then has a wait of a fixed length for something
    that loads, or has found a bug.
-4. **Prove that it notices the bug**, see below. Then run all tests of that kind.
+4. **Prove that it notices the bug**, see below. Then run the tags of what you changed and `smoke`. All tests run before a
+   release and after changes to what they share, see `AGENTS.md`.
 
 ```sh
 MAIN=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
@@ -83,7 +84,8 @@ What a step holds goes to the game with exactly these frames, not in real time. 
 
 ## What the harness does (`tests/scenarios/harness.py`)
 
-Use it for every Python suite; do not write your own.
+Use it for every Python suite; do not write your own. New state that outlives a mission, like a `static` in the game,
+has to be put back by a reset: add it to the states in `tests/scenarios/reset.py`.
 
 | For | Use |
 | --- | --- |
@@ -91,12 +93,13 @@ Use it for every Python suite; do not write your own.
 | A picture that shows something at all | `assert_not_black`; `team.picture(name)` does it in `split_screen.py` |
 | Whether a graphics setting has an effect | `compare_setting_effect` |
 | Pictures that are the same in every run | `config={"async_shaders": "false"}`; compare a `region` that stands still |
-| Faster runs | `isolated=False`, which shares a game. Only if the test leaves no items, money, quests, points or party behind |
+| Faster runs | `isolated=False`, which needs no reset of the game. Only if the test leaves no items, money, quests, points or party behind |
+| A process of its own | `fresh=True`; `loads_save=False` to begin at the title screen. Rarely needed: a reset (`isolated=True`) is as good and much faster |
 | Choosing tests | `tags`; `smoke` runs on GitHub, so keep those few and quick |
 
 After every test it looks by itself for errors in the log and for memory that has run out, and that the game quits
 cleanly. `--fresh-session` gives every test a game of its own: if a test only passes with it, another one leaves
-something behind.
+something behind that the reset does not put back. Fix the reset and add the case to `tests/scenarios/reset.py`.
 
 ## Rules for a good check
 

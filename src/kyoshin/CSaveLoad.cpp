@@ -97,6 +97,46 @@ CfNandSaveBuf* CSLData::getSlot(u8 index) {
     return nullptr;
 }
 
+s32 CSLData::findNewestSlot() {
+    s32 best = -1;
+    for (u8 i = 0; i < 3; i++) {
+        CfNandSaveBuf* slot = getSlot(i);
+        if (slot == nullptr) continue;
+
+        if (best >= 0) {
+            CfNandSaveBuf* newest = getSlot(best);
+            if (newest->mYear < slot->mYear) {
+                best = i;
+            } else if (newest->mYear == slot->mYear) {
+                if (newest->mMonth < slot->mMonth) {
+                    best = i;
+                } else if (newest->mMonth == slot->mMonth) {
+                    if (newest->mDayOfMonth < slot->mDayOfMonth) {
+                        best = i;
+                    } else if (newest->mDayOfMonth == slot->mDayOfMonth) {
+                        if (newest->mHour < slot->mHour) {
+                            best = i;
+                        } else if (newest->mHour == slot->mHour) {
+                            if (newest->mMinute < slot->mMinute) {
+                                best = i;
+                                continue;
+                            }
+                            // The original tests >= here, so mSecond is never compared.
+                            if (newest->mMinute >= slot->mMinute) continue;
+                            if (newest->mSecond < slot->mSecond) {
+                                best = i;
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            best = i;
+        }
+    }
+    return best;
+}
+
 // NAND read callback: slot numbers are 1-based.
 void CSLData::onSlotRead(u32 type, u32 slot, u32 ok, s32 result, void* payload) {
     if (gCSLDataInstance == nullptr) return;
@@ -1129,43 +1169,7 @@ void CSaveLoad::selectNewestSlot() {
         return;
     }
 
-    s32 best = -1;
-    for (u8 i = 0; i < 3; i++) {
-        CfNandSaveBuf* slot = mData.getSlot(i);
-        if (slot == nullptr) continue;
-
-        if (best >= 0) {
-            CfNandSaveBuf* newest = mData.getSlot(best);
-            if (newest->mYear < slot->mYear) {
-                best = i;
-            } else if (newest->mYear == slot->mYear) {
-                if (newest->mMonth < slot->mMonth) {
-                    best = i;
-                } else if (newest->mMonth == slot->mMonth) {
-                    if (newest->mDayOfMonth < slot->mDayOfMonth) {
-                        best = i;
-                    } else if (newest->mDayOfMonth == slot->mDayOfMonth) {
-                        if (newest->mHour < slot->mHour) {
-                            best = i;
-                        } else if (newest->mHour == slot->mHour) {
-                            if (newest->mMinute < slot->mMinute) {
-                                best = i;
-                                continue;
-                            }
-                            // The original tests >= here, so mSecond is never compared.
-                            if (newest->mMinute >= slot->mMinute) continue;
-                            if (newest->mSecond < slot->mSecond) {
-                                best = i;
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            best = i;
-        }
-    }
-
+    const s32 best = mData.findNewestSlot();
     if (best != -1) {
         mCursorRow = best;
     }

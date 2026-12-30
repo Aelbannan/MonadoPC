@@ -13,6 +13,7 @@
 
 #include "kyoshin/CMainMenu.hpp"
 #include "kyoshin/CQuestWindow.hpp"
+#include "kyoshin/CSaveLoad.hpp"
 #include "kyoshin/CSysWinSelect.hpp"
 #include "kyoshin/CSystemWindow.hpp"
 #include "kyoshin/CTalkWindow.hpp"
@@ -33,6 +34,8 @@
 #include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/cf/TestJump.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
+#include "kyoshin/cf/CfMapMineManager.hpp"
+#include "kyoshin/cf/CfNandManager.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/object/CfObjectNpc.hpp"
@@ -61,16 +64,20 @@
 #include "kyoshin/menu/CMenuTutorial.hpp"
 #include "kyoshin/menu/CMenuTutorialList.hpp"
 #include "monolib/device/CDeviceFile.hpp"
+#include "monolib/math.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/scn/CScnRootNw4r.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 #include "monolib/util/MemManager.hpp"
+#include "monolib/work/CWorkThreadSystem.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <memory>
 #include <optional>
 
 namespace monado {
@@ -288,7 +295,197 @@ std::string openTutorial(uint32_t id) {
     return CUICfManager::createTutorialMenu(id, nullptr, 1) != nullptr ? "" : "the game refused to open it";
 }
 
+// --- Loading a save without the menus ---
+//
+// Like the load menu of the title screen, also out of a running game: the mission ends with all that belongs to it, and
+// another one begins with the save. The load menu of the field would keep the managers of the old one.
+
+enum class LoadStep { None, Waiting, ReadingSlots, Queued, Reading, Starting, Done, Failed };
+
+LoadStep s_loadStep = LoadStep::None;
+int s_loadSlot = 0; // 1 to 3, 0 for the newest
+std::string s_loadError;
+bool s_isLoadCancelled = false; // takes effect when the files that are being read have been read
+CSLData s_loadSlots;
+
+bool isLoading() {
+    return s_loadStep != LoadStep::None && s_loadStep != LoadStep::Done && s_loadStep != LoadStep::Failed;
+}
+
+void failLoad(const std::string& error) {
+    s_loadStep = LoadStep::Failed;
+    s_loadError = error;
+}
+
+// The game looks at a request for another mission in these
+bool canStartLoad() {
+    const CTaskGame* game = CTaskGame::getInstance();
+    return game != nullptr && gpCfNandManager != nullptr && !cf::CfNandManager::isQueueBusy() &&
+           (game->isMoveFunc(&CTaskGame::moveTitle) || game->isMoveFunc(&CTaskGame::moveMission) ||
+            game->isMoveFunc(&CTaskGame::moveLoadMenu) || game->isMoveFunc(&CTaskGame::moveOptionMenu));
+}
+
+// A test begins with the same random numbers, whether the game has just started, which takes them from the clock, or has
+// used many already.
+void restartRandomNumbers() {
+    ml::math::mtInit(0);
+    std::srand(1);
+}
+
+// Reads the slots for the load alone: a save menu can be open that has its own.
+void onLoadSlotRead(u32, u32 slot, u32 ok, s32, void*) {
+    s_loadSlots.mRead[slot - 1] = true;
+    s_loadSlots.mValid[slot - 1] = ok != 0;
+}
+
+void readLoadSlots() {
+    CSLData* const ofMenu = gCSLDataInstance;
+    s_loadSlots = CSLData();
+    s_loadSlots.allocBufs();
+    gCSLDataInstance = ofMenu;
+    for (int i = 0; i < 3; i++) {
+        s_loadSlots.mRead[i] = false;
+        cf::CfNandManager::queueSlotRead(s_loadSlots.mBuf[i], i + 1, &onLoadSlotRead);
+    }
+}
+
+void freeLoadSlots() {
+    CSLData* const ofMenu = gCSLDataInstance;
+    s_loadSlots.freeBufs();
+    gCSLDataInstance = ofMenu;
+}
+
+void onSaveRead(u32, u32, u32 ok, s32, void*) {
+    if (s_loadStep != LoadStep::Reading) {
+        return;
+    }
+    if (s_isLoadCancelled) {
+        s_loadStep = LoadStep::None;
+        return;
+    }
+    if (ok == 0) {
+        failLoad("the save cannot be read");
+        return;
+    }
+    s_requestedCutscene = -1;
+    cf::test_jump::cancel();
+    gSaveLoadOperation = CSaveLoad::OPERATION_LOAD;
+    restartRandomNumbers(); // for whom and what the map begins with
+    CTaskGame::startLoadedGame();
+    s_loadStep = LoadStep::Starting;
+}
+
+void updateLoad() {
+    if (s_isLoadCancelled && (s_loadStep == LoadStep::Waiting || s_loadStep == LoadStep::Queued)) {
+        s_loadStep = LoadStep::None;
+    }
+    switch (s_loadStep) {
+    case LoadStep::Waiting:
+        if (canStartLoad()) {
+            readLoadSlots();
+            s_loadStep = LoadStep::ReadingSlots;
+        }
+        break;
+    case LoadStep::ReadingSlots:
+        if (s_loadSlots.isReady()) {
+            const int newest = s_loadSlots.findNewestSlot() + 1;
+            const bool isThere = s_loadSlot == 0 ? newest != 0 : s_loadSlots.getSlot(static_cast<u8>(s_loadSlot - 1)) != nullptr;
+            freeLoadSlots();
+            if (s_isLoadCancelled) {
+                s_loadStep = LoadStep::None;
+                break;
+            }
+            if (!isThere) {
+                failLoad(s_loadSlot == 0 ? "there is no save" : "there is no save in slot " + std::to_string(s_loadSlot));
+                break;
+            }
+            s_loadSlot = s_loadSlot != 0 ? s_loadSlot : newest;
+            s_loadStep = LoadStep::Queued;
+        }
+        break;
+    case LoadStep::Queued:
+        if (canStartLoad()) {
+            s_loadStep = LoadStep::Reading;
+            cf::CfNandManager::queueLoad(s_loadSlot, &onSaveRead);
+        }
+        break;
+    case LoadStep::Starting: {
+        // The old mission still looks ready until the new one has taken over
+        const CTaskGame* game = CTaskGame::getInstance();
+        if (game != nullptr && !game->mFlags.test(CTaskGame::FLAG_NEW_MISSION) &&
+            game->isMoveFunc(&CTaskGame::moveMission) && getBusyReason() == nullptr) {
+            restartRandomNumbers();
+            s_loadStep = LoadStep::Done;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+std::string startLoad(int slot) {
+    if (isLoading()) {
+        return "a save is being loaded";
+    }
+    s_loadSlot = slot;
+    s_loadError.clear();
+    s_isLoadCancelled = false;
+    s_loadStep = LoadStep::Waiting;
+    return "";
+}
+
+// Once the new mission has begun it goes on.
+void cancelLoad() { s_isLoadCancelled = true; }
+
+bool isSaving() { return gpCfNandManager != nullptr && cf::CfNandManager::isQueueBusy(); }
+
+bool hasLoaded(std::string& error, std::string& obstacle) {
+    error = s_loadError;
+    if (s_loadStep == LoadStep::Done || s_loadStep == LoadStep::Failed) {
+        return true;
+    }
+    const char* reason = getBusyReason();
+    obstacle = s_loadStep == LoadStep::Waiting || s_loadStep == LoadStep::Queued
+                   ? "the title screen or a mission, and the end of other work with the saves"
+               : s_loadStep == LoadStep::ReadingSlots || s_loadStep == LoadStep::Reading ? "the save file"
+               : reason != nullptr                                                       ? reason
+                                                                                         : "the new mission";
+    return false;
+}
+
+// What a save would have in it now, one file for each part. Not the picture, the time played, and where everybody stands,
+// which are never the same twice.
+std::string dumpSave(const std::string& directory) {
+    if (const char* reason = getBusyReason()) {
+        return reason;
+    }
+    const auto write = [&](const char* name, const void* data, size_t size) {
+        std::FILE* file = std::fopen((directory + "/" + name + ".bin").c_str(), "wb");
+        if (file == nullptr) {
+            return false;
+        }
+        const bool isWritten = std::fwrite(data, 1, size, file) == size;
+        return std::fclose(file) == 0 && isWritten;
+    };
+    auto work = std::make_unique<CfNandWorkBuf>();
+    std::memset(static_cast<void*>(work.get()), 0, sizeof(CfNandWorkBuf));
+    work->pack();
+    MineSaveRecord mines[150];
+    std::memset(static_cast<void*>(mines), 0, sizeof(mines));
+    cf::CfMapMineManager::saveToRecords(mines);
+    const bool isWritten = write("flags", getGameFlagData(), getGameFlagDataSize()) &&
+                           write("characters_head", work->head, sizeof(work->head)) &&
+                           write("characters", work->entry, sizeof(work->entry)) &&
+                           write("items", spItemBlock, 0x12120) &&
+                           write("mines", mines, sizeof(mines)) &&
+                           write("random", ml::MTRand::getInstance(), 625 * sizeof(u32)) /* without a pointer that may be old */ &&
+                           write("options", CGameOption::getInstance(), 0x40);
+    return isWritten ? "" : "cannot write into " + directory;
+}
+
 void update() {
+    updateLoad();
     if (s_requestedCutscene < 0) {
         return;
     }
@@ -718,6 +915,7 @@ GameState getState() {
         for (u32 i = 0; i < 4; i++) {
             state.freeMemory[2 + i] = getFree(root->getMemHandle(i));
         }
+        state.freeMemory[6] = getFree(CWorkThreadSystem::getWorkMem());
     }
     const char* reason = getBusyReason();
     state.busy = reason != nullptr ? reason : "";
@@ -824,7 +1022,8 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &givePoints, &giveQuest, &skipTutorials, &openWindow});
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &givePoints, &giveQuest, &skipTutorials, &openWindow,
+             &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 
 } // namespace test_rpc

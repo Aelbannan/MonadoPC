@@ -422,6 +422,15 @@ void setUnlocksPath(const std::filesystem::path& path) {
     gUnlocksLoadFailed = false;
 }
 
+void forgetUnlocks() {
+    std::lock_guard<std::mutex> lock(gMutex);
+    gUnlockedEquip.clear();
+    gUnlockedWeapons.clear();
+    gUnlocksLoaded = false;
+    gUnlocksLoadFailed = false;
+    gUnlocksDirty = false;
+}
+
 bool loadUnlocks() {
     std::lock_guard<std::mutex> lock(gMutex);
     return loadUnlocksLocked();

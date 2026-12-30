@@ -96,6 +96,12 @@ void testUnlocksJsonAndFileRoundTrip() {
     CHECK(transmog::isWeaponRowUnlocked(3));
     CHECK(transmog::isWeaponRowUnlocked(9));
 
+    // Forgotten ones come back from the file, without a call of loadUnlocks. Those that are not in it do not.
+    CHECK(transmog::unlockEquipRow(42, false));
+    transmog::forgetUnlocks();
+    CHECK(!transmog::isEquipRowUnlocked(42));
+    CHECK(transmog::isEquipRowUnlocked(10));
+
     // Corrupt JSON is rejected without touching output vectors.
     std::vector<uint16_t> eq = {7};
     std::vector<uint16_t> wp = {8};

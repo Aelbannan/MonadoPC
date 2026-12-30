@@ -3,7 +3,7 @@
 
     split_screen.py --binary <ReplicaMonado> --disc <game.rvz> --save <directory> [--jobs 4] [test ...]
 
-Every test starts a game of its own from the newest save. What it needs from there on it sets up itself: the party, the
+Every test starts from the newest save, in a game that was reset to it. What it needs from there on it sets up itself: the party, the
 step of the story, items and money. So any save will do that stands in the field.
 
 Exit code: 0 if everything passed, 1 if a test failed, 2 for wrong usage.

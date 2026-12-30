@@ -10,6 +10,7 @@ Exit code: 0 if everything passed, 1 if a scenario failed, 2 for wrong usage.
 
 import argparse
 from collections import deque
+import itertools
 import json
 import operator
 import os
@@ -88,6 +89,9 @@ class RpcError(ScenarioFailure):
         self.reply = reply
 
 
+_launches = itertools.count(1)
+
+
 class Session:
     """A running game. Also for use from other Python programs:
 
@@ -99,7 +103,8 @@ class Session:
     """
 
     def __init__(self, binary, disc=None, config=None, save=None, realtime=False,
-                 timeout=DEFAULT_TIMEOUT, log_path=None):
+                 timeout=DEFAULT_TIMEOUT, log_path=None, warmup=False):
+        """`warmup`: compiles all shaders that were ever used at the start, as for a player. It keeps the CPU busy."""
         self.steps = []  # what export() writes
         self._recent_requests = deque(maxlen=15)
         self._connection_broken = False
@@ -108,6 +113,8 @@ class Session:
         self._received = b""
         self._recording = False
         self._timeout = timeout
+        self._warmup = warmup
+        self.launch_id = next(_launches)
         self._config = {**DEFAULT_CONFIG, **(config or {})}
         self._directory = tempfile.TemporaryDirectory(prefix="monado_scenario_")
         root = Path(self._directory.name)
@@ -133,6 +140,9 @@ class Session:
         if env.get("MONADO_DATA_DIR"):
             env["MONADO_DATA_DIR"] = str(Path(env["MONADO_DATA_DIR"]).resolve())
         env["MONADO_AUDIO_NULL"] = "1"
+        env["MONADO_TEST_RPC_QUIT"] = "1"  # when this process is gone
+        if not self._warmup:
+            env["MONADO_SKIP_SHADER_WARMUP"] = "1"
         if not realtime:
             env["MONADO_FAST_FORWARD"] = "1"
         command = [str(binary), "--test-rpc", "0", "--config", str(ini), "--save-dir", str(save_dir)]
@@ -219,8 +229,37 @@ class Session:
         self.steps.append({"wait_until": conditions, **allowed})
         return reply
 
-    def load_save(self):
-        """From the start of the game: loads the newest save, and waits until the party stands in the field."""
+    def set_timeout(self, seconds):
+        """For each of the next commands, however many frames it takes."""
+        self._timeout = seconds
+        self._socket.settimeout(seconds)
+
+    def load_save(self, slot=None):
+        """Loads the newest save, or that of a slot from 1 to 3, and waits until the party can walk. Without the menus,
+        from the start of the game or out of a running one, whatever goes on there."""
+        self.request({"cmd": "wait_until", "until": {"game.running": True}, "timeout_frames": 20000})
+        return self.request({"cmd": "load_save", **({"slot": slot} if slot is not None else {})})
+
+    def reset(self, save):
+        """The game as it is after its start with that save directory: the files, the settings, the controllers, and a new
+        mission from the save. Much faster than another start. reset.py checks that nothing is left."""
+        self.steps.clear()
+        self.request({"cmd": "reset_session"})
+        for entry in self.save_dir.iterdir():
+            shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
+        shutil.copytree(save, self.save_dir, dirs_exist_ok=True)
+        return self.load_save()
+
+    def dump_save(self, directory):
+        """What a save would have in it now, as {part: bytes}, to compare. Without the time and the places.
+        `random`, how far the random numbers are, is only comparable after two calls of `load_save` in the same process."""
+        directory = Path(directory).resolve()
+        directory.mkdir(parents=True, exist_ok=True)
+        self.request({"cmd": "dump_save", "path": str(directory)})
+        return {path.stem: path.read_bytes() for path in sorted(directory.glob("*.bin"))}
+
+    def load_save_from_menu(self):
+        """The same with the buttons, from the start of the game: through the title screen and the list of the saves."""
         self.wait_until({"game.menu": "title"}, timeout_frames=20000)
         menu = self._press("a", "title")
         if menu != "title_continue":
