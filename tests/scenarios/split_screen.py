@@ -2097,6 +2097,15 @@ BLOWS = (1, 2, 3)  # the actions of the attack that a member does without a butt
 CONFIRM_DELAY = 45  # frames until the choice of a member listens
 
 
+def survive(team):
+    """The save's party has level 2 and the enemies level 7: they sometimes knocked a player out before the first art."""
+    team.game.give(exp=2000)
+    team.game.skip_tutorials()
+    team.step(300)
+    members = team.state()["members"]
+    expect(all(member["level"] >= 5 for member in members), f"still weak: {[member['level'] for member in members]}")
+
+
 def start_diamond_fight(team, who, may_be_attacked=False):
     """With R1 and A. Only this player gets another target and a fight. `may_be_attacked`: or an enemy starts it."""
     def targets():
@@ -2171,6 +2180,7 @@ def get_in_reach(team):
 @test("diamond_arts_player2", place=FIELD, config=DIAMOND, who=1)
 def diamond_arts(team, who):
     """Target, fight and an art with the two diamonds. The other one does nothing of it."""
+    survive(team)
     start_diamond_fight(team, who)
     if who == 0:
         get_in_reach(team)
@@ -2191,6 +2201,7 @@ def diamond_arts(team, who):
 @test("diamond_arts_at_once", place=FIELD, config=DIAMOND)
 def diamond_arts_at_once(team):
     """Both fight, hold and press in the same frame. Each one gets the own art."""
+    survive(team)
     start_diamond_fight(team, 0)
     start_diamond_fight(team, 1, may_be_attacked=True)  # the enemies around the first player
     get_in_reach(team)

@@ -898,7 +898,7 @@ def take_screenshot(game, step, scenario, args, output):
     if args.goldens is None:
         args.skipped_goldens += 1
         return f"saved {path}, NOT COMPARED: no --goldens"
-    golden = Path(args.goldens) / scenario["name"] / f"{name}.png"
+    golden = Path(args.goldens) / scenario.get("golden_name", scenario["name"]) / f"{name}.png"
     if args.update_goldens:
         golden.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, golden)

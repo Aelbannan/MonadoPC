@@ -20,12 +20,15 @@ if str(HERE) not in sys.path:
 from harness import (  # noqa: E402
     SuiteRegistry,
     TestQueue,
+    TestResult,
     _Worker,
     check_log_errors,
     check_memory_health,
     filter_tests,
     game_slot,
     parse_tags,
+    repeat_specs,
+    summarize_repeats,
     summarize_tags,
 )
 from run_scenarios import ScenarioFailure, compare_pictures  # noqa: E402
@@ -166,6 +169,17 @@ class TestSessions(unittest.TestCase):
         self.add("wide", config={"aspect_ratio": "21:9"})
         self.run_all()
         self.assertEqual(FakeGame.started, 2)
+
+    def test_repeats_are_apart_and_tell_which_runs_failed(self):
+        self.add("sometimes")
+        self.add("never", isolated=True)
+        specs = repeat_specs(self.reg.all(), 4)
+        self.assertEqual(len({spec.full_name for spec in specs}), 8)
+        self.assertTrue(all(spec.isolated for spec in specs))
+        results = [TestResult(spec, spec.name not in ("sometimes_run2", "sometimes_run4"), 0.0, None) for spec in specs]
+        self.assertEqual(summarize_repeats(results), ["demo.sometimes: 2 of 4 failed, runs [2, 4]", "demo.never: 0 of 4 failed"])
+        self.assertEqual(repeat_specs(self.reg.all(), 1), self.reg.all())
+        self.assertEqual(summarize_repeats([TestResult(self.reg.tests["never"], True, 0.0, None)]), [])
 
     def test_queue_gives_every_test_once_in_any_order(self):
         for number in range(20):

@@ -7,6 +7,7 @@ The measure is always a new process that has loaded the save through the menus, 
 """
 
 import sys
+from itertools import zip_longest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -43,7 +44,7 @@ class Reference:
         self.data.pop("random")
         self.random = None  # that of the first reset
         self.look = self.get_look()
-        expect(len(self.data) == 8 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
+        expect(len(self.data) == 9 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
 
     def get_look(self):
         """What the state shows and a save does not have. Without what moves by itself."""
@@ -65,6 +66,11 @@ class Reference:
         changes = []
         for part, now in self.get_dump(name).items():
             before = self.data[part]
+            if part == "battle":  # lines, which tell what it is
+                changes += [f"{b} instead of {a.rpartition(' ')[2]}"
+                            for a, b in zip_longest(before.decode().splitlines(), now.decode().splitlines(),
+                                                    fillvalue="no line") if a != b][:20]
+                continue
             places = [i for i, (a, b) in enumerate(zip(before, now)) if a != b]
             if places or len(before) != len(now):
                 changes.append(f"{part}: {len(places)} bytes, the first at {places[0] if places else 'the end'}")

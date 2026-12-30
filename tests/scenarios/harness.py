@@ -13,6 +13,7 @@ import argparse
 from collections import deque
 import concurrent.futures
 import contextlib
+import dataclasses
 from dataclasses import dataclass, field
 import math
 import os
@@ -543,6 +544,28 @@ class _Worker:
             (output / name).write_text(self.game.read_log()[offset:], encoding="utf-8")
 
 
+def repeat_specs(specs: Sequence[TestSpec], times: int) -> List[TestSpec]:
+    """Each test so many times, with a reset around every one, so that one run does not see what the last has left."""
+    if times <= 1:
+        return list(specs)
+    return [dataclasses.replace(spec, name=f"{spec.name}_run{number}", isolated=True)
+            for number in range(1, times + 1) for spec in specs]
+
+
+def summarize_repeats(results: Sequence[TestResult]) -> List[str]:
+    """How often each test has failed, and in which runs: every second one is another bug than one now and then."""
+    runs: Dict[str, List[Tuple[int, bool]]] = {}
+    for result in results:
+        name, separator, number = result.spec.full_name.rpartition("_run")
+        if separator and number.isdigit():
+            runs.setdefault(name, []).append((int(number), result.passed))
+    lines = []
+    for name, each in runs.items():
+        failed = sorted(number for number, passed in each if not passed)
+        lines.append(f"{name}: {len(failed)} of {len(each)} failed" + (f", runs {failed}" if failed else ""))
+    return lines
+
+
 def run_specs(
     specs: Sequence[TestSpec],
     *,
@@ -555,8 +578,10 @@ def run_specs(
     check_logs: bool = True,
     check_memory: bool = True,
     shuffle: Optional[int] = None,
+    repeat: int = 1,
 ) -> List[TestResult]:
     """Runs the selected TestSpecs in parallel and prints live progress."""
+    specs = repeat_specs(specs, repeat)
     queue = TestQueue(specs, reuse_session, shuffle)
     results: List[TestResult] = []
     lock = threading.Lock()
@@ -578,6 +603,8 @@ def run_specs(
     minutes, seconds = divmod(round(time.monotonic() - start), 60)
     print(f"\n{len(results)} tests in {minutes}:{seconds:02d}, with {sum(w.starts for w in workers)} starts of the game "
           f"and {sum(w.resets for w in workers)} resets")
+    for line in summarize_repeats(results):
+        print(line)
     return results
 
 
@@ -593,6 +620,8 @@ def add_common_cli_args(parser: argparse.ArgumentParser, default_output: str, de
                         help="start the game again for every test instead of resetting it")
     parser.add_argument("--shuffle", type=int, metavar="SEED",
                         help="run the tests in a random order, to find those that depend on another one")
+    parser.add_argument("--repeat", type=int, default=1, metavar="TIMES",
+                        help="run each test so often, with a reset around it, and tell how often it failed")
     parser.add_argument("--no-log-check", action="store_true",
                         help="disable automatic game.log error scanning")
     parser.add_argument("--no-memory-check", action="store_true",
@@ -655,6 +684,7 @@ def run_suite_cli(registry: SuiteRegistry, description: str, default_output: str
         check_logs=not args.no_log_check,
         check_memory=not args.no_memory_check,
         shuffle=args.shuffle,
+        repeat=args.repeat,
     )
     passed = sum(1 for r in results if r.passed)
     failed = len(results) - passed

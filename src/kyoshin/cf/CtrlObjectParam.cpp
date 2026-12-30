@@ -511,6 +511,7 @@ void cf::CtrlObjectParamWork::resetWorkBuffer() {
         // PC version: what is left of the last fight. CfObjectPc::release has put it here, and the character of the next
         // mission would take it over
         e->mParam.clearAllMoves();
+        e->mParam.getMoveSnapshot()->init();
         e->mParam.initHateTable();
         e->mParam.setLastTargetId(0);
         e->mParam.setAttackTimer(0.0f);

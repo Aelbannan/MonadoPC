@@ -4,15 +4,17 @@ is stuck, and for memory that is not given back. What they do follows from --see
 
     python3 tests/scenarios/long_play.py --binary ... --disc ... --save ... --minutes 10 --seed 1 --output /tmp/play
 
-Everything that was done is in play.log, and there is a picture of every problem."""
+Everything that was done is in play.log. Of every problem there is a picture, and a .json with the state of the game and
+what came before."""
 
 import argparse
+import json
 import math
 import os
 import random
 import subprocess
 import sys
-import time
+from collections import deque
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -23,6 +25,9 @@ from run_scenarios import ScenarioFailure  # noqa: E402
 from split_screen import COLONY, CUTSCENE, FIELD, Players  # noqa: E402
 
 TICK = 5  # frames for which both hold their buttons
+FRAMES_A_MINUTE = 1800
+LEAVE_FROM = 200  # ticks that they fight on before they leave
+FAR = 60  # m, from where no enemy follows
 PLACES = [
     COLONY,
     FIELD,
@@ -33,7 +38,7 @@ PLACES = [
     {"map": 4, "area": 1, "position": [0, 10, 0]},
     {"map": 5, "area": 1, "position": [1047, 166, 1258]},
 ]
-MIDDLE_SLOT, ENDS_BATTLE = 4, 1  # of `arts_cursor`
+MIDDLE_SLOT, ENDS_BATTLE, TALENT_ART = 4, 1, 4  # of `arts_cursor`
 DIRECTIONS = [[0, 1], [1, 0], [0, -1], [-1, 0]]
 BUTTONS = ["a", "a", "a", "b", "x", "y", "up", "down", "left", "right", "l", "r", "zl", "zr", "plus", "minus"]
 
@@ -136,8 +141,10 @@ class Run:
         self.random = random.Random(seed)
         self.team = Players(game, 2)
         self.people = [Person(self, 0), Person(self, 1)]
-        self.start = time.monotonic()
-        self.frames = 0
+        self.seed = seed
+        self.start = game.state()["frame"]
+        self.frames = 0  # of the game since then, so that a busy computer plays as much as another
+        self.history = deque(maxlen=120)
         self.problems = []
         self.memory = []
         self.file = open(output / "play.log", "w")
@@ -151,7 +158,15 @@ class Run:
         self.problems.append(text)
         self.log(f"PROBLEM {text}, see {name}")
         print(f"{self.frames}: {text}, see {self.output / name}", flush=True)
-        self.game.screenshot(self.output / name)
+        members = [{key: member[key] for key in ("id", "in_battle", "action", "hp_ratio", "position", "target",
+                                                 "target_position", "arts_cursor")} for member in self.state["members"]]
+        for member in members:
+            print(f"    {member}", flush=True)
+        (self.output / name).with_suffix(".json").write_text(json.dumps({
+            "problem": text, "seed": self.seed, "frame": self.frames,
+            "doing": [person.name if person.activity is not None else "" for person in self.people],
+            "before": list(self.history), "state": self.state}, indent=1))
+        self.game.screenshot(self.output / name)  # last: a game that hangs gives no picture
 
     def place(self, who, position):
         self.log(f"player {who} to {[round(value, 1) for value in position]}")
@@ -161,19 +176,30 @@ class Run:
             self.log(str(failure))  # it is loading, or there is no such member now
 
     def update(self):
-        self.state = self.game.state()["game"]
+        state = self.game.state()
+        self.state, self.frames = state["game"], state["frame"] - self.start
 
     def step(self, first, second):
         self.game.step(TICK, player2=second, **first)
-        self.frames += TICK
         self.update()
+        self.history.append({"frame": self.frames, "held": [first, second], "busy": self.state["busy"],
+                             "members": [[member["in_battle"], member["action"], member["target"], member["arts_cursor"],
+                                          [round(number, 1) for number in member["position"]]]
+                                         for member in self.state["members"]]})
+
+    def get_far_place(self):
+        """Of the places on this map the one that is farthest from the leader, if no enemy follows to there."""
+        here = self.state["members"][0]["position"]
+        places = [place["position"] for place in PLACES if place["map"] == self.state["field_map"]]
+        place = max(places, key=lambda place: math.dist(here, place), default=here)
+        return place if math.dist(here, place) >= FAR else None
 
     def leave_battle(self, who, number):
         """They fight for a while. Whoever is still in the battle then chooses "End battle": in the middle of the arts,
         behind "down". Any other choice would be an art, and while that goes on nobody can end anything. Then they run
         away, as the enemies do not let go of somebody who stands beside them."""
         member = self.state["members"][who]
-        if number < 200:
+        if number < LEAVE_FROM:
             return {"buttons": ["a"]} if number % 40 == 0 and member["in_battle"] else {}
         if not member["in_battle"]:
             return {"lstick": DIRECTIONS[number // 200 % len(DIRECTIONS)]}  # another one, if there is a wall
@@ -186,9 +212,10 @@ class Run:
         slot, does = member["arts_cursor"]
         return {"buttons": ["right"] if slot != MIDDLE_SLOT else ["down"] if does != ENDS_BATTLE else ["a"]}
 
-    def settle(self):
-        """Until there is nothing to wait for: a cutscene, a loading, the end of a lost fight."""
-        for number in range(1500):
+    def settle(self, first=0):
+        """Until there is nothing to wait for: a cutscene, a loading, the end of a lost fight. `first`: LEAVE_FROM leaves
+        a fight at once."""
+        for number in range(first, 1500):
             if self.state["title_menu"]:
                 self.log("at the title")
                 self.game.load_save_from_menu()
@@ -202,6 +229,12 @@ class Run:
                 self.update()
                 continue
             if self.state["busy"] == "a battle is on" and number > 20:
+                members = self.state["members"][:2]
+                # Enemies can run after them for minutes, and that is no test of anything
+                if members and number >= 300 and number % 100 == 0 and not any(member["in_battle"] for member in members):
+                    place = self.get_far_place()
+                    if place is not None:
+                        self.place(0, place)
                 self.step(*[self.leave_battle(who, number) for who in (0, 1)])
                 continue
             buttons = [["plus"], ["a"], [], []][number // 2 % 4] if number > 20 else []
@@ -279,7 +312,7 @@ class Run:
         self.update()
         self.check()
         number = 0
-        while time.monotonic() - self.start < 60 * self.minutes:
+        while self.frames < FRAMES_A_MINUTE * self.minutes:
             number += 1
             self.play_round()
             self.change()
@@ -288,30 +321,84 @@ class Run:
         self.check()
         self.game.screenshot(self.output / "end.png")
         first, last = self.memory[1 if len(self.memory) > 2 else 0], self.memory[-1]
-        print(f"{number} rounds, {self.frames / 1800:.0f} minutes of the game, {len(self.problems)} problems. "
+        print(f"{number} rounds, {self.frames / FRAMES_A_MINUTE:.0f} minutes of the game, {len(self.problems)} problems. "
               f"Free memory {first[0]} to {last[0]} KB, size {first[1]} to {last[1]} MB", flush=True)
 
 
 REGISTRY = SuiteRegistry("long_play", default_tags=("long_play", "split_screen", "slow"))
 
 
+def start_party(game):
+    game.set_party([2, 1])
+    game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    game.jump(**COLONY)
+    game.set_party([2, 1, 3])
+    game.wait_until({"game.busy": ""}, timeout_frames=3000)
+
+
 def register(registry, seed, minutes):
     def runner(game, output, _save_dir):
-        game.set_party([2, 1])
-        game.wait_until({"game.busy": ""}, timeout_frames=3000)
-        game.jump(**COLONY)
-        game.set_party([2, 1, 3])
-        game.wait_until({"game.busy": ""}, timeout_frames=3000)
+        start_party(game)
         run = Run(game, seed, minutes, output)
         run.play()
         expect(not run.problems, f"{len(run.problems)} problems: " + "; ".join(run.problems[:3]))
 
     registry.register(f"seed_{seed}", runner, config={"second_player": "gamepads"}, warmup=True, timeout=300,
-                      description=f"Two people play at random for {minutes:g} minutes.")
+                      description=f"Two people play at random for {minutes:g} minutes of the game.")
 
 
 for each in (1, 2):  # for run_tests.py; main() takes any other
-    register(REGISTRY, each, 3)
+    register(REGISTRY, each, 8)
+
+
+HEAL_SLOT = 5  # Light Heal of the second player, which asks for a member
+LEAVE_FRAMES = 4500
+
+
+def move_cursor(run, who, slot):
+    for _ in range(12):
+        cursor = run.state["members"][who]["arts_cursor"]
+        if cursor and cursor[0] == slot:
+            return
+        run.step(*[{"buttons": ["right"]} if player == who else {} for player in (0, 1)])
+        run.step({}, {})
+    raise ScenarioFailure(f"the cursor of player {who} does not get to {slot}, it is at {cursor}")
+
+
+def leave_fights(game, output, _save_dir):
+    """However a fight stands, both get out of it. The party is too strong to lose, or the fight would end by that."""
+    start_party(game)
+    game.jump(**{"story_progress": COLONY["story_progress"], **FIELD})
+    game.step(100)
+    game.give(exp=100000)
+    game.skip_tutorials()
+    game.step(300)
+    run = Run(game, 1, 0, output)
+    for who, slot in ((1, HEAL_SLOT), (0, 8), (1, MIDDLE_SLOT)):
+        run.jump(FIELD)
+        run.team.fight(who)
+        run.update()
+        move_cursor(run, who, slot)
+        if slot == HEAL_SLOT:
+            run.step({}, {"buttons": ["a"]})
+            run.team.step(60)  # the choice of a member is open, and the cursor of the arts stands still
+            for number in range(LEAVE_FROM, LEAVE_FROM + 100):
+                run.step(*[run.leave_battle(player, number) for player in (0, 1)])
+                if run.state["members"][who]["arts_cursor"] != [HEAL_SLOT, TALENT_ART]:
+                    break
+            else:
+                raise ScenarioFailure("player 1 does not get out of the choice of a member")
+            expect(run.state["members"][who]["in_battle"], "the fight was over before player 1 got out of the choice")
+        before = run.frames
+        run.update()
+        run.settle(LEAVE_FROM)
+        expect(not run.problems, f"player {who} with the cursor at {slot}: {run.problems}")
+        run.log(f"player {who} with the cursor at {slot} has left after {run.frames - before} frames")
+        expect(run.frames - before < LEAVE_FRAMES, f"player {who} needed {run.frames - before} frames to leave the fight")
+
+
+REGISTRY.register("leave_fights", leave_fights, config={"second_player": "gamepads"}, isolated=True,
+                  tags=("combat",), description=leave_fights.__doc__)
 
 
 def main():
@@ -320,7 +407,7 @@ def main():
     parser.add_argument("--disc", required=True)
     parser.add_argument("--save", required=True, help="save directory, of which a copy is used")
     parser.add_argument("--output", default="build/scenario_output")
-    parser.add_argument("--minutes", type=float, default=10, help="of real time; the game runs faster than that")
+    parser.add_argument("--minutes", type=float, default=30, help="of the game, which runs faster here")
     parser.add_argument("--seed", type=int, nargs="+", default=[1], help="one game for each")
     parser.add_argument("--jobs", type=int, default=2, help="games at the same time (2)")
     args = parser.parse_args()

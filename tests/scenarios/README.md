@@ -193,6 +193,8 @@ so subsequent tests start clean, and `failure.png`, `failure.json`, and `game.lo
 lines in `game.log` for fatal/assertion/validation errors, checks `free_memory` arena health, and calls
 `game.quit()` at the end of each session to verify clean shutdown.
 
+If a test fails now and then, `--repeat 10` runs it so often with a reset around each run, and tells which runs failed:
+every second one points to something that a reset leaves behind. It then belongs into `reset.py`.
 If a test only fails after others, or only passes after them, `--shuffle <number>` finds more of these, and
 `--fresh-session` starts the game for every test. If a reset leaves something behind, put it back in `reset_session` or
 `load_save` and add it to the states in `reset.py`; do not work around it in the test.
@@ -390,7 +392,7 @@ tests.
 | `{"cmd": "load_save", "slot": 1, "timeout_frames": 20000}` | when the party can walk, or with an error. Without a slot the newest save. From the title screen or out of a running game, whatever goes on there. The random numbers begin anew |
 | `{"cmd": "reset_session"}` | when no save file is being read or written; the settings and controllers are as when the client connected. `Session.reset` does this, the files and `load_save` |
 | `{"cmd": "set_read_delay", "ms": 20}` | at once; every read that the game does in the background, like maps, characters and menus, takes that much longer, up to 1000 ms. `reset_session` ends it. `delayed_reads` in the state counts them |
-| `{"cmd": "dump_save", "path": "/tmp/directory"}` | at once; writes what a save would have in it now and the settings, one file for each part, to compare |
+| `{"cmd": "dump_save", "path": "/tmp/directory"}` | at once; writes what a save would have in it now, the settings, and what a fight leaves in the characters (`battle`, as text), one file for each part, to compare |
 | `{"cmd": "quit"}` | at once; then the game ends with exit code 0 |
 
 Buttons: `a b x y plus minus home l r zl zr up down left right`. Sticks are `[x, y]` from -1 to 1, with y up.

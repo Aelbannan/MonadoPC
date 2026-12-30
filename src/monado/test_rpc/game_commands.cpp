@@ -473,6 +473,94 @@ bool hasLoaded(std::string& error, std::string& obstacle) {
     return false;
 }
 
+// What a fight can leave behind in a character, a line for each value. Numbers of objects and pointers only by whether
+// there is one, as they differ from one start of the game to the next.
+// `isLive`: a character on the field, whose timer goes on with every frame.
+void describeBattleState(std::string& text, const std::string& who, cf::CActorParam& param, bool isLive) {
+    const auto add = [&](const std::string& what, double value) {
+        char line[160]; // ten digits are enough for all 32 bits of a flag word
+        std::snprintf(line, sizeof(line), "%s %s: %.10g\n", who.c_str(), what.c_str(), value);
+        text += line;
+    };
+    const auto addMove = [&](const std::string& what, const cf::CActorMove& move) {
+        add(what + ".action", static_cast<double>(move.mActionNo));
+        add(what + ".branch", move.mActBranch);
+        add(what + ".has_target", move.mTargetId != 0);
+        add(what + ".has_art", move.mArts != nullptr);
+        add(what + ".has_parent", move.mParent != nullptr);
+        int targets = 0;
+        for (const u32 id : move.mTargetIds) {
+            targets += id != 0;
+        }
+        add(what + ".targets", targets);
+        for (int i = 0; i < cf::CActorMove::ROLL_COUNT; ++i) {
+            add(what + ".roll" + std::to_string(i), static_cast<double>(move.mRolls[i]));
+        }
+        add(what + ".base_damage", move.mBaseDamage);
+        add(what + ".damage_rate", move.mDamageRate);
+        add(what + ".added_damage", move.mAddedDamage);
+        add(what + ".full_damage", move.mFullDamage);
+        add(what + ".target_hp", move.mTargetHp);
+        add(what + ".attacker_hp", move.mAttackerHp);
+        add(what + ".hits_left", move.mHitsLeft);
+        add(what + ".absorb_left", move.mAbsorbLeft);
+        add(what + ".damage", move.mDamage);
+        add(what + ".result", static_cast<double>(move.mFlags[0].flags));
+        add(what + ".kind", static_cast<double>(move.mFlags[1].flags));
+        add(what + ".serial", move.mSerial);
+    };
+    for (int i = 0; i < 10; ++i) {
+        addMove("move" + std::to_string(i), param.mMoves[i]);
+    }
+    addMove("move_snapshot", param.mMoveSnapshot);
+    addMove("selected_move", param.mSelectedMove);
+    add("move_index", param.mMoveIndex);
+    for (int i = 0; i < 8; ++i) {
+        const cf::CActorHate& hate = param.mHateTable.mEntries[i];
+        const std::string what = "hate" + std::to_string(i);
+        add(what + ".has_actor", hate.mActorId != 0);
+        add(what + ".fixed", hate.mFixed);
+        add(what + ".timed1", hate.mTimed1);
+        add(what + ".timed2", hate.mTimed2);
+        add(what + ".loss1", hate.mLoss1);
+        add(what + ".loss2", hate.mLoss2);
+    }
+    for (int i = 0; i < 0x68; ++i) {
+        const cf::CBattleStateEntry& status = param.mStatus.entries[i];
+        const std::string what = "status" + std::to_string(i);
+        add(what + ".id", status.mId);
+        add(what + ".value", status.mValue);
+        add(what + ".time", status.mTime);
+        add(what + ".value2", status.mValue2);
+        add(what + ".value3", status.mValue3);
+        add(what + ".max_value", status.mMaxValue);
+        add(what + ".rate", status.mRate);
+        add(what + ".source", static_cast<double>(status.mSource));
+        add(what + ".interval", status.mInterval);
+        add(what + ".group", status.mGroup);
+        add(what + ".serial", status.mMoveSerial);
+        add(what + ".has_giver", status.mGiverId != 0);
+        if (!isLive) {
+            add(what + ".time_left", status.mTimeLeft);
+            add(what + ".interval_left", status.mIntervalLeft);
+        }
+        add(what + ".flags", static_cast<double>(status.mFlags));
+    }
+    add("held_status", static_cast<double>(param.mHeldStatusId));
+    add("anti_state", param.mAntiState);
+    add("resi_state", param.mResiState);
+    add("has_last_target", param.mLastTargetId != 0);
+    if (!isLive) {
+        add("attack_timer", param.mAttackTimer);
+    }
+    add("down_gauge", param.mDownGauge);
+    add("faint_gauge", param.mFaintGauge);
+    add("tension", param.mTension.mValue);
+    add("tension_level", param.mTension.mLevel);
+    add("hp", param.getHp());
+    add("actor_flags", static_cast<double>(param.mActorFlags));
+}
+
 // What a save would have in it now, one file for each part. Not the picture, the time played, and where everybody stands,
 // which are never the same twice.
 std::string dumpSave(const std::string& directory) {
@@ -498,7 +586,17 @@ std::string dumpSave(const std::string& directory) {
         expertMode.push_back(character.reserve);
         expertMode.push_back(character.highestLevel);
     }
-    const bool isWritten = write("flags", getGameFlagData(), getGameFlagDataSize()) &&
+    std::string battle;
+    for (int id = 1; id < 14; ++id) {
+        describeBattleState(battle, "kept" + std::to_string(id), cf::CtrlObjectParamWork::getCharEntry(static_cast<u16>(id))->mParam, false);
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (cf::CfObjectActor* actor = getObjectActor(cf::CfGameManager::getPlayer(i))) {
+            describeBattleState(battle, "member" + std::to_string(i), *actor, true);
+        }
+    }
+    const bool isWritten = write("battle", battle.data(), battle.size()) &&
+                           write("flags", getGameFlagData(), getGameFlagDataSize()) &&
                            write("characters_head", work->head, sizeof(work->head)) &&
                            write("characters", work->entry, sizeof(work->entry)) &&
                            write("items", spItemBlock, 0x12120) &&

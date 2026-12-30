@@ -81,6 +81,13 @@ def filter_json_scenarios(scenarios, *, names=(), suites=(), include_tags=(), ex
     return result
 
 
+def repeat_scenarios(scenarios, times):
+    """Each so many times, with a directory of its own for what a run leaves."""
+    if times <= 1:
+        return scenarios
+    return [{**sc, "name": f"{sc['name']}_run{number}", "golden_name": sc["name"]} for number in range(1, times + 1) for sc in scenarios]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Unified runner for Replica Monado in-game test suites and JSON scenarios.",
@@ -158,7 +165,7 @@ def main() -> int:
         print(f"\n{len(selected_scenarios) + len(selected_py)} test(s)")
         return 0
 
-    total = len(selected_scenarios) + len(selected_py)
+    total = (len(selected_scenarios) + len(selected_py)) * max(args.repeat, 1)
     if total == 0:
         print("0 tests matched the requested filters", file=sys.stderr)
         return 2
@@ -182,7 +189,7 @@ def main() -> int:
 
     if selected_scenarios:
         args.skipped_goldens = 0
-        for sc in selected_scenarios:
+        for sc in repeat_scenarios(selected_scenarios, args.repeat):
             print(f"scenarios.{sc['name']}", flush=True)
             try:
                 with game_slot():
@@ -205,6 +212,7 @@ def main() -> int:
             check_logs=not args.no_log_check,
             check_memory=not args.no_memory_check,
             shuffle=args.shuffle,
+            repeat=args.repeat,
         )
         passed += sum(1 for r in results if r.passed)
         failed += sum(1 for r in results if not r.passed)
