@@ -32,6 +32,7 @@ from harness import (  # noqa: E402
     summarize_tags,
 )
 from run_scenarios import ScenarioFailure, compare_pictures  # noqa: E402
+import live  # noqa: E402
 import run_tests  # noqa: E402
 
 
@@ -272,6 +273,172 @@ class TestDiscovery(unittest.TestCase):
         for expected_tag in ("smoke", "split_screen", "transmog", "graphics", "procedural_cave", "vanilla"):
             self.assertIn(expected_tag, tags)
             self.assertGreater(tags[expected_tag], 0)
+
+
+class TestLive(unittest.TestCase):
+    """Tests live.py's cross-platform locking, TCP+token protocol, and stop-while-busy."""
+
+    @contextlib.contextmanager
+    def _fake_server(self, directory, name="testgame", *, block_load=None):
+        """Starts live.serve in a thread with all mocks held on the main thread for its full lifetime."""
+        class FakeProc:
+            def __init__(self):
+                self.code = None
+
+            def poll(self):
+                return self.code
+
+            def kill(self):
+                self.code = -9
+
+            def wait(self, timeout=None):
+                return self.code
+
+        closed = threading.Event()
+        proc = FakeProc()
+
+        class FakeLiveSession:
+            def __init__(self, *args, **kwargs):
+                self._process = proc
+                self._socket = None
+
+            def wait_until(self, *args, **kwargs):
+                if block_load is not None:
+                    while not block_load.wait(0.05):
+                        if proc.poll() is not None:
+                            raise ScenarioFailure("aborted while loading")
+
+            def load_save(self):
+                self.wait_until()
+
+            def close(self):
+                closed.set()
+
+        args = mock.MagicMock(binary="fake", disc=None, save=None, config=[], realtime=False)
+        args.name = name
+
+        with mock.patch.object(live, "get_directory", return_value=directory), \
+             mock.patch.object(live, "Session", FakeLiveSession), \
+             mock.patch.object(live, "_detach_stdio"):
+            thread = threading.Thread(target=live.serve, args=(args,), daemon=True)
+            thread.start()
+            deadline = live.time.monotonic() + 5
+            info = None
+            while live.time.monotonic() < deadline:
+                candidate = live.get_server_info(name)
+                if candidate is not None and (block_load is not None or candidate.get("ready")):
+                    info = candidate
+                    break
+                live.time.sleep(0.02)
+            self.assertIsNotNone(info, "live.serve did not write connection info")
+            try:
+                yield thread, info, proc, closed
+            finally:
+                if block_load is not None:
+                    block_load.set()
+                if thread.is_alive():
+                    with contextlib.suppress(OSError):
+                        live._request(info, {"cmd": "stop"}, timeout=5)
+                    thread.join(timeout=5)
+
+    def test_lock_is_exclusive_until_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            with mock.patch.object(live, "get_directory", return_value=directory):
+                first = live.lock("slot")
+                self.assertIsNotNone(first)
+                self.assertIsNone(live.lock("slot"))
+                first.close()
+                second = live.lock("slot")
+                self.assertIsNotNone(second)
+                second.close()
+
+    def test_run_persists_state_rejects_bad_token_and_stops_cleanly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            with self._fake_server(directory) as (thread, info, _, closed):
+                # Wrong and non-ASCII tokens cannot run code or stop the server
+                for bad_token in ("wrong", "bad-token-→"):
+                    self.assertEqual(live._request({**info, "token": bad_token}, {"cmd": "run", "code": "print('pwned')"}, timeout=5), "")
+                    self.assertEqual(live._request({**info, "token": bad_token}, {"cmd": "stop"}, timeout=5), "")
+
+                # Valid run persists variables, handles UTF-8 & lone surrogates, and survives BaseException
+                self.assertEqual(live._request(info, {"cmd": "run", "code": "x = 41\nprint(x)"}), "ok\n41\n")
+                self.assertEqual(live._request(info, {"cmd": "run", "code": "print(f'{x + 1} → ok')"}), "ok\n42 → ok\n")
+                surrogate = live._request(info, {"cmd": "run", "code": "print('\\ud800')"})
+                self.assertEqual(surrogate, "ok\n\\ud800\n")
+                err = live._request(info, {"cmd": "run", "code": "import asyncio; raise asyncio.CancelledError('boom')"})
+                self.assertTrue(err.startswith("failed\n"))
+                self.assertIn("CancelledError", err)
+                self.assertEqual(live._request(info, {"cmd": "run", "code": "print('still alive')"}), "ok\nstill alive\n")
+
+                # Stop cleans up Session, removes info file, and actually releases the lock
+                self.assertEqual(live._request(info, {"cmd": "stop"}, timeout=5), "ok\n")
+                thread.join(timeout=5)
+                self.assertFalse(thread.is_alive())
+                self.assertTrue(closed.is_set())
+                self.assertFalse((directory / "testgame.json").exists())
+                own = live.lock("testgame")
+                self.assertIsNotNone(own, "lock was not released after stop")
+                own.close()
+
+    def test_stop_works_while_run_is_busy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            entered = threading.Event()
+            release = threading.Event()
+            live._test_busy_events = (entered, release)
+            run_result = []
+            try:
+                with self._fake_server(directory, name="busy") as (thread, info, _, closed):
+                    def busy_run():
+                        code = "import live; e, r = live._test_busy_events; e.set(); r.wait(30)"
+                        try:
+                            run_result.append(live._request(info, {"cmd": "run", "code": code}))
+                        except OSError:
+                            run_result.append("")
+
+                    client_thread = threading.Thread(target=busy_run, daemon=True)
+                    client_thread.start()
+                    self.assertTrue(entered.wait(5), "busy run never entered user code")
+
+                    t0 = live.time.monotonic()
+                    self.assertEqual(live._request(info, {"cmd": "stop"}, timeout=5), "ok\n")
+                    thread.join(timeout=5)
+                    elapsed = live.time.monotonic() - t0
+
+                    self.assertFalse(thread.is_alive(), "server did not stop while a run was busy")
+                    self.assertLess(elapsed, 4.0)
+                    self.assertTrue(closed.is_set(), "Session.close() did not run on stop")
+                    client_thread.join(timeout=5)
+                    self.assertFalse(client_thread.is_alive(), "busy run client did not unblock on stop")
+                    self.assertEqual(run_result, [""])
+            finally:
+                release.set()
+                delattr(live, "_test_busy_events")
+
+    def test_stop_works_while_loading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            block_load = threading.Event()
+            with self._fake_server(directory, name="loading", block_load=block_load) as (thread, info, _, closed):
+                self.assertFalse(info["ready"])
+                self.assertIn("still starting", live._request(info, {"cmd": "run", "code": "print(1)"}, timeout=5))
+                self.assertEqual(live._request(info, {"cmd": "stop"}, timeout=5), "ok\n")
+                thread.join(timeout=5)
+                self.assertFalse(thread.is_alive(), "server did not stop while loading")
+                self.assertTrue(closed.is_set(), "Session.close() did not run when stopped during load")
+                self.assertFalse((directory / "loading.json").exists())
+
+    def test_server_exits_when_game_exits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            with self._fake_server(directory, name="exits") as (thread, info, proc, closed):
+                proc.code = 0
+                thread.join(timeout=5)
+                self.assertFalse(thread.is_alive(), "server did not exit after game exited")
+                self.assertTrue(closed.is_set())
+                self.assertFalse((directory / "exits.json").exists())
 
 
 if __name__ == "__main__":

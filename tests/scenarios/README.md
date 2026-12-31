@@ -324,7 +324,7 @@ python3 tests/scenarios/live.py stop
 
 `game` is the `Session` of `run_scenarios.py`. Variables stay for the next `run`, and an error does not end the game.
 `--name` gives a second game a name of its own. With `--save` the newest save is loaded, without it the game waits at
-the title screen. The save is copied, so yours does not change. Not on Windows.
+the title screen. The save is copied, so yours does not change.
 
 ### Comparing a setting off and on
 
