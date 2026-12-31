@@ -9,6 +9,7 @@ step of the story, items and money. So any save will do that stands in the field
 Exit code: 0 if everything passed, 1 if a test failed, 2 for wrong usage.
 """
 
+import json
 import math
 import sys
 import time
@@ -62,6 +63,7 @@ PAGES = {
     "affinity_chart": ("right", 1, 1),
     "heart_to_hearts": ("right", 1, 2),
     "achievements": ("right", 1, 3),
+    "bestiary": ("right", 1, 4),  # only with EXPERT_MODE
     "tutorial_list": ("right", 2, 1),
     "enhancements": ("right", 3, 3),  # takes the whole screen
     "expert_mode": ("right", 3, 4),  # only with EXPERT_MODE
@@ -964,6 +966,7 @@ def page_player_leaves(team, page):
 @test("page_map", page="map", isolated=False)
 @test("page_affinity_chart", page="affinity_chart", isolated=False)
 @test("page_tutorial_list", page="tutorial_list", isolated=False)
+@test("page_bestiary", page="bestiary", config=EXPERT_MODE)
 @test("page_expert_mode", page="expert_mode", config=EXPERT_MODE)
 def page_of_menu(team, page):
     """Either player opens it, and the other one plays on, also in a shop."""
@@ -981,6 +984,63 @@ def page_of_menu(team, page):
     team.end_talk(0, "b")
     expect(page in team.windows(1), "the end of the shop has closed the page")
     team.close_page(1, page)
+    team.expect_free(0, 1)
+
+
+@test("bestiary_beside_field", place=FIELD, config=EXPERT_MODE)
+def bestiary_beside_field(team):
+    """What another player beats is there at once, with its drops. The model is gone while their screen covers the page."""
+    game = team.game
+
+    def beat_enemies():
+        before = set(json.loads(team.state()["bestiary"]))
+        team.wait_until(lambda: team.state()["nearest_enemy"], "an enemy")
+        game.set_hp("enemies", 0)
+        team.step(120)
+        return set(json.loads(team.state()["bestiary"])) - before
+
+    def get_place():
+        """The row of the enemy (0: locked), whether its model is shown, and the number of its drops."""
+        place = [int(part) for part in team.cursor(0).split("/")]
+        return place[1], place[3], place[4]
+
+    def open_bestiary():
+        team.open_page(0, "bestiary")
+        team.wait_until(lambda: team.cursor(0).count("/") == 4, "the Bestiary", 3000)
+
+    # Where in the list the enemies from here are, and then the same with a game in which they are locked
+    beaten = beat_enemies()
+    open_bestiary()
+    way = 0
+    while get_place()[0] not in beaten or get_place()[2] == 0:
+        team.press(0, "down", 4)
+        way += 1
+        expect(way < 100, f"{beaten} are not in the list")
+    row = get_place()[0]
+    game.load_save()
+    game.set_party([2, 1])
+    game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    game.jump(**{"story_progress": COLONY["story_progress"], **FIELD})
+    game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    game.skip_tutorials()
+    team.step(200)
+
+    open_bestiary()
+    for _ in range(way):
+        team.press(0, "down", 4)
+    expect(get_place() == (0, 0, 0), f"the entry is not locked: {team.cursor(0)}")
+    beat_enemies()
+    expect(get_place()[0] == row, f"the entry is still locked: {team.cursor(0)}")
+    expect(get_place()[2] > 0, "the entry has no drops")
+    team.wait_until(lambda: get_place()[1] == 1, "the model")
+    team.picture("unlocked")
+
+    team.open_page(1, "enhancements")
+    expect(get_place()[1] == 0, "the model is in front of the screen of the other player")
+    team.picture("covered")
+    team.close_page(1, "enhancements")
+    team.wait_until(lambda: get_place()[1] == 1, "the model once the page is back")
+    team.close_page(0, "bestiary")
     team.expect_free(0, 1)
 
 
@@ -1200,6 +1260,7 @@ def both_menus(team):
 @test("both_heart_to_hearts", page="heart_to_hearts")
 @test("both_achievements", page="achievements")
 @test("both_tutorial_list", page="tutorial_list")
+@test("both_bestiary", page="bestiary", config=EXPERT_MODE, moves=True)
 @test("both_expert_mode", page="expert_mode", config=EXPERT_MODE)
 def both_pages(team, page, moves=False):
     """The same page twice. That of one player does not change with what the other one does in theirs."""

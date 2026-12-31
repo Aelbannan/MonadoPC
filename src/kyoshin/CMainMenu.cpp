@@ -47,6 +47,7 @@
 #include "kyoshin/menu/CMenuArtsSet.hpp"
 #include "kyoshin/menu/CMenuCollepedia.hpp"
 #include "kyoshin/menu/CMenuEnhancements.hpp" // PC version
+#include "kyoshin/menu/CMenuBestiary.hpp" // PC version
 #include "kyoshin/menu/CMenuExpertMode.hpp" // PC version
 #include "kyoshin/menu/CMenuTimeAttack.hpp" // PC version
 #include "kyoshin/menu/CMenuItem.hpp"
@@ -124,6 +125,7 @@ static bool opensInHalf(int entry) {
     case 8: // achievements
     case 10: // tutorials
     case 15: // Expert Mode
+    case 16: // Bestiary
         return true;
     default:
         return false;
@@ -230,7 +232,7 @@ void CMainMenu::moveMain() {
     if (CMenuKizunagram::isCreated()) return;
     if (CMenuPassiveSkill::isCreated()) return;
     if (CMenuPlayAward::isCreated()) return;
-    if (CMenuExpertMode::isCreated() || CMenuEnhancements::isCreated()) return; // PC version
+    if (CMenuExpertMode::isCreated() || CMenuEnhancements::isCreated() || CMenuBestiary::isCreated()) return; // PC version
     if (CMenuKizunaTalkList::isCreated()) return;
     if (CMenuSave::isCreated()) return;
     if (CMenuOption::isCreated()) return;
@@ -293,7 +295,7 @@ void CMainMenu::moveMain() {
         break;
     }
 
-    animateSystemEntries(); // PC version
+    animateAddedEntries(); // PC version
     mMainCur.Update();
     mSubCur.Update();
 }
@@ -301,7 +303,7 @@ void CMainMenu::moveMain() {
 bool CMainMenu::OnFileEvent(CEventFile* pEventFile) {
     if (mArcFile == pEventFile->mFileHandle) {
         mMemRegion.createRegion(
-            mtl::MemManager::getHandleMEM2(), 0xCC00 + 0x1000, "CMainMenu", 0); // PC version: 0x1000 for addSystemEntries
+            mtl::MemManager::getHandleMEM2(), 0xCC00 + 0x1800, "CMainMenu", 0); // PC version: 0x1800 for addEntries
         CLayoutRegionScope memHost(&mMemRegion);
 
         u8* fileData = mArcFile->getData();
@@ -333,7 +335,7 @@ bool CMainMenu::OnFileEvent(CEventFile* pEventFile) {
         mpLayout->SetAnimationEnable(mAnimIn, true);
         mAnimIn->SetFrame(0.0f);
         mpLayout->Animate(0);
-        addSystemEntries(); // PC version
+        addEntries(); // PC version
 
         mMainCur = CMainCur(mArcResAcc);
         mMainCur.initLayout();
@@ -399,6 +401,7 @@ bool CMainMenu::isAnyPageOpen() {
     if (CMenuCollepedia::isCreated()) return true;
     if (CMenuPlayAward::isCreated()) return true;
     if (CMenuExpertMode::isCreated()) return true;
+    if (CMenuBestiary::isCreated()) return true;
     if (CMenuKizunaTalkList::isCreated()) return true;
     if (CMenuTutorialList::isCreated()) return true;
     if (CMenuMapSelect::isCreated()) return true;
@@ -558,6 +561,7 @@ void CMainMenu::handleInput() {
             return;
         }
         case MAIN_MENU_ENTRY_RECORD: {
+            mHasBestiary = cf::bestiary::isEnabled(); // PC version
             showSubBasePanes(this, false, false, true, false, false);
             mpLayout->SetAnimationEnable(mAnimSubOut, false);
             mpLayout->SetAnimationEnable(mAnimIn, false);
@@ -709,7 +713,7 @@ void CMainMenu::handleSubInput() {
             if (--mSubCursor < 0) mSubCursor = 1;
             break;
         case MAIN_MENU_ENTRY_RECORD:
-            if (--mSubCursor < 0) mSubCursor = 3;
+            if (--mSubCursor < 0) mSubCursor = getRecordEntryCount() - 1; // PC version
             break;
         case MAIN_MENU_ENTRY_OTHER:
             if (--mSubCursor < 0) mSubCursor = 1;
@@ -729,7 +733,7 @@ void CMainMenu::handleSubInput() {
             if (++mSubCursor > 1) mSubCursor = 0;
             break;
         case MAIN_MENU_ENTRY_RECORD:
-            if (++mSubCursor > 3) mSubCursor = 0;
+            if (++mSubCursor >= getRecordEntryCount()) mSubCursor = 0; // PC version
             break;
         case MAIN_MENU_ENTRY_OTHER:
             if (++mSubCursor > 1) mSubCursor = 0;
@@ -777,7 +781,14 @@ void CMainMenu::handleSubInput() {
     switch (mCursor) {
     case MAIN_MENU_ENTRY_ITEM: textId = mSubCursor + 0x8; break;
     case MAIN_MENU_ENTRY_ARTS: textId = mSubCursor + 0xb; break;
-    case MAIN_MENU_ENTRY_RECORD: textId = mSubCursor + 0xd; break;
+    case MAIN_MENU_ENTRY_RECORD:
+        if (mSubCursor == RECORD_ENTRY_BESTIARY) { // PC version: the table has no text for it
+            LayoutSetTextBoxFmtValue(mpLayout, "txt_suject", "Bestiary", nullptr);
+            LayoutSetTextBoxFmtValue(mpLayout, "txt_helpmess", "See the spikes and drops of defeated enemies.", nullptr);
+            return;
+        }
+        textId = mSubCursor + 0xd;
+        break;
     case MAIN_MENU_ENTRY_OTHER: textId = mSubCursor + 0x11; break;
     case MAIN_MENU_ENTRY_SYSTEM:
         if (mSubCursor == SYSTEM_ENTRY_ENHANCEMENTS) { // PC version: the table has no text for these
@@ -807,7 +818,7 @@ int CMainMenu::getSubEntry() const {
     switch (mCursor) {
     case MAIN_MENU_ENTRY_ITEM: return mSubCursor;
     case MAIN_MENU_ENTRY_ARTS: return mSubCursor + 3;
-    case MAIN_MENU_ENTRY_RECORD: return mSubCursor + 5;
+    case MAIN_MENU_ENTRY_RECORD: return mSubCursor == RECORD_ENTRY_BESTIARY ? 16 : mSubCursor + 5; // PC version
     case MAIN_MENU_ENTRY_OTHER: return mSubCursor + 9;
     case MAIN_MENU_ENTRY_SYSTEM: return mSubCursor + 0xb;
     default: return 0;
@@ -844,6 +855,7 @@ void CMainMenu::openSubScreen() {
             case RECORD_ENTRY_KIZUNAGRAM: CUICfManager::createKizunagramMenu(1); break;
             case RECORD_ENTRY_KIZUNA_TALKS: CUICfManager::createKizunaTalkListMenu(); break;
             case RECORD_ENTRY_PLAY_AWARDS: CUICfManager::createPlayAwardMenu(); break;
+            case RECORD_ENTRY_BESTIARY: CUICfManager::createBestiaryMenu(); break; // PC version
             }
             break;
         case MAIN_MENU_ENTRY_OTHER:
@@ -899,12 +911,10 @@ bool CMainMenu::isMenuForbidden() {
     return !isApart && CUICfManager::hasQuestRequest();
 }
 
-// PC version: a fourth and a fifth entry for the page of the system, which the layout does not have, from the pictures of
-// the others.
-void CMainMenu::addSystemEntries() {
+// PC version: a fourth and a fifth entry for the page of the system and a fifth one for the records, which the layout does
+// not have, from the pictures of the others.
+void CMainMenu::addEntries() {
     nw4r::lyt::Pane* root = mpLayout->GetRootPane();
-    nw4r::lyt::Pane* last = root->FindPaneByName("pic_base07_03", true);
-    nw4r::lyt::Pane* icon = root->FindPaneByName("pic_icon07_03", true);
     const auto copy = [](nw4r::lyt::Pane* picture, nw4r::lyt::Pane* place, const char* name) {
         auto* pane = new (CLibLayout::getAllocHandle()) nw4r::lyt::Picture(picture->GetMaterial()->GetTexture(0));
         pane->SetName(name);
@@ -918,49 +928,62 @@ void CMainMenu::addSystemEntries() {
         }
         return pane;
     };
-    // The ones that fit best
+    // The pictures that fit best, and the entry in front of the new ones
     constexpr struct {
-        const char *base, *icon, *picture;
-    } kEntries[] = {{"pic_base07_04", "pic_icon07_04", "pic_icon07"}, {"pic_base07_05", "pic_icon07_05", "pic_icon04"}};
+        const char *base, *icon, *picture, *lastBase, *lastIcon;
+    } kEntries[] = {{"pic_base07_04", "pic_icon07_04", "pic_icon07", "pic_base07_03", "pic_icon07_03"},
+                    {"pic_base07_05", "pic_icon07_05", "pic_icon04", "pic_base07_03", "pic_icon07_03"},
+                    {"pic_base05_05", "pic_icon05_05", "pic_icon03", "pic_base05_04", "pic_icon05_04"}};
     for (const auto& entry : kEntries) {
+        nw4r::lyt::Pane* last = root->FindPaneByName(entry.lastBase, true);
         nw4r::lyt::Pane* base = copy(last, last, entry.base);
-        base->AppendChild(copy(root->FindPaneByName(entry.picture, true), icon, entry.icon));
+        base->AppendChild(copy(root->FindPaneByName(entry.picture, true), root->FindPaneByName(entry.lastIcon, true), entry.icon));
         last->GetParent()->AppendChild(base);
         base->SetVisible(false);
     }
 }
 
-// PC version: the new ones move with the animation of the three, and all of them further to the left, as there is no room
-// on the right. The game's three go back first, because the animation does not set their places in every frame.
-void CMainMenu::animateSystemEntries() {
-    nw4r::lyt::Pane* panes[5];
-    for (int i = 0; i < 5; i++) {
-        char name[0x20];
-        sprintf(name, "pic_base07_%02d", i + 1);
-        panes[i] = mpLayout->GetRootPane()->FindPaneByName(name, true);
-    }
-    const auto shift = [&](f32 distance) {
-        for (int i = 0; i < 3; i++) {
-            nw4r::math::VEC3 position = panes[i]->GetTranslate();
+// PC version: the new ones move with the animation of the others, and all of them further to the left, as there is no room
+// on the right. The game's own go back first, because the animation does not set their places in every frame.
+void CMainMenu::animateAddedEntries() {
+    struct Page {
+        const char* names;
+        int gameCount, count; // of entries: those of the game, and all that are there now
+        f32& shift;
+        nw4r::lyt::Pane* panes[5];
+    } pages[] = {{"pic_base07_%02d", 3, getSystemEntryCount(), mSystemShift, {}},
+                 {"pic_base05_%02d", 4, getRecordEntryCount(), mRecordShift, {}}};
+    const auto shift = [](Page& page, f32 distance) {
+        for (int i = 0; i < page.gameCount; i++) {
+            nw4r::math::VEC3 position = page.panes[i]->GetTranslate();
             position.x += distance;
-            panes[i]->SetTranslate(position);
+            page.panes[i]->SetTranslate(position);
         }
     };
-    shift(mSystemShift);
+    for (Page& page : pages) {
+        for (int i = 0; i < 5; i++) {
+            char name[0x20];
+            sprintf(name, page.names, i + 1);
+            page.panes[i] = mpLayout->GetRootPane()->FindPaneByName(name, true);
+        }
+        shift(page, page.shift);
+    }
     mpLayout->Animate(0);
 
-    const int count = getSystemEntryCount();
-    const f32 distance = panes[2]->GetTranslate().x - panes[1]->GetTranslate().x;
-    mSystemShift = distance * static_cast<f32>(count - 3);
-    for (int i = 3; i < 5; i++) {
-        nw4r::math::VEC3 position = panes[2]->GetTranslate();
-        position.x += distance * static_cast<f32>(i - 2) - mSystemShift;
-        panes[i]->SetVisible(i < count && panes[2]->IsVisible());
-        panes[i]->SetAlpha(panes[2]->GetAlpha());
-        panes[i]->SetTranslate(position);
-        panes[i]->SetScale(panes[2]->GetScale());
+    for (Page& page : pages) {
+        nw4r::lyt::Pane* last = page.panes[page.gameCount - 1];
+        const f32 distance = last->GetTranslate().x - page.panes[page.gameCount - 2]->GetTranslate().x;
+        page.shift = distance * static_cast<f32>(page.count - page.gameCount);
+        for (int i = page.gameCount; i < 5; i++) {
+            nw4r::math::VEC3 position = last->GetTranslate();
+            position.x += distance * static_cast<f32>(i - page.gameCount + 1) - page.shift;
+            page.panes[i]->SetVisible(i < page.count && last->IsVisible());
+            page.panes[i]->SetAlpha(last->GetAlpha());
+            page.panes[i]->SetTranslate(position);
+            page.panes[i]->SetScale(last->GetScale());
+        }
+        shift(page, -page.shift);
     }
-    shift(-mSystemShift);
 }
 
 // Finds out which entries are locked and shows it in the colour of their icons.
@@ -1000,12 +1023,13 @@ void CMainMenu::updateLocks() {
 
     mSubItemLocked[12] = (gmPauseFlags & PAUSE_FLAG_SAVE_DISABLED) != 0;
     mSubItemLocked[13] = 0;
-    mSubItemLocked[14] = 0; // PC version, like the next one
+    mSubItemLocked[14] = 0; // PC version, like the next ones
     mSubItemLocked[15] = 0;
+    mSubItemLocked[16] = 0;
 
     // PC version: what takes the whole screen has to wait while another player talks
     if (isOtherTalking()) {
-        for (int i = 0; i < 16; i++) mSubItemLocked[i] = mSubItemLocked[i] || !opensInHalf(i);
+        for (int i = 0; i < 17; i++) mSubItemLocked[i] = mSubItemLocked[i] || !opensInHalf(i);
         mItemLocked[MAIN_MENU_ENTRY_SYSTEM] = !cf::expert_mode::isEnabled(); // else it opens nothing now
     }
 
@@ -1034,6 +1058,7 @@ void CMainMenu::updateLocks() {
         "pic_icon03_02", "pic_icon05_01", "pic_icon05_02", "pic_icon05_03",
         "pic_icon05_04", "pic_icon06_01", "pic_icon06_02", "pic_icon07_01",
         "pic_icon07_02", "pic_icon07_03", "pic_icon07_04", "pic_icon07_05", // PC version: the last two
+        "pic_icon05_05", // PC version
     };
     static_assert(ARRAY_SIZE(names) == sizeof(mSubItemLocked));
     for (u8 i = 0; i < ARRAY_SIZE(names); i++) {

@@ -22,7 +22,8 @@ constexpr u32 kMagic = makeName("RMES");
 constexpr u32 kFormatVersion = 1;
 constexpr u32 kPreview = makeName("PREV"), kGame = makeName("GAME");
 constexpr u32 kTransmog = makeName("TMOG"), kUnlocks = makeName("UNLK"), kLoadouts = makeName("LOAD"),
-              kExpertMode = makeName("EXPM"), kCameraLock = makeName("CMLK"), kGambits = makeName("GMBT");
+              kExpertMode = makeName("EXPM"), kCameraLock = makeName("CMLK"), kGambits = makeName("GMBT"),
+              kBestiary = makeName("BEST");
 constexpr u32 kJsonVersion = 1;
 constexpr u32 kImageVersion = 0x70002; // the newest that the game knows
 
@@ -80,6 +81,9 @@ std::string encode(const u8* image, const SaveExtras& extras, const std::string&
     if (!gambits::isEmpty(extras.gambits)) {
         sections.push_back({kGambits, kJsonVersion, gambits::writeGambitsJson(extras.gambits)});
     }
+    if (!bestiary::isEmpty(extras.bestiary)) {
+        sections.push_back({kBestiary, kJsonVersion, bestiary::writeJson(extras.bestiary)});
+    }
 
     size_t offset = kHeaderSize + sections.size() * kEntrySize + 4;
     std::string table, data;
@@ -134,7 +138,8 @@ Status decode(const u8* file, size_t size, u8* image, SaveExtras* extras) {
         }
         const bool isImage = name == kPreview || name == kGame;
         const bool isKnown = isImage || name == kTransmog || name == kUnlocks || name == kLoadouts ||
-                             name == kExpertMode || name == kCameraLock || name == kGambits;
+                             name == kExpertMode || name == kCameraLock || name == kGambits ||
+                             name == kBestiary;
         isNewer = isNewer || !isKnown || version > (isImage ? kImageVersion : kJsonVersion);
         sections[name] = {name, version, std::string(reinterpret_cast<const char*>(file + offset), length)};
     }
@@ -163,7 +168,8 @@ Status decode(const u8* file, size_t size, u8* image, SaveExtras* extras) {
              }) &&
         read(kExpertMode, [&](const std::string& json) { return parseExpertModeJson(json, result->expertMode); }) &&
         read(kCameraLock, [&](const std::string& json) { return parseCameraLockJson(json, result->cameraLock); }) &&
-        read(kGambits, [&](const std::string& json) { return gambits::parseGambitsJson(json, result->gambits); });
+        read(kGambits, [&](const std::string& json) { return gambits::parseGambitsJson(json, result->gambits); }) &&
+        read(kBestiary, [&](const std::string& json) { return bestiary::parseJson(json, result->bestiary); });
     if (!isRead) {
         return Status::Broken;
     }

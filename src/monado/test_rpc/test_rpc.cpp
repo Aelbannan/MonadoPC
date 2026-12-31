@@ -617,6 +617,7 @@ Json getState() {
     game.add("cameras", toArray(state.cameras));
     game.add("camera_lock", toArray({state.cameraLock.begin(), state.cameraLock.end()}));
     game.add("gambits", Json(state.gambitsJson));
+    game.add("bestiary", Json(state.bestiaryJson));
     {
         Json ac = Json::object();
         ac.add("total", Json(static_cast<double>(state.artCancel.totalCancels)));
@@ -634,6 +635,7 @@ Json getState() {
     game.add("river_currents", toArray(state.riverCurrents));
     game.add("indoors", toArray({state.indoors.begin(), state.indoors.end()}));
     game.add("nearest_enemy", toArray(state.nearestEnemy));
+    game.add("nearest_enemy_row", Json(static_cast<double>(state.nearestEnemyRow)));
     game.add("nearest_npc", toArray(state.nearestNpc));
     Json people = Json::array();
     for (const PersonState& personState : state.people) {

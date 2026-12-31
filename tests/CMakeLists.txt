@@ -149,6 +149,16 @@ monado_add_unit_test(test_os_and_arena
     LIBRARIES monado_test_os
 )
 
+# Has the options that all targets have: cmake/KeepDestructorStores.cmake
+monado_add_unit_test(test_destructor_stores SOURCES unit/test_destructor_stores.cpp)
+
+monado_add_unit_test(test_mem_regions
+    SOURCES
+        unit/test_mem_regions.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/util/MemManager.cpp
+    LIBRARIES monado_test_os
+)
+
 monado_add_unit_test(test_save_and_items
     SOURCES
         unit/test_save_and_items.cpp
@@ -221,6 +231,17 @@ monado_add_unit_test(test_loadouts
 monado_add_unit_test(test_expert_mode
     SOURCES
         unit/test_expert_mode.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
+    LIBRARIES monado_test_os
+)
+
+monado_add_unit_test(test_bestiary
+    SOURCES
+        unit/test_bestiary.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
@@ -313,5 +334,5 @@ monado_add_unit_test(test_fs_and_formats
 # MemManager.cpp replaces the plain operators new and delete with malloc and free, but not the sized
 # ones, which the C++ library also calls. ASan would report each such pair on Linux.
 set_tests_properties(test_save_and_items test_fs_and_formats test_procedural_cave test_profiles test_enhanced_save
-    test_shared_settings test_arachnophobia PROPERTIES
+    test_shared_settings test_arachnophobia test_mem_regions PROPERTIES
     ENVIRONMENT "ASAN_OPTIONS=alloc_dealloc_mismatch=0")

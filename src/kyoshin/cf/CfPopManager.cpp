@@ -1,3 +1,4 @@
+#include "kyoshin/cf/Bestiary.hpp" // PC version
 #include "kyoshin/cf/CfAward.hpp"
 #include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
@@ -1358,6 +1359,7 @@ void cf::CfPopManager::defeatEnemy(cf::CfObjectEne* ene, u32 isSilent, u32 canDr
     if (ene == nullptr) return;
     if (spPopManager == nullptr) return;
     if (isActorDefeated(ene)) {
+        bestiary::recordDefeat(ene->mDataIndex); // PC version
         u16 namedFlag = ene->mNamedFlag;
         if (namedFlag != 0) {
             setNamedDefeated(namedFlag);

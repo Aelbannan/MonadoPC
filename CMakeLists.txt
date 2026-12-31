@@ -19,6 +19,9 @@ if (APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     add_link_options(-fexperimental-library)
 endif ()
 
+# Before all targets, as it is for all of them
+include(cmake/KeepDestructorStores.cmake)
+
 # ---------------------------------------------------------------------------
 # Version: the file VERSION, unless a release build passes its tag as -DMONADO_VERSION=X.Y.Z
 # ---------------------------------------------------------------------------

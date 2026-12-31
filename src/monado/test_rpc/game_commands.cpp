@@ -54,6 +54,7 @@
 #include "kyoshin/menu/CMenuArtsSet.hpp"
 #include "kyoshin/menu/CMenuCollepedia.hpp"
 #include "kyoshin/menu/CMenuEnhancements.hpp"
+#include "kyoshin/menu/CMenuBestiary.hpp"
 #include "kyoshin/menu/CMenuExpertMode.hpp"
 #include "kyoshin/menu/CMenuItem.hpp"
 #include "kyoshin/menu/CMenuPTState.hpp"
@@ -608,7 +609,8 @@ std::string dumpSave(const std::string& directory) {
                                                                     monado::transmog::getUnlockedWeaponRows()),
                                  monado::loadouts::writeLoadoutsJson(*loadouts),
                                  monado::save::writeCameraLockJson(cf::camera_lock::getState()),
-                                 monado::gambits::writeGambitsJson(*gambits)};
+                                 monado::gambits::writeGambitsJson(*gambits),
+                                 monado::bestiary::writeJson(cf::bestiary::getState())};
     std::string battle;
     for (int id = 1; id < 14; ++id) {
         describeBattleState(battle, "kept" + std::to_string(id), cf::CtrlObjectParamWork::getCharEntry(static_cast<u16>(id))->mParam, false);
@@ -630,6 +632,7 @@ std::string dumpSave(const std::string& directory) {
                            write("loadouts", texts[2].data(), texts[2].size()) &&
                            write("camera_lock", texts[3].data(), texts[3].size()) &&
                            write("gambits", texts[4].data(), texts[4].size()) &&
+                           write("bestiary", texts[5].data(), texts[5].size()) &&
                            write("random", ml::MTRand::getInstance(), 625 * sizeof(u32)) /* without a pointer that may be old */ &&
                            write("options", CGameOption::getInstance(), 0x40);
     return isWritten ? "" : "cannot write into " + directory;
@@ -992,6 +995,7 @@ const char* getMenuName(IUICf* menu) {
            : dynamic_cast<CMenuEnhancements*>(menu) != nullptr   ? "enhancements"
            : dynamic_cast<CMenuExpertMode*>(menu) != nullptr     ? "expert_mode"
            : dynamic_cast<CMenuTimeAttack*>(menu) != nullptr     ? "time_attack"
+           : dynamic_cast<CMenuBestiary*>(menu) != nullptr       ? "bestiary"
            : dynamic_cast<CMenuKizunaTalkList*>(menu) != nullptr ? "heart_to_hearts"
            : dynamic_cast<CMenuTutorialList*>(menu) != nullptr   ? "tutorial_list"
            : dynamic_cast<CMenuMakeCrystal*>(menu) != nullptr    ? "crafting"
@@ -1083,11 +1087,13 @@ void addTalks(GameState& state) {
                 const bool isOfMainMenu = menu->mTalkId == 0 && dynamic_cast<CMenuTutorial*>(menu) == nullptr;
                 auto* party = dynamic_cast<CMenuPTState*>(menu);
                 auto* enhancements = dynamic_cast<CMenuEnhancements*>(menu);
+                auto* bestiary = dynamic_cast<CMenuBestiary*>(menu);
                 state.windows.push_back({name,
                                          isOfMainMenu ? menu->getTaskOwner() : cf::talks::getOwnerOfId(menu->mTalkId),
                                          mainMenu != nullptr ? getMainMenuCursor(*mainMenu)
                                          : party != nullptr  ? getPartyCursor(*party)
                                          : enhancements != nullptr ? enhancements->getCursor()
+                                         : bestiary != nullptr ? bestiary->getCursor()
                                                                    : ""});
             }
         }
@@ -1141,8 +1147,8 @@ std::vector<EnemyState> getEnemies(bool isWeakening) {
     return enemies;
 }
 
-// The position of the living object of the list that is nearest to a place; empty without one.
-std::vector<float> getNearest(reslist<cf::CfObject*>* list, const ml::CVec3& place) {
+// The position of the living object of the list that is nearest to a place; empty without one. `row` gets that of its table.
+std::vector<float> getNearest(reslist<cf::CfObject*>* list, const ml::CVec3& place, int* row = nullptr) {
     std::vector<float> nearest;
     float best = 0.0f;
     for (cf::CfObject* object : *list) {
@@ -1155,6 +1161,7 @@ std::vector<float> getNearest(reslist<cf::CfObject*>* list, const ml::CVec3& pla
         if (nearest.empty() || distance < best) {
             best = distance;
             nearest = {position.x, position.y, position.z};
+            if (row != nullptr) *row = static_cast<int>(object->mDataIndex);
         }
     }
     return nearest;
@@ -1327,11 +1334,12 @@ GameState getState() {
             const auto gambits = std::make_unique<monado::gambits::ActiveState>();
             monado::gambits::copyActiveState(*gambits);
             state.gambitsJson = monado::gambits::writeGambitsJson(*gambits);
+            state.bestiaryJson = monado::bestiary::writeJson(cf::bestiary::getState());
         }
         state.riverCurrents = better_water::getRiverCurrents();
         if (cf::CfObjectMove* leader = cf::CfGameManager::getPlayer(0)) {
             const ml::CVec3 place = *leader->getPosVector();
-            state.nearestEnemy = getNearest(getEneObjList(), place);
+            state.nearestEnemy = getNearest(getEneObjList(), place, &state.nearestEnemyRow);
             state.nearestNpc = getNearest(getNpcObjList(), place);
             const auto ac = cf::art_cancel::getTelemetry(static_cast<cf::CfObjectActor*>(leader));
             state.artCancel.totalCancels = ac.totalCancels;

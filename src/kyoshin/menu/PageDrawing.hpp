@@ -7,6 +7,7 @@
 
 #include <nw4r/lyt.h>
 #include <nw4r/ut.h>
+#include <nw4r/ut/ut_PackedFont.h>
 #include <revolution/tpl/TPL.h>
 
 #include <functional>
@@ -82,6 +83,23 @@ private:
     static constexpr int kCount = 3;
     CFileHandle* mFiles[kCount] = {};
     nw4r::lyt::ArcResourceAccessor* mArchives[kCount] = {};
+};
+
+// A wide font with serifs for titles and names, which is on the disc but which the game does not use in this language. The page
+// forwards its file events, and calls release() in Term, after what uses the font.
+class DisplayFont {
+public:
+    void load(IWorkEvent* page);
+    bool attach(CEventFile* event); // whether it was the file of this
+    bool isLoaded() const { return mFile == nullptr; } // or there is no such file on this disc
+    void release();
+    // Null, which stands for that of the menus, if this one is not there or lacks a letter of the text, such as one with an accent
+    const nw4r::ut::Font* getFor(const wchar_t* text) const;
+
+private:
+    CFileHandle* mFile = nullptr;
+    void* mBuffer = nullptr; // of the font, null without one
+    nw4r::ut::PackedFont mFont;
 };
 
 // Part of win_01 in the layouts of the other pages: paper with round corners and a shadow, which lies outside of the size
