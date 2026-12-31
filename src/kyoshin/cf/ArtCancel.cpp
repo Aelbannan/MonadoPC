@@ -13,6 +13,7 @@
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/CTaskGameEff.hpp"
+#include "kyoshin/cf/EnhancedArts.hpp"
 #include "kyoshin/cf/EnhancedBdat.hpp"
 #include "monado/profiles.hpp"
 
@@ -259,7 +260,10 @@ int tryCancel(CfObjectActor* actor, CActParamAnimGame* anim) {
     q.inChainAttack = inChain;
     q.inVision = inVisionOrEvent;
     q.isCasting = actor->hasActorStatus(cf::ACTOR_STATE_ANY_CAST);
-    q.isDunban = (actor->mDataIndex == cf::CHARA_DUNBAN);
+    const u16 activeTalent = actor->getArtsSet() != nullptr
+        ? static_cast<u16>(actor->getArtsSet()->getArtsSlotRC(2, 0))
+        : 0;
+    q.isDunban = cf::enhanced_arts::isDunbanBlossomDance(actor->mDataIndex, activeTalent, true);
     q.currentActionNo = curMove->mActionNo;
     q.requestedActionNo = requestedActionNo;
     q.isAutoAttack = actor->hasActorStatus(cf::ACTOR_STATE_ATTACK);

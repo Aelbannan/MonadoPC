@@ -193,6 +193,8 @@ TableExtender::RowBuilder& TableExtender::RowBuilder::copyFromRow(s32 srcRowId) 
     std::memcpy(dst, srcRow, mOwner.mStride);
 
     // Capture any existing strings from the source row (when sourced from an original or edited existing row).
+    // When copying from a newly added row, default all string cells to "" so unset cells never read offset 0 ("BDAT")
+    // when copied into an existing row.
     if (srcAbsIdx < mOwner.mStoredRows) {
         const u32 oldStrOff = mOwner.mSource->strOff;
         const u32 oldStrEnd = oldStrOff + mOwner.mSource->strLen;
@@ -205,6 +207,13 @@ TableExtender::RowBuilder& TableExtender::RowBuilder::copyFromRow(s32 srcRowId) 
                     const char* text = reinterpret_cast<const char*>(mOwner.mSource) + strOff;
                     mOwner.recordString(mAbsRowIndex, cellOff, text);
                 }
+            }
+        }
+    } else {
+        for (const auto& sc : mOwner.mStringCells) {
+            for (u32 elem = 0; elem < sc.count; ++elem) {
+                const u32 cellOff = sc.offsetInRow + elem * 4u;
+                mOwner.recordString(mAbsRowIndex, cellOff, "");
             }
         }
     }

@@ -543,7 +543,12 @@ bool tryImprovedPartyAI(CAIAction* ai) {
         s.lastSummonedElement = (lastElem > 0) ? lastElem : improved_ai::kElemNone;
 
         int talentTargetType = improved_ai::kTargetEnemy;
-        s.canDischarge = checkTalentArtReady(owner, talentTargetType);
+        const u16 activeTalent = owner->getArtsSet() != nullptr
+            ? static_cast<u16>(owner->getArtsSet()->getArtsSlotRC(2, 0))
+            : 0;
+        s.canDischarge = enhanced_arts::isMeliaElementalDischarge(
+                             owner->mDataIndex, activeTalent, monado::profiles::isEnhanced()) &&
+                         checkTalentArtReady(owner, talentTargetType);
 
         s.targetId = target->getObjectId();
         s.targetAlive = !target->isDead();

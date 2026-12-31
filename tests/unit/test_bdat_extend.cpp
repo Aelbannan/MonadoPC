@@ -325,9 +325,21 @@ void testCopyFromEditedAndAddedRows() {
     CHECK(r4.rowId() == 4);
     r4.setArrayString("tags", 0, "r4_tag0");
 
+    // Create row 5 with an unset string cell (tags[1]), then copy row 5 into existing row 2.
+    // The unset cell must resolve to "" rather than offset 0 ("BDAT").
+    auto r5 = ext.addRow();
+    CHECK(r5.rowId() == 5);
+    r5.setU16("u16_col", 5555).setString("name", "added_partial").setArrayString("tags", 0, "only_t0");
+    ext.editRow(2).copyFromRow(5);
+
     std::vector<u8> built = ext.build();
     CHECK(!built.empty());
     const BdatHeader* extended = reinterpret_cast<const BdatHeader*>(built.data());
+
+    CHECK(getBdatStringColumnValue(extended, "u16_col", 2).h == 5555);
+    CHECK(std::strcmp(getBdatStringColumnValue(extended, "name", 2).asStr(), "added_partial") == 0);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 2, 0)), "only_t0") == 0);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 2, 1)), "") == 0);
 
     CHECK(getBdatStringColumnValue(extended, "u16_col", 3).h == 7777);
     CHECK(std::strcmp(getBdatStringColumnValue(extended, "name", 3).asStr(), "edited_alpha") == 0);
