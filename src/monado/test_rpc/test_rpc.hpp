@@ -87,6 +87,10 @@ struct MemberState {
     float hp = 0.0f;
     float hpRatio = 0.0f;
     int action = 0;
+    std::string currentArt; // name of actor->mCurrentAction.mArts if active
+    int orbs = 0; // Melia's waiting elemental count (CPcEffect07)
+    bool comeToMe = false; // CAIActionRing::RING_ORDER_GIVEN
+    uint32_t orderTarget = 0; // CAIAction::mOrderTargetId ("Focus Attacks!")
     bool isInBattle = false;
     std::vector<int> artsCursor; // of a player: the slot, and what the middle one does (TalentMode). Empty without the arts
     uint32_t partRes[6] = {};   // rendered Head..Legg + Weapon resource tokens on field actor
@@ -165,6 +169,7 @@ struct GameState {
     std::vector<MemberState> members; // those on the field, the leader first
     std::vector<float> cameras; // place and target of each, three numbers each; the second one in split screen
     std::vector<int> cameraLock; // per-player enhanced locked camera state (0=off, 1=armed, 2=tracking)
+    std::string gambitsJson; // non-default gambit state JSON (monado::gambits::writeGambitsJson)
     struct ArtCancelState {
         uint32_t totalCancels = 0;
         uint32_t timedCancels = 0;

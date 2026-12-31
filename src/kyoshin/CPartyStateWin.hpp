@@ -11,6 +11,7 @@
 #include "kyoshin/CPartyState.hpp"
 #include "kyoshin/menu/parts/CModelDispEquip.hpp"
 #include "kyoshin/CEquipChange.hpp"
+#include "kyoshin/CGambitWin.hpp"
 #include "kyoshin/CLoadoutWin.hpp"
 #include "kyoshin/CSysWin.hpp"
 class CScn;
@@ -38,6 +39,8 @@ public:
     CLoadoutWin mLoadoutWin;               // PC version: native Loadouts overlay
     bool mEquipLoadoutGearChanged = false; // PC version: reload 3D preview after gear loadout
     bool mHasLoadouts = false; // PC version: mLoadoutWin has loaded
+    CGambitWin mGambitWin;     // PC version: the page of the gambits over the party screen
+    bool mHasGambits = false;  // PC version: mGambitWin has loaded
     u8 mState;                             // 0x6BE4 State
     bool mClosed;                          // 0x6BE5 the party screen has gone out. name-guess
     f32 mInputTimer;                       // 0x6BE8 frames since the shoulder button was let go, up to 10. name-guess

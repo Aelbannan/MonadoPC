@@ -55,6 +55,7 @@ public:
 
     // Helpers for consistent native titles and CTitleAHelp button-icon bars across all 4 screens.
     static const char* titleForCategory(monado::loadouts::Category category);
+    static CTitleAHelp::CustomHelpItem openPromptHelpItem();
     static void applyOpenPromptHelp(CTitleAHelp& help);
     static void applyOverlayHelpBar(CTitleAHelp& help);
 

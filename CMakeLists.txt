@@ -217,6 +217,7 @@ set(MONADO_PLATFORM_COMMON_SOURCES
     src/monado/profiles/profiles.cpp
     src/monado/save/enhanced_save.cpp
     src/monado/transmog/transmog.cpp
+    src/monado/gambits/gambits.cpp
     src/monado/loadouts/loadouts.cpp
     src/monado/timings/timings.cpp
     src/monado/fs/arc.cpp

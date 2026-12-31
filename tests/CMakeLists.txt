@@ -97,6 +97,13 @@ target_include_directories(test_update_semver PRIVATE
 monado_add_unit_test(test_baked_shading SOURCES unit/test_baked_shading.cpp)
 target_link_libraries(test_baked_shading PRIVATE monado_common)
 
+monado_add_unit_test(test_improved_party_ai
+    SOURCES
+        unit/test_improved_party_ai.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
+)
+target_include_directories(test_improved_party_ai PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include)
+
 monado_add_unit_test(test_character_shadows SOURCES unit/test_character_shadows.cpp)
 target_link_libraries(test_character_shadows PRIVATE monado_common)
 
@@ -158,6 +165,7 @@ monado_add_unit_test(test_shared_settings
         ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/fs/nand.cpp
         ${CMAKE_SOURCE_DIR}/libs/monolib/src/util/MemManager.cpp
@@ -170,6 +178,7 @@ monado_add_unit_test(test_profiles
         ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/fs/nand.cpp
         ${CMAKE_SOURCE_DIR}/libs/monolib/src/util/MemManager.cpp
@@ -181,6 +190,7 @@ monado_add_unit_test(test_enhanced_save
         unit/test_enhanced_save.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
     LIBRARIES monado_test_os
@@ -190,6 +200,7 @@ monado_add_unit_test(test_transmog
     SOURCES
         unit/test_transmog.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
@@ -199,6 +210,7 @@ monado_add_unit_test(test_transmog
 monado_add_unit_test(test_loadouts
     SOURCES
         unit/test_loadouts.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
@@ -210,6 +222,7 @@ monado_add_unit_test(test_expert_mode
     SOURCES
         unit/test_expert_mode.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
@@ -220,6 +233,7 @@ monado_add_unit_test(test_camera_lock
     SOURCES
         unit/test_camera_lock.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
         ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp

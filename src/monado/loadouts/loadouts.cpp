@@ -142,6 +142,10 @@ void appendCharacterJson(std::string& out, const CharacterLoadout& ch) {
     appendSkillJson(out, ch.skills, false);
     out += ",\"a\":";
     appendArtsJson(out, ch.arts, false);
+    if (ch.gambitSlot >= 0) {
+        out += ",\"b\":";
+        out += std::to_string(ch.gambitSlot);
+    }
     out += '}';
 }
 
@@ -673,6 +677,19 @@ private:
                 }
                 ch.arts.used = true;
                 return true;
+            }
+            if (key == "b") {
+                uint32_t slot = 0;
+                if (peek() >= '0' && peek() <= '9') {
+                    if (!readUnsigned(slot)) {
+                        return false;
+                    }
+                    if (slot < 8) {
+                        ch.gambitSlot = static_cast<int8_t>(slot);
+                    }
+                    return true;
+                }
+                return skipValue(0);
             }
             return skipValue(0);
         });

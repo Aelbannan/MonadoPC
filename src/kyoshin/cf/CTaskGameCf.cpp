@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CTaskGameCf.hpp"
+#include "monado/gambits.hpp"
 #include "monado/loadouts.hpp"
 #include "monado/transmog.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
@@ -97,6 +98,7 @@ void CTaskGameCf::Draw() {}
         monado::transmog::resetActiveState();
         monado::transmog::setUnlocks({}, {});
         monado::loadouts::resetActiveState();
+        monado::gambits::reset();
         cf::expert_mode::setState({});
         cf::camera_lock::reset();
         mMapId = 1;

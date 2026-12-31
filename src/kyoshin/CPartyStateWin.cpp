@@ -97,6 +97,7 @@ void CPartyStateWin::Init() {
 
     if (monado::profiles::isEnhanced()) {
         mLoadoutWin.load();
+        mGambitWin.load();
     }
 
     mScene->addRenderCB(this, 0xd, 0);
@@ -117,6 +118,8 @@ void CPartyStateWin::Term() {
     mEquipChange.UnloadFiles();
     mSysWin.termLayout();
     mLoadoutWin.teardown();
+    mGambitWin.commit();
+    mGambitWin.teardown();
     CScn* scene2 = mScene;
     if (scene2 != nullptr) {
         mScene->mStopped = 1;
@@ -142,6 +145,7 @@ void CPartyStateWin::updatePlace() {
 }
 
 void CPartyStateWin::finishChanges() {
+    mGambitWin.commit();
     if (mState == PARTY_STATE_EQUIP_CHANGED) {
         reloadFieldMember();
     }
@@ -167,9 +171,12 @@ void CPartyStateWin::Update() {
     }
     mSysWin.dispatchPhase();
     mLoadoutWin.update();
-    if (mLoadoutWin.isLoaded() && !mHasLoadouts) { // the page does not wait for it
-        mHasLoadouts = true;
-        if (mState == PARTY_STATE_PARTY_IN || mState == PARTY_STATE_PARTY) {
+    mGambitWin.update();
+    if (mLoadoutWin.isLoaded() != mHasLoadouts || mGambitWin.isLoaded() != mHasGambits) { // the page does not wait for them
+        mHasLoadouts = mLoadoutWin.isLoaded();
+        mHasGambits = mGambitWin.isLoaded();
+        if ((mState == PARTY_STATE_PARTY_IN || mState == PARTY_STATE_PARTY) && !mLoadoutWin.isOpen() &&
+            !mGambitWin.isOpen()) {
             RefreshTitleHelp();
         }
     }
@@ -241,7 +248,7 @@ bool CPartyStateWin::IsBusy() {
     if (mSysWin.isOpened()) {
         return true;
     }
-    if (mLoadoutWin.isOpen()) {
+    if (mLoadoutWin.isOpen() || mGambitWin.isOpen()) {
         return true;
     }
     return mEquipChange.IsBusy();
@@ -290,8 +297,17 @@ void CPartyStateWin::StateParty() {
         }
         return;
     }
+    if (mGambitWin.isOpen()) {
+        if (mGambitWin.handleInput(cfPad) == CGambitWin::INPUT_CLOSED) {
+            mTitleHelp.setNameText(BdatGetStrByTableKey("MNU_party", "name", 1));
+            RefreshTitleHelp();
+        } else {
+            mGambitWin.applyHelpBar(mTitleHelp);
+        }
+        return;
+    }
     bool up, down, left, right;
-    u32 a, b, y, loadoutsBtn;
+    u32 a, b, y, loadoutsBtn, gambitsBtn;
     if (cf::CfGameManager::isClassicController(-1)) {
         up = (cfPad->mTurboPressButtonFlags & (PAD_INPUT_FLAG_LSTICK_UP | PAD_INPUT_FLAG_UP)) != 0;
         down = (cfPad->mTurboPressButtonFlags & (PAD_INPUT_FLAG_LSTICK_DOWN | PAD_INPUT_FLAG_DOWN)) != 0;
@@ -301,6 +317,7 @@ void CPartyStateWin::StateParty() {
         b = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_CLASSIC_B) & 1;
         y = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_CLASSIC_Y) & 1;
         loadoutsBtn = (cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) != 0;
+        gambitsBtn = (cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) != 0;
     } else {
         up = (cfPad->mTurboPressButtonFlags & (PAD_INPUT_FLAG_LSTICK_UP | PAD_INPUT_FLAG_UP)) != 0;
         down = (cfPad->mTurboPressButtonFlags & (PAD_INPUT_FLAG_LSTICK_DOWN | PAD_INPUT_FLAG_DOWN)) != 0;
@@ -310,6 +327,7 @@ void CPartyStateWin::StateParty() {
         b = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_CORE_B) & 1;
         y = (cfPad->mPad.mPressedButtonFlags >> PAD_INPUT_FS_C) & 1;
         loadoutsBtn = (cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_PLUS) != 0;
+        gambitsBtn = (cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_2) != 0;
     }
     if (loadoutsBtn && monado::profiles::isEnhanced() && mLoadoutWin.isLoaded() && !mPartyState.isMemberPicked()) {
         u16 pcId = getPartyPcId(mPartyState.getPartySelectIndex());
@@ -317,6 +335,13 @@ void CPartyStateWin::StateParty() {
         mTitleHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Character)));
         CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
         mLoadoutWin.open(pcId, monado::loadouts::Category::Character);
+        return;
+    }
+    if (gambitsBtn && monado::profiles::isEnhanced() && mGambitWin.isLoaded() && !mPartyState.isMemberPicked()) {
+        mTitleHelp.setCautionVisible(false);
+        mTitleHelp.setNameText(const_cast<char*>(CGambitWin::getTitle()));
+        mGambitWin.open(getPartyPcId(mPartyState.getPartySelectIndex()));
+        mGambitWin.applyHelpBar(mTitleHelp);
         return;
     }
     if (cf::fights::areSeparate()) { // PC version: beside another player this can change at any time
@@ -331,6 +356,7 @@ void CPartyStateWin::StateParty() {
         mPartyState.decideMember();
         RefreshTitleHelp();
         if (mPartyState.isEquipRequested()) {
+            mTitleHelp.clearCustomHelp(); // the equipment has other buttons
             updatePartyList(0);
             mTitleHelp.markReplayClose();
             mPartyState.startClose();
@@ -959,6 +985,22 @@ void CPartyStateWin::RefreshTitleHelp() {
     } else {
         mTitleHelp.clearExtraHelp();
     }
+    // Two buttons more than the row has: setExtraHelp has room for one
+    mTitleHelp.clearCustomHelp();
+    if (monado::profiles::isEnhanced() && mGambitWin.isLoaded() && !mPartyState.isMemberPicked()) {
+        const bool classic = cf::CfGameManager::isClassicController(-1) != 0;
+        CTitleAHelp::CustomHelpItem items[4];
+        int count = 0;
+        if (pickState == 0) {
+            items[count++] = {50, nullptr}; // Select Character
+        }
+        items[count++] = {51, nullptr}; // Change Equipment
+        if (mLoadoutWin.isLoaded()) {
+            items[count++] = CLoadoutWin::openPromptHelpItem();
+        }
+        items[count++] = {56, "Gambits"}; // ZR, or 2 of the Wii Remote
+        mTitleHelp.setCustomHelp(items, count);
+    }
     mTitleHelp.layoutHelpRow(helpRows[pickState]);
     mTitleHelp.setCautionVisible(false);
 }
@@ -983,13 +1025,19 @@ void CPartyStateWin::cbRenderBefore(CScn*) {
             mEquipChange.Draw(&drawInfo);
         }
         mSysWin.drawLayout(&drawInfo);
-        if (!mLoadoutWin.isOpen()) {
+        if (!mLoadoutWin.isOpen() && !mGambitWin.isOpen()) {
             mTitleHelp.drawHelp(&drawInfo);
         }
     });
     if (mLoadoutWin.isOpen()) { // PC version
         cf::player_menus::Page::draw([&] { mLoadoutWin.drawBackground(&drawInfo); }, [&] {
             mLoadoutWin.draw(&drawInfo);
+            mTitleHelp.drawHelp(&drawInfo);
+        });
+    }
+    if (mGambitWin.isOpen()) { // PC version
+        cf::player_menus::Page::draw([&] { mGambitWin.drawBackground(&drawInfo); }, [&] {
+            mGambitWin.draw(&drawInfo);
             mTitleHelp.drawHelp(&drawInfo);
         });
     }

@@ -147,12 +147,16 @@ const char* CLoadoutWin::titleForCategory(monado::loadouts::Category category) {
     return "Loadouts";
 }
 
-void CLoadoutWin::applyOpenPromptHelp(CTitleAHelp& help) {
+CTitleAHelp::CustomHelpItem CLoadoutWin::openPromptHelpItem() {
     if (cf::CfGameManager::isClassicController(-1) != 0) {
-        help.setExtraHelp(0, "Loadouts", "mf00_com00_btn37.tpl"); // Classic ZL
-    } else {
-        help.setExtraHelp(57, "Loadouts", nullptr); // Wii Remote +
+        return {0, "Loadouts", "mf00_com00_btn37.tpl"}; // Classic ZL
     }
+    return {84, "Loadouts", nullptr}; // Wii Remote +
+}
+
+void CLoadoutWin::applyOpenPromptHelp(CTitleAHelp& help) {
+    const CTitleAHelp::CustomHelpItem item = openPromptHelpItem();
+    help.setExtraHelp(item.kyeassignRow, item.label, item.texName);
 }
 
 void CLoadoutWin::applyOverlayHelpBar(CTitleAHelp& help) {

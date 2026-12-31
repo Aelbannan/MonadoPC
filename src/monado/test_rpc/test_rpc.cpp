@@ -572,6 +572,10 @@ Json getState() {
         member.add("hp", Json(static_cast<double>(memberState.hp)));
         member.add("hp_ratio", Json(static_cast<double>(memberState.hpRatio)));
         member.add("action", Json(static_cast<double>(memberState.action)));
+        member.add("current_art", Json(memberState.currentArt));
+        member.add("orbs", Json(static_cast<double>(memberState.orbs)));
+        member.add("come_to_me", Json(memberState.comeToMe));
+        member.add("order_target", Json(memberState.orderTarget));
         member.add("in_battle", Json(memberState.isInBattle));
         Json artsCursor = Json::array();
         for (const int value : memberState.artsCursor) {
@@ -612,6 +616,7 @@ Json getState() {
     game.add("members", std::move(members));
     game.add("cameras", toArray(state.cameras));
     game.add("camera_lock", toArray({state.cameraLock.begin(), state.cameraLock.end()}));
+    game.add("gambits", Json(state.gambitsJson));
     {
         Json ac = Json::object();
         ac.add("total", Json(static_cast<double>(state.artCancel.totalCancels)));

@@ -1,5 +1,6 @@
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/ImprovedPartyAIBridge.hpp" // PC version
 #include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include <types.h>
@@ -348,6 +349,10 @@ int cf::CAIAction::fetchAction(cf::CAIActionSlot* out) {
         slot.entry.mType = cf::CAIActionEntry::AI_ACTION_PURSUE;
         slot.entry.mTarget = cf::CAIActionEntry::AI_ACTION_TARGET_DEFAULT;
         pushActionBack(&slot);
+        return 0;
+    }
+
+    if (pending <= 0 && cf::tryImprovedPartyAI(this)) {
         return 0;
     }
 

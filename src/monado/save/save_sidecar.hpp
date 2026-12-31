@@ -11,6 +11,7 @@
 #include "monado/camera_lock.hpp"
 #include "monado/expert_mode.hpp"
 #include "monado/fs/host_path.hpp"
+#include "monado/gambits.hpp"
 #include "monado/loadouts.hpp"
 #include "monado/transmog.hpp"
 
@@ -46,6 +47,7 @@ struct SaveExtras {
     monado::loadouts::ActiveState loadouts{};
     monado::expert_mode::State expertMode{};
     monado::camera_lock::State cameraLock{};
+    monado::gambits::ActiveState gambits = monado::gambits::makeDefaultState();
 };
 
 // The overridden slots of each character

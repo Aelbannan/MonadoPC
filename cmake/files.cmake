@@ -579,6 +579,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/CExchangeWin.cpp
     src/kyoshin/CFade.cpp
     src/kyoshin/CFloorMap.cpp
+    src/kyoshin/CGambitWin.cpp
     src/kyoshin/CGame.cpp
     src/kyoshin/CGameOption.cpp
     src/kyoshin/CGimmickGlobal.cpp
@@ -768,6 +769,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/chain/CChainTime.cpp
     src/kyoshin/cf/chain/CChainVoice.cpp
     src/kyoshin/cf/chain/CVisionTell.cpp
+    src/kyoshin/cf/ImprovedPartyAI.cpp
     src/kyoshin/cf/object/CAIAction.cpp
     src/kyoshin/cf/object/CActorParam.cpp
     src/kyoshin/cf/object/CActorParamSkillSlots.cpp

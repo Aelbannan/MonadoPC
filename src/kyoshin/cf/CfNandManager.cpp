@@ -267,6 +267,7 @@ static std::unique_ptr<monado::save::SaveExtras> NandCollectExtras() {
     extras->hasLoadouts = monado::loadouts::hasAnyLoadout(extras->loadouts);
     extras->expertMode = cf::expert_mode::getState();
     extras->cameraLock = cf::camera_lock::getState();
+    monado::gambits::copyActiveState(extras->gambits);
     return extras;
 }
 
@@ -1060,6 +1061,7 @@ int cf::CfNandManager::applyPendingImage() {
     monado::loadouts::setActiveState(sPendingExtras->loadouts);
     cf::expert_mode::setState(sPendingExtras->expertMode);
     cf::camera_lock::setState(sPendingExtras->cameraLock);
+    monado::gambits::setActiveState(sPendingExtras->gambits);
     sPendingExtras.reset();
 #endif
     CfNandSaveImage* still = gpCfNandManager->mImageBuf;

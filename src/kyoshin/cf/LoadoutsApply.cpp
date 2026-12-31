@@ -1,5 +1,7 @@
 #include "kyoshin/cf/LoadoutsApply.hpp"
 
+#include "monado/gambits.hpp"
+
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -296,6 +298,7 @@ monado::loadouts::CharacterLoadout captureCharacter(u16 charId) {
     out.gear = captureGear(charId);
     out.skills = captureSkills(charId);
     out.arts = captureArts(charId);
+    out.gambitSlot = static_cast<int8_t>(monado::gambits::getActiveLoadoutSlot(charId));
     return out;
 }
 
@@ -707,6 +710,9 @@ ApplyReport applyCharacter(u16 charId, const monado::loadouts::CharacterLoadout&
         refreshLiveActorVisuals(charId);
     }
     const ApplyReport rArts = applyArts(charId, loadout.arts);
+    if (loadout.gambitSlot >= 0 && loadout.gambitSlot < monado::gambits::kLoadoutCount) {
+        monado::gambits::setActiveLoadoutSlot(charId, loadout.gambitSlot);
+    }
 
     total.applied = true;
     total.gearChanged = rSkills.gearChanged || rGear.gearChanged || (stripped > 0);

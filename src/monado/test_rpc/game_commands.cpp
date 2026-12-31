@@ -10,6 +10,7 @@
 #include "game_commands.hpp"
 
 #include "monado/fast_loading.hpp"
+#include "monado/gambits.hpp"
 #include "monado/steady_frames.hpp"
 #include "test_rpc.hpp"
 
@@ -24,6 +25,7 @@
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
+#include "kyoshin/cf/CPcEffect07.hpp"
 #include "kyoshin/cf/CTaskREvent.hpp"
 #include "kyoshin/cf/CTaskREvtSequence.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
@@ -34,8 +36,8 @@
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
-#include "kyoshin/cf/ArtCancel.hpp"
 #include "kyoshin/cf/CameraLock.hpp"
+#include "kyoshin/cf/ArtCancel.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/Talks.hpp"
@@ -597,11 +599,14 @@ std::string dumpSave(const std::string& directory) {
     }
     const auto loadouts = std::make_unique<monado::loadouts::ActiveState>(); // too large for the stack
     monado::loadouts::copyActiveState(*loadouts);
+    const auto gambits = std::make_unique<monado::gambits::ActiveState>();
+    monado::gambits::copyActiveState(*gambits);
     const std::string texts[] = {monado::save::writeTransmogJson(monado::transmog::getActiveState()),
                                  monado::transmog::writeUnlocksJson(monado::transmog::getUnlockedEquipRows(),
                                                                     monado::transmog::getUnlockedWeaponRows()),
                                  monado::loadouts::writeLoadoutsJson(*loadouts),
-                                 monado::save::writeCameraLockJson(cf::camera_lock::getState())};
+                                 monado::save::writeCameraLockJson(cf::camera_lock::getState()),
+                                 monado::gambits::writeGambitsJson(*gambits)};
     std::string battle;
     for (int id = 1; id < 14; ++id) {
         describeBattleState(battle, "kept" + std::to_string(id), cf::CtrlObjectParamWork::getCharEntry(static_cast<u16>(id))->mParam, false);
@@ -622,6 +627,7 @@ std::string dumpSave(const std::string& directory) {
                            write("transmog_unlocks", texts[1].data(), texts[1].size()) &&
                            write("loadouts", texts[2].data(), texts[2].size()) &&
                            write("camera_lock", texts[3].data(), texts[3].size()) &&
+                           write("gambits", texts[4].data(), texts[4].size()) &&
                            write("random", ml::MTRand::getInstance(), 625 * sizeof(u32)) /* without a pointer that may be old */ &&
                            write("options", CGameOption::getInstance(), 0x40);
     return isWritten ? "" : "cannot write into " + directory;
@@ -1239,6 +1245,14 @@ GameState getState() {
             member.hp = actor->getHp();
             member.hpRatio = actor->getHpRatio();
             member.action = actor->getActionNo();
+            if (actor->mCurrentAction.mArts != nullptr && !actor->mCurrentAction.mArts->mName.empty()) {
+                member.currentArt = actor->mCurrentAction.mArts->mName.c_str();
+            }
+            if (actor->mDataIndex == cf::CHARA_MELIA) {
+                member.orbs = cf::CPcEffect07::countWaiting();
+            }
+            member.comeToMe = actor->ring.testFlag(cf::CAIActionRing::RING_ORDER_GIVEN);
+            member.orderTarget = actor->mOrderTargetId;
             member.isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
             const CMenuArtsSelect* arts = i == 0   ? CMenuArtsSelect::getInstance()
                                           : i == 1 ? CMenuArtsSelect::getPartnerInstance()
@@ -1287,6 +1301,11 @@ GameState getState() {
         for (int p = 0; p < monado::camera_lock::kMaxPlayers; p++) {
             const int lockState = cf::camera_lock::isTracking(p) ? 2 : (cf::camera_lock::isEnabled(p) ? 1 : 0);
             state.cameraLock.push_back(lockState);
+        }
+        {
+            const auto gambits = std::make_unique<monado::gambits::ActiveState>();
+            monado::gambits::copyActiveState(*gambits);
+            state.gambitsJson = monado::gambits::writeGambitsJson(*gambits);
         }
         state.riverCurrents = better_water::getRiverCurrents();
         if (cf::CfObjectMove* leader = cf::CfGameManager::getPlayer(0)) {
