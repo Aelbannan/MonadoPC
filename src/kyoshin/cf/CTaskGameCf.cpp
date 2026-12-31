@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CTaskGameCf.hpp"
+#include "kyoshin/cf/Bestiary.hpp" // PC version
 #include "monado/gambits.hpp"
 #include "monado/loadouts.hpp"
 #include "monado/transmog.hpp"
@@ -101,6 +102,7 @@ void CTaskGameCf::Draw() {}
         monado::gambits::reset();
         cf::expert_mode::setState({});
         cf::camera_lock::reset();
+        cf::bestiary::setState({});
         mMapId = 1;
         mMapSub = 1;
         mClockHour = 12;

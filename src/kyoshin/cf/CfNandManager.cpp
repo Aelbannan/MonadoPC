@@ -10,6 +10,7 @@
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/cf/CfTFile.hpp"
+#include "kyoshin/cf/Bestiary.hpp" // PC version
 #include "kyoshin/cf/CameraLock.hpp" // PC version
 #include "kyoshin/cf/ExpertMode.hpp" // PC version
 
@@ -268,6 +269,7 @@ static std::unique_ptr<monado::save::SaveExtras> NandCollectExtras() {
     extras->expertMode = cf::expert_mode::getState();
     extras->cameraLock = cf::camera_lock::getState();
     monado::gambits::copyActiveState(extras->gambits);
+    extras->bestiary = cf::bestiary::getState();
     return extras;
 }
 
@@ -1066,6 +1068,7 @@ int cf::CfNandManager::applyPendingImage() {
     cf::expert_mode::setState(sPendingExtras->expertMode);
     cf::camera_lock::setState(sPendingExtras->cameraLock);
     monado::gambits::setActiveState(sPendingExtras->gambits);
+    cf::bestiary::setState(sPendingExtras->bestiary);
     sPendingExtras.reset();
 #endif
     CfNandSaveImage* still = gpCfNandManager->mImageBuf;

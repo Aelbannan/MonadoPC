@@ -109,6 +109,7 @@ class CMenuBattleMode;
 class CMenuCollepedia;
 class CMenuEnemyState;
 class CMenuEnhancements;
+class CMenuBestiary;
 class CMenuExpertMode;
 class CMenuProfiles;
 class CMenuFade;
@@ -212,6 +213,7 @@ public:
     static CMenuPlayAward* createPlayAwardMenu();
     static CMenuEnhancements* createEnhancementsMenu(); // PC version
     static CMenuExpertMode* createExpertModeMenu(); // PC version
+    static CMenuBestiary* createBestiaryMenu(); // PC version
     static CMenuTimeAttack* createTimeAttackMenu(CMenuTimeAttack::Mode mode); // PC version
     static CMenuProfiles* createProfilesMenu(); // PC version
     static CMenuKizunaTalkList* createKizunaTalkListMenu();

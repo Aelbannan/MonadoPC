@@ -133,7 +133,8 @@ also have `arts_cursor` (of a player whose arts are shown: the slot, 4 is the mi
 the battle, 1 ends it, 2 lures, 3 is the chain attack, 4 the talent art), `level`, `exp` since that level, `max_hp`, `strength`, `skill_points` (affinity coins) and `reserve_exp`
 (Expert Mode). `game.nearest_enemy` and `game.nearest_npc`
 are the positions of the enemy and of the person next to the leader. `game.cameras` has three numbers for the
-place of the camera and three for what it looks at, and with a second player six more for theirs.
+place of the camera and three for what it looks at, and with a second player six more for theirs. `game.nearest_enemy_row`
+is the row of that enemy in `BTL_enelist`, 0 without one.
 
 ### Talks, trades and windows
 
@@ -142,7 +143,7 @@ else has the whole screen. `game.windows` has what a player has to answer or clo
 belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`,
 `trade`, `quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `collectopaedia`, `heart_to_hearts`,
 `achievements`, `tutorial_list`, `item_list`, `arts`, `skills`, `map`, `affinity_chart`, `crafting`, `save`, `options`,
-`skip_time`, `enhancements`, `expert_mode`, `time_attack`, `quick_map` (Minus) and `other`.
+`skip_time`, `enhancements`, `expert_mode`, `bestiary`, `time_attack`, `quick_map` (Minus) and `other`.
 The third entry, `cursor`, tells where the cursor is in the main menu, on the party page and on Enhancements, and is empty in all other windows
 and while a button would be lost because the page still opens, closes or loads:
 
@@ -156,6 +157,9 @@ to tell where a cursor is as long as people move behind it.
 
 `game.level_previews` has an entry for each open page of Expert Mode, with what it shows: `player`, `character`, the
 `level` chosen there, and the `max_hp` and `strength` that the character would have.
+`game.bestiary` has the rows in `BTL_enelist` of all enemies that were beaten in an Enhanced profile. On its page the cursor is
+`<map>/<row, 0 while it is locked>/<0, or 1 for the super rare drops>/<1 while its model is shown, or 0>/<number of its drops>`.
+
 `game.time_attack` tells how a challenge goes (only in Enhanced profiles, config `"profile": "enhanced"`): `phase` (empty without one, else `leaving`,
 `entering`, `fighting`, `won`, `results`, `defeated`, `asking`, `interrupted` or `returning`), whether the `portal` is there
 and `can_use_portal`, the `wave` from 1, the `frames` that the clock has run, and `result`: the seconds, healed HP, chain
@@ -174,7 +178,7 @@ one opens later, so look for it in `game.windows`. `quest_reward` finishes the q
 ### Running all in-game suites and filtering by tag
 
 `run_tests.py` is the unified entry point for all Python in-game suites (`split_screen.py`, `transmog.py`,
-`graphics.py`, `procedural_cave.py`, `time_attack.py`, `long_play.py`) and JSON scenarios (`*.json`). Every test can carry multiple tags:
+`graphics.py`, `procedural_cave.py`, `time_attack.py`, `bestiary.py`, `long_play.py`) and JSON scenarios (`*.json`). Every test can carry multiple tags:
 
 ```sh
 # List all available tags and test counts (no disc or binary needed)

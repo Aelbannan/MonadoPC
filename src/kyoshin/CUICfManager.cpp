@@ -21,6 +21,7 @@
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/ExpertMode.hpp" // PC version
 #include "kyoshin/menu/CMenuEnhancements.hpp" // PC version
+#include "kyoshin/menu/CMenuBestiary.hpp" // PC version
 #include "kyoshin/menu/CMenuExpertMode.hpp" // PC version
 #include "kyoshin/menu/CMenuProfiles.hpp" // PC version
 
@@ -1127,6 +1128,19 @@ CMenuExpertMode* CUICfManager::createExpertModeMenu() {
         return nullptr;
     }
     CMenuExpertMode* menu = CMenuExpertMode::create(spInstance->mMenuParent, spInstance->mScene);
+    if (menu == nullptr) {
+        return nullptr;
+    }
+    spInstance->addMenu(menu);
+    return menu;
+}
+
+// PC version: the Bestiary.
+CMenuBestiary* CUICfManager::createBestiaryMenu() {
+    if (spInstance == nullptr) {
+        return nullptr;
+    }
+    CMenuBestiary* menu = CMenuBestiary::create(spInstance->mMenuParent, spInstance->mScene);
     if (menu == nullptr) {
         return nullptr;
     }

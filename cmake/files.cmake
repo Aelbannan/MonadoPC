@@ -694,6 +694,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/ExpertMode.cpp
     src/kyoshin/cf/ArtCancel.cpp
     src/kyoshin/cf/BattleSwap.cpp
+    src/kyoshin/cf/Bestiary.cpp
     src/kyoshin/cf/CameraLock.cpp
     src/kyoshin/cf/PartyChanges.cpp
     src/kyoshin/cf/PlayerMenus.cpp
@@ -893,6 +894,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuPassiveSkill.cpp
     src/kyoshin/menu/CMenuPause.cpp
     src/kyoshin/menu/CMenuEnhancements.cpp
+    src/kyoshin/menu/CMenuBestiary.cpp
     src/kyoshin/menu/CMenuExpertMode.cpp
     src/kyoshin/menu/CMenuTimeAttack.cpp
     src/kyoshin/menu/CMenuProfiles.cpp
@@ -913,6 +915,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuVision.cpp
     src/kyoshin/menu/CMenuZeal.cpp
     src/kyoshin/menu/MenuSnd.cpp
+    src/kyoshin/menu/parts/CModelDispEnemy.cpp
     src/kyoshin/menu/parts/CModelDispEquip.cpp
     src/kyoshin/plugin/BdatExtend.cpp
     src/kyoshin/plugin/CBdat.cpp

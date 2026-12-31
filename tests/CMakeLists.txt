@@ -239,6 +239,17 @@ monado_add_unit_test(test_expert_mode
     LIBRARIES monado_test_os
 )
 
+monado_add_unit_test(test_bestiary
+    SOURCES
+        unit/test_bestiary.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/transmog/transmog.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/loadouts/loadouts.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/profiles/profiles.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
+    LIBRARIES monado_test_os
+)
+
 monado_add_unit_test(test_camera_lock
     SOURCES
         unit/test_camera_lock.cpp

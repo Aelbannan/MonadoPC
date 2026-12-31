@@ -180,6 +180,7 @@ struct GameState {
     std::vector<MemberState> members; // those on the field, the leader first
     std::vector<float> cameras; // place and target of each, three numbers each; the second one in split screen
     std::vector<int> cameraLock; // per-player enhanced locked camera state (0=off, 1=armed, 2=tracking)
+    std::string bestiaryJson; // rows of BTL_enelist that have been beaten (monado::bestiary::writeJson)
     std::string gambitsJson; // non-default gambit state JSON (monado::gambits::writeGambitsJson)
     struct ArtCancelState {
         uint32_t totalCancels = 0;
@@ -192,6 +193,7 @@ struct GameState {
     std::vector<float> riverCurrents; // of Better Water, along x and z in meters a second, for each kind and picture
     std::vector<int> indoors; // for each of the cameras whether its light is that of a room (1)
     std::vector<float> nearestEnemy; // its position; empty without enemies
+    int nearestEnemyRow = 0; // in BTL_enelist
     std::vector<float> nearestNpc;
     std::vector<PersonState> people;
     std::vector<TalkState> talks;

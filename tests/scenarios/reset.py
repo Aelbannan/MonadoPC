@@ -47,7 +47,7 @@ class Reference:
         self.data.pop("random")
         self.random = None  # that of the first reset
         self.look = self.get_look()
-        expect(len(self.data) == 14 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
+        expect(len(self.data) == 15 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
 
     def get_look(self):
         """What the state shows and a save does not have. Without what moves by itself."""
@@ -133,6 +133,16 @@ def expert_level(team):
     team.open_page(0, "expert_mode")
     change_level(team, 0, "left", 3)
     expect(team.state()["members"][0]["reserve_exp"] > 0, "nothing is in the reserve")
+
+
+def beaten_enemies(team):
+    go_to_colony(team)
+    before = team.state()["bestiary"]
+    team.game.jump(**{"story_progress": COLONY["story_progress"], **FIELD})
+    team.wait_until(lambda: team.state()["nearest_enemy"], "an enemy")
+    team.game.set_hp("enemies", 0)
+    team.step(120)
+    expect(team.state()["bestiary"] != before, "the Bestiary has not changed")
 
 
 def menus_of_both(team):
@@ -266,7 +276,7 @@ def saved_game(team):
 
 
 STATES = {
-    "party_and_menus": [another_party, items_and_quests, expert_level, menus_of_both, page_of_player2],
+    "party_and_menus": [another_party, items_and_quests, expert_level, beaten_enemies, menus_of_both, page_of_player2],
     "talks_and_windows": [two_talks, trade, quest_window, tutorial],
     "fights_and_scenes": [crafting, fight, strike, cutscene, cutscene_that_begins, cutscene_that_loads],
     "loads_and_settings": [map_that_loads, player2_unplugged, settings, saved_game],

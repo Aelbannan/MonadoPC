@@ -6,6 +6,7 @@
 #include "kyoshin/MenuUtil.hpp"
 #include "monolib/device/CDeviceFile.hpp"
 #include "monolib/device/CDeviceFont.hpp"
+#include "monolib/device/CDeviceFontInfoExt.hpp"
 #include "monolib/lib/CLibLayout.hpp"
 
 #include <revolution/GX.h>
@@ -203,6 +204,50 @@ void drawCursor(const Pictures& pictures, f32 x, f32 y, int frame, u8 alpha) {
     TPLPalette* cursor = pictures("mf00_cursor06.tpl");
     drawPicture(cursor, x, y - 12.0f, 32.0f, 24.0f, alpha, kCursor);
     drawPicture(cursor, x, y - 12.0f, 32.0f, 24.0f, static_cast<u8>(alpha * glow * 0.5f), kCursorGlow);
+}
+
+void DisplayFont::load(IWorkEvent* page) {
+    // The pack finds a file by three bits of its name, which are all that is left of the real one. Any with the same bits will do
+    mFile = CDeviceFile::readFile(mtl::MemManager::getHandleMEM2(), "font/decor.brfna", page, 0, 0);
+}
+
+bool DisplayFont::attach(CEventFile* event) {
+    if (mFile == nullptr || event->mFileHandle != mFile) {
+        return false;
+    }
+    u8* data = event->mResult == CBM_DONE ? mFile->getData() : nullptr; // else it goes with the handle
+    mFile = nullptr;
+    if (data != nullptr) {
+        const u32 size = nw4r::ut::PackedFont::GetRequireBufferSize(data, sNoGlyphGroups, 1.0f);
+        mBuffer = size != 0 ? mtl::MemManager::allocate_head(mtl::MemManager::getHandleMEM2(), size, 0x20) : nullptr;
+        if (mBuffer != nullptr && !mFont.Construct(mBuffer, size, data, sNoGlyphGroups)) {
+            mtl::MemManager::deallocate(mBuffer);
+            mBuffer = nullptr;
+        }
+        mtl::MemManager::deallocate(data);
+    }
+    return true;
+}
+
+void DisplayFont::release() {
+    closeFileHandle(&mFile);
+    if (mBuffer != nullptr) {
+        mFont.Destroy();
+        mtl::MemManager::deallocate(mBuffer);
+        mBuffer = nullptr;
+    }
+}
+
+const nw4r::ut::Font* DisplayFont::getFor(const wchar_t* text) const {
+    if (mBuffer == nullptr) {
+        return nullptr;
+    }
+    for (; *text != L'\0'; text++) {
+        if (!mFont.HasGlyph(static_cast<u16>(*text))) {
+            return nullptr;
+        }
+    }
+    return &mFont;
 }
 
 void Archives::load(IWorkEvent* page) {

@@ -79,7 +79,7 @@ public:
     // The entries of the pages, values of mSubCursor.
     enum ItemEntry { ITEM_ENTRY_ITEMS, ITEM_ENTRY_MAKE_CRYSTAL, ITEM_ENTRY_COLLEPEDIA }; // name-guess
     enum ArtsEntry { ARTS_ENTRY_ARTS, ARTS_ENTRY_PASSIVE_SKILLS }; // name-guess
-    enum RecordEntry { RECORD_ENTRY_QUEST_LOG, RECORD_ENTRY_KIZUNAGRAM, RECORD_ENTRY_KIZUNA_TALKS, RECORD_ENTRY_PLAY_AWARDS }; // name-guess
+    enum RecordEntry { RECORD_ENTRY_QUEST_LOG, RECORD_ENTRY_KIZUNAGRAM, RECORD_ENTRY_KIZUNA_TALKS, RECORD_ENTRY_PLAY_AWARDS, RECORD_ENTRY_BESTIARY }; // name-guess. PC version: the last one
     enum OtherEntry { OTHER_ENTRY_SKIP_TIMER, OTHER_ENTRY_TUTORIALS }; // name-guess
     enum SystemEntry { SYSTEM_ENTRY_SAVE, SYSTEM_ENTRY_LOAD, SYSTEM_ENTRY_OPTIONS, SYSTEM_ENTRY_ENHANCEMENTS, SYSTEM_ENTRY_EXPERT_MODE }; // name-guess. PC version: the last two
 
@@ -87,9 +87,11 @@ public:
     int getSubEntry() const; // PC version
     s32 mSubCursor; // 0xC4 entry of the open page (ItemEntry and so on). name-guess
     u8 mItemLocked[7]; // 0xC8 - main entries that cannot be opened. name-guess
-    u8 mSubItemLocked[16]; // 0xCF - sub entries, all pages in a row (3, 2, 4, 2, 3). name-guess. PC version: and the two of SystemEntry
+    u8 mSubItemLocked[17]; // 0xCF - sub entries, all pages in a row (3, 2, 4, 2, 3). name-guess. PC version: and the two of SystemEntry, then the Bestiary
     bool mHasExpertMode = false; // PC version: while the page of the system is open
+    bool mHasBestiary = false; // PC version: while the page of the records is open
     f32 mSystemShift = 0.0f; // PC version: how far its first three entries have moved to the left
+    f32 mRecordShift = 0.0f; // the same of the four records
     s32 mState; // 0xE0 State
     // mState. name-guess
     enum State {
@@ -116,9 +118,10 @@ public:
     void openSubScreen();
     bool isMenuForbidden();
     void updateLocks();
-    void addSystemEntries();     // PC version
+    void addEntries();     // PC version
+    int getRecordEntryCount() const { return mHasBestiary ? 5 : 4; } // PC version
     int getSystemEntryCount() const { return mHasExpertMode ? 5 : 4; } // PC version
-    void animateSystemEntries(); // PC version
+    void animateAddedEntries(); // PC version
 
     static CMainMenu* getInstance();
     static bool isOpen();
