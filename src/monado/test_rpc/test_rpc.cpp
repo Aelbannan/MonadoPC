@@ -611,6 +611,20 @@ Json getState() {
     }
     game.add("members", std::move(members));
     game.add("cameras", toArray(state.cameras));
+    {
+        Json ac = Json::object();
+        ac.add("total", Json(static_cast<double>(state.artCancel.totalCancels)));
+        ac.add("timed", Json(static_cast<double>(state.artCancel.timedCancels)));
+        ac.add("art_to_art", Json(static_cast<double>(state.artCancel.artToArtCancels)));
+        ac.add("leader_hit_resolved", Json(state.artCancel.leaderHitResolved));
+        ac.add("leader_frames_since_hit", Json(static_cast<double>(state.artCancel.leaderFramesSinceHit)));
+        Json skills = Json::array();
+        for (uint16_t id : state.artCancel.customSkills) {
+            skills.items.emplace_back(static_cast<double>(id));
+        }
+        ac.add("custom_skills", std::move(skills));
+        game.add("art_cancel", std::move(ac));
+    }
     game.add("river_currents", toArray(state.riverCurrents));
     game.add("indoors", toArray({state.indoors.begin(), state.indoors.end()}));
     game.add("nearest_enemy", toArray(state.nearestEnemy));

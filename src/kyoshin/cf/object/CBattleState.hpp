@@ -327,7 +327,7 @@ namespace cf {
 
         bool isEmpty() const {
             for (int i = 0; i < 8; i++) {
-                if (entries[i].mStatusId != 0) return false;
+                if (entries[i].mStatusId != 0 || entries[i].mSkill != 0) return false;
             }
             return true;
         }

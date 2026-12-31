@@ -1625,7 +1625,8 @@ void addGemStatus(cf::CBattleStateGemTable* table,
     int i;
     for (i = 0; i < 8; i++) {
         cf::CBattleStateGem* s = &table->entries[i];
-        if (id == s->mStatusId && (attaches == SKILL_FITS_ALL || (inWeapon == s->flag && accumulates != 0))) {
+        const bool sameEffect = (id != 0) ? (id == s->mStatusId) : (s->mSkill == skill);
+        if (sameEffect && (attaches == SKILL_FITS_ALL || (inWeapon == s->flag && accumulates != 0))) {
             break;
         }
     }

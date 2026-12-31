@@ -689,6 +689,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfGameFlag.cpp
     src/kyoshin/cf/CfGameManager.cpp
     src/kyoshin/cf/ExpertMode.cpp
+    src/kyoshin/cf/ArtCancel.cpp
     src/kyoshin/cf/BattleSwap.cpp
     src/kyoshin/cf/PartyChanges.cpp
     src/kyoshin/cf/PlayerMenus.cpp
@@ -905,6 +906,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuZeal.cpp
     src/kyoshin/menu/MenuSnd.cpp
     src/kyoshin/menu/parts/CModelDispEquip.cpp
+    src/kyoshin/plugin/BdatExtend.cpp
     src/kyoshin/plugin/CBdat.cpp
     src/kyoshin/plugin/ocBdat.cpp
     src/kyoshin/plugin/ocBuiltin.cpp

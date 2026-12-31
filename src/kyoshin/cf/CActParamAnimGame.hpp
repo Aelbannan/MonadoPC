@@ -84,6 +84,7 @@ public:
     // Overrides of CActParamAnim, slots 0xE0 and 0xE4.
     void initAnimState();
     void stepAnimFrame();
+    int tryArtCancel() override; // PC version (Enhanced mode)
     bool startIfBattleStart(u32 type);
     bool startIfDeepWater(u32 type);
     bool startIfShallowWater(u32 type);

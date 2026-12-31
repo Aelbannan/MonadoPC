@@ -222,6 +222,21 @@ monado_add_unit_test(test_battle_swap
 )
 target_include_directories(test_battle_swap PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
+monado_add_unit_test(test_art_cancel
+    SOURCES
+        unit/test_art_cancel.cpp
+)
+target_include_directories(test_art_cancel PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
+monado_add_unit_test(test_bdat_extend
+    SOURCES
+        unit/test_bdat_extend.cpp
+        ${CMAKE_SOURCE_DIR}/src/kyoshin/plugin/CBdat.cpp
+        ${CMAKE_SOURCE_DIR}/src/kyoshin/plugin/BdatExtend.cpp
+)
+target_link_libraries(test_bdat_extend PRIVATE monado_common)
+target_include_directories(test_bdat_extend PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
+
 monado_add_unit_test(test_fs_and_formats
     SOURCES
         unit/test_fs_and_formats.cpp

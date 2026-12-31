@@ -402,7 +402,7 @@ void cf::CBattleState::setGemTable(const cf::CBattleStateGemTable* table) {
         if (table->entries[i].mSkill == 0 && table->entries[i].mAttrType == 0 && table->entries[i].mStatusId == 0) {
             empty = true;
         }
-        if (!empty) {
+        if (!empty && table->entries[i].mStatusId != 0) {
             cf::CBattleStateEntry entry;
             memset(&entry, 0, sizeof(entry));
             entry.mId = table->entries[i].mStatusId;

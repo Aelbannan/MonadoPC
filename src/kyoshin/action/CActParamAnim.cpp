@@ -323,7 +323,7 @@ u32 CActParamAnim::getActionNo() {
 }
 
 // Starts `action` of the slots; `forceMain` is the value for mForceMain when that is still 0.
-inline void CActParamAnim::startSlotAnim(u32 action, BOOL forceMain) {
+void CActParamAnim::startSlotAnim(u32 action, BOOL forceMain) {
     int animIndex;
     if (mForceMain == 0) {
         mForceMain = forceMain;

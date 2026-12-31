@@ -19,6 +19,7 @@
 #include "monolib/scn/CScnColiHandle.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
 #include "kyoshin/PtrUtil.hpp"
+#include "kyoshin/cf/ArtCancel.hpp"
 
 // Largest distances from the walls to climb. They are writable data.
 static f32 sClimbOnBelowRadius = 1.08f;  // name-guess: distance to a wall climbed from below
@@ -50,6 +51,17 @@ void cf::CActParamAnimGame::initAnimState() {
     this->mOffGroundFrames = 0;
     this->mOffGroundFramesMax = 2;
     this->mLandFrames = 0;
+}
+
+int cf::CActParamAnimGame::tryArtCancel() {
+    if (this->mObj == nullptr || (this->mObj->mKindFlags & CfObject::KIND_PC) == 0) {
+        return 0;
+    }
+    CfObjectActor* actor = static_cast<CfObjectActor*>(this->mObj);
+    if (this != actor->mTarget[0]) {
+        return 0;
+    }
+    return cf::art_cancel::tryCancel(actor, this);
 }
 
 // Switches the movement off for actors that something else places: no gravity, no turning, no ground.
@@ -741,6 +753,19 @@ void cf::CActParamAnimGame::stepAnimFrame() {
                 this->mAirMoveScale = 1.0f;
             }
             CActParamAnim::stepAnimFrame();
+            if (this->mObj != nullptr && (this->mObj->mKindFlags & CfObject::KIND_PC) != 0) {
+                CfObjectActor* actor = static_cast<CfObjectActor*>(this->mObj);
+                if (this == actor->mTarget[0]) {
+                    const cf::CActorMove* curMove = actor->getMoveSnapshot();
+                    const s32 runningActionNo = (curMove != nullptr && curMove->mArts != nullptr) ? curMove->mActionNo : 0;
+                    const s32 reqActionNo = this->mInput != nullptr ? this->mInput->mActionNo : 0;
+                    const bool hasActionInput = this->mInput != nullptr &&
+                                                (this->mInput->mInputFlags & CActInput::INPUT_ACTION) != 0 &&
+                                                cf::art_cancel::isArtActionNo(reqActionNo) &&
+                                                reqActionNo != runningActionNo;
+                    cf::art_cancel::onFrameTick(actor, hasActionInput, reqActionNo);
+                }
+            }
         }
     }
 

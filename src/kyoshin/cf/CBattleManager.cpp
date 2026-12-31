@@ -41,6 +41,7 @@
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 #include "kyoshin/action/CActInput.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
+#include "kyoshin/cf/ArtCancel.hpp" // PC version
 
 // The state of the vision in which startMove does nothing.
 cf::CVision::StateFunc sVisionRestoreBattle = &cf::CVision::restoreBattle;
@@ -525,6 +526,10 @@ float cf::CBattleManager::getHealRate(cf::CfObjectActor* giver, cf::CfObjectActo
                 }
             }
         }
+        if (arts != nullptr && (arts->mFlags & cf::CAttackParam::ARTS_FLAG_IS_ARTS) &&
+            artsCategory(arts) == cf::CAttackParam::ARTS_ATK_TYPE_EFFECT) {
+            result += cf::art_cancel::getActiveHealBonus(giver);
+        }
     }
 
     return result;
@@ -664,6 +669,7 @@ static inline void endBattleStance(cf::CfObjectActor* actor) { // name-guess
 
 // PC version: the same for one member whose fight is over while others go on.
 void cf::CBattleManager::resetAfterFight(cf::CfObjectActor* member) {
+    cf::art_cancel::resetActor(member);
     endBattleStance(member);
     resetMemberAfterBattle(member);
 }
@@ -1033,6 +1039,9 @@ void cf::CBattleManager::startMove(cf::CfObjectActor* actor, u32 param) {
                 }
             }
             actor->addTp(-penalty);
+        }
+        if (subObj->mFlags & cf::CAttackParam::ARTS_FLAG_IS_ARTS) {
+            cf::art_cancel::onStartMove(actor, subObj);
         }
     }
 
@@ -1566,6 +1575,9 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
     {
         u32 result = move->mFlags[0].flags;
         move->mDamageRate = 1.0f;
+        if (move->mArts != nullptr && (move->mArts->mFlags & cf::CAttackParam::ARTS_FLAG_IS_ARTS)) {
+            move->mDamageRate += cf::art_cancel::getActiveDamageBonus(attacker);
+        }
         move->mBaseDamage = 1.0f;
         move->mDamage = 0.0f;
         move->mAddedDamage = 0.0f;
@@ -2883,6 +2895,14 @@ void cf::CBattleManager::hitTargets(cf::CfObjectActor* actor) {
                     workOutMove(actor, target, src2);
                 }
             }
+            const bool isNonDamaging = nextArts != nullptr &&
+                                       (nextArts->mAtkType == cf::CAttackParam::ARTS_ATK_TYPE_EFFECT ||
+                                        nextArts->mAtkType == cf::CAttackParam::ARTS_ATK_TYPE_AURA);
+            const u32 moveFlags = copy.mFlags[0].flags;
+            const bool cleanHit = (moveFlags & cf::CActorMove::RESULT_HIT) != 0 &&
+                                  (moveFlags & cf::CActorMove::RESULT_GUARDED) == 0;
+            const bool landed = target != nullptr && (isNonDamaging || cleanHit);
+            cf::art_cancel::onHit(actor, landed);
         }
     }
 }

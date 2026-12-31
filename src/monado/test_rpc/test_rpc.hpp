@@ -164,6 +164,14 @@ struct GameState {
     std::vector<int> party; // the characters, the leader first
     std::vector<MemberState> members; // those on the field, the leader first
     std::vector<float> cameras; // place and target of each, three numbers each; the second one in split screen
+    struct ArtCancelState {
+        uint32_t totalCancels = 0;
+        uint32_t timedCancels = 0;
+        uint32_t artToArtCancels = 0;
+        bool leaderHitResolved = false;
+        int32_t leaderFramesSinceHit = -1;
+        uint16_t customSkills[5] = {};
+    } artCancel;
     std::vector<float> riverCurrents; // of Better Water, along x and z in meters a second, for each kind and picture
     std::vector<int> indoors; // for each of the cameras whether its light is that of a room (1)
     std::vector<float> nearestEnemy; // its position; empty without enemies

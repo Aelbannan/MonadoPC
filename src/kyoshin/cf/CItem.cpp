@@ -1,5 +1,6 @@
 
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/ArtCancel.hpp" // PC version
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CItem.hpp"
 #include "monado/profiles.hpp"
@@ -462,6 +463,9 @@ void cf::ItemCrystalImpl::setup(CItemData* rec) {
     for (s32 i = 0; i <= count; i++) {
         skillIds[i] = (u16)(first + i);
     }
+    if (u16 customSkill = cf::art_cancel::getCustomSkillIdForElement((u8)elementId); customSkill != 0) {
+        skillIds[++count] = customSkill;
+    }
     for (s32 i = 0; i <= count; i++) {
         u32 a = ml::math::mtRand(count + 1);
         u32 b = ml::math::mtRand(count + 1);
@@ -510,6 +514,10 @@ void cf::ItemDropCrystalImpl::setup(CItemData* rec) {
     skillIds[0] = (u16)skill1.b;
     BdatValue skill2 = getBdatStringColumnValue(handle, "skill2", row);
     skillIds[1] = (u16)skill2.b;
+    if (u16 customSkill = cf::art_cancel::getCustomSkillIdForElement(element.b);
+        customSkill != 0 && ml::math::mtRand(100) < 15) {
+        skillIds[1] = customSkill;
+    }
     BdatValue named = getBdatStringColumnValue(::cf::CfBdat::spCurBtlEneListFileData, "named", (u16)n);
     // Row of sSkillValueRanges: 2 or 3 for a named enemy, else 0 or 1. From there on n is the maximum.
     n = named.b != 0 ? 2 : 0;

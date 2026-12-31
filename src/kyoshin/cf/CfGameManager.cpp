@@ -201,6 +201,7 @@ cf::CfObject* createObjectFromRecord(
 #include "kyoshin/menu/CMenuItemExchange.hpp"
 #include "kyoshin/menu/CMenuMapSelectSC.hpp"
 #include "kyoshin/cf/BattleSwap.hpp" // PC version
+#include "kyoshin/cf/ArtCancel.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerTwo.hpp" // PC version
 
@@ -456,6 +457,7 @@ void cf::CfGameManager::createSubsystems(CScn* scene) {
     gmBattleBgmKind = -1;
     gmBattleBgmEnding = 0;
     gmTimeScale = zero;
+    cf::art_cancel::resetAll();
     cf::CfBdat::loadBdatFileTable();
 
     for (u32 i = 0; i < 3; ++i) {

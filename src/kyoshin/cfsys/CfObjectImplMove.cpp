@@ -12,6 +12,7 @@
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "kyoshin/cf/BattleSwap.hpp"
+#include "kyoshin/cf/ArtCancel.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"  // cf::CfGameManager::getInstance (owner)
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
 #include "kyoshin/cfsys/CfObjectImplMove.hpp"
@@ -934,6 +935,7 @@ void cf::CfObjectImplMove::onTransition(CActParamAnim* src, u32 kind, const CAct
     if (mActor == nullptr) {
         return;
     }
+    cf::art_cancel::onTransition(mActor, prevKind, kind);
     if (prevKind == cf::ACTION_ATTACK) {
         endMoveStatus();
         mActor->setActSpeedScale(1.0f);

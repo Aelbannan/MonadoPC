@@ -479,6 +479,9 @@ int CActParamData::updateTrack(CActParamTrack* track) {
     if (head == nullptr || mCallbackAnim == nullptr) {
         return 0;
     }
+    if (mCallbackAnim->tryArtCancel() != 0) {
+        return 1;
+    }
     if (checkConditions(head, track == &mOverlay, 0) != 0) {
         return 1;
     }
@@ -490,6 +493,9 @@ int CActParamData::updateTrack(CActParamTrack* track) {
         }
     }
 
+    if (mCallbackAnim->tryArtCancel() != 0) {
+        return 1;
+    }
     if (track->mNextAction != 0) {
         if (mCallbackAnim->startNextAction(track->mNextAction, track == &mOverlay) != 0) {
             return 1;

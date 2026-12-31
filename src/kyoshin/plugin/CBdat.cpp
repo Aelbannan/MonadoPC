@@ -6,12 +6,17 @@
 #ifndef __MWERKS__
 #include <cstddef>
 #include <monado/endian.hpp>
+#include <string>
+#include <unordered_map>
 #endif
 
 // name-guess: the seven loaded files
 BdatNameIndexHdr* sBdatTables[CBdat::ENTRY_MENU_PAGE];
 // PC version: those of a page of the main menu, for each player
 ml::task_owner::PerOwner<BdatNameIndexHdr*> sPageTables[2];
+#ifndef __MWERKS__
+static std::unordered_map<std::string, BdatHeader*> sTableOverrides;
+#endif
 
 static BdatNameIndexHdr*& getEntry(u32 idx) {
     return idx < CBdat::ENTRY_MENU_PAGE ? sBdatTables[idx] : sPageTables[idx - CBdat::ENTRY_MENU_PAGE].own();
@@ -50,6 +55,7 @@ void CBdat::clearEntries() {
     for (auto& tables : sPageTables) {
         tables = ml::task_owner::PerOwner<BdatNameIndexHdr*>();
     }
+    clearTableOverrides();
 }
 
 void CBdat::setBdatEntry(u32 idx, void* p) {
@@ -83,7 +89,29 @@ BdatHeader* CBdat::findTable(BdatNameIndexHdr* file, const char* pName) {
     return nullptr;
 }
 
-BdatHeader* CBdat::getFP(const char* pName) {
+void CBdat::setTableOverride(const char* pName, BdatHeader* table) {
+#ifndef __MWERKS__
+    if (pName == nullptr) {
+        return;
+    }
+    if (table == nullptr) {
+        sTableOverrides.erase(pName);
+    } else {
+        sTableOverrides[pName] = table;
+    }
+#else
+    (void)pName;
+    (void)table;
+#endif
+}
+
+void CBdat::clearTableOverrides() {
+#ifndef __MWERKS__
+    sTableOverrides.clear();
+#endif
+}
+
+BdatHeader* CBdat::getBaseFP(const char* pName) {
     for (s32 i = 0; i < static_cast<s32>(ARRAY_SIZE(sBdatTables)); i++) {
         if (sBdatTables[i] != nullptr) {
             BdatHeader* table = findTable(sBdatTables[i], pName);
@@ -93,6 +121,18 @@ BdatHeader* CBdat::getFP(const char* pName) {
         }
     }
     return findPageTable(pName);
+}
+
+BdatHeader* CBdat::getFP(const char* pName) {
+#ifndef __MWERKS__
+    if (pName != nullptr && !sTableOverrides.empty()) {
+        auto it = sTableOverrides.find(pName);
+        if (it != sTableOverrides.end()) {
+            return it->second;
+        }
+    }
+#endif
+    return getBaseFP(pName);
 }
 
 BdatHeader* CBdat::findPageTable(const char* pName) {

@@ -151,6 +151,7 @@ public:
     virtual int startAfterUpdates(u32 action, u16 updates);
     virtual int startAfterEndUpdates(u32 action, u16 updates);
     virtual int startLatchedAction();
+    virtual int tryArtCancel() { return 0; } // PC version (Enhanced mode)
     virtual int startIfTurning(u32 action);
     virtual int startIfNotTurning(u32 action);
     virtual bool startIfFalling(u32 type);

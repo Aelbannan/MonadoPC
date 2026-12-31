@@ -34,6 +34,7 @@
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/ArtCancel.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/Talks.hpp"
@@ -1285,6 +1286,20 @@ GameState getState() {
             const ml::CVec3 place = *leader->getPosVector();
             state.nearestEnemy = getNearest(getEneObjList(), place);
             state.nearestNpc = getNearest(getNpcObjList(), place);
+            const auto ac = cf::art_cancel::getTelemetry(static_cast<cf::CfObjectActor*>(leader));
+            state.artCancel.totalCancels = ac.totalCancels;
+            state.artCancel.timedCancels = ac.timedCancels;
+            state.artCancel.artToArtCancels = ac.artToArtCancels;
+            state.artCancel.leaderHitResolved = ac.leaderHitResolved;
+            state.artCancel.leaderFramesSinceHit = ac.leaderFramesSinceHit;
+        }
+        {
+            const auto& ids = cf::art_cancel::getCustomSkillIds();
+            state.artCancel.customSkills[0] = ids.cancelPower;
+            state.artCancel.customSkills[1] = ids.cancelRecast;
+            state.artCancel.customSkills[2] = ids.cancelGauge;
+            state.artCancel.customSkills[3] = ids.physicalCancel;
+            state.artCancel.customSkills[4] = ids.etherCancel;
         }
         for (cf::CfObject* object : *getNpcObjList()) {
             if (!object->isNpcKind() || !object->isVisible()) {

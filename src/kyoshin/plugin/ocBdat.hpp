@@ -121,6 +121,10 @@ public:
 
     // Table with the name in one of the registered files, NULL if there is none.
     static BdatHeader* getFP(const char* pName);
+    // PC version: table lookup ignoring runtime overrides, and override registry for extended tables.
+    static BdatHeader* getBaseFP(const char* pName);
+    static void setTableOverride(const char* pName, BdatHeader* table);
+    static void clearTableOverrides();
 
     // The same in one file.
     static BdatHeader* findTable(BdatNameIndexHdr* file, const char* pName);
