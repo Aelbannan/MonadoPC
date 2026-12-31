@@ -1,5 +1,6 @@
 // See CtrlPartner.hpp. The code follows CtrlRemote, the controller of the leader.
 #include "kyoshin/cf/BattleSwap.hpp" // PC version
+#include "kyoshin/cf/CameraLock.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/CtrlPartner.hpp"
@@ -325,6 +326,10 @@ void cf::CtrlPartner::updateTarget() {
         } else {
             canSwitch = !isHeld(PAD_INPUT_FLAG_CLASSIC_ZR);
         }
+        const int playerIndex = battle_swap::isControlling(mMoveObj) ? 0 : 1;
+        if (cf::camera_lock::isTargetButtonsSuppressed(playerIndex, getPad())) {
+            canSwitch = false;
+        }
     } else {
         canSwitch = isHeld(getPadConfigEntry(BUTTON_TARGET));
     }
@@ -347,6 +352,7 @@ void cf::CtrlPartner::aim() {
     mWasInBattle = isInBattle;
     const bool isP1 = battle_swap::isControlling(mMoveObj);
     if (!isP1 && !split_view::isOwnCamera(mMoveObj)) {
+        cf::camera_lock::setTracking(1, false);
         return;
     }
     CfCam* camera = isP1 ? CfGameManager::getFollowCamera() : split_view::getCamera(mMoveObj);
@@ -354,11 +360,12 @@ void cf::CtrlPartner::aim() {
         return;
     }
     CfObjectMove* target = static_cast<CfObjectMove*>(findObjectById(static_cast<int>(player()->getTargetId())));
-    if (!isP1 && hasJoined && target != nullptr) {
+    const int playerIndex = isP1 ? 0 : 1;
+    if (!isP1 && hasJoined && target != nullptr && cf::camera_lock::aimsOnJoin(playerIndex)) {
         camera->setFlag(CfCam::CAM_AIM, 1);
         camera->setLookatSrc(target->getPosVector());
     }
-    aimCamera(camera, target != mMoveObj ? target : nullptr);
+    aimCamera(camera, target != mMoveObj ? target : nullptr, playerIndex);
 }
 
 // The way of the stick as seen from the target (CtrlRemote::decideAction).

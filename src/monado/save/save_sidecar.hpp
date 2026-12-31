@@ -8,6 +8,7 @@
 #include <memory>
 #include <types.h>
 
+#include "monado/camera_lock.hpp"
 #include "monado/expert_mode.hpp"
 #include "monado/fs/host_path.hpp"
 #include "monado/loadouts.hpp"
@@ -44,6 +45,7 @@ struct SaveExtras {
     bool hasLoadouts = false;
     monado::loadouts::ActiveState loadouts{};
     monado::expert_mode::State expertMode{};
+    monado::camera_lock::State cameraLock{};
 };
 
 // The overridden slots of each character
@@ -94,6 +96,11 @@ inline std::string writeExpertModeJson(const monado::expert_mode::State& state) 
     return json + '}';
 }
 
+// Per player (P1, P2): whether locked camera is toggled on
+inline std::string writeCameraLockJson(const monado::camera_lock::State& state) {
+    return "[" + std::to_string(state.enabled[0] ? 1 : 0) + "," + std::to_string(state.enabled[1] ? 1 : 0) + "]";
+}
+
 // Reads one JSON object. Members it does not know are skipped, whatever they hold.
 class SidecarParser {
 public:
@@ -134,6 +141,7 @@ public:
     // Only that member, in a text of its own
     bool parseTransmog(monado::transmog::ActiveState& state) { return readTransmog(state) && isAtEnd(); }
     bool parseExpertMode(monado::expert_mode::State& state) { return readExpertMode(state) && isAtEnd(); }
+    bool parseCameraLock(monado::camera_lock::State& state) { return readCameraLock(state) && isAtEnd(); }
 
 private:
     static const int MAX_DEPTH = 32;
@@ -245,6 +253,28 @@ private:
             hasLoadouts = false;
         }
         return true;
+    }
+
+    bool readCameraLock(monado::camera_lock::State& state) {
+        state = {};
+        if (!accept('[')) {
+            return false;
+        }
+        if (accept(']')) {
+            return true;
+        }
+        int index = 0;
+        do {
+            u32 value = 0;
+            if (!readUnsigned(value)) {
+                return false;
+            }
+            if (index < monado::camera_lock::kMaxPlayers) {
+                state.enabled[index] = value != 0;
+            }
+            index++;
+        } while (accept(','));
+        return accept(']');
     }
 
     bool readExpertMode(monado::expert_mode::State& state) {
@@ -388,6 +418,9 @@ inline bool parseTransmogJson(const std::string& json, monado::transmog::ActiveS
 }
 inline bool parseExpertModeJson(const std::string& json, monado::expert_mode::State& out) {
     return SidecarParser(json).parseExpertMode(out);
+}
+inline bool parseCameraLockJson(const std::string& json, monado::camera_lock::State& out) {
+    return SidecarParser(json).parseCameraLock(out);
 }
 
 // False when there is no sidecar or none that can be read; `out` keeps its values then.

@@ -611,6 +611,7 @@ Json getState() {
     }
     game.add("members", std::move(members));
     game.add("cameras", toArray(state.cameras));
+    game.add("camera_lock", toArray({state.cameraLock.begin(), state.cameraLock.end()}));
     {
         Json ac = Json::object();
         ac.add("total", Json(static_cast<double>(state.artCancel.totalCancels)));

@@ -130,17 +130,16 @@ void CMenuEnhancements::handleInput() {
     const u32 pressed = pad->mPad.mPressedButtonFlags;
     const bool isClassic = cf::CfGameManager::isClassicController(-1);
     const auto isPressed = [&](int classic, int core) { return ((pressed >> (isClassic ? classic : core)) & 1) != 0; };
-    const int count = static_cast<int>(mRows.size());
 
     if (isPressed(PAD_INPUT_CLASSIC_B, PAD_INPUT_CORE_B)) {
         mTitleAHelp.beginClose();
         mState = STATE_CLOSING;
         playUISound(6);
     } else if (turbo & (PAD_INPUT_FLAG_UP | PAD_INPUT_FLAG_LSTICK_UP)) {
-        mRow = (mRow + count - 1) % count;
+        moveCursor(-1);
         playUISound(1);
     } else if (turbo & (PAD_INPUT_FLAG_DOWN | PAD_INPUT_FLAG_LSTICK_DOWN)) {
-        mRow = (mRow + 1) % count;
+        moveCursor(1);
         playUISound(1);
     } else if (turbo & (PAD_INPUT_FLAG_LEFT | PAD_INPUT_FLAG_LSTICK_LEFT)) {
         changeValue(-1);
@@ -148,6 +147,15 @@ void CMenuEnhancements::handleInput() {
                (turbo & (PAD_INPUT_FLAG_RIGHT | PAD_INPUT_FLAG_LSTICK_RIGHT)) != 0) {
         changeValue(1);
     }
+}
+
+void CMenuEnhancements::moveCursor(int step) {
+    const int count = static_cast<int>(mRows.size());
+    if (count <= 0) {
+        return;
+    }
+    mRow = (mRow + step + count) % count;
+    mScroll = std::clamp(mScroll, std::max(0, mRow - (kRowsShown - 1)), mRow);
 }
 
 void CMenuEnhancements::changeValue(int direction) {
@@ -191,10 +199,11 @@ void CMenuEnhancements::drawList(u8 alpha) {
     drawPanel(mPictures, kLeft, kTop, kListWidth, kHeight, alpha);
     drawTag(mPictures, L"Settings", kLeft + 10.0f, kTop + 7.0f, 140.0f, alpha);
     f32 y = kTop + kHeaderHeight;
-    for (int row = 0; row < kRowsShown; row++, y += kRowHeight) {
-        if (row % 2 == 0) {
+    for (int slot = 0; slot < kRowsShown; slot++, y += kRowHeight) {
+        if (slot % 2 == 0) {
             drawRect(kLeft, y, kListWidth, kRowHeight, kBelt, alpha);
         }
+        const int row = mScroll + slot;
         if (row >= static_cast<int>(mRows.size())) {
             continue;
         }
@@ -216,6 +225,13 @@ void CMenuEnhancements::drawList(u8 alpha) {
             drawPicture(mPictures("mf00_cursor09.tpl"), x, middle - kArrowHeight * 0.5f, kArrowWidth, kArrowHeight,
                         static_cast<u8>(isPossible ? alpha : alpha / 4), inColor(kText), part);
         }
+    }
+    // There are more than fit
+    if (mScroll > 0) {
+        drawText(L"...", kLeft + kListWidth - 24.0f, kTop + 24.0f, kTextHeight, inColor(kText), alpha, Align::Right);
+    }
+    if (mScroll + kRowsShown < static_cast<int>(mRows.size())) {
+        drawText(L"...", kLeft + kListWidth - 24.0f, kTop + kHeight - 8.0f, kTextHeight, inColor(kText), alpha, Align::Right);
     }
 }
 

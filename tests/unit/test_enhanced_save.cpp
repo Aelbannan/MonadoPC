@@ -42,6 +42,7 @@ SaveExtras& makeExtras() {
     extras.loadouts[2].arts[1].presetName = 2;
     extras.loadouts[2].arts[1].used = true;
     extras.expertMode[3] = {5000, 40};
+    extras.cameraLock.enabled = {true, true};
     return extras;
 }
 
@@ -83,6 +84,7 @@ void testRoundTrip() {
         CHECK(monado::loadouts::writeLoadoutsJson(extras.loadouts) ==
               monado::loadouts::writeLoadoutsJson(makeExtras().loadouts));
         CHECK(extras.expertMode[3].reserve == 5000 && extras.expertMode[3].highestLevel == 40);
+        CHECK(extras.cameraLock.enabled[0] && extras.cameraLock.enabled[1]);
     }
 }
 
@@ -96,6 +98,7 @@ void testNothingExtra() {
     CHECK(decode(file, nullptr, &extras) == Status::Ok);
     CHECK(!extras.hasTransmog && !extras.hasLoadouts && extras.unlockedEquip.empty()); // nothing is left from before
     CHECK(monado::expert_mode::isEmpty(extras.expertMode));
+    CHECK(monado::camera_lock::isEmpty(extras.cameraLock));
 }
 
 // Wherever a byte changes and wherever the file ends, somebody notices, and the outputs stay as they were.

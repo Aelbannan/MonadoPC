@@ -164,6 +164,7 @@ struct GameState {
     std::vector<int> party; // the characters, the leader first
     std::vector<MemberState> members; // those on the field, the leader first
     std::vector<float> cameras; // place and target of each, three numbers each; the second one in split screen
+    std::vector<int> cameraLock; // per-player enhanced locked camera state (0=off, 1=armed, 2=tracking)
     struct ArtCancelState {
         uint32_t totalCancels = 0;
         uint32_t timedCancels = 0;

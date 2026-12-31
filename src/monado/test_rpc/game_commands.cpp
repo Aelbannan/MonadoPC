@@ -35,6 +35,7 @@
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/ArtCancel.hpp"
+#include "kyoshin/cf/CameraLock.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/Talks.hpp"
@@ -599,7 +600,8 @@ std::string dumpSave(const std::string& directory) {
     const std::string texts[] = {monado::save::writeTransmogJson(monado::transmog::getActiveState()),
                                  monado::transmog::writeUnlocksJson(monado::transmog::getUnlockedEquipRows(),
                                                                     monado::transmog::getUnlockedWeaponRows()),
-                                 monado::loadouts::writeLoadoutsJson(*loadouts)};
+                                 monado::loadouts::writeLoadoutsJson(*loadouts),
+                                 monado::save::writeCameraLockJson(cf::camera_lock::getState())};
     std::string battle;
     for (int id = 1; id < 14; ++id) {
         describeBattleState(battle, "kept" + std::to_string(id), cf::CtrlObjectParamWork::getCharEntry(static_cast<u16>(id))->mParam, false);
@@ -619,6 +621,7 @@ std::string dumpSave(const std::string& directory) {
                            write("transmog", texts[0].data(), texts[0].size()) &&
                            write("transmog_unlocks", texts[1].data(), texts[1].size()) &&
                            write("loadouts", texts[2].data(), texts[2].size()) &&
+                           write("camera_lock", texts[3].data(), texts[3].size()) &&
                            write("random", ml::MTRand::getInstance(), 625 * sizeof(u32)) /* without a pointer that may be old */ &&
                            write("options", CGameOption::getInstance(), 0x40);
     return isWritten ? "" : "cannot write into " + directory;
@@ -1280,6 +1283,10 @@ GameState getState() {
             for (const ml::CVec3& point : {camera->mTransform.mPrevPos, camera->mTarget}) {
                 state.cameras.insert(state.cameras.end(), {point.x, point.y, point.z});
             }
+        }
+        for (int p = 0; p < monado::camera_lock::kMaxPlayers; p++) {
+            const int lockState = cf::camera_lock::isTracking(p) ? 2 : (cf::camera_lock::isEnabled(p) ? 1 : 0);
+            state.cameraLock.push_back(lockState);
         }
         state.riverCurrents = better_water::getRiverCurrents();
         if (cf::CfObjectMove* leader = cf::CfGameManager::getPlayer(0)) {

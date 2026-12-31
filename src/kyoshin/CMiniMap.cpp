@@ -30,7 +30,11 @@
 #include "kyoshin/cf/object/CfObjectNpc.hpp"
 #include "kyoshin/cf/object/CfObjectColl.hpp"
 #include "kyoshin/cf/CfCamBase.hpp"
+#include "kyoshin/cf/CameraLock.hpp" // PC version
+#include "kyoshin/cf/object/CBattleState.hpp" // PC version (BATTLE_STATUS_TARGET_LOCK)
+#include "kyoshin/CUICfManager.hpp" // PC version
 #include "kyoshin/menu/CMenuVision.hpp"
+#include "kyoshin/menu/PageDrawing.hpp" // PC version
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 
 u16 sMiniMapRowIds[0x24] = {
@@ -1641,6 +1645,33 @@ void CMenuMiniMap2::cbRenderBefore(CScn*) {
                 mMiniMap.DrawForHalf(half, &drawInfo);
             } else {
                 drawLayout(mMiniMap.mLayout, &drawInfo, 0, 1);
+            }
+        }
+        // PC version (Enhanced mode): subtle lock-on icon at the top-left of the minimap (mirroring the sun icon).
+        if (cf::camera_lock::isEnabled(half) && mMiniMap.mIsMapVisible != 0 && mDisplayState != DISPLAY_STATE_HIDDEN) {
+            TPLPalette* lockIcon = nullptr;
+            if (::cf::CfBdat::spBtlBuffListFileData != nullptr && CUICfManager::getArcResourceAccessor() != nullptr) {
+                const u16 iconNo = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData, "icon",
+                                                    cf::BATTLE_STATUS_TARGET_LOCK);
+                if (iconNo != 0) {
+                    lockIcon = static_cast<TPLPalette*>(CUICfManager::getArcResourceAccessor()->GetResource(
+                        nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, MakeTplNameSysFile(iconNo), nullptr));
+                }
+            }
+            if (lockIcon != nullptr) {
+                const bool tracking = cf::camera_lock::isTracking(half);
+                const u8 alpha = tracking ? 245 : 135;
+                const page_drawing::Style style = tracking ? page_drawing::kPlain : page_drawing::inColor(0xC0C4CCFF);
+                page_drawing::Pane badgePane({640.0f, 448.0f}, [lockIcon, alpha, style](u8) {
+                    // Mirrored across the minimap ring from the top-right sun/moon clock icon.
+                    constexpr f32 size = 24.0f;
+                    constexpr f32 x = 260.0f;
+                    constexpr f32 y = -213.0f;
+                    page_drawing::drawPicture(lockIcon, x, y, size, size, alpha, style);
+                });
+                page_drawing::Layout badgeLayout(badgePane);
+                badgeLayout.setSize({-320.0f, 224.0f, 320.0f, -224.0f});
+                drawLayout(&badgeLayout, &drawInfo, 0, 1);
             }
         }
     });

@@ -4,6 +4,7 @@
 #include <monolib/math/CVec3.hpp>
 #include <monolib/math/CMat34.hpp>
 #include <monolib/util/flagword.hpp>
+#include "monado/camera_lock.hpp"
 
 // The base of the cameras, for files that can not include CfCam.hpp.
 
@@ -70,6 +71,8 @@ public:
     virtual void setLookat(const ml::CVec3* lookat) {}           // 0x64
     virtual void setPosOfs(CfObject* src, ml::CVec3* pos, int sel) {}    // 0x68
     virtual void setLookatOfs(CfObject* src, ml::CVec3* pos, int sel) {} // 0x6C
+    // PC version (Enhanced mode): locked camera tracking with pitch and right-stick nudge.
+    virtual void setEnhancedLock(bool on) { (void)on; }
 
     // name-guess: bits of mFlags, named by what CfCam.cpp does with them.
     enum CamFlag {
@@ -296,6 +299,11 @@ public:
     // PC version: for the camera of the second player.
     virtual bool isReadingPad(); // the pad turns it, and not an event
     virtual u32 getEnemyId(); // the target of who it follows
+    // PC version (Enhanced mode): locked camera tracking.
+    virtual void setEnhancedLock(bool on);
+
+    bool mEnhancedLockActive = false;
+    monado::camera_lock::Nudge mLockNudge;
 
     // name-guess: buttons that move the camera, for isCamButtonHeld.
     enum CamButton {

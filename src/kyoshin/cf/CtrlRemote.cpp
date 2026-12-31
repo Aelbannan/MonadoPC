@@ -1,4 +1,6 @@
 #include "kyoshin/cf/BattleSwap.hpp" // PC version
+#include "kyoshin/cf/CameraLock.hpp" // PC version
+#include "kyoshin/MenuUtil.hpp" // PC version (playUISound)
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/action/CActParamAnim.hpp"
@@ -482,11 +484,11 @@ void cf::CtrlRemote::updateAim()
 {
     cf::CfGameManager::getInstance();
     aimCamera(cf::CfGameManager::getCamera(),
-              (cf::CfObjectMove*)findObjectById(CfObjectSelectorData::getInstance()->mPrimary.mResult));
+              (cf::CfObjectMove*)findObjectById(CfObjectSelectorData::getInstance()->mPrimary.mResult), 0);
 }
 
 // PC version: apart from updateAim, for the second player and their camera too.
-void cf::CtrlPc::aimCamera(cf::CfCam* camera, cf::CfObjectMove* target)
+void cf::CtrlPc::aimCamera(cf::CfCam* camera, cf::CfObjectMove* target, int playerIndex)
 {
     if (player()->hasActorStatus(cf::ACTOR_STATE_TALK) ||
         player()->hasActorStatus(2)) {
@@ -498,6 +500,47 @@ void cf::CtrlPc::aimCamera(cf::CfCam* camera, cf::CfObjectMove* target)
     u32 turnButton = getPadConfigEntry(BUTTON_CAMERA);
     CPad* pad = getPad();
     player()->mImpl->setFlags(cf::CfObjectImpl::FLAG_PAD_TURNS_CAMERA, (pad->mHeldButtonFlags & turnButton) != 0);
+
+    // PC version (Enhanced mode): toggleable locked camera (both targeting buttons + R3).
+    if (cf::camera_lock::isAvailable()) {
+        cf::camera_lock::updateChordLatches(playerIndex, pad);
+        if (cf::camera_lock::isToggleChordPressed(pad)) {
+            cf::camera_lock::consumeChord(playerIndex);
+            const bool nowLocked = cf::camera_lock::toggle(playerIndex);
+            playUISound(nowLocked ? 1 : 6);
+            if (!nowLocked) {
+                camera->setEnhancedLock(false);
+                camera->clearFlag(cf::CfCam::CAM_AIM);
+                player()->mImpl->clearFlags(cf::CfObjectImpl::FLAG_AIM_SUSPENDED);
+            }
+        }
+        CfObjectActor* targetActor = getObjectActor(target);
+        const bool hasEnemyTarget =
+            targetActor != nullptr && targetActor->isEneKind() && !targetActor->isDead();
+        if (cf::camera_lock::isEnabled(playerIndex) && hasEnemyTarget) {
+            cf::camera_lock::setTracking(playerIndex, true);
+            camera->setEnhancedLock(true);
+            camera->clearFlag(cf::CfCam::CAM_KEEP_DIRECTION);
+            camera->setFlag(cf::CfCam::CAM_AIM, 1);
+            ml::CVec3 aimPos = *target->getPosVector();
+            const f32 height = target->getHeight();
+            aimPos.y += height > 0.0f ? height * 0.55f : 1.0f;
+            camera->setLookatSrc(&aimPos);
+            camera->setFlag(cf::CfCam::CAM_NO_PAD_X | cf::CfCam::CAM_NO_PAD_Y,
+                            !player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_PAD_TURNS_CAMERA));
+            return;
+        }
+        cf::camera_lock::setTracking(playerIndex, false);
+        camera->setEnhancedLock(false);
+        if (cf::camera_lock::isR3Suppressed(playerIndex, pad)) {
+            camera->setFlag(cf::CfCam::CAM_NO_PAD_X | cf::CfCam::CAM_NO_PAD_Y,
+                            !player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_PAD_TURNS_CAMERA));
+            return;
+        }
+    } else {
+        cf::camera_lock::setTracking(playerIndex, false);
+        camera->setEnhancedLock(false);
+    }
 
     if (player()->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
         if (cf::CfGameManager::isClassicController(-1)) {
@@ -704,14 +747,15 @@ void cf::CtrlRemote::updateTargetButtons()
         monado::config::getDiamondArts() && cf::CfGameManager::isClassicController(-1) &&
         (getActivePad()->mHeldButtonFlags & (PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR)) ==
             (PAD_INPUT_FLAG_CLASSIC_ZL | PAD_INPUT_FLAG_CLASSIC_ZR);
+    const bool lockTargetSuppressed = cf::camera_lock::isTargetButtonsSuppressed(0, getActivePad());
 
     int wantTarget = 0;
     int wantCancel = 0;
 
     if (target == nullptr) {
         // No target yet.
-        if (diamondZoomChord) {
-            // PC version: L1+R1+R-stick zooms the camera; do not acquire a target while both shoulders are held.
+        if (diamondZoomChord || lockTargetSuppressed) {
+            // PC version: L1+R1+R-stick zooms the camera, or target buttons are held/consumed for the camera-lock chord.
         } else if ((getActivePad()->mHeldButtonFlags & getPadConfigEntry(BUTTON_TARGET)) != 0) {
             int keep = (getActivePad()->mTurboPressButtonFlags & getPadConfigEntry(BUTTON_PREV_TARGET)) != 0 ||
                        (getActivePad()->mTurboPressButtonFlags & getPadConfigEntry(BUTTON_NEXT_TARGET)) != 0;
@@ -809,8 +853,8 @@ void cf::CtrlRemote::updateTargetButtons()
         if ((getActivePad()->mHeldButtonFlags & getPadConfigEntry(BUTTON_ORDER)) != 0) {
             return;
         }
-        // PC version: in diamond arts mode L1+R1+R-stick zooms the camera, so don't switch targets while both are held.
-        if (diamondZoomChord) {
+        // PC version: in diamond arts mode L1+R1+R-stick zooms the camera, and in Enhanced both target buttons + R3 toggle lock.
+        if (diamondZoomChord || lockTargetSuppressed) {
             return;
         }
     }

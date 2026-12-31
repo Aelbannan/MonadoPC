@@ -35,7 +35,7 @@ public:
     virtual CPad* getPad();                                                // 0xA0
 
     bool canTakeOrders();
-    void aimCamera(CfCam* camera, CfObjectMove* target);
+    void aimCamera(CfCam* camera, CfObjectMove* target, int playerIndex);
     void queueArts(char index, char target);
     void queueCommand(s8 command);
     void useTalentArtPrompt(CMenuZeal* menu); // PC version: was a part of handleMenuSelect

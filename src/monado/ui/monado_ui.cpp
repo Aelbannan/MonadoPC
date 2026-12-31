@@ -1304,6 +1304,13 @@ void drawProfileTab(const config::Config&) {
     // Read once: another thread may change to another profile
     if (const auto profile = profiles::getCurrent(); profile && profile->mode == profiles::Mode::Enhanced) {
         drawExpertMode(*profile);
+        heading("Locked Camera");
+        const shared_settings::Setting& lockSpeed = shared_settings::find("camera_lock_speed");
+        percentRow(lockSpeed.name, lockSpeed.help, lockSpeed.key, c.cameraLockSpeed, lockSpeed.max, lockSpeed.min,
+                   lockSpeed.vanilla, lockSpeed.step);
+        const shared_settings::Setting& recenterSpeed = shared_settings::find("camera_lock_recenter_speed");
+        percentRow(recenterSpeed.name, recenterSpeed.help, recenterSpeed.key, c.cameraLockRecenterSpeed,
+                   recenterSpeed.max, recenterSpeed.min, recenterSpeed.vanilla, recenterSpeed.step);
     }
 
     heading("Defaults");

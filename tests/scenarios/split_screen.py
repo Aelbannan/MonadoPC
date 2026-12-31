@@ -2795,7 +2795,13 @@ def enhancements_of_expert_mode(team):
     ini = team.game.profile_dir / "profile.ini"
     expect(team.state()["level_cap"] == 0, "a level cap at first")
     team.open_page(0, "enhancements")
-    expect_rows(team, 0, [*SHARED_ROWS, "quest_exp", "level_cap"])
+    expect_rows(
+        team,
+        0,
+        [*SHARED_ROWS, "quest_exp", "level_cap", "camera_lock_speed", "camera_lock_recenter_speed"],
+    )
+    team.move_cursor(0, "up", "enhancements/camera_lock_recenter_speed/100%")
+    team.move_cursor(0, "up", "enhancements/camera_lock_speed/100%")
     team.move_cursor(0, "up", "enhancements/level_cap/Off")
     team.move_cursor(0, "right", "enhancements/level_cap/On")
     team.step(4)

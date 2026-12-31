@@ -185,6 +185,8 @@ struct Config {
     Coop coop = Coop::Off;
     ButtonPrompts buttonPrompts = ButtonPrompts::Original;
     int hudScale = 100; // in percent, 50 to 125: the size of the displays over the field
+    int cameraLockSpeed = 100; // in percent, 50 to 200: Enhanced locked camera tracking speed
+    int cameraLockRecenterSpeed = 100; // in percent, 50 to 200: Enhanced locked camera nudge recenter speed
     // Alternate Classic Controller battle scheme: L2/R2 + face buttons cast arts arranged in two
     // diamonds around the talent slot, L1/R1 target, L2/R2 + D-pad issue party orders, R3 resets
     // camera, and L1+R1+R-stick zooms. Off plays like the Wii.
@@ -327,6 +329,8 @@ int getMapDistance();
 int getCharacterDistance();
 Coop getCoop();
 float getHudScale(); // 1 is the Wii's
+float getCameraLockSpeed(); // 0.5 to 2.0 (1.0 is default)
+float getCameraLockRecenterSpeed(); // 0.5 to 2.0 (1.0 is default)
 bool getDiamondArts();
 bool getDiamondArtsPrompts();
 bool getProceduralCave();

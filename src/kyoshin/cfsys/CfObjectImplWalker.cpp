@@ -18,6 +18,7 @@
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/cf/CfSpawnPose.hpp"
 #include "kyoshin/cf/BattleSwap.hpp"
+#include "kyoshin/cf/CameraLock.hpp" // PC version
 #include "kyoshin/cf/Players.hpp"
 #include "kyoshin/cf/SplitView.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
@@ -668,7 +669,7 @@ void cf::CfObjectImplWalker::onJoinBattle() {
     mActor->mObjectState->clearObjState(cf::ACTOR_STATE_TARGET_DEFEATED);
     mActor->mObjectState->clearObjState(cf::ACTOR_STATE_NO_TARGET);
     cf::CfCam* gm = cf::CfGameManager::getInstance()->getCamera();
-    if (gm != nullptr) {
+    if (gm != nullptr && cf::camera_lock::aimsOnJoin(0)) {
         gm->setFlag(cf::CfCam::CAM_AIM, 1);
         if (CfObjectSelectorData::getInstance() != nullptr) {
             cf::CfObjectMove* obj = static_cast<cf::CfObjectMove*>(

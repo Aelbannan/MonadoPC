@@ -41,6 +41,7 @@
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/SplitView.hpp"
+#include "monado/config.hpp" // PC version
 
 
 // Tuning values, named after what they are used for (name-guess). Several share a value, so they are separate
@@ -271,6 +272,8 @@ cf::CfCamFollow::CfCamFollow(cf::CfObject* target, CScnItemCamera* scnCamera)
     mZoomWait = 0;
     mPitchReturnCount = 0;
     mCliffCount = 0;
+    mEnhancedLockActive = false;
+    mLockNudge.reset();
 
     cfCamActiveInstance = this;
     mScnCamera = scnCamera;
@@ -297,6 +300,14 @@ cf::CfCamFollow::~CfCamFollow() {
     }
     cfCamActiveInstance = nullptr;
 }
+void cf::CfCamFollow::setEnhancedLock(bool on) {
+    if (!on && mEnhancedLockActive) {
+        mLockNudge.reset();
+        this->clearFlag(CAM_TALL_TARGET);
+    }
+    mEnhancedLockActive = on;
+}
+
 // Reset the camera constants to their first values, set the flags that are on by default and reset the
 // object.
 void cf::CfCamFollow::resetConsts() {
@@ -1232,14 +1243,36 @@ void cf::CfCamFollow::update() {
         this->testFlag(CAM_TALL_TARGET) != 0 || this->testFollowFlag(FOLLOW_LIFTED)) {
         // Heading driven by the target.
         if (!this->isTurning()) {
-            if (this->testFollowFlag(FOLLOW_LIFTED)) {
-                this->getTallTargetAngles(&lookat, &aimPitch, &aimYaw, 0, mDistance);
-            } else {
+            if (mEnhancedLockActive && this->testFlag(CAM_AIM) != 0) {
                 this->getBattleAngles(&lookat, &aimPitch, &aimYaw, 0, mDistance);
-            }
-            updateTargetLock(aimPitch);
-            if (this->testFlag(CAM_AIM) != 0) {
-                mAimYaw = aimYaw;
+                if (camIsFighting(getTarget())) {
+                    updateTargetLock(aimPitch);
+                }
+                const f32 deltaYaw = yawInput * cfCamYawSpeed;
+                const f32 deltaPitch = -pitchInput * cfCamPitchSpeed;
+                monado::camera_lock::updateNudge(mLockNudge, deltaYaw, deltaPitch, getPlayClockRate(),
+                                                 monado::config::getCameraLockRecenterSpeed());
+                mAimYaw = wrapAnglePi(aimYaw + mLockNudge.yaw);
+
+                getPitchRange(&minPitch, &maxPitch);
+                const ml::CVec3 toTarget = mLookatSrc - lookat;
+                const f32 lockedPitch = monado::camera_lock::computeLockedPitch(
+                    ml::math::degToRad(cfCamDefaultPitch), toTarget.y, toTarget.getLengthXZ(), minPitch, maxPitch);
+                mAimPitch = std::clamp(lockedPitch + mLockNudge.pitch, minPitch, maxPitch);
+                yawInput = 0.0f;
+                pitchInput = 0.0f;
+                mYawInput = 0.0f;
+                mPitchInput = 0.0f;
+            } else {
+                if (this->testFollowFlag(FOLLOW_LIFTED)) {
+                    this->getTallTargetAngles(&lookat, &aimPitch, &aimYaw, 0, mDistance);
+                } else {
+                    this->getBattleAngles(&lookat, &aimPitch, &aimYaw, 0, mDistance);
+                }
+                updateTargetLock(aimPitch);
+                if (this->testFlag(CAM_AIM) != 0) {
+                    mAimYaw = aimYaw;
+                }
             }
         }
     } else {
@@ -1537,7 +1570,8 @@ int cf::CfCamFollow::readPadInput(ml::CVec3* lookat, float* outYaw, float* outPi
         isBusy = ((int)((cf::talks::getBusyFlags() & ~GAME_FLAG_VISION_EVENT) != 0 || cf::talks::isBusy(mTargetObj)) | // PC version
                 cf::CfGameManager::isEventRunning() |
                 cf::CfGameManager::isPaused()) != 0;
-        if (this->testFlag(CAM_AIM | CAM_BLEND_DISTANCE | CAM_TRANSITION) == 0 && hasBattleMenu == 0) {
+        if ((this->testFlag(CAM_AIM) == 0 || mEnhancedLockActive) &&
+            this->testFlag(CAM_BLEND_DISTANCE | CAM_TRANSITION) == 0 && hasBattleMenu == 0) {
             if (mZoomWait != 0) {
                 mZoomWait -= 1;
             } else if (!isBusy) {
@@ -1647,7 +1681,10 @@ void cf::CfCamFollow::updateCamYaw(const ml::CVec3* lookat, float input) {
         f32 yaw = toEye.getYaw();
         f32 angle = yaw;
         if (ml::math::abs(mAimYaw) > ml::epsilon) {
-            f32 step = 0.2f * mAimYaw;
+            const f32 gain = mEnhancedLockActive
+                                 ? std::clamp(0.2f * monado::config::getCameraLockSpeed(), 0.05f, 0.6f)
+                                 : 0.2f;
+            f32 step = gain * mAimYaw;
             f32 maxStep = ml::math::degToRad(cfCamYawStepMax);
             if (mAimYaw >= 0.0f) {
                 if (step > maxStep) {
@@ -1762,7 +1799,10 @@ void cf::CfCamFollow::updateCamPitch(const ml::CVec3* lookat, float input) {
     }
 
     if (!this->testFollowFlag(FOLLOW_STATE_SAVED)) {
-        if (isTall) {
+        if (mEnhancedLockActive && this->testFlag(CAM_AIM) != 0 && !this->isTurning()) {
+            const f32 gain = std::clamp(0.15f * monado::config::getCameraLockSpeed(), 0.05f, 0.5f);
+            mAngles.x += gain * (mAimPitch - mAngles.x);
+        } else if (isTall) {
             mPitchReturnCount = 8;
             mAngles.x += 0.3f * (mAimPitch - mAngles.x);
         } else if (this->testFlag(CAM_TARGET_LOCK) != 0) {

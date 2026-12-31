@@ -18,6 +18,7 @@
 #include "monolib/util/MemManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/MenuUtil.hpp"
+#include "kyoshin/cf/CameraLock.hpp" // PC version
 #include "kyoshin/cf/ExpertMode.hpp" // PC version
 
 
@@ -97,6 +98,7 @@ void CTaskGameCf::Draw() {}
         monado::transmog::setUnlocks({}, {});
         monado::loadouts::resetActiveState();
         cf::expert_mode::setState({});
+        cf::camera_lock::reset();
         mMapId = 1;
         mMapSub = 1;
         mClockHour = 12;

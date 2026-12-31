@@ -9,7 +9,7 @@
 //   sections  "PREV"  the front part of the console's image, which is all that the list of the saves shows
 //             "GAME"  the rest of that image. The version of both is that of the image (SAVE_VERSION),
 //                     or 0 if there is no such version, because the image is damaged
-//             "TMOG", "UNLK", "LOAD", "EXPM"  JSON: appearances, those unlocked, loadouts and Expert Mode
+//             "TMOG", "UNLK", "LOAD", "EXPM", "CMLK"  JSON: appearances, those unlocked, loadouts, Expert Mode and Camera Lock
 //
 // All numbers are big-endian, like those of the image. Together the first two sections are a file of the console, byte for
 // byte, so everything that knows such files works on them, and a Vanilla save becomes an Enhanced one without a change.

@@ -46,7 +46,7 @@ class Reference:
         self.data.pop("random")
         self.random = None  # that of the first reset
         self.look = self.get_look()
-        expect(len(self.data) == 12 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
+        expect(len(self.data) == 13 and all(self.data.values()), f"the dump is not complete: {list(self.data)}")
 
     def get_look(self):
         """What the state shows and a save does not have. Without what moves by itself."""

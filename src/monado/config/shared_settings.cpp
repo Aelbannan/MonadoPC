@@ -92,6 +92,14 @@ const std::vector<Setting>& getAll() {
          "the System menu after the boss. Who is above that level keeps it. Off: no limit. Saved in the profile.",
          toggle, 0, 0, 1, 0, true, readOption<&profiles::Options::hasBossLevelCap>,
          writeOption<&profiles::Options::hasBossLevelCap>},
+        {"camera_lock_speed", "Lock Tracking Speed",
+         "How fast the locked camera turns and tilts to follow the targeted enemy. Toggle lock with both target buttons + R3.",
+         {}, 50, 200, 25, 100, true, [] { return config::get().cameraLockSpeed; },
+         [](int value) { config::change("camera_lock_speed", std::to_string(value)); }},
+        {"camera_lock_recenter_speed", "Lock Recenter Speed",
+         "How quickly the locked camera glides back onto the targeted enemy after nudging it with the right stick.",
+         {}, 50, 200, 25, 100, true, [] { return config::get().cameraLockRecenterSpeed; },
+         [](int value) { config::change("camera_lock_recenter_speed", std::to_string(value)); }},
     };
     return settings;
 }

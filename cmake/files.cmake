@@ -691,6 +691,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/ExpertMode.cpp
     src/kyoshin/cf/ArtCancel.cpp
     src/kyoshin/cf/BattleSwap.cpp
+    src/kyoshin/cf/CameraLock.cpp
     src/kyoshin/cf/PartyChanges.cpp
     src/kyoshin/cf/PlayerMenus.cpp
     src/kyoshin/cf/PlayerTwo.cpp

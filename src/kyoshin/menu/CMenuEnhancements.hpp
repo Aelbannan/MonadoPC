@@ -43,6 +43,7 @@ private:
     enum State { STATE_LOADING, STATE_OPENING, STATE_INPUT, STATE_CLOSING };
 
     void handleInput();
+    void moveCursor(int step);
     void changeValue(int direction);
     void drawPage(u8 alpha);
     void drawList(u8 alpha);
@@ -61,4 +62,5 @@ private:
 
     std::vector<const monado::shared_settings::Setting*> mRows;
     int mRow = 0;
+    int mScroll = 0;
 };

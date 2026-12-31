@@ -1,6 +1,7 @@
 // Buttons that control the camera on the Remote, GameCube and Classic pads, and the function that gives out one
 // instance for each kind.
 
+#include "kyoshin/cf/CameraLock.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "monado/config.hpp"
 #include "kyoshin/cf/ICamControl.hpp"
@@ -121,12 +122,21 @@ static inline bool isDiamondZoomHeld(u32 held) {
 }
 
 bool cf::ICamControlClassic::isModifierPressed() {
+    CPad* pad = fetchPad();
+    const int player = cf::split_view::getUpdatingPad() != nullptr ? 1 : 0;
+    if (cf::camera_lock::isR3Suppressed(player, pad)) {
+        return false;
+    }
     const u32 mask = monado::config::getDiamondArts() ? PAD_INPUT_FLAG_CLASSIC_R3 : PAD_INPUT_FLAG_CLASSIC_ZL;
-    return (fetchPad()->mPressedButtonFlags & mask) != 0;
+    return (pad->mPressedButtonFlags & mask) != 0;
 }
 
 bool cf::ICamControlClassic::isTurnPressed(CfCam* cam) {
     CPad* pad = fetchPad();
+    const int player = cf::split_view::getUpdatingPad() != nullptr ? 1 : 0;
+    if (cf::camera_lock::isR3Suppressed(player, pad)) {
+        return false;
+    }
     const u32 mask = monado::config::getDiamondArts() ? PAD_INPUT_FLAG_CLASSIC_R3 : PAD_INPUT_FLAG_CLASSIC_ZL;
     return (pad->mHeldButtonFlags & mask) && (pad->mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_Y);
 }
