@@ -11,12 +11,12 @@ char gBdatPcColumn[8] = "pc1";
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/ResToken.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
-#include "kyoshin/cf/ArtCancel.hpp" // PC version
+#include "kyoshin/cf/EnhancedBdat.hpp" // PC version
 
 cf::CfBdat::~CfBdat() {}
 
 void cf::CfBdat::loadBdatFileTable() {
-    cf::art_cancel::registerEnhancedTables();
+    cf::enhanced_bdat::registerAll();
     spBtlPcListFileData = CBdat::getInstance()->getFP("BTL_pclist");
     spBtlEneListFileData = CBdat::getFP("BTL_enelist");
     spBtlSkillListFileData = CBdat::getFP("BTL_skilllist");

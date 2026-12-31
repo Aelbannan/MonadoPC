@@ -1,5 +1,7 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/TimeAttack.hpp" // PC version
+#include "kyoshin/cf/EnhancedArts.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/menu/CMenuBattleDamage.hpp"
@@ -2791,7 +2793,9 @@ void cf::CBattleManager::hitTargets(cf::CfObjectActor* actor) {
 
         if (src->isMainTargetListed()) {
             int ok = 1;
-            if ((actor->mKindFlags & cf::CfObject::KIND_PC) && actor->mDataIndex == cf::CHARA_MELIA &&
+            if ((actor->mKindFlags & cf::CfObject::KIND_PC) &&
+                cf::enhanced_arts::isMeliaElementalDischarge(
+                    actor->mDataIndex, arts != nullptr ? arts->mArtsId : 0, monado::profiles::isEnhanced()) &&
                 (src->mFlags[1].flags & cf::CActorMove::MOVE_TALENT_ARTS) &&
                 actor->getMoveIndex() != 1) {
                 ok = 0;

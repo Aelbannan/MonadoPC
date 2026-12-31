@@ -2,6 +2,7 @@
 
 #include <types.h>
 #include "kyoshin/cf/ArtCancelRules.hpp"
+#include "kyoshin/cf/EnhancedBdat.hpp"
 
 namespace cf {
 
@@ -11,16 +12,7 @@ class CAttackParam;
 
 namespace art_cancel {
 
-struct CustomSkillIds {
-    u16 cancelPower = 0;
-    u16 cancelRecast = 0;
-    u16 cancelGauge = 0;
-    u16 physicalCancel = 0;
-    u16 etherCancel = 0;
-};
-
-// Registers Enhanced-mode BDAT extensions (5 cancel gems in BTL_skilllist), or clears overrides in Vanilla.
-void registerEnhancedTables();
+using CustomSkillIds = cf::enhanced_bdat::CancelGemIds;
 
 // Returns the registered BTL_skilllist row IDs for the 5 cancel gems (0 when Vanilla/uninitialized).
 const CustomSkillIds& getCustomSkillIds();

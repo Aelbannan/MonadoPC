@@ -5,6 +5,8 @@
 #include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/CtrlPartner.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/EnhancedArts.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/CMainMenu.hpp"
@@ -654,7 +656,11 @@ void cf::CtrlPartner::useSelectedArts() {
     }
     if (selection->mKind == CArtsSelectState::KIND_COMMAND) {
         // Not between the parts of Dunban's talent art (CtrlPc::handleMenuSelect)
-        if (actor->mDataIndex == CHARA_DUNBAN && actor->getActionNo() >= 7 && actor->getActionNo() <= 0xA) {
+        if (cf::enhanced_arts::isDunbanBlossomDance(
+                actor->mDataIndex,
+                static_cast<u16>(actor->getArtsSet()->getArtsSlotRC(2, 0)),
+                monado::profiles::isEnhanced()) &&
+            actor->getActionNo() >= 7 && actor->getActionNo() <= 0xA) {
             return;
         }
         if (selection->mIndex == CArtsSelectState::COMMAND_BATTLE) {

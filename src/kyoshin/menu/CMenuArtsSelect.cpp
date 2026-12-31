@@ -108,6 +108,8 @@ static const s16 sModeTextIds[5] = {1, 2, 3, 4, 1};
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 #include "monado/config.hpp"
+#include "monado/profiles.hpp"
+#include "kyoshin/cf/EnhancedArts.hpp"
 #include <algorithm>
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/cf/object/CfObjectObj.hpp"
@@ -2316,6 +2318,12 @@ static inline void getTalentArtId(u16 memberId, u32& artsId) {
         }
         break;
     }
+    }
+    if (monado::profiles::isEnhanced() && memberId != 0) {
+        if (cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(memberId)) {
+            const u8 paletteTalent = entry->getArtsTable()->getPaletteArt(entry->getWeaponType(), 2, 0);
+            artsId = cf::enhanced_arts::resolveTalentArtId(paletteTalent, static_cast<u8>(artsId), true);
+        }
     }
 }
 

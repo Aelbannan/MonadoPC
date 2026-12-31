@@ -159,6 +159,7 @@ public:
     void pageUp();
     void pageDown();
     void fill(u8 charId);
+    void fillTalent(u8 charId); // PC version
     u8 getSelectedArts();
     u8 getLevel(int arts);
     u16 getNeedAp(int arts);
@@ -200,10 +201,12 @@ public:
     u8 mPcId; // 0x26
     // 0x27: alignment padding, kept unnamed so the struct assign skips it
     CScrollBar* mpScrollBar; // 0x28
-    CArtsTableRow mRows[16]; // 0x2C-0x12B
-    u8 mRowCount; // 0x12C
-    bool mPicking; // 0x12D an art was picked up here (name-guess)
-    u8 mDrawCursor; // 0x12E (name-guess)
+    static constexpr u8 kMaxRows = 32; // PC version (was 16)
+    CArtsTableRow mRows[kMaxRows]; // 0x2C
+    u8 mRowCount;
+    bool mPicking; // an art was picked up here (name-guess)
+    u8 mDrawCursor; // (name-guess)
+    bool mTalentMode = false; // PC version: showing swappable talent arts
 };
 
 // List of arts in the arts menu (menu/jp/ArtsList.arc): character, slots, table and description.
@@ -218,6 +221,7 @@ public:
     void setPcCursorVisible(u8 val);
     bool isSlotsEmpty();
     bool isPicking(); // name-guess
+    bool isTalentPick() const { return mSlots.mPicking && mSlots.mPickSlot == CArtsSlots::SLOT_TALENT; } // PC version
     void switchPalette(); // name-guess
     void stepIn();
     void clearSlot();

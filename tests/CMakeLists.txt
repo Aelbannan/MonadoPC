@@ -285,6 +285,13 @@ monado_add_unit_test(test_bdat_extend
 target_link_libraries(test_bdat_extend PRIVATE monado_common)
 target_include_directories(test_bdat_extend PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
+monado_add_unit_test(test_enhanced_arts
+    SOURCES
+        unit/test_enhanced_arts.cpp
+)
+target_link_libraries(test_enhanced_arts PRIVATE monado_common)
+target_include_directories(test_enhanced_arts PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
+
 monado_add_unit_test(test_fs_and_formats
     SOURCES
         unit/test_fs_and_formats.cpp

@@ -26,6 +26,8 @@
 #include "kyoshin/cf/PlayerTwo.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/EnhancedArts.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 
@@ -214,7 +216,10 @@ void cf::CtrlPc::handleMenuSelect() {
         return;
     }
     // Not between the parts of Dunban's talent art.
-    if (player()->mDataIndex == cf::CHARA_DUNBAN) {
+    if (cf::enhanced_arts::isDunbanBlossomDance(
+            player()->mDataIndex,
+            static_cast<u16>(player()->getArtsSet()->getArtsSlotRC(2, 0)),
+            monado::profiles::isEnhanced())) {
         if (player()->getActionNo() != 0) {
             if (player()->getActionNo() >= 7) {
                 if (player()->getActionNo() <= 0xA) {
@@ -338,7 +343,9 @@ void cf::CtrlPc::queueCommand(s8 command) {
         cf::CAIActionSlot slot;
         u16 mask = cf::CBattleManager::getInstance()->mVisionTell.isRunningFor(player()) ?
             cf::CAIActionEntry::AI_ACTION_FLAG_VISION_TELL : cf::CAIActionEntry::AI_ACTION_FLAG_ONE_TRY;
-        if (this->player()->mDataIndex == cf::CHARA_DUNBAN) {
+        const u16 activeTalent = static_cast<u16>(this->player()->getArtsSet()->getArtsSlotRC(2, 0));
+        const bool enhanced = monado::profiles::isEnhanced();
+        if (cf::enhanced_arts::isDunbanBlossomDance(this->player()->mDataIndex, activeTalent, enhanced)) {
             if (this->player()->getActionNo() >= 7 &&
                 this->player()->getActionNo() <= 9) {
                 s32 actionNo = this->player()->getActionNo();
@@ -351,7 +358,7 @@ void cf::CtrlPc::queueCommand(s8 command) {
                 slot.setAction(cf::CAIActionEntry::AI_ACTION_TALENT_ARTS_0, 0, mask);
                 this->player()->pushActionFront(&slot);
             }
-        } else if (this->player()->mDataIndex == cf::CHARA_MELIA) {
+        } else if (cf::enhanced_arts::isMeliaElementalDischarge(this->player()->mDataIndex, activeTalent, enhanced)) {
             cf::CActorMove* move = this->player()->getMove();
             move->unk7C = 0;
             slot.setAction(cf::CAIActionEntry::AI_ACTION_TALENT_ARTS_0, 0, mask);
@@ -422,7 +429,10 @@ int cf::CtrlPc::selectElementArts() {
     if (player()->mDataIndex == cf::CHARA_MELIA) {
         cf::CActorMove* rec = player()->getSelectedMove();
         cf::CAttackParam* arts = rec->mArts;
-        if (rec->mFlags[1].flags & cf::CActorMove::MOVE_TALENT_ARTS) {
+        if ((rec->mFlags[1].flags & cf::CActorMove::MOVE_TALENT_ARTS) &&
+            (arts == nullptr ||
+             cf::enhanced_arts::isMeliaElementalDischarge(
+                 player()->mDataIndex, arts->mArtsId, monado::profiles::isEnhanced()))) {
             if (!CPcEffect07::hasEffect()) {
                 return 0;
             }

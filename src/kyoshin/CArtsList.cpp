@@ -27,7 +27,60 @@
 
 #include "kyoshin/cf/CfPadData.hpp"
 #include "kyoshin/CUICfManager.hpp"
+#include "kyoshin/cf/EnhancedArts.hpp" // PC version
 #include "monado/config.hpp"
+#include "monado/profiles.hpp" // PC version
+
+namespace {
+
+// Vanilla fallback talent art row in pc_arts for a character.
+u8 getDefaultTalentArtId(u8 charId) {
+    switch (charId) {
+    case cf::CHARA_SHULK:
+        return cf::CtrlObjectParamWork::getCharEntry(cf::CHARA_SHULK)->getWeaponType() == 0 ? 1 : 2;
+    case cf::CHARA_REYN: return 0x13;
+    case cf::CHARA_FIORA: return 0x24;
+    case cf::CHARA_DUNBAN: return 0x29;
+    case cf::CHARA_SHARLA: return 0x3D;
+    case cf::CHARA_RIKI: return 0x4F;
+    case cf::CHARA_MELIA: return 0x60;
+    case cf::CHARA_FIORA_MECHON: {
+        cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(cf::CHARA_FIORA_MECHON);
+        if (entry->equip.items[cf::CtrlObjectParamEquipStats::SLOT_LEGG] == -1) {
+            return 0x77;
+        }
+        CItemData* item = CItemBlock::getKindItem(ITEM_KIND_LEGG, entry->equip.items[cf::CtrlObjectParamEquipStats::SLOT_LEGG]);
+        if (item == nullptr || item->mBits == 0) {
+            return 0x77;
+        }
+        switch (BdatGetU8Direct(cf::CfBdat::getItmEquipList(), "arm_type", BdatGetItemId(item->getId()))) {
+        case 4: return 0x77;
+        case 5: return 0x78;
+        case 6: return 0x79;
+        case 7: return 0x7A;
+        case 8: return 0x7B;
+        case 9: return 0x7C;
+        case 10: return 0x7D;
+        case 11: return 0x7E;
+        case 12: return 0x7F;
+        default: return 0x77;
+        }
+    }
+    default: return 0;
+    }
+}
+
+u8 getEffectiveTalentArtId(u8 charId) {
+    if (charId == 0) return 0;
+    cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(charId);
+    const u8 paletteTalent = entry != nullptr
+        ? entry->getArtsTable()->getPaletteArt(entry->getWeaponType(), 2, 0)
+        : 0;
+    return cf::enhanced_arts::resolveTalentArtId(
+        paletteTalent, getDefaultTalentArtId(charId), monado::profiles::isEnhanced());
+}
+
+} // namespace
 
 CArtsPcSelect::CArtsPcSelect(nw4r::lyt::Layout* layout, nw4r::lyt::ArcResourceAccessor* arcResAcc) {
     mpLayout = layout;
@@ -569,50 +622,7 @@ void CArtsSlots::syncSlots(u8 charId) {
     }
 
     // Row of the character's talent art.
-    u8 talent = 0;
-    switch (charId) {
-    case 0:
-        break;
-    case cf::CHARA_SHULK:
-        if (cf::CtrlObjectParamWork::getCharEntry(cf::CHARA_SHULK)->getWeaponType() == 0) {
-            talent = 1;
-        } else {
-            talent = 2;
-        }
-        break;
-    case cf::CHARA_REYN: talent = 0x13; break;
-    case cf::CHARA_FIORA: talent = 0x24; break;
-    case cf::CHARA_DUNBAN: talent = 0x29; break;
-    case cf::CHARA_SHARLA: talent = 0x3D; break;
-    case cf::CHARA_RIKI: talent = 0x4F; break;
-    case cf::CHARA_MELIA: talent = 0x60; break;
-    case cf::CHARA_FIORA_MECHON: {
-        // It depends on the type of her leg equipment.
-        cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(cf::CHARA_FIORA_MECHON);
-        if (entry->equip.items[cf::CtrlObjectParamEquipStats::SLOT_LEGG] == -1) {
-            talent = 0x77;
-            break;
-        }
-        CItemData* item = CItemBlock::getKindItem(ITEM_KIND_LEGG, entry->equip.items[cf::CtrlObjectParamEquipStats::SLOT_LEGG]);
-        if (item == nullptr || item->mBits == 0) {
-            talent = 0x77;
-            break;
-        }
-        switch (BdatGetU8Direct(cf::CfBdat::getItmEquipList(), "arm_type", BdatGetItemId(item->getId()))) {
-        case 4: talent = 0x77; break;
-        case 5: talent = 0x78; break;
-        case 6: talent = 0x79; break;
-        case 7: talent = 0x7A; break;
-        case 8: talent = 0x7B; break;
-        case 9: talent = 0x7C; break;
-        case 10: talent = 0x7D; break;
-        case 11: talent = 0x7E; break;
-        case 12: talent = 0x7F; break;
-        default: talent = 0x77; break;
-        }
-        break;
-    }
-    }
+    u8 talent = getEffectiveTalentArtId(charId);
 
     if (talent != 0) {
         u16 base = BdatGetU16ByTableKey("pc_arts", "icon_base", talent);
@@ -675,20 +685,27 @@ void CArtsSlots::setArts(s32 arts) {
         cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(mPcId);
         table = &entry->artsTable;
         u8 set = entry->getWeaponType();
-        u8 slot = !mPicking ? mSlot : mPickSlot;
-        if (slot >= SLOT_TALENT) slot--;
-        u8 palette = isFirstPalette() ? 1 : 0;
-        palette = palette ? 0 : 1;
-        u8 oldArt = table->rows[set].palette[palette][slot];
-        if (arts > 0) {
-            for (u8 i = 0; i < 8; i++) {
-                if (arts == table->rows[set].palette[palette][i]) {
-                    table->setPaletteArt(oldArt, set, palette, i);
-                    break;
+        u8 rawSlot = !mPicking ? mSlot : mPickSlot;
+        if (rawSlot == SLOT_TALENT) {
+            if (arts > 0) {
+                table->setPaletteArt(arts, set, 2, 0);
+            }
+        } else {
+            u8 slot = rawSlot;
+            if (slot >= SLOT_TALENT) slot--;
+            u8 palette = isFirstPalette() ? 1 : 0;
+            palette = palette ? 0 : 1;
+            u8 oldArt = table->rows[set].palette[palette][slot];
+            if (arts > 0) {
+                for (u8 i = 0; i < 8; i++) {
+                    if (arts == table->rows[set].palette[palette][i]) {
+                        table->setPaletteArt(oldArt, set, palette, i);
+                        break;
+                    }
                 }
             }
+            table->setPaletteArt(arts, set, palette, slot);
         }
-        table->setPaletteArt(arts, set, palette, slot);
         entry->updateParam(1);
         entry->rebuildArtsSet();
         cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
@@ -717,51 +734,7 @@ u8 CArtsSlots::getSelectedArts() {
     u8 set = item->getWeaponType();
     u8 result = 0;
     if (mSlot == SLOT_TALENT) {
-        switch (mPcId) {
-        case cf::CHARA_SHULK:
-            if (cf::CtrlObjectParamWork::getCharEntry(cf::CHARA_SHULK)->getWeaponType() == 0) {
-                result = 1;
-            } else {
-                result = 2;
-            }
-            break;
-        case cf::CHARA_REYN: result = 0x13; break;
-        case cf::CHARA_FIORA: result = 0x24; break;
-        case cf::CHARA_DUNBAN: result = 0x29; break;
-        case cf::CHARA_SHARLA: result = 0x3d; break;
-        case cf::CHARA_RIKI: result = 0x4f; break;
-        case cf::CHARA_MELIA: result = 0x60; break;
-        case cf::CHARA_FIORA_MECHON: {
-            cf::CtrlObjectParamEntry* mechon = cf::CtrlObjectParamWork::getCharEntry(cf::CHARA_FIORA_MECHON);
-            if (mechon->equip.items[cf::CtrlObjectParamEquipStats::SLOT_LEGG] == -1) {
-                result = 0x77;
-                break;
-            }
-            CItemData* item = CItemBlock::getKindItem(ITEM_KIND_LEGG, mechon->equip.items[cf::CtrlObjectParamEquipStats::SLOT_LEGG]);
-            if (item == nullptr || item->mBits == 0) {
-                result = 0x77;
-                break;
-            }
-            BdatHeader* equipList = ::cf::CfBdat::spItmEquipListFileData;
-            u16 itemId = (u16)BdatGetItemId(item->mWord.mId);
-            u8 armType = BdatGetU8Direct(equipList, "arm_type", itemId);
-            switch (armType) {
-            case 4: result = 0x77; break;
-            case 5: result = 0x78; break;
-            case 6: result = 0x79; break;
-            case 7: result = 0x7a; break;
-            case 8: result = 0x7b; break;
-            case 9: result = 0x7c; break;
-            case 10: result = 0x7d; break;
-            case 11: result = 0x7e; break;
-            case 12: result = 0x7f; break;
-            default: result = 0x77; break;
-            }
-            break;
-        }
-        default:
-            break;
-        }
+        result = getEffectiveTalentArtId(mPcId);
     } else {
         u8 slot = mSlot;
         if (slot >= SLOT_TALENT) slot--;
@@ -1097,6 +1070,7 @@ void CArtsTable::pageDown() {
 
 // The learned arts of a character.
 void CArtsTable::fill(u8 pcId) {
+    mTalentMode = false;
     mRow = 0;
     mTopRow = 0;
     mPcId = pcId;
@@ -1113,32 +1087,121 @@ void CArtsTable::fill(u8 pcId) {
     if (sArtsFirstPalette.own() == 0 && pcId == cf::CHARA_SHULK) {
         range->id = 3;
     }
-    for (u8 i = 0; i < range->count; i++) {
-        u8 idx = BdatGetU8ByTableKey("pc_arts", "idx",
-                                  range->id + i);
-        if (!table->isLearned(set, idx)) {
-            continue;
+    auto appendArtRow = [&](u8 artId) {
+        if (mRowCount >= kMaxRows || artId == 0) {
+            return;
+        }
+        for (u8 k = 0; k < mRowCount; k++) {
+            if (mRows[k].mArtsId == artId) {
+                return;
+            }
+        }
+        u8 idx = BdatGetU8ByTableKey("pc_arts", "idx", artId);
+        if (idx >= cf::enhanced_arts::kMaxArtsIdx || !table->isLearned(set, idx)) {
+            return;
         }
         cf::CtrlObjectParamArtsState state = table->rows[set].arts[idx];
         if (state.mLevel == 0) {
-            continue;
+            return;
         }
         u8 index = mRowCount++;
         CArtsTableRow* row = &mRows[index];
-        row->mArtsId = range->id + i;
+        row->mArtsId = artId;
         row->mIdx = idx;
         row->mLevel = state.mLevel;
-        row->mIcon = BdatGetU16ByTableKey("pc_arts", "icon",
-                                       range->id + i);
-        row->mIconBase = BdatGetU16ByTableKey("pc_arts", "icon_base",
-                                       range->id + i);
-        row->mName =
-            BdatGetStrByTableKey("pc_arts", "name",
-                               range->id + i);
+        row->mIcon = BdatGetU16ByTableKey("pc_arts", "icon", artId);
+        row->mIconBase = BdatGetU16ByTableKey("pc_arts", "icon_base", artId);
+        row->mName = BdatGetStrByTableKey("pc_arts", "name", artId);
         const u32 flags = state.mFlags;
         row->mUnlocked7 = ((flags & cf::CtrlObjectParamArtsState::UNLOCK_LEVEL_7) >> 7) != 0;
         row->mUnlocked10 = ((flags & cf::CtrlObjectParamArtsState::UNLOCK_LEVEL_10) >> 6) != 0;
+    };
+    for (u8 i = 0; i < range->count; i++) {
+        appendArtRow(static_cast<u8>(range->id + i));
     }
+    if (monado::profiles::isEnhanced()) {
+        const BdatHeader* base = CBdat::getBaseFP("pc_arts");
+        BdatHeader* ext = CBdat::getInstance()->getFP("pc_arts");
+        if (base != nullptr && ext != nullptr) {
+            const u32 baseEnd = CBdat::getRowBase(base) + CBdat::getMaxRow(base);
+            const u32 extEnd = CBdat::getRowBase(ext) + CBdat::getMaxRow(ext);
+            const u8 targetPalette = getPalette();
+            for (u32 id = baseEnd; id < extEnd && id <= 0xFFu; ++id) {
+                if (BdatGetU8Direct(ext, "pc", id) != pcId) continue;
+                const u8 artsType = BdatGetU8Direct(ext, "arts_type", id);
+                const u16 flags = BdatGetU16Direct(ext, "flag", id);
+                if (cf::enhanced_arts::classifyArtPalette(pcId, artsType, flags) != targetPalette) continue;
+                appendArtRow(static_cast<u8>(id));
+            }
+        }
+    }
+    mpScrollBar->UpdateThumb(5, mRowCount);
+    mpScrollBar->PlaceThumb(mTopRow);
+    renderRows();
+    refreshCursor();
+}
+
+// PC version: the learned/available talent arts of a character for swapping into palette[2][0].
+void CArtsTable::fillTalent(u8 pcId) {
+    mTalentMode = true;
+    mRow = 0;
+    mTopRow = 0;
+    mPcId = pcId;
+    mRowCount = 0;
+    cf::CtrlObjectParamEntry* entry = cf::CtrlObjectParamWork::getCharEntry(pcId);
+    cf::CtrlObjectParamArtsTable* table = entry->getArtsTable();
+    u32 set = entry->getWeaponType();
+
+    auto appendTalentRow = [&](u8 artId, bool requireLearned) {
+        if (mRowCount >= kMaxRows || artId == 0) {
+            return;
+        }
+        for (u8 k = 0; k < mRowCount; k++) {
+            if (mRows[k].mArtsId == artId) {
+                return;
+            }
+        }
+        u8 idx = BdatGetU8ByTableKey("pc_arts", "idx", artId);
+        u8 level = 1;
+        u32 flags = 0;
+        if (idx < cf::enhanced_arts::kMaxArtsIdx && table->isLearned(set, idx)) {
+            cf::CtrlObjectParamArtsState state = table->rows[set].arts[idx];
+            if (state.mLevel != 0) {
+                level = state.mLevel;
+                flags = state.mFlags;
+            } else if (requireLearned) {
+                return;
+            }
+        } else if (requireLearned) {
+            return;
+        }
+        u8 index = mRowCount++;
+        CArtsTableRow* row = &mRows[index];
+        row->mArtsId = artId;
+        row->mIdx = idx;
+        row->mLevel = level;
+        row->mIcon = BdatGetU16ByTableKey("pc_arts", "icon", artId);
+        row->mIconBase = BdatGetU16ByTableKey("pc_arts", "icon_base", artId);
+        row->mName = BdatGetStrByTableKey("pc_arts", "name", artId);
+        row->mUnlocked7 = ((flags & cf::CtrlObjectParamArtsState::UNLOCK_LEVEL_7) >> 7) != 0;
+        row->mUnlocked10 = ((flags & cf::CtrlObjectParamArtsState::UNLOCK_LEVEL_10) >> 6) != 0;
+    };
+
+    appendTalentRow(getDefaultTalentArtId(pcId), false);
+    appendTalentRow(table->getPaletteArt(set, 2, 0), false);
+
+    const BdatHeader* base = CBdat::getBaseFP("pc_arts");
+    BdatHeader* ext = CBdat::getInstance()->getFP("pc_arts");
+    if (base != nullptr && ext != nullptr) {
+        const u32 baseEnd = CBdat::getRowBase(base) + CBdat::getMaxRow(base);
+        const u32 extEnd = CBdat::getRowBase(ext) + CBdat::getMaxRow(ext);
+        for (u32 id = baseEnd; id < extEnd && id <= 0xFFu; ++id) {
+            if (BdatGetU8Direct(ext, "pc", id) != pcId) continue;
+            if (BdatGetU8Direct(ext, "arts_type", id) != cf::enhanced_arts::kArtsTypeTalent) continue;
+            appendTalentRow(static_cast<u8>(id), true);
+        }
+    }
+
     mpScrollBar->UpdateThumb(5, mRowCount);
     mpScrollBar->PlaceThumb(mTopRow);
     renderRows();
@@ -1443,12 +1506,20 @@ void CArtsTable::renderRows() {
             setMark->SetVisible(false);
         }
         cf::CArtsSet* set = cf::CtrlObjectParamWork::getCharEntry(mPcId)->mParam.getArtsSet();
-        for (u8 j = 0; j < 8; j++) {
-            if (row->mArtsId == set->getArtsSlotRC(getPalette(), j)) {
+        if (mTalentMode) {
+            if (row->mArtsId == getEffectiveTalentArtId(mPcId)) {
                 if (setMark != nullptr) {
                     setMark->SetVisible(true);
                 }
-                break;
+            }
+        } else {
+            for (u8 j = 0; j < 8; j++) {
+                if (row->mArtsId == set->getArtsSlotRC(getPalette(), j)) {
+                    if (setMark != nullptr) {
+                        setMark->SetVisible(true);
+                    }
+                    break;
+                }
             }
         }
 
@@ -1636,6 +1707,14 @@ void CArtsList::cursorUp() {
     }
     if (mArtsInfo.IsLevelUpOpen()) return;
     if (mSlots.mPicking) {
+        if (isTalentPick()) {
+            if (!mTable.isAtTop()) {
+                mTable.scrollUp();
+                refreshArtsInfo();
+            }
+            playUISound(1);
+            return;
+        }
         if (mSlots.mCursorLayout->GetRootPane()->IsVisible()) {
             mSlots.setCursorVisible(0);
             mTable.cursorToLast();
@@ -1684,6 +1763,14 @@ void CArtsList::cursorDown() {
     }
     if (mArtsInfo.IsLevelUpOpen()) return;
     if (mSlots.mPicking) {
+        if (isTalentPick()) {
+            if (!mTable.isAtBottom()) {
+                mTable.scrollDown();
+                refreshArtsInfo();
+            }
+            playUISound(1);
+            return;
+        }
         if (mSlots.mCursorLayout->GetRootPane()->IsVisible()) {
             mSlots.setCursorVisible(0);
             mTable.cursorToFirst();
@@ -1790,8 +1877,14 @@ void CArtsList::cancel() {
         return;
     }
     if (mSlots.mPicking) {
+        const bool wasTalentPick = isTalentPick();
         mSlots.togglePick();
-        if (mTable.mActive != 0) {
+        if (wasTalentPick) {
+            mTable.mActive = 0;
+            mTable.fill(mPcSelect.getPcId(mPcSelect.mIndex));
+            mSlots.setCursorVisible(1);
+            refreshArtsInfo();
+        } else if (mTable.mActive != 0) {
             mSlots.setCursorVisible(0);
         }
         playUISound(6);
@@ -1891,6 +1984,21 @@ void CArtsList::confirm() {
         return;
     }
     if (mSlots.mPicking) {
+        if (isTalentPick()) {
+            u8 chosen = mTable.getSelectedArts();
+            u8 current = mSlots.getSelectedArts();
+            const bool changed = chosen != 0 && chosen != current;
+            if (changed) {
+                mSlots.setArts(chosen);
+            }
+            mSlots.togglePick();
+            mTable.mActive = 0;
+            mTable.fill(mPcSelect.getPcId(mPcSelect.mIndex));
+            mSlots.setCursorVisible(1);
+            refreshArtsInfo();
+            playUISound(changed ? 0x15 : 6);
+            return;
+        }
         if (mSlots.mSlot == CArtsSlots::SLOT_TALENT) return;
         int same = 0;
         tableArts = mTable.getSelectedArts();
@@ -2060,7 +2168,7 @@ void CArtsList::clearSlot() {
     if (mTable.mPicking) return;
     if (mSlots.mPicking) return;
     u8 pcId = mPcSelect.getPcId(mPcSelect.mIndex);
-    if (pcId == cf::CHARA_SHULK && sArtsFirstPalette.own() == 0) return;
+    if (!monado::profiles::isEnhanced() && pcId == cf::CHARA_SHULK && sArtsFirstPalette.own() == 0) return;
     if (mSlots.getSelectedArts() != 0) {
         playUISound(0x77);
     } else {
@@ -2090,7 +2198,39 @@ void CArtsList::pick() {
     if (isFixed()) return; // PC version
     u32 tableArts;
     if (mSlots.mActive != 0 && !mTable.mPicking) {
-        if (mSlots.mSlot == CArtsSlots::SLOT_TALENT) return;
+        if (isTalentPick()) {
+            u8 chosen = mTable.getSelectedArts();
+            u8 current = mSlots.getSelectedArts();
+            const bool changed = chosen != 0 && chosen != current;
+            if (changed) {
+                mSlots.setArts(chosen);
+            }
+            mSlots.togglePick();
+            mTable.mActive = 0;
+            mTable.fill(mPcSelect.getPcId(mPcSelect.mIndex));
+            mSlots.setCursorVisible(1);
+            refreshArtsInfo();
+            playUISound(changed ? 0x15 : 6);
+            return;
+        }
+        if (mSlots.mSlot == CArtsSlots::SLOT_TALENT) {
+            if (!monado::profiles::isEnhanced()) return;
+            u8 pcId = mPcSelect.getPcId(mPcSelect.mIndex);
+            mTable.fillTalent(pcId);
+            if (mTable.mRowCount <= 1) {
+                mTable.fill(pcId);
+                playUISound(5);
+                return;
+            }
+            mSlots.togglePick();
+            mSlots.setCursorVisible(0);
+            mTable.cursorToFirst();
+            mTable.mActive = 1;
+            mTable.refreshCursor();
+            refreshArtsInfo();
+            playUISound(2);
+            return;
+        }
         if (mSlots.mPicking) {
             int same = 0;
             tableArts = mTable.getSelectedArts();
@@ -2183,7 +2323,7 @@ u32 CArtsList::getKeyHelpId() {
             return row;
         }
         if ((int)(u8)mSlots.mSlot != CArtsSlots::SLOT_TALENT) {
-            if (isSecondPalette()) {
+            if (isSecondPalette() && !monado::profiles::isEnhanced()) {
                 u8 row = 0x47;
                 if (more) row = 0x46;
                 return row;

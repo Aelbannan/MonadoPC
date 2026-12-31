@@ -19,6 +19,8 @@
 #include "kyoshin/CfEnumListHolder.hpp"
 #include "kyoshin/CEquipChange.hpp"
 #include "kyoshin/PtrUtil.hpp"
+#include "kyoshin/cf/EnhancedArts.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 
 static const f32 sKnockBackSpeeds[6] = { 6.5f, 8.0f, 10.0f, 12.5f, 15.0f, 0.0f };
 static const f32 sBlowSpeeds[6] = { 3.0f, 4.0f, 5.5f, 7.0f, 8.5f, 10.0f };
@@ -523,8 +525,11 @@ int cf::CAttackParam::checkUse(cf::CfObjectActor* actor, int flags) {
         }
         if (owner->mDataIndex == cf::CHARA_MELIA) {
             if (mFlags & ARTS_FLAG_TALENT) {
-                if (owner->hasActorStatus(cf::ACTOR_STATE_TALENT_ARTS)) result |= USE_CANNOT_ACT;
-                if (!CPcEffect07::hasEffect()) result |= USE_CANNOT_ACT;
+                if (cf::enhanced_arts::isMeliaElementalDischarge(
+                        owner->mDataIndex, mArtsId, monado::profiles::isEnhanced())) {
+                    if (owner->hasActorStatus(cf::ACTOR_STATE_TALENT_ARTS)) result |= USE_CANNOT_ACT;
+                    if (!CPcEffect07::hasEffect()) result |= USE_CANNOT_ACT;
+                }
             } else if (mFlags & ARTS_FLAG_IS_ARTS) {
                 if ((int)mAtkType == cf::CAttackParam::ARTS_ATK_TYPE_AURA) {
                     if (CPcEffect07::findFreeSlot() == -1) result |= USE_CANNOT_ACT;

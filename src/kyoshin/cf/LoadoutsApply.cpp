@@ -1,4 +1,6 @@
 #include "kyoshin/cf/LoadoutsApply.hpp"
+#include "kyoshin/cf/EnhancedArts.hpp"
+#include "monado/profiles.hpp"
 
 #include "monado/gambits.hpp"
 
@@ -673,6 +675,19 @@ ApplyReport applyArts(u16 charId, const monado::loadouts::ArtsLoadout& loadout) 
                 target[s] = usedElsewhere ? 0 : oldArt;
             }
 
+            // Never wipe Shulk's Monado palette to all-empty if he currently has Monado arts equipped.
+            if (charId == CHARA_SHULK && p == 1) {
+                bool targetEmpty = true;
+                bool currentHasArt = false;
+                for (int s = 0; s < monado::loadouts::kArtsSlots; ++s) {
+                    if (target[s] != 0) targetEmpty = false;
+                    if (entry->artsTable.getPaletteArt(r, p, s) != 0) currentHasArt = true;
+                }
+                if (targetEmpty && currentHasArt) {
+                    continue;
+                }
+            }
+
             for (int s = 0; s < monado::loadouts::kArtsSlots; ++s) {
                 entry->artsTable.setPaletteArt(target[s], static_cast<u32>(r), static_cast<u32>(p), static_cast<u32>(s));
             }
@@ -969,8 +984,11 @@ u8 getTalentArt(u16 charId) {
 }
 
 void fillArtsPreview(u16 charId, const monado::loadouts::ArtsLoadout& a, SlotPreview& p) {
-    const auto& palette = a.palettes[getArtsRow(charId)][0];
-    p.talentArt = makeArtPreview(getTalentArt(charId));
+    const int row = getArtsRow(charId);
+    const auto& palette = a.palettes[row][0];
+    const u8 talentId = cf::enhanced_arts::resolveTalentArtId(
+        a.palettes[row][2][0], getTalentArt(charId), monado::profiles::isEnhanced());
+    p.talentArt = makeArtPreview(talentId);
     for (int s = 0; s < monado::loadouts::kArtsSlots; ++s) {
         p.arts[s] = makeArtPreview(palette[s]);
         p.artsCount += palette[s] != 0 ? 1 : 0;

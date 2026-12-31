@@ -14,6 +14,7 @@
 #include "kyoshin/cf/CPcEffect07.hpp"
 #include "kyoshin/cf/CVision.hpp"
 #include "kyoshin/cf/Fights.hpp"
+#include "kyoshin/cf/EnhancedArts.hpp"
 #include "kyoshin/cf/Players.hpp"
 #include "kyoshin/CfEnumListHolder.hpp"
 #include "kyoshin/cf/object/CAIAction.hpp"
@@ -315,11 +316,15 @@ bool checkTalentArtReady(CfObjectActor* owner, int& outTargetType) {
         return false;
     }
     outTargetType = talent->mTargetType;
-    if (owner->mDataIndex == CHARA_MELIA && gpPcEffectData != nullptr && gpPcEffectData->mStartCooldown > 0.0f) {
+    const bool enhanced = monado::profiles::isEnhanced();
+    if (enhanced_arts::isMeliaElementalDischarge(owner->mDataIndex, talent->mArtsId, enhanced) &&
+        gpPcEffectData != nullptr && gpPcEffectData->mStartCooldown > 0.0f) {
         return false;
     }
-    // For Sharla, omit USE_SPECIAL_RULES (which blocks all arts at TP >= 100) so Cool Off can fire at full heat.
-    const int skipFlags = (owner->mDataIndex == CHARA_SHARLA) ? CAttackParam::USE_SPECIAL_RULES : 0;
+    // For Sharla's Cool Off, omit USE_SPECIAL_RULES (which blocks all arts at TP >= 100) so Cool Off can fire at full heat.
+    const int skipFlags = enhanced_arts::isSharlaCoolOff(owner->mDataIndex, talent->mArtsId, enhanced)
+        ? CAttackParam::USE_SPECIAL_RULES
+        : 0;
     return talent->checkUse(owner, skipFlags) == 0;
 }
 

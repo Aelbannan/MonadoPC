@@ -13,8 +13,7 @@
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/CTaskGameEff.hpp"
-#include "kyoshin/plugin/BdatExtend.hpp"
-#include "kyoshin/plugin/ocBdat.hpp"
+#include "kyoshin/cf/EnhancedBdat.hpp"
 #include "monado/profiles.hpp"
 
 #include <algorithm>
@@ -57,8 +56,6 @@ struct ActorCancelState {
 constexpr size_t kMaxTrackedActors = 8;
 std::array<ActorCancelState, kMaxTrackedActors> sActorStates{};
 
-std::vector<u8> sExtendedSkillTable;
-CustomSkillIds sSkillIds{};
 u32 sTotalCancels = 0;
 u32 sTimedCancels = 0;
 u32 sArtToArtCancels = 0;
@@ -109,142 +106,28 @@ ArtSummary summarizeArt(const CAttackParam* arts) {
     return s;
 }
 
-void addGemRow(monado::bdat::TableExtender& ext,
-               s32 templateRow,
-               const char* name,
-               const char* cylinderName,
-               const char* caption,
-               u8 element,
-               u8 rvsType,
-               u16 maxVal,
-               const u8 lowers[6],
-               const u8 uppers[6],
-               u16& outSkillId) {
-    auto row = ext.addRowFrom(templateRow);
-    outSkillId = static_cast<u16>(row.rowId());
-    row.setString("name", name)
-        .setString("cylinder_name", cylinderName)
-        .setString("rvs_caption", caption)
-        .setU8("atr_type", element)
-        .setU8("attach", 1) // SKILL_FITS_WEAPON
-        .setU8("accum", 1)
-        .setU8("val_type", 0)
-        .setU8("rvs_type", rvsType)
-        .setU16("rvs_status", 0) // Read directly from CBattleState::mGems to avoid mStatusBits overflow
-        .setU16("max", maxVal)
-        .setU16("money", 1500)
-        .setU8("lower_E", lowers[0])
-        .setU8("upper_E", uppers[0])
-        .setU8("lower_D", lowers[1])
-        .setU8("upper_D", uppers[1])
-        .setU8("lower_C", lowers[2])
-        .setU8("upper_C", uppers[2])
-        .setU8("lower_B", lowers[3])
-        .setU8("upper_B", uppers[3])
-        .setU8("lower_A", lowers[4])
-        .setU8("upper_A", uppers[4])
-        .setU8("lower_S", lowers[5])
-        .setU8("upper_S", uppers[5])
-        .setU8("percent_E", 100)
-        .setU8("percent_D", 100)
-        .setU8("percent_C", 100)
-        .setU8("percent_B", 100)
-        .setU8("percent_A", 100)
-        .setU8("percent_S", 100);
-}
-
 } // namespace
 
-void registerEnhancedTables() {
-    CBdat::clearTableOverrides();
-    sExtendedSkillTable.clear();
-    sSkillIds = CustomSkillIds{};
-
-    if (!monado::profiles::isEnhanced()) {
-        return;
-    }
-
-    const BdatHeader* baseSkills = CBdat::getBaseFP("BTL_skilllist");
-    if (baseSkills == nullptr) {
-        return;
-    }
-
-    monado::bdat::TableExtender ext(baseSkills);
-    if (!ext.isValid()) {
-        return;
-    }
-
-    // Use row 1 (Fire weapon skill) as a safe template for any auxiliary columns menus expect.
-    const s32 templateRow = static_cast<s32>(CBdat::getRowBase(baseSkills));
-
-    // 1. Cancel Power (Fire, Weapon, %, 5->30%, cap 50%)
-    {
-        const u8 lo[6] = {5, 10, 15, 20, 25, 30};
-        const u8 hi[6] = {8, 13, 18, 23, 28, 30};
-        addGemRow(ext, templateRow, "Cancel Power", "Cancel Power",
-                  "Boosts damage and healing of timed art cancels by $1.",
-                  cf::ELEMENT_FIRE, 3 /* VALUE_PERCENT */, 50, lo, hi, sSkillIds.cancelPower);
-    }
-    // 2. Cancel Recast (Wind, Weapon, %, 5->25%, cap 35%)
-    {
-        const u8 lo[6] = {5, 8, 12, 16, 20, 25};
-        const u8 hi[6] = {7, 11, 15, 19, 23, 25};
-        addGemRow(ext, templateRow, "Cancel Recast", "Cancel Recast",
-                  "Reduces art cooldown on timed art cancels by $1.",
-                  cf::ELEMENT_WIND, 3 /* VALUE_PERCENT */, 35, lo, hi, sSkillIds.cancelRecast);
-    }
-    // 3. Cancel Gauge (Water, Weapon, number, 3->15, cap 25)
-    {
-        const u8 lo[6] = {3, 5, 7, 10, 12, 15};
-        const u8 hi[6] = {4, 6, 9, 11, 14, 15};
-        addGemRow(ext, templateRow, "Cancel Gauge", "Cancel Gauge",
-                  "Increases Talent and Party Gauge on timed cancels by $1.",
-                  cf::ELEMENT_WATER, 1 /* VALUE_NUMBER */, 25, lo, hi, sSkillIds.cancelGauge);
-    }
-    // 4. Physical Cancel (Earth, Weapon, number, 1->4 max consecutive cancels, cap 4)
-    {
-        const u8 lo[6] = {1, 1, 2, 2, 3, 4};
-        const u8 hi[6] = {1, 1, 2, 2, 3, 4};
-        addGemRow(ext, templateRow, "Physical Cancel", "Physical Cancel",
-                  "Allows chaining up to $1 consecutive Physical art cancels.",
-                  cf::ELEMENT_EARTH, 1 /* VALUE_NUMBER */, 4, lo, hi, sSkillIds.physicalCancel);
-    }
-    // 5. Ether Cancel (Electric, Weapon, number, 1->4 max consecutive cancels, cap 4)
-    {
-        const u8 lo[6] = {1, 1, 2, 2, 3, 4};
-        const u8 hi[6] = {1, 1, 2, 2, 3, 4};
-        addGemRow(ext, templateRow, "Ether Cancel", "Ether Cancel",
-                  "Allows chaining up to $1 consecutive Ether art cancels.",
-                  cf::ELEMENT_ELECTRIC, 1 /* VALUE_NUMBER */, 4, lo, hi, sSkillIds.etherCancel);
-    }
-
-    sExtendedSkillTable = ext.build();
-    if (!sExtendedSkillTable.empty()) {
-        CBdat::setTableOverride("BTL_skilllist", reinterpret_cast<BdatHeader*>(sExtendedSkillTable.data()));
-    } else {
-        sSkillIds = CustomSkillIds{};
-    }
-}
-
 const CustomSkillIds& getCustomSkillIds() {
-    return sSkillIds;
+    return cf::enhanced_bdat::getCancelGemIds();
 }
 
 u16 getCustomSkillIdForElement(u8 element) {
     if (!monado::profiles::isEnhanced()) {
         return 0;
     }
+    const auto& ids = getCustomSkillIds();
     switch (element) {
     case cf::ELEMENT_FIRE:
-        return sSkillIds.cancelPower;
+        return ids.cancelPower;
     case cf::ELEMENT_WIND:
-        return sSkillIds.cancelRecast;
+        return ids.cancelRecast;
     case cf::ELEMENT_WATER:
-        return sSkillIds.cancelGauge;
+        return ids.cancelGauge;
     case cf::ELEMENT_EARTH:
-        return sSkillIds.physicalCancel;
+        return ids.physicalCancel;
     case cf::ELEMENT_ELECTRIC:
-        return sSkillIds.etherCancel;
+        return ids.etherCancel;
     default:
         return 0;
     }
@@ -385,8 +268,9 @@ int tryCancel(CfObjectActor* actor, CActParamAnimGame* anim) {
     q.inputPressedBeforeHit = st->inputPressedBeforeHit;
     q.framesSinceHit = st->framesSinceHit;
     q.consecutiveArtCancels = st->consecutiveArtCancels;
-    q.maxPhysicalCancels = static_cast<u8>(std::clamp<s32>(getGemValue(actor, sSkillIds.physicalCancel), 0, 255));
-    q.maxEtherCancels = static_cast<u8>(std::clamp<s32>(getGemValue(actor, sSkillIds.etherCancel), 0, 255));
+    const auto& ids = getCustomSkillIds();
+    q.maxPhysicalCancels = static_cast<u8>(std::clamp<s32>(getGemValue(actor, ids.physicalCancel), 0, 255));
+    q.maxEtherCancels = static_cast<u8>(std::clamp<s32>(getGemValue(actor, ids.etherCancel), 0, 255));
     q.prevArt = summarizeArt(curMove->mArts);
     q.nextArt = summarizeArt(nextMove->mArts);
 
@@ -466,12 +350,13 @@ void onStartMove(CfObjectActor* actor, CAttackParam* subObj) {
     }
 
     // Recast reduction (10% base + Cancel Recast gem, floored at 0.25x).
-    const s32 recastGem = getGemValue(actor, sSkillIds.cancelRecast);
+    const auto& ids = getCustomSkillIds();
+    const s32 recastGem = getGemValue(actor, ids.cancelRecast);
     const f32 recastMul = computeRecastMultiplier(true, recastGem);
     subObj->mRecastLeft *= recastMul;
 
     // Cancel Gauge gem: Talent Gauge (or rifle cooling for Sharla) + Party Gauge.
-    const s32 gaugeGem = getGemValue(actor, sSkillIds.cancelGauge);
+    const s32 gaugeGem = getGemValue(actor, ids.cancelGauge);
     if (gaugeGem > 0) {
         const bool isSharla = (actor->mDataIndex == cf::CHARA_SHARLA);
         const f32 tpDelta = computeTalentGaugeDelta(true, gaugeGem, isSharla);
@@ -497,7 +382,7 @@ f32 getActiveDamageBonus(const CfObjectActor* actor) {
     if (st == nullptr || !st->activeMoveWasTimedCancel) {
         return 0.0f;
     }
-    return computeDamageBonus(true, getGemValue(actor, sSkillIds.cancelPower));
+    return computeDamageBonus(true, getGemValue(actor, getCustomSkillIds().cancelPower));
 }
 
 f32 getActiveHealBonus(const CfObjectActor* actor) {
@@ -508,7 +393,7 @@ f32 getActiveHealBonus(const CfObjectActor* actor) {
     if (st == nullptr || !st->activeMoveWasTimedCancel) {
         return 0.0f;
     }
-    return computeHealBonus(true, getGemValue(actor, sSkillIds.cancelPower));
+    return computeHealBonus(true, getGemValue(actor, getCustomSkillIds().cancelPower));
 }
 
 void resetActor(const CfObjectActor* actor) {

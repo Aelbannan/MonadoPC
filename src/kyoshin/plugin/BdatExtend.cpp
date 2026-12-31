@@ -103,10 +103,13 @@ u32 TableExtender::nextRowId() const {
 }
 
 TableExtender::RowBuilder TableExtender::addRow() {
+    if (!isValid()) {
+        return RowBuilder(*this, RowBuilder::kInvalidRowIndex, 0);
+    }
     const u32 id = nextRowId();
-    const size_t idx = mNewRows.size();
+    const size_t absIdx = static_cast<size_t>(mStoredRows) + mNewRows.size();
     mNewRows.emplace_back(mStride, 0);
-    return RowBuilder(*this, idx, id);
+    return RowBuilder(*this, absIdx, id);
 }
 
 TableExtender::RowBuilder TableExtender::addRowFrom(s32 templateRowId) {
@@ -115,48 +118,113 @@ TableExtender::RowBuilder TableExtender::addRowFrom(s32 templateRowId) {
     return builder;
 }
 
-void TableExtender::recordString(size_t rowIndex, u32 cellOffsetInRow, const char* str) {
+TableExtender::RowBuilder TableExtender::editRow(s32 rowId) {
+    if (!isValid()) {
+        return RowBuilder(*this, RowBuilder::kInvalidRowIndex, 0);
+    }
+    const s32 index = rowId - static_cast<s32>(mSource->rowBase);
+    const size_t totalRows = static_cast<size_t>(mStoredRows) + mNewRows.size();
+    if (index < 0 || static_cast<size_t>(index) >= totalRows) {
+        return RowBuilder(*this, RowBuilder::kInvalidRowIndex, 0);
+    }
+    const size_t absIdx = static_cast<size_t>(index);
+    if (absIdx < mStoredRows && mEditedRows.find(absIdx) == mEditedRows.end()) {
+        const u8* srcRow = reinterpret_cast<const u8*>(mSource) + mSource->dataOff + absIdx * mStride;
+        mEditedRows.emplace(absIdx, std::vector<u8>(srcRow, srcRow + mStride));
+    }
+    return RowBuilder(*this, absIdx, static_cast<u32>(rowId));
+}
+
+u8* TableExtender::rowData(size_t absRowIndex) {
+    if (absRowIndex == RowBuilder::kInvalidRowIndex) {
+        return nullptr;
+    }
+    if (absRowIndex < mStoredRows) {
+        auto it = mEditedRows.find(absRowIndex);
+        return it != mEditedRows.end() ? it->second.data() : nullptr;
+    }
+    const size_t newIdx = absRowIndex - mStoredRows;
+    if (newIdx < mNewRows.size()) {
+        return mNewRows[newIdx].data();
+    }
+    return nullptr;
+}
+
+void TableExtender::recordString(size_t absRowIndex, u32 cellOffsetInRow, const char* str) {
     const char* safe = str != nullptr ? str : "";
     for (auto& existing : mPendingStrings) {
-        if (existing.rowIndex == rowIndex && existing.cellOffsetInRow == cellOffsetInRow) {
+        if (existing.absRowIndex == absRowIndex && existing.cellOffsetInRow == cellOffsetInRow) {
             existing.text = safe;
             return;
         }
     }
-    mPendingStrings.push_back({rowIndex, cellOffsetInRow, std::string(safe)});
+    mPendingStrings.push_back({absRowIndex, cellOffsetInRow, std::string(safe)});
 }
 
 TableExtender::RowBuilder& TableExtender::RowBuilder::copyFromRow(s32 srcRowId) {
-    if (!mOwner.isValid()) {
+    u8* dst = mOwner.rowData(mAbsRowIndex);
+    if (dst == nullptr || !mOwner.isValid()) {
         return *this;
     }
     const s32 index = srcRowId - static_cast<s32>(mOwner.mSource->rowBase);
-    if (index < 0 || static_cast<u32>(index) >= mOwner.mStoredRows) {
+    const size_t totalRows = static_cast<size_t>(mOwner.mStoredRows) + mOwner.mNewRows.size();
+    if (index < 0 || static_cast<size_t>(index) >= totalRows) {
         return *this;
     }
-    const u8* srcRow = reinterpret_cast<const u8*>(mOwner.mSource) + mOwner.mSource->dataOff +
-                       static_cast<size_t>(index) * mOwner.mStride;
-    std::memcpy(mOwner.mNewRows[mRowIndex].data(), srcRow, mOwner.mStride);
+    const size_t srcAbsIdx = static_cast<size_t>(index);
+    if (srcAbsIdx == mAbsRowIndex) {
+        return *this;
+    }
 
-    // Capture any existing strings from the source row so they are safely written into the new string pool.
-    const u32 oldStrOff = mOwner.mSource->strOff;
-    const u32 oldStrEnd = oldStrOff + mOwner.mSource->strLen;
-    for (const auto& sc : mOwner.mStringCells) {
-        for (u32 elem = 0; elem < sc.count; ++elem) {
-            const u32 cellOff = sc.offsetInRow + elem * 4u;
-            u32 strOff = 0;
-            std::memcpy(&strOff, srcRow + cellOff, sizeof(u32));
-            if (strOff >= oldStrOff && strOff < oldStrEnd) {
-                const char* text = reinterpret_cast<const char*>(mOwner.mSource) + strOff;
-                mOwner.recordString(mRowIndex, cellOff, text);
+    // Drop any previously recorded pending strings for the destination row so stale strings cannot survive.
+    mOwner.mPendingStrings.erase(
+        std::remove_if(mOwner.mPendingStrings.begin(), mOwner.mPendingStrings.end(),
+                       [&](const PendingString& ps) { return ps.absRowIndex == mAbsRowIndex; }),
+        mOwner.mPendingStrings.end());
+
+    const u8* srcRow = mOwner.rowData(srcAbsIdx);
+    if (srcRow == nullptr && srcAbsIdx < mOwner.mStoredRows) {
+        srcRow = reinterpret_cast<const u8*>(mOwner.mSource) + mOwner.mSource->dataOff +
+                 srcAbsIdx * mOwner.mStride;
+    }
+    if (srcRow == nullptr) {
+        return *this;
+    }
+    std::memcpy(dst, srcRow, mOwner.mStride);
+
+    // Capture any existing strings from the source row (when sourced from an original or edited existing row).
+    if (srcAbsIdx < mOwner.mStoredRows) {
+        const u32 oldStrOff = mOwner.mSource->strOff;
+        const u32 oldStrEnd = oldStrOff + mOwner.mSource->strLen;
+        for (const auto& sc : mOwner.mStringCells) {
+            for (u32 elem = 0; elem < sc.count; ++elem) {
+                const u32 cellOff = sc.offsetInRow + elem * 4u;
+                u32 strOff = 0;
+                std::memcpy(&strOff, srcRow + cellOff, sizeof(u32));
+                if (strOff >= oldStrOff && strOff < oldStrEnd) {
+                    const char* text = reinterpret_cast<const char*>(mOwner.mSource) + strOff;
+                    mOwner.recordString(mAbsRowIndex, cellOff, text);
+                }
             }
         }
+    }
+
+    // Also copy any pending strings recorded on the source row (for edited existing rows or newly added rows).
+    std::vector<std::pair<u32, std::string>> srcPending;
+    for (const auto& ps : mOwner.mPendingStrings) {
+        if (ps.absRowIndex == srcAbsIdx) {
+            srcPending.emplace_back(ps.cellOffsetInRow, ps.text);
+        }
+    }
+    for (const auto& sp : srcPending) {
+        mOwner.recordString(mAbsRowIndex, sp.first, sp.second.c_str());
     }
     return *this;
 }
 
 bool TableExtender::RowBuilder::setScalar(const char* col, const void* bytes, u32 byteCount) {
-    if (!mOwner.isValid() || col == nullptr) {
+    u8* dst = mOwner.rowData(mAbsRowIndex);
+    if (dst == nullptr || !mOwner.isValid() || col == nullptr) {
         return false;
     }
     const BdatColEntry* entry = CBdat::findColumnEntry(mOwner.mSource, col);
@@ -171,12 +239,13 @@ bool TableExtender::RowBuilder::setScalar(const char* col, const void* bytes, u3
     if (elemSize == 0 || elemSize != byteCount || hdr->dataOff + elemSize > mOwner.mStride) {
         return false;
     }
-    std::memcpy(mOwner.mNewRows[mRowIndex].data() + hdr->dataOff, bytes, elemSize);
+    std::memcpy(dst + hdr->dataOff, bytes, elemSize);
     return true;
 }
 
 bool TableExtender::RowBuilder::setArrayScalar(const char* col, u32 index, const void* bytes, u32 byteCount) {
-    if (!mOwner.isValid() || col == nullptr) {
+    u8* dst = mOwner.rowData(mAbsRowIndex);
+    if (dst == nullptr || !mOwner.isValid() || col == nullptr) {
         return false;
     }
     const BdatColEntry* entry = CBdat::findColumnEntry(mOwner.mSource, col);
@@ -192,7 +261,7 @@ bool TableExtender::RowBuilder::setArrayScalar(const char* col, u32 index, const
     if (elemSize == 0 || elemSize != byteCount || off + elemSize > mOwner.mStride) {
         return false;
     }
-    std::memcpy(mOwner.mNewRows[mRowIndex].data() + off, bytes, elemSize);
+    std::memcpy(dst + off, bytes, elemSize);
     return true;
 }
 
@@ -227,7 +296,7 @@ TableExtender::RowBuilder& TableExtender::RowBuilder::setS32(const char* col, s3
 }
 
 TableExtender::RowBuilder& TableExtender::RowBuilder::setString(const char* col, const char* str) {
-    if (!mOwner.isValid() || col == nullptr) {
+    if (!isValid() || col == nullptr) {
         return *this;
     }
     const BdatColEntry* entry = CBdat::findColumnEntry(mOwner.mSource, col);
@@ -238,7 +307,7 @@ TableExtender::RowBuilder& TableExtender::RowBuilder::setString(const char* col,
     if (hdr->type != BDAT_COL_VALUE || hdr->elemType != BDAT_CELL_STRING || hdr->dataOff + 4u > mOwner.mStride) {
         return *this;
     }
-    mOwner.recordString(mRowIndex, hdr->dataOff, str);
+    mOwner.recordString(mAbsRowIndex, hdr->dataOff, str);
     return *this;
 }
 
@@ -258,7 +327,7 @@ TableExtender::RowBuilder& TableExtender::RowBuilder::setArrayU32(const char* co
 }
 
 TableExtender::RowBuilder& TableExtender::RowBuilder::setArrayString(const char* col, u32 index, const char* str) {
-    if (!mOwner.isValid() || col == nullptr) {
+    if (!isValid() || col == nullptr) {
         return *this;
     }
     const BdatColEntry* entry = CBdat::findColumnEntry(mOwner.mSource, col);
@@ -273,12 +342,13 @@ TableExtender::RowBuilder& TableExtender::RowBuilder::setArrayString(const char*
     if (off + 4u > mOwner.mStride) {
         return *this;
     }
-    mOwner.recordString(mRowIndex, off, str);
+    mOwner.recordString(mAbsRowIndex, off, str);
     return *this;
 }
 
 TableExtender::RowBuilder& TableExtender::RowBuilder::setFlag(const char* valueCol, const char* flagCol, u32 val) {
-    if (!mOwner.isValid() || valueCol == nullptr || flagCol == nullptr) {
+    u8* dst = mOwner.rowData(mAbsRowIndex);
+    if (dst == nullptr || !mOwner.isValid() || valueCol == nullptr || flagCol == nullptr) {
         return *this;
     }
     const BdatColEntry* valueEntry = CBdat::findColumnEntry(mOwner.mSource, valueCol);
@@ -296,12 +366,12 @@ TableExtender::RowBuilder& TableExtender::RowBuilder::setFlag(const char* valueC
         return *this;
     }
     u32 raw = 0;
-    std::memcpy(&raw, mOwner.mNewRows[mRowIndex].data() + valHdr->dataOff, elemSize);
+    std::memcpy(&raw, dst + valHdr->dataOff, elemSize);
     const u32 shiftUp = (4u - elemSize) * 8u;
     u32 widened = raw << shiftUp;
     widened = (widened & ~flagHdr->mask) | ((val << flagHdr->shift) & flagHdr->mask);
     raw = widened >> shiftUp;
-    std::memcpy(mOwner.mNewRows[mRowIndex].data() + valHdr->dataOff, &raw, elemSize);
+    std::memcpy(dst + valHdr->dataOff, &raw, elemSize);
     return *this;
 }
 
@@ -350,9 +420,12 @@ std::vector<u8> TableExtender::build() const {
     // 1. Copy header, table name, column headers, and hash buckets.
     std::memcpy(out.data(), srcBytes, dataOff);
 
-    // 2. Copy existing rows.
+    // 2. Copy existing rows, then apply any edited existing rows.
     if (oldRowsBytes > 0) {
         std::memcpy(out.data() + dataOff, srcBytes + dataOff, oldRowsBytes);
+    }
+    for (const auto& kv : mEditedRows) {
+        std::memcpy(out.data() + dataOff + kv.first * mStride, kv.second.data(), mStride);
     }
 
     // 3. Copy appended rows.
@@ -396,7 +469,7 @@ std::vector<u8> TableExtender::build() const {
     }
     for (size_t i = 0; i < mPendingStrings.size(); ++i) {
         const auto& ps = mPendingStrings[i];
-        u8* rowPtr = out.data() + dataOff + oldRowsBytes + ps.rowIndex * mStride;
+        u8* rowPtr = out.data() + dataOff + ps.absRowIndex * mStride;
         const u32 absOff = newStrOff + oldStrLen + pendingRelOffsets[i];
         std::memcpy(rowPtr + ps.cellOffsetInRow, &absOff, sizeof(u32));
     }

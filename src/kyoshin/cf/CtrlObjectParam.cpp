@@ -14,6 +14,8 @@
 #include "kyoshin/cf/CItem.hpp"
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/cf/ExpertMode.hpp" // PC version
+#include "kyoshin/cf/EnhancedArts.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 #include <cmath>
 #include <algorithm>
 
@@ -1170,15 +1172,19 @@ int cf::CtrlObjectParamEntry::learnLevelArts() {
             u8 artsIndex = getBdatStringColumnValue(fp, "idx", artsId).b;
             cf::CtrlObjectParamArtsState* state = row->getArts(artsIndex);
             if (mCharaId == cf::CHARA_FIORA_MECHON && gridRow == 2) {
+                const u8 curTalent = row->palette[2][0];
+                const bool canOverwriteTalent = !monado::profiles::isEnhanced() ||
+                                                curTalent == 0 ||
+                                                cf::enhanced_arts::isMechonFioraDroneArt(curTalent);
                 u16 armorRow = getItemRow(mItemIds[cf::CtrlObjectParamEquipStats::SLOT_LEGG]);
                 BdatHeader* armorBdat = ::cf::CfBdat::spItmEquipListFileData;
                 if (armorRow != 0) {
                     artsId = artsId + getBdatStringColumnValue(armorBdat, "arm_type", armorRow).b - 4;
-                    if (state->mLevel != 0) {
+                    if (state->mLevel != 0 && canOverwriteTalent) {
                         row->palette[2][0] = artsId;
                         row->dirty = 1;
                     }
-                } else {
+                } else if (canOverwriteTalent) {
                     row->palette[2][0] = artsId;
                     row->dirty = 1;
                 }
@@ -1236,27 +1242,56 @@ void cf::CtrlObjectParamEntry::learnArts(int artsId) {
     getBdatStringColumnValue(fp, "pc", artsId);
     BdatValue artsIndex = getBdatStringColumnValue(fp, "idx", artsId);
     int col = artsIndex.b;
+    if (col < 0 || col >= cf::enhanced_arts::kMaxArtsIdx) return;
     if (rows[rowIdx].arts[col].mLevel != 0) return;
 
-    // Shulk has a second palette for his arts from number 8 on.
-    int found = 0;
-    int i = 0;
     rows[rowIdx].arts[col].mLevel = 1;
-    int order[8] = {3, 4, 2, 5, 1, 6, 0, 7};
-    for (; i < 8; i++) {
-        int palette = (mCharaId == cf::CHARA_SHULK && col > 7) ? 1 : 0;
-        int slotIndex = order[i];
-        u8* slot = &rows[rowIdx].palette[palette][slotIndex];
-        if (*slot == 0) {
-            rows[rowIdx].palette[palette][order[i]] = (u8)artsId;
-            rows[rowIdx].dirty = 1;
-            found = 1;
-            break;
+    if (monado::profiles::isEnhanced()) {
+        const u8 artsType = getBdatStringColumnValue(fp, "arts_type", artsId).b;
+        const u16 flags = getBdatStringColumnValue(fp, "flag", artsId).h;
+        const u8 palette = cf::enhanced_arts::classifyArtPalette(mCharaId, artsType, flags);
+        if (palette == cf::enhanced_arts::PALETTE_TALENT) {
+            if (rows[rowIdx].palette[2][0] == 0) {
+                rows[rowIdx].palette[2][0] = static_cast<u8>(artsId);
+                rows[rowIdx].dirty = 1;
+            }
+        } else {
+            int found = 0;
+            int order[8] = {3, 4, 2, 5, 1, 6, 0, 7};
+            for (int i = 0; i < 8; i++) {
+                u8* slot = &rows[rowIdx].palette[palette][order[i]];
+                if (*slot == 0) {
+                    *slot = static_cast<u8>(artsId);
+                    rows[rowIdx].dirty = 1;
+                    found = 1;
+                    break;
+                }
+            }
+            if (!found && artsId == 0x76) {
+                rows[rowIdx].palette[0][7] = static_cast<u8>(artsId);
+                rows[rowIdx].dirty = 1;
+            }
         }
-    }
-    if (!found && artsId == 0x76) {
-        rows[rowIdx].palette[0][7] = (u8)artsId;
-        rows[rowIdx].dirty = 1;
+    } else {
+        // Shulk has a second palette for his arts from number 8 on.
+        int found = 0;
+        int i = 0;
+        int order[8] = {3, 4, 2, 5, 1, 6, 0, 7};
+        for (; i < 8; i++) {
+            int palette = (mCharaId == cf::CHARA_SHULK && col > 7) ? 1 : 0;
+            int slotIndex = order[i];
+            u8* slot = &rows[rowIdx].palette[palette][slotIndex];
+            if (*slot == 0) {
+                rows[rowIdx].palette[palette][order[i]] = (u8)artsId;
+                rows[rowIdx].dirty = 1;
+                found = 1;
+                break;
+            }
+        }
+        if (!found && artsId == 0x76) {
+            rows[rowIdx].palette[0][7] = (u8)artsId;
+            rows[rowIdx].dirty = 1;
+        }
     }
     rebuildArtsSet();
     if (actor != nullptr) {

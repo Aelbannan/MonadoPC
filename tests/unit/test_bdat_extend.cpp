@@ -253,6 +253,93 @@ void testExtendPreservesAndAppendsRows() {
     CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 4, 1)), "t1") == 0);
 }
 
+void testEditExistingAndAppendedRows() {
+    SyntheticTable orig = buildSyntheticTable();
+    monado::bdat::TableExtender ext(orig.header());
+    CHECK(ext.isValid());
+
+    // Out-of-range edits return an invalid builder and safely no-op.
+    CHECK(!ext.editRow(0).isValid());
+    CHECK(!ext.editRow(3).isValid());
+    ext.editRow(99).setU16("u16_col", 9999).setString("name", "ignored");
+
+    // Edit existing row 1: change scalar, flag, array elem, and one string while leaving tags[1] untouched.
+    auto e1 = ext.editRow(1);
+    CHECK(e1.isValid());
+    CHECK(e1.rowId() == 1);
+    e1.setU16("u16_col", 4321)
+        .setFlag("u8_col", "hi_nibble", 0x7)
+        .setArrayU16("arr_u16", 1, 88)
+        .setString("name", "alpha_edited")
+        .setArrayString("tags", 0, "t0_edited");
+
+    // Append row 3, then edit it via editRow(3).
+    auto r3 = ext.addRowFrom(2);
+    CHECK(r3.isValid());
+    CHECK(r3.rowId() == 3);
+    auto e3 = ext.editRow(3);
+    CHECK(e3.isValid());
+    e3.setS16("s16_col", -321).setString("name", "beta_clone");
+
+    std::vector<u8> built = ext.build();
+    CHECK(!built.empty());
+    const BdatHeader* extended = reinterpret_cast<const BdatHeader*>(built.data());
+
+    CHECK(CBdat::getMaxRow(extended) == 3);
+
+    // Row 1 edited fields updated; untouched fields and untouched string (tags[1]) preserved and relocated.
+    CHECK(getBdatStringColumnValue(extended, "u8_col", 1).b == 0x75);
+    CHECK(CBdat::getFlagValue(extended, "u8_col", 1, "hi_nibble") == 0x7);
+    CHECK(getBdatStringColumnValue(extended, "s8_col", 1).sb == -12);
+    CHECK(getBdatStringColumnValue(extended, "u16_col", 1).h == 4321);
+    CHECK(CBdat::queryCell(extended, "arr_u16", 1, 0) == 11);
+    CHECK(CBdat::queryCell(extended, "arr_u16", 1, 1) == 88);
+    CHECK(std::strcmp(getBdatStringColumnValue(extended, "name", 1).asStr(), "alpha_edited") == 0);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 1, 0)), "t0_edited") == 0);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 1, 1)), "t1") == 0);
+
+    // Row 2 untouched.
+    CHECK(getBdatStringColumnValue(extended, "u16_col", 2).h == 2000);
+    CHECK(std::strcmp(getBdatStringColumnValue(extended, "name", 2).asStr(), "beta") == 0);
+
+    // Row 3 edited after addRowFrom(2).
+    CHECK(getBdatStringColumnValue(extended, "u16_col", 3).h == 2000);
+    CHECK(getBdatStringColumnValue(extended, "s16_col", 3).s == -321);
+    CHECK(std::strcmp(getBdatStringColumnValue(extended, "name", 3).asStr(), "beta_clone") == 0);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 3, 0)), "t1") == 0);
+}
+
+void testCopyFromEditedAndAddedRows() {
+    SyntheticTable orig = buildSyntheticTable();
+    monado::bdat::TableExtender ext(orig.header());
+
+    // Edit row 1, then copy from edited row 1 into new row 3.
+    ext.editRow(1).setU16("u16_col", 7777).setString("name", "edited_alpha");
+    auto r3 = ext.addRow();
+    // Set a string before copyFromRow, then overwrite via copyFromRow(1) to verify stale pending strings are dropped.
+    r3.setString("name", "stale_name").setArrayString("tags", 1, "stale_tag").copyFromRow(1);
+    CHECK(r3.rowId() == 3);
+
+    // Copy from newly added row 3 into row 4 and override one field.
+    auto r4 = ext.addRowFrom(3);
+    CHECK(r4.rowId() == 4);
+    r4.setArrayString("tags", 0, "r4_tag0");
+
+    std::vector<u8> built = ext.build();
+    CHECK(!built.empty());
+    const BdatHeader* extended = reinterpret_cast<const BdatHeader*>(built.data());
+
+    CHECK(getBdatStringColumnValue(extended, "u16_col", 3).h == 7777);
+    CHECK(std::strcmp(getBdatStringColumnValue(extended, "name", 3).asStr(), "edited_alpha") == 0);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 3, 0)), "t0") == 0);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 3, 1)), "t1") == 0);
+
+    CHECK(getBdatStringColumnValue(extended, "u16_col", 4).h == 7777);
+    CHECK(std::strcmp(getBdatStringColumnValue(extended, "name", 4).asStr(), "edited_alpha") == 0);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 4, 0)), "r4_tag0") == 0);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 4, 1)), "t1") == 0);
+}
+
 void testOverrideRegistry() {
     SyntheticTable orig = buildSyntheticTable();
     monado::bdat::TableExtender ext(orig.header());
@@ -275,6 +362,8 @@ void testOverrideRegistry() {
 
 int main() {
     testExtendPreservesAndAppendsRows();
+    testEditExistingAndAppendedRows();
+    testCopyFromEditedAndAddedRows();
     testOverrideRegistry();
     return test::finish("bdat_extend");
 }

@@ -12,6 +12,8 @@
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CfGameFlag.hpp"
+#include "kyoshin/cf/EnhancedArts.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 
 void cf::CChainActor::attach(cf::CfObjectActor* obj) {
     mObj = obj;
@@ -148,7 +150,12 @@ inline bool cf::CChainActor::isReverseArts(int slot) {
 
 inline bool cf::CChainActor::isTalentReady(int slot) {
     if (!isEnabled()) return false;
-    if (getCharaId() != cf::CHARA_MELIA) return false;
+    const u16 activeTalent = mObj != nullptr && mObj->getArtsSet() != nullptr
+        ? static_cast<u16>(mObj->getArtsSet()->getArtsSlotRC(2, 0))
+        : 0;
+    if (!cf::enhanced_arts::isMeliaElementalDischarge(getCharaId(), activeTalent, monado::profiles::isEnhanced())) {
+        return false;
+    }
     if (slot != 8) return false;
     return !CPcEffect07::hasEffect();
 }
