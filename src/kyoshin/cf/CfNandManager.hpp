@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include "kyoshin/menu/MenuSnd.hpp"
 
 #include <types.h>
@@ -157,6 +158,8 @@ struct CfNandSaveBlock {
 };
 
 namespace cf{
+    struct SavedGame; // PC version, see CfNandManager::copyGame
+
     class CfNandManager : public CTTask<CfNandManager>, public IWorkEvent, public IScnRender{
     public:
         CfNandManager(CScn* scene);
@@ -233,6 +236,15 @@ namespace cf{
         virtual void cbRenderBefore(CScn* scene);
 
         static bool isQueueBusy();
+        // PC version: also no request waits, like the steps of a save.
+        static bool isAtRest();
+
+        // PC version: what a save of the running game would have in it, to go back to it later without a file.
+        // Not while a save is read or written: then there is none, and nothing happens.
+        static std::shared_ptr<const SavedGame> copyGame();
+        // Everything is as in the copy, but for the options and the play time, and the party goes where it was then
+        // (CfGameManager::continueSavedGame).
+        static bool continueCopy(const SavedGame& copy);
         static int applyPendingImage();
         // finishRequest looks at the result of the request in mPending, drops the requests behind it that have become
         // needless and calls the callback. name-guess for these four.

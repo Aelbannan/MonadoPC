@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CfAward.hpp"
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CfGeometry.hpp"
@@ -322,6 +323,7 @@ void cf::CfPopManager::loadPoints() {
         mPoints.push_back(point);
     }
     procedural_cave::relocatePopPoints();
+    if (cf::time_attack::hidesOtherEnemies()) mPoints.clear(); // PC version
 }
 
 // Moves pos out of the enemies closer than range. The average is taken when there are several. Whether there was one.

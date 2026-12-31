@@ -17,6 +17,7 @@
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
 #include "monado/profiles.hpp"
 
@@ -273,6 +274,7 @@ void cf::CfObjectEne::loadRow() {
     if (getGimmickGlobal() != nullptr) {
         getGimmickGlobal()->bindEnemyActor(this);
     }
+    time_attack::changeEnemy(*this); // PC version
 }
 
 

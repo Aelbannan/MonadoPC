@@ -1243,8 +1243,8 @@ void drawProfile() {
     }
     infoValueRow("profile_mode", "Mode",
                  profile->mode == profiles::Mode::Enhanced
-                     ? "With appearances, loadouts, Expert Mode, changing the character in a fight, and enemies that counterattack "
-                       "as intended. The mode was chosen when the profile was made, and stays."
+                     ? "With appearances, loadouts, Expert Mode, Time Attack through the portal at Leg Pass in Tephra Cave, changing "
+                       "the character in a fight, and enemies that counterattack as intended. The mode was chosen when the profile was made, and stays."
                      : "Plays by the rules of the Wii. The mode was chosen when the profile was made, and stays. Profiles on the "
                        "title screen makes an Enhanced copy.",
                  profiles::getModeName(profile->mode));

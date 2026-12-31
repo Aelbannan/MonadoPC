@@ -22,6 +22,7 @@
 #include "libs/monolib/src/scn/CScnItemModel.hpp"
 #include "kyoshin/cf/CfObjEnumList.hpp"
 #include "kyoshin/CQuestData.hpp"
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 
 // name-guess: part of the file name of an enemy that is treated differently.
 const char* sEneTokenName = "en0153";
@@ -131,7 +132,9 @@ void cf::CfObjectImplEne::updateBattle() {
             mActor->setActorStatus(cf::ACTOR_STATE_ITEM_GIVEN);
         }
         if (*mActor->getAttackTimer() > 0.0f && !mActor->hasActorStatus(cf::ACTOR_STATE_DEFEAT_COUNTED)) {
-            CQuestData::reportToQuests(QUEST_GOAL_DEFEAT, mActor->mDataIndex, 0);
+            if (!cf::time_attack::isActive()) { // PC version
+                CQuestData::reportToQuests(QUEST_GOAL_DEFEAT, mActor->mDataIndex, 0);
+            }
             mActor->setActorStatus(cf::ACTOR_STATE_DEFEAT_COUNTED);
         }
 

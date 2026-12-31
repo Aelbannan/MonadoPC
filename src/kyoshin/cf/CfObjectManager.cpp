@@ -59,6 +59,7 @@
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/object/CfObject.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "monolib/scn/ICulling.hpp"
 
 // Frees every node. Unlike clearList it leaves the mPrev of the start node as it is. Only removeAllObjects uses it.
@@ -2004,6 +2005,7 @@ static float lenXZSq(const ml::CVec3& v) {
 
 // A player has come to a landmark: its name, and the first time it is found.
 static void enterLandmark(cf::CfObjectColl* area) {
+    if (cf::time_attack::isActive()) return; // PC version
     if (!area->isFlagSet(cf::CfObject::OBJ_AREA_ENTERED)) {
         area->mObjectFlags |= cf::CfObject::OBJ_AREA_ENTERED;
         if ((area->mAreaFlags &
@@ -2216,11 +2218,13 @@ s32 CfObjectManager::updateAreas(cf::CfObjectMove* player) {
                             cf::CfGameManager::preloadMap(mapId, areaId, 0);
                             preloading = true;
                         }
-                    } else if (type == cf::CfObjectColl::AREA_MAP_JUMP && !realtimeEvent && !eventStarted) {
+                    } else if (type == cf::CfObjectColl::AREA_MAP_JUMP && !realtimeEvent && !eventStarted &&
+                               !cf::time_attack::isActive()) { // PC version
                         ml::CVec3 jumpPos = area->getLerpPos();
                         cf::CfGameManager::jumpMapFromField(mapId, areaId, &jumpPos, area->mNames[0].c_str(),
                                                             area->mJumpYaw);
-                    } else if (type == cf::CfObjectColl::AREA_WARP && !realtimeEvent && !eventStarted) {
+                    } else if (type == cf::CfObjectColl::AREA_WARP && !realtimeEvent && !eventStarted &&
+                               !cf::time_attack::isActive()) { // PC version
                         if (!isTboxInArea(area) && (gmGameFlags & GAME_FLAG_TBOX_OPENING) == 0) {
                             ml::CVec3 warpPos = area->getLerpPos();
                             float yaw = area->mJumpYaw;

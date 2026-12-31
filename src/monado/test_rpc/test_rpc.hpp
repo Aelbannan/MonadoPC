@@ -21,6 +21,7 @@
 //   {"cmd": "set_clock", "hour": 17, "minute": 30}
 //   {"cmd": "play_cutscene", "name": "07160100"}
 //   {"cmd": "open_tutorial", "tutorial": 17}
+//   {"cmd": "set_hp", "of": "enemies", "value": 0}    of all "enemies" on the map, or of the "party"
 //   {"cmd": "place_member", "member": 1, "position": [0, 10, 0]}    0: the leader
 //   {"cmd": "give", "item": 2101, "count": 3} or {"cmd": "give", "money": 1000} or {"cmd": "give", "quest": 1}
 //   or {"cmd": "give", "arts_points": 100, "skill_points": 5}: everybody has exactly that many then
@@ -144,6 +145,16 @@ struct LevelPreviewState {
     int strength = 0;
 };
 
+// A challenge of Time Attack
+struct TimeAttackState {
+    std::string phase; // see getPhaseName in TimeAttack.cpp; empty without one
+    bool isPortalThere = false;
+    bool canUsePortal = false;
+    int wave = 0; // from 1
+    uint32_t frames = 0; // that the clock has run
+    std::vector<uint32_t> result; // by monado::time_attack::Category
+};
+
 struct ItemState {
     uint32_t id = 0;
     uint32_t count = 0;
@@ -186,6 +197,7 @@ struct GameState {
     std::vector<TalkState> talks;
     std::vector<WindowState> windows;
     std::vector<LevelPreviewState> levelPreviews;
+    TimeAttackState timeAttack;
     std::vector<std::string> voices; // files of the lines that are being said
     uint32_t money = 0;
     std::vector<ItemState> items; // materials and collectables, which can be traded and collected
@@ -238,6 +250,7 @@ struct Game {
     std::string (*setClock)(int hour, int minute);
     std::string (*placeMember)(int member, const float (&position)[3]);
     std::string (*giveItem)(uint32_t id, uint32_t count);
+    std::string (*setHp)(bool ofEnemies, int value);
     std::string (*giveMoney)(uint32_t amount);
     std::string (*giveHpGem)(int percent); // the leader wears it
     std::string (*giveExp)(uint32_t exp); // to everybody in the party, as after a fight

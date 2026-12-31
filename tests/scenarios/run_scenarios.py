@@ -59,6 +59,7 @@ STEP_KEYS = {
     "play_cutscene": set(),
     "open_tutorial": set(),
     "place_member": {"position"},
+    "set_hp": {"value"},
     "give": set(),
     "skip_tutorials": set(),
     "open_window": {"entry", "player"},
@@ -349,6 +350,12 @@ class Session:
         position = list(position)
         reply = self.request({"cmd": "place_member", "member": member, "position": position})
         self.steps.append({"place_member": member, "position": position})
+        return reply
+
+    def set_hp(self, of, value):
+        """Of all living "enemies" on the map, or of the whole "party". With 0 they die in the usual way."""
+        reply = self.request({"cmd": "set_hp", "of": of, "value": value})
+        self.steps.append({"set_hp": of, "value": value})
         return reply
 
     def give(self, **gift):
@@ -880,6 +887,10 @@ def validate(scenario):
             expect(value in (0, 1, 2) and not isinstance(value, bool), f"{where}: place_member has to be 0, 1 or 2")
             expect(isinstance(position, list) and len(position) == 3 and all(map(is_number, position)),
                    f"{where}: position has to be [x, y, z]")
+        elif kind == "set_hp":
+            expect(value in ("enemies", "party"), f"{where}: set_hp has to be enemies or party")
+            expect(isinstance(step.get("value"), int) and not isinstance(step.get("value"), bool) and step["value"] >= 0,
+                   f"{where}: set_hp needs a value from 0 on")
         elif kind == "give":
             expect(isinstance(value, dict) and set(value) in ({"money"}, {"quest"}, {"quest", "finished"}, {"item"}, {"item", "count"},
                                                                  {"arts_points"}, {"skill_points"}, {"arts_points", "skill_points"}, {"exp"},
@@ -959,6 +970,8 @@ def run_step(game, step, scenario, args, output):
         return f"done at frame {game.set_clock(*step['set_clock'])['frame']}"
     if "place_member" in step:
         return f"done at frame {game.place_member(step['place_member'], step['position'])['frame']}"
+    if "set_hp" in step:
+        return f"done at frame {game.set_hp(step['set_hp'], step['value'])['frame']}"
     if "give" in step:
         return f"done at frame {game.give(**step['give'])['frame']}"
     if "skip_tutorials" in step:

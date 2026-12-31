@@ -1,3 +1,4 @@
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
@@ -1133,6 +1134,18 @@ CMenuExpertMode* CUICfManager::createExpertModeMenu() {
     return menu;
 }
 
+CMenuTimeAttack* CUICfManager::createTimeAttackMenu(CMenuTimeAttack::Mode mode) {
+    if (spInstance == nullptr) {
+        return nullptr;
+    }
+    CMenuTimeAttack* menu = CMenuTimeAttack::create(spInstance->mMenuParent, spInstance->mScene, mode);
+    if (menu == nullptr) {
+        return nullptr;
+    }
+    spInstance->addMenu(menu);
+    return menu;
+}
+
 // PC version: the profiles, from the title screen.
 CMenuProfiles* CUICfManager::createProfilesMenu() {
     if (spInstance == nullptr) {
@@ -1161,7 +1174,7 @@ CMenuKizunaTalkList* CUICfManager::createKizunaTalkListMenu() {
 
 // Save menu.
 CMenuSave* CUICfManager::createSaveMenu(bool cantCancel, bool setsPresentation) {
-    if (spInstance == nullptr) {
+    if (spInstance == nullptr || cf::time_attack::isActive()) { // PC version: a challenge leaves nothing behind
         return nullptr;
     }
     CMenuSave* menu = CMenuSave::create(spInstance->mMenuParent, spInstance->mScene, false, cantCancel, setsPresentation);
@@ -1506,7 +1519,7 @@ bool CUICfManager::isMapMenuRefused() {
         }
         return true;
     }
-    if (CMainMenu::isOpen()) {
+    if (CMainMenu::isOpen() || cf::time_attack::isActive() || CMenuTimeAttack::isCreated()) { // PC version
         return true;
     }
     if (CSystemWindow::getInstance() != nullptr) {

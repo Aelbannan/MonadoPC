@@ -392,6 +392,10 @@ bool cf::CfNandManager::isQueueBusy() {
     return busy;
 }
 
+bool cf::CfNandManager::isAtRest() {
+    return gpCfNandManager != nullptr && !isQueueBusy() && gpCfNandManager->mEventQueue.empty() && gpCfNandManager->mPending.mType == 0;
+}
+
 // A place without a member gets the last position of the leader.
 u16 CfNandPartySnapshot::copyParty() {
     mPartyGauge = 0;
@@ -1070,6 +1074,40 @@ int cf::CfNandManager::applyPendingImage() {
         gpCfNandManager->mImageBuf = nullptr;
     }
     return result;
+}
+
+struct cf::SavedGame {
+    CfNandSaveImage image;
+    std::unique_ptr<const monado::save::SaveExtras> extras;
+};
+
+std::shared_ptr<const cf::SavedGame> cf::CfNandManager::copyGame() {
+    if (!isAtRest()) {
+        return nullptr;
+    }
+    const auto copy = std::make_shared<SavedGame>();
+    std::memset(static_cast<void*>(&copy->image), 0, sizeof(copy->image));
+    NandImageMake(&copy->image, true); // without a picture
+    copy->image.slot.mIsEventSave = 0;
+    copy->extras = NandCollectExtras();
+    return copy;
+}
+
+bool cf::CfNandManager::continueCopy(const SavedGame& copy) {
+    if (!isAtRest()) {
+        return false;
+    }
+    CfNandSaveImage* image = gpCfNandManager->allocImageBuf();
+    if (image == nullptr) {
+        return false;
+    }
+    std::memcpy(static_cast<void*>(image), &copy.image, sizeof(copy.image));
+    image->progress.playTime = getPlayTime();
+    std::memcpy(image->optdBlob, CGameOption::getInstance(), sizeof(image->optdBlob));
+    monado::save::updateSaveChecksums(*image, sNandCrcBuffer, sizeof(sNandCrcBuffer));
+    sPendingExtras = std::make_unique<monado::save::SaveExtras>(*copy.extras);
+    cf::CfGameManager::continueSavedGame();
+    return true;
 }
 
 bool cf::CfNandManager::OnFileEvent(CEventFile* event) {

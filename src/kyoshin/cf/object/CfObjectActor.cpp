@@ -16,6 +16,7 @@
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/menu/CMenuBattleDamage.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 
 // name-guess. Dead-stripped from retail. Evidence: a 0.0f stands in the pool in front of the first literal of
 // notifyEntryUpdated.
@@ -314,6 +315,7 @@ void CfObjectActor::applyDamage(float value, DamageType type, int dir, int flags
         }
     }
     if (f > 0.0f && this->isStatusActive(cf::BATTLE_STATUS_NO_HEAL)) return;
+    if (type == DAMAGE_TYPE_RECOVERY) time_attack::noteHeal(*this, f); // PC version
     // The HP are whole numbers between 0 and the maximum.
     mCurrentStats.hp += f;
     mCurrentStats.hp = ml::math::round(mCurrentStats.hp);

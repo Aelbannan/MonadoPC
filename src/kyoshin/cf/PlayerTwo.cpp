@@ -16,6 +16,8 @@
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
+#include "kyoshin/menu/CMenuTimeAttack.hpp"
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "monado/config.hpp"
 #include "monolib/device.hpp"
 #include "monolib/scn/SplitScreen.hpp"
@@ -91,7 +93,9 @@ bool isEnabled() {
 void updatePad(u32 enabledFlags) {
     sLeaderPad = *CfGameManager::getCurrentPad();
     sValidPresses = 0xFFFFFFFF;
-    const CPad* pad = isEnabled() ? CDeviceRemotePad::getPadData(1) : nullptr;
+    // Time Attack is for one player: who connects meanwhile joins afterwards
+    const bool isAlone = time_attack::isActive() || CMenuTimeAttack::isCreated();
+    const CPad* pad = isEnabled() && !isAlone ? CDeviceRemotePad::getPadData(1) : nullptr;
     // The masks of the buttons are those of the first controller, so both have to be of one kind
     if (pad == nullptr || !pad->mConnected || pad->mPadType != CfPadTask::getDetectedPadType()) {
         std::memset(&sPad, 0, sizeof(sPad));
@@ -153,6 +157,10 @@ void openMenu(int player, const std::function<bool()>& open) {
 }
 
 void openMainMenu(int player) {
+    if (time_attack::isActive()) {
+        time_attack::askToLeave();
+        return;
+    }
     openMenu(player, [] { return CUICfManager::createMainMenu() != nullptr; });
 }
 

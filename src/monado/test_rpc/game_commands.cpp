@@ -42,6 +42,7 @@
 #include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/cf/TestJump.hpp"
+#include "kyoshin/cf/TimeAttack.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/CfMapMineManager.hpp"
 #include "kyoshin/cf/CfNandManager.hpp"
@@ -63,6 +64,7 @@
 #include "kyoshin/menu/CMenuKizunaTalkList.hpp"
 #include "kyoshin/menu/CMenuKizunagram.hpp"
 #include "kyoshin/menu/CMenuMapSelect.hpp"
+#include "kyoshin/menu/CMenuMapSelectSC.hpp"
 #include "kyoshin/menu/CMenuPTChangeNotice.hpp"
 #include "kyoshin/menu/CMenuPlayAward.hpp"
 #include "kyoshin/menu/CMenuQuestLog.hpp"
@@ -731,6 +733,20 @@ std::string giveMoney(uint32_t amount) {
     return CItemBlock::getMoney() - before == amount ? "" : "there is no room for all of the money";
 }
 
+std::string setHp(bool ofEnemies, int value) {
+    if (cf::CfGameManager::getPlayer(0) == nullptr) {
+        return "the party is not there";
+    }
+    reslist<cf::CfObject*>* list = ofEnemies ? getEneObjList() : getPcObjList();
+    for (cf::CfObject* object : *list) {
+        cf::CfObjectActor* actor = getObjectActor(object);
+        if (actor != nullptr && !actor->isDead()) {
+            actor->setHp(std::min(static_cast<float>(value), actor->getMaxHp()));
+        }
+    }
+    return "";
+}
+
 // In the body armour, which gets a place for it if it has none
 std::string giveHpGem(int percent) {
     if (!isMissionRunning()) {
@@ -967,6 +983,7 @@ const char* getMenuName(IUICf* menu) {
            : dynamic_cast<CMenuQuestLog*>(menu) != nullptr       ? "quest_log"
            : dynamic_cast<CMenuCollepedia*>(menu) != nullptr     ? "collectopaedia"
            : dynamic_cast<CMenuMapSelect*>(menu) != nullptr      ? "map"
+           : dynamic_cast<CMenuMapSelectSC*>(menu) != nullptr    ? "quick_map"
            : dynamic_cast<CMenuKizunagram*>(menu) != nullptr     ? "affinity_chart"
            : dynamic_cast<CMenuItem*>(menu) != nullptr           ? "item_list"
            : dynamic_cast<CMenuArtsSet*>(menu) != nullptr        ? "arts"
@@ -974,6 +991,7 @@ const char* getMenuName(IUICf* menu) {
            : dynamic_cast<CMenuPlayAward*>(menu) != nullptr      ? "achievements"
            : dynamic_cast<CMenuEnhancements*>(menu) != nullptr   ? "enhancements"
            : dynamic_cast<CMenuExpertMode*>(menu) != nullptr     ? "expert_mode"
+           : dynamic_cast<CMenuTimeAttack*>(menu) != nullptr     ? "time_attack"
            : dynamic_cast<CMenuKizunaTalkList*>(menu) != nullptr ? "heart_to_hearts"
            : dynamic_cast<CMenuTutorialList*>(menu) != nullptr   ? "tutorial_list"
            : dynamic_cast<CMenuMakeCrystal*>(menu) != nullptr    ? "crafting"
@@ -1048,6 +1066,9 @@ void addTalks(GameState& state) {
             }
         }
     }
+    state.timeAttack = {cf::time_attack::getPhaseName(), cf::time_attack::isPortalThere(), cf::time_attack::canUsePortal(),
+                        cf::time_attack::isActive() ? cf::time_attack::getWave() + 1 : 0, cf::time_attack::getFrames(),
+                        {cf::time_attack::getResult().begin(), cf::time_attack::getResult().end()}};
     if (CUICfManager* manager = CUICfManager::getInstance()) {
         for (IUICf* menu : manager->mMenuList) {
             const char* name = getMenuName(menu);
@@ -1370,7 +1391,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &giveHpGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getEnemies, &openWindow,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &giveMoney, &giveHpGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getEnemies, &openWindow,
              &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 

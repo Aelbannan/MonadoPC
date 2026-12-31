@@ -52,6 +52,7 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `play_cutscene` | Plays the cutscene of that name, e.g. `"07160100"`. See below. |
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `place_member` | Puts a member of the party (0 is the leader, 1 the second player) at `position` on the same map, also while somebody else talks. |
+| `set_hp` | Gives all living `enemies` on the map, or everybody of the `party`, `value` HP, at most their maximum. With 0 they die in the usual way. |
 | `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}`, `{"exp": 500}` to everybody in the party as after a fight, `{"hp_gem": 40}`, a gem with 40% more HP that the leader wears, or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. `{"arts_points": 100, "skill_points": 5}` is what everybody on the field then has; with the second they also have all skills of their first three trees and all places for links. |
 | `skip_tutorials` | `true`: no tutorial comes up by itself any more. |
 | `open_window` | Opens a window as a script or a talk would, also during a talk. See below. |
@@ -141,7 +142,7 @@ else has the whole screen. `game.windows` has what a player has to answer or clo
 belongs to nobody in particular. The names are `talk`, `question`, `message`, `shop`, `shop_buy`, `shop_sell`,
 `trade`, `quest`, `items`, `party_notice`, `tutorial`, `main_menu`, `quest_log`, `collectopaedia`, `heart_to_hearts`,
 `achievements`, `tutorial_list`, `item_list`, `arts`, `skills`, `map`, `affinity_chart`, `crafting`, `save`, `options`,
-`skip_time`, `enhancements`, `expert_mode` and `other`.
+`skip_time`, `enhancements`, `expert_mode`, `time_attack`, `quick_map` (Minus) and `other`.
 The third entry, `cursor`, tells where the cursor is in the main menu, on the party page and on Enhancements, and is empty in all other windows
 and while a button would be lost because the page still opens, closes or loads:
 
@@ -155,6 +156,10 @@ to tell where a cursor is as long as people move behind it.
 
 `game.level_previews` has an entry for each open page of Expert Mode, with what it shows: `player`, `character`, the
 `level` chosen there, and the `max_hp` and `strength` that the character would have.
+`game.time_attack` tells how a challenge goes (only in Enhanced profiles, config `"profile": "enhanced"`): `phase` (empty without one, else `leaving`,
+`entering`, `fighting`, `won`, `results`, `defeated`, `asking`, `interrupted` or `returning`), whether the `portal` is there
+and `can_use_portal`, the `wave` from 1, the `frames` that the clock has run, and `result`: the seconds, healed HP, chain
+attacks, arts in them, vision tags, statuses, chance arts and topples.
 `game.voices` has the files of the lines that somebody says at the moment, like `snd/ahx/pc01/pc01_15_01.ahx`: the
 character, then the number of the line. They end in real time, however fast the game runs.
 `game.money` and `game.items` (the number of each material, collectable, crystal and gem; a crafted crystal is 1) tell
@@ -169,7 +174,7 @@ one opens later, so look for it in `game.windows`. `quest_reward` finishes the q
 ### Running all in-game suites and filtering by tag
 
 `run_tests.py` is the unified entry point for all Python in-game suites (`split_screen.py`, `transmog.py`,
-`graphics.py`, `procedural_cave.py`, `long_play.py`) and JSON scenarios (`*.json`). Every test can carry multiple tags:
+`graphics.py`, `procedural_cave.py`, `time_attack.py`, `long_play.py`) and JSON scenarios (`*.json`). Every test can carry multiple tags:
 
 ```sh
 # List all available tags and test counts (no disc or binary needed)
@@ -230,7 +235,7 @@ others need no reset between them. `fresh=True` is for the few that need a proce
 `loads_save=False` a test begins at the start of the game, for the title screen. Tests that compare pictures should have
 `config={"async_shaders": "false"}`: otherwise a picture can miss what is still being compiled.
 
-Standalone suite scripts (`split_screen.py`, `transmog.py`, `graphics.py`, `procedural_cave.py`) all use
+Standalone suite scripts (`split_screen.py`, `transmog.py`, `graphics.py`, `procedural_cave.py`, `time_attack.py`) all use
 the same shared `harness.py` and accept the same `--tag`, `--exclude-tag`, `--require-all-tags`, `--list`,
 `--list-tags`, `--jobs`, and `--fresh-session` flags.
 
@@ -401,6 +406,7 @@ tests.
 | `{"cmd": "play_cutscene", "name": "07160100"}` | at once; wait until `game.cutscene` is that name |
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
+| `{"cmd": "set_hp", "of": "enemies", "value": 0}`, or of the `party` | at once |
 | `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` or `{"cmd": "give", "exp": 500}` or `{"cmd": "give", "hp_gem": 40}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |
 | `{"cmd": "enemies", "weaken": false}` | at once, with `enemies`: the living ones around the party with `row` (of BTL_enelist), `level`, `hp`, `ready` and `position`. `weaken` leaves the ready ones 1 HP, but not during a scene of a fight, so repeat it |

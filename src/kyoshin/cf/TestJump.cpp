@@ -22,20 +22,24 @@ f32 sYaw;
 int sStoryProgress;
 int sQuietFrames = 0;
 
-const char* findObstacle() {
-    const u32 flags = gmGameFlags;
+} // namespace
+
+bool isMapReady() {
     const u32 ready = GAME_FLAG_FIELD_READY | GAME_FLAG_MAP_SET_UP | GAME_FLAG_MAP_OBJ_LOADED |
                       GAME_FLAG_INITIALIZED | GAME_FLAG_MAP_ENTERED;
+    // The flags are there before all commands that load the map are done. A jump would take away files that these
+    // still wait for, and they would hold up the jump forever
+    return (gmGameFlags & GAME_FLAG_MAP_JUMP) == 0 && (gmGameFlags & ready) == ready && !CfGameManager::hasSceneCommands() &&
+           CfGameManager::getPlayer(0) != nullptr;
+}
+
+const char* findObstacle() {
+    const u32 flags = gmGameFlags;
     if ((flags & GAME_FLAG_MAP_JUMP) != 0) {
         return "a map change";
     }
-    // The flags are there before all commands that load the map are done. A jump would take away files that these
-    // still wait for, and they would hold up the jump forever
-    if ((flags & ready) != ready || CfGameManager::hasSceneCommands()) {
+    if (!isMapReady()) {
         return "the map to load";
-    }
-    if (CfGameManager::getPlayer(0) == nullptr) {
-        return "the party";
     }
     if ((flags & (GAME_MASK_TALK | GAME_FLAG_VOICE_EVENT)) != 0) {
         return "a talk";
@@ -53,8 +57,6 @@ const char* findObstacle() {
     }
     return "";
 }
-
-} // namespace
 
 void request(u32 mapId, u32 areaId, const ml::CVec3& pos, f32 yaw, int storyProgress) {
     sMapId = mapId;

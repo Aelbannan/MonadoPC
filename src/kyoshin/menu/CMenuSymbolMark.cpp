@@ -10,6 +10,7 @@
 #include "kyoshin/menu/CMenuSymbolMark.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 
 #include "monolib/core/CViewRoot.hpp"
 #include "monolib/device/CDeviceGX.hpp"
@@ -161,7 +162,8 @@ public:
         if (!isSymbolMarkShown()) {
             return;
         }
-        if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & GAME_FLAG_GAME_OVER) != 0) { // PC version
+        // PC version: and nobody looks for the way of the story in a challenge
+        if (cf::fights::getBusyFlags() != 0 || (gmGameFlags & GAME_FLAG_GAME_OVER) != 0 || cf::time_attack::isActive()) {
             return;
         }
         if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) {

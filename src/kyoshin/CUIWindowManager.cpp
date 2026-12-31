@@ -1,3 +1,4 @@
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerMenus.hpp"
@@ -759,7 +760,7 @@ IUIWindow* CUIWindowManager::createPTChangeNotice(u32 force) {
 // Question whether to save.
 IUIWindow* CUIWindowManager::createSysWinSave() {
     CUIWindowManager* inst = CUIWindowManager::spInstance;
-    if (inst == nullptr) {
+    if (inst == nullptr || cf::time_attack::isActive()) { // PC version: see CUICfManager::createSaveMenu
         return nullptr;
     }
     CSysWinSave* win = CSysWinSave::create(inst->mWindowParent, inst->mScene);

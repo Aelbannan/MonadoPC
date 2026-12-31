@@ -48,6 +48,7 @@
 #include "kyoshin/menu/CMenuCollepedia.hpp"
 #include "kyoshin/menu/CMenuEnhancements.hpp" // PC version
 #include "kyoshin/menu/CMenuExpertMode.hpp" // PC version
+#include "kyoshin/menu/CMenuTimeAttack.hpp" // PC version
 #include "kyoshin/menu/CMenuItem.hpp"
 #include "kyoshin/menu/CMenuKizunaTalkList.hpp"
 #include "kyoshin/menu/CMenuMapSelect.hpp"
@@ -62,6 +63,7 @@
 #include "kyoshin/CSysWinScenarioLog.hpp"
 #include "kyoshin/CSystemWindow.hpp"
 #include "kyoshin/CQuestWindow.hpp"
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 
 CMainCur::~CMainCur() {}
 
@@ -410,6 +412,7 @@ bool CMainMenu::isAnyPageOpen() {
 
 bool CMainMenu::isAnyFullScreenOpen() {
     if (CMenuItem::isForEverybody()) return true;
+    if (CMenuTimeAttack::isCreated()) return true;
     if (CMenuSave::isCreated()) return true;
     if (CMenuOption::isCreated()) return true;
     if (CMenuEnhancements::isCreated()) return true; // PC version
@@ -882,6 +885,7 @@ bool CMainMenu::isMenuForbidden() {
             }
         }
     }
+    if (cf::time_attack::isActive()) return true; // PC version
     // A battle
     if (cf::fights::isOccupied(player)) return true;
     const bool isApart = cf::player_menus::isApart(); // PC version: then it waits instead (player_menus::isWaiting)

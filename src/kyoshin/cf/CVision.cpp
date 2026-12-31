@@ -64,6 +64,7 @@ static const CVisionClassTableEntry visionEffectClassTable[4] = {
 
 // Functions of other files without a header.
 #include "kyoshin/cf/CfGameFlag.hpp"
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 
 // name-guess: a time given in frames at 30 per second.
 static inline f32 getFrameTime(f32 frames) { return frames * (1.0f / 30.0f); }
@@ -1516,6 +1517,7 @@ void CVision::applyChange(CVisionSub* slot, int mode, int voiceEnabled, cf::CfOb
             cf::CCharVoiceMan::enqueueVisionBreakVoice(mode, voiceActor, visionActor);
         }
         countVisionChange(mode);
+        time_attack::noteVisionTag(); // PC version
     }
 
     // Each degree includes the lower ones, so the cases fall through. The tension changes only once.

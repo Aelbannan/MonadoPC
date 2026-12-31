@@ -1,4 +1,5 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/menu/CMenuBattleDamage.hpp"
@@ -3942,6 +3943,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
         if (hit && (u32)(sub->mSpCond - cf::CAttackParam::ARTS_COND_WEATHER_1) > 12 &&
             sub->mSpCond != cf::CAttackParam::ARTS_COND_NONE) {
             move->mFlags[0].flags |= cf::CActorMove::RESULT_CONDITION_MET | cf::CActorMove::RESULT_SET;
+            time_attack::noteChanceArt(*actor, sub); // PC version
         }
         if (hit) {
             if (actor->isKind(cf::CfObject::KIND_PC) && sub->mSpCond != cf::CAttackParam::ARTS_COND_NONE) {
@@ -7512,6 +7514,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
 
     // The actor takes the status.
     target->enterStatusEntry(evt);
+    time_attack::noteStatus(giver, *target, *evt); // PC version
 
     return 1;
 }

@@ -15,6 +15,7 @@
 #include "kyoshin/cf/CfSoundMan.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
+#include "kyoshin/cf/TimeAttack.hpp"
 #include "monolib/scn/SceneryGlows.hpp"
 #include "monado/config.hpp"
 #include "monado/maps.hpp"
@@ -582,6 +583,7 @@ void CfMapMineManager::updateLights() {
             }
         }
     }
+    time_attack::addGlow(glows);
     scenery_lamps::setGlows(glows);
 }
 

@@ -23,6 +23,7 @@
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 namespace cf {
     CChain::CChain(){
         mChainMenu.trackChainPlayer();
@@ -305,6 +306,7 @@ void cf::CChain::tick() {
         mHead.mState = cf::CHAIN_STATE_ARTS_START;
         break;
     case cf::CHAIN_STATE_ARTS_START:
+        if (mHead.mIsPcChain) time_attack::noteChainArt(); // PC version
         mChainTimer1.mFrames = 30;
         mChainTimer2.mFrames = 150;
         mHead.mState++;
@@ -603,6 +605,7 @@ int cf::CChain::tryActivate(cf::CfObjectActor* starter) {
     mChainMenu.trackChainPlayer();
     mCamera.clear();
     emitChainThresholdEvents(starter);
+    if (mHead.mIsPcChain) time_attack::noteChainAttack(); // PC version
     mHead.mState = cf::CHAIN_STATE_START;
     return 1;
 }

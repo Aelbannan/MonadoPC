@@ -240,6 +240,12 @@ monado_add_unit_test(test_camera_lock
     LIBRARIES monado_test_os
 )
 
+monado_add_unit_test(test_time_attack
+    SOURCES
+        unit/test_time_attack.cpp
+)
+target_include_directories(test_time_attack PRIVATE ${CMAKE_SOURCE_DIR}/include)
+
 monado_add_unit_test(test_battle_swap
     SOURCES
         unit/test_battle_swap.cpp

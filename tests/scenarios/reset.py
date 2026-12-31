@@ -17,6 +17,7 @@ sys.path.insert(0, str(HERE))
 from harness import ScenarioFailure, SuiteRegistry, expect, expect_free, press, run_suite_cli, wait_for, windows  # noqa: E402
 from split_screen import (  # noqa: E402
     COLONY, CUTSCENE, FIELD, LAKE, QUEST, RESIDENT, SHOPKEEPER, TUTORIAL, Players, change_level, get_in_reach, raise_party)
+from time_attack import enemies_are_there, enter, go_to_portal  # noqa: E402
 
 REGISTRY = SuiteRegistry("reset", default_tags=("reset",))
 RESETS = 25
@@ -226,6 +227,32 @@ def settings(team):
     team.step(30)
 
 
+def go_to_challenge(team):
+    team.game.step(30, player2={"connected": False})  # it is for one player
+    go_to_portal(team.game)
+
+
+def challenge(team):
+    go_to_challenge(team)
+    enter(team.game)
+    wait_for(team.game, lambda: enemies_are_there(team.game), "the first wave")
+
+
+def challenge_that_begins(team):
+    """The copy to which the party goes back is there already, and the map of the challenge loads."""
+    go_to_challenge(team)
+    press(team.game, "a", then=90)
+    press(team.game, "a", then=2)
+    team.wait_until(lambda: team.state()["time_attack"]["phase"] == "entering", "the way to the challenge")
+    expect(team.state()["time_attack"]["phase"] == "entering", "the challenge does not begin")
+
+
+def challenge_that_asks(team):
+    challenge(team)
+    press(team.game, "x", then=30)
+    expect(team.state()["time_attack"]["phase"] == "asking", "it does not ask whether to give up")
+
+
 def saved_game(team):
     """The files are others then, and the newest save is one of a changed game."""
     go_to_colony(team)
@@ -243,6 +270,7 @@ STATES = {
     "talks_and_windows": [two_talks, trade, quest_window, tutorial],
     "fights_and_scenes": [crafting, fight, strike, cutscene, cutscene_that_begins, cutscene_that_loads],
     "loads_and_settings": [map_that_loads, player2_unplugged, settings, saved_game],
+    "time_attack": [challenge, challenge_that_begins, challenge_that_asks],
 }
 
 
@@ -339,9 +367,10 @@ def reset_out_of(states):
     return run
 
 
-# Four tests, so that they can run at the same time
+# Several tests, so that they can run at the same time
 for group, group_states in STATES.items():
-    test(f"out_of_{group}", config={"second_player": "gamepads", **({"profile": "enhanced"} if expert_level in group_states else {})})(
+    needs_enhanced = expert_level in group_states or challenge in group_states
+    test(f"out_of_{group}", config={"second_player": "gamepads", **({"profile": "enhanced"} if needs_enhanced else {})})(
         reset_out_of(group_states))
 
 

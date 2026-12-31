@@ -1,5 +1,6 @@
 #pragma once
 
+#include "kyoshin/menu/CMenuTimeAttack.hpp" // PC version
 #include "kyoshin/cf/IFlagEvent.hpp"
 #include "monolib/device/CFileHandle.hpp"
 #include "monolib/work.hpp"
@@ -211,6 +212,7 @@ public:
     static CMenuPlayAward* createPlayAwardMenu();
     static CMenuEnhancements* createEnhancementsMenu(); // PC version
     static CMenuExpertMode* createExpertModeMenu(); // PC version
+    static CMenuTimeAttack* createTimeAttackMenu(CMenuTimeAttack::Mode mode); // PC version
     static CMenuProfiles* createProfilesMenu(); // PC version
     static CMenuKizunaTalkList* createKizunaTalkListMenu();
     static CMenuSave* createSaveMenu(bool cantCancel, bool setsPresentation);

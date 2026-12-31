@@ -672,6 +672,18 @@ Json getState() {
         previews.items.push_back(std::move(entry));
     }
     game.add("level_previews", std::move(previews));
+    Json timeAttack = Json::object();
+    timeAttack.add("phase", Json(state.timeAttack.phase));
+    timeAttack.add("portal", Json(state.timeAttack.isPortalThere));
+    timeAttack.add("can_use_portal", Json(state.timeAttack.canUsePortal));
+    timeAttack.add("wave", Json(static_cast<double>(state.timeAttack.wave)));
+    timeAttack.add("frames", Json(state.timeAttack.frames));
+    Json timeAttackResult = Json::array();
+    for (const uint32_t value : state.timeAttack.result) {
+        timeAttackResult.items.push_back(Json(value));
+    }
+    timeAttack.add("result", std::move(timeAttackResult));
+    game.add("time_attack", std::move(timeAttack));
     Json voices = Json::array();
     for (const std::string& voice : state.voices) {
         voices.items.push_back(Json(voice));
@@ -994,8 +1006,8 @@ bool readPosition(const Json& request, float (&out)[3], std::string& error) {
 // Commands for what scripts and people do in a real game. False if `command` is none of them.
 bool prepareGame(const std::string& command, const Json& request, std::string& error) {
     const bool isGift = command == "give", isWindow = command == "open_window";
-    const bool isPlacing = command == "place_member";
-    if (!isGift && !isWindow && !isPlacing && command != "skip_tutorials") {
+    const bool isPlacing = command == "place_member", isHp = command == "set_hp";
+    if (!isGift && !isWindow && !isPlacing && !isHp && command != "skip_tutorials") {
         return false;
     }
     if (s_game.openWindow == nullptr) {
@@ -1007,6 +1019,16 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
             error = "member has to be 0, 1 or 2";
         } else if (readPosition(request, position, error)) {
             error = s_game.placeMember(static_cast<int>(member->number), position);
+        }
+    } else if (isHp) {
+        const Json* of = request.find("of");
+        const Json* value = request.find("value");
+        const bool ofEnemies = of != nullptr && of->type == Json::Type::String && of->string == "enemies";
+        const bool ofParty = of != nullptr && of->type == Json::Type::String && of->string == "party";
+        if ((!ofEnemies && !ofParty) || value == nullptr || !isWhole(*value, 0, 999999)) {
+            error = "set_hp needs of, which is enemies or party, and a value from 0 to 999999";
+        } else {
+            error = s_game.setHp(ofEnemies, static_cast<int>(value->number));
         }
     } else if (isGift) {
         const Json* money = request.find("money");

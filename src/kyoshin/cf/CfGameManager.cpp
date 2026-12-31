@@ -39,6 +39,7 @@
 #include "kyoshin/menu/MenuSnd.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include "kyoshin/cf/ExpertMode.hpp" // PC version
+#include "kyoshin/cf/TimeAttack.hpp" // PC version
 
 #include "monolib/scn/CScn.hpp"
 #include "libs/monolib/src/scn/CScnEnvLgtCtrlResList.hpp"
@@ -1264,6 +1265,7 @@ void cf::CfGameManager::teardown() {
     gmPauseFlags |= PAUSE_FLAG_EXITING;
     fights::reset();                 // PC version
     procedural_cave::forgetFloor();  // PC version
+    time_attack::reset();
     CUIBattleManager::removeAll(0);
     CUICfManager::closeAll(0);
     CCharVoiceMan::destroy();
@@ -1869,6 +1871,7 @@ void cf::CfGameManager::updateField() {
     }
     manager->restoreBattleUi();
     test_jump::update(); // PC version
+    time_attack::update();
 }
 
 void cf::CfGameManager::drawField() {
@@ -2739,6 +2742,7 @@ void cf::CfGameManager::setAwardCount(u32 awardId, u32 count) {
 }
 
 void cf::CfGameManager::queueAward(u32 awardId) {
+    if (time_attack::isActive() && gNandIsApplying == 0) return; // PC version
     if (!cf::CfGameManager::isAwardEarned(awardId)) {
         if (gmAwardQueue.size() >= 32) {
             u16 removed = gmAwardQueue.pop_front();
@@ -3438,6 +3442,7 @@ void cf::CfGameManager::warpToLandmark(u16 landmarkId, u32 restart) {
 // The party has been wiped out: sets the game over flags, masks the input, lets the leader
 // faint, fades to black and goes on at the last landmark.
 void cf::CfGameManager::beginGameOver(u32 faint) {
+    if (time_attack::handleDefeat()) return; // PC version
     if (!gmTestGameFlags(GAME_FLAG_GAME_OVER) && !gmTestGameFlags(GAME_FLAG_EVENT)) {
         if (cf::CfGameManager::getStoryProgress() == 356) {
             reslist<cf::CfObject*>* list = getEneObjList();
@@ -3600,6 +3605,7 @@ void cf::CfGameManager::continueSavedGame() {
         memset(&battle->mDefeats, 0, 0x100);
         battle->setFlag(cf::CBattleManager::BATTLE_FLAG_COUNTS_DEFEATS, 0);
     }
+    time_attack::beginContinue(); // PC version
     initMenuState();
     manager->leaveScene();
     gmGameFlags &= ~GAME_FLAG_EVENT;
@@ -3633,9 +3639,10 @@ void cf::CfGameManager::continueSavedGame() {
         gmLeaderId = CtrlObjectParamWork::getSlots()->ids.battle[0];
         CtrlObjectParamWork::getSlots()->moveToHead(gmLeaderId);
         cf::CtrlObjectParamWork* work = CtrlObjectParamWork::getInstance();
-        cf::CfGameManager::jumpMap(
-            work->mMap.mId.mMapId, work->mMap.mId.mAreaId, &snap->mEntry[0].mPos,
-            work->mMap.mScriptName, snap->mEntry[0].mAngle);
+        // PC version: Time Attack goes to its arena
+        u32 mapId = work->mMap.mId.mMapId, areaId = work->mMap.mId.mAreaId;
+        const char* scriptName = time_attack::changeDestination(mapId, areaId, *snap) ? nullptr : work->mMap.mScriptName;
+        cf::CfGameManager::jumpMap(mapId, areaId, &snap->mEntry[0].mPos, scriptName, snap->mEntry[0].mAngle);
         u16 eventDone = gCfNandRestoredEventFlag;
         gmPauseFlags =
             (eventDone != 0) ? (gmPauseFlags | PAUSE_FLAG_SAVE_EVENT)

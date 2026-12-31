@@ -42,8 +42,8 @@ struct Lines {
 };
 constexpr Lines kVanilla = {{L"The original game. Its saves are those of",
                              L"the Wii. Graphics, sound, controls and", L"co-op can still be changed.", L""}};
-constexpr Lines kEnhanced = {{L"With new features: Appearance, Loadouts,", L"Expert Mode and changing the character",
-                              L"in battle. Its saves are not compatible", L"with a Vanilla profile."}};
+constexpr Lines kEnhanced = {{L"With new features: Appearance, Loadouts,", L"Expert Mode, Time Attack and changing the",
+                              L"character in battle. Its saves are not", L"compatible with a Vanilla profile."}};
 constexpr Lines kNew = {{L"A profile has three saves of its own.", L"Its mode can never be changed, but a",
                          L"Vanilla profile can be copied to an", L"Enhanced one."}};
 constexpr Lines kFailed = {{L"Your older saves could not be copied into", L"a profile. They are unchanged. Make sure",

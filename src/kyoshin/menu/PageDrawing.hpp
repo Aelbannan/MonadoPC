@@ -1,7 +1,7 @@
 #pragma once
 
 // PC version: what the pages draw themselves with that the game has no layout for (CMenuExpertMode, CMenuProfiles,
-// CMenuEnhancements), in the look of the game's own pages. Units and origin are those of the layouts, but y goes downwards.
+// CMenuEnhancements, CMenuTimeAttack), in the look of the game's own pages. Units and origin are those of the layouts, but y goes downwards.
 
 #include <types.h>
 
@@ -33,6 +33,9 @@ struct Style {
 constexpr Style kPlain = {0x00000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF};
 constexpr Style kCursor = {0x00400800, 0x189012FF, 0xFFFFFFFF, 0xFFFFFFFF};
 constexpr Style kCursorGlow = {0xAEFA7B00, 0xE1FFCDFF, 0xFFFFFFFF, 0xFFFFFFFF};
+// For battle fonts 01 and 03, whose letters have an outline
+constexpr Style kGold = {0x2A1A0400, 0xFFFFFFFF, 0xFFF6C0FF, 0xD9962CFF};
+constexpr Style kSilver = {0x14181C00, 0xFFFFFFFF, 0xFFFFFFFF, 0xC8D2DCFF};
 
 enum class Align { Left, Center, Right };
 
@@ -62,6 +65,9 @@ void drawNumber(u32 value, f32 x, f32 y, f32 height, const Style& style, u8 alph
 // Finds a picture by its name, or nothing while the archives load
 using Pictures = std::function<TPLPalette*(const char* name)>;
 
+// Of the archive that is always there
+TPLPalette* getCommonPicture(const char* name);
+
 // The archives of the pages for the party and the achievements and of the box about an item, for the pictures that are not
 // in the common one. The page forwards its file events, and calls release() in Term.
 class Archives {
@@ -79,9 +85,12 @@ private:
 };
 
 // Part of win_01 in the layouts of the other pages: paper with round corners and a shadow, which lies outside of the size
-void drawPanel(const Pictures& pictures, f32 x, f32 y, f32 width, f32 height, u8 alpha);
+void drawPanel(const Pictures& pictures, f32 x, f32 y, f32 width, f32 height, u8 alpha, u32 color = kPaper);
 // The title of a panel
-void drawTag(const Pictures& pictures, const wchar_t* text, f32 x, f32 y, f32 width, u8 alpha);
+void drawTag(const Pictures& pictures, const wchar_t* text, f32 x, f32 y, f32 width, u8 alpha, u32 color = kTag);
+// The metal bar with a screw at each end that has the name of the art in a battle. `y` is its middle
+constexpr f32 kPlateHeight = 36.0f, kPlateEnd = 30.0f;
+void drawPlate(const Pictures& pictures, f32 x, f32 y, f32 width, u8 alpha);
 // The hand in front of a row, which glows. `frame` counts up
 void drawCursor(const Pictures& pictures, f32 x, f32 y, int frame, u8 alpha);
 

@@ -5,6 +5,7 @@
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfPopManager.hpp"
 #include "kyoshin/cf/CfCam.hpp"
+#include "kyoshin/cf/Portal.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
@@ -275,40 +276,29 @@ static void setupBlendedCaveTev() {
 }
 
 static void setupRockTev(bool textured) {
+    if (!textured) {
+        cf::portal::setupVertexColors();
+        return;
+    }
     GXSetNumChans(1);
     GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_VTX, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
     GXSetNumTevStages(1);
 
-    if (textured) {
-        GXSetNumTexGens(1);
-        GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
-        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
-        GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_ZERO);
-        GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_2, GX_TRUE, GX_TEVPREV);
-        GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_KONST);
-        GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetNumTexGens(1);
+    GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
+    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_ZERO);
+    GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_2, GX_TRUE, GX_TEVPREV);
+    GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_KONST);
+    GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
 
-        GXClearVtxDesc();
-        GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
-        GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
-        GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
-        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
-        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
-        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
-    } else {
-        GXSetNumTexGens(0);
-        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
-        GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ONE, GX_CC_RASC, GX_CC_ZERO);
-        GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-        GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_RASA);
-        GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-
-        GXClearVtxDesc();
-        GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
-        GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
-        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
-        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
-    }
+    GXClearVtxDesc();
+    GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+    GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
 }
 
 static void submitTriangles(const std::vector<CaveVertex>& verts, const std::vector<u32>& idxs,
@@ -332,93 +322,6 @@ static void submitTriangles(const std::vector<CaveVertex>& verts, const std::vec
         }
         GXEnd();
     }
-}
-
-// Draws an animated glowing ether warp portal in the Exit Room.
-static void drawExitPortal(const CaveSession& session) {
-    const f32 ex = session.data.exitX;
-    const f32 ey = session.data.exitY;
-    const f32 ez = session.data.exitZ;
-    const f32 t = session.animTime;
-
-    GXSetCullMode(GX_CULL_NONE);
-    GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_ONE, GX_LO_CLEAR);
-    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
-    setupRockTev(false);
-
-    // 1. Glowing floor rune ring (16 segments).
-    constexpr int kSegs = 16;
-    const f32 pulse = 0.85f + 0.15f * std::sin(t * 3.5f);
-    GXBegin(GX_TRIANGLES, GX_VTXFMT0, kSegs * 6);
-    for (int i = 0; i < kSegs; i++) {
-        f32 a0 = (2.0f * kPi * i) / kSegs + t * 0.7f;
-        f32 a1 = (2.0f * kPi * (i + 1)) / kSegs + t * 0.7f;
-        f32 rIn = 1.15f;
-        f32 rOut = 1.95f * pulse;
-        f32 y = ey + 0.08f;
-
-        f32 ix0 = ex + std::cos(a0) * rIn, iz0 = ez + std::sin(a0) * rIn;
-        f32 ox0 = ex + std::cos(a0) * rOut, oz0 = ez + std::sin(a0) * rOut;
-        f32 ix1 = ex + std::cos(a1) * rIn, iz1 = ez + std::sin(a1) * rIn;
-        f32 ox1 = ex + std::cos(a1) * rOut, oz1 = ez + std::sin(a1) * rOut;
-
-        GXPosition3f32(ix0, y, iz0); GXColor4u8(90, 235, 255, 210);
-        GXPosition3f32(ox0, y, oz0); GXColor4u8(40, 180, 255, 40);
-        GXPosition3f32(ox1, y, oz1); GXColor4u8(40, 180, 255, 40);
-
-        GXPosition3f32(ix0, y, iz0); GXColor4u8(90, 235, 255, 210);
-        GXPosition3f32(ox1, y, oz1); GXColor4u8(40, 180, 255, 40);
-        GXPosition3f32(ix1, y, iz1); GXColor4u8(90, 235, 255, 210);
-    }
-    GXEnd();
-
-    // 2. Vertical translucent cyan ether beam rising into the cavern ceiling.
-    constexpr int kBeamSegs = 12;
-    const f32 beamH = 6.5f;
-    const f32 beamR = 1.1f;
-    GXBegin(GX_TRIANGLES, GX_VTXFMT0, kBeamSegs * 6);
-    for (int i = 0; i < kBeamSegs; i++) {
-        f32 a0 = (2.0f * kPi * i) / kBeamSegs - t * 1.1f;
-        f32 a1 = (2.0f * kPi * (i + 1)) / kBeamSegs - t * 1.1f;
-        f32 x0 = ex + std::cos(a0) * beamR, z0 = ez + std::sin(a0) * beamR;
-        f32 x1 = ex + std::cos(a1) * beamR, z1 = ez + std::sin(a1) * beamR;
-
-        GXPosition3f32(x0, ey + 0.05f, z0); GXColor4u8(80, 225, 255, 130);
-        GXPosition3f32(x0, ey + beamH, z0); GXColor4u8(160, 245, 255, 0);
-        GXPosition3f32(x1, ey + beamH, z1); GXColor4u8(160, 245, 255, 0);
-
-        GXPosition3f32(x0, ey + 0.05f, z0); GXColor4u8(80, 225, 255, 130);
-        GXPosition3f32(x1, ey + beamH, z1); GXColor4u8(160, 245, 255, 0);
-        GXPosition3f32(x1, ey + 0.05f, z1); GXColor4u8(80, 225, 255, 130);
-    }
-    GXEnd();
-
-    // 3. Hovering tilted golden-cyan energy halo ring.
-    const f32 ringY = ey + 2.0f + 0.25f * std::sin(t * 2.4f);
-    GXBegin(GX_TRIANGLES, GX_VTXFMT0, kSegs * 6);
-    for (int i = 0; i < kSegs; i++) {
-        f32 a0 = (2.0f * kPi * i) / kSegs + t * 1.6f;
-        f32 a1 = (2.0f * kPi * (i + 1)) / kSegs + t * 1.6f;
-        f32 r = 1.45f;
-        f32 h = 0.22f;
-        f32 tilt0 = 0.35f * std::sin(a0 + t);
-        f32 tilt1 = 0.35f * std::sin(a1 + t);
-        f32 x0 = ex + std::cos(a0) * r, z0 = ez + std::sin(a0) * r;
-        f32 x1 = ex + std::cos(a1) * r, z1 = ez + std::sin(a1) * r;
-
-        GXPosition3f32(x0, ringY + tilt0 - h, z0); GXColor4u8(255, 225, 120, 175);
-        GXPosition3f32(x0, ringY + tilt0 + h, z0); GXColor4u8(110, 240, 255, 175);
-        GXPosition3f32(x1, ringY + tilt1 + h, z1); GXColor4u8(110, 240, 255, 175);
-
-        GXPosition3f32(x0, ringY + tilt0 - h, z0); GXColor4u8(255, 225, 120, 175);
-        GXPosition3f32(x1, ringY + tilt1 + h, z1); GXColor4u8(110, 240, 255, 175);
-        GXPosition3f32(x1, ringY + tilt1 - h, z1); GXColor4u8(255, 225, 120, 175);
-    }
-    GXEnd();
-
-    // Restore opaque state.
-    GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
-    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
 }
 
 static void drawCallback(nw4r::g3d::ScnProc* proc, bool opa) {
@@ -477,7 +380,8 @@ static void drawCallback(nw4r::g3d::ScnProc* proc, bool opa) {
     }
 
     // Pass 3: Animated exit warp portal in the farthest cavern room.
-    drawExitPortal(*session);
+    cf::portal::draw(session->data.exitX, session->data.exitY, session->data.exitZ, session->animTime, 1.0f, cf::portal::BLUE,
+                     cam->mTransform.mLocalMat);
 }
 
 // Helper for collecting LOD prop candidates and their containing box paths.

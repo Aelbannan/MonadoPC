@@ -701,8 +701,10 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/Fights.cpp
     src/kyoshin/cf/Talks.cpp
     src/kyoshin/cf/Players.cpp
+    src/kyoshin/cf/Portal.cpp
     src/kyoshin/cf/SplitView.cpp
     src/kyoshin/cf/TestJump.cpp
+    src/kyoshin/cf/TimeAttack.cpp
     src/kyoshin/cf/TownScripts.cpp
     src/kyoshin/cf/CfGeometry.cpp
     src/kyoshin/cf/CfGimmick.cpp
@@ -892,6 +894,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuPause.cpp
     src/kyoshin/menu/CMenuEnhancements.cpp
     src/kyoshin/menu/CMenuExpertMode.cpp
+    src/kyoshin/menu/CMenuTimeAttack.cpp
     src/kyoshin/menu/CMenuProfiles.cpp
     src/kyoshin/menu/PageDrawing.cpp
     src/kyoshin/menu/CMenuPlayAward.cpp

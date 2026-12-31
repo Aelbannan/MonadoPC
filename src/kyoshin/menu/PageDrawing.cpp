@@ -163,8 +163,8 @@ void drawNumber(u32 value, f32 x, f32 y, f32 height, const Style& style, u8 alph
 }
 
 // Part of win_01 in the layouts of the other pages: paper with round corners and a shadow, which lies outside of the size
-void drawPanel(const Pictures& pictures, f32 x, f32 y, f32 width, f32 height, u8 alpha) {
-    constexpr Style style = {0x00000000, kPaper, 0xFFFFFFFF, 0xFFFFFFFF};
+void drawPanel(const Pictures& pictures, f32 x, f32 y, f32 width, f32 height, u8 alpha, u32 color) {
+    const Style style = {0x00000000, color, 0xFFFFFFFF, 0xFFFFFFFF};
     constexpr f32 kCorner = 32.0f, kOutside = 12.0f;
     const f32 xs[] = {x - kOutside, x - kOutside + kCorner, x + width + kOutside - kCorner, x + width + kOutside};
     const f32 ys[] = {y - kOutside, y - kOutside + kCorner, y + height + kOutside - kCorner, y + height + kOutside};
@@ -182,10 +182,20 @@ void drawPanel(const Pictures& pictures, f32 x, f32 y, f32 width, f32 height, u8
 }
 
 // The title of a panel
-void drawTag(const Pictures& pictures, const wchar_t* text, f32 x, f32 y, f32 width, u8 alpha) {
-    constexpr Style style = {kTag & 0xFFFFFF00, kTag, 0xFFFFFFFF, 0xFFFFFFFF};
+void drawTag(const Pictures& pictures, const wchar_t* text, f32 x, f32 y, f32 width, u8 alpha, u32 color) {
+    const Style style = {color & 0xFFFFFF00, color, 0xFFFFFFFF, 0xFFFFFFFF};
     drawStretched(pictures("mf00_reg00_sbj03.tpl"), x, y, width, 26.0f, 12.0f, alpha, style);
     drawText(text, x + width * 0.5f, y + 13.0f, 17.0f, inColor(kTagText), alpha, Align::Center);
+}
+
+void drawPlate(const Pictures& pictures, f32 x, f32 y, f32 width, u8 alpha) {
+    // Of the picture only the dark left half: the right one is light, for the text about the art
+    constexpr f32 kPictureWidth = 120.0f, kEnd = kPlateEnd / kPictureWidth, kDark = 42.0f / kPictureWidth;
+    TPLPalette* plate = pictures("mf00_common00_helpmes00.tpl");
+    const f32 top = y - kPlateHeight * 0.5f;
+    drawPicture(plate, x, top, kPlateEnd, kPlateHeight, alpha, kPlain, {0.0f, 0.0f, kEnd, 1.0f});
+    drawPicture(plate, x + kPlateEnd, top, width - 2.0f * kPlateEnd, kPlateHeight, alpha, kPlain, {kEnd, 0.0f, kDark, 1.0f});
+    drawPicture(plate, x + width - kPlateEnd, top, kPlateEnd, kPlateHeight, alpha, kPlain, {kEnd, 0.0f, 0.0f, 1.0f});
 }
 
 void drawCursor(const Pictures& pictures, f32 x, f32 y, int frame, u8 alpha) {
@@ -228,17 +238,20 @@ void Archives::release() {
     }
 }
 
+static TPLPalette* findPicture(nw4r::lyt::ArcResourceAccessor* archive, const char* name) {
+    return archive == nullptr
+               ? nullptr
+               : static_cast<TPLPalette*>(archive->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr));
+}
+
+TPLPalette* getCommonPicture(const char* name) { return findPicture(CUICfManager::getArcResourceAccessor(), name); }
+
 TPLPalette* Archives::getPicture(const char* name) const {
-    for (nw4r::lyt::ArcResourceAccessor* archive :
-         {CUICfManager::getArcResourceAccessor(), mArchives[0], mArchives[1], mArchives[2]}) {
-        void* picture = archive == nullptr
-                            ? nullptr
-                            : archive->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr);
-        if (picture != nullptr) {
-            return static_cast<TPLPalette*>(picture);
-        }
+    TPLPalette* picture = getCommonPicture(name);
+    for (int i = 0; i < kCount && picture == nullptr; i++) {
+        picture = findPicture(mArchives[i], name);
     }
-    return nullptr;
+    return picture;
 }
 
 Pane::Pane(const nw4r::lyt::Size& size, std::function<void(u8 alpha)> draw) : mDraw(std::move(draw)) {
