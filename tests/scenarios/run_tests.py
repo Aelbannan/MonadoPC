@@ -93,7 +93,7 @@ def main() -> int:
         description="Unified runner for Replica Monado in-game test suites and JSON scenarios.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    add_common_cli_args(parser, default_output="build/scenario_output", default_jobs=4)
+    add_common_cli_args(parser, default_output="build/scenario_output")
     parser.add_argument("--suite", action="append", default=[],
                         help="run only tests from these suites (e.g. split_screen, transmog, graphics, procedural_cave, scenarios)")
     parser.add_argument("--goldens", help="golden screenshot directory for JSON scenarios")

@@ -126,4 +126,4 @@ def arachnophobia_vanilla_inactive(game, output):
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_suite_cli(REGISTRY))
+    raise SystemExit(run_suite_cli(REGISTRY, description=__doc__, default_output="build/scenario_output"))

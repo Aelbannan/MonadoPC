@@ -8,6 +8,7 @@ Everything that was done is in play.log. Of every problem there is a picture, an
 what came before."""
 
 import argparse
+import ctypes
 import json
 import math
 import os
@@ -133,6 +134,26 @@ class Person:
             for _ in range(self.random.randint(5, 20)):
                 yield from self.press(self.random.choice(["left", "right", "a", "a", "b", "down", "up", "zl", "r"]), 3)
         yield from self.finish()
+
+
+class ProcessMemoryCounters(ctypes.Structure):
+    """PROCESS_MEMORY_COUNTERS of Windows."""
+    _fields_ = [("cb", ctypes.c_uint32), ("page_fault_count", ctypes.c_uint32)] + [(name, ctypes.c_size_t) for name in (
+        "peak_working_set_size", "working_set_size", "quota_peak_paged_pool_usage", "quota_paged_pool_usage",
+        "quota_peak_non_paged_pool_usage", "quota_non_paged_pool_usage", "pagefile_usage", "peak_pagefile_usage")]
+
+
+def get_process_size(process):
+    """The memory that a subprocess.Popen has in use, in bytes."""
+    if os.name == "nt":  # which has no `ps`
+        counters = ProcessMemoryCounters(cb=ctypes.sizeof(ProcessMemoryCounters))
+        get_info = ctypes.WinDLL("kernel32", use_last_error=True).K32GetProcessMemoryInfo
+        get_info.argtypes = [ctypes.c_void_p, ctypes.POINTER(ProcessMemoryCounters), ctypes.c_uint32]
+        if not get_info(int(process._handle), ctypes.byref(counters), counters.cb):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return counters.working_set_size
+    out = subprocess.run(["ps", "-o", "rss=", "-p", str(process.pid)], capture_output=True, text=True)
+    return int(out.stdout.strip() or 0) * 1024
 
 
 class Run:
@@ -305,8 +326,7 @@ class Run:
 
     def get_size(self):
         """Of the process, in MB."""
-        out = subprocess.run(["ps", "-o", "rss=", "-p", str(self.game._process.pid)], capture_output=True, text=True)
-        return int(out.stdout.strip() or 0) // 1024
+        return get_process_size(self.game._process) // (1024 * 1024)
 
     def play(self):
         self.update()

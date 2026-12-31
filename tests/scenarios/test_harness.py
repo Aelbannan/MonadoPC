@@ -5,6 +5,9 @@ Runs without a disc image or game binary:
     python3 -m unittest tests/scenarios/test_harness.py
 """
 
+import argparse
+import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -22,6 +25,7 @@ from harness import (  # noqa: E402
     TestQueue,
     TestResult,
     _Worker,
+    add_common_cli_args,
     check_log_errors,
     check_memory_health,
     filter_tests,
@@ -33,6 +37,7 @@ from harness import (  # noqa: E402
 )
 from run_scenarios import ScenarioFailure, compare_pictures  # noqa: E402
 import live  # noqa: E402
+import long_play  # noqa: E402
 import run_tests  # noqa: E402
 
 
@@ -209,6 +214,23 @@ class TestGameSlots(unittest.TestCase):
             thread.join()
 
 
+    def test_a_run_takes_all_places_unless_told_otherwise(self):
+        def get_jobs(*args, **options):
+            parser = argparse.ArgumentParser()
+            add_common_cli_args(parser, default_output="", **options)
+            return parser.parse_args(args).jobs
+
+        with mock.patch.dict("os.environ", {"MONADO_GAME_SLOTS": "7"}):
+            self.assertEqual(get_jobs(), 7)
+            self.assertEqual(get_jobs(default_jobs=2), 2)
+            self.assertEqual(get_jobs("--jobs", "3"), 3)
+        with mock.patch.dict("os.environ", {"MONADO_GAME_SLOTS": ""}):
+            self.assertEqual(get_jobs(), 4)
+        with mock.patch.dict("os.environ"):
+            os.environ.pop("MONADO_GAME_SLOTS", None)
+            self.assertEqual(get_jobs(), 4)
+
+
 class TestInvariants(unittest.TestCase):
     def test_log_error_scanner_detects_only_new_errors(self):
         old_log = "Validation Error: old startup noise\nnormal line\n"
@@ -230,6 +252,21 @@ class TestInvariants(unittest.TestCase):
                                 same_map=False)
         with self.assertRaises(ScenarioFailure):
             check_memory_health([4096, 8192, 1024, 512, 512, 512], [32, 8100, 900, 500, 500, 500], same_map=False)
+
+
+class TestProcessSize(unittest.TestCase):
+    def test_size_grows_with_what_a_process_uses(self):
+        code = "import sys; print(flush=True); sys.stdin.readline(); data = b'x' * (64 << 20); print(flush=True); sys.stdin.readline()"
+        with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
+            process.stdout.readline()
+            before = long_play.get_process_size(process)
+            process.stdin.write("\n")
+            process.stdin.flush()
+            process.stdout.readline()
+            grown = long_play.get_process_size(process) - before
+            process.stdin.write("\n")
+        self.assertGreater(before, 1 << 20)
+        self.assertAlmostEqual(grown / (1 << 20), 64, delta=8)
 
 
 class TestRgbSsim(unittest.TestCase):
@@ -273,6 +310,14 @@ class TestDiscovery(unittest.TestCase):
         for expected_tag in ("smoke", "split_screen", "transmog", "graphics", "procedural_cave", "vanilla"):
             self.assertIn(expected_tag, tags)
             self.assertGreater(tags[expected_tag], 0)
+
+
+class TestSuiteScripts(unittest.TestCase):
+    def test_every_suite_starts_on_its_own(self):
+        for name in sorted({spec.suite for spec in run_tests.discover_python_tests()} - {"long_play"}):  # has its own options
+            with self.subTest(suite=name):
+                result = subprocess.run([sys.executable, str(HERE / f"{name}.py"), "--list"], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class TestLive(unittest.TestCase):

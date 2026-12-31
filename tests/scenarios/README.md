@@ -225,7 +225,8 @@ first load of a game differs from the later ones. If two runs ever differ again,
 caller: the first difference leads to the cause.
 
 At most 4 games of tests run on a computer, in all worktrees together. Other runs wait for a place and say so.
-`MONADO_GAME_SLOTS` changes the number, for every run that has it. `live.py` and `run_scenarios.py` do not count.
+`MONADO_GAME_SLOTS` changes the number, for every run that has it, and with it how many games start without
+`--jobs`, except in the suites that start only 2. `live.py` and `run_scenarios.py` do not count.
 The game of a run that was killed ends by itself (`MONADO_TEST_RPC_QUIT=1`).
 A higher number is slower on a Mac: with ten games, loading a save took minutes instead of 10 to 20 seconds, as the system
 has compiled shaders ready only for the first few games that run at the same time.
@@ -251,7 +252,8 @@ the same shared `harness.py` and accept the same `--tag`, `--exclude-tag`, `--re
 python3 tests/scenarios/split_screen.py --binary <ReplicaMonado> --disc game.rvz --save <save directory>
 ```
 
-It runs four games at a time (`--jobs`). Names of tests or `--tag` filters after the options run only those.
+It runs as many games at a time as there are places for (4), or fewer with `--jobs`. Names of tests or `--tag`
+filters after the options run only those.
 Any save works that stands in the field: the tests change the party, the story, the items and the money of their copy.
 A test that fails leaves a picture, state dump, and log in `build/scenario_output/split_screen/<test>/`. **Run it
 after changes to talks, windows, menus, the controls or fights**, and add a test for every bug that you fix there.

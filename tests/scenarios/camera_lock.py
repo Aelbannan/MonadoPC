@@ -137,4 +137,4 @@ def camera_lock_vanilla_disabled(game, _output):
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_suite_cli(REGISTRY, description=__doc__))
+    raise SystemExit(run_suite_cli(REGISTRY, description=__doc__, default_output="build/scenario_output"))

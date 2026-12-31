@@ -3076,7 +3076,6 @@ def main():
         REGISTRY,
         description="Tests of the split screen. See README.md.",
         default_output="build/scenario_output",
-        default_jobs=4,
     )
 
 

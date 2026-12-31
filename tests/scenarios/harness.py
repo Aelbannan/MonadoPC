@@ -395,11 +395,16 @@ def _lock_file(file) -> bool:
         return False
 
 
+def get_slot_count() -> int:
+    """How many games of tests may run on this computer at the same time."""
+    return max(int(os.environ.get("MONADO_GAME_SLOTS") or DEFAULT_GAME_SLOTS), 1)
+
+
 @contextlib.contextmanager
 def game_slot(count: Optional[int] = None, directory: Optional[Path] = None, poll: float = 0.5):
     """Waits until fewer than `count` games of tests run on this computer, in all worktrees together. The system gives
     the place back when a run is killed. MONADO_GAME_SLOTS changes the number."""
-    count = count or max(int(os.environ.get("MONADO_GAME_SLOTS", DEFAULT_GAME_SLOTS)), 1)
+    count = count or get_slot_count()
     user = os.getuid() if hasattr(os, "getuid") else "user"
     directory = Path(directory or Path(tempfile.gettempdir()) / f"monado_game_slots_{user}")
     directory.mkdir(parents=True, exist_ok=True)
@@ -611,7 +616,9 @@ def run_specs(
     return results
 
 
-def add_common_cli_args(parser: argparse.ArgumentParser, default_output: str, default_jobs: int = 4) -> None:
+def add_common_cli_args(parser: argparse.ArgumentParser, default_output: str, default_jobs: Optional[int] = None) -> None:
+    """Without `default_jobs` a run takes all places for games that there are."""
+    default_jobs = default_jobs or get_slot_count()
     parser.add_argument("tests", nargs="*", metavar="test", help="specific test names to run")
     parser.add_argument("--binary", help="path to ReplicaMonado built with MONADO_HAS_TEST_RPC=1")
     parser.add_argument("--disc", default=os.environ.get("MONADO_DISC_PATH"), help="path to disc image (.rvz)")
@@ -632,7 +639,7 @@ def add_common_cli_args(parser: argparse.ArgumentParser, default_output: str, de
     parser.add_argument("--list", action="store_true", help="list matching tests and their tags, then exit")
 
 
-def run_suite_cli(registry: SuiteRegistry, description: str, default_output: str, default_jobs: int = 4) -> int:
+def run_suite_cli(registry: SuiteRegistry, description: str, default_output: str, default_jobs: Optional[int] = None) -> int:
     """Standard main() implementation for a standalone suite script."""
     parser = argparse.ArgumentParser(description=description)
     add_common_cli_args(parser, default_output=default_output, default_jobs=default_jobs)
