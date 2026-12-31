@@ -1,6 +1,6 @@
 
 #include "kyoshin/cf/CfBdat.hpp"
-#include "kyoshin/cf/ArtCancel.hpp" // PC version
+#include "kyoshin/cf/EnhancedBdat.hpp" // PC version
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CItem.hpp"
 #include "monado/profiles.hpp"
@@ -463,8 +463,11 @@ void cf::ItemCrystalImpl::setup(CItemData* rec) {
     for (s32 i = 0; i <= count; i++) {
         skillIds[i] = (u16)(first + i);
     }
-    if (u16 customSkill = cf::art_cancel::getCustomSkillIdForElement((u8)elementId); customSkill != 0) {
-        skillIds[++count] = customSkill;
+    u16 customSkills[8];
+    const size_t customCount =
+        cf::enhanced_bdat::getCustomSkillIdsForElement((u8)elementId, customSkills, 8);
+    for (size_t c = 0; c < customCount; ++c) {
+        skillIds[++count] = customSkills[c];
     }
     for (s32 i = 0; i <= count; i++) {
         u32 a = ml::math::mtRand(count + 1);
@@ -514,9 +517,11 @@ void cf::ItemDropCrystalImpl::setup(CItemData* rec) {
     skillIds[0] = (u16)skill1.b;
     BdatValue skill2 = getBdatStringColumnValue(handle, "skill2", row);
     skillIds[1] = (u16)skill2.b;
-    if (u16 customSkill = cf::art_cancel::getCustomSkillIdForElement(element.b);
-        customSkill != 0 && ml::math::mtRand(100) < 15) {
-        skillIds[1] = customSkill;
+    u16 customSkills[8];
+    const size_t customCount =
+        cf::enhanced_bdat::getCustomSkillIdsForElement(element.b, customSkills, 8);
+    if (customCount > 0 && ml::math::mtRand(100) < 15) {
+        skillIds[1] = customSkills[ml::math::mtRand((u32)customCount)];
     }
     BdatValue named = getBdatStringColumnValue(::cf::CfBdat::spCurBtlEneListFileData, "named", (u16)n);
     // Row of sSkillValueRanges: 2 or 3 for a named enemy, else 0 or 1. From there on n is the maximum.

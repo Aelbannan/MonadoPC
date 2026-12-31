@@ -38,6 +38,8 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CameraLock.hpp"
 #include "kyoshin/cf/ArtCancel.hpp"
+#include "kyoshin/cf/ElementalAutoAttack.hpp"
+#include "kyoshin/cf/EnhancedBdat.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/Talks.hpp"
@@ -790,6 +792,49 @@ std::string giveHpGem(int percent) {
     return "";
 }
 
+std::string giveWeaponGem(uint16_t skill, int value, int slot) {
+    if (!isMissionRunning()) {
+        return "no mission is running";
+    }
+    if (slot < 0 || slot >= 3) {
+        return "slot out of range";
+    }
+    const BdatHeader* skills = cf::CfBdat::spBtlSkillListFileData;
+    const u32 skillBase = CBdat::getRowBase(skills);
+    const u32 skillEnd = skillBase + CBdat::getMaxRow(skills);
+    if (skill < skillBase || skill >= skillEnd) {
+        return "skill id out of range";
+    }
+    const BdatHeader* items = cf::CfBdat::getItmItemList();
+    u32 row = CBdat::getRowBase(items) + CBdat::getMaxRow(items) - 1;
+    while (row != 0 && BdatGetItemType(static_cast<u16>(row)) != ITEM_KIND_GEM) {
+        row--;
+    }
+    cf::CtrlObjectParamEntry* leader =
+        cf::CtrlObjectParamWork::getCharEntry(cf::CtrlObjectParamWork::getSlots()->getIds()[0]);
+    if (leader == nullptr) {
+        return "there is no leader";
+    }
+    CItemData* weapon = leader->equip.getItem(cf::CtrlObjectParamEquipStats::SLOT_WEAPON);
+    if (row == 0 || weapon == nullptr) {
+        return "there is no gem item row, or no weapon";
+    }
+    CItemData gem;
+    gem.initGem(row, skill, 6);
+    gem.getImpl()->setSkillId(&gem, skill);
+    gem.getImpl()->setSkillValue(&gem, static_cast<u32>(value));
+    s16 place = -1;
+    if (gem.addToItemBlock(&place) == nullptr) {
+        return "there is no room for the gem";
+    }
+    if (weapon->getImpl()->getSlotNum(weapon) <= slot) {
+        weapon->getImpl()->setSlotNum(weapon, static_cast<u8>(slot + 1));
+    }
+    weapon->getImpl()->setSlotGemId(weapon, slot, place);
+    leader->updateParam(0);
+    return "";
+}
+
 std::string giveExp(uint32_t exp) {
     if (!isMissionRunning()) {
         return "no mission is running";
@@ -1347,6 +1392,18 @@ GameState getState() {
             state.artCancel.artToArtCancels = ac.artToArtCancels;
             state.artCancel.leaderHitResolved = ac.leaderHitResolved;
             state.artCancel.leaderFramesSinceHit = ac.leaderFramesSinceHit;
+            if (const cf::CBattleStateGemTable* gems = static_cast<cf::CfObjectActor*>(leader)->getGemTable()) {
+                cf::elemental_auto::GemSlotView views[8];
+                for (int i = 0; i < 8; ++i) {
+                    views[i].skillId = gems->entries[i].mSkill;
+                    views[i].value = gems->entries[i].mValue;
+                    views[i].maxValue = gems->entries[i].mMax;
+                }
+                const auto active = cf::elemental_auto::selectActiveElementalAuto(
+                    views, 8, cf::enhanced_bdat::getElementalAutoGemIds());
+                state.elementalAuto.leaderElement = active.element;
+                state.elementalAuto.leaderConversion = active.conversionPercent;
+            }
         }
         {
             const auto& ids = cf::art_cancel::getCustomSkillIds();
@@ -1355,6 +1412,21 @@ GameState getState() {
             state.artCancel.customSkills[2] = ids.cancelGauge;
             state.artCancel.customSkills[3] = ids.physicalCancel;
             state.artCancel.customSkills[4] = ids.etherCancel;
+        }
+        {
+            const auto& eids = cf::enhanced_bdat::getElementalAutoGemIds();
+            state.elementalAuto.customSkills[0] = eids.fire;
+            state.elementalAuto.customSkills[1] = eids.water;
+            state.elementalAuto.customSkills[2] = eids.electric;
+            state.elementalAuto.customSkills[3] = eids.ice;
+            state.elementalAuto.customSkills[4] = eids.wind;
+            state.elementalAuto.customSkills[5] = eids.earth;
+            const auto ea = cf::elemental_auto::getTelemetry();
+            state.elementalAuto.hitsApplied = ea.hitsApplied;
+            state.elementalAuto.lastElement = ea.lastElement;
+            state.elementalAuto.lastConversion = ea.lastConversion;
+            state.elementalAuto.lastAppliedDamage = ea.lastAppliedDamage;
+            state.elementalAuto.lastDamageRateDelta = ea.lastDamageRateDelta;
         }
         for (cf::CfObject* object : *getNpcObjList()) {
             if (!object->isNpcKind() || !object->isVisible()) {
@@ -1399,7 +1471,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &giveMoney, &giveHpGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getEnemies, &openWindow,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getEnemies, &openWindow,
              &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 

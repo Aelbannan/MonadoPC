@@ -632,6 +632,22 @@ Json getState() {
         ac.add("custom_skills", std::move(skills));
         game.add("art_cancel", std::move(ac));
     }
+    {
+        Json ea = Json::object();
+        Json skills = Json::array();
+        for (uint16_t id : state.elementalAuto.customSkills) {
+            skills.items.emplace_back(static_cast<double>(id));
+        }
+        ea.add("custom_skills", std::move(skills));
+        ea.add("leader_element", Json(static_cast<double>(state.elementalAuto.leaderElement)));
+        ea.add("leader_conversion", Json(static_cast<double>(state.elementalAuto.leaderConversion)));
+        ea.add("hits_applied", Json(static_cast<double>(state.elementalAuto.hitsApplied)));
+        ea.add("last_element", Json(static_cast<double>(state.elementalAuto.lastElement)));
+        ea.add("last_conversion", Json(static_cast<double>(state.elementalAuto.lastConversion)));
+        ea.add("last_applied_damage", Json(static_cast<double>(state.elementalAuto.lastAppliedDamage)));
+        ea.add("last_damage_rate_delta", Json(static_cast<double>(state.elementalAuto.lastDamageRateDelta)));
+        game.add("elemental_auto", std::move(ea));
+    }
     game.add("river_currents", toArray(state.riverCurrents));
     game.add("indoors", toArray({state.indoors.begin(), state.indoors.end()}));
     game.add("nearest_enemy", toArray(state.nearestEnemy));
@@ -1041,8 +1057,9 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
         const Json* skills = request.find("skill_points");
         const Json* exp = request.find("exp");
         const Json* hpGem = request.find("hp_gem");
+        const Json* weaponGem = request.find("weapon_gem");
         const bool isPoints = arts != nullptr || skills != nullptr;
-        if (isPoints + (exp != nullptr) + (hpGem != nullptr) + (money != nullptr) + (item != nullptr) + (quest != nullptr) != 1) {
+        if (isPoints + (exp != nullptr) + (hpGem != nullptr) + (weaponGem != nullptr) + (money != nullptr) + (item != nullptr) + (quest != nullptr) != 1) {
             error = "give needs money, an item, a quest, EXP, a gem or points";
         } else if (isPoints) {
             if ((arts != nullptr && !isWhole(*arts, 0, 99999)) || (skills != nullptr && !isWhole(*skills, 0, 999))) {
@@ -1056,6 +1073,20 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
                 error = "hp_gem has to be a whole number from 1 to 100";
             } else {
                 error = s_game.giveHpGem(static_cast<int>(hpGem->number));
+            }
+        } else if (weaponGem != nullptr) {
+            const Json* value = request.find("value");
+            const Json* slot = request.find("slot");
+            if (!isWhole(*weaponGem, 1, 4095)) {
+                error = "weapon_gem has to be a skill id from 1 to 4095";
+            } else if (value == nullptr || !isWhole(*value, 1, 999)) {
+                error = "weapon_gem needs a value from 1 to 999";
+            } else if (slot != nullptr && !isWhole(*slot, 0, 2)) {
+                error = "slot has to be 0, 1, or 2";
+            } else {
+                error = s_game.giveWeaponGem(static_cast<uint16_t>(weaponGem->number),
+                                             static_cast<int>(value->number),
+                                             slot != nullptr ? static_cast<int>(slot->number) : 0);
             }
         } else if (exp != nullptr) {
             if (!isWhole(*exp, 1, 99999999)) {

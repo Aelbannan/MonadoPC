@@ -320,6 +320,13 @@ monado_add_unit_test(test_enhanced_battle_fixes
 target_link_libraries(test_enhanced_battle_fixes PRIVATE monado_common)
 target_include_directories(test_enhanced_battle_fixes PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
+monado_add_unit_test(test_elemental_auto_attack
+    SOURCES
+        unit/test_elemental_auto_attack.cpp
+)
+target_link_libraries(test_elemental_auto_attack PRIVATE monado_common)
+target_include_directories(test_elemental_auto_attack PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
+
 monado_add_unit_test(test_fs_and_formats
     SOURCES
         unit/test_fs_and_formats.cpp

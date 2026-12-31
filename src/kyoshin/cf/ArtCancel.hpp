@@ -17,9 +17,6 @@ using CustomSkillIds = cf::enhanced_bdat::CancelGemIds;
 // Returns the registered BTL_skilllist row IDs for the 5 cancel gems (0 when Vanilla/uninitialized).
 const CustomSkillIds& getCustomSkillIds();
 
-// Returns the cancel gem skill ID matching a given cf::Element (or 0 if none / Vanilla).
-u16 getCustomSkillIdForElement(u8 element);
-
 // Reads the summed/capped value of a custom cancel gem from an actor's equipped gem table.
 s32 getGemValue(const CfObjectActor* actor, u16 skillId);
 

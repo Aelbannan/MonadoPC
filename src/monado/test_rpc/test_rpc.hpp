@@ -190,6 +190,16 @@ struct GameState {
         int32_t leaderFramesSinceHit = -1;
         uint16_t customSkills[5] = {};
     } artCancel;
+    struct ElementalAutoState {
+        uint16_t customSkills[6] = {};
+        uint8_t leaderElement = 0;
+        int32_t leaderConversion = 0;
+        uint32_t hitsApplied = 0;
+        uint8_t lastElement = 0;
+        int32_t lastConversion = 0;
+        int32_t lastAppliedDamage = 0;
+        float lastDamageRateDelta = 0.0f;
+    } elementalAuto;
     std::vector<float> riverCurrents; // of Better Water, along x and z in meters a second, for each kind and picture
     std::vector<int> indoors; // for each of the cameras whether its light is that of a room (1)
     std::vector<float> nearestEnemy; // its position; empty without enemies
@@ -255,6 +265,7 @@ struct Game {
     std::string (*setHp)(bool ofEnemies, int value);
     std::string (*giveMoney)(uint32_t amount);
     std::string (*giveHpGem)(int percent); // the leader wears it
+    std::string (*giveWeaponGem)(uint16_t skill, int value, int slot); // slotted on the leader's weapon
     std::string (*giveExp)(uint32_t exp); // to everybody in the party, as after a fight
     std::string (*givePoints)(int arts, int skills); // to everybody, who has exactly that many then. -1: as before
     std::string (*giveQuest)(uint32_t id, bool isFinished); // as if somebody had accepted it, and finished it

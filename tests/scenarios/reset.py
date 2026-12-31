@@ -54,6 +54,8 @@ class Reference:
         state = self.game.state()["game"]
         look = {key: state[key] for key in ("field_map", "field_area", "story_progress", "party", "money", "items",
                                             "in_battle", "talks", "windows", "cutscene", "busy")}
+        ea = state.get("elemental_auto") or {}
+        look["elemental_auto_hits"] = ea.get("hits_applied", 0)
         look["cameras"] = len(state["cameras"])  # 12 numbers while the screen is divided
         look["members"] = [{key: member[key] for key in ("id", "equipment", "part_res", "hp", "in_battle", "action")}
                            for member in state["members"]]

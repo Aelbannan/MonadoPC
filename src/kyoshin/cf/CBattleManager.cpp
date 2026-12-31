@@ -1,6 +1,8 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "kyoshin/cf/EnhancedArts.hpp" // PC version
+#include "kyoshin/cf/EnhancedBdat.hpp" // PC version
+#include "kyoshin/cf/ElementalAutoAttack.hpp" // PC version
 #include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -288,6 +290,79 @@ static inline int weakCheck(const cf::CActorStats* bs, int cat) {
     }
 }
 
+static_assert(cf::elemental_auto::kElementNone == cf::ELEMENT_NONE);
+static_assert(cf::elemental_auto::kElementFire == cf::ELEMENT_FIRE);
+static_assert(cf::elemental_auto::kElementWater == cf::ELEMENT_WATER);
+static_assert(cf::elemental_auto::kElementElectric == cf::ELEMENT_ELECTRIC);
+static_assert(cf::elemental_auto::kElementIce == cf::ELEMENT_ICE);
+static_assert(cf::elemental_auto::kElementWind == cf::ELEMENT_WIND);
+static_assert(cf::elemental_auto::kElementEarth == cf::ELEMENT_EARTH);
+
+static cf::elemental_auto::ActiveElementalAuto getActiveElementalAuto(
+    cf::CfObjectActor* attacker, const cf::CActorMove* move) {
+    if (!monado::profiles::isEnhanced() || attacker == nullptr || move == nullptr) {
+        return {};
+    }
+    if (!(attacker->mKindFlags & cf::CfObject::KIND_PC)) {
+        return {};
+    }
+    if (!(move->mFlags[1].flags & cf::CActorMove::MOVE_ATTACK)) {
+        return {};
+    }
+    const cf::CBattleStateGemTable* gems = attacker->getGemTable();
+    if (gems == nullptr) {
+        return {};
+    }
+    cf::elemental_auto::GemSlotView views[8];
+    for (int i = 0; i < 8; ++i) {
+        views[i].skillId = gems->entries[i].mSkill;
+        views[i].value = gems->entries[i].mValue;
+        views[i].maxValue = gems->entries[i].mMax;
+    }
+    return cf::elemental_auto::selectActiveElementalAuto(
+        views, 8, cf::enhanced_bdat::getElementalAutoGemIds());
+}
+
+static cf::elemental_auto::ElementMatch classifyElementMatch(const cf::CActorStats* targetStats, int cat) {
+    if (resistCheck(targetStats, 2, cat, 200)) {
+        return cf::elemental_auto::ElementMatch::Absorb;
+    }
+    if (resistCheck(targetStats, 0, cat, 100)) {
+        return cf::elemental_auto::ElementMatch::Resist;
+    }
+    if (weakCheck(targetStats, cat)) {
+        return cf::elemental_auto::ElementMatch::Weak;
+    }
+    return cf::elemental_auto::ElementMatch::Neutral;
+}
+
+static cf::elemental_auto::Telemetry sElementalAutoTelemetry{};
+
+namespace cf::elemental_auto {
+Telemetry getTelemetry() {
+    return sElementalAutoTelemetry;
+}
+void resetTelemetry() {
+    sElementalAutoTelemetry = Telemetry{};
+}
+} // namespace cf::elemental_auto
+
+static void applyElementalAutoSplitToMove(
+    const cf::CActorStats* targetStats, bool noDefence, int nativeElem,
+    const cf::elemental_auto::ActiveElementalAuto& active, cf::CActorMove* move) {
+    const auto nativeMatch = noDefence ? cf::elemental_auto::ElementMatch::Neutral
+                                       : classifyElementMatch(targetStats, nativeElem);
+    const auto elemMatch = noDefence ? cf::elemental_auto::ElementMatch::Neutral
+                                     : classifyElementMatch(targetStats, active.element);
+    const auto split = cf::elemental_auto::applyElementalAutoSplit(
+        move->mBaseDamage, nativeMatch, elemMatch, active.conversionPercent);
+    move->mBaseDamage = split.baseDamage;
+    move->mDamageRate += split.damageRateDelta;
+    if (split.absorbed) {
+        move->mFlags[0].flags |= cf::CActorMove::RESULT_ABSORBED | cf::CActorMove::RESULT_SET;
+    }
+}
+
 // Sound of a status category.
 static inline u32 statusSound(int cat) {
     switch (cat) {
@@ -325,6 +400,11 @@ namespace cf {
             cf::CAttackParam* sub = move->mArts;
 
             if(sub != nullptr){
+                if (const auto active = getActiveElementalAuto(attacker, move); active.element != 0) {
+                    u32 soundId = sAttackSoundIdTable[active.element];
+                    CfSoundMan::playSound(CfSoundMan::RECORD_COMMON, soundId, 0, 0, 0.6f);
+                    return;
+                }
                 if(sub->mFlags & CAttackParam::ARTS_FLAG_HIT_SOUND_A){
                     if((s32)target->getFamily() == cf::CActorParam::FAMILY_ARMOURED ||
                     (s32)target->getFamily() == cf::CActorParam::FAMILY_FULLY_ARMOURED){
@@ -1733,14 +1813,19 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
                 move->mDamageRate += getTensionRate(attacker);
             }
 
-            if (!target->isStatusActive(cf::BATTLE_STATUS_NO_DEFENCE)) {
-                if (resistCheck(targetStats, 2, arts->mElem, 200)) {
-                    move->mFlags[0].flags |= cf::CActorMove::RESULT_ABSORBED | cf::CActorMove::RESULT_SET;
-                    move->mBaseDamage *= -1.0f;
-                } else if (resistCheck(targetStats, 0, arts->mElem, 100)) {
-                    move->mBaseDamage *= 0.5f;
-                } else if (weakCheck(targetStats, arts->mElem)) {
-                    move->mDamageRate += 0.25f;
+            {
+                const bool noDefence = target->isStatusActive(cf::BATTLE_STATUS_NO_DEFENCE) != 0;
+                if (const auto active = getActiveElementalAuto(attacker, move); active.element != 0) {
+                    applyElementalAutoSplitToMove(targetStats, noDefence, arts->mElem, active, move);
+                } else if (!noDefence) {
+                    if (resistCheck(targetStats, 2, arts->mElem, 200)) {
+                        move->mFlags[0].flags |= cf::CActorMove::RESULT_ABSORBED | cf::CActorMove::RESULT_SET;
+                        move->mBaseDamage *= -1.0f;
+                    } else if (resistCheck(targetStats, 0, arts->mElem, 100)) {
+                        move->mBaseDamage *= 0.5f;
+                    } else if (weakCheck(targetStats, arts->mElem)) {
+                        move->mDamageRate += 0.25f;
+                    }
                 }
             }
             // Bonus on certain targets when the two stand at different heights.
@@ -1983,14 +2068,19 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
                 move->mDamageRate += getTensionRate(attacker);
             }
 
-            if (!target->isStatusActive(cf::BATTLE_STATUS_NO_DEFENCE)) {
-                if (resistCheck(targetStats, 2, arts->mElem, 200)) {
-                    move->mFlags[0].flags |= cf::CActorMove::RESULT_ABSORBED | cf::CActorMove::RESULT_SET;
-                    move->mBaseDamage *= -1.0f;
-                } else if (resistCheck(targetStats, 0, arts->mElem, 100)) {
-                    move->mBaseDamage *= 0.5f;
-                } else if (weakCheck(targetStats, arts->mElem)) {
-                    move->mDamageRate += 0.25f;
+            {
+                const bool noDefence = target->isStatusActive(cf::BATTLE_STATUS_NO_DEFENCE) != 0;
+                if (const auto active = getActiveElementalAuto(attacker, move); active.element != 0) {
+                    applyElementalAutoSplitToMove(targetStats, noDefence, arts->mElem, active, move);
+                } else if (!noDefence) {
+                    if (resistCheck(targetStats, 2, arts->mElem, 200)) {
+                        move->mFlags[0].flags |= cf::CActorMove::RESULT_ABSORBED | cf::CActorMove::RESULT_SET;
+                        move->mBaseDamage *= -1.0f;
+                    } else if (resistCheck(targetStats, 0, arts->mElem, 100)) {
+                        move->mBaseDamage *= 0.5f;
+                    } else if (weakCheck(targetStats, arts->mElem)) {
+                        move->mDamageRate += 0.25f;
+                    }
                 }
             }
             if ((int)arts->mElem == cf::ELEMENT_ELECTRIC) {
@@ -3310,9 +3400,24 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
 
             if (appliedDamage >= 0) mSuddenCommu.onAttack(attacker, target, &localMove);
 
-            // Hit effect: the one of the attack's animation, or else the one for the
+            // Hit effect: elemental imbue override, or the attack's animation effect, or else the one for the
             // element.
-            if (attacker->getMainAnimTarget()->getActParam()->getHitEffect() != nullptr) {
+            if (const auto active = getActiveElementalAuto(attacker, move); active.element != 0) {
+                const bool noDefence = target->isStatusActive(cf::BATTLE_STATUS_NO_DEFENCE) != 0;
+                const auto nativeMatch = noDefence ? cf::elemental_auto::ElementMatch::Neutral
+                                                   : classifyElementMatch(target->getCurrentStats(), sub->mElem);
+                const auto elemMatch = noDefence ? cf::elemental_auto::ElementMatch::Neutral
+                                                 : classifyElementMatch(target->getCurrentStats(), active.element);
+                const auto split = cf::elemental_auto::applyElementalAutoSplit(
+                    1.0f, nativeMatch, elemMatch, active.conversionPercent);
+                sElementalAutoTelemetry.hitsApplied++;
+                sElementalAutoTelemetry.lastElement = active.element;
+                sElementalAutoTelemetry.lastConversion = active.conversionPercent;
+                sElementalAutoTelemetry.lastAppliedDamage = appliedDamage;
+                sElementalAutoTelemetry.lastDamageRateDelta = split.damageRateDelta;
+                sElementalAutoTelemetry.lastAbsorbed = split.absorbed;
+                CTaskGameEff::createHitEffect(target, attacker, sElementEffectTable[active.element][0], 0);
+            } else if (attacker->getMainAnimTarget()->getActParam()->getHitEffect() != nullptr) {
                 u32 kind = attacker->getMainAnimTarget()->getActParam()->getHitEffect()->mTargetFlags & 0x7F;
                 cf::CfObjectActor* who = target;
                 if (!kind) who = attacker;

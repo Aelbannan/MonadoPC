@@ -53,7 +53,7 @@ the game's copyrighted material. They belong in the private `MonadoPC-test-data`
 | `open_tutorial` | Opens the pages of the tutorial with that number, e.g. `17`. |
 | `place_member` | Puts a member of the party (0 is the leader, 1 the second player) at `position` on the same map, also while somebody else talks. |
 | `set_hp` | Gives all living `enemies` on the map, or everybody of the `party`, `value` HP, at most their maximum. With 0 they die in the usual way. |
-| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}`, `{"exp": 500}` to everybody in the party as after a fight, `{"hp_gem": 40}`, a gem with 40% more HP that the leader wears, or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. `{"arts_points": 100, "skill_points": 5}` is what everybody on the field then has; with the second they also have all skills of their first three trees and all places for links. |
+| `give` | `{"item": 2101, "count": 3}`, `{"money": 1000}`, `{"exp": 500}` to everybody in the party as after a fight, `{"hp_gem": 40}`, a gem with 40% more HP that the leader wears, `{"weapon_gem": 105, "value": 50, "slot": 0}`, a rank-6 weapon gem slotted on the leader's weapon (slot 0..2), or `{"quest": 1}`, which accepts it, and with `"finished": true` ends it. A crystal comes with a skill, so that two make a gem. `{"arts_points": 100, "skill_points": 5}` is what everybody on the field then has; with the second they also have all skills of their first three trees and all places for links. |
 | `skip_tutorials` | `true`: no tutorial comes up by itself any more. |
 | `open_window` | Opens a window as a script or a talk would, also during a talk. See below. |
 | `set_config` | Changes settings while the game runs, e.g. `{"detailed_faces": "true"}`. |
@@ -413,7 +413,7 @@ tests.
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
 | `{"cmd": "set_hp", "of": "enemies", "value": 0}`, or of the `party` | at once |
-| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` or `{"cmd": "give", "exp": 500}` or `{"cmd": "give", "hp_gem": 40}` | at once |
+| `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` or `{"cmd": "give", "exp": 500}` or `{"cmd": "give", "hp_gem": 40}` or `{"cmd": "give", "weapon_gem": 105, "value": 50, "slot": 0}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |
 | `{"cmd": "enemies", "weaken": false}` | at once, with `enemies`: the living ones around the party with `row` (of BTL_enelist), `level`, `hp`, `ready` and `position`. `weaken` leaves the ready ones 1 HP, but not during a scene of a fight, so repeat it |
 | `{"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}` | at once; wait until it is in `game.windows` |

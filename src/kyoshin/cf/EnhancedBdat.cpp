@@ -12,6 +12,7 @@ namespace {
 
 std::vector<u8> sExtendedSkillTable;
 CancelGemIds sCancelGemIds{};
+ElementalAutoGemIds sElementalAutoGemIds{};
 
 struct GemRowSpec {
     const char* name;
@@ -86,6 +87,62 @@ constexpr GemRowSpec kCancelGemSpecs[] = {
     },
 };
 
+struct ElementalGemRowSpec {
+    const char* name;
+    const char* cylinderName;
+    const char* caption;
+    u8 element;
+    u16 ElementalAutoGemIds::* outField;
+};
+
+constexpr u8 kElementalLowers[6] = {20, 35, 50, 65, 80, 100};
+constexpr u8 kElementalUppers[6] = {30, 45, 60, 75, 90, 100};
+
+constexpr ElementalGemRowSpec kElementalAutoGemSpecs[] = {
+    {
+        "Fire Imbue",
+        "Fire Imbue",
+        "Converts $1 of auto-attack damage to Fire and boosts it by 25%.",
+        cf::ELEMENT_FIRE,
+        &ElementalAutoGemIds::fire,
+    },
+    {
+        "Water Imbue",
+        "Water Imbue",
+        "Converts $1 of auto-attack damage to Water and boosts it by 25%.",
+        cf::ELEMENT_WATER,
+        &ElementalAutoGemIds::water,
+    },
+    {
+        "Electric Imbue",
+        "Electric Imbue",
+        "Converts $1 of auto-attack damage to Electric and boosts it by 25%.",
+        cf::ELEMENT_ELECTRIC,
+        &ElementalAutoGemIds::electric,
+    },
+    {
+        "Ice Imbue",
+        "Ice Imbue",
+        "Converts $1 of auto-attack damage to Ice and boosts it by 25%.",
+        cf::ELEMENT_ICE,
+        &ElementalAutoGemIds::ice,
+    },
+    {
+        "Wind Imbue",
+        "Wind Imbue",
+        "Converts $1 of auto-attack damage to Wind and boosts it by 25%.",
+        cf::ELEMENT_WIND,
+        &ElementalAutoGemIds::wind,
+    },
+    {
+        "Earth Imbue",
+        "Earth Imbue",
+        "Converts $1 of auto-attack damage to Earth and boosts it by 25%.",
+        cf::ELEMENT_EARTH,
+        &ElementalAutoGemIds::earth,
+    },
+};
+
 void buildSkillListTable() {
     const BdatHeader* baseSkills = CBdat::getBaseFP("BTL_skilllist");
     if (baseSkills == nullptr) {
@@ -134,11 +191,47 @@ void buildSkillListTable() {
             .setU8("percent_S", 100);
     }
 
+    // Append Elemental Imbue gems after Art Cancel gems so existing Art Cancel row IDs stay stable.
+    for (const auto& spec : kElementalAutoGemSpecs) {
+        auto row = ext.addRowFrom(templateRow);
+        sElementalAutoGemIds.*(spec.outField) = static_cast<u16>(row.rowId());
+        row.setString("name", spec.name)
+            .setString("cylinder_name", spec.cylinderName)
+            .setString("rvs_caption", spec.caption)
+            .setU8("atr_type", spec.element)
+            .setU8("attach", 1) // SKILL_FITS_WEAPON
+            .setU8("accum", 1)
+            .setU8("val_type", 0)
+            .setU8("rvs_type", kRvsTypePercent)
+            .setU16("rvs_status", 0) // Read directly from CBattleState::mGems to avoid mStatusBits overflow
+            .setU16("max", cf::elemental_auto::kMaxConversionPercent)
+            .setU16("money", 1500)
+            .setU8("lower_E", kElementalLowers[0])
+            .setU8("upper_E", kElementalUppers[0])
+            .setU8("lower_D", kElementalLowers[1])
+            .setU8("upper_D", kElementalUppers[1])
+            .setU8("lower_C", kElementalLowers[2])
+            .setU8("upper_C", kElementalUppers[2])
+            .setU8("lower_B", kElementalLowers[3])
+            .setU8("upper_B", kElementalUppers[3])
+            .setU8("lower_A", kElementalLowers[4])
+            .setU8("upper_A", kElementalUppers[4])
+            .setU8("lower_S", kElementalLowers[5])
+            .setU8("upper_S", kElementalUppers[5])
+            .setU8("percent_E", 100)
+            .setU8("percent_D", 100)
+            .setU8("percent_C", 100)
+            .setU8("percent_B", 100)
+            .setU8("percent_A", 100)
+            .setU8("percent_S", 100);
+    }
+
     sExtendedSkillTable = ext.build();
     if (!sExtendedSkillTable.empty()) {
         CBdat::setTableOverride("BTL_skilllist", reinterpret_cast<BdatHeader*>(sExtendedSkillTable.data()));
     } else {
         sCancelGemIds = CancelGemIds{};
+        sElementalAutoGemIds = ElementalAutoGemIds{};
     }
 }
 
@@ -148,6 +241,7 @@ void registerAll() {
     CBdat::clearTableOverrides();
     sExtendedSkillTable.clear();
     sCancelGemIds = CancelGemIds{};
+    sElementalAutoGemIds = ElementalAutoGemIds{};
 
     if (!monado::profiles::isEnhanced()) {
         return;
@@ -158,6 +252,50 @@ void registerAll() {
 
 const CancelGemIds& getCancelGemIds() {
     return sCancelGemIds;
+}
+
+const ElementalAutoGemIds& getElementalAutoGemIds() {
+    return sElementalAutoGemIds;
+}
+
+size_t getCustomSkillIdsForElement(u8 element, u16* outIds, size_t maxOut) {
+    if (!monado::profiles::isEnhanced() || outIds == nullptr || maxOut == 0) {
+        return 0;
+    }
+    size_t n = 0;
+    auto push = [&](u16 id) {
+        if (id != 0 && n < maxOut) {
+            outIds[n++] = id;
+        }
+    };
+    switch (element) {
+    case cf::ELEMENT_FIRE:
+        push(sCancelGemIds.cancelPower);
+        push(sElementalAutoGemIds.fire);
+        break;
+    case cf::ELEMENT_WATER:
+        push(sCancelGemIds.cancelGauge);
+        push(sElementalAutoGemIds.water);
+        break;
+    case cf::ELEMENT_ELECTRIC:
+        push(sCancelGemIds.etherCancel);
+        push(sElementalAutoGemIds.electric);
+        break;
+    case cf::ELEMENT_ICE:
+        push(sElementalAutoGemIds.ice);
+        break;
+    case cf::ELEMENT_WIND:
+        push(sCancelGemIds.cancelRecast);
+        push(sElementalAutoGemIds.wind);
+        break;
+    case cf::ELEMENT_EARTH:
+        push(sCancelGemIds.physicalCancel);
+        push(sElementalAutoGemIds.earth);
+        break;
+    default:
+        break;
+    }
+    return n;
 }
 
 } // namespace cf::enhanced_bdat

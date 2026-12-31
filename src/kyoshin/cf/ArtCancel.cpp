@@ -113,27 +113,6 @@ const CustomSkillIds& getCustomSkillIds() {
     return cf::enhanced_bdat::getCancelGemIds();
 }
 
-u16 getCustomSkillIdForElement(u8 element) {
-    if (!monado::profiles::isEnhanced()) {
-        return 0;
-    }
-    const auto& ids = getCustomSkillIds();
-    switch (element) {
-    case cf::ELEMENT_FIRE:
-        return ids.cancelPower;
-    case cf::ELEMENT_WIND:
-        return ids.cancelRecast;
-    case cf::ELEMENT_WATER:
-        return ids.cancelGauge;
-    case cf::ELEMENT_EARTH:
-        return ids.physicalCancel;
-    case cf::ELEMENT_ELECTRIC:
-        return ids.etherCancel;
-    default:
-        return 0;
-    }
-}
-
 s32 getGemValue(const CfObjectActor* actor, u16 skillId) {
     if (actor == nullptr || skillId == 0 || !monado::profiles::isEnhanced()) {
         return 0;
