@@ -77,6 +77,16 @@ void log(AuroraLogLevel level, const char* module, const char* message, unsigned
 
 const char* getEnvironment(const char* name) { return std::getenv(name); }
 
+// For std::getenv. On Windows, SDL_setenv_unsafe changes only the environment of the process, not the copy
+// of the C runtime, which std::getenv reads.
+void setEnvironment(const char* name, const std::string& value) {
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    SDL_setenv_unsafe(name, value.c_str(), 1);
+#endif
+}
+
 void loadConfig(const monado::config::CommandLine& commandLine, const char* dataPath) {
     std::string path = commandLine.configPath;
     if (path.empty() && dataPath != nullptr) {
@@ -98,10 +108,10 @@ void loadConfig(const monado::config::CommandLine& commandLine, const char* data
 
     // The DVD and NAND code reads these. No other thread runs yet.
     if (!config.discPath.empty()) {
-        SDL_setenv_unsafe("MONADO_DISC_PATH", config.discPath.c_str(), 1);
+        setEnvironment("MONADO_DISC_PATH", config.discPath);
     }
     if (!config.saveDir.empty()) {
-        SDL_setenv_unsafe("MONADO_SAVE_DIR", config.saveDir.c_str(), 1);
+        setEnvironment("MONADO_SAVE_DIR", config.saveDir);
     }
 }
 
