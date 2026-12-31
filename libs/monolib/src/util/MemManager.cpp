@@ -532,6 +532,9 @@ void MemManager::finalize() {
 
         if (region->mStartAddress != nullptr) {
             region->~MemRegion();
+#ifndef __MWERKS__
+            new (region) MemRegion(); //See erase
+#endif
         }
     }
 }
@@ -717,6 +720,10 @@ bool MemManager::erase(ALLOC_HANDLE handle) {
 
     MemRegion* region = getRegion(handle);
     region->~MemRegion();
+#ifndef __MWERKS__
+    //A compiler may leave out what a destructor writes last, but create needs an empty entry
+    new (region) MemRegion();
+#endif
     
     return true;
 }
