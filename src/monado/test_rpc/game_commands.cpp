@@ -38,6 +38,7 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CameraLock.hpp"
 #include "kyoshin/cf/ArtCancel.hpp"
+#include "kyoshin/cf/ChanceArts.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/Talks.hpp"
@@ -750,6 +751,116 @@ std::string setHp(bool ofEnemies, int value) {
     return "";
 }
 
+std::string setStatus(int status, int seconds) {
+    if (status >= cf::BATTLE_STATUS_COUNT) {
+        return "there is no such status";
+    }
+    cf::CfObjectActor* leader = getObjectActor(cf::CfGameManager::getPlayer(0));
+    const u32 id = leader != nullptr ? leader->getTargetId() : 0;
+    cf::CfObjectActor* target = id != 0 ? getObjectActor(findObjectById(id)) : nullptr;
+    if (target == nullptr || target->isDead() || (target->mKindFlags & cf::CfObject::KIND_ENE) == 0) {
+        return "the leader aims at no enemy";
+    }
+    cf::CBattleStateEntry entry{};
+    entry.mGiverId = leader->mObjectId;
+    entry.mId = static_cast<u16>(status);
+    entry.mTime = entry.mTimeLeft = static_cast<float>(seconds);
+    target->enterStatusEntry(&entry);
+    return target->isStatusActive(status) ? "" : "the enemy did not take the status";
+}
+
+cf::CtrlObjectParamEntry* getLeaderEntry() {
+    if (!isMissionRunning() || cf::CfGameManager::getPlayer(0) == nullptr) {
+        return nullptr;
+    }
+    return cf::CtrlObjectParamWork::getCharEntry(cf::CtrlObjectParamWork::getSlots()->getIds()[0]);
+}
+
+std::string learnArts(const std::vector<int>& arts) {
+    cf::CtrlObjectParamEntry* leader = getLeaderEntry();
+    if (leader == nullptr) {
+        return "there is no leader";
+    }
+    BdatHeader* table = CBdat::getInstance()->getFP("pc_arts");
+    const int first = CBdat::getRowBase(table), end = first + CBdat::getMaxRow(table);
+    for (int art : arts) {
+        if (art < first || art >= end || getBdatStringColumnValue(table, "pc", art).b != leader->mCharaId) {
+            return "the leader cannot learn the art " + std::to_string(art);
+        }
+    }
+    for (int art : arts) {
+        leader->learnArts(art);
+    }
+    return "";
+}
+
+std::string equipWeapon(int type) {
+    cf::CtrlObjectParamEntry* leader = getLeaderEntry();
+    if (leader == nullptr) {
+        return "there is no leader";
+    }
+    const std::string column = "equip_pc" + std::to_string(leader->mCharaId);
+    const BdatHeader* items = cf::CfBdat::getItmItemList();
+    const BdatHeader* weapons = cf::CfBdat::spItmWpnListFileData;
+    const u32 end = CBdat::getRowBase(items) + CBdat::getMaxRow(items);
+    for (u32 row = CBdat::getRowBase(items); row < end; row++) {
+        if (BdatGetItemType(static_cast<u16>(row)) != ITEM_KIND_WEAPON) continue;
+        const u16 weapon = getBdatStringColumnValue(items, "itemID", row).h;
+        if (getBdatStringColumnValue(weapons, "wpn_type", weapon).b != type ||
+            getBdatStringColumnValue(weapons, column.c_str(), weapon).b == 0) continue;
+        CItemData* item = CItemBlock::addItem(static_cast<u16>(row), 1);
+        if (item == nullptr) {
+            return "there is no room for the weapon";
+        }
+        for (u16 i = 0; i < CItemBlock::countPlaces(ITEM_KIND_WEAPON); i++) {
+            if (CItemBlock::getKindItem(ITEM_KIND_WEAPON, i) == item) {
+                leader->copyParamFromActor();
+                leader->setEquipWeapon(i);
+                leader->updateParam(0);
+                leader->copyParamToActor();
+                return "";
+            }
+        }
+        return "the weapon is not in the bag";
+    }
+    return "the leader has no weapon of that type";
+}
+
+std::string fillTalentGauge() {
+    if (cf::CfGameManager::getPlayer(0) == nullptr) {
+        return "there is no leader";
+    }
+    for (int i = 0; i < 3; i++) {
+        if (cf::CfObjectActor* member = getObjectActor(cf::CfGameManager::getPlayer(i))) member->addTp(100.0f);
+    }
+    return "";
+}
+
+std::string foreseeAll(bool isOn) {
+    cf::CBattleManager* battle = cf::CBattleManager::getInstance();
+    if (battle == nullptr || !isMissionRunning()) {
+        return "no mission is running";
+    }
+    battle->setFlag(cf::CBattleManager::BATTLE_FLAG_VISION_ALWAYS, isOn);
+    return "";
+}
+
+std::string changeVision(bool isTalentArt, bool isPhysical) {
+    cf::CBattleManager* battle = cf::CBattleManager::getInstance();
+    cf::CVisionSub* vision = battle != nullptr && isMissionRunning() ? battle->getActiveVision() : nullptr;
+    if (vision == nullptr || vision->mActorId == 0 || vision->mArts == nullptr) {
+        return "there is no vision";
+    }
+    vision->mArts->mArtsType = isTalentArt ? 1 : 0;
+    if (isTalentArt) {
+        vision->mArts->mFlags |= cf::CAttackParam::ARTS_FLAG_TALENT;
+    } else {
+        vision->mArts->mFlags &= ~cf::CAttackParam::ARTS_FLAG_TALENT;
+    }
+    vision->mArts->mAtkType = isPhysical ? cf::CAttackParam::ARTS_ATK_TYPE_PHYSICAL : cf::CAttackParam::ARTS_ATK_TYPE_ETHER;
+    return "";
+}
+
 // In the body armour, which gets a place for it if it has none
 std::string giveHpGem(int percent) {
     if (!isMissionRunning()) {
@@ -1127,6 +1238,31 @@ void addItems(GameState& state) {
     }
 }
 
+std::vector<PartyArt> getPartyArts() {
+    std::vector<PartyArt> arts;
+    if (!isMissionRunning()) {
+        return arts;
+    }
+    BdatHeader* table = CBdat::getInstance()->getFP("pc_arts");
+    const u32 first = CBdat::getRowBase(table), end = first + CBdat::getMaxRow(table);
+    for (u32 row = first; row < end; row++) {
+        const char* name = getBdatStringColumnValue(table, "name", row).str;
+        if (name == nullptr || name[0] == 0) {
+            continue;
+        }
+        PartyArt art{static_cast<int>(row), name, {}};
+        for (const char* column : {"pc", "idx", "tgt", "arts_type", "atk_type", "elem", "sp_cnd", "sp_proc"}) {
+            art.columns.emplace_back(column, getBdatStringColumnValue(table, column, row).b);
+        }
+        for (const char* column : {"flag", "st_type"}) {
+            art.columns.emplace_back(column, getBdatStringColumnValue(table, column, row).h);
+        }
+        art.columns.emplace_back("sp_val1", getBdatStringColumnValue(table, "sp_val1", row).s);
+        arts.push_back(std::move(art));
+    }
+    return arts;
+}
+
 std::vector<EnemyState> getEnemies(bool isWeakening) {
     std::vector<EnemyState> enemies;
     if (!isMissionRunning()) {
@@ -1341,6 +1477,19 @@ GameState getState() {
             const ml::CVec3 place = *leader->getPosVector();
             state.nearestEnemy = getNearest(getEneObjList(), place, &state.nearestEnemyRow);
             state.nearestNpc = getNearest(getNpcObjList(), place);
+            cf::CfObjectActor* actor = getObjectActor(leader);
+            for (int i = 0; i < 8; i++) {
+                state.paletteArts.push_back(actor->getArtsSet2()->getParamAt(i)->mArtsId);
+            }
+            if (cf::CBattleManager::getInstance() != nullptr) {
+                const cf::chance_arts::Vision vision = cf::chance_arts::getVision(actor);
+                if (vision.isOpen) state.vision = {vision.isTalentArt, vision.isPhysical, vision.artLevel, vision.hasDamage, vision.hasArmour};
+            }
+            if (const CMenuArtsSelect* palette = CMenuArtsSelect::getInstance()) {
+                for (int i = 0; i < 8; i++) {
+                    if (palette->getShownChances() & (1u << i)) state.chanceArts.push_back(i);
+                }
+            }
             const auto ac = cf::art_cancel::getTelemetry(static_cast<cf::CfObjectActor*>(leader));
             state.artCancel.totalCancels = ac.totalCancels;
             state.artCancel.timedCancels = ac.timedCancels;
@@ -1399,7 +1548,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &giveMoney, &giveHpGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getEnemies, &openWindow,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &giveMoney, &giveHpGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
              &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 

@@ -5,6 +5,8 @@
 #include "monolib/work/IWorkEvent.hpp"
 #include "kyoshin/CUIBattleManager.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/ChanceArts.hpp" // PC version
+#include "kyoshin/menu/ChanceArtMark.hpp" // PC version
 #include "kyoshin/cf/object/IObjectInfo.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -88,6 +90,10 @@ static inline bool isDiamondArtsMode() {
 static inline s16 getSlotPosX(s32 slot, bool diamond) { return diamond ? sDiamondPosX[slot] : sCursorPosX[slot]; }
 static inline s16 getSlotPosY(s32 slot, bool diamond) { return diamond ? sDiamondPosY[slot] : sCursorPosY[slot]; }
 static inline f32 getSlotScale(s32 slot, bool diamond) { return diamond ? sDiamondScale[slot] : sCursorScale[slot]; }
+
+// PC version: the "!" of a chance art, at the upper right of its slot
+static const f32 kChanceMarkSize = 21.0f;
+static const f32 kChanceMarkOffset = 16.0f; // of a slot with the scale 1
 
 static s8 matchVanillaSlotByPos(const nw4r::math::VEC3& pos) {
     for (s8 s = 0; s < 9; s++) {
@@ -385,6 +391,12 @@ void CMenuArtsSelect::Init() {
         }
         mPromptPanes[8] = makePrompt("mf00_com00_btn34.tpl", -112.0f, -142.0f, 1.15f);
         mPromptPanes[9] = makePrompt("mf00_com00_btn35.tpl", 112.0f, -142.0f, 1.15f);
+        // Beside the cursor, whose layout is drawn last: over the gauges and locks
+        nw4r::lyt::Pane* markParent = mCursorLayout->GetRootPane()->FindPaneByName("nul_arts00", true)->GetParent();
+        for (int i = 0; i < 8; i++) {
+            mChancePanes[i] = chance_art_mark::create(kChanceMarkSize);
+            markParent->AppendChild(mChancePanes[i]);
+        }
     }
     applySlotLayout(); // PC version
     updatePartyList(0);
@@ -544,6 +556,7 @@ void CMenuArtsSelect::Move() {
     updateArts();
     updateDiamondDim();
     updatePromptVisibility();
+    updateChanceMarks();
 
     {
         bool visible = !mDiamondLayout && isArtsHelpShown();
@@ -1074,6 +1087,15 @@ void CMenuArtsSelect::applySlotLayout() {
         }
     }
 
+    for (s32 i = 0; i < 8; i++) {
+        if (mChancePanes[i] == nullptr) continue;
+        const s32 slot = i >= SLOT_TALENT ? i + 1 : i;
+        const f32 s = getSlotScale(slot, diamond);
+        mChancePanes[i]->SetTranslate(nw4r::math::VEC3(getSlotPosX(slot, diamond) + kChanceMarkOffset * s,
+                                                      getSlotPosY(slot, diamond) + kChanceMarkOffset * s, 0.0f));
+        mChancePanes[i]->SetScale(nw4r::math::VEC2(kChanceMarkSize / 64.0f * s, kChanceMarkSize / 64.0f * s));
+    }
+
     // Base layout slot panes (icons, frames, and empty-slot backing circles)
     applySlotPaneTransforms(diamond);
     if (!diamond && mDimSide != 0) {
@@ -1087,6 +1109,9 @@ void CMenuArtsSelect::applySlotLayout() {
             if (mPromptPanes[i] != nullptr) {
                 mPromptPanes[i]->SetAlpha(255);
             }
+        }
+        for (nw4r::lyt::Pane* mark : mChancePanes) {
+            if (mark != nullptr) mark->SetAlpha(255);
         }
     }
 
@@ -1122,7 +1147,25 @@ void CMenuArtsSelect::updateDiamondDim() {
         const u8 alpha = (side == 0 || (side == 1 && isLeft) || (side == 2 && !isLeft)) ? 255 : 120;
         mPromptPanes[i]->SetAlpha(alpha);
     }
+    for (int i = 0; i < 8; i++) {
+        if (mChancePanes[i] == nullptr) continue;
+        const bool isLeft = i < SLOT_TALENT;
+        mChancePanes[i]->SetAlpha(side == 0 || (side == 1) == isLeft ? 255 : 120);
+    }
     mDrawFlags |= DRAW_BASE_CHANGED;
+}
+
+// PC version
+void CMenuArtsSelect::updateChanceMarks() {
+    u32 chances = 0;
+    if (monado::config::getChanceArtMarkers() && mState > ARTS_SELECT_OPENING && !(mDrawFlags & DRAW_CLOSING)) {
+        chances = cf::chance_arts::getChances(getObjectActor(getUser()));
+    }
+    if (chances == mShownChances) return;
+    mShownChances = chances;
+    for (int i = 0; i < 8; i++) {
+        if (mChancePanes[i] != nullptr) mChancePanes[i]->SetVisible((chances & (1u << i)) != 0);
+    }
 }
 
 void CMenuArtsSelect::updatePromptVisibility() {

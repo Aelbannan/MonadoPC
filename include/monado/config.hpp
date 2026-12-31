@@ -200,6 +200,8 @@ struct Config {
     // Shows small face-button icons on each diamond slot and L2/R2 in the center of each diamond
     // when diamondArts is enabled.
     bool diamondArtsPrompts = false;
+    // Marks the arts in the palette whose special effect would take place now with a "!" on a blue badge.
+    bool chanceArtMarkers = true;
 
     float audioVolume = 1.0f; // 0 to 1
     bool audioMute = false;
@@ -340,6 +342,7 @@ float getCameraLockSpeed(); // 0.5 to 2.0 (1.0 is default)
 float getCameraLockRecenterSpeed(); // 0.5 to 2.0 (1.0 is default)
 bool getDiamondArts();
 bool getDiamondArtsPrompts();
+bool getChanceArtMarkers();
 bool getProceduralCave();
 int getProceduralCaveSeed();
 

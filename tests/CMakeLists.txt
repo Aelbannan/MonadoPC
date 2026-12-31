@@ -313,6 +313,12 @@ monado_add_unit_test(test_enhanced_arts
 target_link_libraries(test_enhanced_arts PRIVATE monado_common)
 target_include_directories(test_enhanced_arts PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
+monado_add_unit_test(test_chance_arts
+    SOURCES
+        unit/test_chance_arts.cpp
+)
+target_include_directories(test_chance_arts PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
 monado_add_unit_test(test_fs_and_formats
     SOURCES
         unit/test_fs_and_formats.cpp

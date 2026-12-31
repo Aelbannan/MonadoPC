@@ -413,6 +413,12 @@ tests.
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
 | `{"cmd": "set_hp", "of": "enemies", "value": 0}`, or of the `party` | at once |
+| `{"cmd": "set_status", "status": 18, "seconds": 30}`: a `cf::BattleStatus` for the enemy that the leader aims at. `game.chance_arts` has the slots of the palette, 0 to 7, with a "!", `game.palette_arts` the arts in them, and `game.vision` the foreseen art that the leader can still change (talent art, physical, level, does damage, its target has Monado Armour), or nothing | at once |
+| `{"cmd": "learn_arts", "arts": [2, 3]}` (rows of `pc_arts`), `{"cmd": "equip_weapon", "type": 0}` (a `wpn_type`; 0 is Shulk's Monado), both for the leader | at once |
+| `{"cmd": "party_arts"}`: all rows of `pc_arts`, with the columns that say what they do | at once |
+| `{"cmd": "foresee_all", "value": true}`: every enemy art starts a vision, until the battle ends | at once |
+| `{"cmd": "change_vision", "talent_art": true, "physical": false}`: what kind of art is foreseen, while there is a vision; ether if not physical | at once |
+| `{"cmd": "fill_talent_gauge"}`, of everybody in the party | at once |
 | `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` or `{"cmd": "give", "exp": 500}` or `{"cmd": "give", "hp_gem": 40}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |
 | `{"cmd": "enemies", "weaken": false}` | at once, with `enemies`: the living ones around the party with `row` (of BTL_enelist), `level`, `hp`, `ready` and `position`. `weaken` leaves the ready ones 1 HP, but not during a scene of a fight, so repeat it |

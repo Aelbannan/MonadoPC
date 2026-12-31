@@ -22,6 +22,13 @@
 //   {"cmd": "play_cutscene", "name": "07160100"}
 //   {"cmd": "open_tutorial", "tutorial": 17}
 //   {"cmd": "set_hp", "of": "enemies", "value": 0}    of all "enemies" on the map, or of the "party"
+//   {"cmd": "set_status", "status": 18, "seconds": 30}    a cf::BattleStatus for the enemy that the leader aims at
+//   {"cmd": "learn_arts", "arts": [2, 3]}    rows of pc_arts, for the leader
+//   {"cmd": "party_arts"}    all rows of pc_arts
+//   {"cmd": "equip_weapon", "type": 0}    the first one with this wpn_type for the leader; 0 is Shulk's Monado
+//   {"cmd": "foresee_all", "value": true}    every enemy art starts a vision, until the battle ends
+//   {"cmd": "change_vision", "talent_art": true, "physical": false}    what kind of art is foreseen
+//   {"cmd": "fill_talent_gauge"}    of everybody in the party
 //   {"cmd": "place_member", "member": 1, "position": [0, 10, 0]}    0: the leader
 //   {"cmd": "give", "item": 2101, "count": 3} or {"cmd": "give", "money": 1000} or {"cmd": "give", "quest": 1}
 //   or {"cmd": "give", "arts_points": 100, "skill_points": 5}: everybody has exactly that many then
@@ -115,6 +122,12 @@ struct PersonState {
 };
 
 // Not part of the state, which would have to look at all of them each time
+struct PartyArt {
+    int row = 0; // in pc_arts
+    std::string name;
+    std::vector<std::pair<std::string, int>> columns;
+};
+
 struct EnemyState {
     int row = 0; // in BTL_enelist
     int level = 0;
@@ -190,6 +203,10 @@ struct GameState {
         int32_t leaderFramesSinceHit = -1;
         uint16_t customSkills[5] = {};
     } artCancel;
+    std::vector<int> paletteArts; // rows of pc_arts in the slots of the leader's palette, 0: empty
+    std::vector<int> vision; // that the leader can change: whether it is a talent art, whether physical, the level,
+                             // whether it does damage, whether its target has Monado Armour. Or empty
+    std::vector<int> chanceArts; // the slots of the leader's palette, 0 to 7, that have a "!"
     std::vector<float> riverCurrents; // of Better Water, along x and z in meters a second, for each kind and picture
     std::vector<int> indoors; // for each of the cameras whether its light is that of a room (1)
     std::vector<float> nearestEnemy; // its position; empty without enemies
@@ -253,12 +270,19 @@ struct Game {
     std::string (*placeMember)(int member, const float (&position)[3]);
     std::string (*giveItem)(uint32_t id, uint32_t count);
     std::string (*setHp)(bool ofEnemies, int value);
+    std::string (*setStatus)(int status, int seconds); // to the enemy that the leader aims at
+    std::string (*learnArts)(const std::vector<int>& arts); // the leader, who puts them into free slots of the palette
+    std::string (*equipWeapon)(int type); // the first weapon of this wpn_type that the leader can have; for Shulk 0 is the Monado
+    std::string (*foreseeAll)(bool isOn); // every enemy art starts a vision, until the battle ends
+    std::string (*changeVision)(bool isTalentArt, bool isPhysical); // what kind of art is foreseen
+    std::string (*fillTalentGauge)(); // of everybody in the party
     std::string (*giveMoney)(uint32_t amount);
     std::string (*giveHpGem)(int percent); // the leader wears it
     std::string (*giveExp)(uint32_t exp); // to everybody in the party, as after a fight
     std::string (*givePoints)(int arts, int skills); // to everybody, who has exactly that many then. -1: as before
     std::string (*giveQuest)(uint32_t id, bool isFinished); // as if somebody had accepted it, and finished it
     std::string (*skipTutorials)();
+    std::vector<PartyArt> (*getPartyArts)(); // all rows of pc_arts with a name
     std::vector<EnemyState> (*getEnemies)(bool isWeakening); // the living ones around the party
     std::string (*openWindow)(const WindowRequest& request);
     std::string (*startLoad)(int slot); // 1 to 3, 0 for the newest

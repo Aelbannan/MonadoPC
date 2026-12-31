@@ -3,6 +3,7 @@
 #include "kyoshin/cf/EnhancedArts.hpp" // PC version
 #include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
+#include "kyoshin/cf/ChanceArts.hpp" // PC version
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/menu/CMenuBattleDamage.hpp"
 #include "kyoshin/cf/CPartyGauge.hpp"
@@ -1104,6 +1105,30 @@ void cf::CBattleManager::startMove(cf::CfObjectActor* actor, u32 param) {
     }
 }
 
+cf::chance_arts::HitSide cf::chance_arts::getHitSide(cf::CfObjectActor* attacker, cf::CfObjectActor* target) {
+    // Bearing from the attacker to the target.
+    ml::CVec3* objPos = actorPos(attacker);
+    ml::CVec3 diff = *actorPos(target) - *objPos;
+
+    // Relative angle, wrapped into [-pi, pi).
+    f32 angle;
+    if(target->mKindFlags & cf::CfObject::KIND_PC){
+        f32 bearing = nw4r::math::Atan2Rad(diff.x, diff.z);
+        angle = bearing - target->getRotY();
+        while(ml::pi <= angle) angle -= ml::tau;
+        while(angle < -ml::pi) angle += ml::tau;
+    }else{
+        CActInput* input = target->getController();
+        angle = relativeBearing(diff.x, diff.z, input->mMoveAngle);
+        while(ml::pi <= angle) angle -= ml::tau;
+        while(angle < -ml::pi) angle += ml::tau;
+    }
+
+    if(-halfHitRange(target) <= angle && angle <= halfHitRange(target)) return HitSide::Back;
+    if(sideConeMin(target) <= angle && angle <= sideConeMax(target)) return HitSide::Side;
+    return HitSide::Front;
+}
+
 // Works out one move against one target: rolls the dice, works out from which side the blow
 // comes and passes the move on by its art type.
 void cf::CBattleManager::workOutMove(cf::CfObjectActor* attacker, cf::CfObjectActor* target, cf::CActorMove* move) {
@@ -1126,36 +1151,13 @@ void cf::CBattleManager::workOutMove(cf::CfObjectActor* attacker, cf::CfObjectAc
     cf::CAttackParam* sub = move->mArts;
     if(sub == nullptr) return;
 
-    // Bearing from the attacker to the target.
-    ml::CVec3* objPos = actorPos(attacker);
-    ml::CVec3 diff = *actorPos(target) - *objPos;
-
-    // Relative angle, wrapped into [-pi, pi).
-    f32 angle;
-    if(target->mKindFlags & cf::CfObject::KIND_PC){
-        f32 bearing = nw4r::math::Atan2Rad(diff.x, diff.z);
-        angle = bearing - target->getRotY();
-        while(ml::pi <= angle) angle -= ml::tau;
-        while(angle < -ml::pi) angle += ml::tau;
-    }else{
-        CActInput* input = target->getController();
-        angle = relativeBearing(diff.x, diff.z, input->mMoveAngle);
-        while(ml::pi <= angle) angle -= ml::tau;
-        while(angle < -ml::pi) angle += ml::tau;
+    // From which side the blow comes. PC version: getHitSide, which the arts palette uses too
+    switch(cf::chance_arts::getHitSide(attacker, target)){
+    case cf::chance_arts::HitSide::Back: move->mFlags[0].flags |= cf::CActorMove::RESULT_BACK; break;
+    case cf::chance_arts::HitSide::Side: move->mFlags[0].flags |= cf::CActorMove::RESULT_SIDE; break;
+    case cf::chance_arts::HitSide::Front: move->mFlags[0].flags |= cf::CActorMove::RESULT_FRONT; break;
     }
-
-    // From which side the blow comes.
-    if(-halfHitRange(target) <= angle &&
-       angle <= halfHitRange(target)){
-        move->mFlags[0].flags |= cf::CActorMove::RESULT_BACK | cf::CActorMove::RESULT_SET;
-    }else{
-        if(sideConeMin(target) <= angle &&
-           angle <= sideConeMax(target)){
-            move->mFlags[0].flags |= cf::CActorMove::RESULT_SIDE | cf::CActorMove::RESULT_SET;
-        }else{
-            move->mFlags[0].flags |= cf::CActorMove::RESULT_FRONT | cf::CActorMove::RESULT_SET;
-        }
-    }
+    move->mFlags[0].flags |= cf::CActorMove::RESULT_SET;
 
     switch(sub->mAtkType){
     case cf::CAttackParam::ARTS_ATK_TYPE_PHYSICAL:

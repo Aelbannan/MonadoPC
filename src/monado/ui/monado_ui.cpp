@@ -842,6 +842,9 @@ void drawGraphics(const config::Config& c) {
 
     const shared_settings::Setting& hud = shared_settings::find("hud_scale");
     percentRow(hud.name, hud.help, hud.key, c.hudScale, hud.max, hud.min, hud.vanilla, hud.step);
+    toggleRow("Chance Art Markers",
+              "Marks arts with a \"!\" on a blue badge while their special effect would take place, like Back Slash behind an enemy.",
+              "chance_art_markers", c.chanceArtMarkers, true);
     toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
               "vsync", c.vsync, true);
     toggleRow("Async Shaders",

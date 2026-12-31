@@ -358,11 +358,39 @@ class Session:
         self.steps.append({"set_hp": of, "value": value})
         return reply
 
+    def set_status(self, status, seconds):
+        """A status of cf::BattleStatus, like 18 (Break), for the enemy that the leader aims at. Not a step."""
+        return self.request({"cmd": "set_status", "status": status, "seconds": seconds})
+
+    def learn_arts(self, *arts):
+        """Rows of pc_arts, which the leader puts into free slots. Not a step."""
+        return self.request({"cmd": "learn_arts", "arts": list(arts)})
+
+    def equip_weapon(self, type):
+        """The first weapon with this wpn_type that the leader can have. 0 is Shulk's Monado. Not a step."""
+        return self.request({"cmd": "equip_weapon", "type": type})
+
+    def foresee_all(self, value=True):
+        """Every enemy art starts a vision, until the battle ends. Not a step."""
+        return self.request({"cmd": "foresee_all", "value": value})
+
+    def change_vision(self, talent_art, physical):
+        """What kind of art is foreseen, while there is a vision. Not a step."""
+        return self.request({"cmd": "change_vision", "talent_art": talent_art, "physical": physical})
+
+    def fill_talent_gauge(self):
+        """Of everybody in the party. Not a step."""
+        return self.request({"cmd": "fill_talent_gauge"})
+
     def give(self, **gift):
         """item=2101, count=3 or money=1000 or quest=1, as if somebody had accepted it, and with finished=True ended"""
         reply = self.request({"cmd": "give", **gift})
         self.steps.append({"give": {k: v for k, v in gift.items() if k in GIFT_KEYS or k == "finished"}})
         return reply
+
+    def get_party_arts(self):
+        """All rows of pc_arts, with row, name and the columns that say what they do. Not a step."""
+        return self.request({"cmd": "party_arts"})["arts"]
 
     def get_enemies(self, weaken=False):
         """The living ones around the party, with row, level, hp, ready and position. `weaken` leaves the ready ones 1 HP. Not a step."""
