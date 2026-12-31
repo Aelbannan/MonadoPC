@@ -2,7 +2,7 @@
 
 ## Guidelines
 
-- **Keep vanilla behavior intact behind toggles**: Build new features and improvements behind a toggle whenever possible, so players who want to experience the vanilla game can do so.
+- **Put new features behind Enhanced mode**: Build new features and improvements that change how the game plays so that they are on in Enhanced profiles and off in Vanilla ones (`monado::profiles::isEnhanced()`), not behind a toggle of their own. Players who want the vanilla game choose a Vanilla profile. Only what does not belong to the mode, such as graphics, sound, HUD, button prompts and co-op, still gets a setting, so that it can be turned off in either kind of profile.
 - **Fix clearly wrong identifiers**: If you come across a variable, function, or class name that is clearly wrong or misleading, rename it to something accurate.
 - **Cross-model review before committing**: Before committing new work, run a council review with two agents from a different model family than the implementation agents (e.g. `deepseek` and `neon` when implemented by Claude) and fix confirmed issues before committing.
 - **Look at the running game**: `tests/scenarios/README.md` explains how to steer the game, take screenshots and record videos from a script or an agent. Before you start or control the game, read the skill `.agents/skills/control-game/SKILL.md`: it has the steps, the usual mistakes, and what to avoid on the user's computer.
