@@ -2,6 +2,7 @@
 #include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "kyoshin/cf/EnhancedArts.hpp" // PC version
 #include "monado/profiles.hpp" // PC version
+#include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/menu/CMenuBattleDamage.hpp"
@@ -1448,6 +1449,15 @@ void cf::CBattleManager::rollHit(cf::CfObjectActor* attacker, cf::CfObjectActor*
                 avoidChance = (s32)chance;
             }
         }
+        if (res == 0 && cf::enhanced_battle::isMonadoEtherBlockedAgainstPeople(
+                            (int)sub->mAtkType == cf::CAttackParam::ARTS_ATK_TYPE_PHYSICAL ||
+                                (int)sub->mAtkType == cf::CAttackParam::ARTS_ATK_TYPE_AURA_PHYSICAL,
+                            (int)target->getFamily(),
+                            (attacker->mActorFlags & cf::CActorParam::ACTOR_FLAG_PIERCE_ARMOUR) != 0,
+                            (attacker->mActorFlags & cf::CActorParam::ACTOR_FLAG_PIERCE_ALL_ARMOUR) != 0,
+                            monado::profiles::isEnhanced())) {
+            res = 3;
+        }
         if (res == 0) res = 2;
     }
 
@@ -1567,7 +1577,9 @@ guarded:
 // Adds the damage of the weapon, rolled between its two values.
 static inline void addWeaponDamage(s32& atkValue, const cf::CActorStats* atkParam, const cf::CActorMove* move) { // name-guess
     atkValue += atkParam->dmgLow;
-    atkValue += (s32)move->mRolls[cf::CActorMove::ROLL_DAMAGE] % (s32)(atkParam->dmgHi - atkParam->dmgLow + 1.0f);
+    atkValue += cf::enhanced_battle::rollWeaponDamageOffset(
+        atkParam->dmgLow, atkParam->dmgHi, move->mRolls[cf::CActorMove::ROLL_DAMAGE],
+        monado::profiles::isEnhanced());
 }
 
 void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjectActor* target, cf::CActorMove* move) {
@@ -2542,7 +2554,10 @@ void cf::CBattleManager::workOutEvents(cf::CfObjectActor* attacker, cf::CfObject
                     for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
                         cf::CfObjectActor* o = getObjectActor(holder.get()->getObjectAt(i));
                         if (o != target) {
-                            workOutEvent(attacker, o, &ev, move);
+                            cf::enhanced_battle::dispatchSharedEvent(
+                                ev, monado::profiles::isEnhanced(), [&](cf::CBattleStateEntry* entry) {
+                                    workOutEvent(attacker, o, entry, move);
+                                });
                         }
                     }
                     break;
@@ -2830,7 +2845,14 @@ void cf::CBattleManager::hitTargets(cf::CfObjectActor* actor) {
             clearDamage(&ws);
             ws.unk7C = 0;
             ws.mFlags[0].flags = 0;
-            ws.mFlags[1].flags &= ~0xFF;
+            static_assert(
+                cf::enhanced_battle::kSpreadMoveTargetFlagMask ==
+                    ~(0xFFu | cf::CActorMove::MOVE_DEFEATED | cf::CActorMove::MOVE_SURVIVE_USED |
+                      cf::CActorMove::MOVE_HEAL_USED | cf::CActorMove::MOVE_BARRIER_USED),
+                "kSpreadMoveTargetFlagMask must stay in sync with CActorMove::MoveFlag");
+            cf::enhanced_battle::resetSpreadMoveState(
+                ws.mFlags[1].flags, ws.mTargetHp, ws.mHitsLeft, ws.mAbsorbLeft, pl->getHp(),
+                monado::profiles::isEnhanced());
             ws.mTargetId = pl->mObjectId;
             ws.mParent = &copy;
             ws.mFlags[1].flags |= cf::CActorMove::MOVE_SPREAD | cf::CActorMove::MOVE_SET;
@@ -3517,7 +3539,10 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                         }
                     }
                 } else if (localMove.mFlags[0].flags & 0x60) {
-                    if (!hasStatus(target, cf::ACTOR_STATE_ARTS) && !hasStatus(target, cf::ACTOR_STATE_TALENT_ARTS)) {
+                    if (cf::enhanced_battle::shouldRepelOnArmour(
+                            hasStatus(target, cf::ACTOR_STATE_ARTS) != 0,
+                            hasStatus(target, cf::ACTOR_STATE_TALENT_ARTS) != 0,
+                            monado::profiles::isEnhanced())) {
                         attacker->startAct(cf::ACTION_REPELLED, 0, -1, 1);
                         if (localMove.mFlags[0].flags & cf::CActorMove::RESULT_ARMOUR) {
                             CTaskGameEff::createCasterEffect(0xB0, static_cast<cf::CfObjectMove*>(target));
@@ -3625,9 +3650,16 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                 }
             }
 
+            const bool targetIncapacitated =
+                hasStatus(target, cf::ACTOR_STATE_ANY_DOWN) ||
+                target->isStatusActive(cf::BATTLE_STATUS_DOWN) ||
+                target->isStatusActive(cf::BATTLE_STATUS_FAINT) ||
+                target->isStatusActive(cf::BATTLE_STATUS_SLEEP);
             if (!hasStatus(target, cf::ACTOR_STATE_ANY_ACTION) && !hasStatus(target, cf::ACTOR_STATE_FALL_DOWN) &&
                 !hasStatus(target, cf::ACTOR_STATE_GET_UP) && !hasStatus(target, cf::ACTOR_STATE_KNOCK_BACK) &&
-                !hasStatus(target, cf::ACTOR_STATE_BLOWN_AWAY) && !hasStatus(target, 0x1B)) {
+                !hasStatus(target, cf::ACTOR_STATE_BLOWN_AWAY) && !hasStatus(target, 0x1B) &&
+                cf::enhanced_battle::canPlayDodgeOnEvadeOrBlock(
+                    targetIncapacitated, monado::profiles::isEnhanced())) {
                 if (!mChain.isMember(target)) {
                     s32 variant = 0;
                     if (localMove.mFlags[1].flags & cf::CActorMove::MOVE_ATTACK) {
@@ -4020,7 +4052,10 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
             for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
                 cf::CfObjectActor* o = getObjectActor(holder.get()->getObjectAt(i));
                 if (o != target) {
-                    applyBattleEvent(actor, o, &ev, move);
+                    cf::enhanced_battle::dispatchSharedEvent(
+                        ev, monado::profiles::isEnhanced(), [&](cf::CBattleStateEntry* entry) {
+                            applyBattleEvent(actor, o, entry, move);
+                        });
                 }
             }
             break;
@@ -5506,7 +5541,8 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
     // A skill lengthens held statuses.
     if (giver != nullptr) {
         if (giver->getSkillTable() != nullptr) {
-            if (isHeldStatus(evt->mId)) {
+            if (isHeldStatus(evt->mId) &&
+                cf::enhanced_battle::shouldExtendHeldStatusDuration(evt->mTimeLeft, monado::profiles::isEnhanced())) {
                 s32 stackVal;
                 if (giver->getSkillTable()->GetSum(cf::SKILL_HELD_STATUS_LONGER, &stackVal)) {
                     f32 statMul = (f32)stackVal;

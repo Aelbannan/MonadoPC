@@ -17,6 +17,8 @@
 #include "kyoshin/menu/CMenuBattleDamage.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/TimeAttack.hpp" // PC version
+#include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 
 // name-guess. Dead-stripped from retail. Evidence: a 0.0f stands in the pool in front of the first literal of
 // notifyEntryUpdated.
@@ -384,7 +386,11 @@ void CfObjectActor::applyDamage(float value, DamageType type, int dir, int flags
                     f *= cf::CBattleManager::getInstance()->getHealRate(nullptr, this, nullptr);
                     this->addHp(f);
                     clearStatusId(cf::BATTLE_STATUS_SURVIVE);
-                    cf::CBattleManager::getInstance()->mPartyGauge.addClamped(0x32);
+                    if (cf::enhanced_battle::shouldGrantLastStandPartyGauge(
+                            cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) != 0,
+                            monado::profiles::isEnhanced())) {
+                        cf::CBattleManager::getInstance()->mPartyGauge.addClamped(0x32);
+                    }
                 }
             }
         }

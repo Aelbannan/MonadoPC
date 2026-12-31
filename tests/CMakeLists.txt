@@ -313,6 +313,13 @@ monado_add_unit_test(test_enhanced_arts
 target_link_libraries(test_enhanced_arts PRIVATE monado_common)
 target_include_directories(test_enhanced_arts PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
+monado_add_unit_test(test_enhanced_battle_fixes
+    SOURCES
+        unit/test_enhanced_battle_fixes.cpp
+)
+target_link_libraries(test_enhanced_battle_fixes PRIVATE monado_common)
+target_include_directories(test_enhanced_battle_fixes PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
+
 monado_add_unit_test(test_fs_and_formats
     SOURCES
         unit/test_fs_and_formats.cpp
