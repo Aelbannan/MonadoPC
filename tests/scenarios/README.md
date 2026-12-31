@@ -257,6 +257,10 @@ levels as a fight does, `open_window` with `quest_reward` fills it then, and so 
 For somebody who joins anew, as in New Game+, take them out of the party, clear their bit in `FLAG_JOINED_CHARS` and set
 `FLAG_GAME_CLEAR`. HP come back by themselves, 5% about once a second, so compare them right before and after a change.
 
+The tests with the tag `bosses` go to the story bosses, each at their step, and compare the level cap with the level that the
+boss has there. `game.get_enemies()` lists the enemies around the party, and `get_enemies(weaken=True)` leaves those that are ready 1 HP, to
+win a fight quickly. At a boss the fight begins on arrival, so `jump` fails with "waiting for ..." although the party is there.
+
 ### Videos
 
 To look at motion, an animation or a transition, record it. From Python:
@@ -399,6 +403,7 @@ tests.
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
 | `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` or `{"cmd": "give", "exp": 500}` or `{"cmd": "give", "hp_gem": 40}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |
+| `{"cmd": "enemies", "weaken": false}` | at once, with `enemies`: the living ones around the party with `row` (of BTL_enelist), `level`, `hp`, `ready` and `position`. `weaken` leaves the ready ones 1 HP, but not during a scene of a fight, so repeat it |
 | `{"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}` | at once; wait until it is in `game.windows` |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
 | `{"cmd": "timings_start"}` | at once |

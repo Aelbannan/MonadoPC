@@ -357,6 +357,10 @@ class Session:
         self.steps.append({"give": {k: v for k, v in gift.items() if k in GIFT_KEYS or k == "finished"}})
         return reply
 
+    def get_enemies(self, weaken=False):
+        """The living ones around the party, with row, level, hp, ready and position. `weaken` leaves the ready ones 1 HP. Not a step."""
+        return self.request({"cmd": "enemies", "weaken": weaken})["enemies"]
+
     def skip_tutorials(self):
         """None of them comes up by itself any more."""
         reply = self.request({"cmd": "skip_tutorials"})

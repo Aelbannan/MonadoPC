@@ -25,6 +25,7 @@
 //   {"cmd": "give", "item": 2101, "count": 3} or {"cmd": "give", "money": 1000} or {"cmd": "give", "quest": 1}
 //   or {"cmd": "give", "arts_points": 100, "skill_points": 5}: everybody has exactly that many then
 //     A quest with "finished": true also ends with its first outcome.
+//   {"cmd": "enemies"}    its reply has "enemies", those around the party. With "weaken": true the ready ones have 1 HP left then
 //   {"cmd": "skip_tutorials"}
 //   {"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}
 //     "quest" and "quest_reward" with the id of the quest, "tutorial" with its id, "party_notice", "crafting" or "save".
@@ -105,6 +106,15 @@ struct MemberState {
 struct PersonState {
     int row = 0;         // in FLD_npclist
     std::string service; // "shop", "trade" or empty
+    float position[3] = {};
+};
+
+// Not part of the state, which would have to look at all of them each time
+struct EnemyState {
+    int row = 0; // in BTL_enelist
+    int level = 0;
+    int hp = 0;
+    bool isReady = false; // has a model
     float position[3] = {};
 };
 
@@ -220,6 +230,7 @@ struct Game {
     std::string (*givePoints)(int arts, int skills); // to everybody, who has exactly that many then. -1: as before
     std::string (*giveQuest)(uint32_t id, bool isFinished); // as if somebody had accepted it, and finished it
     std::string (*skipTutorials)();
+    std::vector<EnemyState> (*getEnemies)(bool isWeakening); // the living ones around the party
     std::string (*openWindow)(const WindowRequest& request);
     std::string (*startLoad)(int slot); // 1 to 3, 0 for the newest
     // Whether it is over, with an `error` if it failed. If not, `obstacle` is what it waits for.

@@ -26,7 +26,7 @@ from harness import (  # noqa: E402
     wait_for,
     windows as get_windows,
 )
-from run_scenarios import ScenarioFailure, compare_pictures, compute_ssim, import_image_modules  # noqa: E402
+from run_scenarios import RpcError, ScenarioFailure, compare_pictures, compute_ssim, import_image_modules  # noqa: E402
 
 # People of Colony 9 at that step of the story, by their row in FLD_npclist
 COLONY = {"map": 1, "area": 1, "position": [-240, 1, 80], "story_progress": 6}
@@ -426,10 +426,12 @@ SMOKE_TESTS = {
 }
 
 
-def _infer_tags(name, place, players):
+def _infer_tags(name, place, players, profile):
     tags = set()
     if players == 1:
-        tags.update(("single_player", "vanilla"))
+        tags.add("single_player")
+        if profile != "enhanced":
+            tags.add("vanilla")
     if place == FIELD or "fight" in name:
         tags.add("combat")
     if "talk" in name or "resident" in name or "greeting" in name:
@@ -473,7 +475,7 @@ def test(name, place=COLONY, players=2, config=None, tags=(), isolated=True, **o
         extra = dict(config or {})
         # Without async_shaders a picture never misses what is still being compiled
         session_config = {"async_shaders": "false", **({"second_player": "gamepads"} if players > 1 else {}), **extra}
-        all_tags = _infer_tags(name, place, players) | set(tags)
+        all_tags = _infer_tags(name, place, players, extra.get("profile")) | set(tags)
 
         def runner(game, output, _save_dir):
             team = Players(game, players)
@@ -2523,6 +2525,127 @@ def expert_level_cap_in_a_fight(team):
     after = get_levels(team)
     expect(after[0]["reserve_exp"] > before[0]["reserve_exp"], f"no EXP of a fight: {after}, before {before}")
     expect((after[0]["level"], after[0]["exp"]) == (before[0]["level"], before[0]["exp"]), f"beyond the cap: {after}, {before}")
+
+
+STORY_BOSS_CAP = {**EXPERT_MODE, "level_cap": "story_boss"}
+ARACHNO_QUEEN = 134  # row of BTL_enelist
+FLAG_NAMED, OBART = 0x1D44, 139  # one flag for each named enemy
+
+
+def make_strong_party(team):
+    set_party(team, 1, 2)  # they are there at every step
+    team.game.set_profile_options(level_cap="off")
+    team.game.give(exp=99999999)  # or they die on arrival
+    team.step(60)
+    team.game.set_profile_options(level_cap="story_boss")
+
+
+def meet_boss(team, map, area, position, step, row):
+    """The boss of that row of BTL_enelist, who waits there at that step of the story."""
+    def find():
+        return next((enemy for enemy in team.game.get_enemies() if enemy["row"] == row), None)
+
+    x, y, z = position
+    try:
+        team.game.jump(map, area, [x + 6, y + 1, z], story_progress=step, timeout_frames=700)
+    except RpcError as error:  # the fight or a talk has begun, and it waits for the end of that
+        if "timeout after" not in str(error):
+            raise
+        expect(team.state()["field_map"] == map, f"not on map {map}: {team.state()['field_map']}")
+    if row == ARACHNO_QUEEN:  # she comes out only after the cutscene
+        team.wait_until(lambda: team.state()["cutscene"], "the cutscene before the fight")
+        team.skip_cutscene()
+        team.game.place_member(0, [x, y + 1, z + 13])
+    team.wait_until(find, f"the boss of row {row}", frames=1200)
+    return find()
+
+
+def beat_boss(team, step):
+    """The party fights, until the story goes on."""
+    for _ in range(90):
+        if team.state()["story_progress"] != step:
+            return
+        if team.state()["cutscene"]:
+            team.press(0, "plus", 26)
+        else:
+            team.game.get_enemies(weaken=True)
+        team.press(0, "a", 26)
+    raise ScenarioFailure(f"the story does not go on after step {step}: {team.state()}")
+
+
+def story_boss(team, boss, cap=None, next_cap=None):
+    """While a story boss waits, the level cap is the boss's own level in the game, or `cap` if a stronger one came before."""
+    step = boss[3]
+    make_strong_party(team)
+    enemy = meet_boss(team, *boss)
+    state = team.state()
+    expect(state["story_progress"] == step, f"not at step {step} any more: {state['story_progress']}")
+    if cap is None:
+        expect(state["level_cap"] == enemy["level"], f"the cap is {state['level_cap']}, the boss {enemy}")
+    else:
+        expect(state["level_cap"] == cap > enemy["level"], f"the cap is {state['level_cap']}, not {cap}, the boss {enemy}")
+    team.picture("boss")
+    if next_cap is not None:
+        beat_boss(team, step)
+        state = team.state()
+        expect(state["level_cap"] == next_cap, f"after the fight the cap is {state['level_cap']}, not {next_cap}")
+
+
+# map, area, position, step and row are from poplist and BTL_enelist of the game. The tests compare the level cap with the
+# level that the boss has in the running game. Only those with `next_cap` are beaten; it takes the others too long.
+# Not here: Satorl Guardian, who comes only during a quest, and Alcar, whom a party that was put there cannot call.
+for name, boss, options in (
+    ("ancient_machine", (1, 1, [-844, 180, -266], 20, 30), {}),
+    ("metal_face_colony", (1, 1, [-143, -1, 234], 35, 62), {"next_cap": 12}),
+    ("arachno_queen", (2, 1, [-443, 91, -48], 55, ARACHNO_QUEEN), {}),
+    ("m71_first", (3, 1, [2873, 225, -38], 77, 265), {}),
+    ("m71", (3, 1, [2880, 248, -41], 78, 266), {}),
+    ("mysterious_face", (3, 1, [2885, 248, -28], 79, 268), {}),
+    ("xord_first", (4, 2, [302, -640, 359], 96, 416), {}),
+    ("xord", (4, 2, [276, 1, 1059], 99, 417), {"next_cap": 28}),
+    ("puera", (6, 1, [-769, -261, -166], 124, 636), {}),
+    ("leone_first", (6, 1, [2353, -110, 282], 140, 637), {}),
+    ("leone", (6, 1, [2373, -109, 293], 141, 638), {}),
+    ("orluga_rufus", (9, 1, [253, -128, 0], 178, 907), {}),
+    ("solidum", (9, 1, [633, -60, -7], 180, 906), {}),
+    ("tyrea", (9, 1, [633, -60, -7], 180, 905), {"next_cap": 40}),
+    ("skyray", (10, 1, [-855, 350, 40], 200, 1039), {"next_cap": 42}),
+    ("metal_face_prison", (12, 1, [-527, 1817, -18], 213, 1205), {}),
+    ("mumkhar_first", (13, 1, [-3186, -1843, -475], 239, 1436), {}),
+    ("mumkhar", (14, 1, [-289, -18, 534], 252, 1535), {}),
+    ("gold_face", (15, 1, [-348, -318, 26], 265, 1622), {}),
+    ("jade_face", (17, 1, [-323, 2140, 960], 314, 1914), {}),
+    ("gadolt_first", (19, 1, [-375, 57, 0], 330, 2115), {}),
+    ("gadolt", (19, 1, [-370, 57, 0], 332, 2116), {}),
+    ("egil", (19, 1, [-1488, 195, 0], 337, 2117), {}),
+    ("yaldabaoth_first", (19, 1, [-1488, 195, 0], 338, 2123), {}),
+    ("apocrypha", (20, 1, [63, 660, 0], 354, 2218), {"cap": 72}),
+    ("yaldabaoth", (23, 1, [-2, -14, 0], 356, 2501), {}),
+    ("zanza_first", (23, 1, [12, 0, 0], 358, 2505), {"cap": 72}),
+    ("sureny_first", (24, 1, [0, 0, -50], 365, 2601), {"cap": 72}),
+    ("sureny", (4, 1, [-6, -12, 2], 376, 338), {"cap": 72}),
+    ("sani", (4, 1, [-6, -12, -20], 377, 339), {}),
+    ("lorithia", (21, 1, [212, 138, -495], 385, 2309), {}),
+    ("dickson_first", (12, 2, [-488, 1817, -19], 394, 1316), {}),
+    ("dickson", (12, 2, [-502, 1817, -19], 395, 1317), {}),
+    ("zanza_second", (22, 1, [0, 0, -10], 399, 2411), {}),
+    ("zanza_third", (22, 1, [0, 0, -5], 400, 2407), {}),
+    ("zanza", (22, 1, [0, 0, -5], 401, 2408), {"next_cap": 0}),
+):
+    test(f"boss_{name}", players=1, config=STORY_BOSS_CAP, tags=("bosses",), boss=boss, **options)(story_boss)
+
+
+@test("boss_obart_and_pavlovsk", players=1, config=STORY_BOSS_CAP, tags=("bosses",))
+def boss_obart_and_pavlovsk(team):
+    """Both wait at the same step. The cap is Obart's level until he is beaten, then that of Pavlovsk."""
+    make_strong_party(team)
+    team.game.set_flag(FLAG_NAMED + OBART, 0)  # the save may be from after him
+    obart = meet_boss(team, 12, 2, [-243, 178, 4], 389, 1326)
+    expect(team.state()["level_cap"] == obart["level"], f"the cap is {team.state()['level_cap']}, Obart {obart}")
+    team.game.set_flag(FLAG_NAMED + OBART, 1)
+    pavlovsk = meet_boss(team, 12, 2, [-192, 147, 0], 389, 1328)
+    expect(pavlovsk["level"] > obart["level"], f"not stronger: {pavlovsk}, {obart}")
+    expect(team.state()["level_cap"] == pavlovsk["level"], f"the cap is {team.state()['level_cap']}, Pavlovsk {pavlovsk}")
 
 
 @test("expert_quest_at_once", config=EXPERT_MODE)

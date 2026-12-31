@@ -1090,6 +1090,26 @@ void addItems(GameState& state) {
     }
 }
 
+std::vector<EnemyState> getEnemies(bool isWeakening) {
+    std::vector<EnemyState> enemies;
+    if (!isMissionRunning()) {
+        return enemies;
+    }
+    for (cf::CfObject* object : *getEneObjList()) {
+        cf::CfObjectActor* actor = getObjectActor(object);
+        if (actor == nullptr || actor->isDead()) {
+            continue;
+        }
+        if (isWeakening && object->isReady()) {
+            actor->setHp(1.0f);
+        }
+        const ml::CVec3 position = *object->getPosVector();
+        enemies.push_back({object->getDataIndex(), static_cast<int>(actor->getBaseLevel()), static_cast<int>(actor->getHp()),
+                           object->isReady(), {position.x, position.y, position.z}});
+    }
+    return enemies;
+}
+
 // The position of the living object of the list that is nearest to a place; empty without one.
 std::vector<float> getNearest(reslist<cf::CfObject*>* list, const ml::CVec3& place) {
     std::vector<float> nearest;
@@ -1309,7 +1329,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &giveHpGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &openWindow,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &giveMoney, &giveHpGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getEnemies, &openWindow,
              &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 

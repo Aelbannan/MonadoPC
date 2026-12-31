@@ -763,11 +763,12 @@ void disconnect() {
 }
 
 // With the state, unless the request made no sense. An empty `error` stands for success.
-void reply(const std::string& error, bool withState = true, const Json* timings = nullptr) {
+// `extra`: what only this command answers, under that name
+void reply(const std::string& error, bool withState = true, const char* name = nullptr, const Json* extra = nullptr) {
     Json result = Json::object();
     result.add("ok", Json(error.empty()));
-    if (timings != nullptr) {
-        result.add("timings", *timings);
+    if (extra != nullptr) {
+        result.add(name, *extra);
     }
     if (!error.empty()) {
         result.add("error", Json(error));
@@ -1305,7 +1306,7 @@ void handle(const std::string& line) {
         } else {
             const Json measured = getTimings();
             timings::setWanted(timings::Reader::Test, false);
-            reply("", true, &measured);
+            reply("", true, "timings", &measured);
         }
     } else if (command == "type") {
         const Json* key = request.find("key");
@@ -1428,6 +1429,29 @@ void handle(const std::string& line) {
         }
         if (error.empty()) {
             reply("");
+        }
+    } else if (command == "enemies") {
+        const Json* weaken = request.find("weaken");
+        if (weaken != nullptr && weaken->type != Json::Type::Bool) {
+            error = "weaken has to be true or false";
+        } else if (s_game.getEnemies == nullptr) {
+            error = "the game has not started";
+        } else {
+            Json enemies = Json::array();
+            for (const EnemyState& enemy : s_game.getEnemies(weaken != nullptr && weaken->boolean)) {
+                Json entry = Json::object();
+                entry.add("row", Json(static_cast<double>(enemy.row)));
+                entry.add("level", Json(static_cast<double>(enemy.level)));
+                entry.add("hp", Json(static_cast<double>(enemy.hp)));
+                entry.add("ready", Json(enemy.isReady));
+                Json position = Json::array();
+                for (const float value : enemy.position) {
+                    position.items.push_back(Json(static_cast<double>(value)));
+                }
+                entry.add("position", std::move(position));
+                enemies.items.push_back(std::move(entry));
+            }
+            reply("", true, "enemies", &enemies);
         }
     } else if (command == "dump_save") {
         const Json* path = request.find("path");
