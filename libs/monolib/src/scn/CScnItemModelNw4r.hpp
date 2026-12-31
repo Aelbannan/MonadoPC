@@ -228,3 +228,12 @@ int getModelNodeBounds(CScnItemModelNw4r* model, ml::CVec3* pMin, ml::CVec3* pMa
 // The nodes that have a bounding volume.
 int countModelNodes(nw4r::g3d::ResNode root);
 void collectModelNodes(nw4r::g3d::ResNode root, resvector<u32>* ids);
+
+#ifdef TARGET_PC
+namespace monado {
+namespace friendly_slime {
+struct Surroundings;
+}
+}
+monado::friendly_slime::Surroundings buildSlimeSurroundings(CScnItemModelNw4r* model, bool checkBloomPass);
+#endif

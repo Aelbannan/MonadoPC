@@ -31,6 +31,7 @@ constexpr struct {
     {"MONADO_RES_SCALE", "resolution_scale"},
     {"MONADO_ASPECT_RATIO", "aspect_ratio"},
     {"MONADO_WIDE_TARGETING", "wide_targeting"},
+    {"MONADO_ARACHNOPHOBIA_MODE", "arachnophobia_mode"},
     {"MONADO_FULLSCREEN", "fullscreen"},
     {"MONADO_VSYNC", "vsync"},
     {"MONADO_FPS_MODE", "fps_mode"},
@@ -124,6 +125,7 @@ constexpr const char* ANISOTROPIC_FILTERING_NAMES[] = {"off", "8x", "16x"};
 constexpr const char* ANTI_ALIASING_NAMES[] = {"off", "fxaa", "smaa"};
 constexpr const char* CORNER_NAMES[] = {"off", "top-left", "top-right", "bottom-left",
                                         "bottom-right"};
+constexpr const char* ARACHNOPHOBIA_MODE_NAMES[] = {"off", "hide_legs", "friendly_slime"};
 
 // Of a window. The upper one is what graphics cards can draw to.
 constexpr int kMinWindowSize = 320;
@@ -182,6 +184,7 @@ std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
 std::atomic<bool> s_sceneryPixelLighting{Config{}.sceneryPixelLighting};
 std::atomic<bool> s_softHighlights{Config{}.softHighlights};
 std::atomic<bool> s_wideTargeting{Config{}.wideTargeting};
+std::atomic<ArachnophobiaMode> s_arachnophobiaMode{Config{}.arachnophobiaMode};
 struct {
     std::atomic<int> glow{PictureFinish{}.glow};
     std::atomic<int> sharpening{PictureFinish{}.sharpening};
@@ -248,6 +251,7 @@ void publish() {
     s_sceneryPixelLighting.store(s_config.sceneryPixelLighting, std::memory_order_relaxed);
     s_softHighlights.store(s_config.softHighlights, std::memory_order_relaxed);
     s_wideTargeting.store(s_config.wideTargeting, std::memory_order_relaxed);
+    s_arachnophobiaMode.store(s_config.arachnophobiaMode, std::memory_order_relaxed);
     s_pictureFinish.glow.store(s_config.pictureFinish.glow, std::memory_order_relaxed);
     s_pictureFinish.sharpening.store(s_config.pictureFinish.sharpening, std::memory_order_relaxed);
     s_pictureFinish.brightness.store(s_config.pictureFinish.brightness, std::memory_order_relaxed);
@@ -364,6 +368,7 @@ void copyValues(Config& to, const Config& from) {
     to.resolutionScale = from.resolutionScale;
     to.aspectMode = from.aspectMode;
     to.wideTargeting = from.wideTargeting;
+    to.arachnophobiaMode = from.arachnophobiaMode;
     to.fullscreen = from.fullscreen;
     to.vsync = from.vsync;
     to.fpsMode = from.fpsMode;
@@ -732,6 +737,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "wide_targeting") {
         return parseBool(value, config.wideTargeting);
     }
+    if (key == "arachnophobia_mode") {
+        return parseName(value, ARACHNOPHOBIA_MODE_NAMES, config.arachnophobiaMode);
+    }
     if (key == "check_for_updates") {
         return parseBool(value, config.checkForUpdates);
     }
@@ -906,6 +914,8 @@ std::string toIni(const Config& config) {
     text += "; With auto or 21:9, select targets in all of the window: true, or false (default) only in the part\n"
             "; that the Wii shows.\n";
     text += std::string("wide_targeting = ") + boolName(config.wideTargeting) + "\n";
+    text += "; Arachnophobia mode for Arachnos and Antols (Enhanced profiles): off (default), hide_legs or friendly_slime.\n";
+    text += "arachnophobia_mode = " + getName(config.arachnophobiaMode, ARACHNOPHOBIA_MODE_NAMES) + "\n";
     text += "; Wait for the screen, against tearing: true (default) or false.\n";
     text += std::string("vsync = ") + boolName(config.vsync) + "\n";
     text += "; vanilla (default, 30 pictures a second), 60 or 60-blended (60 pictures at the same speed of\n"
@@ -1398,6 +1408,10 @@ PictureFinish getPictureFinish() {
 
 bool getWideTargeting() {
     return s_wideTargeting.load(std::memory_order_relaxed);
+}
+
+ArachnophobiaMode getArachnophobiaMode() {
+    return s_arachnophobiaMode.load(std::memory_order_relaxed);
 }
 
 bool getBetterWater() {

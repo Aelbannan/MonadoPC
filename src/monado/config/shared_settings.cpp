@@ -46,6 +46,14 @@ std::vector<const char*> getPromptNames() {
     return names;
 }
 
+std::vector<const char*> getArachnophobiaNames() {
+    std::vector<const char*> names;
+    for (const Choice& choice : kArachnophobiaModes) {
+        names.push_back(choice.label);
+    }
+    return names;
+}
+
 std::mutex s_mutex; // for these
 std::vector<int> s_values; // of the last picture that somebody wanted them for, by the place in getAll()
 std::vector<std::pair<size_t, int>> s_requests;
@@ -92,6 +100,12 @@ const std::vector<Setting>& getAll() {
          "the System menu after the boss. Who is above that level keeps it. Off: no limit. Saved in the profile.",
          toggle, 0, 0, 1, 0, true, readOption<&profiles::Options::hasBossLevelCap>,
          writeOption<&profiles::Options::hasBossLevelCap>},
+        {"arachnophobia_mode", "Arachnophobia Mode",
+         "Makes Arachnos, Arachno Queens, Antols and Antol Kings less creepy. Hide Legs removes their legs; Friendly Slime "
+         "replaces them with a walking slime.",
+         getArachnophobiaNames(), 0, 0, 1, 0, true,
+         [] { return static_cast<int>(config::get().arachnophobiaMode); },
+         [](int value) { config::change("arachnophobia_mode", kArachnophobiaModes[value].value); }},
         {"camera_lock_speed", "Lock Tracking Speed",
          "How fast the locked camera turns and tilts to follow the targeted enemy. Toggle lock with both target buttons + R3.",
          {}, 50, 200, 25, 100, true, [] { return config::get().cameraLockSpeed; },

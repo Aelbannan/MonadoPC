@@ -1,5 +1,9 @@
 #include <types.h>
 #include <nw4r/g3d.h>
+#ifdef TARGET_PC
+#include <monado/arachnophobia.hpp>
+#include <monado/friendly_slime.hpp>
+#endif
 
 // MonolithSoft extension bit in the buffer option: when set, vertex data is
 // restored from the model resource when a shape animation object is removed
@@ -724,6 +728,30 @@ void ScnMdl::ScnMdl_G3DPROC_CALC_VTX(u32 param, void* pInfo) {
 void ScnMdl::ScnMdl_G3DPROC_DRAW_OPA(u32 param, void* pInfo) {
     CheckCallback_DRAW_OPA(CALLBACK_TIMING_A, param, pInfo);
 
+#ifdef TARGET_PC
+    if (monado::arachnophobia::getActiveMode(GetResMdl().GetName()) ==
+        monado::config::ArachnophobiaMode::FriendlySlime) {
+        const monado::friendly_slime::Surroundings around = monado::friendly_slime::takePendingSurroundings();
+        bool anyVisible = true;
+        if (mReplacement.visArray != NULL) {
+            anyVisible = false;
+            const u32 nodeCount = GetResMdl().GetResNodeNumEntries();
+            for (u32 i = 0; i < nodeCount; i++) {
+                if (mReplacement.visArray[i] != 0) {
+                    anyVisible = true;
+                    break;
+                }
+            }
+        }
+        if (anyVisible && around.visible && around.opacity > 0.004f) {
+            monado::friendly_slime::draw(this, GetResMdl(), *GetMtxPtr(MTX_WORLD), GetWldMtxArray(), GetNumViewMtx(),
+                                         *G3DState::GetCameraMtxPtr(), around);
+        }
+        CheckCallback_DRAW_OPA(CALLBACK_TIMING_C, param, pInfo);
+        return;
+    }
+#endif
+
     u32 drawMode = pInfo != NULL ? *static_cast<u32*>(pInfo) : GetDrawMode();
 
     DrawResMdlDirectly(GetResMdl(), GetViewPosMtxArray(), GetViewNrmMtxArray(),
@@ -735,6 +763,14 @@ void ScnMdl::ScnMdl_G3DPROC_DRAW_OPA(u32 param, void* pInfo) {
 
 void ScnMdl::ScnMdl_G3DPROC_DRAW_XLU(u32 param, void* pInfo) {
     CheckCallback_DRAW_XLU(CALLBACK_TIMING_A, param, pInfo);
+
+#ifdef TARGET_PC
+    if (monado::arachnophobia::isReplacementMode(
+            monado::arachnophobia::getActiveMode(GetResMdl().GetName()))) {
+        CheckCallback_DRAW_XLU(CALLBACK_TIMING_C, param, pInfo);
+        return;
+    }
+#endif
 
     u32 drawMode = pInfo != NULL ? *static_cast<u32*>(pInfo) : GetDrawMode();
 

@@ -1,5 +1,8 @@
 #include <nw4r/g3d.h>
 #include <nw4r/ut.h>
+#ifdef TARGET_PC
+#include <monado/arachnophobia_g3d.hpp>
+#endif
 
 namespace nw4r {
 namespace g3d {
@@ -166,26 +169,56 @@ void ScnMdlSimple::ScnMdlSmpl_G3DPROC_CALC_VIEW(u32 param, const math::MTX34 *pC
 
     CheckCallback_CALC_VIEW(CALLBACK_TIMING_B, param, const_cast<math::MTX34 *>(pCamera));
 
+#ifdef TARGET_PC
+    const math::MTX34 *pWldMtx = GetWldMtxArray();
+    const u32 *pWldAttr = GetWldMtxAttribArray();
+    math::MTX34 hiddenLegMtx[monado::arachnophobia::kMaxTempMatrices];
+    u32 hiddenLegAttr[monado::arachnophobia::kMaxTempMatrices];
+    if (monado::arachnophobia::getActiveMode(GetResMdl().GetName()) ==
+            monado::config::ArachnophobiaMode::HideLegs &&
+        monado::arachnophobia::prepareHiddenLegMatrices(
+            GetResMdl(), pWldMtx, pWldAttr, GetByteCodeMix(), hiddenLegMtx, hiddenLegAttr
+        )) {
+        pWldMtx = hiddenLegMtx;
+        pWldAttr = hiddenLegAttr;
+    }
+#endif
+
     if (ut::LC::Lock()) {
         if (mFlagScnMdlSimple & SCNMDLSMPLFLAG_LC_DMA) {
             DC::StoreRange(GetWldMtxArray(), GetNumViewMtx() * sizeof(math::MTX34));
 
             CalcView_LC_DMA_ModelMtx(
+#ifdef TARGET_PC
+                GetViewPosMtxArray(), GetViewNrmMtxArray(), const_cast<math::MTX34 *>(pWldMtx),
+                const_cast<u32 *>(pWldAttr), GetNumViewMtx(), pCamera, GetResMdl(), GetViewTexMtxArray()
+#else
                 GetViewPosMtxArray(), GetViewNrmMtxArray(), GetWldMtxArray(), GetWldMtxAttribArray(), GetNumViewMtx(),
                 pCamera, GetResMdl(), GetViewTexMtxArray()
+#endif
             );
         } else {
             CalcView_LC(
+#ifdef TARGET_PC
+                GetViewPosMtxArray(), GetViewNrmMtxArray(), const_cast<math::MTX34 *>(pWldMtx),
+                const_cast<u32 *>(pWldAttr), GetNumViewMtx(), pCamera, GetResMdl(), GetViewTexMtxArray()
+#else
                 GetViewPosMtxArray(), GetViewNrmMtxArray(), GetWldMtxArray(), GetWldMtxAttribArray(), GetNumViewMtx(),
                 pCamera, GetResMdl(), GetViewTexMtxArray()
+#endif
             );
         }
 
         ut::LC::Unlock();
     } else {
         CalcView(
+#ifdef TARGET_PC
+            GetViewPosMtxArray(), GetViewNrmMtxArray(), const_cast<math::MTX34 *>(pWldMtx),
+            const_cast<u32 *>(pWldAttr), GetNumViewMtx(), pCamera, GetResMdl(), GetViewTexMtxArray()
+#else
             GetViewPosMtxArray(), GetViewNrmMtxArray(), GetWldMtxArray(), GetWldMtxAttribArray(), GetNumViewMtx(),
             pCamera, GetResMdl(), GetViewTexMtxArray()
+#endif
         );
     }
 

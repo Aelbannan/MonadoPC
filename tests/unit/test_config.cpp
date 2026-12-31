@@ -44,7 +44,7 @@ const struct {
     const char* value;
 } CHANGES[] = {
     {"resolution_scale", "3"}, {"aspect_ratio", "21:9"},   {"fullscreen", "true"},
-    {"wide_targeting", "true"},
+    {"wide_targeting", "true"}, {"arachnophobia_mode", "friendly_slime"},
     {"vsync", "false"},        {"fps_mode", "uncapped"},   {"fps_overlay", "bottom-left"},
     {"timing_overlay", "true"},
     {"async_shaders", "false"}, {"fast_loading", "true"}, {"texture_packs", "true"}, {"controller", "nunchuk"},

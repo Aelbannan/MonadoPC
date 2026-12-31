@@ -2798,10 +2798,11 @@ def enhancements_of_expert_mode(team):
     expect_rows(
         team,
         0,
-        [*SHARED_ROWS, "quest_exp", "level_cap", "camera_lock_speed", "camera_lock_recenter_speed"],
+        [*SHARED_ROWS, "quest_exp", "level_cap", "arachnophobia_mode", "camera_lock_speed", "camera_lock_recenter_speed"],
     )
     team.move_cursor(0, "up", "enhancements/camera_lock_recenter_speed/100%")
     team.move_cursor(0, "up", "enhancements/camera_lock_speed/100%")
+    team.move_cursor(0, "up", "enhancements/arachnophobia_mode/Off")
     team.move_cursor(0, "up", "enhancements/level_cap/Off")
     team.move_cursor(0, "right", "enhancements/level_cap/On")
     team.step(4)

@@ -19,6 +19,9 @@ struct Choice {
 inline constexpr Choice kButtonPrompts[] = {{"Original (Vanilla)", "original"}, {"Automatic", "auto"}, {"Xbox", "xbox"},
                                             {"PlayStation", "playstation"},     {"Switch", "switch"},  {"Keyboard", "keyboard"}};
 
+inline constexpr Choice kArachnophobiaModes[] = {
+    {"Off", "off"}, {"Hide Legs", "hide_legs"}, {"Friendly Slime", "friendly_slime"}};
+
 struct Setting {
     const char* key; // in monado.ini, or in the file of the profile
     const char* name;

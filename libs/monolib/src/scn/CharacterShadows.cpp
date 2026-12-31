@@ -4,7 +4,9 @@
 #include "CharacterShadows.hpp"
 #include "CScnEnvLgtCtrlResList.hpp"
 #include "SceneryLamps.hpp"
+#include "monado/arachnophobia_g3d.hpp"
 #include "monado/config.hpp"
+#include "monado/friendly_slime.hpp"
 #include "monado/timings.hpp"
 #include "monolib/scn/CharacterShadows.hpp"
 #include "monolib/scn/CharacterShadowsMath.hpp"
@@ -82,9 +84,32 @@ bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMat
     }
     nw4r::g3d::ScnMdl* mdl = model->mScnMdl;
     nw4r::math::MTX34* positions = &sMatrices->positions[firstMatrix];
+    const monado::config::ArachnophobiaMode arachnoMode =
+        monado::arachnophobia::getActiveMode(mdl->GetResMdl().GetName());
+    if (arachnoMode == monado::config::ArachnophobiaMode::FriendlySlime) {
+        const monado::friendly_slime::Surroundings surroundings = buildSlimeSurroundings(model, false);
+        if (!surroundings.visible || surroundings.opacity <= 0.004f) {
+            return false;
+        }
+        nw4r::math::MTX34 camera;
+        PSMTXCopy(view.mtx, camera.m);
+        monado::friendly_slime::draw(mdl, mdl->GetResMdl(), *mdl->GetMtxPtr(nw4r::g3d::ScnObj::MTX_WORLD),
+                                     mdl->GetWldMtxArray(), mdl->GetNumViewMtx(), camera, surroundings);
+        return true;
+    }
+    const nw4r::math::MTX34* wldMtx = mdl->GetWldMtxArray();
+    const u32* wldAttr = mdl->GetWldMtxAttribArray();
+    nw4r::math::MTX34 hiddenLegMtx[monado::arachnophobia::kMaxTempMatrices];
+    u32 hiddenLegAttr[monado::arachnophobia::kMaxTempMatrices];
+    if (arachnoMode == monado::config::ArachnophobiaMode::HideLegs &&
+        monado::arachnophobia::prepareHiddenLegMatrices(mdl->GetResMdl(), wldMtx, wldAttr, mdl->GetByteCodeMix(),
+                                                        hiddenLegMtx, hiddenLegAttr)) {
+        wldMtx = hiddenLegMtx;
+        wldAttr = hiddenLegAttr;
+    }
     nw4r::math::MTX33* normals = &sMatrices->normals[firstMatrix];
     nw4r::math::MTX34* textures = mdl->GetViewTexMtxArray() != nullptr ? &sMatrices->textures[firstMatrix] : nullptr;
-    nw4r::g3d::CalcView(positions, normals, mdl->GetWldMtxArray(), mdl->GetWldMtxAttribArray(), mdl->GetNumViewMtx(),
+    nw4r::g3d::CalcView(positions, normals, wldMtx, wldAttr, mdl->GetNumViewMtx(),
                         view, mdl->GetResMdl(), textures);
     nw4r::g3d::DrawResMdlDirectly(mdl->GetResMdl(), positions, normals, textures, mdl->GetByteCodeDrawOpa(),
                                   withTransparent ? mdl->GetByteCodeDrawXlu() : nullptr,

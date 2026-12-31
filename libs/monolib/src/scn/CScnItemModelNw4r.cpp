@@ -4,7 +4,9 @@
 #include <types.h>
 #include <cmath>
 #include <cstring>
+#include "monado/arachnophobia.hpp"
 #include "monado/config.hpp"
+#include "monado/friendly_slime.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScn.hpp"
@@ -349,6 +351,9 @@ void CScnItemModelNw4rSwingNode::setRates(f32 spring, f32 damping) {
 }
 
 CScnItemModelNw4r::~CScnItemModelNw4r() {
+#ifdef TARGET_PC
+    monado::friendly_slime::forget(mScnMdl);
+#endif
     mScnMdl->Destroy();
 }
 
@@ -1255,6 +1260,49 @@ static void setHeadWithoutShine(CScnItemModelNw4r* model, CScn* scene) {
     ml::gpHostSetDullBall(center.x, center.y, center.z, radius);
 }
 
+// PC version. For the slime that is drawn in place of a spider, see monado/arachnophobia.hpp.
+monado::friendly_slime::Surroundings buildSlimeSurroundings(CScnItemModelNw4r* model, bool checkBloomPass) {
+    monado::friendly_slime::Surroundings surroundings;
+    const bool inBloom = checkBloomPass && model->mParent != nullptr && model->mParent->mRoot != nullptr &&
+                         static_cast<CScnRootNw4r*>(model->mParent->mRoot)->mInBloomPass != 0;
+    surroundings.visible = model->mFlags.test(SCN_MODEL_VISIBLE) && !model->mFlags.test(SCN_MODEL_FADED_OUT) &&
+                           !model->mFlags.test(SCN_MODEL_CULLED) && !inBloom;
+    surroundings.monochrome = model->mFlags.test(SCN_MODEL_MONOCHROME);
+    surroundings.opacity = 1.0f - model->getTransparency();
+    const CScnEnvLgtData& env = model->mEnvLight;
+    ml::CVec3 ambient = env.mColor;
+    f32 brightest = -1.0f;
+    for (int i = 0; i < 8 && env.mLights[i].isEnabled(); i++) {
+        const CLight& light = env.mLights[i];
+        const f32 brightness = light.mColor.r + light.mColor.g + light.mColor.b;
+        if (light.mType != CLight::TYPE_DIRECTIONAL) {
+            continue;
+        }
+        if (brightness > brightest) {
+            brightest = brightness;
+            const f32 length = std::max(PSVECMag(light.mDir), 0.001f);
+            surroundings.toLight[0] = light.mDir.x / length;
+            surroundings.toLight[1] = light.mDir.y / length;
+            surroundings.toLight[2] = light.mDir.z / length;
+            surroundings.light[0] = light.mColor.r;
+            surroundings.light[1] = light.mColor.g;
+            surroundings.light[2] = light.mColor.b;
+        }
+    }
+    surroundings.ambient[0] = ambient.x;
+    surroundings.ambient[1] = ambient.y;
+    surroundings.ambient[2] = ambient.z;
+    return surroundings;
+}
+
+static void setSlimeSurroundings(CScnItemModelNw4r* model) {
+    if (monado::arachnophobia::getActiveMode(model->getResMdl().GetName()) !=
+        monado::config::ArachnophobiaMode::FriendlySlime) {
+        return;
+    }
+    monado::friendly_slime::setPendingSurroundings(buildSlimeSurroundings(model, true));
+}
+
 // Loads the lights. A half-transparent model is first drawn once without colour, for the depth buffer.
 void CScnItemModelNw4r::ExecCallback_DRAW_OPA(nw4r::g3d::ScnObj::Timing timing,
                                               nw4r::g3d::ScnObj* pObj, u32 param, void* pInfo) {
@@ -1271,18 +1319,19 @@ void CScnItemModelNw4r::ExecCallback_DRAW_OPA(nw4r::g3d::ScnObj::Timing timing,
     } else {
         mParent->mLgtCtrl->loadSceneLights();
     }
-    if (!mFlags.test(SCN_MODEL_DEPTH_FIRST)) {
-        return;
+    if (mFlags.test(SCN_MODEL_DEPTH_FIRST)) {
+        s16 count = (s16)mDepthDrawCount;
+        if (count == 0) {
+            mDepthDrawCount = count + 1;
+            GXSetColorUpdate(GX_FALSE);
+            pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_OPA, param, pInfo);
+            GXSetColorUpdate(GX_TRUE);
+            // The end of that draw has switched it off
+            ml::setModelLighting(getLitDraws());
+        }
     }
-    s16 count = (s16)mDepthDrawCount;
-    if (count == 0) {
-        mDepthDrawCount = count + 1;
-        GXSetColorUpdate(GX_FALSE);
-        pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_OPA, param, pInfo);
-        GXSetColorUpdate(GX_TRUE);
-        // The end of that draw has switched it off
-        ml::setModelLighting(getLitDraws());
-    }
+    // Set after any nested depth-only draw so the outer color draw never sees a cleared slot.
+    setSlimeSurroundings(this);
 }
 
 void CScnItemModelNw4r::ExecCallback_DRAW_XLU(nw4r::g3d::ScnObj::Timing timing,

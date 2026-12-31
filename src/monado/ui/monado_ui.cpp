@@ -1298,12 +1298,16 @@ void drawExpertMode(const profiles::Profile& profile) {
     }
 }
 
-void drawProfileTab(const config::Config&) {
+void drawProfileTab(const config::Config& c) {
     drawProfile();
 
     // Read once: another thread may change to another profile
     if (const auto profile = profiles::getCurrent(); profile && profile->mode == profiles::Mode::Enhanced) {
         drawExpertMode(*profile);
+        heading("Accessibility");
+        const shared_settings::Setting& arachno = shared_settings::find("arachnophobia_mode");
+        listRow(arachno.name, arachno.help, arachno.key, shared_settings::kArachnophobiaModes,
+                static_cast<int>(c.arachnophobiaMode));
         heading("Locked Camera");
         const shared_settings::Setting& lockSpeed = shared_settings::find("camera_lock_speed");
         percentRow(lockSpeed.name, lockSpeed.help, lockSpeed.key, c.cameraLockSpeed, lockSpeed.max, lockSpeed.min,
