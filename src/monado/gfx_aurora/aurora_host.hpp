@@ -217,6 +217,7 @@ bool isPadConnected(int32_t chan);
 // Writes up to `count` samples, `stride` bytes apart. Returns their number.
 int32_t readPad(int32_t chan, void* samples, size_t stride, int32_t count);
 bool isPhysicalR3Held(int32_t chan);
+bool isPhysicalL3Held(int32_t chan);
 
 } // namespace aurora_host
 } // namespace monado

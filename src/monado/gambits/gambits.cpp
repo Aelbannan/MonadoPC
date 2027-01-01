@@ -29,21 +29,28 @@ void ensureInitializedLocked() {
 }
 
 bool isMonadoAction(Action a) {
-    return a >= Action::MonadoShield && a <= Action::MonadoBuster;
+    return (a >= Action::MonadoShield && a <= Action::MonadoBuster) || a == Action::HoldMonado;
 }
 
 bool isShulkOnlyAction(Action a) {
-    return isMonadoAction(a) || a == Action::RoleBattleSoul;
+    return isMonadoAction(a) || a == Action::RoleBattleSoul || a == Action::RoleDamageBuff;
+}
+
+bool isShulkOnlyCondition(Condition c) {
+    return c == Condition::VisionUncountered;
 }
 
 bool isMeliaOnlyAction(Action a) {
     return a == Action::RoleReflection || a == Action::RoleSummonBuff ||
-           a == Action::RoleSummonDot || a == Action::RoleBurstArt;
+           a == Action::RoleSummonDot || a == Action::RoleMindBlast ||
+           a == Action::RoleBurstArt || a == Action::RolePowerEffect;
 }
 
 bool isMeliaCondition(Condition c) {
     return c == Condition::OrbsZeroOrOne || c == Condition::OrbsTwo ||
-           c == Condition::OrbsThree || c == Condition::InElementalBurst;
+           c == Condition::OrbsTwoOrMore || c == Condition::OrbsThree ||
+           c == Condition::TopOrbIsDot || c == Condition::TopOrbIsAqua ||
+           c == Condition::InElementalBurst;
 }
 
 struct JsonReader {
@@ -66,6 +73,20 @@ struct JsonReader {
             return true;
         }
         return false;
+    }
+
+    bool consumeLiteral(const char* lit) {
+        skipWs();
+        const char* start = p;
+        while (*lit != '\0') {
+            if (p >= end || *p != *lit) {
+                p = start;
+                return false;
+            }
+            ++p;
+            ++lit;
+        }
+        return true;
     }
 
     bool readInt(int& out) {
@@ -93,29 +114,32 @@ struct JsonReader {
 
     bool readConfig(CharacterConfig& out) {
         CharacterConfig cfg{};
-        int modeVal = 0;
-        if (!consume('[') || !readInt(modeVal) || !consume(',') || !consume('[')) {
+        if (!consume('[')) {
             return false;
-        }
-        if (modeVal >= 0 && modeVal < static_cast<int>(Mode::Count)) {
-            cfg.mode = static_cast<Mode>(modeVal);
         }
         int ruleIdx = 0;
         if (!consume(']')) {
             while (true) {
                 int en = 0, condVal = 0, actVal = 0;
+                int cond2Val = static_cast<int>(Condition::Always);
                 if (!consume('[') || !readInt(en) || !consume(',') ||
-                    !readInt(condVal) || !consume(',') || !readInt(actVal) ||
-                    !consume(']')) {
+                    !readInt(condVal) || !consume(',') || !readInt(actVal)) {
                     return false;
                 }
+                if (consume(',')) {
+                    if (!readInt(cond2Val)) return false;
+                }
+                if (!consume(']')) return false;
+
                 if (ruleIdx < kMaxRules) {
                     const Condition c = static_cast<Condition>(condVal);
                     const Action a = static_cast<Action>(actVal);
+                    const Condition c2 = static_cast<Condition>(cond2Val);
                     if (condVal >= 0 && condVal < static_cast<int>(Condition::Count) &&
                         actVal >= 0 && actVal < static_cast<int>(Action::Count) &&
-                        isValidCondition(c) && isValidAction(a)) {
-                        cfg.rules[ruleIdx] = Rule{en != 0, c, a};
+                        cond2Val >= 0 && cond2Val < static_cast<int>(Condition::Count) &&
+                        isValidCondition(c) && isValidAction(a) && isValidCondition(c2)) {
+                        cfg.rules[ruleIdx] = Rule{en != 0, c, a, c2};
                     }
                     ++ruleIdx;
                 }
@@ -123,7 +147,6 @@ struct JsonReader {
                 if (!consume(',')) return false;
             }
         }
-        if (!consume(']')) return false;
         out = cfg;
         return true;
     }
@@ -131,13 +154,12 @@ struct JsonReader {
 
 void appendConfigJson(std::string& json, const CharacterConfig& cfg) {
     json += "[";
-    json += std::to_string(static_cast<int>(cfg.mode));
-    json += ",[";
     // Trim only trailing blank rules so interior gaps keep their exact slot indices on reload.
     int lastNonEmpty = -1;
     for (int i = kMaxRules - 1; i >= 0; --i) {
         const Rule& r = cfg.rules[i];
-        if (r.enabled || r.condition != Condition::Always || r.action != Action::None) {
+        if (r.enabled || r.condition != Condition::Always || r.condition2 != Condition::Always ||
+            r.action != Action::None) {
             lastNonEmpty = i;
             break;
         }
@@ -147,21 +169,16 @@ void appendConfigJson(std::string& json, const CharacterConfig& cfg) {
         if (i != 0) json += ',';
         json += "[" + std::to_string(r.enabled ? 1 : 0) + "," +
                 std::to_string(static_cast<int>(r.condition)) + "," +
-                std::to_string(static_cast<int>(r.action)) + "]";
+                std::to_string(static_cast<int>(r.action));
+        if (r.condition2 != Condition::Always) {
+            json += "," + std::to_string(static_cast<int>(r.condition2));
+        }
+        json += "]";
     }
-    json += "]]";
+    json += "]";
 }
 
 } // namespace
-
-const char* modeName(Mode mode) {
-    switch (mode) {
-    case Mode::SmartDefault: return "Smart AI";
-    case Mode::Custom:       return "Custom Gambits";
-    case Mode::Vanilla:      return "Vanilla AI";
-    default:                 return "Smart AI";
-    }
-}
 
 const char* conditionName(Condition cond) {
     switch (cond) {
@@ -171,10 +188,15 @@ const char* conditionName(Condition cond) {
     case Condition::VisionPhysical:      return "Red Vision";
     case Condition::VisionEther:         return "Blue Vision";
     case Condition::VisionOnSelf:        return "Vision on Self";
+    case Condition::VisionUncountered:   return "Uncountered Vision";
     case Condition::AllyHpBelow50:       return "Ally HP < 50%";
     case Condition::AllyHpBelow75:       return "Ally HP < 75%";
+    case Condition::AllyHpAbove60:       return "Ally HP >= 60%";
     case Condition::SelfHpBelow50:       return "Self HP < 50%";
+    case Condition::SelfHpBelow75:       return "Self HP < 75%";
+    case Condition::SelfHpAbove50:       return "Self HP >= 50%";
     case Condition::SelfHpAbove75:       return "Self HP >= 75%";
+    case Condition::MultipleAlliesLowHp: return "2+ Allies HP < 75%";
     case Condition::EnemyIsMechon:       return "Enemy: Mechon";
     case Condition::EnemyHasSpikeOrAura: return "Enemy: Spike/Aura";
     case Condition::EnemyHasBuff:        return "Enemy: Buffed";
@@ -182,16 +204,22 @@ const char* conditionName(Condition cond) {
     case Condition::EnemyHasTopple:      return "Enemy: Toppled";
     case Condition::EnemyNotToppled:     return "Enemy: Not Toppled";
     case Condition::EnemyHpBelow25:      return "Enemy HP < 25%";
+    case Condition::HasUntargetedEnemy:  return "Untargeted Enemy";
+    case Condition::MultipleEnemies:     return "2+ Nearby Enemies";
     case Condition::HoldingAggro:        return "Holding Aggro";
     case Condition::NotHoldingAggro:     return "No Aggro";
     case Condition::BehindTarget:        return "Behind Enemy";
     case Condition::BesideTarget:        return "Beside Enemy";
     case Condition::TpFull:              return "Talent Full";
+    case Condition::TpAbove70:           return "Talent >= 70%";
     case Condition::TpBelow50:           return "Talent < 50%";
     case Condition::ComboActive:         return "Combo Ready";
     case Condition::OrbsZeroOrOne:       return "Elementals < 2";
     case Condition::OrbsTwo:             return "Elementals == 2";
+    case Condition::OrbsTwoOrMore:       return "Elementals >= 2";
     case Condition::OrbsThree:           return "Elementals == 3";
+    case Condition::TopOrbIsDot:         return "Top Elemental: DoT";
+    case Condition::TopOrbIsAqua:        return "Top Elemental: Aqua";
     case Condition::InElementalBurst:    return "Elemental Burst";
     default:                             return "Always";
     }
@@ -199,46 +227,55 @@ const char* conditionName(Condition cond) {
 
 const char* actionName(Action action) {
     switch (action) {
-    case Action::None:              return "---";
-    case Action::RoleHeal:          return "Any Heal Art";
-    case Action::RoleCureDebuff:    return "Cure Debuffs";
-    case Action::RoleBreak:         return "Any Break Art";
-    case Action::RoleTopple:        return "Any Topple Art";
-    case Action::RoleDaze:          return "Any Daze Art";
-    case Action::RoleAggroUp:       return "Aggro / Taunt";
-    case Action::RoleAggroDown:     return "Shed Aggro";
-    case Action::RoleAura:          return "Any Aura Art";
-    case Action::RoleDebuff:        return "Debuff / DoT";
-    case Action::RoleBackArt:       return "Back Art";
-    case Action::RoleSideArt:       return "Side Art";
-    case Action::RoleComboStarter:  return "Combo Starter";
-    case Action::RoleComboFinisher: return "Combo Finisher";
-    case Action::RoleBattleSoul:    return "Battle Soul";
-    case Action::RoleReflection:    return "Reflection";
-    case Action::RoleSummonBuff:    return "Summon Buff";
-    case Action::RoleSummonDot:     return "Summon DoT";
-    case Action::RoleBurstArt:      return "Burst Art";
-    case Action::RoleAttackArt:     return "Any Attack Art";
-    case Action::ArtSlot0:          return "Art Slot 1";
-    case Action::ArtSlot1:          return "Art Slot 2";
-    case Action::ArtSlot2:          return "Art Slot 3";
-    case Action::ArtSlot3:          return "Art Slot 4";
-    case Action::ArtSlot4:          return "Art Slot 5";
-    case Action::ArtSlot5:          return "Art Slot 6";
-    case Action::ArtSlot6:          return "Art Slot 7";
-    case Action::ArtSlot7:          return "Art Slot 8";
-    case Action::TalentArt:         return "Talent Art";
-    case Action::MonadoShield:      return "Monado Shield";
-    case Action::MonadoSpeed:       return "Monado Speed";
-    case Action::MonadoEnchant:     return "Monado Enchant";
-    case Action::MonadoPurge:       return "Monado Purge";
-    case Action::MonadoEater:       return "Monado Eater";
-    case Action::MonadoArmour:      return "Monado Armour";
-    case Action::MonadoCyclone:     return "Monado Cyclone";
-    case Action::MonadoBuster:      return "Monado Buster";
-    case Action::MoveBehind:        return "Move Behind";
-    case Action::MoveBeside:        return "Move Beside";
-    default:                        return "---";
+    case Action::None:                return "---";
+    case Action::RoleHeal:            return "Any Heal Art";
+    case Action::RoleAoeHeal:         return "AoE Heal Art";
+    case Action::RoleCureDebuff:      return "Cure Debuffs";
+    case Action::RoleBarrier:         return "Barrier Art";
+    case Action::RoleBreak:           return "Any Break Art";
+    case Action::RoleTopple:          return "Any Topple Art";
+    case Action::RoleDaze:            return "Any Daze Art";
+    case Action::RoleAggroUp:         return "Aggro / Taunt";
+    case Action::RoleAggroDown:       return "Shed Aggro";
+    case Action::RoleDamageBuff:      return "Damage Buff";
+    case Action::RoleAura:            return "Any Aura Art";
+    case Action::RoleDebuff:          return "Debuff / DoT";
+    case Action::RoleBackArt:         return "Back Art";
+    case Action::RoleSideArt:         return "Side Art";
+    case Action::RoleComboStarter:    return "Combo Starter";
+    case Action::RoleComboFinisher:   return "Combo Finisher";
+    case Action::RoleBattleSoul:      return "Battle Soul";
+    case Action::RoleReflection:      return "Reflection";
+    case Action::RoleSummonBuff:      return "Summon Buff";
+    case Action::RoleSummonDot:       return "Summon DoT";
+    case Action::RoleMindBlast:       return "Mind Blast";
+    case Action::RoleBurstArt:        return "Burst End";
+    case Action::RolePowerEffect:     return "Power Effect";
+    case Action::RoleSleepUntargeted: return "Sleep Untargeted";
+    case Action::RoleBind:            return "Bind Art";
+    case Action::RoleAoeAttack:       return "AoE Attack Art";
+    case Action::RoleAttackArt:       return "Any Attack Art";
+    case Action::ArtSlot0:            return "Art Slot 1";
+    case Action::ArtSlot1:            return "Art Slot 2";
+    case Action::ArtSlot2:            return "Art Slot 3";
+    case Action::ArtSlot3:            return "Art Slot 4";
+    case Action::ArtSlot4:            return "Art Slot 5";
+    case Action::ArtSlot5:            return "Art Slot 6";
+    case Action::ArtSlot6:            return "Art Slot 7";
+    case Action::ArtSlot7:            return "Art Slot 8";
+    case Action::TalentArt:           return "Talent Art";
+    case Action::MonadoShield:        return "Monado Shield";
+    case Action::MonadoSpeed:         return "Monado Speed";
+    case Action::MonadoEnchant:       return "Monado Enchant";
+    case Action::MonadoPurge:         return "Monado Purge";
+    case Action::MonadoEater:         return "Monado Eater";
+    case Action::MonadoArmour:        return "Monado Armour";
+    case Action::MonadoCyclone:       return "Monado Cyclone";
+    case Action::MonadoBuster:        return "Monado Buster";
+    case Action::HoldMonado:          return "Hold Monado Gauge";
+    case Action::MoveBehind:          return "Move Behind";
+    case Action::MoveBeside:          return "Move Beside";
+    default:                          return "---";
     }
 }
 
@@ -263,11 +300,16 @@ ConditionGroup conditionGroup(Condition cond) {
     case Condition::VisionPhysical:
     case Condition::VisionEther:
     case Condition::VisionOnSelf:
+    case Condition::VisionUncountered:
         return ConditionGroup::Visions;
     case Condition::AllyHpBelow50:
     case Condition::AllyHpBelow75:
+    case Condition::AllyHpAbove60:
     case Condition::SelfHpBelow50:
+    case Condition::SelfHpBelow75:
+    case Condition::SelfHpAbove50:
     case Condition::SelfHpAbove75:
+    case Condition::MultipleAlliesLowHp:
         return ConditionGroup::Health;
     case Condition::EnemyIsMechon:
     case Condition::EnemyHasSpikeOrAura:
@@ -276,6 +318,8 @@ ConditionGroup conditionGroup(Condition cond) {
     case Condition::EnemyHasTopple:
     case Condition::EnemyNotToppled:
     case Condition::EnemyHpBelow25:
+    case Condition::HasUntargetedEnemy:
+    case Condition::MultipleEnemies:
         return ConditionGroup::Enemy;
     case Condition::HoldingAggro:
     case Condition::NotHoldingAggro:
@@ -283,12 +327,16 @@ ConditionGroup conditionGroup(Condition cond) {
     case Condition::BesideTarget:
         return ConditionGroup::PositionAggro;
     case Condition::TpFull:
+    case Condition::TpAbove70:
     case Condition::TpBelow50:
     case Condition::ComboActive:
         return ConditionGroup::TalentCombo;
     case Condition::OrbsZeroOrOne:
     case Condition::OrbsTwo:
+    case Condition::OrbsTwoOrMore:
     case Condition::OrbsThree:
+    case Condition::TopOrbIsDot:
+    case Condition::TopOrbIsAqua:
     case Condition::InElementalBurst:
         return ConditionGroup::Elementals;
     default:
@@ -313,7 +361,7 @@ ActionGroup actionGroup(Action action) {
     if (action == Action::None) return ActionGroup::None;
     if (action >= Action::RoleHeal && action <= Action::RoleAttackArt) return ActionGroup::SmartRoles;
     if (action >= Action::ArtSlot0 && action <= Action::ArtSlot7) return ActionGroup::EquippedArts;
-    if (action == Action::TalentArt || (action >= Action::MonadoShield && action <= Action::MonadoBuster)) {
+    if (action == Action::TalentArt || isMonadoAction(action)) {
         return ActionGroup::TalentMonado;
     }
     if (action == Action::MoveBehind || action == Action::MoveBeside) return ActionGroup::Positioning;
@@ -331,10 +379,6 @@ const char* actionGroupName(ActionGroup group) {
     }
 }
 
-bool hasSmartAI(uint16_t charId) {
-    return charId == kCharShulk || charId == kCharMelia;
-}
-
 bool isValidCondition(Condition cond) {
     switch (cond) {
     case Condition::Always:
@@ -343,10 +387,15 @@ bool isValidCondition(Condition cond) {
     case Condition::VisionPhysical:
     case Condition::VisionEther:
     case Condition::VisionOnSelf:
+    case Condition::VisionUncountered:
     case Condition::AllyHpBelow50:
     case Condition::AllyHpBelow75:
+    case Condition::AllyHpAbove60:
     case Condition::SelfHpBelow50:
+    case Condition::SelfHpBelow75:
+    case Condition::SelfHpAbove50:
     case Condition::SelfHpAbove75:
+    case Condition::MultipleAlliesLowHp:
     case Condition::EnemyIsMechon:
     case Condition::EnemyHasSpikeOrAura:
     case Condition::EnemyHasBuff:
@@ -354,16 +403,22 @@ bool isValidCondition(Condition cond) {
     case Condition::EnemyHasTopple:
     case Condition::EnemyNotToppled:
     case Condition::EnemyHpBelow25:
+    case Condition::HasUntargetedEnemy:
+    case Condition::MultipleEnemies:
     case Condition::HoldingAggro:
     case Condition::NotHoldingAggro:
     case Condition::BehindTarget:
     case Condition::BesideTarget:
     case Condition::TpFull:
+    case Condition::TpAbove70:
     case Condition::TpBelow50:
     case Condition::ComboActive:
     case Condition::OrbsZeroOrOne:
     case Condition::OrbsTwo:
+    case Condition::OrbsTwoOrMore:
     case Condition::OrbsThree:
+    case Condition::TopOrbIsDot:
+    case Condition::TopOrbIsAqua:
     case Condition::InElementalBurst:
         return true;
     default:
@@ -375,12 +430,15 @@ bool isValidAction(Action action) {
     switch (action) {
     case Action::None:
     case Action::RoleHeal:
+    case Action::RoleAoeHeal:
     case Action::RoleCureDebuff:
+    case Action::RoleBarrier:
     case Action::RoleBreak:
     case Action::RoleTopple:
     case Action::RoleDaze:
     case Action::RoleAggroUp:
     case Action::RoleAggroDown:
+    case Action::RoleDamageBuff:
     case Action::RoleAura:
     case Action::RoleDebuff:
     case Action::RoleBackArt:
@@ -391,7 +449,12 @@ bool isValidAction(Action action) {
     case Action::RoleReflection:
     case Action::RoleSummonBuff:
     case Action::RoleSummonDot:
+    case Action::RoleMindBlast:
     case Action::RoleBurstArt:
+    case Action::RolePowerEffect:
+    case Action::RoleSleepUntargeted:
+    case Action::RoleBind:
+    case Action::RoleAoeAttack:
     case Action::RoleAttackArt:
     case Action::ArtSlot0:
     case Action::ArtSlot1:
@@ -410,6 +473,7 @@ bool isValidAction(Action action) {
     case Action::MonadoArmour:
     case Action::MonadoCyclone:
     case Action::MonadoBuster:
+    case Action::HoldMonado:
     case Action::MoveBehind:
     case Action::MoveBeside:
         return true;
@@ -420,6 +484,7 @@ bool isValidAction(Action action) {
 
 bool isConditionValidForChar(uint16_t charId, Condition cond) {
     if (!isValidCondition(cond)) return false;
+    if (isShulkOnlyCondition(cond) && charId != kCharShulk) return false;
     if (isMeliaCondition(cond) && charId != kCharMelia) return false;
     return true;
 }
@@ -457,43 +522,79 @@ Action nextAction(uint16_t charId, Action current, int delta) {
 
 CharacterConfig makeDefaultForChar(uint16_t charId) {
     CharacterConfig cfg;
-    cfg.mode = Mode::SmartDefault;
     int i = 0;
-    auto add = [&](Condition c, Action a) {
+    auto add = [&](Condition c, Action a, Condition c2 = Condition::Always) {
         if (i < kMaxRules) {
-            cfg.rules[i++] = Rule{true, c, a};
+            cfg.rules[i++] = Rule{true, c, a, c2};
         }
     };
 
     switch (charId) {
     case kCharShulk:
+        // 1. Vision counters + emergency Battle Soul + Monado gauge conservation
         add(Condition::VisionTalent,        Action::MonadoShield);
+        add(Condition::VisionTalent,        Action::MonadoArmour);
         add(Condition::VisionPhysical,      Action::MonadoSpeed);
+        add(Condition::VisionPhysical,      Action::MonadoArmour);
         add(Condition::VisionEther,         Action::MonadoArmour);
+        add(Condition::VisionUncountered,   Action::RoleBattleSoul, Condition::SelfHpAbove50);
+        add(Condition::VisionUncountered,   Action::HoldMonado);
+        // 2. Emergency Light Heal
         add(Condition::AllyHpBelow50,       Action::RoleHeal);
+        // 3. Monado utility (blocked while VisionUncountered holds gauge)
         add(Condition::EnemyIsMechon,       Action::MonadoEnchant);
         add(Condition::EnemyHasSpikeOrAura, Action::MonadoPurge);
         add(Condition::EnemyHasBuff,        Action::MonadoEater);
         add(Condition::EnemyHasBreak,       Action::MonadoCyclone);
-        add(Condition::EnemyHasTopple,      Action::RoleDaze);
+        add(Condition::AllyHpBelow50,       Action::MonadoArmour);
+        // Keep gauge if target still has spikes/aura (e.g. Purge on recast) before Buster
+        add(Condition::EnemyHasSpikeOrAura, Action::HoldMonado);
+        add(Condition::EnemyIsMechon,       Action::MonadoBuster,   Condition::AllyHpAbove60);
+        add(Condition::EnemyHasTopple,      Action::MonadoBuster,   Condition::AllyHpAbove60);
+        add(Condition::EnemyHpBelow25,      Action::MonadoBuster,   Condition::AllyHpAbove60);
+        // 4. Shadow Eye (shed aggro or pre-buff Back Slash / Slit Edge)
         add(Condition::HoldingAggro,        Action::RoleAggroDown);
+        add(Condition::BehindTarget,        Action::RoleDamageBuff);
+        add(Condition::BesideTarget,        Action::RoleDamageBuff);
+        // 5. Daze toppled enemy
+        add(Condition::EnemyHasTopple,      Action::RoleDaze);
+        // 6. Positional arts (Side prefers Slit Edge if enemy lacks Phys Def Down)
         add(Condition::BehindTarget,        Action::RoleBackArt);
         add(Condition::BesideTarget,        Action::RoleSideArt);
+        // 7. Reposition when not holding aggro (only when matching positional art is ready)
         add(Condition::NotHoldingAggro,     Action::MoveBehind);
+        add(Condition::NotHoldingAggro,     Action::MoveBeside);
+        // 8. Break & fallback when holding aggro
         add(Condition::EnemyNotToppled,     Action::RoleBreak);
-        add(Condition::TpBelow50,           Action::RoleBattleSoul);
-        add(Condition::Always,              Action::RoleAttackArt);
+        add(Condition::HoldingAggro,        Action::RoleAttackArt);
+        // 9. Safe Battle Soul to build gauge
+        add(Condition::TpBelow50,           Action::RoleBattleSoul, Condition::SelfHpAbove75);
         break;
     case kCharMelia:
+        // 1. Reflection on vision or while hurt with aggro
         add(Condition::VisionOnSelf,        Action::RoleReflection);
+        add(Condition::HoldingAggro,        Action::RoleReflection, Condition::SelfHpBelow75);
+        // 2. Finish Spear Break -> Starlight Kick forced Topple
         add(Condition::ComboActive,         Action::RoleComboFinisher);
-        add(Condition::AllyHpBelow50,       Action::RoleHeal);
+        // 3. Emergency healing (Aqua self-discharge or Healing Gift for other ally)
+        add(Condition::SelfHpBelow50,       Action::TalentArt,      Condition::TopOrbIsAqua);
+        add(Condition::AllyHpBelow50,       Action::RoleHeal,       Condition::SelfHpAbove50);
+        // 4. Elemental Burst optimization
+        add(Condition::InElementalBurst,    Action::RoleMindBlast,  Condition::EnemyHasSpikeOrAura);
+        add(Condition::InElementalBurst,    Action::TalentArt,      Condition::TopOrbIsDot);
+        add(Condition::InElementalBurst,    Action::RoleSummonDot);
+        add(Condition::InElementalBurst,    Action::TalentArt,      Condition::OrbsThree);
         add(Condition::InElementalBurst,    Action::RoleBurstArt);
+        // 5. Core 2-buff + 3rd-orb discharge loop
         add(Condition::OrbsThree,           Action::TalentArt);
         add(Condition::OrbsZeroOrOne,       Action::RoleSummonBuff);
         add(Condition::OrbsTwo,             Action::RoleSummonDot);
+        // 6. Forced Topple opener (only when Starlight Kick is ready)
         add(Condition::EnemyNotToppled,     Action::RoleComboStarter);
-        add(Condition::Always,              Action::RoleAttackArt);
+        // 7. Utility while summons recharge
+        add(Condition::OrbsTwoOrMore,       Action::RolePowerEffect);
+        add(Condition::HasUntargetedEnemy,  Action::RoleSleepUntargeted);
+        add(Condition::HoldingAggro,        Action::RoleBind);
         break;
     case kCharReyn:
         add(Condition::NotHoldingAggro,     Action::RoleAggroUp);
@@ -501,6 +602,7 @@ CharacterConfig makeDefaultForChar(uint16_t charId) {
         add(Condition::EnemyHasBreak,       Action::RoleTopple);
         add(Condition::EnemyHasTopple,      Action::RoleDaze);
         add(Condition::SelfHpBelow50,       Action::RoleAura);
+        add(Condition::MultipleEnemies,     Action::RoleAoeAttack);
         add(Condition::Always,              Action::RoleDebuff);
         add(Condition::Always,              Action::RoleAttackArt);
         break;
@@ -508,8 +610,9 @@ CharacterConfig makeDefaultForChar(uint16_t charId) {
         add(Condition::HoldingAggro,        Action::RoleAggroDown);
         add(Condition::BehindTarget,        Action::RoleBackArt);
         add(Condition::BesideTarget,        Action::RoleSideArt);
-        add(Condition::EnemyNotToppled,     Action::RoleBreak);
         add(Condition::NotHoldingAggro,     Action::MoveBehind);
+        add(Condition::NotHoldingAggro,     Action::MoveBeside);
+        add(Condition::EnemyNotToppled,     Action::RoleBreak);
         add(Condition::Always,              Action::RoleAttackArt);
         break;
     case kCharDunban:
@@ -519,24 +622,31 @@ CharacterConfig makeDefaultForChar(uint16_t charId) {
         add(Condition::EnemyHasBreak,       Action::RoleTopple);
         add(Condition::EnemyHasTopple,      Action::RoleDaze);
         add(Condition::TpFull,              Action::TalentArt);
+        add(Condition::MultipleEnemies,     Action::RoleAoeAttack);
         add(Condition::Always,              Action::RoleComboStarter);
         add(Condition::Always,              Action::RoleAttackArt);
         break;
     case kCharSharla:
+        add(Condition::VisionAny,           Action::RoleBarrier);
         add(Condition::TpFull,              Action::TalentArt);
+        add(Condition::MultipleAlliesLowHp, Action::RoleAoeHeal);
         add(Condition::AllyHpBelow50,       Action::RoleHeal);
-        add(Condition::AllyHpBelow75,       Action::RoleHeal);
+        add(Condition::TpAbove70,           Action::TalentArt,      Condition::AllyHpAbove60);
         add(Condition::Always,              Action::RoleCureDebuff);
+        add(Condition::AllyHpBelow75,       Action::RoleHeal);
         add(Condition::EnemyHasTopple,      Action::RoleDaze);
         add(Condition::EnemyNotToppled,     Action::RoleBreak);
         add(Condition::Always,              Action::RoleAttackArt);
         break;
     case kCharRiki:
+        add(Condition::MultipleAlliesLowHp, Action::RoleAoeHeal);
         add(Condition::AllyHpBelow50,       Action::RoleHeal);
         add(Condition::HoldingAggro,        Action::RoleAggroDown);
         add(Condition::EnemyHasBreak,       Action::RoleTopple);
+        add(Condition::MultipleEnemies,     Action::RoleAoeAttack);
         add(Condition::Always,              Action::RoleDebuff);
         add(Condition::BehindTarget,        Action::RoleBackArt);
+        add(Condition::NotHoldingAggro,     Action::MoveBehind);
         add(Condition::TpFull,              Action::TalentArt);
         add(Condition::Always,              Action::RoleAttackArt);
         break;
@@ -545,7 +655,9 @@ CharacterConfig makeDefaultForChar(uint16_t charId) {
         add(Condition::SelfHpAbove75,       Action::RoleAura);
         add(Condition::EnemyHasTopple,      Action::RoleDaze);
         add(Condition::EnemyNotToppled,     Action::RoleBreak);
+        add(Condition::MultipleEnemies,     Action::RoleAoeAttack);
         add(Condition::BehindTarget,        Action::RoleBackArt);
+        add(Condition::NotHoldingAggro,     Action::MoveBehind);
         add(Condition::TpFull,              Action::TalentArt);
         add(Condition::Always,              Action::RoleAttackArt);
         break;
@@ -561,28 +673,26 @@ CharacterConfig makePreset(Preset preset, uint16_t charId) {
     }
 
     CharacterConfig cfg;
-    cfg.mode = Mode::Custom;
     int i = 0;
-    auto add = [&](Condition c, Action a) {
+    auto add = [&](Condition c, Action a, Condition c2 = Condition::Always) {
         if (i < kMaxRules) {
-            cfg.rules[i++] = Rule{true, c, a};
+            cfg.rules[i++] = Rule{true, c, a, c2};
         }
     };
 
     switch (preset) {
     case Preset::SmartShulk:
-        cfg = makeDefaultForChar(kCharShulk);
-        cfg.mode = Mode::Custom;
-        break;
+        return makeDefaultForChar(kCharShulk);
     case Preset::DotMelia:
-        cfg = makeDefaultForChar(kCharMelia);
-        cfg.mode = Mode::Custom;
-        break;
+        return makeDefaultForChar(kCharMelia);
     case Preset::SupportHealer:
+        add(Condition::VisionAny,           Action::RoleBarrier);
         add(Condition::TpFull,              Action::TalentArt);
+        add(Condition::MultipleAlliesLowHp, Action::RoleAoeHeal);
         add(Condition::AllyHpBelow50,       Action::RoleHeal);
-        add(Condition::AllyHpBelow75,       Action::RoleHeal);
+        add(Condition::TpAbove70,           Action::TalentArt, Condition::AllyHpAbove60);
         add(Condition::Always,              Action::RoleCureDebuff);
+        add(Condition::AllyHpBelow75,       Action::RoleHeal);
         add(Condition::Always,              Action::RoleDebuff);
         add(Condition::Always,              Action::RoleAttackArt);
         break;
@@ -591,6 +701,7 @@ CharacterConfig makePreset(Preset preset, uint16_t charId) {
         add(Condition::EnemyHasBreak,       Action::RoleTopple);
         add(Condition::EnemyHasTopple,      Action::RoleDaze);
         add(Condition::SelfHpBelow50,       Action::RoleAura);
+        add(Condition::MultipleEnemies,     Action::RoleAoeAttack);
         add(Condition::TpFull,              Action::TalentArt);
         add(Condition::Always,              Action::RoleAttackArt);
         break;
@@ -602,45 +713,60 @@ CharacterConfig makePreset(Preset preset, uint16_t charId) {
 }
 
 ActiveState makeDefaultState() {
-    ActiveState state{};
-    for (int ch = 0; ch < kMaxChars; ++ch) {
-        state[ch].activeSlot = 0;
-        state[ch].slots[0] = makeDefaultForChar(static_cast<uint16_t>(ch));
+    ActiveState st{};
+    for (int ch = 1; ch <= 8; ++ch) {
+        st[ch].activeSlot = kDefaultSlot;
+        const CharacterConfig def = makeDefaultForChar(static_cast<uint16_t>(ch));
+        for (int s = 0; s < kEditableLoadoutCount; ++s) {
+            st[ch].slots[s] = def;
+        }
     }
-    return state;
+    return st;
 }
 
 CharacterConfig getCharacter(uint16_t charId) {
     if (charId >= kMaxChars) return CharacterConfig{};
     std::lock_guard<std::mutex> lock(g_mutex);
     ensureInitializedLocked();
-    const int slot = g_state[charId].activeSlot < kLoadoutCount ? g_state[charId].activeSlot : 0;
-    return g_state[charId].slots[slot];
+    const int slot = g_state[charId].activeSlot;
+    if (slot == kDefaultSlot || slot >= kLoadoutCount) {
+        return makeDefaultForChar(charId);
+    }
+    return g_state[charId].slots[slot - 1];
 }
 
 void setCharacter(uint16_t charId, const CharacterConfig& cfg) {
     if (charId >= kMaxChars) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     ensureInitializedLocked();
-    const int slot = g_state[charId].activeSlot < kLoadoutCount ? g_state[charId].activeSlot : 0;
-    g_state[charId].slots[slot] = cfg;
+    const int slot = g_state[charId].activeSlot;
+    if (isReadOnlySlot(slot) || slot < 1 || slot >= kLoadoutCount) return;
+    g_state[charId].slots[slot - 1] = cfg;
 }
 
 void applyPreset(uint16_t charId, Preset preset) {
     if (charId >= kMaxChars) return;
-    setCharacter(charId, makePreset(preset, charId));
+    std::lock_guard<std::mutex> lock(g_mutex);
+    ensureInitializedLocked();
+    const int slot = g_state[charId].activeSlot;
+    if (isReadOnlySlot(slot) || slot < 1 || slot >= kLoadoutCount) return;
+    g_state[charId].slots[slot - 1] = makePreset(preset, charId);
 }
 
 void resetCharacterToDefault(uint16_t charId) {
     if (charId >= kMaxChars) return;
-    setCharacter(charId, makeDefaultForChar(charId));
+    std::lock_guard<std::mutex> lock(g_mutex);
+    ensureInitializedLocked();
+    const int slot = g_state[charId].activeSlot;
+    if (isReadOnlySlot(slot) || slot < 1 || slot >= kLoadoutCount) return;
+    g_state[charId].slots[slot - 1] = makeDefaultForChar(charId);
 }
 
 int getActiveLoadoutSlot(uint16_t charId) {
-    if (charId >= kMaxChars) return 0;
+    if (charId >= kMaxChars) return kDefaultSlot;
     std::lock_guard<std::mutex> lock(g_mutex);
     ensureInitializedLocked();
-    return g_state[charId].activeSlot < kLoadoutCount ? g_state[charId].activeSlot : 0;
+    return g_state[charId].activeSlot < kLoadoutCount ? g_state[charId].activeSlot : kDefaultSlot;
 }
 
 void setActiveLoadoutSlot(uint16_t charId, int slot) {
@@ -652,16 +778,17 @@ void setActiveLoadoutSlot(uint16_t charId, int slot) {
 
 CharacterConfig getLoadout(uint16_t charId, int slot) {
     if (charId >= kMaxChars || slot < 0 || slot >= kLoadoutCount) return CharacterConfig{};
+    if (isReadOnlySlot(slot)) return makeDefaultForChar(charId);
     std::lock_guard<std::mutex> lock(g_mutex);
     ensureInitializedLocked();
-    return g_state[charId].slots[slot];
+    return g_state[charId].slots[slot - 1];
 }
 
 void setLoadout(uint16_t charId, int slot, const CharacterConfig& cfg) {
-    if (charId >= kMaxChars || slot < 0 || slot >= kLoadoutCount) return;
+    if (charId >= kMaxChars || isReadOnlySlot(slot) || slot < 1 || slot >= kLoadoutCount) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     ensureInitializedLocked();
-    g_state[charId].slots[slot] = cfg;
+    g_state[charId].slots[slot - 1] = cfg;
 }
 
 void copyActiveState(ActiveState& out) {
@@ -673,6 +800,11 @@ void copyActiveState(ActiveState& out) {
 void setActiveState(const ActiveState& state) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_state = state;
+    for (int ch = 0; ch < kMaxChars; ++ch) {
+        if (g_state[ch].activeSlot >= kLoadoutCount) {
+            g_state[ch].activeSlot = kDefaultSlot;
+        }
+    }
     g_initialized = true;
 }
 
@@ -683,9 +815,13 @@ void reset() {
 }
 
 bool isEmpty(const ActiveState& state) {
-    const ActiveState def = makeDefaultState();
     for (int ch = 0; ch < kMaxChars; ++ch) {
-        if (state[ch] != def[ch]) return false;
+        if (state[ch].activeSlot != kDefaultSlot) return false;
+        const CharacterConfig def = (ch >= 1 && ch <= 8) ? makeDefaultForChar(static_cast<uint16_t>(ch))
+                                                         : CharacterConfig{};
+        for (int s = 0; s < kEditableLoadoutCount; ++s) {
+            if (state[ch].slots[s] != def) return false;
+        }
     }
     return true;
 }
@@ -702,19 +838,34 @@ bool parseConfigJson(const std::string& json, CharacterConfig& out) {
 }
 
 std::string writeGambitsJson(const ActiveState& state) {
-    const ActiveState def = makeDefaultState();
     std::string json = "{";
     bool firstChar = true;
     for (int ch = 0; ch < kMaxChars; ++ch) {
-        if (state[ch] == def[ch]) continue;
+        const CharacterConfig def = (ch >= 1 && ch <= 8) ? makeDefaultForChar(static_cast<uint16_t>(ch))
+                                                         : CharacterConfig{};
+        bool isDefault = (state[ch].activeSlot == kDefaultSlot);
+        if (isDefault) {
+            for (int s = 0; s < kEditableLoadoutCount; ++s) {
+                if (state[ch].slots[s] != def) {
+                    isDefault = false;
+                    break;
+                }
+            }
+        }
+        if (isDefault) continue;
+
         if (!firstChar) json += ',';
         firstChar = false;
         json += "\"" + std::to_string(ch) + "\":{\"a\":";
         json += std::to_string(state[ch].activeSlot);
         json += ",\"s\":[";
-        for (int s = 0; s < kLoadoutCount; ++s) {
+        for (int s = 0; s < kEditableLoadoutCount; ++s) {
             if (s != 0) json += ',';
-            appendConfigJson(json, state[ch].slots[s]);
+            if (state[ch].slots[s] == def) {
+                json += "null";
+            } else {
+                appendConfigJson(json, state[ch].slots[s]);
+            }
         }
         json += "]}";
     }
@@ -735,52 +886,49 @@ bool parseGambitsJson(const std::string& json, ActiveState& out) {
         if (!r.readString(key) || !r.consume(':')) return false;
         int ch = std::atoi(key.c_str());
 
-        if (r.peek() == '{') {
-            // New multi-loadout format: {"a": activeSlot, "s": [cfg0, cfg1, cfg2, cfg3]}
-            if (!r.consume('{')) return false;
-            CharacterGambits cg = (ch >= 0 && ch < kMaxChars) ? parsed[ch] : CharacterGambits{};
-            if (!r.consume('}')) {
-                while (true) {
-                    std::string field;
-                    if (!r.readString(field) || !r.consume(':')) return false;
-                    if (field == "a") {
-                        int slot = 0;
-                        if (!r.readInt(slot)) return false;
-                        if (slot >= 0 && slot < kLoadoutCount) {
-                            cg.activeSlot = static_cast<uint8_t>(slot);
-                        }
-                    } else if (field == "s") {
-                        if (!r.consume('[')) return false;
-                        int sIdx = 0;
-                        if (!r.consume(']')) {
-                            while (true) {
+        if (!r.consume('{')) return false;
+        CharacterGambits cg = (ch >= 0 && ch < kMaxChars) ? parsed[ch] : CharacterGambits{};
+        const CharacterConfig def = (ch >= 1 && ch <= 8) ? makeDefaultForChar(static_cast<uint16_t>(ch))
+                                                         : CharacterConfig{};
+        if (!r.consume('}')) {
+            while (true) {
+                std::string field;
+                if (!r.readString(field) || !r.consume(':')) return false;
+                if (field == "a") {
+                    int slot = 0;
+                    if (!r.readInt(slot)) return false;
+                    if (slot >= 0 && slot < kLoadoutCount) {
+                        cg.activeSlot = static_cast<uint8_t>(slot);
+                    }
+                } else if (field == "s") {
+                    if (!r.consume('[')) return false;
+                    int sIdx = 0;
+                    if (!r.consume(']')) {
+                        while (true) {
+                            if (r.consumeLiteral("null")) {
+                                if (sIdx < kEditableLoadoutCount) {
+                                    cg.slots[sIdx++] = def;
+                                }
+                            } else {
                                 CharacterConfig cfg{};
                                 if (!r.readConfig(cfg)) return false;
-                                if (sIdx < kLoadoutCount) {
+                                if (sIdx < kEditableLoadoutCount) {
                                     cg.slots[sIdx++] = cfg;
                                 }
-                                if (r.consume(']')) break;
-                                if (!r.consume(',')) return false;
                             }
+                            if (r.consume(']')) break;
+                            if (!r.consume(',')) return false;
                         }
-                    } else {
-                        return false;
                     }
-                    if (r.consume('}')) break;
-                    if (!r.consume(',')) return false;
+                } else {
+                    return false;
                 }
+                if (r.consume('}')) break;
+                if (!r.consume(',')) return false;
             }
-            if (ch >= 0 && ch < kMaxChars) {
-                parsed[ch] = cg;
-            }
-        } else {
-            // Legacy single-slot format: [mode, [[en, cond, act], ...]]
-            CharacterConfig cfg{};
-            if (!r.readConfig(cfg)) return false;
-            if (ch >= 0 && ch < kMaxChars) {
-                parsed[ch].activeSlot = 0;
-                parsed[ch].slots[0] = cfg;
-            }
+        }
+        if (ch >= 0 && ch < kMaxChars) {
+            parsed[ch] = cg;
         }
 
         if (r.consume('}')) break;

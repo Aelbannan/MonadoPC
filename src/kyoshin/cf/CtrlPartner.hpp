@@ -17,6 +17,7 @@ public:
     virtual CPad* getActivePad() const;
     virtual CPad* getPad();
     virtual CScnItemCamera* getMoveCamera(CScn* scene);
+    virtual void onSceneStopped() { mFieldSprint.reset(); }
 
     // The person, chest or point with ether that the second player can use now, or 0.
     void stayBehind(const ml::CVec3& leaderPos);
@@ -59,6 +60,7 @@ private:
     ml::CVec3 mLeaderPos;
     bool mHasLeaderJumped; // the game has moved the leader elsewhere
     bool mHasFallen;
+    FieldSprint mFieldSprint; // PC version: L3 sprint toggle outside battle
 };
 
 } // namespace cf

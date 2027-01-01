@@ -16,6 +16,11 @@ void registerAll();
 // Whether BTL_skilllist has the rows of the gems in GemRegistry.hpp. Never in Vanilla.
 bool hasGems();
 
+// Rebuilds only the BTL_bufflist override from the CustomStatuses registry and
+// refreshes CfBdat::spBtlBuffListFileData. Safe to call at runtime after adding
+// or removing runtime custom statuses (no-op in Vanilla profiles).
+void rebuildBuffListTable();
+
 // The gems of Enhanced mode that a crystal of this element can have. None in Vanilla.
 std::vector<u16> getGemIdsOfElement(u8 element);
 

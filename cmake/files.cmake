@@ -694,6 +694,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/ExpertMode.cpp
     src/kyoshin/cf/ArtCancel.cpp
     src/kyoshin/cf/Hitstop.cpp
+    src/kyoshin/cf/CustomStatuses.cpp
     src/kyoshin/cf/EnhancedBdat.cpp
     src/kyoshin/cf/BattleEffects.cpp
     src/kyoshin/cf/BattleSwap.cpp

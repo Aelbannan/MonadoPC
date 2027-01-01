@@ -12,6 +12,7 @@
 
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CActorParam.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/object/CObjectParam.hpp"
 #include "kyoshin/cf/object/CObjectState.hpp"
 #include "kyoshin/cf/object/CfObject.hpp"
@@ -652,7 +653,11 @@ void cf::CActorParam::updateStatusEntries(float dt) {
                 }
                 break;
             }
-            default: break;
+            default:
+                if (e->mId >= cf::BATTLE_STATUS_VANILLA_COUNT) {
+                    cf::custom_statuses::invokeTick(this, e);
+                }
+                break;
             }
         } else {
             switch (e->mId) {
@@ -1101,6 +1106,11 @@ void cf::CActorParam::updateStats(cf::CtrlObjectParamEntry* chara) {
             this->mAddedStats.str += entry->mValue2;
             this->mAddedStats.agi += entry->mValue3;
             this->mAddedStats.eth += entry->mMaxValue;
+            break;
+        default:
+            if (entry->mId >= cf::BATTLE_STATUS_VANILLA_COUNT) {
+                cf::custom_statuses::invokeUpdateStats(this, entry);
+            }
             break;
         }
     }

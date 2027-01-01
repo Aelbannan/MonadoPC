@@ -277,27 +277,30 @@ namespace cf {
         BATTLE_STATUS_SET_WEATHER = 0x12B,
         BATTLE_STATUS_ARTS_TP_GAIN_DOWN = 0x12C,
         BATTLE_STATUS_LAST_ELEMENT = 0x12E, // the element used last, for 5 seconds
-        BATTLE_STATUS_COUNT = 0x12F,
-        BATTLE_STATUS_ANY_BUFF = 0x131, // from here on questions to isStatusActive
-        BATTLE_STATUS_ANY_DEBUFF = 0x132,
-        BATTLE_STATUS_ANY_FIRE = 0x133, // this and the next five are never true, see there
-        BATTLE_STATUS_ANY_WATER = 0x134,
-        BATTLE_STATUS_ANY_ELECTRIC = 0x135,
-        BATTLE_STATUS_ANY_ICE = 0x136,
-        BATTLE_STATUS_ANY_WIND = 0x137,
-        BATTLE_STATUS_ANY_EARTH = 0x138,
-        BATTLE_STATUS_ANY_BUFF_FIRE = 0x139,
-        BATTLE_STATUS_ANY_BUFF_WATER = 0x13A,
-        BATTLE_STATUS_ANY_BUFF_ELECTRIC = 0x13B,
-        BATTLE_STATUS_ANY_BUFF_ICE = 0x13C,
-        BATTLE_STATUS_ANY_BUFF_WIND = 0x13D,
-        BATTLE_STATUS_ANY_BUFF_EARTH = 0x13E,
-        BATTLE_STATUS_ANY_DEBUFF_FIRE = 0x13F,
-        BATTLE_STATUS_ANY_DEBUFF_WATER = 0x140,
-        BATTLE_STATUS_ANY_DEBUFF_ELECTRIC = 0x141,
-        BATTLE_STATUS_ANY_DEBUFF_ICE = 0x142,
-        BATTLE_STATUS_ANY_DEBUFF_WIND = 0x143,
-        BATTLE_STATUS_ANY_DEBUFF_EARTH = 0x144
+        BATTLE_STATUS_VANILLA_COUNT = 0x12F, // first row ID available for Enhanced-mode custom statuses
+        BATTLE_STATUS_COUNT = 0x200, // upper bound of real status IDs (sized to match mStatusBits)
+        // Sentinel query IDs for isStatusActive (C++-only, relocated above real status IDs so extended
+        // BTL_bufflist rows cannot collide with them; relative order preserved for arithmetic offsets).
+        BATTLE_STATUS_ANY_BUFF = 0x8000,
+        BATTLE_STATUS_ANY_DEBUFF = 0x8001,
+        BATTLE_STATUS_ANY_FIRE = 0x8002, // this and the next five are never true, see there
+        BATTLE_STATUS_ANY_WATER = 0x8003,
+        BATTLE_STATUS_ANY_ELECTRIC = 0x8004,
+        BATTLE_STATUS_ANY_ICE = 0x8005,
+        BATTLE_STATUS_ANY_WIND = 0x8006,
+        BATTLE_STATUS_ANY_EARTH = 0x8007,
+        BATTLE_STATUS_ANY_BUFF_FIRE = 0x8008,
+        BATTLE_STATUS_ANY_BUFF_WATER = 0x8009,
+        BATTLE_STATUS_ANY_BUFF_ELECTRIC = 0x800A,
+        BATTLE_STATUS_ANY_BUFF_ICE = 0x800B,
+        BATTLE_STATUS_ANY_BUFF_WIND = 0x800C,
+        BATTLE_STATUS_ANY_BUFF_EARTH = 0x800D,
+        BATTLE_STATUS_ANY_DEBUFF_FIRE = 0x800E,
+        BATTLE_STATUS_ANY_DEBUFF_WATER = 0x800F,
+        BATTLE_STATUS_ANY_DEBUFF_ELECTRIC = 0x8010,
+        BATTLE_STATUS_ANY_DEBUFF_ICE = 0x8011,
+        BATTLE_STATUS_ANY_DEBUFF_WIND = 0x8012,
+        BATTLE_STATUS_ANY_DEBUFF_EARTH = 0x8013
     };
 
     // One status given by equipped gems (addGemStatus).
@@ -461,7 +464,7 @@ namespace cf {
         // name-guess: whether this is the active held status.
         bool isHeldStatusId(u32 id) const { return mHeldStatusId == id; }
         CBattleStateGemTable mGems;
-        u32 mStatusBits[(0x15D4 - 0x15AC) / 4]; // one bit per active status id
+        u32 mStatusBits[(BATTLE_STATUS_COUNT + 31) / 32]; // one bit per active status id
     };
 }
 

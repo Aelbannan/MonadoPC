@@ -3,6 +3,8 @@
 #include "kyoshin/cf/PlayerTwo.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
+#include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/CSysWinBuff.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/CSysWin.hpp"
@@ -64,6 +66,19 @@ void CSysWinBuff::Move() {
     switch (mState) {
     case SYS_WIN_BUFF_STATE_WAIT_READY:
         if (mSysWin.isReady()) {
+            if (mBuffId >= cf::BATTLE_STATUS_VANILLA_COUNT) {
+                if (!cf::custom_statuses::hasHelpText(mBuffId)) {
+                    mIsBlocking = false;
+                    mRemoveRequest = true;
+                    break;
+                }
+                mState = SYS_WIN_BUFF_STATE_WAIT_ACTIVE;
+                const char* text = cf::custom_statuses::getHelpText(mBuffId);
+                mSysWin.setTexts(const_cast<char*>(text), nullptr);
+                mSysWin.setButtonHelp(1);
+                mSysWin.open();
+                break;
+            }
             if (sBuffMenuBdat == nullptr) break;
             mState = SYS_WIN_BUFF_STATE_WAIT_ACTIVE;
             u16 index = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData, "help", mBuffId);

@@ -5,6 +5,7 @@
 #include "kyoshin/cf/voice/CCharVoice.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/CtrlAct.hpp"
+#include "kyoshin/cf/FieldSprint.hpp" // PC version
 #include "kyoshin/cf/CtrlMovePC.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "monolib/core/CPadManager.hpp"
@@ -121,11 +122,13 @@ public:
     // name-guess. Evidence: their constants stand in the pool in front of those of updateInput.
     f32 getStickX();
     f32 getStickY();
+    virtual void onSceneStopped() { mFieldSprint.reset(); }
 
     // Move angles of the last 32 updates, 100.0 for those with the stick at rest.
     f32 mMoveAngleLog[32];     // 0x1DC
     u32 mMoveAngleLogPos;      // 0x25C next entry to write
     u32 mField260;             // 0x260
+    FieldSprint mFieldSprint;  // PC version: L3 sprint toggle outside battle
 };
 
 // The controller of the player with a gamepad (kinds 4 to 7).

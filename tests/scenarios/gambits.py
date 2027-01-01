@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""In-game automated tests for native Party Gambits (CGambitWin) and AI execution.
+"""In-game automated tests for native Party Gambits (CGambitWin) and unified AI execution.
 
     gambits.py --binary <ReplicaMonado> --disc <game.rvz> --save <directory> [test ...]
 """
@@ -14,6 +14,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from harness import SuiteRegistry, expect, expect_free, press, run_suite_cli, wait_for, windows  # noqa: E402
+from run_scenarios import RpcError  # noqa: E402
 
 REGISTRY = SuiteRegistry("gambits", default_tags=("gambits", "party"))
 
@@ -84,37 +85,45 @@ def gambits_hidden_in_vanilla(game, _save_dir):
     expect_free(game)
 
 
-@test("gambits_loadout_mode_and_reset", tags=("smoke",), config={"profile": "enhanced"})
-def gambits_loadout_mode_and_reset(game, _save_dir):
-    """Switch Shulk to Loadout 2 and Custom Gambits, verify persistence on close, then Reset to Default."""
+@test("gambits_readonly_default_and_loadout_reset", tags=("smoke",), config={"profile": "enhanced"})
+def gambits_readonly_default_and_loadout_reset(game, _save_dir):
+    """Default slot 0 is read-only; Loadout 1 can be edited and reset back to default."""
     open_party(game)
     expect(gambits_state(game) == {}, f"expected clean default state, got {gambits_state(game)}")
 
-    # Open Shulk's Gambits (ZR)
+    # Open Shulk's Gambits (ZR) on slot 0 (Default Read-Only)
     press(game, "zr", then=60)
-    # Row 0 = Loadout: switch from Loadout 1 -> Loadout 2 (Right)
-    press(game, "right", then=25)
-    # Row 1 = AI Mode: switch from Smart AI (0) -> Custom Gambits (1)
-    press(game, "down", then=20)
-    press(game, "right", then=25)
-    # Close Gambits (B) to commit
+    # Move to Rule 1 (Down x2) and try toggling (Y) and opening picker (A) -> must be refused, no state change.
+    press(game, "down", then=15)
+    press(game, "down", then=15)
+    press(game, "y", then=15)
+    press(game, "a", then=15)
+    press(game, "b", then=60)
+    expect(gambits_state(game) == {}, f"Default slot 0 must stay read-only, got {gambits_state(game)}")
+
+    # Reopen, switch to Loadout 1 (Right on Row 0), toggle Rule 1 off (Down x2 + Y), close to commit.
+    press(game, "zr", then=60)
+    press(game, "right", then=20)
+    press(game, "down", then=15)
+    press(game, "down", then=15)
+    press(game, "y", then=20)
     press(game, "b", then=60)
 
     st = gambits_state(game)
     expect("1" in st, f"expected Shulk ('1') in gambits state after edit, got {st}")
-    expect(st["1"]["a"] == 1, f"expected Shulk activeSlot=1 (Loadout 2), got {st['1']}")
-    expect(st["1"]["s"][1][0] == 1, f"expected Loadout 2 mode=Custom(1), got {st['1']['s'][1]}")
+    expect(st["1"]["a"] == 1, f"expected Shulk activeSlot=1 (Loadout 1), got {st['1']}")
+    expect(st["1"]["s"][0] is not None and st["1"]["s"][0][0][0] == 0,
+           f"expected Loadout 1 Rule 1 disabled, got {st['1']['s'][0]}")
 
-    # Reopen Gambits (ZR), navigate to Load Preset (Row 2, which defaults to Reset to Default) and apply (A)
+    # Reopen, navigate to Load Preset (Row 1, defaults to Reset to Default) and apply (A)
     press(game, "zr", then=60)
-    press(game, "down", then=20)
     press(game, "down", then=20)
     press(game, "a", then=25)
     press(game, "b", then=60)
 
     st2 = gambits_state(game)
-    expect("1" in st2, f"expected Shulk still on Loadout 2, got {st2}")
-    expect(st2["1"]["s"][1][0] == 0, f"expected Loadout 2 reset to SmartDefault(0), got {st2['1']['s'][1]}")
+    expect("1" in st2 and st2["1"]["a"] == 1, f"expected Shulk still on Loadout 1, got {st2}")
+    expect(st2["1"]["s"][0] is None, f"expected Loadout 1 reset to null (matches default), got {st2['1']['s'][0]}")
 
     close_to_field(game)
     expect_free(game)
@@ -122,36 +131,34 @@ def gambits_loadout_mode_and_reset(game, _save_dir):
 
 @test("gambits_character_loadout_roundtrip", config={"profile": "enhanced"})
 def gambits_character_loadout_roundtrip(game, _save_dir):
-    """Saving a Character Loadout stores the active Gambit loadout slot, and re-applying switches back to it."""
+    """Saving a Character Loadout stores active Gambit slot 8 (Loadout 8) and re-applying restores it."""
     open_party(game)
 
-    # Switch Shulk to Gambit Loadout 3 (slot index 2) and close
+    # Switch Shulk to Gambit Loadout 8 (slot index 8: press Left once from 0 to wrap to 8) and close
     press(game, "zr", then=60)
-    press(game, "right", then=20)
-    press(game, "right", then=20)
+    press(game, "left", then=20)
     press(game, "b", then=60)
     st = gambits_state(game)
-    expect("1" in st and st["1"]["a"] == 2, f"expected Shulk activeSlot=2 (Loadout 3), got {st}")
+    expect("1" in st and st["1"]["a"] == 8, f"expected Shulk activeSlot=8 (Loadout 8), got {st}")
 
     # Save Character Loadout 1 (ZL -> X -> B)
     press(game, "zl", then=60)
     press(game, "x", then=30)
     press(game, "b", then=80)
 
-    # Switch Shulk back to Gambit Loadout 1 (slot index 0)
+    # Switch Shulk back to Default (slot index 0: press Right once from 8 to wrap to 0)
     press(game, "zr", then=60)
-    press(game, "left", then=20)
-    press(game, "left", then=20)
+    press(game, "right", then=20)
     press(game, "b", then=60)
-    expect(gambits_state(game) == {}, f"expected default gambits on Loadout 1, got {gambits_state(game)}")
+    expect(gambits_state(game) == {}, f"expected default gambits on slot 0, got {gambits_state(game)}")
 
-    # Re-apply Character Loadout 1 (ZL -> A -> B) and confirm active Gambit slot switches back to Loadout 3!
+    # Re-apply Character Loadout 1 (ZL -> A -> B) and confirm active Gambit slot switches back to Loadout 8!
     press(game, "zl", then=60)
     press(game, "a", then=30)
     press(game, "b", then=80)
     st_after = gambits_state(game)
-    expect("1" in st_after and st_after["1"]["a"] == 2,
-           f"expected Character Loadout apply to restore Shulk activeSlot=2, got {st_after}")
+    expect("1" in st_after and st_after["1"]["a"] == 8,
+           f"expected Character Loadout apply to restore Shulk activeSlot=8, got {st_after}")
 
     close_to_field(game)
     expect_free(game)
@@ -181,8 +188,8 @@ def member_by_id(game, char_id):
 
 @test("gambits_smart_melia_and_shulk_battle_behaviour", tags=("smoke",), config={"profile": "enhanced"})
 def gambits_smart_melia_and_shulk_battle_behaviour(game, _save_dir):
-    """In an Enhanced battle with Reyn leading, AI Melia summons Bolt first and builds >=2 buff orbs,
-    and AI Shulk actively casts combat arts."""
+    """In an Enhanced battle with Reyn leading, default Gambit Melia summons Bolt first and builds >=2 buff orbs,
+    and default Gambit Shulk actively casts combat arts."""
     expect(engage_bionis_leg_battle(game, [2, 1, 7]), "failed to engage an enemy on Bionis' Leg")
 
     melia_arts_seen = []
@@ -210,27 +217,33 @@ def gambits_smart_melia_and_shulk_battle_behaviour(game, _save_dir):
             break
 
     expect("Summon Bolt" in melia_arts_seen,
-           f"expected Smart AI Melia to cast Summon Bolt, saw arts={melia_arts_seen}")
+           f"expected Gambit Melia to cast Summon Bolt, saw arts={melia_arts_seen}")
     expect(melia_max_orbs >= 2,
-           f"expected Smart AI Melia to build >=2 buff orbs, max_orbs={melia_max_orbs}, arts={melia_arts_seen}")
+           f"expected Gambit Melia to build >=2 buff orbs, max_orbs={melia_max_orbs}, arts={melia_arts_seen}")
     expect(len(shulk_arts_seen) >= 1,
-           f"expected Smart AI Shulk to cast at least one art in battle, saw arts={shulk_arts_seen}")
+           f"expected Gambit Shulk to cast at least one art in battle, saw arts={shulk_arts_seen}")
 
 
-@test("gambits_picker_popups_and_scroll", tags=("smoke",), config={"profile": "enhanced"})
-def gambits_picker_popups_and_scroll(game, _save_dir):
-    """Test the new pop-out Loadout, Condition, and Action pickers and 20-slot scrolling."""
+@test("gambits_picker_condition2_and_scroll", tags=("smoke",), config={"profile": "enhanced"})
+def gambits_picker_condition2_and_scroll(game, _save_dir):
+    """Test Loadout, Condition 1, Condition 2, and Action pickers plus 32-slot scrolling."""
     open_party(game)
     press(game, "zr", then=60)
 
-    # Row 0 = Loadout: press A to open Loadout picker, Down to Loadout 2, A to select
+    # Row 0 = Loadout: press A to open Loadout picker, Down to Loadout 1, A to select
     press(game, "a", then=20)
     press(game, "down", then=15)
     press(game, "a", then=20)
 
-    # Jump to Rule 1 (Down x3), open Condition picker (A), jump section (R), pick first item (A)
-    for _ in range(3):
-        press(game, "down", then=12)
+    # Jump to Rule 1 (Down x2), open Condition 1 picker (A), jump section (R), pick first item (A)
+    press(game, "down", then=12)
+    press(game, "down", then=12)
+    press(game, "a", then=20)
+    press(game, "r", then=15)
+    press(game, "a", then=20)
+
+    # Switch to Condition 2 column (Right), open Condition 2 picker (A), jump section (R), pick item (A)
+    press(game, "right", then=15)
     press(game, "a", then=20)
     press(game, "r", then=15)
     press(game, "a", then=20)
@@ -241,14 +254,21 @@ def gambits_picker_popups_and_scroll(game, _save_dir):
     press(game, "down", then=15)
     press(game, "a", then=20)
 
-    # Scroll down past rule 10 into rules 11..15 to verify 20-slot scrolling doesn't crash or jam
-    for _ in range(12):
+    # Scroll down past rule 11 to rule 17 and toggle it off to prove 32-slot scrolling actually moved!
+    for _ in range(16):
         press(game, "down", then=8)
+    press(game, "y", then=15)
 
     press(game, "b", then=60)
     st = gambits_state(game)
-    expect("1" in st and st["1"]["a"] == 1 and st["1"]["s"][1][0] == 1,
-           f"expected Shulk Loadout 2 Custom Gambits after picker edits, got {st}")
+    expect("1" in st and st["1"]["a"] == 1 and st["1"]["s"][0] is not None,
+           f"expected Shulk Loadout 1 edited after picker edits, got {st}")
+    rules = st["1"]["s"][0]
+    rule0 = rules[0]
+    expect(len(rule0) == 4 and rule0[1] != 11 and rule0[2] != 60 and rule0[3] != 0,
+           f"expected Rule 1 to update cond1, action, and cond2 (4 elements), got {rule0}")
+    expect(len(rules) > 16 and rules[16][0] == 0,
+           f"expected scrolled Rule 17 (index 16) to be toggled OFF, got {rules[16] if len(rules) > 16 else None}")
 
     close_to_field(game)
     expect_free(game)
@@ -256,9 +276,8 @@ def gambits_picker_popups_and_scroll(game, _save_dir):
 
 @test("gambits_party_commands_respected_in_battle", tags=("smoke",), config={"profile": "enhanced"})
 def gambits_party_commands_respected_in_battle(game, _save_dir):
-    """D-Pad party commands ('Focus Attacks!' and 'Come to Me!') must be respected by Gambits/Smart AI."""
+    """D-Pad party commands ('Focus Attacks!' and 'Come to Me!') must be respected by Gambits."""
     expect(engage_bionis_leg_battle(game, [2, 1, 7]), "failed to engage an enemy on Bionis' Leg")
-    # Let the battle-start Zeal QTE (CMenuBattleCommu) finish before issuing party commands.
     game.step(120)
 
     # Issue 'Focus Attacks!' (hold ZR, then press D-pad Up while holding ZR)
@@ -285,7 +304,6 @@ def gambits_party_commands_respected_in_battle(game, _save_dir):
     expect(melia and melia.get("come_to_me") is True,
            f"expected Melia come_to_me=True after Come to Me!, got {melia}")
 
-    # Step forward while Come to Me! is active and confirm neither starts a new Gambit art
     game.step(30)
     shulk2 = member_by_id(game, 1)
     melia2 = member_by_id(game, 7)
@@ -293,7 +311,6 @@ def gambits_party_commands_respected_in_battle(game, _save_dir):
            f"expected Shulk to remain in Come to Me! state, got {shulk2}")
     expect(melia2 and melia2.get("come_to_me") is True,
            f"expected Melia to remain in Come to Me! state, got {melia2}")
-
 
 
 @test("gambits_arts_of_the_disc", config={"profile": "enhanced"})
@@ -317,23 +334,16 @@ def gambits_arts_of_the_disc(game, _save_dir):
 NO_DAMAGE = 1  # cf::BattleStatus
 
 
-def answer_blue_vision(game, is_custom):
-    """A computer-controlled Shulk protects the party with Monado Armour from an ether art that he foresees."""
+@test("gambits_shulk_answers_blue_vision", tags=("combat",), config={"profile": "enhanced"})
+def gambits_shulk_answers_blue_vision(game, _save_dir):
+    """Default Gambit Shulk protects the party with Monado Armour from a foreseen ether art."""
     game.set_party([1])
     game.wait_until({"game.busy": ""}, timeout_frames=3000)
     game.equip_weapon(0)
     game.step(60)
-    game.give(exp=100)  # a level, which also works out the stats with the new weapon
-    # Activate Monado, Enchant, Shield, Speed and Armour. Not Eater, which would remove NO_DAMAGE from the enemy
+    game.give(exp=100)
+    # Activate Monado, Enchant, Shield, Speed and Armour. Not Eater, which would remove NO_DAMAGE from the enemy.
     game.learn_arts(1, 4, 5, 6, 9)
-    if is_custom:  # his default gambits instead of the smart AI
-        open_party(game)
-        press(game, "zr", then=60)
-        press(game, "down", then=20)
-        press(game, "right", then=25)
-        press(game, "b", then=60)
-        close_to_field(game)
-        expect(gambits_state(game)["1"]["s"][0][0] == 1, f"Shulk has no custom gambits: {gambits_state(game)}")
     game.set_party([2, 1])
     game.wait_until({"game.busy": ""}, timeout_frames=3000)
     game.step(120, lstick=[0, -1])
@@ -343,15 +353,15 @@ def answer_blue_vision(game, is_custom):
     game.step(40)
     game.step(3, buttons=["a"])
     wait_for(game, lambda: game.state()["game"]["in_battle"], "the battle", frames=240)
-    game.set_status(NO_DAMAGE, 600)  # one Back Slash can defeat it before it uses an art
+    game.set_status(NO_DAMAGE, 600)
     game.foresee_all()
     visions = 0
     had_vision = False
     frames = 0
-    while visions < 4 and frames < 12000:  # the enemy uses its arts only now and then
+    while visions < 4 and frames < 12000:
         game.set_hp("enemies", 9999)
         game.set_hp("party", 9999)
-        if had_vision:  # not before, or he casts Speed again and again instead of going to the enemy
+        if had_vision:
             game.fill_talent_gauge()
         game.step(8)
         frames += 8
@@ -362,21 +372,50 @@ def answer_blue_vision(game, is_custom):
             return
         if vision:
             visions += not had_vision
-            game.change_vision(False, False)  # an ether art; each time, as the enemy may get its arts again
+            game.change_vision(False, False)
         had_vision = bool(vision)
     expect(False, f"Shulk did not use Monado Armour in {visions} visions")
 
 
-@test("gambits_smart_shulk_answers_blue_vision", tags=("combat",), config={"profile": "enhanced"})
-def gambits_smart_shulk_answers_blue_vision(game, _save_dir):
-    """The smart AI of Shulk uses Monado Armour against a foreseen ether art."""
-    answer_blue_vision(game, False)
+@test("gambits_rpc_set_gambits", tags=("smoke",), config={"profile": "enhanced"})
+def gambits_rpc_set_gambits(game, _save_dir):
+    """The set_gambits test RPC validates strictly, rejects invalid/conflicting requests cleanly, and resets."""
+    expect(gambits_state(game) == {}, f"expected clean default gambits, got {gambits_state(game)}")
 
+    def expect_rpc_error(fn, substr):
+        try:
+            fn()
+        except RpcError as e:
+            expect(substr in str(e), f"expected '{substr}' in RpcError, got: {e}")
+            return
+        expect(False, f"expected RpcError containing '{substr}'")
 
-@test("gambits_custom_shulk_answers_blue_vision", tags=("combat",), config={"profile": "enhanced"})
-def gambits_custom_shulk_answers_blue_vision(game, _save_dir):
-    """The gambit "Blue Vision: Monado Armour" works."""
-    answer_blue_vision(game, True)
+    # Reject read-only slot 0, character-invalid arts, preset+rules conflict, and bad state JSON without mutating state.
+    expect_rpc_error(lambda: game.set_gambits(char=1, slot=0, rules=[[1, 0, 36]]), "read-only Default slot 0")
+    expect_rpc_error(lambda: game.set_gambits(char=2, slot=1, rules=[[1, 0, 60]]), "invalid for this character")
+    expect_rpc_error(lambda: game.set_gambits(char=2, slot=1, preset=1), "not valid for this character")
+    expect_rpc_error(lambda: game.set_gambits(char=1, slot=1, preset=5, rules=[[1, 0, 36]]), "cannot combine preset and rules")
+    expect_rpc_error(lambda: game.set_gambits(state='{"1":{"a":99}}'), "active slot must be 0..8")
+    expect_rpc_error(lambda: game.set_gambits(state='{} junk'), "not valid JSON")
+    expect(gambits_state(game) == {}, f"rejected RPCs must not mutate state, got {gambits_state(game)}")
+
+    # Set a custom 2-condition rule on Loadout 1, apply ClearAll preset on Loadout 2, and roundtrip via state.
+    game.set_gambits(char=1, slot=1, rules=[[1, 13, 65, 25]])  # VisionEther + SelfHpAbove50 -> MonadoArmour
+    st = gambits_state(game)
+    expect("1" in st and st["1"]["a"] == 1 and st["1"]["s"][0] == [[1, 13, 65, 25]],
+           f"expected custom Loadout 1 rule via set_gambits, got {st}")
+
+    game.set_gambits(char=1, slot=2, preset=5)  # ClearAll
+    st2 = gambits_state(game)
+    expect(st2["1"]["a"] == 2 and st2["1"]["s"][1] == [], f"expected ClearAll on Loadout 2, got {st2}")
+
+    game.set_gambits(reset=True)
+    expect(gambits_state(game) == {}, f"expected default gambits after reset, got {gambits_state(game)}")
+
+    game.set_gambits(state=st2)
+    expect(gambits_state(game) == st2, f"expected state restore to match, got {gambits_state(game)}")
+    game.set_gambits(reset=True)
+    expect(gambits_state(game) == {}, f"expected default gambits after final reset, got {gambits_state(game)}")
 
 
 if __name__ == "__main__":

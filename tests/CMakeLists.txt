@@ -312,6 +312,16 @@ monado_add_unit_test(test_bdat_extend
 target_link_libraries(test_bdat_extend PRIVATE monado_common)
 target_include_directories(test_bdat_extend PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
+monado_add_unit_test(test_custom_statuses
+    SOURCES
+        unit/test_custom_statuses.cpp
+        ${CMAKE_SOURCE_DIR}/src/kyoshin/cf/CustomStatuses.cpp
+        ${CMAKE_SOURCE_DIR}/src/kyoshin/plugin/CBdat.cpp
+        ${CMAKE_SOURCE_DIR}/src/kyoshin/plugin/BdatExtend.cpp
+)
+target_link_libraries(test_custom_statuses PRIVATE monado_common)
+target_include_directories(test_custom_statuses PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
+
 monado_add_unit_test(test_enhanced_arts
     SOURCES
         unit/test_enhanced_arts.cpp
@@ -355,6 +365,12 @@ monado_add_unit_test(test_chance_arts
         unit/test_chance_arts.cpp
 )
 target_include_directories(test_chance_arts PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
+monado_add_unit_test(test_field_sprint
+    SOURCES
+        unit/test_field_sprint.cpp
+)
+target_include_directories(test_field_sprint PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
 monado_add_unit_test(test_fs_and_formats
     SOURCES

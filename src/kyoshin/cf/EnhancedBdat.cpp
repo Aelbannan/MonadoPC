@@ -1,6 +1,9 @@
 #include "kyoshin/cf/EnhancedBdat.hpp"
 
+#include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/GemRegistry.hpp"
+#include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/plugin/BdatExtend.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "monado/profiles.hpp"
@@ -65,15 +68,27 @@ void buildSkillListTable() {
 
 } // namespace
 
+void rebuildBuffListTable() {
+    const BdatHeader* baseBuffs = CBdat::getBaseFP("BTL_bufflist");
+    BdatHeader* extended = cf::custom_statuses::rebuildBuffListTable(baseBuffs, monado::profiles::isEnhanced());
+    CBdat::setTableOverride("BTL_bufflist", extended);
+    if (cf::CfBdat::spBtlBuffListFileData != nullptr) {
+        cf::CfBdat::spBtlBuffListFileData = CBdat::getInstance()->getFP("BTL_bufflist");
+    }
+}
+
 void registerAll() {
     CBdat::clearTableOverrides();
     sExtendedSkillTable.clear();
+    cf::custom_statuses::resetHelpShown();
 
     if (!monado::profiles::isEnhanced()) {
+        cf::custom_statuses::rebuildBuffListTable(nullptr, false);
         return;
     }
 
     buildSkillListTable();
+    rebuildBuffListTable();
 }
 
 bool hasGems() { return !sExtendedSkillTable.empty(); }

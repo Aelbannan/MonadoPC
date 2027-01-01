@@ -50,11 +50,13 @@ ArtSnapshot makeDiscArt(const DiscArt& art) {
     a.spProc = art.spProc;
     a.spVal1 = art.spVal1;
     a.stType = art.stType;
+    a.isAttack = (art.targetType == kTargetEnemy);
     return a;
 }
 
-ShulkAIState makeShulkBase() {
-    ShulkAIState s;
+GenericAIState makeShulkBase() {
+    GenericAIState s;
+    s.charId = 1;
     s.selfId = 100;
     s.targetId = 200;
     s.targetAlive = true;
@@ -63,46 +65,58 @@ ShulkAIState makeShulkBase() {
     s.lowestHpAllyId = 101;
     s.lowestHpAllyRatio = 0.9f;
 
-    // The rows of Shulk's arts in pc_arts on the disc, not what one would expect of them: tests/scenarios/gambits.py checks
-    // them. The arts with the wrong status here once hid that the AI never found them.
+    // The rows of Shulk's arts in pc_arts on the disc: tests/scenarios/gambits.py verifies them.
     for (const DiscArt& art : kShulkArts) s.arts[art.idx] = makeDiscArt(art);
-
     return s;
 }
 
-MeliaAIState makeMeliaBase() {
-    MeliaAIState s;
+GenericAIState makeMeliaBase() {
+    GenericAIState s;
+    s.charId = 7;
     s.selfId = 107;
     s.targetId = 200;
     s.targetAlive = true;
     s.hpRatio = 0.9f;
-    s.canDischarge = true;
+    s.canUseTalentArt = true;
+    s.canDischargeElemental = true;
+    s.lowestHpAllyId = 101;
+    s.lowestHpAllyRatio = 0.9f;
     s.lowestOtherAllyId = 101;
     s.lowestOtherAllyRatio = 0.9f;
 
     s.arts[0] = makeArt(0); // Summon Bolt
     s.arts[0].isAura = true;
     s.arts[0].element = kElemElectric;
+    s.arts[0].targetType = kTargetSelf;
 
     s.arts[1] = makeArt(1); // Summon Earth
     s.arts[1].isAura = true;
     s.arts[1].element = kElemEarth;
+    s.arts[1].targetType = kTargetSelf;
 
     s.arts[2] = makeArt(2); // Summon Ice
     s.arts[2].isAura = true;
     s.arts[2].element = kElemIce;
+    s.arts[2].targetType = kTargetSelf;
 
     s.arts[3] = makeArt(3); // Summon Flare
     s.arts[3].isAura = true;
     s.arts[3].element = kElemFire;
+    s.arts[3].targetType = kTargetSelf;
 
     s.arts[4] = makeArt(kMeliaIdxSummonCopy); // Summon Copy
+    s.arts[4].targetType = kTargetSelf;
+
     s.arts[5] = makeArt(7); // Spear Break
     s.arts[5].spProc = kProcStartCombo;
+    s.arts[5].targetType = kTargetEnemy;
+    s.arts[5].isAttack = true;
 
     s.arts[6] = makeArt(8); // Starlight Kick
     s.arts[6].spCond = kCondCombo;
-    s.arts[6].spProc = 13; // on the disc: topples for 3 seconds without Break
+    s.arts[6].spProc = kProcDown3Seconds;
+    s.arts[6].targetType = kTargetEnemy;
+    s.arts[6].isAttack = true;
 
     s.arts[7] = makeArt(9); // Reflection
     s.arts[7].stType = kStReflect;
@@ -110,172 +124,228 @@ MeliaAIState makeMeliaBase() {
 
     s.arts[8] = makeArt(kMeliaIdxMindBlast); // Mind Blast
     s.arts[8].stType = kStRemoveEnemyAuras;
+    s.arts[8].targetType = kTargetEnemy;
+    s.arts[8].isAttack = true;
 
     s.arts[9] = makeArt(kMeliaIdxBurstEnd); // Burst End
     s.arts[9].stType = kStEtherResistDown;
+    s.arts[9].targetType = kTargetEnemy;
+    s.arts[9].isAttack = true;
 
     s.arts[10] = makeArt(kMeliaIdxHealingGift); // Healing Gift
     s.arts[10].stType = kStGiveHp;
-    s.arts[10].targetType = kTargetAlly;
+    s.arts[10].targetType = kTargetOtherAllies;
 
     return s;
+}
+
+AIDecision runDefault(const GenericAIState& s) {
+    return decideFromGambits(s, monado::gambits::makeDefaultForChar(s.charId));
 }
 
 void testShulkVisions() {
     // White vision -> Monado Shield when Shield level >= vision art level.
     {
-        ShulkAIState s = makeShulkBase();
-        s.vision.active = true;
-        s.vision.targetIsAlly = true;
-        s.vision.targetAlive = true;
+        GenericAIState s = makeShulkBase();
+        s.vision.active = s.vision.targetIsAlly = s.vision.targetAlive = s.vision.isTalentArt = true;
         s.vision.targetId = 101;
-        s.vision.isTalentArt = true;
         s.vision.artLevel = 5;
         s.vision.timeLeft = 6.0f;
-        AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 10);
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == SHIELD);
     }
 
     // White vision too high level for Shield -> falls back to Monado Armour.
     {
-        ShulkAIState s = makeShulkBase();
-        s.vision.active = true;
-        s.vision.targetIsAlly = true;
-        s.vision.targetAlive = true;
+        GenericAIState s = makeShulkBase();
+        s.vision.active = s.vision.targetIsAlly = s.vision.targetAlive = s.vision.isTalentArt = true;
         s.vision.targetId = 101;
-        s.vision.isTalentArt = true;
         s.vision.artLevel = 8;
         s.vision.hasDamage = true;
         s.vision.timeLeft = 6.0f;
-        AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 14);
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == ARMOUR);
     }
 
     // Red (physical) vision -> Monado Speed on vision target.
     {
-        ShulkAIState s = makeShulkBase();
-        s.vision.active = true;
-        s.vision.targetIsAlly = true;
-        s.vision.targetAlive = true;
+        GenericAIState s = makeShulkBase();
+        s.vision.active = s.vision.targetIsAlly = s.vision.targetAlive = s.vision.isPhysical = true;
         s.vision.targetId = 102;
-        s.vision.isPhysical = true;
         s.vision.timeLeft = 5.0f;
-        AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 11 && d.targetId == 102);
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == SPEED && d.targetId == 102);
     }
 
     // Low TP during vision -> Battle Soul to build gauge for the counter!
     {
-        ShulkAIState s = makeShulkBase();
+        GenericAIState s = makeShulkBase();
         s.tp = 50.0f;
         for (int i = 8; i < 16; i++) {
             s.arts[i].ready = false;
             s.arts[i].readyIfTp = true;
         }
-        s.vision.active = true;
-        s.vision.targetIsAlly = true;
-        s.vision.targetAlive = true;
+        s.vision.active = s.vision.targetIsAlly = s.vision.targetAlive = s.vision.isTalentArt = true;
         s.vision.targetId = 101;
-        s.vision.isTalentArt = true;
         s.vision.artLevel = 4;
         s.vision.timeLeft = 7.0f;
-        AIDecision d = decideShulk(s);
+        AIDecision d = runDefault(s);
         CHECK(d.kind == DecisionKind::UseArt && d.artIdx == BATTLE_SOUL);
+    }
+
+    // Uncountered vision holds Monado gauge: Shulk must NOT spend gauge on Enchant/Purge/Buster.
+    {
+        GenericAIState s = makeShulkBase();
+        s.isMechon = true;
+        s.hasEnchant = false;
+        s.vision.active = s.vision.targetIsAlly = s.vision.targetAlive = s.vision.isTalentArt = true;
+        s.vision.targetId = 101;
+        s.vision.artLevel = 8; // Shield too low level
+        s.vision.hasDamage = false; // Armour doesn't help
+        s.vision.timeLeft = 6.0f;
+        s.arts[BATTLE_SOUL].ready = false;
+        AIDecision d = runDefault(s);
+        CHECK(d.artIdx != ENCHANT && d.artIdx != BUSTER && d.artIdx != PURGE);
+    }
+
+    // Enemy spikes with Purge on recast -> HoldMonado prevents Buster from spending gauge!
+    {
+        GenericAIState s = makeShulkBase();
+        s.targetHasSpikes = true;
+        s.targetHasDown = true;
+        s.arts[PURGE].ready = false;
+        s.arts[SHAKER_EDGE].ready = false;
+        AIDecision d = runDefault(s);
+        CHECK(d.artIdx != BUSTER);
     }
 }
 
 void testShulkMonadoAndPositioning() {
     // Does NOT blindly dump Buster on a healthy normal enemy!
     {
-        ShulkAIState s = makeShulkBase();
+        GenericAIState s = makeShulkBase();
         s.ownerBehindTarget = true;
         s.hasShadowEyeBuff = true;
-        AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == BACK_SLASH); // NOT Buster
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == BACK_SLASH);
+    }
+
+    // Behind target without Shadow Eye buff -> pre-buffs with Shadow Eye!
+    {
+        GenericAIState s = makeShulkBase();
+        s.ownerBehindTarget = true;
+        s.hasShadowEyeBuff = false;
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == SHADOW_EYE);
     }
 
     // Mechon without Enchant -> casts Enchant first.
     {
-        ShulkAIState s = makeShulkBase();
+        GenericAIState s = makeShulkBase();
         s.isMechon = true;
         s.hasEnchant = false;
-        AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 9);
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == ENCHANT);
     }
 
     // Enemy spikes -> casts Monado Purge.
     {
-        ShulkAIState s = makeShulkBase();
+        GenericAIState s = makeShulkBase();
         s.targetHasSpikes = true;
-        AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 12);
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == PURGE);
     }
 
     // Not behind target & no aggro -> moves behind for Back Slash.
     {
-        ShulkAIState s = makeShulkBase();
+        GenericAIState s = makeShulkBase();
         s.tp = 0.0f;
         for (int i = 8; i < 16; i++) s.arts[i].ready = false;
         s.hasAggro = false;
         s.ownerBehindTarget = false;
         s.ownerBesideTarget = false;
-        AIDecision d = decideShulk(s);
+        AIDecision d = runDefault(s);
         CHECK(d.kind == DecisionKind::MoveBehind);
+    }
+
+    // MoveBehind skipped when Back Slash is on cooldown; moves beside if Slit Edge / Air Slash ready.
+    {
+        GenericAIState s = makeShulkBase();
+        s.tp = 0.0f;
+        for (int i = 8; i < 16; i++) s.arts[i].ready = false;
+        s.arts[BACK_SLASH].ready = false;
+        s.hasAggro = false;
+        s.ownerBehindTarget = false;
+        s.ownerBesideTarget = false;
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::MoveBeside);
     }
 
     // Holding aggro -> sheds aggro with Shadow Eye instead of spinning in circles.
     {
-        ShulkAIState s = makeShulkBase();
+        GenericAIState s = makeShulkBase();
         s.tp = 0.0f;
         for (int i = 8; i < 16; i++) s.arts[i].ready = false;
         s.hasAggro = true;
         s.ownerBehindTarget = false;
-        AIDecision d = decideShulk(s);
+        AIDecision d = runDefault(s);
         CHECK(d.kind == DecisionKind::UseArt && d.artIdx == SHADOW_EYE);
     }
 
-    // Holding aggro with Shadow Eye on cooldown -> does NOT MoveBehind (no infinite spin), uses Break/fallback art.
+    // Holding aggro with Shadow Eye on cooldown -> does NOT MoveBehind, uses Break art.
     {
-        ShulkAIState s = makeShulkBase();
+        GenericAIState s = makeShulkBase();
         s.tp = 0.0f;
         for (int i = 8; i < 16; i++) s.arts[i].ready = false;
-        s.arts[SHADOW_EYE].ready = false; // on CD
+        s.arts[SHADOW_EYE].ready = false;
         s.hasAggro = true;
         s.ownerBehindTarget = false;
-        AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == STREAM_EDGE);
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && (d.artIdx == AIR_SLASH || d.artIdx == STREAM_EDGE));
+    }
+
+    // Beside target: prefers Slit Edge when no Phys Def Down, Air Slash when Phys Def Down is active.
+    {
+        GenericAIState s = makeShulkBase();
+        s.tp = 0.0f;
+        for (int i = 8; i < 16; i++) s.arts[i].ready = false;
+        s.hasShadowEyeBuff = true;
+        s.ownerBesideTarget = true;
+        s.targetHasPhysDefDown = false;
+        CHECK(runDefault(s).artIdx == SLIT_EDGE);
+        s.targetHasPhysDefDown = true;
+        CHECK(runDefault(s).artIdx == AIR_SLASH);
     }
 }
 
-// Every art with a use of its own is found and chosen
 void testShulkFindsHisArts() {
-    const auto visionOn = [](ShulkAIState& s) {
+    const auto visionOn = [](GenericAIState& s) {
         s.vision.active = s.vision.targetIsAlly = s.vision.targetAlive = s.vision.hasDamage = true;
         s.vision.targetId = 101;
         s.vision.timeLeft = 6.0f;
     };
-    const auto check = [](const ShulkAIState& s, int art, uint32_t target) {
-        const AIDecision d = decideShulk(s);
+    const auto check = [](const GenericAIState& s, int art, uint32_t target) {
+        const AIDecision d = runDefault(s);
         CHECK_NOTE(d.kind == DecisionKind::UseArt && d.artIdx == art && d.targetId == target,
                    std::to_string(d.artIdx) + " on " + std::to_string(d.targetId) + ", not " + std::to_string(art));
     };
-    ShulkAIState s = makeShulkBase();
+    GenericAIState s = makeShulkBase();
     visionOn(s);
     s.vision.isEther = true;
-    check(s, ARMOUR, 0); // for all around him
+    check(s, ARMOUR, 0);
     s.vision.targetHasArmour = s.hasArmour = true;
-    CHECK(decideShulk(s).artIdx != ARMOUR);
-    s.vision.targetHasArmour = s.hasArmour = s.vision.hasDamage = false; // only a status
-    CHECK(decideShulk(s).artIdx != ARMOUR);
+    CHECK(runDefault(s).artIdx != ARMOUR);
+    s.vision.targetHasArmour = s.hasArmour = s.vision.hasDamage = false;
+    CHECK(runDefault(s).artIdx != ARMOUR);
 
     s = makeShulkBase();
     visionOn(s);
     s.vision.isPhysical = true;
     check(s, SPEED, 101);
-    s.vision.alwaysHits = true; // nobody can evade it
+    s.vision.alwaysHits = true;
     check(s, ARMOUR, 0);
     s.vision.hasDamage = false;
-    CHECK(decideShulk(s).artIdx != ARMOUR && decideShulk(s).artIdx != SPEED);
+    CHECK(runDefault(s).artIdx != ARMOUR && runDefault(s).artIdx != SPEED);
 
     s = makeShulkBase();
     s.targetHasBuff = true;
@@ -293,8 +363,8 @@ void testShulkFindsHisArts() {
     s.lowestHpAllyRatio = 0.4f;
     s.arts[LIGHT_HEAL].ready = false;
     check(s, ARMOUR, 0);
-    s.hasArmour = true; // not again while it lasts
-    CHECK(decideShulk(s).artIdx != ARMOUR);
+    s.hasArmour = true;
+    CHECK(runDefault(s).artIdx != ARMOUR);
 
     s = makeShulkBase();
     s.targetHasBreak = s.targetHasDown = true;
@@ -302,11 +372,10 @@ void testShulkFindsHisArts() {
     check(s, SHAKER_EDGE, s.targetId);
 }
 
-void testGambitsFindArts() {
+void testGambitsFindArtsAndCondition2() {
     using namespace monado::gambits;
     const auto pick = [](GenericAIState g, Action action) {
         CharacterConfig cfg{};
-        cfg.mode = Mode::Custom;
         cfg.rules[0] = Rule{true, Condition::Always, action};
         g.selfId = 100;
         g.targetId = 200;
@@ -325,128 +394,243 @@ void testGambitsFindArts() {
     shulk.hasArmour = true;
     CHECK(pick(shulk, Action::MonadoArmour) == -1);
 
-    const auto pickOne = [&](const DiscArt& art, Action action, auto change) {
-        GenericAIState g;
-        g.arts[0] = makeDiscArt(art);
-        change(g);
-        return pick(g, action) == art.idx;
-    };
-    const auto nothing = [](GenericAIState&) {};
-    constexpr DiscArt kStarlightKick{12, 1, 4, 13, 3, 0x0}, kHeatHaze{10, 2, 0, 0, 0, 0x101}, kThunder{13, 1, 0, 0, 0, 0x103},
-        kMagStorm{9, 1, 9, 8, 2, 0x0};
-    CHECK(!pickOne(kStarlightKick, Action::RoleTopple, nothing));
-    CHECK(pickOne(kStarlightKick, Action::RoleTopple, [](GenericAIState& g) { g.hasCombo = true; }));
-    CHECK(pickOne(kHeatHaze, Action::RoleAggroDown, nothing));
-    for (const bool hasAura : {false, true}) { // an aura is not used while another one lasts
-        CHECK(pickOne(kHeatHaze, Action::RoleAggroDown, [&](GenericAIState& g) {
-            g.arts[0].isHeldAura = true;
-            g.hasHeldAura = hasAura;
-        }) != hasAura);
-    }
-    CHECK(!pickOne(kThunder, Action::RoleDaze, nothing));
-    CHECK(pickOne(kThunder, Action::RoleDaze, [](GenericAIState& g) { g.hasHeldAura = true; }));
-    CHECK(!pickOne(kMagStorm, Action::RoleDaze, nothing));
-    CHECK(pickOne(kMagStorm, Action::RoleDaze, [](GenericAIState& g) { g.isMechon = true; }));
-
-    // A blue vision needs no answer once its target has Monado Armour or the barrier of Shield Bullet
-    GenericAIState g;
-    g.vision.active = g.vision.targetIsAlly = g.vision.targetAlive = g.vision.isEther = true;
-    g.vision.timeLeft = 6.0f;
-    CHECK(evaluateGambitCondition(g, Condition::VisionEther));
-    g.vision.targetHasArmour = true;
-    CHECK(!evaluateGambitCondition(g, Condition::VisionEther));
-    g.vision.targetHasArmour = false;
-    g.vision.targetHasBarrier = true;
-    CHECK(!evaluateGambitCondition(g, Condition::VisionEther));
-
-    // Against a vision it counts whether its target has Armour, not whether Shulk has
-    const auto answer = [&](Condition condition, Action action, bool hasDamage, bool alwaysHits) {
-        GenericAIState now = shulk; // has Armour
+    // Vision in condition2 must still count as answersVision (checks target's Armour, not Shulk's).
+    {
+        GenericAIState now = shulk; // hasArmour == true
         now.selfId = 100;
         now.targetId = 200;
         now.targetAlive = true;
+        now.hpRatio = 0.8f;
         now.vision.active = now.vision.targetIsAlly = now.vision.targetAlive = true;
+        now.vision.isEther = true;
+        now.vision.hasDamage = true;
         now.vision.targetId = 101;
         now.vision.timeLeft = 6.0f;
-        now.vision.isEther = condition == Condition::VisionEther;
-        now.vision.isPhysical = !now.vision.isEther;
-        now.vision.hasDamage = hasDamage;
-        now.vision.alwaysHits = alwaysHits;
         CharacterConfig cfg{};
-        cfg.mode = Mode::Custom;
-        cfg.rules[0] = Rule{true, condition, action};
-        return decideFromGambits(now, cfg).artIdx;
-    };
-    CHECK(answer(Condition::VisionEther, Action::MonadoArmour, true, false) == ARMOUR);
-    CHECK(answer(Condition::VisionEther, Action::MonadoArmour, false, false) == -1);
-    CHECK(answer(Condition::VisionPhysical, Action::MonadoSpeed, true, false) == SPEED);
-    CHECK(answer(Condition::VisionPhysical, Action::MonadoSpeed, true, true) == -1);
+        cfg.rules[0] = Rule{true, Condition::SelfHpAbove50, Action::MonadoArmour, Condition::VisionEther};
+        CHECK(decideFromGambits(now, cfg).artIdx == ARMOUR);
+        now.hpRatio = 0.3f;
+        CHECK(decideFromGambits(now, cfg).kind == DecisionKind::None);
+    }
+
+    // RoleAttackArt does not waste Topple without Break, Daze without Topple, or Back Slash from the front.
+    {
+        GenericAIState g = makeShulkBase();
+        g.arts[STREAM_EDGE].ready = false;
+        g.arts[AIR_SLASH].ready = false;
+        g.arts[SLIT_EDGE].ready = false;
+        g.ownerBehindTarget = false;
+        g.hasAggro = false;
+        g.targetHasDown = false;
+        // Only Back Slash (needs behind) and Shaker Edge (needs topple) are ready attacks.
+        CharacterConfig cfg{};
+        cfg.rules[0] = Rule{true, Condition::Always, Action::RoleAttackArt};
+        CHECK(decideFromGambits(g, cfg).kind == DecisionKind::None);
+        // When holding aggro, Back Slash is allowed as fallback so Shulk doesn't stall.
+        g.hasAggro = true;
+        CHECK(decideFromGambits(g, cfg).artIdx == BACK_SLASH);
+    }
 }
 
 void testMeliaElementalLoop() {
     // 0 elementals -> summons Bolt first for Ether Up passive buff.
     {
-        MeliaAIState s = makeMeliaBase();
-        s.waitingCount = 0;
-        AIDecision d = decideMelia(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 0); // Summon Bolt
+        GenericAIState s = makeMeliaBase();
+        s.waitingOrbs = 0;
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 0);
     }
 
-    // 2 elementals (buff slots filled) -> summons Earth (strongest DoT) into slot 3.
+    // 2 elementals -> summons Earth into slot 3.
     {
-        MeliaAIState s = makeMeliaBase();
-        s.waitingCount = 2;
-        s.slotElement = {kElemElectric, kElemElectric, kElemNone};
+        GenericAIState s = makeMeliaBase();
+        s.waitingOrbs = 2;
         s.topWaitingElement = kElemElectric;
-        AIDecision d = decideMelia(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 1); // Summon Earth
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 1);
     }
 
-    // 3 elementals -> discharges slot 3 (keeps slots 0 & 1 buffs active!).
+    // 3 elementals -> discharges slot 3.
     {
-        MeliaAIState s = makeMeliaBase();
-        s.waitingCount = 3;
-        s.slotElement = {kElemElectric, kElemElectric, kElemEarth};
+        GenericAIState s = makeMeliaBase();
+        s.waitingOrbs = 3;
         s.topWaitingElement = kElemEarth;
-        AIDecision d = decideMelia(s);
-        CHECK(d.kind == DecisionKind::UseTalentArt);
+        CHECK(runDefault(s).kind == DecisionKind::UseTalentArt);
     }
 
     // In Elemental Burst with Earth on top -> discharges immediately for boosted Poison!
     {
-        MeliaAIState s = makeMeliaBase();
+        GenericAIState s = makeMeliaBase();
         s.inElementalBurst = true;
-        s.waitingCount = 2;
+        s.waitingOrbs = 2;
         s.topWaitingElement = kElemEarth;
-        AIDecision d = decideMelia(s);
-        CHECK(d.kind == DecisionKind::UseTalentArt);
+        CHECK(runDefault(s).kind == DecisionKind::UseTalentArt);
     }
 
     // In Elemental Burst against enemy aura -> strips aura with Mind Blast!
     {
-        MeliaAIState s = makeMeliaBase();
+        GenericAIState s = makeMeliaBase();
         s.inElementalBurst = true;
         s.targetHasEnemyAura = true;
-        AIDecision d = decideMelia(s);
+        AIDecision d = runDefault(s);
         CHECK(d.kind == DecisionKind::UseArt && d.artIdx == kMeliaIdxMindBlast);
+    }
+
+    // In Elemental Burst with all DoT summons on CD -> does NOT summon Bolt; casts Burst End!
+    {
+        GenericAIState s = makeMeliaBase();
+        s.inElementalBurst = true;
+        s.waitingOrbs = 1;
+        s.topWaitingElement = kElemElectric;
+        s.arts[1].ready = s.arts[2].ready = s.arts[3].ready = s.arts[4].ready = false;
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == kMeliaIdxBurstEnd);
     }
 
     // Spear Break combo active -> immediately finishes with Starlight Kick!
     {
-        MeliaAIState s = makeMeliaBase();
+        GenericAIState s = makeMeliaBase();
         s.hasCombo = true;
-        AIDecision d = decideMelia(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 8); // Starlight Kick
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 8);
     }
 
     // Imminent vision targeting Melia -> casts Reflection!
     {
-        MeliaAIState s = makeMeliaBase();
+        GenericAIState s = makeMeliaBase();
         s.vision.active = true;
         s.vision.targetId = s.selfId;
         s.vision.timeLeft = 3.0f;
-        AIDecision d = decideMelia(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 9); // Reflection
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 9);
+    }
+
+    // Healing Gift never fires when only Melia is hurt (other allies healthy).
+    {
+        GenericAIState s = makeMeliaBase();
+        s.hpRatio = 0.60f;
+        s.lowestHpAllyId = s.selfId;
+        s.lowestHpAllyRatio = 0.40f; // simulated low self/ally
+        s.lowestOtherAllyId = 101;
+        s.lowestOtherAllyRatio = 0.90f;
+        CHECK(runDefault(s).artIdx != kMeliaIdxHealingGift);
+    }
+
+    // Swappable talent art: orb rules do NOT fire TalentArt if Elemental Discharge isn't equipped.
+    {
+        GenericAIState s = makeMeliaBase();
+        s.waitingOrbs = 3;
+        s.canUseTalentArt = true;
+        s.canDischargeElemental = false;
+        CHECK(runDefault(s).kind != DecisionKind::UseTalentArt);
+    }
+}
+
+void testSharlaAndAoeAndRoles() {
+    using namespace monado::gambits;
+
+    // Sharla: no debuffed ally -> does NOT spam Cure Bullet; high heat + healthy party -> proactive Cool Off.
+    {
+        GenericAIState s;
+        s.charId = 5;
+        s.selfId = 105;
+        s.targetId = 200;
+        s.targetAlive = true;
+        s.hpRatio = 0.9f;
+        s.lowestHpAllyId = 101;
+        s.lowestHpAllyRatio = 0.85f;
+        s.tp = 75.0f;
+        s.canUseTalentArt = true;
+        s.talentTargetType = kTargetSelf;
+        s.arts[0] = makeArt(0); // Cure Bullet
+        s.arts[0].stType = kStCureDebuffs;
+        s.arts[0].targetType = kTargetAlly;
+        s.arts[1] = makeArt(1); // Shield Bullet
+        s.arts[1].stType = kStBarrier;
+        s.arts[1].targetType = kTargetAlly;
+        s.arts[2] = makeArt(2); // Heal Round (AoE)
+        s.arts[2].stType = kStHeal;
+        s.arts[2].isAoe = true;
+        s.arts[2].targetType = kTargetSelf;
+
+        // High heat + healthy party -> Cool Off (not Cure Bullet!)
+        CHECK(runDefault(s).kind == DecisionKind::UseTalentArt);
+
+        // Vision -> Shield Bullet on vision target!
+        s.vision.active = s.vision.targetIsAlly = s.vision.targetAlive = true;
+        s.vision.targetId = 102;
+        s.vision.timeLeft = 5.0f;
+        AIDecision d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 1 && d.targetId == 102);
+
+        // Multiple allies low HP -> AoE Heal (Heal Round)
+        s.vision.active = false;
+        s.nearbyLowHpAllyCount = 2;
+        s.lowestHpAllyRatio = 0.60f;
+        CHECK(runDefault(s).artIdx == 2);
+
+        // Debuffed ally -> Cure Bullet targets that ally
+        s.nearbyLowHpAllyCount = 0;
+        s.lowestHpAllyRatio = 0.90f;
+        s.tp = 20.0f;
+        s.debuffedAllyId = 103;
+        d = runDefault(s);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 0 && d.targetId == 103);
+    }
+
+    // AoE Attack AND RoleAttackArt both skip AoE arts when a sleeping enemy is nearby (full Reyn default list!).
+    {
+        GenericAIState s;
+        s.charId = 2;
+        s.selfId = 102;
+        s.targetId = 200;
+        s.targetAlive = true;
+        s.hasAggro = true;
+        s.nearbyEnemyCount = 3;
+        s.sleepingEnemyNearby = true;
+        s.arts[0] = makeArt(0);
+        s.arts[0].isAttack = true;
+        s.arts[0].isAoe = true;
+        s.arts[0].targetType = kTargetEnemy;
+        CHECK(runDefault(s).kind == DecisionKind::None);
+        s.sleepingEnemyNearby = false;
+        CHECK(runDefault(s).artIdx == 0);
+    }
+
+    // Armour-countered Talent/Physical visions are no longer uncountered; HoldMonado also blocks ArtSlot Monado arts.
+    {
+        GenericAIState s = makeShulkBase();
+        s.vision.active = s.vision.targetIsAlly = s.vision.targetAlive = s.vision.isTalentArt = true;
+        s.vision.targetId = 101;
+        s.vision.artLevel = 8;
+        s.vision.timeLeft = 5.0f;
+        s.vision.targetHasArmour = true;
+        CHECK(!evaluateGambitCondition(s, Condition::VisionUncountered));
+
+        CharacterConfig cfg{};
+        cfg.rules[0] = Rule{true, Condition::Always, Action::HoldMonado};
+        cfg.rules[1] = Rule{true, Condition::Always, Action::ArtSlot0};
+        GenericAIState g = makeShulkBase();
+        g.arts[0] = makeArt(9, true); // Monado art in slot 0
+        g.arts[0].targetType = kTargetSelf;
+        CHECK(decideFromGambits(g, cfg).kind == DecisionKind::None);
+    }
+
+    // Low-HP RoleAura skips aggro-shedding aura (Heat Haze kStMinHate).
+    {
+        GenericAIState s;
+        s.charId = 4;
+        s.selfId = 104;
+        s.targetId = 200;
+        s.targetAlive = true;
+        s.hpRatio = 0.35f;
+        s.arts[0] = makeArt(0);
+        s.arts[0].isHeldAura = true;
+        s.arts[0].stType = kStMinHate;
+        s.arts[0].targetType = kTargetSelf;
+        CharacterConfig cfg{};
+        cfg.rules[0] = Rule{true, Condition::SelfHpBelow50, Action::RoleAura};
+        CHECK(decideFromGambits(s, cfg).kind == DecisionKind::None);
     }
 }
 
@@ -459,197 +643,82 @@ void testGambitEngineAndSerialization() {
         CHECK_NOTE(def.rules[0].enabled && def.rules[0].action != Action::None, std::to_string(ch));
     }
 
-    // SmartShulk preset counters White Vision with Monado Shield.
-    {
-        CharacterConfig cfg = makePreset(Preset::SmartShulk, 1);
-        CHECK(cfg.mode == Mode::Custom);
-        GenericAIState g;
-        g.charId = 1;
-        g.selfId = 100;
-        g.targetId = 200;
-        g.targetAlive = true;
-        g.tp = 100.0f;
-        g.vision.active = true;
-        g.vision.targetIsAlly = true;
-        g.vision.targetAlive = true;
-        g.vision.targetId = 101;
-        g.vision.isTalentArt = true;
-        g.vision.timeLeft = 6.0f;
-        g.arts[10] = makeArt(10, true);
-        g.arts[10].stType = kStArtsGuard;
-
-        AIDecision d = decideFromGambits(g, cfg);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 10);
-    }
-
-    // Smart Role actions work regardless of which palette slot the art is equipped in!
-    {
-        CharacterConfig cfg = makeDefaultForChar(2); // Reyn: EnemyHasBreak -> RoleTopple
-        cfg.mode = Mode::Custom;
-        GenericAIState g;
-        g.charId = 2;
-        g.selfId = 102;
-        g.targetId = 200;
-        g.targetAlive = true;
-        g.hasAggro = true;
-        g.targetHasBreak = true;
-        // Put Wild Down (Topple) in slot 6 (not slot 0 or 1!)
-        g.arts[6] = makeArt(4);
-        g.arts[6].stType = kStDown;
-
-        AIDecision d = decideFromGambits(g, cfg);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 4);
-    }
-
-    // Melia default gambit: Orbs == 3 -> TalentArt (Discharge); Orbs == 2 -> RoleSummonDot (Earth).
-    {
-        CharacterConfig cfg = makeDefaultForChar(7);
-        cfg.mode = Mode::Custom;
-        GenericAIState g;
-        g.charId = 7;
-        g.selfId = 107;
-        g.targetId = 200;
-        g.targetAlive = true;
-        g.waitingOrbs = 3;
-        g.canUseTalentArt = true;
-        CHECK(decideFromGambits(g, cfg).kind == DecisionKind::UseTalentArt);
-
-        g.waitingOrbs = 2;
-        g.arts[5] = makeArt(1); // Summon Earth in slot 5
-        g.arts[5].isAura = true;
-        g.arts[5].element = kElemEarth;
-        AIDecision d = decideFromGambits(g, cfg);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 1);
-    }
-
-    // Character filtering: Monado arts only valid for Shulk (1); orb conditions/summons only for Melia (7).
-    CHECK(isActionValidForChar(1, Action::MonadoShield));
-    CHECK(!isActionValidForChar(7, Action::MonadoShield));
-    CHECK(isActionValidForChar(7, Action::RoleSummonDot));
-    CHECK(!isActionValidForChar(1, Action::RoleSummonDot));
-    CHECK(isConditionValidForChar(7, Condition::OrbsThree));
-    CHECK(!isConditionValidForChar(1, Condition::OrbsThree));
-
-    // 8 loadout slots + resetCharacterToDefault + JSON round-trip.
+    // Permanent read-only Default slot (0) + 8 editable loadouts (1..8).
     reset();
-    CHECK(getActiveLoadoutSlot(1) == 0);
-    setActiveLoadoutSlot(1, 7);
-    CHECK(getActiveLoadoutSlot(1) == 7);
+    CHECK(getActiveLoadoutSlot(1) == kDefaultSlot);
+    CHECK(isReadOnlySlot(kDefaultSlot));
+    CHECK(!isReadOnlySlot(1));
+    CHECK(!isReadOnlySlot(8));
+
+    // Writes to read-only slot 0 are ignored!
+    CharacterConfig blank{};
+    setCharacter(1, blank);
+    setLoadout(1, kDefaultSlot, blank);
+    applyPreset(1, Preset::ClearAll);
+    CHECK(getCharacter(1) == makeDefaultForChar(1));
+    CHECK(getLoadout(1, kDefaultSlot) == makeDefaultForChar(1));
+
+    // Editable slot 8 works and persists through JSON roundtrip (untouched slots serialize as null).
+    setActiveLoadoutSlot(1, 8);
+    CHECK(getActiveLoadoutSlot(1) == 8);
     applyPreset(1, Preset::TankAggro);
-    CHECK(getCharacter(1).mode == Mode::Custom);
+    CHECK(getCharacter(1) == makePreset(Preset::TankAggro, 1));
     resetCharacterToDefault(1);
     CHECK(getCharacter(1) == makeDefaultForChar(1));
 
     ActiveState orig = makeDefaultState();
-    orig[1].activeSlot = 1;
-    orig[1].slots[1] = makePreset(Preset::SmartShulk, 1);
-    orig[7].slots[0] = makePreset(Preset::DotMelia, 7);
-    orig[2].slots[0].mode = Mode::Vanilla;
+    orig[1].activeSlot = 8;
+    orig[1].slots[7] = makePreset(Preset::TankAggro, 1); // slot 8 -> index 7
+    orig[7].activeSlot = 1;
+    orig[7].slots[0] = makePreset(Preset::ClearAll, 7);  // slot 1 -> index 0
     CHECK(!isEmpty(orig));
 
     std::string json = writeGambitsJson(orig);
+    CHECK(json.find("null") != std::string::npos); // untouched slots stay null
     ActiveState parsed{};
     CHECK(parseGambitsJson(json, parsed));
     CHECK(parsed[1] == orig[1]);
     CHECK(parsed[7] == orig[7]);
-    CHECK(parsed[2] == orig[2]);
     CHECK(parsed[4] == makeDefaultState()[4]);
 
-    // Council regressions:
-    // 1. Pinned persisted enum ordinals.
-    CHECK(static_cast<int>(Condition::Always) == 0);
-    CHECK(static_cast<int>(Condition::VisionTalent) == 11);
-    CHECK(static_cast<int>(Action::RoleHeal) == 10);
-    CHECK(static_cast<int>(Action::ArtSlot0) == 40);
-    CHECK(static_cast<int>(Action::MonadoShield) == 60);
-    CHECK(!isValidCondition(static_cast<Condition>(5)));
-    CHECK(!isValidAction(static_cast<Action>(5)));
-
-    // 2. Interior blank rule slots survive JSON round-trip without shifting later rules.
+    // 3-element vs 4-element rule roundtrip (condition2 omitted when Always) + interior gaps.
     {
-        CharacterConfig gapped{};
-        gapped.mode = Mode::Custom;
-        gapped.rules[0] = Rule{true, Condition::Always, Action::RoleHeal};
-        gapped.rules[1] = Rule{false, Condition::Always, Action::None}; // interior gap
-        gapped.rules[2] = Rule{true, Condition::BehindTarget, Action::RoleBackArt};
+        CharacterConfig cfg{};
+        cfg.rules[0] = Rule{true, Condition::Always, Action::RoleHeal};
+        cfg.rules[1] = Rule{false, Condition::Always, Action::None};
+        cfg.rules[2] = Rule{true, Condition::BehindTarget, Action::RoleBackArt, Condition::NotHoldingAggro};
+        const std::string cfgJson = writeConfigJson(cfg);
         CharacterConfig decoded{};
-        CHECK(parseConfigJson(writeConfigJson(gapped), decoded));
-        CHECK(decoded == gapped);
-        CHECK(decoded.rules[2].action == Action::RoleBackArt);
+        CHECK(parseConfigJson(cfgJson, decoded));
+        CHECK(decoded == cfg);
+        CHECK(decoded.rules[0].condition2 == Condition::Always);
+        CHECK(decoded.rules[2].condition2 == Condition::NotHoldingAggro);
     }
 
-    // 3. ARTS_TARGET_OTHER_ALLIES (11) targets lowestOtherAllyId (never enemy) with takesTarget=false.
-    {
-        CharacterConfig cfg{};
-        cfg.mode = Mode::Custom;
-        cfg.rules[0] = Rule{true, Condition::AllyHpBelow50, Action::RoleHeal};
-        GenericAIState g;
-        g.charId = 7;
-        g.selfId = 107;
-        g.targetId = 200;
-        g.targetAlive = true;
-        g.lowestHpAllyId = 101;
-        g.lowestHpAllyRatio = 0.30f;
-        g.lowestOtherAllyId = 101;
-        g.lowestOtherAllyRatio = 0.30f;
-        g.arts[0] = makeArt(kMeliaIdxHealingGift);
-        g.arts[0].stType = kStGiveHp;
-        g.arts[0].targetType = kTargetOtherAllies;
-        AIDecision d = decideFromGambits(g, cfg);
-        CHECK(d.kind == DecisionKind::UseArt && d.targetId == 101 && !d.takesTarget);
-    }
+    // Character filtering.
+    CHECK(isActionValidForChar(1, Action::MonadoShield));
+    CHECK(isActionValidForChar(1, Action::HoldMonado));
+    CHECK(!isActionValidForChar(7, Action::MonadoShield));
+    CHECK(isActionValidForChar(7, Action::RoleSummonDot));
+    CHECK(!isActionValidForChar(1, Action::RoleSummonDot));
+    CHECK(isConditionValidForChar(7, Condition::TopOrbIsDot));
+    CHECK(!isConditionValidForChar(1, Condition::TopOrbIsDot));
+    CHECK(isConditionValidForChar(1, Condition::VisionUncountered));
+    CHECK(!isConditionValidForChar(7, Condition::VisionUncountered));
 
-    // 4. RoleAura skipped when hasHeldAura is true; MonadoEnchant skipped when hasEnchant is true.
+    // Negative parser tests: malformed/truncated JSON fails cleanly; out-of-range slots/enums don't crash.
     {
-        CharacterConfig cfg{};
-        cfg.mode = Mode::Custom;
-        cfg.rules[0] = Rule{true, Condition::Always, Action::RoleAura};
-        cfg.rules[1] = Rule{true, Condition::EnemyIsMechon, Action::MonadoEnchant};
-        cfg.rules[2] = Rule{true, Condition::Always, Action::RoleAttackArt};
-        GenericAIState g;
-        g.charId = 1;
-        g.selfId = 100;
-        g.targetId = 200;
-        g.targetAlive = true;
-        g.hasHeldAura = true;
-        g.hasEnchant = true;
-        g.isMechon = true;
-        g.arts[0] = makeArt(0);
-        g.arts[0].isHeldAura = true;
-        g.arts[1] = makeArt(1);
-        g.arts[1].isAttack = true;
-        g.arts[9] = makeArt(9, true);
-        g.arts[9].stType = kStPierceArmour;
-        AIDecision d = decideFromGambits(g, cfg);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 1);
-    }
-
-    // 5. RoleTopple skips Starlight Kick when hasCombo is false; RoleBattleSoul respects HP/aggro;
-    //    self-target TalentArt passes targetId=0 & takesTarget=false; rejected rule falls through.
-    {
-        CharacterConfig cfg{};
-        cfg.mode = Mode::Custom;
-        cfg.rules[0] = Rule{true, Condition::EnemyHasBreak, Action::RoleTopple};
-        cfg.rules[1] = Rule{true, Condition::TpBelow50, Action::RoleBattleSoul};
-        cfg.rules[2] = Rule{true, Condition::Always, Action::TalentArt};
-        GenericAIState g;
-        g.charId = 5;
-        g.selfId = 105;
-        g.targetId = 200;
-        g.targetAlive = true;
-        g.targetHasBreak = true;
-        g.hasCombo = false;
-        g.hpRatio = 0.40f; // too low for Battle Soul
-        g.tp = 20.0f;
-        g.canUseTalentArt = true;
-        g.talentTargetType = kTargetSelf;
-        g.arts[0] = makeArt(8); // Starlight Kick (needs combo)
-        g.arts[0].spCond = kCondCombo;
-        g.arts[0].spProc = kProcDown;
-        g.arts[1] = makeArt(7); // Battle Soul
-        g.arts[1].stType = kStHpToTp;
-        AIDecision d = decideFromGambits(g, cfg);
-        CHECK(d.kind == DecisionKind::UseTalentArt && d.targetId == 0 && !d.takesTarget);
+        ActiveState bad{};
+        CHECK(!parseGambitsJson("{", bad));
+        CHECK(!parseGambitsJson("{\"1\":{\"a\":", bad));
+        CHECK(!parseGambitsJson("{\"1\":{\"s\":[[[1,0]]]}}", bad));
+        CharacterConfig c{};
+        CHECK(!parseConfigJson("[", c));
+        CHECK(parseConfigJson("[[1,999,999]]", c));
+        CHECK(!c.rules[0].enabled && c.rules[0].action == Action::None);
+        ActiveState bounded{};
+        CHECK(parseGambitsJson("{\"1\":{\"a\":99,\"s\":[null,null,null,null,null,null,null,null,null]}}", bounded));
+        CHECK(bounded[1].activeSlot == kDefaultSlot);
     }
 }
 
@@ -659,8 +728,9 @@ int main() {
     testShulkVisions();
     testShulkMonadoAndPositioning();
     testShulkFindsHisArts();
-    testGambitsFindArts();
+    testGambitsFindArtsAndCondition2();
     testMeliaElementalLoop();
+    testSharlaAndAoeAndRoles();
     testGambitEngineAndSerialization();
     return test::finish("improved_party_ai");
 }

@@ -7,20 +7,15 @@
 namespace monado {
 namespace gambits {
 
-constexpr int kMaxChars = 16;      // Indexed by character id (1=Shulk .. 8=Seven)
-constexpr int kMaxRules = 20;      // Priority-ordered gambit slots per loadout
-constexpr int kLoadoutCount = 8;   // Quick-switch Gambit loadouts per character (1..8)
+constexpr int kMaxChars = 16;             // Indexed by character id (1=Shulk .. 8=Seven)
+constexpr int kMaxRules = 32;             // Priority-ordered gambit slots per loadout
+constexpr int kDefaultSlot = 0;           // Permanent read-only Default slot
+constexpr int kEditableLoadoutCount = 8;  // Editable custom loadouts (1..8)
+constexpr int kLoadoutCount = 1 + kEditableLoadoutCount; // 0 = Default (read-only), 1..8 = Loadout 1..8
 
-// Persisted in Enhanced saves ("GMBT"); never renumber existing values.
-enum class Mode : uint8_t {
-    SmartDefault = 0, // Built-in smart AI for Shulk & Melia; vanilla for other party members.
-    Custom = 1,       // Evaluates this character's active Gambit loadout top-to-bottom.
-    Vanilla = 2,      // Pure vanilla battle AI for this character.
-    Count
-};
+inline bool isReadOnlySlot(int slot) { return slot == kDefaultSlot; }
 
-// Persisted in Enhanced saves ("GMBT"); never renumber existing values.
-// Gaps are reserved per section so new conditions can be added without shifting existing saves.
+// Persisted in Enhanced saves ("GMBT"); gaps are reserved per section.
 enum class Condition : uint8_t {
     // General (0..9)
     Always = 0,
@@ -30,11 +25,16 @@ enum class Condition : uint8_t {
     VisionPhysical = 12,
     VisionEther = 13,
     VisionOnSelf = 14,
+    VisionUncountered = 15,
     // Health (20..29)
     AllyHpBelow50 = 20,
     AllyHpBelow75 = 21,
-    SelfHpBelow50 = 22,
-    SelfHpAbove75 = 23,
+    AllyHpAbove60 = 22,
+    SelfHpBelow50 = 23,
+    SelfHpBelow75 = 24,
+    SelfHpAbove50 = 25,
+    SelfHpAbove75 = 26,
+    MultipleAlliesLowHp = 27,
     // Enemy status (30..49)
     EnemyIsMechon = 30,
     EnemyHasSpikeOrAura = 31,
@@ -43,6 +43,8 @@ enum class Condition : uint8_t {
     EnemyHasTopple = 34,
     EnemyNotToppled = 35,
     EnemyHpBelow25 = 36,
+    HasUntargetedEnemy = 37,
+    MultipleEnemies = 38,
     // Position & Aggro (50..59)
     HoldingAggro = 50,
     NotHoldingAggro = 51,
@@ -50,40 +52,51 @@ enum class Condition : uint8_t {
     BesideTarget = 53,
     // Talent & Combo (60..69)
     TpFull = 60,
-    TpBelow50 = 61,
-    ComboActive = 62,
+    TpAbove70 = 61,
+    TpBelow50 = 62,
+    ComboActive = 63,
     // Elementals - Melia (70..79)
     OrbsZeroOrOne = 70,
     OrbsTwo = 71,
-    OrbsThree = 72,
-    InElementalBurst = 73,
+    OrbsTwoOrMore = 72,
+    OrbsThree = 73,
+    TopOrbIsDot = 74,
+    TopOrbIsAqua = 75,
+    InElementalBurst = 76,
     Count = 80
 };
 
-// Persisted in Enhanced saves ("GMBT"); never renumber existing values.
-// Gaps are reserved per section so new actions can be added without shifting existing saves.
+// Persisted in Enhanced saves ("GMBT"); gaps are reserved per section.
 enum class Action : uint8_t {
     None = 0,
     // Palette-independent smart role actions (10..39)
     RoleHeal = 10,
-    RoleCureDebuff = 11,
-    RoleBreak = 12,
-    RoleTopple = 13,
-    RoleDaze = 14,
-    RoleAggroUp = 15,
-    RoleAggroDown = 16,
-    RoleAura = 17,
-    RoleDebuff = 18,
-    RoleBackArt = 19,
-    RoleSideArt = 20,
-    RoleComboStarter = 21,
-    RoleComboFinisher = 22,
-    RoleBattleSoul = 23,
-    RoleReflection = 24,
-    RoleSummonBuff = 25,
-    RoleSummonDot = 26,
-    RoleBurstArt = 27,
-    RoleAttackArt = 28,
+    RoleAoeHeal = 11,
+    RoleCureDebuff = 12,
+    RoleBarrier = 13,
+    RoleBreak = 14,
+    RoleTopple = 15,
+    RoleDaze = 16,
+    RoleAggroUp = 17,
+    RoleAggroDown = 18,
+    RoleDamageBuff = 19,
+    RoleAura = 20,
+    RoleDebuff = 21,
+    RoleBackArt = 22,
+    RoleSideArt = 23,
+    RoleComboStarter = 24,
+    RoleComboFinisher = 25,
+    RoleBattleSoul = 26,
+    RoleReflection = 27,
+    RoleSummonBuff = 28,
+    RoleSummonDot = 29,
+    RoleMindBlast = 30,
+    RoleBurstArt = 31,
+    RolePowerEffect = 32,
+    RoleSleepUntargeted = 33,
+    RoleBind = 34,
+    RoleAoeAttack = 35,
+    RoleAttackArt = 36,
     // Specific palette slots 1..8 (40..47)
     ArtSlot0 = 40,
     ArtSlot1 = 41,
@@ -93,9 +106,8 @@ enum class Action : uint8_t {
     ArtSlot5 = 45,
     ArtSlot6 = 46,
     ArtSlot7 = 47,
-    // Talent Art (50)
+    // Talent & Monado (50..69)
     TalentArt = 50,
-    // Monado Arts - Shulk only (60..69)
     MonadoShield = 60,
     MonadoSpeed = 61,
     MonadoEnchant = 62,
@@ -104,6 +116,7 @@ enum class Action : uint8_t {
     MonadoArmour = 65,
     MonadoCyclone = 66,
     MonadoBuster = 67,
+    HoldMonado = 68,
     // Positioning (70..79)
     MoveBehind = 70,
     MoveBeside = 71,
@@ -111,7 +124,7 @@ enum class Action : uint8_t {
 };
 
 enum class Preset : uint8_t {
-    CharacterDefault = 0, // Resets to this character's tailored default gambits.
+    CharacterDefault = 0, // Resets editable slot to this character's tailored default gambits.
     SmartShulk,
     DotMelia,
     SupportHealer,
@@ -124,26 +137,26 @@ struct Rule {
     bool enabled = false;
     Condition condition = Condition::Always;
     Action action = Action::None;
+    Condition condition2 = Condition::Always; // Optional second condition (Always = unused).
 
     bool operator==(const Rule& o) const {
-        return enabled == o.enabled && condition == o.condition && action == o.action;
+        return enabled == o.enabled && condition == o.condition && action == o.action &&
+               condition2 == o.condition2;
     }
     bool operator!=(const Rule& o) const { return !(*this == o); }
 };
 
 struct CharacterConfig {
-    Mode mode = Mode::SmartDefault;
     std::array<Rule, kMaxRules> rules{};
 
-    bool operator==(const CharacterConfig& o) const {
-        return mode == o.mode && rules == o.rules;
-    }
+    bool operator==(const CharacterConfig& o) const { return rules == o.rules; }
     bool operator!=(const CharacterConfig& o) const { return !(*this == o); }
 };
 
 struct CharacterGambits {
-    uint8_t activeSlot = 0; // 0 .. kLoadoutCount - 1
-    std::array<CharacterConfig, kLoadoutCount> slots{};
+    uint8_t activeSlot = kDefaultSlot; // 0 = Default (read-only), 1..8 = Loadout 1..8
+    // Editable slots 1..8 stored at indices 0..7 (slot 0 is always makeDefaultForChar).
+    std::array<CharacterConfig, kEditableLoadoutCount> slots{};
 
     bool operator==(const CharacterGambits& o) const {
         return activeSlot == o.activeSlot && slots == o.slots;
@@ -174,7 +187,6 @@ enum class ActionGroup : uint8_t {
 };
 
 // Display names for native UI menus.
-const char* modeName(Mode mode);
 const char* conditionName(Condition cond);
 const char* actionName(Action action);
 const char* presetName(Preset preset);
@@ -182,9 +194,6 @@ ConditionGroup conditionGroup(Condition cond);
 const char* conditionGroupName(ConditionGroup group);
 ActionGroup actionGroup(Action action);
 const char* actionGroupName(ActionGroup group);
-
-// Whether this character has a dedicated built-in Smart AI (Shulk and Melia).
-bool hasSmartAI(uint16_t charId);
 
 // Enum validity checks (returns false for unused gap values).
 bool isValidCondition(Condition cond);
@@ -199,22 +208,23 @@ bool isActionValidForChar(uint16_t charId, Action action);
 Condition nextCondition(uint16_t charId, Condition current, int delta);
 Action nextAction(uint16_t charId, Action current, int delta);
 
-// Character-specific default gambit list (an editable approximation of each character's role;
-// for Shulk/Melia, Smart AI mode runs the richer built-in planner while Custom mode runs these rules).
+// Character-specific default gambit list (used for permanent read-only slot 0 and Preset::CharacterDefault).
 CharacterConfig makeDefaultForChar(uint16_t charId);
 // Builds a preset rule list. For Preset::CharacterDefault, returns makeDefaultForChar(charId).
 CharacterConfig makePreset(Preset preset, uint16_t charId = 1);
 
-// Builds a fresh default state where every character's slot 0 is initialized to makeDefaultForChar(ch).
+// Builds a fresh default state where every character starts on slot 0 (Default) and
+// editable slots 1..8 are initialized to makeDefaultForChar(ch).
 ActiveState makeDefaultState();
 
 // Thread-safe active state accessors (operate on the character's currently active loadout slot).
+// Writes while on read-only slot 0 are ignored.
 CharacterConfig getCharacter(uint16_t charId);
 void setCharacter(uint16_t charId, const CharacterConfig& cfg);
 void applyPreset(uint16_t charId, Preset preset);
 void resetCharacterToDefault(uint16_t charId);
 
-// Per-character Gambit loadout slot accessors (0 .. kLoadoutCount - 1).
+// Per-character Gambit loadout slot accessors (0 = Default read-only, 1..8 = Loadout 1..8).
 int getActiveLoadoutSlot(uint16_t charId);
 void setActiveLoadoutSlot(uint16_t charId, int slot);
 CharacterConfig getLoadout(uint16_t charId, int slot);

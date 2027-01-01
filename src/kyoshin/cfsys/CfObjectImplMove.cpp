@@ -16,6 +16,7 @@
 #include "kyoshin/cf/CfGameManager.hpp"  // cf::CfGameManager::getInstance (owner)
 #include "kyoshin/cfsys/CfObjectImpl.hpp"
 #include "kyoshin/cfsys/CfObjectImplMove.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
 #include <types.h>
 #include <nw4r/math.h>
 #include <revolution/mtx/mtxvec.h>
@@ -239,6 +240,16 @@ void cf::CfObjectImplMove::startStatusEffect(u32 id) {
     case cf::BATTLE_STATUS_AIM_AT_ONE:
         mActor->startEffect(cf::CCharEffect::SLOT_AIM_AT_ONE, nullptr, -1, 0, 0);
         break;
+    default:
+        if (id >= cf::BATTLE_STATUS_VANILLA_COUNT) {
+            static_assert(cf::custom_statuses::kMaxEffectSlotCount == cf::CCharEffect::SLOT_COUNT,
+                          "CustomStatuses::kMaxEffectSlotCount must match CCharEffect::SLOT_COUNT");
+            const s32 slot = cf::custom_statuses::getEffectSlot(id);
+            if (slot >= 0 && slot < cf::CCharEffect::SLOT_COUNT) {
+                mActor->startEffect(slot, nullptr, -1, 0, 0);
+            }
+        }
+        break;
     }
 }
 
@@ -391,6 +402,26 @@ void cf::CfObjectImplMove::stopStatusEffect(u32 id) {
     case 0x115:
     case cf::BATTLE_STATUS_EVADES_ALL:
         mActor->stopEffect(cf::CCharEffect::SLOT_ENEMY_AURA);
+        break;
+    default:
+        if (id >= cf::BATTLE_STATUS_VANILLA_COUNT) {
+            const s32 slot = cf::custom_statuses::getEffectSlot(id);
+            if (slot >= 0 && slot < cf::CCharEffect::SLOT_COUNT) {
+                // Only stop the slot if no other active custom status on this actor shares it.
+                bool stillUsed = false;
+                for (int i = 0; i < 0x68; ++i) {
+                    const u16 activeId = mActor->mStatus.entries[i].mId;
+                    if (activeId >= cf::BATTLE_STATUS_VANILLA_COUNT && activeId != id &&
+                        cf::custom_statuses::getEffectSlot(activeId) == slot) {
+                        stillUsed = true;
+                        break;
+                    }
+                }
+                if (!stillUsed) {
+                    mActor->stopEffect(slot);
+                }
+            }
+        }
         break;
     }
 }

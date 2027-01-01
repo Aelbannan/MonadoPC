@@ -48,6 +48,8 @@ public:
     virtual bool isTalkRequested() { return false; } // 0x4C
     virtual bool isExchangeRequested() { return false; } // 0x50
     virtual bool isTboxRequested() { return false; } // 0x54
+    // PC version: called while the scene is stopped (e.g. main menu open) so transient input latches clear.
+    virtual void onSceneStopped() {}
 
     void setMoveRate(f32 rate) { mMoveRate = rate; } // name-guess
     f32 getFaceAngle() { return mFaceAngle; }

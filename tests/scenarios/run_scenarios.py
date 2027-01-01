@@ -317,6 +317,24 @@ class Session:
         self.steps.append({"set_party": members})
         return reply
 
+    def set_gambits(self, char=None, slot=None, rules=None, preset=None, state=None, reset=False):
+        """Sets Gambit slot/rules/preset for a character (1..8; omitting slot with rules/preset uses Loadout 1),
+        loads a full state JSON, or resets all gambits. Not a step."""
+        req = {"cmd": "set_gambits"}
+        if reset:
+            req["reset"] = True
+        if state is not None:
+            req["state"] = state if isinstance(state, str) else json.dumps(state)
+        if char is not None:
+            req["char"] = char
+        if slot is not None:
+            req["slot"] = slot
+        if preset is not None:
+            req["preset"] = preset
+        if rules is not None:
+            req["rules"] = [list(r) for r in rules]
+        return self.request(req)
+
     def set_story_progress(self, value):
         reply = self.request({"cmd": "set_story_progress", "value": value})
         self.steps.append({"set_story_progress": value})
@@ -363,7 +381,7 @@ class Session:
     def set_status(self, status, seconds, **options):
         """A status of cf::BattleStatus, like 18 (Break), from the leader for the enemy that they aim at. Options are
         value and interval, for one that does something every so many seconds, giver (another place in the party), and
-        to_leader=True, which gives it to the leader instead. Not a step."""
+        target="leader", which gives it to the leader instead. Not a step."""
         return self.request({"cmd": "set_status", "status": status, "seconds": seconds, **options})
 
     def learn_arts(self, *arts):

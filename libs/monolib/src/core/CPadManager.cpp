@@ -304,8 +304,10 @@ u32 CPad::calculateFlagValue(KPADStatus* pPadStatus, const PadButtonMapping* pCl
             }
 
             if(pPadStatus->hold & WPAD_BUTTON_HOME) flagValue |= PAD_INPUT_FLAG_HOME;
-            // PC version: bit 16 of KPADStatus::hold carries gamepad R3 (right-stick click).
+            // PC version: bit 16 of KPADStatus::hold carries gamepad R3 (right-stick click),
+            // and bit 17 carries gamepad L3 (left-stick click).
             if(pPadStatus->hold & 0x00010000u) flagValue |= PAD_INPUT_FLAG_CLASSIC_R3;
+            if(pPadStatus->hold & 0x00020000u) flagValue |= PAD_INPUT_FLAG_CLASSIC_L3;
             break;
         }
         case PAD_TYPE_CORE:
@@ -317,6 +319,8 @@ u32 CPad::calculateFlagValue(KPADStatus* pPadStatus, const PadButtonMapping* pCl
                     flagValue |= pWiimoteMap[i].customValue;
                 }
             }
+            // PC version: bit 17 of KPADStatus::hold carries gamepad L3 (left-stick click).
+            if(pPadStatus->hold & 0x00020000u) flagValue |= PAD_INPUT_FLAG_CLASSIC_L3;
             break;
         }
         default:

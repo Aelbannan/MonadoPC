@@ -71,6 +71,8 @@ int32_t applyOverrideToKpad(int32_t chan, void* samples, size_t stride, int32_t 
 // PC version: true while physical R3 (gamepad right-stick click, keyboard R, or script r3) is held for `chan`
 // and diamond_arts is enabled. Applied by KPADReadEx after repeat-sample handling so s_lastSamples stays clean.
 bool isPhysicalR3Held(int32_t chan);
+// PC version: true while physical L3 (gamepad left-stick click, keyboard Left Ctrl, or script l3) is held for `chan`.
+bool isPhysicalL3Held(int32_t chan);
 
 } // namespace input_aurora
 } // namespace monado

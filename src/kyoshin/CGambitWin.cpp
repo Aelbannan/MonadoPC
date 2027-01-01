@@ -20,7 +20,6 @@ using monado::gambits::Action;
 using monado::gambits::ActionGroup;
 using monado::gambits::Condition;
 using monado::gambits::ConditionGroup;
-using monado::gambits::Mode;
 using monado::gambits::Preset;
 using monado::gambits::Rule;
 using nw4r::math::VEC2;
@@ -90,11 +89,11 @@ constexpr f32 kPaneTop = 131.5f;
 constexpr f32 kPaneBottom = -161.0f;
 constexpr f32 kPaneShadow = 23.0f; // how much wider the window is than what is seen of it
 constexpr f32 kListTop = 92.0f;
-constexpr int kTopRows = 3;
-constexpr f32 kTopRowHeight = 20.5f; // of the loadout, the mode and the preset
+constexpr int kTopRows = 2;
+constexpr f32 kTopRowHeight = 20.5f; // of the loadout and the preset
 constexpr f32 kHeaderHeight = 14.5f; // of the names of the columns
 constexpr f32 kRuleHeight = 17.6f;
-constexpr int kVisibleRules = 10;
+constexpr int kVisibleRules = 11;
 constexpr f32 kRulesTop = kListTop - static_cast<f32>(kTopRows) * kTopRowHeight - kHeaderHeight;
 
 // The columns of the list
@@ -107,8 +106,12 @@ constexpr f32 kNumberRight = -316.0f;
 constexpr f32 kSwitchLeft = -312.0f;
 constexpr f32 kSwitchRight = -281.0f;
 constexpr f32 kConditionLeft = -275.0f;
-constexpr f32 kConditionRight = -96.0f;
-constexpr f32 kActionLeft = -92.0f;
+// The second condition is between the first one and the action: a small plus, or a plus and the icon of the condition
+constexpr f32 kCondition2Right = -86.0f;
+constexpr f32 kCondition2EmptyLeft = -106.0f;
+constexpr f32 kCondition2Left = -121.0f;
+constexpr f32 kConditionGap = 3.0f;
+constexpr f32 kActionLeft = -82.0f;
 constexpr f32 kActionRight = kRuleRowRight - 1.5f;
 constexpr f32 kTopValueLeft = -210.0f;
 constexpr f32 kTopValueRight = -34.0f;
@@ -136,7 +139,7 @@ constexpr f32 kFooterY = -147.0f;
 constexpr f32 kTextLeft = kBodyLeft + 12.0f;
 constexpr f32 kTextWidth = kBodyWidth - 24.0f;
 constexpr f32 kTextScale = 0.78f;
-constexpr f32 kLineHeight = 18.0f;
+constexpr f32 kPartLineHeight = 16.0f; // of the conditions and the action of a rule, of which three have to fit
 
 constexpr u32 kTextLight = 0xfffffaff;
 constexpr u32 kTextLightFaint = 0xfffffa90;
@@ -147,7 +150,6 @@ const GXColorS10 kGrey = {141, 138, 134, 255}; // stripes and lines of the grey 
 const GXColorS10 kDark = {63, 61, 58, 255};    // bands and lines on dark or colored ground
 const GXColorS10 kFocus = {168, 82, 8, 255};   // the value that left and right change, like the titles of the menus
 const GXColorS10 kOn = {62, 128, 52, 255};
-const GXColorS10 kOnUnused = {134, 163, 128, 255}; // the rule is on, but the mode does not use it
 const GXColorS10 kOff = {132, 129, 125, 255};
 const GXColorS10 kPaper = {204, 202, 198, 255}; // of the picker
 const GXColorS10 kWhite = {255, 255, 255, 255};
@@ -156,31 +158,16 @@ constexpr u32 kTextGroup = 0x9a4a06ff; // the titles of the groups
 
 constexpr int kArtSlots = 8;
 
-const char* describeMode(Mode mode, u16 charId) {
-    switch (mode) {
-    case Mode::Custom:
-        return "Uses the rules below. The first rule that fits is carried out. If none fits, the vanilla AI decides.";
-    case Mode::Vanilla: return "Fights as in the original game. The rules are kept, but not used.";
-    default: break;
-    }
-    if (charId == cf::CHARA_SHULK) {
-        return "Answers visions with the right Monado Art and strikes from behind or beside. The rules are not used.";
-    }
-    if (charId == cf::CHARA_MELIA) {
-        return "Keeps elementals ready and discharges them at the right time. The rules are not used.";
-    }
-    return "Only Shulk and Melia have a smart AI, others fight as in the original game. Choose Custom Gambits to use the "
-           "rules.";
-}
+constexpr const char* kReadOnlyMessage = "Default is read-only.\nSwitch to Loadout 1-8 to edit.";
 
 const char* describePreset(Preset preset) {
     switch (preset) {
-    case Preset::CharacterDefault: return "Brings back the rules and the AI mode that this character has from the start.";
+    case Preset::CharacterDefault: return "Brings back the rules that this character has from the start.";
     case Preset::SmartShulk: return "Answers visions with Monado Arts, then attacks from behind and beside.";
     case Preset::DotMelia: return "Summons elementals, discharges them once three are ready and uses the burst.";
-    case Preset::SupportHealer: return "Heals and cures the party first, then weakens the enemy.";
+    case Preset::SupportHealer: return "Protects, heals and cures the party first, then weakens the enemy.";
     case Preset::TankAggro: return "Draws the enemy's attention, topples and dazes.";
-    default: return "Empties all rules. The AI mode stays the same.";
+    default: return "Empties all rules. With an empty loadout, the character falls back to the Vanilla AI.";
     }
 }
 
@@ -190,12 +177,17 @@ const char* describeCondition(Condition condition) {
     case Condition::VisionAny: return "A vision shows an attack on the party.";
     case Condition::VisionTalent: return "A vision shows a talent art, and its target has no shield.";
     case Condition::VisionPhysical: return "A vision shows a physical art, and its target cannot evade it yet.";
-    case Condition::VisionEther: return "A vision shows an ether art, and its target has no barrier or Monado Armour.";
+    case Condition::VisionEther: return "A vision shows an ether art, and its target has no protection yet.";
     case Condition::VisionOnSelf: return "A vision shows an attack on this character soon.";
+    case Condition::VisionUncountered: return "A vision shows an attack that nothing counters yet.";
     case Condition::AllyHpBelow50: return "Someone in the party has less than half HP.";
     case Condition::AllyHpBelow75: return "Someone in the party has less than 75% HP.";
+    case Condition::AllyHpAbove60: return "Everyone in the party has at least 60% HP.";
     case Condition::SelfHpBelow50: return "This character has less than half HP.";
+    case Condition::SelfHpBelow75: return "This character has less than 75% HP.";
+    case Condition::SelfHpAbove50: return "This character has at least half HP.";
     case Condition::SelfHpAbove75: return "This character has at least 75% HP.";
+    case Condition::MultipleAlliesLowHp: return "At least two allies nearby have less than 75% HP.";
     case Condition::EnemyIsMechon: return "The target is a Mechon.";
     case Condition::EnemyHasSpikeOrAura: return "The target has a spike or an aura.";
     case Condition::EnemyHasBuff: return "The target has a buff.";
@@ -203,16 +195,22 @@ const char* describeCondition(Condition condition) {
     case Condition::EnemyHasTopple: return "The target is toppled.";
     case Condition::EnemyNotToppled: return "The target is not toppled.";
     case Condition::EnemyHpBelow25: return "The target has less than 25% HP.";
+    case Condition::HasUntargetedEnemy: return "An enemy in the battle is not targeted by anyone.";
+    case Condition::MultipleEnemies: return "At least two enemies are nearby.";
     case Condition::HoldingAggro: return "The target attacks this character.";
     case Condition::NotHoldingAggro: return "The target attacks someone else.";
     case Condition::BehindTarget: return "This character stands behind the target.";
     case Condition::BesideTarget: return "This character stands beside the target.";
     case Condition::TpFull: return "The talent gauge is full.";
+    case Condition::TpAbove70: return "The talent gauge is at least 70% full.";
     case Condition::TpBelow50: return "The talent gauge is less than half full.";
     case Condition::ComboActive: return "The bonus of a combo is active.";
     case Condition::OrbsZeroOrOne: return "Fewer than two elementals are ready.";
     case Condition::OrbsTwo: return "Exactly two elementals are ready.";
+    case Condition::OrbsTwoOrMore: return "Two or three elementals are ready.";
     case Condition::OrbsThree: return "Three elementals are ready.";
+    case Condition::TopOrbIsDot: return "The next elemental to discharge is Earth, Ice or Flare.";
+    case Condition::TopOrbIsAqua: return "The next elemental to discharge is Aqua.";
     case Condition::InElementalBurst: return "Elemental Burst is active.";
     default: return "";
     }
@@ -230,12 +228,15 @@ const char* describeAction(Action action, bool hasArt) {
     case Action::None: return "Nothing chosen yet. The rule is skipped.";
     // For these the AI takes the first art of the palette that fits and is ready
     case Action::RoleHeal: return "The first art that is ready and heals the party.";
+    case Action::RoleAoeHeal: return "The first art that is ready and heals several at once.";
     case Action::RoleCureDebuff: return "The first art that is ready and removes debuffs.";
+    case Action::RoleBarrier: return "The first art that is ready and shields the party from damage.";
     case Action::RoleBreak: return "The first art that is ready and causes Break.";
     case Action::RoleTopple: return "The first art that is ready and topples.";
     case Action::RoleDaze: return "The first art that is ready and causes Daze.";
     case Action::RoleAggroUp: return "The first art that is ready and draws the enemy's attention.";
     case Action::RoleAggroDown: return "The first art that is ready and turns the enemy's attention away.";
+    case Action::RoleDamageBuff: return "Shadow Eye, before a strong art from behind or beside.";
     case Action::RoleAura: return "The first aura that is ready.";
     case Action::RoleDebuff: return "The first art that is ready and weakens the enemy or damages it over time.";
     case Action::RoleBackArt: return "The first art that is ready and is stronger from behind.";
@@ -246,9 +247,16 @@ const char* describeAction(Action action, bool hasArt) {
     case Action::RoleReflection: return "Reflects attacks on this character.";
     case Action::RoleSummonBuff: return "Summons Bolt if it is ready, else another elemental.";
     case Action::RoleSummonDot: return "Summons Earth, Ice or Flare if one is ready, else another elemental.";
-    case Action::RoleBurstArt: return "Mind Blast against auras and spikes, else Burst End.";
+    case Action::RoleMindBlast: return "Mind Blast, against auras and spikes.";
+    case Action::RoleBurstArt: return "Burst End, unless the defense of the target is already lowered.";
+    case Action::RolePowerEffect: return "Power Effect, if it is ready.";
+    case Action::RoleSleepUntargeted: return "Puts an enemy to sleep that nobody targets.";
+    case Action::RoleBind: return "The first art that is ready and binds the enemy.";
+    case Action::RoleAoeAttack: return "The first attack that is ready and hits several enemies.";
     case Action::RoleAttackArt: return "The first attack that is ready.";
     case Action::TalentArt: return "Skipped until it can be used.";
+    case Action::HoldMonado:
+        return "Saves the talent gauge: no Monado Art of a lower rule is used while this fits.";
     case Action::MoveBehind: return "Goes behind the target, unless it attacks this character.";
     case Action::MoveBeside: return "Goes to the target's side, unless it attacks this character.";
     default: return "";
@@ -259,6 +267,7 @@ const char* describeAction(Action action, bool hasArt) {
 bool isPresetValid(u16 charId, Preset preset) {
     for (const Rule& rule : monado::gambits::makePreset(preset, charId).rules) {
         if (!monado::gambits::isConditionValidForChar(charId, rule.condition) ||
+            !monado::gambits::isConditionValidForChar(charId, rule.condition2) ||
             !monado::gambits::isActionValidForChar(charId, rule.action)) {
             return false;
         }
@@ -275,9 +284,11 @@ Preset getNextPreset(u16 charId, Preset preset, int delta) {
     return static_cast<Preset>(index);
 }
 
-const char* const kTopNames[kTopRows] = {"Loadout", "AI Mode", "Load Preset"};
+const char* const kTopNames[kTopRows] = {"Loadout", "Load Preset"};
 
-std::string getLoadoutText(int slot) { return "Loadout " + std::to_string(slot + 1); }
+std::string getLoadoutText(int slot) {
+    return monado::gambits::isReadOnlySlot(slot) ? "Default (Read-Only)" : "Loadout " + std::to_string(slot);
+}
 
 int countRules(const monado::gambits::CharacterConfig& config) {
     return static_cast<int>(
@@ -373,6 +384,8 @@ void CGambitWin::ScrollList::show(int line) {
     target = std::min(target, line);
     target = std::max(target, line - visible + 1);
     target = std::clamp(target, 0, std::max(count - visible, 0));
+    // From one end to the other, most of the way is skipped: all lines that pass by need memory at the same time.
+    pos = std::clamp(pos, static_cast<f32>(target - visible), static_cast<f32>(target + visible));
 }
 
 // Returns whether the lines have moved.
@@ -425,11 +438,14 @@ void CGambitWin::applyHelpBar(CTitleAHelp& help) const {
         return;
     }
     if (!isRuleRow()) {
-        items[count++] = {kHelpA, mRow == ROW_LOADOUT                    ? "All Loadouts"
-                                  : mRow == ROW_MODE                     ? "Next Mode"
-                                  : mPreset == Preset::CharacterDefault ? "Reset"
-                                                                         : "Load"};
+        if (mRow == ROW_LOADOUT) {
+            items[count++] = {kHelpA, "All Loadouts"};
+        } else if (!isReadOnly()) {
+            items[count++] = {kHelpA, mPreset == Preset::CharacterDefault ? "Reset" : "Load"};
+        }
         items[count++] = {0, "Select", leftRight};
+    } else if (isReadOnly()) {
+        items[count++] = {0, "Column", leftRight};
     } else {
         items[count++] = {kHelpA, "Change"};
         items[count++] = {0, "Column", leftRight};
@@ -963,7 +979,7 @@ void CGambitWin::addText(const std::string& text, f32 x, f32 y, f32 width, int a
     addPane(box);
 }
 
-f32 CGambitWin::addParagraph(const std::string& text, f32 y, u32 color) {
+f32 CGambitWin::addParagraph(const std::string& text, f32 y, u32 color, f32 lineHeight) {
     std::string line;
     const auto fits = [](const std::string& s) {
         const std::wstring wide(s.begin(), s.end()); // only the texts of this page, which are in English
@@ -976,7 +992,7 @@ f32 CGambitWin::addParagraph(const std::string& text, f32 y, u32 color) {
         const std::string longer = line.empty() ? word : line + " " + word;
         if (!line.empty() && !fits(longer)) {
             addText(line, kTextLeft, y, kTextWidth, ALIGN_LEFT, color, kTextScale);
-            y -= kLineHeight;
+            y -= lineHeight;
             line = word;
         } else {
             line = longer;
@@ -984,7 +1000,7 @@ f32 CGambitWin::addParagraph(const std::string& text, f32 y, u32 color) {
         start = end + 1;
     }
     addText(line, kTextLeft, y, kTextWidth, ALIGN_LEFT, color, kTextScale);
-    return y - kLineHeight;
+    return y - lineHeight;
 }
 
 // A title with a line under it, as in the info panes of the menus.
@@ -998,6 +1014,8 @@ void CGambitWin::addHeading(const std::string& text, f32 y) {
 CGambitWin::Icon CGambitWin::getIcon(Condition condition) {
     constexpr u32 white = 0xffffffff;
     constexpr u32 low = 0xd21e14ff;
+    constexpr u32 medium = 0xc86e0aff;
+    constexpr u32 high = 0x1e7828ff;
     constexpr f32 status = 28.0f / 32.0f; // the pictures of buffs and debuffs in battle
     Icon icon;
     const auto addElementals = [&icon](int count) { // three crystals, of which `count` shine
@@ -1018,9 +1036,15 @@ CGambitWin::Icon CGambitWin::getIcon(Condition condition) {
     case Condition::VisionPhysical: return icon.addArt("mf15_artsf20_base11.tpl", "mf15_arts20_pc10_02.tpl", white);
     case Condition::VisionEther: return icon.addArt("mf15_artsf20_base14.tpl", "mf15_arts20_pc10_02.tpl", white);
     case Condition::VisionOnSelf: return icon.add("mf70_cf30_icon03.tpl", 1.25f);
+    case Condition::VisionUncountered: return icon.addArt("mf15_artsf20_base13.tpl", "mf15_arts20_pc10_02.tpl", low);
     case Condition::AllyHpBelow50: return icon.addArt("mf15_artsf20_base01.tpl", "mf15_arts20_pc05_06.tpl", low);
     case Condition::AllyHpBelow75: return icon.addArt("mf15_artsf20_base05.tpl", "mf15_arts20_pc05_06.tpl");
+    case Condition::AllyHpAbove60: return icon.addArt("mf15_artsf20_base05.tpl", "mf15_arts20_pc05_06.tpl", high);
+    case Condition::MultipleAlliesLowHp:
+        return icon.addArt("mf15_artsf20_base01.tpl", "mf15_arts20_pc05_06.tpl", white);
     case Condition::SelfHpBelow50: return icon.addArt("mf15_artsf20_base01.tpl", "mf15_arts20_pc01_11.tpl", low);
+    case Condition::SelfHpBelow75: return icon.addArt("mf15_artsf20_base01.tpl", "mf15_arts20_pc01_11.tpl", medium);
+    case Condition::SelfHpAbove50: return icon.addArt("mf15_artsf20_base05.tpl", "mf15_arts20_pc01_11.tpl", high);
     case Condition::SelfHpAbove75: return icon.addArt("mf15_artsf20_base05.tpl", "mf15_arts20_pc01_11.tpl");
     case Condition::EnemyIsMechon: return icon.addArt("mf15_artsf20_base10.tpl", "mf15_arts20_pc01_02.tpl");
     case Condition::EnemyHasSpikeOrAura: return icon.add("mf00_common20_buf02.tpl", 1.1f, status);
@@ -1029,6 +1053,9 @@ CGambitWin::Icon CGambitWin::getIcon(Condition condition) {
     case Condition::EnemyHasTopple: return icon.add("mf71_btl00_pnmk02.tpl");
     case Condition::EnemyNotToppled: return icon.add("mf71_btl00_pnmk02.tpl").cross();
     case Condition::EnemyHpBelow25: return icon.addArt("mf15_artsf20_base01.tpl", "mf15_arts20_pc05_08.tpl");
+    case Condition::HasUntargetedEnemy:
+        return icon.addArt("mf15_artsf20_base10.tpl", "mf15_arts20_pc05_08.tpl").cross();
+    case Condition::MultipleEnemies: return icon.addArt("mf15_artsf20_base10.tpl", "mf15_arts20_pc01_08.tpl");
     case Condition::HoldingAggro: return icon.addArt("mf15_artsf20_base06.tpl", "mf15_arts20_pc02_08.tpl");
     case Condition::NotHoldingAggro:
         return icon.addArt("mf15_artsf20_base06.tpl", "mf15_arts20_pc02_08.tpl").cross();
@@ -1037,11 +1064,20 @@ CGambitWin::Icon CGambitWin::getIcon(Condition condition) {
         icon.add("mf15_artsf20_base14.tpl");
         return icon.add("mf71_battle60_pcinfo06.tpl", 0.8f, 38.0f / 40.0f).turn(-90.0f);
     case Condition::TpFull: return icon.addArt("mf15_artsf20_base07.tpl", "mf15_arts20_pc01_00.tpl");
+    case Condition::TpAbove70: return icon.addArt("mf15_artsf20_base07.tpl", "mf15_arts20_pc01_00.tpl", white);
     case Condition::TpBelow50: return icon.addArt("mf15_artsf20_base07.tpl", "mf15_arts20_pc01_00.tpl").cross();
     case Condition::ComboActive: return icon.add("mf71_battle70_party01.tpl", 1.1f);
     case Condition::OrbsZeroOrOne: return addElementals(1);
     case Condition::OrbsTwo: return addElementals(2);
+    case Condition::OrbsTwoOrMore: // the third one shines too, but is small
+        addElementals(2);
+        icon.add("mf00_reg30_crys04.tpl", 0.38f);
+        icon.layers.back().x = 0.27f;
+        icon.layers.back().y = -0.22f;
+        return icon;
     case Condition::OrbsThree: return addElementals(3);
+    case Condition::TopOrbIsDot: return icon.addArt("mf15_artsf20_base02.tpl", "mf15_arts20_pc07_02.tpl");
+    case Condition::TopOrbIsAqua: return icon.addArt("mf15_artsf20_base02.tpl", "mf15_arts20_pc01_11.tpl", 0x1450b4ff);
     case Condition::InElementalBurst: return icon.addArt("mf15_artsf20_base02.tpl", "mf15_arts20_pc07_15.tpl");
     default: return icon;
     }
@@ -1076,12 +1112,15 @@ CGambitWin::Icon CGambitWin::getIcon(Action action) const {
     switch (action) {
     case Action::None: return icon.add("mf15_artsf20_frame00.tpl");
     case Action::RoleHeal: return addArt(5, "pc01_11");
+    case Action::RoleAoeHeal: return addArt(5, "pc05_06");
     case Action::RoleCureDebuff: return addArt(5, "pc05_14");
+    case Action::RoleBarrier: return addArt(5, "pc01_03");
     case Action::RoleBreak: return addArt(8, "pc03_02");
     case Action::RoleTopple: return addArt(3, "pc04_06");
     case Action::RoleDaze: return addArt(4, "pc02_07");
     case Action::RoleAggroUp: return addArt(6, "pc02_08");
     case Action::RoleAggroDown: return addArt(6, "pc04_11");
+    case Action::RoleDamageBuff: return addArt(5, "pc04_11");
     case Action::RoleAura: return addArt(6, "pc02_06");
     case Action::RoleDebuff: return addArt(2, "pc06_08");
     case Action::RoleBackArt: return addArt(1, "pc01_09");
@@ -1092,7 +1131,12 @@ CGambitWin::Icon CGambitWin::getIcon(Action action) const {
     case Action::RoleReflection: return addArt(6, "pc08_14");
     case Action::RoleSummonBuff: return addArt(5, "pc07_01"); // Bolt
     case Action::RoleSummonDot: return addArt(5, "pc07_02");  // Flare
+    case Action::RoleMindBlast: return addArt(2, "pc01_05");
     case Action::RoleBurstArt: return addArt(2, "pc07_15");
+    case Action::RolePowerEffect: return addArt(5, "pc02_06");
+    case Action::RoleSleepUntargeted: return addArt(2, "pc02_07");
+    case Action::RoleBind: return addArt(2, "pc04_06");
+    case Action::RoleAoeAttack: return addArt(1, "pc01_08");
     case Action::RoleAttackArt: return addArt(1, "pc02_12");
     case Action::MonadoShield: return addArt(9, "pc01_03");
     case Action::MonadoSpeed: return addArt(9, "pc01_04");
@@ -1102,6 +1146,7 @@ CGambitWin::Icon CGambitWin::getIcon(Action action) const {
     case Action::MonadoArmour: return addArt(9, "pc01_07");
     case Action::MonadoCyclone: return addArt(9, "pc01_08");
     case Action::MonadoBuster: return addArt(9, "pc01_01");
+    case Action::HoldMonado: return addArt(9, "pc01_00").cross();
     case Action::MoveBehind: return icon.addArt("mf15_artsf20_base12.tpl", "mf15_arts20_system07.tpl", white);
     case Action::MoveBeside:
         icon.add("mf15_artsf20_base12.tpl");
@@ -1168,6 +1213,27 @@ void CGambitWin::addRuleValue(const std::string& text, const Icon& icon, f32 lef
     addText(text, left + kIconSpace, y, right - left - kIconSpace - (isFocused ? 18.0f : 5.0f), ALIGN_LEFT, color, 0.8f);
 }
 
+// Most rules have only one condition, so an empty second one is no more than a small plus.
+void CGambitWin::addCondition2(Condition condition, int row, bool isSelected, bool isFocused, u32 color, u8 iconAlpha) {
+    const f32 y = mRules.getBaseY(row - ROW_RULES);
+    const bool isEmpty = condition == Condition::Always;
+    const f32 left = isEmpty ? kCondition2EmptyLeft : kCondition2Left;
+    if (isFocused) {
+        addPill(left, kCondition2Right, y, kRuleHeight - 2.0f, kFocus);
+        color = kTextLight;
+        iconAlpha = 255;
+    } else if (!isEmpty) {
+        addPill(left, kCondition2Right, y, kRuleHeight - 3.0f, kGrey, isSelected ? 150 : 110);
+    }
+    if (isEmpty) {
+        const u32 faint = isSelected ? kTextLightFaint : kTextBrownFaint;
+        addText("+", (left + kCondition2Right) / 2.0f, y, 12.0f, ALIGN_CENTER, isFocused ? color : faint, 0.72f);
+        return;
+    }
+    addText("+", left + 9.0f, y, 12.0f, ALIGN_CENTER, color, 0.8f);
+    addIcon(getIcon(condition), kCondition2Right - 11.0f, y, kIconSize - 1.0f, iconAlpha);
+}
+
 void CGambitWin::refresh() {
     clearContent();
     refreshList();
@@ -1183,7 +1249,7 @@ void CGambitWin::refreshList() {
     addText(cf::loadouts::formatCharName(mCharId), kPaneMiddle, 113.5f, 130.0f, ALIGN_CENTER, kTextBrown, 0.95f);
 
     const std::string topValues[kTopRows] = {getLoadoutText(monado::gambits::getActiveLoadoutSlot(mCharId)),
-                                             monado::gambits::modeName(mCfg.mode), monado::gambits::presetName(mPreset)};
+                                             monado::gambits::presetName(mPreset)};
     for (int row = 0; row < kTopRows; ++row) {
         const f32 y = getRowY(row);
         if (row == mRow) {
@@ -1211,15 +1277,17 @@ void CGambitWin::refreshList() {
         } else if (i % 2 == 0) {
             addPill(kRowLeft, kRuleRowRight, y, kRuleHeight, kGrey, 80);
         }
-        const bool isUsed = areRulesUsed() && rule.enabled;
+        const bool isUsed = rule.enabled;
         const u32 color = isSelected ? (isUsed ? kTextLight : kTextLightFaint) : (isUsed ? kTextBrown : kTextBrownFaint);
         const u8 iconAlpha = isUsed ? 255 : 130;
         addText(std::to_string(i + 1) + ".", kNumberRight, y, 24.0f, ALIGN_RIGHT, color, 0.72f);
-        addPill(kSwitchLeft, kSwitchRight, y, 13.0f, rule.enabled ? (isUsed ? kOn : kOnUnused) : kOff);
+        addPill(kSwitchLeft, kSwitchRight, y, 13.0f, rule.enabled ? kOn : kOff);
         addText(rule.enabled ? "ON" : "OFF", (kSwitchLeft + kSwitchRight) / 2.0f, y, kSwitchRight - kSwitchLeft - 6.0f,
                 ALIGN_CENTER, rule.enabled ? kTextLight : 0xfffffac0, 0.62f);
+        const f32 condition2Left = rule.condition2 == Condition::Always ? kCondition2EmptyLeft : kCondition2Left;
         addRuleValue(monado::gambits::conditionName(rule.condition), getIcon(rule.condition), kConditionLeft,
-                     kConditionRight, row, isSelected && mColumn == COLUMN_CONDITION, color, iconAlpha);
+                     condition2Left - kConditionGap, row, isSelected && mColumn == COLUMN_CONDITION, color, iconAlpha);
+        addCondition2(rule.condition2, row, isSelected, isSelected && mColumn == COLUMN_CONDITION2, color, iconAlpha);
         addRuleValue(getActionText(rule.action), getIcon(rule.action), kActionLeft, kActionRight, row,
                      isSelected && mColumn == COLUMN_ACTION, color, iconAlpha);
     }
@@ -1249,33 +1317,40 @@ void CGambitWin::refreshInfo() {
             ALIGN_LEFT, kTextLight, 0.89f);
     if (mRow == ROW_LOADOUT) {
         addHeading(getLoadoutText(monado::gambits::getActiveLoadoutSlot(mCharId)), kHeadingY);
-        const f32 y = addParagraph("Each loadout has its own AI mode and rules. The one shown here is used in battle.",
+        const f32 y = addParagraph("Each loadout has its own rules. The one shown here is used in battle, while no player "
+                                   "controls the character.",
                                    kHeadingY - kBelowHeading, kTextBrown);
-        addParagraph("Changes are kept when you switch.", y - 10.0f, kTextBrown);
-    } else if (mRow == ROW_MODE) {
-        addHeading(monado::gambits::modeName(mCfg.mode), kHeadingY);
-        const f32 y = addParagraph(describeMode(mCfg.mode, mCharId), kHeadingY - kBelowHeading, kTextBrown);
-        addParagraph("The AI acts only while no player controls the character.", y - 10.0f, kTextBrown);
+        addParagraph(isReadOnly() ? "Default cannot be changed. Switch to Loadout 1-8 to make your own rules."
+                                  : "The first rule that fits is carried out. Changes are kept when you switch.",
+                     y - 10.0f, kTextBrown);
     } else if (mRow == ROW_PRESET) {
         addHeading(monado::gambits::presetName(mPreset), kHeadingY);
         const f32 y = addParagraph(describePreset(mPreset), kHeadingY - kBelowHeading, kTextBrown);
-        addParagraph(mPreset == Preset::ClearAll ? "Other loadouts are not changed."
-                                                 : "This replaces all rules of this loadout.", y - 10.0f, kTextBrown);
+        addParagraph(isReadOnly()                   ? "Default cannot be changed. Switch to Loadout 1-8 to load a preset."
+                     : mPreset == Preset::ClearAll ? "Other loadouts are not changed."
+                                                   : "This replaces all rules of this loadout.",
+                     y - 10.0f, kTextBrown);
     } else {
         showRule(mCfg.rules[mRow - ROW_RULES]);
     }
 
+    if (const size_t end = mMessage.find('\n'); end != std::string::npos) {
+        addPlate(kBodyLeft + 8.0f, kBodyRight - 8.0f, kFooterY + 2.0f, 34.0f, 11.0f, kDark);
+        addText(mMessage.substr(0, end), kBodyMiddle, kFooterY + 9.5f, kTextWidth - 8.0f, ALIGN_CENTER, kTextLight, kTextScale);
+        addText(mMessage.substr(end + 1), kBodyMiddle, kFooterY - 5.5f, kTextWidth - 8.0f, ALIGN_CENTER, kTextLight, kTextScale);
+        return;
+    }
     if (!mMessage.empty()) {
         addPill(kBodyLeft + 8.0f, kBodyRight - 8.0f, kFooterY, 22.0f, kDark);
         addText(mMessage, kBodyMiddle, kFooterY, kTextWidth - 8.0f, ALIGN_CENTER, kTextLight);
         return;
     }
-    if (!areRulesUsed()) {
-        addFooter("Rules not used in this AI mode");
-    } else if (!isRuleRow()) {
+    if (!isRuleRow()) {
         addFooter("Active Rules  " + std::to_string(countRules(mCfg)) + " / " + std::to_string(monado::gambits::kMaxRules));
     } else {
-        addFooter(mCfg.rules[mRow - ROW_RULES].enabled ? "Checked from top to bottom" : "This rule is off");
+        addFooter(isReadOnly()                           ? "Read-Only"
+                  : mCfg.rules[mRow - ROW_RULES].enabled ? "Checked from top to bottom"
+                                                         : "This rule is off");
     }
 }
 
@@ -1285,46 +1360,65 @@ void CGambitWin::addFooter(const std::string& text) {
 }
 
 void CGambitWin::showRule(const Rule& rule) {
-    constexpr f32 kConditionY = 80.0f;
-    constexpr f32 kActionY = -24.0f;
-    showCondition(rule.condition, kConditionY);
-    showAction(rule.action, kActionY);
+    f32 y = showCondition(rule.condition, 80.0f);
+    if (rule.condition2 != Condition::Always || isSecondCondition()) {
+        y = showCondition2(rule.condition2, y);
+    } else {
+        y = std::min(y, -24.0f); // the action does not move from rule to rule
+    }
+    showAction(rule.action, y);
 }
 
-void CGambitWin::showCondition(Condition condition, f32 y) {
-    addHeading(monado::gambits::conditionName(condition), y);
-    addIcon(getIcon(condition), kBodyRight - 28.0f, y + 5.0f, 30.0f);
-    addParagraph(describeCondition(condition), y - 28.0f, kTextBrown);
+// With two lines of description, three of these fit over the footer; one of them can have a third line.
+f32 CGambitWin::showPart(const std::string& title, const Icon& icon, const char* description, f32 y) {
+    addHeading(title, y);
+    addIcon(icon, kBodyRight - 24.0f, y + 2.0f, 21.0f);
+    return addParagraph(description, y - 26.0f, kTextBrown, kPartLineHeight) - 6.0f;
 }
 
-void CGambitWin::showAction(Action action, f32 y) {
+f32 CGambitWin::showCondition(Condition condition, f32 y) {
+    return showPart(monado::gambits::conditionName(condition), getIcon(condition), describeCondition(condition), y);
+}
+
+f32 CGambitWin::showCondition2(Condition condition, f32 y) {
+    if (condition == Condition::Always) {
+        return showPart("No Second Condition", getIcon(Action::None), "With a second one, both have to be true.", y);
+    }
+    return showPart(std::string("AND ") + monado::gambits::conditionName(condition), getIcon(condition),
+                    describeCondition(condition), y);
+}
+
+f32 CGambitWin::showAction(Action action, f32 y) {
     const Art* art = findArt(action);
-    addHeading(action == Action::None ? "No Action" : getActionText(action), y);
-    addIcon(getIcon(action), kBodyRight - 28.0f, y + 5.0f, 30.0f);
-    addParagraph(describeAction(action, art != nullptr && art->iconId != 0), y - 28.0f, kTextBrown);
+    return showPart(action == Action::None ? "No Action" : getActionText(action), getIcon(action),
+                    describeAction(action, art != nullptr && art->iconId != 0), y);
 }
 
-// Its mode and the first of its rules
+// The first of its rules
 void CGambitWin::showLoadout(int slot) {
-    constexpr int kShownRules = 7;
+    constexpr int kShownRules = 9;
+    constexpr f32 kActionText = 64.0f;
     const monado::gambits::CharacterConfig config = monado::gambits::getLoadout(mCharId, slot);
     addHeading(getLoadoutText(slot), 80.0f);
-    addText(monado::gambits::modeName(config.mode), kTextLeft, 54.0f, kTextWidth, ALIGN_LEFT, kTextBrown, kTextScale);
-    f32 y = 31.0f;
+    f32 y = 54.0f;
     int shown = 0;
     for (const Rule& rule : config.rules) {
         if (!rule.enabled) continue;
         if (++shown > kShownRules) continue;
         addIcon(getIcon(rule.condition), kTextLeft + 9.0f, y, kIconSize);
-        addIcon(getIcon(rule.action), kTextLeft + 31.0f, y, kIconSize);
-        addText(getActionText(rule.action), kTextLeft + 44.0f, y, kTextWidth - 44.0f, ALIGN_LEFT, kTextBrown, kTextScale);
+        if (rule.condition2 != Condition::Always) {
+            addIcon(getIcon(rule.condition2), kTextLeft + 27.0f, y, kIconSize);
+        }
+        addIcon(getIcon(rule.action), kTextLeft + 51.0f, y, kIconSize);
+        addText(getActionText(rule.action), kTextLeft + kActionText, y, kTextWidth - kActionText, ALIGN_LEFT, kTextBrown,
+                kTextScale);
         y -= 18.5f;
     }
     if (shown > kShownRules) {
-        addText("and " + std::to_string(shown - kShownRules) + " more", kTextLeft + 44.0f, y, kTextWidth - 44.0f, ALIGN_LEFT,
-                kTextBrown, 0.7f);
+        addText("and " + std::to_string(shown - kShownRules) + " more", kTextLeft + kActionText, y,
+                kTextWidth - kActionText, ALIGN_LEFT, kTextBrown, 0.7f);
     } else if (shown == 0) {
-        addText("No rules are on.", kTextLeft, y, kTextWidth, ALIGN_LEFT, kTextBrown, kTextScale);
+        addParagraph("No rules are on. The character falls back to the Vanilla AI.", y, kTextBrown);
     }
 }
 
@@ -1349,7 +1443,8 @@ void CGambitWin::openPicker(Picker picker) {
             mEntries.push_back({slot, getLoadoutText(slot)});
         }
     } else if (picker == PICKER_CONDITION) {
-        current = static_cast<int>(mCfg.rules[mRow - ROW_RULES].condition);
+        const Rule& rule = mCfg.rules[mRow - ROW_RULES];
+        current = static_cast<int>(isSecondCondition() ? rule.condition2 : rule.condition);
         for (int group = 0; group < static_cast<int>(ConditionGroup::Count); ++group) {
             bool isFirst = true;
             for (int i = 0; i < static_cast<int>(Condition::Count); ++i) {
@@ -1362,7 +1457,8 @@ void CGambitWin::openPicker(Picker picker) {
                     mEntries.push_back({-1, monado::gambits::conditionGroupName(static_cast<ConditionGroup>(group))});
                     isFirst = false;
                 }
-                mEntries.push_back({i, monado::gambits::conditionName(condition)});
+                const bool isNone = isSecondCondition() && condition == Condition::Always;
+                mEntries.push_back({i, isNone ? "None (Single Condition)" : monado::gambits::conditionName(condition)});
             }
         }
     } else {
@@ -1423,12 +1519,17 @@ void CGambitWin::choose() {
     const Picker picker = mPicker;
     const int value = mEntries[mPick].value;
     closePicker();
+    bool isChanged = true;
     if (picker == PICKER_LOADOUT) {
         changeLoadout(value);
     } else if (picker == PICKER_CONDITION) {
-        setCondition(static_cast<Condition>(value));
+        const Condition condition = static_cast<Condition>(value);
+        isChanged = isSecondCondition() ? setCondition2(condition) : setCondition(condition);
     } else {
-        setAction(static_cast<Action>(value));
+        isChanged = setAction(static_cast<Action>(value));
+    }
+    if (!isChanged) {
+        return;
     }
     refresh();
     flashRow();
@@ -1482,7 +1583,7 @@ void CGambitWin::refreshPicker() {
     addPlate(place.left, place.right, place.top - height / 2.0f, height, 8.0f, kDark);
     addPlate(place.left + 2.0f, place.right - 2.0f, (paperTop + paperBottom) / 2.0f, paperTop - paperBottom, 6.0f, kPaper);
     const std::string rule = " of Rule " + std::to_string(mRow - ROW_RULES + 1);
-    addText(mPicker == PICKER_LOADOUT ? "Loadouts" : (mPicker == PICKER_CONDITION ? "Condition" : "Action") + rule,
+    addText(mPicker == PICKER_LOADOUT ? "Loadouts" : getPickerTitle() + rule,
             place.left + 12.0f, place.top - kPickTitleHeight / 2.0f, place.right - place.left - 24.0f, ALIGN_LEFT, kTextLight,
             0.78f);
 
@@ -1491,7 +1592,9 @@ void CGambitWin::refreshPicker() {
         current = monado::gambits::getActiveLoadoutSlot(mCharId);
     } else {
         const Rule& chosen = mCfg.rules[mRow - ROW_RULES];
-        current = mPicker == PICKER_CONDITION ? static_cast<int>(chosen.condition) : static_cast<int>(chosen.action);
+        current = mPicker == PICKER_ACTION ? static_cast<int>(chosen.action)
+                  : isSecondCondition()     ? static_cast<int>(chosen.condition2)
+                                            : static_cast<int>(chosen.condition);
     }
     for (int i = mPicks.getFirst(); i <= mPicks.getLast(); ++i) {
         mFilledList = &mPicks;
@@ -1513,8 +1616,7 @@ void CGambitWin::refreshPicker() {
         const f32 left = place.left + kPickTextLeft;
         if (mPicker == PICKER_LOADOUT) {
             const monado::gambits::CharacterConfig config = monado::gambits::getLoadout(mCharId, entry.value);
-            addText(entry.text, left, y, 80.0f, ALIGN_LEFT, color, 0.8f);
-            addText(monado::gambits::modeName(config.mode), left + 86.0f, y, 122.0f, ALIGN_LEFT, color, 0.8f);
+            addText(entry.text, left, y, 190.0f, ALIGN_LEFT, color, 0.8f);
             addText(getCountText(countRules(config)), rowRight - 56.0f, y, 60.0f, ALIGN_RIGHT, color, 0.8f);
             if (entry.value == current) {
                 addPill(rowRight - 50.0f, rowRight - 5.0f, y, 12.5f, kOn);
@@ -1531,18 +1633,27 @@ void CGambitWin::refreshPicker() {
     addScrollBar(mPicks, place.right - 8.0f);
 }
 
+std::string CGambitWin::getPickerTitle() const {
+    switch (mPicker) {
+    case PICKER_LOADOUT: return "Loadout";
+    case PICKER_CONDITION: return isSecondCondition() ? "Second Condition" : "Condition";
+    default: return "Action";
+    }
+}
+
 void CGambitWin::refreshPickerInfo() {
     const int value = mEntries[mPick].value;
-    const char* title = mPicker == PICKER_LOADOUT     ? "Loadout"
-                        : mPicker == PICKER_CONDITION ? "Condition"
-                                                      : "Action";
-    addText(title, kTextLeft, kBandY, kTextWidth, ALIGN_LEFT, kTextLight, 0.89f);
+    addText(getPickerTitle(), kTextLeft, kBandY, kTextWidth, ALIGN_LEFT, kTextLight, 0.89f);
     if (mPicker == PICKER_LOADOUT) {
         showLoadout(value);
         addFooter(value == monado::gambits::getActiveLoadoutSlot(mCharId) ? "Used in battle" : "Not used in battle");
     } else if (mPicker == PICKER_CONDITION) {
         const Condition condition = static_cast<Condition>(value);
-        showCondition(condition, 80.0f);
+        if (isSecondCondition()) {
+            showCondition2(condition, 80.0f);
+        } else {
+            showCondition(condition, 80.0f);
+        }
         addFooter(monado::gambits::conditionGroupName(monado::gambits::conditionGroup(condition)));
     } else {
         const Action action = static_cast<Action>(value);
@@ -1560,15 +1671,20 @@ void CGambitWin::refuse(const char* message) {
     playUISound(5);
 }
 
-// Who changes a rule wants the rules to be used.
-void CGambitWin::useRules() {
-    if (!areRulesUsed()) {
-        mCfg.mode = Mode::Custom;
-        mMessage = "AI Mode is now Custom Gambits";
+bool CGambitWin::isReadOnly() const {
+    return monado::gambits::isReadOnlySlot(monado::gambits::getActiveLoadoutSlot(mCharId));
+}
+
+bool CGambitWin::refuseReadOnly() {
+    if (!isReadOnly()) {
+        return false;
     }
+    refuse(kReadOnlyMessage);
+    return true;
 }
 
 void CGambitWin::setColumn(int column) {
+    column = std::clamp(column, static_cast<int>(COLUMN_CONDITION), static_cast<int>(COLUMN_ACTION));
     if (mColumn == column) {
         return;
     }
@@ -1577,33 +1693,41 @@ void CGambitWin::setColumn(int column) {
     playUISound(2);
 }
 
-void CGambitWin::setCondition(Condition condition) {
-    Rule& rule = mCfg.rules[mRow - ROW_RULES];
-    if (rule.condition != condition) {
-        rule.condition = condition;
-        useRules();
+bool CGambitWin::setCondition(Condition condition) {
+    if (refuseReadOnly()) {
+        return false;
     }
+    mCfg.rules[mRow - ROW_RULES].condition = condition;
+    return true;
 }
 
-void CGambitWin::setAction(Action action) {
+bool CGambitWin::setCondition2(Condition condition) {
+    if (refuseReadOnly()) {
+        return false;
+    }
+    mCfg.rules[mRow - ROW_RULES].condition2 = condition;
+    return true;
+}
+
+bool CGambitWin::setAction(Action action) {
+    if (refuseReadOnly()) {
+        return false;
+    }
     Rule& rule = mCfg.rules[mRow - ROW_RULES];
     if (rule.action == action) {
-        return;
+        return true;
     }
     if (rule.action == Action::None || action == Action::None) { // the first action switches the rule on
         rule.enabled = action != Action::None;
     }
     rule.action = action;
-    useRules();
+    return true;
 }
 
 void CGambitWin::changeValue(int delta) {
     if (mRow == ROW_LOADOUT) {
         constexpr int count = monado::gambits::kLoadoutCount;
         changeLoadout((monado::gambits::getActiveLoadoutSlot(mCharId) + delta + count) % count);
-    } else if (mRow == ROW_MODE) {
-        constexpr int count = static_cast<int>(Mode::Count);
-        mCfg.mode = static_cast<Mode>((static_cast<int>(mCfg.mode) + delta + count) % count);
     } else if (mRow == ROW_PRESET) {
         mPreset = getNextPreset(mCharId, mPreset, delta);
     }
@@ -1618,13 +1742,15 @@ void CGambitWin::changeLoadout(int slot) {
 }
 
 void CGambitWin::toggleRule() {
+    if (refuseReadOnly()) {
+        return;
+    }
     Rule& rule = mCfg.rules[mRow - ROW_RULES];
     if (!rule.enabled && rule.action == Action::None) {
         refuse("Choose an action first");
         return;
     }
     rule.enabled = !rule.enabled;
-    useRules();
     refresh();
     flashRow();
     playUISound(rule.enabled ? 3 : 6);
@@ -1632,24 +1758,25 @@ void CGambitWin::toggleRule() {
 
 // The cursor stays on the rule.
 void CGambitWin::moveRule(int delta) {
+    if (refuseReadOnly()) {
+        return;
+    }
     const int from = mRow - ROW_RULES;
     const int to = from + delta;
     if (to < 0 || to >= monado::gambits::kMaxRules) {
         refuse();
         return;
     }
-    if (mCfg.rules[from] != mCfg.rules[to]) {
-        std::swap(mCfg.rules[from], mCfg.rules[to]);
-        useRules();
-    }
+    std::swap(mCfg.rules[from], mCfg.rules[to]);
     moveCursor(mRow + delta);
 }
 
 void CGambitWin::applyPreset() {
-    const Mode mode = mCfg.mode;
+    if (refuseReadOnly()) {
+        return;
+    }
     mCfg = monado::gambits::makePreset(mPreset, mCharId);
     if (mPreset == Preset::ClearAll) {
-        mCfg.mode = mode;
         mMessage = "All rules cleared";
     } else {
         mMessage = mPreset == Preset::CharacterDefault ? "Reset to default" : "Preset loaded";
@@ -1694,20 +1821,18 @@ CGambitWin::InputResult CGambitWin::handleInput(cf::CfPadData* pad) {
     } else if ((turbo & (PAD_INPUT_FLAG_DOWN | PAD_INPUT_FLAG_LSTICK_DOWN)) != 0) {
         moveCursor(mRow + 1);
     } else if ((turbo & (PAD_INPUT_FLAG_LEFT | PAD_INPUT_FLAG_LSTICK_LEFT)) != 0) {
-        isRuleRow() ? setColumn(COLUMN_CONDITION) : changeValue(-1);
+        isRuleRow() ? setColumn(mColumn - 1) : changeValue(-1);
     } else if ((turbo & (PAD_INPUT_FLAG_RIGHT | PAD_INPUT_FLAG_LSTICK_RIGHT)) != 0) {
-        isRuleRow() ? setColumn(COLUMN_ACTION) : changeValue(1);
+        isRuleRow() ? setColumn(mColumn + 1) : changeValue(1);
     } else if ((pressed & cancelBtn) != 0) {
         close();
     } else if ((pressed & confirmBtn) != 0) {
         if (mRow == ROW_LOADOUT) {
             openPicker(PICKER_LOADOUT);
-        } else if (mRow == ROW_MODE) {
-            changeValue(1);
         } else if (mRow == ROW_PRESET) {
             applyPreset();
-        } else {
-            openPicker(mColumn == COLUMN_CONDITION ? PICKER_CONDITION : PICKER_ACTION);
+        } else if (!refuseReadOnly()) {
+            openPicker(mColumn == COLUMN_ACTION ? PICKER_ACTION : PICKER_CONDITION);
         }
     } else if (isRuleRow()) {
         if ((pressed & switchBtn) != 0) {

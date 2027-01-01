@@ -414,6 +414,7 @@ tests.
 | `{"cmd": "jump", "map": 4, "area": 1, "position": [0, 10, 0], "yaw": 90, "timeout_frames": 3600}` | when the party stands there, or with an error that says what it waited for |
 | `{"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}` | when the file is written |
 | `{"cmd": "set_party", "members": [1, 3, 4]}` | at once; wait until `game.busy` is empty |
+| `{"cmd": "set_gambits", "char": 1, "slot": 1, "rules": [[1, 13, 65], [1, 15, 26, 25]]}` (or `"reset": true`, `"state": "{...}"`, `"preset": 5`) | at once |
 | `{"cmd": "set_story_progress", "value": 42}` | at once |
 | `{"cmd": "set_flag", "flag": 12589, "value": 1}` | at once |
 | `{"cmd": "set_clock", "hour": 17, "minute": 30}` | at once; `minute` can be left out |
@@ -421,7 +422,7 @@ tests.
 | `{"cmd": "open_tutorial", "tutorial": 17}` | at once; the pages take about a second to appear |
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
 | `{"cmd": "set_hp", "of": "enemies", "value": 0}`, or of the `party` | at once |
-| `{"cmd": "set_status", "status": 18, "seconds": 30}`: a `cf::BattleStatus` from the leader for the enemy that they aim at. With `"value"` and `"interval"` in seconds, one that does something again and again, like bleed; `"giver"` is another place in the party (0 to 2), and `"to_leader": true` gives it to the leader instead. `game.chance_arts` has the slots of the palette, 0 to 7, with a "!", `game.palette_arts` the arts in them, `game.vision_shown` whether the battle shows a vision now, and `game.vision` the foreseen art that the leader can still change (talent art, physical, level, does damage, its target has Monado Armour), or nothing | at once |
+| `{"cmd": "set_status", "status": 18, "seconds": 30}`: a `cf::BattleStatus` from the leader for the enemy that they aim at. With `"value"` and `"interval"` in seconds, one that does something again and again, like bleed; `"giver"` is another place in the party (0 to 2), and `"target": "leader"` gives it to the leader instead. `game.chance_arts` has the slots of the palette, 0 to 7, with a "!", `game.palette_arts` the arts in them, `game.vision_shown` whether the battle shows a vision now, and `game.vision` the foreseen art that the leader can still change (talent art, physical, level, does damage, its target has Monado Armour), or nothing | at once |
 | `{"cmd": "learn_arts", "arts": [2, 3]}` (rows of `pc_arts`), `{"cmd": "equip_weapon", "type": 0}` (a `wpn_type`; 0 is Shulk's Monado), both for the leader | at once |
 | `{"cmd": "party_arts"}`: all rows of `pc_arts`, with the columns that say what they do | at once |
 | `{"cmd": "foresee_all", "value": true}`: every enemy art starts a vision, until the battle ends | at once |

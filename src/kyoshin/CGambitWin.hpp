@@ -21,8 +21,8 @@ struct TPLPalette;
 
 // The page of the gambits of a character, over the Party screen: the rules by which the game fights with the character.
 // It is built like CLoadoutWin, from the frame (ArtsList.arc) and the grey pane (ArtsInfo.arc) of the Arts menu. At the
-// left are the loadout, its mode, the presets and its rules, at the right what the highlighted line means. Loadouts,
-// conditions and actions are chosen from a list that opens over the rules, the picker.
+// left are the loadout, the presets and its rules, at the right what the highlighted line means. Loadouts, conditions
+// and actions are chosen from a list that opens over the rules, the picker. The loadout "Default" can only be read.
 class CGambitWin : public IWorkEvent {
 public:
     enum InputResult {
@@ -69,21 +69,21 @@ private:
 
     enum Row {
         ROW_LOADOUT = 0,
-        ROW_MODE = 1,
-        ROW_PRESET = 2,
-        ROW_RULES = 3, // the first of kMaxRules
+        ROW_PRESET = 1,
+        ROW_RULES = 2, // the first of kMaxRules
         ROW_COUNT = ROW_RULES + monado::gambits::kMaxRules,
     };
 
     enum Column {
         COLUMN_CONDITION = 0,
-        COLUMN_ACTION = 1,
+        COLUMN_CONDITION2 = 1, // the optional second condition
+        COLUMN_ACTION = 2,
     };
 
     enum Picker {
         PICKER_NONE,
         PICKER_LOADOUT,
-        PICKER_CONDITION,
+        PICKER_CONDITION, // the first or the second one, as the column says
         PICKER_ACTION,
     };
 
@@ -147,8 +147,11 @@ private:
     void refreshPicker();
     void refreshPickerInfo();
     void showRule(const monado::gambits::Rule& rule);
-    void showCondition(monado::gambits::Condition condition, f32 y);
-    void showAction(monado::gambits::Action action, f32 y);
+    // These return the place for the next heading.
+    f32 showCondition(monado::gambits::Condition condition, f32 y);
+    f32 showCondition2(monado::gambits::Condition condition, f32 y);
+    f32 showAction(monado::gambits::Action action, f32 y);
+    f32 showPart(const std::string& title, const Icon& icon, const char* description, f32 y);
     void showLoadout(int slot);
     void addFooter(const std::string& text);
     void moveCursor(int row);
@@ -157,7 +160,8 @@ private:
     void applyFade();
 
     bool isRuleRow() const { return mRow >= ROW_RULES; }
-    bool areRulesUsed() const { return mCfg.mode == monado::gambits::Mode::Custom; }
+    bool isReadOnly() const; // the loadout in use is the one that cannot be changed
+    bool isSecondCondition() const { return mColumn == COLUMN_CONDITION2; }
     f32 getRowY(int row) const;
     static f32 getRowHeight(int row);
 
@@ -166,6 +170,7 @@ private:
     std::string getActionText(monado::gambits::Action action) const;
 
     static PickerPlace getPickerPlace(Picker picker);
+    std::string getPickerTitle() const;
     void openPicker(Picker picker);
     void closePicker();
     void showPick(); // scrolls to the highlighted line
@@ -175,11 +180,13 @@ private:
     void handlePickerInput(u32 turbo, u32 pressed, u32 confirmBtn, u32 cancelBtn, u32 previousBtn, u32 nextBtn);
 
     void setColumn(int column);
-    void setCondition(monado::gambits::Condition condition);
-    void setAction(monado::gambits::Action action);
+    // These return false if the loadout cannot be changed.
+    bool setCondition(monado::gambits::Condition condition);
+    bool setCondition2(monado::gambits::Condition condition);
+    bool setAction(monado::gambits::Action action);
     void changeValue(int delta); // of the lines above the rules
     void changeLoadout(int slot); // keeps the changes to the one before
-    void useRules(); // after a change to a rule
+    bool refuseReadOnly(); // whether the loadout cannot be changed; then it says so
     void toggleRule();
     void moveRule(int delta);
     void applyPreset();
@@ -199,11 +206,12 @@ private:
     // x is the edge or the middle that `align` names. A text that is too long becomes narrower.
     void addText(const std::string& text, f32 x, f32 y, f32 width, int align, u32 color, f32 scale = 0.83f);
     // Breaks the text into lines; returns the place of the line after it.
-    f32 addParagraph(const std::string& text, f32 y, u32 color);
+    f32 addParagraph(const std::string& text, f32 y, u32 color, f32 lineHeight = 18.0f);
     void addHeading(const std::string& text, f32 y);
     void addTopValue(const std::string& text, int row);
     void addRuleValue(const std::string& text, const Icon& icon, f32 left, f32 right, int row, bool isFocused, u32 color,
                       u8 iconAlpha);
+    void addCondition2(monado::gambits::Condition condition, int row, bool isSelected, bool isFocused, u32 color, u8 iconAlpha);
 
     static Icon getIcon(monado::gambits::Condition condition);
     Icon getIcon(monado::gambits::Action action) const;
@@ -243,5 +251,5 @@ private:
     int mPick; // the highlighted one
     int mFlashFrames;
     f32 mFade; // 0 hidden, 1 shown
-    std::string mMessage; // at the bottom of the info, until the next button
+    std::string mMessage; // at the bottom of the info, until the next button; can have two lines
 };

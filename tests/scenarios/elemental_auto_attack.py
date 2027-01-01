@@ -277,14 +277,14 @@ def die_of_own_attack(game, status, enemy_hp=1):
     enter_battle(game, [2])
     step_toward_target(game)
     wait_for(game, lambda: game.state()["game"]["battle_hooks"]["hits"] >= 1, "the blow that makes it fight", frames=300)
-    game.set_status(NO_ATTACK, 600, to_leader=True)
+    game.set_status(NO_ATTACK, 600, target="leader")
     game.step(60)  # the end of an attack that has begun
     state = game.state()["game"]
     hits = state["battle_hooks"]["hits"]
     expect(state["in_battle"] and state["battle_hooks"]["kills"] == 0, f"his own blow has defeated it: {state['battle_hooks']}")
     if enemy_hp > 1:
         game.set_status(HIT_AURA_DAMAGE, 600, value=99999)
-    game.set_status(status, 600, value=500, to_leader=True)
+    game.set_status(status, 600, value=500, target="leader")
     hooks = None
     for _ in range(150):
         state = game.state()["game"]

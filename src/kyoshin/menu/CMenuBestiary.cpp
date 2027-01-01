@@ -7,6 +7,7 @@
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/CfPadData.hpp"
@@ -492,7 +493,11 @@ void CMenuBestiary::drawSpikes(const cf::bestiary::Enemy& enemy, u8 alpha) {
     if (spikes.damage != 0) effect = std::to_wstring(spikes.damage) + L" damage";
     if (spikes.inflicted != 0) {
         const BdatHeader* statuses = cf::CfBdat::spBtlBuffListFileData;
-        if (TPLPalette* icon = getPicture(getBdatStringColumnValue(statuses, "icon", spikes.inflicted).h)) {
+        TPLPalette* icon = cf::custom_statuses::getCustomIconTpl(spikes.inflicted);
+        if (icon == nullptr) {
+            icon = getPicture(getBdatStringColumnValue(statuses, "icon", spikes.inflicted).h);
+        }
+        if (icon != nullptr) {
             drawPicture(icon, x, kY + 23.0f, 17.0f, 17.0f, alpha, kPlain, kStatus);
             x += 21.0f;
         }

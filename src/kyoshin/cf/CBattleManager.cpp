@@ -6,6 +6,7 @@
 #include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/ChanceArts.hpp" // PC version
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/menu/CMenuBattleDamage.hpp"
@@ -6499,6 +6500,11 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
         target->clearStatusId(cf::BATTLE_STATUS_ENEMY_REGENERATION);
         target->clearStatusId(cf::BATTLE_STATUS_ENEMY_EVASION);
         target->clearStatusId(0x115);
+        for (const auto& cs : cf::custom_statuses::getAll()) {
+            if (cs.id != 0 && cs.spec.isEnemyAura) {
+                target->clearStatusId(cs.id);
+            }
+        }
         break;
     }
 
@@ -7720,8 +7726,66 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
         break;
     }
 
-    default:
+    default: {
+        if (evt->mId >= cf::BATTLE_STATUS_VANILLA_COUNT) {
+            cf::custom_statuses::Spec spec;
+            if (cf::custom_statuses::copySpecById(evt->mId, spec)) {
+                if (evt->mInterval == 0.0f && spec.defaultInterval > 0.0f) {
+                    evt->mInterval = spec.defaultInterval;
+                }
+                if (spec.onApply != nullptr) {
+                    if (!spec.onApply(giver, target, evt, move)) {
+                        return 0;
+                    }
+                }
+                static int sCustomSubDepth = 0;
+                if (!spec.subEffects.empty() && sCustomSubDepth < cf::custom_statuses::kMaxSubEffectDepth) {
+                    struct DepthGuard {
+                        int& depth;
+                        explicit DepthGuard(int& d) : depth(d) { ++depth; }
+                        ~DepthGuard() { --depth; }
+                    } guard(sCustomSubDepth);
+
+                    // Preserve an outer composite's mGroup if this status was applied as a nested sub-effect.
+                    if (evt->mGroup == 0) {
+                        evt->mGroup = evt->mId;
+                        evt->mFlags |= cf::CBattleStateEntry::FLAG_GROUP_MAIN;
+                    }
+                    cf::CfObjectActor* resolvedGiver = giver != nullptr
+                        ? giver
+                        : (evt->mGiverId != 0 ? getObjectActor(findObjectById(evt->mGiverId)) : nullptr);
+                    for (const auto& sub : spec.subEffects) {
+                        if (sub.statusId == 0 || sub.statusId == evt->mId) {
+                            continue;
+                        }
+                        cf::CfObjectActor* dst = target;
+                        if (sub.applyToGiver) {
+                            if (resolvedGiver == nullptr) {
+                                continue;
+                            }
+                            dst = resolvedGiver;
+                        }
+                        cf::CBattleStateEntry part = *evt;
+                        part.mId = sub.statusId;
+                        part.mFlags &= ~cf::CBattleStateEntry::FLAG_GROUP_MAIN;
+                        if (sub.silent) {
+                            part.mFlags |= cf::CBattleStateEntry::FLAG_SILENT;
+                        }
+                        if (!sub.useParentValue) {
+                            part.mValue = sub.value;
+                        }
+                        part.mValue2 = sub.value2;
+                        part.mValue3 = sub.value3;
+                        if (sub.interval > 0.0f) {
+                            part.mInterval = sub.interval;
+                        }
+                        applyBattleEvent(resolvedGiver, dst, &part, move);
+                    }
+                }
+            }
+        }
         break;
+    }
     }
 
     // What every event has in common.
