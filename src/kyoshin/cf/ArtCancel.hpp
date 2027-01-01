@@ -2,7 +2,6 @@
 
 #include <types.h>
 #include "kyoshin/cf/ArtCancelRules.hpp"
-#include "kyoshin/cf/EnhancedBdat.hpp"
 
 namespace cf {
 
@@ -11,14 +10,6 @@ class CActParamAnimGame;
 class CAttackParam;
 
 namespace art_cancel {
-
-using CustomSkillIds = cf::enhanced_bdat::CancelGemIds;
-
-// Returns the registered BTL_skilllist row IDs for the 5 cancel gems (0 when Vanilla/uninitialized).
-const CustomSkillIds& getCustomSkillIds();
-
-// Reads the summed/capped value of a custom cancel gem from an actor's equipped gem table.
-s32 getGemValue(const CfObjectActor* actor, u16 skillId);
 
 // Per-frame tick from CActParamAnimGame::stepAnimFrame.
 void onFrameTick(CfObjectActor* actor, bool hasActionInput, s32 requestedActionNo);
@@ -36,9 +27,8 @@ void onTransition(CfObjectActor* actor, u32 prevKind, u32 nextKind);
 // Called from CBattleManager::startMove to apply timed-cancel recast, gauge, and VFX/SFX.
 void onStartMove(CfObjectActor* actor, CAttackParam* subObj);
 
-// Returns the extra damage/heal rate (+0.10f + Cancel Power gem) if the actor's active move was a timed cancel.
-f32 getActiveDamageBonus(const CfObjectActor* actor);
-f32 getActiveHealBonus(const CfObjectActor* actor);
+// Whether the actor's active move was a timed cancel, which does more damage or heals more (ArtCancelRules.hpp).
+bool isActiveMoveTimedCancel(const CfObjectActor* actor);
 
 // Clears cancel tracking state for one actor or all actors.
 void resetActor(const CfObjectActor* actor);

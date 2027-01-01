@@ -4,35 +4,19 @@
 // Every table overridden in Enhanced mode is built once per load through a single
 // TableExtender so multiple features never overwrite each other's rows.
 
-#include "kyoshin/cf/ElementalAutoAttack.hpp"
-
-#include <cstddef>
 #include <types.h>
+#include <vector>
 
 namespace cf::enhanced_bdat {
-
-struct CancelGemIds {
-    u16 cancelPower = 0;
-    u16 cancelRecast = 0;
-    u16 cancelGauge = 0;
-    u16 physicalCancel = 0;
-    u16 etherCancel = 0;
-};
-
-using ElementalAutoGemIds = cf::elemental_auto::GemIds;
 
 // Clears previous overrides and registers all Enhanced-mode BDAT extensions.
 // In Vanilla profiles this leaves all base BDAT tables untouched.
 void registerAll();
 
-// Returns the registered BTL_skilllist row IDs for the 5 Art Cancel gems (0 in Vanilla).
-const CancelGemIds& getCancelGemIds();
+// Whether BTL_skilllist has the rows of the gems in GemRegistry.hpp. Never in Vanilla.
+bool hasGems();
 
-// Returns the registered BTL_skilllist row IDs for the 6 Elemental Imbue gems (0 in Vanilla).
-const ElementalAutoGemIds& getElementalAutoGemIds();
-
-// Writes all Enhanced-mode custom gem skill IDs associated with `element` into `outIds`
-// (up to `maxOut`) and returns how many were written (0 in Vanilla).
-size_t getCustomSkillIdsForElement(u8 element, u16* outIds, size_t maxOut);
+// The gems of Enhanced mode that a crystal of this element can have. None in Vanilla.
+std::vector<u16> getGemIdsOfElement(u8 element);
 
 } // namespace cf::enhanced_bdat

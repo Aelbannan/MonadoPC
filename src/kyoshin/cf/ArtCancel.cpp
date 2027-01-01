@@ -13,7 +13,7 @@
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/EnhancedArts.hpp"
-#include "kyoshin/cf/EnhancedBdat.hpp"
+#include "kyoshin/cf/BattleEffects.hpp"
 #include "kyoshin/cf/Hitstop.hpp"
 #include "monado/profiles.hpp"
 
@@ -109,35 +109,6 @@ ArtSummary summarizeArt(const CAttackParam* arts) {
 }
 
 } // namespace
-
-const CustomSkillIds& getCustomSkillIds() {
-    return cf::enhanced_bdat::getCancelGemIds();
-}
-
-s32 getGemValue(const CfObjectActor* actor, u16 skillId) {
-    if (actor == nullptr || skillId == 0 || !monado::profiles::isEnhanced()) {
-        return 0;
-    }
-    const CBattleStateGemTable* gems = const_cast<CfObjectActor*>(actor)->getGemTable();
-    if (gems == nullptr) {
-        return 0;
-    }
-    s32 total = 0;
-    u16 cap = 0;
-    for (int i = 0; i < 8; ++i) {
-        const CBattleStateGem& entry = gems->entries[i];
-        if (entry.mSkill == skillId) {
-            total += entry.mValue;
-            if (entry.mMax > cap) {
-                cap = entry.mMax;
-            }
-        }
-    }
-    if (cap > 0 && total > static_cast<s32>(cap)) {
-        total = static_cast<s32>(cap);
-    }
-    return total;
-}
 
 void onFrameTick(CfObjectActor* actor, bool hasActionInput, s32 requestedActionNo) {
     if (actor == nullptr || !monado::profiles::isEnhanced() || !cf::player_two::isSteeredByPerson(actor)) {
@@ -268,9 +239,9 @@ int tryCancel(CfObjectActor* actor, CActParamAnimGame* anim) {
     q.inputPressedBeforeHit = st->inputPressedBeforeHit;
     q.framesSinceHit = st->framesSinceHit;
     q.consecutiveArtCancels = st->consecutiveArtCancels;
-    const auto& ids = getCustomSkillIds();
-    q.maxPhysicalCancels = static_cast<u8>(std::clamp<s32>(getGemValue(actor, ids.physicalCancel), 0, 255));
-    q.maxEtherCancels = static_cast<u8>(std::clamp<s32>(getGemValue(actor, ids.etherCancel), 0, 255));
+    const auto limits = cf::battle_effects::getCancelLimits(actor);
+    q.maxPhysicalCancels = static_cast<u8>(std::clamp<s32>(limits.physicalArts, 0, 255));
+    q.maxEtherCancels = static_cast<u8>(std::clamp<s32>(limits.etherArts, 0, 255));
     q.prevArt = summarizeArt(curMove->mArts);
     q.nextArt = summarizeArt(nextMove->mArts);
 
@@ -355,13 +326,12 @@ void onStartMove(CfObjectActor* actor, CAttackParam* subObj) {
     }
 
     // Recast reduction (10% base + Cancel Recast gem, floored at 0.25x).
-    const auto& ids = getCustomSkillIds();
-    const s32 recastGem = getGemValue(actor, ids.cancelRecast);
-    const f32 recastMul = computeRecastMultiplier(true, recastGem);
+    const auto bonus = cf::battle_effects::getTimedCancelBonus(actor);
+    const f32 recastMul = computeRecastMultiplier(true, bonus.recastPercent);
     subObj->mRecastLeft *= recastMul;
 
     // Cancel Gauge gem: Talent Gauge (or rifle cooling for Sharla) + Party Gauge.
-    const s32 gaugeGem = getGemValue(actor, ids.cancelGauge);
+    const s32 gaugeGem = bonus.gauge;
     if (gaugeGem > 0) {
         const bool isSharla = (actor->mDataIndex == cf::CHARA_SHARLA);
         const f32 tpDelta = computeTalentGaugeDelta(true, gaugeGem, isSharla);
@@ -378,26 +348,12 @@ void onStartMove(CfObjectActor* actor, CAttackParam* subObj) {
     CfSoundMan::playSound(CfSoundMan::RECORD_COMMON, 0x1B6, 0, 0, 0.5f);
 }
 
-f32 getActiveDamageBonus(const CfObjectActor* actor) {
+bool isActiveMoveTimedCancel(const CfObjectActor* actor) {
     if (actor == nullptr || !monado::profiles::isEnhanced()) {
-        return 0.0f;
+        return false;
     }
     const ActorCancelState* st = findState(actor->mObjectId);
-    if (st == nullptr || !st->activeMoveWasTimedCancel) {
-        return 0.0f;
-    }
-    return computeDamageBonus(true, getGemValue(actor, getCustomSkillIds().cancelPower));
-}
-
-f32 getActiveHealBonus(const CfObjectActor* actor) {
-    if (actor == nullptr || !monado::profiles::isEnhanced()) {
-        return 0.0f;
-    }
-    const ActorCancelState* st = findState(actor->mObjectId);
-    if (st == nullptr || !st->activeMoveWasTimedCancel) {
-        return 0.0f;
-    }
-    return computeHealBonus(true, getGemValue(actor, getCustomSkillIds().cancelPower));
+    return st != nullptr && st->activeMoveWasTimedCancel;
 }
 
 void resetActor(const CfObjectActor* actor) {

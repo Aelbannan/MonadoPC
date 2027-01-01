@@ -409,7 +409,7 @@ void cf::ItemEquipImpl::setup(CItemData* item) {
 // A crystal of the item list: element and type stand there, the rank is drawn between two. It gets one to "skill_max" of
 // the eight skills of its element, each with a random value. A crystal of type 2 has higher ones, and so has one in four.
 void cf::ItemCrystalImpl::setup(CItemData* rec) {
-    u16 skillIds[0x100];  // only the first 8 are used
+    u16 skillIds[0x100];  // the 8 of the game, and those of Enhanced mode
     BdatValue crystalType;  // 0x20
     BdatValue element;  // 0x1c
     BdatValue lowRank;  // 0x18
@@ -463,11 +463,10 @@ void cf::ItemCrystalImpl::setup(CItemData* rec) {
     for (s32 i = 0; i <= count; i++) {
         skillIds[i] = (u16)(first + i);
     }
-    u16 customSkills[8];
-    const size_t customCount =
-        cf::enhanced_bdat::getCustomSkillIdsForElement((u8)elementId, customSkills, 8);
-    for (size_t c = 0; c < customCount; ++c) {
-        skillIds[++count] = customSkills[c];
+    for (const u16 customSkill : cf::enhanced_bdat::getGemIdsOfElement((u8)elementId)) {
+        if (count + 1 < (s32)ARRAY_SIZE(skillIds)) {
+            skillIds[++count] = customSkill;
+        }
     }
     for (s32 i = 0; i <= count; i++) {
         u32 a = ml::math::mtRand(count + 1);
@@ -517,11 +516,9 @@ void cf::ItemDropCrystalImpl::setup(CItemData* rec) {
     skillIds[0] = (u16)skill1.b;
     BdatValue skill2 = getBdatStringColumnValue(handle, "skill2", row);
     skillIds[1] = (u16)skill2.b;
-    u16 customSkills[8];
-    const size_t customCount =
-        cf::enhanced_bdat::getCustomSkillIdsForElement(element.b, customSkills, 8);
-    if (customCount > 0 && ml::math::mtRand(100) < 15) {
-        skillIds[1] = customSkills[ml::math::mtRand((u32)customCount)];
+    const std::vector<u16> customSkills = cf::enhanced_bdat::getGemIdsOfElement(element.b);
+    if (!customSkills.empty() && ml::math::mtRand(100) < 15) {
+        skillIds[1] = customSkills[ml::math::mtRand((u32)customSkills.size())];
     }
     BdatValue named = getBdatStringColumnValue(::cf::CfBdat::spCurBtlEneListFileData, "named", (u16)n);
     // Row of sSkillValueRanges: 2 or 3 for a named enemy, else 0 or 1. From there on n is the maximum.

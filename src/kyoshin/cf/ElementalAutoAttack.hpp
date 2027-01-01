@@ -1,6 +1,6 @@
 #pragma once
 
-// Pure selection and split-damage helpers for Enhanced-mode Elemental Imbue auto-attack gems.
+// How an attack does a part of its damage with another element, for the Imbue gems (GemRegistry.hpp).
 // Kept free of game-object dependencies so unit tests can exercise all rules directly.
 
 #include <cstddef>
@@ -16,29 +16,8 @@ constexpr u8 kElementIce = 7;
 constexpr u8 kElementWind = 8;
 constexpr u8 kElementEarth = 9;
 
-constexpr size_t kNumElements = 6;
 constexpr s32 kMaxConversionPercent = 100;
 constexpr f32 kConvertedDamageBonus = 0.25f; // +25% damage bonus on the converted portion
-
-struct GemIds {
-    u16 fire = 0;
-    u16 water = 0;
-    u16 electric = 0;
-    u16 ice = 0;
-    u16 wind = 0;
-    u16 earth = 0;
-};
-
-struct GemSlotView {
-    u16 skillId = 0;
-    s32 value = 0;
-    u16 maxValue = 0;
-};
-
-struct ActiveElementalAuto {
-    u8 element = kElementNone;
-    s32 conversionPercent = 0;
-};
 
 enum class ElementMatch : u8 {
     Neutral = 0,
@@ -52,81 +31,6 @@ struct SplitDamageResult {
     f32 damageRateDelta = 0.0f;
     bool absorbed = false;
 };
-
-inline u8 elementForIndex(size_t idx) {
-    constexpr u8 kTable[kNumElements] = {
-        kElementFire, kElementWater, kElementElectric, kElementIce, kElementWind, kElementEarth,
-    };
-    return idx < kNumElements ? kTable[idx] : kElementNone;
-}
-
-inline int indexForSkillId(u16 skillId, const GemIds& ids) {
-    if (skillId == 0) {
-        return -1;
-    }
-    if (skillId == ids.fire) return 0;
-    if (skillId == ids.water) return 1;
-    if (skillId == ids.electric) return 2;
-    if (skillId == ids.ice) return 3;
-    if (skillId == ids.wind) return 4;
-    if (skillId == ids.earth) return 5;
-    return -1;
-}
-
-// Picks the active elemental auto-attack gem from equipped slots.
-// Same-element gems stack up to their cap (max 100%).
-// If multiple different elements are equipped, the highest conversion % wins,
-// breaking ties by earliest slot order.
-inline ActiveElementalAuto selectActiveElementalAuto(
-    const GemSlotView* entries, size_t count, const GemIds& ids) {
-    ActiveElementalAuto best{};
-    if (entries == nullptr || count == 0) {
-        return best;
-    }
-
-    s32 totals[kNumElements] = {};
-    u16 caps[kNumElements] = {};
-    size_t firstSlot[kNumElements] = {};
-    bool seen[kNumElements] = {};
-
-    for (size_t i = 0; i < count; ++i) {
-        const int idx = indexForSkillId(entries[i].skillId, ids);
-        if (idx < 0 || entries[i].value <= 0) {
-            continue;
-        }
-        if (!seen[idx]) {
-            seen[idx] = true;
-            firstSlot[idx] = i;
-        }
-        totals[idx] += entries[i].value;
-        if (entries[i].maxValue > caps[idx]) {
-            caps[idx] = entries[i].maxValue;
-        }
-    }
-
-    size_t bestSlot = count;
-    for (size_t idx = 0; idx < kNumElements; ++idx) {
-        if (!seen[idx]) {
-            continue;
-        }
-        s32 cap = caps[idx] > 0 ? static_cast<s32>(caps[idx]) : kMaxConversionPercent;
-        if (cap > kMaxConversionPercent) {
-            cap = kMaxConversionPercent;
-        }
-        s32 val = totals[idx] > cap ? cap : totals[idx];
-        if (val <= 0) {
-            continue;
-        }
-        if (val > best.conversionPercent ||
-            (val == best.conversionPercent && firstSlot[idx] < bestSlot)) {
-            best.element = elementForIndex(idx);
-            best.conversionPercent = val;
-            bestSlot = firstSlot[idx];
-        }
-    }
-
-    return best;
-}
 
 inline f32 matchBaseMultiplier(ElementMatch match) {
     switch (match) {

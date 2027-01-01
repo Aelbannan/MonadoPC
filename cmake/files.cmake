@@ -695,6 +695,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/ArtCancel.cpp
     src/kyoshin/cf/Hitstop.cpp
     src/kyoshin/cf/EnhancedBdat.cpp
+    src/kyoshin/cf/BattleEffects.cpp
     src/kyoshin/cf/BattleSwap.cpp
     src/kyoshin/cf/Bestiary.cpp
     src/kyoshin/cf/CameraLock.cpp

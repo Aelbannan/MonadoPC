@@ -1,4 +1,5 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
+#include "kyoshin/cf/BattleEffects.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CArtsParam.hpp"
@@ -424,6 +425,7 @@ void cf::CActorParam::updateStatusEntries(float dt) {
     if (!cf::CBattleManager::isVisionTellRunningFor(getOwner()) && !cf::CBattleManager::getInstance()->mChain.isRunningFor(getOwner())) {
         frozen = false;
     }
+    if (!frozen) cf::battle_effects::onTick(getOwner(), dt); // PC version
     noteEnemyDeadBefore(this);
 
     cf::CBattleStateEntry* e = static_cast<cf::CBattleState&>(*this).mStatus.entries;

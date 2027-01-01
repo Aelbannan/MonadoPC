@@ -17,6 +17,7 @@ from harness import SuiteRegistry, assert_not_black, expect, run_suite_cli, wait
 REGISTRY = SuiteRegistry("elemental_auto_attack", default_tags=("elemental_auto_attack", "gameplay"))
 
 ELEMENT_FIRE = 4
+NO_DAMAGE = 1  # cf::BattleStatus
 
 
 def step_toward_target(game, stop_dist=2.5, max_steps=80):
@@ -96,12 +97,8 @@ def elemental_auto_enhanced_equip_stack_and_hit(game, out_dir):
     st0 = game.state()["game"]
     ea0 = st0["elemental_auto"]
     ac0 = st0["art_cancel"]
-    expect(len(ea0["custom_skills"]) == 6 and all(sid > 0 for sid in ea0["custom_skills"]),
-           f"expected 6 custom elemental gems, got {ea0['custom_skills']}")
-    expect(set(ea0["custom_skills"]).isdisjoint(set(ac0["custom_skills"])),
-           f"elemental gem IDs collided with art cancel IDs: {ea0['custom_skills']} vs {ac0['custom_skills']}")
-    expect(ea0["custom_skills"][0] > max(ac0["custom_skills"]),
-           f"elemental gems must be appended after Art Cancel gems to preserve save IDs: {ea0['custom_skills']} vs {ac0['custom_skills']}")
+    expect(ac0["custom_skills"] == [201, 202, 203, 204, 205] and ea0["custom_skills"] == [206, 207, 208, 209, 210, 211],
+           f"the gems do not have the numbers that are in saves: {ac0['custom_skills']}, {ea0['custom_skills']}")
 
     fire_skill = ea0["custom_skills"][0]
     ice_skill = ea0["custom_skills"][3]
@@ -181,9 +178,90 @@ def elemental_auto_vanilla_disabled(game, out_dir):
 
     ea1 = game.state()["game"]["elemental_auto"]
     expect(ea1["hits_applied"] == 0, f"elemental auto-attack triggered in Vanilla: {ea1}")
+    hooks = game.state()["game"]["battle_hooks"]
+    expect(hooks == {"hits": 0, "kills": 0, "ticks": 0}, f"effects took part in Vanilla: {hooks}")
     shot = out_dir / "vanilla_disabled.png"
     game.screenshot(shot)
     assert_not_black(shot)
+
+
+@test("battle_hooks_enhanced_hit_kill_tick", config={"profile": "enhanced"})
+def battle_hooks_enhanced_hit_kill_tick(game, out_dir):
+    """The hooks for effects run each frame of a battle, for a blow that lands, and once for an enemy that is defeated."""
+    def hooks():
+        return game.state()["game"]["battle_hooks"]
+
+    expect(hooks() == {"hits": 0, "kills": 0, "ticks": 0}, f"hooks ran before the battle: {hooks()}")
+    enter_solo_battle(game)
+    before = hooks()["ticks"]
+    game.step(30)
+    # A step is half a frame of the battle at the original frame rate
+    expect(14 <= hooks()["ticks"] - before <= 16, f"not once a frame for one member: {before} -> {hooks()['ticks']} in 30")
+
+    d = step_toward_target(game, stop_dist=2.5, max_steps=80)
+    expect(d <= 3.5, f"failed to reach melee range (dist={d})")
+    wait_for(game, lambda: hooks()["hits"] >= 1, "a hit", frames=300)
+    expect(hooks()["kills"] == 0, f"a kill without a defeated enemy: {hooks()}")
+
+    game.set_hp("enemies", 1)
+    wait_for(game, lambda: hooks()["kills"] >= 1, "the defeat of the enemy", frames=300)
+    wait_for(game, lambda: not game.state()["game"]["in_battle"], "the end of the battle", frames=600)
+    game.step(60)
+    after = hooks()
+    expect(after["kills"] == 1, f"one enemy was defeated, but the hook ran {after['kills']} times")
+    game.step(30)
+    expect(hooks()["ticks"] == after["ticks"], "the hook for each frame still runs after the battle")
+
+
+@test("battle_hooks_enhanced_no_blow_no_kill", config={"profile": "enhanced"})
+def battle_hooks_enhanced_no_blow_no_kill(game, out_dir):
+    """An enemy that dies without a blow is nobody's kill, though the game gives the party its experience."""
+    enter_solo_battle(game)
+    game.set_status(NO_DAMAGE, 600)
+    # The enemy has to aim at Shulk, who gets the experience: until it has hurt him
+    full = game.state()["game"]["members"][0]["hp"]
+    for _ in range(100):
+        step_toward_target(game, 2.0, 2)
+        game.step(10)
+        if game.state()["game"]["members"][0]["hp"] < full:
+            break
+    expect(game.state()["game"]["members"][0]["hp"] < full, "the enemy never hurt him")
+    game.set_hp("enemies", 0)
+    wait_for(game, lambda: not game.state()["game"]["in_battle"], "the end of the battle", frames=600)
+    hooks = game.state()["game"]["battle_hooks"]
+    expect(hooks["ticks"] > 0 and hooks["kills"] == 0, f"a kill without a blow: {hooks}")
+
+
+@test("battle_hooks_enhanced_stop_for_vision", config={"profile": "enhanced"})
+def battle_hooks_enhanced_stop_for_vision(game, out_dir):
+    """The hook for each frame rests while a vision is shown, like the time of statuses."""
+    game.set_party([1])
+    game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    game.equip_weapon(0)  # the Monado, without which there are no visions
+    game.step(60)
+    game.give(exp=100)  # a level, which also works out the stats with the new weapon
+    enter_solo_battle(game)
+    game.set_status(NO_DAMAGE, 600)
+    game.foresee_all()
+    shown = 0
+    before = game.state()["game"]
+    for _ in range(1500):  # the enemy uses its arts only now and then
+        game.set_hp("enemies", 200)  # hurt: otherwise it only uses an art that does no damage
+        game.set_hp("party", 9999)
+        if not before["vision_shown"]:
+            step_toward_target(game, 2.0, 1)
+            before = game.state()["game"]
+        game.step(4)
+        after = game.state()["game"]
+        expect(after["in_battle"], "the battle is over")
+        ticks = after["battle_hooks"]["ticks"] - before["battle_hooks"]["ticks"]
+        if before["vision_shown"] and after["vision_shown"]:
+            shown += 4
+            expect(ticks == 0, f"the hook ran {ticks} times in a vision, after {shown} frames of it")
+        elif shown >= 60 and not before["vision_shown"] and ticks > 0:
+            return  # and it runs again after the vision
+        before = after
+    expect(False, f"no whole vision, only {shown} frames of it")
 
 
 if __name__ == "__main__":

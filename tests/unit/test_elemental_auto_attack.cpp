@@ -1,10 +1,9 @@
-// Elemental Imbue auto-attack gem selection, stacking, and split-damage math.
+// Split-damage math of the Elemental Imbue gems. test_gem_registry.cpp has which of them counts.
 
 #include "kyoshin/cf/ElementalAutoAttack.hpp"
 #include "test_support.hpp"
 
 #include <cmath>
-#include <string>
 
 using namespace cf::elemental_auto;
 
@@ -12,106 +11,6 @@ namespace {
 
 bool isNear(float a, float b, float eps = 0.0001f) {
     return std::fabs(a - b) <= eps;
-}
-
-GemIds sampleIds() {
-    GemIds ids{};
-    ids.fire = 201;
-    ids.water = 202;
-    ids.electric = 203;
-    ids.ice = 204;
-    ids.wind = 205;
-    ids.earth = 206;
-    return ids;
-}
-
-void testEmptyAndNonElementalGems() {
-    const GemIds ids = sampleIds();
-    const GemSlotView slots[3] = {
-        {1, 50, 100},
-        {42, 30, 50},
-        {0, 0, 0},
-    };
-    const auto active = selectActiveElementalAuto(slots, 3, ids);
-    CHECK(active.element == kElementNone);
-    CHECK(active.conversionPercent == 0);
-
-    const auto nullActive = selectActiveElementalAuto(nullptr, 0, ids);
-    CHECK(nullActive.element == kElementNone);
-    CHECK(nullActive.conversionPercent == 0);
-}
-
-void testAllSixElementsMapped() {
-    const GemIds ids = sampleIds();
-    const struct {
-        u16 skillId;
-        u8 expectedElem;
-    } cases[6] = {
-        {ids.fire, kElementFire},
-        {ids.water, kElementWater},
-        {ids.electric, kElementElectric},
-        {ids.ice, kElementIce},
-        {ids.wind, kElementWind},
-        {ids.earth, kElementEarth},
-    };
-
-    for (const auto& c : cases) {
-        const GemSlotView slot[1] = {{c.skillId, 55, 100}};
-        const auto active = selectActiveElementalAuto(slot, 1, ids);
-        CHECK_NOTE(active.element == c.expectedElem, "skill " + std::to_string(c.skillId));
-        CHECK_NOTE(active.conversionPercent == 55, "skill " + std::to_string(c.skillId));
-    }
-}
-
-void testStackingAndClamping() {
-    const GemIds ids = sampleIds();
-    const GemSlotView slots[3] = {
-        {ids.fire, 55, 100},
-        {ids.fire, 60, 100},
-        {0, 0, 0},
-    };
-    const auto active = selectActiveElementalAuto(slots, 3, ids);
-    CHECK(active.element == kElementFire);
-    CHECK(active.conversionPercent == 100);
-}
-
-void testHighestValueAndSlotOrderTieBreak() {
-    const GemIds ids = sampleIds();
-
-    // Higher value wins regardless of slot order.
-    {
-        const GemSlotView slots[2] = {
-            {ids.fire, 40, 100},
-            {ids.ice, 75, 100},
-        };
-        const auto active = selectActiveElementalAuto(slots, 2, ids);
-        CHECK(active.element == kElementIce);
-        CHECK(active.conversionPercent == 75);
-    }
-
-    // Equal value ties break by earliest slot order.
-    {
-        const GemSlotView slots[3] = {
-            {10, 50, 50},
-            {ids.wind, 60, 100},
-            {ids.earth, 60, 100},
-        };
-        const auto active = selectActiveElementalAuto(slots, 3, ids);
-        CHECK(active.element == kElementWind);
-        CHECK(active.conversionPercent == 60);
-    }
-
-    // Stacked element beats single higher gem.
-    {
-        const GemSlotView slots[3] = {
-            {ids.water, 70, 100},
-            {ids.electric, 45, 100},
-            {ids.electric, 45, 100},
-        };
-        const auto active = selectActiveElementalAuto(slots, 3, ids);
-        CHECK(active.element == kElementElectric);
-        CHECK(active.conversionPercent == 90);
-    }
 }
 
 void testZeroConversionMatchesVanilla() {
@@ -220,10 +119,6 @@ void testPartialConversionSplits() {
 } // namespace
 
 int main() {
-    testEmptyAndNonElementalGems();
-    testAllSixElementsMapped();
-    testStackingAndClamping();
-    testHighestValueAndSlotOrderTieBreak();
     testZeroConversionMatchesVanilla();
     testFullConversionAndBonus();
     testPartialConversionSplits();

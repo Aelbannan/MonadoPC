@@ -204,6 +204,7 @@ cf::CfObject* createObjectFromRecord(
 #include "kyoshin/cf/BattleSwap.hpp" // PC version
 #include "kyoshin/cf/ArtCancel.hpp"
 #include "kyoshin/cf/Hitstop.hpp"
+#include "kyoshin/cf/BattleEffects.hpp" // PC version
 #include "kyoshin/cf/ElementalAutoAttack.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/PlayerTwo.hpp" // PC version
@@ -463,6 +464,7 @@ void cf::CfGameManager::createSubsystems(CScn* scene) {
     cf::art_cancel::resetAll();
     cf::hitstop::resetAll();
     cf::elemental_auto::resetTelemetry();
+    cf::battle_effects::resetTelemetry();
     cf::CfBdat::loadBdatFileTable();
 
     for (u32 i = 0; i < 3; ++i) {

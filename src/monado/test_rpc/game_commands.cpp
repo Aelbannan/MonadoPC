@@ -40,7 +40,9 @@
 #include "kyoshin/cf/ArtCancel.hpp"
 #include "kyoshin/cf/Hitstop.hpp"
 #include "kyoshin/cf/ElementalAutoAttack.hpp"
+#include "kyoshin/cf/BattleEffects.hpp"
 #include "kyoshin/cf/EnhancedBdat.hpp"
+#include "kyoshin/cf/GemRegistry.hpp"
 #include "kyoshin/cf/ChanceArts.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
@@ -917,6 +919,9 @@ std::string giveWeaponGem(uint16_t skill, int value, int slot) {
     if (skill < skillBase || skill >= skillEnd) {
         return "skill id out of range";
     }
+    if (getBdatStringColumnValue(skills, "atr_type", skill).b == 0) {
+        return "there is no gem with this skill";
+    }
     const BdatHeader* items = cf::CfBdat::getItmItemList();
     u32 row = CBdat::getRowBase(items) + CBdat::getMaxRow(items) - 1;
     while (row != 0 && BdatGetItemType(static_cast<u16>(row)) != ITEM_KIND_GEM) {
@@ -1413,6 +1418,7 @@ GameState getState() {
         state.enemiesReady = countReady(*getEneObjList());
         state.npcsReady = countReady(*getNpcObjList());
         state.inBattle = GameManager::isInBattle();
+        state.visionShown = GameManager::testGameFlags(GAME_FLAG_VISION_EVENT) != 0;
         const auto getFree = [](u32 handle) { return mtl::MemManager::getMaxAllocSize(handle) / 1024; };
         state.freeMemory[0] = getFree(mtl::MemManager::getHandleMEM1());
         state.freeMemory[1] = getFree(mtl::MemManager::getHandleMEM2());
@@ -1549,35 +1555,33 @@ GameState getState() {
             state.hitstop.leaderRemaining = hs.leaderRemaining;
             state.hitstop.lastAttackerSeconds = hs.lastAttackerSeconds;
             state.hitstop.lastTargetSeconds = hs.lastTargetSeconds;
-            if (const cf::CBattleStateGemTable* gems = static_cast<cf::CfObjectActor*>(leader)->getGemTable()) {
-                cf::elemental_auto::GemSlotView views[8];
-                for (int i = 0; i < 8; ++i) {
-                    views[i].skillId = gems->entries[i].mSkill;
-                    views[i].value = gems->entries[i].mValue;
-                    views[i].maxValue = gems->entries[i].mMax;
-                }
-                const auto active = cf::elemental_auto::selectActiveElementalAuto(
-                    views, 8, cf::enhanced_bdat::getElementalAutoGemIds());
-                state.elementalAuto.leaderElement = active.element;
-                state.elementalAuto.leaderConversion = active.conversionPercent;
+            // What an auto-attack would have now
+            cf::CActorMove autoAttack;
+            autoAttack.mFlags[1].flags = cf::CActorMove::MOVE_ATTACK;
+            const auto element = cf::battle_effects::getAttackElement(static_cast<cf::CfObjectActor*>(leader), &autoAttack);
+            state.elementalAuto.leaderElement = element.element;
+            state.elementalAuto.leaderConversion = element.percent;
+        }
+        if (cf::enhanced_bdat::hasGems()) {
+            using cf::gems::GemId;
+            const GemId cancels[] = {GemId::CancelPower, GemId::CancelRecast, GemId::CancelGauge, GemId::PhysicalCancel,
+                                     GemId::EtherCancel};
+            const GemId imbues[] = {GemId::FireImbue, GemId::WaterImbue, GemId::ElectricImbue, GemId::IceImbue,
+                                    GemId::WindImbue, GemId::EarthImbue};
+            for (size_t i = 0; i < std::size(cancels); i++) {
+                state.artCancel.customSkills[i] = static_cast<uint16_t>(cancels[i]);
+            }
+            for (size_t i = 0; i < std::size(imbues); i++) {
+                state.elementalAuto.customSkills[i] = static_cast<uint16_t>(imbues[i]);
             }
         }
         {
-            const auto& ids = cf::art_cancel::getCustomSkillIds();
-            state.artCancel.customSkills[0] = ids.cancelPower;
-            state.artCancel.customSkills[1] = ids.cancelRecast;
-            state.artCancel.customSkills[2] = ids.cancelGauge;
-            state.artCancel.customSkills[3] = ids.physicalCancel;
-            state.artCancel.customSkills[4] = ids.etherCancel;
+            const auto hooks = cf::battle_effects::getTelemetry();
+            state.battleHooks.hits = hooks.hits;
+            state.battleHooks.kills = hooks.kills;
+            state.battleHooks.ticks = hooks.ticks;
         }
         {
-            const auto& eids = cf::enhanced_bdat::getElementalAutoGemIds();
-            state.elementalAuto.customSkills[0] = eids.fire;
-            state.elementalAuto.customSkills[1] = eids.water;
-            state.elementalAuto.customSkills[2] = eids.electric;
-            state.elementalAuto.customSkills[3] = eids.ice;
-            state.elementalAuto.customSkills[4] = eids.wind;
-            state.elementalAuto.customSkills[5] = eids.earth;
             const auto ea = cf::elemental_auto::getTelemetry();
             state.elementalAuto.hitsApplied = ea.hitsApplied;
             state.elementalAuto.lastElement = ea.lastElement;

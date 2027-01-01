@@ -1,7 +1,7 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "kyoshin/cf/EnhancedArts.hpp" // PC version
-#include "kyoshin/cf/EnhancedBdat.hpp" // PC version
+#include "kyoshin/cf/BattleEffects.hpp" // PC version
 #include "kyoshin/cf/ElementalAutoAttack.hpp" // PC version
 #include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
@@ -302,31 +302,6 @@ static_assert(cf::elemental_auto::kElementIce == cf::ELEMENT_ICE);
 static_assert(cf::elemental_auto::kElementWind == cf::ELEMENT_WIND);
 static_assert(cf::elemental_auto::kElementEarth == cf::ELEMENT_EARTH);
 
-static cf::elemental_auto::ActiveElementalAuto getActiveElementalAuto(
-    cf::CfObjectActor* attacker, const cf::CActorMove* move) {
-    if (!monado::profiles::isEnhanced() || attacker == nullptr || move == nullptr) {
-        return {};
-    }
-    if (!(attacker->mKindFlags & cf::CfObject::KIND_PC)) {
-        return {};
-    }
-    if (!(move->mFlags[1].flags & cf::CActorMove::MOVE_ATTACK)) {
-        return {};
-    }
-    const cf::CBattleStateGemTable* gems = attacker->getGemTable();
-    if (gems == nullptr) {
-        return {};
-    }
-    cf::elemental_auto::GemSlotView views[8];
-    for (int i = 0; i < 8; ++i) {
-        views[i].skillId = gems->entries[i].mSkill;
-        views[i].value = gems->entries[i].mValue;
-        views[i].maxValue = gems->entries[i].mMax;
-    }
-    return cf::elemental_auto::selectActiveElementalAuto(
-        views, 8, cf::enhanced_bdat::getElementalAutoGemIds());
-}
-
 static cf::elemental_auto::ElementMatch classifyElementMatch(const cf::CActorStats* targetStats, int cat) {
     if (resistCheck(targetStats, 2, cat, 200)) {
         return cf::elemental_auto::ElementMatch::Absorb;
@@ -353,13 +328,13 @@ void resetTelemetry() {
 
 static void applyElementalAutoSplitToMove(
     const cf::CActorStats* targetStats, bool noDefence, int nativeElem,
-    const cf::elemental_auto::ActiveElementalAuto& active, cf::CActorMove* move) {
+    const cf::battle_hooks::AttackElementContext& active, cf::CActorMove* move) {
     const auto nativeMatch = noDefence ? cf::elemental_auto::ElementMatch::Neutral
                                        : classifyElementMatch(targetStats, nativeElem);
     const auto elemMatch = noDefence ? cf::elemental_auto::ElementMatch::Neutral
                                      : classifyElementMatch(targetStats, active.element);
     const auto split = cf::elemental_auto::applyElementalAutoSplit(
-        move->mBaseDamage, nativeMatch, elemMatch, active.conversionPercent);
+        move->mBaseDamage, nativeMatch, elemMatch, active.percent);
     move->mBaseDamage = split.baseDamage;
     move->mDamageRate += split.damageRateDelta;
     if (split.absorbed) {
@@ -404,7 +379,7 @@ namespace cf {
             cf::CAttackParam* sub = move->mArts;
 
             if(sub != nullptr){
-                if (const auto active = getActiveElementalAuto(attacker, move); active.element != 0) {
+                if (const auto active = cf::battle_effects::getAttackElement(attacker, move); active.element != 0) {
                     u32 soundId = sAttackSoundIdTable[active.element];
                     CfSoundMan::playSound(CfSoundMan::RECORD_COMMON, soundId, 0, 0, 0.6f);
                     return;
@@ -614,10 +589,7 @@ float cf::CBattleManager::getHealRate(cf::CfObjectActor* giver, cf::CfObjectActo
                 }
             }
         }
-        if (arts != nullptr && (arts->mFlags & cf::CAttackParam::ARTS_FLAG_IS_ARTS) &&
-            artsCategory(arts) == cf::CAttackParam::ARTS_ATK_TYPE_EFFECT) {
-            result += cf::art_cancel::getActiveHealBonus(giver);
-        }
+        result += cf::battle_effects::getHealBonus(giver, target, move); // PC version
     }
 
     return result;
@@ -1680,9 +1652,7 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
     {
         u32 result = move->mFlags[0].flags;
         move->mDamageRate = 1.0f;
-        if (move->mArts != nullptr && (move->mArts->mFlags & cf::CAttackParam::ARTS_FLAG_IS_ARTS)) {
-            move->mDamageRate += cf::art_cancel::getActiveDamageBonus(attacker);
-        }
+        move->mDamageRate += cf::battle_effects::getDamageBonus(attacker, target, move); // PC version
         move->mBaseDamage = 1.0f;
         move->mDamage = 0.0f;
         move->mAddedDamage = 0.0f;
@@ -1825,7 +1795,7 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
 
             {
                 const bool noDefence = target->isStatusActive(cf::BATTLE_STATUS_NO_DEFENCE) != 0;
-                if (const auto active = getActiveElementalAuto(attacker, move); active.element != 0) {
+                if (const auto active = cf::battle_effects::getAttackElement(attacker, move); active.element != 0) {
                     applyElementalAutoSplitToMove(targetStats, noDefence, arts->mElem, active, move);
                 } else if (!noDefence) {
                     if (resistCheck(targetStats, 2, arts->mElem, 200)) {
@@ -2080,7 +2050,7 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
 
             {
                 const bool noDefence = target->isStatusActive(cf::BATTLE_STATUS_NO_DEFENCE) != 0;
-                if (const auto active = getActiveElementalAuto(attacker, move); active.element != 0) {
+                if (const auto active = cf::battle_effects::getAttackElement(attacker, move); active.element != 0) {
                     applyElementalAutoSplitToMove(targetStats, noDefence, arts->mElem, active, move);
                 } else if (!noDefence) {
                     if (resistCheck(targetStats, 2, arts->mElem, 200)) {
@@ -3462,23 +3432,24 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
             CCharVoiceMan::enqueueDamageVoice(target, attacker, -appliedDamage);
             CCharVoiceMan::clearPlayerMisses(attacker);
             awardHit(attacker, appliedDamage, move);
+            cf::battle_effects::onHit(attacker, target, move, appliedDamage); // PC version
             if (move->mArts == nullptr) return;
 
             if (appliedDamage >= 0) mSuddenCommu.onAttack(attacker, target, &localMove);
 
             // Hit effect: elemental imbue override, or the attack's animation effect, or else the one for the
             // element.
-            if (const auto active = getActiveElementalAuto(attacker, move); active.element != 0) {
+            if (const auto active = cf::battle_effects::getAttackElement(attacker, move); active.element != 0) {
                 const bool noDefence = target->isStatusActive(cf::BATTLE_STATUS_NO_DEFENCE) != 0;
                 const auto nativeMatch = noDefence ? cf::elemental_auto::ElementMatch::Neutral
                                                    : classifyElementMatch(target->getCurrentStats(), sub->mElem);
                 const auto elemMatch = noDefence ? cf::elemental_auto::ElementMatch::Neutral
                                                  : classifyElementMatch(target->getCurrentStats(), active.element);
                 const auto split = cf::elemental_auto::applyElementalAutoSplit(
-                    1.0f, nativeMatch, elemMatch, active.conversionPercent);
+                    1.0f, nativeMatch, elemMatch, active.percent);
                 sElementalAutoTelemetry.hitsApplied++;
                 sElementalAutoTelemetry.lastElement = active.element;
-                sElementalAutoTelemetry.lastConversion = active.conversionPercent;
+                sElementalAutoTelemetry.lastConversion = active.percent;
                 sElementalAutoTelemetry.lastAppliedDamage = appliedDamage;
                 sElementalAutoTelemetry.lastDamageRateDelta = split.damageRateDelta;
                 sElementalAutoTelemetry.lastAbsorbed = split.absorbed;
@@ -4626,6 +4597,11 @@ void cf::CBattleManager::onActorDefeated(cf::CfObjectActor* target, cf::CfObject
         if (mActors.find(target) == mActors.end()) {
             registerBattleActor(target);
         }
+    }
+
+    // PC version: only whose blow it was, not whom the enemy aims at. Also for enemies that give no reward.
+    if (attacker != nullptr && (target->mKindFlags & cf::CfObject::KIND_ENE)) {
+        cf::battle_effects::onKill(attacker, target, move);
     }
 
     if (attacker == nullptr) {

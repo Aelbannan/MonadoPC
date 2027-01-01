@@ -643,6 +643,13 @@ Json getState() {
         game.add("hitstop", std::move(hs));
     }
     {
+        Json hooks = Json::object();
+        hooks.add("hits", Json(static_cast<double>(state.battleHooks.hits)));
+        hooks.add("kills", Json(static_cast<double>(state.battleHooks.kills)));
+        hooks.add("ticks", Json(static_cast<double>(state.battleHooks.ticks)));
+        game.add("battle_hooks", std::move(hooks));
+    }
+    {
         Json ea = Json::object();
         Json skills = Json::array();
         for (uint16_t id : state.elementalAuto.customSkills) {
@@ -660,6 +667,7 @@ Json getState() {
     }
     game.add("palette_arts", toArray({state.paletteArts.begin(), state.paletteArts.end()}));
     game.add("vision", toArray({state.vision.begin(), state.vision.end()}));
+    game.add("vision_shown", Json(state.visionShown));
     game.add("chance_arts", toArray({state.chanceArts.begin(), state.chanceArts.end()}));
     game.add("river_currents", toArray(state.riverCurrents));
     game.add("indoors", toArray({state.indoors.begin(), state.indoors.end()}));

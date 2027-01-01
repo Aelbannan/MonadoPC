@@ -211,6 +211,11 @@ struct GameState {
         float lastAttackerSeconds = 0.0f;
         float lastTargetSeconds = 0.0f;
     } hitstop;
+    struct BattleHookState { // how often effects could do something, also without any
+        uint32_t hits = 0;
+        uint32_t kills = 0;
+        uint32_t ticks = 0;
+    } battleHooks;
     struct ElementalAutoState {
         uint16_t customSkills[6] = {};
         uint8_t leaderElement = 0;
@@ -222,6 +227,7 @@ struct GameState {
         float lastDamageRateDelta = 0.0f;
     } elementalAuto;
     std::vector<int> paletteArts; // rows of pc_arts in the slots of the leader's palette, 0: empty
+    bool visionShown = false; // the battle shows what a vision foresees
     std::vector<int> vision; // that the leader can change: whether it is a talent art, whether physical, the level,
                              // whether it does damage, whether its target has Monado Armour. Or empty
     std::vector<int> chanceArts; // the slots of the leader's palette, 0 to 7, that have a "!"

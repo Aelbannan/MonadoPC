@@ -209,20 +209,18 @@ void testPhysicalAndEtherCancelGems() {
 
 void testBonusMath() {
     // Non-timed cancel gives 0 bonuses
-    CHECK(isNear(computeDamageBonus(false, 30), 0.0f));
-    CHECK(isNear(computeHealBonus(false, 30), 0.0f));
+    CHECK(isNear(computeDamageBonus(false), 0.0f));
+    CHECK(isNear(computeHealBonus(false), 0.0f));
     CHECK(isNear(computeRecastMultiplier(false, 25), 1.0f));
     CHECK(isNear(computeTalentGaugeDelta(false, 15, false), 0.0f));
     CHECK(computePartyGaugeDelta(false, 15) == 0);
 
     // Base 10/10 timed cancel bonus with no gems
-    CHECK(isNear(computeDamageBonus(true, 0), 0.10f));
-    CHECK(isNear(computeHealBonus(true, 0), 0.10f));
+    CHECK(isNear(computeDamageBonus(true), 0.10f));
+    CHECK(isNear(computeHealBonus(true), 0.10f));
     CHECK(isNear(computeRecastMultiplier(true, 0), 0.90f));
 
     // With gems & caps
-    CHECK(isNear(computeDamageBonus(true, 30), 0.40f));
-    CHECK(isNear(computeDamageBonus(true, 99), 0.60f)); // capped at 50% gem + 10% base
     CHECK(isNear(computeRecastMultiplier(true, 25), 0.65f));
     CHECK(isNear(computeRecastMultiplier(true, 99), 0.55f)); // capped at 35% gem + 10% base = 0.55
 

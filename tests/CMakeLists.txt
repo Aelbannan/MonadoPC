@@ -333,6 +333,13 @@ monado_add_unit_test(test_elemental_auto_attack
 target_link_libraries(test_elemental_auto_attack PRIVATE monado_common)
 target_include_directories(test_elemental_auto_attack PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
+monado_add_unit_test(test_gem_registry
+    SOURCES
+        unit/test_gem_registry.cpp
+)
+target_link_libraries(test_gem_registry PRIVATE monado_common)
+target_include_directories(test_gem_registry PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
+
 monado_add_unit_test(test_crash_report
     SOURCES
         unit/test_crash_report.cpp

@@ -230,17 +230,9 @@ inline CancelDecision evaluateCancel(const CancelQuery& q) {
     return out;
 }
 
-inline float computeDamageBonus(bool timed, int32_t cancelPowerGemPct) {
-    if (!timed) {
-        return 0.0f;
-    }
-    const int32_t clampedGem = std::clamp(cancelPowerGemPct, 0, 50);
-    return kBaseDamageBonus + 0.01f * static_cast<float>(clampedGem);
-}
-
-inline float computeHealBonus(bool timed, int32_t cancelPowerGemPct) {
-    return computeDamageBonus(timed, cancelPowerGemPct);
-}
+// Without those of gems (GemRegistry.hpp).
+inline float computeDamageBonus(bool timed) { return timed ? kBaseDamageBonus : 0.0f; }
+inline float computeHealBonus(bool timed) { return timed ? kBaseHealBonus : 0.0f; }
 
 inline float computeRecastMultiplier(bool timed, int32_t cancelRecastGemPct) {
     if (!timed) {
