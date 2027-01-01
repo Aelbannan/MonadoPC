@@ -227,7 +227,8 @@ static const ml::SetModelLightingFn s_setModelLighting = ml::gpHostSetModelLight
 };
 
 // For monolib/scn/CurvedModelsHost.hpp
-static const ml::CurvedModelsHost s_curvedModelsHost = {host::appendCurvedTriangles, host::setCurveBulge};
+static const ml::CurvedModelsHost s_curvedModelsHost = {host::appendCurvedTriangles, host::setCurveBulge,
+                                                         host::appendCurveSteps, host::findCurveSteps};
 static const auto s_setCurvedModelsHost = ml::gpCurvedModelsHost = &s_curvedModelsHost;
 
 static const auto s_setDullBall = ml::gpHostSetDullBall = host::setDullBall;

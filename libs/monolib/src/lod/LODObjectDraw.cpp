@@ -6,6 +6,7 @@
 #include "monolib/lod/LODGXState.hpp"
 #include "LODElemDraw.hpp"
 #include "LODObjectDraw.hpp"
+#include "CurvedObjects.hpp"
 #include "monolib/scn/CScnColiHandle.hpp"
 
 using namespace LOD;
@@ -229,6 +230,10 @@ LodCommand* LOD::LODObjectDraw::drawNodeBatch(LodCommand* cmd) {
             GXCallDisplayList(found->second.data(), (u32)(found->second.size() * sizeof(LODManager::ListPart)));
             return next;
         }
+    }
+    if (const std::vector<LODManager::ListPart>* curved = curved_objects::find(LodCurrentObject, *batch)) { // PC version
+        GXCallDisplayList(curved->data(), (u32)(curved->size() * sizeof(LODManager::ListPart)));
+        return next;
     }
     GXCallDisplayList(list, batch->mDisplayListSize);
     return next;

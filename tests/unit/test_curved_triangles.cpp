@@ -2,9 +2,11 @@
 
 #include "test_support.hpp"
 
+#include <monolib/scn/CurvedDraw.hpp>
 #include <monolib/scn/CurvedTriangles.hpp>
 
 #include <cmath>
+#include <string>
 #include <vector>
 
 using namespace curved_triangles;
@@ -31,7 +33,7 @@ struct Mesh {
         add({a, b, c}, {na, nb, nc}, isRigid);
         add({a, c, d}, {na, nc, nd}, isRigid);
     }
-    Result find() const { return findCurves(places.positions(), triangles); }
+    Result find(bool isScenery = false) const { return findCurves(places.positions(), triangles, isScenery); }
     const Vec& at(size_t triangle, int corner) const { return places.positions()[triangles[triangle].place[corner % 3]]; }
     Vec end(const Result& result, size_t triangle, int corner) const {
         return at(triangle, corner) + result.moves[triangles[triangle].place[corner % 3]];
@@ -307,6 +309,312 @@ void testNeighborsAgree() {
     CHECK(shared == 16);
 }
 
+// A round step: a flat top and a wall around it, where each side has one normal all over
+Mesh makeStep(int sides, int drawn, float radius) {
+    Mesh mesh;
+    const Vec up = {0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < drawn; i++) {
+        const float from = (float)i / sides, to = (float)(i + 1) / sides;
+        const Vec side = onCircle((from + to) * 0.5f, 1.0f, 0.0f);
+        const Vec a = onCircle(from, radius, 0.5f), b = onCircle(to, radius, 0.5f);
+        mesh.addQuad(onCircle(from, radius, 0.0f), onCircle(to, radius, 0.0f), b, a, side, side, side, side);
+        mesh.add({a, b, {0.0f, 0.0f, 0.5f}}, {up, up, up});
+    }
+    return mesh;
+}
+
+// A nut on a character stays, but a step with the same shape becomes round.
+void testStepOfScenery() {
+    const Mesh mesh = makeStep(8, 8, 5.0f);
+    const Result ofModel = mesh.find(), ofScenery = mesh.find(true);
+    CHECK(ofScenery.rings.size() == 1);
+    for (size_t i = 0; i < mesh.triangles.size(); i += 3) {
+        CHECK(mesh.bend(ofModel, i, 0) < 1e-4f);
+        CHECK(std::abs(distanceFromAxis(mesh.middle(ofScenery, i, 0)) - 5.0f) < 0.01f);     // the foot
+        CHECK(std::abs(distanceFromAxis(mesh.middle(ofScenery, i + 2, 0)) - 5.0f) < 0.01f); // the top
+        CHECK(mesh.bend(ofScenery, i + 2, 1) < 1e-4f);                                      // to the center
+    }
+}
+
+// A lower step of which a pillar hides most: three sides are no ring, but go along with the one above.
+void testStepBesideRing() {
+    Mesh mesh = makeStep(8, 8, 5.0f);
+    const size_t first = mesh.triangles.size();
+    const Mesh lower = makeStep(8, 3, 7.0f);
+    for (size_t i = 0; i < lower.triangles.size(); i++) {
+        mesh.add({lower.at(i, 0), lower.at(i, 1), lower.at(i, 2)},
+                 {lower.triangles[i].normal[0], lower.triangles[i].normal[1], lower.triangles[i].normal[2]});
+    }
+    const Result result = mesh.find(true);
+    for (size_t i = first; i < mesh.triangles.size(); i += 3) {
+        CHECK(std::abs(distanceFromAxis(mesh.middle(result, i, 0)) - 7.0f) < 0.02f);
+    }
+}
+
+// The side of a large octagon would go out by more than anybody could overlook who walks along it.
+void testLargeRingOfSceneryStays() {
+    const Mesh mesh = makeStep(8, 8, 20.0f);
+    const Result result = mesh.find(true);
+    CHECK(result.rings.empty());
+    for (size_t i = 0; i < mesh.triangles.size(); i++) {
+        CHECK(!result.isBent[i]);
+        CHECK(mesh.bend(result, i, 0) == 0.0f);
+    }
+    // Each half of a side bends little, but the corner between them would have to go out as far
+    Mesh split;
+    const Vec up = {0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < 8; i++) {
+        const Vec a = onCircle((float)i / 8, 20.0f, 0.0f), b = onCircle((float)(i + 1) / 8, 20.0f, 0.0f);
+        split.add({a, (a + b) * 0.5f, {}}, {up, up, up});
+        split.add({(a + b) * 0.5f, b, {}}, {up, up, up});
+    }
+    for (const Vec& move : split.find(true).moves) {
+        CHECK(length(move) == 0.0f);
+    }
+}
+
+// Stairs whose corners are on a circle, but not at the same distances
+void testUnevenStairs() {
+    const float kTurns[] = {0.0f, 0.05f, 0.08f, 0.13f, 0.165f, 0.215f, 0.25f, 0.30f};
+    const auto make = [&](float wrong) {
+        Mesh mesh;
+        const Vec up = {0.0f, 0.0f, 1.0f};
+        for (int i = 0; i < 7; i++) {
+            const auto at = [&](int k, float radius) { return onCircle(kTurns[k], radius + (k % 2 != 0 ? wrong : 0.0f), 0.0f); };
+            mesh.addQuad(at(i, 10.0f), at(i + 1, 10.0f), at(i + 1, 8.0f), at(i, 8.0f), up, up, up, up);
+        }
+        return mesh;
+    };
+    const Mesh stairs = make(0.0f);
+    const Result round = stairs.find(true);
+    for (size_t i = 0; i < stairs.triangles.size(); i += 2) {
+        CHECK(std::abs(distanceFromAxis(stairs.middle(round, i, 0)) - 10.0f) < 0.02f);
+    }
+    for (const bool isBent : stairs.find(false).isBent) {
+        CHECK(isBent); // of a model all triangles are drawn the same way, even if they are straight
+    }
+    for (const float wrong : {0.4f, 0.22f}) { // a zigzag, and one that bends the same way all along but is not round
+        for (const bool isBent : make(wrong).find(true).isBent) {
+            CHECK(!isBent);
+        }
+    }
+}
+
+// Only what touches a ring is drawn in the slower way, and a wall beside it stays straight.
+void testStraightScenery() {
+    Mesh mesh = makeStep(8, 8, 5.0f);
+    const size_t first = mesh.triangles.size();
+    const Vec up = {0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < 4; i++) {
+        const float y = 2.0f * (float)i - 4.0f;
+        mesh.addQuad({6.0f, y, 0.5f}, {6.0f, y + 2.0f, 0.5f}, {9.0f, y + 2.0f, 0.5f}, {9.0f, y, 0.5f}, up, up, up, up);
+    }
+    const Result result = mesh.find(true);
+    for (size_t i = 0; i < mesh.triangles.size(); i++) {
+        CHECK_NOTE(result.isBent[i] == (i < first), std::to_string(i));
+    }
+}
+
+void testDistanceOfRing() {
+    Ring ring;
+    ring.center = {100.0f, 0.0f, 0.0f};
+    ring.axis = {0.0f, 1.0f, 0.0f};
+    ring.leastRadius = 8.0f, ring.mostRadius = 10.0f;
+    ring.leastHeight = -1.0f, ring.mostHeight = 1.0f;
+    ring.least = {90.0f, -1.0f, -10.0f}, ring.most = {110.0f, 1.0f, 10.0f};
+    ring.bulge = 0.4f;
+    CHECK(std::abs(ring.findDistance({100.0f, 0.0f, 0.0f}) - 8.0f) < 1e-4f); // in the middle of a place
+    CHECK(ring.findDistance({109.0f, 0.5f, 0.0f}) == 0.0f);
+    CHECK(std::abs(ring.findDistance({100.0f, 5.0f, 13.0f}) - 5.0f) < 1e-4f); // 3 out and 4 up
+    CHECK(std::abs(findLargestBulge({ring}, {100.0f, 0.0f, 0.0f}) - 0.05f) < 1e-5f);
+    Ring farther = ring;
+    farther.center.x = 300.0f;
+    farther.least.x = 290.0f, farther.most.x = 310.0f;
+    CHECK(findLargestBulge({farther, ring}, {100.0f, 0.0f, 0.0f}) == findLargestBulge({ring}, {100.0f, 0.0f, 0.0f}));
+    CHECK(findLargestBulge({}, {0.0f, 0.0f, 0.0f}) == 0.0f);
+    // Only a piece of it, and the eye is close to where another one is
+    ring.most.x = 92.0f;
+    CHECK(std::abs(ring.findDistance({109.0f, 0.0f, 0.0f}) - 17.0f) < 1e-4f);
+}
+
+void testRingsInView() {
+    Ring ring;
+    ring.least = {-1.0f, -1.0f, 9.0f}, ring.most = {1.0f, 1.0f, 11.0f};
+    ring.center = {0.0f, 0.0f, 10.0f};
+    ring.axis = {0.0f, 1.0f, 0.0f};
+    ring.leastRadius = 0.5f, ring.mostRadius = 1.0f, ring.leastHeight = -1.0f, ring.mostHeight = 1.0f;
+    ring.bulge = 0.1f;
+    const auto canSee = [&](const Vec& eye, const Vec& forward) { return View{eye, forward, 1.0f}.canSee(ring); };
+    CHECK(canSee({}, {0.0f, 0.0f, 1.0f}));
+    CHECK(!canSee({}, {0.0f, 0.0f, -1.0f}));
+    CHECK(!canSee({}, {1.0f, 0.0f, 0.0f}));
+    CHECK(canSee({11.5f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f})); // only its edge
+    CHECK(!canSee({13.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}));
+    CHECK(canSee({0.0f, 0.0f, 10.0f}, {1.0f, 0.0f, 0.0f})); // from inside
+    Ring other = ring;
+    other.region = 2;
+    other.least.z = -11.0f, other.most.z = -9.0f, other.center.z = -10.0f;
+    std::vector<float> regions(3, 1.0f);
+    const View view = {{}, {0.0f, 0.0f, 1.0f}, 1.0f};
+    findBulges({ring, other}, view, 0.0f, &regions);
+    CHECK(regions[0] > 0.01f && regions[1] == 0.0f && regions[2] == 0.0f);
+    // In a reflection also what is behind the camera is round, but no finer than that
+    const float seen = regions[0];
+    findBulges({ring, other}, view, 0.002f, &regions);
+    CHECK(regions[0] == seen && regions[1] == 0.0f && regions[2] == 0.002f);
+    findBulges({ring, other}, view, 1.0f, &regions);
+    CHECK(std::abs(regions[2] - seen) < 1e-6f);
+}
+
+// A small step that is drawn in a larger size must not go out farther than others.
+void testReachOfScenery() {
+    const float reach = makeStep(8, 8, 5.0f).find(true).reach;
+    CHECK(std::abs(reach - 5.0f * (1.0f - std::cos(kPi / 8))) < 0.01f);
+    CHECK(!isScaledTooFar(reach, 1.0f));
+    CHECK(isScaledTooFar(reach, 4.0f));
+    // Here each half of a side bends less than the corner between them moves
+    Mesh split;
+    const Vec up = {0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < 8; i++) {
+        const Vec a = onCircle((float)i / 8, 5.0f, 0.0f), b = onCircle((float)(i + 1) / 8, 5.0f, 0.0f);
+        split.add({a, (a + b) * 0.5f, {}}, {up, up, up});
+        split.add({(a + b) * 0.5f, b, {}}, {up, up, up});
+    }
+    CHECK(std::abs(split.find(true).reach - reach) < 0.01f);
+}
+
+// Steps that are far apart can have a number of parts of their own, but not the sides of one.
+void testRegions() {
+    Mesh mesh = makeStep(8, 8, 5.0f);
+    const size_t first = mesh.triangles.size();
+    const Mesh other = makeStep(8, 8, 5.0f);
+    for (size_t i = 0; i < first; i++) {
+        const Vec away = {100.0f, 0.0f, 0.0f};
+        mesh.add({other.at(i, 0) + away, other.at(i, 1) + away, other.at(i, 2) + away},
+                 {other.triangles[i].normal[0], other.triangles[i].normal[1], other.triangles[i].normal[2]});
+    }
+    const Result result = mesh.find(true);
+    CHECK(result.regionCount == 2);
+    CHECK(result.rings.size() == 2);
+    for (size_t i = 0; i < mesh.triangles.size(); i++) {
+        CHECK(result.region[i] == result.region[i < first ? 0 : first]);
+    }
+    CHECK(result.region[0] != result.region[first]);
+}
+
+// A line beside a ring whose radius grows a lot on the way would go out far more than the ring.
+void testArcsOfSceneryHaveALimit() {
+    Mesh mesh = makeStep(8, 8, 10.0f);
+    const size_t first = mesh.triangles.size();
+    const Mesh wide = makeStep(8, 8, 20.0f);
+    for (size_t i = 0; i < wide.triangles.size(); i++) {
+        mesh.add({wide.at(i, 0), wide.at(i, 1), wide.at(i, 2)},
+                 {wide.triangles[i].normal[0], wide.triangles[i].normal[1], wide.triangles[i].normal[2]});
+    }
+    const Result result = mesh.find(true);
+    CHECK(mesh.bend(result, 0, 0) > 0.5f); // the ring itself
+    for (size_t i = first; i < mesh.triangles.size(); i++) {
+        for (int edge = 0; edge < 3; edge++) {
+            CHECK(mesh.bend(result, i, edge) <= 1.05f * kMostSceneryBulge);
+        }
+    }
+}
+
+// For each draw its kind, the first byte of its first vertex, and how many triangles and moves it has
+struct Draw {
+    bool isCurved;
+    uint8_t first;
+    uint32_t count, moves;
+    bool operator==(const Draw&) const = default;
+};
+std::vector<Draw> s_draws;
+
+// Reads what is in front of it in the list, and leaves the list empty.
+void takeStraight(std::vector<uint8_t>& list) {
+    for (size_t at = 0; at + 3 < list.size();) {
+        CHECK(list[at] == (0x90 | 2));
+        const uint32_t vertices = list[at + 1] << 8 | list[at + 2];
+        s_draws.push_back({false, list[at + 3], vertices / 3, 0});
+        at += 3 + vertices; // one byte for each
+    }
+    list.clear();
+}
+
+void appendDraw(std::vector<uint8_t>& list, uint32_t format, const std::vector<uint8_t>& vertices,
+                const std::vector<uint32_t>& curves, const std::vector<uint32_t>& moves, uint32_t count) {
+    takeStraight(list);
+    CHECK(format == 2 && vertices.size() == count * 3 && curves.size() == count * 10 && moves.size() % 2 == 0);
+    s_draws.push_back({true, vertices[0], count, static_cast<uint32_t>(moves.size() / 2)});
+}
+
+// `kinds` has an s or a c for each triangle.
+std::vector<Draw> drawAll(const std::string& kinds, bool keepsOrder, bool moves) {
+    s_draws.clear();
+    std::vector<uint8_t> list;
+    CurvedDraw draw(list, 2, keepsOrder, appendDraw);
+    for (size_t i = 0; i < kinds.size(); i++) {
+        const uint8_t vertex = static_cast<uint8_t>(i);
+        const uint8_t* const corners[3] = {&vertex, &vertex, &vertex};
+        if (kinds[i] == 's') {
+            draw.addStraight(corners, 1);
+            continue;
+        }
+        const Vec handles[6] = {}, move = {moves ? 1.0f : 0.0f, 0.0f, 0.0f}, all[3] = {move, move, move};
+        const uint64_t ids[3] = {i * 2, i * 2 + 1, i * 2 + 2}; // each shares one corner with the next
+        draw.addCurved(corners, 1, handles, all, ids, 0);
+    }
+    draw.end();
+    takeStraight(list);
+    return s_draws;
+}
+
+void testOrderOfDraws() {
+    using Draws = std::vector<Draw>;
+    CHECK(drawAll("sscsc", false, false) == (Draws{{false, 0, 3, 0}, {true, 2, 2, 0}}));
+    CHECK(drawAll("sscsc", true, false) == (Draws{{false, 0, 2, 0}, {true, 2, 1, 0}, {false, 3, 1, 0}, {true, 4, 1, 0}}));
+    CHECK(drawAll("cc", false, true) == (Draws{{true, 0, 2, 5}}));
+    CHECK(drawAll("", false, false).empty());
+}
+
+// Each region is a draw of its own, and the list knows where each number of steps belongs.
+void testRegionsOfDraws() {
+    std::vector<uint8_t> list;
+    std::vector<CurvedDraw::Steps> steps;
+    const auto append = [](std::vector<uint8_t>& out, uint32_t, const std::vector<uint8_t>& vertices,
+                           const std::vector<uint32_t>&, const std::vector<uint32_t>&, uint32_t) {
+        out.push_back('c');
+        out.insert(out.end(), vertices.begin(), vertices.end());
+    };
+    CurvedDraw draw(list, 2, false, append);
+    draw.useRegions([](std::vector<uint8_t>& out) { out.insert(out.end(), {'n', '?'}); }, &steps);
+    const Vec none[6] = {}, still[3] = {};
+    const uint64_t ids[3] = {0, 1, 2};
+    for (const auto& [region, vertex] : {std::pair(4u, 'x'), std::pair(4u, 'y'), std::pair(7u, 'z')}) {
+        const uint8_t byte = static_cast<uint8_t>(vertex);
+        const uint8_t* const corners[3] = {&byte, &byte, &byte};
+        draw.setRegion(region);
+        draw.addCurved(corners, 1, none, still, ids, 0);
+    }
+    draw.end();
+    CHECK(steps.size() == 2 && steps[0].region == 4 && steps[1].region == 7);
+    for (const auto& [offset, region] : steps) {
+        list[offset] = static_cast<uint8_t>('0' + region);
+    }
+    CHECK(std::string(list.begin(), list.end()) == "n4cxxxyyyn7czzz");
+}
+
+// The number of a move has 9 bits, and that of vertices 16.
+void testLimitsOfDraws() {
+    uint32_t count = 0;
+    for (const Draw& draw : drawAll(std::string(1000, 'c'), false, true)) {
+        CHECK(draw.moves <= CurvedDraw::MAX_MOVES);
+        count += draw.count;
+    }
+    CHECK(count == 1000);
+    const std::vector<Draw> straight = drawAll(std::string(21846, 's'), false, false);
+    CHECK(straight.size() == 2 && straight[0].count == 21845 && straight[1].count == 1);
+}
+
 void testHalf() {
     CHECK(toHalf(0.0f) == 0x0000);
     CHECK(toHalf(1.0f) == 0x3C00);
@@ -339,6 +647,19 @@ int main() {
     testRigidBarStays();
     testFingerKeepsItsThickness();
     testNeighborsAgree();
+    testStepOfScenery();
+    testStepBesideRing();
+    testLargeRingOfSceneryStays();
+    testUnevenStairs();
+    testStraightScenery();
+    testDistanceOfRing();
+    testRingsInView();
+    testRegions();
+    testReachOfScenery();
+    testArcsOfSceneryHaveALimit();
+    testRegionsOfDraws();
+    testOrderOfDraws();
+    testLimitsOfDraws();
     testHalf();
     return test::finish("curved_triangles");
 }

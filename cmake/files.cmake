@@ -270,6 +270,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/lod/CTaskLOD.cpp
     libs/monolib/src/lod/LODBillboard.cpp
     libs/monolib/src/lod/LODBillboardExt.cpp
+    libs/monolib/src/lod/CurvedObjects.cpp
     libs/monolib/src/lod/LODCurve.cpp
     libs/monolib/src/lod/LODElemDraw.cpp
     libs/monolib/src/lod/LODElemDrawTexMtx.cpp

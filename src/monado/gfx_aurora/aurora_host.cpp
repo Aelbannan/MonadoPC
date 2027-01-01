@@ -1369,15 +1369,20 @@ void appendCurvedTriangles(std::vector<uint8_t>& list, uint32_t format, const st
 }
 
 // So many parts that none is further than a third of a pixel from the curve: with twice as many it is a quarter as far.
-void setCurveBulge(float share) {
-    static u8 s_applied = 1;
+uint8_t findCurveSteps(float share) {
     const float pixels = share * static_cast<float>(getPictureSize().height);
     const float steps = pixels > 0.0f ? std::ceil(std::sqrt(pixels * 3.0f)) : 1.0f; // also if it is no number
-    const u8 wanted = static_cast<u8>(std::clamp(steps, 1.0f, static_cast<float>(AURORA_MAX_CURVE_STEPS)));
-    if (wanted != s_applied) {
-        AuroraSetCurveSteps(wanted);
-        s_applied = wanted;
-    }
+    return static_cast<u8>(std::clamp(steps, 1.0f, static_cast<float>(AURORA_MAX_CURVE_STEPS)));
+}
+
+bool setCurveBulge(float share) {
+    const u8 steps = findCurveSteps(share);
+    AuroraSetCurveSteps(steps); // each time, as lists set it too
+    return steps > 1;
+}
+
+void appendCurveSteps(std::vector<uint8_t>& list) {
+    list.insert(list.end(), {GX_AURORA, GX_AURORA_SET_CURVE_STEPS >> 8, GX_AURORA_SET_CURVE_STEPS & 0xFF, 1});
 }
 
 void drawEnergyLines(const float (&projection)[4], float x, float y, float width, float height) {

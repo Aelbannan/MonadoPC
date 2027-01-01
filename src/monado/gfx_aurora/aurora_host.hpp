@@ -182,7 +182,9 @@ void useButtonsOf(int player);
 // See monolib/scn/CurvedModelsHost.hpp.
 void appendCurvedTriangles(std::vector<uint8_t>& list, uint32_t format, const std::vector<uint8_t>& vertices,
                            const std::vector<uint32_t>& curves, const std::vector<uint32_t>& moves, uint32_t count);
-void setCurveBulge(float share);
+bool setCurveBulge(float share);
+void appendCurveSteps(std::vector<uint8_t>& list);
+uint8_t findCurveSteps(float share);
 
 void setModelLighting(bool isModel, bool isOfMetal, bool isScenery, bool hasEnergyLines);
 

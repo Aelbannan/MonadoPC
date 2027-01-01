@@ -107,7 +107,7 @@ bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMat
     nw4r::math::MTX34* textures = mdl->GetViewTexMtxArray() != nullptr ? &sMatrices->textures[firstMatrix] : nullptr;
     nw4r::g3d::CalcView(positions, normals, wldMtx, wldAttr, mdl->GetNumViewMtx(),
                         view, mdl->GetResMdl(), textures);
-    curved_models::prepare(model->mParent, model);
+    curved_models::prepare(model->mParent, model, false);
     nw4r::g3d::DrawResMdlDirectly(mdl->GetResMdl(), positions, normals, textures, mdl->GetByteCodeDrawOpa(),
                                   use != ViewUse::OPAQUE_SHADOW ? mdl->GetByteCodeDrawXlu() : nullptr,
                                   &mdl->GetDrawResMdlReplacement(), mdl->GetDrawMode());

@@ -1,7 +1,7 @@
 #pragma once
 
 // PC version. With the setting smooth_models the triangles of characters, enemies and objects bulge like the round thing
-// that they stand for. The map keeps its own.
+// that they stand for. In the model of the map only rings become round, like in ../lod/CurvedObjects.hpp.
 
 #include <types.h>
 
@@ -15,6 +15,7 @@ void add(const CScnItemModelNw4r* model);
 void remove(const CScnItemModelNw4r* model);
 
 // Before a model is drawn, for whatever view: the closer it is to the camera of the scene, the finer it gets.
-void prepare(CScn* scene, CScnItemModelNw4r* model);
+// `isPicture` is false for shadows and reflections, which also show what is behind the camera.
+void prepare(CScn* scene, CScnItemModelNw4r* model, bool isPicture = true);
 
 } // namespace curved_models

@@ -29,6 +29,7 @@ from harness import (  # noqa: E402
 REGISTRY = SuiteRegistry("graphics", default_tags=("graphics", "rendering"))
 
 GAUR_PLAIN = {"map": 3, "area": 1, "position": [335, 45, 91], "yaw": 261}
+ALCAMOTH_STEPS = {"map": 11, "area": 1, "position": [72, 54.7, 180.9], "yaw": 270, "story_progress": 300}
 COLONY_9 = {"map": 1, "area": 1, "position": [-240, 1, 80], "yaw": 0, "story_progress": 6}
 
 
@@ -122,6 +123,22 @@ def smooth_models(game, out_dir):
         before, smooth, after = shares
         if before <= 0.01 or smooth <= 1.3 * max(before, after):  # 1.65 when this was written
             raise ScenarioFailure(f"no curves: draw buffers {before} without, {smooth} with, {after} without again")
+    finally:
+        game.set_config({"smooth_models": "false"})
+
+
+@test("smooth_scenery", tags=("smoke", "models"), place=ALCAMOTH_STEPS, clock=(12, 0))
+def smooth_scenery(game, out_dir):
+    """Smooth Models also makes round steps of octagons. The party alone changes far less of the picture."""
+    try:
+        compare_setting_effect(
+            game,
+            {"smooth_models": "false"},
+            {"smooth_models": "true"},
+            out_dir,
+            "smooth_scenery",
+            min_changed_pct=2.5,
+        )
     finally:
         game.set_config({"smooth_models": "false"})
 

@@ -7,6 +7,7 @@
 #include "monado/endian.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
+#include "monolib/scn/CurvedDraw.hpp"
 #include "monolib/scn/CurvedModelsHost.hpp"
 #include "monolib/scn/CurvedTriangles.hpp"
 #include "monolib/scn/MapMesh.hpp"
@@ -16,7 +17,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include <map>
+#include <numeric>
 #include <unordered_map>
 #include <vector>
 
@@ -27,15 +28,26 @@ namespace {
 
 using curved_triangles::Vec;
 
-// The resource of one or more models
 struct Curved {
-    u32 users = 0;
-    u32 content = 0; // see identify()
     bool isPrepared = false;
     f32 bulge = 0.0f;
-    std::vector<std::vector<u8>> lists; // of each shape, empty for those that stay as they are
+    f32 reach = 0.0f; // only of scenery
+    std::vector<curved_triangles::Ring> rings; // only of scenery
+    struct List {
+        std::vector<u8> data; // empty for a shape that stays as it is
+        std::vector<curved_triangles::CurvedDraw::Steps> steps;
+    };
+    std::vector<List> lists; // of each shape
+    std::vector<f32> bulges; // of each region as the camera sees them, only of scenery
 };
-std::unordered_map<const void*, Curved> s_models;
+// The resource of one or more models
+struct Model {
+    u32 users = 0;
+    u32 content = 0; // see identify()
+    Curved asModel, asScenery; // the same one can be both, as it depends on the light
+    Curved* drawn = nullptr;   // what prepare() has chosen, or null for what the file has
+};
+std::unordered_map<const void*, Model> s_models;
 
 // Where the corners of a shape are when no joint is bent
 struct Bone {
@@ -357,55 +369,6 @@ struct Reader {
     }
 };
 
-u32 pack(f32 a, f32 b) { return curved_triangles::toHalf(a) | (u32)curved_triangles::toHalf(b) << 16; }
-
-// The corners of a draw that go somewhere else, each from where its matrix has it
-struct Moves {
-    static constexpr u32 MAX = 511; // as in AuroraCurve
-    std::map<std::pair<u32, u32>, u32> numbers; // of a place and a matrix
-    std::vector<u32> words;
-
-    // From 1 on, or 0 for one that stays
-    u32 find(u32 place, u32 matrixId, const Vec& move, Reader& reader) {
-        if (curved_triangles::dot(move, move) == 0.0f) {
-            return 0;
-        }
-        const auto [it, isNew] = numbers.try_emplace({place, matrixId}, (u32)numbers.size() + 1);
-        if (isNew) {
-            const Vec by = apply(reader.getBone(matrixId).fromModel, move, 0.0f);
-            words.push_back(pack(by.x, by.y));
-            words.push_back(pack(by.z, 0.0f));
-        }
-        return it->second;
-    }
-};
-
-// 18 half floats and a word
-void appendCurves(std::vector<u32>& out, Moves& moves, const curved_triangles::Result& result, size_t triangle,
-                  Reader& reader) {
-    const curved_triangles::Curves& curves = result.curves[triangle];
-    const std::array<u32, 3>& matrices = reader.matrices[triangle];
-    const u32(&places)[3] = reader.triangles[triangle].place;
-    static const int kCorners[] = {0, 1, 1, 2, 2, 0};
-    u16 halves[18];
-    for (int i = 0; i < 6; i++) {
-        const int corner = kCorners[i];
-        const Vec fromStart = result.moves[places[corner]] + curves.handle[i];
-        const Vec handle = apply(reader.getBone(matrices[corner]).fromModel, fromStart, 0.0f);
-        halves[i * 3] = curved_triangles::toHalf(handle.x);
-        halves[i * 3 + 1] = curved_triangles::toHalf(handle.y);
-        halves[i * 3 + 2] = curved_triangles::toHalf(handle.z);
-    }
-    for (int i = 0; i < 18; i += 2) {
-        out.push_back(halves[i] | (u32)halves[i + 1] << 16);
-    }
-    u32 corners = curves.reversed;
-    for (int i = 0; i < 3; i++) {
-        corners |= moves.find(places[i], matrices[i], result.moves[places[i]], reader) << (3 + 9 * i);
-    }
-    out.push_back(corners);
-}
-
 // Eyeballs lie closely behind the skin. They would come through it if they became rounder, and look surprised.
 // `isTalkingHead` is set for the heads of cutscenes, whose eyes move by themselves.
 std::vector<bool> findEyes(const g3d::ResMdl& model, u32 shapeCount, bool* isTalkingHead) {
@@ -425,11 +388,21 @@ std::vector<bool> findEyes(const g3d::ResMdl& model, u32 shapeCount, bool* isTal
     return eyes;
 }
 
-void build(const g3d::ResMdl& model, Curved* curved) {
+std::vector<bool> findSeeThrough(const g3d::ResMdl& model, u32 shapeCount) {
+    std::vector<bool> shapes(shapeCount);
+    map_mesh::forEachDraw(model, "DrawXlu", [&](u32, u32 shapeId) {
+        if (shapeId < shapeCount) {
+            shapes[shapeId] = true;
+        }
+    });
+    return shapes;
+}
+
+void build(const g3d::ResMdl& model, Curved* curved, bool isScenery) {
     const u32 shapeCount = model.GetResShpNumEntries();
     curved->lists.resize(shapeCount);
 
-    Reader reader{model, curved_triangles::Places(1e-4f), {}, {}, {}};
+    Reader reader{model, curved_triangles::Places(isScenery ? 1e-3f : 1e-4f), {}, {}, {}};
     const u32 matrixCount = model.GetResMdlInfo().GetNumPosNrmMtx();
     for (u32 i = 0; i < matrixCount; i++) {
         reader.bones.push_back(findBone(model, i));
@@ -446,30 +419,55 @@ void build(const g3d::ResMdl& model, Curved* curved) {
         reader.keepFaceStraight();
     }
     // All shapes together: a model goes on from one material to the next
-    const curved_triangles::Result result = curved_triangles::findCurves(reader.places.positions(), reader.triangles);
+    const curved_triangles::Result result = curved_triangles::findCurves(reader.places.positions(), reader.triangles, isScenery);
     curved->bulge = result.bulge;
-    if (result.bulge < 1e-5f) {
+    curved->rings = result.rings;
+    curved->reach = result.reach;
+    curved->bulges.resize(result.regionCount);
+    if (!isScenery && result.bulge < 1e-5f) {
         return; // all of it is flat
     }
-    std::vector<u32> curves;
+    const std::vector<bool> isSeeThrough = findSeeThrough(model, shapeCount);
     for (u32 i = 0; i < shapeCount; i++) {
+        const auto isBent = [&](const Piece& piece) {
+            const auto first = result.isBent.begin() + piece.first;
+            return std::find(first, first + piece.count, true) != first + piece.count;
+        };
+        if (std::none_of(shapes[i].pieces.begin(), shapes[i].pieces.end(), isBent)) {
+            continue; // the one of the file is as good
+        }
+        Curved::List& list = curved->lists[i];
         for (const Piece& piece : shapes[i].pieces) {
             if (piece.isCommand) {
-                curved->lists[i].insert(curved->lists[i].end(), piece.bytes.begin(), piece.bytes.end());
+                list.data.insert(list.data.end(), piece.bytes.begin(), piece.bytes.end());
                 continue;
             }
-            curves.clear();
-            Moves moves;
-            for (size_t triangle = piece.first; triangle < piece.first + piece.count; triangle++) {
-                appendCurves(curves, moves, result, triangle, reader);
+            curved_triangles::CurvedDraw draw(list.data, piece.format, isSeeThrough[i], ml::gpCurvedModelsHost->append);
+            const u32 stride = piece.count != 0 ? (u32)(piece.bytes.size() / piece.count / 3) : 0;
+            std::vector<size_t> order(piece.count);
+            std::iota(order.begin(), order.end(), piece.first);
+            if (isScenery) {
+                draw.useRegions(ml::gpCurvedModelsHost->appendSteps, &list.steps);
+                if (!isSeeThrough[i]) { // one draw for each region
+                    std::stable_sort(order.begin(), order.end(),
+                                     [&](size_t a, size_t b) { return result.region[a] < result.region[b]; });
+                }
             }
-            if (moves.numbers.size() > Moves::MAX) { // never seen: the shape stays as it is
-                curved->lists[i].clear();
-                break;
+            for (const size_t triangle : order) {
+                const u8* vertex = piece.bytes.data() + (triangle - piece.first) * 3 * stride;
+                const u8* const corners[3] = {vertex, vertex + stride, vertex + 2 * stride};
+                if (!result.isBent[triangle]) {
+                    draw.addStraight(corners, stride);
+                    continue;
+                }
+                if (isScenery) {
+                    draw.setRegion(result.region[triangle]);
+                }
+                const std::array<u32, 3>& matrices = reader.matrices[triangle];
+                draw.addCurved(corners, stride, result, triangle, reader.triangles[triangle], matrices,
+                               [&](int corner, const Vec& v) { return apply(reader.getBone(matrices[corner]).fromModel, v, 0.0f); });
             }
-            if (piece.count != 0) {
-                ml::gpCurvedModelsHost->append(curved->lists[i], piece.format, piece.bytes, curves, moves.words, (u32)piece.count);
-            }
+            draw.end();
         }
     }
 }
@@ -495,16 +493,20 @@ const void* getListOf(const g3d::ResMdl& model, const g3d::ResShp& shape, u32* s
         return nullptr;
     }
     const auto found = s_models.find(model.ptr());
-    if (found == s_models.end() || !found->second.isPrepared) {
+    if (found == s_models.end() || found->second.drawn == nullptr) {
         return nullptr;
     }
+    Curved& curved = *found->second.drawn;
     const u32 id = shape.ref().id;
-    if (id >= found->second.lists.size() || found->second.lists[id].empty()) {
+    if (id >= curved.lists.size() || curved.lists[id].data.empty()) {
         return nullptr;
     }
-    const std::vector<u8>& list = found->second.lists[id];
-    *size = (u32)list.size();
-    return list.data();
+    Curved::List& list = curved.lists[id];
+    for (const auto& [offset, region] : list.steps) {
+        list.data[offset] = ml::gpCurvedModelsHost->findSteps(curved.bulges[region]);
+    }
+    *size = (u32)list.data.size();
+    return list.data.data();
 }
 
 } // namespace
@@ -512,15 +514,15 @@ const void* getListOf(const g3d::ResMdl& model, const g3d::ResShp& shape, u32* s
 // A model that is released is only deleted after the frame. Until then another one may have been loaded to its place, and
 // must not get its lists.
 void add(const CScnItemModelNw4r* model) {
-    Curved& curved = s_models[model->mResMdl.ptr()];
+    Model& entry = s_models[model->mResMdl.ptr()];
     const u32 content = identify(model->mResMdl);
-    if (curved.content != content) {
-        const u32 users = curved.users;
-        curved = {};
-        curved.users = users;
-        curved.content = content;
+    if (entry.content != content) {
+        const u32 users = entry.users;
+        entry = {};
+        entry.users = users;
+        entry.content = content;
     }
-    curved.users++;
+    entry.users++;
 }
 
 void remove(const CScnItemModelNw4r* model) {
@@ -530,33 +532,58 @@ void remove(const CScnItemModelNw4r* model) {
     }
 }
 
-void prepare(CScn* scene, CScnItemModelNw4r* model) {
+void prepare(CScn* scene, CScnItemModelNw4r* model, bool isPicture) {
     if (ml::gpCurvedModelsHost == nullptr || !monado::config::getSmoothModels()) {
-        return;
-    }
-    const ml::LitDraws draws = model->getLitDraws();
-    if (draws != ml::LitDraws::MODEL && draws != ml::LitDraws::METAL_MODEL) {
         return;
     }
     const auto found = s_models.find(model->mResMdl.ptr());
     if (found == s_models.end()) {
         return;
     }
-    Curved& curved = found->second;
+    found->second.drawn = nullptr;
+    const ml::LitDraws draws = model->getLitDraws();
+    const bool isScenery = draws == ml::LitDraws::SCENERY || draws == ml::LitDraws::METAL_SCENERY;
+    if (draws != ml::LitDraws::MODEL && draws != ml::LitDraws::METAL_MODEL && !isScenery) {
+        return;
+    }
+    Curved& curved = isScenery ? found->second.asScenery : found->second.asModel;
     if (!curved.isPrepared) {
         g3d::gpGetCurvedListOf = getListOf;
-        build(model->mResMdl, &curved);
+        build(model->mResMdl, &curved, isScenery);
         curved.isPrepared = true;
     }
     const math::MTX34& world = *model->mScnMdl->GetMtxPtr(g3d::ScnObj::MTX_WORLD);
-    const f32 scale = curved_triangles::length({world.m[0][1], world.m[1][1], world.m[2][1]});
     const ml::CVec3 eye = scene->getCameraMtx(-1)->getTranslation();
+    const f32 zoom = scene->findCamera(-1)->mProjMtx2.mtx[1][1];
+    const auto getScale = [&](int axis) {
+        return curved_triangles::length({world.m[0][axis], world.m[1][axis], world.m[2][axis]});
+    };
+    if (isScenery && curved_triangles::isScaledTooFar(curved.reach, std::max({getScale(0), getScale(1), getScale(2)}))) {
+        return;
+    }
+    found->second.drawn = &curved;
+    if (isScenery) { // the map is all around the camera, so each region has steps of its own
+        math::MTX34 toModel;
+        math::MTX34Inv(&toModel, &world);
+        const Vec from = apply(toModel, {eye.x, eye.y, eye.z}, 1.0f);
+        const ml::CMat34& camera = *scene->getCameraMtx(-1);
+        const Vec forward = apply(toModel, {-camera.m[0][2], -camera.m[1][2], -camera.m[2][2]}, 0.0f);
+        const auto& projection = scene->findCamera(-1)->mProjMtx2.mtx;
+        const f32 slope = std::hypot(1.0f / projection[0][0], 1.0f / projection[1][1]);
+        // In a shadow or a reflection a few steps are enough to look round
+        const f32 mostUnseen = isPicture ? 0.0f : 0.002f / (zoom * 0.5f);
+        curved_triangles::findBulges(curved.rings, {from, curved_triangles::normalize(forward), slope}, mostUnseen,
+                                     &curved.bulges);
+        for (f32& bulge : curved.bulges) {
+            bulge *= zoom * 0.5f;
+        }
+        return;
+    }
     const ml::CVec3& center = model->mBound.mCenter;
     const f32 distance = curved_triangles::length({center.x - eye.x, center.y - eye.y, center.z - eye.z});
     // Of its closest part
     const f32 closest = std::max(distance - model->mBound.mRadius, 0.5f);
-    const f32 zoom = scene->findCamera(-1)->mProjMtx2.mtx[1][1];
-    ml::gpCurvedModelsHost->setBulge(curved.bulge * scale * zoom * 0.5f / closest);
+    ml::gpCurvedModelsHost->setBulge(curved.bulge * getScale(1) * zoom * 0.5f / closest);
 }
 
 } // namespace curved_models

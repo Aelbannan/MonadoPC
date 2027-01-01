@@ -1017,7 +1017,8 @@ void drawGraphics(const config::Config& c) {
               "The faces that the party has in cutscenes, all the time. They have more than twice the triangles.",
               "detailed_faces", c.detailedFaces, false);
     toggleRow("Smooth Models",
-              "Rounds off characters, enemies and objects, whose corners show from close by. The map stays as it is.",
+              "Rounds off characters, enemies and objects, whose corners show from close by. Steps, platforms and pillars "
+              "of the map become round if they have only a few straight sides.",
               "smooth_models", c.smoothModels, false);
     toggleRow("Smooth Lighting",
               "Lights characters, enemies and objects at each pixel, not only at the corners of their triangles.",

@@ -5,6 +5,7 @@
 #include "monolib/lod/LODMemMan.hpp"
 #include "monolib/lod/LODCurve.hpp"
 #include "LODObjectDraw.hpp"
+#include "CurvedObjects.hpp"
 #include "monolib/util/MemManager.hpp"      // mtl::MemManager
 #include "monolib/device/CDeviceFile.hpp"   // CDeviceFile
 #include "monolib/work/CEventFile.hpp"      // CEventFile
@@ -104,6 +105,7 @@ void LOD::LODMemMan::freePoolBlock(LODPoolBlock* list, LODBlockHeader* data) {
     LODPoolBlock* prev = nullptr;
     while (cur) {
         if (cur->getData() == data) {
+            curved_objects::forget(data, cur->getSize() - sizeof(LODPoolBlock)); // PC version
             cur->mFlags = 0;
             if (prev == nullptr) {
                 return;
@@ -137,6 +139,7 @@ void LOD::LODMemMan::markPoolBlockReady(LODPoolBlock* list, LODBlockHeader* data
     while (cur) {
         if ((cur->mFlags & LODPoolBlock::FLAG_USED) && cur->getData() == data) {
             convertBlock(data);
+            curved_objects::forget(data, cur->getSize() - sizeof(LODPoolBlock)); // PC version: of what was there before
             cur->mFlags |= LODPoolBlock::FLAG_LOADED;
             return;
         }

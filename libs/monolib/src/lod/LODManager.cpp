@@ -8,6 +8,8 @@
 #include "monolib/scn/SplitScreen.hpp"
 #include "LODElemDraw.hpp"
 #include "LODObjectDraw.hpp"
+#include "CurvedObjects.hpp"
+#include "LODBatch.hpp"
 #include "monolib/lod/LODGXState.hpp"
 #include "monolib/coli/ColiQueryState.hpp"   // OSSetGQR5, Coli_GetWorkArea
 #include "monolib/scn/ScnColi.hpp"
@@ -65,6 +67,7 @@ LOD::LODManager::LODManager() : mResFile(nullptr) {
 }
 
 LOD::LODManager::~LODManager() {
+    curved_objects::forgetAll(); // PC version: another file may be loaded to the same place
     nw4r::g3d::ScnGroup* group;
     if (mOpaProc != nullptr) {
         group = getScnGroupChild(mScene, 7);
@@ -256,6 +259,7 @@ void LOD::LODManager::setupFile(LODFileHeader* file) {
     mWeather = 0;
     mFlags |= FLAG_DRAW | FLAG_READY;
     mFileSerial++; // PC version
+    curved_objects::forgetAll();
 }
 
 // Shows another file.
@@ -331,6 +335,7 @@ void LOD::LODManager::clear() {
 }
 void LOD::LODManager::releaseAll() {
     mFileSerial++; // PC version
+    curved_objects::forgetAll();
     mShortened.clear();
     mBoxes = nullptr;
     mScene = nullptr;
@@ -344,6 +349,7 @@ void LOD::LODManager::releaseAll() {
 // Stops drawing. With `forgetFile` the path of the file is forgotten too.
 void LOD::LODManager::closeFile(int forgetFile) {
     mFileSerial++; // PC version
+    curved_objects::forgetAll();
     mShortened.clear();
     mBoxes = nullptr; // for drawShadowCasters, like in setupFile
     if (mOpaProc) {
@@ -558,6 +564,7 @@ void LOD::LODManager::beginElements(const nw4r::math::MTX34* viewMtx) {
     LODFileHeader* file = mFile;
     OSSetGQR5(OS_GQR_TYPE_S16, 14);
     mG3dMgr.initLightScales();
+    curved_objects::setScene(mScene); // PC version
     LodFile = mFile;
     LOD::LODElemDraw::beginDraw(
         &viewMtx->m, mTypes, &mG3dMgr, mFile->getData<u8>(file->mTexCoordOffset),
@@ -633,27 +640,13 @@ bool LOD::LODManager::isHidden(const LODElem& elem) const {
 
 namespace LOD {
 
-struct BatchCorner : LODManager::Corner {
-    const u8* data; // where the display list has it
-};
-
-// The triangles of a display list, in the space of its object. Empty if they have another format. `vertexSize` is what
-// one of them takes in the list.
-static std::vector<BatchCorner> readBatch(LodDrawObject* object, const LodBatchCommand& batch, const u8* fileColors,
-                                          u32* vertexSize) {
+std::vector<BatchCorner> readBatch(LodDrawObject* object, const LodBatchCommand& batch, const u8* fileColors) {
     std::vector<BatchCorner> corners;
-    // See sLodVtxLayoutTable
-    const u32 layout = batch.mVtxLayout >> 1 & 0x1F;
-    const u32 size = (batch.mVtxLayout & 1) + 1; // of an index
-    const bool hasNormals = (layout >= 2 && layout <= 5) || layout >= 9;
-    const bool hasColors = layout == 1 || layout == 3 || layout == 5 || layout == 8 || layout == 10 || layout == 12;
-    if (layout == 6 || layout > 12 || object->mPosOffset == 0) {
+    const BatchLayout layout(batch);
+    if (!layout.isKnown || object->mPosOffset == 0) {
         return corners;
     }
-    const u32 positionOffset = layout >= 7 ? 1 : 0; // behind the index of the matrix
-    const u32 colorOffset = positionOffset + size * (hasNormals ? 2 : 1);
-    const u32 stride = positionOffset + size * (1 + hasNormals + hasColors + (batch.mVtxLayout >> 8));
-    *vertexSize = stride;
+    const u32 stride = layout.stride;
     const ml::FileVec3* positions = object->getData<ml::FileVec3>(object->mPosOffset);
     const u8* colors = object->mClrOffset != 0 ? object->getData<u8>(object->mClrOffset) : fileColors;
     const u32 positionCount = object->getArraySize(object->mPosOffset) / sizeof(ml::FileVec3);
@@ -676,14 +669,15 @@ static std::vector<BatchCorner> readBatch(LodDrawObject* object, const LodBatchC
         if ((u32)(end - next) < count * stride) {
             return {};
         }
-        const auto read = [&](u32 offset) { return size == 1 ? next[offset] : next[offset] << 8 | next[offset + 1]; };
         vertices.clear();
         for (u32 i = 0; i < count; i++, next += stride) {
-            if ((u32)read(positionOffset) >= positionCount || (hasColors && (u32)read(colorOffset) >= colorCount)) {
+            const u32 position = layout.readIndex(next, layout.positionOffset);
+            const u32 color = layout.hasColors ? layout.readIndex(next, layout.colorOffset) : 0;
+            if (position >= positionCount || (layout.hasColors && color >= colorCount)) {
                 return {};
             }
-            vertices.push_back({{positions[read(positionOffset)],
-                                 hasColors && colors != nullptr ? colors[4 * read(colorOffset) + 3] / 255.0f : 1.0f},
+            vertices.push_back({{positions[position],
+                                 layout.hasColors && colors != nullptr ? colors[4 * color + 3] / 255.0f : 1.0f},
                                 next});
         }
         const auto add = [&](u32 a, u32 b, u32 c) {
@@ -786,8 +780,7 @@ std::vector<LOD::LODManager::Corner> LOD::LODManager::readTriangles(const std::v
         for (int chain = 0; chain < 2; chain++) {
             findBatch(object, chain, [&](const LodBatchCommand& batch) {
                 if (batch.mType == 0 && hasTexture(states[batch.mStateIndex], textures)) {
-                    u32 size = 0;
-                    for (const BatchCorner& corner : readBatch(object, batch, fileColors, &size)) {
+                    for (const BatchCorner& corner : readBatch(object, batch, fileColors)) {
                         corners.push_back({toWorld(elem, corner.place), corner.alpha});
                     }
                 }
@@ -825,8 +818,8 @@ void LOD::LODManager::shorten(const std::vector<const char*>& textures,
             if (batch.mType != 0 || !hasTexture(states[batch.mStateIndex], textures)) {
                 return false;
             }
-            u32 size = 0;
-            const std::vector<BatchCorner> corners = readBatch(object, batch, nullptr, &size);
+            const u32 size = BatchLayout(batch).stride;
+            const std::vector<BatchCorner> corners = readBatch(object, batch, nullptr);
             std::vector<const u8*> rest;
             for (size_t k = 0; k + 2 < corners.size(); k += 3) {
                 const ml::CVec3 places[3] = {toWorld(elem, corners[k].place), toWorld(elem, corners[k + 1].place),
@@ -845,12 +838,7 @@ void LOD::LODManager::shorten(const std::vector<const char*>& textures,
             for (const u8* corner : rest) {
                 list.insert(list.end(), corner, corner + size);
             }
-            // With zeros at the end, which do nothing
-            std::vector<ListPart>& parts = mShortened[object->getData<u8>(batch.mDisplayListOffset)];
-            parts.assign(std::max<size_t>((list.size() + sizeof(ListPart) - 1) / sizeof(ListPart), 1), {});
-            if (!list.empty()) {
-                std::memcpy(parts.data(), list.data(), list.size());
-            }
+            mShortened[object->getData<u8>(batch.mDisplayListOffset)] = makeListParts(list);
             return false;
         });
     }
