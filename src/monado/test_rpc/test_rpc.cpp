@@ -515,6 +515,7 @@ CaptureStep s_capture = CaptureStep::Wanted;
 
 // Of the client. It ends with the connection.
 bool s_isRecording = false;
+bool s_forceRender = false;
 
 // How long the GPU may take for the last pictures of a video
 constexpr uint32_t kMaxDrainFrames = 120;
@@ -817,6 +818,7 @@ void releaseInput() {
 void disconnect() {
     timings::setWanted(timings::Reader::Test, false);
     fs::setReadDelay(0);
+    s_forceRender = false;
     if (s_activity == Activity::Screenshot && s_capture == CaptureStep::Started) {
         s_hostCalls.cancelCapture();
     }
@@ -1646,6 +1648,14 @@ void handle(const std::string& line) {
                 error = "the recording failed: " + failure;
             }
         }
+    } else if (command == "set_skip_render") {
+        const Json* enabled = request.find("enabled");
+        if (enabled == nullptr || enabled->type != Json::Type::Bool) {
+            error = "enabled has to be true or false";
+        } else {
+            s_forceRender = !enabled->boolean;
+            reply("");
+        }
     } else if (command == "timings_start") {
         timings::setWanted(timings::Reader::Test, false); // starts anew
         timings::setWanted(timings::Reader::Test, true);
@@ -1722,6 +1732,7 @@ void handle(const std::string& line) {
         }
     } else if (command == "reset_session") {
         fs::setReadDelay(0);
+        s_forceRender = false;
         timings::setWanted(timings::Reader::Test, false);
         input_aurora::clearOverrides();
         if (s_isRecording) {
@@ -2263,6 +2274,10 @@ void beforeDisplayCopy() {
     if (s_activity == Activity::Screenshot && s_capture == CaptureStep::Wanted) {
         s_capture = s_hostCalls.beginCapture() ? CaptureStep::Started : CaptureStep::Failed;
     }
+}
+
+bool wantsRender() {
+    return s_activity == Activity::Screenshot || s_isRecording || s_forceRender;
 }
 
 void shutdown() {

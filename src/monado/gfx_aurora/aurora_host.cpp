@@ -143,6 +143,7 @@ uint32_t s_screenshotFrameLimit = 0;
 bool s_black = false;
 bool s_uiFrame = false; // ImGui has a frame that is not rendered yet
 bool s_fastForward = false;
+bool s_frameSkipped = false;
 std::optional<bool> s_requestedFullscreen;
 bool s_reloadTexturePacks = false;
 bool s_drawsWait = false; // what updateDrawsBlocking last chose
@@ -705,9 +706,40 @@ void updateTimings() {
     }
 }
 
+bool isSkipRenderEnabled() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("MONADO_SKIP_RENDER");
+        return env != nullptr && env[0] == '1';
+    }();
+    return enabled;
+}
+
 } // namespace
 
+bool isFrameSkipped() { return s_frameSkipped; }
+
 bool beginFrame() {
+    const bool skip = isSkipRenderEnabled() && !s_screenshotRequested && s_screenshots.empty() &&
+                      !screenshot::isPending() && !timings::isWanted() && !ui::isOpen() &&
+                      recording::getStatus().state != recording::State::Recording
+#ifdef MONADO_HAS_TEST_RPC
+                      && !monado::test_rpc::wantsRender()
+#endif
+        ;
+    s_frameSkipped = skip;
+    aurora_skip_render(skip);
+    if (skip) {
+        updateTimings();
+        if (config::hasUnsavedChanges()) {
+            config::save();
+        }
+        if (!aurora_begin_frame()) {
+            s_frameSkipped = false;
+            return false;
+        }
+        return true;
+    }
+
     requestShaders(); // before the frame, which is where Aurora looks at it
     updateTimings();
     {
@@ -755,6 +787,11 @@ bool isShownInWindow() {
 } // namespace
 
 void endFrame() {
+    if (s_frameSkipped) {
+        aurora_end_frame();
+        s_frameSkipped = false;
+        return;
+    }
     const timings::Scope scope("Handing over the picture");
     drawBlack();
     aurora_enable_present(isShownInWindow());
@@ -937,6 +974,9 @@ void beginDraw(uint8_t opcode, uint16_t vertexCount) {
 }
 
 void copyDisplay(void* xfb, bool clear) {
+    if (s_frameSkipped) {
+        return;
+    }
     const std::optional<Rect> rect = getPictureRect();
     const bool withUi =
         screenshot::willCapture(s_screenshotFrame, s_screenshotFrameLimit) && (ui::isVisible() || s_black);
@@ -988,7 +1028,7 @@ host::NormalizedView normalizeView(const float (&projection)[4], float x, float 
 // Into s_sceneDepth, with the picture if its alpha has marks of the plants. Not in an offscreen pass, which this would close.
 bool takeSceneDepth() {
     s_sceneDepth = {};
-    if (gfx::is_offscreen()) {
+    if (s_frameSkipped || gfx::is_offscreen()) {
         return false;
     }
     GXFlush();
@@ -1006,14 +1046,15 @@ void getLampFactors(const void* light, Lamp& lamp) {
 
 bool areLampsInView(const float (&projection)[4], float x, float y, float width, float height, const LampView& view) {
     s_sceneDepth = {}; // of an earlier scene, such as the other half of a split screen. Shadows may be next
-    return !gfx::is_offscreen() && scenery_lamps::isAnyInView(normalizeView(projection, x, y, width, height), view);
+    return !s_frameSkipped && !gfx::is_offscreen() &&
+           scenery_lamps::isAnyInView(normalizeView(projection, x, y, width, height), view);
 }
 
 // In the middle of the scene: more is drawn after it, so nothing else can use its copy of the depth buffer.
 bool takeLampPicture() {
     s_lampPicture = {};
     s_sceneDepth = {};
-    if (gfx::is_offscreen()) {
+    if (s_frameSkipped || gfx::is_offscreen()) {
         return false;
     }
     GXFlush();
@@ -1040,12 +1081,19 @@ void drawSceneryLamps(const float (&projection)[4], float x, float y, float widt
     }
 }
 
-bool beginLampShadow() { return scenery_lamps::beginShadow(); }
+bool beginLampShadow() { return !s_frameSkipped && scenery_lamps::beginShadow(); }
 
-void endLampShadow(uint32_t layer) { scenery_lamps::endShadow(layer); }
+void endLampShadow(uint32_t layer) {
+    if (!s_frameSkipped) {
+        scenery_lamps::endShadow(layer);
+    }
+}
 
 // The first effect of a scene, so what an earlier one has left is not of use any more.
 void softenFarGrass(const float (&projection)[4], float x, float y, float width, float height) {
+    if (s_frameSkipped) {
+        return;
+    }
     s_sceneDepth = {};
     if (s_hasPlantMarks && takeSceneDepth()) {
         s_isSceneStarted = true;
@@ -1055,7 +1103,7 @@ void softenFarGrass(const float (&projection)[4], float x, float y, float width,
 
 void blurBackground(const float (&projection)[4], float x, float y, float width, float height, float sharpEnd,
                     float strength) {
-    if (gfx::is_offscreen()) {
+    if (s_frameSkipped || gfx::is_offscreen()) {
         return;
     }
     GXFlush();
@@ -1067,6 +1115,9 @@ void blurBackground(const float (&projection)[4], float x, float y, float width,
 
 // The first effect of a scene, unless the grass has been one.
 void drawAmbientOcclusion(const float (&projection)[4], float x, float y, float width, float height) {
+    if (s_frameSkipped) {
+        return;
+    }
     if (!std::exchange(s_isSceneStarted, false)) {
         s_sceneDepth = {};
     }
@@ -1092,6 +1143,9 @@ void drawPaintedDistance(const float (&projection)[4], float x, float y, float w
 }
 
 bool beginSmallPicture(uint16_t width, uint16_t height) {
+    if (s_frameSkipped) {
+        return false;
+    }
     uint32_t pictureWidth = 0, pictureHeight = 0;
     AuroraGetRenderSize(&pictureWidth, &pictureHeight);
     if (gfx::is_offscreen() || pictureWidth == 0 || pictureHeight == 0 || s_renderMode.width == 0 ||
@@ -1119,7 +1173,7 @@ void endSmallPicture() {
 
 bool beginPlantMarks() {
     s_hasPlantMarks = false;
-    if (gfx::is_offscreen()) {
+    if (s_frameSkipped || gfx::is_offscreen()) {
         return false;
     }
     GXFlush();
@@ -1153,7 +1207,7 @@ bool endSceneryShadows(const float (&projection)[4], float x, float y, float wid
 
 bool drawWater(const float (&projection)[4], float x, float y, float width, float height,
                const WaterView* kinds, uint32_t kindCount, const WaterPoint* points, uint32_t count) {
-    if (gfx::is_offscreen()) {
+    if (s_frameSkipped || gfx::is_offscreen()) {
         return false;
     }
     GXFlush();
@@ -1165,7 +1219,7 @@ bool s_isFogOff = false;
 }
 
 bool beginWaterMirror(float width, float height, const WaterMirror& mirror) {
-    if (gfx::is_offscreen()) {
+    if (s_frameSkipped || gfx::is_offscreen()) {
         return false;
     }
     GXFlush();
@@ -1186,6 +1240,9 @@ void endWaterMirror() {
 }
 
 void drawMist() {
+    if (s_frameSkipped) {
+        return;
+    }
     GXFlush(); // the waterfalls come first
     water::drawMist();
 }
@@ -1205,6 +1262,9 @@ void endShadowMaps(const float (&projection)[4], float x, float y, float width, 
 }
 
 void antiAlias(const float (&projection)[4], float x, float y, float width, float height) {
+    if (s_frameSkipped) {
+        return;
+    }
     switch (config::getAntiAliasing()) {
     case config::AntiAliasing::Off:
         break;
@@ -1218,6 +1278,9 @@ void antiAlias(const float (&projection)[4], float x, float y, float width, floa
 }
 
 void finishPicture(float x, float y, float width, float height) {
+    if (s_frameSkipped) {
+        return;
+    }
     picture_finish::draw(normalizeView({0.0f, 0.0f, 0.0f, 0.0f}, x, y, width, height));
 }
 
@@ -1289,13 +1352,17 @@ void setModelLighting(bool isModel, bool isOfMetal, bool isScenery, bool hasEner
 }
 
 void drawEnergyLines(const float (&projection)[4], float x, float y, float width, float height) {
+    if (s_frameSkipped) {
+        s_hasEnergyLines = false;
+        return;
+    }
     if (std::exchange(s_hasEnergyLines, false)) {
         energy_lines::draw(normalizeView(projection, x, y, width, height));
     }
 }
 
 bool beginSurroundings(int side, bool isNew) {
-    if (gfx::is_offscreen()) {
+    if (s_frameSkipped || gfx::is_offscreen()) {
         return false;
     }
     GXFlush();

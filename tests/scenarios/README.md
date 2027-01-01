@@ -239,9 +239,11 @@ The game of a run that was killed ends by itself (`MONADO_TEST_RPC_QUIT=1`).
 A higher number is slower on a Mac: with ten games, loading a save took minutes instead of 10 to 20 seconds, as the system
 has compiled shaders ready only for the first few games that run at the same time.
 
-The games of tests compile only the shaders that they draw with (`MONADO_SKIP_SHADER_WARMUP=1`). A test with
-`warmup=True` compiles all that were ever used, as the game of a player does at its start.
-`realtime=True` runs the test at the speed for a player instead of as fast as possible, for what is about time.
+The games of tests compile only the shaders that they draw with (`MONADO_SKIP_SHADER_WARMUP=1`), and skip GPU drawing on
+frames without a screenshot, recording, timings capture, or open UI (`MONADO_SKIP_RENDER=1`). Pass `--full-render` (or set
+`MONADO_SKIP_RENDER=0`) to render every frame on the GPU. A test with `warmup=True` compiles all shaders at its start, as
+the game of a player does. `realtime=True` runs the test at the speed for a player instead of as fast as possible, for what
+is about time.
 
 A test that changes what the next one could notice, like items, money, quests or points, needs `isolated=True`. The
 others need no reset between them. `fresh=True` is for the few that need a process of their own, and with

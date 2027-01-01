@@ -31,6 +31,7 @@ bool pollEvents();
 // False while there is nothing to draw to.
 bool beginFrame();
 void endFrame();
+bool isFrameSkipped();
 // True shows black in place of the picture, from the end of this frame on. The picture itself
 // stays, and is back with false. The user interface is shown either way.
 void setBlack(bool black);

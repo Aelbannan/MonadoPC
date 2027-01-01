@@ -83,7 +83,7 @@ class FakeGame:
     started, log = 0, []
     fails_to_reset = fails_to_quit = False
 
-    def __init__(self, binary, disc, config, save, timeout=0, warmup=False, realtime=False):
+    def __init__(self, binary, disc, config, save, timeout=0, warmup=False, realtime=False, shared=False, skip_render=True):
         FakeGame.started += 1
         self.launch_id, self.save_dir = FakeGame.started, None
         FakeGame.log.append("start with warmup" if warmup else "start")
@@ -91,8 +91,8 @@ class FakeGame:
     def load_save(self):
         FakeGame.log.append("load")
 
-    def reset(self, save):
-        FakeGame.log.append("reset")
+    def reset(self, save, config=None):
+        FakeGame.log.append("reset with config" if config is not None else "reset")
         if FakeGame.fails_to_reset:
             raise ScenarioFailure("no reset")
 
@@ -170,9 +170,16 @@ class TestSessions(unittest.TestCase):
         self.run_all(reuse_session=False)
         self.assertEqual(FakeGame.log, ["start", "load", "one", "quit", "start", "load", "two", "quit"])
 
-    def test_other_settings_need_another_game(self):
+    def test_runtime_settings_reuse_process_with_reset(self):
         self.add("plain")
         self.add("wide", config={"aspect_ratio": "21:9"})
+        self.run_all()
+        self.assertEqual(FakeGame.started, 1)
+        self.assertIn("reset with config", FakeGame.log)
+
+    def test_startup_only_settings_need_another_game(self):
+        self.add("plain")
+        self.add("packs", config={"texture_pack_dir": "/tmp/packs"})
         self.run_all()
         self.assertEqual(FakeGame.started, 2)
 

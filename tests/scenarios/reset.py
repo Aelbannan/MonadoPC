@@ -538,6 +538,23 @@ def fast_loading_speed_60(game, output, save_dir):
     check_speed(game)
 
 
+@test("switch_profile_and_coop")
+def switch_profile_and_coop(game, output, save_dir):
+    """Switching between Vanilla single-player and Enhanced co-op via reset leaves no stale state."""
+    reference = Reference(game, output, save_dir)
+    game.reset(reference.save, config={"profile": "enhanced", "second_player": "gamepads", "level_cap": "story_boss"})
+    state = game.state()["game"]
+    expect("Enhanced" in state["profile"], f"expected Enhanced profile, got {state['profile']}")
+    expect(state["level_cap"] > 0, f"expected story_boss level_cap > 0, got {state['level_cap']}")
+    game.step(20, player2={"lstick": [0, 1]})
+    expect(len(game.state()["game"]["cameras"]) == 12, "second player did not split the screen after reset")
+
+    # Switch back to Vanilla single-player and compare against the clean boot reference
+    game.reset(reference.save, config={"profile": "vanilla"})
+    changes = reference.get_changes("enhanced_coop_to_vanilla")
+    expect(not changes, "switching Enhanced+co-op back to Vanilla left state behind: " + "; ".join(changes))
+
+
 @test("load_errors")
 def load_errors(game, output, save_dir):
     """A save that is not there ends with an error, and the game goes on."""

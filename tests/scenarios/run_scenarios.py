@@ -46,6 +46,18 @@ DEFAULT_CONFIG = {
     "check_for_updates": "false",
 }
 
+# Settings that config::change() refuses at runtime and therefore need a process of their own.
+STARTUP_ONLY_CONFIG_KEYS = frozenset({"disc", "save_dir", "texture_pack_dir"})
+PROFILE_OPTION_KEYS = ("quest_exp", "level_cap")
+
+
+def parse_session_config(config):
+    """Splits a test config dict into (ini_config, profile, profile_options) with defaults applied."""
+    merged = {**DEFAULT_CONFIG, **(config or {})}
+    profile = merged.pop("profile", "vanilla")
+    profile_options = {key: merged.pop(key) for key in PROFILE_OPTION_KEYS if key in merged}
+    return merged, profile, profile_options
+
 INPUT_KEYS = {"buttons", "lstick", "rstick", "device", "player2"}
 STEP_KEYS = {
     "step": INPUT_KEYS,
@@ -107,8 +119,11 @@ class Session:
     """
 
     def __init__(self, binary, disc=None, config=None, save=None, realtime=False,
-                 timeout=DEFAULT_TIMEOUT, log_path=None, warmup=False):
-        """`warmup`: compiles all shaders that were ever used at the start, as for a player. It keeps the CPU busy."""
+                 timeout=DEFAULT_TIMEOUT, log_path=None, warmup=False, shared=False, skip_render=None):
+        """`warmup`: compiles all shaders that were ever used at the start, as for a player. It keeps the CPU busy.
+        `shared`: starts the process with DEFAULT_CONFIG in monado.ini and applies test-specific keys via set_config,
+        so reset(..., config=...) can switch settings and profiles without restarting the process.
+        `skip_render`: skips GPU drawing/shader compilation on frames without a screenshot, recording, or timings."""
         self.steps = []  # what export() writes
         self._recent_requests = deque(maxlen=15)
         self._connection_broken = False
@@ -118,12 +133,18 @@ class Session:
         self._recording = False
         self._timeout = timeout
         self._warmup = warmup
+        self._shared = shared
+        if skip_render is None:
+            env_skip = os.environ.get("MONADO_SKIP_RENDER")
+            self._skip_render = (env_skip != "0") and not realtime and not warmup
+        else:
+            self._skip_render = bool(skip_render) and not realtime and not warmup
         self.launch_id = next(_launches)
-        self._config = {**DEFAULT_CONFIG, **(config or {})}
-        # Not a setting: "vanilla" or "enhanced" for one profile with all saves, "player" for what a player gets
-        self._profile = self._config.pop("profile", "vanilla")
-        # Options of an Enhanced profile, which are in its own file instead of monado.ini
-        self._profile_options = {key: self._config.pop(key) for key in ("quest_exp", "level_cap") if key in self._config}
+        self._config, self._profile, self._profile_options = parse_session_config(config)
+        if shared:
+            self._initial_config = {**DEFAULT_CONFIG, **{k: v for k, v in self._config.items() if k in STARTUP_ONLY_CONFIG_KEYS}}
+        else:
+            self._initial_config = dict(self._config)
         self._directory = tempfile.TemporaryDirectory(prefix="monado_scenario_")
         root = Path(self._directory.name)
         self.save_dir = root / "nand"
@@ -131,6 +152,7 @@ class Session:
         try:
             self._start(Path(binary).resolve(), disc, save, realtime, root)
             self._set_profile_options()
+            self._apply_runtime_config()
         except BaseException:
             self.close()
             raise
@@ -142,7 +164,7 @@ class Session:
 
     def _start(self, binary, disc, save, realtime, root):
         ini = root / "monado.ini"
-        ini.write_text("".join(f"{k} = {v}\n" for k, v in self._config.items()), encoding="utf-8")
+        ini.write_text("".join(f"{k} = {v}\n" for k, v in self._initial_config.items()), encoding="utf-8")
         save_dir = root / "nand"
         if save:
             shutil.copytree(save, save_dir)
@@ -160,6 +182,8 @@ class Session:
         env["MONADO_TEST_RPC_QUIT"] = "1"  # when this process is gone
         if not self._warmup:
             env["MONADO_SKIP_SHADER_WARMUP"] = "1"
+        if self._skip_render:
+            env["MONADO_SKIP_RENDER"] = "1"
         if not realtime:
             env["MONADO_FAST_FORWARD"] = "1"
             env["MONADO_STEADY_FRAMES"] = "1"
@@ -183,6 +207,11 @@ class Session:
     def _set_profile_options(self):
         if self._profile_options:
             self.set_profile_options(**self._profile_options)
+
+    def _apply_runtime_config(self):
+        for key, value in self._config.items():
+            if self._initial_config.get(key) != value:
+                self.request({"cmd": "set_config", "key": key, "value": value})
 
     def set_profile_options(self, **options):
         """`quest_exp`: at_once or reserve, `level_cap`: off or story_boss. Only an Enhanced profile uses them."""
@@ -266,11 +295,15 @@ class Session:
         self.request({"cmd": "wait_until", "until": {"game.running": True}, "timeout_frames": 20000})
         return self.request({"cmd": "load_save", **({"slot": slot} if slot is not None else {})})
 
-    def reset(self, save):
+    def reset(self, save, config=None):
         """The game as it is after its start with that save directory: the files, the settings, the controllers, and a new
-        mission from the save. Much faster than another start. reset.py checks that nothing is left."""
+        mission from the save. Much faster than another start. reset.py checks that nothing is left.
+        When `config` is passed on a shared session, switches runtime settings and profile without restarting."""
         self.steps.clear()
         self.request({"cmd": "reset_session"})
+        if config is not None:
+            self._config, self._profile, self._profile_options = parse_session_config(config)
+        self._apply_runtime_config()
         for entry in self.save_dir.iterdir():
             shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
         shutil.copytree(save, self.save_dir, dirs_exist_ok=True)
@@ -473,15 +506,25 @@ class Session:
         self.steps.append({"screenshot": name, **allowed})
         return reply
 
+    def set_skip_render(self, enabled):
+        """Enables or pauses per-frame render skipping on a session started with MONADO_SKIP_RENDER=1."""
+        return self.request({"cmd": "set_skip_render", "enabled": bool(enabled)})
+
     def measure(self, frames=120, **controls):
         """What takes time while the game runs for so many frames, in milliseconds for each picture. It is not a step.
 
         "gpu" has the parts of the picture and "cpu" those of the main thread. "gpu_ms" is the GPU's total.
         """
-        self.request({"cmd": "step", "frames": 8, **controls})  # the GPU's times of a setting from before arrive late
-        self.request({"cmd": "timings_start"})
-        self.request({"cmd": "step", "frames": frames, **controls})
-        return self.request({"cmd": "timings_stop"})["timings"]
+        if self._skip_render:
+            self.set_skip_render(False)
+        try:
+            self.request({"cmd": "step", "frames": 8, **controls})  # the GPU's times of a setting from before arrive late
+            self.request({"cmd": "timings_start"})
+            self.request({"cmd": "step", "frames": frames, **controls})
+            return self.request({"cmd": "timings_stop"})["timings"]
+        finally:
+            if self._skip_render:
+                self.set_skip_render(True)
 
     def start_recording(self, path, **options):
         """Records the picture into an MP4 file. Options are height, quality ("normal" or "high") and sound.
@@ -734,14 +777,22 @@ def compare_settings(game, settings_off, settings_on, directory, name="compare",
     def differ(a, b):
         return np.abs(a - b).max(axis=2)
 
-    # Warm up shaders/textures for both settings before capturing
-    for settings in (settings_on, settings_off):
-        game.set_config(settings)
-        game.step(warm_up)
-    off_again, off = take(settings_off, "off_again"), take(settings_off, "off")
-    game.set_config(settings_on)
-    game.step(settle)
-    on, on_again = take(settings_on, "on"), take(settings_on, "on_again")
+    # Render all warm-up, settle, and capture frames so multi-frame effects (metal reflections, lamp shadows) build up
+    restore_skip = getattr(game, "_skip_render", False)
+    if restore_skip:
+        game.set_skip_render(False)
+    try:
+        # Warm up shaders/textures for both settings before capturing
+        for settings in (settings_on, settings_off):
+            game.set_config(settings)
+            game.step(warm_up)
+        off_again, off = take(settings_off, "off_again"), take(settings_off, "off")
+        game.set_config(settings_on)
+        game.step(settle)
+        on, on_again = take(settings_on, "on"), take(settings_on, "on_again")
+    finally:
+        if restore_skip:
+            game.set_skip_render(True)
     if max(int(off.max()), int(on.max())) < min_peak:
         raise ScenarioFailure(f"{name}: the pictures are black, so they say nothing")
     still = (differ(off_again, off) <= 2) & (differ(on, on_again) <= 2)

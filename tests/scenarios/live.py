@@ -354,7 +354,7 @@ def serve(args):
 
         config = dict(setting.split("=", 1) for setting in args.config)
         if not stop_event.is_set():
-            game = Session(args.binary, args.disc, config, args.save, args.realtime)
+            game = Session(args.binary, args.disc, config, args.save, args.realtime, skip_render=False)
             with state_lock:
                 game_box[0] = game
             if not stop_event.is_set():

@@ -211,6 +211,7 @@ def main() -> int:
             reuse_session=not args.fresh_session,
             check_logs=not args.no_log_check,
             check_memory=not args.no_memory_check,
+            skip_render=False if args.full_render else None,
             shuffle=args.shuffle,
             repeat=args.repeat,
         )

@@ -31,6 +31,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from run_scenarios import (  # noqa: E402
+    STARTUP_ONLY_CONFIG_KEYS,
     ScenarioFailure,
     Session,
     add_tag_cli_args,
@@ -38,6 +39,7 @@ from run_scenarios import (  # noqa: E402
     import_image_modules,
     is_name,
     matches_tags,
+    parse_session_config,
     parse_tags,
     summarize_tag_sets,
     validate_tags,
@@ -89,7 +91,16 @@ class TestSpec:
 
     @property
     def session_key(self) -> Tuple[Any, ...]:
-        return (tuple(sorted(self.config.items())), self.needs_save, self.realtime)
+        """Tests with the same session_key can share one long-lived game process (switching config via reset)."""
+        startup = tuple(sorted((k, v) for k, v in self.config.items() if k in STARTUP_ONLY_CONFIG_KEYS))
+        is_player_profile = self.config.get("profile") == "player"
+        return (startup, is_player_profile, self.needs_save, self.realtime)
+
+    @property
+    def config_key(self) -> Tuple[Any, ...]:
+        """Normalized runtime config + profile; non-isolated tests with the same config_key need no reset between them."""
+        ini_config, profile, profile_options = parse_session_config(self.config)
+        return (tuple(sorted(ini_config.items())), profile, tuple(sorted(profile_options.items())))
 
 
 class SuiteRegistry:
@@ -346,12 +357,13 @@ class TestResult:
 
 
 class TestQueue:
-    """The tests that are left, by the kind of game that they need. Several workers take from it."""
+    """The tests that are left, by process group and runtime config. Several workers take from it."""
 
     def __init__(self, specs: Sequence[TestSpec], reuse_session: bool = True, shuffle: Optional[int] = None):
         self._lock = threading.Lock()
         self._reuse_session = reuse_session
-        self._groups: Dict[Tuple[Any, ...], deque] = {}
+        # process_key -> {config_key -> deque[TestSpec]}
+        self._groups: Dict[Tuple[Any, ...], Dict[Tuple[Any, ...], deque]] = {}
         ordered = list(specs)
         if shuffle is not None:
             random.Random(shuffle).shuffle(ordered)
@@ -359,27 +371,41 @@ class TestQueue:
             # Those that leave nothing behind come first, so that the game needs no reset between them
             ordered.sort(key=lambda spec: spec.isolated)
         for spec in ordered:
-            self._groups.setdefault(self.key(spec), deque()).append(spec)
+            by_config = self._groups.setdefault(self.key(spec), {})
+            by_config.setdefault(spec.config_key, deque()).append(spec)
 
     def key(self, spec: TestSpec) -> Tuple[Any, ...]:
-        """Tests with the same one can have the same game."""
+        """Tests with the same one can share a game process."""
         return spec.session_key if self._reuse_session and not spec.fresh else ("fresh", spec.full_name)
 
     def take(self, last: Optional[TestSpec] = None) -> Optional[TestSpec]:
-        """The next test, if possible for the game of the `last` one. None if nothing is left."""
+        """The next test: first same process + same config, then same process + other config, else next process."""
         with self._lock:
-            group = self._groups.get(self.key(last)) if last is not None else None
-            if not group:
-                left = [group for group in self._groups.values() if group]
-                if not left:
-                    return None
-                # Tests with a game of their own can take minutes, so not at the end; then where the most are left
-                group = max(left, key=lambda group: (group[0].fresh, len(group)))
-            return group.popleft()
+            if last is not None:
+                by_config = self._groups.get(self.key(last))
+                if by_config:
+                    same_cfg = by_config.get(last.config_key)
+                    if same_cfg:
+                        return same_cfg.popleft()
+                    non_empty = [q for q in by_config.values() if q]
+                    if non_empty:
+                        return max(non_empty, key=len).popleft()
+
+            # Pick a new process group: fresh tests first (often slow), then largest remaining process group
+            candidates = []
+            for by_config in self._groups.values():
+                non_empty = [q for q in by_config.values() if q]
+                if non_empty:
+                    total = sum(len(q) for q in non_empty)
+                    first_q = max(non_empty, key=len)
+                    candidates.append((first_q[0].fresh, total, first_q))
+            if not candidates:
+                return None
+            return max(candidates, key=lambda item: (item[0], item[1]))[2].popleft()
 
 
 def needs_reset(last: TestSpec, spec: TestSpec) -> bool:
-    return last.isolated or spec.isolated
+    return last.isolated or spec.isolated or last.config_key != spec.config_key
 
 
 def _lock_file(file) -> bool:
@@ -429,10 +455,11 @@ class _Worker:
     """Runs tests one after the other in a game that it keeps as long as it can."""
 
     def __init__(self, queue: TestQueue, report: Callable[[TestResult], None], *, binary, disc, save, out_root,
-                 check_logs, check_memory, session_type=Session):
+                 check_logs, check_memory, skip_render=None, session_type=Session):
         self.queue, self.report = queue, report
         self.binary, self.disc, self.save, self.out_root = binary, disc, save, out_root
         self.check_logs, self.check_memory = check_logs, check_memory
+        self.skip_render = skip_render
         self.session_type = session_type
         self.game: Optional[Session] = None
         self.slot = None
@@ -463,8 +490,10 @@ class _Worker:
         slot.__enter__()
         self.slot = slot
         self.starts += 1
+        shared = self.queue._reuse_session and not spec.fresh and spec.needs_save
         self.game = self.session_type(self.binary, self.disc, spec.config, self.save if spec.needs_save else None,
-                                      timeout=spec.timeout, warmup=spec.warmup, realtime=spec.realtime)
+                                      timeout=spec.timeout, warmup=spec.warmup, realtime=spec.realtime,
+                                      shared=shared, skip_render=self.skip_render)
         if spec.needs_save and spec.loads_save:
             self.game.load_save()
 
@@ -495,7 +524,10 @@ class _Worker:
                 offset = len(self.game.read_log())
                 try:
                     self.game.set_timeout(spec.timeout)
-                    self.game.reset(self.save)
+                    if spec.config_key != last.config_key:
+                        self.game.reset(self.save, config=spec.config)
+                    else:
+                        self.game.reset(self.save)
                     self.resets += 1
                 except Exception as exc:
                     # The test itself gets a new game, but this is a bug, of the reset or of what the last test did
@@ -585,6 +617,7 @@ def run_specs(
     reuse_session: bool = True,
     check_logs: bool = True,
     check_memory: bool = True,
+    skip_render: Optional[bool] = None,
     shuffle: Optional[int] = None,
     repeat: int = 1,
 ) -> List[TestResult]:
@@ -604,7 +637,8 @@ def run_specs(
 
     start = time.monotonic()
     workers = [_Worker(queue, report, binary=binary, disc=disc, save=save, out_root=Path(output).resolve(),
-                       check_logs=check_logs, check_memory=check_memory) for _ in range(max(jobs, 1))]
+                       check_logs=check_logs, check_memory=check_memory, skip_render=skip_render)
+               for _ in range(max(jobs, 1))]
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(workers)) as pool:
         for future in [pool.submit(worker.run) for worker in workers]:
             future.result()
@@ -636,6 +670,8 @@ def add_common_cli_args(parser: argparse.ArgumentParser, default_output: str, de
                         help="disable automatic game.log error scanning")
     parser.add_argument("--no-memory-check", action="store_true",
                         help="disable automatic free_memory health checking")
+    parser.add_argument("--full-render", action="store_true",
+                        help="render every frame on the GPU instead of skipping non-screenshot frames")
     parser.add_argument("--list", action="store_true", help="list matching tests and their tags, then exit")
 
 
@@ -693,6 +729,7 @@ def run_suite_cli(registry: SuiteRegistry, description: str, default_output: str
         reuse_session=not args.fresh_session,
         check_logs=not args.no_log_check,
         check_memory=not args.no_memory_check,
+        skip_render=False if args.full_render else None,
         shuffle=args.shuffle,
         repeat=args.repeat,
     )

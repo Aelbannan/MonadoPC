@@ -380,6 +380,8 @@ void setGame(const Game& game);
 bool onFrame(uint32_t frame, uint32_t copyCount, bool black);
 // GXCopyDisp is about to copy the picture.
 void beforeDisplayCopy();
+// True while a screenshot or video recording requires the next frame to be rendered.
+bool wantsRender();
 
 // Closes the connection. Harmless without start().
 void shutdown();

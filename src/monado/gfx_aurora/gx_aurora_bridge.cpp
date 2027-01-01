@@ -112,13 +112,16 @@ void updateThumbnailScreen() {
         s_thumbnailRequested = true;
         // Black, not leftovers of the heap, for a save that comes before the result
         std::memset(gpCfNandCaptureScreen, 0, size);
+        if (host::isFrameSkipped()) {
+            return;
+        }
         s_thumbnailStream = AuroraReadbackCreateStream();
         const AuroraReadbackCopySrc source = {0, gpCfNandCaptureScreen};
         if (AuroraReadbackCaptureCopies(s_thumbnailStream, &source, 1) == GX_FALSE) {
             AuroraReadbackDestroyStream(s_thumbnailStream);
             s_thumbnailStream = 0;
         }
-    } else if (s_thumbnailStream != 0) {
+    } else if (s_thumbnailStream != 0 && !host::isFrameSkipped()) {
         AuroraReadbackDest result = {0, gpCfNandCaptureScreen, size, GX_FALSE};
         AuroraReadbackGet(s_thumbnailStream, &result, 1);
         if (result.found != GX_FALSE) {
