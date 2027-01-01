@@ -3,6 +3,7 @@
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/GemRegistry.hpp"
+#include "kyoshin/cf/ToppleLockout.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/plugin/BdatExtend.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
@@ -88,6 +89,7 @@ void registerAll() {
     }
 
     buildSkillListTable();
+    cf::topple_lockout::registerBuiltinStatuses();
     rebuildBuffListTable();
 }
 

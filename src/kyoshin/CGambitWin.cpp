@@ -191,12 +191,14 @@ const char* describeCondition(Condition condition) {
     case Condition::EnemyIsMechon: return "The target is a Mechon.";
     case Condition::EnemyHasSpikeOrAura: return "The target has a spike or an aura.";
     case Condition::EnemyHasBuff: return "The target has a buff.";
-    case Condition::EnemyHasBreak: return "The target has Break and can be toppled.";
-    case Condition::EnemyHasTopple: return "The target is toppled.";
-    case Condition::EnemyNotToppled: return "The target is not toppled.";
+    case Condition::EnemyHasBreak: return "The target has Break and can be toppled or crushed.";
+    case Condition::EnemyHasTopple: return "The target is toppled or crushed.";
+    case Condition::EnemyNotToppled: return "The target is not toppled or crushed.";
     case Condition::EnemyHpBelow25: return "The target has less than 25% HP.";
     case Condition::HasUntargetedEnemy: return "An enemy in the battle is not targeted by anyone.";
     case Condition::MultipleEnemies: return "At least two enemies are nearby.";
+    case Condition::EnemyHasUnstoppable: return "The target has Unstoppable lockout.";
+    case Condition::EnemyNotUnstoppable: return "The target does not have Unstoppable lockout.";
     case Condition::HoldingAggro: return "The target attacks this character.";
     case Condition::NotHoldingAggro: return "The target attacks someone else.";
     case Condition::BehindTarget: return "This character stands behind the target.";
@@ -1056,6 +1058,8 @@ CGambitWin::Icon CGambitWin::getIcon(Condition condition) {
     case Condition::HasUntargetedEnemy:
         return icon.addArt("mf15_artsf20_base10.tpl", "mf15_arts20_pc05_08.tpl").cross();
     case Condition::MultipleEnemies: return icon.addArt("mf15_artsf20_base10.tpl", "mf15_arts20_pc01_08.tpl");
+    case Condition::EnemyHasUnstoppable: return icon.add("mf00_common20_buf11.tpl", 1.1f, status);
+    case Condition::EnemyNotUnstoppable: return icon.add("mf00_common20_buf11.tpl", 1.1f, status).cross();
     case Condition::HoldingAggro: return icon.addArt("mf15_artsf20_base06.tpl", "mf15_arts20_pc02_08.tpl");
     case Condition::NotHoldingAggro:
         return icon.addArt("mf15_artsf20_base06.tpl", "mf15_arts20_pc02_08.tpl").cross();

@@ -1,6 +1,8 @@
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CustomStatuses.hpp"
+#include "kyoshin/cf/ToppleLockout.hpp"
+#include "monado/profiles.hpp"
 
 cf::CfObjectActor* getObjectActor(cf::CfObject* obj);
 #include "kyoshin/CUIWindowManager.hpp"
@@ -294,6 +296,11 @@ void cf::CBattleState::enterStatusEntry(cf::CBattleStateEntry* entry) {
                     continue;
 
                 if (entryId - cf::BATTLE_STATUS_FAINT <= 1u) {
+                    const bool isEnemy = this->getOwner() != nullptr &&
+                                         (this->getOwner()->mKindFlags & cf::CfObject::KIND_ENE) != 0;
+                    if (cf::topple_lockout::shouldBlockStatusStacking(isEnemy, monado::profiles::isEnhanced())) {
+                        return;
+                    }
                     f32 oldIntervalLeft = slot->mIntervalLeft;
                     f32 oldTimeLeft = slot->mTimeLeft;
                     f32 oldTime = slot->mTime;

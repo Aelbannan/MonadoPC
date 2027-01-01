@@ -2,6 +2,8 @@
 
 #include <types.h>
 #include <cstring>
+#include <unordered_map>
+#include "kyoshin/cf/EnhancedBattleFixes.hpp"
 #include "kyoshin/cf/IFactoryEvent.hpp"
 #include "kyoshin/cf/IBattleEvent.hpp"
 #include "kyoshin/cf/object/CfObjectModel.hpp"
@@ -238,6 +240,18 @@ namespace cf{
         CVisionTell mVisionTell; //0x20C8 turn given to a member during a vision
         CSuddenCommu mSuddenCommu; //0x216C
         CVision mVision; //0x219C
+        // PC version: PoE-style dodge entropy state per target object ID (cleared on battle reset).
+        struct PendingPrecalcEntropy {
+            u32 targetObjectId = 0;
+            enhanced_battle::DodgeEntropyState state;
+            f32 evadeRate = 0.0f;
+            bool targetIsPc = false;
+        };
+        std::unordered_map<u32, enhanced_battle::DodgeEntropyState> mDodgeEntropy;
+        std::unordered_map<u32, enhanced_battle::DodgeEntropyState> mPreviewDodgeEntropy;
+        std::unordered_map<u32, PendingPrecalcEntropy> mPendingPrecalcEntropy;
+        bool mInPreviewBatch = false;
+        f32 mDodgeEntropyClock = 0.0f;
 
     protected:
     };

@@ -263,6 +263,8 @@ namespace cf {
         mAp = 0;
         mDownGauge = mDownGaugeMax = mDownTime = 0.0f;
         mFaintGauge = mFaintGaugeMax = mFaintTime = 0.0f;
+        mToppleDazeSpent = false;
+        mLockoutTag = cf::topple_lockout::LockoutTag::Auto;
         mTableStats.hitRangeNear = 2.0f;
         mTableStats.attackAngle = 2.0f * (ml::pi / 3.0f);
         mDetects = 0;
@@ -692,7 +694,9 @@ void cf::CActorParam::updateStatusEntries(float dt) {
             case cf::BATTLE_STATUS_AURA_A: case cf::BATTLE_STATUS_AURA_B: case cf::BATTLE_STATUS_AURA_C: case cf::BATTLE_STATUS_AURA_D:
             case 0x77: case cf::BATTLE_STATUS_SPIKE_AURA_A: case cf::BATTLE_STATUS_SPIKE_AURA_B: case cf::BATTLE_STATUS_SPIKE_AURA_C:
             case cf::BATTLE_STATUS_SPIKE_AURA_D: case cf::BATTLE_STATUS_SPIKE_AURA_STATUS: {
-                if (this->isStatusActive(cf::BATTLE_STATUS_AURA_SEAL)) break;
+                const bool isSpikeAura = (e->mId >= cf::BATTLE_STATUS_SPIKE_AURA_A && e->mId <= cf::BATTLE_STATUS_SPIKE_AURA_STATUS);
+                if (this->isStatusActive(cf::BATTLE_STATUS_AURA_SEAL) ||
+                    (isSpikeAura && cf::topple_lockout::isSpikeSuppressed(this))) break;
                 if (!this->getOwner()) break;
                 if ((this->mActorFlags & cf::CActorParam::ACTOR_FLAG_SPIKES) &&
                     testActorStatus(this, this->mObjectState->getObjState(), cf::ACTOR_STATE_FALL_DOWN)) break;
@@ -1602,6 +1606,7 @@ void cf::CActorParam::addTpForDamage(const CActorMove* move) {
 void cf::CActorParam::resetBattleValues() {
     clearDownGauge();
     clearFaintGauge();
+    mToppleDazeSpent = false;
     clearAttackTimer();
     clearTimedStatuses();
 }
@@ -1609,11 +1614,15 @@ void cf::CActorParam::resetBattleValues() {
 void cf::CActorParam::notifyEntryUpdated(CBattleStateEntry* entry) {
     switch (entry->mId) {
     case cf::BATTLE_STATUS_DOWN: {
+        mToppleDazeSpent = false;
         int v = getDownGaugeMax();
         addDownGauge(v);
         break;
     }
     case cf::BATTLE_STATUS_FAINT: {
+        if (this->isStatusActive(cf::BATTLE_STATUS_DOWN)) {
+            mToppleDazeSpent = true;
+        }
         int v = getFaintGaugeMax();
         addFaintGauge(v);
         break;
@@ -1663,6 +1672,7 @@ void cf::CActorParam::notifyEntryRemoved(CBattleStateEntry* entry) {
     switch ((int)entry->mId) {
     case cf::BATTLE_STATUS_DOWN:
         clearDownGauge();
+        cf::topple_lockout::onDownRemoved(this, entry);
         break;
     case cf::BATTLE_STATUS_FAINT:
         clearFaintGauge();

@@ -1,4 +1,6 @@
 #include "kyoshin/cf/ChanceArts.hpp"
+#include "kyoshin/cf/ToppleLockout.hpp"
+#include "monado/profiles.hpp"
 
 #include "kyoshin/cf/CArtsSet.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -43,6 +45,9 @@ Target describeTarget(CfObjectActor* user) {
     out.isBroken = target->isStatusActive(BATTLE_STATUS_BREAK);
     out.isDown = target->isStatusActive(BATTLE_STATUS_DOWN);
     out.isFaint = target->isStatusActive(BATTLE_STATUS_FAINT);
+    out.isCrushed = cf::topple_lockout::isCrushed(target);
+    out.isDazeSpent = target->mToppleDazeSpent;
+    out.isEnhancedLockout = monado::profiles::isEnhanced();
     const bool hasNoReaction = target->isStatusActive(BATTLE_STATUS_NO_REACTION);
     out.isDownImmune = hasNoReaction || (*target->getDownGuard() & CActorParam::GUARD_IMMUNE) != 0 ||
                        target->isStatusActive(BATTLE_STATUS_NO_DOWN);

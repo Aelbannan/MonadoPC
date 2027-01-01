@@ -257,6 +257,9 @@ struct GenericAIState {
     bool targetHasBreak = false;
     bool targetHasDown = false;
     bool targetHasFaint = false;
+    bool targetHasCrushed = false;
+    bool targetHasUnstoppable = false;
+    bool targetDazeSpent = false;
     bool targetHasPhysDefDown = false;
     bool targetHasEtherDefDown = false;
     bool targetHasStrDown = false;
@@ -330,12 +333,14 @@ inline bool evaluateGambitCondition(const GenericAIState& s, monado::gambits::Co
     case Condition::EnemyIsMechon:       return s.isMechon;
     case Condition::EnemyHasSpikeOrAura: return s.targetHasSpikes || s.targetHasEnemyAura;
     case Condition::EnemyHasBuff:        return s.targetHasBuff;
-    case Condition::EnemyHasBreak:       return s.targetHasBreak && !s.targetHasDown;
-    case Condition::EnemyHasTopple:      return s.targetHasDown;
-    case Condition::EnemyNotToppled:     return !s.targetHasDown;
+    case Condition::EnemyHasBreak:       return s.targetHasBreak && !s.targetHasDown && !s.targetHasCrushed;
+    case Condition::EnemyHasTopple:      return s.targetHasDown || s.targetHasCrushed;
+    case Condition::EnemyNotToppled:     return !s.targetHasDown && !s.targetHasCrushed;
     case Condition::EnemyHpBelow25:      return s.targetHpRatio < 0.25f;
     case Condition::HasUntargetedEnemy:  return s.untargetedEnemyId != 0;
     case Condition::MultipleEnemies:     return s.nearbyEnemyCount >= 2;
+    case Condition::EnemyHasUnstoppable: return s.targetHasUnstoppable;
+    case Condition::EnemyNotUnstoppable: return !s.targetHasUnstoppable;
     case Condition::HoldingAggro:        return s.hasAggro;
     case Condition::NotHoldingAggro:     return !s.hasAggro;
     case Condition::BehindTarget:        return s.ownerBehindTarget;
@@ -444,9 +449,13 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
     auto isGoodAttackArt = [&](const ArtSnapshot& a, bool allowWrongPosition) -> bool {
         if (!a.isAttack || a.isAura) return false;
         if (a.isAoe && s.sleepingEnemyNearby) return false;
-        // Do not waste Topple without Break or Daze without Topple.
+        // Do not waste Topple without Break or on an already-Toppled/Crushed target,
+        // and do not waste Daze without Topple/Crushed or when Daze is already active/spent.
+        const bool isToppleArt = a.stType == kStDown || a.spProc == kProcDown || a.spProc == kProcDown3Seconds;
+        const bool isDazeArt = a.stType == kStFaint || a.stType == kStFaintByHeldStatus || a.spProc == kProcFaint;
         if (a.stType == kStDown && !s.targetHasBreak) return false;
-        if ((a.stType == kStFaint || a.stType == kStFaintByHeldStatus) && !s.targetHasDown) return false;
+        if (isToppleArt && (s.targetHasDown || s.targetHasCrushed)) return false;
+        if (isDazeArt && ((!s.targetHasDown && !s.targetHasCrushed) || s.targetHasFaint || s.targetDazeSpent)) return false;
         if (a.spCond == kCondCombo && !s.hasCombo) return false;
         if (a.spCond == kCondTargetDown && !s.targetHasDown) return false;
         if (!allowWrongPosition) {
@@ -524,18 +533,20 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
                 }
                 break;
             case Action::RoleBreak:
-                if (!s.targetHasBreak && !s.targetHasDown) {
+                if (!s.targetHasBreak && !s.targetHasDown && !s.targetHasCrushed) {
                     picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStBreak; });
                 }
                 break;
             case Action::RoleTopple:
-                picked = pickNormal([&](const ArtSnapshot& a) {
-                    return a.stType == kStDown ||
-                           ((a.spProc == kProcDown || a.spProc == kProcDown3Seconds) && spCondSatisfied(a.spCond));
-                });
+                if (!s.targetHasDown && !s.targetHasCrushed) {
+                    picked = pickNormal([&](const ArtSnapshot& a) {
+                        return a.stType == kStDown ||
+                               ((a.spProc == kProcDown || a.spProc == kProcDown3Seconds) && spCondSatisfied(a.spCond));
+                    });
+                }
                 break;
             case Action::RoleDaze:
-                if (!s.targetHasFaint) {
+                if (!s.targetHasFaint && !s.targetDazeSpent) {
                     picked = pickNormal([&](const ArtSnapshot& a) {
                         return a.stType == kStFaint || (a.stType == kStFaintByHeldStatus && s.hasHeldAura) ||
                                (a.spProc == kProcFaint && spCondSatisfied(a.spCond));
@@ -610,7 +621,7 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
             case Action::RoleComboStarter:
                 if (s.charId == 7) {
                     // Melia's Spear Break only starts the forced-Topple combo when Starlight Kick is ready.
-                    if (!s.targetHasDown && !s.targetHasFaint) {
+                    if (!s.targetHasDown && !s.targetHasFaint && !s.targetHasCrushed) {
                         const ArtSnapshot* finisher = findArt(s.arts, [](const ArtSnapshot& a) {
                             return !a.isMonado && a.spCond == kCondCombo && a.spProc == kProcDown3Seconds;
                         });
@@ -623,7 +634,14 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
                 }
                 break;
             case Action::RoleComboFinisher:
-                picked = pickNormal([](const ArtSnapshot& a) { return a.spCond == kCondCombo; });
+                picked = pickNormal([&](const ArtSnapshot& a) {
+                    if (a.spCond != kCondCombo) return false;
+                    const bool isTopple = a.stType == kStDown || a.spProc == kProcDown || a.spProc == kProcDown3Seconds;
+                    const bool isDaze = a.stType == kStFaint || a.stType == kStFaintByHeldStatus || a.spProc == kProcFaint;
+                    if (isTopple && (s.targetHasDown || s.targetHasCrushed)) return false;
+                    if (isDaze && ((!s.targetHasDown && !s.targetHasCrushed) || s.targetHasFaint || s.targetDazeSpent)) return false;
+                    return true;
+                });
                 break;
             case Action::RoleBattleSoul:
                 if (!s.monadoLocked) {
@@ -841,6 +859,9 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
 inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambits::CharacterConfig& cfg) {
     return decideFromGambits(s, cfg, [](const AIDecision&) { return true; });
 }
+
+uint32_t getDecisionCount();
+void resetTelemetry();
 
 } // namespace improved_ai
 } // namespace cf

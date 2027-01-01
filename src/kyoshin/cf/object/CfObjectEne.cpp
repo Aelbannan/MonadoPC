@@ -9,6 +9,7 @@
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/CfResReloadImpl.hpp"
 #include "kyoshin/cf/object/CfObjectEne.hpp"
+#include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
 
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/CSuddenCommu.hpp"
@@ -17,9 +18,11 @@
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
+#include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
 #include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
 #include "monado/profiles.hpp"
+#include <cmath>
 
 
 
@@ -104,13 +107,9 @@ void cf::CfObjectEne::update() {
 // first byte of either, which is the high one of the 16 bits and always 0. An Enhanced profile reads them all.
 static u8 readCounterRate(const BdatHeader* bdat, s32 row) {
     BdatValue value = getBdatStringColumnValue(bdat, "cnt_atk", row);
-    if (CBdat::getElemType(bdat, "cnt_atk") != BDAT_CELL_U16) {
-        return value.b;
-    }
-    if (monado::profiles::isEnhanced()) {
-        return value.h > 0xFF ? 0xFF : value.h;
-    }
-    return value.h >> 8;
+    const bool isU16 = CBdat::getElemType(bdat, "cnt_atk") == BDAT_CELL_U16;
+    const u16 raw = isU16 ? value.h : static_cast<u16>(value.b);
+    return cf::enhanced_battle::resolveEnemyCounterRate(isU16, raw, monado::profiles::isEnhanced());
 }
 
 // Loads the values of the enemy from its tables. mDataIndex is read again for every column.
@@ -215,6 +214,16 @@ void cf::CfObjectEne::loadRow() {
     } else {
         this->setScale(0.1f * (f32)(s32)getBdatStringColumnValue(bdat, "scale", this->mDataIndex).b);
         this->mKindFlags |= KIND_PARTY_LEADER;
+    }
+    if (monado::profiles::isEnhanced()) {
+        const cf::enhanced_battle::OverCapEnemyStatScale overCap =
+            cf::enhanced_battle::calcOverCapEnemyStatScale(stats->level);
+        if (overCap.hasChanges()) {
+            stats->hp = std::round(stats->hp * overCap.hpMult);
+            stats->maxHp = stats->hp;
+            stats->str = cf::enhanced_battle::scaleEnemyStatS16(stats->str, overCap.strMult);
+            stats->eth = cf::enhanced_battle::scaleEnemyStatS16(stats->eth, overCap.ethMult);
+        }
     }
     u32 growRow = stats->level;
     if (growRow > 99) growRow = 99;

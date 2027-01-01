@@ -223,6 +223,23 @@ struct GameState {
         uint16_t lastKiller = 0;
         uint32_t ticks = 0;
     } battleHooks;
+    struct BdatRowCounts { // active row counts of key BDAT tables (Vanilla matches retail Wii)
+        int skillList = 0;
+        int buffList = 0;
+        int pcList = 0;
+        int eneList = 0;
+        int growList = 0;
+        int itemList = 0;
+    } bdatRows;
+    struct BdatHashes { // canonical endian-independent FNV-1a 64-bit hashes of numeric cells
+        std::string skillList;
+        std::string buffList;
+        std::string pcList;
+        std::string eneList;
+        std::string growList;
+        std::string itemList;
+    } bdatHashes;
+    uint32_t improvedAiDecisions = 0;
     struct ElementalAutoState {
         uint16_t customSkills[6] = {};
         uint8_t leaderElement = 0;
@@ -233,6 +250,23 @@ struct GameState {
         int32_t lastAppliedDamage = 0;
         float lastDamageRateDelta = 0.0f;
     } elementalAuto;
+    struct CombatRebalanceState {
+        uint32_t pcDefRolls = 0;
+        int32_t pcLastAtk = 0;
+        int32_t pcLastDef = 0;
+        int32_t pcLastLevel = 0;
+        float pcLastEffectiveAtk = 0.0f;
+        uint32_t pcEvadeRolls = 0;
+        float pcLastEvadeRate = 0.0f;
+        int32_t pcLastEntropy = -1;
+        uint32_t pcAttackRolls = 0;
+        float pcLastAttackMissRate = 0.0f;
+        int32_t pcLastAttackAttackerLevel = 0;
+        int32_t pcLastAttackTargetLevel = 0;
+        uint32_t nightVisionCritRolls = 0;
+        int32_t lastNightVisionCritBonus = 0;
+        uint32_t precalcEntropyCommits = 0;
+    } combatRebalance;
     std::vector<int> paletteArts; // rows of pc_arts in the slots of the leader's palette, 0: empty
     bool visionShown = false; // the battle shows what a vision foresees
     std::vector<int> vision; // that the leader can change: whether it is a talent art, whether physical, the level,
@@ -264,6 +298,9 @@ struct GameState {
     uint32_t enemiesReady = 0; // of these, the ones with a model
     uint32_t npcsReady = 0;
     bool inBattle = false;
+    int partyGauge = 0;
+    float targetHp = 0.0f;
+    std::vector<std::pair<int, float>> targetStatuses; // (status id, timeLeft) on leader's target
     // The largest free piece in KB: MEM1, MEM2, the four parts of the scene's memory (models, (P), (S), (A)), and the work
     // heap, which holds the tasks and menus and never starts anew
     std::array<uint32_t, 7> freeMemory{};
@@ -343,7 +380,8 @@ struct Game {
     std::string (*placeMember)(int member, const float (&position)[3]);
     std::string (*giveItem)(uint32_t id, uint32_t count);
     std::string (*setHp)(bool ofEnemies, int value);
-    std::string (*setStatus)(int status, int seconds, bool toLeader, int value, int interval, int giver); // to the leader or the enemy the leader aims at
+    std::string (*setStatus)(int status, int seconds, bool toLeader, int value, int interval, int giver, bool viaEvent); // to the leader or the enemy the leader aims at
+    std::string (*setLockoutTag)(const std::string& tag); // auto, none, elite, boss on leader's targeted enemy
     std::string (*registerCustomStatus)(const CustomStatusRequest& req, uint16_t& outId);
     std::vector<CustomStatusInfo> (*listCustomStatuses)();
     std::string (*clearCustomStatuses)();

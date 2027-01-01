@@ -39,9 +39,11 @@
 #include "kyoshin/cf/CameraLock.hpp"
 #include "kyoshin/cf/ArtCancel.hpp"
 #include "kyoshin/cf/Hitstop.hpp"
+#include "kyoshin/cf/ImprovedPartyAI.hpp"
 #include "kyoshin/cf/ElementalAutoAttack.hpp"
 #include "kyoshin/cf/BattleEffects.hpp"
 #include "kyoshin/cf/CustomStatuses.hpp"
+#include "kyoshin/cf/ToppleLockout.hpp"
 #include "kyoshin/cf/EnhancedBdat.hpp"
 #include "kyoshin/cf/GemRegistry.hpp"
 #include "kyoshin/cf/ChanceArts.hpp"
@@ -757,7 +759,7 @@ std::string setHp(bool ofEnemies, int value) {
     return "";
 }
 
-std::string setStatus(int status, int seconds, bool toLeader, int value, int interval, int giver) {
+std::string setStatus(int status, int seconds, bool toLeader, int value, int interval, int giver, bool viaEvent) {
     if (status <= 0 || status >= cf::BATTLE_STATUS_COUNT) {
         return "there is no such status";
     }
@@ -788,15 +790,34 @@ std::string setStatus(int status, int seconds, bool toLeader, int value, int int
     entry.mValue = value;
     entry.mTime = entry.mTimeLeft = static_cast<float>(seconds);
     entry.mInterval = static_cast<float>(interval); // also the time until the first effect
-    if (status >= cf::BATTLE_STATUS_VANILLA_COUNT && cf::CBattleManager::getInstance() != nullptr) {
+    if ((viaEvent || status >= cf::BATTLE_STATUS_VANILLA_COUNT) && cf::CBattleManager::getInstance() != nullptr) {
         cf::CBattleManager::getInstance()->applyBattleEvent(from, target, &entry, nullptr);
-        if (cf::custom_statuses::isInstantEvent(status)) {
+        if (viaEvent || cf::custom_statuses::isInstantEvent(status)) {
             return "";
         }
     } else {
         target->enterStatusEntry(&entry);
     }
     return target->isStatusActive(status) ? "" : "the target did not take the status";
+}
+
+std::string setLockoutTag(const std::string& tag) {
+    cf::CfObjectActor* leader = getObjectActor(cf::CfGameManager::getPlayer(0));
+    if (leader == nullptr || leader->isDead()) {
+        return "there is no living leader";
+    }
+    const u32 id = leader->getTargetId();
+    cf::CfObjectActor* target = id != 0 ? getObjectActor(findObjectById(id)) : nullptr;
+    if (target == nullptr || target->isDead() || (target->mKindFlags & cf::CfObject::KIND_ENE) == 0) {
+        return "the leader aims at no enemy";
+    }
+    using cf::topple_lockout::LockoutTag;
+    if (tag == "auto") target->setLockoutTag(LockoutTag::Auto);
+    else if (tag == "none") target->setLockoutTag(LockoutTag::None);
+    else if (tag == "elite") target->setLockoutTag(LockoutTag::Elite);
+    else if (tag == "boss") target->setLockoutTag(LockoutTag::Boss);
+    else return "tag must be auto, none, elite, or boss";
+    return "";
 }
 
 std::string registerCustomStatus(const CustomStatusRequest& req, uint16_t& outId) {
@@ -1531,6 +1552,9 @@ GameState getState() {
         };
         state.enemies = getEneObjList()->size();
         state.enemiesReady = countReady(*getEneObjList());
+        if (cf::CBattleManager* bm = cf::CBattleManager::getInstance()) {
+            state.partyGauge = bm->mPartyGauge.gaugeValue;
+        }
         state.npcsReady = countReady(*getNpcObjList());
         state.inBattle = GameManager::isInBattle();
         state.visionShown = GameManager::testGameFlags(GAME_FLAG_VISION_EVENT) != 0;
@@ -1572,6 +1596,17 @@ GameState getState() {
             if (cf::CfObject* target = member.target != 0 ? findObjectById(member.target) : nullptr) {
                 const ml::CVec3& place = *target->getPosVector();
                 member.targetPosition = {place.x, place.y, place.z};
+                if (i == 0) {
+                    if (cf::CfObjectActor* targetActor = getObjectActor(target)) {
+                        state.targetHp = targetActor->getHp();
+                        for (int s = 0; s < 0x68; ++s) {
+                            const cf::CBattleStateEntry& e = targetActor->mStatus.entries[s];
+                            if (e.mId != 0) {
+                                state.targetStatuses.emplace_back(static_cast<int>(e.mId), e.mTimeLeft);
+                            }
+                        }
+                    }
+                }
             }
             member.hp = actor->getHp();
             member.hpRatio = actor->getHpRatio();
@@ -1705,12 +1740,148 @@ GameState getState() {
             state.battleHooks.ticks = hooks.ticks;
         }
         {
+            auto tableRows = [](const char* name) -> int {
+                const BdatHeader* hdr = CBdat::getInstance()->getFP(name);
+                return hdr != nullptr ? static_cast<int>(CBdat::getMaxRow(hdr)) : 0;
+            };
+            auto hashTable = [](const char* name) -> std::string {
+                const BdatHeader* hdr = CBdat::getInstance()->getFP(name);
+                if (hdr == nullptr || (hdr->flags & BDAT_FLAG_NATIVE) == 0 || (hdr->flags & BDAT_FLAG_SCRAMBLED) != 0 ||
+                    hdr->stride == 0) {
+                    return {};
+                }
+                const auto* base = reinterpret_cast<const uint8_t*>(hdr);
+                uint64_t h = 0xcbf29ce484222325ULL;
+                constexpr uint64_t kPrime = 0x100000001b3ULL;
+                auto feedByte = [&](uint8_t b) { h = (h ^ b) * kPrime; };
+                auto feedU16BE = [&](uint16_t v) {
+                    feedByte(static_cast<uint8_t>(v >> 8));
+                    feedByte(static_cast<uint8_t>(v & 0xFF));
+                };
+                auto feedU32BE = [&](uint32_t v) {
+                    feedByte(static_cast<uint8_t>(v >> 24));
+                    feedByte(static_cast<uint8_t>((v >> 16) & 0xFF));
+                    feedByte(static_cast<uint8_t>((v >> 8) & 0xFF));
+                    feedByte(static_cast<uint8_t>(v & 0xFF));
+                };
+                auto loadU16 = [&](size_t off) -> uint16_t {
+                    uint16_t v = 0;
+                    std::memcpy(&v, base + off, sizeof(v));
+                    return v;
+                };
+                auto loadU32 = [&](size_t off) -> uint32_t {
+                    uint32_t v = 0;
+                    std::memcpy(&v, base + off, sizeof(v));
+                    return v;
+                };
+
+                feedU16BE(hdr->maxRow);
+                feedU16BE(hdr->rowBase);
+                feedU16BE(hdr->stride);
+                feedU16BE(hdr->bucketCount);
+
+                uint32_t rowCount = hdr->maxRow;
+                if (hdr->strOff > hdr->dataOff) {
+                    const uint32_t maxStored = (hdr->strOff - hdr->dataOff) / hdr->stride;
+                    if (rowCount > maxStored) rowCount = maxStored;
+                }
+                for (uint16_t b = 0; b < hdr->bucketCount; ++b) {
+                    uint16_t off = loadU16(hdr->hashBaseOff + static_cast<size_t>(b) * 2);
+                    while (off != 0) {
+                        const uint16_t colHdrRel = loadU16(off);
+                        const uint16_t nextOff = loadU16(off + 2);
+                        for (size_t i = off + 4;; ++i) {
+                            feedByte(base[i]);
+                            if (base[i] == 0) break;
+                        }
+                        const uint8_t colType = base[colHdrRel];
+                        uint8_t elemType = 0;
+                        uint16_t colDataOff = 0;
+                        uint16_t count = 1;
+                        if (colType == BDAT_COL_VALUE) {
+                            elemType = base[colHdrRel + 1];
+                            colDataOff = loadU16(colHdrRel + 2);
+                        } else if (colType == BDAT_COL_ARRAY) {
+                            elemType = base[colHdrRel + 1];
+                            colDataOff = loadU16(colHdrRel + 2);
+                            count = loadU16(colHdrRel + 4);
+                        } else {
+                            off = nextOff;
+                            continue;
+                        }
+                        feedByte(colType);
+                        feedByte(elemType);
+                        feedU16BE(count);
+                        size_t esize = 0;
+                        if (elemType == BDAT_CELL_U8 || elemType == BDAT_CELL_S8) {
+                            esize = 1;
+                        } else if (elemType == BDAT_CELL_U16 || elemType == BDAT_CELL_S16) {
+                            esize = 2;
+                        } else if (elemType == BDAT_CELL_U32 || elemType == BDAT_CELL_S32 || elemType == BDAT_CELL_FIXED) {
+                            esize = 4;
+                        } else {
+                            off = nextOff;
+                            continue;
+                        }
+                        for (uint32_t r = 0; r < rowCount; ++r) {
+                            const size_t cellBase = hdr->dataOff + static_cast<size_t>(r) * hdr->stride + colDataOff;
+                            for (uint16_t i = 0; i < count; ++i) {
+                                const size_t elemOff = cellBase + static_cast<size_t>(i) * esize;
+                                if (esize == 1) {
+                                    feedByte(base[elemOff]);
+                                } else if (esize == 2) {
+                                    feedU16BE(loadU16(elemOff));
+                                } else {
+                                    feedU32BE(loadU32(elemOff));
+                                }
+                            }
+                        }
+                        off = nextOff;
+                    }
+                }
+                char hex[17];
+                std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(h));
+                return std::string(hex);
+            };
+            state.bdatRows.skillList = tableRows("BTL_skilllist");
+            state.bdatRows.buffList = tableRows("BTL_bufflist");
+            state.bdatRows.pcList = tableRows("BTL_pclist");
+            state.bdatRows.eneList = tableRows("BTL_enelist");
+            state.bdatRows.growList = tableRows("BTL_growlist");
+            state.bdatRows.itemList = tableRows("ITM_itemlist");
+            state.bdatHashes.skillList = hashTable("BTL_skilllist");
+            state.bdatHashes.buffList = hashTable("BTL_bufflist");
+            state.bdatHashes.pcList = hashTable("BTL_pclist");
+            state.bdatHashes.eneList = hashTable("BTL_enelist");
+            state.bdatHashes.growList = hashTable("BTL_growlist");
+            state.bdatHashes.itemList = hashTable("ITM_itemlist");
+            state.improvedAiDecisions = cf::improved_ai::getDecisionCount();
+        }
+        {
             const auto ea = cf::elemental_auto::getTelemetry();
             state.elementalAuto.hitsApplied = ea.hitsApplied;
             state.elementalAuto.lastElement = ea.lastElement;
             state.elementalAuto.lastConversion = ea.lastConversion;
             state.elementalAuto.lastAppliedDamage = ea.lastAppliedDamage;
             state.elementalAuto.lastDamageRateDelta = ea.lastDamageRateDelta;
+        }
+        {
+            const auto cr = cf::enhanced_battle::getCombatTelemetry();
+            state.combatRebalance.pcDefRolls = cr.pcDefRolls;
+            state.combatRebalance.pcLastAtk = cr.pcLastAtk;
+            state.combatRebalance.pcLastDef = cr.pcLastDef;
+            state.combatRebalance.pcLastLevel = cr.pcLastLevel;
+            state.combatRebalance.pcLastEffectiveAtk = cr.pcLastEffectiveAtk;
+            state.combatRebalance.pcEvadeRolls = cr.pcEvadeRolls;
+            state.combatRebalance.pcLastEvadeRate = cr.pcLastEvadeRate;
+            state.combatRebalance.pcLastEntropy = cr.pcLastEntropy;
+            state.combatRebalance.pcAttackRolls = cr.pcAttackRolls;
+            state.combatRebalance.pcLastAttackMissRate = cr.pcLastAttackMissRate;
+            state.combatRebalance.pcLastAttackAttackerLevel = cr.pcLastAttackAttackerLevel;
+            state.combatRebalance.pcLastAttackTargetLevel = cr.pcLastAttackTargetLevel;
+            state.combatRebalance.nightVisionCritRolls = cr.nightVisionCritRolls;
+            state.combatRebalance.lastNightVisionCritBonus = cr.lastNightVisionCritBonus;
+            state.combatRebalance.precalcEntropyCommits = cr.precalcEntropyCommits;
         }
         for (cf::CfObject* object : *getNpcObjList()) {
             if (!object->isNpcKind() || !object->isVisible()) {
@@ -1755,7 +1926,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &registerCustomStatus, &listCustomStatuses, &clearCustomStatuses, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &setLockoutTag, &registerCustomStatus, &listCustomStatuses, &clearCustomStatuses, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
              &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 
