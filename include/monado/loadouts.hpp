@@ -101,7 +101,7 @@ struct CharacterLoadout {
     GearLoadout gear{};
     SkillLoadout skills{};
     ArtsLoadout arts{};
-    int8_t gambitSlot = -1; // 0..7 = active Gambit loadout slot, -1 = not stored
+    int8_t gambitSlot = -1; // 0 = Default (read-only), 1..8 = Loadout 1..8, -1 = not stored
 
     bool operator==(const CharacterLoadout& o) const {
         return used == o.used && presetName == o.presetName && gear == o.gear && skills == o.skills &&

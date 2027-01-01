@@ -17,7 +17,7 @@ constexpr int kElemIce = 7;
 constexpr int kElemWind = 8;
 constexpr int kElemEarth = 9;
 
-// Mirrors cf::BattleStatus values used to classify Shulk's and Melia's arts.
+// Mirrors cf::BattleStatus values used to classify arts.
 constexpr int kStSleep = 0x9;
 constexpr int kStBind = 0x6;
 constexpr int kStArtsSeal = 0xC;
@@ -93,7 +93,7 @@ constexpr int kMeliaIdxMindBlast = 0xF;
 enum class DecisionKind {
     None = 0,        // Fall back to vanilla AI table.
     UseArt,          // Execute AI_ACTION_ARTS_0 + artIdx.
-    UseTalentArt,    // Execute AI_ACTION_TALENT_ARTS_0 (Melia Elemental Discharge).
+    UseTalentArt,    // Execute AI_ACTION_TALENT_ARTS_0 (e.g. Melia Discharge, Sharla Cool Off).
     MoveBehind,      // Execute AI_ACTION_GO_BEHIND.
     MoveBeside,      // Execute AI_ACTION_GO_BESIDE.
 };
@@ -156,6 +156,7 @@ struct ArtSnapshot {
     bool isAura = false;     // Melia summon (ARTS_ATK_TYPE_AURA).
     bool isHeldAura = false; // Character battle aura (isHeldStatus(mStType)).
     bool isAttack = false;   // Physical or ether attack art.
+    bool isAoe = false;      // mRangeType != ARTS_RANGE_TYPE_NORMAL.
     int element = kElemNone;
     int stType = 0;
     int spCond = 0;
@@ -187,72 +188,6 @@ struct VisionSnapshot {
     bool armourHelps() const { return hasDamage && !targetHasArmour; }
 };
 
-struct ShulkAIState {
-    uint32_t selfId = 0;
-    float hpRatio = 1.0f;
-    float tp = 0.0f;
-    bool hasAggro = false;
-    bool hasShadowEyeBuff = false;
-    bool hasEnchant = false;
-    bool hasArmour = false;
-    bool hasBind = false;
-    bool isMovingToPosition = false;
-    bool monadoLocked = false;
-
-    uint32_t targetId = 0;
-    bool targetAlive = false;
-    bool isMechon = false;
-    bool targetHasSpikes = false;
-    bool targetHasEnemyAura = false;
-    bool targetHasBuff = false; // that can be removed
-    bool targetHasBreak = false;
-    bool targetHasDown = false;
-    bool targetHasFaint = false;
-    bool targetHasPhysDefDown = false;
-    float targetHpRatio = 1.0f;
-    bool ownerBehindTarget = false;
-    bool ownerBesideTarget = false;
-
-    uint32_t lowestHpAllyId = 0;
-    float lowestHpAllyRatio = 1.0f;
-
-    VisionSnapshot vision;
-    std::array<ArtSnapshot, 16> arts{};
-};
-
-struct MeliaAIState {
-    uint32_t selfId = 0;
-    float hpRatio = 1.0f;
-    float tp = 0.0f;
-    bool inElementalBurst = false;
-    bool hasAggro = false;
-    bool hasCombo = false;
-    bool hasReflection = false;
-    bool hasBind = false;
-
-    int waitingCount = 0;
-    std::array<int, 3> slotElement{kElemNone, kElemNone, kElemNone};
-    int topWaitingElement = kElemNone;
-    int lastSummonedElement = kElemNone;
-    bool canDischarge = false;
-
-    uint32_t targetId = 0;
-    bool targetAlive = false;
-    bool targetHasSpikes = false;
-    bool targetHasEnemyAura = false;
-    bool targetHasDown = false;
-    bool targetHasFaint = false;
-    bool targetHasPhysOrEtherDefDown = false;
-    float targetHpRatio = 1.0f;
-    uint32_t untargetedEnemyId = 0;
-
-    uint32_t lowestOtherAllyId = 0;
-    float lowestOtherAllyRatio = 1.0f;
-
-    VisionSnapshot vision;
-    std::array<ArtSnapshot, 16> arts{};
-};
-
 namespace detail {
 
 template <typename Pred>
@@ -269,8 +204,6 @@ inline bool isUsableNow(const ArtSnapshot* a) {
     return a != nullptr && a->ready && a->inRange;
 }
 
-// The Monado arts by their columns in pc_arts. Eater and Purge do damage or remove auras first; what they are used for
-// is their special effect.
 inline bool givesSpecialStatus(const ArtSnapshot& a, int status) { return a.spProc == kProcStatus && a.spVal1 == status; }
 inline bool isMonadoShield(const ArtSnapshot& a) { return a.isMonado && a.stType == kStArtsGuard; }
 inline bool isMonadoSpeed(const ArtSnapshot& a) { return a.isMonado && a.stType == kStEvade; }
@@ -280,9 +213,6 @@ inline bool isMonadoEater(const ArtSnapshot& a) { return a.isMonado && givesSpec
 inline bool isMonadoArmour(const ArtSnapshot& a) { return a.isMonado && a.stType == kStAllResistUp; }
 inline bool isMonadoCyclone(const ArtSnapshot& a) { return a.isMonado && a.stType == kStDown; }
 inline bool isMonadoBuster(const ArtSnapshot& a) { return a.isMonado && a.stType == 0 && a.spProc == kProcPower; }
-
-// The target to give with an art for an ally: none if it goes to the user and those around
-inline uint32_t getAllyTarget(const ArtSnapshot* a, uint32_t ally) { return a->targetType == kTargetSelf ? 0 : ally; }
 
 inline bool isDotElement(int elem) {
     return elem == kElemEarth || elem == kElemIce || elem == kElemFire;
@@ -294,351 +224,7 @@ inline bool isOffensiveElement(int elem) {
 
 } // namespace detail
 
-inline AIDecision decideShulk(const ShulkAIState& s) {
-    using namespace detail;
-
-    if (!s.targetAlive || s.targetId == 0) {
-        return AIDecision::none();
-    }
-
-    // Locate Shulk's equipped arts by their BDAT properties.
-    const ArtSnapshot* lightHeal = findArt(s.arts, [](const ArtSnapshot& a) {
-        return !a.isMonado && a.stType == kStHeal;
-    });
-    const ArtSnapshot* battleSoul = findArt(s.arts, [](const ArtSnapshot& a) {
-        return !a.isMonado && a.stType == kStHpToTp;
-    });
-    const ArtSnapshot* shadowEye = findArt(s.arts, [](const ArtSnapshot& a) {
-        return !a.isMonado && a.stType == kStHateCut;
-    });
-    const ArtSnapshot* backSlash = findArt(s.arts, [](const ArtSnapshot& a) {
-        return !a.isMonado && a.spCond == kCondBack && a.spProc == kProcPower;
-    });
-    const ArtSnapshot* slitEdge = findArt(s.arts, [](const ArtSnapshot& a) {
-        return !a.isMonado && a.spCond == kCondSide && a.spProc == kProcStatus && a.spVal1 == kStPhysResistDown;
-    });
-    const ArtSnapshot* airSlash = findArt(s.arts, [](const ArtSnapshot& a) {
-        return !a.isMonado && a.spCond == kCondSide && a.stType == kStBreak;
-    });
-    const ArtSnapshot* streamEdge = findArt(s.arts, [](const ArtSnapshot& a) {
-        return !a.isMonado && a.spCond != kCondSide && a.stType == kStBreak;
-    });
-    const ArtSnapshot* shakerEdge = findArt(s.arts, [](const ArtSnapshot& a) {
-        return !a.isMonado && a.stType == kStFaint;
-    });
-
-    const ArtSnapshot* monadoShield = findArt(s.arts, isMonadoShield);
-    const ArtSnapshot* monadoSpeed = findArt(s.arts, isMonadoSpeed);
-    const ArtSnapshot* monadoEnchant = findArt(s.arts, isMonadoEnchant);
-    const ArtSnapshot* monadoPurge = findArt(s.arts, isMonadoPurge);
-    const ArtSnapshot* monadoEater = findArt(s.arts, isMonadoEater);
-    const ArtSnapshot* monadoArmour = findArt(s.arts, isMonadoArmour);
-    const ArtSnapshot* monadoCyclone = findArt(s.arts, isMonadoCyclone);
-    const ArtSnapshot* monadoBuster = findArt(s.arts, isMonadoBuster);
-
-    // 1. Vision counter: highest priority so Shulk stops wasting gauge before visions.
-    const bool visionThreat = s.vision.active && s.vision.targetIsAlly && s.vision.targetAlive && s.vision.timeLeft > 0.3f;
-    bool visionUncountered = false;
-    if (visionThreat && !s.monadoLocked) {
-        if (s.vision.isTalentArt) {
-            if (!s.vision.targetHasArtsGuard) {
-                visionUncountered = true;
-                if (isUsableNow(monadoShield) && monadoShield->artLevel >= s.vision.artLevel) {
-                    return AIDecision::useArt(monadoShield->artIdx, getAllyTarget(monadoShield, s.vision.targetId), false);
-                }
-                if (s.vision.armourHelps() && isUsableNow(monadoArmour)) {
-                    return AIDecision::useArt(monadoArmour->artIdx, getAllyTarget(monadoArmour, s.vision.targetId), false);
-                }
-                if (s.tp < 100.0f && s.hpRatio >= 0.45f && isUsableNow(battleSoul)) {
-                    bool shieldCouldWork = monadoShield && monadoShield->readyIfTp && monadoShield->artLevel >= s.vision.artLevel;
-                    bool armourCouldWork = monadoArmour && monadoArmour->readyIfTp && s.vision.armourHelps();
-                    if (shieldCouldWork || armourCouldWork) {
-                        return AIDecision::useArt(battleSoul->artIdx);
-                    }
-                }
-            }
-        } else if (s.vision.isPhysical) {
-            if (s.vision.alwaysHits ? s.vision.armourHelps() : !s.vision.targetHasEvade) {
-                visionUncountered = true;
-                if (s.vision.speedHelps() && isUsableNow(monadoSpeed) && s.vision.targetId != 0) {
-                    return AIDecision::useArt(monadoSpeed->artIdx, s.vision.targetId, false);
-                }
-                if (s.vision.armourHelps() && isUsableNow(monadoArmour)) {
-                    return AIDecision::useArt(monadoArmour->artIdx, getAllyTarget(monadoArmour, s.vision.targetId), false);
-                }
-                if (s.tp < 100.0f && s.hpRatio >= 0.45f && isUsableNow(battleSoul)) {
-                    bool speedCouldWork = monadoSpeed && monadoSpeed->readyIfTp && s.vision.speedHelps();
-                    bool armourCouldWork = monadoArmour && monadoArmour->readyIfTp && s.vision.armourHelps();
-                    if (speedCouldWork || armourCouldWork) {
-                        return AIDecision::useArt(battleSoul->artIdx);
-                    }
-                }
-            }
-        } else if (s.vision.isEther) {
-            if (s.vision.armourHelps()) {
-                visionUncountered = true;
-                if (isUsableNow(monadoArmour)) {
-                    return AIDecision::useArt(monadoArmour->artIdx, getAllyTarget(monadoArmour, s.vision.targetId), false);
-                }
-                if (s.tp < 100.0f && s.hpRatio >= 0.45f && isUsableNow(battleSoul)) {
-                    if (monadoArmour && monadoArmour->readyIfTp) {
-                        return AIDecision::useArt(battleSoul->artIdx);
-                    }
-                }
-            }
-        }
-    }
-
-    // 2. Emergency Light Heal on the lowest-HP ally (never changes battle target to an ally).
-    if (s.lowestHpAllyId != 0 && s.lowestHpAllyRatio < 0.55f && isUsableNow(lightHeal)) {
-        return AIDecision::useArt(lightHeal->artIdx, s.lowestHpAllyId, false);
-    }
-
-    // 3. Smart Monado utility (never dump gauge blindly while an uncountered vision is active).
-    if (!s.monadoLocked && !visionUncountered) {
-        if (s.isMechon && !s.hasEnchant && isUsableNow(monadoEnchant)) {
-            return AIDecision::useArt(monadoEnchant->artIdx);
-        }
-        if ((s.targetHasSpikes || s.targetHasEnemyAura) && isUsableNow(monadoPurge)) {
-            return AIDecision::useArt(monadoPurge->artIdx, s.targetId, true);
-        }
-        if (s.targetHasBuff && isUsableNow(monadoEater)) {
-            return AIDecision::useArt(monadoEater->artIdx, s.targetId, true);
-        }
-        if (s.targetHasBreak && !s.targetHasDown && isUsableNow(monadoCyclone)) {
-            return AIDecision::useArt(monadoCyclone->artIdx, s.targetId, true);
-        }
-        if (s.lowestHpAllyRatio < 0.45f && !s.hasArmour && isUsableNow(monadoArmour)) {
-            return AIDecision::useArt(monadoArmour->artIdx, getAllyTarget(monadoArmour, s.lowestHpAllyId), false);
-        }
-        // Only spend gauge on Buster in high-value windows (Mechon, Toppled, or finisher) when safe.
-        const bool goodBusterWindow = s.isMechon || s.targetHasDown || s.targetHpRatio < 0.25f;
-        const bool safeToSpendGauge = s.lowestHpAllyRatio >= 0.60f && !s.targetHasSpikes && !s.targetHasEnemyAura;
-        if (goodBusterWindow && safeToSpendGauge && isUsableNow(monadoBuster)) {
-            return AIDecision::useArt(monadoBuster->artIdx, s.targetId, true);
-        }
-    }
-
-    // 4. Shadow Eye: shed aggro if targeted, or buff before a big physical art.
-    if (isUsableNow(shadowEye)) {
-        const bool wantDamageBuff = !s.hasShadowEyeBuff &&
-            ((isUsableNow(backSlash) && s.ownerBehindTarget) || (isUsableNow(slitEdge) && s.ownerBesideTarget));
-        if (s.hasAggro || wantDamageBuff) {
-            return AIDecision::useArt(shadowEye->artIdx);
-        }
-    }
-
-    // 5. Daze a toppled enemy with Shaker Edge.
-    if (s.targetHasDown && !s.targetHasFaint && isUsableNow(shakerEdge)) {
-        return AIDecision::useArt(shakerEdge->artIdx, s.targetId, true);
-    }
-
-    // 6. Positional arts when already in the right position.
-    if (s.ownerBesideTarget && !s.targetHasPhysDefDown && isUsableNow(slitEdge)) {
-        return AIDecision::useArt(slitEdge->artIdx, s.targetId, true);
-    }
-    if (s.ownerBehindTarget && isUsableNow(backSlash)) {
-        return AIDecision::useArt(backSlash->artIdx, s.targetId, true);
-    }
-    if (s.ownerBesideTarget && isUsableNow(airSlash)) {
-        return AIDecision::useArt(airSlash->artIdx, s.targetId, true);
-    }
-    if (s.ownerBesideTarget && isUsableNow(slitEdge)) {
-        return AIDecision::useArt(slitEdge->artIdx, s.targetId, true);
-    }
-
-    // 7. Reposition for Back Slash / Slit Edge / Air Slash ONLY when Shulk does not have aggro.
-    if (!s.hasAggro && !s.hasBind && !s.isMovingToPosition) {
-        if (isUsableNow(backSlash) && !s.ownerBehindTarget) {
-            return AIDecision::moveBehind(s.targetId);
-        }
-        if ((isUsableNow(slitEdge) || isUsableNow(airSlash)) && !s.ownerBesideTarget) {
-            return AIDecision::moveBeside(s.targetId);
-        }
-    }
-
-    // 8. Break arts and non-positional fallbacks (also used when Shulk holds aggro so he doesn't stall).
-    if (!s.targetHasBreak && !s.targetHasDown && isUsableNow(streamEdge)) {
-        return AIDecision::useArt(streamEdge->artIdx, s.targetId, true);
-    }
-    if (!s.targetHasBreak && !s.targetHasDown && isUsableNow(airSlash)) {
-        return AIDecision::useArt(airSlash->artIdx, s.targetId, true);
-    }
-    if (s.hasAggro || s.hasBind) {
-        if (isUsableNow(slitEdge)) {
-            return AIDecision::useArt(slitEdge->artIdx, s.targetId, true);
-        }
-        if (isUsableNow(backSlash)) {
-            return AIDecision::useArt(backSlash->artIdx, s.targetId, true);
-        }
-        if (isUsableNow(airSlash)) {
-            return AIDecision::useArt(airSlash->artIdx, s.targetId, true);
-        }
-    }
-
-    // 9. Safe Battle Soul to build Monado gauge when healthy and not tanking.
-    if (!s.monadoLocked && s.tp < 50.0f && s.hpRatio >= 0.75f && !s.hasAggro && isUsableNow(battleSoul)) {
-        return AIDecision::useArt(battleSoul->artIdx);
-    }
-
-    return AIDecision::none();
-}
-
-inline AIDecision decideMelia(const MeliaAIState& s) {
-    using namespace detail;
-
-    if (!s.targetAlive || s.targetId == 0) {
-        return AIDecision::none();
-    }
-
-    auto findSummon = [&](int elem) -> const ArtSnapshot* {
-        return findArt(s.arts, [elem](const ArtSnapshot& a) {
-            return a.isAura && a.element == elem;
-        });
-    };
-
-    const ArtSnapshot* summonBolt = findSummon(kElemElectric);
-    const ArtSnapshot* summonEarth = findSummon(kElemEarth);
-    const ArtSnapshot* summonIce = findSummon(kElemIce);
-    const ArtSnapshot* summonFlare = findSummon(kElemFire);
-    const ArtSnapshot* summonWind = findSummon(kElemWind);
-    const ArtSnapshot* summonAqua = findSummon(kElemWater);
-
-    const ArtSnapshot* summonCopy = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.artIdx == kMeliaIdxSummonCopy;
-    });
-    const ArtSnapshot* healingGift = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.artIdx == kMeliaIdxHealingGift || a.stType == kStGiveHp;
-    });
-    const ArtSnapshot* mindBlast = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.artIdx == kMeliaIdxMindBlast || a.stType == kStArtsSeal || a.stType == kStRemoveEnemyAuras;
-    });
-    const ArtSnapshot* burstEnd = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.artIdx == kMeliaIdxBurstEnd || a.stType == kStPhysResistDown || a.stType == kStEtherResistDown;
-    });
-    const ArtSnapshot* spearBreak = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.spProc == kProcStartCombo;
-    });
-    const ArtSnapshot* starlightKick = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.spCond == kCondCombo && a.spProc == kProcDown3Seconds;
-    });
-    const ArtSnapshot* reflection = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.stType == kStReflect;
-    });
-    const ArtSnapshot* hypnotise = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.stType == kStSleep;
-    });
-    const ArtSnapshot* powerEffect = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.stType == kStElementAuraWide;
-    });
-    const ArtSnapshot* shadowStitch = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.stType == kStBind;
-    });
-
-    // 1. Reflection when targeted by an imminent vision or taking aggro while hurt.
-    const bool visionOnMelia = s.vision.active && s.vision.targetId == s.selfId && s.vision.timeLeft < 4.5f;
-    if (!s.hasReflection && (visionOnMelia || (s.hasAggro && s.hpRatio < 0.75f)) && isUsableNow(reflection)) {
-        return AIDecision::useArt(reflection->artIdx);
-    }
-
-    // 2. Complete Spear Break -> Starlight Kick forced Topple immediately while combo window is open.
-    if (s.hasCombo && isUsableNow(starlightKick)) {
-        return AIDecision::useArt(starlightKick->artIdx, s.targetId, true);
-    }
-
-    // 3. Emergency healing: discharge Aqua for self, or Healing Gift for a critically low ally.
-    if (s.hpRatio < 0.45f && s.topWaitingElement == kElemWater && s.canDischarge) {
-        return AIDecision::useTalentArt(s.targetId, true);
-    }
-    if (s.lowestOtherAllyId != 0 && s.lowestOtherAllyRatio < 0.45f && s.hpRatio >= 0.55f && isUsableNow(healingGift)) {
-        return AIDecision::useArt(healingGift->artIdx, s.lowestOtherAllyId, false);
-    }
-
-    // 4. Elemental Burst optimization: strip auras with Mind Blast, discharge boosted DoTs, then Burst End.
-    if (s.inElementalBurst) {
-        if ((s.targetHasEnemyAura || s.targetHasSpikes) && isUsableNow(mindBlast)) {
-            return AIDecision::useArt(mindBlast->artIdx, s.targetId, true);
-        }
-        // Discharge boosted DoT / high-damage element if it's on top of the stack.
-        if (s.canDischarge && isDotElement(s.topWaitingElement)) {
-            return AIDecision::useTalentArt(s.targetId, true);
-        }
-        // Summon a DoT element if we have a free slot so the next action discharges it boosted.
-        if (s.waitingCount < 3) {
-            if (isUsableNow(summonEarth)) return AIDecision::useArt(summonEarth->artIdx);
-            if (isUsableNow(summonIce)) return AIDecision::useArt(summonIce->artIdx);
-            if (isUsableNow(summonFlare)) return AIDecision::useArt(summonFlare->artIdx);
-            if (isUsableNow(summonCopy) && isOffensiveElement(s.lastSummonedElement)) {
-                return AIDecision::useArt(summonCopy->artIdx);
-            }
-        }
-        // If all 3 slots are full during Burst, discharge the top one!
-        if (s.waitingCount >= 3 && s.canDischarge) {
-            return AIDecision::useTalentArt(s.targetId, true);
-        }
-        // Apply Burst End's huge AoE Phys+Ether Def Down when not already debuffed.
-        if (!s.targetHasPhysOrEtherDefDown && isUsableNow(burstEnd)) {
-            return AIDecision::useArt(burstEnd->artIdx, s.targetId, true);
-        }
-    }
-
-    // 5. Core Elemental Loop: hold 2 buff elementals (slots 0 & 1) and cycle slot 2 for discharges!
-    if (s.waitingCount >= 3) {
-        if (s.canDischarge) {
-            return AIDecision::useTalentArt(s.targetId, true);
-        }
-    } else if (s.waitingCount < 2) {
-        // Fill the 2 passive buff slots first: prefer Bolt (Ether Up), then Wind/Flare/Aqua/Ice/Earth.
-        if (isUsableNow(summonBolt)) return AIDecision::useArt(summonBolt->artIdx);
-        if (isUsableNow(summonCopy) && s.lastSummonedElement == kElemElectric) {
-            return AIDecision::useArt(summonCopy->artIdx);
-        }
-        if (s.hpRatio < 0.70f && isUsableNow(summonAqua)) return AIDecision::useArt(summonAqua->artIdx);
-        if (isUsableNow(summonWind)) return AIDecision::useArt(summonWind->artIdx);
-        if (isUsableNow(summonFlare)) return AIDecision::useArt(summonFlare->artIdx);
-        if (isUsableNow(summonIce)) return AIDecision::useArt(summonIce->artIdx);
-        if (isUsableNow(summonEarth)) return AIDecision::useArt(summonEarth->artIdx);
-        if (isUsableNow(summonAqua)) return AIDecision::useArt(summonAqua->artIdx);
-        if (isUsableNow(summonCopy) && s.lastSummonedElement != kElemNone) {
-            return AIDecision::useArt(summonCopy->artIdx);
-        }
-    } else {
-        // waitingCount == 2: summon a high-value discharge element into slot 2!
-        if (isUsableNow(summonEarth)) return AIDecision::useArt(summonEarth->artIdx);
-        if (isUsableNow(summonIce)) return AIDecision::useArt(summonIce->artIdx);
-        if (isUsableNow(summonFlare)) return AIDecision::useArt(summonFlare->artIdx);
-        if (isUsableNow(summonCopy) && isOffensiveElement(s.lastSummonedElement)) {
-            return AIDecision::useArt(summonCopy->artIdx);
-        }
-        if (isUsableNow(summonBolt)) return AIDecision::useArt(summonBolt->artIdx);
-        if (s.hpRatio < 0.70f && isUsableNow(summonAqua)) return AIDecision::useArt(summonAqua->artIdx);
-        if (isUsableNow(summonWind)) return AIDecision::useArt(summonWind->artIdx);
-        if (isUsableNow(summonAqua)) return AIDecision::useArt(summonAqua->artIdx);
-        if (isUsableNow(summonCopy) && s.lastSummonedElement != kElemNone) {
-            return AIDecision::useArt(summonCopy->artIdx);
-        }
-    }
-
-    // 6. Forced Topple opener (only when Starlight Kick is also ready so the combo actually lands!).
-    if (!s.targetHasDown && !s.targetHasFaint && isUsableNow(spearBreak) && starlightKick != nullptr && starlightKick->ready) {
-        return AIDecision::useArt(spearBreak->artIdx, s.targetId, true);
-    }
-
-    // 7. Utility arts while summons are on cooldown.
-    if (s.waitingCount >= 2 && isUsableNow(powerEffect)) {
-        return AIDecision::useArt(powerEffect->artIdx);
-    }
-    if (s.untargetedEnemyId != 0 && isUsableNow(hypnotise)) {
-        return AIDecision::useArt(hypnotise->artIdx, s.untargetedEnemyId, false);
-    }
-    if (s.hasAggro && isUsableNow(shadowStitch)) {
-        return AIDecision::useArt(shadowStitch->artIdx, s.targetId, true);
-    }
-
-    return AIDecision::none();
-}
-
-// Generic snapshot for evaluating user-defined Gambits for any party member (1..8).
+// Unified snapshot for evaluating Gambits for any party member (1..8).
 struct GenericAIState {
     uint16_t charId = 0;
     uint32_t selfId = 0;
@@ -647,6 +233,8 @@ struct GenericAIState {
     bool hasAggro = false;
     bool hasBind = false;
     bool hasHeldAura = false;
+    bool hasShadowEyeBuff = false;
+    bool hasReflection = false;
     bool hasEnchant = false;
     bool hasArmour = false;
     bool isMovingToPosition = false;
@@ -654,8 +242,10 @@ struct GenericAIState {
     bool inElementalBurst = false;
     bool monadoLocked = false;
     int waitingOrbs = 0;
+    int topWaitingElement = kElemNone;
     int lastSummonedElement = kElemNone;
     bool canUseTalentArt = false;
+    bool canDischargeElemental = false;
     int talentTargetType = kTargetEnemy;
 
     uint32_t targetId = 0;
@@ -666,14 +256,27 @@ struct GenericAIState {
     bool targetHasBuff = false; // that can be removed
     bool targetHasBreak = false;
     bool targetHasDown = false;
+    bool targetHasFaint = false;
+    bool targetHasPhysDefDown = false;
+    bool targetHasEtherDefDown = false;
+    bool targetHasStrDown = false;
+    bool targetHasAgiDown = false;
+    bool targetHasEthDown = false;
+    bool targetHasDot = false;
     float targetHpRatio = 1.0f;
     bool ownerBehindTarget = false;
     bool ownerBesideTarget = false;
+
+    uint32_t untargetedEnemyId = 0;
+    int nearbyEnemyCount = 0;
+    bool sleepingEnemyNearby = false;
 
     uint32_t lowestHpAllyId = 0;
     float lowestHpAllyRatio = 1.0f;
     uint32_t lowestOtherAllyId = 0;
     float lowestOtherAllyRatio = 1.0f;
+    uint32_t debuffedAllyId = 0;
+    int nearbyLowHpAllyCount = 0;
 
     VisionSnapshot vision;
     std::array<ArtSnapshot, 16> arts{};
@@ -682,7 +285,25 @@ struct GenericAIState {
 inline bool isVisionCondition(monado::gambits::Condition cond) {
     using monado::gambits::Condition;
     return cond == Condition::VisionAny || cond == Condition::VisionTalent || cond == Condition::VisionPhysical ||
-           cond == Condition::VisionEther || cond == Condition::VisionOnSelf;
+           cond == Condition::VisionEther || cond == Condition::VisionOnSelf || cond == Condition::VisionUncountered;
+}
+
+inline bool isOrbCondition(monado::gambits::Condition cond) {
+    using monado::gambits::Condition;
+    return cond == Condition::OrbsZeroOrOne || cond == Condition::OrbsTwo || cond == Condition::OrbsTwoOrMore ||
+           cond == Condition::OrbsThree || cond == Condition::TopOrbIsDot || cond == Condition::TopOrbIsAqua;
+}
+
+inline bool isVisionUncountered(const GenericAIState& s) {
+    if (s.monadoLocked) return false;
+    const bool visionActive = s.vision.active && s.vision.targetIsAlly && s.vision.targetAlive && s.vision.timeLeft > 0.3f;
+    if (!visionActive) return false;
+    if (s.vision.isTalentArt) return !s.vision.targetHasArtsGuard && !s.vision.targetHasArmour;
+    if (s.vision.isPhysical) {
+        return s.vision.alwaysHits ? s.vision.armourHelps() : (!s.vision.targetHasEvade && !s.vision.targetHasArmour);
+    }
+    if (s.vision.isEther) return s.vision.armourHelps();
+    return false;
 }
 
 inline bool evaluateGambitCondition(const GenericAIState& s, monado::gambits::Condition cond) {
@@ -693,13 +314,19 @@ inline bool evaluateGambitCondition(const GenericAIState& s, monado::gambits::Co
     case Condition::Always:              return true;
     case Condition::VisionAny:           return visionActive;
     case Condition::VisionTalent:        return visionActive && s.vision.isTalentArt && !s.vision.targetHasArtsGuard;
-    case Condition::VisionPhysical:      return visionActive && s.vision.isPhysical && (s.vision.alwaysHits || !s.vision.targetHasEvade);
-    case Condition::VisionEther:         return visionActive && s.vision.isEther && !s.vision.targetHasArmour && !s.vision.targetHasBarrier;
+    case Condition::VisionPhysical:      return visionActive && s.vision.isPhysical &&
+                                                (s.vision.alwaysHits ? s.vision.armourHelps() : !s.vision.targetHasEvade);
+    case Condition::VisionEther:         return visionActive && s.vision.isEther && s.vision.armourHelps();
     case Condition::VisionOnSelf:        return s.vision.active && s.vision.targetId == s.selfId && s.vision.timeLeft < 4.5f;
+    case Condition::VisionUncountered:   return isVisionUncountered(s);
     case Condition::AllyHpBelow50:       return s.lowestHpAllyId != 0 && s.lowestHpAllyRatio < 0.50f;
     case Condition::AllyHpBelow75:       return s.lowestHpAllyId != 0 && s.lowestHpAllyRatio < 0.75f;
+    case Condition::AllyHpAbove60:       return s.lowestHpAllyRatio >= 0.60f;
     case Condition::SelfHpBelow50:       return s.hpRatio < 0.50f;
+    case Condition::SelfHpBelow75:       return s.hpRatio < 0.75f;
+    case Condition::SelfHpAbove50:       return s.hpRatio >= 0.50f;
     case Condition::SelfHpAbove75:       return s.hpRatio >= 0.75f;
+    case Condition::MultipleAlliesLowHp: return s.nearbyLowHpAllyCount >= 2;
     case Condition::EnemyIsMechon:       return s.isMechon;
     case Condition::EnemyHasSpikeOrAura: return s.targetHasSpikes || s.targetHasEnemyAura;
     case Condition::EnemyHasBuff:        return s.targetHasBuff;
@@ -707,16 +334,22 @@ inline bool evaluateGambitCondition(const GenericAIState& s, monado::gambits::Co
     case Condition::EnemyHasTopple:      return s.targetHasDown;
     case Condition::EnemyNotToppled:     return !s.targetHasDown;
     case Condition::EnemyHpBelow25:      return s.targetHpRatio < 0.25f;
+    case Condition::HasUntargetedEnemy:  return s.untargetedEnemyId != 0;
+    case Condition::MultipleEnemies:     return s.nearbyEnemyCount >= 2;
     case Condition::HoldingAggro:        return s.hasAggro;
     case Condition::NotHoldingAggro:     return !s.hasAggro;
     case Condition::BehindTarget:        return s.ownerBehindTarget;
     case Condition::BesideTarget:        return s.ownerBesideTarget;
     case Condition::TpFull:              return s.tp >= 100.0f;
+    case Condition::TpAbove70:           return s.tp >= 70.0f;
     case Condition::TpBelow50:           return s.tp < 50.0f;
     case Condition::ComboActive:         return s.hasCombo;
     case Condition::OrbsZeroOrOne:       return s.waitingOrbs < 2;
     case Condition::OrbsTwo:             return s.waitingOrbs == 2;
+    case Condition::OrbsTwoOrMore:       return s.waitingOrbs >= 2;
     case Condition::OrbsThree:           return s.waitingOrbs >= 3;
+    case Condition::TopOrbIsDot:         return detail::isDotElement(s.topWaitingElement);
+    case Condition::TopOrbIsAqua:        return s.topWaitingElement == kElemWater;
     case Condition::InElementalBurst:    return s.inElementalBurst;
     default:                             return false;
     }
@@ -727,6 +360,7 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
                                     AcceptFn accept) {
     using namespace detail;
     using monado::gambits::Action;
+    using monado::gambits::Condition;
 
     if (!s.targetAlive || s.targetId == 0) {
         return AIDecision::none();
@@ -748,9 +382,15 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
             return true;
         }
         if (a.targetType == kTargetAlly) {
-            if ((a.stType == kStEvade || a.stType == kStArtsGuard || a.stType == kStBarrier) &&
+            if ((a.stType == kStEvade || a.stType == kStArtsGuard || a.stType == kStBarrier ||
+                 a.stType == kStAllResistUp) &&
                 s.vision.active && s.vision.targetIsAlly && s.vision.targetId != 0) {
                 outTarget = s.vision.targetId;
+                outTakes = false;
+                return true;
+            }
+            if ((a.stType == kStCureDebuffs || a.stType == kStHasteAndCure) && s.debuffedAllyId != 0) {
+                outTarget = s.debuffedAllyId;
                 outTakes = false;
                 return true;
             }
@@ -775,15 +415,70 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
         return true;
     };
 
+    auto pickNormal = [&](auto pred) -> const ArtSnapshot* {
+        for (int i = 0; i < 16; ++i) {
+            const ArtSnapshot& a = s.arts[i];
+            if (a.equipped && a.ready && a.inRange && !a.isMonado && pred(a)) {
+                return &a;
+            }
+        }
+        return nullptr;
+    };
+
+    auto pickSummon = [&](int elem) -> const ArtSnapshot* {
+        return pickNormal([elem](const ArtSnapshot& a) { return a.isAura && a.element == elem; });
+    };
+
+    auto isDebuffAlreadyOnTarget = [&](const ArtSnapshot& a) -> bool {
+        if (a.stType == kStPhysResistDown || (a.spProc == kProcStatus && a.spVal1 == kStPhysResistDown)) {
+            return s.targetHasPhysDefDown;
+        }
+        if (a.stType == kStEtherResistDown) return s.targetHasEtherDefDown;
+        if (a.stType == kStStrDown) return s.targetHasStrDown;
+        if (a.stType == kStAgiDown) return s.targetHasAgiDown;
+        if (a.stType == kStEthDown) return s.targetHasEthDown;
+        if (a.stType >= kStDot && a.stType <= kStDotD) return s.targetHasDot;
+        return false;
+    };
+
+    auto isGoodAttackArt = [&](const ArtSnapshot& a, bool allowWrongPosition) -> bool {
+        if (!a.isAttack || a.isAura) return false;
+        if (a.isAoe && s.sleepingEnemyNearby) return false;
+        // Do not waste Topple without Break or Daze without Topple.
+        if (a.stType == kStDown && !s.targetHasBreak) return false;
+        if ((a.stType == kStFaint || a.stType == kStFaintByHeldStatus) && !s.targetHasDown) return false;
+        if (a.spCond == kCondCombo && !s.hasCombo) return false;
+        if (a.spCond == kCondTargetDown && !s.targetHasDown) return false;
+        if (!allowWrongPosition) {
+            if (a.spCond == kCondBack && !s.ownerBehindTarget) return false;
+            if (a.spCond == kCondSide && !s.ownerBesideTarget) return false;
+        }
+        return true;
+    };
+
+    bool holdMonado = false;
+
     for (const monado::gambits::Rule& rule : cfg.rules) {
         if (!rule.enabled || rule.action == Action::None) continue;
         if (!evaluateGambitCondition(s, rule.condition)) continue;
+        if (!evaluateGambitCondition(s, rule.condition2)) continue;
+
+        if (rule.action == Action::HoldMonado) {
+            holdMonado = true;
+            continue;
+        }
+
+        const bool answersVision = isVisionCondition(rule.condition) || isVisionCondition(rule.condition2);
+        const bool usesOrbCond = isOrbCondition(rule.condition) || isOrbCondition(rule.condition2);
+        const bool isLowHpRule = (rule.condition == Condition::SelfHpBelow50 || rule.condition2 == Condition::SelfHpBelow50);
 
         const int act = static_cast<int>(rule.action);
         if (act >= static_cast<int>(Action::ArtSlot0) && act <= static_cast<int>(Action::ArtSlot7)) {
             const int slot = act - static_cast<int>(Action::ArtSlot0);
             const ArtSnapshot& a = s.arts[slot];
-            if (a.equipped && a.ready && a.inRange && !(a.isHeldAura && s.hasHeldAura)) {
+            if (a.equipped && a.ready && a.inRange && !(a.isHeldAura && s.hasHeldAura) &&
+                !(a.isMonado && (s.monadoLocked || holdMonado)) &&
+                !(a.isAoe && a.isAttack && s.sleepingEnemyNearby)) {
                 uint32_t tgt = 0;
                 bool takes = false;
                 if (resolveTarget(a, tgt, takes)) {
@@ -797,33 +492,41 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
         // Palette-independent smart role resolution.
         if (rule.action >= Action::RoleHeal && rule.action <= Action::RoleAttackArt) {
             const ArtSnapshot* picked = nullptr;
-            auto pickNormal = [&](auto pred) -> const ArtSnapshot* {
-                for (int i = 0; i < 8; ++i) {
-                    const ArtSnapshot& a = s.arts[i];
-                    if (a.equipped && a.ready && a.inRange && !a.isMonado && pred(a)) {
-                        return &a;
-                    }
-                }
-                return nullptr;
-            };
-            auto pickSummon = [&](int elem) -> const ArtSnapshot* {
-                return pickNormal([elem](const ArtSnapshot& a) { return a.isAura && a.element == elem; });
-            };
 
             switch (rule.action) {
             case Action::RoleHeal:
+                picked = pickNormal([&](const ArtSnapshot& a) {
+                    if (a.stType == kStGiveHp) {
+                        // Melia's Healing Gift only heals OTHER allies and requires safe self HP.
+                        return s.lowestOtherAllyId != 0 && s.lowestOtherAllyRatio < 0.50f && s.hpRatio >= 0.55f;
+                    }
+                    return a.stType == kStHeal || a.stType == kStCureAndRegenerate || a.stType == kStHealByDebuffs;
+                });
+                break;
+            case Action::RoleAoeHeal:
                 picked = pickNormal([](const ArtSnapshot& a) {
-                    return a.stType == kStHeal || a.stType == kStGiveHp ||
-                           a.stType == kStCureAndRegenerate || a.stType == kStHealByDebuffs;
+                    if (!(a.stType == kStHeal || a.stType == kStCureAndRegenerate || a.stType == kStHealByDebuffs)) {
+                        return false;
+                    }
+                    return a.isAoe || a.targetType == kTargetSelf;
                 });
                 break;
             case Action::RoleCureDebuff:
-                picked = pickNormal([](const ArtSnapshot& a) {
-                    return a.stType == kStCureDebuffs || a.stType == kStHasteAndCure;
-                });
+                if (s.debuffedAllyId != 0) {
+                    picked = pickNormal([](const ArtSnapshot& a) {
+                        return a.stType == kStCureDebuffs || a.stType == kStHasteAndCure;
+                    });
+                }
+                break;
+            case Action::RoleBarrier:
+                if (!answersVision || !s.vision.targetHasBarrier) {
+                    picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStBarrier; });
+                }
                 break;
             case Action::RoleBreak:
-                picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStBreak; });
+                if (!s.targetHasBreak && !s.targetHasDown) {
+                    picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStBreak; });
+                }
                 break;
             case Action::RoleTopple:
                 picked = pickNormal([&](const ArtSnapshot& a) {
@@ -832,10 +535,12 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
                 });
                 break;
             case Action::RoleDaze:
-                picked = pickNormal([&](const ArtSnapshot& a) {
-                    return a.stType == kStFaint || (a.stType == kStFaintByHeldStatus && s.hasHeldAura) ||
-                           (a.spProc == kProcFaint && spCondSatisfied(a.spCond));
-                });
+                if (!s.targetHasFaint) {
+                    picked = pickNormal([&](const ArtSnapshot& a) {
+                        return a.stType == kStFaint || (a.stType == kStFaintByHeldStatus && s.hasHeldAura) ||
+                               (a.spProc == kProcFaint && spCondSatisfied(a.spCond));
+                    });
+                }
                 break;
             case Action::RoleAggroUp:
                 picked = pickNormal([&](const ArtSnapshot& a) {
@@ -851,75 +556,181 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
                            a.stType == kStMinHate;
                 });
                 break;
+            case Action::RoleDamageBuff:
+                if (!s.hasShadowEyeBuff) {
+                    const bool wantBack = s.ownerBehindTarget &&
+                                          pickNormal([](const ArtSnapshot& a) { return a.spCond == kCondBack; }) != nullptr;
+                    const bool wantSide = s.ownerBesideTarget &&
+                                          pickNormal([](const ArtSnapshot& a) {
+                                              return a.spCond == kCondSide && a.spProc == kProcStatus &&
+                                                     a.spVal1 == kStPhysResistDown;
+                                          }) != nullptr;
+                    if (wantBack || wantSide) {
+                        picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStHateCut; });
+                    }
+                }
+                break;
             case Action::RoleAura:
                 if (!s.hasHeldAura) {
-                    picked = pickNormal([](const ArtSnapshot& a) { return a.isHeldAura; });
+                    picked = pickNormal([&](const ArtSnapshot& a) {
+                        if (!a.isHeldAura) return false;
+                        // At low HP, avoid aggro-shedding auras like Heat Haze on tanks.
+                        if (isLowHpRule && (a.stType == kStMinHate || a.stType == kStHateCut)) return false;
+                        return true;
+                    });
                 }
                 break;
             case Action::RoleDebuff:
-                picked = pickNormal([](const ArtSnapshot& a) {
-                    return a.stType == kStPhysResistDown || a.stType == kStEtherResistDown ||
-                           a.stType == kStStrDown || a.stType == kStAgiDown || a.stType == kStEthDown ||
-                           (a.stType >= kStDot && a.stType <= kStDotD) ||
-                           (a.spProc == kProcStatus && a.spVal1 == kStPhysResistDown);
+                picked = pickNormal([&](const ArtSnapshot& a) {
+                    const bool isDebuff = a.stType == kStPhysResistDown || a.stType == kStEtherResistDown ||
+                                          a.stType == kStStrDown || a.stType == kStAgiDown || a.stType == kStEthDown ||
+                                          (a.stType >= kStDot && a.stType <= kStDotD) ||
+                                          (a.spProc == kProcStatus && a.spVal1 == kStPhysResistDown);
+                    return isDebuff && !isDebuffAlreadyOnTarget(a);
                 });
                 break;
             case Action::RoleBackArt:
                 picked = pickNormal([](const ArtSnapshot& a) { return a.spCond == kCondBack; });
                 break;
             case Action::RoleSideArt:
-                picked = pickNormal([](const ArtSnapshot& a) { return a.spCond == kCondSide; });
+                if (!s.targetHasPhysDefDown) {
+                    picked = pickNormal([](const ArtSnapshot& a) {
+                        return a.spCond == kCondSide && a.spProc == kProcStatus && a.spVal1 == kStPhysResistDown;
+                    });
+                }
+                if (!picked) {
+                    picked = pickNormal([](const ArtSnapshot& a) {
+                        return a.spCond == kCondSide && a.stType == kStBreak;
+                    });
+                }
+                if (!picked) {
+                    picked = pickNormal([](const ArtSnapshot& a) { return a.spCond == kCondSide; });
+                }
                 break;
             case Action::RoleComboStarter:
-                picked = pickNormal([](const ArtSnapshot& a) { return a.spProc == kProcStartCombo; });
+                if (s.charId == 7) {
+                    // Melia's Spear Break only starts the forced-Topple combo when Starlight Kick is ready.
+                    if (!s.targetHasDown && !s.targetHasFaint) {
+                        const ArtSnapshot* finisher = findArt(s.arts, [](const ArtSnapshot& a) {
+                            return !a.isMonado && a.spCond == kCondCombo && a.spProc == kProcDown3Seconds;
+                        });
+                        if (finisher != nullptr && finisher->ready) {
+                            picked = pickNormal([](const ArtSnapshot& a) { return a.spProc == kProcStartCombo; });
+                        }
+                    }
+                } else {
+                    picked = pickNormal([](const ArtSnapshot& a) { return a.spProc == kProcStartCombo; });
+                }
                 break;
             case Action::RoleComboFinisher:
                 picked = pickNormal([](const ArtSnapshot& a) { return a.spCond == kCondCombo; });
                 break;
             case Action::RoleBattleSoul:
-                if (s.hpRatio >= 0.65f && !s.hasAggro) {
-                    picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStHpToTp; });
+                if (!s.monadoLocked) {
+                    if (answersVision) {
+                        if (s.tp < 100.0f && s.hpRatio >= 0.45f) {
+                            const ArtSnapshot* mShield = findArt(s.arts, isMonadoShield);
+                            const ArtSnapshot* mSpeed = findArt(s.arts, isMonadoSpeed);
+                            const ArtSnapshot* mArmour = findArt(s.arts, isMonadoArmour);
+                            bool counterCouldWork = false;
+                            if (s.vision.isTalentArt) {
+                                counterCouldWork = (mShield && mShield->readyIfTp && mShield->artLevel >= s.vision.artLevel) ||
+                                                   (mArmour && mArmour->readyIfTp && s.vision.armourHelps());
+                            } else if (s.vision.isPhysical) {
+                                counterCouldWork = (mSpeed && mSpeed->readyIfTp && s.vision.speedHelps()) ||
+                                                   (mArmour && mArmour->readyIfTp && s.vision.armourHelps());
+                            } else if (s.vision.isEther) {
+                                counterCouldWork = (mArmour && mArmour->readyIfTp && s.vision.armourHelps());
+                            }
+                            if (counterCouldWork) {
+                                picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStHpToTp; });
+                            }
+                        }
+                    } else if (s.hpRatio >= 0.65f && !s.hasAggro) {
+                        picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStHpToTp; });
+                    }
                 }
                 break;
             case Action::RoleReflection:
-                picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStReflect; });
+                if (!s.hasReflection) {
+                    picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStReflect; });
+                }
                 break;
             case Action::RoleSummonBuff:
-                picked = pickSummon(kElemElectric);
-                if (!picked && s.lastSummonedElement == kElemElectric) {
-                    picked = pickNormal([](const ArtSnapshot& a) { return a.artIdx == kMeliaIdxSummonCopy; });
+                if (s.waitingOrbs < 3) {
+                    picked = pickSummon(kElemElectric);
+                    if (!picked && s.lastSummonedElement == kElemElectric) {
+                        picked = pickNormal([](const ArtSnapshot& a) { return a.artIdx == kMeliaIdxSummonCopy; });
+                    }
+                    if (!picked && s.hpRatio < 0.70f) picked = pickSummon(kElemWater);
+                    if (!picked) picked = pickSummon(kElemWind);
+                    if (!picked) picked = pickSummon(kElemFire);
+                    if (!picked) picked = pickSummon(kElemIce);
+                    if (!picked) picked = pickSummon(kElemEarth);
+                    if (!picked) picked = pickSummon(kElemWater);
+                    if (!picked && s.lastSummonedElement != kElemNone) {
+                        picked = pickNormal([](const ArtSnapshot& a) { return a.artIdx == kMeliaIdxSummonCopy; });
+                    }
                 }
-                if (!picked) picked = pickSummon(kElemWind);
-                if (!picked) picked = pickSummon(kElemFire);
-                if (!picked) picked = pickSummon(kElemWater);
-                if (!picked) picked = pickSummon(kElemIce);
-                if (!picked) picked = pickSummon(kElemEarth);
                 break;
             case Action::RoleSummonDot:
-                picked = pickSummon(kElemEarth);
-                if (!picked) picked = pickSummon(kElemIce);
-                if (!picked) picked = pickSummon(kElemFire);
-                if (!picked && isOffensiveElement(s.lastSummonedElement)) {
-                    picked = pickNormal([](const ArtSnapshot& a) { return a.artIdx == kMeliaIdxSummonCopy; });
+                if (s.waitingOrbs < 3) {
+                    picked = pickSummon(kElemEarth);
+                    if (!picked) picked = pickSummon(kElemIce);
+                    if (!picked) picked = pickSummon(kElemFire);
+                    if (!picked && isOffensiveElement(s.lastSummonedElement)) {
+                        picked = pickNormal([](const ArtSnapshot& a) { return a.artIdx == kMeliaIdxSummonCopy; });
+                    }
+                    // During Elemental Burst, do not fill slots with non-DoTs so Burst End fires promptly.
+                    if (!s.inElementalBurst) {
+                        if (!picked) picked = pickSummon(kElemElectric);
+                        if (!picked && s.hpRatio < 0.70f) picked = pickSummon(kElemWater);
+                        if (!picked) picked = pickSummon(kElemWind);
+                        if (!picked) picked = pickSummon(kElemWater);
+                        if (!picked && s.lastSummonedElement != kElemNone) {
+                            picked = pickNormal([](const ArtSnapshot& a) { return a.artIdx == kMeliaIdxSummonCopy; });
+                        }
+                    }
                 }
-                if (!picked) picked = pickSummon(kElemElectric);
-                if (!picked) picked = pickSummon(kElemWind);
-                if (!picked) picked = pickSummon(kElemWater);
+                break;
+            case Action::RoleMindBlast:
+                picked = pickNormal([](const ArtSnapshot& a) {
+                    return a.artIdx == kMeliaIdxMindBlast || a.stType == kStRemoveEnemyAuras || a.stType == kStArtsSeal;
+                });
                 break;
             case Action::RoleBurstArt:
-                if (s.targetHasEnemyAura || s.targetHasSpikes) {
+                if (!(s.targetHasPhysDefDown || s.targetHasEtherDefDown)) {
                     picked = pickNormal([](const ArtSnapshot& a) {
-                        return a.artIdx == kMeliaIdxMindBlast || a.stType == kStRemoveEnemyAuras || a.stType == kStArtsSeal;
+                        return a.artIdx == kMeliaIdxBurstEnd || a.stType == kStPhysResistDown || a.stType == kStEtherResistDown;
                     });
                 }
-                if (!picked) {
-                    picked = pickNormal([](const ArtSnapshot& a) {
-                        return a.artIdx == kMeliaIdxBurstEnd || a.artIdx == kMeliaIdxMindBlast;
-                    });
+                break;
+            case Action::RolePowerEffect:
+                picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStElementAuraWide; });
+                break;
+            case Action::RoleSleepUntargeted:
+                if (s.untargetedEnemyId != 0) {
+                    picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStSleep; });
+                    if (picked != nullptr) {
+                        AIDecision d = AIDecision::useArt(picked->artIdx, s.untargetedEnemyId, false);
+                        if (tryReturn(d)) return d;
+                        picked = nullptr;
+                    }
+                }
+                break;
+            case Action::RoleBind:
+                picked = pickNormal([](const ArtSnapshot& a) { return a.stType == kStBind; });
+                break;
+            case Action::RoleAoeAttack:
+                if (!s.sleepingEnemyNearby) {
+                    picked = pickNormal([&](const ArtSnapshot& a) { return a.isAoe && isGoodAttackArt(a, false); });
                 }
                 break;
             case Action::RoleAttackArt:
-                picked = pickNormal([](const ArtSnapshot& a) { return a.isAttack && !a.isAura; });
+                picked = pickNormal([&](const ArtSnapshot& a) { return isGoodAttackArt(a, false); });
+                if (!picked && (s.hasAggro || s.hasBind)) {
+                    picked = pickNormal([&](const ArtSnapshot& a) { return isGoodAttackArt(a, true); });
+                }
                 break;
             default:
                 break;
@@ -937,7 +748,8 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
         }
 
         if (rule.action == Action::TalentArt) {
-            if (s.canUseTalentArt) {
+            const bool talentAllowed = usesOrbCond ? s.canDischargeElemental : s.canUseTalentArt;
+            if (talentAllowed) {
                 AIDecision d;
                 if (s.talentTargetType == kTargetSelf || s.talentTargetType == kTargetOtherAllies) {
                     d = AIDecision::useTalentArt(0, false);
@@ -952,7 +764,8 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
         }
 
         if (rule.action == Action::MoveBehind) {
-            if (!s.hasAggro && !s.hasBind && !s.isMovingToPosition && !s.ownerBehindTarget) {
+            if (!s.hasAggro && !s.hasBind && !s.isMovingToPosition && !s.ownerBehindTarget &&
+                pickNormal([](const ArtSnapshot& a) { return a.spCond == kCondBack; }) != nullptr) {
                 AIDecision d = AIDecision::moveBehind(s.targetId);
                 d.takesTarget = true;
                 if (tryReturn(d)) return d;
@@ -961,7 +774,8 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
         }
 
         if (rule.action == Action::MoveBeside) {
-            if (!s.hasAggro && !s.hasBind && !s.isMovingToPosition && !s.ownerBesideTarget) {
+            if (!s.hasAggro && !s.hasBind && !s.isMovingToPosition && !s.ownerBesideTarget &&
+                pickNormal([](const ArtSnapshot& a) { return a.spCond == kCondSide; }) != nullptr) {
                 AIDecision d = AIDecision::moveBeside(s.targetId);
                 d.takesTarget = true;
                 if (tryReturn(d)) return d;
@@ -970,8 +784,8 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
         }
 
         // Monado Arts (for Shulk).
-        if (!s.monadoLocked && rule.action >= Action::MonadoShield && rule.action <= Action::MonadoBuster) {
-            const bool answersVision = isVisionCondition(rule.condition);
+        if (!s.monadoLocked && !holdMonado &&
+            rule.action >= Action::MonadoShield && rule.action <= Action::MonadoBuster) {
             const ArtSnapshot* m = nullptr;
             switch (rule.action) {
             case Action::MonadoShield:
@@ -997,7 +811,6 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
                 m = findArt(s.arts, isMonadoEater);
                 break;
             case Action::MonadoArmour:
-                // Its target can lack the Armour that Shulk still has
                 if (answersVision ? s.vision.armourHelps() : !s.hasArmour) {
                     m = findArt(s.arts, isMonadoArmour);
                 }

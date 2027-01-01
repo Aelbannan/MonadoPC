@@ -1,4 +1,5 @@
 #include "monado/loadouts.hpp"
+#include "monado/gambits.hpp"
 
 #include <memory>
 #include <cstdlib>
@@ -684,7 +685,7 @@ private:
                     if (!readUnsigned(slot)) {
                         return false;
                     }
-                    if (slot < 8) {
+                    if (slot < static_cast<uint32_t>(monado::gambits::kLoadoutCount)) {
                         ch.gambitSlot = static_cast<int8_t>(slot);
                     }
                     return true;

@@ -97,6 +97,16 @@ static_assert(improved_ai::kTargetFallenAlly == CAttackParam::ARTS_TARGET_FALLEN
 static_assert(improved_ai::kTargetOtherAllies == CAttackParam::ARTS_TARGET_OTHER_ALLIES, "kTargetOtherAllies mismatch");
 static_assert(improved_ai::kAtkTypeAura == CAttackParam::ARTS_ATK_TYPE_AURA, "kAtkTypeAura mismatch");
 
+constexpr float kAoeEnemyRadiusSq = 12.0f * 12.0f;
+constexpr float kAoeHealRadiusSq = 18.0f * 18.0f;
+
+float distSq(const CfObjectActor* a, const CfObjectActor* b) {
+    const float dx = a->mPos.x - b->mPos.x;
+    const float dy = a->mPos.y - b->mPos.y;
+    const float dz = a->mPos.z - b->mPos.z;
+    return dx * dx + dy * dy + dz * dz;
+}
+
 bool isMapWithoutMonado() {
     return ((1 << (gmMapId - 1)) & 0xFE000) != 0;
 }
@@ -117,6 +127,19 @@ bool isMechonTarget(CfObjectActor* owner, CfObjectActor* target) {
     return false;
 }
 
+bool hasCurableDebuff(CfObjectActor* actor) {
+    if (actor == nullptr || actor->isDead()) return false;
+    constexpr u32 kKept = CBattleStateEntry::SOURCE_SELF_EVENT | CBattleStateEntry::SOURCE_GEM |
+                          CBattleStateEntry::SOURCE_GEM_ATTACK;
+    for (int i = 0; i < 32; i++) {
+        const CBattleStateEntry* e = actor->getDebuffEntry(i);
+        if (e->mId != 0 && ((e->mSource & kKept) == 0 || e->mTimeLeft != 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Let vanilla AI handle urgent party commands (Revive, Wake, Help Up) before combat arts.
 bool anyAllyNeedsPartyCommand(CfObjectActor* owner) {
     if (!getGameFlag(FLAG_TUTORIAL_SUDDEN_COMMU)) {
@@ -130,7 +153,6 @@ bool anyAllyNeedsPartyCommand(CfObjectActor* owner) {
         CfObjectActor* ally = getObjectActor(allies.get()->getObjectAt(i));
         if (ally == nullptr || ally == owner) continue;
         if (ally->isDead()) {
-            // KO'd party members stay in ACTOR_STATE_DEFEATED while revivable.
             if (canRevive && ally->hasActorStatus(ACTOR_STATE_DEFEATED)) {
                 return true;
             }
@@ -166,10 +188,12 @@ bool hasActiveSpikes(CfObjectActor* target) {
 
 // Whether REMOVE_BUFFS finds a buff to remove (CBattleManager::applyBattleEvent)
 bool hasRemovableBuff(CfObjectActor* target) {
-    constexpr u32 kKept = CBattleStateEntry::SOURCE_SELF_EVENT | CBattleStateEntry::SOURCE_GEM | CBattleStateEntry::SOURCE_GEM_ATTACK;
+    constexpr u32 kKept = CBattleStateEntry::SOURCE_SELF_EVENT | CBattleStateEntry::SOURCE_GEM |
+                          CBattleStateEntry::SOURCE_GEM_ATTACK;
     for (int i = 0; i < 32; i++) {
         const CBattleStateEntry* entry = target->getBuffEntry(i);
-        if (entry->mId != 0 && (entry->mGroup == 0 || !isHeldStatus(entry->mGroup)) && (entry->mSource & kKept) == 0) {
+        if (entry->mId != 0 && (entry->mGroup == 0 || !isHeldStatus(entry->mGroup)) &&
+            (entry->mSource & kKept) == 0) {
             return true;
         }
     }
@@ -227,8 +251,6 @@ void fillVisionSnapshot(improved_ai::VisionSnapshot& out, CfObjectActor* owner) 
         return;
     }
     CfObjectActor* target = getObjectActor(findObjectById((int)vision->mTargetId));
-    // The art belongs to the attacker, who can be gone from the map before the vision ends. For two members of the
-    // party areApart is always false.
     CfObjectActor* attacker = getObjectActor(findObjectById((int)vision->mActorId));
     if (target == nullptr || attacker == nullptr || fights::areApart(owner, attacker)) {
         return;
@@ -236,7 +258,6 @@ void fillVisionSnapshot(improved_ai::VisionSnapshot& out, CfObjectActor* owner) 
     out.active = true;
     out.attackerId = vision->mActorId;
     out.targetId = vision->mTargetId;
-    // isSameSide(self) returns false in CfObjectActor.cpp, so explicitly include target == owner!
     out.targetIsAlly = (target == owner) || owner->isSameSide(target);
     out.targetAlive = !target->isDead();
     out.timeLeft = vision->getTimeLeft();
@@ -275,6 +296,7 @@ void fillArtsSnapshots(std::array<improved_ai::ArtSnapshot, 16>& out, CfObjectAc
                          p->mAtkType == CAttackParam::ARTS_ATK_TYPE_ETHER ||
                          p->mAtkType == CAttackParam::ARTS_ATK_TYPE_AURA_PHYSICAL ||
                          p->mAtkType == CAttackParam::ARTS_ATK_TYPE_AURA_ETHER);
+        snap.isAoe = (p->mRangeType != CAttackParam::ARTS_RANGE_TYPE_NORMAL);
         snap.element = p->mElem;
         snap.stType = p->mStType;
         snap.spCond = p->mSpCond;
@@ -283,7 +305,6 @@ void fillArtsSnapshots(std::array<improved_ai::ArtSnapshot, 16>& out, CfObjectAc
         snap.targetType = p->mTargetType;
         snap.tpCost = p->getTpCost();
 
-        // Check readiness without target-range test, and also check range separately.
         const int useNoRange = p->checkUse(owner, CAttackParam::USE_NO_TARGET);
         snap.ready = (useNoRange == 0);
         const int useNoRangeNoTp = p->checkUse(owner, CAttackParam::USE_NO_TARGET | CAttackParam::USE_NO_TP);
@@ -297,36 +318,66 @@ void fillArtsSnapshots(std::array<improved_ai::ArtSnapshot, 16>& out, CfObjectAc
     }
 }
 
-void findLowestHpAlly(CfObjectActor* owner, bool includeSelf, u32& outId, float& outRatio) {
-    outId = 0;
-    outRatio = 1.0f;
+void scanAllies(CfObjectActor* owner, bool needDebuffScan, improved_ai::GenericAIState& g) {
     CfEnumListHolder allies;
     allies.get()->startEnumObjects(CfObjEnumList::ENUM_PC, CfObjEnumList::ENUM_OPT_ALIVE);
     fights::filterInReach(allies.get(), owner);
     for (u32 i = 0; i < allies.get()->mObjList.mCount; i++) {
         CfObjectActor* ally = getObjectActor(allies.get()->getObjectAt(i));
         if (ally == nullptr || ally->isDead()) continue;
-        if (!includeSelf && ally == owner) continue;
-        float ratio = ally->getHpRatio();
-        if (outId == 0 || ratio < outRatio) {
-            outId = ally->getObjectId();
-            outRatio = ratio;
+        const float ratio = ally->getHpRatio();
+        if (g.lowestHpAllyId == 0 || ratio < g.lowestHpAllyRatio) {
+            g.lowestHpAllyId = ally->getObjectId();
+            g.lowestHpAllyRatio = ratio;
+        }
+        if (ally != owner && (g.lowestOtherAllyId == 0 || ratio < g.lowestOtherAllyRatio)) {
+            g.lowestOtherAllyId = ally->getObjectId();
+            g.lowestOtherAllyRatio = ratio;
+        }
+        if (ratio < 0.75f && distSq(owner, ally) <= kAoeHealRadiusSq) {
+            ++g.nearbyLowHpAllyCount;
+        }
+        if (needDebuffScan && g.debuffedAllyId == 0 && hasCurableDebuff(ally)) {
+            g.debuffedAllyId = ally->getObjectId();
         }
     }
 }
 
-u32 findUntargetedEnemy(CfObjectActor* owner, CfObjectActor* primaryTarget) {
-    CfEnumListHolder enemies;
-    enemies.get()->startEnumObjects(CfObjEnumList::ENUM_BATTLE_ENE, CfObjEnumList::ENUM_OPT_ALIVE);
-    fights::filterInReach(enemies.get(), owner);
-    enemies.get()->filterUntargeted(owner->getObjectId(), 0);
-    for (u32 i = 0; i < enemies.get()->mObjList.mCount; i++) {
-        CfObjectActor* enemy = getObjectActor(enemies.get()->getObjectAt(i));
-        if (enemy == nullptr || enemy == primaryTarget || enemy->isDead()) continue;
-        if (enemy->isStatusActive(BATTLE_STATUS_SLEEP)) continue;
-        return enemy->getObjectId();
+void scanEnemies(CfObjectActor* owner, CfObjectActor* primaryTarget, bool needUntargeted, bool needAoeCount,
+                 improved_ai::GenericAIState& g) {
+    if (!needUntargeted && !needAoeCount) return;
+
+    if (needAoeCount) {
+        CfEnumListHolder enemies;
+        enemies.get()->startEnumObjects(CfObjEnumList::ENUM_BATTLE_ENE, CfObjEnumList::ENUM_OPT_ALIVE);
+        fights::filterInReach(enemies.get(), owner);
+        for (u32 i = 0; i < enemies.get()->mObjList.mCount; i++) {
+            CfObjectActor* enemy = getObjectActor(enemies.get()->getObjectAt(i));
+            if (enemy == nullptr || enemy->isDead()) continue;
+            const bool nearOwner = distSq(owner, enemy) <= kAoeEnemyRadiusSq;
+            const bool nearTarget = distSq(primaryTarget, enemy) <= kAoeEnemyRadiusSq;
+            if (nearOwner || nearTarget) {
+                ++g.nearbyEnemyCount;
+                if (enemy->isStatusActive(BATTLE_STATUS_SLEEP)) {
+                    g.sleepingEnemyNearby = true;
+                }
+            }
+        }
     }
-    return 0;
+
+    if (needUntargeted) {
+        CfEnumListHolder enemies;
+        enemies.get()->startEnumObjects(CfObjEnumList::ENUM_BATTLE_ENE, CfObjEnumList::ENUM_OPT_ALIVE);
+        fights::filterInReach(enemies.get(), owner);
+        enemies.get()->filterUntargeted(owner->getObjectId(), 0);
+        for (u32 i = 0; i < enemies.get()->mObjList.mCount; i++) {
+            CfObjectActor* enemy = getObjectActor(enemies.get()->getObjectAt(i));
+            if (enemy == nullptr || enemy == primaryTarget || enemy->isDead()) continue;
+            if (enemy->isStatusActive(BATTLE_STATUS_SLEEP)) continue;
+            g.untargetedEnemyId = enemy->getObjectId();
+            break;
+        }
+    }
 }
 
 bool checkTalentArtReady(CfObjectActor* owner, int& outTargetType) {
@@ -351,21 +402,18 @@ bool checkTalentArtReady(CfObjectActor* owner, int& outTargetType) {
     return talent->checkUse(owner, skipFlags) == 0;
 }
 
-bool enqueueDecision(CAIAction* ai, CfObjectActor* owner, const improved_ai::AIDecision& decision) {
-    if (decision.kind == improved_ai::DecisionKind::None) {
+bool enqueueDecision(CAIAction* ai, CfObjectActor* owner, const improved_ai::AIDecision& d) {
+    if (d.kind == improved_ai::DecisionKind::None) {
         return false;
     }
 
     CAIActionSlot slot;
     slot.mDelay = 0.0f;
-    slot.mArtsSlot = -1;
-    slot.mArts = nullptr;
-    slot.entry.mRate = 100;
 
-    switch (decision.kind) {
+    switch (d.kind) {
     case improved_ai::DecisionKind::UseArt:
-        if (decision.artIdx < 0 || decision.artIdx > 15) return false;
-        slot.entry.mType = (u8)(CAIActionEntry::AI_ACTION_ARTS_0 + decision.artIdx);
+        if (d.artIdx < 0 || d.artIdx >= 16) return false;
+        slot.entry.mType = static_cast<u8>(CAIActionEntry::AI_ACTION_ARTS_0 + d.artIdx);
         break;
     case improved_ai::DecisionKind::UseTalentArt:
         slot.entry.mType = CAIActionEntry::AI_ACTION_TALENT_ARTS_0;
@@ -376,37 +424,36 @@ bool enqueueDecision(CAIAction* ai, CfObjectActor* owner, const improved_ai::AID
     case improved_ai::DecisionKind::MoveBeside:
         slot.entry.mType = CAIActionEntry::AI_ACTION_GO_BESIDE;
         break;
-    case improved_ai::DecisionKind::None:
+    default:
         return false;
     }
 
-    if (decision.targetId != 0) {
-        slot.mTargetId = decision.targetId;
+    if (d.targetId != 0) {
         slot.entry.mTarget = CAIActionEntry::AI_ACTION_TARGET_GIVEN;
-        slot.entry.flags |= CAIActionEntry::AI_ACTION_FLAG_HAS_TARGET;
+        slot.mTargetId = d.targetId;
     } else {
         slot.entry.mTarget = CAIActionEntry::AI_ACTION_TARGET_DEFAULT;
+        slot.mTargetId = 0;
     }
-    if (decision.takesTarget) {
+    if (d.takesTarget) {
         slot.entry.flags |= CAIActionEntry::AI_ACTION_FLAG_TAKES_TARGET;
     }
-    if (decision.oneTry) {
+    if (d.oneTry) {
         slot.entry.flags |= CAIActionEntry::AI_ACTION_FLAG_ONE_TRY;
     }
 
-    // Validate on a copy so checkAction's AI_ACTION_FLAG_CASTING mutation does not skip cast times!
+    // Validate on a copy: checkAction mutates AI_ACTION_FLAG_CASTING on cast-time arts,
+    // which would make fetchAction/CtrlAct skip the cast if the mutated slot were queued.
     CAIActionSlot probe = slot;
     if (!ai->checkAction(&probe)) {
         return false;
     }
 
     // Only change battle target when targeting a valid enemy (never self or an ally).
-    if (decision.takesTarget && probe.mReason != CAIActionSlot::REASON_CANNOT_ACT &&
-        probe.mTargetId != 0 && probe.mTargetId != owner->getObjectId() &&
-        probe.mTargetId != owner->getTargetId() && !owner->checkObjFlags(ACTOR_WANTS_TURN)) {
-        CfObjectActor* tgtObj = getObjectActor(findObjectById((int)probe.mTargetId));
-        if (tgtObj != nullptr && (tgtObj->mKindFlags & CfObject::KIND_ENE) != 0) {
-            owner->mImpl->changeTarget(probe.mTargetId);
+    if (slot.mTargetId != 0 && slot.mTargetId != owner->getTargetId() && d.takesTarget) {
+        CfObjectActor* newTarget = getObjectActor(findObjectById((int)slot.mTargetId));
+        if (isValidEnemyTarget(owner, newTarget)) {
+            owner->mImpl->changeTarget(slot.mTargetId);
         }
     }
 
@@ -431,12 +478,7 @@ bool tryImprovedPartyAI(CAIAction* ai) {
     if (players::isPlayer(owner)) {
         return false;
     }
-
-    const monado::gambits::CharacterConfig cfg = monado::gambits::getCharacter(owner->mDataIndex);
-    if (cfg.mode == monado::gambits::Mode::Vanilla) {
-        return false;
-    }
-    if (cfg.mode == monado::gambits::Mode::SmartDefault && !monado::gambits::hasSmartAI(owner->mDataIndex)) {
+    if (owner->mDataIndex < 1 || owner->mDataIndex > 8) {
         return false;
     }
 
@@ -456,144 +498,101 @@ bool tryImprovedPartyAI(CAIAction* ai) {
         return false;
     }
 
-    if (cfg.mode == monado::gambits::Mode::Custom) {
-        improved_ai::GenericAIState g;
-        g.charId = owner->mDataIndex;
-        g.selfId = owner->getObjectId();
-        g.hpRatio = owner->getHpRatio();
-        g.tp = owner->getTp();
-        g.hasAggro = (target->getTargetId() == owner->getObjectId());
-        g.hasBind = owner->isStatusActive(BATTLE_STATUS_BIND);
-        g.hasHeldAura = (owner->mHeldStatusId != 0);
-        g.hasEnchant = owner->isStatusActive(BATTLE_STATUS_PIERCE_ARMOUR) ||
-                       owner->isStatusActive(BATTLE_STATUS_PIERCE_ALL_ARMOUR);
-        g.hasArmour = owner->isStatusActive(BATTLE_STATUS_ALL_RESIST_UP);
-        g.isMovingToPosition = owner->hasActorStatus(ACTOR_STATE_ORDER_GO_BEHIND) ||
-                               owner->hasActorStatus(ACTOR_STATE_ORDER_GO_BESIDE);
-        g.hasCombo = owner->isStatusActive(BATTLE_STATUS_COMBO);
-        g.inElementalBurst = owner->isStatusActive(BATTLE_STATUS_FULL_TP);
-        g.monadoLocked = isMonadoStoryLocked();
+    const monado::gambits::CharacterConfig cfg = monado::gambits::getCharacter(owner->mDataIndex);
 
-        if (owner->mDataIndex == CHARA_MELIA) {
-            g.waitingOrbs = CPcEffect07::countWaiting();
-            const int lastElem = CPcEffect07::getLastElement();
-            g.lastSummonedElement = (lastElem > 0) ? lastElem : improved_ai::kElemNone;
+    // Quick scan to see whether we need optional enemy/debuff scans this frame.
+    bool hasAnyRule = false;
+    bool needDebuffScan = false;
+    bool needUntargetedScan = false;
+    bool needAoeEnemyScan = false;
+    for (const monado::gambits::Rule& r : cfg.rules) {
+        if (!r.enabled || r.action == monado::gambits::Action::None) continue;
+        hasAnyRule = true;
+        if (r.action == monado::gambits::Action::RoleCureDebuff) needDebuffScan = true;
+        if (r.action == monado::gambits::Action::RoleSleepUntargeted ||
+            r.condition == monado::gambits::Condition::HasUntargetedEnemy ||
+            r.condition2 == monado::gambits::Condition::HasUntargetedEnemy) {
+            needUntargetedScan = true;
         }
-        g.canUseTalentArt = checkTalentArtReady(owner, g.talentTargetType);
-
-        g.targetId = target->getObjectId();
-        g.targetAlive = !target->isDead();
-        g.isMechon = isMechonTarget(owner, target);
-        g.targetHasSpikes = hasActiveSpikes(target);
-        g.targetHasEnemyAura = hasEnemyAura(target);
-        g.targetHasBuff = hasRemovableBuff(target);
-        g.targetHasBreak = target->isStatusActive(BATTLE_STATUS_BREAK);
-        g.targetHasDown = target->isStatusActive(BATTLE_STATUS_DOWN);
-        g.targetHpRatio = target->getHpRatio();
-
-        const u8 angleState = (u8)target->getAngleState(owner);
-        g.ownerBehindTarget = (angleState == CfObject::ANGLE_BACK);
-        g.ownerBesideTarget = (angleState == CfObject::ANGLE_SIDE);
-
-        findLowestHpAlly(owner, true, g.lowestHpAllyId, g.lowestHpAllyRatio);
-        findLowestHpAlly(owner, false, g.lowestOtherAllyId, g.lowestOtherAllyRatio);
-        fillVisionSnapshot(g.vision, owner);
-        fillArtsSnapshots(g.arts, owner);
-
-        const improved_ai::AIDecision picked = improved_ai::decideFromGambits(
-            g, cfg, [&](const improved_ai::AIDecision& d) { return enqueueDecision(ai, owner, d); });
-        return picked.kind != improved_ai::DecisionKind::None;
+        if (r.action == monado::gambits::Action::RoleAoeAttack ||
+            r.action == monado::gambits::Action::RoleAttackArt ||
+            (r.action >= monado::gambits::Action::ArtSlot0 && r.action <= monado::gambits::Action::ArtSlot7) ||
+            r.condition == monado::gambits::Condition::MultipleEnemies ||
+            r.condition2 == monado::gambits::Condition::MultipleEnemies) {
+            needAoeEnemyScan = true;
+        }
+    }
+    if (!hasAnyRule) {
+        return false;
     }
 
-    if (owner->mDataIndex == CHARA_SHULK) {
-        improved_ai::ShulkAIState s;
-        s.selfId = owner->getObjectId();
-        s.hpRatio = owner->getHpRatio();
-        s.tp = owner->getTp();
-        s.hasAggro = (target->getTargetId() == owner->getObjectId());
-        s.hasShadowEyeBuff = owner->isStatusActive(BATTLE_STATUS_PHYS_ARTS_UP);
-        s.hasEnchant = owner->isStatusActive(BATTLE_STATUS_PIERCE_ARMOUR) ||
-                       owner->isStatusActive(BATTLE_STATUS_PIERCE_ALL_ARMOUR);
-        s.hasArmour = owner->isStatusActive(BATTLE_STATUS_ALL_RESIST_UP);
-        s.hasBind = owner->isStatusActive(BATTLE_STATUS_BIND);
-        s.isMovingToPosition = owner->hasActorStatus(ACTOR_STATE_ORDER_GO_BEHIND) ||
-                               owner->hasActorStatus(ACTOR_STATE_ORDER_GO_BESIDE);
-        s.monadoLocked = isMonadoStoryLocked();
+    improved_ai::GenericAIState g;
+    g.charId = owner->mDataIndex;
+    g.selfId = owner->getObjectId();
+    g.hpRatio = owner->getHpRatio();
+    g.tp = owner->getTp();
+    g.hasAggro = (target->getTargetId() == owner->getObjectId());
+    g.hasBind = owner->isStatusActive(BATTLE_STATUS_BIND);
+    g.hasHeldAura = (owner->mHeldStatusId != 0);
+    g.hasShadowEyeBuff = owner->isStatusActive(BATTLE_STATUS_PHYS_ARTS_UP);
+    g.hasReflection = owner->isStatusActive(BATTLE_STATUS_REFLECT);
+    g.hasEnchant = owner->isStatusActive(BATTLE_STATUS_PIERCE_ARMOUR) ||
+                   owner->isStatusActive(BATTLE_STATUS_PIERCE_ALL_ARMOUR);
+    g.hasArmour = owner->isStatusActive(BATTLE_STATUS_ALL_RESIST_UP);
+    g.isMovingToPosition = owner->hasActorStatus(ACTOR_STATE_ORDER_GO_BEHIND) ||
+                           owner->hasActorStatus(ACTOR_STATE_ORDER_GO_BESIDE);
+    g.hasCombo = owner->isStatusActive(BATTLE_STATUS_COMBO);
+    g.inElementalBurst = owner->isStatusActive(BATTLE_STATUS_FULL_TP);
+    g.monadoLocked = isMonadoStoryLocked();
 
-        s.targetId = target->getObjectId();
-        s.targetAlive = !target->isDead();
-        s.isMechon = isMechonTarget(owner, target);
-        s.targetHasSpikes = hasActiveSpikes(target);
-        s.targetHasEnemyAura = hasEnemyAura(target);
-        s.targetHasBuff = hasRemovableBuff(target);
-        s.targetHasBreak = target->isStatusActive(BATTLE_STATUS_BREAK);
-        s.targetHasDown = target->isStatusActive(BATTLE_STATUS_DOWN);
-        s.targetHasFaint = target->isStatusActive(BATTLE_STATUS_FAINT);
-        s.targetHasPhysDefDown = target->isStatusActive(BATTLE_STATUS_PHYS_RESIST_DOWN);
-        s.targetHpRatio = target->getHpRatio();
-
-        const u8 angleState = (u8)target->getAngleState(owner);
-        s.ownerBehindTarget = (angleState == CfObject::ANGLE_BACK);
-        s.ownerBesideTarget = (angleState == CfObject::ANGLE_SIDE);
-
-        findLowestHpAlly(owner, true, s.lowestHpAllyId, s.lowestHpAllyRatio);
-        fillVisionSnapshot(s.vision, owner);
-        fillArtsSnapshots(s.arts, owner);
-
-        return enqueueDecision(ai, owner, improved_ai::decideShulk(s));
-    }
-
+    g.canUseTalentArt = checkTalentArtReady(owner, g.talentTargetType);
     if (owner->mDataIndex == CHARA_MELIA) {
-        improved_ai::MeliaAIState s;
-        s.selfId = owner->getObjectId();
-        s.hpRatio = owner->getHpRatio();
-        s.tp = owner->getTp();
-        s.inElementalBurst = owner->isStatusActive(BATTLE_STATUS_FULL_TP);
-        s.hasAggro = (target->getTargetId() == owner->getObjectId());
-        s.hasCombo = owner->isStatusActive(BATTLE_STATUS_COMBO);
-        s.hasReflection = owner->isStatusActive(BATTLE_STATUS_REFLECT);
-        s.hasBind = owner->isStatusActive(BATTLE_STATUS_BIND);
-
-        int waiting = 0;
-        for (int i = 0; i < 3; i++) {
-            if (CPcEffect07::isWaiting(i)) {
-                s.slotElement[i] = CPcEffect07::getWaitingElement(i);
-                waiting++;
-            }
-        }
-        s.waitingCount = waiting;
+        g.waitingOrbs = CPcEffect07::countWaiting();
         const int topElem = CPcEffect07::getWaitingElement(-1);
-        s.topWaitingElement = (topElem > 0) ? topElem : improved_ai::kElemNone;
+        g.topWaitingElement = (topElem > 0) ? topElem : improved_ai::kElemNone;
         const int lastElem = CPcEffect07::getLastElement();
-        s.lastSummonedElement = (lastElem > 0) ? lastElem : improved_ai::kElemNone;
-
-        int talentTargetType = improved_ai::kTargetEnemy;
+        g.lastSummonedElement = (lastElem > 0) ? lastElem : improved_ai::kElemNone;
         const u16 activeTalent = owner->getArtsSet() != nullptr
             ? static_cast<u16>(owner->getArtsSet()->getArtsSlotRC(2, 0))
             : 0;
-        s.canDischarge = enhanced_arts::isMeliaElementalDischarge(
-                             owner->mDataIndex, activeTalent, monado::profiles::isEnhanced()) &&
-                         checkTalentArtReady(owner, talentTargetType);
-
-        s.targetId = target->getObjectId();
-        s.targetAlive = !target->isDead();
-        s.targetHasSpikes = hasActiveSpikes(target);
-        s.targetHasEnemyAura = hasEnemyAura(target);
-        s.targetHasDown = target->isStatusActive(BATTLE_STATUS_DOWN);
-        s.targetHasFaint = target->isStatusActive(BATTLE_STATUS_FAINT);
-        s.targetHasPhysOrEtherDefDown = target->isStatusActive(BATTLE_STATUS_PHYS_RESIST_DOWN) ||
-                                        target->isStatusActive(BATTLE_STATUS_ETHER_RESIST_DOWN);
-        s.targetHpRatio = target->getHpRatio();
-        s.untargetedEnemyId = findUntargetedEnemy(owner, target);
-
-        findLowestHpAlly(owner, false, s.lowestOtherAllyId, s.lowestOtherAllyRatio);
-        fillVisionSnapshot(s.vision, owner);
-        fillArtsSnapshots(s.arts, owner);
-
-        return enqueueDecision(ai, owner, improved_ai::decideMelia(s));
+        g.canDischargeElemental = g.canUseTalentArt &&
+                                  enhanced_arts::isMeliaElementalDischarge(
+                                      owner->mDataIndex, activeTalent, monado::profiles::isEnhanced());
     }
 
-    return false;
+    g.targetId = target->getObjectId();
+    g.targetAlive = !target->isDead();
+    g.isMechon = isMechonTarget(owner, target);
+    g.targetHasSpikes = hasActiveSpikes(target);
+    g.targetHasEnemyAura = hasEnemyAura(target);
+    g.targetHasBuff = hasRemovableBuff(target);
+    g.targetHasBreak = target->isStatusActive(BATTLE_STATUS_BREAK);
+    g.targetHasDown = target->isStatusActive(BATTLE_STATUS_DOWN);
+    g.targetHasFaint = target->isStatusActive(BATTLE_STATUS_FAINT);
+    g.targetHasPhysDefDown = target->isStatusActive(BATTLE_STATUS_PHYS_RESIST_DOWN);
+    g.targetHasEtherDefDown = target->isStatusActive(BATTLE_STATUS_ETHER_RESIST_DOWN);
+    g.targetHasStrDown = target->isStatusActive(BATTLE_STATUS_STR_DOWN);
+    g.targetHasAgiDown = target->isStatusActive(BATTLE_STATUS_AGI_DOWN);
+    g.targetHasEthDown = target->isStatusActive(BATTLE_STATUS_ETH_DOWN);
+    g.targetHasDot = target->isStatusActive(BATTLE_STATUS_DOT) ||
+                     target->isStatusActive(BATTLE_STATUS_DOT_A) ||
+                     target->isStatusActive(BATTLE_STATUS_DOT_B) ||
+                     target->isStatusActive(BATTLE_STATUS_DOT_C) ||
+                     target->isStatusActive(BATTLE_STATUS_DOT_D);
+    g.targetHpRatio = target->getHpRatio();
+
+    const u8 angleState = (u8)target->getAngleState(owner);
+    g.ownerBehindTarget = (angleState == CfObject::ANGLE_BACK);
+    g.ownerBesideTarget = (angleState == CfObject::ANGLE_SIDE);
+
+    scanAllies(owner, needDebuffScan, g);
+    scanEnemies(owner, target, needUntargetedScan, needAoeEnemyScan, g);
+    fillVisionSnapshot(g.vision, owner);
+    fillArtsSnapshots(g.arts, owner);
+
+    const improved_ai::AIDecision picked = improved_ai::decideFromGambits(
+        g, cfg, [&](const improved_ai::AIDecision& d) { return enqueueDecision(ai, owner, d); });
+    return picked.kind != improved_ai::DecisionKind::None;
 }
 
 } // namespace cf
