@@ -5,6 +5,7 @@
 #include "CScnItemModelNw4r.hpp"
 #include "monado/config.hpp"
 #include "monado/endian.hpp"
+#include "monolib/coli/CColiMoverState.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CurvedDraw.hpp"
@@ -12,6 +13,7 @@
 #include "monolib/scn/CurvedTriangles.hpp"
 #include "monolib/scn/MapMesh.hpp"
 #include "monolib/scn/ModelLighting.hpp"
+#include "monolib/scn/ScnColi.hpp"
 
 #include <nw4r/g3d.h>
 
@@ -39,6 +41,11 @@ struct Curved {
     };
     std::vector<List> lists; // of each shape
     std::vector<f32> bulges; // of each region as the camera sees them, only of scenery
+    // Only of scenery. What nobody can come near depends on the collision of the map and on where the model is.
+    bool needsCollision = false, hasLarge = false;
+    bool isMoving = false; // or in more than one place, so nothing is out of reach for good
+    u32 collision = 0;     // the one that it was built with, see sColiFileSerial
+    math::MTX34 world;
 };
 // The resource of one or more models
 struct Model {
@@ -398,7 +405,41 @@ std::vector<bool> findSeeThrough(const g3d::ResMdl& model, u32 shapeCount) {
     return shapes;
 }
 
-void build(const g3d::ResMdl& model, Curved* curved, bool isScenery) {
+bool hasCollision() { return sColiMoverState.mFile != nullptr && sColiMoverState.hasTriTree(); }
+
+f32 findLargestScale(const math::MTX34& world) {
+    const auto getScale = [&](int axis) {
+        return curved_triangles::length({world.m[0][axis], world.m[1][axis], world.m[2][axis]});
+    };
+    return std::max({getScale(0), getScale(1), getScale(2)});
+}
+
+// Lifts and the like, which go up and down and take the party along. Where else they go is not known.
+bool isAboveOrBelowMover(const ml::CVec3& center, f32 distance) {
+    for (u32 i = 0; i < sColiMoverState.mMoverCount; i++) {
+        const CColiMtx& mover = sColiMoverState.mMovers[i].mtx;
+        const f32 reach = distance + sColiMoverState.mMoverDefs[i].radius;
+        if (std::hypot(mover.m[0][3] - center.x, mover.m[2][3] - center.z) < reach) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether the party cannot come near to a place of a model. Water counts too, as they can swim.
+bool isOutOfReach(const math::MTX34& world, const Vec& place, f32 distance) {
+    const Vec at = apply(world, place, 1.0f);
+    const ml::CVec3 center(at.x, at.y, at.z);
+    // The party does not get smaller with the model
+    const f32 radius = distance * std::max(findLargestScale(world), 1.0f);
+    if (isAboveOrBelowMover(center, radius) || ScnColi_QuerySphere(&center, SCN_COLI_SKIP_PC, 0, 0, radius) != 0) {
+        return false;
+    }
+    const u32 kMostVolumes = 16; // the query leaves out any others
+    return sColiQueryState.volumeCount < kMostVolumes;
+}
+
+void build(const g3d::ResMdl& model, Curved* curved, bool isScenery, const math::MTX34& world) {
     const u32 shapeCount = model.GetResShpNumEntries();
     curved->lists.resize(shapeCount);
 
@@ -419,7 +460,18 @@ void build(const g3d::ResMdl& model, Curved* curved, bool isScenery) {
         reader.keepFaceStraight();
     }
     // All shapes together: a model goes on from one material to the next
-    const curved_triangles::Result result = curved_triangles::findCurves(reader.places.positions(), reader.triangles, isScenery);
+    curved->world = world;
+    curved->collision = sColiFileSerial;
+    curved_triangles::IsOutOfReach check;
+    if (isScenery && !curved->isMoving) {
+        check = [&](const Vec& place, f32 distance) {
+            curved->needsCollision = true;
+            return hasCollision() && isOutOfReach(world, place, distance);
+        };
+    }
+    const curved_triangles::Result result =
+        curved_triangles::findCurves(reader.places.positions(), reader.triangles, isScenery, check);
+    curved->hasLarge = result.hasLarge;
     curved->bulge = result.bulge;
     curved->rings = result.rings;
     curved->reach = result.reach;
@@ -470,6 +522,15 @@ void build(const g3d::ResMdl& model, Curved* curved, bool isScenery) {
             draw.end();
         }
     }
+}
+
+// The map model can be drawn before its collision is there, and then nothing is known to be out of reach.
+bool isCollisionNew(const Curved& curved) {
+    return curved.needsCollision && curved.collision != sColiFileSerial && hasCollision();
+}
+
+bool hasMoved(const Curved& curved, const math::MTX34& world, bool isAnimated) {
+    return curved.hasLarge && (isAnimated || std::memcmp(&curved.world, &world, sizeof(world)) != 0);
 }
 
 // Tells models apart that were loaded to the same place one after the other.
@@ -547,18 +608,25 @@ void prepare(CScn* scene, CScnItemModelNw4r* model, bool isPicture) {
         return;
     }
     Curved& curved = isScenery ? found->second.asScenery : found->second.asModel;
+    const math::MTX34& world = *model->mScnMdl->GetMtxPtr(g3d::ScnObj::MTX_WORLD);
+    const bool isAnimated = model->mScnMdl->GetAnmObjChr() != nullptr; // moves its parts
+    if (curved.isPrepared && (isCollisionNew(curved) || hasMoved(curved, world, isAnimated))) {
+        const bool isMoving = curved.isMoving || hasMoved(curved, world, isAnimated);
+        curved = {};
+        curved.isMoving = isMoving;
+    }
     if (!curved.isPrepared) {
         g3d::gpGetCurvedListOf = getListOf;
-        build(model->mResMdl, &curved, isScenery);
+        curved.isMoving |= isAnimated;
+        build(model->mResMdl, &curved, isScenery, world);
         curved.isPrepared = true;
     }
-    const math::MTX34& world = *model->mScnMdl->GetMtxPtr(g3d::ScnObj::MTX_WORLD);
     const ml::CVec3 eye = scene->getCameraMtx(-1)->getTranslation();
     const f32 zoom = scene->findCamera(-1)->mProjMtx2.mtx[1][1];
     const auto getScale = [&](int axis) {
         return curved_triangles::length({world.m[0][axis], world.m[1][axis], world.m[2][axis]});
     };
-    if (isScenery && curved_triangles::isScaledTooFar(curved.reach, std::max({getScale(0), getScale(1), getScale(2)}))) {
+    if (isScenery && curved_triangles::isScaledTooFar(curved.reach, findLargestScale(world))) {
         return;
     }
     found->second.drawn = &curved;

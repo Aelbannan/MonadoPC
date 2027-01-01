@@ -33,7 +33,9 @@ struct Mesh {
         add({a, b, c}, {na, nb, nc}, isRigid);
         add({a, c, d}, {na, nc, nd}, isRigid);
     }
-    Result find(bool isScenery = false) const { return findCurves(places.positions(), triangles, isScenery); }
+    Result find(bool isScenery = false, const IsOutOfReach& isOutOfReach = {}) const {
+        return findCurves(places.positions(), triangles, isScenery, isOutOfReach);
+    }
     const Vec& at(size_t triangle, int corner) const { return places.positions()[triangles[triangle].place[corner % 3]]; }
     Vec end(const Result& result, size_t triangle, int corner) const {
         return at(triangle, corner) + result.moves[triangles[triangle].place[corner % 3]];
@@ -373,6 +375,117 @@ void testLargeRingOfSceneryStays() {
     }
 }
 
+// But a tower or a dome becomes round where nobody can come near.
+void testLargeRingOutOfReach() {
+    const float kRadius = 100.0f;
+    const Mesh mesh = makeStep(8, 8, kRadius);
+    const Result round = mesh.find(true, [](const Vec&, float) { return true; });
+    CHECK(round.hasLarge && round.rings.size() == 1);
+    for (size_t i = 0; i < mesh.triangles.size(); i += 3) {
+        CHECK(std::abs(distanceFromAxis(mesh.middle(round, i, 0)) - kRadius) < 0.2f);
+    }
+    CHECK(!isScaledTooFar(round.reach, 2.0f)); // the size at which it is drawn is part of what was asked
+    const Result flat = mesh.find(true, [](const Vec&, float) { return false; });
+    CHECK(!flat.hasLarge && flat.rings.empty());
+
+    // Somebody can stand at the corners of one side, and the sides that end there touch them too. All others are round.
+    const Vec stand[] = {onCircle(0.0f, kRadius, 0.0f), onCircle(1.0f / 8, kRadius, 0.0f)};
+    const auto isFar = [&](const Vec& place, float distance) {
+        return length(place - stand[0]) > distance && length(place - stand[1]) > distance;
+    };
+    const Result partly = mesh.find(true, isFar);
+    for (size_t side = 0; side < 8; side++) {
+        const bool isNear = side == 0 || side == 1 || side == 7;
+        CHECK_NOTE((mesh.bend(partly, side * 3, 0) < 1e-3f) == isNear, std::to_string(side));
+    }
+
+    // The sky is a ring as well
+    CHECK(makeStep(8, 8, 5000.0f).find(true, [](const Vec&, float) { return true; }).rings.empty());
+}
+
+// The corner in the middle of a side moves as far as the side bends.
+void testSplitSideOutOfReach() {
+    const float kRadius = 100.0f;
+    Mesh mesh;
+    const Vec up = {0.0f, 0.0f, 1.0f};
+    const auto at = [&](int i) { return onCircle((float)i / 8, kRadius, 0.0f); };
+    for (int i = 0; i < 8; i++) {
+        mesh.add({at(i), (at(i) + at(i + 1)) * 0.5f, {}}, {up, up, up});
+        mesh.add({(at(i) + at(i + 1)) * 0.5f, at(i + 1), {}}, {up, up, up});
+    }
+    const Vec stand = (at(0) + at(1)) * 0.5f;
+    const Result result = mesh.find(true, [&](const Vec& place, float distance) { return length(place - stand) > distance; });
+    for (size_t side = 0; side < 8; side++) {
+        const float move = length(result.moves[mesh.triangles[side * 2].place[1]]);
+        CHECK_NOTE(side == 0 ? move == 0.0f : move > 7.0f, std::to_string(side));
+    }
+}
+
+// Large stairs whose corners are not at the same distances
+void testLargeUnevenStairs() {
+    const float kTurns[] = {0.0f, 0.05f, 0.08f, 0.13f, 0.165f, 0.215f, 0.25f, 0.30f};
+    Mesh mesh;
+    const Vec up = {0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < 7; i++) {
+        const auto at = [&](int k, float radius) { return onCircle(kTurns[k], radius, 0.0f); };
+        mesh.addQuad(at(i, 200.0f), at(i + 1, 200.0f), at(i + 1, 160.0f), at(i, 160.0f), up, up, up, up);
+    }
+    const Result round = mesh.find(true, [](const Vec&, float) { return true; });
+    for (size_t i = 0; i < mesh.triangles.size(); i += 2) {
+        CHECK(std::abs(distanceFromAxis(mesh.middle(round, i, 0)) - 200.0f) < 0.4f);
+    }
+    CHECK(mesh.find(true, [](const Vec&, float) { return false; }).rings.empty());
+}
+
+// What is asked about has to enclose all that is added.
+void testReachOfLargeRing() {
+    const float kRadius = 100.0f;
+    const Mesh mesh = makeStep(8, 8, kRadius);
+    std::vector<std::pair<Vec, float>> asked;
+    const Result result = mesh.find(true, [&](const Vec& place, float distance) {
+        asked.emplace_back(place, distance);
+        return true;
+    });
+    CHECK(result.hasLarge);
+    for (int i = 0; i < 80; i++) {
+        const Vec rim = onCircle((float)i / 80, kRadius + 2.0f, 0.0f); // somebody beside it
+        CHECK(std::any_of(asked.begin(), asked.end(), [&](const auto& one) { return length(one.first - rim) < one.second; }));
+    }
+}
+
+// Something wider beside a large ring goes along with it, but not where somebody can come near to what is wider.
+void testArcBesideLargeRing() {
+    Mesh mesh = makeStep(8, 8, 100.0f);
+    const size_t first = mesh.triangles.size();
+    const Mesh wide = makeStep(8, 3, 140.0f);
+    for (size_t i = 0; i < wide.triangles.size(); i++) {
+        mesh.add({wide.at(i, 0), wide.at(i, 1), wide.at(i, 2)},
+                 {wide.triangles[i].normal[0], wide.triangles[i].normal[1], wide.triangles[i].normal[2]});
+    }
+    const Result all = mesh.find(true, [](const Vec&, float) { return true; });
+    CHECK(mesh.bend(all, first, 0) > 5.0f);
+    const Result inner = mesh.find(true, [](const Vec& place, float) { return distanceFromAxis(place) < 101.0f; });
+    CHECK(mesh.bend(inner, 0, 0) > 5.0f);
+    for (size_t i = first; i < mesh.triangles.size(); i++) {
+        for (int edge = 0; edge < 3; edge++) {
+            CHECK(mesh.bend(inner, i, edge) <= 1.05f * kMostSceneryBulge);
+        }
+    }
+
+    // Something narrower bends more for its length, and its place counts as it is in the end
+    Mesh other = makeStep(8, 8, 100.0f);
+    const Mesh narrow = makeStep(8, 3, 60.0f);
+    for (size_t i = 0; i < narrow.triangles.size(); i++) {
+        other.add({narrow.at(i, 0), narrow.at(i, 1), narrow.at(i, 2)},
+                  {narrow.triangles[i].normal[0], narrow.triangles[i].normal[1], narrow.triangles[i].normal[2]});
+    }
+    const auto findWithin = [&](float free) {
+        return other.find(true, [&](const Vec& place, float distance) { return distanceFromAxis(place) > 70.0f || distance < free; });
+    };
+    CHECK(other.bend(findWithin(16.0f), first, 0) > 4.0f);
+    CHECK(other.bend(findWithin(14.5f), first, 0) < 1e-3f);
+}
+
 // Stairs whose corners are on a circle, but not at the same distances
 void testUnevenStairs() {
     const float kTurns[] = {0.0f, 0.05f, 0.08f, 0.13f, 0.165f, 0.215f, 0.25f, 0.30f};
@@ -518,6 +631,14 @@ void testArcsOfSceneryHaveALimit() {
             CHECK(mesh.bend(result, i, edge) <= 1.05f * kMostSceneryBulge);
         }
     }
+    // Also where nobody can come near, as long as there is no large ring
+    Mesh part = makeStep(8, 8, 10.0f);
+    const Mesh sides = makeStep(8, 3, 20.0f);
+    for (size_t i = 0; i < sides.triangles.size(); i++) {
+        part.add({sides.at(i, 0), sides.at(i, 1), sides.at(i, 2)},
+                 {sides.triangles[i].normal[0], sides.triangles[i].normal[1], sides.triangles[i].normal[2]});
+    }
+    CHECK(!part.find(true, [](const Vec&, float) { return true; }).hasLarge);
 }
 
 // For each draw its kind, the first byte of its first vertex, and how many triangles and moves it has
@@ -650,6 +771,11 @@ int main() {
     testStepOfScenery();
     testStepBesideRing();
     testLargeRingOfSceneryStays();
+    testLargeRingOutOfReach();
+    testReachOfLargeRing();
+    testSplitSideOutOfReach();
+    testLargeUnevenStairs();
+    testArcBesideLargeRing();
     testUnevenStairs();
     testStraightScenery();
     testDistanceOfRing();

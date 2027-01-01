@@ -23,6 +23,7 @@ from harness import (  # noqa: E402
     SuiteRegistry,
     compare_setting_effect,
     expect_free,
+    import_image_modules,
     run_suite_cli,
 )
 
@@ -139,6 +140,37 @@ def smooth_scenery(game, out_dir):
             "smooth_scenery",
             min_changed_pct=2.5,
         )
+    finally:
+        game.set_config({"smooth_models": "false"})
+
+
+ARRIVAL_AT_ERYTH_SEA = "08010050"
+
+
+@test("smooth_discs", tags=("models",), place=COLONY_9)
+def smooth_discs(game, out_dir):
+    """Smooth Models makes the large discs of Alcamoth round, where nobody can come near.
+
+    The cutscene shows them from below before the party comes into view. It runs the same way each time.
+    """
+    np, Image = import_image_modules()
+    try:
+        discs = []
+        for value in ("false", "true"):
+            game.set_config({"smooth_models": value})
+            game.load_save()  # puts the clouds back to where they were
+            game.play_cutscene(ARRIVAL_AT_ERYTH_SEA)
+            reached = {"game.cutscene": ARRIVAL_AT_ERYTH_SEA, "game.cutscene_frame": {"ge": 300}}
+            game.wait_until(reached, timeout_frames=6000)
+            path = out_dir / f"smooth_discs_{value}.png"
+            game.screenshot(path)
+            picture = np.asarray(Image.open(path).convert("L")).astype(int)
+            height, width = picture.shape
+            discs.append(picture[: height // 4, width * 2 // 5 : width * 7 // 8])
+            game.wait_until({"game.busy": ""}, timeout_frames=6000)
+        changed = 100.0 * (abs(discs[0] - discs[1]) > 12).mean()  # 3.9 when this was written, and 0.6 without them
+        if changed < 1.5:
+            raise ScenarioFailure(f"the discs are as angular as before: only {changed:.2f}% of them changed")
     finally:
         game.set_config({"smooth_models": "false"})
 

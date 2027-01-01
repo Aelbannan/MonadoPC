@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -133,9 +134,14 @@ struct Result {
     // regions can be split into different numbers of steps without a gap between them.
     std::vector<uint32_t> region;
     uint32_t regionCount = 0;
-    float reach = 0.0f; // of scenery: how far anything goes out at most
+    float reach = 0.0f;    // of scenery: how far anything goes out at most, apart from what nobody can come near
+    bool hasLarge = false; // whether there is something that nobody can come near and that goes out farther than others may
     float bulge = 0.0f;         // how far most edges leave the straight line at most
 };
+
+// Whether nobody can come near to a place, within a distance
+using IsOutOfReach = std::function<bool(const Vec& place, float distance)>;
+constexpr float kMostBulgeOutOfReach = 50.0f; // meters. The sky is made of rings too, which are kilometers wide
 
 namespace detail {
 
@@ -230,6 +236,7 @@ struct Circle {
     Vec center, axis;
     float radius;     // of the ring that it was found by
     float turn;       // the longest of their sides, as an angle
+    bool isLarge = false; // its sides go out farther than others may, and only those bend that nobody can come near
 
     struct Polar {
         Vec outwards;
@@ -262,13 +269,30 @@ struct Circle {
     }
 };
 
+// Whether nobody can come near to a side that goes out so far
+inline bool isSideOutOfReach(const IsOutOfReach& isOutOfReach, const Vec& from, const Vec& to, float bulge) {
+    const float kArm = 3.0f; // somebody who stands there
+    if (!isOutOfReach || bulge > kMostBulgeOutOfReach) {
+        return false;
+    }
+    const Vec line = to - from;
+    for (const float at : {1.0f / 6.0f, 0.5f, 5.0f / 6.0f}) { // each in the middle of a third
+        if (!isOutOfReach(from + line * at, bulge + length(line) / 6.0f + kArm)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 class Rings {
 public:
     // `places` are changed: those in the middle of a straight side of a ring go out to where it will be.
     // The steps and platforms of scenery are meant to be round even if each side has one normal all over. `mostBulge` is
-    // how far a side may go out: nobody can walk on what is added.
-    Rings(Edges& edges, std::vector<Vec>& places, bool isScenery = false, float mostBulge = 1e9f)
-        : mEdges(edges), mPlaces(places), mStart(places), mIsMoved(places.size()), mIsScenery(isScenery), mMostBulge(mostBulge) {
+    // how far a side may go out, as nobody can walk on what is added, or farther where nobody can come near.
+    Rings(Edges& edges, std::vector<Vec>& places, bool isScenery = false, float mostBulge = 1e9f,
+          const IsOutOfReach& isOutOfReach = {})
+        : mEdges(edges), mPlaces(places), mStart(places), mIsMoved(places.size()), mIsScenery(isScenery), mMostBulge(mostBulge),
+          mIsOutOfReach(isOutOfReach) {
         findArms();
         for (const auto& [place, around] : mArms) {
             mByX.emplace_back(mStart[place].x, place);
@@ -359,17 +383,37 @@ private:
                 });
             }
         }
-        for (const Found& found : mFound) {
-            const Arm& second = *found.arms[1];
-            if (0.5f * second.length * std::tan(0.25f * std::asin(std::min(length(found.turn), 1.0f))) > mMostBulge ||
-                (mIsScenery && !isLevel(found.arms, normalize(found.turn)))) {
-                continue;
-            }
-            const int circle = findCircle(second, found.turn);
-            for (const Arm* arm : found.arms) {
-                follow(*arm, circle);
+        for (const bool isLarge : {false, true}) {
+            for (const Found& found : mFound) {
+                const Arm& second = *found.arms[1];
+                const float bulge = 0.5f * second.length * std::tan(0.25f * std::asin(std::min(length(found.turn), 1.0f)));
+                if ((bulge > mMostBulge) != isLarge || (isLarge && !canBeLarge(found.arms, bulge)) ||
+                    (mIsScenery && !isLevel(found.arms, normalize(found.turn)))) {
+                    continue;
+                }
+                const int circle = findCircle(second, found.turn, isLarge);
+                for (const Arm* arm : found.arms) {
+                    follow(*arm, circle);
+                }
             }
         }
+    }
+
+    // A side is a part of many rows of four, and it takes long to ask about it.
+    bool isFree(const Arm& arm, float bulge) {
+        Asked& asked = mAsked[edgeKey(arm.from, arm.to)];
+        if (bulge > asked.mostFree && bulge < asked.leastBlocked) {
+            if (isSideOutOfReach(mIsOutOfReach, mStart[arm.from], mStart[arm.to], bulge)) {
+                asked.mostFree = bulge;
+            } else {
+                asked.leastBlocked = bulge;
+            }
+        }
+        return bulge <= asked.mostFree;
+    }
+    template <typename Arms>
+    bool canBeLarge(const Arms& arms, float bulge) {
+        return std::all_of(arms.begin(), arms.end(), [&](const Arm* arm) { return isFree(*arm, bulge); });
     }
 
     // On a low step there are rings of which one side goes up across the wall. They would lean.
@@ -379,26 +423,26 @@ private:
         });
     }
 
-    int findCircle(const Arm& arm, const Vec& turn) {
+    int findCircle(const Arm& arm, const Vec& turn, bool isLarge) {
         const Vec axis = normalize(turn);
         const float angle = std::asin(std::min(length(turn), 1.0f));
         const Vec middle = (mStart[arm.from] + mStart[arm.to]) * 0.5f;
         const Vec center = middle + cross(axis, arm.direction) * (0.5f * arm.length / std::tan(0.5f * angle));
-        return findCircle(center, axis, 0.5f * arm.length / std::sin(0.5f * angle), angle);
+        return findCircle(center, axis, 0.5f * arm.length / std::sin(0.5f * angle), angle, isLarge);
     }
 
     // One that is there already, or a new one. `angle` is that of a side.
-    int findCircle(const Vec& center, const Vec& axis, float radius, float angle) {
+    int findCircle(const Vec& center, const Vec& axis, float radius, float angle, bool isLarge) {
         for (size_t i = 0; i < mCircles.size(); i++) {
             Circle& circle = mCircles[i];
             const Vec apart = center - circle.center;
-            if (std::abs(dot(circle.axis, axis)) > 0.999f &&
+            if (circle.isLarge == isLarge && std::abs(dot(circle.axis, axis)) > 0.999f &&
                 length(apart - circle.axis * dot(circle.axis, apart)) < 0.03f * std::min(radius, circle.radius)) {
                 circle.turn = std::max(circle.turn, angle);
                 return static_cast<int>(i);
             }
         }
-        mCircles.push_back({center, axis, radius, angle});
+        mCircles.push_back({center, axis, radius, angle, isLarge});
         return static_cast<int>(mCircles.size() - 1);
     }
 
@@ -470,10 +514,12 @@ private:
         }
         const float angle = 2.0f * std::asin(std::min(0.5f * longest / radius, 1.0f));
         // Less than a sixth of a circle can be anything that bends
-        if (turned < 1.0f || 0.5f * longest * std::tan(0.25f * angle) > mMostBulge) {
+        const float bulge = 0.5f * longest * std::tan(0.25f * angle);
+        const bool isLarge = bulge > mMostBulge;
+        if (turned < 1.0f || (isLarge && !canBeLarge(path, bulge))) {
             return false;
         }
-        findCircle(center, axis, radius, angle);
+        findCircle(center, axis, radius, angle, isLarge);
         return true;
     }
 
@@ -664,6 +710,11 @@ private:
     std::vector<bool> mIsMoved;
     bool mIsScenery;
     float mMostBulge;
+    struct Asked {
+        float mostFree = 0.0f, leastBlocked = 1e9f;
+    };
+    IsOutOfReach mIsOutOfReach;
+    std::unordered_map<uint64_t, Asked> mAsked; // of each side
     std::vector<std::pair<float, uint32_t>> mByX; // places with arms
     std::unordered_map<uint32_t, std::vector<Arm>> mArms;
     std::vector<Found> mFound;
@@ -1028,7 +1079,9 @@ constexpr float kMostSceneryBulge = 1.0f;
 inline bool isScaledTooFar(float reach, float scale) { return reach * scale > 1.05f * kMostSceneryBulge; }
 
 // `start` has the positions that the triangles name. In scenery only rings become round, and all else stays straight.
-inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triangle>& triangles, bool isScenery = false) {
+// Their sides go out farther than kMostSceneryBulge only where `isOutOfReach` says so, if there is one.
+inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triangle>& triangles, bool isScenery = false,
+                         const IsOutOfReach& isOutOfReach = {}) {
     using namespace detail;
     Edges edges;
     edges.reserve(triangles.size() * 2);
@@ -1054,7 +1107,7 @@ inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triang
     }
     straightenLongSides(edges, start);
     std::vector<Vec> places = start;
-    const Rings rings(edges, places, isScenery, isScenery ? kMostSceneryBulge : 1e9f);
+    const Rings rings(edges, places, isScenery, isScenery ? kMostSceneryBulge : 1e9f, isOutOfReach);
     for (auto& [key, edge] : edges) {
         if (dot(edge.limb, edge.limb) != 0.0f) {
             keepThickness(edge, places[key & 0xFFFFFFFF] - places[key >> 32]);
@@ -1063,9 +1116,13 @@ inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triang
         const Vec &low = places[key >> 32], &high = places[key & 0xFFFFFFFF];
         bendEdge(edge, low, high, rings.circles());
         // What is beside a ring can have a larger radius than it, longer sides, and a radius that changes
-        if (isScenery && edge.circle >= 0 && findBulge(edge, high - low) > 1.05f * kMostSceneryBulge) {
-            edge.circle = -1;
-            bendEdge(edge, low, high, rings.circles());
+        if (isScenery && edge.circle >= 0) {
+            const float bulge = findBulge(edge, high - low);
+            if (bulge > 1.05f * kMostSceneryBulge &&
+                !(rings.circles()[edge.circle].isLarge && isSideOutOfReach(isOutOfReach, low, high, bulge))) {
+                edge.circle = -1;
+                bendEdge(edge, low, high, rings.circles());
+            }
         }
     }
     if (!isScenery) {
@@ -1101,11 +1158,18 @@ inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triang
     }
     if (isScenery) {
         findRegions(&result, places, triangles, edges, rings.circles());
+        const auto add = [&](float bulge) {
+            if (bulge > 1.05f * kMostSceneryBulge) {
+                result.hasLarge = true;
+            } else {
+                result.reach = std::max(result.reach, bulge);
+            }
+        };
         for (const Ring& ring : result.rings) {
-            result.reach = std::max(result.reach, ring.bulge);
+            add(ring.bulge);
         }
         for (const Vec& move : result.moves) {
-            result.reach = std::max(result.reach, length(move));
+            add(length(move));
         }
     }
     if (!bulges.empty()) {
