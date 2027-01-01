@@ -94,7 +94,7 @@ void drawSide(CScn* scene, const Side& side, const ml::CVec3& eye) {
         ml::CVec3 center = item->mBound.mCenter;
         PSMTXMultVec(view.mtx, center, center);
         CScnItemModelNw4r* model = static_cast<CScnItemModelNw4r*>(item);
-        if (range.contains(center, item->mBound.mRadius) && drawFromView(model, view, matrix, true)) {
+        if (range.contains(center, item->mBound.mRadius) && drawFromView(model, view, matrix, ViewUse::REFLECTION)) {
             matrix += getMatrixSpace(model);
         }
     }

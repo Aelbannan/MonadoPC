@@ -364,6 +364,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/CharacterShadows.cpp
     libs/monolib/src/scn/FriendlySlime.cpp
     libs/monolib/src/scn/SlimeMotion.cpp
+    libs/monolib/src/scn/SlimeRig.cpp
     libs/monolib/src/scn/DetailedFace.cpp
     libs/monolib/src/scn/DisplayMotion.cpp
     libs/monolib/src/scn/SceneryLamps.cpp
@@ -696,6 +697,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/Hitstop.cpp
     src/kyoshin/cf/CustomStatuses.cpp
     src/kyoshin/cf/EnhancedBdat.cpp
+    src/kyoshin/cf/ToppleLockout.cpp
     src/kyoshin/cf/BattleEffects.cpp
     src/kyoshin/cf/BattleSwap.cpp
     src/kyoshin/cf/Bestiary.cpp

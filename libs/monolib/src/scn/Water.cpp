@@ -1977,7 +1977,7 @@ void drawMirror() {
         ml::CVec3 center = model->mBound.mCenter;
         PSMTXMultVec(view.mtx, center, center);
         if (isInScene(model) && range.contains(center, model->mBound.mRadius) &&
-            drawFromView(model, view, matrix, true)) {
+            drawFromView(model, view, matrix, ViewUse::REFLECTION)) {
             matrix += getMatrixSpace(model);
         }
     }

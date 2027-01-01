@@ -232,8 +232,9 @@ void collectModelNodes(nw4r::g3d::ResNode root, resvector<u32>* ids);
 #ifdef TARGET_PC
 namespace monado {
 namespace friendly_slime {
-struct Surroundings;
+enum class Pass;
 }
 }
-monado::friendly_slime::Surroundings buildSlimeSurroundings(CScnItemModelNw4r* model, bool checkBloomPass);
+// Draws the friendly slime of monado/arachnophobia.hpp in the place of the model. False if nothing of it can be seen.
+bool drawSlime(CScnItemModelNw4r* model, const nw4r::math::MTX34& view, monado::friendly_slime::Pass pass);
 #endif

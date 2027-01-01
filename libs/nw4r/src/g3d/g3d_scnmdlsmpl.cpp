@@ -170,6 +170,12 @@ void ScnMdlSimple::ScnMdlSmpl_G3DPROC_CALC_VIEW(u32 param, const math::MTX34 *pC
     CheckCallback_CALC_VIEW(CALLBACK_TIMING_B, param, const_cast<math::MTX34 *>(pCamera));
 
 #ifdef TARGET_PC
+    // Something else is drawn in its place
+    if (monado::arachnophobia::isReplacementMode(monado::arachnophobia::getActiveMode(GetResMdl().GetName()))) {
+        CheckCallback_CALC_VIEW(CALLBACK_TIMING_C, param, const_cast<math::MTX34 *>(pCamera));
+        return;
+    }
+
     const math::MTX34 *pWldMtx = GetWldMtxArray();
     const u32 *pWldAttr = GetWldMtxAttribArray();
     math::MTX34 hiddenLegMtx[monado::arachnophobia::kMaxTempMatrices];

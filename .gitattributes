@@ -4,6 +4,9 @@
 # Explicitly declare text files
 *.py   text
 
+# Models in the format of the Wii
+*.brres binary
+
 # Enforce platform-specific encodings
 *.bat  text eol=crlf
 *.sh   text eol=lf

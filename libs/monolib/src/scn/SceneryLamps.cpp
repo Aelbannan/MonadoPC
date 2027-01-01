@@ -988,7 +988,7 @@ void drawCharacterMaps(CScn* scene) {
         u32 matrix = 0;
         for (const Character& character : characters[next.slot]) {
             for (CScnItemModelNw4r* part : character.parts) {
-                if (isInFace(character, view) && drawFromView(part, view, matrix, true)) {
+                if (isInFace(character, view) && drawFromView(part, view, matrix, ViewUse::SHADOW)) {
                     matrix += getMatrixSpace(part);
                 }
             }

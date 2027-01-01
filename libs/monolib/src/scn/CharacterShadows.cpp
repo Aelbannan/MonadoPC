@@ -78,25 +78,20 @@ static bool hasMatrices() {
 }
 
 // Unlike by G3dProc, neither the model nor its callbacks notice.
-bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, bool withTransparent) {
-    if (!hasMatrices() || firstMatrix + getMatrixSpace(model) > kMaxMatrices) {
-        return false;
-    }
+bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, ViewUse use) {
     nw4r::g3d::ScnMdl* mdl = model->mScnMdl;
-    nw4r::math::MTX34* positions = &sMatrices->positions[firstMatrix];
     const monado::config::ArachnophobiaMode arachnoMode =
         monado::arachnophobia::getActiveMode(mdl->GetResMdl().GetName());
     if (arachnoMode == monado::config::ArachnophobiaMode::FriendlySlime) {
-        const monado::friendly_slime::Surroundings surroundings = buildSlimeSurroundings(model, false);
-        if (!surroundings.visible || surroundings.opacity <= 0.004f) {
-            return false;
-        }
         nw4r::math::MTX34 camera;
         PSMTXCopy(view.mtx, camera.m);
-        monado::friendly_slime::draw(mdl, mdl->GetResMdl(), *mdl->GetMtxPtr(nw4r::g3d::ScnObj::MTX_WORLD),
-                                     mdl->GetWldMtxArray(), mdl->GetNumViewMtx(), camera, surroundings);
-        return true;
+        return drawSlime(model, camera, use == ViewUse::REFLECTION ? monado::friendly_slime::Pass::COLOR
+                                                                   : monado::friendly_slime::Pass::DEPTH);
     }
+    if (!hasMatrices() || firstMatrix + getMatrixSpace(model) > kMaxMatrices) {
+        return false;
+    }
+    nw4r::math::MTX34* positions = &sMatrices->positions[firstMatrix];
     const nw4r::math::MTX34* wldMtx = mdl->GetWldMtxArray();
     const u32* wldAttr = mdl->GetWldMtxAttribArray();
     nw4r::math::MTX34 hiddenLegMtx[monado::arachnophobia::kMaxTempMatrices];
@@ -112,13 +107,19 @@ bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMat
     nw4r::g3d::CalcView(positions, normals, wldMtx, wldAttr, mdl->GetNumViewMtx(),
                         view, mdl->GetResMdl(), textures);
     nw4r::g3d::DrawResMdlDirectly(mdl->GetResMdl(), positions, normals, textures, mdl->GetByteCodeDrawOpa(),
-                                  withTransparent ? mdl->GetByteCodeDrawXlu() : nullptr,
+                                  use != ViewUse::OPAQUE_SHADOW ? mdl->GetByteCodeDrawXlu() : nullptr,
                                   &mdl->GetDrawResMdlReplacement(), mdl->GetDrawMode());
     return true;
 }
 
 // GX reads the matrices in blocks of the cache.
-u32 getMatrixSpace(const CScnItemModelNw4r* model) { return (model->mScnMdl->GetNumViewMtx() + 7) & ~7u; }
+u32 getMatrixSpace(const CScnItemModelNw4r* model) {
+    const nw4r::g3d::ScnMdl* mdl = model->mScnMdl;
+    if (monado::arachnophobia::isReplacementMode(monado::arachnophobia::getActiveMode(mdl->GetResMdl().GetName()))) {
+        return 0; // what is drawn in its place has matrices of its own
+    }
+    return (mdl->GetNumViewMtx() + 7) & ~7u;
+}
 
 namespace {
 
@@ -134,7 +135,7 @@ void drawMap(const f32 (&view)[3][4]) {
     const ml::CMat34 viewMtx = toMatrix(view);
     u32 matrix = 0;
     for (u32 i = 0; i < sModelCount; i++) {
-        drawFromView(sModels[i].model, viewMtx, matrix, true);
+        drawFromView(sModels[i].model, viewMtx, matrix, ViewUse::SHADOW);
         matrix += getMatrixSpace(sModels[i].model);
     }
 }

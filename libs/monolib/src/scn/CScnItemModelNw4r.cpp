@@ -2,6 +2,7 @@
 #include "nw4r_g3d.mch"
 #include "monolib/math/CQuat.hpp"
 #include <types.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include "monado/arachnophobia.hpp"
@@ -26,6 +27,7 @@
 #include <nw4r/g3d/g3d_scnmdlsmpl.h>
 #include <nw4r/g3d/g3d_scnobj.h>
 #include <nw4r/g3d/g3d_scnroot.h>
+#include <nw4r/g3d/g3d_state.h>
 #include <nw4r/g3d/res/g3d_resfile.h>
 #include <nw4r/g3d/res/g3d_resmdl.h>
 #include <nw4r/g3d/res/g3d_resanmchr.h>
@@ -1261,46 +1263,49 @@ static void setHeadWithoutShine(CScnItemModelNw4r* model, CScn* scene) {
 }
 
 // PC version. For the slime that is drawn in place of a spider, see monado/arachnophobia.hpp.
-monado::friendly_slime::Surroundings buildSlimeSurroundings(CScnItemModelNw4r* model, bool checkBloomPass) {
+static monado::friendly_slime::Surroundings getSlimeSurroundings(CScnItemModelNw4r* model) {
     monado::friendly_slime::Surroundings surroundings;
-    const bool inBloom = checkBloomPass && model->mParent != nullptr && model->mParent->mRoot != nullptr &&
-                         static_cast<CScnRootNw4r*>(model->mParent->mRoot)->mInBloomPass != 0;
     surroundings.visible = model->mFlags.test(SCN_MODEL_VISIBLE) && !model->mFlags.test(SCN_MODEL_FADED_OUT) &&
-                           !model->mFlags.test(SCN_MODEL_CULLED) && !inBloom;
+                           !model->mFlags.test(SCN_MODEL_CULLED);
     surroundings.monochrome = model->mFlags.test(SCN_MODEL_MONOCHROME);
     surroundings.opacity = 1.0f - model->getTransparency();
     const CScnEnvLgtData& env = model->mEnvLight;
-    ml::CVec3 ambient = env.mColor;
     f32 brightest = -1.0f;
-    for (int i = 0; i < 8 && env.mLights[i].isEnabled(); i++) {
+    for (int i = 0; i < 8; i++) {
         const CLight& light = env.mLights[i];
-        const f32 brightness = light.mColor.r + light.mColor.g + light.mColor.b;
-        if (light.mType != CLight::TYPE_DIRECTIONAL) {
+        if (!light.isEnabled()) {
             continue;
         }
-        if (brightness > brightest) {
+        const f32 brightness = light.mColor.r + light.mColor.g + light.mColor.b;
+        if (light.mType == CLight::TYPE_DIRECTIONAL && brightness > brightest) {
             brightest = brightness;
-            const f32 length = std::max(PSVECMag(light.mDir), 0.001f);
-            surroundings.toLight[0] = light.mDir.x / length;
-            surroundings.toLight[1] = light.mDir.y / length;
-            surroundings.toLight[2] = light.mDir.z / length;
             surroundings.light[0] = light.mColor.r;
             surroundings.light[1] = light.mColor.g;
             surroundings.light[2] = light.mColor.b;
         }
     }
+    const ml::CVec3 ambient = env.mColor;
     surroundings.ambient[0] = ambient.x;
     surroundings.ambient[1] = ambient.y;
     surroundings.ambient[2] = ambient.z;
     return surroundings;
 }
 
-static void setSlimeSurroundings(CScnItemModelNw4r* model) {
-    if (monado::arachnophobia::getActiveMode(model->getResMdl().GetName()) !=
-        monado::config::ArachnophobiaMode::FriendlySlime) {
-        return;
+bool drawSlime(CScnItemModelNw4r* model, const nw4r::math::MTX34& view, monado::friendly_slime::Pass pass) {
+    nw4r::g3d::ScnMdl* mdl = model->mScnMdl;
+    // The game hides a model by hiding all its nodes too
+    const u8* nodes = mdl->GetDrawResMdlReplacement().visArray;
+    if (nodes != nullptr && std::none_of(nodes, nodes + mdl->GetResMdl().GetResNodeNumEntries(), [](u8 v) { return v != 0; })) {
+        return false;
     }
-    monado::friendly_slime::setPendingSurroundings(buildSlimeSurroundings(model, true));
+    return monado::friendly_slime::draw(mdl, mdl->GetResMdl(), *mdl->GetMtxPtr(nw4r::g3d::ScnObj::MTX_WORLD),
+                                        mdl->GetWldMtxArray(), mdl->GetNumViewMtx(), view, getSlimeSurroundings(model), pass);
+}
+
+// The model itself draws nothing then.
+static bool isReplacedBySlime(CScnItemModelNw4r* model) {
+    return monado::arachnophobia::getActiveMode(model->getResMdl().GetName()) ==
+           monado::config::ArachnophobiaMode::FriendlySlime;
 }
 
 // Loads the lights. A half-transparent model is first drawn once without colour, for the depth buffer.
@@ -1319,19 +1324,29 @@ void CScnItemModelNw4r::ExecCallback_DRAW_OPA(nw4r::g3d::ScnObj::Timing timing,
     } else {
         mParent->mLgtCtrl->loadSceneLights();
     }
+    // What glows is not drawn for a slime
+    const bool isSlime = isReplacedBySlime(this);
+    if (isSlime && mParent->mRoot != nullptr && static_cast<CScnRootNw4r*>(mParent->mRoot)->mInBloomPass != 0) {
+        return;
+    }
     if (mFlags.test(SCN_MODEL_DEPTH_FIRST)) {
         s16 count = (s16)mDepthDrawCount;
         if (count == 0) {
             mDepthDrawCount = count + 1;
             GXSetColorUpdate(GX_FALSE);
-            pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_OPA, param, pInfo);
+            if (isSlime) {
+                drawSlime(this, *nw4r::g3d::G3DState::GetCameraMtxPtr(), monado::friendly_slime::Pass::DEPTH);
+            } else {
+                pObj->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DRAW_OPA, param, pInfo);
+            }
             GXSetColorUpdate(GX_TRUE);
             // The end of that draw has switched it off
             ml::setModelLighting(getLitDraws());
         }
     }
-    // Set after any nested depth-only draw so the outer color draw never sees a cleared slot.
-    setSlimeSurroundings(this);
+    if (isSlime) {
+        drawSlime(this, *nw4r::g3d::G3DState::GetCameraMtxPtr(), monado::friendly_slime::Pass::COLOR);
+    }
 }
 
 void CScnItemModelNw4r::ExecCallback_DRAW_XLU(nw4r::g3d::ScnObj::Timing timing,

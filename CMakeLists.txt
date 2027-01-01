@@ -157,7 +157,23 @@ endif ()
 add_library(monado_nw4r OBJECT ${MONADO_NW4R_SOURCES})
 target_link_libraries(monado_nw4r PRIVATE monado_common)
 
-add_library(monado_monolib OBJECT ${MONADO_MONOLIB_SOURCES})
+# The model of the friendly slime, as an array in a source file. See assets/arachnophobia/README.md.
+set(MONADO_SLIME_MODEL_FILE ${CMAKE_CURRENT_SOURCE_DIR}/assets/arachnophobia/friendly_slime.brres)
+set(MONADO_SLIME_MODEL_SOURCE ${MONADO_GENERATED_DIR}/friendly_slime_model.cpp)
+add_custom_command(
+    OUTPUT ${MONADO_SLIME_MODEL_SOURCE}
+    COMMAND ${CMAKE_COMMAND}
+        -DMODEL_FILE=${MONADO_SLIME_MODEL_FILE}
+        -DHEADER=${CMAKE_CURRENT_SOURCE_DIR}/libs/monolib/src/scn/SlimeRig.hpp
+        -DOUTPUT=${MONADO_SLIME_MODEL_SOURCE}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_slime_model.cmake
+    DEPENDS ${MONADO_SLIME_MODEL_FILE} cmake/embed_slime_model.cmake
+    VERBATIM)
+
+add_custom_target(monado_slime_model_source DEPENDS ${MONADO_SLIME_MODEL_SOURCE})
+
+add_library(monado_monolib OBJECT ${MONADO_MONOLIB_SOURCES} ${MONADO_SLIME_MODEL_SOURCE})
+add_dependencies(monado_monolib monado_slime_model_source)
 target_link_libraries(monado_monolib PRIVATE monado_common)
 
 add_library(monado_criware OBJECT ${MONADO_CRIWARE_SOURCES})

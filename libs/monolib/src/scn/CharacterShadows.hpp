@@ -18,9 +18,10 @@ f32 getRealShadowShare(const CScnItemModel* model);
 
 // What the shadows of the scenery (SceneryShadows.hpp) and the reflections of water (Water.hpp) need too:
 
+enum class ViewUse { SHADOW, OPAQUE_SHADOW /* without what is half transparent */, REFLECTION };
 // Draws it into a shadow map or a reflection with that view. Several take matrices one after the other, getMatrixSpace() each, and GX
 // has to be done with them before the next map. False if there is no room.
-bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, bool withTransparent);
+bool drawFromView(CScnItemModelNw4r* model, const ml::CMat34& view, u32 firstMatrix, ViewUse use);
 u32 getMatrixSpace(const CScnItemModelNw4r* model);
 bool isDrawnInScene(const CScnItemModel* model);
 bool isCarried(const CScnItemModel* model);

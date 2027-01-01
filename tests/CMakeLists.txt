@@ -303,6 +303,21 @@ monado_add_unit_test(test_arachnophobia
 )
 target_include_directories(test_arachnophobia PRIVATE ${CMAKE_SOURCE_DIR}/libs/monolib/src)
 
+monado_add_unit_test(test_slime_model
+    SOURCES
+        unit/test_slime_model.cpp
+        ${MONADO_SLIME_MODEL_SOURCE}
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/scn/SlimeMotion.cpp
+        ${CMAKE_SOURCE_DIR}/libs/monolib/src/scn/SlimeRig.cpp
+        ${CMAKE_SOURCE_DIR}/libs/nw4r/src/g3d/res/g3d_rescommon.cpp
+        ${CMAKE_SOURCE_DIR}/libs/nw4r/src/g3d/res/g3d_resdict.cpp
+    LIBRARIES monado_test_os
+)
+# The directory above writes that source
+set_source_files_properties(${MONADO_SLIME_MODEL_SOURCE} PROPERTIES GENERATED TRUE)
+add_dependencies(test_slime_model monado_slime_model_source)
+target_include_directories(test_slime_model PRIVATE ${CMAKE_SOURCE_DIR}/libs/monolib/src)
+
 monado_add_unit_test(test_bdat_extend
     SOURCES
         unit/test_bdat_extend.cpp
@@ -335,6 +350,14 @@ monado_add_unit_test(test_enhanced_battle_fixes
 )
 target_link_libraries(test_enhanced_battle_fixes PRIVATE monado_common)
 target_include_directories(test_enhanced_battle_fixes PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
+
+monado_add_unit_test(test_topple_lockout
+    SOURCES
+        unit/test_topple_lockout.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/gambits/gambits.cpp
+)
+target_link_libraries(test_topple_lockout PRIVATE monado_common)
+target_include_directories(test_topple_lockout PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
 monado_add_unit_test(test_elemental_auto_attack
     SOURCES
