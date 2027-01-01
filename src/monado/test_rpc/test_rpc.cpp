@@ -810,6 +810,7 @@ Json getState() {
         freeMemory.items.push_back(Json(size));
     }
     game.add("free_memory", std::move(freeMemory));
+    game.add("stray_effect_files", Json(state.strayEffectFiles));
 
     Json result = Json::object();
     result.add("frame", Json(s_frame));

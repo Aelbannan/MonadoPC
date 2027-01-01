@@ -389,6 +389,8 @@ struct ResInfoTable : ResInfoEntryTable {
     void initWork();
     void destroyResList();
     void resetAllEntries();
+    void unregisterEffectFiles(); // PC version
+    bool hasEffectFile(const SchedResData* file) const; // PC version
     ResInfoEntry* findFieldOrPreload(u32 id, u32* outNo, u32* outRow);
     ResInfoEntry* getEneNpcEntry(int row, int type);
     // name-guess: the entries of a party character (mType, second argument of getPcEntry).

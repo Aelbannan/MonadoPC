@@ -469,7 +469,7 @@ directory.
           "enemies_ready": 0, "npcs_ready": 0, "in_battle": false,
           "members": [], "cameras": [], "river_currents": [], "nearest_enemy": [], "nearest_npc": [],
           "people": [], "talks": [], "windows": [], "level_previews": [], "voices": [], "money": 0, "items": {},
-          "free_memory": [0, 0, 0, 0, 0, 0, 0]},
+          "free_memory": [0, 0, 0, 0, 0, 0, 0], "stray_effect_files": 0},
  "recording": {"state": "idle", "path": "", "error": "", "width": 0, "height": 0, "seconds": 0, "pictures": 0,
                "lost": 0, "bytes": 0}}
 ```

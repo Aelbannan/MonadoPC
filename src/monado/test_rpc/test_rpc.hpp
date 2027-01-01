@@ -305,6 +305,9 @@ struct GameState {
     // The largest free piece in KB: MEM1, MEM2, the four parts of the scene's memory (models, (P), (S), (A)), and the work
     // heap, which holds the tasks and menus and never starts anew
     std::array<uint32_t, 7> freeMemory{};
+    // Effect files that the effect system knows, but that no loaded file of the field has. Menus and events have some of
+    // their own while they are open; any others are of a mission that is over, and their memory is gone
+    uint32_t strayEffectFiles = 0;
 };
 
 struct Jump {

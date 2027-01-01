@@ -157,6 +157,7 @@ public:
     static CfRes* getInstance();
     // Memory of the entries, see the functions of the same names in ResInfoTable (name-guess).
     static void tryFreePreloads();
+    static void tryUnregisterEffectFiles(); // PC version
     static void tryFreePreloadsButMotions();
     static void tryFreeAllSoon();
     static void tryFreeFieldFiles(bool withPreloaded);

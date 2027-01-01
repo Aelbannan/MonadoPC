@@ -776,6 +776,28 @@ void ResInfoTable::resetAllEntries() {
     }
 }
 
+// PC version: takes all effect files out of the effect system, which outlives the mission and its files. It knows a file
+// only by its address: a file of the next mission at the same place would get the tables of the old one. The objects that
+// use them have to be gone.
+void ResInfoTable::unregisterEffectFiles() {
+    for (ResInfoEntry& entry : entries) {
+        if (entry.mEffectData != nullptr) {
+            gEffectSystem.releaseRes(entry.mEffectData);
+            entry.mEffectData = nullptr;
+        }
+    }
+}
+
+// PC version, for the tests: whether an entry has registered `file`.
+bool ResInfoTable::hasEffectFile(const SchedResData* file) const {
+    for (const ResInfoEntry& entry : entries) {
+        if (entry.mEffectData == file) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Before the objects count themselves again (CfResImpl::countEntryUsers).
 void ResInfoTable::clearUseCounts() {
     for (int k = ENTRY_FIELD; k < ENTRY_PRELOAD; k++) {

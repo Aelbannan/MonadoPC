@@ -167,6 +167,12 @@ s32 SchedRes_ReleaseEntries(SchedResData* key) {
     return 0;
 }
 
+SchedResData* SchedRes_GetKey(s32 index) {
+    return index < sSchedResCount ? spSchedResTable[index].mKey : nullptr;
+}
+
+s32 SchedRes_GetCount() { return sSchedResCount; }
+
 s32 SchedRes_FindEntryValue(CResEntry** outEntry, ScheduleEntry** outValue, SchedResData* key, u32 index) {
     s32 i = 0;
     while (i < sSchedResCount) {

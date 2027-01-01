@@ -214,6 +214,13 @@ void cf::CfRes::tryFreePreloads() {
     }
 }
 
+void cf::CfRes::tryUnregisterEffectFiles() {
+    ResInfoTable* table = getTable();
+    if (table) {
+        table->unregisterEffectFiles();
+    }
+}
+
 void cf::CfRes::tryFreePreloadsButMotions() {
     ResInfoTable* table = getTable();
     if (table) {

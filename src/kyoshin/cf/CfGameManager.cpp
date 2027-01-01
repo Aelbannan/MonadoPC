@@ -1350,6 +1350,7 @@ void cf::CfGameManager::teardown() {
     CfSoundMan::destroy();
     CfRes::tryFreePreloads();
     CfRes::tryFreeHeapPreloads();
+    CfRes::tryUnregisterEffectFiles(); // PC version
     KyoshinHeap::shutdown();
     if (gmTaskMain != nullptr) {
         gmTaskMain->Remove();

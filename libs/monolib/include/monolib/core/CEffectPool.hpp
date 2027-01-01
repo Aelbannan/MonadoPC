@@ -104,6 +104,9 @@ void EffDrawList_Add(CSchedule* sched, s32 priority, CEffectObj* obj, f32 distan
 uintptr_t SchedRes_AllocEntries(uintptr_t mem, u32 count);
 s32 SchedRes_FindOrClaim(SchedResData* key);
 s32 SchedRes_ReleaseEntries(SchedResData* key);
+// PC version, for the tests: the key of entry `index`, null when it is free, and the number of entries.
+SchedResData* SchedRes_GetKey(s32 index);
+s32 SchedRes_GetCount();
 // Finds schedule `index` of the resource `key`.
 s32 SchedRes_FindEntryValue(CResEntry** outEntry, ScheduleEntry** outValue, SchedResData* key, u32 index);
 

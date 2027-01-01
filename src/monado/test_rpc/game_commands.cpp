@@ -100,6 +100,7 @@
 #include "../save/save_sidecar.hpp"
 #include "monolib/util/MemManager.hpp"
 #include "monolib/work/CWorkThreadSystem.hpp"
+#include "monolib/core/CEffectPool.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -1567,6 +1568,12 @@ GameState getState() {
             state.freeMemory[2 + i] = getFree(root->getMemHandle(i));
         }
         state.freeMemory[6] = getFree(CWorkThreadSystem::getWorkMem());
+        if (const ResInfoTable* files = cf::CfRes::getTable()) {
+            for (s32 i = 0; i < SchedRes_GetCount(); i++) {
+                const SchedResData* file = SchedRes_GetKey(i);
+                state.strayEffectFiles += file != nullptr && !files->hasEffectFile(file);
+            }
+        }
     }
     const char* reason = getBusyReason();
     state.busy = reason != nullptr ? reason : "";

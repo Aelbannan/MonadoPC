@@ -21,6 +21,7 @@ from time_attack import enemies_are_there, enter, go_to_portal  # noqa: E402
 
 REGISTRY = SuiteRegistry("reset", default_tags=("reset",))
 RESETS = 25
+CAVE = {"map": 3, "area": 1, "position": [1290.9, 139.8, 256.2]}  # Kisk Cave: enemies with effect files of their own
 MAX_LOSS_KB = 256  # for all of these together; the arenas move by a few KB with what is on the map
 MAX_LOSS_WORK_KB = 4  # of the work heap, which has less than 200 KB left and lost 28 KB with every end of a mission
 FIGHT_NOTES = 10  # of 120 frames each
@@ -53,7 +54,7 @@ class Reference:
         """What the state shows and a save does not have. Without what moves by itself."""
         state = self.game.state()["game"]
         look = {key: state[key] for key in ("field_map", "field_area", "story_progress", "party", "money", "items",
-                                            "in_battle", "talks", "windows", "cutscene", "busy")}
+                                            "in_battle", "talks", "windows", "cutscene", "busy", "stray_effect_files")}
         ea = state.get("elemental_auto") or {}
         look["elemental_auto_hits"] = ea.get("hits_applied", 0)
         look["battle_hooks"] = state["battle_hooks"]
@@ -405,6 +406,20 @@ def many_times(game, output, save_dir):
     expect(max(lost) <= MAX_LOSS_KB and lost[-1] <= MAX_LOSS_WORK_KB,
            f"{RESETS} resets have lost {lost} KB: {before} -> {after}")
     expect(len(set(frames)) == 1, f"the resets took different numbers of frames: {frames}")
+
+
+@test("effect_files")
+def effect_files(game, output, save_dir):
+    """The effect system outlives a mission. If it still knows a file of the last one, it takes the next file at the same
+    address for that one, and the game crashes."""
+    reference = Reference(game, output, save_dir)
+    for number in range(2):
+        game.jump(**CAVE)
+        game.wait_until({"game.enemies_ready": {"ge": 1}}, timeout_frames=3000)
+        game.step(60)
+        stray = game.state()["game"]["stray_effect_files"]
+        expect(stray == 0, f"{stray} effect files of no loaded file, after {number} resets")
+        reference.reset(f"cave_{number}")
 
 
 @test("same_every_time")

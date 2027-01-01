@@ -10,9 +10,8 @@ if str(HERE) not in sys.path:
 
 from harness import (  # noqa: E402
     SuiteRegistry,
-    compare_setting_effect,
-    compare_settings,
     expect,
+    import_image_modules,
     run_suite_cli,
 )
 
@@ -23,6 +22,40 @@ REGISTRY = SuiteRegistry(
 
 # Kisk Cave on Bionis' Leg (map 3, area 1): indoor cave with a Leg Arachno directly ahead and no swaying grass.
 KISK_CAVE_ARACHNO = (3, 1, [1290.9, 139.8, 256.2], 350.0)
+
+ROUNDS = 6
+# Nothing but the spider's motion gives -0.35 to 0.35, a slime about 5 to 12 and hidden legs about 1
+MIN_SLIME_CHANGE, MIN_LEGS_CHANGE, MAX_VANILLA_CHANGE = 2.0, 0.65, 0.6
+TRIES = 6  # the spider walks about: now and then it is out of the picture, or its legs are behind it
+
+
+def measure_change(game, mode, output):
+    """How much `mode` changes the part of the picture with the spider, without the spider's own motion: pictures in the
+    order off, off, on, on, off, ... a moment apart, and the mean difference of those with a change of the setting between
+    them, less that of the others. compare_settings leaves out what moves, which is most of a spider."""
+    np, Image = import_image_modules()
+
+    def take(setting):
+        game.set_config({"arachnophobia_mode": setting})
+        game.step(2)
+        path = output / f"{mode}_{'off' if setting == 'off' else 'on'}.png"
+        game.screenshot(path)
+        with Image.open(path) as image:
+            pixels = np.asarray(image.convert("RGB"), dtype=int)
+        height, width = pixels.shape[:2]
+        return pixels[int(height * 0.18) : int(height * 0.56), int(width * 0.24) : int(width * 0.48)]
+
+    skips_render = getattr(game, "_skip_render", False)
+    if skips_render:
+        game.set_skip_render(False)
+    for setting in (mode, "off"):  # loads the models and shaders
+        game.set_config({"arachnophobia_mode": setting})
+        game.step(30)
+    pictures = [take(setting) for setting in ("off", "off", mode, mode) * ROUNDS + ("off",)]
+    if skips_render:
+        game.set_skip_render(True)
+    differences = [float(np.abs(a - b).max(axis=2).mean()) for a, b in zip(pictures, pictures[1:])]
+    return sum(differences[1::2]) / (2 * ROUNDS) - sum(differences[::2]) / (2 * ROUNDS)
 
 
 def test(name, *, tags=(), config=None, isolated=True):
@@ -52,38 +85,14 @@ def arachnophobia_enhanced_modes(game, output):
     game.step(30)
 
     try:
-        slime_res, slime_change = compare_settings(
-            game,
-            {"arachnophobia_mode": "off"},
-            {"arachnophobia_mode": "friendly_slime"},
-            output,
-            name="friendly_slime",
-            settle=2,
-            warm_up=30,
-            write_diff=False,
-        )
-        h, w = slime_change.shape
-        slime_crop = slime_change[int(h * 0.18) : int(h * 0.56), int(w * 0.24) : int(w * 0.48)]
-        expect(
-            float(slime_crop.mean()) > 2.5 and slime_res["over_4"] > 1.0,
-            f"Friendly Slime had too little effect on Leg Arachno (crop_mean={slime_crop.mean():.2f}, over_4={slime_res['over_4']}%)",
-        )
-
-        legs_res, legs_change = compare_settings(
-            game,
-            {"arachnophobia_mode": "off"},
-            {"arachnophobia_mode": "hide_legs"},
-            output,
-            name="hide_legs",
-            settle=2,
-            warm_up=30,
-            write_diff=False,
-        )
-        legs_crop = legs_change[int(h * 0.18) : int(h * 0.56), int(w * 0.24) : int(w * 0.48)]
-        expect(
-            float(legs_crop.mean()) > 0.5 and legs_res["over_4"] > 0.2,
-            f"Hide Legs had too little effect on Leg Arachno (crop_mean={legs_crop.mean():.2f}, over_4={legs_res['over_4']}%)",
-        )
+        for mode, least in (("friendly_slime", MIN_SLIME_CHANGE), ("hide_legs", MIN_LEGS_CHANGE)):
+            changes = []
+            while len(changes) < TRIES and max(changes, default=0) <= least:
+                if changes:
+                    game.step(45)
+                changes.append(measure_change(game, mode, output))
+            expect(max(changes) > least, f"{mode} had too little effect on the Leg Arachno in all tries: "
+                                         f"{[round(change, 2) for change in changes]}, at least {least}")
     finally:
         game.set_config({"arachnophobia_mode": "off"})
         game.step(4)
@@ -101,25 +110,9 @@ def arachnophobia_vanilla_inactive(game, output):
     game.step(120)
 
     try:
-        result, change = compare_settings(
-            game,
-            {"arachnophobia_mode": "off"},
-            {"arachnophobia_mode": "friendly_slime"},
-            output,
-            name="vanilla_inactive",
-            settle=2,
-            warm_up=30,
-            write_diff=False,
-        )
-        # In Enhanced mode, Friendly Slime changes ~35% of the spider's crop region (mean ~27);
-        # in Vanilla mode, only negligible frame-to-frame idle motion should appear.
-        h, w = change.shape
-        crop = change[int(h * 0.18) : int(h * 0.56), int(w * 0.24) : int(w * 0.48)]
-        crop_mean = float(crop.mean())
-        expect(
-            crop_mean < 0.8,
-            f"Arachnophobia Mode changed pixels in Vanilla profile (crop_mean={crop_mean:.2f}, over_4={result['over_4']}%)",
-        )
+        for mode in ("friendly_slime", "hide_legs"):
+            change = measure_change(game, mode, output)
+            expect(abs(change) < MAX_VANILLA_CHANGE, f"{mode} changed the Leg Arachno in a Vanilla profile ({change:.2f})")
     finally:
         game.set_config({"arachnophobia_mode": "off"})
         game.step(4)
