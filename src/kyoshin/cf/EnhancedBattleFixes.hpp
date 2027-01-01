@@ -103,5 +103,37 @@ inline void resetSpreadMoveState(
     }
 }
 
+// 8. Monado Enchant bonus damage on arts:
+// In Vanilla, BATTLE_STATUS_ADDED_DAMAGE from PIERCE_ARMOUR / PIERCE_ALL_ARMOUR sits inside
+// the MOVE_ATTACK (auto-attack) guard in carryOutBlow, so arts never receive the bonus damage.
+// In Enhanced, arts and talent arts also trigger the Enchant added-damage event (excluding
+// RESULT_ARTS_GUARDED and RESULT_ABSORBED hits), and ADDED_DAMAGE does not wake a target put
+// to sleep by the same move (e.g. Shutdown). Note: like Vanilla auto-attacks, ADDED_DAMAGE
+// entries from the same attacker merge within their 0.35s window.
+inline bool shouldApplyEnchantAddedDamage(
+    bool isAutoAttack, bool isArtOrTalentArt, bool isBlockedByGuardOrAbsorb, bool enhanced) {
+    if (enhanced && isBlockedByGuardOrAbsorb) {
+        return false;
+    }
+    return isAutoAttack || (enhanced && isArtOrTalentArt);
+}
+
+inline bool shouldAddedDamageClearSleep(
+    u16 sleepMoveSerial, u16 addedDamageMoveSerial, bool enhanced) {
+    return !enhanced || sleepMoveSerial == 0 || sleepMoveSerial != addedDamageMoveSerial;
+}
+
+// 9. Melia's Elemental Discharge double-triggering on-hit effects:
+// Elemental Discharge is a 2-hit talent art where hit 0 (moveIndex == 0) releases the elemental
+// from Melia and hit 1 (moveIndex == 1) actually hits the target. In Vanilla, carryOutMove still
+// runs post-hit effects (BATTLE_STATUS_ARTS_HEAL, hitstop, MOVE_FIRST_STRIKE, combo consumption,
+// and ARTS_GUARD removal) on hit 0, causing Arts Heal to trigger twice (or 2*N times instead of
+// N times on AoE discharges). In Enhanced, skip post-hit effects on the release hit (computed
+// before carryOutAura so a status spike on hit 1 cannot reset mMoveIndex to 0).
+inline bool isElementalDischargeReleaseHit(
+    bool isMeliaElementalDischarge, bool isTalentArts, s32 moveIndex, bool enhanced) {
+    return enhanced && isMeliaElementalDischarge && isTalentArts && moveIndex == 0;
+}
+
 } // namespace enhanced_battle
 } // namespace cf

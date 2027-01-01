@@ -231,6 +231,45 @@ void testFaceMechonSpreadReset() {
     }
 }
 
+void testMonadoEnchantOnArts() {
+    // Auto-attacks get Enchant bonus damage in both Vanilla and Enhanced.
+    CHECK(shouldApplyEnchantAddedDamage(/*isAutoAttack=*/true, /*isArtOrTalentArt=*/false, false, /*enhanced=*/false));
+    CHECK(shouldApplyEnchantAddedDamage(/*isAutoAttack=*/true, /*isArtOrTalentArt=*/false, false, /*enhanced=*/true));
+
+    // Arts / Talent Arts only get Enchant bonus damage in Enhanced.
+    CHECK(!shouldApplyEnchantAddedDamage(/*isAutoAttack=*/false, /*isArtOrTalentArt=*/true, false, /*enhanced=*/false));
+    CHECK(shouldApplyEnchantAddedDamage(/*isAutoAttack=*/false, /*isArtOrTalentArt=*/true, false, /*enhanced=*/true));
+
+    // Guarded (ARTS_GUARD) or absorbed hits never get Enchant bonus damage in Enhanced.
+    CHECK(!shouldApplyEnchantAddedDamage(/*isAutoAttack=*/false, /*isArtOrTalentArt=*/true, true, /*enhanced=*/true));
+    CHECK(!shouldApplyEnchantAddedDamage(/*isAutoAttack=*/true, /*isArtOrTalentArt=*/false, true, /*enhanced=*/true));
+    CHECK(shouldApplyEnchantAddedDamage(/*isAutoAttack=*/true, /*isArtOrTalentArt=*/false, true, /*enhanced=*/false));
+
+    // Non-attack, non-art moves never trigger Enchant bonus damage.
+    CHECK(!shouldApplyEnchantAddedDamage(/*isAutoAttack=*/false, /*isArtOrTalentArt=*/false, false, /*enhanced=*/false));
+    CHECK(!shouldApplyEnchantAddedDamage(/*isAutoAttack=*/false, /*isArtOrTalentArt=*/false, false, /*enhanced=*/true));
+
+    // ADDED_DAMAGE must not wake a target put to sleep by the same move (e.g. Shutdown) in Enhanced.
+    CHECK(shouldAddedDamageClearSleep(/*sleepMoveSerial=*/42, /*addedDamageMoveSerial=*/42, /*enhanced=*/false));
+    CHECK(!shouldAddedDamageClearSleep(/*sleepMoveSerial=*/42, /*addedDamageMoveSerial=*/42, /*enhanced=*/true));
+    CHECK(shouldAddedDamageClearSleep(/*sleepMoveSerial=*/42, /*addedDamageMoveSerial=*/43, /*enhanced=*/true));
+    CHECK(shouldAddedDamageClearSleep(/*sleepMoveSerial=*/0, /*addedDamageMoveSerial=*/0, /*enhanced=*/true));
+}
+
+void testElementalDischargeReleaseHit() {
+    // Hit 0 (release phase) of Melia's Elemental Discharge: skipped in Enhanced, not in Vanilla.
+    CHECK(!isElementalDischargeReleaseHit(/*isMeliaElementalDischarge=*/true, /*isTalentArts=*/true, /*moveIndex=*/0, /*enhanced=*/false));
+    CHECK(isElementalDischargeReleaseHit(/*isMeliaElementalDischarge=*/true, /*isTalentArts=*/true, /*moveIndex=*/0, /*enhanced=*/true));
+
+    // Hit 1 (damage/effect phase) of Melia's Elemental Discharge: runs on-hit effects in both modes.
+    CHECK(!isElementalDischargeReleaseHit(/*isMeliaElementalDischarge=*/true, /*isTalentArts=*/true, /*moveIndex=*/1, /*enhanced=*/false));
+    CHECK(!isElementalDischargeReleaseHit(/*isMeliaElementalDischarge=*/true, /*isTalentArts=*/true, /*moveIndex=*/1, /*enhanced=*/true));
+
+    // Non-talent arts (e.g. Summon Bolt) or non-Elemental Discharge talent arts are never skipped.
+    CHECK(!isElementalDischargeReleaseHit(/*isMeliaElementalDischarge=*/true, /*isTalentArts=*/false, /*moveIndex=*/0, /*enhanced=*/true));
+    CHECK(!isElementalDischargeReleaseHit(/*isMeliaElementalDischarge=*/false, /*isTalentArts=*/true, /*moveIndex=*/0, /*enhanced=*/true));
+}
+
 } // namespace
 
 int main() {
@@ -241,5 +280,7 @@ int main() {
     testWeaponDamageRange();
     testMechonBalancer();
     testFaceMechonSpreadReset();
+    testMonadoEnchantOnArts();
+    testElementalDischargeReleaseHit();
     return test::finish("enhanced_battle_fixes");
 }
