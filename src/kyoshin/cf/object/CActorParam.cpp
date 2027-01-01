@@ -1456,7 +1456,10 @@ void cf::CActorParam::healOnCritical(const CActorMove* move) {
     if (!move->testFlag(cf::CActorMove::RESULT_CRITICAL)) return;
     s32 val;
     if (!this->getSkillTable()->GetSum(cf::SKILL_CRITICAL_HEALS, &val)) return;
-    float rate = cf::CBattleManager::getInstance()->getHealRate(this->getOwner(), this->getOwner(), nullptr);
+    cf::CfObjectActor* owner = this->getOwner();
+    cf::CfObjectActor* giver =
+        cf::enhanced_battle::criticalDrainHealGiver(owner, monado::profiles::isEnhanced());
+    float rate = cf::CBattleManager::getInstance()->getHealRate(giver, owner, nullptr);
     float maxHp = this->getMaxHp();
     float heal = rate * (0.01f * ((float)val * maxHp));
     int rounded = (int)heal;

@@ -567,6 +567,20 @@ void testEnemyCounterRate() {
     CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 0xFFFFu, /*enhanced=*/true) == 255);
 }
 
+void testCriticalDrainHealGiver() {
+    int dummyOwner = 0;
+    int* owner = &dummyOwner;
+    int* nullOwner = nullptr;
+
+    // Vanilla preserves retail Wii behavior (passes owner as giver -> scales with chain multiplier).
+    CHECK(criticalDrainHealGiver(owner, /*enhanced=*/false) == owner);
+    // Enhanced matches all other passive heals (passes nullptr as giver -> no chain multiplier).
+    CHECK(criticalDrainHealGiver(owner, /*enhanced=*/true) == nullptr);
+    // Null owner stays null in both modes.
+    CHECK(criticalDrainHealGiver(nullOwner, /*enhanced=*/false) == nullptr);
+    CHECK(criticalDrainHealGiver(nullOwner, /*enhanced=*/true) == nullptr);
+}
+
 } // namespace
 
 int main() {
@@ -586,5 +600,6 @@ int main() {
     testLevelDiffRebalance();
     testOverCapEnemyStatScale();
     testEnemyCounterRate();
+    testCriticalDrainHealGiver();
     return test::finish("enhanced_battle_fixes");
 }

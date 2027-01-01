@@ -4,6 +4,7 @@
     combat_rebalance.py --binary <ReplicaMonado> --disc <game.rvz> --save <directory> [test ...]
 """
 
+import math
 import sys
 from pathlib import Path
 
@@ -16,8 +17,12 @@ from harness import SuiteRegistry, assert_not_black, expect, run_suite_cli, wait
 
 REGISTRY = SuiteRegistry("combat_rebalance", default_tags=("combat_rebalance", "combat", "gameplay"))
 
+BATTLE_STATUS_ATTACK_SPEED_UP = 0x2
+BATTLE_STATUS_DOUBLE_ATTACK_UP = 0x60
+BATTLE_STATUS_CRIT_RATE_UP = 0x62
 BATTLE_STATUS_NIGHT_ACCURACY = 0xA2
 BATTLE_STATUS_HIT_AND_EVADE_UP = 0xF5
+DUNBAN_GALE_SLASH_ART = 45
 GAUR_PLAIN = (3, 1, [335, 45, 91], 261)
 
 
@@ -234,6 +239,187 @@ def combat_rebalance_red_tag_vanilla_penalty(game, out_dir):
     expect(
         cr["pc_last_attack_miss_rate"] >= 90.0,
         f"expected Vanilla red-tag evade penalty (>=90% miss), got {cr['pc_last_attack_miss_rate']:.1f}% (cr={cr})",
+    )
+
+
+def dist_to_target(game):
+    st = game.state()["game"]
+    m = st["members"][0]
+    p, tp = m["position"], m["target_position"]
+    if not tp:
+        return 999.0
+    return math.hypot(tp[0] - p[0], tp[2] - p[2])
+
+
+def move_arts_cursor(game, target_slot):
+    for _ in range(12):
+        cursor = game.state()["game"]["members"][0]["arts_cursor"]
+        if cursor and cursor[0] == target_slot:
+            return
+        if cursor:
+            game.step(2, buttons=["left" if cursor[0] > target_slot else "right"])
+        game.step(6)
+    expect(
+        False,
+        f"could not move arts cursor to slot {target_slot}; got {game.state()['game']['members'][0]['arts_cursor']}",
+    )
+
+
+def measure_critical_drain_in_chain_x2(game):
+    """Run a Chain Attack where Shulk uses Back Slash (x1) and Dunban crits with Gale Slash (x2).
+
+    Returns (heal_delta, dunban_max_hp) from Dunban's Critical Drain proc at Chain x2.
+    """
+    map_id, area_id, pos, yaw = GAUR_PLAIN
+    game.jump(map_id, area_id, pos, yaw=yaw, story_progress=200)
+    game.skip_tutorials()
+
+    # Equip a katana on Dunban (replacing Prologue Monado) and ensure Gale Slash (red art) is learned.
+    game.set_party([4, 1, 2])
+    game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    game.equip_weapon(0)
+    game.learn_arts(DUNBAN_GALE_SLASH_ART)
+
+    # Shulk leads (Turn 1 -> Chain x1), Dunban is 2nd (Turn 2 -> Chain x2), Reyn is 3rd.
+    game.set_party([1, 4, 2])
+    game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    game.give(skill_points=5)  # unlocks first 3 skill trees including Dunban's Critical Drain
+    game.give(exp=8000)
+    game.step(10)
+
+    enemies = [e for e in game.get_enemies() if e.get("ready") and int(e["level"]) <= 25]
+    expect(enemies, "expected a ready <= Lv 25 enemy on Gaur Plain")
+    target = max(enemies, key=lambda e: int(e["hp"]))
+    ep = target["position"]
+    game.place_member(0, [ep[0] + 2.0, ep[1], ep[2] + 2.0])
+    game.step(15)
+
+    for _ in range(16):
+        game.set_hp("party", 9999)
+        if game.state()["game"].get("in_battle", False):
+            break
+        game.step(2, buttons=["r"])
+        game.step(10)
+        game.step(2, buttons=["a"])
+        game.step(15)
+        if game.state()["game"].get("in_battle", False):
+            break
+        game.step(2, buttons=["zl"])
+        game.step(10)
+        game.step(2, buttons=["l"])
+        game.step(15)
+        game.step(2, buttons=["a"])
+        game.step(15)
+    wait_for(game, lambda: game.state()["game"].get("in_battle", False), "in_battle on Gaur Plain", frames=240)
+
+    # Fill the Party Gauge to 300 via hasted double-attack crits from Shulk.
+    game.set_status(BATTLE_STATUS_ATTACK_SPEED_UP, 120, value=50, target="leader")
+    game.set_status(BATTLE_STATUS_CRIT_RATE_UP, 120, value=100, target="leader")
+    game.set_status(BATTLE_STATUS_DOUBLE_ATTACK_UP, 120, value=100, target="leader")
+    for i in range(360):
+        game.set_hp("party", 9999)
+        game.set_hp("enemies", 999999)
+        if dist_to_target(game) > 2.8:
+            step_toward_target(game, stop_dist=2.0, max_steps=10)
+        game.step(15)
+        st = game.state()["game"]
+        expect(st.get("in_battle", False), f"battle ended before party gauge filled (iter={i})")
+        if st["party_gauge"] >= 300:
+            break
+    expect(
+        game.state()["game"]["party_gauge"] >= 300,
+        f"party gauge did not reach 300: {game.state()['game']['party_gauge']}",
+    )
+
+    # Select Chain Attack (slot 4, action 3) and start it (retry A if an animation/QTE eats a press).
+    for _ in range(20):
+        st = game.state()["game"]
+        if st["party_gauge"] == 0:
+            break
+        cursor = st["members"][0]["arts_cursor"]
+        if cursor == [4, 3]:
+            game.step(2, buttons=["a"])
+            game.step(20)
+            continue
+        if cursor:
+            slot, _act = cursor
+            if slot < 4:
+                game.step(2, buttons=["right"])
+            elif slot > 4:
+                game.step(2, buttons=["left"])
+            else:
+                game.step(2, buttons=["up"])
+        game.step(6)
+    wait_for(game, lambda: game.state()["game"]["party_gauge"] == 0, "chain attack start", frames=240)
+
+    # Turn 1: Shulk uses Back Slash (slot 3, red physical art -> Chain x1).
+    # Retry A until Turn 2 (Dunban) begins, since the chain intro animation ignores early presses.
+    for _ in range(40):
+        game.set_hp("enemies", 999999)
+        m0 = game.state()["game"]["members"][0]
+        if m0["id"] == 4 and m0["arts_cursor"]:
+            break
+        if m0["id"] == 1 and m0["arts_cursor"]:
+            if m0["arts_cursor"][0] != 3:
+                move_arts_cursor(game, 3)
+            game.step(2, buttons=["a"])
+        game.step(20)
+    expect(
+        game.state()["game"]["members"][0]["id"] == 4 and bool(game.state()["game"]["members"][0]["arts_cursor"]),
+        f"Dunban Turn 2 in Chain Attack did not start: m0={game.state()['game']['members'][0]}",
+    )
+
+    # Lower HP so Critical Drain has headroom, and force Dunban's hit + crit via HIT_AND_EVADE_UP + CRIT_RATE_UP.
+    game.set_hp("party", 500)
+    game.set_hp("enemies", 999999)
+    game.set_status(BATTLE_STATUS_HIT_AND_EVADE_UP, 60, value=0, target="leader")
+    game.set_status(BATTLE_STATUS_CRIT_RATE_UP, 60, value=100, target="leader")
+    game.step(2)
+    dunban_before = game.state()["game"]["members"][0]
+    expect(dunban_before["id"] == 4, f"expected Dunban as active chain member, got {dunban_before}")
+    hp_before = int(dunban_before["hp"])
+    max_hp = int(dunban_before["max_hp"])
+    expect(hp_before == 500 and max_hp >= 1000, f"unexpected Dunban HP state: {hp_before}/{max_hp}")
+
+    # Turn 2: Dunban uses Gale Slash (slot 3, red physical art -> Chain x2).
+    for _ in range(40):
+        st = game.state()["game"]
+        dunban = next(m for m in st["members"] if m["id"] == 4)
+        hp_now = int(dunban["hp"])
+        if hp_now > hp_before:
+            return hp_now - hp_before, max_hp
+        m0 = st["members"][0]
+        if m0["id"] == 4 and m0["arts_cursor"] and not m0.get("current_art"):
+            if m0["arts_cursor"][0] != 3:
+                move_arts_cursor(game, 3)
+            game.step(2, buttons=["a"])
+        game.step(10)
+    expect(False, f"Dunban did not heal from Critical Drain at Chain x2 (hp stayed {hp_before}/{max_hp})")
+
+
+@test("combat_rebalance_critical_drain_chain_enhanced", config={"profile": "enhanced"})
+def combat_rebalance_critical_drain_chain_enhanced(game, out_dir):
+    """Enhanced mode does not scale Critical Drain with the Chain Attack multiplier (stays 2% max HP at Chain x2).
+
+    The companion Vanilla test shares measure_critical_drain_in_chain_x2 and asserts 4% max HP, guarding that the
+    shared setup actually reaches Chain x2.
+    """
+    delta, max_hp = measure_critical_drain_in_chain_x2(game)
+    expected = int(0.02 * max_hp)
+    expect(
+        delta == expected,
+        f"Enhanced Critical Drain at Chain x2 healed {delta} HP (max_hp={max_hp}), expected {expected} (2%)",
+    )
+
+
+@test("combat_rebalance_critical_drain_chain_vanilla", tags=("vanilla",), config={"profile": "vanilla"})
+def combat_rebalance_critical_drain_chain_vanilla(game, out_dir):
+    """Vanilla profile preserves the retail bug where Critical Drain scales with Chain Attack (4% max HP at Chain x2)."""
+    delta, max_hp = measure_critical_drain_in_chain_x2(game)
+    expected = int(2.0 * 0.02 * max_hp)
+    expect(
+        delta == expected,
+        f"Vanilla Critical Drain at Chain x2 healed {delta} HP (max_hp={max_hp}), expected {expected} (4%)",
     )
 
 

@@ -445,7 +445,7 @@ inline s16 scaleEnemyAgiS16(s16 value, s16 agiFloor, s16 agiAdd) {
     return static_cast<s16>(scaled);
 }
 
-// 10. Wide enemy counter rate (BTL_enelist1301 cnt_atk):
+// 12. Wide enemy counter rate (BTL_enelist1301 cnt_atk):
 // The cnt_atk column is u8 in most tables, but u16 in BTL_enelist1301.
 // Retail Wii reads the first byte of either (the high byte of big-endian u16, always 0).
 // Enhanced reads the full 16-bit value, clamped to 255.
@@ -457,6 +457,17 @@ inline u8 resolveEnemyCounterRate(bool isU16Column, u16 rawValue, bool enhanced)
         return rawValue > 0xFFu ? 0xFFu : static_cast<u8>(rawValue);
     }
     return static_cast<u8>(rawValue >> 8);
+}
+
+// 13. Critical Drain (SKILL_CRITICAL_HEALS) chain attack scaling:
+// Retail Wii's CActorParam::healOnCritical passes giver = owner with move = nullptr to
+// CBattleManager::getHealRate. Because giver != nullptr and arts == nullptr, getHealRate adds
+// the chain attack healing multiplier (mChain.mChainCombo.mGauge.mVal1, up to +7.0 / 8x at Chain MAX).
+// All other passive/skill heals pass giver = nullptr so only target-side recovery modifiers apply.
+// Enhanced matches them by passing nullptr as giver.
+template <typename ActorPtr>
+inline ActorPtr criticalDrainHealGiver(ActorPtr owner, bool enhanced) {
+    return enhanced ? static_cast<ActorPtr>(nullptr) : owner;
 }
 
 struct CombatTelemetry {
