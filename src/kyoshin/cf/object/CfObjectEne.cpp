@@ -9,6 +9,7 @@
 #include "kyoshin/cf/CfGameManagerData.hpp"
 #include "kyoshin/cf/CfResReloadImpl.hpp"
 #include "kyoshin/cf/object/CfObjectEne.hpp"
+#include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
 
 #include "kyoshin/CGimmickGlobal.hpp"
 #include "kyoshin/cf/CSuddenCommu.hpp"
@@ -106,13 +107,9 @@ void cf::CfObjectEne::update() {
 // first byte of either, which is the high one of the 16 bits and always 0. An Enhanced profile reads them all.
 static u8 readCounterRate(const BdatHeader* bdat, s32 row) {
     BdatValue value = getBdatStringColumnValue(bdat, "cnt_atk", row);
-    if (CBdat::getElemType(bdat, "cnt_atk") != BDAT_CELL_U16) {
-        return value.b;
-    }
-    if (monado::profiles::isEnhanced()) {
-        return value.h > 0xFF ? 0xFF : value.h;
-    }
-    return value.h >> 8;
+    const bool isU16 = CBdat::getElemType(bdat, "cnt_atk") == BDAT_CELL_U16;
+    const u16 raw = isU16 ? value.h : static_cast<u16>(value.b);
+    return cf::enhanced_battle::resolveEnemyCounterRate(isU16, raw, monado::profiles::isEnhanced());
 }
 
 // Loads the values of the enemy from its tables. mDataIndex is read again for every column.

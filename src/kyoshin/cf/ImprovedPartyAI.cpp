@@ -462,6 +462,8 @@ bool enqueueDecision(CAIAction* ai, CfObjectActor* owner, const improved_ai::AID
     return true;
 }
 
+uint32_t sImprovedAIDecisions = 0;
+
 } // namespace
 
 bool tryImprovedPartyAI(CAIAction* ai) {
@@ -596,7 +598,16 @@ bool tryImprovedPartyAI(CAIAction* ai) {
 
     const improved_ai::AIDecision picked = improved_ai::decideFromGambits(
         g, cfg, [&](const improved_ai::AIDecision& d) { return enqueueDecision(ai, owner, d); });
-    return picked.kind != improved_ai::DecisionKind::None;
+    if (picked.kind != improved_ai::DecisionKind::None) {
+        ++sImprovedAIDecisions;
+        return true;
+    }
+    return false;
 }
+
+namespace improved_ai {
+uint32_t getDecisionCount() { return sImprovedAIDecisions; }
+void resetTelemetry() { sImprovedAIDecisions = 0; }
+} // namespace improved_ai
 
 } // namespace cf

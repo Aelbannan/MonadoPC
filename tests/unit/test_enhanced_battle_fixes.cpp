@@ -519,6 +519,27 @@ void testOverCapEnemyStatScale() {
     CHECK(scaleEnemyStatS16(0, 2.0f) == 0);
 }
 
+void testEnemyCounterRate() {
+    // Standard 8-bit cnt_atk column returns the byte directly in both modes.
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/false, 15, /*enhanced=*/false) == 15);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/false, 15, /*enhanced=*/true) == 15);
+
+    // 16-bit cnt_atk column (BTL_enelist1301): retail Wii reads the high byte (0 for values <= 255),
+    // while Enhanced reads the full u16 clamped to 255.
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 15, /*enhanced=*/false) == 0);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 15, /*enhanced=*/true) == 15);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 100, /*enhanced=*/false) == 0);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 100, /*enhanced=*/true) == 100);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 255, /*enhanced=*/false) == 0);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 255, /*enhanced=*/true) == 255);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 256, /*enhanced=*/false) == 1);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 256, /*enhanced=*/true) == 255);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 300, /*enhanced=*/false) == 1);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 300, /*enhanced=*/true) == 255);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 0xFFFFu, /*enhanced=*/false) == 0xFFu);
+    CHECK(resolveEnemyCounterRate(/*isU16Column=*/true, 0xFFFFu, /*enhanced=*/true) == 255);
+}
+
 } // namespace
 
 int main() {
@@ -537,5 +558,6 @@ int main() {
     testNightVisionRebalance();
     testLevelDiffRebalance();
     testOverCapEnemyStatScale();
+    testEnemyCounterRate();
     return test::finish("enhanced_battle_fixes");
 }

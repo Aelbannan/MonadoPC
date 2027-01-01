@@ -669,6 +669,17 @@ Json getState() {
         game.add("bdat_rows", std::move(bdat));
     }
     {
+        Json hashes = Json::object();
+        hashes.add("BTL_skilllist", Json(state.bdatHashes.skillList));
+        hashes.add("BTL_bufflist", Json(state.bdatHashes.buffList));
+        hashes.add("BTL_pclist", Json(state.bdatHashes.pcList));
+        hashes.add("BTL_enelist", Json(state.bdatHashes.eneList));
+        hashes.add("BTL_growlist", Json(state.bdatHashes.growList));
+        hashes.add("ITM_itemlist", Json(state.bdatHashes.itemList));
+        game.add("bdat_hashes", std::move(hashes));
+    }
+    game.add("improved_ai_decisions", Json(static_cast<double>(state.improvedAiDecisions)));
+    {
         Json ea = Json::object();
         Json skills = Json::array();
         for (uint16_t id : state.elementalAuto.customSkills) {

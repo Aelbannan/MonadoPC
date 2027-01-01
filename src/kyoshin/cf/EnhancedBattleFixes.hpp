@@ -424,6 +424,20 @@ inline s16 scaleEnemyStatS16(s16 value, f32 mult) {
     return static_cast<s16>(scaled);
 }
 
+// 10. Wide enemy counter rate (BTL_enelist1301 cnt_atk):
+// The cnt_atk column is u8 in most tables, but u16 in BTL_enelist1301.
+// Retail Wii reads the first byte of either (the high byte of big-endian u16, always 0).
+// Enhanced reads the full 16-bit value, clamped to 255.
+inline u8 resolveEnemyCounterRate(bool isU16Column, u16 rawValue, bool enhanced) {
+    if (!isU16Column) {
+        return static_cast<u8>(rawValue & 0xFFu);
+    }
+    if (enhanced) {
+        return rawValue > 0xFFu ? 0xFFu : static_cast<u8>(rawValue);
+    }
+    return static_cast<u8>(rawValue >> 8);
+}
+
 struct CombatTelemetry {
     u32 pcDefRolls = 0;
     s32 pcLastAtk = 0;

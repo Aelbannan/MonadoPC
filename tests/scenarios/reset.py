@@ -57,6 +57,7 @@ class Reference:
         ea = state.get("elemental_auto") or {}
         look["elemental_auto_hits"] = ea.get("hits_applied", 0)
         look["battle_hooks"] = state["battle_hooks"]
+        look["improved_ai_decisions"] = state["improved_ai_decisions"]
         look["cameras"] = len(state["cameras"])  # 12 numbers while the screen is divided
         look["members"] = [{key: member[key] for key in ("id", "equipment", "part_res", "hp", "in_battle", "action")}
                            for member in state["members"]]

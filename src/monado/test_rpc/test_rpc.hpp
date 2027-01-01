@@ -231,6 +231,15 @@ struct GameState {
         int growList = 0;
         int itemList = 0;
     } bdatRows;
+    struct BdatHashes { // canonical endian-independent FNV-1a 64-bit hashes of numeric cells
+        std::string skillList;
+        std::string buffList;
+        std::string pcList;
+        std::string eneList;
+        std::string growList;
+        std::string itemList;
+    } bdatHashes;
+    uint32_t improvedAiDecisions = 0;
     struct ElementalAutoState {
         uint16_t customSkills[6] = {};
         uint8_t leaderElement = 0;

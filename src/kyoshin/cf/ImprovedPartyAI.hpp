@@ -860,5 +860,8 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
     return decideFromGambits(s, cfg, [](const AIDecision&) { return true; });
 }
 
+uint32_t getDecisionCount();
+void resetTelemetry();
+
 } // namespace improved_ai
 } // namespace cf

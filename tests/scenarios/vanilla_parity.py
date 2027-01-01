@@ -44,6 +44,16 @@ RETAIL_WII_BDAT_ROWS = {
     "BTL_growlist": 99,
     "ITM_itemlist": 3765,
 }
+# Exact canonical endian-independent FNV-1a 64-bit hashes of all numeric cells and column layout in these six BDAT
+# tables, verified live against Dolphin RAM (SX4E01).
+RETAIL_WII_BDAT_HASHES = {
+    "BTL_skilllist": "dc3fe8d2f9275ec1",
+    "BTL_bufflist": "91656622688fa89d",
+    "BTL_pclist": "5cb1acae9510f271",
+    "BTL_enelist": "ab316b56bbcb7d27",
+    "BTL_growlist": "c561ca8a21f3fe1e",
+    "ITM_itemlist": "e1052919780eb021",
+}
 # Exact retail US Wii BTL_growlist EXP thresholds (lv 1->2, 2->3, 3->4, 4->5) verified live in Dolphin RAM.
 RETAIL_WII_GROW_EXP = (40, 60, 145, 208)
 
@@ -114,13 +124,20 @@ def engage_colony9_enemy(game):
 
 @test("bdat_tables_match_retail_wii", tags=("smoke", "gameplay"), isolated=False)
 def bdat_tables_match_retail_wii(game, _out_dir, _save_dir):
-    """Vanilla profile BDAT table row counts match live retail US Wii (Dolphin SX4E01) counts."""
+    """Vanilla profile BDAT row counts and full numeric content hashes match live retail US Wii (Dolphin SX4E01)."""
     state = game.state()["game"]
     expect(state["profile"].endswith("(Vanilla)"), f"expected vanilla profile, got {state['profile']!r}")
     rows = state["bdat_rows"]
+    hashes = state["bdat_hashes"]
     for table, expected in RETAIL_WII_BDAT_ROWS.items():
         actual = rows.get(table)
         expect(actual == expected, f"Vanilla BDAT {table} row count mismatch: got {actual}, retail Wii has {expected}")
+        actual_hash = hashes.get(table)
+        expected_hash = RETAIL_WII_BDAT_HASHES[table]
+        expect(
+            actual_hash == expected_hash,
+            f"Vanilla BDAT {table} content hash mismatch vs Dolphin: got {actual_hash!r}, expected {expected_hash!r}",
+        )
     expect_free(game)
 
 
@@ -132,10 +149,11 @@ def bdat_tables_match_retail_wii(game, _out_dir, _save_dir):
     default_tags=False,
 )
 def bdat_tables_extended_only_in_enhanced(game, _out_dir, _save_dir):
-    """Control test: Enhanced profile extends BTL_skilllist and BTL_bufflist beyond retail Wii counts."""
+    """Control test: Enhanced profile extends BTL_skilllist and BTL_bufflist beyond retail Wii counts & hashes."""
     state = game.state()["game"]
     expect(state["profile"].endswith("(Enhanced)"), f"expected enhanced profile, got {state['profile']!r}")
     rows = state["bdat_rows"]
+    hashes = state["bdat_hashes"]
     expect(
         rows["BTL_skilllist"] > RETAIL_WII_BDAT_ROWS["BTL_skilllist"],
         f"expected Enhanced BTL_skilllist > {RETAIL_WII_BDAT_ROWS['BTL_skilllist']}, got {rows['BTL_skilllist']}",
@@ -145,7 +163,12 @@ def bdat_tables_extended_only_in_enhanced(game, _out_dir, _save_dir):
         f"expected Enhanced BTL_bufflist > {RETAIL_WII_BDAT_ROWS['BTL_bufflist']}, got {rows['BTL_bufflist']}",
     )
     expect(rows["BTL_pclist"] == RETAIL_WII_BDAT_ROWS["BTL_pclist"], f"BTL_pclist changed: {rows['BTL_pclist']}")
+    expect(hashes["BTL_pclist"] == RETAIL_WII_BDAT_HASHES["BTL_pclist"], f"BTL_pclist hash changed: {hashes['BTL_pclist']}")
     expect(rows["BTL_growlist"] == RETAIL_WII_BDAT_ROWS["BTL_growlist"], f"BTL_growlist changed: {rows['BTL_growlist']}")
+    expect(
+        hashes["BTL_growlist"] == RETAIL_WII_BDAT_HASHES["BTL_growlist"],
+        f"BTL_growlist hash changed: {hashes['BTL_growlist']}",
+    )
     expect_free(game)
 
 
@@ -296,8 +319,20 @@ def vanilla_battle_core_parity(game, out_dir, _save_dir):
     game.screenshot(shot)
     assert_not_black(shot)
 
+    # Close into melee range, then let the battle run ~600 frames before cutting enemy HP so
+    # Enhanced ImprovedPartyAI would reliably fire (~450 frames) if it leaked into Vanilla.
+    for _ in range(4):
+        if not game.state()["game"]["in_battle"]:
+            break
+        step_toward_target(game, 1.8, 12)
+    for _ in range(25):
+        if not game.state()["game"]["in_battle"]:
+            break
+        game.step(24)
+
     # Weaken the enemy to 1 HP and close into melee range so Shulk/Reyn land the real killing blow.
-    game.set_hp("enemies", 1)
+    if game.state()["game"]["in_battle"]:
+        game.set_hp("enemies", 1)
     for _ in range(40):
         if not game.state()["game"]["in_battle"]:
             break
@@ -323,11 +358,15 @@ def vanilla_battle_core_parity(game, out_dir, _save_dir):
         f"Unexpected SP drop: before={before_shulk['skill_points']}, after={after_shulk['skill_points']}",
     )
 
-    # On a real killing blow, Enhanced battle hooks, hitstop, elemental auto-attack, and Bestiary must remain inactive.
+    # On a real killing blow, Enhanced battle hooks, Improved Party AI, hitstop, elemental auto-attack, and Bestiary must remain inactive.
     hooks = state["battle_hooks"]
     expect(
         hooks["hits"] == 0 and hooks["kills"] == 0 and hooks["ticks"] == 0,
         f"Enhanced battle_hooks fired in Vanilla: {hooks}",
+    )
+    expect(
+        state["improved_ai_decisions"] == 0,
+        f"Enhanced ImprovedPartyAI made decisions in Vanilla: {state['improved_ai_decisions']}",
     )
     expect(state["hitstop"]["total"] == 0, f"Enhanced hitstop triggered in Vanilla: {state['hitstop']}")
     ea = state["elemental_auto"]
@@ -345,6 +384,38 @@ def vanilla_battle_core_parity(game, out_dir, _save_dir):
     )
     bestiary_rows = json.loads(state["bestiary"] or "[]")
     expect(bestiary_rows == [], f"Bestiary unlocked entries in Vanilla: {bestiary_rows}")
+    expect_free(game)
+
+
+@test(
+    "improved_ai_active_in_enhanced",
+    tags=("combat", "gameplay", "vanilla_parity"),
+    config={"profile": "enhanced"},
+    isolated=True,
+    default_tags=False,
+)
+def improved_ai_active_in_enhanced(game, _out_dir, _save_dir):
+    """Control test: in an Enhanced profile, ImprovedPartyAI fires during the same Colony 9 fight."""
+    engage_colony9_enemy(game)
+    # Close into melee range, then let the battle run without cutting enemy HP so AI Reyn takes decisions.
+    for _ in range(4):
+        if not game.state()["game"]["in_battle"]:
+            break
+        step_toward_target(game, 1.8, 12)
+    for _ in range(40):
+        state = game.state()["game"]
+        if not state["in_battle"] or state["improved_ai_decisions"] >= 1:
+            break
+        game.step(24)
+    expect(
+        game.state()["game"]["improved_ai_decisions"] >= 1,
+        f"expected Enhanced ImprovedPartyAI to fire in battle, got {game.state()['game']['improved_ai_decisions']} "
+        f"(in_battle={game.state()['game']['in_battle']})",
+    )
+    if game.state()["game"]["in_battle"]:
+        game.set_hp("enemies", 0)
+        wait_for(game, lambda: not game.state()["game"]["in_battle"], "battle end", frames=600)
+    game.step(30)
     expect_free(game)
 
 

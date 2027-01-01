@@ -20,6 +20,7 @@
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 #include "kyoshin/cf/CfResBuffer.hpp"
 #include "kyoshin/cf/CBattleManager.hpp"
+#include "kyoshin/cf/ImprovedPartyAI.hpp" // PC version
 #include "monolib/coli/ColiShape.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "monado/transmog.hpp"
@@ -465,6 +466,7 @@ void cf::CfGameManager::createSubsystems(CScn* scene) {
     cf::hitstop::resetAll();
     cf::elemental_auto::resetTelemetry();
     cf::enhanced_battle::resetCombatTelemetry();
+    cf::improved_ai::resetTelemetry();
     cf::battle_effects::reset();
     cf::CfBdat::loadBdatFileTable();
 

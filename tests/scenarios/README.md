@@ -170,6 +170,10 @@ character, then the number of the line. They end in real time, however fast the 
 without one: `hits`, `kills`, `last_killer` (a character), and `ticks`, one a frame for each member in battle.
 `game.bdat_rows` has the active row counts (`CBdat::getMaxRow`) of `BTL_skilllist`, `BTL_bufflist`, `BTL_pclist`,
 `BTL_enelist`, `BTL_growlist`, and `ITM_itemlist` (`0` while no mission is running or when a table is not loaded).
+`game.bdat_hashes` has canonical endian-independent FNV-1a 64-bit hex digests of all numeric cells and column layout
+in those same six BDAT tables (empty string while no mission is running or when a table is not loaded).
+`game.improved_ai_decisions` counts how many Enhanced-mode Improved Party AI decisions were enqueued since mission start
+(`0` in Vanilla profiles).
 
 `game.money` and `game.items` (the number of each material, collectable, crystal and gem; a crafted crystal is 1) tell
 what a purchase, a trade or crafting did.

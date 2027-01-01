@@ -39,6 +39,7 @@
 #include "kyoshin/cf/CameraLock.hpp"
 #include "kyoshin/cf/ArtCancel.hpp"
 #include "kyoshin/cf/Hitstop.hpp"
+#include "kyoshin/cf/ImprovedPartyAI.hpp"
 #include "kyoshin/cf/ElementalAutoAttack.hpp"
 #include "kyoshin/cf/BattleEffects.hpp"
 #include "kyoshin/cf/CustomStatuses.hpp"
@@ -1743,12 +1744,118 @@ GameState getState() {
                 const BdatHeader* hdr = CBdat::getInstance()->getFP(name);
                 return hdr != nullptr ? static_cast<int>(CBdat::getMaxRow(hdr)) : 0;
             };
+            auto hashTable = [](const char* name) -> std::string {
+                const BdatHeader* hdr = CBdat::getInstance()->getFP(name);
+                if (hdr == nullptr || (hdr->flags & BDAT_FLAG_NATIVE) == 0 || (hdr->flags & BDAT_FLAG_SCRAMBLED) != 0 ||
+                    hdr->stride == 0) {
+                    return {};
+                }
+                const auto* base = reinterpret_cast<const uint8_t*>(hdr);
+                uint64_t h = 0xcbf29ce484222325ULL;
+                constexpr uint64_t kPrime = 0x100000001b3ULL;
+                auto feedByte = [&](uint8_t b) { h = (h ^ b) * kPrime; };
+                auto feedU16BE = [&](uint16_t v) {
+                    feedByte(static_cast<uint8_t>(v >> 8));
+                    feedByte(static_cast<uint8_t>(v & 0xFF));
+                };
+                auto feedU32BE = [&](uint32_t v) {
+                    feedByte(static_cast<uint8_t>(v >> 24));
+                    feedByte(static_cast<uint8_t>((v >> 16) & 0xFF));
+                    feedByte(static_cast<uint8_t>((v >> 8) & 0xFF));
+                    feedByte(static_cast<uint8_t>(v & 0xFF));
+                };
+                auto loadU16 = [&](size_t off) -> uint16_t {
+                    uint16_t v = 0;
+                    std::memcpy(&v, base + off, sizeof(v));
+                    return v;
+                };
+                auto loadU32 = [&](size_t off) -> uint32_t {
+                    uint32_t v = 0;
+                    std::memcpy(&v, base + off, sizeof(v));
+                    return v;
+                };
+
+                feedU16BE(hdr->maxRow);
+                feedU16BE(hdr->rowBase);
+                feedU16BE(hdr->stride);
+                feedU16BE(hdr->bucketCount);
+
+                uint32_t rowCount = hdr->maxRow;
+                if (hdr->strOff > hdr->dataOff) {
+                    const uint32_t maxStored = (hdr->strOff - hdr->dataOff) / hdr->stride;
+                    if (rowCount > maxStored) rowCount = maxStored;
+                }
+                for (uint16_t b = 0; b < hdr->bucketCount; ++b) {
+                    uint16_t off = loadU16(hdr->hashBaseOff + static_cast<size_t>(b) * 2);
+                    while (off != 0) {
+                        const uint16_t colHdrRel = loadU16(off);
+                        const uint16_t nextOff = loadU16(off + 2);
+                        for (size_t i = off + 4;; ++i) {
+                            feedByte(base[i]);
+                            if (base[i] == 0) break;
+                        }
+                        const uint8_t colType = base[colHdrRel];
+                        uint8_t elemType = 0;
+                        uint16_t colDataOff = 0;
+                        uint16_t count = 1;
+                        if (colType == BDAT_COL_VALUE) {
+                            elemType = base[colHdrRel + 1];
+                            colDataOff = loadU16(colHdrRel + 2);
+                        } else if (colType == BDAT_COL_ARRAY) {
+                            elemType = base[colHdrRel + 1];
+                            colDataOff = loadU16(colHdrRel + 2);
+                            count = loadU16(colHdrRel + 4);
+                        } else {
+                            off = nextOff;
+                            continue;
+                        }
+                        feedByte(colType);
+                        feedByte(elemType);
+                        feedU16BE(count);
+                        size_t esize = 0;
+                        if (elemType == BDAT_CELL_U8 || elemType == BDAT_CELL_S8) {
+                            esize = 1;
+                        } else if (elemType == BDAT_CELL_U16 || elemType == BDAT_CELL_S16) {
+                            esize = 2;
+                        } else if (elemType == BDAT_CELL_U32 || elemType == BDAT_CELL_S32 || elemType == BDAT_CELL_FIXED) {
+                            esize = 4;
+                        } else {
+                            off = nextOff;
+                            continue;
+                        }
+                        for (uint32_t r = 0; r < rowCount; ++r) {
+                            const size_t cellBase = hdr->dataOff + static_cast<size_t>(r) * hdr->stride + colDataOff;
+                            for (uint16_t i = 0; i < count; ++i) {
+                                const size_t elemOff = cellBase + static_cast<size_t>(i) * esize;
+                                if (esize == 1) {
+                                    feedByte(base[elemOff]);
+                                } else if (esize == 2) {
+                                    feedU16BE(loadU16(elemOff));
+                                } else {
+                                    feedU32BE(loadU32(elemOff));
+                                }
+                            }
+                        }
+                        off = nextOff;
+                    }
+                }
+                char hex[17];
+                std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(h));
+                return std::string(hex);
+            };
             state.bdatRows.skillList = tableRows("BTL_skilllist");
             state.bdatRows.buffList = tableRows("BTL_bufflist");
             state.bdatRows.pcList = tableRows("BTL_pclist");
             state.bdatRows.eneList = tableRows("BTL_enelist");
             state.bdatRows.growList = tableRows("BTL_growlist");
             state.bdatRows.itemList = tableRows("ITM_itemlist");
+            state.bdatHashes.skillList = hashTable("BTL_skilllist");
+            state.bdatHashes.buffList = hashTable("BTL_bufflist");
+            state.bdatHashes.pcList = hashTable("BTL_pclist");
+            state.bdatHashes.eneList = hashTable("BTL_enelist");
+            state.bdatHashes.growList = hashTable("BTL_growlist");
+            state.bdatHashes.itemList = hashTable("ITM_itemlist");
+            state.improvedAiDecisions = cf::improved_ai::getDecisionCount();
         }
         {
             const auto ea = cf::elemental_auto::getTelemetry();
