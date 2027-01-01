@@ -223,6 +223,7 @@ void cf::CfObjectEne::loadRow() {
             stats->maxHp = stats->hp;
             stats->str = cf::enhanced_battle::scaleEnemyStatS16(stats->str, overCap.strMult);
             stats->eth = cf::enhanced_battle::scaleEnemyStatS16(stats->eth, overCap.ethMult);
+            stats->agi = cf::enhanced_battle::scaleEnemyAgiS16(stats->agi, overCap.agiFloor, overCap.agiAdd);
         }
     }
     u32 growRow = stats->level;

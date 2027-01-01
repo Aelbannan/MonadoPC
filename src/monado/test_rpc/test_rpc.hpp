@@ -138,6 +138,7 @@ struct EnemyState {
     int row = 0; // in BTL_enelist
     int level = 0;
     int hp = 0;
+    int agi = 0;
     bool isReady = false; // has a model
     float position[3] = {};
 };

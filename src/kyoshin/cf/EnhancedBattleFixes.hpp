@@ -141,7 +141,8 @@ inline bool isElementalDischargeReleaseHit(
 //   linear EHP scaling (1 + def / K_def). Enemies have armPhy/armEth == 0 and are unaffected.
 // - Agility & Evasion: Decouples PC physical accuracy from Agility and Armor Weight (base 95%
 //   accuracy). PC physical evasion uses a hyperbolic curve with K_eva = 60 and a 5% floor from
-//   Net Evasion = targetAgi - targetWeight - enemyAgi (where enemyAgi acts as Enemy Accuracy).
+//   Net Evasion = targetAgi - targetWeight - attackerAgi + targetEvasionBonus (where attackerAgi
+//   acts as Enemy Accuracy and targetEvasionBonus carries PC Serene Heart +50/+75 inside the curve).
 // - Dodge Entropy: Path of Exile-style per-target entropy counter (0..99, 6s idle reset) so dodge
 //   tanks take smooth, predictable hits. Vision previews read entropy without mutating it.
 // - Night Vision: At night, grants Accuracy + (value / 4) Crit Rate instead of defensive evasion.
@@ -181,7 +182,8 @@ inline f32 calcPhysicalEvadeRate(
     s32 targetWeight,
     s32 attackerAgi,
     s32 attackerWeight,
-    bool enhanced) {
+    bool enhanced,
+    s32 targetEvasionBonus = 0) {
     if (!enhanced) {
         f32 rate = baseChance - static_cast<f32>(targetWeight);
         if (attackerIsPc) {
@@ -194,7 +196,7 @@ inline f32 calcPhysicalEvadeRate(
     }
 
     if (targetIsPc) {
-        const f32 netEvasion = static_cast<f32>(targetAgi - targetWeight - attackerAgi);
+        const f32 netEvasion = static_cast<f32>(targetAgi - targetWeight - attackerAgi + targetEvasionBonus);
         f32 rate = baseChance + calcHyperbolicDodgeChance(netEvasion);
         if (rate < kDodgeFloor) return kDodgeFloor;
         if (rate > kDodgeCap) return kDodgeCap;
@@ -274,7 +276,7 @@ inline bool resolvePhysicalEvadeWithEntropy(
 // - Drops avoidChance from the separate enemy physical guard roll so enemies use raw guardRate.
 // - Clamps attacker and target levels at 99 when computing physical and ether damage multipliers
 //   so Lv 99 players are not penalized for the level cap; over-cap enemies (Lv 105+ superbosses)
-//   instead receive their compensating HP/STR/ETH in CfObjectEne::loadRow() after poplist scaling.
+//   instead receive their compensating HP/STR/ETH/AGI in CfObjectEne::loadRow() after poplist scaling.
 constexpr s32 kMaxLevelForDamageDiff = 99;
 
 inline f32 calcLevelDiffPhysicalEvadeMod(s32 targetLevel, s32 attackerLevel, bool enhanced) {
@@ -379,13 +381,17 @@ struct OverCapEnemyStatScale {
     f32 hpMult = 1.0f;
     f32 strMult = 1.0f;
     f32 ethMult = 1.0f;
+    s16 agiFloor = 0;
+    s16 agiAdd = 0;
 
-    bool hasChanges() const { return hpMult != 1.0f || strMult != 1.0f || ethMult != 1.0f; }
+    bool hasChanges() const {
+        return hpMult != 1.0f || strMult != 1.0f || ethMult != 1.0f || agiFloor > 0 || agiAdd != 0;
+    }
 };
 
-// Computes the HP/STR/ETH multipliers that compensate an over-cap enemy (Lv > 99, e.g. the 4
+// Computes the HP/STR/ETH/AGI compensation for an over-cap enemy (Lv > 99, e.g. the 4
 // red-tag superbosses: Daedala 105, Arsene 108, Belgazas 114, Abaasy 120) for clamping
-// level-difference damage multipliers at Lv 99.
+// level-difference damage multipliers at Lv 99 and removing level-diff evade penalties.
 inline OverCapEnemyStatScale calcOverCapEnemyStatScale(s32 enemyLevel) {
     if (enemyLevel <= kMaxLevelForDamageDiff) {
         return {};
@@ -411,6 +417,10 @@ inline OverCapEnemyStatScale calcOverCapEnemyStatScale(s32 enemyLevel) {
     } else if (over >= 4) {
         scale.ethMult = 1.25f;
     }
+    if (over >= 3) {
+        scale.agiFloor = 120;
+        scale.agiAdd = static_cast<s16>(2 * over);
+    }
     return scale;
 }
 
@@ -419,6 +429,17 @@ inline s16 scaleEnemyStatS16(s16 value, f32 mult) {
         return value;
     }
     const s32 scaled = static_cast<s32>(static_cast<f32>(value) * mult + 0.5f);
+    if (scaled < 1) return 1;
+    if (scaled > 32767) return 32767;
+    return static_cast<s16>(scaled);
+}
+
+inline s16 scaleEnemyAgiS16(s16 value, s16 agiFloor, s16 agiAdd) {
+    if (agiFloor <= 0 && agiAdd == 0) {
+        return value;
+    }
+    const s32 base = value < agiFloor ? agiFloor : value;
+    const s32 scaled = base + agiAdd;
     if (scaled < 1) return 1;
     if (scaled > 32767) return 32767;
     return static_cast<s16>(scaled);

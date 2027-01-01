@@ -17,6 +17,7 @@ from harness import SuiteRegistry, assert_not_black, expect, run_suite_cli, wait
 REGISTRY = SuiteRegistry("combat_rebalance", default_tags=("combat_rebalance", "combat", "gameplay"))
 
 BATTLE_STATUS_NIGHT_ACCURACY = 0xA2
+BATTLE_STATUS_HIT_AND_EVADE_UP = 0xF5
 GAUR_PLAIN = (3, 1, [335, 45, 91], 261)
 
 
@@ -165,7 +166,9 @@ def combat_rebalance_foreseen_art_commits_entropy(game, out_dir):
     enter_red_tag_solo_battle(game)
     game.foresee_all()
     seen_visions = []
-    for _ in range(500):
+    # Vision cutscene finishes around iteration ~499, the tag counts down until ~596,
+    # and the foreseen art lands and commits deferred entropy around ~628.
+    for _ in range(900):
         st = game.state()["game"]
         if not st.get("vision"):
             game.set_hp("party", 9999)
@@ -235,14 +238,14 @@ def combat_rebalance_red_tag_vanilla_penalty(game, out_dir):
 
 
 SUPERBOSS_SPOTS = (
-    # (name, map, area, position, expected_level, vanilla_hp, enhanced_hp)
-    ("Blizzard Belgazas", 13, 1, [-3186, -1843, -475], 114, 622600, 1245200),
-    ("Ancient Daedala", 16, 1, [0, 50, 0], 105, 427400, 747950),
+    # (name, map, area, position, expected_level, vanilla_hp, enhanced_hp, vanilla_agi, enhanced_agi)
+    ("Blizzard Belgazas", 13, 1, [-3186, -1843, -475], 114, 622600, 1245200, 50, 150),
+    ("Ancient Daedala", 16, 1, [0, 50, 0], 105, 427400, 747950, 80, 132),
 )
 
 
-def check_superboss_hp(game, *, enhanced):
-    for name, map_id, area_id, pos, expected_level, vanilla_hp, enhanced_hp in SUPERBOSS_SPOTS:
+def check_superboss_stats(game, *, enhanced):
+    for name, map_id, area_id, pos, expected_level, vanilla_hp, enhanced_hp, vanilla_agi, enhanced_agi in SUPERBOSS_SPOTS:
         game.jump(map_id, area_id, pos, story_progress=400)
         game.step(30)
         matches = [e for e in game.get_enemies() if int(e["level"]) == expected_level]
@@ -253,18 +256,58 @@ def check_superboss_hp(game, *, enhanced):
             actual_hp == expected_hp,
             f"{name} (Lv {expected_level}) HP mismatch: got {actual_hp}, expected {expected_hp}",
         )
+        actual_agi = int(matches[0]["agi"])
+        expected_agi = enhanced_agi if enhanced else vanilla_agi
+        expect(
+            actual_agi == expected_agi,
+            f"{name} (Lv {expected_level}) AGI mismatch: got {actual_agi}, expected {expected_agi}",
+        )
 
 
 @test("combat_rebalance_superboss_stats_enhanced", config={"profile": "enhanced"})
 def combat_rebalance_superboss_stats_enhanced(game, out_dir):
-    """Enhanced mode scales over-cap superboss HP in CfObjectEne::loadRow() to compensate for the Lv 99 clamp."""
-    check_superboss_hp(game, enhanced=True)
+    """Enhanced mode scales over-cap superboss HP and AGI in CfObjectEne::loadRow()."""
+    check_superboss_stats(game, enhanced=True)
 
 
 @test("combat_rebalance_superboss_stats_vanilla", tags=("vanilla",), config={"profile": "vanilla"})
 def combat_rebalance_superboss_stats_vanilla(game, out_dir):
-    """Vanilla profile leaves over-cap superboss HP unscaled."""
-    check_superboss_hp(game, enhanced=False)
+    """Vanilla profile leaves over-cap superboss HP and AGI unscaled."""
+    check_superboss_stats(game, enhanced=False)
+
+
+@test("combat_rebalance_serene_heart_enhanced", config={"profile": "enhanced"})
+def combat_rebalance_serene_heart_enhanced(game, out_dir):
+    """Enhanced mode routes PC Serene Heart (+50) into netEvasion instead of adding +50 flat on top of the 5% floor."""
+    enter_red_tag_solo_battle(game)
+    game.set_status(BATTLE_STATUS_HIT_AND_EVADE_UP, 60, value=0, target="leader")
+    cr = fight_until(
+        game,
+        lambda c: c["pc_evade_rolls"] >= 1,
+        "PC evade roll with Serene Heart in Enhanced",
+    )
+    # If Serene Heart were added flat to baseChance, rate would be >= 55% (50 + 5% floor).
+    # Inside netEvasion against a red-tag enemy, it stays well below 50% while rising above the 5% floor.
+    expect(
+        5.0 < cr["pc_last_evade_rate"] < 50.0,
+        f"expected Serene Heart inside hyperbolic curve (5% < rate < 50%), got {cr}",
+    )
+
+
+@test("combat_rebalance_serene_heart_vanilla", tags=("vanilla",), config={"profile": "vanilla"})
+def combat_rebalance_serene_heart_vanilla(game, out_dir):
+    """Vanilla profile keeps the flat +50 evasion bonus from Serene Heart."""
+    enter_solo_battle(game)
+    game.set_status(BATTLE_STATUS_HIT_AND_EVADE_UP, 60, value=0, target="leader")
+    cr = fight_until(
+        game,
+        lambda c: c["pc_evade_rolls"] >= 1,
+        "PC evade roll with Serene Heart in Vanilla",
+    )
+    expect(
+        cr["pc_last_evade_rate"] >= 35.0,
+        f"expected Vanilla flat +50 Serene Heart bonus (>= 35% evade), got {cr}",
+    )
 
 
 if __name__ == "__main__":

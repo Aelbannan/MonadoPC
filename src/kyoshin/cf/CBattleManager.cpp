@@ -1471,9 +1471,14 @@ void cf::CBattleManager::rollHit(cf::CfObjectActor* attacker, cf::CfObjectActor*
                     }
                 }
                 if (target->isStatusActive(cf::BATTLE_STATUS_EVADE)) chance += 200.0f;
+                s32 targetEvasionBonus = 0;
                 if (target->isStatusActive(cf::BATTLE_STATUS_HIT_AND_EVADE_UP)) {
-                    chance += 50.0f;
-                    if (target->getHpRatio() < 0.15f) chance += 25.0f;
+                    const s32 bonus = target->getHpRatio() < 0.15f ? 75 : 50;
+                    if (enhanced && (target->mKindFlags & cf::CfObject::KIND_PC)) {
+                        targetEvasionBonus += bonus;
+                    } else {
+                        chance += static_cast<f32>(bonus);
+                    }
                 } else if (attacker->isStatusActive(cf::BATTLE_STATUS_HIT_AND_EVADE_UP)) {
                     chance -= 50.0f;
                     if (target->getHpRatio() < 0.15f) chance -= 25.0f;
@@ -1491,7 +1496,8 @@ void cf::CBattleManager::rollHit(cf::CfObjectActor* attacker, cf::CfObjectActor*
                         targetStats->evasion,
                         attackerStats->agi,
                         attackerStats->evasion,
-                        true);
+                        true,
+                        targetEvasionBonus);
                 } else {
                     rate = chance + (f32)(targetStats->agi - attackerStats->agi);
                     if (rate < lo) {

@@ -2080,6 +2080,7 @@ void handle(const std::string& line) {
                 entry.add("row", Json(static_cast<double>(enemy.row)));
                 entry.add("level", Json(static_cast<double>(enemy.level)));
                 entry.add("hp", Json(static_cast<double>(enemy.hp)));
+                entry.add("agi", Json(static_cast<double>(enemy.agi)));
                 entry.add("ready", Json(enemy.isReady));
                 Json position = Json::array();
                 for (const float value : enemy.position) {

@@ -1465,7 +1465,8 @@ std::vector<EnemyState> getEnemies(bool isWeakening) {
         }
         const ml::CVec3 position = *object->getPosVector();
         enemies.push_back({object->getDataIndex(), static_cast<int>(actor->getBaseLevel()), static_cast<int>(actor->getHp()),
-                           object->isReady(), {position.x, position.y, position.z}});
+                           static_cast<int>(actor->getCurrentStats()->agi), object->isReady(),
+                           {position.x, position.y, position.z}});
     }
     return enemies;
 }
