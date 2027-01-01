@@ -46,6 +46,7 @@
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "monado/config.hpp"
+#include "monado/profiles.hpp" // PC version
 
 // Indices: PadButton.
 u32 sPadMasks[30] = {
@@ -140,10 +141,12 @@ f32 cf::CtrlRemote::getStickY()
 void cf::CtrlRemote::updateInput()
 {
     if (cf::battle_swap::isSwappedOut(mMoveObj)) {
+        mFieldSprint.reset();
         CtrlPc::updateInput();
         return;
     }
     if (((gmGameFlags & GAME_FLAG_REALTIME_EVENT) | (gmGameFlags & GAME_FLAG_EVENT_SEQUENCE)) != 0) {
+        mFieldSprint.reset();
         return;
     }
 
@@ -259,6 +262,7 @@ void cf::CtrlRemote::decideAction()
         chainRunning != 0 ||
         tellRunning != 0 ||
         (player()->getAnimTarget() != nullptr && player()->getAnimTarget()->isHeld())) {
+        mFieldSprint.reset();
         if (hasNoControl == 0 || mMoveRate > 0.0f) {
             player()->mImpl->setFlags(cf::CfObjectImpl::FLAG_NO_CONTROL, 1);
             if (!player()->isStatusActive(cf::BATTLE_STATUS_SWAY)) {
@@ -366,9 +370,10 @@ void cf::CtrlRemote::decideAction()
         }
         mMoveRate = dist;
 
-        if (player()->isStatusActive(cf::BATTLE_STATUS_NO_MOVE) ||
+        const bool moveBlocked = player()->isStatusActive(cf::BATTLE_STATUS_NO_MOVE) ||
             player()->isStatusActive(cf::BATTLE_STATUS_BIND) ||
-            player()->hasActorStatus(cf::ACTOR_STATE_HELD)) {
+            player()->hasActorStatus(cf::ACTOR_STATE_HELD);
+        if (moveBlocked) {
             mMoveRate = 0.0f;
             if (!player()->mImpl->hasAnyFlags(cf::CfObjectImpl::FLAG_FACE_TARGET)) {
                 if (player()->getAnimTarget() != nullptr) {
@@ -381,14 +386,25 @@ void cf::CtrlRemote::decideAction()
             }
         }
 
-        if (player()->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+        const bool inBattle = player()->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+        if (inBattle) {
             if (!player()->hasActorStatus(cf::ACTOR_STATE_KNOCK_BACK) &&
                 blownAway == 0) {
                 mMoveRate = getInputRate() * 0.81f;
             }
         }
 
-        mMoveRate = getInputRate() * player()->getSpeedRate();
+        const bool sprintBlocked = moveBlocked ||
+            player()->hasActorStatus(cf::ACTOR_STATE_DEFEATED) ||
+            player()->hasActorStatus(cf::ACTOR_STATE_ANY_DOWN);
+        const f32 speedRate = mFieldSprint.update(
+            monado::profiles::isEnhanced(),
+            inBattle,
+            !sprintBlocked,
+            dist,
+            isPressed(PAD_INPUT_FLAG_CLASSIC_L3),
+            player()->getSpeedRate());
+        mMoveRate = getInputRate() * speedRate;
     }
 
     if ((player()->hasActorStatus(cf::ACTOR_STATE_IDLE) ||

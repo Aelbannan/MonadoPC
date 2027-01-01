@@ -1129,6 +1129,7 @@ constexpr Mapping kClassicMappings[] = {
     {"+", "Space / Tab", "Menu"},
     {"-", "Minus / Left Shift", "View"},
     {"HOME", "Escape", "-"},
+    {"Sprint (Enhanced)", "Left Ctrl", "L3"},
 };
 constexpr Mapping kNunchukMappings[] = {
     {"Nunchuk Stick", "W A S D", "Left Stick"},
@@ -1143,6 +1144,7 @@ constexpr Mapping kNunchukMappings[] = {
     {"HOME", "Escape", "-"},
     {"Shake Remote", "Middle Click", "B"},
     {"Shake Nunchuk", "Q", "RB"},
+    {"Sprint (Enhanced)", "Left Ctrl", "L3"},
 };
 
 template <size_t COUNT>

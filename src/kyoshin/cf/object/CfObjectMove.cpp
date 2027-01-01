@@ -95,6 +95,8 @@ void cf::CfObjectMove::update() {
     if (!cf::CfGameManager::isSceneStopped()) {
         updatePosition();
         tickSubAnims();
+    } else if (mController != nullptr) {
+        mController->onSceneStopped();
     }
     if (isLookingAt()) {
         if (mLookAtObject != nullptr) {

@@ -43,6 +43,7 @@ struct Press {
     uint32_t end;
     bool down = false;
     bool isR3 = false;
+    bool isL3 = false;
 };
 
 std::vector<Press> s_script;
@@ -250,15 +251,22 @@ void updatePlayers() {
 namespace {
 
 constexpr uint32_t kKpadHoldR3Bit = 0x00010000u; // PC version: carried in KPADStatus::hold bit 16
+constexpr uint32_t kKpadHoldL3Bit = 0x00020000u; // PC version: carried in KPADStatus::hold bit 17
 bool s_r3Held[kPlayers] = {};
 SourceId s_r3Source[kPlayers] = {};
 bool s_r3KeyHeld = false; // keyboard R fallback for Classic players in diamond_arts mode
 bool s_r3ScriptHeld = false; // MONADO_INPUT_SCRIPT "r3" press
+bool s_l3Held[kPlayers] = {};
+SourceId s_l3Source[kPlayers] = {};
+bool s_l3PendingPress[kPlayers] = {}; // latched so quick taps between KPAD polls are not dropped
+bool s_l3KeyHeld = false; // keyboard Left Ctrl fallback for L3 sprint toggle
+bool s_l3KeyPendingPress = false;
+bool s_l3ScriptHeld = false; // MONADO_INPUT_SCRIPT "l3" press
 
-const std::array<Button, 16>& getButtons() {
-    static const std::array<Button, 16> buttons = [] {
+const std::array<Button, 17>& getButtons() {
+    static const std::array<Button, 17> buttons = [] {
         const aurora::wpad::Controls& c = aurora::wpad::controls();
-        return std::array<Button, 16>{{
+        return std::array<Button, 17>{{
             {"a", c.cl.a, c.a, WPAD_CL_BUTTON_A, WPAD_BUTTON_A},
             {"b", c.cl.b, c.b, WPAD_CL_BUTTON_B, WPAD_BUTTON_B},
             {"x", c.cl.x, c.one, WPAD_CL_BUTTON_X, WPAD_BUTTON_1},
@@ -271,6 +279,7 @@ const std::array<Button, 16>& getButtons() {
             {"zl", c.cl.zl, 0, WPAD_CL_TRIGGER_ZL, 0},
             {"zr", c.cl.zr, 0, WPAD_CL_TRIGGER_ZR, 0},
             {"r3", 0, 0, 0, kKpadHoldR3Bit},
+            {"l3", 0, 0, 0, kKpadHoldL3Bit},
             {"up", c.cl.up, c.up, WPAD_CL_BUTTON_UP, WPAD_BUTTON_UP},
             {"down", c.cl.down, c.down, WPAD_CL_BUTTON_DOWN, WPAD_BUTTON_DOWN},
             {"left", c.cl.left, c.left, WPAD_CL_BUTTON_LEFT, WPAD_BUTTON_LEFT},
@@ -296,7 +305,8 @@ void parseScript() {
         if (std::sscanf(item.c_str(), "%u:%7[a-z0-9]:%u", &frame, name, &held) >= 2) {
             for (const Button& button : getButtons()) {
                 if (button.name == name) {
-                    s_script.push_back({button.classic, button.core, frame, frame + held, false, button.name == "r3"});
+                    s_script.push_back(
+                        {button.classic, button.core, frame, frame + held, false, button.name == "r3", button.name == "l3"});
                     known = true;
                 }
             }
@@ -444,6 +454,12 @@ void noteEvent(const SDL_Event& event) {
         if (event.key.scancode == SDL_SCANCODE_R) {
             s_r3KeyHeld = true;
         }
+        if (event.key.scancode == SDL_SCANCODE_LCTRL) {
+            s_l3KeyHeld = true;
+            if (!isGameInputBlocked()) {
+                s_l3KeyPendingPress = true;
+            }
+        }
         s_lastGamepad = aurora::input::kInvalidSourceId;
         if (s_isJoining && event.key.scancode == SDL_SCANCODE_ESCAPE) {
             cancelJoining();
@@ -471,6 +487,17 @@ void noteEvent(const SDL_Event& event) {
                 }
             }
         }
+        if (event.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK) {
+            for (int player = 0; player < kPlayers; player++) {
+                if (aurora::pad::port_controller(player) == gamepad) {
+                    s_l3Held[player] = true;
+                    s_l3Source[player] = gamepad;
+                    if (!isGameInputBlocked()) {
+                        s_l3PendingPress[player] = true;
+                    }
+                }
+            }
+        }
         // Also closes them while somebody is to join, unless it is the first press of another gamepad
         if (event.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE && (!s_isJoining || gamepad == s_askingGamepad)) {
             ui::toggle();
@@ -488,6 +515,9 @@ void noteEvent(const SDL_Event& event) {
         if (event.key.scancode == SDL_SCANCODE_R) {
             s_r3KeyHeld = false;
         }
+        if (event.key.scancode == SDL_SCANCODE_LCTRL) {
+            s_l3KeyHeld = false;
+        }
         if (s_heldButton == std::pair(aurora::input::kInvalidSourceId, static_cast<int>(event.key.scancode))) {
             s_heldButton.reset();
         }
@@ -499,6 +529,14 @@ void noteEvent(const SDL_Event& event) {
                 if (s_r3Source[player] == gamepad || aurora::pad::port_controller(player) == gamepad) {
                     s_r3Held[player] = false;
                     s_r3Source[player] = aurora::input::kInvalidSourceId;
+                }
+            }
+        }
+        if (event.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK) {
+            for (int player = 0; player < kPlayers; player++) {
+                if (s_l3Source[player] == gamepad || aurora::pad::port_controller(player) == gamepad) {
+                    s_l3Held[player] = false;
+                    s_l3Source[player] = aurora::input::kInvalidSourceId;
                 }
             }
         }
@@ -516,15 +554,26 @@ void noteEvent(const SDL_Event& event) {
                 s_r3Held[player] = false;
                 s_r3Source[player] = aurora::input::kInvalidSourceId;
             }
+            if (s_l3Held[player] &&
+                (s_l3Source[player] == gamepad || !aurora::pad::controller_identity(s_l3Source[player]))) {
+                s_l3Held[player] = false;
+                s_l3Source[player] = aurora::input::kInvalidSourceId;
+                s_l3PendingPress[player] = false;
+            }
         }
         return;
     }
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         s_heldButton.reset(); // the release may never come
         s_r3KeyHeld = false;
+        s_l3KeyHeld = false;
+        s_l3KeyPendingPress = false;
         for (int player = 0; player < kPlayers; player++) {
             s_r3Held[player] = false;
             s_r3Source[player] = aurora::input::kInvalidSourceId;
+            s_l3Held[player] = false;
+            s_l3Source[player] = aurora::input::kInvalidSourceId;
+            s_l3PendingPress[player] = false;
         }
         return;
     default:
@@ -600,6 +649,36 @@ bool isPhysicalR3Held(int32_t chan) {
     const bool keyForChan = s_r3KeyHeld && (s_isKeyboardLent ? chan == 1 : chan == 0);
     const bool scriptForChan = (chan == 0) && s_r3ScriptHeld;
     return s_r3Held[chan] || keyForChan || scriptForChan;
+}
+
+bool isPhysicalL3Held(int32_t chan) {
+    if (chan < 0 || chan >= kPlayers) {
+        return false;
+    }
+    const bool keyOwner = s_isKeyboardLent ? (chan == 1) : (chan == 0);
+    if (isGameInputBlocked()) {
+        s_l3PendingPress[chan] = false;
+        if (keyOwner) {
+            s_l3KeyPendingPress = false;
+        }
+        return false;
+    }
+    if (s_l3Held[chan]) {
+        if (s_l3Source[chan] == aurora::input::kInvalidSourceId ||
+            aurora::pad::port_controller(chan) != s_l3Source[chan]) {
+            s_l3Held[chan] = false;
+            s_l3Source[chan] = aurora::input::kInvalidSourceId;
+            s_l3PendingPress[chan] = false;
+        }
+    }
+    const bool pending = s_l3PendingPress[chan] || (keyOwner && s_l3KeyPendingPress);
+    s_l3PendingPress[chan] = false;
+    if (keyOwner) {
+        s_l3KeyPendingPress = false;
+    }
+    const bool keyForChan = s_l3KeyHeld && keyOwner;
+    const bool scriptForChan = (chan == 0) && s_l3ScriptHeld;
+    return s_l3Held[chan] || keyForChan || scriptForChan || pending;
 }
 
 int32_t applyOverrideToKpad(int32_t chan, void* samples, size_t stride, int32_t count, int32_t capacity) {
@@ -713,11 +792,12 @@ void update(uint32_t frame) {
         s_producer = state.add_producer();
     }
     bool anyScriptR3 = false;
+    bool anyScriptL3 = false;
     for (Press& press : s_script) {
         const bool down = frame >= press.begin && frame < press.end;
         if (down != press.down) {
             press.down = down;
-            if (!press.isR3) {
+            if (!press.isR3 && !press.isL3) {
                 state.set_value(s_producer, press.classic, down ? 1.0f : 0.0f);
                 if (press.core != aurora::binding::kInvalidControlId) {
                     state.set_value(s_producer, press.core, down ? 1.0f : 0.0f);
@@ -727,8 +807,12 @@ void update(uint32_t frame) {
         if (press.isR3 && press.down) {
             anyScriptR3 = true;
         }
+        if (press.isL3 && press.down) {
+            anyScriptL3 = true;
+        }
     }
     s_r3ScriptHeld = anyScriptR3;
+    s_l3ScriptHeld = anyScriptL3;
 }
 
 } // namespace input_aurora

@@ -359,6 +359,12 @@ monado_add_unit_test(test_chance_arts
 )
 target_include_directories(test_chance_arts PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
+monado_add_unit_test(test_field_sprint
+    SOURCES
+        unit/test_field_sprint.cpp
+)
+target_include_directories(test_field_sprint PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
 monado_add_unit_test(test_fs_and_formats
     SOURCES
         unit/test_fs_and_formats.cpp

@@ -170,6 +170,7 @@ void cf::CtrlPartner::setHasPerson(bool hasPerson) {
 
 void cf::CtrlPartner::setSteered(bool isSteered) {
     mIsSteered = isSteered;
+    mFieldSprint.reset();
     mHasLeaderJumped = false;
     mHasFallen = false;
     mObjectTargetId = 0;
@@ -420,6 +421,7 @@ void cf::CtrlPartner::steer() {
 
     ml::CVec3 sway;
     if (actor->isStatusActive(BATTLE_STATUS_SWAY) && calcSwayDir(&sway) != 0) {
+        mFieldSprint.reset();
         mMoveAngle = mFaceAngle = ml::math::atan2Rad(sway.x, sway.z);
         mMoveRate = 0.4f;
         impl->setFlags(CfObjectImpl::FLAG_NO_CONTROL, true);
@@ -427,6 +429,7 @@ void cf::CtrlPartner::steer() {
     }
     mMoveRate = 0.0f;
     if (isHeldStill() || actor->hasActorStatus(ACTOR_STATE_COMMAND)) {
+        mFieldSprint.reset();
         if (!impl->hasAnyFlags(CfObjectImpl::FLAG_NO_CONTROL)) {
             impl->setFlags(CfObjectImpl::FLAG_NO_CONTROL, true);
             actor->mTarget[0]->mFlags.set(CActParamAnim::ANIM_KEEP_HEADING);
@@ -469,11 +472,24 @@ void cf::CtrlPartner::steer() {
     setDirectionFlags(target);
 
     if (actor->isStatusActive(BATTLE_STATUS_NO_MOVE) || actor->isStatusActive(BATTLE_STATUS_BIND)) {
+        mFieldSprint.reset();
         return;
     }
-    const f32 tilt = ml::math::sqrt(stickX * stickX + stickY * stickY);
-    mMoveRate = (tilt < 1.0f ? tilt : 1.0f) * actor->getSpeedRate();
-    if (actor->hasActorStatus(ACTOR_STATE_IN_BATTLE) && !actor->hasActorStatus(ACTOR_STATE_KNOCK_BACK) &&
+    const f32 rawTilt = ml::math::sqrt(stickX * stickX + stickY * stickY);
+    const f32 tilt = rawTilt < 1.0f ? rawTilt : 1.0f;
+    const bool inBattle = actor->hasActorStatus(ACTOR_STATE_IN_BATTLE);
+    const bool sprintBlocked =
+        actor->hasActorStatus(ACTOR_STATE_DEFEATED) ||
+        actor->hasActorStatus(ACTOR_STATE_ANY_DOWN);
+    const f32 speedRate = mFieldSprint.update(
+        monado::profiles::isEnhanced(),
+        inBattle,
+        !sprintBlocked,
+        tilt,
+        isPressed(PAD_INPUT_FLAG_CLASSIC_L3),
+        actor->getSpeedRate());
+    mMoveRate = tilt * speedRate;
+    if (inBattle && !actor->hasActorStatus(ACTOR_STATE_KNOCK_BACK) &&
         !actor->hasActorStatus(ACTOR_STATE_BLOWN_AWAY)) {
         mMoveRate *= 0.81f;
     }
