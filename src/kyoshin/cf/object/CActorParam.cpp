@@ -1,5 +1,7 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/cf/BattleEffects.hpp" // PC version
+#include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CArtsParam.hpp"
@@ -602,7 +604,14 @@ void cf::CActorParam::updateStatusEntries(float dt) {
                 if (this->isStatusActive(cf::BATTLE_STATUS_NO_DAMAGE)) amount = 0.0f;
                 this->applyDamage((float)(-(int)amount), cf::DAMAGE_TYPE_ADD, 0, 0);
                 countEnemyDeathByAddedDamage(this);
-                if (this->isStatusActive(cf::BATTLE_STATUS_SLEEP)) this->clearStatusId(cf::BATTLE_STATUS_SLEEP);
+                if (this->isStatusActive(cf::BATTLE_STATUS_SLEEP)) {
+                    cf::CBattleStateEntry* sleepEntry = this->findStatusEntry(cf::BATTLE_STATUS_SLEEP);
+                    if (sleepEntry != nullptr &&
+                        cf::enhanced_battle::shouldAddedDamageClearSleep(
+                            sleepEntry->mMoveSerial, e->mMoveSerial, monado::profiles::isEnhanced())) {
+                        this->clearStatusId(cf::BATTLE_STATUS_SLEEP);
+                    }
+                }
                 break;
             }
             case cf::BATTLE_STATUS_TP_REGENERATION: {

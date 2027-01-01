@@ -3065,6 +3065,16 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
     const ReactionSnapshot prevDown = snapshotReaction(target, cf::BATTLE_STATUS_DOWN);
     const ReactionSnapshot prevFaint = snapshotReaction(target, cf::BATTLE_STATUS_FAINT);
 
+    const bool enhanced = monado::profiles::isEnhanced();
+    const bool isMeliaDischarge =
+        (actor->mKindFlags & cf::CfObject::KIND_PC) != 0 &&
+        cf::enhanced_arts::isMeliaElementalDischarge(actor->mDataIndex, sub->mArtsId, enhanced);
+    const bool isReleaseHit = cf::enhanced_battle::isElementalDischargeReleaseHit(
+        isMeliaDischarge,
+        (local.mFlags[1].flags & cf::CActorMove::MOVE_TALENT_ARTS) != 0,
+        actor->getMoveIndex(),
+        enhanced);
+
     switch (sub->mAtkType) {
     case cf::CAttackParam::ARTS_ATK_TYPE_PHYSICAL:
     case cf::CAttackParam::ARTS_ATK_TYPE_ETHER:
@@ -3078,6 +3088,10 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
     case cf::CAttackParam::ARTS_ATK_TYPE_AURA_ETHER:
         carryOutAura(actor, target, move);
         break;
+    }
+
+    if (isReleaseHit) {
+        return;
     }
 
     if (targetHittable && !mVision.isLandingMoves() && !mSuddenCommu.isActive()) {
@@ -3387,23 +3401,6 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                     cf::BATTLE_STATUS_ATTACK_SPEED_DOWN, 0x32, false);
                 emitHitStatus(attacker, target, move, ev, bonus, cf::BATTLE_STATUS_HIT_BIND, cf::BATTLE_STATUS_BIND, 0, false);
 
-                if (!(move->mFlags[0].flags & cf::CActorMove::RESULT_ARMOUR)) {
-                    cf::CBattleStateEntry* entry = attacker->findStatusEntry(cf::BATTLE_STATUS_PIERCE_ARMOUR);
-                    if (entry != nullptr ||
-                        (entry = attacker->findStatusEntry(cf::BATTLE_STATUS_PIERCE_ALL_ARMOUR)) != nullptr) {
-                        if ((int)target->getFamily() == cf::CActorParam::FAMILY_ARMOURED || (int)target->getFamily() == cf::CActorParam::FAMILY_FULLY_ARMOURED) {
-                            cf::CBattleStateEntry damageEvent;
-                            std::memset(&damageEvent, 0, sizeof(damageEvent));
-                            damageEvent.mGiverId = attacker->mObjectId;
-                            damageEvent.mSourceKey = 0;
-                            damageEvent.mId = cf::BATTLE_STATUS_ADDED_DAMAGE;
-                            damageEvent.mValue = entry->mValue;
-                            damageEvent.mTimeLeft = damageEvent.mInterval = 0.35f;
-                            applyBattleEvent(attacker, target, &damageEvent, move);
-                        }
-                    }
-                }
-
                 if (attacker->getSkillTable() != nullptr) {
                     s32 value, chance;
                     if (attacker->getSkillTable()->GetSumMax(cf::SKILL_HIT_DRAIN_TP, &value, &chance) &&
@@ -3415,6 +3412,32 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                         drainEvent.mId = cf::BATTLE_STATUS_DRAIN_TP;
                         drainEvent.mValue = value;
                         applyBattleEvent(attacker, target, &drainEvent, move);
+                    }
+                }
+            }
+
+            const bool isAutoAttack = (move->mFlags[1].flags & cf::CActorMove::MOVE_ATTACK) != 0;
+            const bool isArtOrTalentArt =
+                (move->mFlags[1].flags & (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS)) != 0;
+            const bool isBlockedByGuardOrAbsorb =
+                (move->mFlags[0].flags &
+                 (cf::CActorMove::RESULT_ARTS_GUARDED | cf::CActorMove::RESULT_ABSORBED)) != 0;
+            if (cf::enhanced_battle::shouldApplyEnchantAddedDamage(
+                    isAutoAttack, isArtOrTalentArt, isBlockedByGuardOrAbsorb, monado::profiles::isEnhanced()) &&
+                !(move->mFlags[0].flags & cf::CActorMove::RESULT_ARMOUR)) {
+                cf::CBattleStateEntry* entry = attacker->findStatusEntry(cf::BATTLE_STATUS_PIERCE_ARMOUR);
+                if (entry != nullptr ||
+                    (entry = attacker->findStatusEntry(cf::BATTLE_STATUS_PIERCE_ALL_ARMOUR)) != nullptr) {
+                    if ((int)target->getFamily() == cf::CActorParam::FAMILY_ARMOURED ||
+                        (int)target->getFamily() == cf::CActorParam::FAMILY_FULLY_ARMOURED) {
+                        cf::CBattleStateEntry damageEvent;
+                        std::memset(&damageEvent, 0, sizeof(damageEvent));
+                        damageEvent.mGiverId = attacker->mObjectId;
+                        damageEvent.mSourceKey = 0;
+                        damageEvent.mId = cf::BATTLE_STATUS_ADDED_DAMAGE;
+                        damageEvent.mValue = entry->mValue;
+                        damageEvent.mTimeLeft = damageEvent.mInterval = 0.35f;
+                        applyBattleEvent(attacker, target, &damageEvent, move);
                     }
                 }
             }
