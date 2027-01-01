@@ -59,7 +59,7 @@ const struct {
     {"glow", "40"}, {"sharpening", "30"}, {"picture_brightness", "110"}, {"picture_contrast", "120"},
     {"picture_saturation", "90"}, {"protect_dark_areas", "true"}, {"protect_vivid_colors", "true"},
     {"night_darkness", "55"}, {"open_darkness", "30"}, {"open_character_darkness", "20"}, {"blue_nights", "45"}, {"indoor_darkness", "25"}, {"darkness_0402", "35"}, {"character_darkness_0402", "15"},
-    {"detailed_faces", "true"}, {"pixel_lighting", "true"}, {"scenery_pixel_lighting", "true"},
+    {"detailed_faces", "true"}, {"smooth_models", "true"}, {"pixel_lighting", "true"}, {"scenery_pixel_lighting", "true"},
     {"soft_highlights", "true"}, {"surface_relief", "70"}, {"metal_shine", "80"}, {"energy_lines", "60"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"}, {"button_prompts", "playstation"},
@@ -121,6 +121,7 @@ void checkChanged(const Config& config) {
     CHECK(config.mapSceneryLamps[monado::maps::find(402)] == 1);
     CHECK(config.mapSceneryLamps[monado::maps::find(401)] == -1);
     CHECK(config.detailedFaces);
+    CHECK(config.smoothModels);
     CHECK(config.pixelLighting);
     CHECK(config.sceneryPixelLighting);
     CHECK(config.softHighlights);
@@ -191,6 +192,7 @@ void testDefaultsAreVanilla() {
     CHECK(getRemainingLight(0, false, 0) == 1.0f && getRemainingLight(0, true, 0) == 1.0f);
     CHECK(!getSceneryLamps(monado::maps::find(701)));
     CHECK(!config.detailedFaces);
+    CHECK(!config.smoothModels);
     CHECK(!getDetailedFaces());
     CHECK(!config.pixelLighting);
     CHECK(!getPixelLighting());
@@ -297,7 +299,7 @@ void testBadValues() {
         {"scenery_lamps_0402", "2"}, {"scenery_lamps", "auto"},
         {"baked_shading", "-1"},   {"baked_shading", "101"},    {"ambient_occlusion", "101"},
         {"ambient_occlusion", "low"}, {"ambient_occlusion_method", "hbao"},
-        {"character_shadows", "1"}, {"detailed_faces", "high"},
+        {"character_shadows", "1"}, {"detailed_faces", "high"}, {"smooth_models", "high"},
         {"character_shadows", "1"}, {"anisotropic_filtering", "4x"}, {"anti_aliasing", "true"},
         {"map_distance", "0"},     {"map_distance", "4"},
         {"character_distance", "0"}, {"character_distance", "9"},
@@ -581,6 +583,7 @@ void testRuntimeChanges() {
     CHECK(!getSceneryLamps(map));
     CHECK(change("scenery_shadows", "true"));
     CHECK(change("detailed_faces", "true"));
+    CHECK(change("smooth_models", "true") && getSmoothModels());
     CHECK(getDetailedFaces());
     CHECK(change("pixel_lighting", "true"));
     CHECK(getPixelLighting());

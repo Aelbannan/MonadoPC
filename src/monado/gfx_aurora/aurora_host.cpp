@@ -36,6 +36,7 @@
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <aurora/gfx.h>
+#include <aurora/dl.hpp>
 #include <aurora/gfx.hpp>
 #include <dolphin/gx.h>
 #include <dolphin/gx/GXAurora.h>
@@ -654,10 +655,11 @@ bool pollEvents() {
 }
 
 void requestShaders() {
-    const uint8_t models = getModelLightOptions();
+    const uint8_t curved = config::getSmoothModels() ? AURORA_LIGHT_CURVED : 0;
+    const uint8_t models = getModelLightOptions() | curved;
     const bool hasShine = config::getMetalShine() > 0;
     AuroraPrecompileLightOptions(models, getSceneryLightOptions(false),
-                                 hasShine || config::getEnergyLines() > 0 ? getMetalModelLightOptions(true) : 0,
+                                 hasShine || config::getEnergyLines() > 0 ? getMetalModelLightOptions(true) | curved : 0,
                                  hasShine && maps::hasMetal(maps::s_current) ? getSceneryLightOptions(true) : 0);
 }
 
@@ -666,9 +668,12 @@ namespace {
 // Of the last frames. The game draws only in every second one.
 std::array<float, 4> s_drawBufferShares{};
 size_t s_nextDrawBufferShare = 0;
+float s_drawBufferPeak = 0.0f;
 
 void noteDrawBufferShare() {
-    s_drawBufferShares[s_nextDrawBufferShare++ % s_drawBufferShares.size()] = aurora_get_stats()->drawBufferShare;
+    const float share = aurora_get_stats()->drawBufferShare;
+    s_drawBufferShares[s_nextDrawBufferShare++ % s_drawBufferShares.size()] = share;
+    s_drawBufferPeak = std::max(s_drawBufferPeak, share);
 }
 
 } // namespace
@@ -676,6 +681,8 @@ void noteDrawBufferShare() {
 float getDrawBufferShare() {
     return *std::max_element(s_drawBufferShares.begin(), s_drawBufferShares.end());
 }
+
+float takeDrawBufferPeak() { return std::exchange(s_drawBufferPeak, 0.0f); }
 
 void reserveDrawBuffers(uint32_t players) {
     s_players.store(players, std::memory_order_relaxed); // for updateDrawBuffers
@@ -1348,6 +1355,28 @@ void setModelLighting(bool isModel, bool isOfMetal, bool isScenery, bool hasEner
     if (options != s_applied) {
         AuroraSetLightOptions(options);
         s_applied = options;
+    }
+}
+
+void appendCurvedTriangles(std::vector<uint8_t>& list, uint32_t format, const std::vector<uint8_t>& vertices,
+                           const std::vector<uint32_t>& curves, const std::vector<uint32_t>& moves, uint32_t count) {
+    static_assert(sizeof(AuroraCurve) == 10 * sizeof(uint32_t) && sizeof(AuroraCurveMove) == 2 * sizeof(uint32_t));
+    aurora::gx::dl::append_curved(list, static_cast<GXVtxFmt>(format), vertices.data(),
+                                  static_cast<u32>(vertices.size()),
+                                  reinterpret_cast<const AuroraCurve*>(curves.data()), count,
+                                  reinterpret_cast<const AuroraCurveMove*>(moves.data()),
+                                  static_cast<u32>(moves.size() / 2));
+}
+
+// So many parts that none is further than a third of a pixel from the curve: with twice as many it is a quarter as far.
+void setCurveBulge(float share) {
+    static u8 s_applied = 1;
+    const float pixels = share * static_cast<float>(getPictureSize().height);
+    const float steps = pixels > 0.0f ? std::ceil(std::sqrt(pixels * 3.0f)) : 1.0f; // also if it is no number
+    const u8 wanted = static_cast<u8>(std::clamp(steps, 1.0f, static_cast<float>(AURORA_MAX_CURVE_STEPS)));
+    if (wanted != s_applied) {
+        AuroraSetCurveSteps(wanted);
+        s_applied = wanted;
     }
 }
 

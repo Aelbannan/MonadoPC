@@ -69,6 +69,7 @@ constexpr struct {
     {"MONADO_PROTECT_DARK_AREAS", "protect_dark_areas"},
     {"MONADO_PROTECT_VIVID_COLORS", "protect_vivid_colors"},
     {"MONADO_DETAILED_FACES", "detailed_faces"},
+    {"MONADO_SMOOTH_MODELS", "smooth_models"},
     {"MONADO_PIXEL_LIGHTING", "pixel_lighting"},
     {"MONADO_SCENERY_PIXEL_LIGHTING", "scenery_pixel_lighting"},
     {"MONADO_SOFT_HIGHLIGHTS", "soft_highlights"},
@@ -181,6 +182,7 @@ std::atomic<int> s_surfaceRelief{Config{}.surfaceRelief};
 std::atomic<int> s_metalShine{Config{}.metalShine};
 std::atomic<int> s_energyLines{Config{}.energyLines};
 std::atomic<bool> s_detailedFaces{Config{}.detailedFaces};
+std::atomic<bool> s_smoothModels{Config{}.smoothModels};
 std::atomic<bool> s_pixelLighting{Config{}.pixelLighting};
 std::atomic<bool> s_sceneryPixelLighting{Config{}.sceneryPixelLighting};
 std::atomic<bool> s_softHighlights{Config{}.softHighlights};
@@ -249,6 +251,7 @@ void publish() {
     s_metalShine.store(s_config.metalShine, std::memory_order_relaxed);
     s_energyLines.store(s_config.energyLines, std::memory_order_relaxed);
     s_detailedFaces.store(s_config.detailedFaces, std::memory_order_relaxed);
+    s_smoothModels.store(s_config.smoothModels, std::memory_order_relaxed);
     s_pixelLighting.store(s_config.pixelLighting, std::memory_order_relaxed);
     s_sceneryPixelLighting.store(s_config.sceneryPixelLighting, std::memory_order_relaxed);
     s_softHighlights.store(s_config.softHighlights, std::memory_order_relaxed);
@@ -408,6 +411,7 @@ void copyValues(Config& to, const Config& from) {
     to.mapCharacterDarkness = from.mapCharacterDarkness;
     to.mapSceneryLamps = from.mapSceneryLamps;
     to.detailedFaces = from.detailedFaces;
+    to.smoothModels = from.smoothModels;
     to.pixelLighting = from.pixelLighting;
     to.sceneryPixelLighting = from.sceneryPixelLighting;
     to.softHighlights = from.softHighlights;
@@ -656,6 +660,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "detailed_faces") {
         return parseBool(value, config.detailedFaces);
+    }
+    if (key == "smooth_models") {
+        return parseBool(value, config.smoothModels);
     }
     if (key == "pixel_lighting") {
         return parseBool(value, config.pixelLighting);
@@ -1008,6 +1015,7 @@ std::string toIni(const Config& config) {
     text += std::string("protect_vivid_colors = ") + boolName(config.pictureFinish.protectVividColors) + "\n";
     text += "; The faces that the party has in cutscenes, all the time: true or false (default).\n";
     text += std::string("detailed_faces = ") + boolName(config.detailedFaces) + "\n";
+    text += std::string("smooth_models = ") + boolName(config.smoothModels) + "\n";
     text += "; Light characters, enemies and objects at each pixel: true, or false (default) at each corner of\n"
             "; their triangles.\n";
     text += std::string("pixel_lighting = ") + boolName(config.pixelLighting) + "\n";
@@ -1381,6 +1389,10 @@ float getRemainingModelLight(int map, bool isIndoors, int second, float closenes
 
 bool getDetailedFaces() {
     return s_detailedFaces.load(std::memory_order_relaxed);
+}
+
+bool getSmoothModels() {
+    return s_smoothModels.load(std::memory_order_relaxed);
 }
 
 int getSurfaceRelief() {

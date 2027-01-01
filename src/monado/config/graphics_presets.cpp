@@ -37,6 +37,7 @@ constexpr struct {
     {"energy_lines",             {"0",        "0",        "100",      "100"}},
     {"soft_highlights",          {"false",    "true",     "true",     "true"}},
     {"detailed_faces",           {"false",    "false",    "true",     "true"}},
+    {"smooth_models",            {"false",    "false",    "true",     "true"}},
     {"map_distance",             {"1",        "1",        "2",        "3"}},
     {"character_distance",       {"1",        "1",        "2",        "4"}},
     {"grass_density",            {"1",        "1",        "2",        "4"}},

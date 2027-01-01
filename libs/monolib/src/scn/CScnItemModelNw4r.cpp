@@ -44,6 +44,7 @@
 #include "CMdlLook.hpp"
 #include "DetailedFace.hpp"
 #include "monolib/scn/ModelLighting.hpp"
+#include "CurvedModels.hpp"
 #include <new>
 #include <monolib/scn/CScnItemCameraNw4r.hpp>
 #include <monolib/scn/ICulling.hpp>
@@ -94,6 +95,9 @@ CScnItemModelNw4r::CScnItemModelNw4r(CScn* pParent, nw4r::g3d::ResMdl mdl,
       mIsDetailedFace(false),
       mLidClosure(0.0f),
       mUpperLidDegrees(0.0f) {
+#ifdef TARGET_PC
+    curved_models::add(this);
+#endif
     if (mDrawGroup == -1) {
         mDrawGroup = 7;
     }
@@ -355,6 +359,7 @@ void CScnItemModelNw4rSwingNode::setRates(f32 spring, f32 damping) {
 CScnItemModelNw4r::~CScnItemModelNw4r() {
 #ifdef TARGET_PC
     monado::friendly_slime::forget(mScnMdl);
+    curved_models::remove(this);
 #endif
     mScnMdl->Destroy();
 }
@@ -1319,6 +1324,7 @@ void CScnItemModelNw4r::ExecCallback_DRAW_OPA(nw4r::g3d::ScnObj::Timing timing,
         return;
     }
     ml::setModelLighting(getLitDraws());
+    curved_models::prepare(mParent, this);
     if (mFlags.test(SCN_MODEL_OWN_LIGHT)) {
         mParent->mLgtCtrl->loadModelLights(&mEnvLight);
     } else {
@@ -1356,6 +1362,7 @@ void CScnItemModelNw4r::ExecCallback_DRAW_XLU(nw4r::g3d::ScnObj::Timing timing,
     }
     ml::setModelLighting(timing != nw4r::g3d::ScnObj::CALLBACK_TIMING_A ? ml::LitDraws::OTHER : getLitDraws());
     if (timing == nw4r::g3d::ScnObj::CALLBACK_TIMING_A) {
+        curved_models::prepare(mParent, this);
         if (mFlags.test(SCN_MODEL_OWN_LIGHT)) {
             mParent->mLgtCtrl->loadModelLights(&mEnvLight);
         } else {

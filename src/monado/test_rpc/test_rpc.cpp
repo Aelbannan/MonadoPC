@@ -806,6 +806,7 @@ Json getTimings() {
     result.add("has_gpu", Json(report.hasGpu));
     result.add("gpu_ms", Json(report.gpuMs));
     result.add("gpu", toJson(report.gpu));
+    result.add("draw_buffers", Json(aurora_host::takeDrawBufferPeak()));
     return result;
 }
 
@@ -1659,6 +1660,7 @@ void handle(const std::string& line) {
     } else if (command == "timings_start") {
         timings::setWanted(timings::Reader::Test, false); // starts anew
         timings::setWanted(timings::Reader::Test, true);
+        aurora_host::takeDrawBufferPeak();
         reply("");
     } else if (command == "timings_stop") {
         if (!timings::isWanted(timings::Reader::Test)) {

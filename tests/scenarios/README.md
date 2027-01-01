@@ -367,6 +367,7 @@ All times are milliseconds for each picture of the game. `game.measure(frames)` 
 | `gpu_ms`, `gpu` | The GPU's total, and its render passes. `has_gpu` is false if the graphics card cannot be timed |
 | `cpu` | The parts of the main thread's work. They add up to `picture_ms`, with the rows that begin with "Waiting" |
 | `render_thread_ms` | The CPU's work to pass the pictures on to the GPU, at the same time as the main thread |
+| `draw_buffers` | No time: how full the fullest buffer for vertices and such was in the largest picture, 0 to 1. Almost the same in every run |
 
 - `compare_timings` takes turns between both settings. `change` is the median of the rounds, and `+-` how much it varies by
   itself: a change that is not clearly larger says nothing. More `rounds` help.

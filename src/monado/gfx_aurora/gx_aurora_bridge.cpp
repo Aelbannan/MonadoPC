@@ -17,6 +17,7 @@
 #include <monolib/scn/CharacterShadows.hpp>
 #include <monolib/scn/PlantMarks.hpp>
 #include <monolib/scn/SceneryLampHost.hpp>
+#include <monolib/scn/CurvedModelsHost.hpp>
 #include <monolib/scn/ModelLighting.hpp>
 #include <monolib/scn/AntiAliasing.hpp>
 #include <monolib/scn/PictureFinish.hpp>
@@ -224,6 +225,10 @@ static const ml::SetModelLightingFn s_setModelLighting = ml::gpHostSetModelLight
                            isMetalModel || draws == ml::LitDraws::METAL_SCENERY,
                            draws == ml::LitDraws::SCENERY || draws == ml::LitDraws::METAL_SCENERY, hasLines);
 };
+
+// For monolib/scn/CurvedModelsHost.hpp
+static const ml::CurvedModelsHost s_curvedModelsHost = {host::appendCurvedTriangles, host::setCurveBulge};
+static const auto s_setCurvedModelsHost = ml::gpCurvedModelsHost = &s_curvedModelsHost;
 
 static const auto s_setDullBall = ml::gpHostSetDullBall = host::setDullBall;
 

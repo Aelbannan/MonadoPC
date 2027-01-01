@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace monado {
 namespace aurora_host {
@@ -168,6 +169,8 @@ void finishPicture(float x, float y, float width, float height);
 
 // How much of the memory for vertices, indices and such the last frames have used at most, from 0 to 1.
 float getDrawBufferShare();
+// The highest one since the last call.
+float takeDrawBufferPeak();
 // Makes that memory large enough for a picture of each of these players, from the next frame on.
 void reserveDrawBuffers(uint32_t players);
 
@@ -176,6 +179,11 @@ void setDrawsBlocking(bool blocking);
 // See button_prompts::useOf.
 void useButtonsOf(int player);
 // See monolib/scn/ModelLighting.hpp.
+// See monolib/scn/CurvedModelsHost.hpp.
+void appendCurvedTriangles(std::vector<uint8_t>& list, uint32_t format, const std::vector<uint8_t>& vertices,
+                           const std::vector<uint32_t>& curves, const std::vector<uint32_t>& moves, uint32_t count);
+void setCurveBulge(float share);
+
 void setModelLighting(bool isModel, bool isOfMetal, bool isScenery, bool hasEnergyLines);
 
 // See monolib/scn/ModelLighting.hpp.

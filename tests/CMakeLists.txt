@@ -68,6 +68,9 @@ monado_add_unit_test(test_picture_pace SOURCES
 )
 target_include_directories(test_picture_pace PRIVATE ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
+monado_add_unit_test(test_curved_triangles SOURCES unit/test_curved_triangles.cpp)
+target_include_directories(test_curved_triangles PRIVATE ${CMAKE_SOURCE_DIR}/libs/monolib/include)
+
 monado_add_unit_test(test_recording_timeline SOURCES unit/test_recording_timeline.cpp)
 
 monado_add_unit_test(test_config SOURCES

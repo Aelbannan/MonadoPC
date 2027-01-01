@@ -287,6 +287,9 @@ void ResShp::CallPrimitiveDisplayList(bool sync) const {
 #ifdef TARGET_PC
     u32 size = 0;
     const void* list = gpGetDisplayListInPlaceOf != NULL ? gpGetDisplayListInPlaceOf(*this, &size) : NULL;
+    if (list == NULL && gpGetCurvedListOf != NULL) {
+        list = gpGetCurvedListOf(GetParent(), *this, &size);
+    }
     if (list != NULL) {
         GXCallDisplayList(list, size);
         return;

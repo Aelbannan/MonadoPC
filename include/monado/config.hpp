@@ -166,6 +166,7 @@ struct Config {
     MapValues mapCharacterDarkness; // the same for characters, enemies and objects only
     // Gives the party the faces of the cutscenes all the time. The Wii shows simpler ones elsewhere.
     bool detailedFaces = false;
+    bool smoothModels = false; // curved triangles, see monolib/scn/CurvedTriangles.hpp
     // Lights characters at each pixel, not at each corner of their triangles.
     bool pixelLighting = false;
     // The same for the light of the sun and the moon on the scenery.
@@ -322,6 +323,7 @@ int getBackgroundBlur();
 int getSoftFarGrass();
 CharacterShadows getCharacterShadows();
 bool getDetailedFaces();
+bool getSmoothModels();
 bool getPixelLighting();
 bool getSceneryPixelLighting();
 int getSurfaceRelief();

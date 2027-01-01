@@ -362,6 +362,7 @@ set(MONADO_MONOLIB_SOURCES
     libs/monolib/src/scn/CScnRoot.cpp
     libs/monolib/src/scn/CScnRootNw4r.cpp
     libs/monolib/src/scn/CharacterShadows.cpp
+    libs/monolib/src/scn/CurvedModels.cpp
     libs/monolib/src/scn/FriendlySlime.cpp
     libs/monolib/src/scn/SlimeMotion.cpp
     libs/monolib/src/scn/SlimeRig.cpp

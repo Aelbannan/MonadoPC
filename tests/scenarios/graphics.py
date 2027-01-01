@@ -19,6 +19,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from harness import (  # noqa: E402
+    ScenarioFailure,
     SuiteRegistry,
     compare_setting_effect,
     expect_free,
@@ -105,6 +106,24 @@ def surface_relief(game, out_dir):
         )
     finally:
         game.set_config({"surface_relief": "0"})
+
+
+@test("smooth_models", tags=("smoke", "models"), place=COLONY_9, clock=(12, 0))
+def smooth_models(game, out_dir):
+    """Smooth Models sends the curves of the party to the GPU, and stops when it is off.
+
+    Grass and breathing change more of the picture than the rounder outlines do, so this looks at how much is drawn.
+    """
+    try:
+        shares = []
+        for value in ("false", "true", "false"):
+            game.set_config({"smooth_models": value})
+            shares.append(game.measure(20)["draw_buffers"])
+        before, smooth, after = shares
+        if before <= 0.01 or smooth <= 1.3 * max(before, after):  # 1.65 when this was written
+            raise ScenarioFailure(f"no curves: draw buffers {before} without, {smooth} with, {after} without again")
+    finally:
+        game.set_config({"smooth_models": "false"})
 
 
 @test("scenery_lamps_night", tags=("lighting",), place=COLONY_9, clock=(22, 0))
