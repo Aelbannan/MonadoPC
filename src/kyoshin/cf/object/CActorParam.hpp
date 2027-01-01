@@ -4,6 +4,7 @@
 
 #include <types.h>
 #include "kyoshin/cf/object/CBattleState.hpp"
+#include "kyoshin/cf/ToppleLockout.hpp"
 #include "kyoshin/cf/object/CActorState.hpp"
 #include "kyoshin/cf/object/CDebugState.hpp"
 #include "kyoshin/cf/object/CObjectParam.hpp"
@@ -667,6 +668,10 @@ namespace cf {
         s16 mFaintGauge; // full = BATTLE_STATUS_FAINT (column faint_grd guards against it)
         s16 mFaintGaugeMax;
         float mFaintTime;
+        bool mToppleDazeSpent = false; // Enhanced: one Daze per Topple
+        cf::topple_lockout::LockoutTag mLockoutTag = cf::topple_lockout::LockoutTag::Auto;
+        cf::topple_lockout::LockoutTag getLockoutTag() const { return mLockoutTag; }
+        void setLockoutTag(cf::topple_lockout::LockoutTag tag) { mLockoutTag = tag; }
         s32 mDetects;          // 0x161C way of noticing, Detect
         float mSearchRange;
         float mSearchAngle;

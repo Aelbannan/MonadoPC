@@ -4,7 +4,8 @@
 #include "kyoshin/cf/BattleEffects.hpp" // PC version
 #include "kyoshin/cf/ElementalAutoAttack.hpp" // PC version
 #include "monado/profiles.hpp" // PC version
-#include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
+#include "kyoshin/cf/EnhancedBattleFixes.hpp"
+#include "kyoshin/cf/ToppleLockout.hpp" // PC version
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/ChanceArts.hpp" // PC version
@@ -2143,7 +2144,7 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
                 (f32)entry->mValue / 100.0f;
         }
     }
-    if (target->isStatusActive(cf::BATTLE_STATUS_DOWN)) {
+    if (target->isStatusActive(cf::BATTLE_STATUS_DOWN) || cf::topple_lockout::isCrushed(target)) {
         if (attacker->isStatusActive(cf::BATTLE_STATUS_DOWN_DAMAGE_UP)) {
             cf::CBattleStateEntry* entry = attacker->findStatusEntry(cf::BATTLE_STATUS_DOWN_DAMAGE_UP);
             move->mDamageRate +=
@@ -2421,7 +2422,7 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
         if (!(target->mActorFlags & cf::CActorParam::ACTOR_FLAG_SPIKES)) return;
         if (!target->hasActorStatus(cf::ACTOR_STATE_DOWN)) return;
     }
-    if (target->isStatusActive(cf::BATTLE_STATUS_AURA_SEAL)) return;
+    if (cf::topple_lockout::isSpikeSuppressed(target)) return;
     if (move->mFlags[0].flags & cf::CActorMove::RESULT_REFLECTED) return;
 
     // Spikes: statuses 0x40 to 0x67 of the target hurt an attacker who is near enough.
@@ -3610,7 +3611,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
 
             if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN) ||
                 ((target->mActorFlags & cf::CActorParam::ACTOR_FLAG_SPIKES) && hasStatus(target, cf::ACTOR_STATE_DOWN))) {
-                if (!target->isStatusActive(cf::BATTLE_STATUS_AURA_SEAL) && !(localMove.mFlags[0].flags & cf::CActorMove::RESULT_REFLECTED)) {
+                if (!cf::topple_lockout::isSpikeSuppressed(target) && !(localMove.mFlags[0].flags & cf::CActorMove::RESULT_REFLECTED)) {
                     for (int id = 0x40; id < 0x68; id++) {
                         cf::CBattleStateEntry* st = target->getEntryByIndex(id);
                         int cat = 0;
@@ -4007,7 +4008,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
 
         if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN) ||
             ((target->mActorFlags & cf::CActorParam::ACTOR_FLAG_SPIKES) && hasStatus(target, cf::ACTOR_STATE_DOWN))) {
-            if (!target->isStatusActive(cf::BATTLE_STATUS_AURA_SEAL) && !(move->mFlags[0].flags & cf::CActorMove::RESULT_REFLECTED)) {
+            if (!cf::topple_lockout::isSpikeSuppressed(target) && !(move->mFlags[0].flags & cf::CActorMove::RESULT_REFLECTED)) {
                 for (int id = 0x40; id < 0x68; id++) {
                     cf::CBattleStateEntry* st = target->getEntryByIndex(id);
                     int cat = 0;
@@ -5328,6 +5329,13 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
         if (target->mKindFlags & cf::CfObject::KIND_PC) {
             if (mEnemyActors.size() == 0) goto fail;
         }
+        if (cf::topple_lockout::shouldBlockDazeDuringTopple(
+                (target->mKindFlags & cf::CfObject::KIND_ENE) != 0,
+                target->isStatusActive(cf::BATTLE_STATUS_FAINT),
+                target->mToppleDazeSpent,
+                monado::profiles::isEnhanced())) {
+            goto fail;
+        }
         if (giver != nullptr) {
             cf::CActorMove* tgt = move != nullptr ? move : giver->getMove();
             if (tgt->mFlags[0].flags & cf::CActorMove::RESULT_EVADED) goto fail;
@@ -5352,7 +5360,9 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
                 }
                 if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_NEEDS_NO_BREAK |
                     cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                    if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN) && (target->mKindFlags & cf::CfObject::KIND_ENE)) r = 1;
+                    if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN) &&
+                        !cf::topple_lockout::isCrushed(target) &&
+                        (target->mKindFlags & cf::CfObject::KIND_ENE)) r = 1;
                     if (r) goto resisted;
                 }
                 // Statuses of the giver that lengthen or shorten the daze.
@@ -5385,7 +5395,9 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
                 }
                 if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_NEEDS_NO_BREAK |
                     cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                    if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN) && (target->mKindFlags & cf::CfObject::KIND_ENE)) r = 1;
+                    if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN) &&
+                        !cf::topple_lockout::isCrushed(target) &&
+                        (target->mKindFlags & cf::CfObject::KIND_ENE)) r = 1;
                     if (r) goto resisted;
                 }
             }
@@ -5996,6 +6008,16 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
             }
         }
 
+        const bool enhancedEnemy = monado::profiles::isEnhanced() &&
+                                   (target->mKindFlags & cf::CfObject::KIND_ENE) != 0;
+        if (cf::topple_lockout::shouldBlockDazeDuringTopple(
+                enhancedEnemy,
+                target->isStatusActive(cf::BATTLE_STATUS_FAINT),
+                target->mToppleDazeSpent,
+                monado::profiles::isEnhanced())) {
+            return 0;
+        }
+
         if (giver != nullptr) {
             cf::CActorMove* used;
             if (move != nullptr) used = move;
@@ -6068,6 +6090,15 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
             }
         }
 
+        if (enhancedEnemy && cf::topple_lockout::isCrushed(target)) {
+            cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
+            cf::topple_lockout::triggerBurst(giver, target, used);
+            return 1;
+        }
+        if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
+            return 0;
+        }
+
         evt->mSourceKey = 0;
         evt->mGiverId = 0;
         break;
@@ -6083,6 +6114,16 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
 
         if (target->mKindFlags & cf::CfObject::KIND_PC) {
             if (mEnemyActors.size() == 0) {
+                return 0;
+            }
+        }
+
+        const bool enhancedEnemy = monado::profiles::isEnhanced() &&
+                                   (target->mKindFlags & cf::CfObject::KIND_ENE) != 0;
+        if (enhancedEnemy) {
+            // No Topple stacking/refreshing, and no re-Crush while already Crushed.
+            if (target->isStatusActive(cf::BATTLE_STATUS_DOWN) ||
+                cf::topple_lockout::isCrushed(target)) {
                 return 0;
             }
         }
@@ -6115,7 +6156,8 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
                     }
                     if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_NEEDS_NO_BREAK |
                         cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                        if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN)) {
+                        if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN) &&
+                            !cf::topple_lockout::isCrushed(target)) {
                             if (target->mKindFlags & cf::CfObject::KIND_ENE) resisted = 1;
                         }
                         if (resisted) {
@@ -6155,7 +6197,8 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
                     }
                     if (!(evt->mValue & (cf::CBattleStateEntry::DOWN_NEEDS_NO_BREAK |
                         cf::CBattleStateEntry::DOWN_CERTAIN))) {
-                        if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN)) {
+                        if (!target->isStatusActive(cf::BATTLE_STATUS_DOWN) &&
+                            !cf::topple_lockout::isCrushed(target)) {
                             if (target->mKindFlags & cf::CfObject::KIND_ENE) resisted = 1;
                         }
                         if (resisted) {
@@ -6169,6 +6212,12 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
             } else {
                 return 0;
             }
+        }
+
+        if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
+            cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
+            cf::topple_lockout::triggerCrush(giver, target, used);
+            return 1;
         }
 
         evt->mSourceKey = 0;

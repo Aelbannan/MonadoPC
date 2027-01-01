@@ -206,6 +206,8 @@ const char* conditionName(Condition cond) {
     case Condition::EnemyHpBelow25:      return "Enemy HP < 25%";
     case Condition::HasUntargetedEnemy:  return "Untargeted Enemy";
     case Condition::MultipleEnemies:     return "2+ Nearby Enemies";
+    case Condition::EnemyHasUnstoppable: return "Enemy: Unstoppable";
+    case Condition::EnemyNotUnstoppable: return "Enemy: Not Unstoppable";
     case Condition::HoldingAggro:        return "Holding Aggro";
     case Condition::NotHoldingAggro:     return "No Aggro";
     case Condition::BehindTarget:        return "Behind Enemy";
@@ -320,6 +322,8 @@ ConditionGroup conditionGroup(Condition cond) {
     case Condition::EnemyHpBelow25:
     case Condition::HasUntargetedEnemy:
     case Condition::MultipleEnemies:
+    case Condition::EnemyHasUnstoppable:
+    case Condition::EnemyNotUnstoppable:
         return ConditionGroup::Enemy;
     case Condition::HoldingAggro:
     case Condition::NotHoldingAggro:
@@ -405,6 +409,8 @@ bool isValidCondition(Condition cond) {
     case Condition::EnemyHpBelow25:
     case Condition::HasUntargetedEnemy:
     case Condition::MultipleEnemies:
+    case Condition::EnemyHasUnstoppable:
+    case Condition::EnemyNotUnstoppable:
     case Condition::HoldingAggro:
     case Condition::NotHoldingAggro:
     case Condition::BehindTarget:

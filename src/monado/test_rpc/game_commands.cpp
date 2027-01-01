@@ -42,6 +42,7 @@
 #include "kyoshin/cf/ElementalAutoAttack.hpp"
 #include "kyoshin/cf/BattleEffects.hpp"
 #include "kyoshin/cf/CustomStatuses.hpp"
+#include "kyoshin/cf/ToppleLockout.hpp"
 #include "kyoshin/cf/EnhancedBdat.hpp"
 #include "kyoshin/cf/GemRegistry.hpp"
 #include "kyoshin/cf/ChanceArts.hpp"
@@ -757,7 +758,7 @@ std::string setHp(bool ofEnemies, int value) {
     return "";
 }
 
-std::string setStatus(int status, int seconds, bool toLeader, int value, int interval, int giver) {
+std::string setStatus(int status, int seconds, bool toLeader, int value, int interval, int giver, bool viaEvent) {
     if (status <= 0 || status >= cf::BATTLE_STATUS_COUNT) {
         return "there is no such status";
     }
@@ -788,15 +789,34 @@ std::string setStatus(int status, int seconds, bool toLeader, int value, int int
     entry.mValue = value;
     entry.mTime = entry.mTimeLeft = static_cast<float>(seconds);
     entry.mInterval = static_cast<float>(interval); // also the time until the first effect
-    if (status >= cf::BATTLE_STATUS_VANILLA_COUNT && cf::CBattleManager::getInstance() != nullptr) {
+    if ((viaEvent || status >= cf::BATTLE_STATUS_VANILLA_COUNT) && cf::CBattleManager::getInstance() != nullptr) {
         cf::CBattleManager::getInstance()->applyBattleEvent(from, target, &entry, nullptr);
-        if (cf::custom_statuses::isInstantEvent(status)) {
+        if (viaEvent || cf::custom_statuses::isInstantEvent(status)) {
             return "";
         }
     } else {
         target->enterStatusEntry(&entry);
     }
     return target->isStatusActive(status) ? "" : "the target did not take the status";
+}
+
+std::string setLockoutTag(const std::string& tag) {
+    cf::CfObjectActor* leader = getObjectActor(cf::CfGameManager::getPlayer(0));
+    if (leader == nullptr || leader->isDead()) {
+        return "there is no living leader";
+    }
+    const u32 id = leader->getTargetId();
+    cf::CfObjectActor* target = id != 0 ? getObjectActor(findObjectById(id)) : nullptr;
+    if (target == nullptr || target->isDead() || (target->mKindFlags & cf::CfObject::KIND_ENE) == 0) {
+        return "the leader aims at no enemy";
+    }
+    using cf::topple_lockout::LockoutTag;
+    if (tag == "auto") target->setLockoutTag(LockoutTag::Auto);
+    else if (tag == "none") target->setLockoutTag(LockoutTag::None);
+    else if (tag == "elite") target->setLockoutTag(LockoutTag::Elite);
+    else if (tag == "boss") target->setLockoutTag(LockoutTag::Boss);
+    else return "tag must be auto, none, elite, or boss";
+    return "";
 }
 
 std::string registerCustomStatus(const CustomStatusRequest& req, uint16_t& outId) {
@@ -1531,6 +1551,9 @@ GameState getState() {
         };
         state.enemies = getEneObjList()->size();
         state.enemiesReady = countReady(*getEneObjList());
+        if (cf::CBattleManager* bm = cf::CBattleManager::getInstance()) {
+            state.partyGauge = bm->mPartyGauge.gaugeValue;
+        }
         state.npcsReady = countReady(*getNpcObjList());
         state.inBattle = GameManager::isInBattle();
         state.visionShown = GameManager::testGameFlags(GAME_FLAG_VISION_EVENT) != 0;
@@ -1572,6 +1595,17 @@ GameState getState() {
             if (cf::CfObject* target = member.target != 0 ? findObjectById(member.target) : nullptr) {
                 const ml::CVec3& place = *target->getPosVector();
                 member.targetPosition = {place.x, place.y, place.z};
+                if (i == 0) {
+                    if (cf::CfObjectActor* targetActor = getObjectActor(target)) {
+                        state.targetHp = targetActor->getHp();
+                        for (int s = 0; s < 0x68; ++s) {
+                            const cf::CBattleStateEntry& e = targetActor->mStatus.entries[s];
+                            if (e.mId != 0) {
+                                state.targetStatuses.emplace_back(static_cast<int>(e.mId), e.mTimeLeft);
+                            }
+                        }
+                    }
+                }
             }
             member.hp = actor->getHp();
             member.hpRatio = actor->getHpRatio();
@@ -1755,7 +1789,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &registerCustomStatus, &listCustomStatuses, &clearCustomStatuses, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &setLockoutTag, &registerCustomStatus, &listCustomStatuses, &clearCustomStatuses, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
              &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 

@@ -65,6 +65,9 @@ struct Target {
     bool isBroken = false;
     bool isDown = false;
     bool isFaint = false;
+    bool isCrushed = false;
+    bool isDazeSpent = false;
+    bool isEnhancedLockout = false;
     bool isDownImmune = false;
     bool isFaintImmune = false;
     bool fallsOnlyInChain = false; // resists topple and daze outside a Chain Attack, unless the art ignores guards
@@ -95,8 +98,18 @@ struct Situation {
     Vision vision;
 };
 
-inline bool canTopple(const Target& target) { return (target.isBroken || target.isDown) && !target.isDownImmune; }
-inline bool canDaze(const Target& target) { return target.isDown && !target.isFaintImmune; }
+inline bool canTopple(const Target& target) {
+    if (target.isEnhancedLockout) {
+        return target.isBroken && !target.isDown && !target.isCrushed && !target.isDownImmune;
+    }
+    return (target.isBroken || target.isDown) && !target.isDownImmune;
+}
+inline bool canDaze(const Target& target) {
+    if (target.isEnhancedLockout) {
+        return (target.isDown || target.isCrushed) && !target.isFaint && !target.isDazeSpent && !target.isFaintImmune;
+    }
+    return target.isDown && !target.isFaintImmune;
+}
 
 inline bool isConditionMet(const Art& art, const Situation& now) {
     if (art.isForEnemy && !now.target.exists) return false;

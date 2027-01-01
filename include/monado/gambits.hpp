@@ -45,6 +45,8 @@ enum class Condition : uint8_t {
     EnemyHpBelow25 = 36,
     HasUntargetedEnemy = 37,
     MultipleEnemies = 38,
+    EnemyHasUnstoppable = 39,
+    EnemyNotUnstoppable = 40,
     // Position & Aggro (50..59)
     HoldingAggro = 50,
     NotHoldingAggro = 51,

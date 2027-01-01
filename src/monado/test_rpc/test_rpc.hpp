@@ -264,6 +264,9 @@ struct GameState {
     uint32_t enemiesReady = 0; // of these, the ones with a model
     uint32_t npcsReady = 0;
     bool inBattle = false;
+    int partyGauge = 0;
+    float targetHp = 0.0f;
+    std::vector<std::pair<int, float>> targetStatuses; // (status id, timeLeft) on leader's target
     // The largest free piece in KB: MEM1, MEM2, the four parts of the scene's memory (models, (P), (S), (A)), and the work
     // heap, which holds the tasks and menus and never starts anew
     std::array<uint32_t, 7> freeMemory{};
@@ -343,7 +346,8 @@ struct Game {
     std::string (*placeMember)(int member, const float (&position)[3]);
     std::string (*giveItem)(uint32_t id, uint32_t count);
     std::string (*setHp)(bool ofEnemies, int value);
-    std::string (*setStatus)(int status, int seconds, bool toLeader, int value, int interval, int giver); // to the leader or the enemy the leader aims at
+    std::string (*setStatus)(int status, int seconds, bool toLeader, int value, int interval, int giver, bool viaEvent); // to the leader or the enemy the leader aims at
+    std::string (*setLockoutTag)(const std::string& tag); // auto, none, elite, boss on leader's targeted enemy
     std::string (*registerCustomStatus)(const CustomStatusRequest& req, uint16_t& outId);
     std::vector<CustomStatusInfo> (*listCustomStatuses)();
     std::string (*clearCustomStatuses)();

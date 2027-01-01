@@ -1,5 +1,6 @@
 #include "kyoshin/cf/ImprovedPartyAIBridge.hpp"
 #include "kyoshin/cf/ImprovedPartyAI.hpp"
+#include "kyoshin/cf/ToppleLockout.hpp"
 
 #include "monado/gambits.hpp"
 #include "monado/profiles.hpp"
@@ -180,7 +181,7 @@ bool hasEnemyAura(CfObjectActor* target) {
 }
 
 bool hasActiveSpikes(CfObjectActor* target) {
-    if (target == nullptr || target->isStatusActive(BATTLE_STATUS_AURA_SEAL)) {
+    if (target == nullptr || cf::topple_lockout::isSpikeSuppressed(target)) {
         return false;
     }
     return (target->mActorFlags & CActorParam::ACTOR_FLAG_SPIKES) != 0;
@@ -569,6 +570,9 @@ bool tryImprovedPartyAI(CAIAction* ai) {
     g.targetHasBreak = target->isStatusActive(BATTLE_STATUS_BREAK);
     g.targetHasDown = target->isStatusActive(BATTLE_STATUS_DOWN);
     g.targetHasFaint = target->isStatusActive(BATTLE_STATUS_FAINT);
+    g.targetHasCrushed = cf::topple_lockout::isCrushed(target);
+    g.targetHasUnstoppable = cf::topple_lockout::isUnstoppable(target);
+    g.targetDazeSpent = target->mToppleDazeSpent;
     g.targetHasPhysDefDown = target->isStatusActive(BATTLE_STATUS_PHYS_RESIST_DOWN);
     g.targetHasEtherDefDown = target->isStatusActive(BATTLE_STATUS_ETHER_RESIST_DOWN);
     g.targetHasStrDown = target->isStatusActive(BATTLE_STATUS_STR_DOWN);

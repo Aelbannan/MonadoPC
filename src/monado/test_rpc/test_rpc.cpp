@@ -755,6 +755,16 @@ Json getState() {
     game.add("enemies_ready", Json(state.enemiesReady));
     game.add("npcs_ready", Json(state.npcsReady));
     game.add("in_battle", Json(state.inBattle));
+    game.add("party_gauge", Json(static_cast<double>(state.partyGauge)));
+    game.add("target_hp", Json(static_cast<double>(state.targetHp)));
+    Json targetStatuses = Json::array();
+    for (const auto& [sid, timeLeft] : state.targetStatuses) {
+        Json st = Json::object();
+        st.add("id", Json(static_cast<double>(sid)));
+        st.add("time_left", Json(static_cast<double>(timeLeft)));
+        targetStatuses.items.push_back(std::move(st));
+    }
+    game.add("target_statuses", std::move(targetStatuses));
     Json freeMemory = Json::array();
     for (const uint32_t size : state.freeMemory) {
         freeMemory.items.push_back(Json(size));
@@ -1057,9 +1067,10 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
     const bool isGift = command == "give", isWindow = command == "open_window";
     const bool isPlacing = command == "place_member", isHp = command == "set_hp";
     const bool isStatus = command == "set_status", isLearning = command == "learn_arts";
+    const bool isLockoutTag = command == "set_lockout_tag";
     const bool isWeapon = command == "equip_weapon", isForeseeing = command == "foresee_all", isGauge = command == "fill_talent_gauge";
     const bool isVision = command == "change_vision";
-    if (!isGift && !isWindow && !isPlacing && !isHp && !isStatus && !isLearning && !isWeapon && !isForeseeing && !isGauge && !isVision && command != "skip_tutorials") {
+    if (!isGift && !isWindow && !isPlacing && !isHp && !isStatus && !isLockoutTag && !isLearning && !isWeapon && !isForeseeing && !isGauge && !isVision && command != "skip_tutorials") {
         return false;
     }
     if (s_game.openWindow == nullptr) {
@@ -1089,6 +1100,7 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
         const Json* value = request.find("value");
         const Json* interval = request.find("interval");
         const Json* giver = request.find("giver");
+        const Json* viaEvent = request.find("via_event");
         const bool toLeader = target != nullptr && target->type == Json::Type::String && target->string == "leader";
         const bool badTarget = target != nullptr && (target->type != Json::Type::String ||
                                                      (target->string != "enemy" && target->string != "leader"));
@@ -1098,10 +1110,19 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
         } else if ((interval != nullptr && !isWhole(*interval, 1, 600)) || (giver != nullptr && !isWhole(*giver, 0, 2))) {
             error = "set_status takes an interval from 1 to 600 and a giver from 0 to 2";
         } else {
+            const bool useEvent = viaEvent != nullptr && viaEvent->type == Json::Type::Bool && viaEvent->boolean;
             error = s_game.setStatus(static_cast<int>(status->number), static_cast<int>(seconds->number), toLeader,
                                      value != nullptr ? static_cast<int>(value->number) : 0,
                                      interval != nullptr ? static_cast<int>(interval->number) : 0,
-                                     giver != nullptr ? static_cast<int>(giver->number) : 0);
+                                     giver != nullptr ? static_cast<int>(giver->number) : 0,
+                                     useEvent);
+        }
+    } else if (command == "set_lockout_tag") {
+        const Json* tag = request.find("tag");
+        if (tag == nullptr || tag->type != Json::Type::String) {
+            error = "set_lockout_tag needs tag (auto, none, elite, or boss)";
+        } else {
+            error = s_game.setLockoutTag(tag->string);
         }
     } else if (isGauge) {
         error = s_game.fillTalentGauge();
