@@ -411,6 +411,7 @@ tests.
 | `{"cmd": "jump", "map": 4, "area": 1, "position": [0, 10, 0], "yaw": 90, "timeout_frames": 3600}` | when the party stands there, or with an error that says what it waited for |
 | `{"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}` | when the file is written |
 | `{"cmd": "set_party", "members": [1, 3, 4]}` | at once; wait until `game.busy` is empty |
+| `{"cmd": "set_gambits", "char": 1, "slot": 1, "rules": [[1, 13, 65], [1, 15, 26, 25]]}` (or `"reset": true`, `"state": "{...}"`, `"preset": 5`) | at once |
 | `{"cmd": "set_story_progress", "value": 42}` | at once |
 | `{"cmd": "set_flag", "flag": 12589, "value": 1}` | at once |
 | `{"cmd": "set_clock", "hour": 17, "minute": 30}` | at once; `minute` can be left out |

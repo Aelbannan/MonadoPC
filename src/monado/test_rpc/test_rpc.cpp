@@ -30,6 +30,7 @@
 #include "../gfx_aurora/input_aurora.hpp"
 #include "../../../include/monado/config.hpp"
 #include "../../../include/monado/disc_read.hpp"
+#include "../../../include/monado/gambits.hpp"
 #include "../../../include/monado/profiles.hpp"
 #include "../../../include/monado/timings.hpp"
 #include "../../../include/monado/transmog.hpp"
@@ -1216,6 +1217,112 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
 bool changeGame(const std::string& command, const Json& request, std::string& error) {
     const bool isParty = command == "set_party", isStory = command == "set_story_progress";
     const bool isCutscene = command == "play_cutscene";
+    if (command == "set_gambits") {
+        const Json* resetFlag = request.find("reset");
+        if (resetFlag != nullptr && resetFlag->type == Json::Type::Bool && resetFlag->boolean) {
+            monado::gambits::reset();
+            return true;
+        }
+        const Json* stateJson = request.find("state");
+        if (stateJson != nullptr) {
+            if (stateJson->type != Json::Type::String) {
+                error = "set_gambits state has to be a JSON string";
+                return true;
+            }
+            auto parsed = std::make_unique<monado::gambits::ActiveState>();
+            if (!monado::gambits::parseGambitsJson(stateJson->string, *parsed)) {
+                error = "set_gambits state is not valid gambits JSON";
+                return true;
+            }
+            monado::gambits::setActiveState(*parsed);
+            return true;
+        }
+        const Json* chVal = request.find("char");
+        if (chVal == nullptr || !isWhole(*chVal, 1, 8)) {
+            error = "set_gambits needs reset, state, or char (1..8)";
+            return true;
+        }
+        const uint16_t charId = static_cast<uint16_t>(chVal->number);
+        const Json* slotVal = request.find("slot");
+        const Json* rulesVal = request.find("rules");
+        const Json* presetVal = request.find("preset");
+        int slot = monado::gambits::getActiveLoadoutSlot(charId);
+        if (slotVal != nullptr) {
+            if (!isWhole(*slotVal, 0, monado::gambits::kLoadoutCount - 1)) {
+                error = "set_gambits slot has to be 0..8";
+                return true;
+            }
+            slot = static_cast<int>(slotVal->number);
+        } else if (rulesVal != nullptr || presetVal != nullptr) {
+            // Default to editable Loadout 1 when rules/preset are supplied without an explicit slot.
+            slot = 1;
+        }
+        if ((rulesVal != nullptr || presetVal != nullptr) && monado::gambits::isReadOnlySlot(slot)) {
+            error = "set_gambits cannot modify read-only Default slot 0";
+            return true;
+        }
+        if (presetVal != nullptr) {
+            if (!isWhole(*presetVal, 0, static_cast<int>(monado::gambits::Preset::Count) - 1)) {
+                error = "set_gambits preset is out of range";
+                return true;
+            }
+            monado::gambits::setLoadout(
+                charId, slot,
+                monado::gambits::makePreset(static_cast<monado::gambits::Preset>(presetVal->number), charId));
+        }
+        if (rulesVal != nullptr) {
+            if (rulesVal->type != Json::Type::Array) {
+                error = "set_gambits rules has to be an array of [enabled, cond1, action] or [enabled, cond1, action, cond2]";
+                return true;
+            }
+            if (static_cast<int>(rulesVal->items.size()) > monado::gambits::kMaxRules) {
+                error = "set_gambits accepts at most 32 rules";
+                return true;
+            }
+            monado::gambits::CharacterConfig cfg{};
+            for (size_t i = 0; i < rulesVal->items.size(); ++i) {
+                const Json& row = rulesVal->items[i];
+                if (row.type != Json::Type::Array || (row.items.size() != 3 && row.items.size() != 4)) {
+                    error = "each gambit rule has to be [enabled, cond1, action] or [enabled, cond1, action, cond2]";
+                    return true;
+                }
+                const Json& en = row.items[0];
+                const Json& c1 = row.items[1];
+                const Json& act = row.items[2];
+                const bool enBool = (en.type == Json::Type::Bool) ? en.boolean
+                                                                  : (isWhole(en, 0, 1) ? en.number != 0 : false);
+                if (en.type != Json::Type::Bool && !isWhole(en, 0, 1)) {
+                    error = "gambit rule enabled has to be a bool or 0/1";
+                    return true;
+                }
+                if (!isWhole(c1, 0, static_cast<int>(monado::gambits::Condition::Count) - 1) ||
+                    !monado::gambits::isValidCondition(static_cast<monado::gambits::Condition>(c1.number))) {
+                    error = "gambit rule condition is invalid";
+                    return true;
+                }
+                if (!isWhole(act, 0, static_cast<int>(monado::gambits::Action::Count) - 1) ||
+                    !monado::gambits::isValidAction(static_cast<monado::gambits::Action>(act.number))) {
+                    error = "gambit rule action is invalid";
+                    return true;
+                }
+                monado::gambits::Condition cond2 = monado::gambits::Condition::Always;
+                if (row.items.size() == 4) {
+                    const Json& c2 = row.items[3];
+                    if (!isWhole(c2, 0, static_cast<int>(monado::gambits::Condition::Count) - 1) ||
+                        !monado::gambits::isValidCondition(static_cast<monado::gambits::Condition>(c2.number))) {
+                        error = "gambit rule condition2 is invalid";
+                        return true;
+                    }
+                    cond2 = static_cast<monado::gambits::Condition>(c2.number);
+                }
+                cfg.rules[i] = monado::gambits::Rule{enBool, static_cast<monado::gambits::Condition>(c1.number),
+                                                     static_cast<monado::gambits::Action>(act.number), cond2};
+            }
+            monado::gambits::setLoadout(charId, slot, cfg);
+        }
+        monado::gambits::setActiveLoadoutSlot(charId, slot);
+        return true;
+    }
     if (command == "open_tutorial") {
         const Json* id = request.find("tutorial");
         if (id == nullptr || !isWhole(*id, 1, 255)) {

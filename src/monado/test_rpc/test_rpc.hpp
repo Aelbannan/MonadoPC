@@ -17,6 +17,8 @@
 //   {"cmd": "jump", "map": 4, "area": 1, "position": [0, 10, 0], "yaw": 90, "timeout_frames": 3600}
 //   {"cmd": "screenshot", "path": "/tmp/out.png", "timeout_frames": 600}
 //   {"cmd": "set_party", "members": [1, 3, 4]}
+//   {"cmd": "set_gambits", "char": 1, "slot": 1, "rules": [[1, 13, 65], [1, 15, 26, 25]]}
+//     or {"cmd": "set_gambits", "reset": true} or {"cmd": "set_gambits", "state": "{...}"}
 //   {"cmd": "set_story_progress", "value": 42}
 //   {"cmd": "set_clock", "hour": 17, "minute": 30}
 //   {"cmd": "play_cutscene", "name": "07160100"}

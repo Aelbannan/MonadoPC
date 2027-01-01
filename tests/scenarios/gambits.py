@@ -376,5 +376,29 @@ def gambits_shulk_answers_blue_vision(game, _save_dir):
     expect(False, f"Shulk did not use Monado Armour in {visions} visions")
 
 
+@test("gambits_rpc_set_gambits", tags=("smoke",), config={"profile": "enhanced"})
+def gambits_rpc_set_gambits(game, _save_dir):
+    """The set_gambits test RPC sets custom rules (including condition2), rejects slot 0 writes, and resets."""
+    expect(gambits_state(game) == {}, f"expected clean default gambits, got {gambits_state(game)}")
+
+    # Writing rules to read-only slot 0 must be rejected with an RPC error.
+    failed_readonly = False
+    try:
+        game.set_gambits(char=1, slot=0, rules=[[1, 0, 36]])
+    except Exception:
+        failed_readonly = True
+    expect(failed_readonly, "expected set_gambits(slot=0, rules=...) to be rejected")
+
+    # Setting a custom 2-condition rule on Loadout 1 takes effect immediately.
+    game.set_gambits(char=1, slot=1, rules=[[1, 13, 65, 25]])  # VisionEther + SelfHpAbove50 -> MonadoArmour
+    st = gambits_state(game)
+    expect("1" in st and st["1"]["a"] == 1 and st["1"]["s"][0] == [[1, 13, 65, 25]],
+           f"expected custom Loadout 1 rule via set_gambits, got {st}")
+
+    # Reset restores clean default state.
+    game.set_gambits(reset=True)
+    expect(gambits_state(game) == {}, f"expected default gambits after reset, got {gambits_state(game)}")
+
+
 if __name__ == "__main__":
     run_suite_cli(REGISTRY, __doc__, "build/scenario_output/gambits")
