@@ -321,6 +321,23 @@ void testHyperbolicEvasionAndDecoupledAccuracy() {
             /*targetAgi=*/120, /*targetTableAgi=*/120, /*targetWeight=*/40,
             /*attackerAgi=*/160, /*attackerWeight=*/0, /*enhanced=*/true),
         95.0f));
+    // Serene Heart (+50 / +75) enters netEvasion inside the hyperbolic curve rather than snapping to 95%.
+    // NetEva = 180 - 0 - 125 + 50 = 105 -> 105 / (105 + 60) = 63.636%.
+    CHECK(isNear(
+        calcPhysicalEvadeRate(
+            /*targetIsPc=*/true, /*attackerIsPc=*/false, /*baseChance=*/0.0f,
+            /*targetAgi=*/180, /*targetTableAgi=*/130, /*targetWeight=*/0,
+            /*attackerAgi=*/125, /*attackerWeight=*/0, /*enhanced=*/true,
+            /*targetEvasionBonus=*/50),
+        100.0f * (105.0f / 165.0f)));
+    // Low-HP Serene Heart (+75): NetEva = 180 - 0 - 125 + 75 = 130 -> 130 / 190 = 68.421%.
+    CHECK(isNear(
+        calcPhysicalEvadeRate(
+            /*targetIsPc=*/true, /*attackerIsPc=*/false, /*baseChance=*/0.0f,
+            /*targetAgi=*/180, /*targetTableAgi=*/130, /*targetWeight=*/0,
+            /*attackerAgi=*/125, /*attackerWeight=*/0, /*enhanced=*/true,
+            /*targetEvasionBonus=*/75),
+        100.0f * (130.0f / 190.0f)));
 
     // PC attacking Enemy: decoupled from PC Agility and Armor Weight (base 95% accuracy -> 5% miss).
     const f32 heavyPcMiss = calcPhysicalEvadeRate(
@@ -492,31 +509,41 @@ void testOverCapEnemyStatScale() {
     CHECK(!calcOverCapEnemyStatScale(99).hasChanges());
     CHECK(!calcOverCapEnemyStatScale(100).hasChanges());
 
-    // Ancient Daedala (Lv 105, +6): 1.75x HP, 1.5x STR, 1.25x ETH.
+    // Ancient Daedala (Lv 105, +6): 1.75x HP, 1.5x STR, 1.25x ETH, AGI max(120, 80) + 12 = 132.
     const auto daedala = calcOverCapEnemyStatScale(105);
     CHECK(daedala.hasChanges());
     CHECK(isNear(daedala.hpMult, 1.75f));
     CHECK(isNear(daedala.strMult, 1.5f));
     CHECK(isNear(daedala.ethMult, 1.25f));
+    CHECK(scaleEnemyAgiS16(80, daedala.agiFloor, daedala.agiAdd) == 132);
 
-    // Despotic Arsene (Lv 108, +9): 2.0x HP, 1.5x STR, 1.5x ETH.
+    // Despotic Arsene (Lv 108, +9): 2.0x HP, 1.5x STR, 1.5x ETH, AGI max(120, 120) + 18 = 138.
     const auto arsene = calcOverCapEnemyStatScale(108);
     CHECK(isNear(arsene.hpMult, 2.0f));
     CHECK(isNear(arsene.strMult, 1.5f));
     CHECK(isNear(arsene.ethMult, 1.5f));
+    CHECK(scaleEnemyAgiS16(120, arsene.agiFloor, arsene.agiAdd) == 138);
 
-    // Blizzard Belgazas (Lv 114, +15) & Avalanche Abaasy (Lv 120, +21): 2.0x HP, 2.0x STR, 1.5x ETH.
-    for (s32 lv : {114, 120}) {
-        const auto boss = calcOverCapEnemyStatScale(lv);
-        CHECK(isNear(boss.hpMult, 2.0f));
-        CHECK(isNear(boss.strMult, 2.0f));
-        CHECK(isNear(boss.ethMult, 1.5f));
-    }
+    // Blizzard Belgazas (Lv 114, +15): 2.0x HP, 2.0x STR, 1.5x ETH, AGI max(120, 50) + 30 = 150.
+    const auto belgazas = calcOverCapEnemyStatScale(114);
+    CHECK(isNear(belgazas.hpMult, 2.0f));
+    CHECK(isNear(belgazas.strMult, 2.0f));
+    CHECK(isNear(belgazas.ethMult, 1.5f));
+    CHECK(scaleEnemyAgiS16(50, belgazas.agiFloor, belgazas.agiAdd) == 150);
 
-    // Scaling helper rounds properly and clamps safely to s16 bounds.
+    // Avalanche Abaasy (Lv 120, +21): 2.0x HP, 2.0x STR, 1.5x ETH, AGI max(120, 80) + 42 = 162.
+    const auto abaasy = calcOverCapEnemyStatScale(120);
+    CHECK(isNear(abaasy.hpMult, 2.0f));
+    CHECK(isNear(abaasy.strMult, 2.0f));
+    CHECK(isNear(abaasy.ethMult, 1.5f));
+    CHECK(scaleEnemyAgiS16(80, abaasy.agiFloor, abaasy.agiAdd) == 162);
+
+    // Scaling helpers round/clamp safely to s16 bounds.
     CHECK(scaleEnemyStatS16(1500, 1.5f) == 2250);
     CHECK(scaleEnemyStatS16(20000, 2.0f) == 32767);
     CHECK(scaleEnemyStatS16(0, 2.0f) == 0);
+    CHECK(scaleEnemyAgiS16(126, 0, 0) == 126);
+    CHECK(scaleEnemyAgiS16(150, 120, 12) == 162);
 }
 
 } // namespace
