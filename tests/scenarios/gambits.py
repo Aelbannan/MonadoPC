@@ -14,6 +14,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from harness import SuiteRegistry, expect, expect_free, press, run_suite_cli, wait_for, windows  # noqa: E402
+from run_scenarios import RpcError  # noqa: E402
 
 REGISTRY = SuiteRegistry("gambits", default_tags=("gambits", "party"))
 
@@ -378,26 +379,43 @@ def gambits_shulk_answers_blue_vision(game, _save_dir):
 
 @test("gambits_rpc_set_gambits", tags=("smoke",), config={"profile": "enhanced"})
 def gambits_rpc_set_gambits(game, _save_dir):
-    """The set_gambits test RPC sets custom rules (including condition2), rejects slot 0 writes, and resets."""
+    """The set_gambits test RPC validates strictly, rejects invalid/conflicting requests cleanly, and resets."""
     expect(gambits_state(game) == {}, f"expected clean default gambits, got {gambits_state(game)}")
 
-    # Writing rules to read-only slot 0 must be rejected with an RPC error.
-    failed_readonly = False
-    try:
-        game.set_gambits(char=1, slot=0, rules=[[1, 0, 36]])
-    except Exception:
-        failed_readonly = True
-    expect(failed_readonly, "expected set_gambits(slot=0, rules=...) to be rejected")
+    def expect_rpc_error(fn, substr):
+        try:
+            fn()
+        except RpcError as e:
+            expect(substr in str(e), f"expected '{substr}' in RpcError, got: {e}")
+            return
+        expect(False, f"expected RpcError containing '{substr}'")
 
-    # Setting a custom 2-condition rule on Loadout 1 takes effect immediately.
+    # Reject read-only slot 0, character-invalid arts, preset+rules conflict, and bad state JSON without mutating state.
+    expect_rpc_error(lambda: game.set_gambits(char=1, slot=0, rules=[[1, 0, 36]]), "read-only Default slot 0")
+    expect_rpc_error(lambda: game.set_gambits(char=2, slot=1, rules=[[1, 0, 60]]), "invalid for this character")
+    expect_rpc_error(lambda: game.set_gambits(char=2, slot=1, preset=1), "not valid for this character")
+    expect_rpc_error(lambda: game.set_gambits(char=1, slot=1, preset=5, rules=[[1, 0, 36]]), "cannot combine preset and rules")
+    expect_rpc_error(lambda: game.set_gambits(state='{"1":{"a":99}}'), "active slot must be 0..8")
+    expect_rpc_error(lambda: game.set_gambits(state='{} junk'), "not valid JSON")
+    expect(gambits_state(game) == {}, f"rejected RPCs must not mutate state, got {gambits_state(game)}")
+
+    # Set a custom 2-condition rule on Loadout 1, apply ClearAll preset on Loadout 2, and roundtrip via state.
     game.set_gambits(char=1, slot=1, rules=[[1, 13, 65, 25]])  # VisionEther + SelfHpAbove50 -> MonadoArmour
     st = gambits_state(game)
     expect("1" in st and st["1"]["a"] == 1 and st["1"]["s"][0] == [[1, 13, 65, 25]],
            f"expected custom Loadout 1 rule via set_gambits, got {st}")
 
-    # Reset restores clean default state.
+    game.set_gambits(char=1, slot=2, preset=5)  # ClearAll
+    st2 = gambits_state(game)
+    expect(st2["1"]["a"] == 2 and st2["1"]["s"][1] == [], f"expected ClearAll on Loadout 2, got {st2}")
+
     game.set_gambits(reset=True)
     expect(gambits_state(game) == {}, f"expected default gambits after reset, got {gambits_state(game)}")
+
+    game.set_gambits(state=st2)
+    expect(gambits_state(game) == st2, f"expected state restore to match, got {gambits_state(game)}")
+    game.set_gambits(reset=True)
+    expect(gambits_state(game) == {}, f"expected default gambits after final reset, got {gambits_state(game)}")
 
 
 if __name__ == "__main__":

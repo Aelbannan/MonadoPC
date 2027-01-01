@@ -318,21 +318,21 @@ class Session:
         return reply
 
     def set_gambits(self, char=None, slot=None, rules=None, preset=None, state=None, reset=False):
-        """Sets active Gambit slot/rules for a character (1..8), loads a full state JSON, or resets all gambits."""
+        """Sets Gambit slot/rules/preset for a character (1..8; omitting slot with rules/preset uses Loadout 1),
+        loads a full state JSON, or resets all gambits. Not a step."""
         req = {"cmd": "set_gambits"}
         if reset:
             req["reset"] = True
-        elif state is not None:
+        if state is not None:
             req["state"] = state if isinstance(state, str) else json.dumps(state)
-        else:
-            if char is not None:
-                req["char"] = char
-            if slot is not None:
-                req["slot"] = slot
-            if preset is not None:
-                req["preset"] = preset
-            if rules is not None:
-                req["rules"] = [list(r) for r in rules]
+        if char is not None:
+            req["char"] = char
+        if slot is not None:
+            req["slot"] = slot
+        if preset is not None:
+            req["preset"] = preset
+        if rules is not None:
+            req["rules"] = [list(r) for r in rules]
         return self.request(req)
 
     def set_story_progress(self, value):
