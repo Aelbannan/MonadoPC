@@ -1739,6 +1739,18 @@ GameState getState() {
             state.battleHooks.ticks = hooks.ticks;
         }
         {
+            auto tableRows = [](const char* name) -> int {
+                const BdatHeader* hdr = CBdat::getInstance()->getFP(name);
+                return hdr != nullptr ? static_cast<int>(CBdat::getMaxRow(hdr)) : 0;
+            };
+            state.bdatRows.skillList = tableRows("BTL_skilllist");
+            state.bdatRows.buffList = tableRows("BTL_bufflist");
+            state.bdatRows.pcList = tableRows("BTL_pclist");
+            state.bdatRows.eneList = tableRows("BTL_enelist");
+            state.bdatRows.growList = tableRows("BTL_growlist");
+            state.bdatRows.itemList = tableRows("ITM_itemlist");
+        }
+        {
             const auto ea = cf::elemental_auto::getTelemetry();
             state.elementalAuto.hitsApplied = ea.hitsApplied;
             state.elementalAuto.lastElement = ea.lastElement;

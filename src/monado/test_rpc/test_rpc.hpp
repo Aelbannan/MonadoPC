@@ -223,6 +223,14 @@ struct GameState {
         uint16_t lastKiller = 0;
         uint32_t ticks = 0;
     } battleHooks;
+    struct BdatRowCounts { // active row counts of key BDAT tables (Vanilla matches retail Wii)
+        int skillList = 0;
+        int buffList = 0;
+        int pcList = 0;
+        int eneList = 0;
+        int growList = 0;
+        int itemList = 0;
+    } bdatRows;
     struct ElementalAutoState {
         uint16_t customSkills[6] = {};
         uint8_t leaderElement = 0;

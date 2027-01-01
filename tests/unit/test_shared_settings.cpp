@@ -21,6 +21,10 @@ void testTable() {
         CHECK_NOTE(&find(setting.key) == &setting, setting.key);
         CHECK_NOTE(setting.read() == setting.vanilla, setting.key); // nothing has changed yet
         CHECK_NOTE(setting.choices.empty() == (setting.max > setting.min), setting.key);
+        if (setting.isOfEnhanced && !setting.choices.empty()) {
+            // Choice-based Enhanced-only settings must default to their vanilla (off) choice.
+            CHECK_NOTE(setting.vanilla == 0, setting.key);
+        }
     }
     CHECK(static_cast<int>(find("graphics_preset").choices.size()) == config::GRAPHICS_PRESET_COUNT);
 }

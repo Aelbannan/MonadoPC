@@ -168,6 +168,8 @@ attacks, arts in them, vision tags, statuses, chance arts and topples.
 character, then the number of the line. They end in real time, however fast the game runs.
 `game.battle_hooks` counts how often effects of Enhanced mode (`src/kyoshin/cf/BattleHooks.hpp`) could do something, with or
 without one: `hits`, `kills`, `last_killer` (a character), and `ticks`, one a frame for each member in battle.
+`game.bdat_rows` has the active row counts (`CBdat::getMaxRow`) of `BTL_skilllist`, `BTL_bufflist`, `BTL_pclist`,
+`BTL_enelist`, `BTL_growlist`, and `ITM_itemlist` (`0` while no mission is running or when a table is not loaded).
 
 `game.money` and `game.items` (the number of each material, collectable, crystal and gem; a crafted crystal is 1) tell
 what a purchase, a trade or crafting did.
