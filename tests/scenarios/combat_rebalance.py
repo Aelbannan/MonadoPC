@@ -43,7 +43,7 @@ def enter_red_tag_solo_battle(game):
         key=lambda e: (e["position"][0] - player_pos[0]) ** 2 + (e["position"][2] - player_pos[2]) ** 2,
     )
     ep = target["position"]
-    game.place_member(0, [ep[0] + 3.0, ep[1], ep[2] + 3.0])
+    game.place_member(0, [ep[0] + 2.0, ep[1], ep[2] + 2.0])
     game.step(15)
 
     for _ in range(16):
@@ -165,12 +165,12 @@ def combat_rebalance_foreseen_art_commits_entropy(game, out_dir):
     enter_red_tag_solo_battle(game)
     game.foresee_all()
     seen_visions = []
-    for _ in range(400):
-        game.set_hp("party", 9999)
+    for _ in range(500):
+        st = game.state()["game"]
+        if not st.get("vision"):
+            game.set_hp("party", 9999)
         game.set_hp("enemies", 2000)
         step_toward_target(game, stop_dist=2.2, max_steps=4)
-        game.set_hp("party", 9999)
-        game.set_hp("enemies", 2000)
         game.step(5)
         st = game.state()["game"]
         if st.get("vision") and (not seen_visions or seen_visions[-1] != st["vision"]):

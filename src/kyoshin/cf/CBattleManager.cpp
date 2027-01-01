@@ -1523,17 +1523,16 @@ void cf::CBattleManager::rollHit(cf::CfObjectActor* attacker, cf::CfObjectActor*
                         } else {
                             entropyPtr = &mDodgeEntropy[target->mObjectId];
                         }
-                        const bool advanceState = !isPreview || mInPreviewBatch;
                         if (cf::enhanced_battle::resolvePhysicalEvadeWithEntropy(
                                 *entropyPtr,
                                 (s32)rate,
                                 move->mRolls[cf::CActorMove::ROLL_EVADE],
                                 mDodgeEntropyClock,
-                                /*previewOnly=*/!advanceState,
+                                /*previewOnly=*/false,
                                 true)) {
                             res = 1;
                         }
-                        if (isPrecalculating && !isVisionPlayback) {
+                        if (isPreview) {
                             if (mPendingPrecalcEntropy.size() > 256) {
                                 mPendingPrecalcEntropy.clear();
                             }
@@ -1543,7 +1542,7 @@ void cf::CBattleManager::rollHit(cf::CfObjectActor* attacker, cf::CfObjectActor*
                             pending.evadeRate = rate;
                             pending.targetIsPc = (target->mKindFlags & cf::CfObject::KIND_PC) != 0;
                             mPendingPrecalcEntropy[mVision.mNextMoveSerial] = pending;
-                        } else if (!isPreview && (target->mKindFlags & cf::CfObject::KIND_PC)) {
+                        } else if (target->mKindFlags & cf::CfObject::KIND_PC) {
                             sCombatRebalanceTelemetry.pcLastEntropy = entropyPtr->initialized ? entropyPtr->entropy : -1;
                         }
                     } else if ((s32)move->mRolls[cf::CActorMove::ROLL_EVADE] % 100 < (int)rate) {
