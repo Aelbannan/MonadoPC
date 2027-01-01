@@ -159,7 +159,7 @@ jobs:
               --disc "$RUNNER_TEMP/game.rvz" \
               --save "$save_dir" \
               --output "$RUNNER_TEMP/scenarios" \
-              --jobs 2 \
+              --jobs 3 \
               "${tag_args[@]}"
           else
             echo "::warning::test-data/saves has no 'nand' or 'field' save directory. Python in-game suites were skipped."

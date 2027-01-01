@@ -21,6 +21,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from harness import (  # noqa: E402
+    DEFAULT_GAME_SLOTS,
     SuiteRegistry,
     TestQueue,
     TestResult,
@@ -194,6 +195,24 @@ class TestSessions(unittest.TestCase):
         self.assertEqual(repeat_specs(self.reg.all(), 1), self.reg.all())
         self.assertEqual(summarize_repeats([TestResult(self.reg.tests["never"], True, 0.0, None)]), [])
 
+    def test_lpt_orders_slowest_fresh_and_isolated_tests_first(self):
+        self.add("fast_fresh", fresh=True)
+        self.add("slow_fresh", fresh=True)
+        self.add("warmup_fresh", warmup=True)
+        self.add("fast_iso", isolated=True)
+        self.add("slow_iso", isolated=True)
+        self.add("non_iso", isolated=False)
+        timings = {"demo.fast_fresh": 3.0, "demo.slow_fresh": 45.0, "demo.fast_iso": 2.0, "demo.slow_iso": 25.0}
+        queue = TestQueue(self.reg.all(), timings=timings)
+        order = []
+        last = None
+        while (last := queue.take(last)) is not None:
+            order.append(last.name)
+        # Fresh tests come first in LPT order: warmup (120+ heuristic) > slow_fresh (45s) > fast_fresh (3s)
+        self.assertEqual(order[:3], ["warmup_fresh", "slow_fresh", "fast_fresh"])
+        # Shared group: non-isolated first, then slow_iso before fast_iso
+        self.assertEqual(order[3:], ["non_iso", "slow_iso", "fast_iso"])
+
     def test_queue_gives_every_test_once_in_any_order(self):
         for number in range(20):
             self.add(f"t{number}", isolated=number % 2 == 0)
@@ -232,10 +251,10 @@ class TestGameSlots(unittest.TestCase):
             self.assertEqual(get_jobs(default_jobs=2), 2)
             self.assertEqual(get_jobs("--jobs", "3"), 3)
         with mock.patch.dict("os.environ", {"MONADO_GAME_SLOTS": ""}):
-            self.assertEqual(get_jobs(), 4)
+            self.assertEqual(get_jobs(), DEFAULT_GAME_SLOTS)
         with mock.patch.dict("os.environ"):
             os.environ.pop("MONADO_GAME_SLOTS", None)
-            self.assertEqual(get_jobs(), 4)
+            self.assertEqual(get_jobs(), DEFAULT_GAME_SLOTS)
 
 
 class TestInvariants(unittest.TestCase):

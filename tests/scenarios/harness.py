@@ -15,6 +15,7 @@ import concurrent.futures
 import contextlib
 import dataclasses
 from dataclasses import dataclass, field
+import json
 import math
 import os
 import random
@@ -58,10 +59,9 @@ LOG_ERROR_PATTERNS = (
 )
 
 
-# The GPU and the memory do not carry more, however many worktrees run tests. macOS also has a file with compiled shaders
-# for each game that runs at the same time: those of the first few games know nearly all, a tenth game has to compile
-# every shader again and takes minutes to load a save.
-DEFAULT_GAME_SLOTS = 4
+# On macOS (and when --full-render runs the GPU on every frame), more than 4 concurrent games contend on
+# shader caches / GPU memory. With skip-render on non-macOS machines, CPU-only workers scale safely up to 8.
+DEFAULT_GAME_SLOTS = 4 if sys.platform == "darwin" else min(max((os.cpu_count() or 4) // 2, 4), 8)
 
 
 def expect(condition: Any, message: str) -> None:
@@ -356,23 +356,61 @@ class TestResult:
     error: Optional[str] = None
 
 
+def _load_timings(path: Path) -> Dict[str, float]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {str(k): float(v) for k, v in data.items() if isinstance(v, (int, float))}
+    except (OSError, ValueError, TypeError):
+        pass
+    return {}
+
+
+def _save_timings(path: Path, results: Sequence[TestResult], *, is_repeat: bool = False) -> None:
+    if is_repeat:
+        return
+    updated = _load_timings(path)
+    for res in results:
+        if res.passed and res.seconds > 0:
+            updated[res.spec.full_name] = round(res.seconds, 2)
+    with contextlib.suppress(OSError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(updated, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, path)
+
+
 class TestQueue:
     """The tests that are left, by process group and runtime config. Several workers take from it."""
 
-    def __init__(self, specs: Sequence[TestSpec], reuse_session: bool = True, shuffle: Optional[int] = None):
+    def __init__(
+        self,
+        specs: Sequence[TestSpec],
+        reuse_session: bool = True,
+        shuffle: Optional[int] = None,
+        timings: Optional[Dict[str, float]] = None,
+    ):
         self._lock = threading.Lock()
         self._reuse_session = reuse_session
+        self._timings = timings or {}
         # process_key -> {config_key -> deque[TestSpec]}
         self._groups: Dict[Tuple[Any, ...], Dict[Tuple[Any, ...], deque]] = {}
         ordered = list(specs)
         if shuffle is not None:
             random.Random(shuffle).shuffle(ordered)
         else:
-            # Those that leave nothing behind come first, so that the game needs no reset between them
-            ordered.sort(key=lambda spec: spec.isolated)
+            # Non-isolated tests first (no resets between them), then longest-first (LPT) to avoid end-of-run tail
+            ordered.sort(key=lambda spec: (spec.isolated, -self._estimate(spec)))
         for spec in ordered:
             by_config = self._groups.setdefault(self.key(spec), {})
             by_config.setdefault(spec.config_key, deque()).append(spec)
+
+    def _estimate(self, spec: TestSpec) -> float:
+        """Expected duration in seconds, for longest-processing-time-first scheduling."""
+        if spec.full_name in self._timings:
+            return self._timings[spec.full_name]
+        # Reasonable cold-cache heuristics: warmup (long_play) > realtime > longer timeout
+        return (120.0 if spec.warmup else 0.0) + (50.0 if spec.realtime else 0.0) + spec.timeout * 0.01
 
     def key(self, spec: TestSpec) -> Tuple[Any, ...]:
         """Tests with the same one can share a game process."""
@@ -391,14 +429,19 @@ class TestQueue:
                     if non_empty:
                         return max(non_empty, key=len).popleft()
 
-            # Pick a new process group: fresh tests first (often slow), then largest remaining process group
+            # Pick a new process group: non-realtime fresh tests first (warmup/long_play at t=0),
+            # then realtime fresh tests (so wall-clock timing tests don't compete with initial shader warmups),
+            # then largest remaining shared process group.
             candidates = []
             for by_config in self._groups.values():
                 non_empty = [q for q in by_config.values() if q]
                 if non_empty:
                     total = sum(len(q) for q in non_empty)
                     first_q = max(non_empty, key=len)
-                    candidates.append((first_q[0].fresh, total, first_q))
+                    first = first_q[0]
+                    tier = 2 if (first.fresh and not first.realtime) else (1 if first.fresh else 0)
+                    weight = self._estimate(first) if first.fresh else float(total)
+                    candidates.append((tier, weight, first_q))
             if not candidates:
                 return None
             return max(candidates, key=lambda item: (item[0], item[1]))[2].popleft()
@@ -455,16 +498,18 @@ class _Worker:
     """Runs tests one after the other in a game that it keeps as long as it can."""
 
     def __init__(self, queue: TestQueue, report: Callable[[TestResult], None], *, binary, disc, save, out_root,
-                 check_logs, check_memory, skip_render=None, session_type=Session):
+                 check_logs, check_memory, skip_render=None, slot_count=None, session_type=Session):
         self.queue, self.report = queue, report
         self.binary, self.disc, self.save, self.out_root = binary, disc, save, out_root
         self.check_logs, self.check_memory = check_logs, check_memory
         self.skip_render = skip_render
+        self.slot_count = slot_count
         self.session_type = session_type
         self.game: Optional[Session] = None
         self.slot = None
         self.starts = 0
         self.resets = 0
+        self._last_slot_wait = 0.0
 
     def run(self) -> None:
         last: Optional[TestSpec] = None
@@ -486,8 +531,10 @@ class _Worker:
         return self.out_root / spec.suite / spec.name
 
     def _start(self, spec: TestSpec) -> None:
-        slot = game_slot()
+        wait_start = time.monotonic()
+        slot = game_slot(self.slot_count) if self.slot_count is not None else game_slot()
         slot.__enter__()
+        self._last_slot_wait += time.monotonic() - wait_start
         self.slot = slot
         self.starts += 1
         shared = self.queue._reuse_session and not spec.fresh and spec.needs_save
@@ -546,6 +593,7 @@ class _Worker:
         for artifact in ("failure.png", "failure.json"):
             (output / artifact).unlink(missing_ok=True)
         start = time.monotonic()
+        self._last_slot_wait = 0.0
         error: Optional[str] = None
         offset = 0
         try:
@@ -572,7 +620,8 @@ class _Worker:
                 self._write_log(output, offset)
             self._close(is_clean=False)  # nobody knows what is left of it
             error = f"{exc}\n    See {output}"
-        return TestResult(spec, error is None, time.monotonic() - start, error)
+        elapsed = max(0.0, time.monotonic() - start - self._last_slot_wait)
+        return TestResult(spec, error is None, elapsed, error)
 
     def _report_after(self, last: TestSpec, what: str, error: str) -> None:
         """A failure between two tests, as one of its own, as `last` has been reported already."""
@@ -623,7 +672,10 @@ def run_specs(
 ) -> List[TestResult]:
     """Runs the selected TestSpecs in parallel and prints live progress."""
     specs = repeat_specs(specs, repeat)
-    queue = TestQueue(specs, reuse_session, shuffle)
+    out_root = Path(output).resolve()
+    timings_path = out_root / ".timings.json"
+    prior_timings = _load_timings(timings_path)
+    queue = TestQueue(specs, reuse_session, shuffle, timings=None if shuffle is not None else prior_timings)
     results: List[TestResult] = []
     lock = threading.Lock()
 
@@ -635,13 +687,19 @@ def run_specs(
             print(f"{status} {res.spec.full_name} [{','.join(sorted(res.spec.tags))}] ({res.seconds:.1f}s){suffix}",
                   flush=True)
 
+    # Full-render mode contends on GPU/shader caches above 4 concurrent processes unless MONADO_GAME_SLOTS overrides.
+    is_full_render = (skip_render is False) or (skip_render is None and os.environ.get("MONADO_SKIP_RENDER") == "0")
+    slot_count = 4 if (is_full_render and not os.environ.get("MONADO_GAME_SLOTS")) else None
+
     start = time.monotonic()
-    workers = [_Worker(queue, report, binary=binary, disc=disc, save=save, out_root=Path(output).resolve(),
-                       check_logs=check_logs, check_memory=check_memory, skip_render=skip_render)
+    workers = [_Worker(queue, report, binary=binary, disc=disc, save=save, out_root=out_root,
+                       check_logs=check_logs, check_memory=check_memory, skip_render=skip_render,
+                       slot_count=slot_count)
                for _ in range(max(jobs, 1))]
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(workers)) as pool:
         for future in [pool.submit(worker.run) for worker in workers]:
             future.result()
+    _save_timings(timings_path, results, is_repeat=repeat > 1)
     minutes, seconds = divmod(round(time.monotonic() - start), 60)
     print(f"\n{len(results)} tests in {minutes}:{seconds:02d}, with {sum(w.starts for w in workers)} starts of the game "
           f"and {sum(w.resets for w in workers)} resets")

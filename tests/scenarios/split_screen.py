@@ -486,12 +486,17 @@ def test(name, place=COLONY, players=2, config=None, tags=(), isolated=True, **o
             if team.windows():
                 team.close_windows("b")
             game.wait_until({"game.busy": ""}, timeout_frames=600)
-            # Fiora is only there at a step that the save may not have reached, or passed
-            game.set_party([2, 1])
-            game.wait_until({"game.busy": ""}, timeout_frames=3000)
+            # Fiora (3) only exists before story_progress 42, and Mechon Fiora (8) from 42 on
+            target_story = place.get("story_progress", COLONY["story_progress"])
+            party = game.state()["game"]["party"]
+            if (3 in party and target_story >= 42) or (8 in party and target_story < 42):
+                game.set_party([2, 1])
+                game.wait_until({"game.busy": ""}, timeout_frames=3000)
             game.jump(**{"story_progress": COLONY["story_progress"], **place})
-            game.set_party([2, 1, 3])
             game.wait_until({"game.busy": ""}, timeout_frames=3000)
+            if game.state()["game"]["party"] != [2, 1, 3]:
+                game.set_party([2, 1, 3])
+                game.wait_until({"game.busy": ""}, timeout_frames=3000)
             game.skip_tutorials()
             team.step(200)
             function(team, **options)

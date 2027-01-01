@@ -19,6 +19,7 @@ Examples:
 """
 
 import argparse
+import concurrent.futures
 import importlib
 import os
 import sys
@@ -187,36 +188,64 @@ def main() -> int:
     failed = 0
     passed = 0
 
-    if selected_scenarios:
+    def run_json_scenarios():
+        sc_passed = 0
+        sc_failed = 0
         args.skipped_goldens = 0
         for sc in repeat_scenarios(selected_scenarios, args.repeat):
             print(f"scenarios.{sc['name']}", flush=True)
             try:
                 with game_slot():
                     run_scenario(sc, args)
-                passed += 1
+                sc_passed += 1
                 print(f"passed scenarios.{sc['name']}", flush=True)
-            except ScenarioFailure as exc:
-                failed += 1
+            except Exception as exc:
+                sc_failed += 1
                 print(f"FAILED scenarios.{sc['name']}: {exc}", flush=True)
+        return sc_passed, sc_failed
 
-    if selected_py:
-        results = run_specs(
-            selected_py,
-            binary=args.binary,
-            disc=args.disc,
-            save=args.save,
-            output=Path(args.output),
-            jobs=args.jobs,
-            reuse_session=not args.fresh_session,
-            check_logs=not args.no_log_check,
-            check_memory=not args.no_memory_check,
-            skip_render=False if args.full_render else None,
-            shuffle=args.shuffle,
-            repeat=args.repeat,
-        )
-        passed += sum(1 for r in results if r.passed)
-        failed += sum(1 for r in results if not r.passed)
+    if selected_scenarios and selected_py and args.jobs > 1 and not args.realtime:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as sc_pool:
+            sc_future = sc_pool.submit(run_json_scenarios)
+            results = run_specs(
+                selected_py,
+                binary=args.binary,
+                disc=args.disc,
+                save=args.save,
+                output=Path(args.output),
+                jobs=args.jobs,
+                reuse_session=not args.fresh_session,
+                check_logs=not args.no_log_check,
+                check_memory=not args.no_memory_check,
+                skip_render=False if args.full_render else None,
+                shuffle=args.shuffle,
+                repeat=args.repeat,
+            )
+            sc_passed, sc_failed = sc_future.result()
+        passed += sc_passed + sum(1 for r in results if r.passed)
+        failed += sc_failed + sum(1 for r in results if not r.passed)
+    else:
+        if selected_scenarios:
+            sc_passed, sc_failed = run_json_scenarios()
+            passed += sc_passed
+            failed += sc_failed
+        if selected_py:
+            results = run_specs(
+                selected_py,
+                binary=args.binary,
+                disc=args.disc,
+                save=args.save,
+                output=Path(args.output),
+                jobs=args.jobs,
+                reuse_session=not args.fresh_session,
+                check_logs=not args.no_log_check,
+                check_memory=not args.no_memory_check,
+                skip_render=False if args.full_render else None,
+                shuffle=args.shuffle,
+                repeat=args.repeat,
+            )
+            passed += sum(1 for r in results if r.passed)
+            failed += sum(1 for r in results if not r.passed)
 
     print(f"\nSummary: {passed} of {total} passed" + (f" ({failed} failed)" if failed else ""))
     return 1 if failed else 0
