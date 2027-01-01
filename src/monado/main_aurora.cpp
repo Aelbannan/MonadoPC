@@ -12,6 +12,7 @@
 #endif
 #include "ui/monado_ui.hpp"
 #include "update/update_checker.hpp"
+#include "util/crash_report.hpp"
 
 #include <monado_version.h>
 
@@ -298,6 +299,8 @@ int main(int argc, char* argv[]) {
 
     // Never freed: Aurora copies it, and the process ends with it
     const char* dataPath = SDL_GetPrefPath(nullptr, "ReplicaMonado");
+    monado::crash_report::install(dataPath != nullptr ? std::string(dataPath) + "crashes" : std::string(),
+                                  "Replica Monado v" MONADO_VERSION_STRING " (" MONADO_GIT_HASH ")");
     loadConfig(commandLine, dataPath);
     openProfiles();
 

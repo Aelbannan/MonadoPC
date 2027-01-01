@@ -359,6 +359,7 @@ if (MONADO_ENABLE_AURORA)
         src/monado/ui/monado_ui.cpp
         ${MONADO_UI_FONT_SOURCE}
         src/monado/update/update_checker.cpp
+        src/monado/util/crash_report.cpp
     )
     target_compile_definitions(monado_aurora_host PUBLIC MONADO_HAS_TEST_RPC=1)
     target_include_directories(monado_aurora_host PRIVATE ${MONADO_GENERATED_DIR})
@@ -381,7 +382,7 @@ if (MONADO_ENABLE_AURORA)
             "-framework CoreVideo" "-framework Foundation")
     endif ()
     if (WIN32)
-        target_link_libraries(monado_aurora_host PRIVATE winhttp ws2_32) # update_checker.cpp, test_rpc.cpp
+        target_link_libraries(monado_aurora_host PRIVATE winhttp ws2_32 dbghelp) # update_checker.cpp, test_rpc.cpp, crash_report.cpp
     endif ()
 
     # The windowed game. It has its own build of the game's main().

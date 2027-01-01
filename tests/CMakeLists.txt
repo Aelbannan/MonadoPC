@@ -333,6 +333,16 @@ monado_add_unit_test(test_elemental_auto_attack
 target_link_libraries(test_elemental_auto_attack PRIVATE monado_common)
 target_include_directories(test_elemental_auto_attack PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
+monado_add_unit_test(test_crash_report
+    SOURCES
+        unit/test_crash_report.cpp
+        ${CMAKE_SOURCE_DIR}/src/monado/util/crash_report.cpp
+)
+target_include_directories(test_crash_report PRIVATE ${CMAKE_SOURCE_DIR}/src)
+if (WIN32)
+    target_link_libraries(test_crash_report PRIVATE dbghelp)
+endif ()
+
 monado_add_unit_test(test_chance_arts
     SOURCES
         unit/test_chance_arts.cpp

@@ -31,6 +31,7 @@ LISTENING = re.compile(r"\[test_rpc\] listening on 127\.0\.0\.1:(\d+)")
 
 DEFAULT_MIN_SSIM = 0.95
 DEFAULT_TIMEOUT = 300  # seconds for one command, however many frames it takes
+CRASH_DIR = HERE.parents[1] / "build" / "crashes"  # where a game that crashes writes its report
 
 # What the player has set must not change the result
 DEFAULT_CONFIG = {
@@ -153,6 +154,7 @@ class Session:
         if env.get("MONADO_DATA_DIR"):
             env["MONADO_DATA_DIR"] = str(Path(env["MONADO_DATA_DIR"]).resolve())
         env["MONADO_AUDIO_NULL"] = "1"
+        env["MONADO_CRASH_DIR"] = str(CRASH_DIR)
         if self._profile != "player":
             env["MONADO_TEST_PROFILE"] = self._profile
         env["MONADO_TEST_RPC_QUIT"] = "1"  # when this process is gone

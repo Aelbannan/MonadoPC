@@ -208,6 +208,11 @@ so subsequent tests start clean, and `failure.png`, `failure.json`, and `game.lo
 lines in `game.log` for fatal/assertion/validation errors, checks `free_memory` arena health, and calls
 `game.quit()` at the end of each session to verify clean shutdown.
 
+When the game crashes on Windows, it writes a dump for a debugger and a text file with the stack into `build/crashes`, and the
+stack into `game.log`, so that it is also in the message of the failed test. The 10 newest are kept. The names of functions in
+the text file stay right when the game is built again; for the dump, keep the `.exe` and `.pdb` of that build. Without the
+tests the files are in `%APPDATA%\ReplicaMonado\crashes`. `MONADO_CRASH_DIR` changes the directory.
+
 If a test fails now and then, `--repeat 10` runs it so often with a reset around each run, and tells which runs failed:
 every second one points to something that a reset leaves behind. It then belongs into `reset.py`.
 If a test only fails after others, or only passes after them, `--shuffle <number>` finds more of these, and
