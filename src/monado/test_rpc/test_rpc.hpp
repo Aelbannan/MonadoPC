@@ -190,6 +190,14 @@ struct GameState {
         int32_t leaderFramesSinceHit = -1;
         uint16_t customSkills[5] = {};
     } artCancel;
+    struct HitstopState {
+        uint32_t totalTriggers = 0;
+        uint32_t activeCount = 0;
+        bool leaderActive = false;
+        float leaderRemaining = 0.0f;
+        float lastAttackerSeconds = 0.0f;
+        float lastTargetSeconds = 0.0f;
+    } hitstop;
     struct ElementalAutoState {
         uint16_t customSkills[6] = {};
         uint8_t leaderElement = 0;

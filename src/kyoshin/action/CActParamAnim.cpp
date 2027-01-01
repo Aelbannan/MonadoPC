@@ -678,6 +678,10 @@ void CActParamAnim::updatePlaySpeed() {
         this->mIdleFrames = 0.0f;
     }
     if (this->mModel != nullptr) {
+        if (this->isHitstopped()) {
+            this->mModel->setAnimSpeed(0.0f);
+            return;
+        }
         if (this->mData.mMain.mFlags.test(ACT_FLAG_SPEED_FROM_MOVE)) {
             if (this->getStepFrames()) {
                 f32 divisor;
@@ -720,6 +724,18 @@ void CActParamAnim::setMoveState(u32 value) {
 
 void CActParamAnim::tickAnimFrame() {
     if (this->mFlags.test(ANIM_PAUSED)) return;
+    if (this->isHitstopped()) {
+        const f32 savedMoveLength = this->mMoveLength;
+        this->mFrameStep = 0.0f;
+        if (this->isPersonSteered()) {
+            updateInputMove();
+        }
+        this->mInputMove = ml::CVec3::zero;
+        updatePlaySpeed();
+        stepAnimFrame();
+        this->mMoveLength = savedMoveLength;
+        return;
+    }
     if (this->mModel != nullptr) {
         // The frame loses its fraction here.
         f32 subFrame = (f32)(s32)this->mModel->getSubAnimFrame();
@@ -737,6 +753,15 @@ void CActParamAnim::tickAnimFrame() {
     this->mData.saveLeaving();
     this->mData.updateTracks();
     this->mData.clearLeaving();
+    if (this->isHitstopped()) {
+        const f32 savedMoveLength = this->mMoveLength;
+        this->mFrameStep = 0.0f;
+        this->mInputMove = ml::CVec3::zero;
+        updatePlaySpeed();
+        stepAnimFrame();
+        this->mMoveLength = savedMoveLength;
+        return;
+    }
     updatePlaySpeed();
     stepAnimFrame();
     if (this->mFlags.test(ANIM_FALLEN_OFF) && !this->mData.mMain.mFlags.test(ACT_FLAG_AIR)) {
@@ -1618,7 +1643,9 @@ void CActParamAnim::updateRotation() {
         if (mModel != nullptr) {
             mModel->getTransform()->setRotQuat(rot);
         }
-        mStraightenFrames--;
+        if (!this->isHitstopped()) {
+            mStraightenFrames--;
+        }
     } else if (mModel != nullptr && !getActData()->isTurnBlocked()) {
         mModel->getTransform()->setRot(ml::CVec3(0.0f, angle, 0.0f));
     }
@@ -1692,7 +1719,9 @@ void CActParamAnim::stepAnimFrame() {
 
         u32 inAir = (mData.mMain.mFlags.mFlags >> 5) & 1; // ACT_FLAG_AIR
         if (mFlags.test(ANIM_KNOCKED_AWAY)) {
-            mKnockAwayFrames--;
+            if (!isHitstopped()) {
+                mKnockAwayFrames--;
+            }
             if ((s8)mKnockAwayFrames <= 0) {
                 mFlags.reset(ANIM_KNOCKED_AWAY);
             } else {

@@ -48,6 +48,7 @@
 #include "kyoshin/action/CActInput.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "kyoshin/cf/ArtCancel.hpp" // PC version
+#include "kyoshin/cf/Hitstop.hpp" // PC version
 
 // The state of the vision in which startMove does nothing.
 cf::CVision::StateFunc sVisionRestoreBattle = &cf::CVision::restoreBattle;
@@ -158,7 +159,9 @@ static inline void resetPartyAfterBattle() {
     holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
 
     for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
-        resetMemberAfterBattle(getObjectActor(holder.get()->getObjectAt(i)));
+        cf::CfObjectActor* member = getObjectActor(holder.get()->getObjectAt(i));
+        cf::hitstop::resetActor(member);
+        resetMemberAfterBattle(member);
     }
 }
 
@@ -662,6 +665,7 @@ namespace cf {
         mTimeScaleLeft = 0.0f;
         mTimeScaleTargets = 0;
         mTimeScale = 0.0f;
+        cf::hitstop::resetAll(); // PC version
         mVision.mNextMoveSerial = 0;
         mDefeats.clear();
         setFlag(BATTLE_FLAG_COUNTS_DEFEATS, 0);
@@ -681,6 +685,7 @@ void cf::CBattleManager::update() {
 
     battle_swap::update(); // PC version
     fights::update(); // PC version
+    cf::hitstop::update(gmScene->getFrameDelta()); // PC version
     mVision.update();
     mPartyGauge.tickDecay();
     mArtsCombo.updateTimer();
@@ -754,6 +759,7 @@ static inline void endBattleStance(cf::CfObjectActor* actor) { // name-guess
 // PC version: the same for one member whose fight is over while others go on.
 void cf::CBattleManager::resetAfterFight(cf::CfObjectActor* member) {
     cf::art_cancel::resetActor(member);
+    cf::hitstop::resetActor(member);
     endBattleStance(member);
     resetMemberAfterBattle(member);
 }
@@ -773,6 +779,7 @@ namespace cf {
 
         // Unregisters the target everywhere when it takes part in the battle.
         if(mActors.find(target) != mActors.end()){
+            cf::hitstop::resetActor(target);
             mActors.remove(target);
             mChain.removeObject(target);
 
@@ -847,6 +854,7 @@ void cf::CBattleManager::unregisterBattleActor(cf::CfObjectActor* target) {
 
     // Only actors that take part in the battle can be removed.
     if(mActors.find(target) != mActors.end()){
+        cf::hitstop::resetActor(target);
         mActors.remove(target);
         mChain.removeObject(target);
 
@@ -3057,6 +3065,34 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
 
     cf::CActorMove local = *move;
 
+    const bool targetHittable =
+        (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) ||
+         (!target->isDead() && !target->isStatusActive(cf::BATTLE_STATUS_PLAY_DEAD))) &&
+        !(target->mActorFlags & cf::CActorParam::ACTOR_FLAG_OUT_OF_BATTLE);
+
+    struct ReactionSnapshot {
+        int count = 0;
+        f32 maxTimeLeft = -1.0f;
+    };
+    auto snapshotReaction = [](cf::CfObjectActor* t, u32 statusId) -> ReactionSnapshot {
+        ReactionSnapshot snap{};
+        cf::CBattleStateEntryList* list = t->getEntryArray();
+        if (list == nullptr) return snap;
+        for (int i = 0; i < 0x68; ++i) {
+            const cf::CBattleStateEntry& e = list->entries[i];
+            if (e.mId == statusId) {
+                snap.count++;
+                if (e.mTimeLeft > snap.maxTimeLeft) {
+                    snap.maxTimeLeft = e.mTimeLeft;
+                }
+            }
+        }
+        return snap;
+    };
+    const ReactionSnapshot prevBreak = snapshotReaction(target, cf::BATTLE_STATUS_BREAK);
+    const ReactionSnapshot prevDown = snapshotReaction(target, cf::BATTLE_STATUS_DOWN);
+    const ReactionSnapshot prevFaint = snapshotReaction(target, cf::BATTLE_STATUS_FAINT);
+
     switch (sub->mAtkType) {
     case cf::CAttackParam::ARTS_ATK_TYPE_PHYSICAL:
     case cf::CAttackParam::ARTS_ATK_TYPE_ETHER:
@@ -3070,6 +3106,34 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
     case cf::CAttackParam::ARTS_ATK_TYPE_AURA_ETHER:
         carryOutAura(actor, target, move);
         break;
+    }
+
+    if (targetHittable && !mVision.isLandingMoves() && !mSuddenCommu.isActive()) {
+        auto didInflictReaction = [&](u32 statusId, const ReactionSnapshot& prev) -> bool {
+            cf::CBattleStateEntryList* list = target->getEntryArray();
+            if (list == nullptr) return false;
+            int afterCount = 0;
+            f32 afterMaxTime = -1.0f;
+            for (int i = 0; i < 0x68; ++i) {
+                const cf::CBattleStateEntry& e = list->entries[i];
+                if (e.mId != statusId) continue;
+                if (local.mSerial != 0 && e.mGiverId == actor->mObjectId && e.mMoveSerial == local.mSerial) {
+                    return true;
+                }
+                afterCount++;
+                if (e.mTimeLeft > afterMaxTime) {
+                    afterMaxTime = e.mTimeLeft;
+                }
+            }
+            return afterCount > prev.count || afterMaxTime > prev.maxTimeLeft;
+        };
+        const bool inflictedReaction =
+            didInflictReaction(cf::BATTLE_STATUS_BREAK, prevBreak) ||
+            didInflictReaction(cf::BATTLE_STATUS_DOWN, prevDown) ||
+            didInflictReaction(cf::BATTLE_STATUS_FAINT, prevFaint);
+        cf::CActorMove hitstopMove = local;
+        hitstopMove.mFlags[0].flags = move->mFlags[0].flags;
+        cf::hitstop::onHit(actor, target, &hitstopMove, inflictedReaction); // PC version
     }
 
     if (local.mFlags[1].flags & cf::CActorMove::MOVE_FIRST_STRIKE) {

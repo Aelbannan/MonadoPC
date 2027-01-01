@@ -20,6 +20,8 @@
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
 #include "kyoshin/PtrUtil.hpp"
 #include "kyoshin/cf/ArtCancel.hpp"
+#include "kyoshin/cf/Hitstop.hpp"
+#include "kyoshin/cf/PlayerTwo.hpp"
 
 // Largest distances from the walls to climb. They are writable data.
 static f32 sClimbOnBelowRadius = 1.08f;  // name-guess: distance to a wall climbed from below
@@ -62,6 +64,22 @@ int cf::CActParamAnimGame::tryArtCancel() {
         return 0;
     }
     return cf::art_cancel::tryCancel(actor, this);
+}
+
+bool cf::CActParamAnimGame::isHitstopped() const {
+    if (this->mObj == nullptr || (this->mObj->mKindFlags & (CfObject::KIND_PC | CfObject::KIND_ENE)) == 0) {
+        return false;
+    }
+    const CfObjectActor* actor = static_cast<const CfObjectActor*>(this->mObj);
+    return cf::hitstop::isActorHitstopped(actor);
+}
+
+bool cf::CActParamAnimGame::isPersonSteered() const {
+    if (this->mObj == nullptr || (this->mObj->mKindFlags & CfObject::KIND_PC) == 0) {
+        return false;
+    }
+    const CfObjectActor* actor = static_cast<const CfObjectActor*>(this->mObj);
+    return this == actor->mTarget[0] && cf::player_two::isSteeredByPerson(const_cast<CfObjectActor*>(actor));
 }
 
 // Switches the movement off for actors that something else places: no gravity, no turning, no ground.
@@ -764,6 +782,12 @@ void cf::CActParamAnimGame::stepAnimFrame() {
                                                 cf::art_cancel::isArtActionNo(reqActionNo) &&
                                                 reqActionNo != runningActionNo;
                     cf::art_cancel::onFrameTick(actor, hasActionInput, reqActionNo);
+                    // If an art was pressed while hitstopped inside an open latch window, also latch
+                    // it so non-cancellable arts still fire when the normal action window opens.
+                    if (hasActionInput && this->isHitstopped() && this->mData.getActionLatchFrame() >= 0) {
+                        this->mIsActionLatched = 1;
+                        this->mLatchedActionNo = static_cast<u32>(reqActionNo);
+                    }
                 }
             }
         }

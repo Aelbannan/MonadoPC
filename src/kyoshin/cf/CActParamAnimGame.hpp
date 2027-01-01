@@ -85,6 +85,8 @@ public:
     void initAnimState();
     void stepAnimFrame();
     int tryArtCancel() override; // PC version (Enhanced mode)
+    bool isHitstopped() const override; // PC version (Enhanced mode)
+    bool isPersonSteered() const override; // PC version (Enhanced mode)
     bool startIfBattleStart(u32 type);
     bool startIfDeepWater(u32 type);
     bool startIfShallowWater(u32 type);

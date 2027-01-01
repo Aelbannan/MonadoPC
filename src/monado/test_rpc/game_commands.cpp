@@ -38,6 +38,7 @@
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/CameraLock.hpp"
 #include "kyoshin/cf/ArtCancel.hpp"
+#include "kyoshin/cf/Hitstop.hpp"
 #include "kyoshin/cf/ElementalAutoAttack.hpp"
 #include "kyoshin/cf/EnhancedBdat.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
@@ -1392,6 +1393,13 @@ GameState getState() {
             state.artCancel.artToArtCancels = ac.artToArtCancels;
             state.artCancel.leaderHitResolved = ac.leaderHitResolved;
             state.artCancel.leaderFramesSinceHit = ac.leaderFramesSinceHit;
+            const auto hs = cf::hitstop::getTelemetry(static_cast<cf::CfObjectActor*>(leader));
+            state.hitstop.totalTriggers = hs.totalTriggers;
+            state.hitstop.activeCount = hs.activeCount;
+            state.hitstop.leaderActive = hs.leaderActive;
+            state.hitstop.leaderRemaining = hs.leaderRemaining;
+            state.hitstop.lastAttackerSeconds = hs.lastAttackerSeconds;
+            state.hitstop.lastTargetSeconds = hs.lastTargetSeconds;
             if (const cf::CBattleStateGemTable* gems = static_cast<cf::CfObjectActor*>(leader)->getGemTable()) {
                 cf::elemental_auto::GemSlotView views[8];
                 for (int i = 0; i < 8; ++i) {

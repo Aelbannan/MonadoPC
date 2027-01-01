@@ -633,6 +633,16 @@ Json getState() {
         game.add("art_cancel", std::move(ac));
     }
     {
+        Json hs = Json::object();
+        hs.add("total", Json(static_cast<double>(state.hitstop.totalTriggers)));
+        hs.add("active_count", Json(static_cast<double>(state.hitstop.activeCount)));
+        hs.add("leader_active", Json(state.hitstop.leaderActive));
+        hs.add("leader_remaining", Json(static_cast<double>(state.hitstop.leaderRemaining)));
+        hs.add("last_attacker_seconds", Json(static_cast<double>(state.hitstop.lastAttackerSeconds)));
+        hs.add("last_target_seconds", Json(static_cast<double>(state.hitstop.lastTargetSeconds)));
+        game.add("hitstop", std::move(hs));
+    }
+    {
         Json ea = Json::object();
         Json skills = Json::array();
         for (uint16_t id : state.elementalAuto.customSkills) {

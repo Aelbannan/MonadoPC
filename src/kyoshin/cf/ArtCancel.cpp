@@ -12,9 +12,9 @@
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
-#include "kyoshin/CTaskGameEff.hpp"
 #include "kyoshin/cf/EnhancedArts.hpp"
 #include "kyoshin/cf/EnhancedBdat.hpp"
+#include "kyoshin/cf/Hitstop.hpp"
 #include "monado/profiles.hpp"
 
 #include <algorithm>
@@ -51,6 +51,7 @@ struct ActorCancelState {
     bool pendingTimedCancel = false;
     s32 framesSinceHit = 0;
     s32 earlyRequestedActionNo = 0;
+    s32 hitstopBufferedActionNo = 0;
     u8 consecutiveArtCancels = 0;
 };
 
@@ -153,6 +154,12 @@ void onFrameTick(CfObjectActor* actor, bool hasActionInput, s32 requestedActionN
                 st->earlyRequestedActionNo = requestedActionNo;
             }
         }
+    } else if (cf::hitstop::isActorHitstopped(actor)) {
+        // Pause framesSinceHit during hitstop, while buffering any art input pressed
+        // during the freeze so it fires as a timed cancel as soon as hitstop ends.
+        if (hasActionInput && isArtActionNo(requestedActionNo)) {
+            st->hitstopBufferedActionNo = requestedActionNo;
+        }
     } else if (st->framesSinceHit < 1000) {
         st->framesSinceHit++;
     }
@@ -195,18 +202,26 @@ int tryCancel(CfObjectActor* actor, CActParamAnimGame* anim) {
     if (st == nullptr || !st->hitResolved) {
         return 0;
     }
+    if (cf::hitstop::isActorHitstopped(actor)) {
+        return 0;
+    }
 
-    // Accept fresh INPUT_ACTION, an engine-latched art, or a single early press remembered before onHit.
+    // Accept fresh INPUT_ACTION, an engine-latched art, an input buffered during hitstop,
+    // or a single early press remembered before onHit.
     const bool hasFreshInput = anim->mInput != nullptr && (anim->mInput->mInputFlags & CActInput::INPUT_ACTION) != 0;
     const bool hasLatched = anim->mIsActionLatched != 0 && isArtActionNo(static_cast<s32>(anim->mLatchedActionNo));
+    const bool hasHitstopBuffered = isArtActionNo(st->hitstopBufferedActionNo);
     const bool hasEarlyPress = st->inputPressedBeforeHit && isArtActionNo(st->earlyRequestedActionNo);
-    if (!hasFreshInput && !hasLatched && !hasEarlyPress) {
+    if (!hasFreshInput && !hasLatched && !hasHitstopBuffered && !hasEarlyPress) {
         return 0;
     }
 
     const s32 requestedActionNo = hasFreshInput
                                       ? anim->mInput->mActionNo
-                                      : (hasLatched ? static_cast<s32>(anim->mLatchedActionNo) : st->earlyRequestedActionNo);
+                                      : (hasLatched
+                                             ? static_cast<s32>(anim->mLatchedActionNo)
+                                             : (hasHitstopBuffered ? st->hitstopBufferedActionNo
+                                                                   : st->earlyRequestedActionNo));
 
     CBattleManager* bm = CBattleManager::getInstance();
     const bool inChain = bm != nullptr && bm->mChain.isRunningFor(actor);
@@ -228,8 +243,10 @@ int tryCancel(CfObjectActor* actor, CActParamAnimGame* anim) {
     // Ensure the requested art still matches the staged move and current input so a stale early press
     // cannot trigger an unrelated art (e.g. after toggling an aura off or taking a counter).
     if (requestedActionNo != nextMove->mActionNo ||
-        (anim->mInput != nullptr && requestedActionNo != anim->mInput->mActionNo)) {
+        (anim->mInput != nullptr && requestedActionNo != anim->mInput->mActionNo) ||
+        (hasHitstopBuffered && !hasFreshInput && requestedActionNo == curMove->mActionNo)) {
         st->earlyRequestedActionNo = 0;
+        st->hitstopBufferedActionNo = 0;
         return 0;
     }
 
@@ -259,6 +276,7 @@ int tryCancel(CfObjectActor* actor, CActParamAnimGame* anim) {
 
     const CancelDecision decision = evaluateCancel(q);
     if (!decision.allowed) {
+        st->hitstopBufferedActionNo = 0;
         return 0;
     }
 
@@ -268,6 +286,7 @@ int tryCancel(CfObjectActor* actor, CActParamAnimGame* anim) {
     st->framesSinceHit = 0;
     st->inputPressedBeforeHit = false;
     st->earlyRequestedActionNo = 0;
+    st->hitstopBufferedActionNo = 0;
 
     sTotalCancels++;
     if (decision.timed) {
@@ -305,6 +324,7 @@ void onTransition(CfObjectActor* actor, u32 prevKind, u32 nextKind) {
         st->framesSinceHit = 0;
         st->inputPressedBeforeHit = false;
         st->earlyRequestedActionNo = 0;
+        st->hitstopBufferedActionNo = 0;
     } else if (nextKind == cf::ACTION_ATTACK) {
         st->activeMoveWasTimedCancel = false;
         st->pendingTimedCancel = false;
@@ -312,6 +332,7 @@ void onTransition(CfObjectActor* actor, u32 prevKind, u32 nextKind) {
         st->framesSinceHit = 0;
         st->inputPressedBeforeHit = false;
         st->earlyRequestedActionNo = 0;
+        st->hitstopBufferedActionNo = 0;
     } else {
         st->activeMoveWasTimedCancel = false;
         st->pendingTimedCancel = false;
@@ -319,6 +340,7 @@ void onTransition(CfObjectActor* actor, u32 prevKind, u32 nextKind) {
         st->framesSinceHit = 0;
         st->inputPressedBeforeHit = false;
         st->earlyRequestedActionNo = 0;
+        st->hitstopBufferedActionNo = 0;
         st->consecutiveArtCancels = 0;
     }
 }
@@ -352,8 +374,7 @@ void onStartMove(CfObjectActor* actor, CAttackParam* subObj) {
         }
     }
 
-    // Subtle cue shimmer + softer chime SFX on timed cancel.
-    CTaskGameEff::createCasterEffect(0xC0, static_cast<CfObjectMove*>(actor));
+    // Softer chime SFX on timed cancel.
     CfSoundMan::playSound(CfSoundMan::RECORD_COMMON, 0x1B6, 0, 0, 0.5f);
 }
 

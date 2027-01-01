@@ -279,6 +279,12 @@ monado_add_unit_test(test_art_cancel
 )
 target_include_directories(test_art_cancel PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
+monado_add_unit_test(test_hitstop
+    SOURCES
+        unit/test_hitstop.cpp
+)
+target_include_directories(test_hitstop PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
 monado_add_unit_test(test_arachnophobia
     SOURCES
         unit/test_arachnophobia.cpp
