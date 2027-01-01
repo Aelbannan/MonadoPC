@@ -5,7 +5,9 @@
 #include "CScnItemModelNw4r.hpp"
 #include "monado/config.hpp"
 #include "monado/endian.hpp"
+#include "monado/steady_frames.hpp"
 #include "monolib/coli/CColiMoverState.hpp"
+#include "monolib/scn/BackgroundWork.hpp"
 #include "monolib/scn/CScn.hpp"
 #include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CurvedDraw.hpp"
@@ -18,7 +20,9 @@
 #include <nw4r/g3d.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
+#include <memory>
 #include <numeric>
 #include <unordered_map>
 #include <vector>
@@ -47,12 +51,19 @@ struct Curved {
     u32 collision = 0;     // the one that it was built with, see sColiFileSerial
     math::MTX34 world;
 };
+// Built once on a thread of its own, and then never changed: where it is does not matter, unlike with scenery.
+struct Character {
+    Curved curved;
+    std::atomic<bool> isDone = false; // until then only that thread may touch `curved`
+};
 // The resource of one or more models
 struct Model {
     u32 users = 0;
     u32 content = 0; // see identify()
-    Curved asModel, asScenery; // the same one can be both, as it depends on the light
-    Curved* drawn = nullptr;   // what prepare() has chosen, or null for what the file has
+    // The same one can be both, as it depends on the light.
+    std::shared_ptr<Character> asModel; // shared with others that look the same, see findCharacter()
+    Curved asScenery;
+    Curved* drawn = nullptr; // what prepare() has chosen, or null for what the file has
 };
 std::unordered_map<const void*, Model> s_models;
 
@@ -219,19 +230,29 @@ struct Shape {
     std::vector<Piece> pieces;
 };
 
-struct Reader {
-    const g3d::ResMdl& model;
+// All that build() uses of a model. A copy, as the resource may be gone before another thread is done.
+struct Source {
     curved_triangles::Places places;
     std::vector<curved_triangles::Triangle> triangles;
     std::vector<std::array<u32, 3>> matrices; // of the corners of each triangle
     std::vector<Bone> bones;
-    std::vector<Vec> fingers; // of each matrix
-    bool isTalkingHead = false;
+    std::vector<Shape> shapes;
+    std::vector<bool> isSeeThrough; // of each shape
 
-    const Bone& getBone(u32 matrixId) {
+    explicit Source(f32 tolerance) : places(tolerance) {}
+
+    const Bone& getBone(u32 matrixId) const {
         static const Bone unknown;
         return matrixId < bones.size() ? bones[matrixId] : unknown;
     }
+};
+
+struct Reader : Source {
+    const g3d::ResMdl& model;
+    std::vector<Vec> fingers; // of each matrix
+    bool isTalkingHead = false;
+
+    Reader(const g3d::ResMdl& model, f32 tolerance) : Source(tolerance), model(model) {}
 
     // False if it has to stay as it is
     bool read(const g3d::ResShp& shape, bool isFlat, Shape* out) {
@@ -439,29 +460,37 @@ bool isOutOfReach(const math::MTX34& world, const Vec& place, f32 distance) {
     return sColiQueryState.volumeCount < kMostVolumes;
 }
 
-void build(const g3d::ResMdl& model, Curved* curved, bool isScenery, const math::MTX34& world) {
+Source read(const g3d::ResMdl& model, bool isScenery) {
     const u32 shapeCount = model.GetResShpNumEntries();
-    curved->lists.resize(shapeCount);
-
-    Reader reader{model, curved_triangles::Places(isScenery ? 1e-3f : 1e-4f), {}, {}, {}};
+    Reader reader(model, isScenery ? 1e-3f : 1e-4f);
     const u32 matrixCount = model.GetResMdlInfo().GetNumPosNrmMtx();
     for (u32 i = 0; i < matrixCount; i++) {
         reader.bones.push_back(findBone(model, i));
     }
     reader.fingers = findFingers(model, matrixCount);
-    std::vector<Shape> shapes(shapeCount);
+    reader.shapes.resize(shapeCount);
     const std::vector<bool> eyes = findEyes(model, shapeCount, &reader.isTalkingHead);
     for (u32 i = 0; i < shapeCount; i++) {
-        if (!reader.read(model.GetResShp(i), eyes[i], &shapes[i])) {
-            shapes[i].pieces.clear();
+        if (!reader.read(model.GetResShp(i), eyes[i], &reader.shapes[i])) {
+            reader.shapes[i].pieces.clear();
         }
     }
     if (reader.isTalkingHead) {
         reader.keepFaceStraight();
     }
+    reader.isSeeThrough = findSeeThrough(model, shapeCount);
+    return std::move(static_cast<Source&>(reader));
+}
+
+void build(const Source& source, Curved* curved, bool isScenery, const math::MTX34& world) {
+    const std::vector<Shape>& shapes = source.shapes;
+    const size_t shapeCount = shapes.size();
+    curved->lists.resize(shapeCount);
     // All shapes together: a model goes on from one material to the next
-    curved->world = world;
-    curved->collision = sColiFileSerial;
+    if (isScenery) { // the rest also runs on another thread
+        curved->world = world;
+        curved->collision = sColiFileSerial;
+    }
     curved_triangles::IsOutOfReach check;
     if (isScenery && !curved->isMoving) {
         check = [&](const Vec& place, f32 distance) {
@@ -470,7 +499,7 @@ void build(const g3d::ResMdl& model, Curved* curved, bool isScenery, const math:
         };
     }
     const curved_triangles::Result result =
-        curved_triangles::findCurves(reader.places.positions(), reader.triangles, isScenery, check);
+        curved_triangles::findCurves(source.places.positions(), source.triangles, isScenery, check);
     curved->hasLarge = result.hasLarge;
     curved->bulge = result.bulge;
     curved->rings = result.rings;
@@ -479,8 +508,8 @@ void build(const g3d::ResMdl& model, Curved* curved, bool isScenery, const math:
     if (!isScenery && result.bulge < 1e-5f) {
         return; // all of it is flat
     }
-    const std::vector<bool> isSeeThrough = findSeeThrough(model, shapeCount);
-    for (u32 i = 0; i < shapeCount; i++) {
+    const std::vector<bool>& isSeeThrough = source.isSeeThrough;
+    for (size_t i = 0; i < shapeCount; i++) {
         const auto isBent = [&](const Piece& piece) {
             const auto first = result.isBent.begin() + piece.first;
             return std::find(first, first + piece.count, true) != first + piece.count;
@@ -515,9 +544,9 @@ void build(const g3d::ResMdl& model, Curved* curved, bool isScenery, const math:
                 if (isScenery) {
                     draw.setRegion(result.region[triangle]);
                 }
-                const std::array<u32, 3>& matrices = reader.matrices[triangle];
-                draw.addCurved(corners, stride, result, triangle, reader.triangles[triangle], matrices,
-                               [&](int corner, const Vec& v) { return apply(reader.getBone(matrices[corner]).fromModel, v, 0.0f); });
+                const std::array<u32, 3>& matrices = source.matrices[triangle];
+                draw.addCurved(corners, stride, result, triangle, source.triangles[triangle], matrices,
+                               [&](int corner, const Vec& v) { return apply(source.getBone(matrices[corner]).fromModel, v, 0.0f); });
             }
             draw.end();
         }
@@ -546,6 +575,105 @@ u32 identify(const g3d::ResMdl& model) {
     add((u32)(s32)info.triangle_size);
     add(model.GetResShpNumEntries());
     return hash;
+}
+
+// Of everything in it, so that only equal ones get the same number.
+u64 identify(const Source& source) {
+    u64 hash = 14695981039346656037ull;
+    const auto add = [&](u64 value) {
+        hash = (hash ^ value) * 1099511628211ull;
+        hash ^= hash >> 32;
+    };
+    const auto addNumbers = [&](const f32* numbers, size_t count) {
+        for (size_t i = 0; i < count; i++) {
+            u32 bits;
+            std::memcpy(&bits, &numbers[i], sizeof(bits));
+            add(bits);
+        }
+    };
+    const auto addVec = [&](const Vec& v) {
+        for (const f32 number : {v.x, v.y, v.z}) {
+            addNumbers(&number, 1);
+        }
+    };
+    const auto addBytes = [&](const std::vector<u8>& bytes) {
+        add(bytes.size());
+        for (size_t i = 0; i < bytes.size(); i += sizeof(u64)) {
+            u64 value = 0;
+            std::memcpy(&value, bytes.data() + i, std::min(bytes.size() - i, sizeof(value)));
+            add(value);
+        }
+    };
+    add(source.places.positions().size());
+    for (const Vec& position : source.places.positions()) {
+        addVec(position);
+    }
+    add(source.triangles.size());
+    for (size_t i = 0; i < source.triangles.size(); i++) {
+        const curved_triangles::Triangle& triangle = source.triangles[i];
+        for (int corner = 0; corner < 3; corner++) {
+            add((u64)triangle.place[corner] << 32 | source.matrices[i][corner]);
+            addVec(triangle.normal[corner]);
+            add(triangle.isStraight[corner]);
+        }
+        addVec(triangle.limb);
+        add(triangle.isRigid | triangle.isSteady << 1 | triangle.isFlat << 2);
+    }
+    add(source.bones.size());
+    for (const Bone& bone : source.bones) { // the other matrix is already in the places
+        addNumbers(&bone.fromModel.m[0][0], 12);
+    }
+    add(source.shapes.size());
+    for (size_t i = 0; i < source.shapes.size(); i++) {
+        add(source.isSeeThrough[i]);
+        add(source.shapes[i].pieces.size());
+        for (const Piece& piece : source.shapes[i].pieces) {
+            addBytes(piece.bytes);
+            add(piece.format);
+            add(piece.first);
+            add(piece.count);
+            add(piece.isCommand);
+        }
+    }
+    return hash;
+}
+
+// The party comes along to each map, and many people of a town have the same body. It takes some milliseconds to build
+// one, so a group that appears at once would hold up the picture. Until it is done, a character is drawn as it is in the
+// file. In tests nothing may depend on how fast another thread is.
+std::shared_ptr<Character> findCharacter(const g3d::ResMdl& model) {
+    struct Kept {
+        std::shared_ptr<Character> character;
+        u64 lastUse = 0;
+    };
+    static std::unordered_map<u64, Kept> s_kept;
+    static u64 s_uses = 0;
+    const size_t kMostKept = 128; // about 0.1 MB each
+    const auto source = std::make_shared<const Source>(read(model, false));
+    Kept& kept = s_kept[identify(*source)];
+    kept.lastUse = ++s_uses;
+    if (kept.character == nullptr) {
+        kept.character = std::make_shared<Character>();
+        const auto finish = [source, waiting = std::weak_ptr(kept.character)] {
+            if (const auto character = waiting.lock()) { // else nobody needs it any more
+                build(*source, &character->curved, false, {});
+                character->isDone.store(true, std::memory_order_release);
+            }
+        };
+        if (monado::steady_frames::isOn()) {
+            finish();
+        } else {
+            static BackgroundWork& s_work = *new BackgroundWork; // never ends, so leaving the game does not wait for it
+            s_work.add(finish);
+        }
+    }
+    const std::shared_ptr<Character> found = kept.character;
+    if (s_kept.size() > kMostKept) {
+        s_kept.erase(std::min_element(s_kept.begin(), s_kept.end(), [](const auto& a, const auto& b) {
+            return a.second.lastUse < b.second.lastUse;
+        }));
+    }
+    return found;
 }
 
 // For nw4r::g3d::gpGetCurvedListOf.
@@ -593,6 +721,16 @@ void remove(const CScnItemModelNw4r* model) {
     }
 }
 
+void expectCharacter(const CScnItemModelNw4r* model) {
+    if (ml::gpCurvedModelsHost == nullptr || !monado::config::getSmoothModels()) {
+        return;
+    }
+    const auto found = s_models.find(model->mResMdl.ptr());
+    if (found != s_models.end() && found->second.asModel == nullptr) {
+        found->second.asModel = findCharacter(model->mResMdl);
+    }
+}
+
 void prepare(CScn* scene, CScnItemModelNw4r* model, bool isPicture) {
     if (ml::gpCurvedModelsHost == nullptr || !monado::config::getSmoothModels()) {
         return;
@@ -607,18 +745,25 @@ void prepare(CScn* scene, CScnItemModelNw4r* model, bool isPicture) {
     if (draws != ml::LitDraws::MODEL && draws != ml::LitDraws::METAL_MODEL && !isScenery) {
         return;
     }
-    Curved& curved = isScenery ? found->second.asScenery : found->second.asModel;
+    g3d::gpGetCurvedListOf = getListOf;
+    if (!isScenery) {
+        expectCharacter(model); // if nobody has before
+        // None if the setting has just been switched off, which the window does at any time
+        if (found->second.asModel == nullptr || !found->second.asModel->isDone.load(std::memory_order_acquire)) {
+            return;
+        }
+    }
+    Curved& curved = isScenery ? found->second.asScenery : found->second.asModel->curved;
     const math::MTX34& world = *model->mScnMdl->GetMtxPtr(g3d::ScnObj::MTX_WORLD);
     const bool isAnimated = model->mScnMdl->GetAnmObjChr() != nullptr; // moves its parts
-    if (curved.isPrepared && (isCollisionNew(curved) || hasMoved(curved, world, isAnimated))) {
+    if (isScenery && curved.isPrepared && (isCollisionNew(curved) || hasMoved(curved, world, isAnimated))) {
         const bool isMoving = curved.isMoving || hasMoved(curved, world, isAnimated);
         curved = {};
         curved.isMoving = isMoving;
     }
-    if (!curved.isPrepared) {
-        g3d::gpGetCurvedListOf = getListOf;
+    if (isScenery && !curved.isPrepared) {
         curved.isMoving |= isAnimated;
-        build(model->mResMdl, &curved, isScenery, world);
+        build(read(model->mResMdl, true), &curved, isScenery, world);
         curved.isPrepared = true;
     }
     const ml::CVec3 eye = scene->getCameraMtx(-1)->getTranslation();

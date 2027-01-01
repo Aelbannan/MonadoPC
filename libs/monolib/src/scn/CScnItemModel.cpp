@@ -7,6 +7,7 @@
 #include "monolib/util/MemManager.hpp"
 #include <monolib/scn/CScnItemCameraNw4r.hpp>
 #include "CScnItemModelNw4r.hpp"
+#include "CurvedModels.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 
 CScnItemModel::CScnItemModel(CScn* pParent, nw4r::g3d::ResFileData* resData)
@@ -59,6 +60,11 @@ void CScnItemModel::setMetal() {
 
 void CScnItemModel::setOwnLight(u32 enable) {
     mFlags.set(SCN_MODEL_OWN_LIGHT, enable);
+#ifdef TARGET_PC
+    if (enable != 0) {
+        curved_models::expectCharacter(static_cast<CScnItemModelNw4r*>(this)); // there are no others
+    }
+#endif
     for (u32 i = 0; i < ATTACHED_MAX; i++) {
         CScnItemModel* item = mAttached[i];
         if (item != nullptr) {

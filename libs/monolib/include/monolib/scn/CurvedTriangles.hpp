@@ -156,11 +156,38 @@ inline uint64_t edgeKey(uint32_t a, uint32_t b) { return static_cast<uint64_t>(s
 struct Side {
     Vec atLow, atHigh; // the normals of one triangle at the end with the lower and the higher number
 };
+// Of the triangles at an edge, hardly ever more than two
+class Sides {
+public:
+    void push_back(const Side& side) {
+        if (mCount < mFirst.size()) {
+            mFirst[mCount] = side;
+        } else {
+            if (mCount == mFirst.size()) {
+                mAll.assign(mFirst.begin(), mFirst.end());
+            }
+            mAll.push_back(side);
+        }
+        mCount++;
+    }
+    size_t size() const { return mCount; }
+    Side* begin() { return mCount <= mFirst.size() ? mFirst.data() : mAll.data(); }
+    Side* end() { return begin() + mCount; }
+    const Side* begin() const { return mCount <= mFirst.size() ? mFirst.data() : mAll.data(); }
+    const Side* end() const { return begin() + mCount; }
+    const Side& operator[](size_t i) const { return begin()[i]; }
+
+private:
+    std::array<Side, 2> mFirst;
+    std::vector<Side> mAll;
+    size_t mCount = 0;
+};
 struct Edge {
-    std::vector<Side> sides;
+    Sides sides;
     bool isRigid = false;
     bool isSteady = false;
     bool isStraight = false;
+    bool isCrease = false; // see findCrease()
     float share = 1.0f; // of its bend that it keeps
     int circle = -1;    // the one that it follows
     bool isArc = false; // beside a ring, where the radius may change on the way
@@ -169,6 +196,7 @@ struct Edge {
     Vec low, high;      // the handles at both ends
 };
 using Edges = std::unordered_map<uint64_t, Edge>;
+using EdgesOf = std::vector<std::array<Edge*, 3>>; // of each triangle, or null where two corners are in one place
 
 // How far its curve leaves the straight line, which is given in either direction
 inline float findBulge(const Edge& edge, const Vec& line) {
@@ -178,7 +206,7 @@ inline float findBulge(const Edge& edge, const Vec& line) {
 }
 
 // Whether the surface ends there or has a corner, like the rim of a wheel.
-inline bool isCrease(const Edge& edge) {
+inline bool findCrease(const Edge& edge) {
     const auto differs = [&](const Side& side) {
         return dot(side.atLow, edge.sides[0].atLow) < kSameNormal || dot(side.atHigh, edge.sides[0].atHigh) < kSameNormal;
     };
@@ -195,7 +223,7 @@ inline void straightenLongSides(Edges& edges, const std::vector<Vec>& places) {
     };
     std::unordered_map<uint32_t, std::vector<Arm>> arms;
     for (const auto& [key, edge] : edges) {
-        if (edge.isRigid && isCrease(edge)) {
+        if (edge.isRigid && edge.isCrease) {
             const uint32_t low = static_cast<uint32_t>(key >> 32), high = static_cast<uint32_t>(key);
             const Vec line = places[high] - places[low];
             const Vec direction = normalize(line);
@@ -291,11 +319,14 @@ public:
     // how far a side may go out, as nobody can walk on what is added, or farther where nobody can come near.
     Rings(Edges& edges, std::vector<Vec>& places, bool isScenery = false, float mostBulge = 1e9f,
           const IsOutOfReach& isOutOfReach = {})
-        : mEdges(edges), mPlaces(places), mStart(places), mIsMoved(places.size()), mIsScenery(isScenery), mMostBulge(mostBulge),
+        : mEdges(edges), mPlaces(places), mStart(places), mIsMoved(places.size()), mLongest(places.size()), mIsScenery(isScenery), mMostBulge(mostBulge),
           mIsOutOfReach(isOutOfReach) {
         findArms();
         for (const auto& [place, around] : mArms) {
             mByX.emplace_back(mStart[place].x, place);
+            for (const Arm& arm : around) {
+                mLongest[place] = std::max(mLongest[place], arm.length);
+            }
         }
         std::sort(mByX.begin(), mByX.end());
         findRings();
@@ -317,6 +348,7 @@ private:
         uint32_t between = 0;
         Vec direction;
         float length;
+        mutable bool isChecked = false, isOnLine = false; // for goesOnStraight()
     };
 
     void addArms(uint32_t from, uint32_t to, Edge* edge, Edge* second, uint32_t between) {
@@ -461,7 +493,7 @@ private:
     }
 
     bool canBeUneven(const Arm& arm) const {
-        return arm.second == nullptr && arm.edge->circle < 0 && isCrease(*arm.edge);
+        return arm.second == nullptr && arm.edge->circle < 0 && arm.edge->isCrease;
     }
 
     bool followUneven(std::vector<const Arm*>& path) {
@@ -545,19 +577,38 @@ private:
             const Circle::Polar at = circle.locate(mStart[arm.between]);
             mPlaces[arm.between] = mStart[arm.between] + at.outwards * (radius - at.radius);
             mIsMoved[arm.between] = true;
+            mLongest[arm.between] = kUnknownLength;
+            for (const Arm& other : mArms.at(arm.between)) {
+                mLongest[other.to] = kUnknownLength;
+            }
         }
     }
 
     // Whether it is a part of a longer straight line, like a wall that happens to be beside a ring.
     bool goesOnStraight(const Arm& arm) const {
+        if (!std::exchange(arm.isChecked, true)) {
+            arm.isOnLine = findLine(arm);
+        }
+        return arm.isOnLine;
+    }
+    bool findLine(const Arm& arm) const {
         const auto isSameLine = [&](uint32_t place, const Vec& outwards) {
             const std::vector<Arm>& around = mArms.at(place);
             return std::any_of(around.begin(), around.end(), [&](const Arm& other) {
-                return other.edge != arm.edge && other.second == nullptr && isCrease(*other.edge) &&
+                return other.edge != arm.edge && other.second == nullptr && other.edge->isCrease &&
                        dot(outwards, other.direction) > 0.9998f;
             });
         };
         return isSameLine(arm.to, arm.direction) || isSameLine(arm.from, arm.direction * -1.0f);
+    }
+
+    // Most lines are too short or too long for the circle, which is quick to see. The margins are for the radius and the
+    // height, which may change on the way.
+    static constexpr float kShortestArc = 0.055f, kLongestArc = 1.3f; // as a share of the radius
+    static constexpr float kUnknownLength = 1e30f;
+    bool canBeArc(const Arm& arm, float radius) const {
+        return arm.second == nullptr && (mIsMoved[arm.from] || mIsMoved[arm.to] ||
+                                         (arm.length > kShortestArc * radius && arm.length < kLongestArc * radius));
     }
 
     // Lines that run beside a ring, like the edges of what holds it. They may be short, and come closer to it or go away
@@ -570,19 +621,28 @@ private:
         const auto first = std::lower_bound(mByX.begin(), mByX.end(), std::pair(circle.center.x - reach, 0u));
         for (auto it = first; it != mByX.end() && it->first <= circle.center.x + reach; ++it) {
             const uint32_t place = it->second;
-            const std::vector<Arm>& around = mArms.at(place);
+            const Vec apart = mPlaces[place] - circle.center;
+            if (mLongest[place] < kShortestArc * 0.4f * circle.radius || std::abs(apart.y) > reach ||
+                std::abs(apart.z) > reach) {
+                continue;
+            }
             const Circle::Polar from = circle.locate(mPlaces[place]);
             if (from.radius < 0.4f * circle.radius || from.radius > 2.5f * circle.radius ||
                 std::abs(from.height) > circle.radius) {
                 continue;
             }
-            for (const Arm& arm : around) {
+            for (const Arm& arm : mArms.at(place)) {
+                if (!canBeArc(arm, from.radius)) {
+                    continue;
+                }
                 const Circle::Polar to = circle.locate(mPlaces[arm.to]);
+                const float most = arm.edge->isCrease ? 0.2f : 0.025f; // others can be lines across a surface
+                if (std::abs(to.radius - from.radius) >= most * std::min(from.radius, to.radius) ||
+                    std::abs(to.height - from.height) >= 0.02f * from.radius) {
+                    continue;
+                }
                 const float angle = std::abs(circle.angle(from, to));
-                const float most = isCrease(*arm.edge) ? 0.2f : 0.025f; // others can be lines across a surface
-                if (arm.second == nullptr && std::abs(to.radius - from.radius) < most * std::min(from.radius, to.radius) &&
-                    std::abs(to.height - from.height) < 0.02f * from.radius && angle > 0.08f && angle < (mIsScenery ? 0.9f : 0.7f) &&
-                    !(mIsScenery && goesOnStraight(arm))) {
+                if (angle > 0.08f && angle < (mIsScenery ? 0.9f : 0.7f) && !(mIsScenery && goesOnStraight(arm))) {
                     next[place].push_back(&arm);
                 }
             }
@@ -591,8 +651,8 @@ private:
         // By chance there may be one or two of them, but not three in a row
         std::unordered_map<uint32_t, bool> isSeen;
         // Not all that one leads to are in there, and none may be added on the way
+        const std::vector<const Arm*> none; // not static: another thread can still be here when the game ends
         const auto getNext = [&](uint32_t place) -> const std::vector<const Arm*>& {
-            static const std::vector<const Arm*> none;
             const auto found = next.find(place);
             return found != next.end() ? found->second : none;
         };
@@ -671,7 +731,7 @@ private:
     // lines that are drawn around the ring get a corner at each piece.
     void bendAcross() {
         for (auto& [key, edge] : mEdges) {
-            if (!edge.isRigid || edge.circle >= 0 || isCrease(edge)) {
+            if (!edge.isRigid || edge.circle >= 0 || edge.isCrease) {
                 continue;
             }
             const uint32_t low = static_cast<uint32_t>(key >> 32), high = static_cast<uint32_t>(key);
@@ -708,6 +768,7 @@ private:
     std::vector<Vec>& mPlaces;
     std::vector<Vec> mStart;
     std::vector<bool> mIsMoved;
+    std::vector<float> mLongest; // the length of the longest arm at each place, or more
     bool mIsScenery;
     float mMostBulge;
     struct Asked {
@@ -738,7 +799,7 @@ inline void keepThickness(Edge& edge, const Vec& line) {
 // Puts the bent triangles of scenery into regions: those that belong together, and with them others that are close by, as
 // each region takes a draw of its own.
 inline void findRegions(Result* result, const std::vector<Vec>& places, const std::vector<Triangle>& triangles,
-                        const Edges& edges, const std::vector<Circle>& circles) {
+                        const EdgesOf& edgesOf, const std::vector<Circle>& circles) {
     const float kSize = 32.0f; // meters
     std::vector<uint32_t> first(triangles.size()); // another triangle of the same group, or itself
     for (uint32_t i = 0; i < first.size(); i++) {
@@ -753,11 +814,11 @@ inline void findRegions(Result* result, const std::vector<Vec>& places, const st
     const auto isMoved = [&](uint32_t place) { return dot(result->moves[place], result->moves[place]) != 0.0f; };
     std::unordered_map<uint64_t, uint32_t> atCircle; // by a place on it, which the next side has too
     std::unordered_map<uint32_t, uint32_t> atPlace;
-    const auto forEdges = [&](const Triangle& triangle, const auto& use) {
+    const auto forEdges = [&](uint32_t triangle, const auto& use) {
         for (int i = 0; i < 3; i++) {
-            const uint32_t a = triangle.place[i], b = triangle.place[(i + 1) % 3];
-            if (a != b && edges.at(edgeKey(a, b)).circle >= 0) {
-                use(a, b);
+            const Edge* edge = edgesOf[triangle][i];
+            if (edge != nullptr && edge->circle >= 0) {
+                use(*edge, triangles[triangle].place[i], triangles[triangle].place[(i + 1) % 3]);
             }
         }
     };
@@ -765,8 +826,8 @@ inline void findRegions(Result* result, const std::vector<Vec>& places, const st
         if (!result->isBent[i]) {
             continue;
         }
-        forEdges(triangles[i], [&](uint32_t a, uint32_t b) {
-            const uint64_t circle = static_cast<uint64_t>(edges.at(edgeKey(a, b)).circle) << 32;
+        forEdges(i, [&](const Edge& edge, uint32_t a, uint32_t b) {
+            const uint64_t circle = static_cast<uint64_t>(edge.circle) << 32;
             for (const uint32_t place : {a, b}) {
                 first[findFirst(i)] = findFirst(atCircle.try_emplace(circle | place, i).first->second);
             }
@@ -804,8 +865,7 @@ inline void findRegions(Result* result, const std::vector<Vec>& places, const st
         const uint64_t key = static_cast<uint64_t>(cell(group.total.x)) << 32 | cell(group.total.z);
         const uint32_t region = cells.try_emplace(key, static_cast<uint32_t>(cells.size())).first->second;
         result->region[i] = region;
-        forEdges(triangles[i], [&](uint32_t a, uint32_t b) {
-            const Edge& edge = edges.at(edgeKey(a, b));
+        forEdges(i, [&](const Edge& edge, uint32_t a, uint32_t b) {
             const Circle& circle = circles[edge.circle];
             const auto [found, isNew] = rings.try_emplace(static_cast<uint64_t>(region) << 32 | static_cast<uint32_t>(edge.circle),
                                                           static_cast<uint32_t>(result->rings.size()));
@@ -919,17 +979,21 @@ inline void bendEdge(Edge& edge, const Vec& low, const Vec& high, const std::vec
 // Badges, pockets and eyes lie closely above something round, which must not come through them.
 class Layers {
 public:
-    Layers(Edges& edges, const std::vector<Vec>& places, const std::vector<Triangle>& triangles)
-        : mEdges(edges), mPlaces(places), mTriangles(triangles) {
+    Layers(Edges& edges, const EdgesOf& edgesOf, const std::vector<Vec>& places, const std::vector<Triangle>& triangles)
+        : mEdges(edges), mEdgesOf(edgesOf), mPlaces(places), mTriangles(triangles) {
         float total = 0.0f;
         for (const auto& [key, edge] : edges) {
             total += length(places[key >> 32] - places[key & 0xFFFFFFFF]);
         }
         mCell = std::max(total / static_cast<float>(std::max<size_t>(edges.size(), 1)), 1e-4f);
+        mBoxes.reserve(triangles.size());
+        mSeenBy.resize(triangles.size());
         for (uint32_t i = 0; i < triangles.size(); i++) {
-            const Vec &a = corner(i, 0), &b = corner(i, 1), &c = corner(i, 2);
-            const Vec least = {std::min({a.x, b.x, c.x}), std::min({a.y, b.y, c.y}), std::min({a.z, b.z, c.z})};
-            const Vec most = {std::max({a.x, b.x, c.x}), std::max({a.y, b.y, c.y}), std::max({a.z, b.z, c.z})};
+            Box& box = mBoxes.emplace_back();
+            for (int k = 0; k < 3; k++) {
+                box.add(corner(i, k));
+            }
+            const Vec &least = box.least, &most = box.most;
             const auto count = [&](float from, float to) { return (to - from) / mCell + 1.0f; };
             if (count(least.x, most.x) * count(least.y, most.y) * count(least.z, most.z) > 1000.0f) {
                 mLarge.push_back(i);
@@ -964,6 +1028,18 @@ public:
     }
 
 private:
+    struct Box {
+        Vec least = {1e30f, 1e30f, 1e30f}, most = {-1e30f, -1e30f, -1e30f};
+
+        void add(const Vec& v) {
+            least = {std::min(least.x, v.x), std::min(least.y, v.y), std::min(least.z, v.z)};
+            most = {std::max(most.x, v.x), std::max(most.y, v.y), std::max(most.z, v.z)};
+        }
+        bool touches(const Box& other) const {
+            return least.x <= other.most.x && other.least.x <= most.x && least.y <= other.most.y &&
+                   other.least.y <= most.y && least.z <= other.most.z && other.least.z <= most.z;
+        }
+    };
     using Key = std::array<int, 3>;
     struct Hash {
         size_t operator()(const Key& key) const {
@@ -973,10 +1049,7 @@ private:
 
     const Vec& corner(uint32_t triangle, int i) const { return mPlaces[mTriangles[triangle].place[i]]; }
 
-    Edge* getEdge(uint32_t triangle, int side) const {
-        const uint32_t a = mTriangles[triangle].place[side], b = mTriangles[triangle].place[(side + 1) % 3];
-        return a == b ? nullptr : &mEdges.at(edgeKey(a, b));
-    }
+    Edge* getEdge(uint32_t triangle, int side) const { return mEdgesOf[triangle][side]; }
 
     template <typename Use>
     void forCells(const Vec& least, const Vec& most, const Use& use) const {
@@ -991,7 +1064,7 @@ private:
     }
 
     // How much of its bend a triangle can keep
-    float findShare(uint32_t index) const {
+    float findShare(uint32_t index) {
         Vec bends[3]; // in the middle of each side
         float largest = 0.0f;
         for (int side = 0; side < 3; side++) {
@@ -1009,43 +1082,69 @@ private:
                                            {0.6f, 0.2f, 0.2f}, {0.2f, 0.6f, 0.2f}, {0.2f, 0.2f, 0.6f}, {0.75f, 0.25f, 0.0f},
                                            {0.25f, 0.75f, 0.0f}, {0.0f, 0.75f, 0.25f}, {0.0f, 0.25f, 0.75f}, {0.25f, 0.0f, 0.75f},
                                            {0.75f, 0.0f, 0.25f}};
-        float share = 1.0f;
-        for (const auto& at : kPoints) {
-            const Vec from = corner(index, 0) * at[0] + corner(index, 1) * at[1] + corner(index, 2) * at[2];
+        const float kMargin = 1.5f; // what is above it may be flat where this is round
+        struct Way {
+            Vec from, way;
+            Box box;
+        };
+        std::array<Way, std::size(kPoints)> ways;
+        Box all;
+        for (size_t i = 0; i < ways.size(); i++) {
+            const auto& at = kPoints[i];
+            Way& way = ways[i];
+            way.from = corner(index, 0) * at[0] + corner(index, 1) * at[1] + corner(index, 2) * at[2];
             // About what the shader does
-            const Vec way = (bends[0] * (at[0] * at[1]) + bends[1] * (at[1] * at[2]) + bends[2] * (at[2] * at[0])) * 4.0f;
-            share = std::min(share, findWay(index, from, way));
+            way.way = (bends[0] * (at[0] * at[1]) + bends[1] * (at[1] * at[2]) + bends[2] * (at[2] * at[0])) * 4.0f * kMargin;
+            for (const Vec& end : {way.from, way.from + way.way}) {
+                way.box.add(end);
+                all.add(end);
+            }
+        }
+        float share = 1.0f;
+        for (const uint32_t other : findOthers(index, all)) {
+            for (const Way& way : ways) {
+                if (way.box.touches(mBoxes[other])) {
+                    share = std::min(share, cut(other, way.from, way.way));
+                }
+            }
         }
         return share;
     }
 
-    // What share of a way is free
-    float findWay(uint32_t index, const Vec& from, const Vec& way) const {
-        const float kMargin = 1.5f; // what is above it may be flat where this is round
-        const Vec to = from + way * kMargin;
-        float share = 1.0f;
+    // Those that come close to a box, without the triangle itself and its neighbors
+    const std::vector<uint32_t>& findOthers(uint32_t index, const Box& box) {
+        mOthers.clear();
         const Triangle& own = mTriangles[index];
-        const Vec least = {std::min(from.x, to.x), std::min(from.y, to.y), std::min(from.z, to.z)};
-        const Vec most = {std::max(from.x, to.x), std::max(from.y, to.y), std::max(from.z, to.z)};
         const auto check = [&](const std::vector<uint32_t>& others) {
             for (const uint32_t other : others) {
+                if (std::exchange(mSeenBy[other], index + 1) == index + 1 || !box.touches(mBoxes[other])) {
+                    continue;
+                }
                 const uint32_t(&place)[3] = mTriangles[other].place;
                 const bool isNeighbor = std::any_of(place, place + 3, [&](uint32_t id) {
                     return id == own.place[0] || id == own.place[1] || id == own.place[2];
                 });
                 if (!isNeighbor) {
-                    share = std::min(share, cut(other, from, way * kMargin));
+                    mOthers.push_back(other);
                 }
             }
         };
         check(mLarge);
-        forCells(least, most, [&](const Key& key) {
+        const auto count = [&](float from, float to) { return (to - from) / mCell + 1.0f; };
+        if (!(count(box.least.x, box.most.x) * count(box.least.y, box.most.y) * count(box.least.z, box.most.z) <=
+              static_cast<float>(mCells.size()))) { // most of them would be empty
+            for (const auto& [key, others] : mCells) {
+                check(others);
+            }
+            return mOthers;
+        }
+        forCells(box.least, box.most, [&](const Key& key) {
             const auto found = mCells.find(key);
             if (found != mCells.end()) {
                 check(found->second);
             }
         });
-        return share;
+        return mOthers;
     }
 
     // Where a way goes through a triangle, or 1
@@ -1062,10 +1161,14 @@ private:
     }
 
     Edges& mEdges;
+    const EdgesOf& mEdgesOf;
     const std::vector<Vec>& mPlaces;
     const std::vector<Triangle>& mTriangles;
     float mCell;
     std::unordered_map<Key, std::vector<uint32_t>, Hash> mCells;
+    std::vector<Box> mBoxes;       // of each triangle
+    std::vector<uint32_t> mSeenBy; // of each triangle: 1 + the last one that has looked at it
+    std::vector<uint32_t> mOthers;
     std::vector<uint32_t> mLarge; // would be in too many cells, like a blade among small parts
 };
 
@@ -1085,7 +1188,10 @@ inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triang
     using namespace detail;
     Edges edges;
     edges.reserve(triangles.size() * 2);
+    EdgesOf edgesOf;
+    edgesOf.reserve(triangles.size());
     for (const Triangle& triangle : triangles) {
+        std::array<Edge*, 3>& own = edgesOf.emplace_back();
         for (int i = 0; i < 3; i++) {
             const int next = (i + 1) % 3;
             const uint32_t a = triangle.place[i], b = triangle.place[next];
@@ -1093,6 +1199,7 @@ inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triang
                 continue;
             }
             Edge& edge = edges[edgeKey(a, b)];
+            own[i] = &edge;
             if (!triangle.isFlat) {
                 edge.sides.push_back(a < b ? Side{triangle.normal[i], triangle.normal[next]}
                                            : Side{triangle.normal[next], triangle.normal[i]});
@@ -1104,6 +1211,9 @@ inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triang
                 edge.limb = triangle.limb;
             }
         }
+    }
+    for (auto& [key, edge] : edges) {
+        edge.isCrease = findCrease(edge);
     }
     straightenLongSides(edges, start);
     std::vector<Vec> places = start;
@@ -1126,7 +1236,7 @@ inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triang
         }
     }
     if (!isScenery) {
-        Layers(edges, places, triangles).limit();
+        Layers(edges, edgesOf, places, triangles).limit();
     }
     Result result;
     std::vector<float> bulges;
@@ -1140,7 +1250,8 @@ inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triang
         result.moves.push_back(places[i] - start[i]);
     }
     result.curves.reserve(triangles.size());
-    for (const Triangle& triangle : triangles) {
+    for (size_t index = 0; index < triangles.size(); index++) {
+        const Triangle& triangle = triangles[index];
         Curves& curves = result.curves.emplace_back();
         bool isBent = false;
         for (int i = 0; i < 3; i++) {
@@ -1148,7 +1259,7 @@ inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triang
             if (a == b) {
                 continue;
             }
-            const Edge& edge = edges.at(edgeKey(a, b));
+            const Edge& edge = *edgesOf[index][i];
             isBent |= !isScenery || edge.circle >= 0 || dot(result.moves[a], result.moves[a]) != 0.0f;
             curves.handle[i * 2] = a < b ? edge.low : edge.high;
             curves.handle[i * 2 + 1] = a < b ? edge.high : edge.low;
@@ -1157,7 +1268,7 @@ inline Result findCurves(const std::vector<Vec>& start, const std::vector<Triang
         result.isBent.push_back(isBent);
     }
     if (isScenery) {
-        findRegions(&result, places, triangles, edges, rings.circles());
+        findRegions(&result, places, triangles, edgesOf, rings.circles());
         const auto add = [&](float bulge) {
             if (bulge > 1.05f * kMostSceneryBulge) {
                 result.hasLarge = true;
