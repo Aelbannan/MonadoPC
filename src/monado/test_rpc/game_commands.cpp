@@ -40,6 +40,7 @@
 #include "kyoshin/cf/ArtCancel.hpp"
 #include "kyoshin/cf/Hitstop.hpp"
 #include "kyoshin/cf/ElementalAutoAttack.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/EnhancedBdat.hpp"
 #include "kyoshin/cf/ChanceArts.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
@@ -754,22 +755,131 @@ std::string setHp(bool ofEnemies, int value) {
     return "";
 }
 
-std::string setStatus(int status, int seconds) {
-    if (status >= cf::BATTLE_STATUS_COUNT) {
+std::string setStatus(int status, int seconds, bool toLeader, int value) {
+    if (status <= 0 || status >= cf::BATTLE_STATUS_COUNT) {
         return "there is no such status";
     }
+    if (status >= cf::BATTLE_STATUS_VANILLA_COUNT && cf::custom_statuses::findById(status) == nullptr) {
+        return "custom status is not registered";
+    }
     cf::CfObjectActor* leader = getObjectActor(cf::CfGameManager::getPlayer(0));
-    const u32 id = leader != nullptr ? leader->getTargetId() : 0;
-    cf::CfObjectActor* target = id != 0 ? getObjectActor(findObjectById(id)) : nullptr;
-    if (target == nullptr || target->isDead() || (target->mKindFlags & cf::CfObject::KIND_ENE) == 0) {
-        return "the leader aims at no enemy";
+    if (leader == nullptr || leader->isDead()) {
+        return "there is no leader";
+    }
+    cf::CfObjectActor* target = nullptr;
+    if (toLeader) {
+        target = leader;
+    } else {
+        const u32 id = leader->getTargetId();
+        target = id != 0 ? getObjectActor(findObjectById(id)) : nullptr;
+        if (target == nullptr || target->isDead() || (target->mKindFlags & cf::CfObject::KIND_ENE) == 0) {
+            return "the leader aims at no enemy";
+        }
     }
     cf::CBattleStateEntry entry{};
     entry.mGiverId = leader->mObjectId;
     entry.mId = static_cast<u16>(status);
+    entry.mValue = value;
     entry.mTime = entry.mTimeLeft = static_cast<float>(seconds);
-    target->enterStatusEntry(&entry);
-    return target->isStatusActive(status) ? "" : "the enemy did not take the status";
+    if (status >= cf::BATTLE_STATUS_VANILLA_COUNT && cf::CBattleManager::getInstance() != nullptr) {
+        cf::CBattleManager::getInstance()->applyBattleEvent(leader, target, &entry, nullptr);
+        if (cf::custom_statuses::isInstantEvent(status)) {
+            return "";
+        }
+    } else {
+        target->enterStatusEntry(&entry);
+    }
+    return target->isStatusActive(status) ? "" : "the target did not take the status";
+}
+
+std::string registerCustomStatus(const CustomStatusRequest& req, uint16_t& outId) {
+    if (!monado::profiles::isEnhanced()) {
+        return "custom statuses require Enhanced mode";
+    }
+    cf::custom_statuses::Spec spec;
+    spec.key = req.key;
+    spec.name = req.name;
+    spec.helpText = req.helpText;
+    spec.kind = static_cast<cf::custom_statuses::Kind>(req.kind);
+    spec.element = req.element;
+    spec.iconId = req.iconId;
+    spec.effectSlot = req.effectSlot;
+    spec.isEnemyAura = req.isEnemyAura;
+    spec.isInstantEvent = req.isInstantEvent;
+    spec.defaultInterval = req.defaultInterval;
+    spec.customIconWidth = req.customIconWidth;
+    spec.customIconHeight = req.customIconHeight;
+    spec.customIconRgba = req.customIconRgba;
+    for (const auto& sub : req.subEffects) {
+        cf::custom_statuses::SubEffect se;
+        se.statusId = sub.statusId;
+        se.statusKey = sub.statusKey;
+        se.value = sub.value;
+        se.value2 = sub.value2;
+        se.value3 = sub.value3;
+        se.interval = sub.interval;
+        se.useParentValue = sub.useParentValue;
+        se.silent = sub.silent;
+        se.applyToGiver = sub.applyToGiver;
+        spec.subEffects.push_back(std::move(se));
+    }
+    if (!cf::custom_statuses::registerRuntime(std::move(spec))) {
+        return "failed to register custom status (invalid spec, duplicate built-in key, or capacity reached)";
+    }
+    cf::enhanced_bdat::rebuildBuffListTable();
+    outId = cf::custom_statuses::getIdByKey(req.key);
+    if (outId == 0) {
+        cf::custom_statuses::unregisterRuntime(req.key);
+        cf::enhanced_bdat::rebuildBuffListTable();
+        return "BTL_bufflist is not loaded or has no room for custom status";
+    }
+    return "";
+}
+
+std::vector<CustomStatusInfo> listCustomStatuses() {
+    std::vector<CustomStatusInfo> out;
+    for (const auto& cs : cf::custom_statuses::getAll()) {
+        CustomStatusInfo info;
+        info.id = cs.id;
+        info.key = cs.spec.key;
+        info.name = cs.spec.name;
+        info.kind = static_cast<uint8_t>(cs.spec.kind);
+        info.element = cs.spec.element;
+        info.iconId = cs.spec.iconId;
+        info.hasHelp = !cs.spec.helpText.empty();
+        info.hasCustomIcon = !cs.customIconTpl.empty();
+        info.isBuiltin = cs.isBuiltin;
+        info.isEnemyAura = cs.spec.isEnemyAura;
+        out.push_back(std::move(info));
+    }
+    return out;
+}
+
+std::string clearCustomStatuses() {
+    // Clear any live custom status entries from active PC/enemy actors before mutating the registry
+    // so mHeldStatusId, status bits, and VFX slots are cleaned up while metadata is still valid.
+    auto clearActorCustomStatuses = [](reslist<cf::CfObject*>* list) {
+        if (list == nullptr) return;
+        for (cf::CfObject* obj : *list) {
+            cf::CfObjectActor* actor = getObjectActor(obj);
+            if (actor == nullptr) continue;
+            for (const auto& cs : cf::custom_statuses::getAll()) {
+                if (!cs.isBuiltin && cs.id >= cf::BATTLE_STATUS_VANILLA_COUNT) {
+                    actor->clearStatusId(cs.id);
+                }
+            }
+            if (actor->mHeldStatusId >= cf::BATTLE_STATUS_VANILLA_COUNT) {
+                actor->clearHeldStatus();
+            }
+        }
+    };
+    if (isMissionRunning()) {
+        clearActorCustomStatuses(getPcObjList());
+        clearActorCustomStatuses(getEneObjList());
+    }
+    cf::custom_statuses::clearRuntime();
+    cf::enhanced_bdat::rebuildBuffListTable();
+    return "";
 }
 
 cf::CtrlObjectParamEntry* getLeaderEntry() {
@@ -1464,6 +1574,13 @@ GameState getState() {
             member.comeToMe = actor->ring.testFlag(cf::CAIActionRing::RING_ORDER_GIVEN);
             member.orderTarget = actor->mOrderTargetId;
             member.isInBattle = actor->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE);
+            member.heldStatus = actor->mHeldStatusId;
+            for (int s = 0; s < 0x68; ++s) {
+                const u16 sid = actor->mStatus.entries[s].mId;
+                if (sid != 0) {
+                    member.statuses.push_back(static_cast<int>(sid));
+                }
+            }
             const CMenuArtsSelect* arts = i == 0   ? CMenuArtsSelect::getInstance()
                                           : i == 1 ? CMenuArtsSelect::getPartnerInstance()
                                                    : nullptr;
@@ -1628,7 +1745,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &registerCustomStatus, &listCustomStatuses, &clearCustomStatuses, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
              &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 

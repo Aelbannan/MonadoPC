@@ -100,6 +100,8 @@ struct MemberState {
     bool comeToMe = false; // CAIActionRing::RING_ORDER_GIVEN
     uint32_t orderTarget = 0; // CAIAction::mOrderTargetId ("Focus Attacks!")
     bool isInBattle = false;
+    uint32_t heldStatus = 0;    // active held aura/stance id (mHeldStatusId)
+    std::vector<int> statuses;  // active status IDs across mStatus.entries
     std::vector<int> artsCursor; // of a player: the slot, and what the middle one does (TalentMode). Empty without the arts
     uint32_t partRes[6] = {};   // rendered Head..Legg + Weapon resource tokens on field actor
     int artsPoints = 0;
@@ -270,6 +272,48 @@ struct WindowRequest {
     int player = -1; // in whose talk; -1: beside all of them
 };
 
+struct CustomStatusSubEffect {
+    uint16_t statusId = 0;
+    std::string statusKey;
+    int32_t value = 0;
+    int16_t value2 = 0;
+    int16_t value3 = 0;
+    float interval = 0.0f;
+    bool useParentValue = false;
+    bool silent = false;
+    bool applyToGiver = false;
+};
+
+struct CustomStatusRequest {
+    std::string key;
+    std::string name;
+    std::string helpText;
+    uint8_t kind = 0; // 0=buff, 1=debuff, 2=other, 3=held
+    uint8_t element = 0;
+    uint16_t iconId = 0;
+    int32_t effectSlot = -1;
+    bool isEnemyAura = false;
+    bool isInstantEvent = false;
+    float defaultInterval = 0.0f;
+    uint16_t customIconWidth = 0;
+    uint16_t customIconHeight = 0;
+    std::vector<uint8_t> customIconRgba;
+    std::vector<CustomStatusSubEffect> subEffects;
+};
+
+struct CustomStatusInfo {
+    uint16_t id = 0;
+    std::string key;
+    std::string name;
+    uint8_t kind = 0;
+    uint8_t element = 0;
+    uint16_t iconId = 0;
+    bool hasHelp = false;
+    bool hasCustomIcon = false;
+    bool isBuiltin = false;
+    bool isEnemyAura = false;
+};
+
 // Commands return an error, or an empty string if they succeeded.
 struct Game {
     void (*update)(); // once a frame
@@ -288,7 +332,10 @@ struct Game {
     std::string (*placeMember)(int member, const float (&position)[3]);
     std::string (*giveItem)(uint32_t id, uint32_t count);
     std::string (*setHp)(bool ofEnemies, int value);
-    std::string (*setStatus)(int status, int seconds); // to the enemy that the leader aims at
+    std::string (*setStatus)(int status, int seconds, bool toLeader, int value); // to the leader or the enemy the leader aims at
+    std::string (*registerCustomStatus)(const CustomStatusRequest& req, uint16_t& outId);
+    std::vector<CustomStatusInfo> (*listCustomStatuses)();
+    std::string (*clearCustomStatuses)();
     std::string (*learnArts)(const std::vector<int>& arts); // the leader, who puts them into free slots of the palette
     std::string (*equipWeapon)(int type); // the first weapon of this wpn_type that the leader can have; for Shulk 0 is the Monado
     std::string (*foreseeAll)(bool isOn); // every enemy art starts a vision, until the battle ends

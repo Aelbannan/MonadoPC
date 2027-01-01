@@ -355,7 +355,7 @@ void LayoutSetTextBoxText(
 void LayoutSetTextBoxFmtValue(
     nw4r::lyt::Layout* layout, const char* name, const char* text, CTagProcessorBase* tagProc) {
     char buf[520];
-    sprintf(buf, "%s", text != nullptr ? text : "");
+    snprintf(buf, sizeof(buf), "%s", text != nullptr ? text : "");
     LayoutSetTextBoxText(layout, name, buf, tagProc);
 }
 

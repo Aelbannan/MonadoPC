@@ -1,4 +1,8 @@
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CfObjectManager.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
+
+cf::CfObjectActor* getObjectActor(cf::CfObject* obj);
 #include "kyoshin/CUIWindowManager.hpp"
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
@@ -46,6 +50,10 @@ enum StatusKind {
 };
 
 static inline int getEnterStatusKind(int value) {
+    if (value >= cf::BATTLE_STATUS_VANILLA_COUNT) {
+        return static_cast<int>(cf::custom_statuses::getKind(static_cast<u32>(value)));
+    }
+
     int kind;
 
     switch (value) {
@@ -150,6 +158,10 @@ void cf::CBattleState::UnkVirtualFunc19() {}
 // label for its kind, then either a merge into the entry of the same id, giver
 // and source or a copy into a free entry of its kind.
 void cf::CBattleState::enterStatusEntry(cf::CBattleStateEntry* entry) {
+    if (entry == nullptr || entry->mId == 0 || entry->mId >= cf::BATTLE_STATUS_COUNT) {
+        return;
+    }
+
     // Defaults per id.
     {
         u32 id = entry->mId;
@@ -178,6 +190,12 @@ void cf::CBattleState::enterStatusEntry(cf::CBattleStateEntry* entry) {
             }
             break;
         default:
+            if (id >= cf::BATTLE_STATUS_VANILLA_COUNT && entry->mInterval == 0.0f) {
+                const f32 defInterval = cf::custom_statuses::getDefaultInterval(id);
+                if (defInterval > 0.0f) {
+                    entry->mInterval = defInterval;
+                }
+            }
             break;
         }
     }
@@ -187,6 +205,20 @@ void cf::CBattleState::enterStatusEntry(cf::CBattleStateEntry* entry) {
         entry->mFlags |= cf::CBattleStateEntry::FLAG_NO_TIME_LIMIT;
     } else {
         entry->mFlags &= ~cf::CBattleStateEntry::FLAG_NO_TIME_LIMIT;
+    }
+
+    // Instant custom events are never stored and must not set mHeldStatusId or mStatusBits.
+    if (entry->mId >= cf::BATTLE_STATUS_VANILLA_COUNT && cf::custom_statuses::isInstantEvent(entry->mId)) {
+        if (!(entry->mFlags & cf::CBattleStateEntry::FLAG_SILENT) && this->getOwner() != nullptr) {
+            if (isBuffStatus(entry->mId)) {
+                CMenuBattleDamage::showLabel(this->getOwner()->mObjectId, entry->mId, CMenuBattleDamage::LABEL_BUFF);
+                CUIWindowManager::createMenuUpdate(CUIWindowManager::NOTICE_BUFF, entry->mId, 0, 0);
+            } else if (isDebuffStatus(entry->mId)) {
+                CMenuBattleDamage::showLabel(this->getOwner()->mObjectId, entry->mId, CMenuBattleDamage::LABEL_DEBUFF);
+                CUIWindowManager::createMenuUpdate(CUIWindowManager::NOTICE_BUFF, entry->mId, 0, 0);
+            }
+        }
+        return;
     }
 
     if (isHeldStatus(entry->mId)) {
@@ -438,7 +470,7 @@ void cf::CBattleState::clearGemEntries() {
 // Ends a status: removes the entries of its group, then the entries with its id
 // (and, unless FLAG_ANY_GIVER is set, of the same giver, source and group).
 void cf::CBattleState::removeStatusEntry(cf::CBattleStateEntry* entry) {
-    if (isHeldStatus(entry->mId)) {
+    if (this->mHeldStatusId == entry->mId) {
         this->mHeldStatusId = 0;
     }
 
@@ -507,7 +539,7 @@ void cf::CBattleState::removeGroup(cf::CBattleStateEntry* entry) {
             }
         }
 
-        if (isHeldStatus(slot->mId)) {
+        if (this->mHeldStatusId == slot->mId) {
             this->mHeldStatusId = 0;
         }
 
@@ -518,6 +550,16 @@ void cf::CBattleState::removeGroup(cf::CBattleStateEntry* entry) {
             this->mStatusBits[savedId >> 5] &= ~(1 << (savedId & 0x1F));
         }
         this->notifyEntryRemoved(&saved);
+    }
+
+    // For custom composite groups, also clean up any applyToGiver sub-entries on the giver actor.
+    if (group >= cf::BATTLE_STATUS_VANILLA_COUNT && (key.mFlags & cf::CBattleStateEntry::FLAG_GROUP_MAIN) != 0 &&
+        key.mGiverId != 0 && this->getOwner() != nullptr && key.mGiverId != this->getOwner()->mObjectId) {
+        if (cf::CfObjectActor* giver = getObjectActor(findObjectById(key.mGiverId))) {
+            cf::CBattleStateEntry giverKey = key;
+            giverKey.mFlags &= ~cf::CBattleStateEntry::FLAG_GROUP_MAIN;
+            giver->removeGroup(&giverKey);
+        }
     }
 }
 
@@ -606,14 +648,14 @@ bool cf::CBattleState::isStatusActive(u32 id) {
         switch (id) {
         case cf::BATTLE_STATUS_ANY_BUFF:
             for (i = 1; i < cf::BATTLE_STATUS_COUNT; i++) {
-                if (isBuffStatus(i) && ((1u << (i & 0x1F)) & this->mStatusBits[(u32)i >> 5])) {
+                if (((1u << (i & 0x1F)) & this->mStatusBits[(u32)i >> 5]) != 0 && isBuffStatus(i)) {
                     return true;
                 }
             }
             break;
         case cf::BATTLE_STATUS_ANY_DEBUFF:
             for (i = 1; i < cf::BATTLE_STATUS_COUNT; i++) {
-                if (isDebuffStatus(i) && ((1u << (i & 0x1F)) & this->mStatusBits[(u32)i >> 5])) {
+                if (((1u << (i & 0x1F)) & this->mStatusBits[(u32)i >> 5]) != 0 && isDebuffStatus(i)) {
                     return true;
                 }
             }
@@ -625,9 +667,11 @@ bool cf::CBattleState::isStatusActive(u32 id) {
         case cf::BATTLE_STATUS_ANY_WIND:
         case cf::BATTLE_STATUS_ANY_EARTH:
             for (i = 1; i < cf::BATTLE_STATUS_COUNT; i++) {
-                cf::Element elem = getBuffElement(i);
-                if (id - cf::BATTLE_STATUS_ANY_BUFF_FIRE == elem - cf::ELEMENT_FIRE && ((1u << (i & 0x1F)) & this->mStatusBits[(u32)i >> 5])) {
-                    return true;
+                if (((1u << (i & 0x1F)) & this->mStatusBits[(u32)i >> 5]) != 0) {
+                    cf::Element elem = getBuffElement(i);
+                    if (id - cf::BATTLE_STATUS_ANY_BUFF_FIRE == elem - cf::ELEMENT_FIRE) {
+                        return true;
+                    }
                 }
             }
             break;
@@ -638,9 +682,9 @@ bool cf::CBattleState::isStatusActive(u32 id) {
         case cf::BATTLE_STATUS_ANY_BUFF_WIND:
         case cf::BATTLE_STATUS_ANY_BUFF_EARTH:
             for (i = 1; i < cf::BATTLE_STATUS_COUNT; i++) {
-                if (isBuffStatus(i)) {
+                if (((1u << (i & 0x1F)) & this->mStatusBits[(u32)i >> 5]) != 0 && isBuffStatus(i)) {
                     cf::Element elem = getBuffElement(i);
-                    if (id - cf::BATTLE_STATUS_ANY_BUFF_FIRE == elem - cf::ELEMENT_FIRE && ((1u << (i & 0x1F)) & this->mStatusBits[(u32)i >> 5])) {
+                    if (id - cf::BATTLE_STATUS_ANY_BUFF_FIRE == elem - cf::ELEMENT_FIRE) {
                         return true;
                     }
                 }
@@ -653,9 +697,9 @@ bool cf::CBattleState::isStatusActive(u32 id) {
         case cf::BATTLE_STATUS_ANY_DEBUFF_WIND:
         case cf::BATTLE_STATUS_ANY_DEBUFF_EARTH:
             for (i = 1; i < cf::BATTLE_STATUS_COUNT; i++) {
-                if (isDebuffStatus(i)) {
+                if (((1u << (i & 0x1F)) & this->mStatusBits[(u32)i >> 5]) != 0 && isDebuffStatus(i)) {
                     cf::Element elem = getBuffElement(i);
-                    if (id - cf::BATTLE_STATUS_ANY_DEBUFF_FIRE == elem - cf::ELEMENT_FIRE && ((1u << (i & 0x1F)) & this->mStatusBits[(u32)i >> 5])) {
+                    if (id - cf::BATTLE_STATUS_ANY_DEBUFF_FIRE == elem - cf::ELEMENT_FIRE) {
                         return true;
                     }
                 }

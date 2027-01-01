@@ -1,4 +1,5 @@
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/CfPopManager.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
@@ -1452,21 +1453,29 @@ void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
             nw4r::lyt::Pane* debuffPic = mDebuffPic;
             debuffPic->SetVisible(false);
             cf::CBattleStateEntry* entry = actor->getDebuffEntry(debuffIndex);
-            if (entry->mFlags != cf::CBattleStateEntry::FLAG_SILENT && entry->mId != 0 && entry->mId != cf::BATTLE_STATUS_FAINT &&
+            const bool isCustomOrCustomGroup =
+                entry->mId >= cf::BATTLE_STATUS_VANILLA_COUNT || entry->mGroup >= cf::BATTLE_STATUS_VANILLA_COUNT;
+            const bool isSilent = isCustomOrCustomGroup
+                ? ((entry->mFlags & cf::CBattleStateEntry::FLAG_SILENT) != 0)
+                : (entry->mFlags == cf::CBattleStateEntry::FLAG_SILENT);
+            if (!isSilent && entry->mId != 0 && entry->mId != cf::BATTLE_STATUS_FAINT &&
                 entry->mId != cf::BATTLE_STATUS_DOWN && entry->mId != cf::BATTLE_STATUS_BREAK) {
-                u16 iconNo = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData,
-                                       "icon", entry->mId);
-                if (iconNo != 0) {
-                    char* name = MakeTplNameSysFile(iconNo);
-                    nw4r::lyt::ArcResourceAccessor* accessor =
-                        CUICfManager::getArcResourceAccessor();
-                    TPLPalette* tex = static_cast<TPLPalette*>(accessor->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr));
-                    if (tex != nullptr) {
-                        debuffPic->SetVisible(true);
-                        PaneSetTexPalette(debuffPic, tex);
-                        icons.debuffIndex = debuffIndex;
-                        break;
+                TPLPalette* tex = cf::custom_statuses::getCustomIconTpl(entry->mId);
+                if (tex == nullptr) {
+                    u16 iconNo = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData,
+                                           "icon", entry->mId);
+                    if (iconNo != 0) {
+                        char* name = MakeTplNameSysFile(iconNo);
+                        nw4r::lyt::ArcResourceAccessor* accessor =
+                            CUICfManager::getArcResourceAccessor();
+                        tex = static_cast<TPLPalette*>(accessor->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr));
                     }
+                }
+                if (tex != nullptr) {
+                    debuffPic->SetVisible(true);
+                    PaneSetTexPalette(debuffPic, tex);
+                    icons.debuffIndex = debuffIndex;
+                    break;
                 }
             }
             if (--triesLeft == 0) {
@@ -1479,7 +1488,12 @@ void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
             u16 ids[0x21];
             for (u8 i = 0; i < 0x20; i++) {
                 cf::CBattleStateEntry* entry = actor->getBuffEntry(i);
-                ids[i] = (entry->mFlags == cf::CBattleStateEntry::FLAG_SILENT) ? 0 : entry->mId;
+                const bool isCustomOrCustomGroup =
+                    entry->mId >= cf::BATTLE_STATUS_VANILLA_COUNT || entry->mGroup >= cf::BATTLE_STATUS_VANILLA_COUNT;
+                const bool isSilent = isCustomOrCustomGroup
+                    ? ((entry->mFlags & cf::CBattleStateEntry::FLAG_SILENT) != 0)
+                    : (entry->mFlags == cf::CBattleStateEntry::FLAG_SILENT);
+                ids[i] = isSilent ? 0 : entry->mId;
             }
             ids[0x20] = (u16)actor->mHeldStatusId;
 
@@ -1493,11 +1507,14 @@ void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
                 buffPic->SetVisible(false);
                 u16 buffId = ids[buffIndex];
                 if (buffId != 0) {
+                    TPLPalette* tex = cf::custom_statuses::getCustomIconTpl(buffId);
                     if (buffIndex == 0x20) {
-                        char* name = MakeTplNameSysFile(0x13d);
-                        nw4r::lyt::ArcResourceAccessor* accessor =
-                            CUICfManager::getArcResourceAccessor();
-                        TPLPalette* tex = static_cast<TPLPalette*>(accessor->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr));
+                        if (tex == nullptr) {
+                            char* name = MakeTplNameSysFile(0x13d);
+                            nw4r::lyt::ArcResourceAccessor* accessor =
+                                CUICfManager::getArcResourceAccessor();
+                            tex = static_cast<TPLPalette*>(accessor->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr));
+                        }
                         if (tex != nullptr) {
                             buffPic->SetVisible(true);
                             PaneSetTexPalette(buffPic, tex);
@@ -1505,19 +1522,21 @@ void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
                             break;
                         }
                     } else {
-                        u16 iconNo = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData,
-                                               "icon", buffId);
-                        if (iconNo != 0) {
-                            char* name = MakeTplNameSysFile(iconNo);
-                            nw4r::lyt::ArcResourceAccessor* accessor =
-                                CUICfManager::getArcResourceAccessor();
-                            TPLPalette* tex = static_cast<TPLPalette*>(accessor->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr));
-                            if (tex != nullptr) {
-                                buffPic->SetVisible(true);
-                                PaneSetTexPalette(buffPic, tex);
-                                icons.buffIndex = buffIndex;
-                                break;
+                        if (tex == nullptr) {
+                            u16 iconNo = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData,
+                                                   "icon", buffId);
+                            if (iconNo != 0) {
+                                char* name = MakeTplNameSysFile(iconNo);
+                                nw4r::lyt::ArcResourceAccessor* accessor =
+                                    CUICfManager::getArcResourceAccessor();
+                                tex = static_cast<TPLPalette*>(accessor->GetResource(nw4r::lyt::ArcResourceAccessor::RES_TYPE_TEXTURE, name, nullptr));
                             }
+                        }
+                        if (tex != nullptr) {
+                            buffPic->SetVisible(true);
+                            PaneSetTexPalette(buffPic, tex);
+                            icons.buffIndex = buffIndex;
+                            break;
                         }
                     }
                 }

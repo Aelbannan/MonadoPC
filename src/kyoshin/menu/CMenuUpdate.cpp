@@ -1,6 +1,8 @@
 // The message that something has changed. This file is compiled without inlining: every small inline function is
 // called and stands behind its first caller.
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
+#include "kyoshin/cf/object/CBattleState.hpp"
 #include <string.h>
 #include <types.h>
 #include "kyoshin/menu/CMenuUpdate.hpp"
@@ -130,14 +132,25 @@ void CMenuUpdate::cbRenderBefore(CScn*) {
 CMenuUpdate* CMenuUpdate::create(CProcess* process, CScn* scene, int type, int id, int target, int delta) {
     if (type == CUIWindowManager::NOTICE_KIZUNAGRAM) { cf::CHelpManager::getInstance()->setKizunaChanged(); }
     if (type == CUIWindowManager::NOTICE_BUFF) {
-        u16 help = BdatGetU16Direct(getBuffTable(), "help", id);
-        if (!help) return nullptr;
-        if (getGameFlag(id + FLAG_BUFF_HELP)) {
-            if (isBuffHelpOnce()) {
-                return nullptr;
+        if (id >= cf::BATTLE_STATUS_VANILLA_COUNT) {
+            if (!cf::custom_statuses::hasHelpText(id)) return nullptr;
+            if (cf::custom_statuses::wasHelpShown(id)) {
+                if (isBuffHelpOnce()) {
+                    return nullptr;
+                }
+            } else {
+                cf::custom_statuses::markHelpShown(id);
             }
         } else {
-            setGameFlag(id + FLAG_BUFF_HELP, 1);
+            u16 help = BdatGetU16Direct(getBuffTable(), "help", id);
+            if (!help) return nullptr;
+            if (getGameFlag(id + FLAG_BUFF_HELP)) {
+                if (isBuffHelpOnce()) {
+                    return nullptr;
+                }
+            } else {
+                setGameFlag(id + FLAG_BUFF_HELP, 1);
+            }
         }
     }
     if (gpMenuUpdate != nullptr) {

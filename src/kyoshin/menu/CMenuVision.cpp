@@ -1,5 +1,6 @@
 
 #include "kyoshin/cf/CfBdat.hpp"
+#include "kyoshin/cf/CustomStatuses.hpp"
 #include <nw4r/lyt/lyt_drawInfo.h>
 #include <nw4r/ut/ut_PackedFont.h>
 
@@ -909,16 +910,24 @@ void CMenuVision::showPictures(int flags) {
                         }
                     }
                     if (!panic->IsVisible()) {
-                        u16 id = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData, "icon", buffIds[1]);
-                        if (id != 0) {
-                            menuVisionReplacePaneImage(status, menuVisionResource(MakeTplNameSysFile(id)));
+                        if (TPLPalette* customTex = cf::custom_statuses::getCustomIconTpl(buffIds[1])) {
+                            menuVisionReplacePaneImage(status, customTex);
+                        } else {
+                            u16 id = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData, "icon", buffIds[1]);
+                            if (id != 0) {
+                                menuVisionReplacePaneImage(status, menuVisionResource(MakeTplNameSysFile(id)));
+                            }
                         }
                     }
                 }
                 if (buffIds[0] != 0) {
-                    u16 id = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData, "icon", buffIds[0]);
-                    if (id != 0) {
-                        menuVisionReplacePaneImage(statusAlt, menuVisionResource(MakeTplNameSysFile(id)));
+                    if (TPLPalette* customTex = cf::custom_statuses::getCustomIconTpl(buffIds[0])) {
+                        menuVisionReplacePaneImage(statusAlt, customTex);
+                    } else {
+                        u16 id = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData, "icon", buffIds[0]);
+                        if (id != 0) {
+                            menuVisionReplacePaneImage(statusAlt, menuVisionResource(MakeTplNameSysFile(id)));
+                        }
                     }
                 }
             } else {
@@ -937,16 +946,24 @@ void CMenuVision::showPictures(int flags) {
                         }
                     }
                     if (!panic->IsVisible()) {
-                        u16 id = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData, "icon", buffIds[0]);
-                        if (id != 0) {
-                            menuVisionReplacePaneImage(status, menuVisionResource(MakeTplNameSysFile(id)));
+                        if (TPLPalette* customTex = cf::custom_statuses::getCustomIconTpl(buffIds[0])) {
+                            menuVisionReplacePaneImage(status, customTex);
+                        } else {
+                            u16 id = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData, "icon", buffIds[0]);
+                            if (id != 0) {
+                                menuVisionReplacePaneImage(status, menuVisionResource(MakeTplNameSysFile(id)));
+                            }
                         }
                     }
                 }
                 if (buffIds[1] != 0) {
-                    u16 id = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData, "icon", buffIds[1]);
-                    if (id != 0) {
-                        menuVisionReplacePaneImage(statusAlt, menuVisionResource(MakeTplNameSysFile(id)));
+                    if (TPLPalette* customTex = cf::custom_statuses::getCustomIconTpl(buffIds[1])) {
+                        menuVisionReplacePaneImage(statusAlt, customTex);
+                    } else {
+                        u16 id = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData, "icon", buffIds[1]);
+                        if (id != 0) {
+                            menuVisionReplacePaneImage(statusAlt, menuVisionResource(MakeTplNameSysFile(id)));
+                        }
                     }
                 }
             }

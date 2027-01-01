@@ -25,6 +25,11 @@ using ElementalAutoGemIds = cf::elemental_auto::GemIds;
 // In Vanilla profiles this leaves all base BDAT tables untouched.
 void registerAll();
 
+// Rebuilds only the BTL_bufflist override from the CustomStatuses registry and
+// refreshes CfBdat::spBtlBuffListFileData. Safe to call at runtime after adding
+// or removing runtime custom statuses (no-op in Vanilla profiles).
+void rebuildBuffListTable();
+
 // Returns the registered BTL_skilllist row IDs for the 5 Art Cancel gems (0 in Vanilla).
 const CancelGemIds& getCancelGemIds();
 

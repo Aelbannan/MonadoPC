@@ -577,6 +577,12 @@ Json getState() {
         member.add("come_to_me", Json(memberState.comeToMe));
         member.add("order_target", Json(memberState.orderTarget));
         member.add("in_battle", Json(memberState.isInBattle));
+        member.add("held_status", Json(memberState.heldStatus));
+        Json statuses = Json::array();
+        for (const int id : memberState.statuses) {
+            statuses.items.emplace_back(static_cast<double>(id));
+        }
+        member.add("statuses", std::move(statuses));
         Json artsCursor = Json::array();
         for (const int value : memberState.artsCursor) {
             artsCursor.items.emplace_back(static_cast<double>(value));
@@ -1067,10 +1073,17 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
     } else if (isStatus) {
         const Json* status = request.find("status");
         const Json* seconds = request.find("seconds");
-        if (status == nullptr || !isWhole(*status, 1, 1023) || seconds == nullptr || !isWhole(*seconds, 1, 600)) {
-            error = "set_status needs a status from 1 to 1023 and seconds from 1 to 600";
+        const Json* target = request.find("target");
+        const Json* value = request.find("value");
+        const bool toLeader = target != nullptr && target->type == Json::Type::String && target->string == "leader";
+        const bool badTarget = target != nullptr && (target->type != Json::Type::String ||
+                                                     (target->string != "enemy" && target->string != "leader"));
+        if (status == nullptr || !isWhole(*status, 1, 511) || seconds == nullptr || !isWhole(*seconds, 1, 600) ||
+            badTarget || (value != nullptr && !isWhole(*value, -99999, 99999))) {
+            error = "set_status needs a status from 1 to 511, seconds from 1 to 600, optional target (enemy or leader) and value";
         } else {
-            error = s_game.setStatus(static_cast<int>(status->number), static_cast<int>(seconds->number));
+            error = s_game.setStatus(static_cast<int>(status->number), static_cast<int>(seconds->number),
+                                     toLeader, value != nullptr ? static_cast<int>(value->number) : 0);
         }
     } else if (isGauge) {
         error = s_game.fillTalentGauge();
@@ -1519,7 +1532,220 @@ void handle(const std::string& line) {
         }
         config::set(s_initialConfig);
         config::setFile(config::getFilePath(), s_initialConfig);
+        if (s_game.clearCustomStatuses != nullptr) {
+            s_game.clearCustomStatuses();
+        }
         startActivity(Activity::ResetSession, kDefaultLoadFrames);
+    } else if (command == "register_custom_status") {
+        if (s_game.registerCustomStatus == nullptr) {
+            error = "the game has not started";
+        } else {
+            const Json* key = request.find("key");
+            const Json* name = request.find("name");
+            const Json* kind = request.find("kind");
+            if (key == nullptr || key->type != Json::Type::String || key->string.empty() ||
+                name == nullptr || name->type != Json::Type::String || name->string.empty()) {
+                error = "register_custom_status needs non-empty string key and name";
+            } else {
+                CustomStatusRequest req;
+                req.key = key->string;
+                req.name = name->string;
+                if (kind != nullptr) {
+                    if (kind->type != Json::Type::String) {
+                        error = "kind must be a string (buff, debuff, held, aura, or other)";
+                    } else if (kind->string == "buff") req.kind = 0;
+                    else if (kind->string == "debuff") req.kind = 1;
+                    else if (kind->string == "other") req.kind = 2;
+                    else if (kind->string == "held" || kind->string == "aura") req.kind = 3;
+                    else error = "kind must be buff, debuff, held, aura, or other";
+                }
+                if (error.empty() && req.name.size() > 255) {
+                    error = "name must be at most 255 bytes";
+                }
+                if (error.empty()) {
+                    if (const Json* help = request.find("help_text"); help != nullptr) {
+                        if (help->type != Json::Type::String || help->string.size() > 500) {
+                            error = "help_text must be a string of at most 500 bytes";
+                        } else {
+                            req.helpText = help->string;
+                        }
+                    }
+                }
+                if (error.empty()) {
+                    if (const Json* elem = request.find("element"); elem != nullptr) {
+                        if (!isWhole(*elem, 0, 15)) {
+                            error = "element must be a whole number from 0 to 15";
+                        } else {
+                            req.element = static_cast<uint8_t>(elem->number);
+                        }
+                    }
+                }
+                if (error.empty()) {
+                    if (const Json* icon = request.find("icon"); icon != nullptr) {
+                        if (!isWhole(*icon, 0, 65535)) {
+                            error = "icon must be a whole number from 0 to 65535";
+                        } else {
+                            req.iconId = static_cast<uint16_t>(icon->number);
+                        }
+                    }
+                }
+                if (error.empty()) {
+                    if (const Json* slot = request.find("effect_slot"); slot != nullptr) {
+                        if (!isWhole(*slot, -1, 43)) {
+                            error = "effect_slot must be a whole number from -1 to 43";
+                        } else {
+                            req.effectSlot = static_cast<int32_t>(slot->number);
+                        }
+                    }
+                }
+                if (error.empty()) {
+                    if (const Json* enemyAura = request.find("is_enemy_aura"); enemyAura != nullptr) {
+                        if (enemyAura->type != Json::Type::Bool) error = "is_enemy_aura must be true or false";
+                        else req.isEnemyAura = enemyAura->boolean;
+                    }
+                }
+                if (error.empty()) {
+                    if (const Json* instant = request.find("is_instant_event"); instant != nullptr) {
+                        if (instant->type != Json::Type::Bool) error = "is_instant_event must be true or false";
+                        else req.isInstantEvent = instant->boolean;
+                    }
+                }
+                if (error.empty()) {
+                    if (const Json* defInt = request.find("default_interval"); defInt != nullptr) {
+                        if (defInt->type != Json::Type::Number || !std::isfinite(defInt->number) ||
+                            defInt->number < 0.0 || defInt->number > 600.0) {
+                            error = "default_interval must be a number from 0 to 600";
+                        } else {
+                            req.defaultInterval = static_cast<float>(defInt->number);
+                        }
+                    }
+                }
+                if (error.empty()) {
+                    if (const Json* color = request.find("custom_icon_color"); color != nullptr) {
+                        if (color->type != Json::Type::Array || color->items.size() != 4 ||
+                            !isWhole(color->items[0], 0, 255) || !isWhole(color->items[1], 0, 255) ||
+                            !isWhole(color->items[2], 0, 255) || !isWhole(color->items[3], 0, 255)) {
+                            error = "custom_icon_color must be an array of 4 integers from 0 to 255";
+                        } else {
+                            // Convenience: 16x16 solid RGBA icon for scenario testing
+                            req.customIconWidth = 16;
+                            req.customIconHeight = 16;
+                            req.customIconRgba.resize(16 * 16 * 4);
+                            const uint8_t rgba[4] = {
+                                static_cast<uint8_t>(color->items[0].number),
+                                static_cast<uint8_t>(color->items[1].number),
+                                static_cast<uint8_t>(color->items[2].number),
+                                static_cast<uint8_t>(color->items[3].number),
+                            };
+                            for (size_t i = 0; i < req.customIconRgba.size(); i += 4) {
+                                std::memcpy(req.customIconRgba.data() + i, rgba, 4);
+                            }
+                        }
+                    }
+                }
+                if (error.empty()) {
+                    if (const Json* subs = request.find("sub_effects"); subs != nullptr) {
+                        if (subs->type != Json::Type::Array) {
+                            error = "sub_effects must be an array";
+                        } else {
+                            for (const Json& sub : subs->items) {
+                                if (sub.type != Json::Type::Object) {
+                                    error = "each sub_effect must be an object";
+                                    break;
+                                }
+                                CustomStatusSubEffect se;
+                                if (const Json* sid = sub.find("status"); sid != nullptr) {
+                                    if (!isWhole(*sid, 1, 511)) {
+                                        error = "sub_effect status must be a whole number from 1 to 511";
+                                        break;
+                                    }
+                                    se.statusId = static_cast<uint16_t>(sid->number);
+                                }
+                                if (const Json* skey = sub.find("status_key"); skey != nullptr) {
+                                    if (skey->type != Json::Type::String || skey->string.empty()) {
+                                        error = "sub_effect status_key must be a non-empty string";
+                                        break;
+                                    }
+                                    se.statusKey = skey->string;
+                                }
+                                if (se.statusId == 0 && se.statusKey.empty()) {
+                                    error = "each sub_effect needs status (1..511) or status_key";
+                                    break;
+                                }
+                                if (const Json* v = sub.find("value"); v != nullptr) {
+                                    if (!isWhole(*v, -99999, 99999)) { error = "sub_effect value out of range"; break; }
+                                    se.value = static_cast<int32_t>(v->number);
+                                }
+                                if (const Json* v2 = sub.find("value2"); v2 != nullptr) {
+                                    if (!isWhole(*v2, -32768, 32767)) { error = "sub_effect value2 out of range"; break; }
+                                    se.value2 = static_cast<int16_t>(v2->number);
+                                }
+                                if (const Json* v3 = sub.find("value3"); v3 != nullptr) {
+                                    if (!isWhole(*v3, -32768, 32767)) { error = "sub_effect value3 out of range"; break; }
+                                    se.value3 = static_cast<int16_t>(v3->number);
+                                }
+                                if (const Json* iv = sub.find("interval"); iv != nullptr) {
+                                    if (iv->type != Json::Type::Number || !std::isfinite(iv->number) ||
+                                        iv->number < 0.0 || iv->number > 600.0) {
+                                        error = "sub_effect interval must be a number from 0 to 600";
+                                        break;
+                                    }
+                                    se.interval = static_cast<float>(iv->number);
+                                }
+                                if (const Json* upv = sub.find("use_parent_value"); upv != nullptr && upv->type == Json::Type::Bool) {
+                                    se.useParentValue = upv->boolean;
+                                }
+                                if (const Json* sil = sub.find("silent"); sil != nullptr && sil->type == Json::Type::Bool) {
+                                    se.silent = sil->boolean;
+                                }
+                                if (const Json* atg = sub.find("apply_to_giver"); atg != nullptr && atg->type == Json::Type::Bool) {
+                                    se.applyToGiver = atg->boolean;
+                                }
+                                req.subEffects.push_back(std::move(se));
+                            }
+                        }
+                    }
+                }
+                if (error.empty()) {
+                    uint16_t assignedId = 0;
+                    error = s_game.registerCustomStatus(req, assignedId);
+                    if (error.empty()) {
+                        Json idVal(static_cast<double>(assignedId));
+                        reply("", true, "status_id", &idVal);
+                    }
+                }
+            }
+        }
+    } else if (command == "list_custom_statuses") {
+        if (s_game.listCustomStatuses == nullptr) {
+            error = "the game has not started";
+        } else {
+            Json list = Json::array();
+            for (const CustomStatusInfo& info : s_game.listCustomStatuses()) {
+                Json obj = Json::object();
+                obj.add("id", Json(static_cast<double>(info.id)));
+                obj.add("key", Json(info.key));
+                obj.add("name", Json(info.name));
+                obj.add("kind", Json(static_cast<double>(info.kind)));
+                obj.add("element", Json(static_cast<double>(info.element)));
+                obj.add("icon", Json(static_cast<double>(info.iconId)));
+                obj.add("has_help", Json(info.hasHelp));
+                obj.add("has_custom_icon", Json(info.hasCustomIcon));
+                obj.add("is_builtin", Json(info.isBuiltin));
+                obj.add("is_enemy_aura", Json(info.isEnemyAura));
+                list.items.push_back(std::move(obj));
+            }
+            reply("", true, "statuses", &list);
+        }
+    } else if (command == "clear_custom_statuses") {
+        if (s_game.clearCustomStatuses == nullptr) {
+            error = "the game has not started";
+        } else {
+            error = s_game.clearCustomStatuses();
+            if (error.empty()) {
+                reply("");
+            }
+        }
     } else if (command == "open_profile") {
         // After reset_session, when the files of the save directory are others
         const Json* directory = request.find("directory");
