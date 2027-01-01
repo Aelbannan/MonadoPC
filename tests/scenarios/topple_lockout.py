@@ -19,6 +19,7 @@ REGISTRY = SuiteRegistry("topple_lockout", default_tags=("topple_lockout", "comb
 BATTLE_STATUS_FAINT = 15
 BATTLE_STATUS_DOWN = 16
 BATTLE_STATUS_BREAK = 18
+LOCKOUT_STATUS_KEYS = ("unstoppable_lockout", "topple_crushed", "burst_spike_suppress")
 
 
 def step_toward_target(game, stop_dist=2.5, max_steps=60):
@@ -106,7 +107,7 @@ def topple_lockout_enhanced_full_cycle(game, out_dir):
     enter_solo_battle(game)
 
     ids = custom_status_ids(game)
-    for key in ("unstoppable_lockout", "topple_crushed", "burst_spike_suppress"):
+    for key in LOCKOUT_STATUS_KEYS:
         expect(key in ids and ids[key] > 0, f"missing built-in custom status {key}: {ids}")
     unstoppable_id = ids["unstoppable_lockout"]
     crushed_id = ids["topple_crushed"]
@@ -193,11 +194,13 @@ def topple_lockout_enhanced_full_cycle(game, out_dir):
 
 @test("topple_lockout_vanilla_stacks_normally", tags=("vanilla",), config={"profile": "vanilla"})
 def topple_lockout_vanilla_stacks_normally(game, out_dir):
-    """In Vanilla mode, Topple lockout statuses are not registered and Topple duration still stacks."""
+    """In Vanilla mode, Topple lockout statuses get no id and Topple duration still stacks."""
     enter_solo_battle(game)
 
+    # They are listed in either kind of profile, but without an id, so they cannot be applied.
     ids = custom_status_ids(game)
-    expect("unstoppable_lockout" not in ids, f"custom lockout statuses leaked into Vanilla: {ids}")
+    for key in LOCKOUT_STATUS_KEYS:
+        expect(ids.get(key) == 0, f"custom lockout status {key} should be listed without an id in Vanilla: {ids}")
 
     apply_enemy_status(game, BATTLE_STATUS_BREAK, 10, via_event=False)
     apply_enemy_status(game, BATTLE_STATUS_DOWN, 3, via_event=True)

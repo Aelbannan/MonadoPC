@@ -82,6 +82,9 @@ void registerAll() {
     CBdat::clearTableOverrides();
     sExtendedSkillTable.clear();
     cf::custom_statuses::resetHelpShown();
+    // In either kind of profile, so that the list does not depend on the profiles played before. Only Enhanced ones
+    // give them ids, without which they cannot be applied.
+    cf::topple_lockout::registerBuiltinStatuses();
 
     if (!monado::profiles::isEnhanced()) {
         cf::custom_statuses::rebuildBuffListTable(nullptr, false);
@@ -89,7 +92,6 @@ void registerAll() {
     }
 
     buildSkillListTable();
-    cf::topple_lockout::registerBuiltinStatuses();
     rebuildBuffListTable();
 }
 

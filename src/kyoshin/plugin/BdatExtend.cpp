@@ -72,9 +72,9 @@ void TableExtender::collectStringColumns() {
     if (mSource == nullptr || mSource->bucketCount == 0) {
         return;
     }
-    const u16* buckets = ptrAt<u16>(mSource, mSource->hashBaseOff);
+    const u8* buckets = ptrAt<u8>(mSource, mSource->hashBaseOff); // may be unaligned, like the packed column structs
     for (u16 b = 0; b < mSource->bucketCount; ++b) {
-        u16 offset = buckets[b];
+        u16 offset = monado::load_unaligned<u16>(buckets + b * sizeof(u16));
         while (offset != 0) {
             const BdatColEntry* entry = ptrAt<BdatColEntry>(mSource, offset);
             const u8* colHdr = ptrAt<u8>(mSource, entry->colHdrRel);

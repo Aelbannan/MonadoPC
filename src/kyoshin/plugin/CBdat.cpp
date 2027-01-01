@@ -245,7 +245,11 @@ const BdatColEntry* CBdat::findColumnEntry(const BdatHeader* bdat, const char* c
         return nullptr;
     }
     u16 bucketCount = bdat->bucketCount;
+#ifdef __MWERKS__
     const u16* buckets = tablePtr<u16>(bdat, bdat->hashBaseOff);
+#else
+    const u8* buckets = tablePtr<u8>(bdat, bdat->hashBaseOff); // may be unaligned
+#endif
     int length = strlen(col);
     if (length > 8) {
         length = 8;
@@ -254,7 +258,11 @@ const BdatColEntry* CBdat::findColumnEntry(const BdatHeader* bdat, const char* c
     for (int i = 0; i < length; i++) {
         hash = hash * 7 + static_cast<s8>(col[i]);
     }
+#ifdef __MWERKS__
     u16 offset = buckets[static_cast<u32>(hash) % bucketCount];
+#else
+    u16 offset = monado::load_unaligned<u16>(buckets + (static_cast<u32>(hash) % bucketCount) * sizeof(u16));
+#endif
     if (offset == 0) {
         return nullptr;
     }
@@ -517,11 +525,11 @@ static void convertCells(BdatHeader* table, u32 elemType, u32 cellOff, u32 count
 // Converts the hash table, the columns and the cells. The header must be converted and the table unscrambled.
 static void convertTableBody(BdatHeader* table) {
     u8* base = reinterpret_cast<u8*>(table);
-    u16* buckets = reinterpret_cast<u16*>(base + table->hashBaseOff);
+    u8* buckets = base + table->hashBaseOff; // may be unaligned
     monado::be_swap_in_place<u16>(buckets, table->bucketCount);
     for (u32 i = 0; i < table->bucketCount; i++) {
         // Each column is in one chain only and has its own header.
-        for (u16 offset = buckets[i]; offset != 0;) {
+        for (u16 offset = monado::load_unaligned<u16>(buckets + i * sizeof(u16)); offset != 0;) {
             BdatColEntry* entry = reinterpret_cast<BdatColEntry*>(base + offset);
             monado::be_swap_in_place<u16>(entry, 2); // colHdrRel, nextOff
             u8* colHdr = base + entry->colHdrRel;
