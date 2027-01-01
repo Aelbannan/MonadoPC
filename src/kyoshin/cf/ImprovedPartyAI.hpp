@@ -24,7 +24,7 @@ constexpr int kStArtsSeal = 0xC;
 constexpr int kStFaint = 0xF;
 constexpr int kStDown = 0x10;
 constexpr int kStBreak = 0x12;
-constexpr int kStBarrier = 0x33;
+constexpr int kStBarrier = 0x33; // takes damage up to its value: Sharla's Shield Bullet, not Monado Armour
 constexpr int kStPhysResistDown = 0x3C;
 constexpr int kStEtherResistDown = 0x3D;
 constexpr int kStStrDown = 0x52;
@@ -44,13 +44,16 @@ constexpr int kStRemoveEnemyAuras = 0xD9;
 constexpr int kStAddHate = 0xDA;
 constexpr int kStTpToHate = 0xDB;
 constexpr int kStGiveHp = 0xDD;
+constexpr int kStAllResistUp = 0xEC; // of Monado Armour
 constexpr int kStDuel = 0xEE;
 constexpr int kStVanish = 0xF2;
 constexpr int kStReflect = 0xF7;
 constexpr int kStPlayDead = 0xF8;
 constexpr int kStCureAndRegenerate = 0xFA;
 constexpr int kStHateStance = 0xFE;
+constexpr int kStMinHate = 0x101; // with kStHateCut
 constexpr int kStHasteAndCure = 0x102;
+constexpr int kStFaintByHeldStatus = 0x103; // only while the user has a held aura
 constexpr int kStHealByDebuffs = 0x107;
 constexpr int kStElementAuraWide = 0x109;
 constexpr int kStHpToTp = 0x10D;
@@ -62,12 +65,14 @@ constexpr int kCondSide = 2;
 constexpr int kCondBack = 3;
 constexpr int kCondCombo = 4;
 constexpr int kCondTargetDown = 5;
+constexpr int kCondTargetArmoured = 9;
 
 constexpr int kProcStatus = 1;
 constexpr int kProcPower = 3;
 constexpr int kProcDown = 7;
 constexpr int kProcFaint = 8;
 constexpr int kProcStartCombo = 10;
+constexpr int kProcDown3Seconds = 13; // needs no Break
 
 // Mirrors cf::CAttackParam::ArtsTarget values.
 constexpr int kTargetEnemy = 1;
@@ -173,7 +178,13 @@ struct VisionSnapshot {
     float timeLeft = 0.0f;
     bool targetHasArtsGuard = false;
     bool targetHasEvade = false;
-    bool targetHasBarrier = false;
+    bool targetHasArmour = false;  // Monado Armour
+    bool targetHasBarrier = false; // Shield Bullet
+    bool alwaysHits = false;       // Monado Speed does not help
+    bool hasDamage = false;        // without it Monado Armour does not help
+
+    bool speedHelps() const { return !alwaysHits && !targetHasEvade; }
+    bool armourHelps() const { return hasDamage && !targetHasArmour; }
 };
 
 struct ShulkAIState {
@@ -183,6 +194,7 @@ struct ShulkAIState {
     bool hasAggro = false;
     bool hasShadowEyeBuff = false;
     bool hasEnchant = false;
+    bool hasArmour = false;
     bool hasBind = false;
     bool isMovingToPosition = false;
     bool monadoLocked = false;
@@ -192,7 +204,7 @@ struct ShulkAIState {
     bool isMechon = false;
     bool targetHasSpikes = false;
     bool targetHasEnemyAura = false;
-    bool targetHasBuff = false;
+    bool targetHasBuff = false; // that can be removed
     bool targetHasBreak = false;
     bool targetHasDown = false;
     bool targetHasFaint = false;
@@ -257,6 +269,21 @@ inline bool isUsableNow(const ArtSnapshot* a) {
     return a != nullptr && a->ready && a->inRange;
 }
 
+// The Monado arts by their columns in pc_arts. Eater and Purge do damage or remove auras first; what they are used for
+// is their special effect.
+inline bool givesSpecialStatus(const ArtSnapshot& a, int status) { return a.spProc == kProcStatus && a.spVal1 == status; }
+inline bool isMonadoShield(const ArtSnapshot& a) { return a.isMonado && a.stType == kStArtsGuard; }
+inline bool isMonadoSpeed(const ArtSnapshot& a) { return a.isMonado && a.stType == kStEvade; }
+inline bool isMonadoEnchant(const ArtSnapshot& a) { return a.isMonado && a.stType == kStPierceArmour; }
+inline bool isMonadoPurge(const ArtSnapshot& a) { return a.isMonado && givesSpecialStatus(a, kStAuraSeal); }
+inline bool isMonadoEater(const ArtSnapshot& a) { return a.isMonado && givesSpecialStatus(a, kStRemoveBuffs); }
+inline bool isMonadoArmour(const ArtSnapshot& a) { return a.isMonado && a.stType == kStAllResistUp; }
+inline bool isMonadoCyclone(const ArtSnapshot& a) { return a.isMonado && a.stType == kStDown; }
+inline bool isMonadoBuster(const ArtSnapshot& a) { return a.isMonado && a.stType == 0 && a.spProc == kProcPower; }
+
+// The target to give with an art for an ally: none if it goes to the user and those around
+inline uint32_t getAllyTarget(const ArtSnapshot* a, uint32_t ally) { return a->targetType == kTargetSelf ? 0 : ally; }
+
 inline bool isDotElement(int elem) {
     return elem == kElemEarth || elem == kElemIce || elem == kElemFire;
 }
@@ -297,33 +324,17 @@ inline AIDecision decideShulk(const ShulkAIState& s) {
         return !a.isMonado && a.spCond != kCondSide && a.stType == kStBreak;
     });
     const ArtSnapshot* shakerEdge = findArt(s.arts, [](const ArtSnapshot& a) {
-        return !a.isMonado && a.spCond == kCondTargetDown && a.spProc == kProcFaint;
+        return !a.isMonado && a.stType == kStFaint;
     });
 
-    const ArtSnapshot* monadoShield = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.isMonado && a.stType == kStArtsGuard;
-    });
-    const ArtSnapshot* monadoSpeed = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.isMonado && a.stType == kStEvade;
-    });
-    const ArtSnapshot* monadoEnchant = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.isMonado && a.stType == kStPierceArmour;
-    });
-    const ArtSnapshot* monadoPurge = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.isMonado && a.stType == kStAuraSeal;
-    });
-    const ArtSnapshot* monadoEater = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.isMonado && a.stType == kStRemoveBuffs;
-    });
-    const ArtSnapshot* monadoArmour = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.isMonado && a.stType == kStBarrier;
-    });
-    const ArtSnapshot* monadoCyclone = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.isMonado && (a.stType == kStDown || a.spProc == kProcDown);
-    });
-    const ArtSnapshot* monadoBuster = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.isMonado && a.stType == 0 && a.spProc != kProcDown;
-    });
+    const ArtSnapshot* monadoShield = findArt(s.arts, isMonadoShield);
+    const ArtSnapshot* monadoSpeed = findArt(s.arts, isMonadoSpeed);
+    const ArtSnapshot* monadoEnchant = findArt(s.arts, isMonadoEnchant);
+    const ArtSnapshot* monadoPurge = findArt(s.arts, isMonadoPurge);
+    const ArtSnapshot* monadoEater = findArt(s.arts, isMonadoEater);
+    const ArtSnapshot* monadoArmour = findArt(s.arts, isMonadoArmour);
+    const ArtSnapshot* monadoCyclone = findArt(s.arts, isMonadoCyclone);
+    const ArtSnapshot* monadoBuster = findArt(s.arts, isMonadoBuster);
 
     // 1. Vision counter: highest priority so Shulk stops wasting gauge before visions.
     const bool visionThreat = s.vision.active && s.vision.targetIsAlly && s.vision.targetAlive && s.vision.timeLeft > 0.3f;
@@ -333,41 +344,41 @@ inline AIDecision decideShulk(const ShulkAIState& s) {
             if (!s.vision.targetHasArtsGuard) {
                 visionUncountered = true;
                 if (isUsableNow(monadoShield) && monadoShield->artLevel >= s.vision.artLevel) {
-                    return AIDecision::useArt(monadoShield->artIdx, s.vision.targetId, false);
+                    return AIDecision::useArt(monadoShield->artIdx, getAllyTarget(monadoShield, s.vision.targetId), false);
                 }
-                if (!s.vision.targetHasBarrier && isUsableNow(monadoArmour)) {
-                    return AIDecision::useArt(monadoArmour->artIdx, s.vision.targetId, false);
+                if (s.vision.armourHelps() && isUsableNow(monadoArmour)) {
+                    return AIDecision::useArt(monadoArmour->artIdx, getAllyTarget(monadoArmour, s.vision.targetId), false);
                 }
                 if (s.tp < 100.0f && s.hpRatio >= 0.45f && isUsableNow(battleSoul)) {
                     bool shieldCouldWork = monadoShield && monadoShield->readyIfTp && monadoShield->artLevel >= s.vision.artLevel;
-                    bool armourCouldWork = monadoArmour && monadoArmour->readyIfTp && !s.vision.targetHasBarrier;
+                    bool armourCouldWork = monadoArmour && monadoArmour->readyIfTp && s.vision.armourHelps();
                     if (shieldCouldWork || armourCouldWork) {
                         return AIDecision::useArt(battleSoul->artIdx);
                     }
                 }
             }
         } else if (s.vision.isPhysical) {
-            if (!s.vision.targetHasEvade) {
+            if (s.vision.alwaysHits ? s.vision.armourHelps() : !s.vision.targetHasEvade) {
                 visionUncountered = true;
-                if (isUsableNow(monadoSpeed) && s.vision.targetId != 0) {
+                if (s.vision.speedHelps() && isUsableNow(monadoSpeed) && s.vision.targetId != 0) {
                     return AIDecision::useArt(monadoSpeed->artIdx, s.vision.targetId, false);
                 }
-                if (!s.vision.targetHasBarrier && isUsableNow(monadoArmour)) {
-                    return AIDecision::useArt(monadoArmour->artIdx, s.vision.targetId, false);
+                if (s.vision.armourHelps() && isUsableNow(monadoArmour)) {
+                    return AIDecision::useArt(monadoArmour->artIdx, getAllyTarget(monadoArmour, s.vision.targetId), false);
                 }
                 if (s.tp < 100.0f && s.hpRatio >= 0.45f && isUsableNow(battleSoul)) {
-                    bool speedCouldWork = monadoSpeed && monadoSpeed->readyIfTp;
-                    bool armourCouldWork = monadoArmour && monadoArmour->readyIfTp && !s.vision.targetHasBarrier;
+                    bool speedCouldWork = monadoSpeed && monadoSpeed->readyIfTp && s.vision.speedHelps();
+                    bool armourCouldWork = monadoArmour && monadoArmour->readyIfTp && s.vision.armourHelps();
                     if (speedCouldWork || armourCouldWork) {
                         return AIDecision::useArt(battleSoul->artIdx);
                     }
                 }
             }
         } else if (s.vision.isEther) {
-            if (!s.vision.targetHasBarrier) {
+            if (s.vision.armourHelps()) {
                 visionUncountered = true;
                 if (isUsableNow(monadoArmour)) {
-                    return AIDecision::useArt(monadoArmour->artIdx, s.vision.targetId, false);
+                    return AIDecision::useArt(monadoArmour->artIdx, getAllyTarget(monadoArmour, s.vision.targetId), false);
                 }
                 if (s.tp < 100.0f && s.hpRatio >= 0.45f && isUsableNow(battleSoul)) {
                     if (monadoArmour && monadoArmour->readyIfTp) {
@@ -397,8 +408,8 @@ inline AIDecision decideShulk(const ShulkAIState& s) {
         if (s.targetHasBreak && !s.targetHasDown && isUsableNow(monadoCyclone)) {
             return AIDecision::useArt(monadoCyclone->artIdx, s.targetId, true);
         }
-        if (s.lowestHpAllyRatio < 0.45f && !s.vision.targetHasBarrier && isUsableNow(monadoArmour)) {
-            return AIDecision::useArt(monadoArmour->artIdx, s.lowestHpAllyId, false);
+        if (s.lowestHpAllyRatio < 0.45f && !s.hasArmour && isUsableNow(monadoArmour)) {
+            return AIDecision::useArt(monadoArmour->artIdx, getAllyTarget(monadoArmour, s.lowestHpAllyId), false);
         }
         // Only spend gauge on Buster in high-value windows (Mechon, Toppled, or finisher) when safe.
         const bool goodBusterWindow = s.isMechon || s.targetHasDown || s.targetHpRatio < 0.25f;
@@ -509,7 +520,7 @@ inline AIDecision decideMelia(const MeliaAIState& s) {
         return a.spProc == kProcStartCombo;
     });
     const ArtSnapshot* starlightKick = findArt(s.arts, [](const ArtSnapshot& a) {
-        return a.spCond == kCondCombo && a.spProc == kProcDown;
+        return a.spCond == kCondCombo && a.spProc == kProcDown3Seconds;
     });
     const ArtSnapshot* reflection = findArt(s.arts, [](const ArtSnapshot& a) {
         return a.stType == kStReflect;
@@ -637,6 +648,7 @@ struct GenericAIState {
     bool hasBind = false;
     bool hasHeldAura = false;
     bool hasEnchant = false;
+    bool hasArmour = false;
     bool isMovingToPosition = false;
     bool hasCombo = false;
     bool inElementalBurst = false;
@@ -651,7 +663,7 @@ struct GenericAIState {
     bool isMechon = false;
     bool targetHasSpikes = false;
     bool targetHasEnemyAura = false;
-    bool targetHasBuff = false;
+    bool targetHasBuff = false; // that can be removed
     bool targetHasBreak = false;
     bool targetHasDown = false;
     float targetHpRatio = 1.0f;
@@ -667,6 +679,12 @@ struct GenericAIState {
     std::array<ArtSnapshot, 16> arts{};
 };
 
+inline bool isVisionCondition(monado::gambits::Condition cond) {
+    using monado::gambits::Condition;
+    return cond == Condition::VisionAny || cond == Condition::VisionTalent || cond == Condition::VisionPhysical ||
+           cond == Condition::VisionEther || cond == Condition::VisionOnSelf;
+}
+
 inline bool evaluateGambitCondition(const GenericAIState& s, monado::gambits::Condition cond) {
     using monado::gambits::Condition;
     const bool visionActive = s.vision.active && s.vision.targetIsAlly && s.vision.targetAlive && s.vision.timeLeft > 0.3f;
@@ -675,8 +693,8 @@ inline bool evaluateGambitCondition(const GenericAIState& s, monado::gambits::Co
     case Condition::Always:              return true;
     case Condition::VisionAny:           return visionActive;
     case Condition::VisionTalent:        return visionActive && s.vision.isTalentArt && !s.vision.targetHasArtsGuard;
-    case Condition::VisionPhysical:      return visionActive && s.vision.isPhysical && !s.vision.targetHasEvade;
-    case Condition::VisionEther:         return visionActive && s.vision.isEther && !s.vision.targetHasBarrier;
+    case Condition::VisionPhysical:      return visionActive && s.vision.isPhysical && (s.vision.alwaysHits || !s.vision.targetHasEvade);
+    case Condition::VisionEther:         return visionActive && s.vision.isEther && !s.vision.targetHasArmour && !s.vision.targetHasBarrier;
     case Condition::VisionOnSelf:        return s.vision.active && s.vision.targetId == s.selfId && s.vision.timeLeft < 4.5f;
     case Condition::AllyHpBelow50:       return s.lowestHpAllyId != 0 && s.lowestHpAllyRatio < 0.50f;
     case Condition::AllyHpBelow75:       return s.lowestHpAllyId != 0 && s.lowestHpAllyRatio < 0.75f;
@@ -753,6 +771,7 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
         if (spCond == kCondNone) return true;
         if (spCond == kCondCombo) return s.hasCombo;
         if (spCond == kCondTargetDown) return s.targetHasDown;
+        if (spCond == kCondTargetArmoured) return s.isMechon;
         return true;
     };
 
@@ -808,12 +827,14 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
                 break;
             case Action::RoleTopple:
                 picked = pickNormal([&](const ArtSnapshot& a) {
-                    return a.stType == kStDown || (a.spProc == kProcDown && spCondSatisfied(a.spCond));
+                    return a.stType == kStDown ||
+                           ((a.spProc == kProcDown || a.spProc == kProcDown3Seconds) && spCondSatisfied(a.spCond));
                 });
                 break;
             case Action::RoleDaze:
                 picked = pickNormal([&](const ArtSnapshot& a) {
-                    return a.stType == kStFaint || (a.spProc == kProcFaint && spCondSatisfied(a.spCond));
+                    return a.stType == kStFaint || (a.stType == kStFaintByHeldStatus && s.hasHeldAura) ||
+                           (a.spProc == kProcFaint && spCondSatisfied(a.spCond));
                 });
                 break;
             case Action::RoleAggroUp:
@@ -824,8 +845,10 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
                 });
                 break;
             case Action::RoleAggroDown:
-                picked = pickNormal([](const ArtSnapshot& a) {
-                    return a.stType == kStHateCut || a.stType == kStVanish || a.stType == kStPlayDead;
+                picked = pickNormal([&](const ArtSnapshot& a) {
+                    if (a.isHeldAura && s.hasHeldAura) return false;
+                    return a.stType == kStHateCut || a.stType == kStVanish || a.stType == kStPlayDead ||
+                           a.stType == kStMinHate;
                 });
                 break;
             case Action::RoleAura:
@@ -948,36 +971,42 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
 
         // Monado Arts (for Shulk).
         if (!s.monadoLocked && rule.action >= Action::MonadoShield && rule.action <= Action::MonadoBuster) {
+            const bool answersVision = isVisionCondition(rule.condition);
             const ArtSnapshot* m = nullptr;
             switch (rule.action) {
             case Action::MonadoShield:
-                m = findArt(s.arts, [](const ArtSnapshot& a) { return a.isMonado && a.stType == kStArtsGuard; });
+                m = findArt(s.arts, isMonadoShield);
                 if (m != nullptr && s.vision.active && s.vision.isTalentArt && m->artLevel < s.vision.artLevel) {
                     m = nullptr;
                 }
                 break;
             case Action::MonadoSpeed:
-                m = findArt(s.arts, [](const ArtSnapshot& a) { return a.isMonado && a.stType == kStEvade; });
+                if (!answersVision || s.vision.speedHelps()) {
+                    m = findArt(s.arts, isMonadoSpeed);
+                }
                 break;
             case Action::MonadoEnchant:
                 if (!s.hasEnchant) {
-                    m = findArt(s.arts, [](const ArtSnapshot& a) { return a.isMonado && a.stType == kStPierceArmour; });
+                    m = findArt(s.arts, isMonadoEnchant);
                 }
                 break;
             case Action::MonadoPurge:
-                m = findArt(s.arts, [](const ArtSnapshot& a) { return a.isMonado && a.stType == kStAuraSeal; });
+                m = findArt(s.arts, isMonadoPurge);
                 break;
             case Action::MonadoEater:
-                m = findArt(s.arts, [](const ArtSnapshot& a) { return a.isMonado && a.stType == kStRemoveBuffs; });
+                m = findArt(s.arts, isMonadoEater);
                 break;
             case Action::MonadoArmour:
-                m = findArt(s.arts, [](const ArtSnapshot& a) { return a.isMonado && a.stType == kStBarrier; });
+                // Its target can lack the Armour that Shulk still has
+                if (answersVision ? s.vision.armourHelps() : !s.hasArmour) {
+                    m = findArt(s.arts, isMonadoArmour);
+                }
                 break;
             case Action::MonadoCyclone:
-                m = findArt(s.arts, [](const ArtSnapshot& a) { return a.isMonado && (a.stType == kStDown || a.spProc == kProcDown); });
+                m = findArt(s.arts, isMonadoCyclone);
                 break;
             case Action::MonadoBuster:
-                m = findArt(s.arts, [](const ArtSnapshot& a) { return a.isMonado && a.stType == 0 && a.spProc != kProcDown; });
+                m = findArt(s.arts, isMonadoBuster);
                 break;
             default:
                 break;

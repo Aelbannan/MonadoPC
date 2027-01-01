@@ -658,6 +658,9 @@ Json getState() {
         ea.add("last_damage_rate_delta", Json(static_cast<double>(state.elementalAuto.lastDamageRateDelta)));
         game.add("elemental_auto", std::move(ea));
     }
+    game.add("palette_arts", toArray({state.paletteArts.begin(), state.paletteArts.end()}));
+    game.add("vision", toArray({state.vision.begin(), state.vision.end()}));
+    game.add("chance_arts", toArray({state.chanceArts.begin(), state.chanceArts.end()}));
     game.add("river_currents", toArray(state.riverCurrents));
     game.add("indoors", toArray({state.indoors.begin(), state.indoors.end()}));
     game.add("nearest_enemy", toArray(state.nearestEnemy));
@@ -1035,7 +1038,10 @@ bool readPosition(const Json& request, float (&out)[3], std::string& error) {
 bool prepareGame(const std::string& command, const Json& request, std::string& error) {
     const bool isGift = command == "give", isWindow = command == "open_window";
     const bool isPlacing = command == "place_member", isHp = command == "set_hp";
-    if (!isGift && !isWindow && !isPlacing && !isHp && command != "skip_tutorials") {
+    const bool isStatus = command == "set_status", isLearning = command == "learn_arts";
+    const bool isWeapon = command == "equip_weapon", isForeseeing = command == "foresee_all", isGauge = command == "fill_talent_gauge";
+    const bool isVision = command == "change_vision";
+    if (!isGift && !isWindow && !isPlacing && !isHp && !isStatus && !isLearning && !isWeapon && !isForeseeing && !isGauge && !isVision && command != "skip_tutorials") {
         return false;
     }
     if (s_game.openWindow == nullptr) {
@@ -1057,6 +1063,51 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
             error = "set_hp needs of, which is enemies or party, and a value from 0 to 999999";
         } else {
             error = s_game.setHp(ofEnemies, static_cast<int>(value->number));
+        }
+    } else if (isStatus) {
+        const Json* status = request.find("status");
+        const Json* seconds = request.find("seconds");
+        if (status == nullptr || !isWhole(*status, 1, 1023) || seconds == nullptr || !isWhole(*seconds, 1, 600)) {
+            error = "set_status needs a status from 1 to 1023 and seconds from 1 to 600";
+        } else {
+            error = s_game.setStatus(static_cast<int>(status->number), static_cast<int>(seconds->number));
+        }
+    } else if (isGauge) {
+        error = s_game.fillTalentGauge();
+    } else if (isVision) {
+        const Json* talentArt = request.find("talent_art");
+        const Json* physical = request.find("physical");
+        if (talentArt == nullptr || talentArt->type != Json::Type::Bool || physical == nullptr || physical->type != Json::Type::Bool) {
+            error = "change_vision needs talent_art and physical, true or false";
+        } else {
+            error = s_game.changeVision(talentArt->boolean, physical->boolean);
+        }
+    } else if (isLearning) {
+        const Json* arts = request.find("arts");
+        std::vector<int> ids;
+        if (arts != nullptr && arts->type == Json::Type::Array) {
+            for (const Json& art : arts->items) {
+                if (isWhole(art, 1, 255)) ids.push_back(static_cast<int>(art.number));
+            }
+        }
+        if (ids.empty() || ids.size() != arts->items.size()) {
+            error = "learn_arts needs arts, a list of numbers from 1 to 255";
+        } else {
+            error = s_game.learnArts(ids);
+        }
+    } else if (isWeapon) {
+        const Json* type = request.find("type");
+        if (type == nullptr || !isWhole(*type, 0, 255)) {
+            error = "equip_weapon needs a type from 0 to 255";
+        } else {
+            error = s_game.equipWeapon(static_cast<int>(type->number));
+        }
+    } else if (isForeseeing) {
+        const Json* value = request.find("value");
+        if (value == nullptr || value->type != Json::Type::Bool) {
+            error = "value has to be true or false";
+        } else {
+            error = s_game.foreseeAll(value->boolean);
         }
     } else if (isGift) {
         const Json* money = request.find("money");
@@ -1537,6 +1588,22 @@ void handle(const std::string& line) {
                 enemies.items.push_back(std::move(entry));
             }
             reply("", true, "enemies", &enemies);
+        }
+    } else if (command == "party_arts") {
+        if (s_game.getPartyArts == nullptr) {
+            error = "the game has not started";
+        } else {
+            Json arts = Json::array();
+            for (const PartyArt& art : s_game.getPartyArts()) {
+                Json entry = Json::object();
+                entry.add("row", Json(static_cast<double>(art.row)));
+                entry.add("name", Json(art.name));
+                for (const auto& [column, value] : art.columns) {
+                    entry.add(column, Json(static_cast<double>(value)));
+                }
+                arts.items.push_back(std::move(entry));
+            }
+            reply("", true, "arts", &arts);
         }
     } else if (command == "dump_save") {
         const Json* path = request.find("path");

@@ -777,6 +777,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/chain/CChainVoice.cpp
     src/kyoshin/cf/chain/CVisionTell.cpp
     src/kyoshin/cf/ImprovedPartyAI.cpp
+    src/kyoshin/cf/ChanceArts.cpp
     src/kyoshin/cf/object/CAIAction.cpp
     src/kyoshin/cf/object/CActorParam.cpp
     src/kyoshin/cf/object/CActorParamSkillSlots.cpp
@@ -899,6 +900,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuBestiary.cpp
     src/kyoshin/menu/CMenuExpertMode.cpp
     src/kyoshin/menu/CMenuTimeAttack.cpp
+    src/kyoshin/menu/ChanceArtMark.cpp
     src/kyoshin/menu/CMenuProfiles.cpp
     src/kyoshin/menu/PageDrawing.cpp
     src/kyoshin/menu/CMenuPlayAward.cpp

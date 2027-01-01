@@ -61,13 +61,16 @@ static_assert(improved_ai::kStRemoveEnemyAuras == BATTLE_STATUS_REMOVE_ENEMY_AUR
 static_assert(improved_ai::kStAddHate == BATTLE_STATUS_ADD_HATE, "kStAddHate mismatch");
 static_assert(improved_ai::kStTpToHate == BATTLE_STATUS_TP_TO_HATE, "kStTpToHate mismatch");
 static_assert(improved_ai::kStGiveHp == BATTLE_STATUS_GIVE_HP, "kStGiveHp mismatch");
+static_assert(improved_ai::kStAllResistUp == BATTLE_STATUS_ALL_RESIST_UP, "kStAllResistUp mismatch");
 static_assert(improved_ai::kStDuel == BATTLE_STATUS_DUEL, "kStDuel mismatch");
 static_assert(improved_ai::kStVanish == BATTLE_STATUS_VANISH, "kStVanish mismatch");
 static_assert(improved_ai::kStReflect == BATTLE_STATUS_REFLECT, "kStReflect mismatch");
 static_assert(improved_ai::kStPlayDead == BATTLE_STATUS_PLAY_DEAD, "kStPlayDead mismatch");
 static_assert(improved_ai::kStCureAndRegenerate == BATTLE_STATUS_CURE_AND_REGENERATE, "kStCureAndRegenerate mismatch");
 static_assert(improved_ai::kStHateStance == BATTLE_STATUS_HATE_STANCE, "kStHateStance mismatch");
+static_assert(improved_ai::kStMinHate == BATTLE_STATUS_MIN_HATE, "kStMinHate mismatch");
 static_assert(improved_ai::kStHasteAndCure == BATTLE_STATUS_HASTE_AND_CURE, "kStHasteAndCure mismatch");
+static_assert(improved_ai::kStFaintByHeldStatus == BATTLE_STATUS_FAINT_BY_HELD_STATUS, "kStFaintByHeldStatus mismatch");
 static_assert(improved_ai::kStHealByDebuffs == BATTLE_STATUS_HEAL_BY_DEBUFFS, "kStHealByDebuffs mismatch");
 static_assert(improved_ai::kStElementAuraWide == BATTLE_STATUS_ELEMENT_AURA_WIDE, "kStElementAuraWide mismatch");
 static_assert(improved_ai::kStHpToTp == BATTLE_STATUS_HP_TO_TP, "kStHpToTp mismatch");
@@ -78,12 +81,14 @@ static_assert(improved_ai::kCondSide == CAttackParam::ARTS_COND_SIDE, "kCondSide
 static_assert(improved_ai::kCondBack == CAttackParam::ARTS_COND_BACK, "kCondBack mismatch");
 static_assert(improved_ai::kCondCombo == CAttackParam::ARTS_COND_COMBO, "kCondCombo mismatch");
 static_assert(improved_ai::kCondTargetDown == CAttackParam::ARTS_COND_TARGET_DOWN, "kCondTargetDown mismatch");
+static_assert(improved_ai::kCondTargetArmoured == CAttackParam::ARTS_COND_TARGET_ARMOURED, "kCondTargetArmoured mismatch");
 
 static_assert(improved_ai::kProcStatus == CAttackParam::ARTS_PROC_STATUS, "kProcStatus mismatch");
 static_assert(improved_ai::kProcPower == CAttackParam::ARTS_PROC_POWER, "kProcPower mismatch");
 static_assert(improved_ai::kProcDown == CAttackParam::ARTS_PROC_DOWN, "kProcDown mismatch");
 static_assert(improved_ai::kProcFaint == CAttackParam::ARTS_PROC_FAINT, "kProcFaint mismatch");
 static_assert(improved_ai::kProcStartCombo == CAttackParam::ARTS_PROC_START_COMBO, "kProcStartCombo mismatch");
+static_assert(improved_ai::kProcDown3Seconds == CAttackParam::ARTS_PROC_DOWN_3_SECONDS, "kProcDown3Seconds mismatch");
 
 static_assert(improved_ai::kTargetEnemy == CAttackParam::ARTS_TARGET_ENEMY, "kTargetEnemy mismatch");
 static_assert(improved_ai::kTargetSelf == CAttackParam::ARTS_TARGET_SELF, "kTargetSelf mismatch");
@@ -140,6 +145,7 @@ bool anyAllyNeedsPartyCommand(CfObjectActor* owner) {
     return false;
 }
 
+// Those that REMOVE_ENEMY_AURAS removes, so not EVADES_ALL
 bool hasEnemyAura(CfObjectActor* target) {
     if (target == nullptr || target->isStatusActive(BATTLE_STATUS_AURA_SEAL)) {
         return false;
@@ -148,7 +154,6 @@ bool hasEnemyAura(CfObjectActor* target) {
            target->isStatusActive(BATTLE_STATUS_AIM_AT_ONE) ||
            target->isStatusActive(BATTLE_STATUS_ENEMY_REGENERATION) ||
            target->isStatusActive(BATTLE_STATUS_ENEMY_EVASION) ||
-           target->isStatusActive(BATTLE_STATUS_EVADES_ALL) ||
            target->mHeldStatusId != 0;
 }
 
@@ -157,6 +162,18 @@ bool hasActiveSpikes(CfObjectActor* target) {
         return false;
     }
     return (target->mActorFlags & CActorParam::ACTOR_FLAG_SPIKES) != 0;
+}
+
+// Whether REMOVE_BUFFS finds a buff to remove (CBattleManager::applyBattleEvent)
+bool hasRemovableBuff(CfObjectActor* target) {
+    constexpr u32 kKept = CBattleStateEntry::SOURCE_SELF_EVENT | CBattleStateEntry::SOURCE_GEM | CBattleStateEntry::SOURCE_GEM_ATTACK;
+    for (int i = 0; i < 32; i++) {
+        const CBattleStateEntry* entry = target->getBuffEntry(i);
+        if (entry->mId != 0 && (entry->mGroup == 0 || !isHeldStatus(entry->mGroup)) && (entry->mSource & kKept) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool isValidEnemyTarget(CfObjectActor* owner, CfObjectActor* target) {
@@ -210,7 +227,10 @@ void fillVisionSnapshot(improved_ai::VisionSnapshot& out, CfObjectActor* owner) 
         return;
     }
     CfObjectActor* target = getObjectActor(findObjectById((int)vision->mTargetId));
-    if (target == nullptr || fights::areApart(owner, target)) {
+    // The art belongs to the attacker, who can be gone from the map before the vision ends. For two members of the
+    // party areApart is always false.
+    CfObjectActor* attacker = getObjectActor(findObjectById((int)vision->mActorId));
+    if (target == nullptr || attacker == nullptr || fights::areApart(owner, attacker)) {
         return;
     }
     out.active = true;
@@ -226,9 +246,12 @@ void fillVisionSnapshot(improved_ai::VisionSnapshot& out, CfObjectActor* owner) 
                                           vision->mArts->mAtkType == CAttackParam::ARTS_ATK_TYPE_AURA_PHYSICAL);
     out.isEther = !out.isTalentArt && (vision->mArts->mAtkType == CAttackParam::ARTS_ATK_TYPE_ETHER ||
                                        vision->mArts->mAtkType == CAttackParam::ARTS_ATK_TYPE_AURA_ETHER);
+    out.alwaysHits = (vision->mArts->mFlags & CAttackParam::ARTS_FLAG_ALWAYS_HITS) != 0;
+    out.hasDamage = vision->getVisionDamage() > 0;
     CBattleStateEntry* guard = target->findTopStatusEntry(BATTLE_STATUS_ARTS_GUARD);
     out.targetHasArtsGuard = (guard != nullptr && guard->mValue >= out.artLevel);
     out.targetHasEvade = target->isStatusActive(BATTLE_STATUS_EVADE);
+    out.targetHasArmour = target->isStatusActive(BATTLE_STATUS_ALL_RESIST_UP);
     out.targetHasBarrier = target->isStatusActive(BATTLE_STATUS_BARRIER);
 }
 
@@ -444,6 +467,7 @@ bool tryImprovedPartyAI(CAIAction* ai) {
         g.hasHeldAura = (owner->mHeldStatusId != 0);
         g.hasEnchant = owner->isStatusActive(BATTLE_STATUS_PIERCE_ARMOUR) ||
                        owner->isStatusActive(BATTLE_STATUS_PIERCE_ALL_ARMOUR);
+        g.hasArmour = owner->isStatusActive(BATTLE_STATUS_ALL_RESIST_UP);
         g.isMovingToPosition = owner->hasActorStatus(ACTOR_STATE_ORDER_GO_BEHIND) ||
                                owner->hasActorStatus(ACTOR_STATE_ORDER_GO_BESIDE);
         g.hasCombo = owner->isStatusActive(BATTLE_STATUS_COMBO);
@@ -462,7 +486,7 @@ bool tryImprovedPartyAI(CAIAction* ai) {
         g.isMechon = isMechonTarget(owner, target);
         g.targetHasSpikes = hasActiveSpikes(target);
         g.targetHasEnemyAura = hasEnemyAura(target);
-        g.targetHasBuff = target->isStatusActive(BATTLE_STATUS_ANY_BUFF);
+        g.targetHasBuff = hasRemovableBuff(target);
         g.targetHasBreak = target->isStatusActive(BATTLE_STATUS_BREAK);
         g.targetHasDown = target->isStatusActive(BATTLE_STATUS_DOWN);
         g.targetHpRatio = target->getHpRatio();
@@ -490,6 +514,7 @@ bool tryImprovedPartyAI(CAIAction* ai) {
         s.hasShadowEyeBuff = owner->isStatusActive(BATTLE_STATUS_PHYS_ARTS_UP);
         s.hasEnchant = owner->isStatusActive(BATTLE_STATUS_PIERCE_ARMOUR) ||
                        owner->isStatusActive(BATTLE_STATUS_PIERCE_ALL_ARMOUR);
+        s.hasArmour = owner->isStatusActive(BATTLE_STATUS_ALL_RESIST_UP);
         s.hasBind = owner->isStatusActive(BATTLE_STATUS_BIND);
         s.isMovingToPosition = owner->hasActorStatus(ACTOR_STATE_ORDER_GO_BEHIND) ||
                                owner->hasActorStatus(ACTOR_STATE_ORDER_GO_BESIDE);
@@ -500,7 +525,7 @@ bool tryImprovedPartyAI(CAIAction* ai) {
         s.isMechon = isMechonTarget(owner, target);
         s.targetHasSpikes = hasActiveSpikes(target);
         s.targetHasEnemyAura = hasEnemyAura(target);
-        s.targetHasBuff = target->isStatusActive(BATTLE_STATUS_ANY_BUFF);
+        s.targetHasBuff = hasRemovableBuff(target);
         s.targetHasBreak = target->isStatusActive(BATTLE_STATUS_BREAK);
         s.targetHasDown = target->isStatusActive(BATTLE_STATUS_DOWN);
         s.targetHasFaint = target->isStatusActive(BATTLE_STATUS_FAINT);

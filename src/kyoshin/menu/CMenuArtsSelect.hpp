@@ -81,6 +81,8 @@ public:
     void applySlotLayout(); // PC version: switches between vanilla strip and diamond layout
     void applySlotPaneTransforms(bool diamond); // PC version: applies diamond/vanilla translate+scale to mSlotPanes
     void updateDiamondDim(); // PC version: dims inactive diamond while L2 or R2 is held
+    void updateChanceMarks(); // PC version: a "!" on the arts whose special effect would take place now
+    u32 getShownChances() const { return mShownChances; } // PC version: a bit for each of the eight arts
     void updatePromptVisibility(); // PC version: shows/hides nw4r button prompt panes
     static CMenuArtsSelect* createForPartner(CProcess* parent, CScn* scn);
     static bool isPartnerNeeded();
@@ -183,6 +185,8 @@ public:
     s8 mDimSide = 0; // PC version: 0 = none, 1 = L2 active (dim right), 2 = R2 active (dim left)
     // PC version: 0..7 = face-button prompts (L2 then R2), 8 = L2 center, 9 = R2 center.
     nw4r::lyt::Pane* mPromptPanes[10] = {};
+    nw4r::lyt::Pane* mChancePanes[8] = {}; // PC version
+    u32 mShownChances = 0; // PC version
     // PC version: every top-level pane belonging to each of the 9 slots (icons, frames, empty backing circles).
     struct SlotPaneEntry {
         nw4r::lyt::Pane* pane = nullptr;

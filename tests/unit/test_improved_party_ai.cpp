@@ -17,6 +17,42 @@ ArtSnapshot makeArt(int idx, bool isMonado = false, bool ready = true, bool inRa
     return a;
 }
 
+struct DiscArt {
+    int idx, targetType, spCond, spProc, spVal1, stType;
+    bool isMonado = false;
+};
+
+constexpr DiscArt kShulkArts[] = {
+    {0, 1, 2, 1, 60, 0x0},           // Slit Edge
+    {1, 1, 3, 3, 2, 0x0},            // Back Slash
+    {2, 3, 0, 0, 0, 0xD5},           // Light Heal
+    {3, 1, 0, 0, 0, 0xF},            // Shaker Edge
+    {4, 1, 2, 1, 4, 0x12},           // Air Slash
+    {5, 2, 0, 1, 147, 0xD4},         // Shadow Eye
+    {6, 2, 0, 0, 0, 0x10D},          // Battle Soul
+    {7, 1, 0, 2, 15, 0x12},          // Stream Edge
+    {8, 1, 9, 3, 2, 0x0, true},      // Buster
+    {9, 2, 0, 0, 0, 0xCF, true},     // Enchant
+    {10, 2, 0, 0, 0, 0xCE, true},    // Shield
+    {11, 3, 0, 0, 0, 0xD1, true},    // Speed
+    {12, 1, 0, 1, 279, 0xD9, true},  // Purge
+    {13, 1, 0, 1, 216, 0x66, true},  // Eater
+    {14, 2, 0, 0, 0, 0xEC, true},    // Armour
+    {15, 1, 0, 0, 0, 0x10, true},    // Cyclone
+};
+enum { SLIT_EDGE, BACK_SLASH, LIGHT_HEAL, SHAKER_EDGE, AIR_SLASH, SHADOW_EYE, BATTLE_SOUL, STREAM_EDGE,
+       BUSTER, ENCHANT, SHIELD, SPEED, PURGE, EATER, ARMOUR, CYCLONE };
+
+ArtSnapshot makeDiscArt(const DiscArt& art) {
+    ArtSnapshot a = makeArt(art.idx, art.isMonado);
+    a.targetType = art.targetType;
+    a.spCond = art.spCond;
+    a.spProc = art.spProc;
+    a.spVal1 = art.spVal1;
+    a.stType = art.stType;
+    return a;
+}
+
 ShulkAIState makeShulkBase() {
     ShulkAIState s;
     s.selfId = 100;
@@ -27,57 +63,9 @@ ShulkAIState makeShulkBase() {
     s.lowestHpAllyId = 101;
     s.lowestHpAllyRatio = 0.9f;
 
-    // Normal arts (0..7)
-    s.arts[0] = makeArt(0); // Back Slash
-    s.arts[0].spCond = kCondBack;
-    s.arts[0].spProc = kProcPower;
-
-    s.arts[1] = makeArt(1); // Slit Edge
-    s.arts[1].spCond = kCondSide;
-    s.arts[1].spProc = kProcStatus;
-    s.arts[1].spVal1 = kStPhysResistDown;
-
-    s.arts[2] = makeArt(2); // Air Slash
-    s.arts[2].spCond = kCondSide;
-    s.arts[2].stType = kStBreak;
-
-    s.arts[3] = makeArt(3); // Stream Edge
-    s.arts[3].stType = kStBreak;
-
-    s.arts[4] = makeArt(4); // Shaker Edge
-    s.arts[4].spCond = kCondTargetDown;
-    s.arts[4].spProc = kProcFaint;
-
-    s.arts[5] = makeArt(5); // Light Heal
-    s.arts[5].stType = kStHeal;
-    s.arts[5].targetType = kTargetAlly;
-
-    s.arts[6] = makeArt(6); // Shadow Eye
-    s.arts[6].stType = kStHateCut;
-    s.arts[6].targetType = kTargetSelf;
-
-    s.arts[7] = makeArt(7); // Battle Soul
-    s.arts[7].stType = kStHpToTp;
-    s.arts[7].targetType = kTargetSelf;
-
-    // Monado arts (8..15)
-    s.arts[8] = makeArt(8, true); // Buster
-    s.arts[9] = makeArt(9, true); // Enchant
-    s.arts[9].stType = kStPierceArmour;
-    s.arts[10] = makeArt(10, true); // Shield
-    s.arts[10].stType = kStArtsGuard;
-    s.arts[10].artLevel = 5;
-    s.arts[11] = makeArt(11, true); // Speed
-    s.arts[11].stType = kStEvade;
-    s.arts[11].targetType = kTargetAlly;
-    s.arts[12] = makeArt(12, true); // Purge
-    s.arts[12].stType = kStAuraSeal;
-    s.arts[13] = makeArt(13, true); // Eater
-    s.arts[13].stType = kStRemoveBuffs;
-    s.arts[14] = makeArt(14, true); // Armour
-    s.arts[14].stType = kStBarrier;
-    s.arts[15] = makeArt(15, true); // Cyclone
-    s.arts[15].stType = kStDown;
+    // The rows of Shulk's arts in pc_arts on the disc, not what one would expect of them: tests/scenarios/gambits.py checks
+    // them. The arts with the wrong status here once hid that the AI never found them.
+    for (const DiscArt& art : kShulkArts) s.arts[art.idx] = makeDiscArt(art);
 
     return s;
 }
@@ -114,7 +102,7 @@ MeliaAIState makeMeliaBase() {
 
     s.arts[6] = makeArt(8); // Starlight Kick
     s.arts[6].spCond = kCondCombo;
-    s.arts[6].spProc = kProcDown;
+    s.arts[6].spProc = 13; // on the disc: topples for 3 seconds without Break
 
     s.arts[7] = makeArt(9); // Reflection
     s.arts[7].stType = kStReflect;
@@ -157,6 +145,7 @@ void testShulkVisions() {
         s.vision.targetId = 101;
         s.vision.isTalentArt = true;
         s.vision.artLevel = 8;
+        s.vision.hasDamage = true;
         s.vision.timeLeft = 6.0f;
         AIDecision d = decideShulk(s);
         CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 14);
@@ -191,7 +180,7 @@ void testShulkVisions() {
         s.vision.artLevel = 4;
         s.vision.timeLeft = 7.0f;
         AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 7);
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == BATTLE_SOUL);
     }
 }
 
@@ -202,7 +191,7 @@ void testShulkMonadoAndPositioning() {
         s.ownerBehindTarget = true;
         s.hasShadowEyeBuff = true;
         AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 0); // Back Slash, NOT Buster (8)
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == BACK_SLASH); // NOT Buster
     }
 
     // Mechon without Enchant -> casts Enchant first.
@@ -242,7 +231,7 @@ void testShulkMonadoAndPositioning() {
         s.hasAggro = true;
         s.ownerBehindTarget = false;
         AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 6); // Shadow Eye
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == SHADOW_EYE);
     }
 
     // Holding aggro with Shadow Eye on cooldown -> does NOT MoveBehind (no infinite spin), uses Break/fallback art.
@@ -250,12 +239,148 @@ void testShulkMonadoAndPositioning() {
         ShulkAIState s = makeShulkBase();
         s.tp = 0.0f;
         for (int i = 8; i < 16; i++) s.arts[i].ready = false;
-        s.arts[6].ready = false; // Shadow Eye on CD
+        s.arts[SHADOW_EYE].ready = false; // on CD
         s.hasAggro = true;
         s.ownerBehindTarget = false;
         AIDecision d = decideShulk(s);
-        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == 3); // Stream Edge
+        CHECK(d.kind == DecisionKind::UseArt && d.artIdx == STREAM_EDGE);
     }
+}
+
+// Every art with a use of its own is found and chosen
+void testShulkFindsHisArts() {
+    const auto visionOn = [](ShulkAIState& s) {
+        s.vision.active = s.vision.targetIsAlly = s.vision.targetAlive = s.vision.hasDamage = true;
+        s.vision.targetId = 101;
+        s.vision.timeLeft = 6.0f;
+    };
+    const auto check = [](const ShulkAIState& s, int art, uint32_t target) {
+        const AIDecision d = decideShulk(s);
+        CHECK_NOTE(d.kind == DecisionKind::UseArt && d.artIdx == art && d.targetId == target,
+                   std::to_string(d.artIdx) + " on " + std::to_string(d.targetId) + ", not " + std::to_string(art));
+    };
+    ShulkAIState s = makeShulkBase();
+    visionOn(s);
+    s.vision.isEther = true;
+    check(s, ARMOUR, 0); // for all around him
+    s.vision.targetHasArmour = s.hasArmour = true;
+    CHECK(decideShulk(s).artIdx != ARMOUR);
+    s.vision.targetHasArmour = s.hasArmour = s.vision.hasDamage = false; // only a status
+    CHECK(decideShulk(s).artIdx != ARMOUR);
+
+    s = makeShulkBase();
+    visionOn(s);
+    s.vision.isPhysical = true;
+    check(s, SPEED, 101);
+    s.vision.alwaysHits = true; // nobody can evade it
+    check(s, ARMOUR, 0);
+    s.vision.hasDamage = false;
+    CHECK(decideShulk(s).artIdx != ARMOUR && decideShulk(s).artIdx != SPEED);
+
+    s = makeShulkBase();
+    s.targetHasBuff = true;
+    check(s, EATER, s.targetId);
+
+    s = makeShulkBase();
+    s.targetHasEnemyAura = true;
+    check(s, PURGE, s.targetId);
+
+    s = makeShulkBase();
+    s.targetHasBreak = true;
+    check(s, CYCLONE, s.targetId);
+
+    s = makeShulkBase();
+    s.lowestHpAllyRatio = 0.4f;
+    s.arts[LIGHT_HEAL].ready = false;
+    check(s, ARMOUR, 0);
+    s.hasArmour = true; // not again while it lasts
+    CHECK(decideShulk(s).artIdx != ARMOUR);
+
+    s = makeShulkBase();
+    s.targetHasBreak = s.targetHasDown = true;
+    s.arts[BUSTER].ready = false;
+    check(s, SHAKER_EDGE, s.targetId);
+}
+
+void testGambitsFindArts() {
+    using namespace monado::gambits;
+    const auto pick = [](GenericAIState g, Action action) {
+        CharacterConfig cfg{};
+        cfg.mode = Mode::Custom;
+        cfg.rules[0] = Rule{true, Condition::Always, action};
+        g.selfId = 100;
+        g.targetId = 200;
+        g.targetAlive = true;
+        return decideFromGambits(g, cfg).artIdx;
+    };
+    GenericAIState shulk;
+    for (const DiscArt& art : kShulkArts) shulk.arts[art.idx] = makeDiscArt(art);
+    constexpr std::pair<Action, int> kExpected[] = {
+        {Action::MonadoShield, SHIELD}, {Action::MonadoSpeed, SPEED}, {Action::MonadoEnchant, ENCHANT}, {Action::MonadoPurge, PURGE},
+        {Action::MonadoEater, EATER}, {Action::MonadoArmour, ARMOUR}, {Action::MonadoCyclone, CYCLONE}, {Action::MonadoBuster, BUSTER},
+        {Action::RoleHeal, LIGHT_HEAL}, {Action::RoleDaze, SHAKER_EDGE}, {Action::RoleBreak, AIR_SLASH},
+        {Action::RoleAggroDown, SHADOW_EYE}, {Action::RoleBackArt, BACK_SLASH}, {Action::RoleSideArt, SLIT_EDGE},
+        {Action::RoleDebuff, SLIT_EDGE}, {Action::RoleBattleSoul, BATTLE_SOUL}};
+    for (const auto& [action, art] : kExpected) CHECK_NOTE(pick(shulk, action) == art, actionName(action));
+    shulk.hasArmour = true;
+    CHECK(pick(shulk, Action::MonadoArmour) == -1);
+
+    const auto pickOne = [&](const DiscArt& art, Action action, auto change) {
+        GenericAIState g;
+        g.arts[0] = makeDiscArt(art);
+        change(g);
+        return pick(g, action) == art.idx;
+    };
+    const auto nothing = [](GenericAIState&) {};
+    constexpr DiscArt kStarlightKick{12, 1, 4, 13, 3, 0x0}, kHeatHaze{10, 2, 0, 0, 0, 0x101}, kThunder{13, 1, 0, 0, 0, 0x103},
+        kMagStorm{9, 1, 9, 8, 2, 0x0};
+    CHECK(!pickOne(kStarlightKick, Action::RoleTopple, nothing));
+    CHECK(pickOne(kStarlightKick, Action::RoleTopple, [](GenericAIState& g) { g.hasCombo = true; }));
+    CHECK(pickOne(kHeatHaze, Action::RoleAggroDown, nothing));
+    for (const bool hasAura : {false, true}) { // an aura is not used while another one lasts
+        CHECK(pickOne(kHeatHaze, Action::RoleAggroDown, [&](GenericAIState& g) {
+            g.arts[0].isHeldAura = true;
+            g.hasHeldAura = hasAura;
+        }) != hasAura);
+    }
+    CHECK(!pickOne(kThunder, Action::RoleDaze, nothing));
+    CHECK(pickOne(kThunder, Action::RoleDaze, [](GenericAIState& g) { g.hasHeldAura = true; }));
+    CHECK(!pickOne(kMagStorm, Action::RoleDaze, nothing));
+    CHECK(pickOne(kMagStorm, Action::RoleDaze, [](GenericAIState& g) { g.isMechon = true; }));
+
+    // A blue vision needs no answer once its target has Monado Armour or the barrier of Shield Bullet
+    GenericAIState g;
+    g.vision.active = g.vision.targetIsAlly = g.vision.targetAlive = g.vision.isEther = true;
+    g.vision.timeLeft = 6.0f;
+    CHECK(evaluateGambitCondition(g, Condition::VisionEther));
+    g.vision.targetHasArmour = true;
+    CHECK(!evaluateGambitCondition(g, Condition::VisionEther));
+    g.vision.targetHasArmour = false;
+    g.vision.targetHasBarrier = true;
+    CHECK(!evaluateGambitCondition(g, Condition::VisionEther));
+
+    // Against a vision it counts whether its target has Armour, not whether Shulk has
+    const auto answer = [&](Condition condition, Action action, bool hasDamage, bool alwaysHits) {
+        GenericAIState now = shulk; // has Armour
+        now.selfId = 100;
+        now.targetId = 200;
+        now.targetAlive = true;
+        now.vision.active = now.vision.targetIsAlly = now.vision.targetAlive = true;
+        now.vision.targetId = 101;
+        now.vision.timeLeft = 6.0f;
+        now.vision.isEther = condition == Condition::VisionEther;
+        now.vision.isPhysical = !now.vision.isEther;
+        now.vision.hasDamage = hasDamage;
+        now.vision.alwaysHits = alwaysHits;
+        CharacterConfig cfg{};
+        cfg.mode = Mode::Custom;
+        cfg.rules[0] = Rule{true, condition, action};
+        return decideFromGambits(now, cfg).artIdx;
+    };
+    CHECK(answer(Condition::VisionEther, Action::MonadoArmour, true, false) == ARMOUR);
+    CHECK(answer(Condition::VisionEther, Action::MonadoArmour, false, false) == -1);
+    CHECK(answer(Condition::VisionPhysical, Action::MonadoSpeed, true, false) == SPEED);
+    CHECK(answer(Condition::VisionPhysical, Action::MonadoSpeed, true, true) == -1);
 }
 
 void testMeliaElementalLoop() {
@@ -533,6 +658,8 @@ void testGambitEngineAndSerialization() {
 int main() {
     testShulkVisions();
     testShulkMonadoAndPositioning();
+    testShulkFindsHisArts();
+    testGambitsFindArts();
     testMeliaElementalLoop();
     testGambitEngineAndSerialization();
     return test::finish("improved_party_ai");

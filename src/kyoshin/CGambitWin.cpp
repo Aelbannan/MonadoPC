@@ -190,7 +190,7 @@ const char* describeCondition(Condition condition) {
     case Condition::VisionAny: return "A vision shows an attack on the party.";
     case Condition::VisionTalent: return "A vision shows a talent art, and its target has no shield.";
     case Condition::VisionPhysical: return "A vision shows a physical art, and its target cannot evade it yet.";
-    case Condition::VisionEther: return "A vision shows an ether art, and its target has no barrier.";
+    case Condition::VisionEther: return "A vision shows an ether art, and its target has no barrier or Monado Armour.";
     case Condition::VisionOnSelf: return "A vision shows an attack on this character soon.";
     case Condition::AllyHpBelow50: return "Someone in the party has less than half HP.";
     case Condition::AllyHpBelow75: return "Someone in the party has less than 75% HP.";

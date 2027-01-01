@@ -90,6 +90,7 @@ constexpr struct {
     {"MONADO_CAMERA_LOCK_RECENTER_SPEED", "camera_lock_recenter_speed"},
     {"MONADO_DIAMOND_ARTS", "diamond_arts"},
     {"MONADO_DIAMOND_ARTS_PROMPTS", "diamond_arts_prompts"},
+    {"MONADO_CHANCE_ART_MARKERS", "chance_art_markers"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
@@ -203,6 +204,7 @@ std::atomic<int> s_cameraLockSpeed{Config{}.cameraLockSpeed};
 std::atomic<int> s_cameraLockRecenterSpeed{Config{}.cameraLockRecenterSpeed};
 std::atomic<bool> s_diamondArts{Config{}.diamondArts};
 std::atomic<bool> s_diamondArtsPrompts{Config{}.diamondArtsPrompts};
+std::atomic<bool> s_chanceArtMarkers{Config{}.chanceArtMarkers};
 std::atomic<bool> s_proceduralCave{Config{}.proceduralCave};
 std::atomic<int> s_proceduralCaveSeed{Config{}.proceduralCaveSeed};
 
@@ -268,6 +270,7 @@ void publish() {
     s_cameraLockRecenterSpeed.store(s_config.cameraLockRecenterSpeed, std::memory_order_relaxed);
     s_diamondArts.store(s_config.diamondArts, std::memory_order_relaxed);
     s_diamondArtsPrompts.store(s_config.diamondArtsPrompts, std::memory_order_relaxed);
+    s_chanceArtMarkers.store(s_config.chanceArtMarkers, std::memory_order_relaxed);
     s_proceduralCave.store(s_config.proceduralCave, std::memory_order_relaxed);
     s_proceduralCaveSeed.store(s_config.proceduralCaveSeed, std::memory_order_relaxed);
 }
@@ -425,6 +428,7 @@ void copyValues(Config& to, const Config& from) {
     to.cameraLockRecenterSpeed = from.cameraLockRecenterSpeed;
     to.diamondArts = from.diamondArts;
     to.diamondArtsPrompts = from.diamondArtsPrompts;
+    to.chanceArtMarkers = from.chanceArtMarkers;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
     to.recordingHeight = from.recordingHeight;
@@ -716,6 +720,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "diamond_arts_prompts") {
         return parseBool(value, config.diamondArtsPrompts);
+    }
+    if (key == "chance_art_markers") {
+        return parseBool(value, config.chanceArtMarkers);
     }
     if (key == "audio_volume") {
         return parseFloat(value, 0.0f, 1.0f, config.audioVolume);
@@ -1073,6 +1080,8 @@ std::string toIni(const Config& config) {
     text += std::string("diamond_arts = ") + boolName(config.diamondArts) + "\n";
     text += "; Show small face-button and L2/R2 prompt icons on the diamond arts palette: true or false (default).\n";
     text += std::string("diamond_arts_prompts = ") + boolName(config.diamondArtsPrompts) + "\n";
+    text += "; Mark arts whose special effect would take place now with a \"!\" on a blue badge: true (default) or false.\n";
+    text += std::string("chance_art_markers = ") + boolName(config.chanceArtMarkers) + "\n";
     text += "\n"
             "[audio]\n"
             "; 0.0 to 1.0 (default).\n";
@@ -1460,6 +1469,10 @@ bool getDiamondArts() {
 
 bool getDiamondArtsPrompts() {
     return s_diamondArtsPrompts.load(std::memory_order_relaxed);
+}
+
+bool getChanceArtMarkers() {
+    return s_chanceArtMarkers.load(std::memory_order_relaxed);
 }
 
 bool getProceduralCave() {

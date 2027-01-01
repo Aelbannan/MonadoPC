@@ -5,6 +5,7 @@
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -292,6 +293,90 @@ def gambits_party_commands_respected_in_battle(game, _save_dir):
            f"expected Shulk to remain in Come to Me! state, got {shulk2}")
     expect(melia2 and melia2.get("come_to_me") is True,
            f"expected Melia to remain in Come to Me! state, got {melia2}")
+
+
+
+@test("gambits_arts_of_the_disc", config={"profile": "enhanced"})
+def gambits_arts_of_the_disc(game, _save_dir):
+    """The arts in tests/unit/test_improved_party_ai.cpp, by which the AI finds each art, are those of the disc."""
+    source = (HERE.parent / "unit" / "test_improved_party_ai.cpp").read_text(encoding="utf-8")
+    table = re.search(r"kShulkArts\[\] = \{\n(.*?)\n\};", source, re.S).group(1)
+    expected = {}
+    for line in table.splitlines():
+        numbers, name = re.fullmatch(r"\s*\{(.*)\},\s*// (.*)", line).groups()
+        values = [part.strip() for part in numbers.split(",")]
+        expected[name] = [int(value, 0) for value in values[:6]] + [len(values) == 7]
+    found = {}
+    for art in game.get_party_arts():
+        if art["pc"] == 1 and art["idx"] < 16:
+            found[art["name"]] = [art[column] for column in ("idx", "tgt", "sp_cnd", "sp_proc", "sp_val1", "st_type")] + [
+                bool(art["flag"] & 0x4000)]
+    expect(found == expected, f"the disc has {found}, the unit test {expected}")
+
+
+NO_DAMAGE = 1  # cf::BattleStatus
+
+
+def answer_blue_vision(game, is_custom):
+    """A computer-controlled Shulk protects the party with Monado Armour from an ether art that he foresees."""
+    game.set_party([1])
+    game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    game.equip_weapon(0)
+    game.step(60)
+    game.give(exp=100)  # a level, which also works out the stats with the new weapon
+    # Activate Monado, Enchant, Shield, Speed and Armour. Not Eater, which would remove NO_DAMAGE from the enemy
+    game.learn_arts(1, 4, 5, 6, 9)
+    if is_custom:  # his default gambits instead of the smart AI
+        open_party(game)
+        press(game, "zr", then=60)
+        press(game, "down", then=20)
+        press(game, "right", then=25)
+        press(game, "b", then=60)
+        close_to_field(game)
+        expect(gambits_state(game)["1"]["s"][0][0] == 1, f"Shulk has no custom gambits: {gambits_state(game)}")
+    game.set_party([2, 1])
+    game.wait_until({"game.busy": ""}, timeout_frames=3000)
+    game.step(120, lstick=[0, -1])
+    game.step(3, buttons=["zl"])
+    game.step(30)
+    game.step(3, buttons=["l"])
+    game.step(40)
+    game.step(3, buttons=["a"])
+    wait_for(game, lambda: game.state()["game"]["in_battle"], "the battle", frames=240)
+    game.set_status(NO_DAMAGE, 600)  # one Back Slash can defeat it before it uses an art
+    game.foresee_all()
+    visions = 0
+    had_vision = False
+    frames = 0
+    while visions < 4 and frames < 12000:  # the enemy uses its arts only now and then
+        game.set_hp("enemies", 9999)
+        game.set_hp("party", 9999)
+        if had_vision:  # not before, or he casts Speed again and again instead of going to the enemy
+            game.fill_talent_gauge()
+        game.step(8)
+        frames += 8
+        state = game.state()["game"]
+        expect(state["in_battle"], "the battle is over")
+        vision = state["vision"]
+        if vision and vision[4]:
+            return
+        if vision:
+            visions += not had_vision
+            game.change_vision(False, False)  # an ether art; each time, as the enemy may get its arts again
+        had_vision = bool(vision)
+    expect(False, f"Shulk did not use Monado Armour in {visions} visions")
+
+
+@test("gambits_smart_shulk_answers_blue_vision", tags=("combat",), config={"profile": "enhanced"})
+def gambits_smart_shulk_answers_blue_vision(game, _save_dir):
+    """The smart AI of Shulk uses Monado Armour against a foreseen ether art."""
+    answer_blue_vision(game, False)
+
+
+@test("gambits_custom_shulk_answers_blue_vision", tags=("combat",), config={"profile": "enhanced"})
+def gambits_custom_shulk_answers_blue_vision(game, _save_dir):
+    """The gambit "Blue Vision: Monado Armour" works."""
+    answer_blue_vision(game, True)
 
 
 if __name__ == "__main__":
