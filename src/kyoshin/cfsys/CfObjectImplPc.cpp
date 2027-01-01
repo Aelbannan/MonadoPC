@@ -748,6 +748,7 @@ void cf::CfObjectImplPc::onRequest(CActParamAnim* src, const ActParamRequestRec*
                     break;
                 }
                 if (!obj->isStatusActive(cf::BATTLE_STATUS_EVADES_ALL)) {
+                    const cf::KillCredit credit(obj, mActor->mObjectId); // PC version
                     obj->addHp(-1.0f);
                 }
                 if (mActor->mObjectId == 0) {

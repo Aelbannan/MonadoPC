@@ -79,12 +79,12 @@ struct HitContext {
     s32 damage = 0;
 };
 
-// Once for each enemy that a blow of the party has defeated. Not for damage over time and the like: the game does not
-// keep who did that.
+// Once for each enemy that somebody of the party has defeated: with a blow, a status like bleed or the added damage of
+// Monado Enchant, spikes, or its own attack reflected. If a vision is playing for the attacker, it waits for the end of it.
 struct KillContext {
     CfObjectActor* attacker = nullptr;
-    CfObjectActor* target = nullptr;
-    const CActorMove* move = nullptr;
+    CfObjectActor* target = nullptr;  // missing if it is gone after a vision
+    const CActorMove* move = nullptr; // missing if it was no blow of the attacker, or after a vision
 };
 
 // Once a frame for each living member of the party that is in battle, while the time of its statuses runs: not during a

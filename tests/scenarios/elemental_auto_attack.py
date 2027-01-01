@@ -17,7 +17,15 @@ from harness import SuiteRegistry, assert_not_black, expect, run_suite_cli, wait
 REGISTRY = SuiteRegistry("elemental_auto_attack", default_tags=("elemental_auto_attack", "gameplay"))
 
 ELEMENT_FIRE = 4
-NO_DAMAGE = 1  # cf::BattleStatus
+# cf::BattleStatus
+NO_DAMAGE = 1
+BLEED = 0x66  # BATTLE_STATUS_DOT_A, one of the four with an element
+ADDED_DAMAGE = 0x7D  # of Monado Enchant
+SPIKE = 0x6E  # BATTLE_STATUS_SPIKE_A, one of the four with an element
+NO_ATTACK = 0xCA
+REFLECT = 0xF7
+HIT_AURA_DAMAGE = 0x82  # BATTLE_STATUS_HIT_AURA_DAMAGE_A: a hit does damage once more, 0.35 seconds later
+COUNTER_DAMAGE = 0x106
 
 
 def step_toward_target(game, stop_dist=2.5, max_steps=80):
@@ -57,8 +65,8 @@ def nearest_enemy_hp(game):
     return enemies[0]["hp"]
 
 
-def enter_solo_battle(game):
-    game.set_party([1])
+def enter_battle(game, party):
+    game.set_party(party)
     game.wait_until({"game.busy": ""}, timeout_frames=3000)
     game.skip_tutorials()
     game.step(20)
@@ -70,6 +78,10 @@ def enter_solo_battle(game):
     game.step(3, buttons=["a"])
     wait_for(game, lambda: game.state()["game"].get("in_battle", False), "in_battle after starting fight", frames=240)
     game.step(30)
+
+
+def enter_solo_battle(game):
+    enter_battle(game, [1])
 
 
 def test(name, *, tags=(), config=None):
@@ -179,7 +191,7 @@ def elemental_auto_vanilla_disabled(game, out_dir):
     ea1 = game.state()["game"]["elemental_auto"]
     expect(ea1["hits_applied"] == 0, f"elemental auto-attack triggered in Vanilla: {ea1}")
     hooks = game.state()["game"]["battle_hooks"]
-    expect(hooks == {"hits": 0, "kills": 0, "ticks": 0}, f"effects took part in Vanilla: {hooks}")
+    expect(hooks == {"hits": 0, "kills": 0, "last_killer": 0, "ticks": 0}, f"effects took part in Vanilla: {hooks}")
     shot = out_dir / "vanilla_disabled.png"
     game.screenshot(shot)
     assert_not_black(shot)
@@ -191,7 +203,7 @@ def battle_hooks_enhanced_hit_kill_tick(game, out_dir):
     def hooks():
         return game.state()["game"]["battle_hooks"]
 
-    expect(hooks() == {"hits": 0, "kills": 0, "ticks": 0}, f"hooks ran before the battle: {hooks()}")
+    expect(hooks() == {"hits": 0, "kills": 0, "last_killer": 0, "ticks": 0}, f"hooks ran before the battle: {hooks()}")
     enter_solo_battle(game)
     before = hooks()["ticks"]
     game.step(30)
@@ -230,6 +242,88 @@ def battle_hooks_enhanced_no_blow_no_kill(game, out_dir):
     wait_for(game, lambda: not game.state()["game"]["in_battle"], "the end of the battle", frames=600)
     hooks = game.state()["game"]["battle_hooks"]
     expect(hooks["ticks"] > 0 and hooks["kills"] == 0, f"a kill without a blow: {hooks}")
+
+
+def die_of_status(game, status):
+    """The enemy dies of a status that Reyn gave it, while it fights Shulk, the leader: one kill, and it is Reyn's."""
+    enter_battle(game, [1, 2])
+    game.set_hp("enemies", 1)
+    before = game.state()["game"]["battle_hooks"]
+    expect(before["kills"] == 0, f"a kill before the status: {before}")
+    game.set_status(status, 30, value=500, interval=1, giver=1)
+    wait_for(game, lambda: game.state()["game"]["battle_hooks"]["kills"] >= 1, "the kill by the status", frames=180)
+    hooks = game.state()["game"]["battle_hooks"]
+    expect(hooks["hits"] == before["hits"], f"a blow came in between: {before} -> {hooks}")
+    expect(hooks["kills"] == 1 and hooks["last_killer"] == 2, f"not the kill of Reyn, who gave the status: {hooks}")
+    wait_for(game, lambda: not game.state()["game"]["in_battle"], "the end of the battle", frames=600)
+    hooks = game.state()["game"]["battle_hooks"]
+    expect(hooks["kills"] == 1, f"one enemy died, but the hook ran {hooks['kills']} times")
+
+
+@test("battle_hooks_enhanced_bleed_kill", config={"profile": "enhanced"})
+def battle_hooks_enhanced_bleed_kill(game, out_dir):
+    """An enemy that bleeds to death is the kill of whoever made it bleed."""
+    die_of_status(game, BLEED)
+
+
+@test("battle_hooks_enhanced_enchant_kill", config={"profile": "enhanced"})
+def battle_hooks_enhanced_enchant_kill(game, out_dir):
+    """The same for the status of Monado Enchant's added damage, given here without a hit."""
+    die_of_status(game, ADDED_DAMAGE)
+
+
+def die_of_own_attack(game, status, enemy_hp=1):
+    """The enemy hits Reyn, who only started the fight and does not hit back, and dies of his spikes, or of what he reflects."""
+    enter_battle(game, [2])
+    step_toward_target(game)
+    wait_for(game, lambda: game.state()["game"]["battle_hooks"]["hits"] >= 1, "the blow that makes it fight", frames=300)
+    game.set_status(NO_ATTACK, 600, to_leader=True)
+    game.step(60)  # the end of an attack that has begun
+    state = game.state()["game"]
+    hits = state["battle_hooks"]["hits"]
+    expect(state["in_battle"] and state["battle_hooks"]["kills"] == 0, f"his own blow has defeated it: {state['battle_hooks']}")
+    if enemy_hp > 1:
+        game.set_status(HIT_AURA_DAMAGE, 600, value=99999)
+    game.set_status(status, 600, value=500, to_leader=True)
+    hooks = None
+    for _ in range(150):
+        state = game.state()["game"]
+        hooks = state["battle_hooks"]
+        if hooks["kills"] or not state["in_battle"]:
+            break
+        game.set_hp("enemies", enemy_hp)
+        game.set_hp("party", 9999)
+        step_toward_target(game, 2.0, 2)
+        game.step(8)
+    expect(hooks["hits"] == hits, f"Reyn went on hitting it, {hits} times before: {hooks}")
+    expect(hooks["kills"] == 1 and hooks["last_killer"] == 2, f"not the kill of Reyn: {hooks}")
+    wait_for(game, lambda: not game.state()["game"]["in_battle"], "the end of the battle", frames=600)
+    kills = game.state()["game"]["battle_hooks"]["kills"]
+    expect(kills == 1, f"one enemy died, but the hook ran {kills} times")
+
+
+@test("battle_hooks_enhanced_spike_kill", config={"profile": "enhanced"})
+def battle_hooks_enhanced_spike_kill(game, out_dir):
+    """An enemy that dies of the spikes of whom it hits is the kill of that member."""
+    die_of_own_attack(game, SPIKE)
+
+
+@test("battle_hooks_enhanced_counter_kill", config={"profile": "enhanced"})
+def battle_hooks_enhanced_counter_kill(game, out_dir):
+    """The same for the status that gives back a share of the damage."""
+    die_of_own_attack(game, COUNTER_DAMAGE)
+
+
+@test("battle_hooks_enhanced_reflect_kill", config={"profile": "enhanced"})
+def battle_hooks_enhanced_reflect_kill(game, out_dir):
+    """An enemy that dies of its own attack is the kill of who reflected it."""
+    die_of_own_attack(game, REFLECT)
+
+
+@test("battle_hooks_enhanced_reflected_status_kill", config={"profile": "enhanced"})
+def battle_hooks_enhanced_reflected_status_kill(game, out_dir):
+    """The same if it survives the blow, but not the damage that a status of it does a moment later."""
+    die_of_own_attack(game, REFLECT, enemy_hp=9999)
 
 
 @test("battle_hooks_enhanced_stop_for_vision", config={"profile": "enhanced"})

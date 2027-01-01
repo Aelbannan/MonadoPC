@@ -5,6 +5,8 @@
 #include "kyoshin/cf/CBattleManager.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/cf/CfMapEffectManager.hpp"
+#include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/EnhancedBdat.hpp"
 #include "kyoshin/cf/Fights.hpp"
 #include "kyoshin/cf/GemRegistry.hpp"
@@ -14,6 +16,7 @@
 
 #include <array>
 #include <type_traits>
+#include <vector>
 
 namespace cf::battle_effects {
 namespace {
@@ -23,6 +26,12 @@ using namespace battle_hooks;
 Telemetry sTelemetry;
 bool sIsInHit = false;
 bool sIsInKill = false;
+
+// In co-op, somebody can die of a status while its giver is in a vision, which puts the giver back to what was before it
+struct WaitingKill {
+    u32 attackerId, targetId;
+};
+std::vector<WaitingKill> sWaitingKills;
 
 bool canHaveEffects(const CfObjectActor* actor) {
     return monado::profiles::isEnhanced() && actor != nullptr && (actor->mKindFlags & CfObject::KIND_PC) != 0;
@@ -140,17 +149,36 @@ void onKill(CfObjectActor* attacker, CfObjectActor* target, const CActorMove* mo
     if (!canHaveEffects(attacker) || isOnlyShown(attacker)) {
         return;
     }
+    if (fights::isInVision(attacker)) {
+        sWaitingKills.push_back({attacker->mObjectId, target->mObjectId});
+        return;
+    }
     const ReentryGuard guard(sIsInKill);
     if (!guard.canRun()) {
         return;
     }
     sTelemetry.kills++;
+    sTelemetry.lastKiller = attacker->mDataIndex;
     const KillContext context{attacker, target, move};
     run(attacker, &Hooks::onKill, context);
 }
 
 void onTick(CfObjectActor* actor, f32 seconds) {
-    if (!canHaveEffects(actor) || seconds <= 0.0f || actor->isDead() || isOnlyShown(actor)) {
+    if (!canHaveEffects(actor) || isOnlyShown(actor)) {
+        return;
+    }
+    if (!sWaitingKills.empty() && !fights::isInVision(actor)) {
+        std::vector<WaitingKill> kills;
+        kills.swap(sWaitingKills);
+        for (const WaitingKill& kill : kills) {
+            if (kill.attackerId == actor->mObjectId) {
+                onKill(actor, getObjectActor(findObjectById(kill.targetId)), nullptr);
+            } else {
+                sWaitingKills.push_back(kill);
+            }
+        }
+    }
+    if (seconds <= 0.0f || actor->isDead()) {
         return;
     }
     reslist<CfObjectActor*>& party = CBattleManager::getInstance()->mPartyActors;
@@ -162,8 +190,13 @@ void onTick(CfObjectActor* actor, f32 seconds) {
     run(actor, &Hooks::onTick, context);
 }
 
+void forgetWaitingKills() { sWaitingKills.clear(); }
+
 Telemetry getTelemetry() { return sTelemetry; }
 
-void resetTelemetry() { sTelemetry = {}; }
+void reset() {
+    sTelemetry = {};
+    forgetWaitingKills();
+}
 
 } // namespace cf::battle_effects

@@ -705,8 +705,23 @@ namespace cf {
         u32 mActorFlags; // column flag of the enemy table plus run-time bits
         s16 mEquipEvasion;    // column eva_rate of the equipment
         float mMoveSpeedAdd;  // name-guess: added to the walking speed bonus at the next update
+        u32 mKillerId = 0;    // PC version: object id of whoever took the last HP without a blow, see KillCredit
         CActorParam();
     };
+
+// PC version: stands around damage that is no blow, as of a status or spikes. If the actor dies of it, it is the kill of the
+// giver, once the actor is defeated (CBattleManager::onActorDefeated): until then HP can still come back.
+class KillCredit {
+public:
+    KillCredit(CActorParam* actor, u32 giverId);
+    ~KillCredit();
+    KillCredit(const KillCredit&) = delete;
+    KillCredit& operator=(const KillCredit&) = delete;
+
+private:
+    CActorParam* mActor; // null if it was dead before
+    u32 mGiverId;
+};
 
 // Resistance to an element.
 inline s16 getElementResist(const cf::CActorStats* bs, int cat) {

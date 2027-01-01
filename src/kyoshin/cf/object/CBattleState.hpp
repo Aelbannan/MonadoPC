@@ -390,6 +390,7 @@ namespace cf {
         u16 mMoveSerial;   // 0x2C CActorMove::mSerial of the move that gave it
         u16 mGroup;        // 0x2E entries with the same number end together
         u32 mFlags;        // 0x30 Flag
+        u32 mReflectorId = 0; // PC version: object id of whoever reflected it, for the kill; mGiverId tells statuses apart
     };
     // The statuses. A struct of its own: it is cleared in front of the gem effects, and copyStatusEntries copies it in
     // one piece.

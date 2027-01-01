@@ -30,15 +30,20 @@ void onKill(CfObjectActor* attacker, CfObjectActor* target, const CActorMove* mo
 // For everybody whose statuses run on. Looks itself who is in battle.
 void onTick(CfObjectActor* actor, f32 seconds);
 
+// The actors of the battle are gone.
+void forgetWaitingKills();
+
 // How often each of them took place since the game started a mission, also without any gem. For tests.
 struct Telemetry {
     u32 hits = 0;
     u32 kills = 0;
+    u16 lastKiller = 0; // character
     u32 ticks = 0;
 };
 
 Telemetry getTelemetry();
-void resetTelemetry();
+// For a new mission
+void reset();
 
 } // namespace battle_effects
 } // namespace cf

@@ -464,7 +464,7 @@ void cf::CfGameManager::createSubsystems(CScn* scene) {
     cf::art_cancel::resetAll();
     cf::hitstop::resetAll();
     cf::elemental_auto::resetTelemetry();
-    cf::battle_effects::resetTelemetry();
+    cf::battle_effects::reset();
     cf::CfBdat::loadBdatFileTable();
 
     for (u32 i = 0; i < 3; ++i) {

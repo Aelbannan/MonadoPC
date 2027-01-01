@@ -22,7 +22,9 @@
 //   {"cmd": "play_cutscene", "name": "07160100"}
 //   {"cmd": "open_tutorial", "tutorial": 17}
 //   {"cmd": "set_hp", "of": "enemies", "value": 0}    of all "enemies" on the map, or of the "party"
-//   {"cmd": "set_status", "status": 18, "seconds": 30}    a cf::BattleStatus for the enemy that the leader aims at
+//   {"cmd": "set_status", "status": 18, "seconds": 30}    a cf::BattleStatus for the enemy that the leader aims at,
+//       from the leader. For one that does something again and again also "value" and "interval", in seconds.
+//       "giver" is another place in the party, 0 to 2, and "to_leader": true gives it to the leader
 //   {"cmd": "learn_arts", "arts": [2, 3]}    rows of pc_arts, for the leader
 //   {"cmd": "party_arts"}    all rows of pc_arts
 //   {"cmd": "equip_weapon", "type": 0}    the first one with this wpn_type for the leader; 0 is Shulk's Monado
@@ -214,6 +216,7 @@ struct GameState {
     struct BattleHookState { // how often effects could do something, also without any
         uint32_t hits = 0;
         uint32_t kills = 0;
+        uint16_t lastKiller = 0;
         uint32_t ticks = 0;
     } battleHooks;
     struct ElementalAutoState {
@@ -294,7 +297,7 @@ struct Game {
     std::string (*placeMember)(int member, const float (&position)[3]);
     std::string (*giveItem)(uint32_t id, uint32_t count);
     std::string (*setHp)(bool ofEnemies, int value);
-    std::string (*setStatus)(int status, int seconds); // to the enemy that the leader aims at
+    std::string (*setStatus)(int status, int seconds, int value, int interval, int giver, bool toLeader); // to the enemy that the leader aims at
     std::string (*learnArts)(const std::vector<int>& arts); // the leader, who puts them into free slots of the palette
     std::string (*equipWeapon)(int type); // the first weapon of this wpn_type that the leader can have; for Shulk 0 is the Monado
     std::string (*foreseeAll)(bool isOn); // every enemy art starts a vision, until the battle ends

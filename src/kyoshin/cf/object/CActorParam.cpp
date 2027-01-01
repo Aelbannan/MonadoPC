@@ -418,6 +418,17 @@ void cf::CActorParam::updateTick(int saveState, float frames) {
 
 cf::CfObjectActor* cf::CActorParam::getOwner() { return nullptr; }
 
+cf::KillCredit::KillCredit(cf::CActorParam* actor, u32 giverId)
+    : mActor(actor != nullptr && !actor->isDead() ? actor : nullptr), mGiverId(giverId) {}
+
+cf::KillCredit::~KillCredit() {
+    // What a vision shows is undone
+    if (mActor != nullptr && mActor->isDead() &&
+        !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+        mActor->mKillerId = mGiverId;
+    }
+}
+
 void cf::CActorParam::updateStatusEntries(float dt) {
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return;
     if (cf::CBattleManager::getInstance()->checkFlag(cf::CBattleManager::BATTLE_FLAG_VOICE_EVENT)) return;
@@ -428,11 +439,13 @@ void cf::CActorParam::updateStatusEntries(float dt) {
         frozen = false;
     }
     if (!frozen) cf::battle_effects::onTick(getOwner(), dt); // PC version
+    if (!this->isDead()) mKillerId = 0; // PC version: HP came back
     noteEnemyDeadBefore(this);
 
     cf::CBattleStateEntry* e = static_cast<cf::CBattleState&>(*this).mStatus.entries;
     for (int i = 0; i < 0x68; i++, e++) {
         if (e->mId == 0) continue;
+        const cf::KillCredit credit(this, e->mReflectorId != 0 ? e->mReflectorId : e->mGiverId); // PC version
         if (frozen && !isElementAura(e->mId)) continue;
 
         if (!(e->mFlags & cf::CBattleStateEntry::FLAG_NO_TIME_LIMIT)) {

@@ -756,22 +756,28 @@ std::string setHp(bool ofEnemies, int value) {
     return "";
 }
 
-std::string setStatus(int status, int seconds) {
+std::string setStatus(int status, int seconds, int value, int interval, int giver, bool toLeader) {
     if (status >= cf::BATTLE_STATUS_COUNT) {
         return "there is no such status";
     }
     cf::CfObjectActor* leader = getObjectActor(cf::CfGameManager::getPlayer(0));
     const u32 id = leader != nullptr ? leader->getTargetId() : 0;
-    cf::CfObjectActor* target = id != 0 ? getObjectActor(findObjectById(id)) : nullptr;
-    if (target == nullptr || target->isDead() || (target->mKindFlags & cf::CfObject::KIND_ENE) == 0) {
-        return "the leader aims at no enemy";
+    cf::CfObjectActor* target = toLeader ? leader : id != 0 ? getObjectActor(findObjectById(id)) : nullptr;
+    if (target == nullptr || target->isDead() || (!toLeader && (target->mKindFlags & cf::CfObject::KIND_ENE) == 0)) {
+        return toLeader ? "there is no living leader" : "the leader aims at no enemy";
+    }
+    const cf::CfObjectActor* from = getObjectActor(cf::CfGameManager::getPlayer(giver));
+    if (from == nullptr) {
+        return "nobody is in the giver's place of the party";
     }
     cf::CBattleStateEntry entry{};
-    entry.mGiverId = leader->mObjectId;
+    entry.mGiverId = from->mObjectId;
     entry.mId = static_cast<u16>(status);
     entry.mTime = entry.mTimeLeft = static_cast<float>(seconds);
+    entry.mValue = value;
+    entry.mInterval = static_cast<float>(interval); // also the time until the first effect
     target->enterStatusEntry(&entry);
-    return target->isStatusActive(status) ? "" : "the enemy did not take the status";
+    return target->isStatusActive(status) ? "" : "the status was not taken";
 }
 
 cf::CtrlObjectParamEntry* getLeaderEntry() {
@@ -1579,6 +1585,7 @@ GameState getState() {
             const auto hooks = cf::battle_effects::getTelemetry();
             state.battleHooks.hits = hooks.hits;
             state.battleHooks.kills = hooks.kills;
+            state.battleHooks.lastKiller = hooks.lastKiller;
             state.battleHooks.ticks = hooks.ticks;
         }
         {

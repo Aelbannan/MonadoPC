@@ -25,6 +25,7 @@
 #include "kyoshin/cf/CPcEffect07.hpp"
 #include "monolib/math/CVec3.hpp"
 #include "monolib/math/Random.hpp"
+#include <optional> // PC version
 #include <nw4r/math/math_triangular.h>
 #include <nw4r/math/math_arithmetic.h>
 #include <nw4r/db/db_assert.h>
@@ -639,6 +640,7 @@ namespace cf {
         mTimeScaleTargets = 0;
         mTimeScale = 0.0f;
         cf::hitstop::resetAll(); // PC version
+        cf::battle_effects::forgetWaitingKills(); // PC version
         mVision.mNextMoveSerial = 0;
         mDefeats.clear();
         setFlag(BATTLE_FLAG_COUNTS_DEFEATS, 0);
@@ -3192,6 +3194,19 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
     }
 }
 
+// PC version: whose damage it is that `giver` does to `target`. Of a reflected move that is whoever it was aimed at.
+static u32 getDamageDealerId(const cf::CfObjectActor* giver, const cf::CfObjectActor* target, const cf::CActorMove* move) {
+    const bool isReflected = giver == target && (move->mFlags[0].flags & cf::CActorMove::RESULT_REFLECTED) != 0;
+    return isReflected ? move->mTargetId : giver->mObjectId;
+}
+
+// PC version: notes on a status who reflected it, if anybody: what it does later counts for them.
+static void setReflector(cf::CBattleStateEntry& ev, const cf::CfObjectActor* giver, const cf::CfObjectActor* target,
+                         const cf::CActorMove* move) {
+    const u32 dealerId = getDamageDealerId(giver, target, move);
+    ev.mReflectorId = dealerId != giver->mObjectId ? dealerId : 0;
+}
+
 // name-guess: fires the status `id` when the attacker has `status` and the roll of the hit is below its chance.
 // `value`: 0 = the value of the attacker's status. `periodic`: it acts again every two seconds.
 inline void cf::CBattleManager::emitHitStatus(cf::CfObjectActor* attacker, cf::CfObjectActor* target, cf::CActorMove* move,
@@ -3208,6 +3223,7 @@ inline void cf::CBattleManager::emitHitStatus(cf::CfObjectActor* attacker, cf::C
             ev.mTimeLeft = 10.0f;
             if (periodic) ev.mInterval = 2.0f;
             ev.mSource = cf::CBattleStateEntry::SOURCE_STATUS;
+            setReflector(ev, attacker, target, move); // PC version
             applyBattleEvent(attacker, target, &ev, move);
         }
     }
@@ -3321,7 +3337,10 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                     f32 v = move->mFullDamage;
                     power = (s32)(v + (v > 0.0f ? 0.5 : -0.5));
                 }
-                attacker->applyDamage((f32)-(s32)(power * rate + (power * rate > 0.0f ? 0.5 : -0.5)), cf::DAMAGE_TYPE_SPIKE, 0, dmgFlags);
+                {
+                    const cf::KillCredit credit(attacker, getDamageDealerId(target, attacker, move)); // PC version
+                    attacker->applyDamage((f32)-(s32)(power * rate + (power * rate > 0.0f ? 0.5 : -0.5)), cf::DAMAGE_TYPE_SPIKE, 0, dmgFlags);
+                }
                 CCharVoiceMan::enqueueDamageVoice(attacker, target, (s32)(-move->mDamage * rate));
                 CCharVoiceMan::clearPlayerMisses(target);
                 awardHit(target, (s32)(move->mDamage * rate), move);
@@ -3341,6 +3360,8 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
         }
 
         {
+            std::optional<cf::KillCredit> credit; // PC version: of a blow only if it was reflected
+            if (target == attacker) credit.emplace(target, getDamageDealerId(attacker, target, move));
             appliedDamage = ml::math::round(move->mDamage * rateMul);
             if (move->mArts == nullptr) return;
             if (move->mFlags[0].flags & cf::CActorMove::RESULT_GUARDED) CCharVoiceMan::enqueueGuardedVoice(attacker);
@@ -3377,6 +3398,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                     ev.mValue = entry->mValue;
                     ev.mTimeLeft = ev.mInterval = 0.35f;
                     ev.mSource = cf::CBattleStateEntry::SOURCE_STATUS;
+                    setReflector(ev, attacker, target, move); // PC version
                     applyBattleEvent(attacker, target, &ev, move);
                 }
 
@@ -3437,6 +3459,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                         damageEvent.mId = cf::BATTLE_STATUS_ADDED_DAMAGE;
                         damageEvent.mValue = entry->mValue;
                         damageEvent.mTimeLeft = damageEvent.mInterval = 0.35f;
+                        setReflector(damageEvent, attacker, target, move); // PC version
                         applyBattleEvent(attacker, target, &damageEvent, move);
                     }
                 }
@@ -3449,6 +3472,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
 
             const auto chainDamage = mChain.mChainChance.mTotalDamage.mValue;
             target->applyDamage((f32)-appliedDamage, mvType, attackerKind, move->mFlags[0].flags);
+            credit.reset(); // PC version
             if (fights::isLeftAlone(attacker)) { // PC version: only the chain's own hits count for its total
                 mChain.mChainChance.mTotalDamage.mValue = chainDamage;
             }
@@ -3661,7 +3685,10 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                         }
 
                         if (val != 0) {
-                            attacker->applyDamage((f32)-val, cf::DAMAGE_TYPE_SPIKE, 0, 0);
+                            {
+                                const cf::KillCredit credit(attacker, getDamageDealerId(target, attacker, move)); // PC version
+                                attacker->applyDamage((f32)-val, cf::DAMAGE_TYPE_SPIKE, 0, 0);
+                            }
                         }
                         CTaskGameEff::createCasterEffect(getElementHitEffect(cat), static_cast<cf::CfObjectMove*>(attacker));
                         cf::CfSoundMan::playSound(cf::CfSoundMan::RECORD_COMMON, statusSound(cat), 0, 0, 0.6f);
@@ -3966,7 +3993,10 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
                 int dmgFlags = damageFlags(move);
                 f32 dmg = move->getRoundedDamage();
                 s32 power = (s32)(dmg + (dmg > 0.0f ? 0.5 : -0.5));
-                actor->applyDamage((f32)-(s32)(power * rate + (power * rate > 0.0f ? 0.5 : -0.5)), cf::DAMAGE_TYPE_SPIKE, 0, dmgFlags);
+                {
+                    const cf::KillCredit credit(actor, getDamageDealerId(target, actor, move)); // PC version
+                    actor->applyDamage((f32)-(s32)(power * rate + (power * rate > 0.0f ? 0.5 : -0.5)), cf::DAMAGE_TYPE_SPIKE, 0, dmgFlags);
+                }
                 CCharVoiceMan::enqueueDamageVoice(actor, target, (s32)(rate * (f32)-move->getRoundedDamage()));
                 CCharVoiceMan::clearPlayerMisses(target);
                 awardHit(target, (s32)(rate * (f32)move->getRoundedDamage()), move);
@@ -4052,7 +4082,10 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
                     }
 
                     if (val != 0) {
-                        actor->applyDamage((f32)-val, cf::DAMAGE_TYPE_SPIKE, 0, 0);
+                        {
+                            const cf::KillCredit credit(actor, getDamageDealerId(target, actor, move)); // PC version
+                            actor->applyDamage((f32)-val, cf::DAMAGE_TYPE_SPIKE, 0, 0);
+                        }
                     }
                     CTaskGameEff::createCasterEffect(getElementHitEffect(cat), static_cast<cf::CfObjectMove*>(actor));
                     cf::CfSoundMan::playSound(cf::CfSoundMan::RECORD_COMMON, statusSound(cat), 0, 0, 0.6f);
@@ -4070,6 +4103,13 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
             move->mFlags[0].flags |= cf::CActorMove::RESULT_REFLECTED | cf::CActorMove::RESULT_SET;
         }
     }
+
+    // PC version: for the events that can kill and that are not for the actor itself
+    const auto applyToTarget = [&](cf::CBattleStateEntry& ev) {
+        const cf::KillCredit credit(target, getDamageDealerId(actor, target, move)); // goes before that of the event
+        setReflector(ev, actor, target, move);
+        applyBattleEvent(actor, target, &ev, move);
+    };
 
     s32 hit = 0;
     f32 extraTime = 0.0f;
@@ -4181,7 +4221,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
         if (sub->mFlags & cf::CAttackParam::ARTS_FLAG_STATUS_ON_SELF) {
             applyBattleEvent(actor, actor, &ev, move);
         } else {
-            applyBattleEvent(actor, target, &ev, move);
+            applyToTarget(ev);
         }
     }
 
@@ -4258,6 +4298,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
             } else {
                 s16 amount = sub->mSpVal1;
                 f32 rate = actor->getMaxHp() / 100.0f;
+                const cf::KillCredit credit(target, getDamageDealerId(actor, target, move)); // PC version
                 target->addHp(-(rate * amount));
             }
             break;
@@ -4269,7 +4310,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
             if (sub->mFlags & cf::CAttackParam::ARTS_FLAG_PROC_ON_SELF) {
                 applyBattleEvent(actor, actor, &ev, move);
             } else {
-                applyBattleEvent(actor, target, &ev, move);
+                applyToTarget(ev);
             }
             break;
         case cf::CAttackParam::ARTS_PROC_STATUS:
@@ -4282,7 +4323,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
             if (sub->mFlags & cf::CAttackParam::ARTS_FLAG_PROC_ON_SELF) {
                 applyBattleEvent(actor, actor, &ev, move);
             } else {
-                applyBattleEvent(actor, target, &ev, move);
+                applyToTarget(ev);
             }
             break;
         case cf::CAttackParam::ARTS_PROC_START_COMBO:
@@ -4622,9 +4663,13 @@ void cf::CBattleManager::onActorDefeated(cf::CfObjectActor* target, cf::CfObject
         }
     }
 
-    // PC version: only whose blow it was, not whom the enemy aims at. Also for enemies that give no reward.
-    if (attacker != nullptr && (target->mKindFlags & cf::CfObject::KIND_ENE)) {
-        cf::battle_effects::onKill(attacker, target, move);
+    // PC version: whose blow, status, art or spikes it was, not whom the enemy aims at. Also for enemies that give no reward.
+    if (target->mKindFlags & cf::CfObject::KIND_ENE) {
+        cf::CfObjectActor* killer = attacker;
+        if ((killer == nullptr || killer == target) && target->mKillerId != 0) { // itself: reflected
+            killer = getObjectActor(findObjectById(target->mKillerId));
+        }
+        cf::battle_effects::onKill(killer, target, killer == attacker ? move : nullptr); // the move of a reflected blow is not theirs
     }
 
     if (attacker == nullptr) {
@@ -5535,6 +5580,7 @@ void cf::CBattleManager::runBattleEvent(cf::CfObjectActor* actor, cf::CBattleSta
 }
 
 s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectActor* target, cf::CBattleStateEntry* evt, cf::CActorMove* move) {
+    const cf::KillCredit credit(target, giver != nullptr ? giver->mObjectId : 0); // PC version
     f32 power = 0.0f;
     cf::CAttackParam* arts = nullptr;
     u32 objId;

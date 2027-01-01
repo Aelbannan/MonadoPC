@@ -646,6 +646,7 @@ Json getState() {
         Json hooks = Json::object();
         hooks.add("hits", Json(static_cast<double>(state.battleHooks.hits)));
         hooks.add("kills", Json(static_cast<double>(state.battleHooks.kills)));
+        hooks.add("last_killer", Json(static_cast<double>(state.battleHooks.lastKiller)));
         hooks.add("ticks", Json(static_cast<double>(state.battleHooks.ticks)));
         game.add("battle_hooks", std::move(hooks));
     }
@@ -1075,10 +1076,22 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
     } else if (isStatus) {
         const Json* status = request.find("status");
         const Json* seconds = request.find("seconds");
+        const Json* value = request.find("value");
+        const Json* interval = request.find("interval");
+        const Json* giver = request.find("giver");
+        const Json* toLeader = request.find("to_leader");
         if (status == nullptr || !isWhole(*status, 1, 1023) || seconds == nullptr || !isWhole(*seconds, 1, 600)) {
             error = "set_status needs a status from 1 to 1023 and seconds from 1 to 600";
+        } else if ((value != nullptr && !isWhole(*value, 0, 999999)) || (interval != nullptr && !isWhole(*interval, 1, 600))) {
+            error = "set_status takes a value from 0 to 999999 and an interval from 1 to 600";
+        } else if ((giver != nullptr && !isWhole(*giver, 0, 2)) || (toLeader != nullptr && toLeader->type != Json::Type::Bool)) {
+            error = "set_status takes a giver from 0 to 2, and to_leader true or false";
         } else {
-            error = s_game.setStatus(static_cast<int>(status->number), static_cast<int>(seconds->number));
+            error = s_game.setStatus(static_cast<int>(status->number), static_cast<int>(seconds->number),
+                                     value != nullptr ? static_cast<int>(value->number) : 0,
+                                     interval != nullptr ? static_cast<int>(interval->number) : 0,
+                                     giver != nullptr ? static_cast<int>(giver->number) : 0,
+                                     toLeader != nullptr && toLeader->boolean);
         }
     } else if (isGauge) {
         error = s_game.fillTalentGauge();

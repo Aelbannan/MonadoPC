@@ -245,6 +245,7 @@ void CfObjectActor::setHp(float val) {
             }
         }
         mCurrentStats.hp = f;
+        if (f > 0.0f) mKillerId = 0; // PC version
         updateVision(this, nullptr);
     }
 }
@@ -415,6 +416,7 @@ void CfObjectActor::applyDamage(float value, DamageType type, int dir, int flags
             }
         }
     }
+    if (mCurrentStats.hp > 0.0f) mKillerId = 0; // PC version
     updateVision(this, nullptr);
 }
 

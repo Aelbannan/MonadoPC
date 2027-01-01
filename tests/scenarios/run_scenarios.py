@@ -360,9 +360,11 @@ class Session:
         self.steps.append({"set_hp": of, "value": value})
         return reply
 
-    def set_status(self, status, seconds):
-        """A status of cf::BattleStatus, like 18 (Break), for the enemy that the leader aims at. Not a step."""
-        return self.request({"cmd": "set_status", "status": status, "seconds": seconds})
+    def set_status(self, status, seconds, **options):
+        """A status of cf::BattleStatus, like 18 (Break), from the leader for the enemy that they aim at. Options are
+        value and interval, for one that does something every so many seconds, giver (another place in the party), and
+        to_leader=True, which gives it to the leader instead. Not a step."""
+        return self.request({"cmd": "set_status", "status": status, "seconds": seconds, **options})
 
     def learn_arts(self, *arts):
         """Rows of pc_arts, which the leader puts into free slots. Not a step."""
