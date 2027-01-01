@@ -17,9 +17,11 @@
 #include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
+#include "kyoshin/cf/EnhancedBattleFixes.hpp" // PC version
 #include "kyoshin/cf/TimeAttack.hpp" // PC version
 #include "libs/monolib/src/scn/CScnItemModelNw4r.hpp"
 #include "monado/profiles.hpp"
+#include <cmath>
 
 
 
@@ -215,6 +217,16 @@ void cf::CfObjectEne::loadRow() {
     } else {
         this->setScale(0.1f * (f32)(s32)getBdatStringColumnValue(bdat, "scale", this->mDataIndex).b);
         this->mKindFlags |= KIND_PARTY_LEADER;
+    }
+    if (monado::profiles::isEnhanced()) {
+        const cf::enhanced_battle::OverCapEnemyStatScale overCap =
+            cf::enhanced_battle::calcOverCapEnemyStatScale(stats->level);
+        if (overCap.hasChanges()) {
+            stats->hp = std::round(stats->hp * overCap.hpMult);
+            stats->maxHp = stats->hp;
+            stats->str = cf::enhanced_battle::scaleEnemyStatS16(stats->str, overCap.strMult);
+            stats->eth = cf::enhanced_battle::scaleEnemyStatS16(stats->eth, overCap.ethMult);
+        }
     }
     u32 growRow = stats->level;
     if (growRow > 99) growRow = 99;

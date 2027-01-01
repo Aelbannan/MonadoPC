@@ -674,6 +674,25 @@ Json getState() {
         ea.add("last_damage_rate_delta", Json(static_cast<double>(state.elementalAuto.lastDamageRateDelta)));
         game.add("elemental_auto", std::move(ea));
     }
+    {
+        Json cr = Json::object();
+        cr.add("pc_def_rolls", Json(static_cast<double>(state.combatRebalance.pcDefRolls)));
+        cr.add("pc_last_atk", Json(static_cast<double>(state.combatRebalance.pcLastAtk)));
+        cr.add("pc_last_def", Json(static_cast<double>(state.combatRebalance.pcLastDef)));
+        cr.add("pc_last_level", Json(static_cast<double>(state.combatRebalance.pcLastLevel)));
+        cr.add("pc_last_effective_atk", Json(static_cast<double>(state.combatRebalance.pcLastEffectiveAtk)));
+        cr.add("pc_evade_rolls", Json(static_cast<double>(state.combatRebalance.pcEvadeRolls)));
+        cr.add("pc_last_evade_rate", Json(static_cast<double>(state.combatRebalance.pcLastEvadeRate)));
+        cr.add("pc_last_entropy", Json(static_cast<double>(state.combatRebalance.pcLastEntropy)));
+        cr.add("pc_attack_rolls", Json(static_cast<double>(state.combatRebalance.pcAttackRolls)));
+        cr.add("pc_last_attack_miss_rate", Json(static_cast<double>(state.combatRebalance.pcLastAttackMissRate)));
+        cr.add("pc_last_attack_attacker_level", Json(static_cast<double>(state.combatRebalance.pcLastAttackAttackerLevel)));
+        cr.add("pc_last_attack_target_level", Json(static_cast<double>(state.combatRebalance.pcLastAttackTargetLevel)));
+        cr.add("night_vision_crit_rolls", Json(static_cast<double>(state.combatRebalance.nightVisionCritRolls)));
+        cr.add("last_night_vision_crit_bonus", Json(static_cast<double>(state.combatRebalance.lastNightVisionCritBonus)));
+        cr.add("precalc_entropy_commits", Json(static_cast<double>(state.combatRebalance.precalcEntropyCommits)));
+        game.add("combat_rebalance", std::move(cr));
+    }
     game.add("palette_arts", toArray({state.paletteArts.begin(), state.paletteArts.end()}));
     game.add("vision", toArray({state.vision.begin(), state.vision.end()}));
     game.add("vision_shown", Json(state.visionShown));

@@ -329,6 +329,17 @@ void resetTelemetry() {
 }
 } // namespace cf::elemental_auto
 
+static cf::enhanced_battle::CombatTelemetry sCombatRebalanceTelemetry{};
+
+namespace cf::enhanced_battle {
+CombatTelemetry getCombatTelemetry() {
+    return sCombatRebalanceTelemetry;
+}
+void resetCombatTelemetry() {
+    sCombatRebalanceTelemetry = CombatTelemetry{};
+}
+} // namespace cf::enhanced_battle
+
 static void applyElementalAutoSplitToMove(
     const cf::CActorStats* targetStats, bool noDefence, int nativeElem,
     const cf::battle_hooks::AttackElementContext& active, cf::CActorMove* move) {
@@ -643,6 +654,12 @@ namespace cf {
         mTimeScale = 0.0f;
         cf::hitstop::resetAll(); // PC version
         cf::battle_effects::forgetWaitingKills(); // PC version
+        mDodgeEntropy.clear(); // PC version
+        mPreviewDodgeEntropy.clear(); // PC version
+        mPendingPrecalcEntropy.clear(); // PC version
+        mInPreviewBatch = false; // PC version
+        mDodgeEntropyClock = 0.0f; // PC version
+        cf::enhanced_battle::resetCombatTelemetry(); // PC version
         mVision.mNextMoveSerial = 0;
         mDefeats.clear();
         setFlag(BATTLE_FLAG_COUNTS_DEFEATS, 0);
@@ -654,6 +671,9 @@ namespace cf {
 void cf::CBattleManager::update() {
     // The frame time in seconds.
     f32 delta = gmScene->getFrameDelta() * (1.0f / 30.0f);
+    if (!cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+        mDodgeEntropyClock += delta;
+    }
 
     if (checkFlag(BATTLE_FLAG_VOICE_EVENT)) {
         clearFlags(BATTLE_FLAG_VOICE_EVENT);
@@ -1419,7 +1439,6 @@ void cf::CBattleManager::rollHit(cf::CfObjectActor* attacker, cf::CfObjectActor*
                 (int)sub->mAtkType == cf::CAttackParam::ARTS_ATK_TYPE_AURA_PHYSICAL) {
                 // Evade chance.
                 f32 lo = 0.0f;
-                f32 hi = 95.0f;
                 f32 mod = 1.0f;
                 chance = lo;
                 if (attacker->getSkillTable() != nullptr) {
@@ -1435,23 +1454,19 @@ void cf::CBattleManager::rollHit(cf::CfObjectActor* attacker, cf::CfObjectActor*
                 if ((attacker->mKindFlags & cf::CfObject::KIND_PC) && attacker->getTensionLevel() == TENSION_LOWEST) res = 1;
                 if ((attacker->mKindFlags & cf::CfObject::KIND_PC) && attacker->getTensionLevel() == TENSION_LOW) chance += 50.0f * mod;
                 if (target->isStatusActive(cf::BATTLE_STATUS_EVADES_ALL)) res = 1;
-                s32 lv = target->getLevel() - attacker->getLevel();
-                if (lv < -10) {
-                    lv = -10;
-                } else if (lv > 10) {
-                    lv = 10;
+                const bool enhanced = monado::profiles::isEnhanced();
+                chance += cf::enhanced_battle::calcLevelDiffPhysicalEvadeMod(
+                    target->getLevel(), attacker->getLevel(), enhanced);
+                if (!enhanced) {
+                    chance -= (f32)targetStats->evasion;
+                    if (attacker->mKindFlags & cf::CfObject::KIND_PC) chance += 0.25f * (f32)attackerStats->evasion;
                 }
-                if (lv < -5 || lv > 5) {
-                    chance += (f32)(lv * 20);
-                } else if (lv < -2 || lv > 2) {
-                    chance += (f32)(lv * 8);
-                }
-                chance -= (f32)targetStats->evasion;
-                if (attacker->mKindFlags & cf::CfObject::KIND_PC) chance += 0.25f * (f32)attackerStats->evasion;
                 if ((int)cf::CfGameManager::getTimeOfDay() == TIME_OF_DAY_NIGHT) {
                     if ((attacker->mKindFlags & cf::CfObject::KIND_PC) && attacker->isStatusActive(cf::BATTLE_STATUS_NIGHT_ACCURACY)) {
                         chance -= (f32)attacker->findStatusEntry(cf::BATTLE_STATUS_NIGHT_ACCURACY)->mValue;
-                    } else if ((target->mKindFlags & cf::CfObject::KIND_PC) && target->isStatusActive(cf::BATTLE_STATUS_NIGHT_ACCURACY)) {
+                    } else if (cf::enhanced_battle::shouldApplyNightVisionDefEvade(enhanced) &&
+                               (target->mKindFlags & cf::CfObject::KIND_PC) &&
+                               target->isStatusActive(cf::BATTLE_STATUS_NIGHT_ACCURACY)) {
                         chance += (f32)(target->findStatusEntry(cf::BATTLE_STATUS_NIGHT_ACCURACY)->mValue / 2);
                     }
                 }
@@ -1465,13 +1480,90 @@ void cf::CBattleManager::rollHit(cf::CfObjectActor* attacker, cf::CfObjectActor*
                 }
                 if (target->isStatusActive(cf::BATTLE_STATUS_ENEMY_EVASION)) chance += 200.0f;
                 chance -= (f32)(sub->mDex * sub->getArtsLevel());
-                f32 rate = chance + (f32)(targetStats->agi - attackerStats->agi);
-                if (rate < lo) {
-                    rate = lo;
-                } else if (rate > hi) {
-                    rate = hi;
+                f32 rate;
+                if (enhanced) {
+                    rate = cf::enhanced_battle::calcPhysicalEvadeRate(
+                        (target->mKindFlags & cf::CfObject::KIND_PC) != 0,
+                        (attacker->mKindFlags & cf::CfObject::KIND_PC) != 0,
+                        chance,
+                        targetStats->agi,
+                        target->getTableStats()->agi,
+                        targetStats->evasion,
+                        attackerStats->agi,
+                        attackerStats->evasion,
+                        true);
+                } else {
+                    rate = chance + (f32)(targetStats->agi - attackerStats->agi);
+                    if (rate < lo) {
+                        rate = lo;
+                    } else if (rate > 95.0f) {
+                        rate = 95.0f;
+                    }
                 }
-                if (res == 0 && (s32)move->mRolls[cf::CActorMove::ROLL_EVADE] % 100 < (int)rate) res = 1;
+                const bool isPrecalculating = (move->mFlags[1].flags & cf::CActorMove::MOVE_PRECALCULATING) != 0;
+                const bool isVisionPlayback = cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT);
+                const bool isPreview = isPrecalculating || isVisionPlayback;
+                if (res == 0) {
+                    if (enhanced) {
+                        cf::enhanced_battle::DodgeEntropyState localPreview;
+                        cf::enhanced_battle::DodgeEntropyState* entropyPtr = nullptr;
+                        if (isPreview) {
+                            if (mInPreviewBatch) {
+                                auto [pit, inserted] = mPreviewDodgeEntropy.try_emplace(target->mObjectId);
+                                if (inserted) {
+                                    auto lit = mDodgeEntropy.find(target->mObjectId);
+                                    if (lit != mDodgeEntropy.end()) pit->second = lit->second;
+                                }
+                                entropyPtr = &pit->second;
+                            } else {
+                                auto lit = mDodgeEntropy.find(target->mObjectId);
+                                if (lit != mDodgeEntropy.end()) localPreview = lit->second;
+                                entropyPtr = &localPreview;
+                            }
+                        } else {
+                            entropyPtr = &mDodgeEntropy[target->mObjectId];
+                        }
+                        const bool advanceState = !isPreview || mInPreviewBatch;
+                        if (cf::enhanced_battle::resolvePhysicalEvadeWithEntropy(
+                                *entropyPtr,
+                                (s32)rate,
+                                move->mRolls[cf::CActorMove::ROLL_EVADE],
+                                mDodgeEntropyClock,
+                                /*previewOnly=*/!advanceState,
+                                true)) {
+                            res = 1;
+                        }
+                        if (isPrecalculating && !isVisionPlayback) {
+                            if (mPendingPrecalcEntropy.size() > 256) {
+                                mPendingPrecalcEntropy.clear();
+                            }
+                            PendingPrecalcEntropy pending;
+                            pending.targetObjectId = target->mObjectId;
+                            pending.state = *entropyPtr;
+                            pending.evadeRate = rate;
+                            pending.targetIsPc = (target->mKindFlags & cf::CfObject::KIND_PC) != 0;
+                            mPendingPrecalcEntropy[mVision.mNextMoveSerial] = pending;
+                        } else if (!isPreview && (target->mKindFlags & cf::CfObject::KIND_PC)) {
+                            sCombatRebalanceTelemetry.pcLastEntropy = entropyPtr->initialized ? entropyPtr->entropy : -1;
+                        }
+                    } else if ((s32)move->mRolls[cf::CActorMove::ROLL_EVADE] % 100 < (int)rate) {
+                        res = 1;
+                    }
+                }
+                if (!isPreview) {
+                    if (target->mKindFlags & cf::CfObject::KIND_PC) {
+                        sCombatRebalanceTelemetry.pcEvadeRolls++;
+                        sCombatRebalanceTelemetry.pcLastEvadeRate = rate;
+                        if (!enhanced) {
+                            sCombatRebalanceTelemetry.pcLastEntropy = -1;
+                        }
+                    } else if (attacker->mKindFlags & cf::CfObject::KIND_PC) {
+                        sCombatRebalanceTelemetry.pcAttackRolls++;
+                        sCombatRebalanceTelemetry.pcLastAttackMissRate = rate;
+                        sCombatRebalanceTelemetry.pcLastAttackAttackerLevel = attacker->getLevel();
+                        sCombatRebalanceTelemetry.pcLastAttackTargetLevel = target->getLevel();
+                    }
+                }
                 avoidChance = (s32)rate;
             } else {
                 // Block chance.
@@ -1494,17 +1586,8 @@ void cf::CBattleManager::rollHit(cf::CfObjectActor* attacker, cf::CfObjectActor*
                         chance -= (f32)q;
                     }
                 }
-                s32 lv = target->getLevel() - attacker->getLevel();
-                if (lv < -10) {
-                    lv = -10;
-                } else if (lv > 10) {
-                    lv = 10;
-                }
-                if (lv < -5 || lv > 5) {
-                    chance += (f32)(lv * 11);
-                } else if (lv < -2 || lv > 2) {
-                    chance += (f32)(lv * 6);
-                }
+                chance += cf::enhanced_battle::calcLevelDiffEtherBlockMod(
+                    target->getLevel(), attacker->getLevel(), monado::profiles::isEnhanced());
                 if (attacker->mKindFlags & cf::CfObject::KIND_PC) chance -= (f32)(sub->mDex * sub->getArtsLevel());
                 if (chance < lo) {
                     chance = lo;
@@ -1611,19 +1694,13 @@ void cf::CBattleManager::rollHit(cf::CfObjectActor* attacker, cf::CfObjectActor*
             (sub->mFlags & cf::CAttackParam::ARTS_FLAG_TALENT)) guards = 1;
         if (sub->mFlags & cf::CAttackParam::ARTS_FLAG_ALWAYS_HITS) guards = 1;
         if (guards == 0) {
-            s32 chance;
-            if (target->mKindFlags & cf::CfObject::KIND_PC) {
-                chance = targetStats->guardRate;
-                s32 d = target->getLevel() - attacker->getLevel();
-                if (d < -2 || d > 2) chance += d * 5;
-            } else {
-                chance = avoidChance + targetStats->guardRate;
-            }
-            if (chance < 0) {
-                chance = 0;
-            } else if (chance > 95) {
-                chance = 95;
-            }
+            const s32 chance = cf::enhanced_battle::calcPhysicalGuardRate(
+                (target->mKindFlags & cf::CfObject::KIND_PC) != 0,
+                targetStats->guardRate,
+                avoidChance,
+                target->getLevel(),
+                attacker->getLevel(),
+                monado::profiles::isEnhanced());
             if ((s32)move->mRolls[cf::CActorMove::ROLL_GUARD] % 100 < chance) guards = 2;
         }
         if (guards == 2) move->mFlags[0].flags |= cf::CActorMove::RESULT_GUARDED | cf::CActorMove::RESULT_SET;
@@ -1728,8 +1805,18 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
                     f32 rate = (s32)move->mRolls[cf::CActorMove::ROLL_DAMAGE] % 21 + 90;
                     artsRate *= rate / 100.0f;
                 }
-                s32 diff = atkValue - tgtValue;
-                move->mBaseDamage = (f32)diff * (f32)artsRate / 100.0f;
+                const f32 effectiveAtk = cf::enhanced_battle::calcDefenseMitigatedAttack(
+                    atkValue, tgtValue, target->getLevel(), monado::profiles::isEnhanced());
+                if (target->isKind(cf::CfObject::KIND_PC) &&
+                    !(move->mFlags[1].flags & cf::CActorMove::MOVE_PRECALCULATING) &&
+                    !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+                    sCombatRebalanceTelemetry.pcDefRolls++;
+                    sCombatRebalanceTelemetry.pcLastAtk = atkValue;
+                    sCombatRebalanceTelemetry.pcLastDef = tgtValue;
+                    sCombatRebalanceTelemetry.pcLastLevel = target->getLevel();
+                    sCombatRebalanceTelemetry.pcLastEffectiveAtk = effectiveAtk;
+                }
+                move->mBaseDamage = effectiveAtk * (f32)artsRate / 100.0f;
 
                 if (attacker->isStatusActive(cf::BATTLE_STATUS_TP_ATTACK)) {
                     attacker->findStatusEntry(cf::BATTLE_STATUS_TP_ATTACK);
@@ -1747,8 +1834,18 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
                 roll = move->mRolls[cf::CActorMove::ROLL_DAMAGE];
                 s32 base = arts->getRate(0);
                 s32 picked = base + roll % (hi - lo + 1);
-                s32 diff = atkValue - tgtValue;
-                move->mBaseDamage = (f32)diff * (f32)picked / 100.0f;
+                const f32 effectiveAtk = cf::enhanced_battle::calcDefenseMitigatedAttack(
+                    atkValue, tgtValue, target->getLevel(), monado::profiles::isEnhanced());
+                if (target->isKind(cf::CfObject::KIND_PC) &&
+                    !(move->mFlags[1].flags & cf::CActorMove::MOVE_PRECALCULATING) &&
+                    !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+                    sCombatRebalanceTelemetry.pcDefRolls++;
+                    sCombatRebalanceTelemetry.pcLastAtk = atkValue;
+                    sCombatRebalanceTelemetry.pcLastDef = tgtValue;
+                    sCombatRebalanceTelemetry.pcLastLevel = target->getLevel();
+                    sCombatRebalanceTelemetry.pcLastEffectiveAtk = effectiveAtk;
+                }
+                move->mBaseDamage = effectiveAtk * (f32)picked / 100.0f;
 
                 if (move->mBaseDamage < 1.0f)
                     move->mBaseDamage = 1.0f;
@@ -1778,19 +1875,8 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
             }
 
             // Bonus or penalty for the level difference.
-            {
-                s32 targetLevel = target->getLevel();
-                s32 attackerLevel = attacker->getLevel();
-                s32 diff = targetLevel - attackerLevel;
-                if (diff >= -2) {
-                    if (diff >= 6) move->mBaseDamage *= 0.5f;
-                    else if (diff >= 3) move->mBaseDamage *= 0.75f;
-                } else {
-                    if (diff < -9) move->mBaseDamage *= 2.0f;
-                    else if (diff < -5) move->mBaseDamage *= 1.5f;
-                    else move->mBaseDamage *= 1.25f;
-                }
-            }
+            move->mBaseDamage *= cf::enhanced_battle::calcLevelDiffPhysicalDamageMult(
+                target->getLevel(), attacker->getLevel(), monado::profiles::isEnhanced());
 
             // In a chain attack the tension counts.
             if (move->mFlags[0].flags & cf::CActorMove::RESULT_IN_CHAIN) {
@@ -1839,6 +1925,18 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
                 s32 critRate = attackerStats->critRate;
                 if (attacker->isKind(cf::CfObject::KIND_PC)) {
                     critRate += sCritRateByTension[attacker->getTensionLevel()];
+                    if ((int)cf::CfGameManager::getTimeOfDay() == TIME_OF_DAY_NIGHT &&
+                        attacker->isStatusActive(cf::BATTLE_STATUS_NIGHT_ACCURACY)) {
+                        const s32 nvBonus = cf::enhanced_battle::calcNightVisionCritBonus(
+                            attacker->findStatusEntry(cf::BATTLE_STATUS_NIGHT_ACCURACY)->mValue,
+                            monado::profiles::isEnhanced());
+                        critRate += nvBonus;
+                        if (!(move->mFlags[1].flags & cf::CActorMove::MOVE_PRECALCULATING) &&
+                            !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+                            sCombatRebalanceTelemetry.nightVisionCritRolls++;
+                            sCombatRebalanceTelemetry.lastNightVisionCritBonus = nvBonus;
+                        }
+                    }
                 }
                 bool onFlying = false;
                 if ((arts->mFlags & cf::CAttackParam::ARTS_FLAG_CRITICAL_ON_FLYING) &&
@@ -1940,8 +2038,9 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
                     f32 rate = (s32)move->mRolls[cf::CActorMove::ROLL_DAMAGE] % 21 + 90;
                     artsRate *= rate / 100.0f;
                 }
-                s32 diff = atkValue - tgtValue;
-                move->mBaseDamage = (f32)diff * (f32)artsRate / 100.0f;
+                const f32 effectiveAtk = cf::enhanced_battle::calcDefenseMitigatedAttack(
+                    atkValue, tgtValue, target->getLevel(), monado::profiles::isEnhanced());
+                move->mBaseDamage = effectiveAtk * (f32)artsRate / 100.0f;
 
                 if (attacker->isStatusActive(cf::BATTLE_STATUS_TP_ATTACK)) {
                     attacker->findStatusEntry(cf::BATTLE_STATUS_TP_ATTACK);
@@ -1958,8 +2057,9 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
                 roll = move->mRolls[cf::CActorMove::ROLL_DAMAGE];
                 s32 base = arts->getRate(0);
                 s32 picked = base + roll % (hi - lo + 1);
-                s32 diff = atkValue - tgtValue;
-                move->mBaseDamage = (f32)diff * (f32)picked / 100.0f;
+                const f32 effectiveAtk = cf::enhanced_battle::calcDefenseMitigatedAttack(
+                    atkValue, tgtValue, target->getLevel(), monado::profiles::isEnhanced());
+                move->mBaseDamage = effectiveAtk * (f32)picked / 100.0f;
 
                 // Party members hit the two armoured families at half strength unless
                 // they have the matching enchantment.
@@ -2037,15 +2137,8 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
             }
 
             // Bonus or penalty for the level difference.
-            {
-                s32 targetLevel = target->getLevel();
-                s32 attackerLevel = attacker->getLevel();
-                s32 diff = targetLevel - attackerLevel;
-                if (diff >= 7) move->mBaseDamage *= 0.5f;
-                else if (diff >= 4) move->mBaseDamage *= 0.75f;
-                else if (diff <= -7) move->mBaseDamage *= 1.5f;
-                else if (diff <= -4) move->mBaseDamage *= 1.25f;
-            }
+            move->mBaseDamage *= cf::enhanced_battle::calcLevelDiffEtherDamageMult(
+                target->getLevel(), attacker->getLevel(), monado::profiles::isEnhanced());
 
             // In a chain attack the tension counts.
             if (move->mFlags[0].flags & cf::CActorMove::RESULT_IN_CHAIN) {
@@ -2136,7 +2229,8 @@ void cf::CBattleManager::calcMoveDamage(cf::CfObjectActor* attacker, cf::CfObjec
         }
     }
 
-    // Statuses that raise the damage on a target that is faint or down.
+    // Statuses that raise the damage on a target that is faint, down, or crushed (Enhanced).
+    // Note: Burst applies Daze Up directly in computeBurstBonusDamage, so Crushed only boosts Topple Up here.
     if (target->isStatusActive(cf::BATTLE_STATUS_FAINT)) {
         if (attacker->isStatusActive(cf::BATTLE_STATUS_FAINT_DAMAGE_UP)) {
             cf::CBattleStateEntry* entry = attacker->findStatusEntry(cf::BATTLE_STATUS_FAINT_DAMAGE_UP);
@@ -3270,6 +3364,24 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
     }
     if (target->mActorFlags & cf::CActorParam::ACTOR_FLAG_OUT_OF_BATTLE) return;
     if (attacker->mTarget[0] == nullptr || target->mTarget[0] == nullptr) return;
+
+    // Commit deferred dodge entropy for precalculated (foreseen) hits when they actually land.
+    if (monado::profiles::isEnhanced() &&
+        !cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) {
+        auto pit = mPendingPrecalcEntropy.find(move->mSerial);
+        if (pit != mPendingPrecalcEntropy.end() && pit->second.targetObjectId == target->mObjectId) {
+            cf::enhanced_battle::DodgeEntropyState committed = pit->second.state;
+            committed.lastTime = mDodgeEntropyClock;
+            mDodgeEntropy[target->mObjectId] = committed;
+            sCombatRebalanceTelemetry.precalcEntropyCommits++;
+            if (pit->second.targetIsPc) {
+                sCombatRebalanceTelemetry.pcEvadeRolls++;
+                sCombatRebalanceTelemetry.pcLastEvadeRate = pit->second.evadeRate;
+                sCombatRebalanceTelemetry.pcLastEntropy = committed.initialized ? committed.entropy : -1;
+            }
+            mPendingPrecalcEntropy.erase(pit);
+        }
+    }
 
     // ARTS_GUARD blocks a talent art completely when its value is at least the art's level.
     if (target->isStatusActive(cf::BATTLE_STATUS_ARTS_GUARD) &&
@@ -4512,16 +4624,25 @@ void cf::CBattleManager::preCalcTotalDamage(cf::CfObjectActor* actor, f32* outDa
     actor->getMove()->mAbsorbLeft = 0;
 
     s32 idx = 0;
+    cf::CBattleManager* bm = cf::CBattleManager::spInstance;
+    if (bm != nullptr) {
+        bm->mPreviewDodgeEntropy.clear();
+        bm->mInPreviewBatch = true;
+    }
     while (idx < (s32)*outCount) {
         cf::CActorMove* slot = actor->getMove();
         slot->mFlags[1].flags |= cf::CActorMove::MOVE_PRECALCULATING | cf::CActorMove::MOVE_SET;
-        cf::CBattleManager::spInstance->workOutMove(actor, target, slot);
+        bm->workOutMove(actor, target, slot);
         slot->mFlags[1].flags = (slot->mFlags[1].flags & ~cf::CActorMove::MOVE_PRECALCULATING) | cf::CActorMove::MOVE_PRECALCULATED | cf::CActorMove::MOVE_SET;
 
         *outDamage += (f32)roundedMoveDamage(slot);
 
         actor->pushMove();
         idx++;
+    }
+    if (bm != nullptr) {
+        bm->mInPreviewBatch = false;
+        bm->mPreviewDodgeEntropy.clear();
     }
 
     // Put the move back.
@@ -4596,10 +4717,15 @@ void cf::CBattleManager::previewBattleDamage(cf::CVisionSub* vision, cf::CfObjec
 
     // Work the hits out in turn.
     s32 idx = 0;
+    cf::CBattleManager* bm = cf::CBattleManager::spInstance;
+    if (bm != nullptr) {
+        bm->mPreviewDodgeEntropy.clear();
+        bm->mInPreviewBatch = true;
+    }
     while (idx < *outHits) {
         cf::CActorMove* slot = attacker->getMove();
         slot->mFlags[1].flags |= cf::CActorMove::MOVE_PRECALCULATING | cf::CActorMove::MOVE_SET;
-        cf::CBattleManager::spInstance->workOutMove(attacker, target, slot);
+        bm->workOutMove(attacker, target, slot);
         slot->mFlags[1].flags &= ~cf::CActorMove::MOVE_PRECALCULATING;
 
         if (attacker->getMoveIndex() == 0) {
@@ -4628,6 +4754,10 @@ void cf::CBattleManager::previewBattleDamage(cf::CVisionSub* vision, cf::CfObjec
 
         if (slot->mAttackerHp < 0.0f) break;
         idx++;
+    }
+    if (bm != nullptr) {
+        bm->mInPreviewBatch = false;
+        bm->mPreviewDodgeEntropy.clear();
     }
 
     // Put the move back.
@@ -5218,8 +5348,10 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
         cf::CActorMove* giverMove = giver->getMove();
         u32 brk = 0;
         if (*target->getDownGuard() == 7) brk = 1;
-        s32 d = target->getLevel() - giver->getLevel();
-        if (d > 10) brk = 1;
+        if (cf::enhanced_battle::isBlockedByExtremeLevelDiff(
+                target->getLevel(), giver->getLevel(), monado::profiles::isEnhanced())) {
+            brk = 1;
+        }
 
         if (brk == 0 && !hasStatus(target, cf::ACTOR_STATE_OUT_OF_BATTLE) &&
             !target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION)) {
@@ -5321,7 +5453,7 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
         break;
     }
 
-    // Daze: needs a toppled target.
+    // Daze: needs a toppled target (or Crushed during Enhanced Lockout).
     case cf::BATTLE_STATUS_FAINT: {
         if (hasStatus(target, cf::ACTOR_STATE_ARTS)) {
             if (target->getMove()->mFlags[1].flags & cf::CActorMove::MOVE_PRECALCULATED) goto fail;
@@ -5946,8 +6078,10 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
 
         if (*target->getDownGuard() == 7) flag = 1;
 
-        s32 d = target->getLevel() - giver->getLevel();
-        if (d > 10) flag = 1;
+        if (cf::enhanced_battle::isBlockedByExtremeLevelDiff(
+                target->getLevel(), giver->getLevel(), monado::profiles::isEnhanced())) {
+            flag = 1;
+        }
 
         if (flag == 0 && !hasStatus(target, cf::ACTOR_STATE_OUT_OF_BATTLE) &&
             !target->isStatusActive(cf::BATTLE_STATUS_NO_REACTION)) {
@@ -6010,12 +6144,12 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
 
         const bool enhancedEnemy = monado::profiles::isEnhanced() &&
                                    (target->mKindFlags & cf::CfObject::KIND_ENE) != 0;
-        if (cf::topple_lockout::shouldBlockDazeDuringTopple(
-                enhancedEnemy,
-                target->isStatusActive(cf::BATTLE_STATUS_FAINT),
-                target->mToppleDazeSpent,
-                monado::profiles::isEnhanced())) {
-            return 0;
+        if (enhancedEnemy) {
+            // No Topple stacking/refreshing, and no re-Crush while already Crushed.
+            if (target->isStatusActive(cf::BATTLE_STATUS_DOWN) ||
+                cf::topple_lockout::isCrushed(target)) {
+                return 0;
+            }
         }
 
         if (giver != nullptr) {
@@ -6090,13 +6224,10 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
             }
         }
 
-        if (enhancedEnemy && cf::topple_lockout::isCrushed(target)) {
-            cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
-            cf::topple_lockout::triggerBurst(giver, target, used);
-            return 1;
-        }
         if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
-            return 0;
+            cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
+            cf::topple_lockout::triggerCrush(giver, target, used);
+            return 1;
         }
 
         evt->mSourceKey = 0;
@@ -6120,12 +6251,12 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
 
         const bool enhancedEnemy = monado::profiles::isEnhanced() &&
                                    (target->mKindFlags & cf::CfObject::KIND_ENE) != 0;
-        if (enhancedEnemy) {
-            // No Topple stacking/refreshing, and no re-Crush while already Crushed.
-            if (target->isStatusActive(cf::BATTLE_STATUS_DOWN) ||
-                cf::topple_lockout::isCrushed(target)) {
-                return 0;
-            }
+        if (cf::topple_lockout::shouldBlockDazeDuringTopple(
+                enhancedEnemy,
+                target->isStatusActive(cf::BATTLE_STATUS_FAINT),
+                target->mToppleDazeSpent,
+                monado::profiles::isEnhanced())) {
+            return 0;
         }
 
         if (giver != nullptr) {
@@ -6214,10 +6345,13 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
             }
         }
 
-        if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
+        if (enhancedEnemy && cf::topple_lockout::isCrushed(target)) {
             cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
-            cf::topple_lockout::triggerCrush(giver, target, used);
+            cf::topple_lockout::triggerBurst(giver, target, used);
             return 1;
+        }
+        if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
+            return 0;
         }
 
         evt->mSourceKey = 0;
@@ -7440,7 +7574,10 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
         if ((named != 2 && named != 0) || sStolenItems.mCount >= 4) {
             i = 3;
         }
-        if ((s32)(target->getLevel() - giver->getLevel()) > 10) i = 5;
+        if (cf::enhanced_battle::isBlockedByExtremeLevelDiff(
+                target->getLevel(), giver->getLevel(), monado::profiles::isEnhanced())) {
+            i = 5;
+        }
         for (; i < 6; i++) {
             roll -= weights[i];
             if (roll < 0) { chosen = i; break; }

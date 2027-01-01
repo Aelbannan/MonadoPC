@@ -270,6 +270,255 @@ void testElementalDischargeReleaseHit() {
     CHECK(!isElementalDischargeReleaseHit(/*isMeliaElementalDischarge=*/false, /*isTalentArts=*/true, /*moveIndex=*/0, /*enhanced=*/true));
 }
 
+void testDefenseMitigation() {
+    // Level-scaled K_def = 100 + 9 * level.
+    CHECK(isNear(calcDefenseConstant(1), 109.0f));
+    CHECK(isNear(calcDefenseConstant(10), 190.0f));
+    CHECK(isNear(calcDefenseConstant(50), 550.0f));
+    CHECK(isNear(calcDefenseConstant(99), 991.0f));
+
+    // Vanilla uses flat subtraction (atk - def).
+    CHECK(isNear(calcDefenseMitigatedAttack(1800, 900, 99, /*enhanced=*/false), 900.0f));
+    CHECK(isNear(calcDefenseMitigatedAttack(100, 60, 10, /*enhanced=*/false), 40.0f));
+
+    // Enhanced uses atk * K_def / (K_def + def), giving linear EHP scaling.
+    // At Lv 99 (K_def = 991), def == 991 halves incoming attack exactly.
+    CHECK(isNear(calcDefenseMitigatedAttack(2000, 991, 99, /*enhanced=*/true), 1000.0f));
+    // At Lv 10 (K_def = 190), def == 190 halves incoming attack.
+    CHECK(isNear(calcDefenseMitigatedAttack(200, 190, 10, /*enhanced=*/true), 100.0f));
+    // Enemies (def == 0) and NO_DEFENCE (def == 0) take full attack; negative def amplifies damage.
+    CHECK(isNear(calcDefenseMitigatedAttack(1500, 0, 99, /*enhanced=*/true), 1500.0f));
+    CHECK(isNear(calcDefenseMitigatedAttack(1500, -50, 99, /*enhanced=*/true), 1550.0f));
+}
+
+void testHyperbolicEvasionAndDecoupledAccuracy() {
+    // Hyperbolic dodge curve: K_eva = 60, 5% floor.
+    CHECK(isNear(calcHyperbolicDodgeChance(-50.0f), 5.0f));
+    CHECK(isNear(calcHyperbolicDodgeChance(0.0f), 5.0f));
+    CHECK(isNear(calcHyperbolicDodgeChance(2.0f), 5.0f)); // 2/62 = 3.2% -> floored at 5%
+    CHECK(isNear(calcHyperbolicDodgeChance(60.0f), 50.0f));
+    CHECK(isNear(calcHyperbolicDodgeChance(180.0f), 75.0f));
+
+    // Enemy attacking PC: Net Evasion = targetAgi - targetWeight - attackerAgi.
+    // Heavy armor tank with NetEva <= 0 gets the 5% floor.
+    CHECK(isNear(
+        calcPhysicalEvadeRate(
+            /*targetIsPc=*/true, /*attackerIsPc=*/false, /*baseChance=*/0.0f,
+            /*targetAgi=*/120, /*targetTableAgi=*/120, /*targetWeight=*/40,
+            /*attackerAgi=*/130, /*attackerWeight=*/0, /*enhanced=*/true),
+        5.0f));
+    // Dodge tank with NetEva = 220 - 0 - 160 = 60 gets 50% dodge.
+    CHECK(isNear(
+        calcPhysicalEvadeRate(
+            /*targetIsPc=*/true, /*attackerIsPc=*/false, /*baseChance=*/0.0f,
+            /*targetAgi=*/220, /*targetTableAgi=*/150, /*targetWeight=*/0,
+            /*attackerAgi=*/160, /*attackerWeight=*/0, /*enhanced=*/true),
+        50.0f));
+    // Active evasion buff (Monado Speed +200) still caps at 95%.
+    CHECK(isNear(
+        calcPhysicalEvadeRate(
+            /*targetIsPc=*/true, /*attackerIsPc=*/false, /*baseChance=*/200.0f,
+            /*targetAgi=*/120, /*targetTableAgi=*/120, /*targetWeight=*/40,
+            /*attackerAgi=*/160, /*attackerWeight=*/0, /*enhanced=*/true),
+        95.0f));
+
+    // PC attacking Enemy: decoupled from PC Agility and Armor Weight (base 95% accuracy -> 5% miss).
+    const f32 heavyPcMiss = calcPhysicalEvadeRate(
+        /*targetIsPc=*/false, /*attackerIsPc=*/true, /*baseChance=*/0.0f,
+        /*targetAgi=*/150, /*targetTableAgi=*/150, /*targetWeight=*/0,
+        /*attackerAgi=*/80, /*attackerWeight=*/40, /*enhanced=*/true);
+    const f32 lightPcMiss = calcPhysicalEvadeRate(
+        /*targetIsPc=*/false, /*attackerIsPc=*/true, /*baseChance=*/0.0f,
+        /*targetAgi=*/150, /*targetTableAgi=*/150, /*targetWeight=*/0,
+        /*attackerAgi=*/260, /*attackerWeight=*/0, /*enhanced=*/true);
+    CHECK(isNear(heavyPcMiss, 5.0f));
+    CHECK(isNear(lightPcMiss, 5.0f));
+
+    // Enemy evasion stat (e.g. BATTLE_STATUS_EVASION_UP, stored as negative targetWeight) still applies.
+    const f32 evasiveEnemyMiss = calcPhysicalEvadeRate(
+        /*targetIsPc=*/false, /*attackerIsPc=*/true, /*baseChance=*/0.0f,
+        /*targetAgi=*/150, /*targetTableAgi=*/150, /*targetWeight=*/-20,
+        /*attackerAgi=*/150, /*attackerWeight=*/0, /*enhanced=*/true);
+    CHECK(isNear(evasiveEnemyMiss, 25.0f));
+
+    // Vanilla still applies targetAgi - attackerAgi + 0.25 * attackerWeight.
+    const f32 vanillaHeavyMiss = calcPhysicalEvadeRate(
+        /*targetIsPc=*/false, /*attackerIsPc=*/true, /*baseChance=*/0.0f,
+        /*targetAgi=*/150, /*targetTableAgi=*/150, /*targetWeight=*/0,
+        /*attackerAgi=*/80, /*attackerWeight=*/40, /*enhanced=*/false);
+    CHECK(isNear(vanillaHeavyMiss, 80.0f)); // (150 - 80) + 0.25 * 40 = 80
+}
+
+void testDodgeEntropyAndVisionPreview() {
+    // 75% dodge (25% hit): smooth exact 1-in-4 hit cadence, zero streaky back-to-back hits.
+    DodgeEntropyState state;
+    int hits = 0;
+    int maxConsecutiveHits = 0;
+    int curConsecutiveHits = 0;
+    for (int i = 0; i < 12; ++i) {
+        const bool evaded = resolvePhysicalEvadeWithEntropy(
+            state, /*evadeRate=*/75, /*roll=*/10u, /*nowSeconds=*/static_cast<f32>(i),
+            /*previewOnly=*/false, /*enhanced=*/true);
+        if (!evaded) {
+            ++hits;
+            ++curConsecutiveHits;
+            if (curConsecutiveHits > maxConsecutiveHits) maxConsecutiveHits = curConsecutiveHits;
+        } else {
+            curConsecutiveHits = 0;
+        }
+    }
+    CHECK(hits == 3);
+    CHECK(maxConsecutiveHits == 1);
+
+    // Vision preview must NOT mutate entropy state and must match the real hit that follows.
+    const DodgeEntropyState beforePreview = state;
+    const bool previewEvaded = resolvePhysicalEvadeWithEntropy(
+        state, /*evadeRate=*/75, /*roll=*/10u, /*nowSeconds=*/12.5f,
+        /*previewOnly=*/true, /*enhanced=*/true);
+    CHECK(state.entropy == beforePreview.entropy);
+    CHECK(isNear(state.lastTime, beforePreview.lastTime));
+    CHECK(state.initialized == beforePreview.initialized);
+    const bool realEvaded = resolvePhysicalEvadeWithEntropy(
+        state, /*evadeRate=*/75, /*roll=*/10u, /*nowSeconds=*/12.5f,
+        /*previewOnly=*/false, /*enhanced=*/true);
+    CHECK(previewEvaded == realEvaded);
+
+    // Multi-hit preview batch: a scratch copy seeded from live state advances across hits
+    // (alternating hit/dodge at 50% dodge rather than all-hit/all-dodge) without mutating live state.
+    {
+        DodgeEntropyState liveState{60, 12.5f, true};
+        DodgeEntropyState scratch = liveState;
+        int previewHits = 0;
+        for (int h = 0; h < 4; ++h) {
+            if (!resolvePhysicalEvadeWithEntropy(
+                    scratch, /*evadeRate=*/50, /*roll=*/10u, /*nowSeconds=*/13.0f,
+                    /*previewOnly=*/false, /*enhanced=*/true)) {
+                ++previewHits;
+            }
+        }
+        CHECK(previewHits == 2);
+        CHECK(liveState.entropy == 60);
+    }
+
+    // After >= 6s idle, entropy re-seeds from the incoming roll.
+    // With seed 90 and evadeRate 75 (hitChance 25): 90 + 25 = 115 >= 100 -> hit immediately.
+    const bool afterIdleEvaded = resolvePhysicalEvadeWithEntropy(
+        state, /*evadeRate=*/75, /*roll=*/90u, /*nowSeconds=*/20.0f,
+        /*previewOnly=*/false, /*enhanced=*/true);
+    CHECK(!afterIdleEvaded);
+    CHECK(state.entropy == 15);
+
+    // Vanilla ignores entropy and uses raw roll % 100 < evadeRate.
+    DodgeEntropyState vanillaState;
+    CHECK(resolvePhysicalEvadeWithEntropy(vanillaState, 50, 49u, 0.0f, false, /*enhanced=*/false));
+    CHECK(!resolvePhysicalEvadeWithEntropy(vanillaState, 50, 50u, 1.0f, false, /*enhanced=*/false));
+    CHECK(!vanillaState.initialized);
+}
+
+void testNightVisionRebalance() {
+    // Rank VI Night Vision (50): +12% Crit in Enhanced, 0 in Vanilla.
+    CHECK(calcNightVisionCritBonus(50, /*enhanced=*/true) == 12);
+    CHECK(calcNightVisionCritBonus(50, /*enhanced=*/false) == 0);
+    CHECK(calcNightVisionCritBonus(0, /*enhanced=*/true) == 0);
+
+    // Defensive evasion bonus from Night Vision is removed in Enhanced, kept in Vanilla.
+    CHECK(!shouldApplyNightVisionDefEvade(/*enhanced=*/true));
+    CHECK(shouldApplyNightVisionDefEvade(/*enhanced=*/false));
+}
+
+void testLevelDiffRebalance() {
+    // Physical evade level-diff: removed in Enhanced, preserved in Vanilla.
+    CHECK(isNear(calcLevelDiffPhysicalEvadeMod(105, 99, /*enhanced=*/true), 0.0f));
+    CHECK(isNear(calcLevelDiffPhysicalEvadeMod(99, 105, /*enhanced=*/true), 0.0f));
+    CHECK(isNear(calcLevelDiffPhysicalEvadeMod(55, 50, /*enhanced=*/true), 0.0f));
+    CHECK(isNear(calcLevelDiffPhysicalEvadeMod(105, 99, /*enhanced=*/false), 120.0f));
+    CHECK(isNear(calcLevelDiffPhysicalEvadeMod(120, 99, /*enhanced=*/false), 200.0f)); // clamped at +10
+    CHECK(isNear(calcLevelDiffPhysicalEvadeMod(99, 120, /*enhanced=*/false), -200.0f)); // clamped at -10
+    CHECK(isNear(calcLevelDiffPhysicalEvadeMod(55, 50, /*enhanced=*/false), 40.0f));
+    CHECK(isNear(calcLevelDiffPhysicalEvadeMod(52, 50, /*enhanced=*/false), 0.0f));
+
+    // Ether block level-diff: removed in Enhanced, preserved in Vanilla.
+    CHECK(isNear(calcLevelDiffEtherBlockMod(105, 99, /*enhanced=*/true), 0.0f));
+    CHECK(isNear(calcLevelDiffEtherBlockMod(99, 120, /*enhanced=*/true), 0.0f));
+    CHECK(isNear(calcLevelDiffEtherBlockMod(105, 99, /*enhanced=*/false), 66.0f));
+    CHECK(isNear(calcLevelDiffEtherBlockMod(120, 99, /*enhanced=*/false), 110.0f));
+    CHECK(isNear(calcLevelDiffEtherBlockMod(55, 50, /*enhanced=*/false), 30.0f));
+    CHECK(isNear(calcLevelDiffEtherBlockMod(52, 50, /*enhanced=*/false), 0.0f));
+
+    // Physical guard rate:
+    // - Enhanced: raw guardRate clamped [0, 95] for both PC and enemy (no level-diff, no avoidChance).
+    CHECK(calcPhysicalGuardRate(/*targetIsPc=*/true, 35, 0, 99, 105, /*enhanced=*/true) == 35);
+    CHECK(calcPhysicalGuardRate(/*targetIsPc=*/true, 35, 0, 50, 40, /*enhanced=*/true) == 35);
+    CHECK(calcPhysicalGuardRate(/*targetIsPc=*/false, 10, 50, 105, 99, /*enhanced=*/true) == 10);
+    CHECK(calcPhysicalGuardRate(/*targetIsPc=*/false, 120, 50, 105, 99, /*enhanced=*/true) == 95);
+    // - Vanilla: PC gets d * 5 for |d| > 2; enemy gets avoidChance + guardRate.
+    CHECK(calcPhysicalGuardRate(/*targetIsPc=*/true, 35, 0, 99, 105, /*enhanced=*/false) == 5);
+    CHECK(calcPhysicalGuardRate(/*targetIsPc=*/true, 35, 0, 99, 101, /*enhanced=*/false) == 35);
+    CHECK(calcPhysicalGuardRate(/*targetIsPc=*/false, 10, 50, 105, 99, /*enhanced=*/false) == 60);
+
+    // Extreme level-diff (> 10) disable on Topple-or-Bind and Steal: removed in Enhanced, kept in Vanilla.
+    CHECK(!isBlockedByExtremeLevelDiff(120, 99, /*enhanced=*/true));
+    CHECK(!isBlockedByExtremeLevelDiff(110, 99, /*enhanced=*/true));
+    CHECK(isBlockedByExtremeLevelDiff(120, 99, /*enhanced=*/false));
+    CHECK(isBlockedByExtremeLevelDiff(110, 99, /*enhanced=*/false));
+    CHECK(!isBlockedByExtremeLevelDiff(109, 99, /*enhanced=*/false));
+
+    // Physical & ether damage multipliers: clamped at Lv 99 in Enhanced, unchanged <= 99.
+    CHECK(isNear(calcLevelDiffPhysicalDamageMult(56, 50, /*enhanced=*/true), 0.5f));
+    CHECK(isNear(calcLevelDiffPhysicalDamageMult(50, 56, /*enhanced=*/true), 1.5f));
+    CHECK(isNear(calcLevelDiffPhysicalDamageMult(50, 60, /*enhanced=*/true), 2.0f));
+    CHECK(isNear(calcLevelDiffEtherDamageMult(57, 50, /*enhanced=*/true), 0.5f));
+    CHECK(isNear(calcLevelDiffEtherDamageMult(56, 50, /*enhanced=*/true), 0.75f));
+    CHECK(isNear(calcLevelDiffEtherDamageMult(50, 57, /*enhanced=*/true), 1.5f));
+
+    // Lv 99 vs Lv 105..120 superbosses: neutral (1.0x) in Enhanced, penalized in Vanilla.
+    CHECK(isNear(calcLevelDiffPhysicalDamageMult(120, 99, /*enhanced=*/true), 1.0f));
+    CHECK(isNear(calcLevelDiffPhysicalDamageMult(99, 120, /*enhanced=*/true), 1.0f));
+    CHECK(isNear(calcLevelDiffEtherDamageMult(120, 99, /*enhanced=*/true), 1.0f));
+    CHECK(isNear(calcLevelDiffEtherDamageMult(99, 120, /*enhanced=*/true), 1.0f));
+
+    CHECK(isNear(calcLevelDiffPhysicalDamageMult(120, 99, /*enhanced=*/false), 0.5f));
+    CHECK(isNear(calcLevelDiffPhysicalDamageMult(99, 120, /*enhanced=*/false), 2.0f));
+    CHECK(isNear(calcLevelDiffEtherDamageMult(120, 99, /*enhanced=*/false), 0.5f));
+    CHECK(isNear(calcLevelDiffEtherDamageMult(99, 120, /*enhanced=*/false), 1.5f));
+
+    // Below Lv 99 vs Lv 105: clamped to 99 - 93 = +6 in Enhanced.
+    CHECK(isNear(calcLevelDiffPhysicalDamageMult(105, 93, /*enhanced=*/true), 0.5f));
+    CHECK(isNear(calcLevelDiffEtherDamageMult(105, 93, /*enhanced=*/true), 0.75f));
+}
+
+void testOverCapEnemyStatScale() {
+    // Lv <= 99 and Final Marcus (Lv 100): untouched.
+    CHECK(!calcOverCapEnemyStatScale(99).hasChanges());
+    CHECK(!calcOverCapEnemyStatScale(100).hasChanges());
+
+    // Ancient Daedala (Lv 105, +6): 1.75x HP, 1.5x STR, 1.25x ETH.
+    const auto daedala = calcOverCapEnemyStatScale(105);
+    CHECK(daedala.hasChanges());
+    CHECK(isNear(daedala.hpMult, 1.75f));
+    CHECK(isNear(daedala.strMult, 1.5f));
+    CHECK(isNear(daedala.ethMult, 1.25f));
+
+    // Despotic Arsene (Lv 108, +9): 2.0x HP, 1.5x STR, 1.5x ETH.
+    const auto arsene = calcOverCapEnemyStatScale(108);
+    CHECK(isNear(arsene.hpMult, 2.0f));
+    CHECK(isNear(arsene.strMult, 1.5f));
+    CHECK(isNear(arsene.ethMult, 1.5f));
+
+    // Blizzard Belgazas (Lv 114, +15) & Avalanche Abaasy (Lv 120, +21): 2.0x HP, 2.0x STR, 1.5x ETH.
+    for (s32 lv : {114, 120}) {
+        const auto boss = calcOverCapEnemyStatScale(lv);
+        CHECK(isNear(boss.hpMult, 2.0f));
+        CHECK(isNear(boss.strMult, 2.0f));
+        CHECK(isNear(boss.ethMult, 1.5f));
+    }
+
+    // Scaling helper rounds properly and clamps safely to s16 bounds.
+    CHECK(scaleEnemyStatS16(1500, 1.5f) == 2250);
+    CHECK(scaleEnemyStatS16(20000, 2.0f) == 32767);
+    CHECK(scaleEnemyStatS16(0, 2.0f) == 0);
+}
+
 } // namespace
 
 int main() {
@@ -282,5 +531,11 @@ int main() {
     testFaceMechonSpreadReset();
     testMonadoEnchantOnArts();
     testElementalDischargeReleaseHit();
+    testDefenseMitigation();
+    testHyperbolicEvasionAndDecoupledAccuracy();
+    testDodgeEntropyAndVisionPreview();
+    testNightVisionRebalance();
+    testLevelDiffRebalance();
+    testOverCapEnemyStatScale();
     return test::finish("enhanced_battle_fixes");
 }

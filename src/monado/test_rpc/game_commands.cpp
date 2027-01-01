@@ -1746,6 +1746,24 @@ GameState getState() {
             state.elementalAuto.lastAppliedDamage = ea.lastAppliedDamage;
             state.elementalAuto.lastDamageRateDelta = ea.lastDamageRateDelta;
         }
+        {
+            const auto cr = cf::enhanced_battle::getCombatTelemetry();
+            state.combatRebalance.pcDefRolls = cr.pcDefRolls;
+            state.combatRebalance.pcLastAtk = cr.pcLastAtk;
+            state.combatRebalance.pcLastDef = cr.pcLastDef;
+            state.combatRebalance.pcLastLevel = cr.pcLastLevel;
+            state.combatRebalance.pcLastEffectiveAtk = cr.pcLastEffectiveAtk;
+            state.combatRebalance.pcEvadeRolls = cr.pcEvadeRolls;
+            state.combatRebalance.pcLastEvadeRate = cr.pcLastEvadeRate;
+            state.combatRebalance.pcLastEntropy = cr.pcLastEntropy;
+            state.combatRebalance.pcAttackRolls = cr.pcAttackRolls;
+            state.combatRebalance.pcLastAttackMissRate = cr.pcLastAttackMissRate;
+            state.combatRebalance.pcLastAttackAttackerLevel = cr.pcLastAttackAttackerLevel;
+            state.combatRebalance.pcLastAttackTargetLevel = cr.pcLastAttackTargetLevel;
+            state.combatRebalance.nightVisionCritRolls = cr.nightVisionCritRolls;
+            state.combatRebalance.lastNightVisionCritBonus = cr.lastNightVisionCritBonus;
+            state.combatRebalance.precalcEntropyCommits = cr.precalcEntropyCommits;
+        }
         for (cf::CfObject* object : *getNpcObjList()) {
             if (!object->isNpcKind() || !object->isVisible()) {
                 continue;

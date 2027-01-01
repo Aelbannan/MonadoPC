@@ -135,5 +135,315 @@ inline bool isElementalDischargeReleaseHit(
     return enhanced && isMeliaElementalDischarge && isTalentArts && moveIndex == 0;
 }
 
+// 10. Enhanced Defense, Agility/Evasion, PoE-style Dodge Entropy, and Night Vision rebalance:
+// - Defense: Replaces flat (atk - def) subtraction with percentage mitigation using a level-scaled
+//   constant K_def = 100 + 9 * targetLevel (~190 at Lv 10, ~550 at Lv 50, ~991 at Lv 99), giving
+//   linear EHP scaling (1 + def / K_def). Enemies have armPhy/armEth == 0 and are unaffected.
+// - Agility & Evasion: Decouples PC physical accuracy from Agility and Armor Weight (base 95%
+//   accuracy). PC physical evasion uses a hyperbolic curve with K_eva = 60 and a 5% floor from
+//   Net Evasion = targetAgi - targetWeight - enemyAgi (where enemyAgi acts as Enemy Accuracy).
+// - Dodge Entropy: Path of Exile-style per-target entropy counter (0..99, 6s idle reset) so dodge
+//   tanks take smooth, predictable hits. Vision previews read entropy without mutating it.
+// - Night Vision: At night, grants Accuracy + (value / 4) Crit Rate instead of defensive evasion.
+constexpr f32 kBasePhysicalMissChance = 5.0f; // 95% base physical accuracy for PCs
+constexpr f32 kDodgeHyperbolicK = 60.0f;
+constexpr f32 kDodgeFloor = 5.0f;
+constexpr f32 kDodgeCap = 95.0f;
+constexpr f32 kDodgeEntropyResetSeconds = 6.0f;
+
+inline f32 calcDefenseConstant(s32 targetLevel) {
+    const s32 clampedLevel = targetLevel > 0 ? targetLevel : 1;
+    return 100.0f + 9.0f * static_cast<f32>(clampedLevel);
+}
+
+inline f32 calcDefenseMitigatedAttack(s32 atkValue, s32 defValue, s32 targetLevel, bool enhanced) {
+    if (!enhanced || defValue <= 0) {
+        return static_cast<f32>(atkValue - defValue);
+    }
+    const f32 kDef = calcDefenseConstant(targetLevel);
+    return static_cast<f32>(atkValue) * (kDef / (kDef + static_cast<f32>(defValue)));
+}
+
+inline f32 calcHyperbolicDodgeChance(f32 netEvasion) {
+    if (netEvasion <= 0.0f) {
+        return kDodgeFloor;
+    }
+    const f32 curve = 100.0f * (netEvasion / (netEvasion + kDodgeHyperbolicK));
+    return curve < kDodgeFloor ? kDodgeFloor : curve;
+}
+
+inline f32 calcPhysicalEvadeRate(
+    bool targetIsPc,
+    bool attackerIsPc,
+    f32 baseChance,
+    s32 targetAgi,
+    s32 targetTableAgi,
+    s32 targetWeight,
+    s32 attackerAgi,
+    s32 attackerWeight,
+    bool enhanced) {
+    if (!enhanced) {
+        f32 rate = baseChance - static_cast<f32>(targetWeight);
+        if (attackerIsPc) {
+            rate += 0.25f * static_cast<f32>(attackerWeight);
+        }
+        rate += static_cast<f32>(targetAgi - attackerAgi);
+        if (rate < 0.0f) return 0.0f;
+        if (rate > kDodgeCap) return kDodgeCap;
+        return rate;
+    }
+
+    if (targetIsPc) {
+        const f32 netEvasion = static_cast<f32>(targetAgi - targetWeight - attackerAgi);
+        f32 rate = baseChance + calcHyperbolicDodgeChance(netEvasion);
+        if (rate < kDodgeFloor) return kDodgeFloor;
+        if (rate > kDodgeCap) return kDodgeCap;
+        return rate;
+    }
+
+    // PC (or non-PC) attacking an enemy: base 95% physical accuracy (5% base miss), decoupled
+    // from attacker Agility and Armor Weight. Enemies wear no armour, so targetWeight only holds
+    // enemy evasion buffs/skills (negative values increase evade, matching Vanilla sign).
+    // Enemy Agility buffs/debuffs relative to base stats also nudge enemy dodge smoothly.
+    f32 rate = baseChance + kBasePhysicalMissChance - static_cast<f32>(targetWeight);
+    const s32 agiBuffDelta = targetAgi - targetTableAgi;
+    if (agiBuffDelta > 0) {
+        rate += 100.0f * (static_cast<f32>(agiBuffDelta) / (static_cast<f32>(agiBuffDelta) + kDodgeHyperbolicK));
+    } else if (agiBuffDelta < 0) {
+        const f32 penalty = static_cast<f32>(-agiBuffDelta);
+        rate -= 100.0f * (penalty / (penalty + kDodgeHyperbolicK));
+    }
+    if (rate < 0.0f) return 0.0f;
+    if (rate > kDodgeCap) return kDodgeCap;
+    return rate;
+}
+
+inline s32 calcNightVisionCritBonus(s32 nightVisionValue, bool enhanced) {
+    if (!enhanced || nightVisionValue <= 0) {
+        return 0;
+    }
+    return nightVisionValue / 4;
+}
+
+inline bool shouldApplyNightVisionDefEvade(bool enhanced) {
+    return !enhanced;
+}
+
+struct DodgeEntropyState {
+    s32 entropy = 0;
+    f32 lastTime = 0.0f;
+    bool initialized = false;
+};
+
+// Path of Exile-style dodge entropy:
+// - Seeds from (roll % 100) on first roll or after kDodgeEntropyResetSeconds idle.
+// - Adds hitChance = 100 - evadeRate; if >= 100, the hit lands and entropy wraps by -100.
+// - When previewOnly is true (Vision precalculation/playback), does not mutate state.
+inline bool resolvePhysicalEvadeWithEntropy(
+    DodgeEntropyState& state,
+    s32 evadeRate,
+    u32 roll,
+    f32 nowSeconds,
+    bool previewOnly,
+    bool enhanced) {
+    if (!enhanced) {
+        return static_cast<s32>(roll % 100u) < evadeRate;
+    }
+    const s32 clampedEvade = evadeRate < 0 ? 0 : (evadeRate > 100 ? 100 : evadeRate);
+    const s32 hitChance = 100 - clampedEvade;
+
+    const bool expired = !state.initialized || (nowSeconds - state.lastTime) >= kDodgeEntropyResetSeconds;
+    s32 cur = expired ? static_cast<s32>(roll % 100u) : state.entropy;
+    cur += hitChance;
+    bool evaded = true;
+    if (cur >= 100) {
+        evaded = false;
+        cur -= 100;
+    }
+    if (!previewOnly) {
+        state.entropy = cur;
+        state.lastTime = nowSeconds;
+        state.initialized = true;
+    }
+    return evaded;
+}
+
+// 11. Enhanced Level-Difference Rebalance & Superboss Stat Compensation:
+// - Removes level-difference penalties/bonuses on physical evade, ether block, PC physical guard,
+//   and the diff > 10 hard-disable on Topple-or-Bind and Steal.
+// - Drops avoidChance from the separate enemy physical guard roll so enemies use raw guardRate.
+// - Clamps attacker and target levels at 99 when computing physical and ether damage multipliers
+//   so Lv 99 players are not penalized for the level cap; over-cap enemies (Lv 105+ superbosses)
+//   instead receive their compensating HP/STR/ETH in CfObjectEne::loadRow() after poplist scaling.
+constexpr s32 kMaxLevelForDamageDiff = 99;
+
+inline f32 calcLevelDiffPhysicalEvadeMod(s32 targetLevel, s32 attackerLevel, bool enhanced) {
+    if (enhanced) {
+        return 0.0f;
+    }
+    s32 lv = targetLevel - attackerLevel;
+    if (lv < -10) {
+        lv = -10;
+    } else if (lv > 10) {
+        lv = 10;
+    }
+    if (lv < -5 || lv > 5) {
+        return static_cast<f32>(lv * 20);
+    }
+    if (lv < -2 || lv > 2) {
+        return static_cast<f32>(lv * 8);
+    }
+    return 0.0f;
+}
+
+inline f32 calcLevelDiffEtherBlockMod(s32 targetLevel, s32 attackerLevel, bool enhanced) {
+    if (enhanced) {
+        return 0.0f;
+    }
+    s32 lv = targetLevel - attackerLevel;
+    if (lv < -10) {
+        lv = -10;
+    } else if (lv > 10) {
+        lv = 10;
+    }
+    if (lv < -5 || lv > 5) {
+        return static_cast<f32>(lv * 11);
+    }
+    if (lv < -2 || lv > 2) {
+        return static_cast<f32>(lv * 6);
+    }
+    return 0.0f;
+}
+
+inline s32 calcPhysicalGuardRate(
+    bool targetIsPc,
+    s32 guardRate,
+    s32 avoidChance,
+    s32 targetLevel,
+    s32 attackerLevel,
+    bool enhanced) {
+    s32 chance = guardRate;
+    if (!enhanced) {
+        if (targetIsPc) {
+            const s32 d = targetLevel - attackerLevel;
+            if (d < -2 || d > 2) {
+                chance += d * 5;
+            }
+        } else {
+            chance = avoidChance + guardRate;
+        }
+    }
+    if (chance < 0) {
+        return 0;
+    }
+    if (chance > 95) {
+        return 95;
+    }
+    return chance;
+}
+
+inline bool isBlockedByExtremeLevelDiff(s32 targetLevel, s32 giverLevel, bool enhanced) {
+    return !enhanced && (targetLevel - giverLevel > 10);
+}
+
+inline f32 calcLevelDiffPhysicalDamageMult(s32 targetLevel, s32 attackerLevel, bool enhanced) {
+    if (enhanced) {
+        if (targetLevel > kMaxLevelForDamageDiff) targetLevel = kMaxLevelForDamageDiff;
+        if (attackerLevel > kMaxLevelForDamageDiff) attackerLevel = kMaxLevelForDamageDiff;
+    }
+    const s32 diff = targetLevel - attackerLevel;
+    if (diff >= -2) {
+        if (diff >= 6) return 0.5f;
+        if (diff >= 3) return 0.75f;
+        return 1.0f;
+    }
+    if (diff < -9) return 2.0f;
+    if (diff < -5) return 1.5f;
+    return 1.25f;
+}
+
+inline f32 calcLevelDiffEtherDamageMult(s32 targetLevel, s32 attackerLevel, bool enhanced) {
+    if (enhanced) {
+        if (targetLevel > kMaxLevelForDamageDiff) targetLevel = kMaxLevelForDamageDiff;
+        if (attackerLevel > kMaxLevelForDamageDiff) attackerLevel = kMaxLevelForDamageDiff;
+    }
+    const s32 diff = targetLevel - attackerLevel;
+    if (diff >= 7) return 0.5f;
+    if (diff >= 4) return 0.75f;
+    if (diff <= -7) return 1.5f;
+    if (diff <= -4) return 1.25f;
+    return 1.0f;
+}
+
+struct OverCapEnemyStatScale {
+    f32 hpMult = 1.0f;
+    f32 strMult = 1.0f;
+    f32 ethMult = 1.0f;
+
+    bool hasChanges() const { return hpMult != 1.0f || strMult != 1.0f || ethMult != 1.0f; }
+};
+
+// Computes the HP/STR/ETH multipliers that compensate an over-cap enemy (Lv > 99, e.g. the 4
+// red-tag superbosses: Daedala 105, Arsene 108, Belgazas 114, Abaasy 120) for clamping
+// level-difference damage multipliers at Lv 99.
+inline OverCapEnemyStatScale calcOverCapEnemyStatScale(s32 enemyLevel) {
+    if (enemyLevel <= kMaxLevelForDamageDiff) {
+        return {};
+    }
+    const s32 over = enemyLevel - kMaxLevelForDamageDiff;
+    OverCapEnemyStatScale scale;
+    if (over >= 7) {
+        scale.hpMult = 2.0f;
+    } else if (over >= 6) {
+        scale.hpMult = 1.75f;
+    } else if (over >= 3) {
+        scale.hpMult = 1.3333334f;
+    }
+    if (over >= 10) {
+        scale.strMult = 2.0f;
+    } else if (over >= 6) {
+        scale.strMult = 1.5f;
+    } else if (over >= 3) {
+        scale.strMult = 1.25f;
+    }
+    if (over >= 7) {
+        scale.ethMult = 1.5f;
+    } else if (over >= 4) {
+        scale.ethMult = 1.25f;
+    }
+    return scale;
+}
+
+inline s16 scaleEnemyStatS16(s16 value, f32 mult) {
+    if (value <= 0 || mult == 1.0f) {
+        return value;
+    }
+    const s32 scaled = static_cast<s32>(static_cast<f32>(value) * mult + 0.5f);
+    if (scaled < 1) return 1;
+    if (scaled > 32767) return 32767;
+    return static_cast<s16>(scaled);
+}
+
+struct CombatTelemetry {
+    u32 pcDefRolls = 0;
+    s32 pcLastAtk = 0;
+    s32 pcLastDef = 0;
+    s32 pcLastLevel = 0;
+    f32 pcLastEffectiveAtk = 0.0f;
+    u32 pcEvadeRolls = 0;
+    f32 pcLastEvadeRate = 0.0f;
+    s32 pcLastEntropy = -1;
+    u32 pcAttackRolls = 0;
+    f32 pcLastAttackMissRate = 0.0f;
+    s32 pcLastAttackAttackerLevel = 0;
+    s32 pcLastAttackTargetLevel = 0;
+    u32 nightVisionCritRolls = 0;
+    s32 lastNightVisionCritBonus = 0;
+    u32 precalcEntropyCommits = 0;
+};
+
+CombatTelemetry getCombatTelemetry();
+void resetCombatTelemetry();
+
 } // namespace enhanced_battle
 } // namespace cf

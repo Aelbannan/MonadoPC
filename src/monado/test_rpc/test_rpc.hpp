@@ -233,6 +233,23 @@ struct GameState {
         int32_t lastAppliedDamage = 0;
         float lastDamageRateDelta = 0.0f;
     } elementalAuto;
+    struct CombatRebalanceState {
+        uint32_t pcDefRolls = 0;
+        int32_t pcLastAtk = 0;
+        int32_t pcLastDef = 0;
+        int32_t pcLastLevel = 0;
+        float pcLastEffectiveAtk = 0.0f;
+        uint32_t pcEvadeRolls = 0;
+        float pcLastEvadeRate = 0.0f;
+        int32_t pcLastEntropy = -1;
+        uint32_t pcAttackRolls = 0;
+        float pcLastAttackMissRate = 0.0f;
+        int32_t pcLastAttackAttackerLevel = 0;
+        int32_t pcLastAttackTargetLevel = 0;
+        uint32_t nightVisionCritRolls = 0;
+        int32_t lastNightVisionCritBonus = 0;
+        uint32_t precalcEntropyCommits = 0;
+    } combatRebalance;
     std::vector<int> paletteArts; // rows of pc_arts in the slots of the leader's palette, 0: empty
     bool visionShown = false; // the battle shows what a vision foresees
     std::vector<int> vision; // that the leader can change: whether it is a talent art, whether physical, the level,
