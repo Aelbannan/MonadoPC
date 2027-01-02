@@ -671,7 +671,7 @@ void testPatchChainSkills() {
     CHECK(getBdatStringColumnValue(patched, "val1", 3).b == 15);
     // It costs more coins for that, and Chain of Friendship as much as before.
     CHECK(getBdatStringColumnValue(patched, "point_SP", 1).h == 14);
-    CHECK(getBdatStringColumnValue(patched, "point_SP", 2).h == 25);
+    CHECK(getBdatStringColumnValue(patched, "point_SP", 2).h == 35);
     CHECK(getBdatStringColumnValue(patched, "point_SP", 3).h == 45);
 }
 
