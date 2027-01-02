@@ -30,6 +30,7 @@ constexpr u32 kText = 0x483A21FF, kBetter = 0x18741AFF, kWorse = 0xB0301CFF, kFl
 // Black and white in a picture or font become these two, and the text goes from the one color to the other downwards
 struct Style {
     u32 black, white, top, bottom;
+    bool swapsRedAndBlue = false; // of a picture: orange becomes blue, gray stays
 };
 constexpr Style kPlain = {0x00000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF};
 constexpr Style kCursor = {0x00400800, 0x189012FF, 0xFFFFFFFF, 0xFFFFFFFF};

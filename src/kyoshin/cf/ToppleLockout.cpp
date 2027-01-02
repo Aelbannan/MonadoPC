@@ -61,7 +61,7 @@ void registerBuiltinStatuses() {
         spec.name = "Burst";
         spec.helpText = "Spikes are suppressed by Burst.";
         spec.kind = cf::custom_statuses::Kind::Debuff;
-        spec.iconId = 286; // mf00_common20_debuf08
+        spec.iconId = 286; // mf00_common20_debuf08, as Aura Seal; StatusIcons.cpp draws it in blue
         cf::custom_statuses::registerBuiltin(std::move(spec));
     }
 }

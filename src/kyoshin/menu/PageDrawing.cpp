@@ -81,6 +81,18 @@ void setupPicture(TPLPalette* palette, const Style& style) {
     GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
     GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    if (style.swapsRedAndBlue) {
+        GXSetTevSwapModeTable(GX_TEV_SWAP1, GX_CH_BLUE, GX_CH_GREEN, GX_CH_RED, GX_CH_ALPHA);
+        GXSetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP1);
+    }
+}
+
+// Others rely on the tables as GXInit leaves them
+void endPicture(const Style& style) {
+    if (style.swapsRedAndBlue) {
+        GXSetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
+        GXSetTevSwapModeTable(GX_TEV_SWAP1, GX_CH_RED, GX_CH_RED, GX_CH_RED, GX_CH_ALPHA);
+    }
 }
 
 } // namespace
@@ -97,6 +109,7 @@ void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 al
     }
     setupPicture(palette, style);
     drawQuad(x, y, width, height, Color(255, 255, 255, alpha), &part);
+    endPicture(style);
 }
 
 void drawPictureSector(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32 over, u8 alpha, const Style& style) {
@@ -135,6 +148,7 @@ void drawPictureSector(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height,
         addEdge(turns[i + 1]);
     }
     GXEnd();
+    endPicture(style);
 }
 
 void drawRing(f32 x, f32 y, f32 inner, f32 outer, f32 from, f32 to, u32 color, u8 alpha) {
