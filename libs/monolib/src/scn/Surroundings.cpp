@@ -14,6 +14,7 @@
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 #include "monolib/scn/Surroundings.hpp"
+#include <nw4r/g3d/g3d_draw.h>
 #include <nw4r/g3d/g3d_init.h>
 
 using namespace character_shadows;
@@ -81,6 +82,7 @@ void drawSide(CScn* scene, const Side& side, const ml::CVec3& eye) {
 
     GXInvalidateVtxCache();
     nw4r::g3d::G3dReset();
+    const nw4r::g3d::ScopedShapeCull shapeCull(projection);
     const LOD::LODManager::ShadowRange range = {0.0f, FAR, SMALLEST, 1.0f, 1.0f};
     u32 matrix = 0;
     CScnItemList* list = scene->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);

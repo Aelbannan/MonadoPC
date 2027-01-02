@@ -300,9 +300,9 @@ static void antiAlias(const ml::DepthView& view) {
 }
 
 static bool drawWater(const ml::DepthView& picture, const monado::WaterView* kinds, u32 kindCount,
-                      const monado::WaterPoint* points, u32 count) {
+                      const monado::WaterPoint* points, u32 count, u64 pointsRevision) {
     return host::drawWater({picture.scaleX, picture.scaleY, picture.depthScale, picture.depthOffset}, picture.x,
-                           picture.y, picture.width, picture.height, kinds, kindCount, points, count);
+                           picture.y, picture.width, picture.height, kinds, kindCount, points, count, pointsRevision);
 }
 
 static const bool s_sceneHooks = [] {

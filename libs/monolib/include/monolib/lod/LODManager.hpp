@@ -193,9 +193,17 @@ public:
         f32 minCaster; // radius of the smallest elements
         // For a view in perspective: half of what it sees in a distance of 1, and `depth` is how far it sees
         f32 slantX = 0.0f, slantY = 0.0f;
+        // Optional view-space clip plane (ax + by + cz + d >= 0 is kept), e.g. water surface for reflections.
+        f32 clipPlane[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        bool hasClipPlane = false;
 
         bool contains(const ml::CVec3& place, f32 radius) const {
             if (radius < minCaster) {
+                return false;
+            }
+            if (hasClipPlane &&
+                clipPlane[0] * place.x + clipPlane[1] * place.y + clipPlane[2] * place.z + clipPlane[3] + radius <
+                    0.0f) {
                 return false;
             }
             if (slantX > 0.0f) {
@@ -209,7 +217,7 @@ public:
         }
     };
     void drawShadowCasters(const nw4r::math::MTX34& lightMtx, const nw4r::math::MTX34& cameraMtx,
-                           const ShadowRange& range);
+                           const ShadowRange& range, bool depthOnly = false);
     struct ShadowCaster {
         u16 elem, type;
         s16 block; // its slot, or -1

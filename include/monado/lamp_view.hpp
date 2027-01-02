@@ -72,4 +72,30 @@ inline float getShareAtTime(int startMinute, int endMinute, int second) {
     return toEnd < FADE ? static_cast<float>(toEnd) / FADE : 1.0f;
 }
 
+// Cone factor for soft omnidirectional ambient bounce. Always >= 0: GX spot lamps (COS, SHARP, FLAT, narrow RING2) can
+// have negative angle[0], which must never subtract light outside the cone.
+inline float evalLampBounceCone(const float (&angle)[3], float cosine) {
+    const float raw = angle[0] + cosine * (angle[1] + cosine * angle[2]);
+    const float wrapFloor = angle[0] > 0.0f ? 0.25f * angle[0] : 0.0f;
+    return raw > wrapFloor ? raw : wrapFloor;
+}
+
+// Hue-preserving shoulder compression for accumulated ambient bounce light, bounded to [0, strength).
+inline void compressAmbientBounce(float (&rgb)[3], float strength) {
+    for (float& c : rgb) {
+        if (c < 0.0f) {
+            c = 0.0f;
+        }
+    }
+    const float peak = rgb[0] > rgb[1] ? (rgb[0] > rgb[2] ? rgb[0] : rgb[2]) : (rgb[1] > rgb[2] ? rgb[1] : rgb[2]);
+    if (peak <= 1e-4f || strength <= 0.0f) {
+        rgb[0] = rgb[1] = rgb[2] = 0.0f;
+        return;
+    }
+    const float scale = strength / (1.0f + peak);
+    rgb[0] *= scale;
+    rgb[1] *= scale;
+    rgb[2] *= scale;
+}
+
 } // namespace monado

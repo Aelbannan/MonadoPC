@@ -22,14 +22,16 @@ class GrassShape {
 public:
     GrassShape();
 
-    // Before the clumps of a slot.
-    void setSlot(const MPFDrawItem& item, const MPFDrawSlot& slot);
     // How much of its height a clump has at this distance, from 0 at the end of the range of its slot to 1. That range
     // has the setting grass_distance in it.
     f32 getGrowth(f32 distSq) const;
-    // Changes the corners, which are relative to the place of the clump: two at the roots, then those above them.
-    // Returns how much lighter a gust makes it, as a factor.
-    f32 shape(const ml::CVec3& pos, f32 growth, ml::CVec3 (&corners)[4]) const;
+
+    // Thread-local per-slot state for parallel scatter grass shaping against an immutable GrassShape.
+    struct SlotContext;
+    void initSlotContext(const MPFDrawItem& item, const MPFDrawSlot& slot, SlotContext& ctx) const;
+    f32 getGrowth(f32 distSq, const SlotContext& ctx) const;
+    f32 shapeToQuad(const ml::CVec3& pos, f32 growth, const SlotContext& ctx, const ml::CVec3& r0, const ml::CVec3& r1,
+                    const ml::CVec3& t0, const ml::CVec3& t1, bool flipOrder, ml::CVec3* outQuad) const;
 
     // How the wind and the characters push a plant to the side
     struct Lean {
@@ -59,7 +61,26 @@ private:
         f32 fromShare, toShare; // of the push: less while the grass rises again, and while the character fades out
         f32 reach;
         u32 walker;             // the pieces of one follow each other
+        f32 minX, maxX, minZ, maxZ; // precomputed XZ bounds (without softness.reach)
     };
+    struct WalkerBounds {
+        f32 minX, maxX, minZ, maxZ;
+        u32 begin, end;
+    };
+public:
+    struct SlotContext {
+        std::vector<PathPiece> nearPaths;
+        std::vector<WalkerBounds> nearWalkers;
+        f32 height = 0.0f;
+        f32 sizeSpread = 0.0f;
+        f32 pushShare = 1.0f;
+        f32 growStart = 0.0f;
+        f32 growStartSq = 0.0f;
+        f32 invGrowSpan = 0.0f;
+        f32 range = 0.0f;
+        bool canLean = false;
+    };
+private:
     // How much of the gusts and of the pushes plants take on. Less for stiffer ones.
     struct Softness {
         f32 gust, push;
@@ -67,26 +88,35 @@ private:
         f32 core;  // the push is full in the inner 1 - 1 / core of the reach
     };
 
-    Lean getLean(const ml::CVec3& pos, const std::vector<PathPiece>& paths, const Softness& softness) const;
+    Lean getLean(const ml::CVec3& pos, const std::vector<PathPiece>& paths, const std::vector<WalkerBounds>& walkers,
+                 const Softness& softness, bool canLean, f32 height) const;
     // How the characters push at `pos`, to the side.
     struct Push {
         f32 x = 0.0f, z = 0.0f;
     };
-    Push getPush(const ml::CVec3& pos, const std::vector<PathPiece>& paths, const Softness& softness) const;
+    Push getPush(const ml::CVec3& pos, const std::vector<PathPiece>& paths, const std::vector<WalkerBounds>& walkers,
+                 const Softness& softness, f32 height) const;
     // From 0 to 1, for a place on the ground
     f32 getGust(const ml::CVec3& pos) const;
     void findPaths();
 
     std::array<Turn, 32> mTurns;
     std::vector<PathPiece> mPaths;
-    // Of the current slot
-    std::vector<PathPiece> mNearPaths;
+    std::vector<WalkerBounds> mWalkers;
+    // Of fixed plants (setPlants)
     f32 mHeight = 0.0f;
-    f32 mSizeSpread = 0.0f;
-    f32 mPushShare = 1.0f;
     f32 mGrowStart = 0.0f;
+    f32 mGrowStartSq = 0.0f;
+    f32 mInvGrowSpan = 0.0f;
     f32 mRange = 0.0f;
+    f32 mLevelView = 1.0f;
+    f32 mGustStrength = 0.0f;
+    f32 mGustTimeOffset = 0.0f;
+    f32 mGustLightScale = 0.0f;
+    f32 mViewAwayScale = 0.0f;
+    f32 mPathsMinX = 0.0f, mPathsMaxX = 0.0f, mPathsMinZ = 0.0f, mPathsMaxZ = 0.0f;
     bool mCanLean = false;
+    bool mIsWindy = false;
 };
 
 } // namespace mpfsys

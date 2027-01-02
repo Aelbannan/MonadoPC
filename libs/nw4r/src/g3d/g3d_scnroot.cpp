@@ -348,6 +348,11 @@ void ScnRoot::DrawOpa() {
     }
 #endif
     SetGlbSettings();
+#ifdef TARGET_PC
+    math::MTX44 proj;
+    GetCurrentCamera().GetProjectionMtx(&proj);
+    ScopedShapeCull shapeCull(proj.m);
+#endif
 
     if (TestScnRootFlag(SCNROOTFLAG_FORCE_RESMDLDRAWMODE)) {
         mpCollection->DrawOpa(&mDrawMode);
@@ -365,6 +370,11 @@ void ScnRoot::DrawOpa(int minPriority, int maxPriority) {
         blocking.emplace();
     }
     SetGlbSettings();
+#ifdef TARGET_PC
+    math::MTX44 proj;
+    GetCurrentCamera().GetProjectionMtx(&proj);
+    ScopedShapeCull shapeCull(proj.m);
+#endif
     mpCollection->DrawOpa(TestScnRootFlag(SCNROOTFLAG_FORCE_RESMDLDRAWMODE) ? &mDrawMode : NULL, minPriority,
                           maxPriority);
     G3DState::Invalidate(G3DState::INVALIDATE_TEV);
@@ -379,6 +389,11 @@ void ScnRoot::DrawXlu() {
     }
 #endif
     SetGlbSettings();
+#ifdef TARGET_PC
+    math::MTX44 proj;
+    GetCurrentCamera().GetProjectionMtx(&proj);
+    ScopedShapeCull shapeCull(proj.m);
+#endif
 
     if (TestScnRootFlag(SCNROOTFLAG_FORCE_RESMDLDRAWMODE)) {
         mpCollection->DrawXlu(&mDrawMode);
@@ -414,6 +429,9 @@ ScnRoot::ScnRoot(MEMAllocator* pAllocator, IScnObjGather* pGather,
 }
 
 ScnRoot::~ScnRoot() {
+#ifdef TARGET_PC
+    ClearModelShapeBoundsCache();
+#endif
     if (mpAnmScn != NULL) {
         mpAnmScn->G3dProc(nw4r::g3d::G3dObj::G3DPROC_DETACH_PARENT, 0, this);
     }

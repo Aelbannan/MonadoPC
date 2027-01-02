@@ -134,6 +134,8 @@ void drawMap(const f32 (&view)[3][4]) {
     GXSetProjection(projection, GX_ORTHOGRAPHIC);
     GXInvalidateVtxCache();
     nw4r::g3d::G3dReset();
+    const nw4r::g3d::ScopedShapeCull shapeCull(projection);
+    const nw4r::g3d::ScopedDepthOnlyShadow depthOnly;
     const ml::CMat34 viewMtx = toMatrix(view);
     u32 matrix = 0;
     for (u32 i = 0; i < sModelCount; i++) {

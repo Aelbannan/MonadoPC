@@ -23,11 +23,576 @@
 #include "monado/config.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
+#include <thread>
 
 namespace mpfsys {
+
+namespace {
+
+constexpr u32 kMaxQuadsPerSlice = 8192; // 32768 vertices, 49152 tri indices (fits u16 GX_QUADS & Aurora u16 numIndices)
+constexpr u32 kMaxScatterWorkers = 4;
+
+struct ScatterSlice {
+    u16 item = 0;
+    std::vector<ml::CVec3> positions;
+    std::vector<MPFDrawCol> colors;
+    std::vector<u8> dl;
+    u32 dlSize = 0;
+    u32 builtQuads = 0;
+    u32 builtTexKey = 0;
+    u32 savedPadOffset = 0;
+    u32 savedPadLen = 0;
+    u8 savedPad[32] = {};
+};
+
+struct ScatterChunk {
+    std::vector<ScatterSlice> opaque;
+    u32 opaqueCount = 0;
+    std::vector<ScatterSlice> translucent;
+    u32 translucentCount = 0;
+};
+
+struct ScatterFrame {
+    ScatterChunk chunks[kMaxScatterWorkers];
+    u32 chunkCount = 0;
+};
+
+struct ScatterRing {
+    const MPFDrawCfg* key = nullptr;
+    u32 active = 0;
+    u64 lastUsedEpoch = 0;
+    ScatterFrame frames[4];
+};
+
+std::vector<std::unique_ptr<ScatterRing>> sScatterRings;
+u64 sScatterEpoch = 1;
+
+ScatterRing& getScatterRing(const MPFDrawCfg* cfg) {
+    for (std::unique_ptr<ScatterRing>& ring : sScatterRings) {
+        if (ring->key == cfg) {
+            ring->lastUsedEpoch = sScatterEpoch;
+            return *ring;
+        }
+    }
+    // Reuse a detached ring once at least 4 frames have passed (guaranteed drained from Aurora's FIFO).
+    for (std::unique_ptr<ScatterRing>& ring : sScatterRings) {
+        if (ring->key == nullptr && sScatterEpoch - ring->lastUsedEpoch >= 4) {
+            ring->key = cfg;
+            ring->active = 0;
+            ring->lastUsedEpoch = sScatterEpoch;
+            return *ring;
+        }
+    }
+    // Bounded LRU eviction: only evict a single ring idle for at least 4 frames (never an in-flight ring).
+    if (sScatterRings.size() >= 16) {
+        ScatterRing* oldest = nullptr;
+        for (std::unique_ptr<ScatterRing>& ring : sScatterRings) {
+            if (sScatterEpoch - ring->lastUsedEpoch >= 4 &&
+                (oldest == nullptr || ring->lastUsedEpoch < oldest->lastUsedEpoch)) {
+                oldest = ring.get();
+            }
+        }
+        if (oldest != nullptr) {
+            oldest->key = cfg;
+            oldest->active = 0;
+            oldest->lastUsedEpoch = sScatterEpoch;
+            return *oldest;
+        }
+    }
+    auto ring = std::make_unique<ScatterRing>();
+    ring->key = cfg;
+    ring->lastUsedEpoch = sScatterEpoch;
+    ScatterRing& ref = *ring;
+    sScatterRings.push_back(std::move(ring));
+    return ref;
+}
+
+ScatterSlice& nextSlice(std::vector<ScatterSlice>& slices, u32& count, u16 item) {
+    if (count >= slices.size()) {
+        slices.emplace_back();
+    }
+    ScatterSlice& slice = slices[count++];
+    slice.item = item;
+    slice.positions.clear();
+    slice.colors.clear();
+    slice.dlSize = 0;
+    return slice;
+}
+
+void buildScatterDL(ScatterSlice& slice, const u8 (&texCoord)[4]) {
+    const u32 quadCount = static_cast<u32>(slice.colors.size());
+    if (quadCount == 0) {
+        slice.dlSize = 0;
+        return;
+    }
+    const u32 vtxCount = quadCount * 4;
+    const u32 rawSize = 3 + vtxCount * 5;
+    const u32 alignedSize = (rawSize + 31u) & ~31u;
+    const u32 texKey = static_cast<u32>(texCoord[0]) | (static_cast<u32>(texCoord[1]) << 8) |
+                       (static_cast<u32>(texCoord[2]) << 16) | (static_cast<u32>(texCoord[3]) << 24);
+    if (slice.builtTexKey != texKey) {
+        slice.builtQuads = 0;
+        slice.savedPadLen = 0;
+        slice.builtTexKey = texKey;
+    } else if (slice.savedPadLen > 0) {
+        std::memcpy(slice.dl.data() + slice.savedPadOffset, slice.savedPad, slice.savedPadLen);
+        slice.savedPadLen = 0;
+    }
+    if (slice.dl.size() < alignedSize) {
+        slice.dl.resize(alignedSize);
+    }
+    u8* base = slice.dl.data();
+    base[0] = 0x81; // GX_QUADS | GX_VTXFMT1
+    base[1] = static_cast<u8>(vtxCount >> 8);
+    base[2] = static_cast<u8>(vtxCount & 0xFF);
+    if (quadCount > slice.builtQuads) {
+        u8* dst = base + 3 + slice.builtQuads * 20;
+        const u8 tc0 = texCoord[0], tc1 = texCoord[1], tc2 = texCoord[2], tc3 = texCoord[3];
+        for (u32 q = slice.builtQuads; q < quadCount; q++) {
+            const u32 v = q * 4;
+            const u8 qHi = static_cast<u8>(q >> 8);
+            const u8 qLo = static_cast<u8>(q & 0xFF);
+
+            const u32 v0 = v;
+            dst[0] = static_cast<u8>(v0 >> 8);
+            dst[1] = static_cast<u8>(v0 & 0xFF);
+            dst[2] = qHi;
+            dst[3] = qLo;
+            dst[4] = tc0;
+
+            const u32 v1 = v + 1;
+            dst[5] = static_cast<u8>(v1 >> 8);
+            dst[6] = static_cast<u8>(v1 & 0xFF);
+            dst[7] = qHi;
+            dst[8] = qLo;
+            dst[9] = tc1;
+
+            const u32 v2 = v + 2;
+            dst[10] = static_cast<u8>(v2 >> 8);
+            dst[11] = static_cast<u8>(v2 & 0xFF);
+            dst[12] = qHi;
+            dst[13] = qLo;
+            dst[14] = tc2;
+
+            const u32 v3 = v + 3;
+            dst[15] = static_cast<u8>(v3 >> 8);
+            dst[16] = static_cast<u8>(v3 & 0xFF);
+            dst[17] = qHi;
+            dst[18] = qLo;
+            dst[19] = tc3;
+
+            dst += 20;
+        }
+        slice.builtQuads = quadCount;
+    }
+    if (alignedSize > rawSize) {
+        slice.savedPadOffset = rawSize;
+        slice.savedPadLen = alignedSize - rawSize;
+        std::memcpy(slice.savedPad, base + rawSize, slice.savedPadLen);
+        std::memset(base + rawSize, 0, slice.savedPadLen);
+    }
+    slice.dlSize = alignedSize;
+}
+
+void drawScatterFrame(const MPFDrawItem* items, const ScatterFrame& frame, bool translucent,
+                      const RootShade& rootShade) {
+    bool boundDesc = false;
+    s32 lastItem = -1;
+    for (u32 c = 0; c < frame.chunkCount; c++) {
+        const ScatterChunk& chunk = frame.chunks[c];
+        const auto& slices = translucent ? chunk.translucent : chunk.opaque;
+        const u32 count = translucent ? chunk.translucentCount : chunk.opaqueCount;
+        for (u32 i = 0; i < count; i++) {
+            const ScatterSlice& slice = slices[i];
+            if (slice.dlSize == 0) {
+                continue;
+            }
+            if (!boundDesc) {
+                GXSetVtxDesc(GX_VA_POS, GX_INDEX16);
+                GXSetVtxDesc(GX_VA_CLR0, GX_INDEX16);
+                MpfGfxMode = -1;
+                boundDesc = true;
+            }
+            if (lastItem != static_cast<s32>(slice.item)) {
+                const MPFDrawItem& item = items[slice.item];
+                rootShade.setTexCoords(item.texCoord);
+                MpfDrawState::bindTexture(item.texIndex, item.lodBias);
+                MpfDrawState::setFogIndex(item.fogIndex);
+                if (item.flags & MPFDrawItem::FLAG_AMBIENT) {
+                    MpfDrawState::applyAmbient();
+                } else {
+                    MpfDrawState::resetAmbient();
+                }
+                lastItem = static_cast<s32>(slice.item);
+            }
+            ml::setVertexArray(GX_VA_POS, slice.positions.data(),
+                               static_cast<u32>(slice.positions.size() * sizeof(ml::CVec3)), sizeof(Vec), true);
+            ml::setVertexArray(GX_VA_CLR0, slice.colors.data(),
+                               static_cast<u32>(slice.colors.size() * sizeof(MPFDrawCol)), sizeof(MPFDrawCol));
+            GXCallDisplayList(slice.dl.data(), slice.dlSize);
+        }
+    }
+}
+
+struct ScatterItemCorners {
+    ml::CVec3 corners[66]; // 2 roots + up to 32 tip pairs
+    s32 variantCount = 8;
+    s32 variantMask = 0;
+    f32 fadeScale = 1.0f;
+    f32 fadeEndSq = 0.0f;
+    f32 fadeStartSq = 0.0f;
+    f32 fadeStart = 0.0f;
+    f32 nearRange = 0.0f;
+    bool canBeOpaque = true;
+};
+
+struct ScatterJobContext {
+    const MPFDrawItem* items = nullptr;
+    const ScatterItemCorners* itemCorners = nullptr;
+    const GrassShape* shape = nullptr;
+    MPFDrawSlot* const* slots = nullptr;
+    u32 chunkStarts[kMaxScatterWorkers + 1] = {};
+    ScatterFrame* frame = nullptr;
+    f32 viewPosX = 0.0f, viewPosY = 0.0f, viewPosZ = 0.0f;
+    f32 viewAxisX = 0.0f, viewAxisY = 0.0f, viewAxisZ = 0.0f;
+    f32 invAxisLenSq = 1.0f;
+    f32 heightScale = 1.0f;
+};
+
+void processScatterChunk(const ScatterJobContext& job, u32 chunkIdx, GrassShape::SlotContext& slotCtx) {
+    ScatterChunk& chunk = job.frame->chunks[chunkIdx];
+    chunk.opaqueCount = 0;
+    chunk.translucentCount = 0;
+
+    const u32 slotBegin = job.chunkStarts[chunkIdx];
+    const u32 slotEnd = job.chunkStarts[chunkIdx + 1];
+    if (slotBegin >= slotEnd) {
+        return;
+    }
+
+    const MPFDrawItem* items = job.items;
+    const GrassShape* shape = job.shape;
+    const f32 viewPosX = job.viewPosX, viewPosY = job.viewPosY, viewPosZ = job.viewPosZ;
+    const f32 viewAxisX = job.viewAxisX, viewAxisY = job.viewAxisY, viewAxisZ = job.viewAxisZ;
+    const f32 invAxisLenSq = job.invAxisLenSq;
+    const f32 heightScale = job.heightScale;
+
+    s32 currentItem = -1;
+    ScatterSlice* opaque = nullptr;
+    ScatterSlice* translucent = nullptr;
+
+    for (u32 sIdx = slotBegin; sIdx < slotEnd; sIdx++) {
+        MPFDrawSlot* slot = job.slots[sIdx];
+        const u8 itemIndex = slot->item;
+        const MPFDrawItem& item = items[itemIndex];
+        const ScatterItemCorners& ic = job.itemCorners[itemIndex];
+
+        if (currentItem != itemIndex) {
+            if (opaque != nullptr) {
+                buildScatterDL(*opaque, items[currentItem].texCoord);
+                opaque = nullptr;
+            }
+            if (translucent != nullptr) {
+                buildScatterDL(*translucent, items[currentItem].texCoord);
+                translucent = nullptr;
+            }
+            currentItem = itemIndex;
+        }
+
+        const bool isFadeOut = (slot->flags & MPFDrawSlot::FLAG_FADE_OUT) != 0;
+        const f32 rangeSq = slot->range * slot->range;
+        const f32 nearRange = ic.nearRange;
+        const f32 fadeScale = ic.fadeScale;
+        const f32 fadeEndSq = ic.fadeEndSq;
+        const f32 fadeStartSq = ic.fadeStartSq;
+        const f32 fadeStart = ic.fadeStart;
+        const bool canBeOpaque = ic.canBeOpaque;
+        const s32 variantCount = ic.variantCount;
+        const s32 variantMask = ic.variantMask;
+        const ml::CVec3* corners = ic.corners;
+        const s32 count = slot->count;
+        MPFDrawSprite* sprite = &slot->sprites[0];
+
+        if (shape != nullptr) {
+            shape->initSlotContext(item, *slot, slotCtx);
+        }
+        bool allFadedIn = !isFadeOut;
+
+        for (s32 i = 0; i < count; i++, sprite++) {
+            const f32 dx = sprite->pos.x - viewPosX;
+            const f32 dy = sprite->pos.y - viewPosY;
+            const f32 dz = sprite->pos.z - viewPosZ;
+            const f32 distSq = dx * dx + dy * dy + dz * dz;
+            s32 alpha;
+            bool isNear = false;
+            if (isFadeOut) {
+                if (sprite->fade == 0) {
+                    continue;
+                }
+                f32 depth = viewAxisX * dx + viewAxisY * dy + viewAxisZ * dz;
+                if (depth <= 0.0f) {
+                    sprite->fade = 0;
+                    continue;
+                }
+                depth *= invAxisLenSq;
+                const f32 radius = depth * heightScale + nearRange;
+                const f32 sx = dx - viewAxisX * depth;
+                const f32 sy = dy - viewAxisY * depth;
+                const f32 sz = dz - viewAxisZ * depth;
+                if (sx * sx + sy * sy + sz * sz >= radius * radius) {
+                    sprite->fade = 0;
+                    continue;
+                }
+                sprite->fade--;
+                alpha = sprite->fade * 17;
+                slot->flags |= MPFDrawSlot::FLAG_FADING;
+            } else {
+                if (rangeSq > distSq) {
+                    if (nearRange < distSq) {
+                        f32 depth = viewAxisX * dx + viewAxisY * dy + viewAxisZ * dz;
+                        if (depth <= 0.0f) {
+                            sprite->fade = 15;
+                            continue;
+                        }
+                        depth *= invAxisLenSq;
+                        const f32 radius = depth * heightScale + nearRange;
+                        const f32 sx = dx - viewAxisX * depth;
+                        const f32 sy = dy - viewAxisY * depth;
+                        const f32 sz = dz - viewAxisZ * depth;
+                        if (sx * sx + sy * sy + sz * sz >= radius * radius) {
+                            sprite->fade = 15;
+                            continue;
+                        }
+                    }
+                    if (sprite->fade < 15) {
+                        sprite->fade++;
+                        alpha = sprite->fade * 17;
+                        if (sprite->fade < 15) {
+                            allFadedIn = false;
+                        }
+                    } else {
+                        alpha = 0xFF;
+                    }
+                    if (distSq < fadeEndSq) {
+                        if (!(distSq > fadeStartSq)) {
+                            continue;
+                        }
+                        alpha = static_cast<s32>(255.0f * (fadeScale * (nw4r::math::FSqrt(distSq) - fadeStart)));
+                        isNear = true;
+                    }
+                } else {
+                    allFadedIn = false;
+                    if (sprite->fade == 0) {
+                        continue;
+                    }
+                    f32 depth = viewAxisX * dx + viewAxisY * dy + viewAxisZ * dz;
+                    if (depth <= 0.0f) {
+                        sprite->fade = 0;
+                        continue;
+                    }
+                    depth *= invAxisLenSq;
+                    const f32 radius = depth * heightScale + nearRange;
+                    const f32 sx = dx - viewAxisX * depth;
+                    const f32 sy = dy - viewAxisY * depth;
+                    const f32 sz = dz - viewAxisZ * depth;
+                    if (sx * sx + sy * sy + sz * sz >= radius * radius) {
+                        sprite->fade = 0;
+                        continue;
+                    }
+                    sprite->fade--;
+                    alpha = sprite->fade * 17;
+                }
+            }
+
+            f32 growth = 1.0f;
+            if (shape != nullptr && canBeOpaque) {
+                growth = sprite->fade * (1.0f / 15.0f) * shape->getGrowth(distSq, slotCtx);
+                if (growth < 0.02f) {
+                    continue;
+                }
+                if (!isNear) {
+                    alpha = 0xFF;
+                }
+            }
+
+            const bool isOpaqueQuad = (alpha == 0xFF && canBeOpaque);
+            ScatterSlice* slice;
+            if (isOpaqueQuad) {
+                if (opaque == nullptr) {
+                    opaque = &nextSlice(chunk.opaque, chunk.opaqueCount, itemIndex);
+                }
+                slice = opaque;
+            } else {
+                if (translucent == nullptr) {
+                    translucent = &nextSlice(chunk.translucent, chunk.translucentCount, itemIndex);
+                }
+                slice = translucent;
+            }
+
+            s32 red = sprite->color.r;
+            s32 green = sprite->color.g;
+            s32 blue = sprite->color.b;
+            const s32 seed = blue + red + (green + i);
+            const s32 variant = (variantMask & (seed % variantCount * 2)) + 2;
+            const size_t posBase = slice->positions.size();
+            if (posBase + 4 > slice->positions.capacity()) {
+                slice->positions.reserve(std::max<size_t>(slice->positions.capacity() * 2, posBase + 1024));
+                slice->colors.reserve(std::max<size_t>(slice->colors.capacity() * 2, (posBase >> 2) + 256));
+            }
+            slice->positions.resize(posBase + 4);
+            ml::CVec3* outQuad = slice->positions.data() + posBase;
+            if (shape != nullptr) {
+                const f32 light = shape->shapeToQuad(sprite->pos, growth, slotCtx, corners[0], corners[1],
+                                                     corners[variant], corners[variant + 1], (seed & 1) != 0, outQuad);
+                red = std::min(static_cast<s32>(red * light), 0xFF);
+                green = std::min(static_cast<s32>(green * light), 0xFF);
+                blue = std::min(static_cast<s32>(blue * light), 0xFF);
+            } else if (seed & 1) {
+                nw4r::math::VEC3Add(outQuad[3], sprite->pos, corners[0]);
+                nw4r::math::VEC3Add(outQuad[0], sprite->pos, corners[1]);
+                nw4r::math::VEC3Add(outQuad[2], sprite->pos, corners[variant]);
+                nw4r::math::VEC3Add(outQuad[1], sprite->pos, corners[variant + 1]);
+            } else {
+                nw4r::math::VEC3Add(outQuad[0], sprite->pos, corners[0]);
+                nw4r::math::VEC3Add(outQuad[3], sprite->pos, corners[1]);
+                nw4r::math::VEC3Add(outQuad[1], sprite->pos, corners[variant]);
+                nw4r::math::VEC3Add(outQuad[2], sprite->pos, corners[variant + 1]);
+            }
+            nw4r::ut::Color color ALIGN(4) =
+                (((alpha >> 2) << 8) | ((blue >> 2) << 14)) | (((red >> 2) << 26) | ((green >> 2) << 20));
+            slice->colors.push_back({color.r, color.g, color.b});
+
+            if (slice->colors.size() >= kMaxQuadsPerSlice) {
+                buildScatterDL(*slice, items[currentItem].texCoord);
+                if (isOpaqueQuad) {
+                    opaque = nullptr;
+                } else {
+                    translucent = nullptr;
+                }
+            }
+        }
+        if (!isFadeOut) {
+            if (allFadedIn) {
+                slot->flags |= MPFDrawSlot::FLAG_ALL_FADED_IN;
+            } else {
+                slot->flags &= (u8)~MPFDrawSlot::FLAG_ALL_FADED_IN;
+            }
+        }
+    }
+
+    if (opaque != nullptr) {
+        buildScatterDL(*opaque, items[currentItem].texCoord);
+    }
+    if (translucent != nullptr) {
+        buildScatterDL(*translucent, items[currentItem].texCoord);
+    }
+}
+
+class ScatterWorkerPool {
+public:
+    static ScatterWorkerPool& instance() {
+        static ScatterWorkerPool pool;
+        return pool;
+    }
+
+    u32 maxWorkers() const { return mNumWorkers; }
+
+    void run(const ScatterJobContext& job, u32 numChunks) {
+        if (numChunks <= 1 || mThreads.empty()) {
+            processScatterChunk(job, 0, mMainScratch);
+            return;
+        }
+        const u32 bgCount = numChunks - 1;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            mJob = &job;
+            mActiveBg = bgCount;
+            mRemaining.store(bgCount, std::memory_order_release);
+            mGen++;
+        }
+        mWorkCv.notify_all();
+        processScatterChunk(job, 0, mMainScratch);
+        if (mRemaining.load(std::memory_order_acquire) != 0) {
+            std::unique_lock<std::mutex> lock(mMutex);
+            mDoneCv.wait(lock, [&] { return mRemaining.load(std::memory_order_acquire) == 0; });
+        }
+    }
+
+    ~ScatterWorkerPool() {
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            mStop = true;
+            mGen++;
+        }
+        mWorkCv.notify_all();
+        for (std::thread& t : mThreads) {
+            if (t.joinable()) {
+                t.join();
+            }
+        }
+    }
+
+private:
+    ScatterWorkerPool() {
+        const unsigned hw = std::thread::hardware_concurrency();
+        mNumWorkers = std::clamp<u32>(hw > 0 ? hw : 1u, 1u, kMaxScatterWorkers);
+        const u32 bgThreads = mNumWorkers - 1;
+        mThreads.reserve(bgThreads);
+        for (u32 idx = 1; idx <= bgThreads; idx++) {
+            mThreads.emplace_back([this, idx] { workerLoop(idx); });
+        }
+    }
+
+    void workerLoop(u32 workerIdx) {
+        GrassShape::SlotContext scratch;
+        u64 seenGen = 0;
+        while (true) {
+            const ScatterJobContext* job = nullptr;
+            bool runTask = false;
+            {
+                std::unique_lock<std::mutex> lock(mMutex);
+                mWorkCv.wait(lock, [&] { return mGen != seenGen; });
+                seenGen = mGen;
+                if (mStop) {
+                    return;
+                }
+                if (workerIdx <= mActiveBg) {
+                    job = mJob;
+                    runTask = true;
+                }
+            }
+            if (runTask) {
+                processScatterChunk(*job, workerIdx, scratch);
+                if (mRemaining.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                    std::lock_guard<std::mutex> lock(mMutex);
+                    mDoneCv.notify_one();
+                }
+            }
+        }
+    }
+
+    u32 mNumWorkers = 1;
+    std::vector<std::thread> mThreads;
+    GrassShape::SlotContext mMainScratch;
+    std::mutex mMutex;
+    std::condition_variable mWorkCv;
+    std::condition_variable mDoneCv;
+    const ScatterJobContext* mJob = nullptr;
+    u64 mGen = 0;
+    u32 mActiveBg = 0;
+    std::atomic<u32> mRemaining{0};
+    bool mStop = false;
+};
+
+} // namespace
 
 // Cleared bits for the squares that are placed already. A longer range has more of them than the work area holds.
 static u32* getPlacedBits(s32 count) {
@@ -78,10 +643,10 @@ void MPFDrawDisplayList::updateSlotChain(u32 mask) {
                     if (mask & (1 << slot->item)) {
                         slot->flags = flags & (u8)~(MPFDrawSlot::FLAG_FADE_OUT | MPFDrawSlot::FLAG_FADING);
                     } else {
-                        slot->flags = flags | MPFDrawSlot::FLAG_FADE_OUT;
+                        slot->flags = (flags | MPFDrawSlot::FLAG_FADE_OUT) & (u8)~MPFDrawSlot::FLAG_ALL_FADED_IN;
                     }
                 } else {
-                    slot->flags = flags | MPFDrawSlot::FLAG_FADE_OUT;
+                    slot->flags = (flags | MPFDrawSlot::FLAG_FADE_OUT) & (u8)~MPFDrawSlot::FLAG_ALL_FADED_IN;
                 }
             }
         } else {
@@ -1008,35 +1573,25 @@ void MPFDrawDisplayList::updateItems(MPFDrawHeader* node, s32 updateAll, s32 pla
     DCStoreRange(mDstArena, mHeader->itemCount * 0x600);
 }
 
-// Picks the display list of a finished entry: the item's template when it is full, or else a
-// copy cut to its vertex count.
-void MPFDrawDisplayList::finishEntry(MPFDispEntry* entry) {
-    if (entry->vertexCount == MPFDispEntry::VERTEX_MAX) {
-        u16 item = entry->item;
-        u32 size = 0x300;
-        u32 offset = item * size;
-        u8* lists = mSrcArena;
-        entry->displayListSize = size;
-        entry->displayList = lists + offset;
-    } else {
-        if (entry->flags & MPFDispEntry::FLAG_TRANSLUCENT) {
-            entry->displayList = &mDstArena[entry->item * 0x600 + 0x300];
-        } else {
-            entry->displayList = &mDstArena[entry->item * 0x600];
-        }
-        s32 size = (entry->vertexCount + 1) * 3;
-        if (size & 0x1f) {
-            entry->displayListSize = size + (0x20 - (size & 0x1f));
-        } else {
-            entry->displayListSize = size;
-        }
-        memcpy(entry->displayList, &mSrcArena[entry->item * 0x300], entry->displayListSize);
-        while (size < entry->displayListSize) {
-            entry->displayList[size] = 0;
-            size++;
-        }
-        entry->displayList[2] = (u8)entry->vertexCount;
+void MPFDrawDisplayList::releaseCfg(const MPFDrawCfg* cfg) {
+    if (cfg == nullptr) {
+        return;
     }
+    for (std::unique_ptr<ScatterRing>& ring : sScatterRings) {
+        if (ring->key == cfg) {
+            ring->key = nullptr;
+        }
+    }
+}
+
+void MPFDrawDisplayList::advanceScatterFrame() {
+    ++sScatterEpoch;
+    sScatterRings.erase(
+        std::remove_if(sScatterRings.begin(), sScatterRings.end(),
+                       [](const std::unique_ptr<ScatterRing>& ring) {
+                           return ring->key == nullptr && sScatterEpoch - ring->lastUsedEpoch >= 4;
+                       }),
+        sScatterRings.end());
 }
 
 // Corner offsets of an item facing the view: the two at the ground, then a pair per top
@@ -1163,259 +1718,154 @@ bool MPFDrawSlot::isInFront() {
 
 namespace mpfsys {
 
-// Starts a display-list entry for a slot's item.
-static inline void startEntry(MPFDispEntry* entry, const MPFDrawSlot* slot) {
-    entry->vertexCount = 0;
-    entry->flags = 0;
-    entry->nextPosition = entry->positions;
-    entry->nextColor = entry->colors;
-    entry->byteCount = 3;
-    entry->item = slot->item;
-}
+// Writes the billboards in view as quads, batched per item and parallelized across worker threads.
+void MPFDrawDisplayList::writeDispList(MPFDispEntry* /*entries*/, s32* counter, s32 /*limit*/) {
+    MPFDrawCfg* cfg = (MPFDrawCfg*)MpfDispListBuffer;
+    ScatterRing& ring = getScatterRing(cfg);
+    ring.active = (ring.active + 1u) & 3u;
+    ScatterFrame& frame = ring.frames[ring.active];
+    frame.chunkCount = 0;
+    *counter = 0;
 
-// Writes the billboards in view as quads, one opaque and one translucent entry at a time.
-void MPFDrawDisplayList::writeDispList(MPFDispEntry* entries, s32* counter, s32 limit) {
-    // Not through getData: the parameters are then saved in another order.
     MPFDrawItem* items = (MPFDrawItem*)((u8*)sMpfFile + mHeader->itemOffset);
-    s32 currentItem = -1;
-    ml::CVec3* corners = (ml::CVec3*)Coli_GetWorkArea();
-    s32 variantMask = 0;
-    s32 variantCount = 8;
-    MPFDispEntry* opaque = nullptr;
-    MPFDispEntry* translucent = nullptr;
-    f32 distSq;
-    f32 minFadeEnd = sMpfsysDrawState->getNearFadeEnd();
-    MPFDrawSlot* slot = mSlotHead;
-    f32 minFadeStart = sMpfsysDrawState->mNearFadeStart;
-    BOOL canBeOpaque;
+    const f32 minFadeEnd = sMpfsysDrawState->getNearFadeEnd();
+    const f32 minFadeStart = sMpfsysDrawState->mNearFadeStart;
+
+    const f32 viewPosX = sMpfViewPos.x, viewPosY = sMpfViewPos.y, viewPosZ = sMpfViewPos.z;
+    const f32 viewAxisX = sMpfViewAxis.x, viewAxisY = sMpfViewAxis.y, viewAxisZ = sMpfViewAxis.z;
+    const f32 invAxisLenSq = sMpfViewAxisInvLenSq;
+    const f32 heightScale = sMpfViewHeightScale;
+    const f32 coneRadiusMul = 1.0f + heightScale;
+
+    static std::vector<MPFDrawSlot*> visibleSlots;
+    visibleSlots.clear();
+    u32 seenItemMask = 0;
+    u32 totalSprites = 0;
+
+    for (MPFDrawSlot* slot = mSlotHead; slot != nullptr; slot = slot->chainNext) {
+        if (!slot->isInFront()) {
+            continue;
+        }
+        const u8 itemIndex = slot->item;
+        const MPFDrawItem& item = items[itemIndex];
+        if (sMpfHiddenParts[item.mapPart >> 5] & (1 << (item.mapPart & 31))) {
+            continue;
+        }
+
+        // Conservative slot-level view-cone rejection when all sprites in the slot are already steady at fade==15.
+        if (!(slot->flags & MPFDrawSlot::FLAG_FADE_OUT) && (slot->flags & MPFDrawSlot::FLAG_ALL_FADED_IN)) {
+            const f32 square = (slot->flags & MPFDrawSlot::FLAG_RADIUS_40) ? 40.0f
+                               : (slot->flags & MPFDrawSlot::FLAG_RADIUS_20) ? 20.0f
+                                                                             : 10.0f;
+            const f32 halfSq = 0.5f * square;
+            const f32 halfH = 0.5f * (slot->maxY - slot->pos.y);
+            const f32 horizR = 0.85f * square;
+            const f32 boundR = std::sqrt(horizR * horizR + halfH * halfH);
+            const f32 scx = (slot->pos.x - halfSq) - viewPosX;
+            const f32 scy = 0.5f * (slot->pos.y + slot->maxY) - viewPosY;
+            const f32 scz = (slot->pos.z - halfSq) - viewPosZ;
+            const f32 slotDistSq = scx * scx + scy * scy + scz * scz;
+            const f32 safeRange = slot->range - boundR;
+            if (safeRange > 0.0f && slotDistSq < safeRange * safeRange) {
+                const f32 slotDepth = viewAxisX * scx + viewAxisY * scy + viewAxisZ * scz;
+                if (slotDepth <= -boundR) {
+                    continue;
+                }
+                const f32 t = slotDepth > 0.0f ? slotDepth * invAxisLenSq : 0.0f;
+                const f32 coneR = t * heightScale + item.nearRange + boundR * coneRadiusMul;
+                const f32 projSq = slotDepth * slotDepth * invAxisLenSq;
+                if (slotDistSq - projSq >= coneR * coneR) {
+                    continue;
+                }
+            }
+        }
+
+        visibleSlots.push_back(slot);
+        seenItemMask |= (1u << itemIndex);
+        totalSprites += slot->count;
+    }
+
+    if (visibleSlots.empty()) {
+        return;
+    }
+
+    ScatterItemCorners itemCorners[16];
+    const u32 itemCount = std::min<u32>(mHeader->itemCount, 16u);
+    for (u32 idx = 0; idx < itemCount; idx++) {
+        if (!(seenItemMask & (1u << idx))) {
+            continue;
+        }
+        MPFDrawItem* item = &items[idx];
+        ScatterItemCorners& ic = itemCorners[idx];
+        calcCorners(item, ic.corners, &ic.variantCount, &ic.variantMask);
+        f32 fadeEnd = item->fadeEnd;
+        f32 fadeStart;
+        if (minFadeEnd > fadeEnd) {
+            fadeEnd = minFadeEnd;
+            fadeStart = minFadeStart;
+        } else {
+            fadeStart = item->fadeStart;
+        }
+        ic.fadeScale = 1.0f / (fadeEnd - fadeStart);
+        ic.fadeEndSq = fadeEnd * fadeEnd;
+        ic.fadeStartSq = fadeStart * fadeStart;
+        ic.fadeStart = fadeStart;
+        ic.nearRange = item->nearRange;
+        ic.canBeOpaque = !(item->flags & MPFDrawItem::FLAG_TRANSLUCENT);
+    }
+
     std::optional<GrassShape> shape; // PC version
     if (monado::config::getBetterGrass()) {
         shape.emplace();
     }
-    while (slot != nullptr) {
-        if (slot->isInFront()) {
-            u8 itemIndex = slot->item;
-            MPFDrawItem* item = &items[itemIndex];
-            if (sMpfHiddenParts[item->mapPart >> 5] & (1 << (item->mapPart & 31))) {
-                slot = slot->chainNext;
-                continue;
-            }
 
-            f32 fadeEnd = item->fadeEnd;
-            f32 fadeStart;
-            if (minFadeEnd > fadeEnd) {
-                fadeEnd = minFadeEnd;
-                fadeStart = minFadeStart;
-            } else {
-                fadeStart = item->fadeStart;
-            }
-            f32 fadeScale = 1.0f / (fadeEnd - fadeStart);
-            f32 fadeEndSq = fadeEnd * fadeEnd;
-            f32 fadeStartSq = fadeStart * fadeStart;
+    ScatterWorkerPool& pool = ScatterWorkerPool::instance();
+    u32 numChunks = (totalSprites >= 2048 && visibleSlots.size() >= 4) ? pool.maxWorkers() : 1u;
+    if (numChunks > visibleSlots.size()) {
+        numChunks = static_cast<u32>(visibleSlots.size());
+    }
+    frame.chunkCount = numChunks;
 
-            if (currentItem != itemIndex) {
-                if (opaque != nullptr) {
-                    finishEntry(opaque);
-                    opaque = nullptr;
-                }
-                if (translucent != nullptr) {
-                    finishEntry(translucent);
-                    translucent = nullptr;
-                }
-                if (limit <= *counter && opaque == nullptr && translucent == nullptr) {
-                    return;
-                }
-                calcCorners(item, corners, &variantCount, &variantMask);
-                currentItem = slot->item;
-                canBeOpaque = !(item->flags & MPFDrawItem::FLAG_TRANSLUCENT);
-            }
+    ScatterJobContext job;
+    job.items = items;
+    job.itemCorners = itemCorners;
+    job.shape = shape ? &*shape : nullptr;
+    job.slots = visibleSlots.data();
+    job.frame = &frame;
+    job.viewPosX = viewPosX;
+    job.viewPosY = viewPosY;
+    job.viewPosZ = viewPosZ;
+    job.viewAxisX = viewAxisX;
+    job.viewAxisY = viewAxisY;
+    job.viewAxisZ = viewAxisZ;
+    job.invAxisLenSq = invAxisLenSq;
+    job.heightScale = heightScale;
 
-            f32 rangeSq = slot->range * slot->range;
-            f32 nearRange = item->nearRange;
-            s32 count = slot->count;
-            MPFDrawSprite* sprite = &slot->sprites[0];
-            if (shape) {
-                shape->setSlot(*item, *slot);
-            }
-            for (s32 i = 0; i < count; i++, sprite++) {
-                ml::CVec3 diff;
-                ml::CVec3 side;
-                s32 alpha;
-                bool isNear = false;
-                if (slot->flags & MPFDrawSlot::FLAG_FADE_OUT) {
-                    if (sprite->fade == 0) {
-                        continue;
-                    }
-                    nw4r::math::VEC3Sub(diff, sprite->pos, sMpfViewPos);
-                    f32 depth = sMpfViewAxis.dot(diff);
-                    if (depth <= 0.0f) {
-                        sprite->fade = 0;
-                        continue;
-                    }
-                    depth *= sMpfViewAxisInvLenSq;
-                    f32 radius = depth * sMpfViewHeightScale + nearRange;
-                    nw4r::math::VEC3Scale(side, sMpfViewAxis, depth);
-                    nw4r::math::VEC3Sub(side, diff, side);
-                    if (ml::CVec3::dot(side, side) >= radius * radius) {
-                        sprite->fade = 0;
-                        continue;
-                    }
-                    sprite->fade--;
-                    alpha = sprite->fade * 17;
-                    slot->flags |= MPFDrawSlot::FLAG_FADING;
-                } else {
-                    nw4r::math::VEC3Sub(diff, sprite->pos, sMpfViewPos);
-                    distSq = ml::CVec3::dot(diff, diff);
-                    if (rangeSq > distSq) {
-                        if (nearRange < distSq) {
-                            f32 depth = sMpfViewAxis.dot(diff);
-                            if (depth <= 0.0f) {
-                                sprite->fade = 15;
-                                continue;
-                            }
-                            depth *= sMpfViewAxisInvLenSq;
-                            f32 radius = depth * sMpfViewHeightScale + nearRange;
-                            nw4r::math::VEC3Scale(side, sMpfViewAxis, depth);
-                            nw4r::math::VEC3Sub(side, diff, side);
-                            if (ml::CVec3::dot(side, side) >= radius * radius) {
-                                sprite->fade = 15;
-                                continue;
-                            }
-                        }
-                        if (sprite->fade < 15) {
-                            sprite->fade++;
-                            alpha = sprite->fade * 17;
-                        } else {
-                            alpha = 0xFF;
-                        }
-                        if (distSq < fadeEndSq) {
-                            if (!(distSq > fadeStartSq)) {
-                                continue;
-                            }
-                            alpha = 255.0f * (fadeScale * (nw4r::math::FSqrt(distSq) - fadeStart));
-                            isNear = true;
-                        }
-                    } else {
-                        if (sprite->fade == 0) {
-                            continue;
-                        }
-                        f32 depth = sMpfViewAxis.dot(diff);
-                        if (depth <= 0.0f) {
-                            sprite->fade = 0;
-                            continue;
-                        }
-                        depth *= sMpfViewAxisInvLenSq;
-                        f32 radius = depth * sMpfViewHeightScale + nearRange;
-                        nw4r::math::VEC3Scale(side, sMpfViewAxis, depth);
-                        nw4r::math::VEC3Sub(side, diff, side);
-                        if (ml::CVec3::dot(side, side) >= radius * radius) {
-                            sprite->fade = 0;
-                            continue;
-                        }
-                        sprite->fade--;
-                        alpha = sprite->fade * 17;
-                    }
-                }
-
-                f32 growth = 1.0f;
-                if (shape && canBeOpaque) { // PC version: instead of the fade far away, which has no depth for shadows
-                    growth = sprite->fade / 15.0f * shape->getGrowth(ml::CVec3::dot(diff, diff));
-                    if (growth < 0.02f) {
-                        continue;
-                    }
-                    if (!isNear) {
-                        alpha = 0xFF;
-                    }
-                }
-
-                MPFDispEntry* entry;
-                if (alpha == 0xFF && canBeOpaque) {
-                    if (opaque == nullptr) {
-                        if (limit <= *counter) {
-                            if (translucent != nullptr) {
-                                continue;
-                            }
-                            return;
-                        }
-                        (*counter)++;
-                        opaque = entries;
-                        startEntry(opaque, slot);
-                        entries++;
-                    }
-                    entry = opaque;
-                } else {
-                    if (translucent == nullptr) {
-                        if (limit <= *counter) {
-                            if (opaque != nullptr) {
-                                continue;
-                            }
-                            return;
-                        }
-                        (*counter)++;
-                        translucent = entries;
-                        startEntry(translucent, slot);
-                        translucent->flags |= MPFDispEntry::FLAG_TRANSLUCENT;
-                        entries++;
-                    }
-                    entry = translucent;
-                }
-
-                s32 red = sprite->color.r;
-                s32 green = sprite->color.g;
-                s32 blue = sprite->color.b;
-                s32 seed = blue + red + (green + i);
-                s32 variant = (variantMask & (seed % variantCount * 2)) + 2;
-                const ml::CVec3* ends[4] = {&corners[0], &corners[1], &corners[variant], &corners[variant + 1]};
-                ml::CVec3 shaped[4];
-                if (shape) {
-                    for (int k = 0; k < 4; k++) {
-                        shaped[k] = *ends[k];
-                        ends[k] = &shaped[k];
-                    }
-                    const f32 light = shape->shape(sprite->pos, growth, shaped);
-                    red = std::min((s32)(red * light), 0xFF);
-                    green = std::min((s32)(green * light), 0xFF);
-                    blue = std::min((s32)(blue * light), 0xFF);
-                }
-                // GX_RGBA6 colour.
-                // Word-aligned: retail stores the packed word and reads the bytes back.
-                nw4r::ut::Color color ALIGN(4) = (((alpha >> 2) << 8) | ((blue >> 2) << 14)) | (((red >> 2) << 26) | ((green >> 2) << 20));
-                if (seed & 1) {
-                    nw4r::math::VEC3Add(entry->nextPosition[3], sprite->pos, *ends[0]);
-                    nw4r::math::VEC3Add(entry->nextPosition[0], sprite->pos, *ends[1]);
-                    nw4r::math::VEC3Add(entry->nextPosition[2], sprite->pos, *ends[2]);
-                    nw4r::math::VEC3Add(entry->nextPosition[1], sprite->pos, *ends[3]);
-                } else {
-                    nw4r::math::VEC3Add(entry->nextPosition[0], sprite->pos, *ends[0]);
-                    nw4r::math::VEC3Add(entry->nextPosition[3], sprite->pos, *ends[1]);
-                    nw4r::math::VEC3Add(entry->nextPosition[1], sprite->pos, *ends[2]);
-                    nw4r::math::VEC3Add(entry->nextPosition[2], sprite->pos, *ends[3]);
-                }
-                entry->nextPosition += 4;
-                entry->nextColor->r = color.r;
-                entry->nextColor->g = color.g;
-                entry->nextColor->b = color.b;
-                entry->nextColor++;
-                entry->vertexCount += 4;
-                entry->byteCount += 4 * 3;
-                if (entry->vertexCount >= MPFDispEntry::VERTEX_MAX) {
-                    finishEntry(entry);
-                    if (alpha == 0xFF && canBeOpaque) {
-                        opaque = nullptr;
-                    } else {
-                        translucent = nullptr;
-                    }
-                }
+    job.chunkStarts[0] = 0;
+    if (numChunks == 1) {
+        job.chunkStarts[1] = static_cast<u32>(visibleSlots.size());
+    } else {
+        const u32 targetPerChunk = (totalSprites + numChunks - 1) / numChunks;
+        u32 curSprites = 0;
+        u32 c = 1;
+        for (u32 i = 0; i < visibleSlots.size() && c < numChunks; i++) {
+            curSprites += visibleSlots[i]->count;
+            if (curSprites >= targetPerChunk * c) {
+                job.chunkStarts[c++] = i + 1;
             }
         }
-        slot = slot->chainNext;
+        while (c <= numChunks) {
+            job.chunkStarts[c++] = static_cast<u32>(visibleSlots.size());
+        }
     }
 
-    if (opaque != nullptr) {
-        finishEntry(opaque);
-    }
-    if (translucent != nullptr) {
-        finishEntry(translucent);
+    pool.run(job, numChunks);
+
+    for (u32 c = 0; c < numChunks; c++) {
+        if (frame.chunks[c].opaqueCount > 0 || frame.chunks[c].translucentCount > 0) {
+            *counter = 1;
+            break;
+        }
     }
 }
 
@@ -1433,93 +1883,55 @@ void MPFDrawDisplayList::drawTranslucent(MPFDrawHeader* node) {
     }
 }
 
-// Sets up the material of an entry and draws it.
-static inline void drawEntry(MPFDrawItem* items, MPFDispEntry* entry, u8* entries, u32 positions, u32 colors,
-                             const RootShade& rootShade) { // name-guess
-    rootShade.setTexCoords(items[entry->item].texCoord);
-    MpfDrawState::bindTexture(items[entry->item].texIndex, items[entry->item].lodBias);
-    MpfDrawState::setFogIndex(items[entry->item].fogIndex);
-    if (items[entry->item].flags & MPFDrawItem::FLAG_AMBIENT) {
-        MpfDrawState::applyAmbient();
-    } else {
-        MpfDrawState::resetAmbient();
-    }
-    ml::setVertexArray(GX_VA_POS, entries + positions, sizeof(entry->positions), sizeof(Vec), true);
-    ml::setVertexArray(GX_VA_CLR0, entries + colors, sizeof(entry->colors), sizeof(MPFDrawCol));
-    GXCallDisplayList(entry->displayList, entry->displayListSize);
-}
-
 // Draws the opaque entries of the current buffer.
 void MPFDrawDisplayList::drawOpaqueEntries() {
     MPFDrawCfg* cfg = (MPFDrawCfg*)MpfDispListBuffer;
-    u32 offset;
-    u32 positions;
-    u32 colors;
     MPFDrawItem* items = sMpfFile->getData<MPFDrawItem>(mHeader->itemOffset);
-    u8* entries = (u8*)cfg->entries;
     s32 count;
-    s32 i;
 
     if (cfg->flags & MPFDrawCfg::FLAG_FIRST) {
         count = cfg->firstCount;
     } else {
         if (!(cfg->flags & MPFDrawCfg::FLAG_SECOND)) return;
         count = cfg->secondCount;
-        entries += cfg->capacity * sizeof(MPFDispEntry);
     }
     if (count == 0) return;
+
+    ScatterRing& ring = getScatterRing(cfg);
+    const ScatterFrame& frame = ring.frames[ring.active];
+    if (frame.chunkCount == 0) return;
 
     MpfDrawState::setupGfxMode5();
     MpfDrawState::disableAlphaBlend();
     MpfDrawState::enableZWrite();
     const RootShade rootShade;
-
-    for (i = 0, offset = 0; i < count; offset += sizeof(MPFDispEntry), i++) {
-        MPFDispEntry* entry = (MPFDispEntry*)(entries + offset);
-        // The arrays follow each other on cache lines.
-        positions = offset + offsetof(MPFDispEntry, positions);
-        colors = positions + ROUND_UP(sizeof(entry->positions), 32);
-        if (!(entry->flags & MPFDispEntry::FLAG_TRANSLUCENT)) {
-            drawEntry(items, entry, entries, positions, colors, rootShade);
-        }
-    }
+    drawScatterFrame(items, frame, false, rootShade);
 }
 
 // Draws the translucent entries of the current buffer.
 void MPFDrawDisplayList::drawTranslucentEntries() {
     MPFDrawCfg* cfg = (MPFDrawCfg*)MpfDispListBuffer;
-    u32 offset;
-    u32 positions;
-    u32 colors;
     MPFDrawItem* items = sMpfFile->getData<MPFDrawItem>(mHeader->itemOffset);
-    u8* entries = (u8*)cfg->entries;
     s32 count;
-    s32 i;
 
     if (cfg->flags & MPFDrawCfg::FLAG_FIRST) {
         count = cfg->firstCount;
     } else {
         if (!(cfg->flags & MPFDrawCfg::FLAG_SECOND)) return;
         count = cfg->secondCount;
-        entries += cfg->capacity * sizeof(MPFDispEntry);
     }
     if (count == 0) return;
+
+    ScatterRing& ring = getScatterRing(cfg);
+    const ScatterFrame& frame = ring.frames[ring.active];
+    if (frame.chunkCount == 0) return;
 
     MpfDrawState::setupGfxMode5();
     MpfDrawState::enableAlphaBlend();
     MpfDrawState::disableZWrite();
     GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_RASA, GX_CA_TEXA, GX_CA_ZERO);
     const RootShade rootShade;
-
-    for (i = 0, offset = 0; i < count; offset += sizeof(MPFDispEntry), i++) {
-        MPFDispEntry* entry = (MPFDispEntry*)(entries + offset);
-        // The arrays follow each other on cache lines.
-        positions = offset + offsetof(MPFDispEntry, positions);
-        colors = positions + ROUND_UP(sizeof(entry->positions), 32);
-        if (entry->flags & MPFDispEntry::FLAG_TRANSLUCENT) {
-            drawEntry(items, entry, entries, positions, colors, rootShade);
-        }
-    }
+    drawScatterFrame(items, frame, true, rootShade);
 }
 
 void MPFDrawDisplayList::drawPaired(void*, void*) {}

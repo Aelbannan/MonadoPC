@@ -61,6 +61,10 @@ const nw4r::g3d::ResTexPlttInfo* sLodTexPlttInfo;
 LOD::LODG3dMgr* sLodG3dMgr;
 s32 sLodFadeAlpha;
 s32 sCachedCurrentMtx;
+bool sLodDepthOnlyShadow = false;
+bool sLodDepthOnlyDummyBound = false;
+s32 sLodDepthOnlyCull = -1;
+s32 sLodDepthOnlyZFlags = -1;
 LodStateRec* LodStateRecords;
 LodTexSel* LodTexSelRecords;
 LodIndTexMtxEntry* LodIndTexMtxRecords;
@@ -293,9 +297,88 @@ static const char* getFirstTexture(const LodStateRec& rec) {
     return texture.IsValid() ? texture.GetName() : nullptr;
 }
 
+void LOD::LODGXState::setDepthOnlyShadow(bool enable) {
+    if (sLodDepthOnlyShadow && !enable && sLastStateRec == -2) {
+        GXSetZCompLoc(GX_FALSE);
+        GXSetNumChans(1);
+        sLastStateRec = -1;
+        sLastBlendRec = -1;
+    }
+    sLodDepthOnlyShadow = enable;
+    sLodDepthOnlyDummyBound = false;
+    sLodDepthOnlyCull = -1;
+    sLodDepthOnlyZFlags = -1;
+}
+
+bool LOD::LODGXState::isDepthOnlyShadow() { return sLodDepthOnlyShadow; }
+
+void LOD::LODGXState::ensureDepthOnlyDummyArrays() {
+    if (sLodDepthOnlyDummyBound) {
+        return;
+    }
+    static const u8 sDummyArray[16] = {};
+    ml::setVertexArray(GX_VA_NRM, sDummyArray, sizeof(sDummyArray), 4);
+    ml::setVertexArray(GX_VA_CLR0, sDummyArray, sizeof(sDummyArray), 4);
+    for (int i = 0; i < 8; i++) {
+        ml::setVertexArray(static_cast<GXAttr>(GX_VA_TEX0 + i), sDummyArray, sizeof(sDummyArray), 4);
+    }
+    sLodDepthOnlyDummyBound = true;
+}
+
+void LOD::LODGXState::invalidateDepthOnlyDummyArrays() { sLodDepthOnlyDummyBound = false; }
+
+void LOD::LODGXState::invalidateDepthOnlyCull() { sLodDepthOnlyCull = -1; }
+
 // Sets up a state record.
 void LOD::LODBillboard::applyState(s32 value) {
     LodStateRec* rec = &LodStateRecords[value];
+
+    if (sLodDepthOnlyShadow && rec->mAlphaCompare == 0 && (rec->mFlags & LodStateRec::FLAG_ALPHA_CURVE) == 0 &&
+        (sLodDrawFlags & (LOD_DRAW_FADED | LOD_DRAW_ELEMENT_ALPHA)) == 0) {
+        if (sLastStateRec != -2) {
+            GXSetNumChans(0);
+            GXSetNumTexGens(0);
+            GXSetNumIndStages(0);
+            GXSetNumTevStages(1);
+            GXSetTevDirect(GX_TEVSTAGE0);
+            GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR_NULL);
+            GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ONE);
+            GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+            GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_KONST);
+            GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+            GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+            GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_NOOP);
+            GXSetZCompLoc(GX_TRUE);
+            if (sLastFogIndex != 0) {
+                sLastFogIndex = 0;
+                nw4r::g3d::G3DState::LoadFog(0x40);
+            }
+            sLodTevStageMask = 0;
+            sLastColorChanMode = -1;
+            sLastAlphaChanMode = -1;
+            sLastStateRec = -2;
+            sLastBlendRec = -2;
+            sLodDepthOnlyCull = -1;
+            sLodDepthOnlyZFlags = -1;
+        }
+        if (sLodDepthOnlyCull != rec->mCullMode) {
+            GXSetCullMode((GXCullMode)rec->mCullMode);
+            sLodDepthOnlyCull = rec->mCullMode;
+        }
+        const s32 zFlags = rec->mFlags & 3;
+        if (sLodDepthOnlyZFlags != zFlags) {
+            GXSetZMode((GXBool)((zFlags >> 1) & 1), GX_LEQUAL, (GXBool)(zFlags & 1));
+            sLodDepthOnlyZFlags = zFlags;
+        }
+        sLodDrawFlags &= ~LOD_DRAW_ARRAYS;
+        return;
+    }
+    if (sLastStateRec == -2) {
+        GXSetZCompLoc(GX_FALSE);
+        GXSetNumChans(1);
+        sLastStateRec = -1;
+        sLastBlendRec = -1;
+    }
 
     ml::setSceneryTexture(getFirstTexture(*rec)); // PC version
 
@@ -370,6 +453,7 @@ void LOD::LODBillboard::applyState(s32 value) {
 
     GXSetChanMatColor(GX_COLOR0A0, rec->mMatColor);
     GXSetCullMode((GXCullMode)rec->mCullMode);
+    sLodDepthOnlyCull = -1;
     s32 fogId = rec->mFogId;
     if (fogId != 0) {
         if (sLastFogIndex != fogId) {
@@ -398,6 +482,7 @@ void LOD::LODBillboard::bindArrays() {
             GXSetCurrentMtx(GX_PNMTX0);
         }
         GXSetCullMode(GX_CULL_NONE);
+        sLodDepthOnlyCull = -1;
         ml::setVertexArray(GX_VA_TEX0, LodTexCoordArray, LodFile->mTexCoordCount * 8, 8);
         ml::setVertexArray(GX_VA_CLR0, LodColorArray, LodFile->mColorCount * 4, 4);
         sLodDrawFlags |= LOD_DRAW_ARRAYS;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include "distance_fog.hpp"
@@ -102,5 +104,44 @@ struct WaterMirror {
     float projection[4][4]; // cuts off what is below the surface. Not one of GX, which has no such planes
     float heightScale;      // its depth is 1 - heightScale * height over the surface / distance
 };
+
+// Conservative world-space AABB for a waterfall's mist or rock-spray puffs (matching getFallSize/vsMist/getSpray in
+// water_shaders.hpp).
+inline void getWaterFallMistBounds(const WaterFall& fall, float (&minPos)[3], float (&maxPos)[3]) {
+    if (fall.height < 0.0f) {
+        // Spray burst: fall.line[0..1] is origin, fall.line[2..3] is splash direction vector.
+        const float dirLen = std::hypot(fall.line[2], fall.line[3]);
+        const float strength = std::max(fall.width, 0.0f);
+        const float padXZ = 1.4f * dirLen + 1.6f * std::max(dirLen, 1.0f) + 2.0f + 1.5f * strength;
+        const float maxUp = (1.9f + 2.9f + 0.9f) * std::sqrt(strength) + 2.0f;
+        const float maxH = 0.12f + maxUp * 1.05f + 1.5f * (0.6f + 0.6f * strength);
+        minPos[0] = fall.line[0] - padXZ;
+        maxPos[0] = fall.line[0] + padXZ;
+        minPos[1] = fall.level - 2.0f;
+        maxPos[1] = fall.level + maxH + 2.0f;
+        minPos[2] = fall.line[1] - padXZ;
+        maxPos[2] = fall.line[1] + padXZ;
+        return;
+    }
+    const float tall = fall.height >= 1.0f ? 1.0f : 0.0f;
+    const float baseSize = std::clamp(0.35f + fall.height / 90.0f, 0.4f, 1.6f) +
+                           std::max(fall.height - 185.0f, 0.0f) / 25.0f;
+    const float size = baseSize * (0.65f + 0.35f * tall);
+    const float lineLen = std::hypot(fall.line[2] - fall.line[0], fall.line[3] - fall.line[1]);
+    const float wide = std::clamp(lineLen / std::max(8.0f * size, 1e-4f), 1.0f, 2.2f);
+    // Max drift (along + outward + sideways) + max puff radius from vsMist.
+    const float maxRadius = std::max(7.0f, (3.4f + 0.5f * wide) * wide) * 1.25f * size;
+    const float padXZ = 0.10f * lineLen + 0.60f * std::max(fall.width, 0.0f) + 9.5f * size + maxRadius + 4.0f;
+    const float minX = std::min(fall.line[0], fall.line[2]);
+    const float maxX = std::max(fall.line[0], fall.line[2]);
+    const float minZ = std::min(fall.line[1], fall.line[3]);
+    const float maxZ = std::max(fall.line[1], fall.line[3]);
+    minPos[0] = minX - padXZ;
+    maxPos[0] = maxX + padXZ;
+    minPos[1] = fall.level - maxRadius - 2.0f;
+    maxPos[1] = fall.level + std::max(fall.height, 10.5f * size) + maxRadius + 4.0f;
+    minPos[2] = minZ - padXZ;
+    maxPos[2] = maxZ + padXZ;
+}
 
 } // namespace monado

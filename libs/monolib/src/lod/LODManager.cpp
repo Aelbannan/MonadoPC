@@ -260,10 +260,12 @@ void LOD::LODManager::setupFile(LODFileHeader* file) {
     mFlags |= FLAG_DRAW | FLAG_READY;
     mFileSerial++; // PC version
     curved_objects::forgetAll();
+    LOD::LODObjectDraw::clearArraySizeCache();
 }
 
 // Shows another file.
 bool LOD::LODManager::openFile(LODFileHeader* file, CScn* scene) {
+    LOD::LODObjectDraw::clearArraySizeCache();
     mShortened.clear(); // PC version
     mBoxes = nullptr;
     if (mFlags & FLAG_READY) {
@@ -334,6 +336,7 @@ void LOD::LODManager::clear() {
     mWeatherFadeSpeed = one;
 }
 void LOD::LODManager::releaseAll() {
+    LOD::LODObjectDraw::clearArraySizeCache();
     mFileSerial++; // PC version
     curved_objects::forgetAll();
     mShortened.clear();
@@ -348,6 +351,7 @@ void LOD::LODManager::releaseAll() {
 
 // Stops drawing. With `forgetFile` the path of the file is forgotten too.
 void LOD::LODManager::closeFile(int forgetFile) {
+    LOD::LODObjectDraw::clearArraySizeCache();
     mFileSerial++; // PC version
     curved_objects::forgetAll();
     mShortened.clear();
@@ -1479,7 +1483,7 @@ void LOD::LODManager::linkVisibleElements(LODBoxElem* root) {
 // PC version. Draws the opaque elements around the camera of the picture as something that looks along the light sees
 // them, for a shadow map. The picture does not have all of them. Changes nothing that its other passes need.
 void LOD::LODManager::drawShadowCasters(const nw4r::math::MTX34& lightMtx, const nw4r::math::MTX34& cameraMtx,
-                                        const ShadowRange& range) {
+                                        const ShadowRange& range, bool depthOnly) {
     const u32 kNeeded = FLAG_ENABLED | FLAG_DRAW | FLAG_UPDATED;
     if ((mFlags & kNeeded) != kNeeded || (mFlags & FLAG_PAUSED) || mBoxes == nullptr) {
         return;
@@ -1501,12 +1505,18 @@ void LOD::LODManager::drawShadowCasters(const nw4r::math::MTX34& lightMtx, const
 
     collectLights(&lightMtx); // draw() may not have done it yet
     beginElements(&lightMtx);
+    if (depthOnly) {
+        LOD::LODGXState::setDepthOnlyShadow(true);
+    }
     LodDrawChain = 0;
     for (const ShadowCaster& caster : casters) {
         const LODElem& elem = mElems[caster.elem];
         sLodFrame = elem.mFrame;
         sLodFrameInt = (s16)elem.mFrame;
         LOD::LODElemDraw::drawForShadow(elem, caster.type, caster.block);
+    }
+    if (depthOnly) {
+        LOD::LODGXState::setDepthOnlyShadow(false);
     }
     LOD::LODBillboard::resetTevSwap();
     OSSetGQR5(OS_GQR_TYPE_S16, 0);
@@ -1533,10 +1543,14 @@ void LOD::LODManager::findShadowCasters(const LODBoxElem* box, bool isRoot, cons
     const LODTypedElemList* list = mFile->getData<LODTypedElemList>(box->mElemListOffset);
     for (int i = 0; i < list->mCount; i++) {
         const LODTypedElem& entry = list->mEntries[i];
+        if (seen[entry.mElem]) {
+            continue;
+        }
         const LODElem& elem = mElems[entry.mElem];
         const LODElemDesc& desc = mElemDescs[entry.mElem];
         const LODTypeDesc& type = mTypes[entry.mType];
-        if (seen[entry.mElem]) {
+        const f32 radius = desc.mRadius;
+        if (radius < range.minCaster) {
             continue;
         }
         ml::CVec3 delta;
@@ -1560,7 +1574,6 @@ void LOD::LODManager::findShadowCasters(const LODBoxElem* box, bool isRoot, cons
         }
         ml::CVec3 place = desc.mPos;
         PSMTXMultVec(toLight, place, place);
-        const f32 radius = desc.mRadius;
         if (range.contains(place, radius)) {
             casters.push_back({entry.mElem, entry.mType, block});
         }

@@ -44,6 +44,7 @@ MpfLayerDrawer* MpfLayerDrawer::getInstance() { return &sMpfLayerDrawer; }
 static bool sIsMarkingPlants = false;
 
 bool MpfLayerDrawer::isMarkingPlants() { return sIsMarkingPlants; }
+void MpfLayerDrawer::clearPlantMarkCache() { mpfsys::plant_cache::clearAll(); }
 
 static bool isPlant(u32 drawType) {
     const mpfsys::MPFDraw* object = sMpfDrawObjects[drawType];
@@ -239,6 +240,11 @@ void MpfLayerDrawer::mpfDrawLayerOpa(
     mpfsys::MpfDrawState::setupMapDraw(
         desc, resFile, camera, slotChain, drawCfg, grey, fovY);
     const PlantShapeScope shapeScope; // PC version
+    const bool recordPlants = !sIsMarkingPlants && desc->hasLayers && monado::config::getBetterGrass();
+    if (recordPlants) {
+        mpfsys::plant_cache::beginRecording(drawCfg);
+        mpfsys::plant_cache::setRecordingPostGrass(false);
+    }
     if (desc->hasLayers) {
         mMarks = marks;
         int layerCount = desc->layerCount;
@@ -258,7 +264,13 @@ void MpfLayerDrawer::mpfDrawLayerOpa(
         dl->drawOpaque(mDesc->getData<MPFDrawHeader>(dlNode));
     }
     if (desc->hasLayers && (desc->flags & 1)) {
+        if (recordPlants) {
+            mpfsys::plant_cache::setRecordingPostGrass(true);
+        }
         drawFlaggedLayers(desc);
+    }
+    if (recordPlants) {
+        mpfsys::plant_cache::endRecording();
     }
 }
 
@@ -266,7 +278,24 @@ void MpfLayerDrawer::drawPlantMarks(
     MpfFileHeader* desc, MPFDrawSlot* slotChain, u8* drawCfg, u32* marks,
     nw4r::g3d::ResFile* resFile, const ml::CMat34& camera, f32 fovY) {
     sIsMarkingPlants = true;
-    mpfDrawLayerOpa(desc, slotChain, drawCfg, marks, resFile, camera, 0, fovY);
+    if (desc->hasLayers && mpfsys::plant_cache::hasRecording(drawCfg)) {
+        mDesc = desc;
+        mLayers = desc->getData<MpfLayer>(desc->ofsLayers);
+        MpfElementTables* tables = (MpfElementTables*)((u8*)desc + desc->ofsElementTables);
+        mPositions = desc->getData<ml::FileVec3>(tables->ofsPositions);
+        mTexCoords = desc->getData<u8>(*desc->getData<monado::be_u32>(desc->ofsTexCoords));
+        mpfsys::MpfDrawState::setupMapDraw(desc, resFile, camera, slotChain, drawCfg, 0, fovY);
+        mpfsys::plant_cache::replay(drawCfg, false);
+        u32 dlNode = desc->ofsBillboards;
+        if (dlNode) {
+            mpfsys::MPFDrawDisplayList::getInstance()->drawOpaque(mDesc->getData<MPFDrawHeader>(dlNode));
+        }
+        if (desc->flags & 1) {
+            mpfsys::plant_cache::replay(drawCfg, true);
+        }
+    } else {
+        mpfDrawLayerOpa(desc, slotChain, drawCfg, marks, resFile, camera, 0, fovY);
+    }
     sIsMarkingPlants = false;
 }
 

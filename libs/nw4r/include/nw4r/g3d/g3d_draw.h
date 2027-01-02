@@ -51,6 +51,47 @@ void DrawResMdlDirectly(const ResMdl mdl, const math::MTX34* pViewPosMtxArray,
 #ifdef TARGET_PC
 // Asked before a shape of a model is drawn. If it returns true it has drawn something in its place.
 inline bool (*gpDrawInPlaceOf)(const ResMat mat, const ResShp shp) = nullptr;
+
+// Per-shape view-space frustum culling for DrawResMdlDirectly (extracted from the active GX 4x4 projection matrix).
+struct ShapeCullFrustum {
+    f32 planes[6][4];
+    bool active = false;
+
+    void setFromProjection(const f32 (&proj)[4][4]);
+    bool intersectsAabb(const math::MTX34& viewMtx, const math::VEC3& center,
+                        const math::VEC3& halfExtent) const;
+};
+
+class ScopedShapeCull {
+public:
+    explicit ScopedShapeCull(const f32 (&proj)[4][4]);
+    ~ScopedShapeCull();
+    ScopedShapeCull(const ScopedShapeCull&) = delete;
+    ScopedShapeCull& operator=(const ScopedShapeCull&) = delete;
+
+private:
+    ShapeCullFrustum mPrev;
+};
+
+// Depth-only shadow pass hint: skips full material/texture/TEV/lighting setup for opaque non-alpha-tested shapes.
+class ScopedDepthOnlyShadow {
+public:
+    ScopedDepthOnlyShadow();
+    ~ScopedDepthOnlyShadow();
+    ScopedDepthOnlyShadow(const ScopedDepthOnlyShadow&) = delete;
+    ScopedDepthOnlyShadow& operator=(const ScopedDepthOnlyShadow&) = delete;
+
+private:
+    bool mPrev;
+};
+
+namespace detail {
+bool IsDepthOnlyShadowPass();
+void ResetDepthOnlyShadowState();
+} // namespace detail
+
+void InvalidateModelShapeBounds(const ResMdlData* mdl);
+void ClearModelShapeBoundsCache();
 #endif
 
 } // namespace g3d

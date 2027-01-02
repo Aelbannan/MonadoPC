@@ -24,6 +24,7 @@
 #include "monolib/scn/SceneryLampHost.hpp"
 #include "monolib/scn/SplitScreen.hpp"
 #include "monolib/work/PicturePair.hpp"
+#include <nw4r/g3d/g3d_draw.h>
 #include <nw4r/g3d/g3d_init.h>
 
 namespace scenery_lamps {
@@ -217,12 +218,20 @@ ml::CMat34 makeLampFace(const ml::CVec3& place, u32 face) {
                       rows[2][0], rows[2][1], rows[2][2], rows[2][3]);
 }
 
-void setProjection() {
-    f32 projection[4][4] = {};
+void getProjection(f32 (&projection)[4][4]) {
+    for (auto& row : projection) {
+        for (f32& v : row) {
+            v = 0.0f;
+        }
+    }
     projection[0][0] = projection[1][1] = FACE_SCALE;
     projection[2][2] = -FACE_NEAR / (FACE_FAR - FACE_NEAR);
     projection[2][3] = -FACE_FAR * FACE_NEAR / (FACE_FAR - FACE_NEAR);
     projection[3][2] = -1.0f;
+}
+
+void setProjection(f32 (&projection)[4][4]) {
+    getProjection(projection);
     GXSetProjection(projection, GX_PERSPECTIVE);
 }
 
@@ -466,6 +475,19 @@ struct DarkPlace {
 };
 std::vector<DarkPlace> s_darkPlaces;
 
+// Lit lamps and glows near the last picture, for soft omnidirectional ambient bounce on characters.
+struct BounceLight {
+    const void* row;
+    ml::CVec3 place;
+    ml::CVec3 direction; // in the world
+    f32 color[3];
+    f32 radius;
+    f32 distance[3];
+    f32 angle[3];
+    f32 presence;
+};
+std::vector<BounceLight> s_bounceLights;
+
 // The halves see many of the same lamps.
 void addDarkPlace(const monado::Lamp& lamp, std::size_t othersEnd) {
     const ml::CVec3 place(lamp.place[0], lamp.place[1], lamp.place[2]);
@@ -478,9 +500,37 @@ void addDarkPlace(const monado::Lamp& lamp, std::size_t othersEnd) {
     }
     s_darkPlaces.push_back({lamp.row, place, lamp.reach, lamp.presence});
 }
+
+void addBounceLight(const monado::Lamp& lamp, const ml::CVec3& direction, std::size_t othersEnd) {
+    const f32 peak = std::max({lamp.color[0], lamp.color[1], lamp.color[2]});
+    if (peak <= 0.005f || lamp.presence <= 0.0f) {
+        return;
+    }
+    const ml::CVec3 place(lamp.place[0], lamp.place[1], lamp.place[2]);
+    for (std::size_t i = 0; i < othersEnd; i++) {
+        BounceLight& other = s_bounceLights[i];
+        if (other.row == lamp.row && other.place.x == place.x && other.place.y == place.y && other.place.z == place.z) {
+            other.presence = std::max(other.presence, lamp.presence);
+            return;
+        }
+    }
+    s_bounceLights.push_back({
+        lamp.row,
+        place,
+        direction,
+        {lamp.color[0], lamp.color[1], lamp.color[2]},
+        lamp.radius,
+        {lamp.distance[0], lamp.distance[1], lamp.distance[2]},
+        {lamp.angle[0], lamp.angle[1], lamp.angle[2]},
+        lamp.presence,
+    });
+}
 std::vector<Glow> s_glows;
-constexpr f32 GLOW_ON_CHARACTERS = 0.4f; // of their light: only a tint, or faces look painted
-constexpr f32 MOST_ON_CHARACTERS = 2.0f; // of the color before that: large panels have more for the scenery
+constexpr f32 GLOW_ON_CHARACTERS = 0.4f;        // of their light in daytime/default: only a tint, or faces look painted
+constexpr f32 GLOW_ON_CHARACTERS_NIGHT = 0.55f; // stronger warm/colored catchlight at night on outdoor maps
+constexpr f32 MOST_ON_CHARACTERS = 2.0f;        // of the color before that: large panels have more for the scenery
+// Pre-2*tint cap on omnidirectional ambient bounce added to mAmbient (adds up to ~0.20 on neutral 0.5 ground).
+constexpr f32 BOUNCE_STRENGTH = 0.20f;
 
 constexpr f32 SUN_SHARE = 0.5f; // of what a surface gets that faces it
 constexpr f32 GLOW_DISTANCE = 90.0f; // from the camera to what it lights
@@ -689,6 +739,7 @@ void forget() {
     std::fill(std::begin(s_halves), std::end(s_halves), ShadowSlots());
     s_glowLights.clear();
     s_darkPlaces.clear();
+    s_bounceLights.clear();
 }
 
 } // namespace
@@ -713,6 +764,44 @@ f32 getLampCloseness(const ml::CVec3& place) {
         }
     }
     return 1.0f - away;
+}
+
+ml::CCol3 getAmbientBounce(const ml::CVec3& place, bool isIndoors, int second) {
+    ml::CCol3 zero(0.0f, 0.0f, 0.0f);
+    if (!isMapLit() || s_bounceLights.empty()) {
+        return zero;
+    }
+    // On outdoor maps, keep daytime lighting untouched by scaling bounce with night share.
+    const bool isOutdoor = !isIndoors && monado::maps::getLampLook(monado::maps::s_current).isOutdoors;
+    const f32 timeScale = isOutdoor ? monado::config::getNightShare(second) : 1.0f;
+    if (timeScale <= 0.0f) {
+        return zero;
+    }
+    float rgb[3] = {0.0f, 0.0f, 0.0f};
+    for (const BounceLight& lamp : s_bounceLights) {
+        ml::CVec3 way;
+        way.sub(place, lamp.place);
+        const f32 distSq = way.lenSq();
+        if (distSq >= lamp.radius * lamp.radius) {
+            continue;
+        }
+        const f32 dist = std::sqrt(distSq);
+        const f32 share = dist / lamp.radius;
+        const f32 window = 1.0f - share * share * share * share;
+        const f32 falloff = lamp.distance[0] + dist * (lamp.distance[1] + dist * lamp.distance[2]);
+        const f32 along = way.x * lamp.direction.x + way.y * lamp.direction.y + way.z * lamp.direction.z;
+        const f32 cosine = std::max(along / std::max(dist, 0.001f), 0.0f);
+        const f32 cone = monado::evalLampBounceCone(lamp.angle, cosine);
+        if (cone <= 0.0f) {
+            continue;
+        }
+        const f32 atten = lamp.presence * window * window * cone / std::max(falloff, 0.25f);
+        rgb[0] += std::max(lamp.color[0], 0.0f) * atten;
+        rgb[1] += std::max(lamp.color[1], 0.0f) * atten;
+        rgb[2] += std::max(lamp.color[2], 0.0f) * atten;
+    }
+    monado::compressAmbientBounce(rgb, BOUNCE_STRENGTH * timeScale);
+    return ml::CCol3(rgb[0], rgb[1], rgb[2]);
 }
 
 f32 getShadowLampLight(const ml::CVec3& place) {
@@ -741,10 +830,13 @@ void setMap(CScnItemModelNw4r* map) {
 
 bool areOn(CScn* scene) { return scene->mHasDepthEffects && isMapLit(); }
 
-bool getGlowLight(const ml::CVec3& place, ml::CCol3* color, ml::CVec3* toLight) {
+bool getGlowLight(const ml::CVec3& place, int second, ml::CCol3* color, ml::CVec3* toLight) {
     if (s_glowLights.empty() || !isMapLit()) {
         return false;
     }
+    const bool isOutdoor = monado::maps::getLampLook(monado::maps::s_current).isOutdoors;
+    const f32 night = isOutdoor ? monado::config::getNightShare(second) : 0.0f;
+    const f32 glowOnCharacters = GLOW_ON_CHARACTERS + (GLOW_ON_CHARACTERS_NIGHT - GLOW_ON_CHARACTERS) * night;
     *color = ml::CCol3(0.0f, 0.0f, 0.0f);
     *toLight = ml::CVec3(0.0f, 0.0f, 0.0f);
     for (const GlowLight& glow : s_glowLights) {
@@ -759,7 +851,7 @@ bool getGlowLight(const ml::CVec3& place, ml::CCol3* color, ml::CVec3* toLight) 
             continue;
         }
         const f32 strongest = std::max({glow.lamp.color[0], glow.lamp.color[1], glow.lamp.color[2]});
-        const f32 share = GLOW_ON_CHARACTERS * std::min(MOST_ON_CHARACTERS / strongest, 1.0f) * light / brightness;
+        const f32 share = glowOnCharacters * std::min(MOST_ON_CHARACTERS / strongest, 1.0f) * light / brightness;
         color->r += glow.lamp.color[0] * share;
         color->g += glow.lamp.color[1] * share;
         color->b += glow.lamp.color[2] * share;
@@ -839,6 +931,7 @@ bool find(CScn* scene, const ml::DepthView& picture) {
     s_hasPicture = false;
     if (CSplitScreen::getHalf() == 0) {
         s_darkPlaces.clear(); // the other half adds its own
+        s_bounceLights.clear();
     }
     std::vector<monado::Lamp>& lamps = s_lamps;
     lamps.clear();
@@ -874,10 +967,15 @@ bool find(CScn* scene, const ml::DepthView& picture) {
         lamp.closeWhite = look.closeWhite;
     }
     collectGlows(lamps, toView, scene->mLgtCtrl->mTime, roomLight);
+    const ml::CMat34& toWorld = *scene->getCameraMtx(-1);
     const std::size_t othersEnd = s_darkPlaces.size();
+    const std::size_t bounceOthersEnd = s_bounceLights.size();
     for (monado::Lamp& lamp : lamps) {
         lamp.reach = getDarkReach(lamp.radius);
         addDarkPlace(lamp, othersEnd);
+        const ml::CVec3 worldDir =
+            toWorld.rotate(ml::CVec3(lamp.direction[0], lamp.direction[1], lamp.direction[2]));
+        addBounceLight(lamp, worldDir, bounceOthersEnd);
     }
     monado::LampView view = {};
     view.lamps = lamps.data();
@@ -947,12 +1045,16 @@ void drawCharacterMaps(CScn* scene) {
             continue;
         }
         characters[i] = findCharacters(scene, slot);
+        ml::CMat34 faceViews[monado::LAMP_FACES];
+        for (u32 face = 0; face < monado::LAMP_FACES; face++) {
+            faceViews[face] = makeLampFace(slot.place, face);
+        }
         // First the faces with the middle of somebody, then those that others only reach into
         std::vector<u32> faces;
         for (const bool isMiddle : {true, false}) {
             for (const Character& character : characters[i]) {
                 for (u32 face = 0; face < monado::LAMP_FACES; face++) {
-                    const ml::CMat34 view = makeLampFace(slot.place, face);
+                    const ml::CMat34& view = faceViews[face];
                     const bool isIn = isMiddle ? isInFace(character.model->mBound.mCenter, 0.0f, view)
                                                : isInFace(character, view);
                     if (isIn && std::find(faces.begin(), faces.end(), face) == faces.end()) {
@@ -982,14 +1084,22 @@ void drawCharacterMaps(CScn* scene) {
         if (!ml::gpSceneryLampHost->beginShadow()) {
             break;
         }
-        setProjection();
+        f32 projection[4][4];
+        setProjection(projection);
         GXInvalidateVtxCache();
         nw4r::g3d::G3dReset();
-        u32 matrix = 0;
-        for (const Character& character : characters[next.slot]) {
-            for (CScnItemModelNw4r* part : character.parts) {
-                if (isInFace(character, view) && drawFromView(part, view, matrix, ViewUse::SHADOW)) {
-                    matrix += getMatrixSpace(part);
+        {
+            const nw4r::g3d::ScopedShapeCull shapeCull(projection);
+            const nw4r::g3d::ScopedDepthOnlyShadow depthOnly;
+            u32 matrix = 0;
+            for (const Character& character : characters[next.slot]) {
+                if (!isInFace(character, view)) {
+                    continue;
+                }
+                for (CScnItemModelNw4r* part : character.parts) {
+                    if (drawFromView(part, view, matrix, ViewUse::SHADOW)) {
+                        matrix += getMatrixSpace(part);
+                    }
                 }
             }
         }
@@ -1037,9 +1147,12 @@ void drawShadowMap(CScn* scene) {
         return;
     }
     const u32 face = slot.nextFace;
-    setProjection();
+    f32 projection[4][4];
+    setProjection(projection);
     const f32 reach = 1.1f * slot.radius;
     if (!slot.lamp.isInObject) {
+        const nw4r::g3d::ScopedShapeCull shapeCull(projection);
+        const nw4r::g3d::ScopedDepthOnlyShadow depthOnly;
         drawSceneryCasters(scene, makeLampFace(slot.place, face), *scene->getCameraMtx(-1), reach, reach, 0.0f);
     }
     ml::gpSceneryLampHost->endShadow(getSlotNumber(index) * monado::LAMP_LAYERS + face);

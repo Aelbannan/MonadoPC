@@ -17,7 +17,8 @@ void shutdown();
 
 // Draws triangles with these points of the world over what is drawn so far, each kind of water after the ones before
 // it. False if it cannot.
-bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds, std::span<const WaterPoint> points);
+bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds, std::span<const WaterPoint> points,
+          uint64_t pointsRevision);
 
 // Draws the mist of the waterfalls of the last draw(), after what is transparent: the falls would cover it.
 void drawMist();

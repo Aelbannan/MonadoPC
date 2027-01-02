@@ -44,16 +44,21 @@ static f32 getRemainingLight(bool isIndoors, int second) {
     return monado::config::getRemainingLight(monado::maps::s_current, isIndoors, second);
 }
 
-// PC version. The same for a character, an enemy or an object at that place.
-static f32 getRemainingModelLight(bool isIndoors, int second, const ml::CVec3& pos) {
-    return monado::config::getRemainingModelLight(monado::maps::s_current, isIndoors, second,
-                                                  scenery_lamps::getLampCloseness(pos));
-}
-
 // PC version. The color of the light at that second of the day, for bluer nights.
 static ml::CCol3 getNightTint(bool isIndoors, int second) {
     const auto tint = monado::config::getNightTint(monado::maps::s_current, isIndoors, second);
     return ml::CCol3(tint[0], tint[1], tint[2]);
+}
+
+// PC version. Model night tint (gated by scenery_lamps in monado::config).
+static ml::CCol3 getModelNightTint(bool isIndoors, int second, f32 closeness) {
+    const auto tint = monado::config::getModelNightTint(monado::maps::s_current, isIndoors, second, closeness);
+    return ml::CCol3(tint[0], tint[1], tint[2]);
+}
+
+// PC version. Directional moonlight softening for models at night on outdoor lamp maps (1.0 otherwise).
+static f32 getModelMoonlightFactor(bool isIndoors, int second, f32 closeness) {
+    return monado::config::getModelMoonlightFactor(monado::maps::s_current, isIndoors, second, closeness);
 }
 
 // What the tint makes brighter ends at 1: more does not fit into the bytes of GX, and would start again at 0.
@@ -607,6 +612,11 @@ int CScnEnvLgtCtrl::setupSpotLight(CLight* light, const CScnEnvLgtSpotLight* row
 // Adds the two slots for models indoors or outdoors. Point light slots fade over the last tenth of their radius.
 void CScnEnvLgtCtrl::gatherSlotLights(CLight* lights, int indoor) {
     CScnEnvLgtSlot* slot = &mSlots[indoor != 0 ? 2 : 0];
+    const f32 closeness = scenery_lamps::getLampCloseness(mPos);
+    const f32 baseRemaining =
+        monado::config::getRemainingModelLight(monado::maps::s_current, indoor != 0, mTime, closeness);
+    const ml::CCol3 tint = getModelNightTint(indoor != 0, mTime, closeness);
+    const f32 dirMoonFactor = getModelMoonlightFactor(indoor != 0, mTime, closeness);
     for (int i = 0; i < 2; i++, slot++) {
         if (!(slot->mFlags & CScnEnvLgtSlot::FLAG_USED)) continue;
         CLight& light = lights[mLightNum];
@@ -637,7 +647,8 @@ void CScnEnvLgtCtrl::gatherSlotLights(CLight* lights, int indoor) {
             ml::CCol4 color(slot->mColor, 1.0f);
             lightPtr->setColor(&color);
         }
-        darken(lightPtr, getRemainingModelLight(indoor != 0, mTime, mPos), getNightTint(indoor != 0, mTime)); // PC version
+        const f32 moonFactor = (slot->mFlags & CScnEnvLgtSlot::FLAG_POINT) ? 1.0f : dirMoonFactor;
+        darken(lightPtr, baseRemaining * moonFactor, tint); // PC version
         mLightPriority[mLightNum] = 0.0f;
         lightPtr->setEnable(1);
         mLightNum++;
@@ -1099,8 +1110,9 @@ void CScnEnvLgtCtrl::exportModelAmbient(CScnEnvLgtData* data, const ml::CVec3* p
     const bool isIndoors = data->isFlag(CScnEnvLgtData::FLAG_INDOOR);
     if (mFlags & (isIndoors ? FLAG_INDOOR_AMBIENT : FLAG_MAP_AMBIENT)) {
         const ml::CCol4& ambient = mModelAmbients[isIndoors];
-        const f32 remaining = getRemainingModelLight(isIndoors, mTime, *pos);
-        const ml::CCol3 tint = getNightTint(isIndoors, mTime);
+        const f32 closeness = scenery_lamps::getLampCloseness(*pos);
+        const f32 remaining = monado::config::getRemainingModelLight(monado::maps::s_current, isIndoors, mTime, closeness);
+        const ml::CCol3 tint = getModelNightTint(isIndoors, mTime, closeness);
         data->mAmbient.x = tintColor(ambient.r, remaining * tint.r);
         data->mAmbient.y = tintColor(ambient.g, remaining * tint.g);
         data->mAmbient.z = tintColor(ambient.b, remaining * tint.b);
@@ -1502,8 +1514,15 @@ u32 CScnEnvLgtCtrl::gatherLights(CLight* light, u32 layer, u32 otherLayers) {
         if (setupDirLight(light, dirLight)) {
             // PC version. Only models have other layers
             const bool isIndoors = layer == CLightEnv::SLOT_INDOOR;
-            darken(light, otherLayers != 0 ? getRemainingModelLight(isIndoors, mTime, mPos) : getRemainingLight(isIndoors, mTime),
-                   getNightTint(isIndoors, mTime));
+            if (otherLayers != 0) {
+                const f32 closeness = scenery_lamps::getLampCloseness(mPos);
+                const f32 remaining =
+                    monado::config::getRemainingModelLight(monado::maps::s_current, isIndoors, mTime, closeness) *
+                    getModelMoonlightFactor(isIndoors, mTime, closeness);
+                darken(light, remaining, getModelNightTint(isIndoors, mTime, closeness));
+            } else {
+                darken(light, getRemainingLight(isIndoors, mTime), getNightTint(isIndoors, mTime));
+            }
             mLightPriority[mLightNum] = 0.0f;
             light++;
             mLightNum++;

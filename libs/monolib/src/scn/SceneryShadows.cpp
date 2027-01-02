@@ -19,6 +19,7 @@
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CharacterShadows.hpp"
 #include "monolib/scn/SplitScreen.hpp"
+#include <nw4r/g3d/g3d_draw.h>
 #include <nw4r/g3d/g3d_init.h>
 
 using namespace character_shadows;
@@ -88,6 +89,8 @@ void drawMap(CScn* scene, const ml::CMat34& view, const ml::CMat34& camera, cons
     projection[2][3] = -0.5f;
     projection[3][3] = 1.0f;
     GXSetProjection(projection, GX_ORTHOGRAPHIC);
+    const nw4r::g3d::ScopedShapeCull shapeCull(projection);
+    const nw4r::g3d::ScopedDepthOnlyShadow depthOnly;
     drawSceneryCasters(scene, view, camera, size.radius, size.depth,
                        isIndoors ? std::max(size.minCaster, kMinCasterIndoors) : size.minCaster);
 }
@@ -166,7 +169,7 @@ void drawSceneryCasters(CScn* scene, const ml::CMat34& view, const ml::CMat34& c
         nw4r::math::MTX34 lightMtx, cameraMtx;
         PSMTXCopy(camera.mtx, cameraMtx);
         PSMTXInverse(view.mtx, lightMtx);
-        scenery->mpActiveManager->drawShadowCasters(lightMtx, cameraMtx, {width, depth, minCaster});
+        scenery->mpActiveManager->drawShadowCasters(lightMtx, cameraMtx, {width, depth, minCaster}, true);
     }
 }
 

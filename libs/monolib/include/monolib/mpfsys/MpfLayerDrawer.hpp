@@ -4,7 +4,17 @@
 #include "monolib/mpfsys/MpfDrawState.hpp"
 
 struct MPFDrawSlot;
-namespace mpfsys { class GrassShape; }
+namespace mpfsys {
+class GrassShape;
+namespace plant_cache {
+void beginRecording(u8* drawCfg);
+void setRecordingPostGrass(bool postGrass);
+void endRecording();
+bool hasRecording(const u8* drawCfg);
+void replay(const u8* drawCfg, bool postGrass);
+void clearAll();
+} // namespace plant_cache
+} // namespace mpfsys
 
 // Elements of one layer in a leaf of the cull tree. (name-guess)
 struct MpfLayerRun {
@@ -42,6 +52,7 @@ struct MpfLayerDrawer {
     // PC version. Draws the plants of the opaque pass again, and nothing else, where they are in front.
     void drawPlantMarks(MpfFileHeader* desc, MPFDrawSlot* slotChain, u8* drawCfg, u32* marks,
                         nw4r::g3d::ResFile* resFile, const ml::CMat34& camera, f32 fovY);
+    static void clearPlantMarkCache();
     static bool isMarkingPlants();
     // For the setting better_grass, while the layers of a map are drawn; else null.
     static mpfsys::GrassShape* getPlantShape();

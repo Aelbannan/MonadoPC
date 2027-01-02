@@ -91,6 +91,7 @@ LODBlockHeader* LOD::LODMemMan::allocatePoolBlock(LODPoolBlock* head, u32 size, 
                     nb->mNext = cur->mNext;
                     cur->mNext = nb;
                 }
+                LOD::LODObjectDraw::clearArraySizeCache();
                 return cur->getData();
             }
         }
@@ -101,6 +102,7 @@ LODBlockHeader* LOD::LODMemMan::allocatePoolBlock(LODPoolBlock* head, u32 size, 
 
 // Frees a block, and joins it with the free one before it.
 void LOD::LODMemMan::freePoolBlock(LODPoolBlock* list, LODBlockHeader* data) {
+    LOD::LODObjectDraw::clearArraySizeCache();
     LODPoolBlock* cur = list;
     LODPoolBlock* prev = nullptr;
     while (cur) {
@@ -135,6 +137,7 @@ LODPoolBlock* LOD::LODMemMan::findPoolBlockById(LODPoolBlock* head, int id) {
 
 // The block is loaded.
 void LOD::LODMemMan::markPoolBlockReady(LODPoolBlock* list, LODBlockHeader* data) {
+    LOD::LODObjectDraw::clearArraySizeCache();
     LODPoolBlock* cur = list;
     while (cur) {
         if ((cur->mFlags & LODPoolBlock::FLAG_USED) && cur->getData() == data) {
@@ -227,6 +230,7 @@ void LOD::LODMemMan::allocFileBuffer(u32 handle, u32 size) {
 
 // Releases everything.
 void LOD::LODMemMan::releaseAll() {
+    LOD::LODObjectDraw::clearArraySizeCache();
     if (LodMemPersistentBuffer == nullptr) {
         if (mData) {
             DELETE_OBJ(mData);
@@ -248,6 +252,7 @@ void LOD::LODMemMan::releaseAll() {
 
 // Stops loading and releases the tables, but keeps the memory of the file.
 void LOD::LODMemMan::closeFile() {
+    LOD::LODObjectDraw::clearArraySizeCache();
     if (mFile) {
         CDeviceFile::cancel(mFile);
         mFile = nullptr;

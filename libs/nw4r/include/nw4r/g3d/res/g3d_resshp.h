@@ -124,6 +124,10 @@ public:
     ResVtxFurPos GetResVtxFurPos() const;
 
     void CallPrePrimitiveDisplayList(bool sync, bool cacheIsSame) const;
+#ifdef TARGET_PC
+    static void BindDepthOnlyDummyArrays();
+    void CallPrePrimitiveDisplayListPosOnly(bool sync) const;
+#endif
     void CallPrimitiveDisplayList(bool sync) const;
 
     ResTagDL GetPrePrimDLTag() {

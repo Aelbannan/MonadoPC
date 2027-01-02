@@ -13,6 +13,20 @@ namespace nw4r {
 namespace g3d {
 namespace detail {
 
+#ifdef TARGET_PC
+namespace {
+bool sDepthOnlyStateReady = false;
+int sDepthOnlyCull = -1;
+int sDepthOnlyZModeKey = -1;
+} // namespace
+
+void ResetDepthOnlyShadowState() {
+    sDepthOnlyStateReady = false;
+    sDepthOnlyCull = -1;
+    sDepthOnlyZModeKey = -1;
+}
+#endif
+
 void LoadMaterial(ResMat mat, u32 ctrl, Draw1Mat1ShpSwap *pSwap, G3DState::IndMtxOp *pIndMtxOp, bool bIgnoreMaterial) {
     if (!bIgnoreMaterial) {
         ResMatMisc misc;
@@ -153,6 +167,89 @@ void Draw1Mat1ShpDirectly(
     }
 
     if (!bIgnoreMaterial) { // PC version
+#ifdef TARGET_PC
+        if (detail::IsDepthOnlyShadowPass() && !bFur && shp.IsValid() && shp.IsVisible() && mat.IsValid()) {
+            const ResMatPix pix = (pSwap != NULL && pSwap->pix.IsValid()) ? pSwap->pix : mat.GetResMatPix();
+            GXCompare comp0 = GX_ALWAYS, comp1 = GX_ALWAYS;
+            u8 ref0 = 0, ref1 = 0;
+            GXAlphaOp aop = GX_AOP_AND;
+            GXBool zCompare = GX_TRUE, zUpdate = GX_TRUE;
+            GXCompare zFunc = GX_LEQUAL;
+            if (pix.IsValid() && pix.GXGetAlphaCompare(&comp0, &ref0, &aop, &comp1, &ref1) &&
+                pix.GXGetZMode(&zCompare, &zFunc, &zUpdate)) {
+                if (!zUpdate || (zCompare && zFunc == GX_NEVER)) {
+                    return;
+                }
+                const bool alphaAlwaysPasses =
+                    (comp0 == GX_ALWAYS && comp1 == GX_ALWAYS) ||
+                    (aop == GX_AOP_OR && (comp0 == GX_ALWAYS || comp1 == GX_ALWAYS));
+                if (alphaAlwaysPasses) {
+                    const ResGenMode genMode =
+                        (pSwap != NULL && pSwap->genMode.IsValid()) ? pSwap->genMode : mat.GetResGenMode();
+                    const GXCullMode cullMode = (ctrl & DRAW1MAT1SHP_CTRL_CULL_FRONT)
+                                                    ? GX_CULL_FRONT
+                                                    : (genMode.IsValid() ? genMode.GXGetCullMode() : GX_CULL_BACK);
+                    if (cullMode == GX_CULL_ALL) {
+                        return;
+                    }
+                    if (!detail::sDepthOnlyStateReady) {
+                        GXSetNumChans(0);
+                        GXSetNumTexGens(0);
+                        GXSetNumIndStages(0);
+                        GXSetNumTevStages(1);
+                        GXSetTevDirect(GX_TEVSTAGE0);
+                        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR_NULL);
+                        GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ONE);
+                        GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+                        GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_KONST);
+                        GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+                        GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+                        GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_NOOP);
+                        GXSetZCompLoc(GX_TRUE);
+                        GXSetFog(GX_FOG_NONE, GXColor{0, 0, 0, 0}, 0.0f, 1.0f, 0.1f, 1.0f);
+                        fifo::GDResetCurrentMtx();
+                        ResShp::BindDepthOnlyDummyArrays();
+                        detail::sDepthOnlyStateReady = true;
+                        detail::sDepthOnlyCull = -1;
+                        detail::sDepthOnlyZModeKey = -1;
+                    }
+                    if (detail::sDepthOnlyCull != static_cast<int>(cullMode)) {
+                        GXSetCullMode(cullMode);
+                        detail::sDepthOnlyCull = static_cast<int>(cullMode);
+                    }
+                    const int zKey = (zCompare ? 1 : 0) | (static_cast<int>(zFunc) << 1);
+                    if (detail::sDepthOnlyZModeKey != zKey) {
+                        GXSetZMode(zCompare, zFunc, GX_TRUE);
+                        detail::sDepthOnlyZModeKey = zKey;
+                    }
+                    if (!(ctrl & DRAW1MAT1SHP_CTRL_NOSWAPSHP)) {
+                        shp.CallPrePrimitiveDisplayListPosOnly(false);
+                        if (pSwap != NULL && pSwap->vtxPosTable != NULL) {
+                            ResVtxPos(pSwap->vtxPosTable[shp.ref().idVtxPosition]).SetArray();
+                        }
+                    }
+                    const int mtxId = shp.ref().curMtxIdx;
+                    const bool envelope = (mtxId & ResShpData::ID_FLAG_ENVELOPE) != 0;
+                    if (!envelope) {
+                        if (pViewPos != NULL) {
+                            GXLoadPosMtxImm(*pViewPos, GX_PNMTX0);
+                        } else {
+                            GXLoadPosMtxIndx(mtxId, GX_PNMTX0);
+                        }
+                    }
+                    shp.CallPrimitiveDisplayList(false);
+                    if (envelope) {
+                        fifo::GDResetCurrentMtx();
+                    }
+                    return;
+                }
+            }
+        }
+        if (detail::sDepthOnlyStateReady) {
+            detail::ResetDepthOnlyShadowState();
+            G3DState::Invalidate(G3DState::INVALIDATE_ALL & ~G3DState::INVALIDATE_POSMTX);
+        }
+#endif
         ml::setSceneryTexture(mat.GetNumResTexPlttInfo() > 0 ? mat.GetResTexPlttInfo(0).GetName() : NULL);
         ml::setModelTextures(mat.GetNumResTexPlttInfo(),
                              [&](u32 i) { return mat.GetResTexPlttInfo(i).GetName(); });

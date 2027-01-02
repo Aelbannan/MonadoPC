@@ -80,7 +80,7 @@ struct LampLook {
 // The maps that scenery_lamps is made for: their lamps are where the painted light of the scenery comes from.
 constexpr LampLook LAMP_LOOKS[] = {
     {101, 60, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f, {}, 35}, // some light of its lamps is painted on, and stays
-    {201, 50, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 35}, // with glowing mushrooms and water, and several lamps on pale ground
+    {201, 34, 55, 0.25f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 14}, // with glowing mushrooms and water, and several lamps on pale ground
     {301, 60, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f, {}, 35}, // the same lamps as in Colony 9, in the Refugee Camp
     {401, 60, 100, 1.0f, 1.0f, 0.0f, true, 0.3f, 0.25f, {}, 35, 25}, // the same lamps as in Colony 9
     {402, 30, 0, 5.0f, 0.5f, 0.8f},
@@ -99,7 +99,7 @@ constexpr LampLook LAMP_LOOKS[] = {
     {1901, 30, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 20, -1, 0.45f}, // its lamps are in bright rooms
     {2001, 20, 30, 2.5f, 0.75f, 0.3f}, // its lamps do not reach far
     {2101, 10, 50, 0.0f, 1.0f, 0.0f, false, 1.0f, 1.0f, {}, 0},
-    {2501, 50, 50, 0.0f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 35},
+    {2501, 34, 55, 0.25f, 0.75f, 0.3f, false, 1.0f, 1.0f, {}, 14},
 };
 
 constexpr const LampLook* findLampLook(int index) {

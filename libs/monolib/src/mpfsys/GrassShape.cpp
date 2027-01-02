@@ -25,6 +25,7 @@ const f32 kSizeSpread = 0.22f;    // of a clump, to both sides
 const f32 kGustLight = 0.12f;
 const f32 kGustSpeed = 0.2f;      // in the units of the game, about a meter each, for each update of 1/30 s
 const f32 kGustX = 0.83f, kGustZ = 0.56f; // where the gusts go
+const f32 kGustDirLen = 1.0012492197f; // hypot(kGustX, kGustZ)
 const f32 kMaxLean = 0.85f;       // of the tips to the side, in heights of the clump
 const f32 kMaxPush = 0.75f;       // the same, of what characters do
 const f32 kPartWidth = 0.2f;      // from where a path parts to where the push to its side is full
@@ -49,13 +50,33 @@ const f32 kFlowerPush = 0.22f;
 const f32 kPlantGrowShare = 0.15f;
 const f32 kMaxWalkerDistance = 40.0f; // from the camera, on the Wii's grass_distance
 
-f32 smooth(f32 x) {
+inline f32 smooth(f32 x) {
     x = std::clamp(x, 0.0f, 1.0f);
     return x * x * (3.0f - 2.0f * x);
 }
 
+// Inline single-precision minimax sin approximation (< 7e-7 max error for |x| <= 10, < 6e-5 up to |x| = 1e3).
+// Avoids 4 CRT DLL calls per grass clump; falls back to std::sin for |x| > 1e6.
+inline f32 fastSin(f32 x) {
+    if (std::fabs(x) > 1e6f) {
+        return std::sin(x);
+    }
+    constexpr f32 kInvTwoPi = 0.15915494309189533577f;
+    constexpr f32 kTwoPi = 6.28318530717958647692f;
+    constexpr f32 kHalfPi = 1.57079632679489661923f;
+    const f32 k = static_cast<f32>(static_cast<s32>(x * kInvTwoPi + (x >= 0.0f ? 0.5f : -0.5f)));
+    x -= k * kTwoPi;
+    if (x > kHalfPi) {
+        x = kPi - x;
+    } else if (x < -kHalfPi) {
+        x = -kPi - x;
+    }
+    const f32 x2 = x * x;
+    return x * (1.0f + x2 * (-0.166666597f + x2 * (0.008332978f + x2 * (-0.000198074f + x2 * 0.0000026019f))));
+}
+
 // Different bits for every place
-u32 getHash(const ml::CVec3& pos) {
+inline u32 getHash(const ml::CVec3& pos) {
     u32 x, z;
     std::memcpy(&x, &pos.x, sizeof(x));
     std::memcpy(&z, &pos.z, sizeof(z));
@@ -172,7 +193,15 @@ void updatePaths(CScnItemList* list) {
 f32 getLevelView() { return 1.0f - smooth((ml::math::abs(sMpfViewAxis.y) - 0.2f) / 0.5f); }
 
 GrassShape::GrassShape() {
-    const f32 max = kMaxTurn * getLevelView();
+    mLevelView = getLevelView();
+    mGustStrength = sMpfsysDrawState->mGustStrength;
+    mIsWindy = mGustStrength > 0.001f;
+    mGustTimeOffset = sMpfsysDrawState->mGustTime * kGustSpeed;
+    mGustLightScale = kGustLight * std::min(2.0f * mGustStrength, 1.0f);
+    const f32 viewSq = sMpfViewAxis.x * sMpfViewAxis.x + sMpfViewAxis.z * sMpfViewAxis.z;
+    mViewAwayScale = viewSq > 1e-6f ? (1.0f - kMaxAway) * mLevelView / viewSq : 0.0f;
+
+    const f32 max = kMaxTurn * mLevelView;
     for (u32 i = 0; i < mTurns.size(); i++) {
         const f32 angle = max * (2.0f * i / (mTurns.size() - 1) - 1.0f);
         mTurns[i] = {std::sin(angle), std::cos(angle)};
@@ -185,6 +214,10 @@ void GrassShape::findPaths() {
     CScnItemList* list = sMpfsysDrawState->mScene->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);
     updatePaths(list);
     u32 walker = 0;
+    mPathsMinX = 1e30f;
+    mPathsMaxX = -1e30f;
+    mPathsMinZ = 1e30f;
+    mPathsMaxZ = -1e30f;
     for (CScnItemList::iterator it = list->begin(); it != list->end(); ++it) {
         // Also those out of view, as the grass around them can be in it
         const CScnItemModel* model = static_cast<const CScnItemModel*>(*it);
@@ -197,8 +230,12 @@ void GrassShape::findPaths() {
         if (x * x + z * z >= maxDistance * maxDistance) {
             continue;
         }
-        PathPiece piece = {feet, feet, 0.0f, 1.0f, 0.0f, 1.0f, share, share,
-                           kClumpReach + std::clamp(1.2f * model->mBound.mRadius, 0.6f, 4.0f), walker++};
+        const f32 reach = kClumpReach + std::clamp(1.2f * model->mBound.mRadius, 0.6f, 4.0f);
+        const u32 groupBegin = static_cast<u32>(mPaths.size());
+        f32 wMinX = feet.x - reach, wMaxX = feet.x + reach;
+        f32 wMinZ = feet.z - reach, wMaxZ = feet.z + reach;
+        PathPiece piece = {feet, feet, 0.0f, 1.0f, 0.0f, 1.0f, share, share, reach, walker++,
+                           wMinX, wMaxX, wMinZ, wMaxZ};
         const Path* path = findPath(model);
         if (path != nullptr) {
             piece.fromAheadX = piece.toAheadX = path->aheadX;
@@ -219,95 +256,162 @@ void GrassShape::findPaths() {
                 piece.toAheadX = isLast ? path->aheadX : path->steps[i + 1].aheadX;
                 piece.toAheadZ = isLast ? path->aheadZ : path->steps[i + 1].aheadZ;
                 piece.toShare = isLast ? share : getShare(path->steps[i + 1].time);
+                piece.minX = std::min(piece.from.x, piece.to.x) - reach;
+                piece.maxX = std::max(piece.from.x, piece.to.x) + reach;
+                piece.minZ = std::min(piece.from.z, piece.to.z) - reach;
+                piece.maxZ = std::max(piece.from.z, piece.to.z) + reach;
+                wMinX = std::min(wMinX, piece.minX);
+                wMaxX = std::max(wMaxX, piece.maxX);
+                wMinZ = std::min(wMinZ, piece.minZ);
+                wMaxZ = std::max(wMaxZ, piece.maxZ);
                 mPaths.push_back(piece);
             }
         }
-    }
-}
-
-void GrassShape::setSlot(const MPFDrawItem& item, const MPFDrawSlot& slot) {
-    mHeight = item.height;
-    // Some have different heights already
-    mSizeSpread = item.heightSpread != 0.0f ? 0.5f * kSizeSpread : kSizeSpread;
-    mPushShare = item.density <= kMaxFlowerDensity ? kFlowerPush : 1.0f;
-    mRange = slot.range;
-    mGrowStart = (1.0f - kGrowShare) * mRange;
-    mCanLean = (item.flags & MPFDrawItem::FLAG_SWAYS) && !(item.flags & MPFDrawItem::FLAG_FLIP) && mHeight > 0.0f;
-    mNearPaths.clear();
-    if (!mCanLean) {
-        return;
-    }
-    const f32 square = slot.flags & MPFDrawSlot::FLAG_RADIUS_40 ? 40.0f
-                       : slot.flags & MPFDrawSlot::FLAG_RADIUS_20 ? 20.0f : 10.0f;
-    for (const PathPiece& piece : mPaths) {
-        // The clumps are up to a square away from the place of the slot in x and z
-        const f32 far = 1.5f * square + piece.reach;
-        if (std::min(piece.from.x, piece.to.x) < slot.pos.x + far && std::max(piece.from.x, piece.to.x) > slot.pos.x - far &&
-            std::min(piece.from.z, piece.to.z) < slot.pos.z + far && std::max(piece.from.z, piece.to.z) > slot.pos.z - far) {
-            mNearPaths.push_back(piece);
-        }
+        mWalkers.push_back({wMinX, wMaxX, wMinZ, wMaxZ, groupBegin, static_cast<u32>(mPaths.size())});
+        mPathsMinX = std::min(mPathsMinX, wMinX);
+        mPathsMaxX = std::max(mPathsMaxX, wMaxX);
+        mPathsMinZ = std::min(mPathsMinZ, wMinZ);
+        mPathsMaxZ = std::max(mPathsMaxZ, wMaxZ);
     }
 }
 
 f32 GrassShape::getGrowth(f32 distSq) const {
-    if (distSq <= mGrowStart * mGrowStart) {
+    if (distSq <= mGrowStartSq) {
         return 1.0f;
     }
-    return smooth((mRange - std::sqrt(distSq)) / (mRange - mGrowStart));
+    return smooth((mRange - std::sqrt(distSq)) * mInvGrowSpan);
 }
 
 // Fronts that follow each other, crooked and stronger in some places than in others.
 f32 GrassShape::getGust(const ml::CVec3& pos) const {
-    const f32 along = pos.x * kGustX + pos.z * kGustZ - sMpfsysDrawState->mGustTime * kGustSpeed;
+    const f32 along = pos.x * kGustX + pos.z * kGustZ - mGustTimeOffset;
     const f32 across = pos.z * kGustX - pos.x * kGustZ;
-    const f32 front = 0.5f + 0.5f * std::sin(along * 0.27f + 1.3f * std::sin(across * 0.09f) + 0.7f * std::sin(across * 0.23f));
-    const f32 place = 0.65f + 0.35f * std::sin(along * 0.061f + across * 0.11f);
+    const f32 front = 0.5f + 0.5f * fastSin(along * 0.27f + 1.3f * fastSin(across * 0.09f) + 0.7f * fastSin(across * 0.23f));
+    const f32 place = 0.65f + 0.35f * fastSin(along * 0.061f + across * 0.11f);
     return front * front * place;
 }
 
-f32 GrassShape::shape(const ml::CVec3& pos, f32 growth, ml::CVec3 (&corners)[4]) const {
-    const u32 hash = getHash(pos);
-    const f32 size = 1.0f + mSizeSpread * toSpread(hash >> 8);
-    const f32 tall = size * growth * (1.0f + 0.5f * mSizeSpread * toSpread(hash >> 16));
-    const Turn& turn = mTurns[hash >> 27];
-    for (int i = 0; i < 2; i++) {
-        ml::CVec3& root = corners[i];
-        ml::CVec3& tip = corners[i + 2];
-        const ml::CVec3 up((tip.x - root.x) * tall, (tip.y - root.y) * tall, (tip.z - root.z) * tall);
-        root.set(root.x * size, root.y * size, root.z * size);
-        tip.set(root.x + up.x, root.y + up.y, root.z + up.z);
+void GrassShape::initSlotContext(const MPFDrawItem& item, const MPFDrawSlot& slot, SlotContext& ctx) const {
+    ctx.height = item.height;
+    ctx.sizeSpread = item.heightSpread != 0.0f ? 0.5f * kSizeSpread : kSizeSpread;
+    ctx.pushShare = item.density <= kMaxFlowerDensity ? kFlowerPush : 1.0f;
+    ctx.range = slot.range;
+    ctx.growStart = (1.0f - kGrowShare) * ctx.range;
+    ctx.growStartSq = ctx.growStart * ctx.growStart;
+    ctx.invGrowSpan = ctx.range > ctx.growStart ? 1.0f / (ctx.range - ctx.growStart) : 0.0f;
+    ctx.canLean = (item.flags & MPFDrawItem::FLAG_SWAYS) && !(item.flags & MPFDrawItem::FLAG_FLIP) && ctx.height > 0.0f;
+    ctx.nearPaths.clear();
+    ctx.nearWalkers.clear();
+    if (!ctx.canLean || mWalkers.empty()) {
+        return;
     }
-    for (ml::CVec3& corner : corners) {
-        corner.set(turn.cos * corner.x + turn.sin * corner.z, corner.y, turn.cos * corner.z - turn.sin * corner.x);
+    const f32 square = slot.flags & MPFDrawSlot::FLAG_RADIUS_40 ? 40.0f
+                       : slot.flags & MPFDrawSlot::FLAG_RADIUS_20 ? 20.0f : 10.0f;
+    const f32 slotPad = 1.5f * square;
+    if (mPathsMinX >= slot.pos.x + slotPad || mPathsMaxX <= slot.pos.x - slotPad ||
+        mPathsMinZ >= slot.pos.z + slotPad || mPathsMaxZ <= slot.pos.z - slotPad) {
+        return;
     }
-    const Lean lean = getLean(pos, mNearPaths, {1.0f, mPushShare, 0.0f, kPushCore});
-    if (!lean.isNone()) {
-        const f32 reach = mHeight * tall;
-        for (int i = 0; i < 2; i++) {
-            const ml::CVec3& root = corners[i];
-            ml::CVec3& tip = corners[i + 2];
-            tip.set(tip.x + lean.x * reach, root.y + (tip.y - root.y) * lean.drop, tip.z + lean.z * reach);
+    for (const WalkerBounds& w : mWalkers) {
+        if (w.minX >= slot.pos.x + slotPad || w.maxX <= slot.pos.x - slotPad ||
+            w.minZ >= slot.pos.z + slotPad || w.maxZ <= slot.pos.z - slotPad) {
+            continue;
         }
+        const u32 groupBegin = static_cast<u32>(ctx.nearPaths.size());
+        f32 nMinX = 1e30f, nMaxX = -1e30f, nMinZ = 1e30f, nMaxZ = -1e30f;
+        for (u32 idx = w.begin; idx < w.end; idx++) {
+            const PathPiece& piece = mPaths[idx];
+            if (piece.minX < slot.pos.x + slotPad && piece.maxX > slot.pos.x - slotPad &&
+                piece.minZ < slot.pos.z + slotPad && piece.maxZ > slot.pos.z - slotPad) {
+                ctx.nearPaths.push_back(piece);
+                nMinX = std::min(nMinX, piece.minX);
+                nMaxX = std::max(nMaxX, piece.maxX);
+                nMinZ = std::min(nMinZ, piece.minZ);
+                nMaxZ = std::max(nMaxZ, piece.maxZ);
+            }
+        }
+        if (ctx.nearPaths.size() > groupBegin) {
+            ctx.nearWalkers.push_back({nMinX, nMaxX, nMinZ, nMaxZ, groupBegin, static_cast<u32>(ctx.nearPaths.size())});
+        }
+    }
+}
+
+f32 GrassShape::getGrowth(f32 distSq, const SlotContext& ctx) const {
+    if (distSq <= ctx.growStartSq) {
+        return 1.0f;
+    }
+    return smooth((ctx.range - std::sqrt(distSq)) * ctx.invGrowSpan);
+}
+
+f32 GrassShape::shapeToQuad(const ml::CVec3& pos, f32 growth, const SlotContext& ctx, const ml::CVec3& r0,
+                            const ml::CVec3& r1, const ml::CVec3& t0, const ml::CVec3& t1, bool flipOrder,
+                            ml::CVec3* outQuad) const {
+    const u32 hash = getHash(pos);
+    const f32 size = 1.0f + ctx.sizeSpread * toSpread(hash >> 8);
+    const f32 tall = size * growth * (1.0f + 0.5f * ctx.sizeSpread * toSpread(hash >> 16));
+    const Turn& turn = mTurns[hash >> 27];
+    const f32 c = turn.cos, s = turn.sin;
+
+    const f32 r0x = r0.x * size, r0y = r0.y * size, r0z = r0.z * size;
+    const f32 r1x = r1.x * size, r1y = r1.y * size, r1z = r1.z * size;
+    const f32 t0x = r0x + (t0.x - r0.x) * tall, t0y = r0y + (t0.y - r0.y) * tall, t0z = r0z + (t0.z - r0.z) * tall;
+    const f32 t1x = r1x + (t1.x - r1.x) * tall, t1y = r1y + (t1.y - r1.y) * tall, t1z = r1z + (t1.z - r1.z) * tall;
+
+    const f32 rotR0x = c * r0x + s * r0z, rotR0z = c * r0z - s * r0x;
+    const f32 rotR1x = c * r1x + s * r1z, rotR1z = c * r1z - s * r1x;
+    f32 rotT0x = c * t0x + s * t0z, rotT0y = t0y, rotT0z = c * t0z - s * t0x;
+    f32 rotT1x = c * t1x + s * t1z, rotT1y = t1y, rotT1z = c * t1z - s * t1x;
+
+    const Lean lean =
+        getLean(pos, ctx.nearPaths, ctx.nearWalkers, {1.0f, ctx.pushShare, 0.0f, kPushCore}, ctx.canLean, ctx.height);
+    if (!lean.isNone()) {
+        const f32 reach = ctx.height * tall;
+        const f32 lx = lean.x * reach, lz = lean.z * reach;
+        rotT0x += lx;
+        rotT0y = r0y + (rotT0y - r0y) * lean.drop;
+        rotT0z += lz;
+        rotT1x += lx;
+        rotT1y = r1y + (rotT1y - r1y) * lean.drop;
+        rotT1z += lz;
+    }
+
+    const f32 px = pos.x, py = pos.y, pz = pos.z;
+    if (flipOrder) {
+        outQuad[3].set(px + rotR0x, py + r0y, pz + rotR0z);
+        outQuad[0].set(px + rotR1x, py + r1y, pz + rotR1z);
+        outQuad[2].set(px + rotT0x, py + rotT0y, pz + rotT0z);
+        outQuad[1].set(px + rotT1x, py + rotT1y, pz + rotT1z);
+    } else {
+        outQuad[0].set(px + rotR0x, py + r0y, pz + rotR0z);
+        outQuad[3].set(px + rotR1x, py + r1y, pz + rotR1z);
+        outQuad[1].set(px + rotT0x, py + rotT0y, pz + rotT0z);
+        outQuad[2].set(px + rotT1x, py + rotT1y, pz + rotT1z);
     }
     return lean.light;
 }
 
-GrassShape::Push GrassShape::getPush(const ml::CVec3& pos, const std::vector<PathPiece>& paths, const Softness& softness) const {
+GrassShape::Push GrassShape::getPush(const ml::CVec3& pos, const std::vector<PathPiece>& paths,
+                                     const std::vector<WalkerBounds>& walkers, const Softness& softness,
+                                     f32 height) const {
     Push push;
     const f32 offset = getHash(pos) & 1 ? kPartSpread : -kPartSpread;
-    for (size_t i = 0; i < paths.size();) {
+    const f32 extraReach = softness.reach;
+    bool anyHit = false;
+    for (const WalkerBounds& w : walkers) {
+        if (w.minX - extraReach >= pos.x || w.maxX + extraReach <= pos.x ||
+            w.minZ - extraReach >= pos.z || w.maxZ + extraReach <= pos.z) {
+            continue;
+        }
         // As strong as the strongest piece of each character, so that a path has the same effect however many it has. The
         // direction is that of the strongest ones together: where a path turns, the grass must not jump to the other side
-        const u32 walker = paths[i].walker;
         f32 best = 0.0f, sumX = 0.0f, sumZ = 0.0f, weights = 0.0f;
-        for (; i < paths.size() && paths[i].walker == walker; i++) {
+        for (u32 i = w.begin; i < w.end; i++) {
             const PathPiece& piece = paths[i];
-            const f32 reach = piece.reach + softness.reach;
-            // Most are far away
-            if (std::min(piece.from.x, piece.to.x) - reach >= pos.x || std::max(piece.from.x, piece.to.x) + reach <= pos.x ||
-                std::min(piece.from.z, piece.to.z) - reach >= pos.z || std::max(piece.from.z, piece.to.z) + reach <= pos.z) {
+            if (piece.minX - extraReach >= pos.x || piece.maxX + extraReach <= pos.x ||
+                piece.minZ - extraReach >= pos.z || piece.maxZ + extraReach <= pos.z) {
                 continue;
             }
+            const f32 reach = piece.reach + extraReach;
             const f32 alongX = piece.to.x - piece.from.x, alongZ = piece.to.z - piece.from.z;
             const f32 lengthSq = alongX * alongX + alongZ * alongZ;
             const f32 t = lengthSq < 1e-6f ? 1.0f : std::clamp(
@@ -316,11 +420,11 @@ GrassShape::Push GrassShape::getPush(const ml::CVec3& pos, const std::vector<Pat
             const f32 distanceSq = awayX * awayX + awayZ * awayZ;
             // Not for who is in the air above it, or on a bridge
             const f32 rise = piece.from.y + t * (piece.to.y - piece.from.y) - pos.y;
-            if (distanceSq >= reach * reach || rise > mHeight || rise < -1.5f) {
+            if (distanceSq >= reach * reach || rise > height || rise < -1.5f) {
                 continue;
             }
             const f32 strength = (piece.fromShare + t * (piece.toShare - piece.fromShare)) *
-                                 smooth(softness.core * (1.0f - std::sqrt(distanceSq) / reach)) * (1.0f - std::max(rise, 0.0f) / mHeight);
+                                 smooth(softness.core * (1.0f - std::sqrt(distanceSq) / reach)) * (1.0f - std::max(rise, 0.0f) / height);
             if (strength <= 0.0f) {
                 continue;
             }
@@ -329,42 +433,52 @@ GrassShape::Push GrassShape::getPush(const ml::CVec3& pos, const std::vector<Pat
             const f32 aheadZ = piece.fromAheadZ + t * (piece.toAheadZ - piece.fromAheadZ);
             const f32 side = awayX * aheadZ - awayZ * aheadX + offset;
             const f32 part = std::copysign(smooth(std::abs(side) / kPartWidth), side);
-            const f32 weight = strength * strength * strength * strength;
+            const f32 w2 = strength * strength;
+            const f32 weight = w2 * w2;
             best = std::max(best, strength);
             sumX += weight * aheadZ * part;
             sumZ -= weight * aheadX * part;
             weights += weight;
         }
         if (weights > 0.0f) {
-            push.x += sumX / weights * best * kMaxPush;
-            push.z += sumZ / weights * best * kMaxPush;
+            const f32 factor = best * kMaxPush / weights;
+            push.x += sumX * factor;
+            push.z += sumZ * factor;
+            anyHit = true;
         }
     }
     // The billboards are flat: on the screen, only a push to the left or right looks like bending
-    const f32 viewSq = sMpfViewAxis.x * sMpfViewAxis.x + sMpfViewAxis.z * sMpfViewAxis.z;
-    if (viewSq > 1e-6f) {
-        const f32 away = (1.0f - kMaxAway) * getLevelView() * (push.x * sMpfViewAxis.x + push.z * sMpfViewAxis.z) / viewSq;
+    if (anyHit && mViewAwayScale > 0.0f) {
+        const f32 away = mViewAwayScale * (push.x * sMpfViewAxis.x + push.z * sMpfViewAxis.z);
         push.x -= away * sMpfViewAxis.x;
         push.z -= away * sMpfViewAxis.z;
     }
     return push;
 }
 
-GrassShape::Lean GrassShape::getLean(const ml::CVec3& pos, const std::vector<PathPiece>& paths, const Softness& softness) const {
-    const f32 strength = sMpfsysDrawState->mGustStrength;
-    const bool isWindy = strength > 0.001f;
-    if (!mCanLean || (!isWindy && paths.empty())) {
+GrassShape::Lean GrassShape::getLean(const ml::CVec3& pos, const std::vector<PathPiece>& paths,
+                                     const std::vector<WalkerBounds>& walkers, const Softness& softness,
+                                     bool canLean, f32 height) const {
+    if (!canLean || (!mIsWindy && walkers.empty())) {
         return {};
     }
-    const f32 gust = isWindy ? getGust(pos) : 0.0f;
-    const Push push = paths.empty() ? Push{} : getPush(pos, paths, softness);
-    const f32 x = kGustX * gust * strength * softness.gust + push.x * softness.push;
-    const f32 z = kGustZ * gust * strength * softness.gust + push.z * softness.push;
+    const f32 gust = mIsWindy ? getGust(pos) : 0.0f;
+    const f32 gustScale = gust * mGustStrength * softness.gust;
+    const f32 light = 1.0f + mGustLightScale * (gust - 0.3f);
+    if (walkers.empty()) {
+        const f32 length = gustScale * kGustDirLen;
+        const f32 limit = length > kMaxLean ? kMaxLean / length : 1.0f;
+        const f32 kept = length * limit;
+        const f32 scale = gustScale * limit;
+        return {kGustX * scale, kGustZ * scale, 1.0f - kDropShare * (1.0f - std::sqrt(1.0f - kept * kept)), light};
+    }
+    const Push push = getPush(pos, paths, walkers, softness, height);
+    const f32 x = kGustX * gustScale + push.x * softness.push;
+    const f32 z = kGustZ * gustScale + push.z * softness.push;
     const f32 length = std::sqrt(x * x + z * z);
     const f32 limit = length > kMaxLean ? kMaxLean / length : 1.0f;
     const f32 kept = length * limit;
-    return {x * limit, z * limit, 1.0f - kDropShare * (1.0f - std::sqrt(1.0f - kept * kept)),
-            1.0f + kGustLight * std::min(2.0f * strength, 1.0f) * (gust - 0.3f)};
+    return {x * limit, z * limit, 1.0f - kDropShare * (1.0f - std::sqrt(1.0f - kept * kept)), light};
 }
 
 void GrassShape::setPlants(f32 height, bool canLean, f32 range) {
@@ -372,10 +486,31 @@ void GrassShape::setPlants(f32 height, bool canLean, f32 range) {
     mCanLean = canLean && height > 0.0f;
     mRange = range;
     mGrowStart = std::max(range - std::max(kPlantGrowShare * range, 3.0f), 0.0f);
+    mGrowStartSq = mGrowStart * mGrowStart;
+    mInvGrowSpan = mRange > mGrowStart ? 1.0f / (mRange - mGrowStart) : 0.0f;
 }
 
 GrassShape::Lean GrassShape::getPlantLean(const ml::CVec3& pos) const {
-    return getLean(pos, mPaths, {kPlantGust, kPlantPush, kPlantReach, kPlantPushCore});
+    if (!mCanLean) {
+        return {};
+    }
+    const bool nearAny = !mWalkers.empty() &&
+                         pos.x > mPathsMinX - kPlantReach && pos.x < mPathsMaxX + kPlantReach &&
+                         pos.z > mPathsMinZ - kPlantReach && pos.z < mPathsMaxZ + kPlantReach;
+    if (!nearAny) {
+        if (!mIsWindy) {
+            return {};
+        }
+        const f32 gust = getGust(pos);
+        const f32 gustScale = gust * mGustStrength * kPlantGust;
+        const f32 length = gustScale * kGustDirLen;
+        const f32 limit = length > kMaxLean ? kMaxLean / length : 1.0f;
+        const f32 kept = length * limit;
+        const f32 scale = gustScale * limit;
+        return {kGustX * scale, kGustZ * scale, 1.0f - kDropShare * (1.0f - std::sqrt(1.0f - kept * kept)),
+                1.0f + mGustLightScale * (gust - 0.3f)};
+    }
+    return getLean(pos, mPaths, mWalkers, {kPlantGust, kPlantPush, kPlantReach, kPlantPushCore}, mCanLean, mHeight);
 }
 
 f32 GrassShape::getPlantGrowth(const ml::CVec3& pos) const {

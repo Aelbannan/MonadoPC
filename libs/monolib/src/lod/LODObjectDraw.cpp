@@ -8,8 +8,113 @@
 #include "LODObjectDraw.hpp"
 #include "CurvedObjects.hpp"
 #include "monolib/scn/CScnColiHandle.hpp"
+#include <unordered_map>
 
 using namespace LOD;
+
+namespace {
+
+struct CachedLodArraySizes {
+    u32 posOffset = 0, nrmOffset = 0, clrOffset = 0, texOffset = 0;
+    u32 posSize = 0, nrmSize = 0, clrSize = 0, texSize = 0;
+    const LodStateRec* stateRecords = nullptr;
+    bool hasBillboards = false;
+    bool hasAlphaTest = false;
+    bool hasFadeCmds = false;
+};
+
+std::unordered_map<const LodDrawObject*, CachedLodArraySizes> sLodArraySizeCache;
+
+const CachedLodArraySizes& getCachedArraySizes(LodDrawObject* obj) {
+    auto it = sLodArraySizeCache.find(obj);
+    if (it != sLodArraySizeCache.end() && it->second.posOffset == obj->mPosOffset &&
+        it->second.nrmOffset == obj->mNrmOffset && it->second.clrOffset == obj->mClrOffset &&
+        it->second.texOffset == obj->mTexOffset && it->second.stateRecords == LodStateRecords) {
+        return it->second;
+    }
+    if (sLodArraySizeCache.size() >= 1024) {
+        sLodArraySizeCache.clear();
+    }
+    CachedLodArraySizes& info = sLodArraySizeCache[obj];
+    info.posOffset = obj->mPosOffset;
+    info.nrmOffset = obj->mNrmOffset;
+    info.clrOffset = obj->mClrOffset;
+    info.texOffset = obj->mTexOffset;
+    info.stateRecords = LodStateRecords;
+    info.posSize = obj->mPosOffset != 0 ? obj->getArraySize(obj->mPosOffset) : 0;
+    info.nrmSize = obj->mNrmOffset != 0 ? obj->getArraySize(obj->mNrmOffset) : 0;
+    info.clrSize = obj->mClrOffset != 0 ? obj->getArraySize(obj->mClrOffset) : 0;
+    info.texSize = obj->mTexOffset != 0 ? obj->getArraySize(obj->mTexOffset) : 0;
+    info.hasBillboards = false;
+    info.hasAlphaTest = false;
+    info.hasFadeCmds = false;
+    const u16 count0 = obj->mCommandCounts[0];
+    if (count0 != 0) {
+        u8* cmd = obj->getData<u8>(obj->mCommandOffsets[0]);
+        for (u16 i = 0; i < count0; i++) {
+            switch (reinterpret_cast<LodCommand*>(cmd)->mType) {
+            case 0: {
+                const auto* batch = reinterpret_cast<const LodNodeBatchCommand*>(cmd);
+                if (LodStateRecords != nullptr) {
+                    const LodStateRec& rec = LodStateRecords[batch->mStateIndex];
+                    if (rec.mAlphaCompare != 0 || (rec.mFlags & LodStateRec::FLAG_ALPHA_CURVE) != 0) {
+                        info.hasAlphaTest = true;
+                    }
+                } else {
+                    info.hasAlphaTest = true;
+                }
+                if ((batch->mFlags & (LOD_COMMAND_TIME_RANGE | LOD_COMMAND_NEAR_FADE | LOD_COMMAND_NOT_WEATHER_A |
+                                      LOD_COMMAND_NOT_WEATHER_B | LOD_COMMAND_WEATHER_A | LOD_COMMAND_WEATHER_B |
+                                      LOD_COMMAND_GROUP)) != 0) {
+                    info.hasFadeCmds = true;
+                }
+                cmd += sizeof(LodNodeBatchCommand);
+                break;
+            }
+            case 3: {
+                const auto* batch = reinterpret_cast<const LodSwingBatchCommand*>(cmd);
+                if (LodStateRecords != nullptr) {
+                    const LodStateRec& rec = LodStateRecords[batch->mStateIndex];
+                    if (rec.mAlphaCompare != 0 || (rec.mFlags & LodStateRec::FLAG_ALPHA_CURVE) != 0) {
+                        info.hasAlphaTest = true;
+                    }
+                } else {
+                    info.hasAlphaTest = true;
+                }
+                if ((batch->mFlags & (LOD_COMMAND_TIME_RANGE | LOD_COMMAND_NEAR_FADE | LOD_COMMAND_NOT_WEATHER_A |
+                                      LOD_COMMAND_NOT_WEATHER_B | LOD_COMMAND_WEATHER_A | LOD_COMMAND_WEATHER_B |
+                                      LOD_COMMAND_GROUP)) != 0) {
+                    info.hasFadeCmds = true;
+                }
+                cmd += sizeof(LodSwingBatchCommand);
+                break;
+            }
+            case 1:
+            case 2:
+                info.hasBillboards = true;
+                cmd += sizeof(LodNodeBillboardCommand) +
+                       reinterpret_cast<LodBillboardCommand*>(cmd)->mCount * sizeof(LodBillboardRec);
+                break;
+            default:
+                info.hasBillboards = true;
+                cmd += sizeof(LodSwingBillboardCommand) +
+                       reinterpret_cast<LodBillboardCommand*>(cmd)->mCount * sizeof(LodBillboardRec);
+                break;
+            }
+        }
+    }
+    return info;
+}
+
+} // namespace
+
+bool LOD::LODObjectDraw::objectHasBillboards(LodDrawObject* obj) {
+    return obj != nullptr && getCachedArraySizes(obj).hasBillboards;
+}
+
+void LOD::LODObjectDraw::clearArraySizeCache() {
+    sLodArraySizeCache.clear();
+}
 
 // Builds the matrix of every node of a draw object in LodNodeMtxs; a node
 // that names a parent (1-based) is placed in the parent's space.
@@ -25,7 +130,7 @@ static inline void buildNodeMatrices(const LodDrawObject* obj) { // name-guess
 }
 
 // Uploads the position and normal matrix of every node that is drawn with.
-static inline void loadNodeMatrices(const LodDrawObject* obj) { // name-guess
+static inline void loadNodeMatrices(const LodDrawObject* obj, bool skipNrmMtx) { // name-guess
     LodNode* rec = LodCurrentObject->getData<LodNode>(obj->mRecordOffset);
     for (int i = 0; i < obj->mRecordCount; i++, rec++) {
         if (rec->mFlags & LodNode::FLAG_DRAWN) {
@@ -33,10 +138,12 @@ static inline void loadNodeMatrices(const LodDrawObject* obj) { // name-guess
             ml::CMat34::mul(work, LodNodeMtxs[i], LodElemMtx);
             ml::CMat34::mul(work, work, sLodViewMtx);
             GXLoadPosMtxImm(work.mtx, rec->mMtxSlot + 3);
-            ml::CMat34& inv = LodInvNodeMtxs[i];
-            PSMTXInverse(work.mtx, inv.mtx);
-            PSMTXTranspose(inv.mtx, work.mtx);
-            GXLoadNrmMtxImm(work.mtx, rec->mMtxSlot + 3);
+            if (!skipNrmMtx) {
+                ml::CMat34& inv = LodInvNodeMtxs[i];
+                PSMTXInverse(work.mtx, inv.mtx);
+                PSMTXTranspose(inv.mtx, work.mtx);
+                GXLoadNrmMtxImm(work.mtx, rec->mMtxSlot + 3);
+            }
         }
     }
 }
@@ -108,13 +215,21 @@ void LOD::LODObjectDraw::drawObject(LodDrawObject* obj,
                           elem->mMtx[6], elem->mMtx[7], elem->mMtx[8], elem->mPos.z);
     }
 
+    const CachedLodArraySizes& sizes = getCachedArraySizes(obj);
+    const bool depthOnly = LODGXState::isDepthOnlyShadow();
+    const bool skipNrm = depthOnly && !sizes.hasBillboards && !(obj->mFlags & LodDrawObject::FLAG_ENV_MAP);
+
     ml::CMat34 posMtx;
     ml::CMat34 nrmMtx;
     ml::CMat34::mul(posMtx, LodElemMtx, sLodViewMtx);
     GXLoadPosMtxImm(posMtx.mtx, GX_PNMTX1);
-    PSMTXInverse(posMtx.mtx, LodInvElemMtx.mtx);
-    PSMTXTranspose(LodInvElemMtx.mtx, nrmMtx.mtx);
-    GXLoadNrmMtxImm(nrmMtx.mtx, GX_PNMTX1);
+    if (!skipNrm) {
+        PSMTXInverse(posMtx.mtx, LodInvElemMtx.mtx);
+        if (!depthOnly) {
+            PSMTXTranspose(LodInvElemMtx.mtx, nrmMtx.mtx);
+            GXLoadNrmMtxImm(nrmMtx.mtx, GX_PNMTX1);
+        }
+    }
 
     if (obj->mFlags & LodDrawObject::FLAG_HAS_NODES) {
         // The node matrices depend only on the animation frame.
@@ -127,10 +242,10 @@ void LOD::LODObjectDraw::drawObject(LodDrawObject* obj,
             }
         }
 
-        loadNodeMatrices(obj);
+        loadNodeMatrices(obj, skipNrm);
     }
 
-    if (obj->mFlags & (LodDrawObject::FLAG_ENV_MAP | LodDrawObject::FLAG_PROJECTED)) {
+    if (!depthOnly && (obj->mFlags & (LodDrawObject::FLAG_ENV_MAP | LodDrawObject::FLAG_PROJECTED))) {
         if (obj->mFlags & LodDrawObject::FLAG_ENV_MAP) {
             LODGXState::loadEnvMapTexMtx(nrmMtx.mtx);
         } else {
@@ -138,37 +253,55 @@ void LOD::LODObjectDraw::drawObject(LodDrawObject* obj,
         }
     }
 
-    LODBillboard::setAmbientScale(elem->mAmbientScale);
-    LodG3dMgr->setLightScale(elem->mLightScale);
+    if (!depthOnly) {
+        LODBillboard::setAmbientScale(elem->mAmbientScale);
+        LodG3dMgr->setLightScale(elem->mLightScale);
+    }
 
-    if (LodStateFlags & LOD_STATE_NEW_OBJECT) {
-        if (obj->mPosOffset != 0) {
-            ml::setVertexArray(GX_VA_POS, obj->getData<u8>(obj->mPosOffset), obj->getArraySize(obj->mPosOffset), 12);
-        }
-        if (obj->mNrmOffset != 0) {
-            ml::setVertexArray(GX_VA_NRM, obj->getData<u8>(obj->mNrmOffset), obj->getArraySize(obj->mNrmOffset),
-                               LodNormalStride);
-        }
-        if (obj->mClrOffset != 0) {
-            ml::setVertexArray(GX_VA_CLR0, obj->getData<u8>(obj->mClrOffset), obj->getArraySize(obj->mClrOffset), 4);
-        }
-        if (obj->mTexOffset != 0) {
-            for (int i = 0; i < obj->mTexCount; i++) {
-                ml::setVertexArray((GXAttr)(GX_VA_TEX0 + i), obj->getData<u8>(obj->mTexOffset),
-                                   obj->getArraySize(obj->mTexOffset), 8);
+    const bool depthOnlyPosOnly = depthOnly && !sizes.hasBillboards && !sizes.hasAlphaTest && !sizes.hasFadeCmds &&
+                                  (sLodDrawFlags & (LOD_DRAW_FADED | LOD_DRAW_ELEMENT_ALPHA)) == 0;
+    if (depthOnlyPosOnly) {
+        LODGXState::ensureDepthOnlyDummyArrays();
+        if (LodStateFlags & LOD_STATE_NEW_OBJECT) {
+            if (obj->mPosOffset != 0) {
+                ml::setVertexArray(GX_VA_POS, obj->getData<u8>(obj->mPosOffset), sizes.posSize, 12);
             }
+        } else if (LodStateFlags & LOD_STATE_ARRAYS) {
+            LodStateFlags &= ~LOD_STATE_ARRAYS;
         }
-    } else if (LodStateFlags & LOD_STATE_ARRAYS) {
-        if (obj->mClrOffset != 0) {
-            ml::setVertexArray(GX_VA_CLR0, obj->getData<u8>(obj->mClrOffset), obj->getArraySize(obj->mClrOffset), 4);
+    } else {
+        if (depthOnly) {
+            LODGXState::invalidateDepthOnlyDummyArrays();
         }
-        if (obj->mTexOffset != 0) {
-            for (int i = 0; i < obj->mTexCount; i++) {
-                ml::setVertexArray((GXAttr)(GX_VA_TEX0 + i), obj->getData<u8>(obj->mTexOffset),
-                                   obj->getArraySize(obj->mTexOffset), 8);
+        if (LodStateFlags & LOD_STATE_NEW_OBJECT) {
+            if (obj->mPosOffset != 0) {
+                ml::setVertexArray(GX_VA_POS, obj->getData<u8>(obj->mPosOffset), sizes.posSize, 12);
             }
+            if (obj->mNrmOffset != 0) {
+                ml::setVertexArray(GX_VA_NRM, obj->getData<u8>(obj->mNrmOffset), sizes.nrmSize,
+                                   LodNormalStride);
+            }
+            if (obj->mClrOffset != 0) {
+                ml::setVertexArray(GX_VA_CLR0, obj->getData<u8>(obj->mClrOffset), sizes.clrSize, 4);
+            }
+            if (obj->mTexOffset != 0) {
+                for (int i = 0; i < obj->mTexCount; i++) {
+                    ml::setVertexArray((GXAttr)(GX_VA_TEX0 + i), obj->getData<u8>(obj->mTexOffset),
+                                       sizes.texSize, 8);
+                }
+            }
+        } else if (LodStateFlags & LOD_STATE_ARRAYS) {
+            if (obj->mClrOffset != 0) {
+                ml::setVertexArray(GX_VA_CLR0, obj->getData<u8>(obj->mClrOffset), sizes.clrSize, 4);
+            }
+            if (obj->mTexOffset != 0) {
+                for (int i = 0; i < obj->mTexCount; i++) {
+                    ml::setVertexArray((GXAttr)(GX_VA_TEX0 + i), obj->getData<u8>(obj->mTexOffset),
+                                       sizes.texSize, 8);
+                }
+            }
+            LodStateFlags &= ~LOD_STATE_ARRAYS;
         }
-        LodStateFlags &= ~LOD_STATE_ARRAYS;
     }
     LodStateFlags &= ~LOD_STATE_SWING_MTX;
 

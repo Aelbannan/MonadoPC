@@ -281,6 +281,32 @@ void ResShp::CallPrePrimitiveDisplayList(bool sync, bool cacheIsSame) const {
     SetArrays();
 }
 
+#ifdef TARGET_PC
+void ResShp::BindDepthOnlyDummyArrays() {
+    static const u8 sDummyArray[16] = {};
+    ml::setVertexArray(GX_VA_NRM, sDummyArray, sizeof(sDummyArray), 4);
+    ml::setVertexArray(GX_VA_CLR0, sDummyArray, sizeof(sDummyArray), 4);
+    ml::setVertexArray(GX_VA_CLR1, sDummyArray, sizeof(sDummyArray), 4);
+    for (u32 i = 0; i < GX_POS_MTX_ARRAY - GX_VA_TEX0; i++) {
+        ml::setVertexArray(static_cast<GXAttr>(GX_VA_TEX0 + i), sDummyArray, sizeof(sDummyArray), 4);
+    }
+}
+
+void ResShp::CallPrePrimitiveDisplayListPosOnly(bool sync) const {
+    const ResTagDL rTag = GetPrePrimDLTag();
+    if (sync) {
+        GXCallDisplayList(rTag.GetDL(), rTag.GetCmdSize());
+    } else {
+        GXFastCallDisplayList(rTag.GetDL(), rTag.GetCmdSize());
+    }
+    const void* pBase;
+    u8 stride;
+    ResVtxPos pos = GetResVtxPos();
+    pos.GetArray(&pBase, &stride);
+    ml::setVertexArray(GX_VA_POS, pBase, pos.GetSize() - pos.ref().toVtxPosArray, stride);
+}
+#endif
+
 void ResShp::CallPrimitiveDisplayList(bool sync) const {
     const ResTagDL rTag = GetPrimDLTag();
 

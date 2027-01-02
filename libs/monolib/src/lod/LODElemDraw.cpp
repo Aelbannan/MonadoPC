@@ -66,6 +66,8 @@ LodShownFn LodShownTable[3] = {
     (LodShownFn)&LOD::LODElemDraw::isBillboardShown,
 };
 
+static s32 sShadowLastBlock = -1;
+
 // Normalizes an axis; a null one stays null.
 static inline void normalizeLodAxis(ml::CVec3& axis) {
     if (axis.x * axis.x + axis.y * axis.y + axis.z * axis.z == 0.0f) {
@@ -140,6 +142,7 @@ void LOD::LODElemDraw::beginDraw(
 
     LodCurrentTypeData = (u32)-1;
     LodNodeMtxFrame = 1000000.0f;
+    sShadowLastBlock = -1;
     GXLoadPosMtxImm(sLodViewMtx.mtx, GX_PNMTX0);
 }
 
@@ -159,6 +162,7 @@ void loadLodSwingMtx(s32 set, s32 chain, const ml::FileMtx34* mtx) {
     ml::CMat34::mul(work[1], swing->mMidMtx, work[0]);
     ml::CMat34::mul(work[2], swing->mTipMtx, work[0]);
 
+    const bool depthOnly = LOD::LODGXState::isDepthOnlyShadow();
     u32 mtxId = 6;
     for (int i = 0; i < 3; i++) {
         ml::CMat34 t;
@@ -166,8 +170,10 @@ void loadLodSwingMtx(s32 set, s32 chain, const ml::FileMtx34* mtx) {
         GXLoadPosMtxImm(t.mtx, mtxId);
         ml::CMat34& inv = LodInvNodeMtxs[i];
         PSMTXInverse(t.mtx, inv.mtx);
-        PSMTXTranspose(inv.mtx, t.mtx);
-        GXLoadNrmMtxImm(t.mtx, mtxId);
+        if (!depthOnly) {
+            PSMTXTranspose(inv.mtx, t.mtx);
+            GXLoadNrmMtxImm(t.mtx, mtxId);
+        }
         mtxId += 3;
     }
 
@@ -234,9 +240,22 @@ void LOD::LODElemDraw::drawForShadow(const LODElem& elem, u32 typeIndex, s32 blo
     LodNearAlpha = 255;
     setLodElementAlpha(255);
     if (block >= 0) {
-        drawBlockElement(block, elem.mIndex, 1.0f);
+        LODBlockHeader* hdr = LodG3dMgr->mBlocks[block].mBlock;
+        LodDrawObject* blockObj = hdr->getData<LodDrawObject>(hdr->mDrawObjOffset);
+        if (sShadowLastBlock != block || LOD::LODObjectDraw::objectHasBillboards(blockObj)) {
+            sShadowLastBlock = block;
+            drawBlockElement(block, elem.mIndex, 1.0f);
+        } else {
+            // Safe shortcut only for block objects without billboards: their arrays were bound on the first
+            // element and no billboard command overwrote TEX0/CLR0. Clear ARRAYS too so drawObject does not
+            // redundantly rebind CLR0/TEX0.
+            LodStateFlags &= ~(LOD_STATE_NEW_OBJECT | LOD_STATE_ARRAYS | LOD_STATE_GROUP_FADE | LOD_STATE_GROUP_FADING);
+            LodElemIndex = elem.mIndex;
+            LodDrawTable[1](blockObj, &LodElemDescs[elem.mIndex]);
+        }
         return;
     }
+    sShadowLastBlock = -1;
     const LODTypeDesc& type = LodTypeDescs[typeIndex];
     LodStateFlags &= ~(LOD_STATE_NEW_OBJECT | LOD_STATE_GROUP_FADE | LOD_STATE_GROUP_FADING);
     if (LodCurrentTypeData != type.mData) {
@@ -299,6 +318,7 @@ void bindLodVertexArrays(s32 count) {
         }
     }
     GXSetCullMode(GX_CULL_NONE);
+    LOD::LODGXState::invalidateDepthOnlyCull();
 }
 
 // Fades by the closeness of the camera and by the weather the

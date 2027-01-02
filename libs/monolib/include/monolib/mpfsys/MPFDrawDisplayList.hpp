@@ -131,7 +131,8 @@ struct MPFDrawSlot {
         FLAG_FADING = 1 << 3,
         FLAG_ALL_LEVELS = 1 << 4, // the empty square counts for every level
         FLAG_RADIUS_20 = 1 << 5,
-        FLAG_RADIUS_40 = 1 << 6
+        FLAG_RADIUS_40 = 1 << 6,
+        FLAG_ALL_FADED_IN = 1 << 7 // PC: all sprites are within range and at fade == 15
     };
 
     u32 size;               // 0x00
@@ -219,7 +220,8 @@ public:
     bool placeSparseItem(s32 index, s32 density, f32 range);
     bool placeDenseItem(s32 index, s32 density, f32 range);
     void updateItems(MPFDrawHeader* node, s32 updateAll, s32 place);
-    void finishEntry(MPFDispEntry* entry);
+    static void releaseCfg(const MPFDrawCfg* cfg);
+    static void advanceScatterFrame();
     static void calcCorners(MPFDrawItem* item, ml::CVec3* corners, s32* countOut, s32* maskOut);
     void writeDispList(MPFDispEntry* entries, s32* counter, s32 limit);
     void drawOpaque(MPFDrawHeader* node);

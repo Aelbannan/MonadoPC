@@ -103,7 +103,7 @@ struct Uniforms {
 @group(0) @binding(6) var around: texture_cube<f32>;
 
 const SQUARE = 2;
-const STEPS = 28;
+const STEPS = 32;
 const FARTHEST = 90.0; // meters
 
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -139,7 +139,26 @@ fn getSlope(center: vec3f, pixel: vec2i, step: vec2i) -> vec3f {
 
 fn getStep(i: f32) -> f32 {
     let share = i / f32(STEPS);
-    return 0.05 + FARTHEST * share * share * share;
+    return 0.04 + FARTHEST * share * share * share;
+}
+
+fn refineHit(start: vec3f, way: vec3f, lowIn: f32, highIn: f32) -> f32 {
+    var low = lowIn;
+    var high = highIn;
+    for (var k = 0; k < 5; k++) {
+        let middle = 0.5 * (low + high);
+        let there = start + way * middle;
+        if (-there.z > getDistance(clampPixel(toPixel(there)))) {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    return high;
+}
+
+fn colorPeak(c: vec3f) -> f32 {
+    return max(c.r, max(c.g, c.b));
 }
 
 // Brushed metal smears what it reflects, mostly along the way to the eye.
@@ -253,8 +272,11 @@ fn lookAround(way: vec3f) -> vec3f {
     let start = point + plane * (0.01 + 0.002 * -point.z);
     var before = 0.0;
     var isInPicture = true;
+    var hit = false;
+    var hitConfidence = 1.0;
     var last = vec2f(pixel) + 0.5;
     var lastWay = 0.0;
+    var lastRayZ = start.z;
     for (var i = 1; i <= STEPS; i++) {
         let at = getStep(f32(i));
         let ray = start + way * at;
@@ -264,40 +286,80 @@ fn lookAround(way: vec3f) -> vec3f {
         }
         let place = toPixel(ray);
         if (any(place < u.rect.xy) || any(place >= u.rect.xy + u.rect.zw)) {
+            // Check halfway to the border with the same bisection refinement so coarse steps don't skip near-edge geometry
+            let midAt = 0.5 * (before + at);
+            let midRay = start + way * midAt;
+            let midPlace = toPixel(midRay);
+            if (midRay.z <= -0.1 && all(midPlace >= u.rect.xy) && all(midPlace < u.rect.xy + u.rect.zw)) {
+                let midBehind = -midRay.z - getDistance(clampPixel(midPlace));
+                let midMaxThick = 0.45 + 1.6 * (midAt - before);
+                if (midBehind > 0.0 && midBehind < midMaxThick) {
+                    let refined = refineHit(start, way, before, midAt);
+                    let hitPos = start + way * refined;
+                    let hitPlace = toPixel(hitPos);
+                    let refinedBehind = -hitPos.z - getDistance(clampPixel(hitPlace));
+                    if (refinedBehind < midMaxThick * 1.1) {
+                        last = hitPlace;
+                        lastWay = refined;
+                        lastRayZ = hitPos.z;
+                        hit = true;
+                        hitConfidence = 1.0 - smoothstep(0.32 + 0.9 * (midAt - before), midMaxThick * 1.1, max(refinedBehind, 0.0));
+                        break;
+                    }
+                }
+            }
             isInPicture = false;
             break;
         }
         last = place;
         lastWay = at;
+        lastRayZ = ray.z;
         let behind = -ray.z - getDistance(clampPixel(place));
-        if (behind > 0.0 && behind < 0.4 + 1.5 * (at - before)) {
-            var low = before;
-            var high = at;
-            for (var k = 0; k < 5; k++) {
-                let middle = 0.5 * (low + high);
-                let there = start + way * middle;
-                if (-there.z > getDistance(clampPixel(toPixel(there)))) {
-                    high = middle;
-                } else {
-                    low = middle;
-                }
+        let maxThick = 0.45 + 1.6 * (at - before);
+        if (behind > 0.0 && behind < maxThick) {
+            let refined = refineHit(start, way, before, at);
+            let hitPos = start + way * refined;
+            let hitPlace = toPixel(hitPos);
+            let refinedBehind = -hitPos.z - getDistance(clampPixel(hitPlace));
+            // Only accept the hit if refined thickness is plausible; otherwise let the ray continue past thin foreground objects
+            if (refinedBehind < maxThick * 1.1) {
+                last = hitPlace;
+                lastWay = refined;
+                lastRayZ = hitPos.z;
+                hit = true;
+                hitConfidence = 1.0 - smoothstep(0.32 + 0.9 * (at - before), maxThick * 1.1, max(refinedBehind, 0.0));
+                break;
             }
-            last = toPixel(start + way * high);
-            lastWay = high;
-            break;
         }
         before = at;
     }
+    // If the ray never hit geometry, reject foreground disocclusion ghosting (e.g. rays passing behind characters)
+    if (!hit && isInPicture) {
+        let endDist = getDistance(clampPixel(last));
+        if (endDist < -lastRayZ * 0.85) {
+            hitConfidence = 0.0;
+        }
+    }
     // What is outside of the picture is not known. The surface stays as it is there, and fades towards that
     let border = min(last - u.rect.xy, u.rect.xy + u.rect.zw - last) / u.rect.zw;
-    let known = select(0.0, smoothstep(0.0, 0.15, min(border.x, border.y)), isInPicture) *
+    let edgeFade = smoothstep(0.0, 0.16, border.x) * smoothstep(0.0, 0.16, border.y);
+    let known = select(0.0, edgeFade * hitConfidence, isInPicture) *
                 (1.0 - smoothstep(-0.15, 0.35, way.z));
     let edge = 1.0 - facing;
     let share = clamp(0.85 * u.strength * nearness * known * (0.3 + 0.7 * edge * edge * edge), 0.0, 0.9);
     if (share <= 0.0) {
         return vec4f(0.0);
     }
-    let blur = u.rect.w * (0.012 + 0.11 * clamp(lastWay / (lastWay - point.z), 0.0, 1.0));
+    // Average the 2x2 square peak albedo so roughness blur doesn't flicker with single-pixel texture noise
+    let basePix = vec2i(position.xy) * SQUARE;
+    var sqPeak = 0.0;
+    for (var sy = 0; sy < 2; sy++) {
+        for (var sx = 0; sx < 2; sx++) {
+            sqPeak += colorPeak(textureLoad(colorTexture, clampPixel(vec2f(basePix + vec2i(sx, sy))), 0).rgb);
+        }
+    }
+    let roughness = 1.0 - smoothstep(0.06, 0.35, 0.25 * sqPeak);
+    let blur = u.rect.w * (0.010 + 0.016 * roughness + 0.11 * clamp(lastWay / (lastWay - point.z), 0.0, 1.0));
     return vec4f(readBlurred(last, blur) * share, share);
 }
 
@@ -331,11 +393,39 @@ fn lookAround(way: vec3f) -> vec3f {
     }
     let reflected = sum / weights;
     let color = textureLoad(colorTexture, pixel, 0).rgb;
-    let most = max(color.r, max(color.g, color.b));
-    let tint = mix(vec3f(1.0), color / max(most, 0.02), 0.35);
-    // The texture still shows in it: grooves and dirt reflect less
-    let texture = 0.55 + 0.9 * min(most, 0.6);
-    return vec4f(reflected.rgb * tint * texture, 0.65 * reflected.a);
+    let most = colorPeak(color);
+    // Sample same-surface metal neighborhood clamped strictly to the active viewport (safe in split-screen),
+    // with resolution-scaled step size and surface checks so adjacent characters/sky never create a matte rim.
+    let tapStep = max(i32(round(u.rect.w / 720.0)), 1);
+    let offsets = array<vec2i, 4>(vec2i(-tapStep, 0), vec2i(tapStep, 0), vec2i(0, -tapStep), vec2i(0, tapStep));
+    var taps = array<f32, 4>(most, most, most, most);
+    var tapSum = 0.0;
+    var tapCount = 0.0;
+    for (var t = 0; t < 4; t++) {
+        let tp = clampPixel(vec2f(pixel + offsets[t]));
+        let sameSurface = isMetal(textureLoad(normals, tp, 0)) &&
+                          abs(getDistance(tp) - distance) / distance < 0.04;
+        if (sameSurface) {
+            let v = colorPeak(textureLoad(colorTexture, tp, 0).rgb);
+            taps[t] = v;
+            tapSum += v;
+            tapCount += 1.0;
+        }
+    }
+    let neighborAvg = select(most, tapSum / tapCount, tapCount > 0.0);
+    let localContrast = abs(taps[0] - taps[1]) + abs(taps[2] - taps[3]);
+
+    // Preserve rich reflections on dark clean metal plates (e.g. Central Factory bronze), while making
+    // recessed panel grooves/seams and high-contrast weathered grime matte.
+    let plateTone = 0.52 + 0.48 * smoothstep(0.03, 0.28, most);
+    let recess = clamp((neighborAvg - most) / max(neighborAvg, 0.04), 0.0, 1.0);
+    let grooveMask = 1.0 - 0.85 * smoothstep(0.08, 0.35, recess);
+    let grimeMask = 1.0 - 0.35 * smoothstep(0.15, 0.50, localContrast / max(neighborAvg, 0.06));
+    let surfaceMetal = clamp(plateTone * grooveMask * grimeMask, 0.06, 1.0);
+
+    let tint = mix(vec3f(1.0), color / max(most, 0.02), 0.38);
+    let refStrength = (0.78 + 0.28 * min(most, 0.6)) * surfaceMetal;
+    return vec4f(reflected.rgb * tint * refStrength, 0.66 * reflected.a * surfaceMetal);
 }
 )";
 

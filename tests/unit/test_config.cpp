@@ -479,7 +479,7 @@ void testRuntimeChanges() {
     CHECK(getSceneryShadows(mine) && !hasSceneryShadowsIndoors(mine)); // the sky does not shine in
     // Not all of the painted light of this cave is from its lamps
     const int cave = monado::maps::find(201);
-    CHECK(getSceneryLamps(cave) && getBakedShading(cave, true) == 50 && getBakedShading(cave, false) == 0);
+    CHECK(getSceneryLamps(cave) && getBakedShading(cave, true) == 55 && getBakedShading(cave, false) == 0);
     CHECK(change("baked_shading", "20") && getBakedShading(cave, true) == 20); // never more than for all
     CHECK(change("baked_shading", "100") && change("scenery_shadows_0201", "true") && getBakedShading(cave, true) == 0);
     CHECK(change("scenery_shadows_0201", "auto"));
@@ -511,8 +511,8 @@ void testRuntimeChanges() {
     CHECK(change("indoor_darkness", "0"));
     const int cavern = monado::maps::find(201), city = monado::maps::find(1901);
     for (const int hours : {0, 12}) {
-        CHECK(isNear(getRemainingLight(cavern, true, hours * hour), 0.5f));
-        CHECK(isNear(getRemainingModelLight(cavern, true, hours * hour), 0.65f));
+        CHECK(isNear(getRemainingLight(cavern, true, hours * hour), 0.66f));
+        CHECK(isNear(getRemainingModelLight(cavern, true, hours * hour), 0.86f));
         CHECK(isNear(getRemainingLight(city, true, hours * hour), 0.7f));
         CHECK(isNear(getRemainingModelLight(city, true, hours * hour), 0.8f));
     }
@@ -551,6 +551,23 @@ void testRuntimeChanges() {
     CHECK(getNightTint(forest, false, 0)[2] == 1.0f && change("blue_nights", "50") && getNightTint(forest, false, 0)[2] > 1.2f);
     CHECK(getNightTint(monado::maps::find(1301), false, 0)[2] == 1.0f && getNightTint(-1, false, 0)[2] > 1.2f);
     CHECK(getNightTint(forest, false, 12 * hour)[2] == 1.0f && getNightTint(forest, true, 0)[2] == 1.0f);
+    // Model night tint & moonlight softening are gated by scenery_lamps, outdoor maps, and night time
+    const auto fullTint = getNightTint(colony, false, 0);
+    const auto openModelTint = getModelNightTint(colony, false, 0, 0.0f);
+    const auto nearModelTint = getModelNightTint(colony, false, 0, 1.0f);
+    CHECK(openModelTint[2] > 1.0f && openModelTint[2] < fullTint[2]);
+    CHECK(nearModelTint[2] > 1.0f && nearModelTint[2] < openModelTint[2]);
+    CHECK(getModelNightTint(colony, false, 12 * hour, 0.5f)[2] == 1.0f);
+    CHECK(getModelNightTint(monado::maps::find(2401), false, 0, 0.0f) == getNightTint(monado::maps::find(2401), false, 0));
+    CHECK(getModelMoonlightFactor(colony, false, 12 * hour, 1.0f) == 1.0f);
+    CHECK(getModelMoonlightFactor(colony, true, 0, 1.0f) == 1.0f);
+    CHECK(getModelMoonlightFactor(cavern, false, 0, 1.0f) == 1.0f); // closed map never dimmed as outdoor moonlight
+    CHECK(getModelMoonlightFactor(colony, false, 0, 0.0f) < 1.0f);
+    CHECK(getModelMoonlightFactor(colony, false, 0, 1.0f) < getModelMoonlightFactor(colony, false, 0, 0.0f));
+    CHECK(change("scenery_lamps", "false"));
+    CHECK(getModelNightTint(colony, false, 0, 0.0f) == fullTint && getModelNightTint(colony, false, 0, 1.0f) == fullTint);
+    CHECK(getModelMoonlightFactor(colony, false, 0, 1.0f) == 1.0f);
+    CHECK(change("scenery_lamps", "true"));
     CHECK(!change("blue_nights", "101") && change("blue_nights", "0") && change("open_darkness", "70"));
     CHECK(isNear(getRemainingLight(forest, false, 0), 0.4f) && isNear(getRemainingModelLight(forest, false, 0), 0.65f));
     CHECK(getRemainingModelLight(forest, false, 12 * hour) == 1.0f && getRemainingModelLight(forest, true, 0) == 0.8f);

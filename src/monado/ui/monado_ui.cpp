@@ -1034,7 +1034,7 @@ void drawGraphics(const config::Config& c) {
               "Lights characters, enemies and objects at each pixel, not only at the corners of their triangles.",
               "pixel_lighting", c.pixelLighting, false);
     toggleRow("Soft Highlights",
-              "Skin and hair keep their color in strong light, where the Wii turns them white.",
+              "Bright surfaces, skin and hair keep their color and detail in strong light, where the Wii turns them white.",
               "soft_highlights", c.softHighlights, false);
 
     heading("Frame Rate");

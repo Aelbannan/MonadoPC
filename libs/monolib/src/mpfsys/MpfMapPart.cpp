@@ -63,12 +63,16 @@ static void swapSecond(MpfMapPart* part) {
 
 // Makes it anew the next time.
 static void forgetSecond() {
+    if (sSecond.drawCfg != nullptr) {
+        mpfsys::MPFDrawDisplayList::releaseCfg((const MPFDrawCfg*)sSecond.drawCfg);
+    }
     if (sSecond.memory != nullptr) {
         // Aurora still reads the last frame's lists, on its own thread.
         GXDrawDone();
         std::free(sSecond.memory);
     }
     sSecond.memory = nullptr;
+    sSecond.drawCfg = nullptr;
     sSecond.owner = nullptr;
 }
 
@@ -252,6 +256,9 @@ void MpfMapPart::clear() {
     mPos = ml::CVec3::zero;
     mDesc = nullptr;
     forgetSecond(); // PC version
+    if (mDrawCfg != nullptr) {
+        mpfsys::MPFDrawDisplayList::releaseCfg((const MPFDrawCfg*)mDrawCfg);
+    }
     if (mFlags & FLAG_LOADED) {
         mResFile.Terminate();
     }
@@ -345,6 +352,8 @@ void MpfMapPart::markPlants(bool areNeeded) {
 
 void MpfMapPart::forgetPlants() {
     sDrawnParts.clear();
+    MpfLayerDrawer::clearPlantMarkCache();
+    mpfsys::MPFDrawDisplayList::advanceScatterFrame();
     if (ml::gpPlantMarkHost != nullptr) {
         ml::gpPlantMarkHost->forget();
     }

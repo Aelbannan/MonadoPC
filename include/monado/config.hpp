@@ -311,8 +311,15 @@ bool getSceneryLampShadows();
 float getRemainingLight(int map, bool isIndoors, int second);
 // The same close to a lamp, which can be less.
 float getRemainingLightAtLamps(int map, bool isIndoors, int second);
+// How much of the night has set in at that second of the day, 0 in daytime to 1 at night.
+float getNightShare(int second);
 // What each of the three colors of that light is multiplied with, for bluer nights that are as bright.
 std::array<float, 3> getNightTint(int map, bool isIndoors, int second);
+// Night tint for characters/models: equals getNightTint unless scenery_lamps is on for the map, in which case it is
+// softened and neutralized near warm lamps.
+std::array<float, 3> getModelNightTint(int map, bool isIndoors, int second, float closeness = 1.0f);
+// Directional moonlight multiplier for characters/models at night on outdoor maps with scenery_lamps, 1.0 otherwise.
+float getModelMoonlightFactor(int map, bool isIndoors, int second, float closeness = 1.0f);
 // The same for characters, enemies and objects, which can be darkened less than the scenery. `closeness` is that to a lamp,
 // 0 to 1: away from all of them they have a darkness of their own.
 float getRemainingModelLight(int map, bool isIndoors, int second, float closeness = 1.0f);

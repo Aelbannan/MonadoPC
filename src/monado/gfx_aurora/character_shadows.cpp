@@ -88,12 +88,14 @@ struct Uniforms {
 const STRENGTH = 0.5;    // of the shadow on the ground in full light
 // How far behind the map something must be, in the units of the game, about a meter each. Little for the ground
 // at the feet; but the dark side of a character is not exactly where the map has it.
-const BIAS = 0.02;
+const BIAS = 0.008;
+const BIAS_CHAR = 0.02;  // for pixels that may lie on a character
 const BIAS_AWAY = 0.25;  // for what faces away from the light
 const BIAS_NEAR = 0.05;
-const BIAS_FLAT = 0.06; // soles are a little in the ground
+const BIAS_FLAT = 0.06;  // soles are a little in the ground
 const MAX_RISE = 0.06;   // of a slanted surface with each pixel of the map, in the units of the game
 const BLUR = 3;          // in pixels of the map, to each side
+const CONTACT_REACH = 0.26; // height along the light ray over which foot contact hardens
 // Of a triangle to the light, as a cosine. Below that, the round surface does not face the light either.
 const MIN_SLANT = -0.5;
 // Of the area that getRoundNormal() looks at
@@ -131,20 +133,46 @@ fn findShadow(map: texture_2d<f32>, place: vec2f, depth: f32, side: f32, bias: f
     return sum / (size * size);
 }
 
+// Tight 3x3 contact shadow right where boots/feet meet the ground (within CONTACT_REACH along the light ray).
+fn findContactShadow(place: vec2f, depth: f32, bias: f32, slope: vec2f) -> f32 {
+    let first = floor(place - 0.5);
+    let share = place - 0.5 - first;
+    var sum = 0.0;
+    for (var y = -1; y <= 2; y++) {
+        for (var x = -1; x <= 2; x++) {
+            let offset = vec2f(f32(x), f32(y));
+            let weight = clamp(vec2f(2.0) - abs(offset - share), vec2f(0.0), vec2f(1.0));
+            let caster = textureLoad(farMap, vec2i(first + offset), 0).r;
+            let behind = (depth - caster) * u.depthRange;
+            let itself = max(dot(slope, offset - share), 0.0);
+            if (caster > 0.0 && behind > bias + itself && behind < CONTACT_REACH) {
+                let close = 1.0 - smoothstep(0.03, CONTACT_REACH, behind);
+                sum += close * weight.x * weight.y;
+            }
+        }
+    }
+    return sum / 9.0;
+}
+
 // Whether a point is on a character, 0 to 1: it is not behind the far side of the characters right there. The blur
 // alone does not tell, as it also sees the cheek beside a nose. The ground beside a sole is as deep as the sole, so what
 // faces up has to be further inside the characters of the pixels next to it: `flatness` is how much it does, 0 to 1.
-fn isOnCharacter(place: vec2f, depth: f32, slope: vec2f, flatness: f32) -> f32 {
+fn isOnCharacter(place: vec2f, depth: f32, slope: vec2f, flatness: f32, facing: f32) -> f32 {
     let center = floor(place);
     var result = 0.0;
+    let groundContact = flatness * facing;
+    let centerLimit = mix(BIAS_CHAR, 0.008, groundContact);
+    let centerSpread = mix(BIAS_CHAR, 0.010, groundContact);
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let texel = center + vec2f(f32(x), f32(y));
             let far = textureLoad(farMap, vec2i(texel), 0).r;
             if (far > 0.0) {
                 let itself = max(dot(slope, texel + 0.5 - place), 0.0);
-                let limit = select(mix(BIAS, -BIAS_FLAT, flatness), BIAS, x == 0 && y == 0);
-                result = max(result, 1.0 - smoothstep(limit, limit + BIAS, (depth - far) * u.depthRange - itself));
+                let isCenter = x == 0 && y == 0;
+                let limit = select(mix(BIAS_CHAR, -BIAS_FLAT, flatness), centerLimit, isCenter);
+                let spread = select(BIAS_CHAR, centerSpread, isCenter);
+                result = max(result, 1.0 - smoothstep(limit, limit + spread, (depth - far) * u.depthRange - itself));
             }
         }
     }
@@ -235,7 +263,10 @@ fn getRoundNormal(pixel: vec2f, raw: f32, distance: f32, flatNormal: vec3f) -> v
     let isPlant = u.casterCount.z != 0u && textureLoad(marks, vec2i(position.xy), 0).a > 0.5;
     let normal = select(slope / max(length(slope), 1e-20), u.up.xyz, isPlant);
     let slant = dot(normal, u.toLight);
-    let facing = smoothstep(0.05, 0.4, slant);
+    let facing = smoothstep(0.05, 0.32, slant);
+    let upDot = dot(normal, u.up.xyz);
+    let groundFlatness = smoothstep(0.7, 0.9, upDot);
+    let flatness = smoothstep(0.82, 0.95, upDot);
     let place = inMap.xy * size;
     // How much nearer to the light the surface gets with each pixel of the map
     let rise = plane.xy * select(-1.0, 1.0, plane.z >= 0.0) /
@@ -243,9 +274,17 @@ fn getRoundNormal(pixel: vec2f, raw: f32, distance: f32, flatNormal: vec3f) -> v
     // What is behind all characters is the ground, or a wall
     let bias = mix(BIAS_AWAY, BIAS, facing);
     var ground = findShadow(farMap, place, inMap.z, 1.0, bias, rise, reach);
-    if (ground > 0.0) {
-        ground *= 1.0 - isOnCharacter(place, inMap.z, rise, smoothstep(0.7, 0.9, dot(normal, u.up.xyz)));
+    var contact = 0.0;
+    if (flatness > 0.0 && facing > 0.0) {
+        contact = findContactShadow(place, inMap.z, mix(bias, 0.008, flatness * facing), rise) * flatness;
     }
+    if (ground > 0.0 || contact > 0.0) {
+        let onChar = isOnCharacter(place, inMap.z, rise, groundFlatness, facing);
+        ground *= 1.0 - onChar;
+        contact *= 1.0 - onChar;
+    }
+    // Contact hardening: tight crisp shadow right where boots touch the ground, softening smoothly further away
+    ground = max(ground, contact);
     // On the characters only the light is missing that shines on them from there. The game has already left it out
     // where they face away from it. The other map is mirrored.
     var own = 0.0;
@@ -262,10 +301,13 @@ fn getRoundNormal(pixel: vec2f, raw: f32, distance: f32, flatNormal: vec3f) -> v
         let received = max(dot(rounded, u.toLight), 0.0) * lightShare;
         own *= received / max(1.0 - lightShare + received, 1e-6);
     }
-    var shadow = mix(own, STRENGTH * opacity, ground);
+    // Tight contact occlusion right under the soles grounds characters on both sunlit ground and reflective metal
+    let groundDark = mix(STRENGTH * opacity, min(STRENGTH * opacity * 1.35 + 0.16 * max(opacity, lightShare * 0.5), 0.72), contact);
+    var shadow = mix(own, groundDark, ground);
     if (u.casterCount.y != 0u && shadow > 0.0) {
-        // The scenery has taken its part of the light already
-        shadow *= 1.0 - findSceneryShadow(nearScenery, farScenery, u.scenery, point, clamp(slant, 0.0, 1.0));
+        // The scenery has taken its part of the light already, leaving only subtle ambient contact occlusion at the soles
+        let scenery = findSceneryShadow(nearScenery, farScenery, u.scenery, point, clamp(slant, 0.0, 1.0));
+        shadow *= 1.0 - scenery * (1.0 - 0.25 * contact);
     }
     return vec4f(0.0, 0.0, 0.0, shadow);
 }

@@ -1335,7 +1335,7 @@ static int getNightDarkness(const maps::LampLook& look) {
 }
 
 // Dusk is from 18 to 20 o'clock, dawn from 5 to 7.
-static float getNightShare(int second) {
+float getNightShare(int second) {
     const float hour = static_cast<float>(second) / 3600.0f;
     return std::clamp(hour < 12.0f ? (7.0f - hour) / 2.0f : (hour - 18.0f) / 2.0f, 0.0f, 1.0f);
 }
@@ -1385,6 +1385,30 @@ std::array<float, 3> getNightTint(int map, bool isIndoors, int second) {
     const float share = 0.01f * static_cast<float>(s_blueNights.load(std::memory_order_relaxed)) * getNightShare(second);
     // As bright as white together
     return {1.0f - 0.25f * share, 1.0f + 0.03f * share, 1.0f + 0.5f * share};
+}
+
+std::array<float, 3> getModelNightTint(int map, bool isIndoors, int second, float closeness) {
+    const std::array<float, 3> tint = getNightTint(map, isIndoors, second);
+    if (!getSceneryLamps(map) || (tint[0] == 1.0f && tint[1] == 1.0f && tint[2] == 1.0f)) {
+        return tint;
+    }
+    const float clamped = std::clamp(closeness, 0.0f, 1.0f);
+    const float share = 0.65f * (1.0f - 0.65f * clamped);
+    return {1.0f + (tint[0] - 1.0f) * share,
+            1.0f + (tint[1] - 1.0f) * share,
+            1.0f + (tint[2] - 1.0f) * share};
+}
+
+float getModelMoonlightFactor(int map, bool isIndoors, int second, float closeness) {
+    if (isIndoors || !maps::getLampLook(map).isOutdoors || !getSceneryLamps(map)) {
+        return 1.0f;
+    }
+    const float night = getNightShare(second);
+    if (night <= 0.0f) {
+        return 1.0f;
+    }
+    const float clamped = std::clamp(closeness, 0.0f, 1.0f);
+    return 1.0f - 0.32f * night * (0.30f + 0.70f * clamped);
 }
 
 static float getRemainingModelLightAtLamps(int map, bool isIndoors, int second) {

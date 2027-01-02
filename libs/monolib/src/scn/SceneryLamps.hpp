@@ -36,10 +36,14 @@ void drawShadowMap(CScn* scene);
 
 // The light of all glowing things near a place that the game has no lights for, together: its color there and the
 // direction to it. False if there is none.
-bool getGlowLight(const ml::CVec3& place, ml::CCol3* color, ml::CVec3* toLight);
+bool getGlowLight(const ml::CVec3& place, int second, ml::CCol3* color, ml::CVec3* toLight);
 
 // How close a place is to a lamp, 0 to 1, as the scenery around it gets darker.
 f32 getLampCloseness(const ml::CVec3& place);
+
+// Soft omnidirectional ambient bounce from nearby lit lamps and glowing surfaces, for model cohesion.
+// On outdoor maps, scaled by night share so daytime lighting is unaffected.
+ml::CCol3 getAmbientBounce(const ml::CVec3& place, bool isIndoors, int second);
 
 // How bright the strongest lamp with shadows shines on that place, on the scale of the colors of lights. 0 if there is none.
 f32 getShadowLampLight(const ml::CVec3& place);

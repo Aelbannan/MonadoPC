@@ -4,6 +4,12 @@
 #include <revolution/BASE.h>
 
 #include <algorithm>
+#ifdef TARGET_PC
+#include <cmath>
+#include <limits>
+#include <unordered_map>
+#include <vector>
+#endif
 
 namespace nw4r {
 namespace g3d {
@@ -149,6 +155,320 @@ G3DState::IndMtxOp *GetIndMtxOp(ResMat mat, ResNode node, ResShp shp) {
 
 } // namespace detail
 
+#ifdef TARGET_PC
+namespace {
+
+ShapeCullFrustum sShapeCullFrustum;
+bool sDepthOnlyShadowPass = false;
+
+struct ShapeLocalBounds {
+    math::VEC3 center;
+    math::VEC3 halfExtent;
+    bool valid = false;
+};
+
+struct CachedModelBounds {
+    u32 fileSize = 0;
+    u32 numShp = 0;
+    u32 numVtxPos = 0;
+    const void* firstVtxPosData = nullptr;
+    std::vector<ShapeLocalBounds> shapes;
+};
+
+std::unordered_map<const ResMdlData*, CachedModelBounds> sModelBoundsCache;
+
+f32 readVtxPosComp(const u8* data, GXCompType type, int comp) {
+    switch (type) {
+    case GX_F32:
+        return static_cast<f32>(reinterpret_cast<const be_f32*>(data)[comp]);
+    case GX_S16:
+        return static_cast<f32>(static_cast<s16>(reinterpret_cast<const be_s16*>(data)[comp]));
+    case GX_U16:
+        return static_cast<f32>(static_cast<u16>(reinterpret_cast<const be_u16*>(data)[comp]));
+    case GX_S8:
+        return static_cast<f32>(reinterpret_cast<const s8*>(data)[comp]);
+    case GX_U8:
+        return static_cast<f32>(data[comp]);
+    default:
+        return 0.0f;
+    }
+}
+
+void computeModelShapeBounds(const ResMdl& mdl, CachedModelBounds& out) {
+    const u32 numShp = mdl.GetResShpNumEntries();
+    const u32 numVtxPos = mdl.GetResVtxPosNumEntries();
+    out.fileSize = mdl.ref().header.size;
+    out.numShp = numShp;
+    out.numVtxPos = numVtxPos;
+    out.firstVtxPosData = numVtxPos > 0 ? mdl.GetResVtxPos(0).GetData() : nullptr;
+    out.shapes.assign(numShp, ShapeLocalBounds{});
+
+    std::vector<u32> posRefCount(numVtxPos, 0);
+    for (u32 s = 0; s < numShp; s++) {
+        const int idPos = mdl.GetResShp(s).ref().idVtxPosition;
+        if (idPos >= 0 && static_cast<u32>(idPos) < numVtxPos) {
+            posRefCount[idPos]++;
+        }
+    }
+
+    for (u32 s = 0; s < numShp; s++) {
+        const ResShp shp = mdl.GetResShp(s);
+        if (!shp.IsValid() || shp.ref().curMtxIdx < 0) {
+            continue;
+        }
+        const int idPos = shp.ref().idVtxPosition;
+        if (idPos < 0 || static_cast<u32>(idPos) >= numVtxPos) {
+            continue;
+        }
+        const ResVtxPos vtxPos = mdl.GetResVtxPos(idPos);
+        if (!vtxPos.IsValid()) {
+            continue;
+        }
+        const ResVtxPosData& info = vtxPos.ref();
+        const GXCompType type = info.tp;
+        if (info.cmpcnt != GX_POS_XYZ ||
+            (type != GX_F32 && type != GX_S16 && type != GX_U16 && type != GX_S8 && type != GX_U8)) {
+            continue;
+        }
+        const u32 numPos = vtxPos.GetNumVtxPos();
+        if (numPos == 0) {
+            continue;
+        }
+        const f32 scale = type == GX_F32 ? 1.0f : (1.0f / static_cast<f32>(1u << info.frac));
+        const u8* base = static_cast<const u8*>(vtxPos.GetData());
+        const u8 stridePos = info.stride;
+
+        f32 minX = std::numeric_limits<f32>::max();
+        f32 minY = minX, minZ = minX;
+        f32 maxX = -minX, maxY = -minX, maxZ = -minX;
+        bool hasVerts = false;
+        bool ok = true;
+
+        auto expandVert = [&](u32 idx) {
+            if (idx >= numPos) {
+                ok = false;
+                return;
+            }
+            const u8* ptr = base + idx * stridePos;
+            const f32 x = readVtxPosComp(ptr, type, 0) * scale;
+            const f32 y = readVtxPosComp(ptr, type, 1) * scale;
+            const f32 z = readVtxPosComp(ptr, type, 2) * scale;
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (z < minZ) minZ = z;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+            if (z > maxZ) maxZ = z;
+            hasVerts = true;
+        };
+
+        if (posRefCount[idPos] == 1) {
+            // Fast path: exclusive ResVtxPos array for this shape.
+            for (u32 i = 0; i < numPos; i++) {
+                expandVert(i);
+            }
+        } else {
+            // Shared ResVtxPos pool: scan the shape's primitive display list for referenced position indices.
+            const u8* descriptor = shp.GetResShpPrePrim().ref().dl.vtxDescv;
+            const u32 low = *reinterpret_cast<const be_u32*>(descriptor + 2);
+            const u32 high = *reinterpret_cast<const be_u32*>(descriptor + GX_CP_CMD_SZ + 2);
+            const u32 sizes[4] = {0, 0, 1, 2};
+            u32 dlStride = 0;
+            for (int i = 0; i < 9; i++) {
+                dlStride += (low >> i) & 1;
+            }
+            const u32 posType = (low >> 9) & 3;
+            const u32 posOffset = dlStride;
+            if (posType != GX_INDEX8 && posType != GX_INDEX16) {
+                ok = false;
+            }
+            for (int shift = 9; ok && shift <= 15; shift += 2) {
+                const u32 t = (low >> shift) & 3;
+                if (t == GX_DIRECT) {
+                    ok = false;
+                    break;
+                }
+                dlStride += sizes[t];
+            }
+            for (int shift = 0; ok && shift < 16; shift += 2) {
+                const u32 t = (high >> shift) & 3;
+                if (t == GX_DIRECT) {
+                    ok = false;
+                    break;
+                }
+                dlStride += sizes[t];
+            }
+            if (ok) {
+                const ResTagDL tag = shp.GetPrimDLTag();
+                const u8* next = tag.GetDL();
+                const u8* const end = next + tag.GetCmdSize();
+                while (next < end && ok) {
+                    const u8 op = *next;
+                    if (op == 0) {
+                        next++;
+                        continue;
+                    }
+                    if (op < 0x80 || op >= 0xC0 || end - next < 3) {
+                        ok = false;
+                        break;
+                    }
+                    const u32 count = (static_cast<u32>(next[1]) << 8) | next[2];
+                    next += 3;
+                    if (static_cast<u32>(end - next) < count * dlStride) {
+                        ok = false;
+                        break;
+                    }
+                    for (u32 i = 0; i < count; i++, next += dlStride) {
+                        const u32 idx = posType == GX_INDEX8
+                                            ? next[posOffset]
+                                            : (static_cast<u32>(next[posOffset]) << 8) | next[posOffset + 1];
+                        expandVert(idx);
+                    }
+                }
+            }
+        }
+
+        if (ok && hasVerts) {
+            ShapeLocalBounds& b = out.shapes[s];
+            b.center = math::VEC3(0.5f * (minX + maxX), 0.5f * (minY + maxY), 0.5f * (minZ + maxZ));
+            b.halfExtent = math::VEC3(0.5f * (maxX - minX), 0.5f * (maxY - minY), 0.5f * (maxZ - minZ));
+            b.valid = true;
+        }
+    }
+}
+
+const CachedModelBounds* getModelShapeBounds(const ResMdl& mdl, const DrawResMdlReplacement* pReplacement) {
+    if (!sShapeCullFrustum.active || !mdl.IsValid()) {
+        return nullptr;
+    }
+    if (pReplacement != nullptr && !(pReplacement->flag & 1) && pReplacement->vtxPosTable != nullptr) {
+        return nullptr;
+    }
+    const u32 numShp = mdl.GetResShpNumEntries();
+    if (numShp == 0) {
+        return nullptr;
+    }
+    const ResMdlData* key = mdl.ptr();
+    const u32 fileSize = mdl.ref().header.size;
+    const u32 numVtxPos = mdl.GetResVtxPosNumEntries();
+    const void* firstData = numVtxPos > 0 ? mdl.GetResVtxPos(0).GetData() : nullptr;
+
+    auto it = sModelBoundsCache.find(key);
+    if (it != sModelBoundsCache.end()) {
+        const CachedModelBounds& cached = it->second;
+        if (cached.fileSize == fileSize && cached.numShp == numShp && cached.numVtxPos == numVtxPos &&
+            cached.firstVtxPosData == firstData) {
+            return &cached;
+        }
+    } else if (sModelBoundsCache.size() >= 256) {
+        sModelBoundsCache.clear();
+    }
+    CachedModelBounds& entry = sModelBoundsCache[key];
+    computeModelShapeBounds(mdl, entry);
+    return &entry;
+}
+
+inline bool isShapeCulled(const CachedModelBounds* bounds, const math::MTX34* pViewPosMtxArray, u32 numViewMtx,
+                          const ResShp& shp) {
+    if (bounds == nullptr || pViewPosMtxArray == nullptr) {
+        return false;
+    }
+    const u32 shpId = shp.ref().id;
+    if (shpId >= bounds->shapes.size()) {
+        return false;
+    }
+    const ShapeLocalBounds& b = bounds->shapes[shpId];
+    if (!b.valid) {
+        return false;
+    }
+    const int mtxId = shp.ref().curMtxIdx;
+    if (mtxId < 0 || static_cast<u32>(mtxId) >= numViewMtx) {
+        return false;
+    }
+    return !sShapeCullFrustum.intersectsAabb(pViewPosMtxArray[mtxId], b.center, b.halfExtent);
+}
+
+} // namespace
+
+void ShapeCullFrustum::setFromProjection(const f32 (&proj)[4][4]) {
+    auto setPlane = [&](int idx, f32 a, f32 b, f32 c, f32 d) {
+        const f32 len = std::sqrt(a * a + b * b + c * c);
+        if (len > 1e-8f) {
+            const f32 inv = 1.0f / len;
+            planes[idx][0] = a * inv;
+            planes[idx][1] = b * inv;
+            planes[idx][2] = c * inv;
+            planes[idx][3] = d * inv;
+        } else {
+            planes[idx][0] = 0.0f;
+            planes[idx][1] = 0.0f;
+            planes[idx][2] = 0.0f;
+            planes[idx][3] = 1.0f;
+        }
+    };
+    setPlane(0, proj[3][0] + proj[0][0], proj[3][1] + proj[0][1], proj[3][2] + proj[0][2], proj[3][3] + proj[0][3]);
+    setPlane(1, proj[3][0] - proj[0][0], proj[3][1] - proj[0][1], proj[3][2] - proj[0][2], proj[3][3] - proj[0][3]);
+    setPlane(2, proj[3][0] + proj[1][0], proj[3][1] + proj[1][1], proj[3][2] + proj[1][2], proj[3][3] + proj[1][3]);
+    setPlane(3, proj[3][0] - proj[1][0], proj[3][1] - proj[1][1], proj[3][2] - proj[1][2], proj[3][3] - proj[1][3]);
+    setPlane(4, proj[3][0] + proj[2][0], proj[3][1] + proj[2][1], proj[3][2] + proj[2][2], proj[3][3] + proj[2][3]);
+    setPlane(5, -proj[2][0], -proj[2][1], -proj[2][2], -proj[2][3]);
+    active = true;
+}
+
+bool ShapeCullFrustum::intersectsAabb(const math::MTX34& m, const math::VEC3& c, const math::VEC3& e) const {
+    const f32 cx = m._00 * c.x + m._01 * c.y + m._02 * c.z + m._03;
+    const f32 cy = m._10 * c.x + m._11 * c.y + m._12 * c.z + m._13;
+    const f32 cz = m._20 * c.x + m._21 * c.y + m._22 * c.z + m._23;
+    const f32 ex = std::fabs(m._00) * e.x + std::fabs(m._01) * e.y + std::fabs(m._02) * e.z;
+    const f32 ey = std::fabs(m._10) * e.x + std::fabs(m._11) * e.y + std::fabs(m._12) * e.z;
+    const f32 ez = std::fabs(m._20) * e.x + std::fabs(m._21) * e.y + std::fabs(m._22) * e.z;
+
+    for (int i = 0; i < 6; i++) {
+        const f32 nx = planes[i][0];
+        const f32 ny = planes[i][1];
+        const f32 nz = planes[i][2];
+        const f32 d = planes[i][3];
+        const f32 dist = nx * cx + ny * cy + nz * cz + d;
+        const f32 radius = std::fabs(nx) * ex + std::fabs(ny) * ey + std::fabs(nz) * ez;
+        if (dist + radius < -1e-3f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+ScopedShapeCull::ScopedShapeCull(const f32 (&proj)[4][4]) : mPrev(sShapeCullFrustum) {
+    sShapeCullFrustum.setFromProjection(proj);
+}
+
+ScopedShapeCull::~ScopedShapeCull() { sShapeCullFrustum = mPrev; }
+
+ScopedDepthOnlyShadow::ScopedDepthOnlyShadow() : mPrev(sDepthOnlyShadowPass) {
+    sDepthOnlyShadowPass = true;
+    detail::ResetDepthOnlyShadowState();
+}
+
+ScopedDepthOnlyShadow::~ScopedDepthOnlyShadow() {
+    detail::ResetDepthOnlyShadowState();
+    sDepthOnlyShadowPass = mPrev;
+    G3DState::Invalidate();
+}
+
+namespace detail {
+bool IsDepthOnlyShadowPass() { return sDepthOnlyShadowPass; }
+} // namespace detail
+
+void InvalidateModelShapeBounds(const ResMdlData* mdl) {
+    if (mdl != nullptr) {
+        sModelBoundsCache.erase(mdl);
+    }
+}
+
+void ClearModelShapeBoundsCache() {
+    sModelBoundsCache.clear();
+}
+#endif
+
 namespace {
 
 void SetupDraw1Mat1ShpSwap(Draw1Mat1ShpSwap *pSwap, DrawResMdlReplacement *pReplacement, u32 id) {
@@ -265,7 +585,8 @@ inline bool BackToFront(const detail::workmem::MdlZ &rLhs, const detail::workmem
     return false;
 }
 
-void DrawResMdlLoop(const ResMdl mdl, const u8 *pByteCode, u32 drawMode) {
+void DrawResMdlLoop(const ResMdl mdl, const u8 *pByteCode, u32 drawMode,
+                    const math::MTX34 *pViewPosMtxArray, u32 numViewMtx, const void *pBounds) {
     u8 c;
 
     ResMat mat;
@@ -284,6 +605,11 @@ void DrawResMdlLoop(const ResMdl mdl, const u8 *pByteCode, u32 drawMode) {
         ctrl |= RESMDL_DRAWMODE_NOPPCSYNC;
     }
 
+#ifdef TARGET_PC
+    const CachedModelBounds *bounds = static_cast<const CachedModelBounds *>(pBounds);
+    const bool depthOnly = detail::IsDepthOnlyShadowPass();
+#endif
+
     for (; (c = *pByteCode) != ResByteCodeData::END; pByteCode += sizeof(ResByteCodeData::DrawParams)) {
         const ResByteCodeData::DrawParams *pDrawCmd =
             reinterpret_cast<const ResByteCodeData::DrawParams *>(pByteCode);
@@ -297,19 +623,28 @@ void DrawResMdlLoop(const ResMdl mdl, const u8 *pByteCode, u32 drawMode) {
             if (gpDrawInPlaceOf != NULL && gpDrawInPlaceOf(mat, shp)) {
                 continue;
             }
-#endif
-
+            if (isShapeCulled(bounds, pViewPosMtxArray, numViewMtx, shp)) {
+                continue;
+            }
+            const u32 itemCtrl = (!depthOnly && mat == prevMat) ? (ctrl | RESMDL_DRAWMODE_NOPPCSYNC) : ctrl;
+            Draw1Mat1ShpDirectly(
+                mat, shp, NULL, NULL, itemCtrl, NULL,
+                depthOnly ? NULL : detail::GetIndMtxOp(mat, node, shp)
+            );
+#else
             Draw1Mat1ShpDirectly(
                 mat, shp, NULL, NULL, mat == prevMat ? ctrl | RESMDL_DRAWMODE_NOPPCSYNC : ctrl, NULL,
                 detail::GetIndMtxOp(mat, node, shp)
             );
+#endif
 
             prevMat = mat;
         }
     }
 }
 
-void DrawResMdlLoop(const ResMdl mdl, const u8 *pByteCode, DrawResMdlReplacement *pReplacement, u32 drawMode) {
+void DrawResMdlLoop(const ResMdl mdl, const u8 *pByteCode, DrawResMdlReplacement *pReplacement, u32 drawMode,
+                    const math::MTX34 *pViewPosMtxArray, u32 numViewMtx, const void *pBounds) {
     u8 c;
 
     ResMat mat;
@@ -329,6 +664,11 @@ void DrawResMdlLoop(const ResMdl mdl, const u8 *pByteCode, DrawResMdlReplacement
     if (drawMode & RESMDL_DRAWMODE_IGNORE_MATERIAL) {
         ctrl |= RESMDL_DRAWMODE_NOPPCSYNC;
     }
+
+#ifdef TARGET_PC
+    const CachedModelBounds *bounds = static_cast<const CachedModelBounds *>(pBounds);
+    const bool depthOnly = detail::IsDepthOnlyShadowPass();
+#endif
 
     for (; (c = *pByteCode) != ResByteCodeData::END; pByteCode += sizeof(ResByteCodeData::DrawParams)) {
         const ResByteCodeData::DrawParams *pDrawCmd =
@@ -351,21 +691,33 @@ void DrawResMdlLoop(const ResMdl mdl, const u8 *pByteCode, DrawResMdlReplacement
             if (gpDrawInPlaceOf != NULL && gpDrawInPlaceOf(mat, shp)) {
                 continue;
             }
+            if (isShapeCulled(bounds, pViewPosMtxArray, numViewMtx, shp)) {
+                continue;
+            }
 #endif
 
             SetupDraw1Mat1ShpSwap(&swap, pReplacement, mat.GetID());
 
+#ifdef TARGET_PC
+            const u32 itemCtrl = (!depthOnly && mat == prevMat) ? (ctrl | RESMDL_DRAWMODE_NOPPCSYNC) : ctrl;
+            Draw1Mat1ShpDirectly(
+                mat, shp, NULL, NULL, itemCtrl, &swap,
+                depthOnly ? NULL : detail::GetIndMtxOp(mat, node, shp)
+            );
+#else
             Draw1Mat1ShpDirectly(
                 mat, shp, NULL, NULL, mat == prevMat ? ctrl | RESMDL_DRAWMODE_NOPPCSYNC : ctrl, &swap,
                 detail::GetIndMtxOp(mat, node, shp)
             );
+#endif
 
             prevMat = mat;
         }
     }
 }
 
-void DrawResMdlLoop(const ResMdl mdl, const detail::workmem::MdlZ *pMdlZArray, u32 numMdlZ, u32 drawMode) {
+void DrawResMdlLoop(const ResMdl mdl, const detail::workmem::MdlZ *pMdlZArray, u32 numMdlZ, u32 drawMode,
+                    const math::MTX34 *pViewPosMtxArray, u32 numViewMtx, const void *pBounds) {
     u32 i;
 
     ResMat mat;
@@ -384,6 +736,11 @@ void DrawResMdlLoop(const ResMdl mdl, const detail::workmem::MdlZ *pMdlZArray, u
         ctrl |= RESMDL_DRAWMODE_NOPPCSYNC;
     }
 
+#ifdef TARGET_PC
+    const CachedModelBounds *bounds = static_cast<const CachedModelBounds *>(pBounds);
+    const bool depthOnly = detail::IsDepthOnlyShadowPass();
+#endif
+
     for (i = 0; i < numMdlZ; i++) {
         const detail::workmem::MdlZ &rMdlZ = pMdlZArray[i];
 
@@ -394,13 +751,24 @@ void DrawResMdlLoop(const ResMdl mdl, const detail::workmem::MdlZ *pMdlZArray, u
             if (gpDrawInPlaceOf != NULL && gpDrawInPlaceOf(mat, shp)) {
                 continue;
             }
+            if (isShapeCulled(bounds, pViewPosMtxArray, numViewMtx, shp)) {
+                continue;
+            }
 #endif
             node = mdl.GetResNode(rMdlZ.nodeID);
 
+#ifdef TARGET_PC
+            const u32 itemCtrl = (!depthOnly && mat == prevMat) ? (ctrl | RESMDL_DRAWMODE_NOPPCSYNC) : ctrl;
+            Draw1Mat1ShpDirectly(
+                mat, shp, NULL, NULL, itemCtrl, NULL,
+                depthOnly ? NULL : detail::GetIndMtxOp(mat, node, shp)
+            );
+#else
             Draw1Mat1ShpDirectly(
                 mat, shp, NULL, NULL, mat == prevMat ? ctrl | RESMDL_DRAWMODE_NOPPCSYNC : ctrl, NULL,
                 detail::GetIndMtxOp(mat, node, shp)
             );
+#endif
             prevMat = mat;
         }
     }
@@ -408,7 +776,7 @@ void DrawResMdlLoop(const ResMdl mdl, const detail::workmem::MdlZ *pMdlZArray, u
 
 void DrawResMdlLoop(
     const ResMdl mdl, const detail::workmem::MdlZ *pMdlZArray, u32 numMdlZ, DrawResMdlReplacement *pReplacement,
-    u32 drawMode
+    u32 drawMode, const math::MTX34 *pViewPosMtxArray, u32 numViewMtx, const void *pBounds
 ) {
     u32 i;
 
@@ -430,6 +798,11 @@ void DrawResMdlLoop(
         ctrl |= RESMDL_DRAWMODE_NOPPCSYNC;
     }
 
+#ifdef TARGET_PC
+    const CachedModelBounds *bounds = static_cast<const CachedModelBounds *>(pBounds);
+    const bool depthOnly = detail::IsDepthOnlyShadowPass();
+#endif
+
     for (i = 0; i < numMdlZ; i++) {
         const detail::workmem::MdlZ &rMdlZ = pMdlZArray[i];
 
@@ -440,14 +813,25 @@ void DrawResMdlLoop(
             if (gpDrawInPlaceOf != NULL && gpDrawInPlaceOf(mat, shp)) {
                 continue;
             }
+            if (isShapeCulled(bounds, pViewPosMtxArray, numViewMtx, shp)) {
+                continue;
+            }
 #endif
             node = mdl.GetResNode(rMdlZ.nodeID);
 
             SetupDraw1Mat1ShpSwap(&swap, pReplacement, mat.GetID());
+#ifdef TARGET_PC
+            const u32 itemCtrl = (!depthOnly && mat == prevMat) ? (ctrl | RESMDL_DRAWMODE_NOPPCSYNC) : ctrl;
+            Draw1Mat1ShpDirectly(
+                mat, shp, NULL, NULL, itemCtrl, &swap,
+                depthOnly ? NULL : detail::GetIndMtxOp(mat, node, shp)
+            );
+#else
             Draw1Mat1ShpDirectly(
                 mat, shp, NULL, NULL, mat == prevMat ? ctrl | RESMDL_DRAWMODE_NOPPCSYNC : ctrl, &swap,
                 detail::GetIndMtxOp(mat, node, shp)
             );
+#endif
             prevMat = mat;
         }
     }
@@ -520,6 +904,13 @@ void DrawResMdlDirectly(
         PPCSync();
     }
 
+    const u32 numViewMtx = mdl.GetResMdlInfo().GetNumViewMtx();
+#ifdef TARGET_PC
+    const void *pBounds = getModelShapeBounds(mdl, pReplacement);
+#else
+    const void *pBounds = NULL;
+#endif
+
     if (pByteCodeOpa != NULL) {
         if (drawMode & RESMDL_DRAWMODE_SORT_OPA_Z) {
             u32 numMdlZ;
@@ -528,14 +919,14 @@ void DrawResMdlDirectly(
             std::sort(pMdlZArray, pMdlZArray + numMdlZ, FrontToBack);
 
             if (pReplacement != NULL) {
-                DrawResMdlLoop(mdl, pMdlZArray, numMdlZ, pReplacement, drawMode);
+                DrawResMdlLoop(mdl, pMdlZArray, numMdlZ, pReplacement, drawMode, pViewPosMtxArray, numViewMtx, pBounds);
             } else {
-                DrawResMdlLoop(mdl, pMdlZArray, numMdlZ, drawMode);
+                DrawResMdlLoop(mdl, pMdlZArray, numMdlZ, drawMode, pViewPosMtxArray, numViewMtx, pBounds);
             }
         } else if (pReplacement != NULL) {
-            DrawResMdlLoop(mdl, pByteCodeOpa, pReplacement, drawMode);
+            DrawResMdlLoop(mdl, pByteCodeOpa, pReplacement, drawMode, pViewPosMtxArray, numViewMtx, pBounds);
         } else {
-            DrawResMdlLoop(mdl, pByteCodeOpa, drawMode);
+            DrawResMdlLoop(mdl, pByteCodeOpa, drawMode, pViewPosMtxArray, numViewMtx, pBounds);
         }
     }
 
@@ -547,14 +938,14 @@ void DrawResMdlDirectly(
             std::sort(pMdlZArray, pMdlZArray + numMdlZ, BackToFront);
 
             if (pReplacement != NULL) {
-                DrawResMdlLoop(mdl, pMdlZArray, numMdlZ, pReplacement, drawMode);
+                DrawResMdlLoop(mdl, pMdlZArray, numMdlZ, pReplacement, drawMode, pViewPosMtxArray, numViewMtx, pBounds);
             } else {
-                DrawResMdlLoop(mdl, pMdlZArray, numMdlZ, drawMode);
+                DrawResMdlLoop(mdl, pMdlZArray, numMdlZ, drawMode, pViewPosMtxArray, numViewMtx, pBounds);
             }
         } else if (pReplacement != NULL) {
-            DrawResMdlLoop(mdl, pByteCodeXlu, pReplacement, drawMode);
+            DrawResMdlLoop(mdl, pByteCodeXlu, pReplacement, drawMode, pViewPosMtxArray, numViewMtx, pBounds);
         } else {
-            DrawResMdlLoop(mdl, pByteCodeXlu, drawMode);
+            DrawResMdlLoop(mdl, pByteCodeXlu, drawMode, pViewPosMtxArray, numViewMtx, pBounds);
         }
     }
 

@@ -121,6 +121,9 @@ target_link_libraries(test_scenery_lamps PRIVATE monado_common)
 monado_add_unit_test(test_wall_map SOURCES unit/test_wall_map.cpp)
 target_include_directories(test_wall_map PRIVATE ${CMAKE_SOURCE_DIR}/include)
 
+monado_add_unit_test(test_water_bounds SOURCES unit/test_water_bounds.cpp)
+target_include_directories(test_water_bounds PRIVATE ${CMAKE_SOURCE_DIR}/include)
+
 monado_add_unit_test(test_map_distance SOURCES unit/test_map_distance.cpp)
 target_link_libraries(test_map_distance PRIVATE monado_common)
 

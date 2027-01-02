@@ -89,11 +89,19 @@ namespace {
 
 uint64_t hashBytes(const void* data, size_t size) {
     const uint8_t* bytes = static_cast<const uint8_t*>(data);
-    uint64_t hash = 0xCBF29CE484222325;
-    for (size_t i = 0; i < size; i++) {
-        hash = (hash ^ bytes[i]) * 0x100000001B3;
+    uint64_t hash = 0xCBF29CE484222325ull ^ size;
+    size_t i = 0;
+    for (; i + 8 <= size; i += 8) {
+        uint64_t word;
+        std::memcpy(&word, bytes + i, sizeof(word));
+        hash ^= word;
+        hash *= 0x9E3779B185EBCA87ull;
+        hash ^= hash >> 33;
     }
-    return hash ^ hash >> 32;
+    for (; i < size; i++) {
+        hash = (hash ^ bytes[i]) * 0x100000001B3ull;
+    }
+    return hash ^ (hash >> 32);
 }
 
 struct TextureSlot {
@@ -231,6 +239,7 @@ uint8_t getMetalModelLightOptions(bool hasEnergyLines) {
 
 uint8_t getSceneryLightOptions(bool isOfMetal) {
     return (config::getSceneryPixelLighting() ? AURORA_LIGHT_PER_PIXEL : 0) |
+           (config::getSoftHighlights() ? AURORA_LIGHT_SOFT_HIGHLIGHTS : 0) |
            (config::getSurfaceRelief() > 0 ? AURORA_LIGHT_RELIEF : 0) |
            (config::getMetalShine() > 0 && isOfMetal ? AURORA_LIGHT_METAL : 0);
 }
@@ -1213,12 +1222,14 @@ bool endSceneryShadows(const float (&projection)[4], float x, float y, float wid
 }
 
 bool drawWater(const float (&projection)[4], float x, float y, float width, float height,
-               const WaterView* kinds, uint32_t kindCount, const WaterPoint* points, uint32_t count) {
+               const WaterView* kinds, uint32_t kindCount, const WaterPoint* points, uint32_t count,
+               uint64_t pointsRevision) {
     if (s_frameSkipped || gfx::is_offscreen()) {
         return false;
     }
     GXFlush();
-    return water::draw(normalizeView(projection, x, y, width, height), {kinds, kindCount}, {points, count});
+    return water::draw(normalizeView(projection, x, y, width, height), {kinds, kindCount}, {points, count},
+                       pointsRevision);
 }
 
 namespace {

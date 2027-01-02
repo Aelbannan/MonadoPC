@@ -24,6 +24,7 @@
 #include "monolib/scn/ScnColi.hpp"
 #include "monolib/lod/CTaskLOD.hpp"
 #include "monolib/scn/CScn.hpp"
+#include "monolib/scn/CScnItemCamera.hpp"
 #include "monolib/scn/CScnItemPool.hpp"
 #include "monolib/scn/CScnNw4r.hpp"
 #include "monolib/scn/MapMesh.hpp"
@@ -115,13 +116,13 @@ const Look kLooks[] = {
      .foam = 0.2f},
     {.map = 301, // Bionis' Leg
      .falls = {"taki01"},
-     .shallow = {0.62f, 0.71f, 0.77f},
-     .deep = {0.49f, 0.58f, 0.64f},
-     .skyColor = {1.18f, 1.08f, 1.00f},
-     .murk = 2.60f,
-     .skyTint = 0.55f,
-     .grayness = 1.0f, // as its river
-     .foam = 0.5f,
+     .shallow = {0.40f, 0.62f, 0.70f},
+     .deep = {0.16f, 0.34f, 0.46f},
+     .skyColor = {1.12f, 1.08f, 1.04f},
+     .murk = 1.85f,
+     .skyTint = 0.22f,
+     .grayness = 0.25f,
+     .foam = 0.65f,
      .flows = true},
     {.map = 301, // its marsh
      .materials = {"numa_water03"},
@@ -134,13 +135,13 @@ const Look kLooks[] = {
     {.map = 301, // its river
      .materials = {"mizu03_cl"},
      .hidden = {"mizu03_cl2"},
-     .shallow = {0.50f, 0.60f, 0.69f},
-     .deep = {0.36f, 0.44f, 0.51f},
+     .shallow = {0.44f, 0.58f, 0.68f},
+     .deep = {0.26f, 0.38f, 0.48f},
      .skyColor = {1.10f, 1.08f, 1.05f},
-     .murk = 1.60f,
-     .skyTint = 0.35f,
-     .grayness = 1.0f,
-     .foam = 0.6f,
+     .murk = 1.55f,
+     .skyTint = 0.25f,
+     .grayness = 0.45f,
+     .foam = 0.65f,
      .isRiver = true,
      .flows = true,
      .stir = 1.2f},
@@ -333,6 +334,26 @@ const Look kLooks[] = {
      .skyTint = 0.40f,
      .glints = 0.3f,
      .foam = 0.3f},
+    {.map = 2101, // Bionis' Interior, glowing emerald-teal acid & ether pools
+     .materials = {"m5010_mizu_DOKU", "ether"},
+     .shallow = {0.18f, 1.15f, 0.72f},
+     .deep = {0.04f, 0.62f, 0.42f},
+     .skyColor = {0.65f, 1.25f, 0.95f},
+     .murk = 1.00f,
+     .skyTint = 0.45f,
+     .glints = 0.20f,
+     .mirror = 0.45f,
+     .foam = 0.50f},
+    {.map = 2101, // Bionis' Interior, secondary ether pools
+     .materials = {"ether1", "etherB"},
+     .shallow = {0.18f, 1.15f, 0.72f},
+     .deep = {0.04f, 0.62f, 0.42f},
+     .skyColor = {0.65f, 1.25f, 0.95f},
+     .murk = 1.00f,
+     .skyTint = 0.45f,
+     .glints = 0.20f,
+     .mirror = 0.45f,
+     .foam = 0.50f},
 };
 
 CScnItemModelNw4r* s_map = nullptr;
@@ -363,14 +384,45 @@ struct Area { // some triangles that follow each other
 constexpr size_t AREA_TRIANGLES = 16;
 std::vector<Area> s_areas;
 std::vector<Point> s_mouths; // corners where rivers go on as a lake, see addRiversToLakes
+struct WaterCell {
+    math::VEC3 center;
+    math::VEC3 halfExtent;
+};
 struct Kind { // the points of s_points with the same look follow each other
     const Look* look;
     u32 firstPoint, pointCount;
+    std::vector<WaterCell> cells;
 };
 std::vector<Kind> s_kinds;
 std::vector<monado::WaterFall> s_falls;
 std::vector<monado::WaterInflow> s_inflows; // see addInflows
 std::vector<monado::WaterPoint> s_points; // three for each triangle of all surfaces and their shores, see Kind
+u64 s_pointsRevision = 0; // bumped whenever s_points is rebuilt or updated in place (e.g. addFlows)
+
+void rebuildKindCells(Kind& kind) {
+    constexpr u32 POINTS_PER_CELL = 48; // 16 triangles
+    kind.cells.clear();
+    const f32 padXZ = std::max(kind.look->surfRun, 2.0f);
+    const f32 padY = std::max(kind.look->surfReach, 1.0f);
+    const u32 end = kind.firstPoint + kind.pointCount;
+    for (u32 i = kind.firstPoint; i < end; i += POINTS_PER_CELL) {
+        const u32 chunkEnd = std::min(i + POINTS_PER_CELL, end);
+        f32 minX = std::numeric_limits<f32>::max(), minY = minX, minZ = minX;
+        f32 maxX = -minX, maxY = -minX, maxZ = -minX;
+        for (u32 k = i; k < chunkEnd; k++) {
+            const monado::WaterPoint& pt = s_points[k];
+            minX = std::min(minX, pt.x);
+            minY = std::min(minY, pt.y);
+            minZ = std::min(minZ, pt.z);
+            maxX = std::max(maxX, pt.x);
+            maxY = std::max(maxY, pt.y);
+            maxZ = std::max(maxZ, pt.z);
+        }
+        kind.cells.push_back({math::VEC3(0.5f * (minX + maxX), 0.5f * (minY + maxY), 0.5f * (minZ + maxZ)),
+                              math::VEC3(0.5f * (maxX - minX) + padXZ, 0.5f * (maxY - minY) + padY,
+                                         0.5f * (maxZ - minZ) + padXZ)});
+    }
+}
 
 // Water that carries away who swims in it, and the water next to it that does not. From the collision of the map.
 struct Current {
@@ -1656,6 +1708,12 @@ void addFlows() {
             }
         }
     }
+    // Rebuild per-kind spatial bounds since cutLake() may have subdivided s_points, and bump revision so the host
+    // re-uploads updated flow/pace attributes.
+    for (Kind& kind : s_kinds) {
+        rebuildKindCells(kind);
+    }
+    ++s_pointsRevision;
 }
 
 // Where the collision of the map comes out of the water.
@@ -1827,7 +1885,51 @@ void setLook(monado::WaterView& view, const Closest& surface) {
     }
 }
 
+bool getCameraFrustum(g3d::ShapeCullFrustum& frustum, math::MTX34& toView) {
+    const CScnItemCamera* cam = s_scene->findCamera(-1);
+    if (cam == nullptr) {
+        return false;
+    }
+    frustum.setFromProjection(cam->mProjMtx2.mtx);
+    PSMTXCopy(s_scene->getCameraMtxInv(-1)->mtx, toView.m);
+    return true;
+}
+
+bool isKindVisible(const Kind& kind, const g3d::ShapeCullFrustum& frustum, const math::MTX34& toView) {
+    for (const WaterCell& cell : kind.cells) {
+        if (frustum.intersectsAabb(toView, cell.center, cell.halfExtent)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isAnyWaterVisible(const g3d::ShapeCullFrustum& frustum, const math::MTX34& toView) {
+    for (const Kind& kind : s_kinds) {
+        if (isKindVisible(kind, frustum, toView)) {
+            return true;
+        }
+    }
+    for (const monado::WaterFall& fall : s_falls) {
+        f32 minPos[3], maxPos[3];
+        monado::getWaterFallMistBounds(fall, minPos, maxPos);
+        const math::VEC3 center(0.5f * (minPos[0] + maxPos[0]), 0.5f * (minPos[1] + maxPos[1]),
+                                0.5f * (minPos[2] + maxPos[2]));
+        const math::VEC3 halfExtent(0.5f * (maxPos[0] - minPos[0]), 0.5f * (maxPos[1] - minPos[1]),
+                                    0.5f * (maxPos[2] - minPos[2]));
+        if (frustum.intersectsAabb(toView, center, halfExtent)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool draw() {
+    g3d::ShapeCullFrustum frustum;
+    math::MTX34 toView;
+    if (getCameraFrustum(frustum, toView) && !isAnyWaterVisible(frustum, toView)) {
+        return true;
+    }
     monado::WaterView common = getView();
     const ml::CVec3 eye = s_scene->getCameraMtx(-1)->getTranslation();
     const Look* closest = findSurface(eye).look;
@@ -1847,7 +1949,8 @@ bool draw() {
     // They have no depth among each other. Seen from above, the higher one is in front
     std::sort(views.begin(), views.end(),
               [](const monado::WaterView& a, const monado::WaterView& b) { return a.level < b.level; });
-    return ml::gpHostDrawWater(s_picture, views.data(), (u32)views.size(), s_points.data(), (u32)s_points.size());
+    return ml::gpHostDrawWater(s_picture, views.data(), (u32)views.size(), s_points.data(), (u32)s_points.size(),
+                               s_pointsRevision);
 }
 
 bool contains(const std::vector<const g3d::ResMatData*>& materials, const g3d::ResMat& material) {
@@ -1928,9 +2031,20 @@ void drawMirror() {
     }
     const ml::CMat34& camera = *s_scene->getCameraMtx(-1);
     const ml::CVec3 eye = camera.getTranslation();
-    const f32 level = findSurface(eye).level;
+    const Closest surface = findSurface(eye);
+    const f32 level = surface.level;
     if (eye.y - level < 0.2f) {
         return;
+    }
+    // Skip planar reflection rendering when the reflected water kind is completely outside the camera frustum.
+    g3d::ShapeCullFrustum frustum;
+    math::MTX34 camToView;
+    if (getCameraFrustum(frustum, camToView)) {
+        const auto kindIt = std::find_if(s_kinds.begin(), s_kinds.end(),
+                                         [&](const Kind& k) { return k.look == surface.look; });
+        if (kindIt == s_kinds.end() || !isKindVisible(*kindIt, frustum, camToView)) {
+            return;
+        }
     }
     // The camera turned over at the surface, and its picture from left to right
     const ml::CMat34& toView = *s_scene->getCameraMtxInv(-1);
@@ -1968,28 +2082,31 @@ void drawMirror() {
     s_isMirroring = true;
     GXInvalidateVtxCache();
     g3d::G3dReset();
-    constexpr f32 FAR = 20000.0f;
-    LOD::LODManager::ShadowRange range = {0.0f, FAR, 0.0f, slantX, slantY};
-    u32 matrix = 0;
-    CScnItemList* list = s_scene->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);
-    for (CScnItemList::iterator it = list->begin(); it != list->end(); ++it) {
-        CScnItemModelNw4r* model = static_cast<CScnItemModelNw4r*>(static_cast<CScnItemModel*>(*it));
-        ml::CVec3 center = model->mBound.mCenter;
-        PSMTXMultVec(view.mtx, center, center);
-        if (isInScene(model) && range.contains(center, model->mBound.mRadius) &&
-            drawFromView(model, view, matrix, ViewUse::REFLECTION)) {
-            matrix += getMatrixSpace(model);
+    {
+        const g3d::ScopedShapeCull shapeCull(mirror.projection);
+        constexpr f32 FAR = 20000.0f;
+        LOD::LODManager::ShadowRange range = {0.0f, FAR, 0.0f, slantX, slantY, {up[0], up[1], up[2], height}, true};
+        u32 matrix = 0;
+        CScnItemList* list = s_scene->mItemPool->lookupSubPool(CScnItem::ITEM_MODEL);
+        for (CScnItemList::iterator it = list->begin(); it != list->end(); ++it) {
+            CScnItemModelNw4r* model = static_cast<CScnItemModelNw4r*>(static_cast<CScnItemModel*>(*it));
+            ml::CVec3 center = model->mBound.mCenter;
+            PSMTXMultVec(view.mtx, center, center);
+            if (isInScene(model) && range.contains(center, model->mBound.mRadius) &&
+                drawFromView(model, view, matrix, ViewUse::REFLECTION)) {
+                matrix += getMatrixSpace(model);
+            }
         }
-    }
-    if (CTaskLOD::spInstance != nullptr && CTaskLOD::spInstance->mpActiveManager != nullptr) {
-        g3d::G3dReset();
-        math::MTX34 mirrorMtx, cameraMtx;
-        PSMTXInverse(view.mtx, mirrorMtx);
-        PSMTXCopy(camera.mtx, cameraMtx);
-        range.minCaster = 0.5f;
-        ml::setModelLighting(ml::LitDraws::SCENERY);
-        CTaskLOD::spInstance->mpActiveManager->drawShadowCasters(mirrorMtx, cameraMtx, range);
-        ml::setModelLighting(ml::LitDraws::OTHER);
+        if (CTaskLOD::spInstance != nullptr && CTaskLOD::spInstance->mpActiveManager != nullptr) {
+            g3d::G3dReset();
+            math::MTX34 mirrorMtx, cameraMtx;
+            PSMTXInverse(view.mtx, mirrorMtx);
+            PSMTXCopy(camera.mtx, cameraMtx);
+            range.minCaster = 0.5f;
+            ml::setModelLighting(ml::LitDraws::SCENERY);
+            CTaskLOD::spInstance->mpActiveManager->drawShadowCasters(mirrorMtx, cameraMtx, range);
+            ml::setModelLighting(ml::LitDraws::OTHER);
+        }
     }
     s_isMirroring = false;
     ml::gpHostEndMirror();
@@ -2194,9 +2311,12 @@ void build(LOD::LODManager* things) {
             }
         }
         if (s_points.size() > first) {
-            s_kinds.push_back({&look, first, (u32)s_points.size() - first});
+            Kind kind = {&look, first, (u32)s_points.size() - first, {}};
+            rebuildKindCells(kind);
+            s_kinds.push_back(std::move(kind));
         }
     }
+    ++s_pointsRevision;
 }
 
 // Whether some of the water of the map is among the things of LOD::LODManager.

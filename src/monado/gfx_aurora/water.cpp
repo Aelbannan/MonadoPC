@@ -93,7 +93,9 @@ struct Frame {
     std::array<Kind, WATER_KINDS> kinds;
     uint32_t kindCount;
     uint32_t fallCount; // the same for all of them
-    gfx::Range points;
+    uint64_t pointsId;
+    uint64_t pointsSize;
+    std::shared_ptr<const std::vector<WaterPoint>> pointsData;
     host::NormalizedView view;
     uint32_t coarseWidth, coarseHeight; // 0 to draw it at once
     uint32_t mirrorKind;                // the kind with the surface of the mirrored picture, WATER_KINDS without one
@@ -147,6 +149,33 @@ struct CoarseMist {
     uint32_t width = 0, height = 0;
     wgpu::TextureView color;
 } s_coarseMist;
+wgpu::Buffer s_pointsBuffer;
+uint64_t s_pointsBufferId = 0;
+uint64_t s_pointsBufferCapacity = 0;
+
+// Main-thread cache for static WaterPoint geometry, keyed by caller revision (avoids re-uploading up to 3 MB/frame).
+uint64_t s_cachedPointsRevision = 0;
+uint64_t s_cachedPointsId = 0;
+std::shared_ptr<const std::vector<WaterPoint>> s_cachedPointsData;
+
+const wgpu::Buffer& getPointsBuffer(const wgpu::Device& device, const Frame& frame) {
+    if (s_pointsBuffer == nullptr || s_pointsBufferId != frame.pointsId) {
+        const uint64_t alignedSize = (frame.pointsSize + 3ull) & ~3ull;
+        if (s_pointsBuffer == nullptr || s_pointsBufferCapacity < alignedSize) {
+            wgpu::BufferDescriptor desc;
+            desc.label = "Water vertices";
+            desc.usage = wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst;
+            desc.size = alignedSize;
+            s_pointsBuffer = device.CreateBuffer(&desc);
+            s_pointsBufferCapacity = alignedSize;
+        }
+        if (frame.pointsData != nullptr && frame.pointsSize > 0) {
+            device.GetQueue().WriteBuffer(s_pointsBuffer, 0, frame.pointsData->data(), frame.pointsSize);
+        }
+        s_pointsBufferId = frame.pointsId;
+    }
+    return s_pointsBuffer;
+}
 constexpr wgpu::TextureFormat COARSE_COLOR = wgpu::TextureFormat::RGBA16Float;
 constexpr wgpu::TextureFormat COARSE_WET = wgpu::TextureFormat::R8Unorm;
 // Painted water needs no more lines than this, and each of its pixels takes long
@@ -506,7 +535,7 @@ void drawCoarse(const gfx::EncoderTaskContext& context, const wgpu::CommandEncod
     descriptor.colorAttachments = attachments.data();
     const wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
     if (setCoarseArea(pass, frame.view, coarse.width, coarse.height)) {
-        pass.SetVertexBuffer(0, context.vertexBuffer, frame.points.offset, frame.points.size);
+        pass.SetVertexBuffer(0, getPointsBuffer(context.device, frame), 0, frame.pointsSize);
         for (const Frame::Kind& kind : std::span(frame.kinds).first(frame.kindCount)) {
             wgpu::RenderPipeline& pipeline = s_surface.coarse;
             if (pipeline == nullptr) {
@@ -549,7 +578,7 @@ void drawWater(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
     if (!host::setOverlayArea(context, pass, frame.view)) {
         return;
     }
-    pass.SetVertexBuffer(0, context.vertexBuffer, frame.points.offset, frame.points.size);
+    pass.SetVertexBuffer(0, getPointsBuffer(context.device, frame), 0, frame.pointsSize);
     const bool isCoarse = frame.coarseWidth != 0;
     for (const Frame::Kind& kind : std::span(frame.kinds).first(frame.kindCount)) {
         wgpu::RenderPipeline& pipeline = isCoarse ? s_fillPipeline : s_surface.direct;
@@ -628,6 +657,12 @@ void shutdown() {
     s_coarse = {};
     s_softMirror = {};
     s_coarseMist = {};
+    s_pointsBuffer = nullptr;
+    s_pointsBufferId = 0;
+    s_pointsBufferCapacity = 0;
+    s_cachedPointsRevision = 0;
+    s_cachedPointsId = 0;
+    s_cachedPointsData.reset();
 }
 
 bool beginMirror(float width, float height, const WaterMirror& mirror) {
@@ -740,7 +775,7 @@ Uniforms getUniforms(const host::NormalizedView& picture, const WaterView& view,
 } // namespace
 
 bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds,
-          std::span<const WaterPoint> points) {
+          std::span<const WaterPoint> points, uint64_t pointsRevision) {
     s_mistFrame.reset();
     const gfx::ResolvedTargets mirror = std::exchange(s_mirrorPicture, {});
     if (picture.isEmpty() || points.empty()) {
@@ -773,10 +808,15 @@ bool draw(const host::NormalizedView& picture, std::span<const WaterView> kinds,
     frame.mirrorColor = mirror.color != nullptr ? mirror.color : scene.color;
     frame.mirrorDepth = mirror.color != nullptr ? mirror.depth : scene.depth;
     frame.view = picture;
-    frame.points = gfx::push_verts(reinterpret_cast<const uint8_t*>(points.data()), points.size_bytes(), 4);
-    if (frame.points.size == 0) {
-        return false;
+    if (s_cachedPointsData == nullptr || s_cachedPointsRevision != pointsRevision ||
+        s_cachedPointsData->size() != points.size()) {
+        s_cachedPointsRevision = pointsRevision;
+        s_cachedPointsId++;
+        s_cachedPointsData = std::make_shared<const std::vector<WaterPoint>>(points.begin(), points.end());
     }
+    frame.pointsId = s_cachedPointsId;
+    frame.pointsSize = points.size_bytes();
+    frame.pointsData = s_cachedPointsData;
     frame.kindCount = 0;
     frame.mirrorKind = WATER_KINDS;
     frame.mirrorWidth = mirror.width;

@@ -225,6 +225,9 @@ bool ResMdl::Bind(const ResFile file) {
 }
 
 void ResMdl::Release() {
+#ifdef TARGET_PC
+    InvalidateModelShapeBounds(ptr());
+#endif
     u32 i;
 
     u32 matNum = GetResMatNumEntries();
@@ -234,6 +237,9 @@ void ResMdl::Release() {
 }
 
 void ResMdl::Init() {
+#ifdef TARGET_PC
+    InvalidateModelShapeBounds(ptr());
+#endif
     u32 i;
 
     u32 matNum = GetResMatNumEntries();
@@ -296,6 +302,9 @@ inline u32 ResMdl::GetResVtxFurPosNumEntries() const {
 }
 
 void ResMdl::Terminate() {
+#ifdef TARGET_PC
+    InvalidateModelShapeBounds(ptr());
+#endif
     u32 i;
 
     u32 shpNum = GetResShpNumEntries();

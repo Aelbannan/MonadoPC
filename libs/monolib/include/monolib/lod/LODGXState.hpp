@@ -81,5 +81,10 @@ struct LODGXState {
     static void setTevSwapRedAlpha();
     static void setTevSwapIdentity();
     static void setCurrentMtxCached(s32 mtx);
+    static void setDepthOnlyShadow(bool enable);
+    static bool isDepthOnlyShadow();
+    static void ensureDepthOnlyDummyArrays();
+    static void invalidateDepthOnlyDummyArrays();
+    static void invalidateDepthOnlyCull();
 };
 }

@@ -126,6 +126,33 @@ void testShareAtTime() {
     CHECK(at(420, 1380, 6, 59) == 0.0f && at(420, 1380, 7, 5) == 1.0f && at(420, 1380, 23, 0) == 0.0f);
 }
 
+void testAmbientBounceMath() {
+    // GX spot lamps (COS, SHARP, FLAT, narrow RING2) can have negative a0; outside the cone bounce must be 0, never negative.
+    const float flatSpot[3] = {-200.0f, 200.0f, 0.0f};
+    CHECK(evalLampBounceCone(flatSpot, 0.0f) == 0.0f);
+    CHECK(evalLampBounceCone(flatSpot, 0.5f) == 0.0f);
+    CHECK(evalLampBounceCone(flatSpot, 1.0f) == 0.0f);
+    const float cosSpot[3] = {-1.0f, 2.0f, 0.0f};
+    CHECK(evalLampBounceCone(cosSpot, 0.0f) == 0.0f);
+    CHECK(evalLampBounceCone(cosSpot, 0.25f) == 0.0f);
+    CHECK(evalLampBounceCone(cosSpot, 1.0f) == 1.0f);
+    // Directional panels with positive a0 get a gentle wrap floor behind them.
+    const float panel[3] = {0.3f, 0.7f, 0.0f};
+    CHECK(evalLampBounceCone(panel, 0.0f) > 0.0f && evalLampBounceCone(panel, 1.0f) == 1.0f);
+    // Zero input & zero strength yield zero bounce; bright overlapping lamps stay bounded below strength and preserve hue.
+    float zero[3] = {0.0f, 0.0f, 0.0f};
+    compressAmbientBounce(zero, 0.20f);
+    CHECK(zero[0] == 0.0f && zero[1] == 0.0f && zero[2] == 0.0f);
+    float bright[3] = {6.0f, 3.0f, 1.5f};
+    compressAmbientBounce(bright, 0.20f);
+    CHECK(bright[0] > 0.0f && bright[0] < 0.20f);
+    CHECK(bright[0] > bright[1] && bright[1] > bright[2]);
+    // Negative inputs are floored to 0 before compression.
+    float neg[3] = {-2.0f, 1.0f, -0.5f};
+    compressAmbientBounce(neg, 0.20f);
+    CHECK(neg[0] == 0.0f && neg[1] > 0.0f && neg[2] == 0.0f);
+}
+
 } // namespace
 
 int main() {
@@ -134,5 +161,6 @@ int main() {
     testCoverage();
     testLimit();
     testShareAtTime();
+    testAmbientBounceMath();
     return test::finish("test_scenery_lamps");
 }

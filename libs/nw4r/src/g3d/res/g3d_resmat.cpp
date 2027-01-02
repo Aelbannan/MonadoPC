@@ -590,7 +590,7 @@ bool ResMatPix::GXGetAlphaCompare(GXCompare* pComp0, u8* pRef0,
 }
 
 
-inline bool ResMatPix::GXGetZMode(GXBool* pTest, GXCompare* pCompare,
+bool ResMatPix::GXGetZMode(GXBool* pTest, GXCompare* pCompare,
                            GXBool* pUpdate) const {
     const u8* pCmd = ref().dl.zMode;
     if (pCmd[0] == 0) {

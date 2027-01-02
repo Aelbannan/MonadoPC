@@ -341,6 +341,8 @@ public:
     static void swingLowerEdge(ml::CVec3* pos, ml::CVec3* corner, LodBillboardRec* rec, s32 index);
     static void updateColiMatrices(u32 typeIndex, const LODElemDesc* elem, u8 moverIndex);
     static void drawObject(LodDrawObject* obj, LODElemDesc* elem);
+    static bool objectHasBillboards(LodDrawObject* obj);
+    static void clearArraySizeCache();
 };
 
 } // namespace LOD

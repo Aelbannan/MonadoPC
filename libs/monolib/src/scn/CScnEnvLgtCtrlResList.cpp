@@ -175,7 +175,7 @@ void CScnEnvLgtCtrlResList::dispatchEnv(CLightEnv* env) {
 }
 
 // PC version. Returns the new number of lights.
-static u32 addGlowLight(CScnEnvLgtData* data, const ml::CVec3& pos, u32 count) {
+static u32 addGlowLight(CScnEnvLgtData* data, const ml::CVec3& pos, int second, u32 count) {
     const u32 maxLights = 7; // like the controllers, see createController. The virtual lights may need the last one
     u32 index = 0;
     // Not CLight::isEnabled, which clearLights leaves as it was
@@ -184,7 +184,7 @@ static u32 addGlowLight(CScnEnvLgtData* data, const ml::CVec3& pos, u32 count) {
     }
     ml::CCol3 color;
     ml::CVec3 toLight;
-    if (index >= maxLights || !scenery_lamps::getGlowLight(pos, &color, &toLight)) {
+    if (index >= maxLights || !scenery_lamps::getGlowLight(pos, second, &color, &toLight)) {
         return count;
     }
     const f32 DISTANCE = 20.0f; // the same direction for all of the model
@@ -198,6 +198,22 @@ static u32 addGlowLight(CScnEnvLgtData* data, const ml::CVec3& pos, u32 count) {
     light.initDistAttn(14.0f, 0.4f, GX_DA_OFF);
     light.setEnable(1);
     return std::max(count, index + 1);
+}
+
+// PC version. Adds soft omnidirectional ambient bounce from nearby lit lamps, without clamping vanilla ambient when
+// bounce is 0.
+static void addAmbientBounce(CScnEnvLgtData* data, const ml::CVec3& pos, int second) {
+    const bool isIndoors = data->isFlag(CScnEnvLgtData::FLAG_INDOOR);
+    const ml::CCol3 bounce = scenery_lamps::getAmbientBounce(pos, isIndoors, second);
+    if (bounce.r > 0.0f) {
+        data->mAmbient.x = std::min(data->mAmbient.x + bounce.r, std::max(data->mAmbient.x, 1.0f));
+    }
+    if (bounce.g > 0.0f) {
+        data->mAmbient.y = std::min(data->mAmbient.y + bounce.g, std::max(data->mAmbient.y, 1.0f));
+    }
+    if (bounce.b > 0.0f) {
+        data->mAmbient.z = std::min(data->mAmbient.z + bounce.b, std::max(data->mAmbient.z, 1.0f));
+    }
 }
 
 // Collects the ambient colour and the lights around `pos` from every controller.
@@ -216,7 +232,8 @@ void CScnEnvLgtCtrlResList::exportToModel(CScnEnvLgtData* data, const ml::CVec3*
         }
     }
     if (scenery_lamps::areOn(mOwner)) { // PC version
-        count = addGlowLight(data, *pos, count);
+        count = addGlowLight(data, *pos, mTime, count);
+        addAmbientBounce(data, *pos, mTime);
     }
     data->onUpdate();
     data->mLightCount = count;
