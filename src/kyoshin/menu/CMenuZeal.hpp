@@ -56,6 +56,7 @@ public:
     /* 0xBF */ u8 mReplaced; // a new instance took over: Term keeps sInstance (name-guess)
     /* 0xC0 */ f32 mResultTimer; // name-guess
     /* 0xC4 */ int mState; // a State
+    int mOpenSteps = 0; // PC version: since the button can be pressed
     int mSlot; // PC version: the place in the party of the player who has to press the button
 
     // Named after the animation that runs (name-guess).

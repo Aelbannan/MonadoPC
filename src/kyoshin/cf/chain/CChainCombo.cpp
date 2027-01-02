@@ -5,6 +5,7 @@
 #include "kyoshin/cf/chain/CChainEffect.hpp"
 #include "kyoshin/menu/CMenuBattleChain.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
+#include "kyoshin/cf/CBattleManager.hpp" // PC version
 
 // name-guess: after CChainCombo::payout; chances of 5, 20 and 75 percent.
 static int sChainComboPayoutValues[3] = {0x708, 0x4b0, 0x258};
@@ -27,8 +28,17 @@ namespace cf{
     }
 }
 
-void cf::CChainCombo::update(CfObjectActor* actor) {
+void cf::CChainCombo::update(CfObjectActor* actor, bool isHold) {
     int newArtsType = actor->getSelectedMove()->mArts->mChainType;
+    if (CBattleManager::getInstance()->mChain.isFuelChain()) { // PC version
+        chain_fuel::Link link{mArtsType, mComboCount};
+        link.add(newArtsType, isHold);
+        mArtsType = link.color;
+        mComboCount = link.count;
+        mGauge.mVal0 = mGauge.mVal1 = chain_fuel::linkMultiplier(link.count) - 1.0f;
+        if (!isHold) CUIWindowManager::createBattleChain(newArtsType);
+        return;
+    }
     int oldArtsType = mArtsType;
 
     // Another colour starts again. Colour 8 goes with every other.

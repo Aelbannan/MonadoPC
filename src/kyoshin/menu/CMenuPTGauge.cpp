@@ -2,6 +2,8 @@
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CMenuPTGauge.hpp"
+#include "kyoshin/menu/ChainFuelList.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/cf/chain/CChainActorList.hpp"
@@ -84,6 +86,7 @@ void CMenuPTGauge::Term() {
     }
 
     mLayoutMem.deleteRegion();
+    chain_fuel_list::clear(); // PC version
     CMenuPTGauge::sInstance = nullptr;
 }
 
@@ -99,6 +102,7 @@ void CMenuPTGauge::Move() {
     if (cf::fights::getBusyFlags() != 0) { // PC version
         return;
     }
+    chain_fuel_list::update(); // PC version
 
     switch (mPhase) {
     case PHASE_WAIT: {
@@ -212,6 +216,7 @@ void CMenuPTGauge::cbRenderBefore(CScn*) {
             drawLayout(mLayout, &drawInfo, 0, 1);
         }
     });
+    chain_fuel_list::draw(); // PC version
 }
 
 CMenuPTGauge* CMenuPTGauge::create(CProcess* parent, CScn* scene) {
@@ -230,6 +235,7 @@ CMenuPTGauge* CMenuPTGauge::getInstance() {
 
 // A full gauge runs empty.
 void CMenuPTGauge::startDrain() {
+    if (monado::profiles::isEnhanced()) return; // PC version: each art of the chain takes its part
     CMenuPTGauge* gauge = CMenuPTGauge::sInstance;
     if (gauge->mPhase == PHASE_ACTIVE) {
         if (gauge->mAction < ACTION_DRAIN) {
@@ -327,7 +333,7 @@ void CMenuPTGauge::updateFull0(s32 points) {
         mLayout->SetAnimationEnable(mAnimFull1, true);
         mAnimFull1->SetFrame(0.0f);
         mLayout->Animate(0);
-        playUISound(0x65); // SE
+        if (!cf::CBattleManager::getInstance()->mChain.isFuelChain()) playUISound(0x65); // PC version: not in a chain
     }
 }
 // The second part is full, or the first one is no longer.
@@ -341,7 +347,7 @@ void CMenuPTGauge::updateFull1(s32 points) {
         mLayout->SetAnimationEnable(mAnimFull2, true);
         mAnimFull2->SetFrame(0.0f);
         mLayout->Animate(0);
-        playUISound(0x65); // SE
+        if (!cf::CBattleManager::getInstance()->mChain.isFuelChain()) playUISound(0x65); // PC version: not in a chain
     } else {
         if (points < 100) {
             mFullParts = 0;
@@ -361,7 +367,7 @@ void CMenuPTGauge::updateFull2(s32 points) {
         mLayout->SetAnimationEnable(mAnimFull3, true);
         mAnimFull3->SetFrame(0.0f);
         mLayout->Animate(0);
-        playUISound(0x66);
+        if (!cf::CBattleManager::getInstance()->mChain.isFuelChain()) playUISound(0x66); // PC version: not in a chain
     } else {
         if (points < 200) {
             mFullParts = 1;

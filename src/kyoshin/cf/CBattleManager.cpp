@@ -1113,6 +1113,9 @@ void cf::CBattleManager::startMove(cf::CfObjectActor* actor, u32 param) {
         if (!actor->isStatusActive(cf::BATTLE_STATUS_NO_RECAST)) {
             subObj->mRecastLeft = subObj->getRecast();
         }
+        if (sub->mFlags[1].flags & (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS)) {
+            actor->mCritGauge.onArtsStart(); // PC version
+        }
         if (!actor->isStatusActive(0x30)) {
             actor->addValue08(0.0f);
         }
@@ -3686,7 +3689,12 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                         s32 v = 0;
                         if (attacker->getSkillTable()) attacker->getSkillTable()->GetSum(cf::SKILL_CRITICAL_TENSION, &v);
                         cf::CBattleManager::spInstance->applyTensionEvent(attacker, target, cf::CBattleManager::TENSION_EVENT_CRITICAL, v);
-                        mPartyGauge.addClamped(0xA);
+                        // PC version: limited in Enhanced mode
+                        const bool isArt = (localMove.mFlags[1].flags &
+                                            (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS)) != 0;
+                        if (!monado::profiles::isEnhanced() || attacker->mCritGauge.take(isArt)) {
+                            mPartyGauge.addClamped(0xA);
+                        }
                     }
                 }
                 if (attacker->isKind(cf::CfObject::KIND_PC)) {
@@ -4308,6 +4316,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
         if (hit) {
             if (actor->isKind(cf::CfObject::KIND_PC) && sub->mSpCond != cf::CAttackParam::ARTS_COND_NONE) {
                 mPartyGauge.addClamped(0x14);
+                mChain.noteCondition(actor); // PC version
             }
             if ((int)sub->mSpProc == cf::CAttackParam::ARTS_PROC_STATUS_TIME) {
                 extraTime += (f32)sub->mSpVal1 / 10.0f;
@@ -6232,6 +6241,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
         if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
             cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
             cf::topple_lockout::triggerCrush(giver, target, used);
+            mChain.noteCombo(giver, target, used, cf::chain_fuel::Combo::Crush);
             return 1;
         }
 
@@ -6353,6 +6363,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
         if (enhancedEnemy && cf::topple_lockout::isCrushed(target)) {
             cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
             cf::topple_lockout::triggerBurst(giver, target, used);
+            mChain.noteCombo(giver, target, used, cf::chain_fuel::Combo::Burst);
             return 1;
         }
         if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
@@ -7412,6 +7423,10 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
     }
 
     case cf::BATTLE_STATUS_ADD_PARTY_GAUGE: {
+        if (mChain.isFuelChain()) { // PC version
+            mChain.addGaugeArt(giver, evt->mValue);
+            break;
+        }
         mPartyGauge.addClamped(evt->mValue);
         break;
     }
@@ -8026,6 +8041,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
     // The actor takes the status.
     target->enterStatusEntry(evt);
     time_attack::noteStatus(giver, *target, *evt); // PC version
+    mChain.noteStatus(giver, target, move, evt->mId); // PC version
 
     return 1;
 }

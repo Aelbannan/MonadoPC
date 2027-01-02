@@ -32,6 +32,7 @@
 #include "kyoshin/cf/CfGameFlag.hpp"
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
+#include "kyoshin/cf/CfPopManager.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CfRes.hpp"
 #include "kyoshin/cf/CItem.hpp"
@@ -45,6 +46,9 @@
 #include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/ToppleLockout.hpp"
 #include "kyoshin/cf/EnhancedBdat.hpp"
+#include "kyoshin/menu/CMenuZeal.hpp"
+#include "kyoshin/menu/ChainFuelList.hpp"
+#include "kyoshin/menu/CMenuBattleChain.hpp"
 #include "kyoshin/cf/GemRegistry.hpp"
 #include "kyoshin/cf/ChanceArts.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
@@ -56,6 +60,7 @@
 #include "kyoshin/cf/CfMapMineManager.hpp"
 #include "kyoshin/cf/CfNandManager.hpp"
 #include "kyoshin/cf/object/CfObjectActor.hpp"
+#include "kyoshin/cf/object/CfObjectEne.hpp"
 #include "kyoshin/cf/object/CfObjectMove.hpp"
 #include "kyoshin/cf/object/CfObjectNpc.hpp"
 #include "kyoshin/makecrystal/CMenuMakeCrystal.hpp"
@@ -821,6 +826,32 @@ std::string setLockoutTag(const std::string& tag) {
     return "";
 }
 
+// As the actions "send stock" and "start chain" of an enemy do, which has saved up enough for its arts.
+std::string startEnemyChain() {
+    cf::CfObjectActor* leader = getObjectActor(cf::CfGameManager::getPlayer(0));
+    const u32 id = leader != nullptr && cf::CfGameManager::isInBattle() ? leader->getTargetId() : 0;
+    cf::CfObjectActor* target = id != 0 ? getObjectActor(findObjectById(id)) : nullptr;
+    cf::CfObjectEne* enemy = target != nullptr ? getObjectEne(target) : nullptr;
+    if (enemy == nullptr || target->isDead()) {
+        return "the leader aims at no enemy";
+    }
+    cf::CfPartyInfo* group = cf::CfPopManager::getInstance()->findParty(enemy->mPopSerial);
+    if (group == nullptr) {
+        return "the enemy has no group";
+    }
+    group->mFlags |= cf::CfPartyInfo::FLAG_STOCK;
+    if (cf::CBattleManager::getInstance()->mChain.tryActivate(target) == 0) {
+        return "the enemy cannot start a chain now";
+    }
+    for (cf::CfObject* object : *getEneObjList()) { // without enough for an art they would do nothing in their turn
+        cf::CfObjectEne* member = getObjectEne(object);
+        if (member != nullptr && member->mPopSerial == enemy->mPopSerial) {
+            getObjectActor(object)->addTp(100.0f);
+        }
+    }
+    return "";
+}
+
 std::string registerCustomStatus(const CustomStatusRequest& req, uint16_t& outId) {
     if (!monado::profiles::isEnhanced()) {
         return "custom statuses require Enhanced mode";
@@ -976,6 +1007,14 @@ std::string fillTalentGauge() {
         if (cf::CfObjectActor* member = getObjectActor(cf::CfGameManager::getPlayer(i))) member->addTp(100.0f);
     }
     return "";
+}
+
+std::string setPartyGauge(int value) {
+    cf::CBattleManager* battle = cf::CBattleManager::getInstance();
+    if (battle == nullptr || !isMissionRunning()) {
+        return "no mission is running";
+    }
+    return battle->mPartyGauge.setClamped(value) == value ? "" : "the party gauge is locked until its tutorial";
 }
 
 std::string foreseeAll(bool isOn) {
@@ -1465,8 +1504,10 @@ std::vector<EnemyState> getEnemies(bool isWeakening) {
             actor->setHp(1.0f);
         }
         const ml::CVec3 position = *object->getPosVector();
+        const cf::CfObjectEne* enemy = getObjectEne(object);
         enemies.push_back({object->getDataIndex(), static_cast<int>(actor->getBaseLevel()), static_cast<int>(actor->getHp()),
-                           static_cast<int>(actor->getCurrentStats()->agi), object->isReady(),
+                           static_cast<int>(actor->getCurrentStats()->agi), enemy != nullptr ? static_cast<int>(enemy->mPopSerial) : 0,
+                           object->isReady(),
                            {position.x, position.y, position.z}});
     }
     return enemies;
@@ -1556,6 +1597,38 @@ GameState getState() {
         state.enemiesReady = countReady(*getEneObjList());
         if (cf::CBattleManager* bm = cf::CBattleManager::getInstance()) {
             state.partyGauge = bm->mPartyGauge.gaugeValue;
+            state.isChainRunning = bm->mChain.isRunning();
+            state.isChainSelecting = bm->mChain.isSelectingArts();
+            // Only in a battle: the list keeps its actors after one, when their objects may be gone.
+            cf::CfObjectActor* leader =
+                GameManager::isInBattle() ? getObjectActor(GameManager::getPlayer(0)) : nullptr;
+            if (leader != nullptr) {
+                for (cf::CChainActor* actor : bm->mChain.mChainActorList.mChainActorList) {
+                    const bool isMember = actor->mObj != nullptr && GameManager::isObjectAlive(actor->mObj) &&
+                                          (actor->mObj->mKindFlags & cf::CfObject::KIND_PC) != 0;
+                    state.chainReady += isMember && actor->checkReady(leader->getTargetId()) ? 1 : 0;
+                }
+            }
+            state.chainMember = bm->mChain.mHead.mMemberIndex;
+            state.chainLinks = bm->mChain.mChainCombo.mComboCount;
+            state.chainMultiplier = 1.0f + bm->mChain.mChainCombo.mGauge.mVal0;
+            state.chainPrompts = bm->mChain.mChainChance.mRollCount;
+            for (const chain_fuel_list::Row& row : chain_fuel_list::getRows()) {
+                const std::wstring_view label = chain_fuel_list::getLabel(row.source);
+                state.chainFuel.emplace_back(std::string(label.begin(), label.end()), row.points);
+            }
+            if (const CMenuBattleChain* counter = CMenuBattleChain::sInstance; counter != nullptr && counter->mLayout != nullptr) {
+                const auto* text = static_cast<nw4r::lyt::TextBox*>(counter->mLayout->GetRootPane()->FindPaneByName("txt_num", true));
+                if (text->IsVisible() && text->GetString() != nullptr) {
+                    const std::wstring_view shown = text->GetString();
+                    state.chainCounter.assign(shown.begin(), shown.end());
+                }
+            }
+            const CMenuZeal* prompt = CMenuZeal::getInstance();
+            if (prompt != nullptr && prompt->mKind == CMenuZeal::KIND_CHAIN) {
+                state.chainPromptState = prompt->mState;
+                state.chainPromptFrame = prompt->mFrame;
+            }
         }
         state.npcsReady = countReady(*getNpcObjList());
         state.inBattle = GameManager::isInBattle();
@@ -1934,7 +2007,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &setLockoutTag, &registerCustomStatus, &listCustomStatuses, &clearCustomStatuses, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &setLockoutTag, &startEnemyChain, &registerCustomStatus, &listCustomStatuses, &clearCustomStatuses, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &setPartyGauge, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
              &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 

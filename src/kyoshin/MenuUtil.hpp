@@ -181,6 +181,7 @@ u32 advanceAnimTransform(nw4r::lyt::AnimTransform* anim, f32 delta);
 void releaseArcResourceAccessor(nw4r::lyt::ArcResourceAccessor* accessor);
 void setLayoutTextBoxFont(nw4r::lyt::Layout* layout, const char* name, const nw4r::ut::Font* font);
 void setLayoutTextBoxNumber(nw4r::lyt::Layout* layout, const char* name, int value);
+void setLayoutTextBoxFloat(nw4r::lyt::Layout* layout, const char* name, f32 value);
 void LayoutBindAnimResource(nw4r::lyt::Layout* layout, nw4r::lyt::AnimResource** ppAnimRes,
                             nw4r::lyt::ArcResourceAccessor* accessor, const char* name);
 

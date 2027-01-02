@@ -6,6 +6,8 @@
 #include "kyoshin/cf/chain/CChainTimer.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/cf/chain/CChainChance.hpp"
+#include "kyoshin/cf/chain/ChainFuelRules.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/CVision.hpp"
 #include "kyoshin/cf/chain/CChain.hpp"
 namespace cf { class CfObjectActor; }
@@ -101,7 +103,8 @@ void cf::CChainChance::tickCount() {
         flag = count <= 0;
     }
     if (flag != 0) {
-        float speed = sChainPromptSpeeds[mSpeedStep];
+        const bool isEnhanced = monado::profiles::isEnhanced(); // PC version: goes on getting faster
+        float speed = isEnhanced ? chain_fuel::promptSpeed(mSpeedStep) : sChainPromptSpeeds[mSpeedStep];
         const CMenuZeal* menu = CUICfManager::createZealMenu(CMenuZeal::KIND_CHAIN, speed, cf::fights::getTurnSlot());
         if (menu == nullptr && cf::fights::isAnybodyLeftAlone()) {
             return; // PC version: somebody else has the prompt (readButton), so it does not count
@@ -109,16 +112,20 @@ void cf::CChainChance::tickCount() {
         int nextB = mRollCount + 1;
         mSpeedStep++;
         mRollCount = nextB;
-        if (mSpeedStep >= 4) mSpeedStep = 3;
+        if (mSpeedStep >= 4 && !isEnhanced) mSpeedStep = 3;
     }
 }
 
 
+void cf::CChainChance::openPrompt() {
+    chainStartEffect(0xc3, nullptr);
+    mWait.mFrames = 0xa;
+}
+
 // Rolls whether the chain goes on; if so, the button prompt opens after 10 frames.
 int cf::CChainChance::rollActivation(cf::CfObjectActor* target, cf::CfObjectActor* source) {
     if (checkChanceRoll(target, source) != 0) {
-        chainStartEffect(0xc3, nullptr);
-        mWait.mFrames = 0xa;
+        openPrompt();
         return 1;
     }
     return 0;

@@ -257,6 +257,7 @@ public:
 
     // Queries for a skill (CharaSkill), over all entries with it. They are chained by registerSkill.
     s32 SumValues(int skill);                          // sum of mVal1
+    int CountSources(int skill); // PC version
     s32 MaxVal2(int skill);                            // max of mVal2
     f32 MaxTime(int skill);                            // max of mTime
     bool GetSum(int skill, s32* outSum);

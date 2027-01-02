@@ -334,7 +334,7 @@ def measure_critical_drain_in_chain_x2(game):
     # Select Chain Attack (slot 4, action 3) and start it (retry A if an animation/QTE eats a press).
     for _ in range(20):
         st = game.state()["game"]
-        if st["party_gauge"] == 0:
+        if st["chain"]["running"]:
             break
         cursor = st["members"][0]["arts_cursor"]
         if cursor == [4, 3]:
@@ -350,7 +350,7 @@ def measure_critical_drain_in_chain_x2(game):
             else:
                 game.step(2, buttons=["up"])
         game.step(6)
-    wait_for(game, lambda: game.state()["game"]["party_gauge"] == 0, "chain attack start", frames=240)
+    wait_for(game, lambda: game.state()["game"]["chain"]["running"], "chain attack start", frames=240)
 
     # Turn 1: Shulk uses Back Slash (slot 3, red physical art -> Chain x1).
     # Retry A until Turn 2 (Dunban) begins, since the chain intro animation ignores early presses.
@@ -399,7 +399,7 @@ def measure_critical_drain_in_chain_x2(game):
 
 @test("combat_rebalance_critical_drain_chain_enhanced", config={"profile": "enhanced"})
 def combat_rebalance_critical_drain_chain_enhanced(game, out_dir):
-    """Enhanced mode does not scale Critical Drain with the Chain Attack multiplier (stays 2% max HP at Chain x2).
+    """Enhanced mode does not scale Critical Drain with the Chain Attack multiplier (stays 2% max HP at the second link).
 
     The companion Vanilla test shares measure_critical_drain_in_chain_x2 and asserts 4% max HP, guarding that the
     shared setup actually reaches Chain x2.

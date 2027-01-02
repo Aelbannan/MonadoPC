@@ -21,6 +21,14 @@ static inline CActorSkillEntry* lastOf(CActorSkillEntry* p) {
     return p->mNext != nullptr ? p->mNext->WalkToLast() : p;
 }
 
+// PC version: how many skills there are with this id.
+int cf::CActorParamSkillTable::CountSources(int skill) {
+    if (SumValues(skill) == 0) return 0;
+    int count = 0;
+    for (CActorSkillEntry* entry = lastOf(findEntryOf(this, skill)); entry != nullptr; entry = entry->mPrev) count++;
+    return count;
+}
+
 // Sum over all entries with this id, 0 when there is none.
 s32 cf::CActorParamSkillTable::SumValues(int skill) {
     if (!(idBits[(u32)skill >> 5] & (1 << (skill & 0x1F)))) {

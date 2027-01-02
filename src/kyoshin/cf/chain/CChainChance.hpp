@@ -28,6 +28,7 @@ namespace cf {
 
         void reset();
         void tickCount();
+        void openPrompt(); // PC version: without a roll
         int rollActivation(CfObjectActor* target, CfObjectActor* source);
         int checkChanceRoll(CfObjectActor* objA, CfObjectActor* objB);
         int readButton(u8* out);

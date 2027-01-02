@@ -5,6 +5,8 @@
 #include "monolib/scn/SplitScreen.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp"
 #include "kyoshin/menu/CMenuBattleChain.hpp"
+#include "kyoshin/cf/chain/ChainFuelRules.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -35,6 +37,21 @@ void CMenuBattleChain::Init() {
 
     nw4r::lyt::Pane* rootPane = mLayout->GetRootPane();
     ApplyFontToTxtPanes(rootPane, CUICfManager::getBattleFont01());
+    if (monado::profiles::isEnhanced()) { // PC version: room for "1.5" instead of one digit
+        constexpr f32 kDigitWidth = 39.0f;
+        for (const char* name : {"txt_num", "txt_num_gl"}) {
+            auto* text = static_cast<nw4r::lyt::TextBox*>(rootPane->FindPaneByName(name, true));
+            text->AllocStringBuffer(4);
+            // The box grows to the right, and the first digit stays where the only one was
+            nw4r::lyt::Size size = text->GetSize();
+            size.width *= 2.0f;
+            text->SetSize(size);
+            text->SetTextPositionH(nw4r::lyt::HORIZONTALPOSITION_LEFT);
+            nw4r::math::VEC3 place = text->GetTranslate();
+            place.x += (size.width - kDigitWidth) * 0.5f;
+            text->SetTranslate(place);
+        }
+    }
 
     mLayout->UnbindAllAnimation();
     mLayout->UnbindAllAnimation();
@@ -337,6 +354,12 @@ void CMenuBattleChain::countUp() {
         mLayout->GetRootPane()->FindPaneByName("pic_chain01_gl", true)->SetVisible(true);
         mLayout->GetRootPane()->FindPaneByName("pic_chain02_gl", true)->SetVisible(false);
         mLayout->GetRootPane()->FindPaneByName("txt_num_gl", true)->SetVisible(true);
+        if (monado::profiles::isEnhanced() && mCount > 1) { // PC version: the multiplier, which has fractions. Enemy chains have no counter
+            const f32 multiplier = cf::chain_fuel::linkMultiplier(mCount);
+            setLayoutTextBoxFloat(mLayout, "txt_num", multiplier);
+            setLayoutTextBoxFloat(mLayout, "txt_num_gl", multiplier);
+            return;
+        }
         setLayoutTextBoxNumber(mLayout, "txt_num", mCount);
         setLayoutTextBoxNumber(mLayout, "txt_num_gl", mCount);
     }

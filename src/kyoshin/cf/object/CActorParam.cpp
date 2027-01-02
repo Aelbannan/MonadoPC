@@ -356,6 +356,7 @@ const char* cf::CActorParam::getObjectName() {
 void cf::CActorParam::updateTick(int saveState, float frames) {
     float seconds = frames / 30.0f;
     this->mAttackTimer += seconds;
+    this->mCritGauge.advance(seconds); // PC version
     u32 targetId = this->mObjectParam->getTargetId();
     if (targetId != this->mLastTargetId) {
         this->mLastTargetId = this->mObjectParam->getTargetId();

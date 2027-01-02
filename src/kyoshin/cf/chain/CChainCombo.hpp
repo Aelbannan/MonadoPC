@@ -34,7 +34,8 @@ struct CChainCombo {
     void reset(); // name-guess
     // name-guess: update. Counts consecutive arts of one category (up to 5)
     // and sets the gauge from the count.
-    void update(CfObjectActor* actor);
+    // PC version: a hold changes nothing (Enhanced mode).
+    void update(CfObjectActor* actor, bool isHold = false);
     // name-guess: payout. When one is pending, adds a random amount to the faint
     // gauge of the actor's target.
     void payout(CfObjectActor* actor);

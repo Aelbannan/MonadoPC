@@ -2,6 +2,7 @@
 #include "kyoshin/cf/chain/CChainActorPc.hpp"
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/chain/CChainTimer.hpp"
 #include "kyoshin/cf/CPartyGauge.hpp"
@@ -161,6 +162,7 @@ bool CChainActorPc::hasStock() const {
 }
 
 void CChainActorPc::clearStock() const {
+    if (monado::profiles::isEnhanced()) return; // PC version: each art takes its bar (CChain::onArtsStart)
     cf::CBattleManager::getInstance()->mPartyGauge.setClamped(0);
 }
 

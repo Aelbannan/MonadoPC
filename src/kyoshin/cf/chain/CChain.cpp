@@ -1,3 +1,4 @@
+#include "kyoshin/menu/ChainFuelList.hpp" // PC version
 #include "kyoshin/action/CActParamAnim.hpp"
 #include <types.h>
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -24,6 +25,7 @@
 #include "kyoshin/cf/CfObjectManager.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
 #include "kyoshin/cf/TimeAttack.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 namespace cf {
     CChain::CChain(){
         mChainMenu.trackChainPlayer();
@@ -68,6 +70,9 @@ void cf::CChain::reset() {
     mChainActorList.ClearAll();
     mChainMember.Clear();
     mChainCombo.reset();
+    mTurn = {}; // PC version
+    mHasUsedGaugeArt = false; // PC version
+    chain_fuel_list::clear(); // PC version
     mChainMenu.trackChainPlayer();
     mCamera.clear();
     discardChainVoice();
@@ -118,11 +123,98 @@ void cf::CChain::onArtsStart(cf::CfObjectActor* obj) {
     }
     if (obj != current) return;
     if (mHead.mHasHit != 0) return;
-    mChainCombo.update(obj);
+    if (isFuelChain()) { // PC version
+        if (mTurn.isPaid) return;
+        payFuel(obj);
+    }
+    mChainCombo.update(obj, mTurn.isHold);
     if (mHead.mIsPcChain == 0) return;
     cf::CActorMove* holder = obj->getSelectedMove();
     cf::CAttackParam* arts = holder->mArts;
     mHead.mIsAttackArt = isHealingStatus(arts->mStType, 1) ? 0 : 1;
+}
+
+bool cf::CChain::isFuelChain() const {
+    return isRunning() && mHead.mIsPcChain != 0 && monado::profiles::isEnhanced();
+}
+
+bool cf::CChain::isFuelTurnOf(const CfObjectActor* actor) {
+    return actor != nullptr && isFuelChain() && mTurn.isPaid && actor == getCurrentObject() &&
+           !CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT);
+}
+
+// The art of this turn begins and takes its bar.
+void cf::CChain::payFuel(CfObjectActor* actor) {
+    const CAttackParam* arts = actor->getSelectedMove()->mArts;
+    const bool hasBlow = arts->mAtkType != CAttackParam::ARTS_ATK_TYPE_EFFECT &&
+                         arts->mAtkType != CAttackParam::ARTS_ATK_TYPE_AURA;
+    mTurn.isPaid = true;
+    chain_fuel_list::clear(); // those of the last art
+    mTurn.isHold = chain_fuel::isSupportHold(arts->mChainType, hasBlow);
+    CBattleManager::getInstance()->mPartyGauge.addChainFuel(-chain_fuel::kBar);
+}
+
+// The art of this turn is over.
+void cf::CChain::earnFuel() {
+    if (!mTurn.isPaid) return;
+    const chain_fuel::Turn turn = mTurn;
+    const bool isPerfect = mChainChance.mIsPerfect != 0;
+    mTurn = {};
+    mChainChance.mIsPerfect = 0;
+    CfObjectActor* actor = getCurrentObject();
+    if (actor == nullptr) return;
+    const CfObjectActor* next = getMemberObject(getNextIndex());
+    const s32 affinity = next != nullptr ? CfGameManager::getAffinity(actor->mDataIndex, next->mDataIndex) : 0;
+    const s32 skills = actor->getSkillTable() != nullptr ? actor->getSkillTable()->CountSources(SKILL_CHAIN_CHANCE_UP) : 0;
+    CBattleManager::getInstance()->mPartyGauge.addChainFuel(
+        chain_fuel::forEachFuel(turn, isPerfect, actor->getTensionLevel(), affinity, skills, chain_fuel_list::add));
+}
+
+void cf::CChain::noteCondition(const CfObjectActor* actor) {
+    if (isFuelTurnOf(actor)) mTurn.isCondition = true;
+}
+
+// Whether an art of the current member has done something to an enemy.
+bool cf::CChain::isFuelArt(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move) {
+    return isFuelTurnOf(giver) && move != nullptr && (target->mKindFlags & CfObject::KIND_ENE) != 0 &&
+           (move->mFlags[1].flags & (CActorMove::MOVE_ARTS | CActorMove::MOVE_TALENT_ARTS)) != 0;
+}
+
+void cf::CChain::noteCombo(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move,
+                           chain_fuel::Combo combo) {
+    if (isFuelArt(giver, target, move) && mTurn.combo == chain_fuel::Combo::None) mTurn.combo = combo;
+}
+
+void cf::CChain::noteStatus(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move, u32 status) {
+    if (!isFuelArt(giver, target, move)) return;
+    switch (status) {
+    case BATTLE_STATUS_BREAK:
+        noteCombo(giver, target, move, chain_fuel::Combo::Break);
+        break;
+    case BATTLE_STATUS_DOWN:
+        noteCombo(giver, target, move, chain_fuel::Combo::Topple);
+        break;
+    case BATTLE_STATUS_FAINT:
+        noteCombo(giver, target, move, chain_fuel::Combo::Daze);
+        break;
+    case BATTLE_STATUS_INSTANT_DEATH: // these do something once and do not stay
+    case BATTLE_STATUS_DRAIN_HP:
+    case BATTLE_STATUS_DRAIN_HP_RATE:
+    case BATTLE_STATUS_DRAIN_DAMAGE:
+    case BATTLE_STATUS_DRAIN_TP:
+        break;
+    default:
+        if (isDebuffStatus(status)) mTurn.isDebuff = true;
+        break;
+    }
+}
+
+void cf::CChain::addGaugeArt(const CfObjectActor* giver, s32 points) {
+    if (mHasUsedGaugeArt || points <= 0 || !isFuelTurnOf(giver)) return;
+    mHasUsedGaugeArt = true;
+    const s32 fuel = std::min(points, chain_fuel::kGaugeArtMax);
+    chain_fuel_list::add(chain_fuel::Source::GaugeArt, fuel);
+    CBattleManager::getInstance()->mPartyGauge.addChainFuel(fuel);
 }
 
 // Whether the current art has no hit left. name-guess
@@ -204,6 +296,7 @@ inline void cf::CChain::endChain() {
 void cf::CChain::tick() {
     if (isChainBroken()) {
         if (mHead.mState < cf::CHAIN_STATE_TURN_START && mHead.mIsPcChain != 0) fillChainStock();
+        if (isFuelChain()) earnFuel(); // PC version: also the art that has beaten the last enemy
         endChain();
         mHead.mState = cf::CHAIN_STATE_TEARDOWN;
     }
@@ -325,6 +418,13 @@ void cf::CChain::tick() {
             mChainMember.linkEffects(0, mHead.mLastMemberIndex);
         }
         mHead.mLastMemberIndex = mHead.mMemberIndex;
+        if (isFuelChain()) { // PC version
+            earnFuel();
+            if (!chain_fuel::canGoOn(cf::CBattleManager::getInstance()->mPartyGauge.gaugeValue)) {
+                mHead.mState = cf::CHAIN_STATE_SHOW_TOTAL;
+                break;
+            }
+        }
         if (mHead.mIsFirstRound != 0) {
             mHead.mState = cf::CHAIN_STATE_CALL_NEXT;
             break;
@@ -361,6 +461,12 @@ void cf::CChain::tick() {
         mHead.mState = cf::CHAIN_STATE_TURN_START;
         break;
     case cf::CHAIN_STATE_CHANCE_ROLL: {
+        if (isFuelChain()) { // PC version: fuel instead of luck
+            mChainChance.openPrompt();
+            mChainTime.setTime(0.3f, 0);
+            mHead.mState++;
+            break;
+        }
         s8 next = getNextIndex();
         cf::CfObjectActor* obj = getCurrentActor()->mObj;
         if (mChainChance.rollActivation(obj, mChainMember.getActor(next)->mObj) != 0) {
@@ -377,6 +483,10 @@ void cf::CChain::tick() {
             if (success != 0) {
                 mHead.mState = cf::CHAIN_STATE_CALL_NEXT;
             } else {
+                if (isFuelChain()) { // PC version
+                    CPartyGauge& gauge = cf::CBattleManager::getInstance()->mPartyGauge;
+                    gauge.addChainFuel(chain_fuel::gaugeAfterMiss(gauge.gaugeValue) - gauge.gaugeValue);
+                }
                 mHead.mState = cf::CHAIN_STATE_SHOW_TOTAL;
             }
         }
@@ -471,6 +581,7 @@ void cf::CChain::startPcTurn() {
     mHead.mIsWaiting = 1;
     mHead.mIsTimedOut = 0;
     mHead.mIsTalentTurn = false;
+    mTurn = {}; // PC version
     mHead.mHeading = actor->mObj->getRotY();
     mChainTimer1.mFrames = 150;
     mChainMember.setTargetIds(actor->getTargetId());
@@ -602,6 +713,9 @@ int cf::CChain::tryActivate(cf::CfObjectActor* starter) {
     mHead.mIsPcChain = (starter->cf::CfObject::mKindFlags & cf::CfObject::KIND_PC) != 0;
     mChainChance.mTotalDamage.mValue = 0;
     mChainCombo.reset();
+    mTurn = {}; // PC version
+    mHasUsedGaugeArt = false; // PC version
+    chain_fuel_list::clear(); // PC version
     mChainMenu.trackChainPlayer();
     mCamera.clear();
     emitChainThresholdEvents(starter);

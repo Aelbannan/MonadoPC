@@ -437,9 +437,11 @@ tests.
 | `{"cmd": "foresee_all", "value": true}`: every enemy art starts a vision, until the battle ends | at once |
 | `{"cmd": "change_vision", "talent_art": true, "physical": false}`: what kind of art is foreseen, while there is a vision; ether if not physical | at once |
 | `{"cmd": "fill_talent_gauge"}`, of everybody in the party | at once |
+| `{"cmd": "set_party_gauge", "value": 300}` | at once. `game.chain` in the state has the chain attack: `running`, `selecting`, `ready` (how many would take part now), `member` (whose turn it is, from 0), `links`, `multiplier`, `counter` (the text that the screen shows for them), `prompts`, `prompt_state` (3: the button can be pressed), `prompt_frame`, `fuel` |
+| `{"cmd": "start_enemy_chain"}`: by the enemy that the leader aims at and its group, of which two have to be in the battle | at once, or an error when it cannot chain now |
 | `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` or `{"cmd": "give", "exp": 500}` or `{"cmd": "give", "hp_gem": 40}` or `{"cmd": "give", "weapon_gem": 206, "value": 50, "slot": 0}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |
-| `{"cmd": "enemies", "weaken": false}` | at once, with `enemies`: the living ones around the party with `row` (of BTL_enelist), `level`, `hp`, `ready` and `position`. `weaken` leaves the ready ones 1 HP, but not during a scene of a fight, so repeat it |
+| `{"cmd": "enemies", "weaken": false}` | at once, with `enemies`: the living ones around the party with `row` (of BTL_enelist), `level`, `hp`, `group` (those of one can chain; 0 without one), `ready` and `position`. `weaken` leaves the ready ones 1 HP, but not during a scene of a fight, so repeat it |
 | `{"cmd": "open_window", "window": "quest", "entry": 1, "player": 1}` | at once; wait until it is in `game.windows` |
 | `{"cmd": "set_config", "key": "detailed_faces", "value": "true"}` | at once |
 | `{"cmd": "timings_start"}` | at once |

@@ -796,6 +796,23 @@ Json getState() {
     game.add("npcs_ready", Json(state.npcsReady));
     game.add("in_battle", Json(state.inBattle));
     game.add("party_gauge", Json(static_cast<double>(state.partyGauge)));
+    Json chain = Json::object();
+    chain.add("running", Json(state.isChainRunning));
+    chain.add("selecting", Json(state.isChainSelecting));
+    chain.add("ready", Json(static_cast<double>(state.chainReady)));
+    chain.add("member", Json(static_cast<double>(state.chainMember)));
+    chain.add("links", Json(static_cast<double>(state.chainLinks)));
+    chain.add("multiplier", Json(static_cast<double>(state.chainMultiplier)));
+    chain.add("counter", Json(state.chainCounter));
+    chain.add("prompts", Json(static_cast<double>(state.chainPrompts)));
+    chain.add("prompt_state", Json(static_cast<double>(state.chainPromptState)));
+    chain.add("prompt_frame", Json(static_cast<double>(state.chainPromptFrame)));
+    Json fuel = Json::object();
+    for (const auto& [name, points] : state.chainFuel) {
+        fuel.add(name.c_str(), Json(static_cast<double>(points)));
+    }
+    chain.add("fuel", std::move(fuel));
+    game.add("chain", std::move(chain));
     game.add("target_hp", Json(static_cast<double>(state.targetHp)));
     Json targetStatuses = Json::array();
     for (const auto& [sid, timeLeft] : state.targetStatuses) {
@@ -1111,8 +1128,9 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
     const bool isStatus = command == "set_status", isLearning = command == "learn_arts";
     const bool isLockoutTag = command == "set_lockout_tag";
     const bool isWeapon = command == "equip_weapon", isForeseeing = command == "foresee_all", isGauge = command == "fill_talent_gauge";
-    const bool isVision = command == "change_vision";
-    if (!isGift && !isWindow && !isPlacing && !isHp && !isStatus && !isLockoutTag && !isLearning && !isWeapon && !isForeseeing && !isGauge && !isVision && command != "skip_tutorials") {
+    const bool isPartyGauge = command == "set_party_gauge";
+    const bool isVision = command == "change_vision", isEnemyChain = command == "start_enemy_chain";
+    if (!isGift && !isWindow && !isPlacing && !isHp && !isStatus && !isLockoutTag && !isLearning && !isWeapon && !isForeseeing && !isGauge && !isPartyGauge && !isVision && !isEnemyChain && command != "skip_tutorials") {
         return false;
     }
     if (s_game.openWindow == nullptr) {
@@ -1168,6 +1186,15 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
         }
     } else if (isGauge) {
         error = s_game.fillTalentGauge();
+    } else if (isEnemyChain) {
+        error = s_game.startEnemyChain();
+    } else if (isPartyGauge) {
+        const Json* value = request.find("value");
+        if (value == nullptr || !isWhole(*value, 0, 300)) {
+            error = "set_party_gauge needs a value from 0 to 300";
+        } else {
+            error = s_game.setPartyGauge(static_cast<int>(value->number));
+        }
     } else if (isVision) {
         const Json* talentArt = request.find("talent_art");
         const Json* physical = request.find("physical");
@@ -2082,6 +2109,7 @@ void handle(const std::string& line) {
                 entry.add("level", Json(static_cast<double>(enemy.level)));
                 entry.add("hp", Json(static_cast<double>(enemy.hp)));
                 entry.add("agi", Json(static_cast<double>(enemy.agi)));
+                entry.add("group", Json(static_cast<double>(enemy.group)));
                 entry.add("ready", Json(enemy.isReady));
                 Json position = Json::array();
                 for (const float value : enemy.position) {

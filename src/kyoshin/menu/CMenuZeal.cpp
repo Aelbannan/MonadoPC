@@ -2,6 +2,7 @@
 
 #include "monolib/scn/SplitScreen.hpp" // PC version
 #include "kyoshin/menu/CMenuZeal.hpp"
+#include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/Players.hpp" // PC version
 
 #include "kyoshin/cf/CfGameManager.hpp"
@@ -213,10 +214,12 @@ void CMenuZeal::Move() {
                 mPointerLayout->SetAnimationEnable(mPointerAnimVeryGood, true);
             }
             mState = ZEAL_VERY_GOOD;
+            mOpenSteps = 0;
         }
         break;
     }
     case ZEAL_VERY_GOOD: {
+        mOpenSteps++;
         u32 gaugeDone = advanceAnimTransform(mGaugeAnimVeryGood, getAnimSpeed());
         u32 pointerDone;
         if (mPointerActive != 0) {
@@ -381,7 +384,11 @@ int CMenuZeal::getZealResult() {
         if (mState == ZEAL_VERY_GOOD) {
             int result;
             u32 sound;
-            if (100.0f <= mFrame && mFrame <= 100.0f + 1.5f * getAnimSpeed()) {
+            bool isBest = 100.0f <= mFrame && mFrame <= 100.0f + 1.5f * getAnimSpeed();
+            // PC version: the ring opens late at a high speed, after that time. In chains of Enhanced mode, which go on
+            // getting faster, it is the first two steps of the open ring, the same as at the first speed.
+            if (mKind == KIND_CHAIN && monado::profiles::isEnhanced()) isBest = mOpenSteps < 2;
+            if (isBest) {
                 result = RESULT_BEST;
                 sound = 0xa9;
             } else {

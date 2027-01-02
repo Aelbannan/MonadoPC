@@ -8,12 +8,14 @@
 #include "kyoshin/cf/chain/CChainTime.hpp"
 #include "kyoshin/cf/chain/CChainChance.hpp"
 #include "kyoshin/cf/chain/CChainCombo.hpp"
+#include "kyoshin/cf/chain/ChainFuelRules.hpp" // PC version
 #include "kyoshin/menu/CBattleChainMenuState.hpp"
 #include "kyoshin/CChainCamera.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
 
 
 namespace cf {
+    class CActorMove; // PC version
 
     enum ChainState {
         CHAIN_STATE_IDLE = 0, // no chain running
@@ -61,6 +63,13 @@ namespace cf {
         }
         // PC version: the same for one of those that take part in battles. Who is far away goes on meanwhile.
         bool isRunningFor(const CfObject* object) const { return isRunning() && !fights::isLeftAlone(object); }
+        // PC version: a chain of the party in Enhanced mode, which runs on the party gauge (ChainFuelRules.hpp).
+        bool isFuelChain() const;
+        // PC version: what the art of the current member does, for its fuel. Others are ignored.
+        void noteCondition(const CfObjectActor* actor);
+        void noteStatus(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move, u32 status);
+        void noteCombo(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move, chain_fuel::Combo combo);
+        void addGaugeArt(const CfObjectActor* giver, s32 points); // Happy Happy
         // name-guess
         bool isSelectingArts() const {
             if (isRunning() && mHead.mState == CHAIN_STATE_PC_SELECT) return true;
@@ -127,6 +136,15 @@ namespace cf {
         CBattleChainMenuState mChainMenu; //0x1F0C
         CChainCamera mCamera; //0x1F14
         void UpdatePerFrame();
+
+    private:
+        bool isFuelTurnOf(const CfObjectActor* actor);
+        bool isFuelArt(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move);
+        void payFuel(CfObjectActor* actor);
+        void earnFuel();
+
+        chain_fuel::Turn mTurn; // PC version
+        bool mHasUsedGaugeArt = false; // PC version
     };
 
 }

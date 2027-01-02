@@ -42,8 +42,8 @@ void setupPlainColor() {
     GXSetCullMode(GX_CULL_NONE);
 }
 
-void drawQuad(f32 x, f32 y, f32 width, f32 height, Color color, const Part* part) {
-    const Color colors[nw4r::lyt::VERTEXCOLOR_MAX] = {color, color, color, color};
+void drawQuad(f32 x, f32 y, f32 width, f32 height, Color top, Color bottom, const Part* part) {
+    const Color colors[nw4r::lyt::VERTEXCOLOR_MAX] = {top, top, bottom, bottom};
     nw4r::lyt::detail::TexCoord coord[1];
     if (part != nullptr) {
         coord[0][nw4r::lyt::VERTEXCOLOR_LT] = {part->u0, part->v0};
@@ -57,11 +57,25 @@ void drawQuad(f32 x, f32 y, f32 width, f32 height, Color color, const Part* part
     nw4r::lyt::detail::DrawQuad({x, y}, {width, -height}, count, coord, colors);
 }
 
+void setupTexture(GXTexObj* texture, const Style& style) {
+    GXLoadTexObj(texture, GX_TEXMAP0);
+    GXSetNumTexGens(1);
+    GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, FALSE, GX_PTIDENTITY);
+    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+    // As the materials of the layouts
+    GXSetTevColor(GX_TEVREG0, Color(style.black));
+    GXSetTevColor(GX_TEVREG1, Color(style.white));
+    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_C0, GX_CC_C1, GX_CC_TEXC, GX_CC_ZERO);
+    GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
+    GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+}
+
 } // namespace
 
 void drawRect(f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha) {
     setupPlainColor();
-    drawQuad(x, y, width, height, fade(color, alpha), nullptr);
+    drawQuad(x, y, width, height, fade(color, alpha), fade(color, alpha), nullptr);
 }
 
 void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style,
@@ -79,18 +93,8 @@ void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 al
         GXLoadTlut(&colors, GX_TLUT0);
         GXInitTexObjTlut(&texture, GX_TLUT0);
     }
-    GXLoadTexObj(&texture, GX_TEXMAP0);
-    GXSetNumTexGens(1);
-    GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, FALSE, GX_PTIDENTITY);
-    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
-    // As the materials of the layouts
-    GXSetTevColor(GX_TEVREG0, Color(style.black));
-    GXSetTevColor(GX_TEVREG1, Color(style.white));
-    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_C0, GX_CC_C1, GX_CC_TEXC, GX_CC_ZERO);
-    GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-    GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
-    GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-    drawQuad(x, y, width, height, Color(255, 255, 255, alpha), &part);
+    setupTexture(&texture, style);
+    drawQuad(x, y, width, height, fade(style.top, alpha), fade(style.bottom, alpha), &part);
 }
 
 // Its corners keep their size, and the middle fills the rest. `border` is that of the picture, in its pixels
