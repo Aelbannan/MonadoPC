@@ -3167,6 +3167,7 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
     const ReactionSnapshot prevBreak = snapshotReaction(target, cf::BATTLE_STATUS_BREAK);
     const ReactionSnapshot prevDown = snapshotReaction(target, cf::BATTLE_STATUS_DOWN);
     const ReactionSnapshot prevFaint = snapshotReaction(target, cf::BATTLE_STATUS_FAINT);
+    const u32 prevCrushBurstCount = cf::topple_lockout::getReactionTriggerCount();
 
     const bool enhanced = monado::profiles::isEnhanced();
     const bool isMeliaDischarge =
@@ -3216,10 +3217,13 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
             }
             return afterCount > prev.count || afterMaxTime > prev.maxTimeLeft;
         };
+        const bool inflictedCrushOrBurst =
+            cf::topple_lockout::didTriggerReactionSince(prevCrushBurstCount, actor->mObjectId, target->mObjectId);
         const bool inflictedReaction =
             didInflictReaction(cf::BATTLE_STATUS_BREAK, prevBreak) ||
             didInflictReaction(cf::BATTLE_STATUS_DOWN, prevDown) ||
-            didInflictReaction(cf::BATTLE_STATUS_FAINT, prevFaint);
+            didInflictReaction(cf::BATTLE_STATUS_FAINT, prevFaint) ||
+            inflictedCrushOrBurst;
         cf::CActorMove hitstopMove = local;
         hitstopMove.mFlags[0].flags = move->mFlags[0].flags;
         cf::hitstop::onHit(actor, target, &hitstopMove, inflictedReaction); // PC version
@@ -5466,11 +5470,20 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
         if (target->mKindFlags & cf::CfObject::KIND_PC) {
             if (mEnemyActors.size() == 0) goto fail;
         }
+        const bool enhancedEnemy = monado::profiles::isEnhanced() &&
+                                   (target->mKindFlags & cf::CfObject::KIND_ENE) != 0;
         if (cf::topple_lockout::shouldBlockDazeDuringTopple(
-                (target->mKindFlags & cf::CfObject::KIND_ENE) != 0,
+                enhancedEnemy,
                 target->isStatusActive(cf::BATTLE_STATUS_FAINT),
                 target->mToppleDazeSpent,
                 monado::profiles::isEnhanced())) {
+            cf::CActorMove* tgt = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
+            const bool evadedOrGuarded = tgt != nullptr &&
+                ((tgt->mFlags[0].flags & (cf::CActorMove::RESULT_EVADED | cf::CActorMove::RESULT_GUARDED)) != 0);
+            if (cf::topple_lockout::classifyBlockedDazeFeedback(true, evadedOrGuarded) ==
+                cf::topple_lockout::BlockedDazeFeedback::Resisted) {
+                goto resisted;
+            }
             goto fail;
         }
         if (giver != nullptr) {
@@ -5538,6 +5551,13 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
                     if (r) goto resisted;
                 }
             }
+        }
+        if (cf::topple_lockout::shouldBlockDazeDuringUnstoppable(
+                enhancedEnemy,
+                cf::topple_lockout::isUnstoppable(target),
+                cf::topple_lockout::isCrushed(target),
+                monado::profiles::isEnhanced())) {
+            goto resisted;
         }
         evt->mSourceKey = 0;
         evt->mGiverId = 0;
@@ -6261,6 +6281,13 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
                 target->isStatusActive(cf::BATTLE_STATUS_FAINT),
                 target->mToppleDazeSpent,
                 monado::profiles::isEnhanced())) {
+            cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
+            const bool evadedOrGuarded = used != nullptr &&
+                ((used->mFlags[0].flags & (cf::CActorMove::RESULT_EVADED | cf::CActorMove::RESULT_GUARDED)) != 0);
+            if (cf::topple_lockout::classifyBlockedDazeFeedback(true, evadedOrGuarded) ==
+                cf::topple_lockout::BlockedDazeFeedback::Resisted) {
+                return markResisted(target, evt, used);
+            }
             return 0;
         }
 
@@ -6355,8 +6382,13 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
             cf::topple_lockout::triggerBurst(giver, target, used);
             return 1;
         }
-        if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
-            return 0;
+        if (cf::topple_lockout::shouldBlockDazeDuringUnstoppable(
+                enhancedEnemy,
+                cf::topple_lockout::isUnstoppable(target),
+                cf::topple_lockout::isCrushed(target),
+                monado::profiles::isEnhanced())) {
+            cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
+            return markResisted(target, evt, used);
         }
 
         evt->mSourceKey = 0;

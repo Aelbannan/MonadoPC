@@ -193,7 +193,7 @@ void setDullBall(float x, float y, float z, float radius);
 
 // See monolib/scn/Surroundings.hpp.
 bool beginSurroundings(int side, bool isNew);
-void endSurroundings();
+bool endSurroundings();
 void showSurroundings(const float (*toWorld)[3]);
 void setViewUp(float x, float y, float z);
 void setFog(uint32_t type, float startZ, float endZ, float nearZ, float farZ,

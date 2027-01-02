@@ -233,6 +233,7 @@ monado_add_unit_test(test_loadouts
         ${CMAKE_SOURCE_DIR}/src/monado/save/enhanced_save.cpp
     LIBRARIES monado_test_os
 )
+target_include_directories(test_loadouts PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
 monado_add_unit_test(test_expert_mode
     SOURCES
@@ -407,6 +408,12 @@ monado_add_unit_test(test_field_sprint
         unit/test_field_sprint.cpp
 )
 target_include_directories(test_field_sprint PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
+monado_add_unit_test(test_coop_qte
+    SOURCES
+        unit/test_coop_qte.cpp
+)
+target_include_directories(test_coop_qte PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
 monado_add_unit_test(test_fs_and_formats
     SOURCES

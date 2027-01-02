@@ -2,6 +2,7 @@
 
 #include "monado/arachnophobia.hpp"
 #include "monado/config.hpp"
+#include "monado/profiles.hpp"
 #include "monado/shared_settings.hpp"
 #include "scn/SlimeMotion.hpp"
 #include "test_support.hpp"
@@ -77,12 +78,45 @@ void testConfigAndSharedSettings() {
     CHECK(ini.find("arachnophobia_mode = off") != std::string::npos);
 
     const auto& setting = monado::shared_settings::find("arachnophobia_mode");
-    CHECK(setting.isOfEnhanced);
+    CHECK(!setting.isOfEnhanced);
     CHECK(setting.vanilla == 0);
     CHECK(setting.choices.size() == 3);
     CHECK(std::strcmp(setting.choices[0], "Off") == 0);
     CHECK(std::strcmp(setting.choices[1], "Hide Legs") == 0);
     CHECK(std::strcmp(setting.choices[2], "Friendly Slime") == 0);
+}
+
+void testActiveModeAcrossProfiles() {
+    using namespace monado::arachnophobia;
+    using monado::config::ArachnophobiaMode;
+    using monado::config::Config;
+
+    for (const monado::profiles::Mode profileMode :
+         {monado::profiles::Mode::Vanilla, monado::profiles::Mode::Enhanced}) {
+        test::TempDir dir;
+        monado::profiles::open(dir.path(), profileMode);
+        const std::string tag = profileMode == monado::profiles::Mode::Vanilla ? "vanilla" : "enhanced";
+        CHECK_NOTE(monado::profiles::isEnhanced() == (profileMode == monado::profiles::Mode::Enhanced), tag);
+
+        Config cfg;
+        cfg.arachnophobiaMode = ArachnophobiaMode::Off;
+        monado::config::set(cfg);
+        CHECK_NOTE(getActiveMode("en050101") == ArachnophobiaMode::Off, tag + "/off");
+
+        cfg.arachnophobiaMode = ArachnophobiaMode::HideLegs;
+        monado::config::set(cfg);
+        CHECK_NOTE(getActiveMode("en050101") == ArachnophobiaMode::HideLegs, tag + "/hide_legs/arachno");
+        CHECK_NOTE(getActiveMode("en050211") == ArachnophobiaMode::HideLegs, tag + "/hide_legs/antol_king");
+        CHECK_NOTE(getActiveMode("pc010101") == ArachnophobiaMode::Off, tag + "/hide_legs/non_target");
+
+        cfg.arachnophobiaMode = ArachnophobiaMode::FriendlySlime;
+        monado::config::set(cfg);
+        CHECK_NOTE(getActiveMode("en050101") == ArachnophobiaMode::FriendlySlime, tag + "/friendly_slime/arachno");
+        CHECK_NOTE(getActiveMode("en050201") == ArachnophobiaMode::FriendlySlime, tag + "/friendly_slime/queen");
+        CHECK_NOTE(getActiveMode("pc010101") == ArachnophobiaMode::Off, tag + "/friendly_slime/non_target");
+    }
+
+    monado::config::set(Config{});
 }
 
 void testAxesRoundTrip() {
@@ -192,6 +226,7 @@ void testSlimeMotionKnockoutAndReset() {
 int main() {
     testTargetAndLegClassification();
     testConfigAndSharedSettings();
+    testActiveModeAcrossProfiles();
     testAxesRoundTrip();
     testSlimeMotionStandingAndIdempotentFrame();
     testSlimeMotionWalkingSteps();

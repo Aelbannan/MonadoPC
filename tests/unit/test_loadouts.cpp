@@ -1,10 +1,12 @@
 #include <types.h>
 
+#include "kyoshin/LoadoutConfirm.hpp"
 #include "monado/config.hpp"
 #include "monado/loadouts.hpp"
 #include "monado/save/save_sidecar.hpp"
 #include "test_support.hpp"
 
+#include <cstring>
 #include <string>
 #include <thread>
 
@@ -124,6 +126,7 @@ void testJsonAndSidecarRoundTrip() {
     ch.gear = g;
     ch.skills = s;
     ch.arts = a;
+    ch.gambitSlot = 3;
 
     loadouts::setGearLoadout(1, 0, g);
     loadouts::setSkillLoadout(1, 1, s);
@@ -176,10 +179,95 @@ void testJsonAndSidecarRoundTrip() {
     CHECK(!loadouts::hasAnyLoadout(twice.loadouts));
 }
 
+void testGambitSlotLabels() {
+    CHECK(loadouts::formatGambitSlotLabel(0) == "Default");
+    CHECK(loadouts::formatGambitSlotLabel(1) == "Loadout 1");
+    CHECK(loadouts::formatGambitSlotLabel(8) == "Loadout 8");
+    CHECK(loadouts::formatGambitSlotLabel(-1) == "Unchanged");
+    CHECK(loadouts::formatGambitSlotLabel(9) == "Unchanged");
+}
+
+void testConfirmationFlow() {
+    namespace confirm = kyoshin::loadout_confirm;
+    confirm::State state;
+
+    // Empty slot: Save commits immediately with no popup, Clear rejects, Cancel closes, Confirm applies.
+    CHECK(confirm::handleInput(state, confirm::Input::Save, false) == confirm::Effect::SaveSlot);
+    CHECK(!state.isPopupActive());
+    CHECK(confirm::handleInput(state, confirm::Input::Clear, false) == confirm::Effect::RejectedEmpty);
+    CHECK(!state.isPopupActive());
+    CHECK(confirm::handleInput(state, confirm::Input::Cancel, false) == confirm::Effect::CloseWindow);
+    CHECK(confirm::handleInput(state, confirm::Input::Confirm, false) == confirm::Effect::ApplySlot);
+
+    // Occupied slot: Save opens the overwrite popup with No selected by default.
+    CHECK(confirm::handleInput(state, confirm::Input::Save, true) == confirm::Effect::OpenOverwritePopup);
+    CHECK(state.phase == confirm::Phase::Opening);
+    CHECK(state.pending == confirm::Pending::Overwrite);
+    CHECK(state.choice == confirm::kChoiceNo);
+    CHECK(std::strlen(confirm::questionText(state.pending)) > 0);
+
+    // Inputs while the popup is opening are ignored.
+    CHECK(confirm::handleInput(state, confirm::Input::Confirm, true) == confirm::Effect::None);
+    CHECK(confirm::handleInput(state, confirm::Input::Save, true) == confirm::Effect::None);
+    state.onOpened();
+    CHECK(state.phase == confirm::Phase::Open);
+
+    // Double-pressing Save or pressing Clear while the popup is open must NOT commit.
+    CHECK(confirm::handleInput(state, confirm::Input::Save, true) == confirm::Effect::None);
+    CHECK(confirm::handleInput(state, confirm::Input::Clear, true) == confirm::Effect::None);
+    CHECK(state.phase == confirm::Phase::Open);
+
+    // Confirming immediately on default selection (No) cancels without overwriting.
+    CHECK(confirm::handleInput(state, confirm::Input::Confirm, true) == confirm::Effect::ClosePopupCancelled);
+    CHECK(state.phase == confirm::Phase::Closing);
+    CHECK(confirm::handleInput(state, confirm::Input::Confirm, true) == confirm::Effect::None);
+    CHECK(state.onClosed() == confirm::Effect::None);
+    CHECK(!state.isPopupActive());
+
+    // Moving to Yes and confirming commits the overwrite once the popup finishes closing.
+    CHECK(confirm::handleInput(state, confirm::Input::Save, true) == confirm::Effect::OpenOverwritePopup);
+    state.onOpened();
+    CHECK(confirm::handleInput(state, confirm::Input::Up, true) == confirm::Effect::MovePopupCursor);
+    CHECK(state.choice == confirm::kChoiceYes);
+    CHECK(confirm::handleInput(state, confirm::Input::Confirm, true) == confirm::Effect::ClosePopupAccepted);
+    CHECK(state.phase == confirm::Phase::Closing);
+    CHECK(state.onClosed() == confirm::Effect::SaveSlot);
+    CHECK(!state.isPopupActive());
+
+    // Pressing Cancel (B) even while Yes is highlighted dismisses without overwriting.
+    CHECK(confirm::handleInput(state, confirm::Input::Save, true) == confirm::Effect::OpenOverwritePopup);
+    state.onOpened();
+    CHECK(confirm::handleInput(state, confirm::Input::Down, true) == confirm::Effect::MovePopupCursor);
+    CHECK(state.choice == confirm::kChoiceYes);
+    CHECK(confirm::handleInput(state, confirm::Input::Cancel, true) == confirm::Effect::ClosePopupCancelled);
+    CHECK(state.onClosed() == confirm::Effect::None);
+    CHECK(!state.isPopupActive());
+
+    // Occupied slot: Clear opens the clear popup with No selected by default.
+    CHECK(confirm::handleInput(state, confirm::Input::Clear, true) == confirm::Effect::OpenClearPopup);
+    CHECK(state.pending == confirm::Pending::Clear);
+    CHECK(state.choice == confirm::kChoiceNo);
+    CHECK(std::strlen(confirm::questionText(state.pending)) > 0);
+    state.onOpened();
+
+    // Pressing Clear again does NOT commit.
+    CHECK(confirm::handleInput(state, confirm::Input::Clear, true) == confirm::Effect::None);
+    CHECK(state.phase == confirm::Phase::Open);
+
+    // Moving to Yes and confirming commits the clear once the popup closes.
+    CHECK(confirm::handleInput(state, confirm::Input::Up, true) == confirm::Effect::MovePopupCursor);
+    CHECK(state.choice == confirm::kChoiceYes);
+    CHECK(confirm::handleInput(state, confirm::Input::Confirm, true) == confirm::Effect::ClosePopupAccepted);
+    CHECK(state.onClosed() == confirm::Effect::ClearSlot);
+    CHECK(!state.isPopupActive());
+}
+
 } // namespace
 
 int main() {
     testStateStorageAndBounds();
+    testGambitSlotLabels();
+    testConfirmationFlow();
     // In a thread, whose stack is small on macOS too: reading and writing must not put a whole state on it
     std::thread(testJsonAndSidecarRoundTrip).join();
     return test::finish("test_loadouts");

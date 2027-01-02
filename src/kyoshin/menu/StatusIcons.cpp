@@ -46,14 +46,12 @@ void addEntry(std::vector<Status>& row, const cf::CBattleStateEntry* entry) {
 }
 
 void drawIcon(const Status& status, bool isHeld, f32 x, f32 y, f32 width, f32 height, u8 alpha) {
-    page_drawing::Style style = page_drawing::kPlain, dark = {0x00000000, 0x5A5A5AFF, 0xFFFFFFFF, 0xFFFFFFFF};
-    // Burst has the picture of Aura Seal, but in blue
-    style.swapsRedAndBlue = dark.swapsRedAndBlue = status.id == cf::topple_lockout::getBurstStatusId();
+    constexpr page_drawing::Style dark = {0x00000000, 0x5A5A5AFF, 0xFFFFFFFF, 0xFFFFFFFF};
     if (isBlinkedOff(status)) alpha = static_cast<u8>(alpha / 4);
     TPLPalette* icon = findIcon(status.id, isHeld);
     const f32 over = getPartOver(status);
     if (over > 0.0f) page_drawing::drawPicture(icon, x, y, width, height, alpha, dark);
-    page_drawing::drawPictureSector(icon, x, y, width, height, over, alpha, style);
+    page_drawing::drawPictureSector(icon, x, y, width, height, over, alpha, page_drawing::kPlain);
 }
 
 // Those of the pictures

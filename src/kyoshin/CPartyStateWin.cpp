@@ -419,10 +419,10 @@ void CPartyStateWin::StatePartyToEquip() {
         char* name =
             BdatGetStrByTableKey("MNU_item", "name", 0x6b);
         mTitleHelp.setNameText(name);
-        mTitleHelp.layoutHelpRow(0x15);
         mModelDispEquip.SetMember((u8)mPartyState.getPartySelectIndex());
         u32 member = mModelDispEquip.GetMember();
         mEquipChange.ShowMember((u8)member);
+        RefreshEquipTitleHelp();
         mState = PARTY_STATE_EQUIP_OPEN;
     }
 }
@@ -446,11 +446,9 @@ void CPartyStateWin::StateEquip() {
         CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
         CLoadoutWin::InputResult res = mLoadoutWin.handleInput(cfPad);
         if (res == CLoadoutWin::INPUT_CLOSED) {
-            mTitleHelp.clearCustomHelp();
             mTitleHelp.setNameText(BdatGetStrByTableKey("MNU_item", "name", 0x6b));
             // Now, as after a change of the equipment the character loads first
-            CLoadoutWin::applyOpenPromptHelp(mTitleHelp);
-            mTitleHelp.layoutHelpRow(static_cast<u8>(mEquipChange.GetHelpRow()));
+            RefreshEquipTitleHelp();
         } else if (res == CLoadoutWin::INPUT_APPLIED || res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
             mEquipChange.RefreshEquipment();
             if (res == CLoadoutWin::INPUT_APPLIED_GEAR_CHANGED) {
@@ -552,14 +550,20 @@ void CPartyStateWin::StateEquip() {
                 playUISound(nextMode ? 3 : 6);
             }
         } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZL) != 0) {
-            if (monado::profiles::isEnhanced() && mLoadoutWin.isLoaded() &&
-                !mEquipChange.IsItemBoxOpen() && !mEquipChange.IsMenuOrSlotSelectOpen() &&
-                !mEquipChange.IsAppearanceMode()) {
-                mEquipLoadoutGearChanged = false;
-                mTitleHelp.setCautionVisible(false);
-                mTitleHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Gear)));
-                CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
-                mLoadoutWin.open(getPartyPcId(mEquipChange.mPartyIndex), monado::loadouts::Category::Gear);
+            if (monado::profiles::isEnhanced() && !mEquipChange.IsItemBoxOpen() &&
+                !mEquipChange.IsMenuOrSlotSelectOpen()) {
+                if (mEquipChange.IsAppearanceMode()) {
+                    if (mEquipChange.ResetAllAppearance()) {
+                        mModelDispEquip.StartFadeOut();
+                        mState = PARTY_STATE_EQUIP_CHANGED;
+                    }
+                } else if (mLoadoutWin.isLoaded()) {
+                    mEquipLoadoutGearChanged = false;
+                    mTitleHelp.setCautionVisible(false);
+                    mTitleHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Gear)));
+                    CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
+                    mLoadoutWin.open(getPartyPcId(mEquipChange.mPartyIndex), monado::loadouts::Category::Gear);
+                }
             }
         } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_CLASSIC_ZR) != 0) {
             if (!mEquipChange.IsMenuOrSlotSelectOpen()) {
@@ -723,14 +727,20 @@ void CPartyStateWin::StateEquip() {
             if (!mEquipChange.IsMenuBusy() &&
                 mEquipChange.IsItemBoxOpen()) {
                 mEquipChange.ShowDescription();
-            } else if (monado::profiles::isEnhanced() && mLoadoutWin.isLoaded() &&
-                       !mEquipChange.IsItemBoxOpen() && !mEquipChange.IsMenuOrSlotSelectOpen() &&
-                       !mEquipChange.IsAppearanceMode()) {
-                mEquipLoadoutGearChanged = false;
-                mTitleHelp.setCautionVisible(false);
-                mTitleHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Gear)));
-                CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
-                mLoadoutWin.open(getPartyPcId(mEquipChange.mPartyIndex), monado::loadouts::Category::Gear);
+            } else if (monado::profiles::isEnhanced() && !mEquipChange.IsItemBoxOpen() &&
+                       !mEquipChange.IsMenuOrSlotSelectOpen()) {
+                if (mEquipChange.IsAppearanceMode()) {
+                    if (mEquipChange.ResetAllAppearance()) {
+                        mModelDispEquip.StartFadeOut();
+                        mState = PARTY_STATE_EQUIP_CHANGED;
+                    }
+                } else if (mLoadoutWin.isLoaded()) {
+                    mEquipLoadoutGearChanged = false;
+                    mTitleHelp.setCautionVisible(false);
+                    mTitleHelp.setNameText(const_cast<char*>(CLoadoutWin::titleForCategory(monado::loadouts::Category::Gear)));
+                    CLoadoutWin::applyOverlayHelpBar(mTitleHelp);
+                    mLoadoutWin.open(getPartyPcId(mEquipChange.mPartyIndex), monado::loadouts::Category::Gear);
+                }
             }
         } else if ((cfPad->mPad.mPressedButtonFlags & PAD_INPUT_FLAG_1) != 0) {
             if (!mEquipChange.IsMenuOrSlotSelectOpen() &&
@@ -744,32 +754,7 @@ void CPartyStateWin::StateEquip() {
             }
         }
     }
-    if (mSysWin.isOpened()) {
-        mTitleHelp.clearExtraHelp();
-        mTitleHelp.layoutHelpRow(0);
-        mTitleHelp.setCautionVisible(false);
-    } else {
-        u32 helpRow = mEquipChange.GetHelpRow();
-        const bool showLoadouts = monado::profiles::isEnhanced() && mLoadoutWin.isLoaded() &&
-                                  !mEquipChange.IsItemBoxOpen() && !mEquipChange.IsAppearanceMode();
-        if (showLoadouts) {
-            CLoadoutWin::applyOpenPromptHelp(mTitleHelp);
-        } else {
-            mTitleHelp.clearExtraHelp();
-        }
-        mTitleHelp.layoutHelpRow((u8)helpRow);
-        if (monado::profiles::isEnhanced() && !mEquipChange.IsItemBoxOpen()) {
-            const bool classic = cf::CfGameManager::isClassicController(-1);
-            if (mEquipChange.IsAppearanceMode()) {
-                mTitleHelp.setInfoText(classic ? (char*)"Y/B: Equipment" : (char*)"C/B: Equipment");
-            } else {
-                mTitleHelp.setInfoText(classic ? (char*)"Y: Appearance" : (char*)"C: Appearance");
-            }
-            mTitleHelp.setCautionVisible(true);
-        } else {
-            mTitleHelp.setCautionVisible(false);
-        }
-    }
+    RefreshEquipTitleHelp();
 }
 
 // Back from the equipment to the party screen.
@@ -856,6 +841,7 @@ void CPartyStateWin::StateMessage() {
 
 // To the display of the model alone.
 void CPartyStateWin::StateEquipToView() {
+    mTitleHelp.clearCustomHelp();
     mTitleHelp.clearExtraHelp();
     mTitleHelp.setCautionVisible(false);
     if (mModelDispEquip.IsFadeDone()) {
@@ -1003,6 +989,52 @@ void CPartyStateWin::RefreshTitleHelp() {
     }
     mTitleHelp.layoutHelpRow(helpRows[pickState]);
     mTitleHelp.setCautionVisible(false);
+}
+
+void CPartyStateWin::RefreshEquipTitleHelp() {
+    mTitleHelp.clearCustomHelp();
+    mTitleHelp.clearExtraHelp();
+    mTitleHelp.setCautionVisible(false);
+
+    if (mSysWin.isOpened()) {
+        mTitleHelp.layoutHelpRow(0);
+        return;
+    }
+
+    if (!monado::profiles::isEnhanced() || mEquipChange.IsItemBoxOpen() || mEquipChange.IsMenuOrSlotSelectOpen()) {
+        mTitleHelp.layoutHelpRow(static_cast<u8>(mEquipChange.GetHelpRow()));
+        return;
+    }
+
+    CTitleAHelp::CustomHelpItem items[6];
+    int count = 0; // index 0 is laid out rightmost
+    if (mEquipChange.IsAppearanceMode()) {
+        const bool classic = cf::CfGameManager::isClassicController(-1) != 0;
+        items[count++] = {55, nullptr}; // A: Change
+        items[count++] = {56, "Reset"}; // ZR / 2: Reset current slot
+        items[count++] = classic ? CTitleAHelp::CustomHelpItem{0, "Reset All", "mf00_com00_btn37.tpl"}
+                                 : CTitleAHelp::CustomHelpItem{84, "Reset All", nullptr}; // ZL / +
+        if (getPartyCount() > 1) {
+            items[count++] = {57, nullptr}; // L/R / Z: Switch Character
+        }
+        items[count++] = {58, nullptr};      // - / 1: View Model
+        items[count++] = {50, "Equipment"};  // Y / C: back to Equipment
+    } else {
+        items[count++] = {55, nullptr}; // A: Change
+        if ((u8)mEquipChange.GetCursorKind() != ITEM_KIND_WEAPON) {
+            items[count++] = {56, nullptr}; // ZR / 2: Remove
+        }
+        if (getPartyCount() > 1) {
+            items[count++] = {57, nullptr}; // L/R / Z: Switch Character
+        }
+        items[count++] = {58, nullptr}; // - / 1: View Model
+        if (mLoadoutWin.isLoaded()) {
+            items[count++] = CLoadoutWin::openPromptHelpItem(); // ZL / +: Loadouts
+        }
+        items[count++] = {50, "Appearance"}; // Y / C: Appearance mode
+    }
+    mTitleHelp.setCustomHelp(items, count);
+    mTitleHelp.layoutHelpRow(0);
 }
 
 void CPartyStateWin::cbRenderBefore(CScn*) {

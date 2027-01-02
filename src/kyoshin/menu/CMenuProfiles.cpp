@@ -42,8 +42,10 @@ struct Lines {
 };
 constexpr Lines kVanilla = {{L"The original game. Its saves are those of",
                              L"the Wii. Graphics, sound, controls and", L"co-op can still be changed.", L""}};
-constexpr Lines kEnhanced = {{L"With new features: Appearance, Loadouts,", L"Expert Mode, Time Attack and changing the",
-                              L"character in battle. Its saves are not", L"compatible with a Vanilla profile."}};
+constexpr Lines kEnhanced = {{L"Appearance, Loadouts, Bestiary, Expert",
+                              L"Mode, Time Attack, Battle Swap, Sprint,",
+                              L"rebalanced combat & smarter party AI.",
+                              L"Saves are not compatible with Vanilla."}};
 constexpr Lines kNew = {{L"A profile has three saves of its own.", L"Its mode can never be changed, but a",
                          L"Vanilla profile can be copied to an", L"Enhanced one."}};
 constexpr Lines kFailed = {{L"Your older saves could not be copied into", L"a profile. They are unchanged. Make sure",
@@ -135,7 +137,10 @@ void CMenuProfiles::handleInput() {
     if (isPressed(PAD_INPUT_CLASSIC_A, PAD_INPUT_CORE_A)) {
         decide();
     } else if (isPressed(PAD_INPUT_CLASSIC_B, PAD_INPUT_CORE_B)) {
-        if (mIsChoosing) {
+        if (mIsConfirmingDelete) {
+            mIsConfirmingDelete = false;
+            playUISound(6);
+        } else if (mIsChoosing) {
             mIsChoosing = false;
             playUISound(6);
         } else if (mCurrent.empty()) { // the game needs one
@@ -152,11 +157,13 @@ void CMenuProfiles::handleInput() {
 }
 
 void CMenuProfiles::refresh() {
+    mIsConfirmingDelete = false;
     mProfiles = profiles::getAll();
     const auto current = profiles::getCurrent();
     mCurrent = current ? current->id : "";
     mRow = std::clamp(mRow, 0, static_cast<int>(mProfiles.size()));
-    mTopRow = std::clamp(mTopRow, mRow - (kRowsShown - 1), mRow);
+    const int maxTop = std::max(0, static_cast<int>(mProfiles.size()) + 1 - kRowsShown);
+    mTopRow = std::clamp(mTopRow, std::max(0, mRow - (kRowsShown - 1)), std::min(mRow, maxTop));
     mAction = 0;
     if (isNewRow()) {
         mSaves = 0;
@@ -169,11 +176,16 @@ void CMenuProfiles::refresh() {
         if (profile.mode == profiles::Mode::Vanilla) {
             mActions.push_back(Action::Copy);
         }
+        if (profile.id != mCurrent && mProfiles.size() > 1) {
+            mActions.push_back(Action::Delete);
+        }
     }
 }
 
 void CMenuProfiles::moveCursor(int step) {
-    if (mIsChoosing) {
+    if (mIsConfirmingDelete) {
+        mConfirmDelete = !mConfirmDelete;
+    } else if (mIsChoosing) {
         if (mActions.size() < 2) {
             return;
         }
@@ -192,6 +204,26 @@ void CMenuProfiles::moveCursor(int step) {
 }
 
 void CMenuProfiles::decide() {
+    if (mIsConfirmingDelete) {
+        if (!mConfirmDelete) {
+            mIsConfirmingDelete = false;
+            playUISound(6);
+            return;
+        }
+        mIsConfirmingDelete = false;
+        if (!profiles::remove(mProfiles[mRow].id)) {
+            mMessage = L"It could not be deleted.";
+            mIsError = true;
+            playUISound(5);
+            return;
+        }
+        playUISound(3);
+        mIsChoosing = false;
+        mIsError = false;
+        mMessage = L"The profile was deleted.";
+        refresh();
+        return;
+    }
     if (mActions.empty()) {
         playUISound(5);
     } else if (mIsChoosing) {
@@ -210,6 +242,13 @@ void CMenuProfiles::run(Action action) {
         }
         playUISound(4);
         leave();
+        return;
+    }
+    if (action == Action::Delete) {
+        mIsConfirmingDelete = true;
+        mConfirmDelete = false;
+        mMessage = nullptr;
+        playUISound(4);
         return;
     }
     const bool isCopy = action == Action::Copy;
@@ -241,8 +280,10 @@ std::string CMenuProfiles::getCursor() const {
         return "";
     }
     std::string cursor = "profiles/" + (isNewRow() ? std::string("new") : mProfiles[mRow].id);
-    if (mIsChoosing) {
-        constexpr const char* kNames[] = {"use", "copy", "vanilla", "enhanced"};
+    if (mIsConfirmingDelete) {
+        cursor += mConfirmDelete ? "/delete/confirm" : "/delete/cancel";
+    } else if (mIsChoosing) {
+        constexpr const char* kNames[] = {"use", "copy", "delete", "vanilla", "enhanced"};
         cursor += std::string("/") + kNames[static_cast<int>(mActions[mAction])];
     }
     return cursor;
@@ -285,7 +326,11 @@ void CMenuProfiles::drawList(u8 alpha) {
         } else {
             const profiles::Profile& profile = mProfiles[row];
             const bool isCurrent = profile.id == mCurrent;
-            drawText(toWide(profile.name).c_str(), kLeft + 26.0f, middle, kTextHeight, inColor(isCurrent ? kBetter : kText), alpha);
+            const f32 nameX = kLeft + 26.0f;
+            const f32 maxNameWidth =
+                (isCurrent ? right - getTextWidth(L"In use", kSmallTextHeight) - 8.0f : right) - nameX;
+            drawFittingText(toWide(profile.name).c_str(), nameX, middle, maxNameWidth, kTextHeight,
+                            inColor(isCurrent ? kBetter : kText), alpha);
             if (isCurrent) {
                 drawText(L"In use", right, middle, kSmallTextHeight, inColor(kBetter), alpha, Align::Right);
             }
@@ -294,13 +339,8 @@ void CMenuProfiles::drawList(u8 alpha) {
             drawCursor(mPictures, kLeft - 14.0f, middle, mFrame, static_cast<u8>(mIsChoosing ? alpha / 3 : alpha));
         }
     }
-    // There are more than fit
-    if (mTopRow > 0) {
-        drawText(L"...", kLeft + kListWidth - 24.0f, kTop + 24.0f, kTextHeight, inColor(kText), alpha, Align::Right);
-    }
-    if (mTopRow + kRowsShown < rows) {
-        drawText(L"...", kLeft + kListWidth - 24.0f, kTop + kHeight - 8.0f, kTextHeight, inColor(kText), alpha, Align::Right);
-    }
+    drawScrollbar(kLeft + kListWidth - 5.0f, kTop + kHeaderHeight, static_cast<f32>(kRowsShown) * kRowHeight,
+                  mTopRow, kRowsShown, rows, alpha);
 }
 
 void CMenuProfiles::drawDetails(u8 alpha) {
@@ -328,12 +368,28 @@ void CMenuProfiles::drawDetails(u8 alpha) {
         drawNumber(static_cast<u32>(mSaves), kRightX + kRightWidth - 20.0f, y + 2.0f, kTextHeight, inColor(kText), alpha,
                    Align::Right);
     }
+    if (mIsConfirmingDelete) {
+        drawText(L"Delete this profile and its saves?", kRightX + 18.0f, y + 26.0f, kSmallTextHeight, inColor(kWorse), alpha);
+        static const wchar_t* const kConfirmLabels[] = {L"Cancel", L"Delete Profile"};
+        y = kTop + kHeight - 14.0f - kRowHeight * 2.0f;
+        for (int i = 0; i < 2; i++, y += kRowHeight) {
+            if (i % 2 == 0) {
+                drawRect(kRightX, y, kRightWidth, kRowHeight, kBelt, alpha);
+            }
+            const f32 middle = y + kRowHeight * 0.5f;
+            drawText(kConfirmLabels[i], kRightX + 30.0f, middle, kTextHeight, inColor(i == 1 ? kWorse : kText), alpha);
+            if ((mConfirmDelete ? 1 : 0) == i) {
+                drawCursor(mPictures, kRightX - 10.0f, middle, mFrame, alpha);
+            }
+        }
+        return;
+    }
     if (mMessage != nullptr) {
         drawText(mMessage, kRightX + 18.0f, y + 26.0f, kSmallTextHeight, inColor(mIsError ? kWorse : kBetter), alpha);
     }
 
-    static const wchar_t* const kLabels[] = {L"Use This Profile", L"Copy to Enhanced", L"Create Vanilla Profile",
-                                             L"Create Enhanced Profile"};
+    static const wchar_t* const kLabels[] = {L"Use This Profile", L"Copy to Enhanced", L"Delete Profile",
+                                             L"Create Vanilla Profile", L"Create Enhanced Profile"};
     y = kTop + kHeight - 14.0f - kRowHeight * static_cast<f32>(mActions.size());
     for (int i = 0; i < static_cast<int>(mActions.size()); i++, y += kRowHeight) {
         const u8 rowAlpha = static_cast<u8>(mIsChoosing ? alpha : alpha / 2);
@@ -341,7 +397,8 @@ void CMenuProfiles::drawDetails(u8 alpha) {
             drawRect(kRightX, y, kRightWidth, kRowHeight, kBelt, rowAlpha);
         }
         const f32 middle = y + kRowHeight * 0.5f;
-        drawText(kLabels[static_cast<int>(mActions[i])], kRightX + 30.0f, middle, kTextHeight, inColor(kText), rowAlpha);
+        const u32 labelColor = mActions[i] == Action::Delete ? kWorse : kText;
+        drawText(kLabels[static_cast<int>(mActions[i])], kRightX + 30.0f, middle, kTextHeight, inColor(labelColor), rowAlpha);
         if (mIsChoosing && i == mAction) {
             drawCursor(mPictures, kRightX - 10.0f, middle, mFrame, alpha);
         }

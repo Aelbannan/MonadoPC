@@ -140,6 +140,8 @@ public:
     void noteSafePos();
     bool isDownOnBadGround();
     bool returnFromBadGround(CfObjectActor* other);
+    void tryStartBattleStartZeal();
+    void applyBattleStartZealSuccess(u32 isBest, u8 shareCount, u32 groupId);
 
     CCharEffectPc mEffect;         // 0x68
     CfPartyCommandPick mPartyCommand;  // 0x368 what the player can tell a member now

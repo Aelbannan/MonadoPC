@@ -301,6 +301,55 @@ void testSwitch() {
     CHECK(NANDOpen("monado01", &info, NAND_ACCESS_READ) == NAND_RESULT_NOEXISTS);
 }
 
+void testRemove() {
+    test::TempDir directory;
+    profiles::open(directory.path());
+    const auto first = profiles::create(Mode::Vanilla);
+    CHECK(first.has_value());
+    if (!first) return;
+    // Cannot delete nonexistent or last remaining profile (even with none selected)
+    CHECK(!profiles::remove("profile-99"));
+    CHECK(!profiles::remove(first->id));
+    CHECK(profiles::getAll().size() == 1);
+
+    const auto second = profiles::create(Mode::Enhanced);
+    CHECK(second.has_value());
+    if (!second) return;
+    CHECK(profiles::select(first->id));
+
+    // Cannot delete the currently active profile
+    CHECK(!profiles::remove(first->id));
+    CHECK(profiles::getAll().size() == 2);
+    CHECK(stdfs::exists(profiles::getDirectory(first->id)));
+
+    // Can delete an inactive profile when another remains
+    write(profiles::getDirectory(second->id) / kData / "monado01", "USRD");
+    CHECK(profiles::remove(second->id));
+    CHECK(!stdfs::exists(profiles::getDirectory(second->id)));
+    CHECK(!stdfs::exists(directory.path() / "profiles" / (".deleting-" + second->id)));
+    CHECK(profiles::getAll().size() == 1 && profiles::getAll()[0].id == first->id);
+    CHECK(profiles::getCurrent() && profiles::getCurrent()->id == first->id);
+
+    // A leftover .deleting-* directory (from an interrupted remove_all) is ignored on reload
+    write(directory.path() / "profiles" / ".deleting-profile-99" / "profile.ini",
+          "format = 1\nname = Interrupted\nmode = vanilla\n");
+
+    // Persists across reload, and still cannot delete the last remaining profile
+    profiles::open(directory.path());
+    CHECK(profiles::getAll().size() == 1 && profiles::getAll()[0].id == first->id);
+    CHECK(!profiles::remove(first->id));
+
+    // Switching active profile allows deleting the previously active one
+    const auto third = profiles::create(Mode::Enhanced);
+    CHECK(third.has_value());
+    if (!third) return;
+    CHECK(profiles::select(third->id));
+    CHECK(profiles::remove(first->id));
+    CHECK(!stdfs::exists(profiles::getDirectory(first->id)));
+    CHECK(profiles::getAll().size() == 1 && profiles::getAll()[0].id == third->id);
+    CHECK(!profiles::remove(third->id));
+}
+
 } // namespace
 
 int main() {
@@ -314,5 +363,6 @@ int main() {
     testUnreadableProfiles();
     testOptions();
     testSwitch();
+    testRemove();
     return test::finish("profiles");
 }

@@ -555,6 +555,8 @@ CharacterConfig makeDefaultForChar(uint16_t charId) {
         add(Condition::AllyHpBelow50,       Action::MonadoArmour);
         // Keep gauge if target still has spikes/aura (e.g. Purge on recast) before Buster
         add(Condition::EnemyHasSpikeOrAura, Action::HoldMonado);
+        // Daze toppled/crushed enemy before spending gauge on Buster (lets Shaker Edge trigger Burst)
+        add(Condition::EnemyHasTopple,      Action::RoleDaze);
         add(Condition::EnemyIsMechon,       Action::MonadoBuster,   Condition::AllyHpAbove60);
         add(Condition::EnemyHasTopple,      Action::MonadoBuster,   Condition::AllyHpAbove60);
         add(Condition::EnemyHpBelow25,      Action::MonadoBuster,   Condition::AllyHpAbove60);
@@ -562,9 +564,7 @@ CharacterConfig makeDefaultForChar(uint16_t charId) {
         add(Condition::HoldingAggro,        Action::RoleAggroDown);
         add(Condition::BehindTarget,        Action::RoleDamageBuff);
         add(Condition::BesideTarget,        Action::RoleDamageBuff);
-        // 5. Daze toppled enemy
-        add(Condition::EnemyHasTopple,      Action::RoleDaze);
-        // 6. Positional arts (Side prefers Slit Edge if enemy lacks Phys Def Down)
+        // 5. Positional arts (Side prefers Slit Edge if enemy lacks Phys Def Down)
         add(Condition::BehindTarget,        Action::RoleBackArt);
         add(Condition::BesideTarget,        Action::RoleSideArt);
         // 7. Reposition when not holding aggro (only when matching positional art is ready)
@@ -660,6 +660,8 @@ CharacterConfig makeDefaultForChar(uint16_t charId) {
         add(Condition::SelfHpBelow50,       Action::RoleHeal);
         add(Condition::SelfHpAbove75,       Action::RoleAura);
         add(Condition::EnemyHasTopple,      Action::RoleDaze);
+        // RoleTopple only selects forced-Topple (Final Cross) without Break, or any Topple once Broken.
+        add(Condition::EnemyNotToppled,     Action::RoleTopple);
         add(Condition::EnemyNotToppled,     Action::RoleBreak);
         add(Condition::MultipleEnemies,     Action::RoleAoeAttack);
         add(Condition::BehindTarget,        Action::RoleBackArt);

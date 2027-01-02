@@ -6,7 +6,9 @@
 #include "kyoshin/CUIBattleManager.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/ChanceArts.hpp" // PC version
+#include "kyoshin/cf/ArtCancelRules.hpp" // PC version
 #include "kyoshin/menu/ChanceArtMark.hpp" // PC version
+#include "kyoshin/menu/ArtCancelMark.hpp" // PC version
 #include "kyoshin/cf/object/IObjectInfo.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -94,6 +96,8 @@ static inline f32 getSlotScale(s32 slot, bool diamond) { return diamond ? sDiamo
 // PC version: the "!" of a chance art, at the upper right of its slot
 static const f32 kChanceMarkSize = 21.0f;
 static const f32 kChanceMarkOffset = 16.0f; // of a slot with the scale 1
+static const f32 kCancelRingBaseSize = 72.0f; // base layout size at slot scale 1
+static const f32 kCancelFlashBaseSize = 68.0f; // base layout size at slot scale 1
 
 static s8 matchVanillaSlotByPos(const nw4r::math::VEC3& pos) {
     for (s8 s = 0; s < 9; s++) {
@@ -397,6 +401,10 @@ void CMenuArtsSelect::Init() {
             mChancePanes[i] = chance_art_mark::create(kChanceMarkSize);
             markParent->AppendChild(mChancePanes[i]);
         }
+        mCancelFlashPane = art_cancel_mark::createFlash(kCancelFlashBaseSize);
+        markParent->AppendChild(mCancelFlashPane);
+        mCancelRingPane = art_cancel_mark::createRing(kCancelRingBaseSize);
+        markParent->AppendChild(mCancelRingPane);
     }
     applySlotLayout(); // PC version
     updatePartyList(0);
@@ -557,6 +565,7 @@ void CMenuArtsSelect::Move() {
     updateDiamondDim();
     updatePromptVisibility();
     updateChanceMarks();
+    updateCancelEffect();
 
     {
         bool visible = !mDiamondLayout && isArtsHelpShown();
@@ -1165,6 +1174,75 @@ void CMenuArtsSelect::updateChanceMarks() {
     mShownChances = chances;
     for (int i = 0; i < 8; i++) {
         if (mChancePanes[i] != nullptr) mChancePanes[i]->SetVisible((chances & (1u << i)) != 0);
+    }
+}
+
+// PC version: expanding cyan ring + brief flash on the active art slot for timed art cancels.
+void CMenuArtsSelect::applyCancelEffect() {
+    if (mCancelFlashPane == nullptr || mCancelRingPane == nullptr) return;
+    if (!mCancelVfxActive || !monado::profiles::isEnhanced() || mState <= ARTS_SELECT_OPENING || (mDrawFlags & DRAW_CLOSING)) {
+        mCancelVfxActive = false;
+        mCancelVfxJustTriggered = false;
+        mCancelFlashPane->SetVisible(false);
+        mCancelRingPane->SetVisible(false);
+        return;
+    }
+    const auto sample = cf::art_cancel::sampleHudVfx(mCancelVfxFrame);
+    if (!sample.active) {
+        mCancelVfxActive = false;
+        mCancelVfxJustTriggered = false;
+        mCancelFlashPane->SetVisible(false);
+        mCancelRingPane->SetVisible(false);
+        return;
+    }
+    const s32 slot = (mCancelVfxSlot >= 0 && mCancelVfxSlot < 9) ? mCancelVfxSlot : mSlot;
+    const f32 x = static_cast<f32>(getSlotPosX(slot, mDiamondLayout));
+    const f32 y = static_cast<f32>(getSlotPosY(slot, mDiamondLayout));
+    const f32 slotScale = getSlotScale(slot, mDiamondLayout);
+
+    const f32 ringScale = (kCancelRingBaseSize / 128.0f) * slotScale * sample.ringScale;
+    mCancelRingPane->SetTranslate(nw4r::math::VEC3(x, y, 0.0f));
+    mCancelRingPane->SetScale(nw4r::math::VEC2(ringScale, ringScale));
+    mCancelRingPane->SetAlpha(static_cast<u8>(std::clamp(sample.ringAlpha, 0.0f, 1.0f) * 255.0f + 0.5f));
+    mCancelRingPane->SetVisible(sample.ringAlpha > 0.005f);
+
+    if (sample.flashAlpha > 0.005f) {
+        const f32 flashScale = (kCancelFlashBaseSize / 64.0f) * slotScale * sample.flashScale;
+        mCancelFlashPane->SetTranslate(nw4r::math::VEC3(x, y, 0.0f));
+        mCancelFlashPane->SetScale(nw4r::math::VEC2(flashScale, flashScale));
+        mCancelFlashPane->SetAlpha(static_cast<u8>(std::clamp(sample.flashAlpha, 0.0f, 1.0f) * 255.0f + 0.5f));
+        mCancelFlashPane->SetVisible(true);
+    } else {
+        mCancelFlashPane->SetVisible(false);
+    }
+}
+
+void CMenuArtsSelect::updateCancelEffect() {
+    if (!mCancelVfxActive) {
+        return;
+    }
+    if (mCancelVfxJustTriggered) {
+        mCancelVfxJustTriggered = false;
+    } else {
+        mCancelVfxFrame++;
+    }
+    applyCancelEffect();
+}
+
+void CMenuArtsSelect::triggerArtCancelEffect(const cf::CfObjectActor* actor, s32 slot) {
+    if (actor == nullptr || !monado::profiles::isEnhanced()) {
+        return;
+    }
+    CMenuArtsSelect* const menus[2] = {spInstance, spPartnerInstance};
+    for (CMenuArtsSelect* menu : menus) {
+        if (menu == nullptr || getObjectActor(menu->getUser()) != actor) {
+            continue;
+        }
+        menu->mCancelVfxSlot = (slot >= 0 && slot < 9) ? static_cast<s8>(slot) : static_cast<s8>(menu->mSlot);
+        menu->mCancelVfxFrame = 0;
+        menu->mCancelVfxActive = true;
+        menu->mCancelVfxJustTriggered = true;
+        menu->applyCancelEffect();
     }
 }
 

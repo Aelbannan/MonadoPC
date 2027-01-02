@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""In-game visual tests for Enhanced-mode Arachnophobia Mode (Friendly Slime & Hide Legs) and Vanilla isolation."""
+"""In-game visual tests for Arachnophobia Mode (Friendly Slime & Hide Legs) in both Enhanced and Vanilla profiles."""
 
 import sys
 from pathlib import Path
@@ -25,7 +25,7 @@ KISK_CAVE_ARACHNO = (3, 1, [1290.9, 139.8, 256.2], 350.0)
 
 ROUNDS = 6
 # Nothing but the spider's motion gives -0.35 to 0.35, a slime about 5 to 12 and hidden legs about 1
-MIN_SLIME_CHANGE, MIN_LEGS_CHANGE, MAX_VANILLA_CHANGE = 2.0, 0.65, 0.6
+MIN_SLIME_CHANGE, MIN_LEGS_CHANGE = 2.0, 0.65
 TRIES = 6  # the spider walks about: now and then it is out of the picture, or its legs are behind it
 
 
@@ -73,13 +73,7 @@ def test(name, *, tags=(), config=None, isolated=True):
     return wrap
 
 
-@test(
-    "arachnophobia_enhanced_modes",
-    tags=("smoke",),
-    config={"profile": "enhanced", "async_shaders": "false", "arachnophobia_mode": "off"},
-)
-def arachnophobia_enhanced_modes(game, output):
-    """In Enhanced mode, Friendly Slime and Hide Legs each visibly change a Leg Arachno."""
+def verify_modes_active(game, output):
     map_id, area_id, pos, yaw = KISK_CAVE_ARACHNO
     game.jump(map_id, area_id, pos, yaw=yaw)
     game.step(30)
@@ -99,23 +93,23 @@ def arachnophobia_enhanced_modes(game, output):
 
 
 @test(
-    "arachnophobia_vanilla_inactive",
+    "arachnophobia_enhanced_modes",
+    tags=("smoke",),
+    config={"profile": "enhanced", "async_shaders": "false", "arachnophobia_mode": "off"},
+)
+def arachnophobia_enhanced_modes(game, output):
+    """In Enhanced mode, Friendly Slime and Hide Legs each visibly change a Leg Arachno."""
+    verify_modes_active(game, output)
+
+
+@test(
+    "arachnophobia_vanilla_modes",
     tags=("vanilla",),
     config={"profile": "vanilla", "async_shaders": "false", "arachnophobia_mode": "off"},
 )
-def arachnophobia_vanilla_inactive(game, output):
-    """In Vanilla profiles, Arachnophobia Mode must have no visual effect."""
-    map_id, area_id, pos, yaw = KISK_CAVE_ARACHNO
-    game.jump(map_id, area_id, pos, yaw=yaw)
-    game.step(120)
-
-    try:
-        for mode in ("friendly_slime", "hide_legs"):
-            change = measure_change(game, mode, output)
-            expect(abs(change) < MAX_VANILLA_CHANGE, f"{mode} changed the Leg Arachno in a Vanilla profile ({change:.2f})")
-    finally:
-        game.set_config({"arachnophobia_mode": "off"})
-        game.step(4)
+def arachnophobia_vanilla_modes(game, output):
+    """In Vanilla profiles, Friendly Slime and Hide Legs each visibly change a Leg Arachno."""
+    verify_modes_active(game, output)
 
 
 if __name__ == "__main__":

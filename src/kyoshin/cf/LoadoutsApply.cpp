@@ -1113,6 +1113,7 @@ SlotPreview buildSlotPreview(u16 charId, monado::loadouts::Category category, in
         fillGearPreview(c.gear, p);
         fillSkillSummary(c.skills, p);
         fillArtsPreview(charId, c.arts, p);
+        p.gambitSlot = c.gambitSlot;
         break;
     }
     }

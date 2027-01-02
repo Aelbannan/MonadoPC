@@ -265,7 +265,7 @@ void CMenuExpertMode::select(int step) {
 }
 
 void CMenuExpertMode::moveTarget(int step) {
-    if (step < 0 ? mCanLower : mCanRaise) {
+    if (mCanChange && (step < 0 ? mCanLower : mCanRaise)) {
         mTarget += step;
         playUISound(1);
     }

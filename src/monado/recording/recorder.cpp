@@ -3,6 +3,8 @@
 #include "recorder.hpp"
 
 #include "../audio/audio_output.hpp"
+#include "../util/crash_report.hpp"
+#include "audio_ring.hpp"
 #include "timeline.hpp"
 
 #include <SDL3/SDL_audio.h>
@@ -28,18 +30,10 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// The sound that may wait for the encoder. More only comes together if that hangs.
-constexpr size_t kMaxSoundBlocks = 5000; // of 3 ms
-
 struct Picture {
     VideoFrame frame;
     void (*release)(uint32_t slot);
     uint32_t slot;
-};
-
-struct Sound {
-    int64_t time; // since the start of the recording
-    std::vector<int16_t> samples;
 };
 
 struct Shared {
@@ -49,15 +43,16 @@ struct Shared {
     // Protected by the mutex
     Status status;
     std::deque<Picture> pictures;
-    std::deque<Sound> sounds;
-    int soundRate = 0;
     bool stopping = false;
     bool held = false; // endTime is set, only late pictures still come
     int64_t endTime = 0;
     std::string failure; // from fail()
     uint32_t pending = 0; // pictures that are not released yet
 
+    SoundRingBuffer soundRing; // lock-free SPSC between audio thread and encoder thread
     std::atomic<bool> ready{false}; // the encoder waits for pictures
+    std::atomic<bool> acceptingAudio{false}; // false once stopping/held/idle
+    std::atomic<int> audioInFlight{0}; // active takeSound() invocations
     std::atomic<int64_t> startTime{0}; // of the clock, or 0 before the first picture
     std::atomic<uint32_t> session{0};
 };
@@ -79,25 +74,37 @@ int64_t getNow() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
 }
 
-// On the audio thread
+// On the real-time audio thread: lock-free and allocation-free.
 void takeSound(const int16_t* samples, int frames, int rate, int64_t delay) {
     Shared& s = shared();
-    if (!s.ready.load(std::memory_order_acquire)) {
+    s.audioInFlight.fetch_add(1, std::memory_order_seq_cst);
+    struct InFlightGuard {
+        std::atomic<int>& count;
+        ~InFlightGuard() { count.fetch_sub(1, std::memory_order_release); }
+    } guard{s.audioInFlight};
+
+    if (!s.ready.load(std::memory_order_acquire) || !s.acceptingAudio.load(std::memory_order_seq_cst)) {
         return;
     }
-    const int64_t now = getNow();
-    {
-        // The start under the lock too: this may belong to the recording before
-        std::lock_guard<std::mutex> lock(s.mutex);
-        const int64_t start = s.startTime.load(std::memory_order_acquire);
-        const int64_t time = now + delay - start;
-        if (start == 0 || time < 0 || s.stopping || s.sounds.size() >= kMaxSoundBlocks) {
-            return;
-        }
-        s.soundRate = rate;
-        s.sounds.push_back({time, std::vector<int16_t>(samples, samples + frames * kAudioChannels)});
+    const int64_t start = s.startTime.load(std::memory_order_acquire);
+    if (start == 0) {
+        return;
     }
+    const int64_t time = getNow() + delay - start;
+    if (time < 0) {
+        return;
+    }
+    s.soundRing.push(samples, frames, rate, time);
     s.wake.notify_one();
+}
+
+// Unregisters the audio tap and waits until any in-flight takeSound() callback has exited.
+void stopAudioTap(Shared& s) {
+    s.acceptingAudio.store(false, std::memory_order_seq_cst);
+    audio::setOutputTap(nullptr);
+    while (s.audioInFlight.load(std::memory_order_seq_cst) > 0) {
+        std::this_thread::yield();
+    }
 }
 
 // Brings the sound of the game to the rate of the encoder and in time with the pictures.
@@ -105,32 +112,31 @@ class SoundConverter {
 public:
     ~SoundConverter() { SDL_DestroyAudioStream(mStream); }
 
-    bool add(Encoder& encoder, const Sound& sound, int rate, std::string& error) {
+    bool add(Encoder& encoder, const SoundBlock& sound, std::string& error) {
         if (mStream == nullptr) {
-            const SDL_AudioSpec from = {SDL_AUDIO_S16, kAudioChannels, rate};
+            const SDL_AudioSpec from = {SDL_AUDIO_S16, kAudioChannels, sound.rate};
             const SDL_AudioSpec to = {SDL_AUDIO_S16, kAudioChannels, kAudioRate};
             mStream = SDL_CreateAudioStream(&from, &to);
             if (mStream == nullptr) {
                 error = SDL_GetError();
                 return false;
             }
-            mTimeline.emplace(rate);
+            mTimeline.emplace(sound.rate);
         }
-        const int frames = static_cast<int>(sound.samples.size()) / kAudioChannels;
-        const AudioTimeline::Step step = mTimeline->place(sound.time, frames);
+        const AudioTimeline::Step step = mTimeline->place(sound.time, sound.frames);
         if (step.skip) {
             return true;
         }
         SDL_SetAudioStreamFrequencyRatio(mStream, static_cast<float>(step.speed));
         // In pieces: a stopped game can leave a long gap
         std::vector<int16_t> silence;
-        for (int left = step.silence; left > 0; left -= rate) {
-            silence.assign(static_cast<size_t>(std::min(left, rate)) * kAudioChannels, 0);
-            if (!put(silence, error) || !take(encoder, error)) {
+        for (int left = step.silence; left > 0; left -= sound.rate) {
+            silence.assign(static_cast<size_t>(std::min(left, sound.rate)) * kAudioChannels, 0);
+            if (!put(silence.data(), silence.size(), error) || !take(encoder, error)) {
                 return false;
             }
         }
-        return put(sound.samples, error) && take(encoder, error);
+        return put(sound.samples, static_cast<size_t>(sound.frames) * kAudioChannels, error) && take(encoder, error);
     }
 
     bool finish(Encoder& encoder, std::string& error) {
@@ -145,9 +151,8 @@ private:
     // Enough for the encoder not to be called for every 3 ms
     static constexpr int kBlockFrames = 1024;
 
-    bool put(const std::vector<int16_t>& samples, std::string& error) {
-        if (!SDL_PutAudioStreamData(mStream, samples.data(),
-                                    static_cast<int>(samples.size() * sizeof(int16_t)))) {
+    bool put(const int16_t* samples, size_t count, std::string& error) {
+        if (!SDL_PutAudioStreamData(mStream, samples, static_cast<int>(count * sizeof(int16_t)))) {
             error = SDL_GetError();
             return false;
         }
@@ -204,19 +209,21 @@ std::string encode(const Options& options) {
     s.changed.notify_all();
 
     SoundConverter converter;
+    SoundBlock sound;
     int64_t lastPicture = -1;
     for (;;) {
         std::deque<Picture> pictures;
-        std::deque<Sound> sounds;
-        int soundRate;
         {
             std::unique_lock<std::mutex> lock(s.mutex);
-            s.wake.wait(lock, [&] { return s.stopping || !s.pictures.empty() || !s.sounds.empty(); });
+            // Bounded wait prevents any lost-wakeup race since takeSound() pushes lock-free.
+            s.wake.wait_for(lock, std::chrono::milliseconds(10),
+                            [&] { return s.stopping || !s.pictures.empty() || !s.soundRing.empty(); });
             pictures.swap(s.pictures);
-            sounds.swap(s.sounds);
-            soundRate = s.soundRate;
-            if (pictures.empty() && sounds.empty()) {
-                break; // stopping, and nothing is left
+            if (pictures.empty() && s.soundRing.empty()) {
+                if (s.stopping) {
+                    break; // stopping, and nothing is left
+                }
+                continue;
             }
         }
         for (const Picture& picture : pictures) {
@@ -231,9 +238,9 @@ std::string encode(const Options& options) {
             }
             release(picture);
         }
-        for (const Sound& sound : sounds) {
+        while (s.soundRing.pop(sound)) {
             if (error.empty()) {
-                converter.add(*encoder, sound, soundRate, error);
+                converter.add(*encoder, sound, error);
             }
         }
         if (!error.empty()) {
@@ -260,22 +267,25 @@ std::string encode(const Options& options) {
 }
 
 void run(const Options& options) {
+    monado::crash_report::installThreadStack();
     const std::string& path = options.path;
     const std::string error = encode(options);
     std::error_code ignored;
     const uintmax_t size = std::filesystem::file_size(std::filesystem::u8path(path), ignored);
 
-    audio::setOutputTap(nullptr);
     Shared& s = shared();
     s.ready.store(false, std::memory_order_release);
+    stopAudioTap(s);
     std::deque<Picture> late;
     uint32_t dropped;
+    uint32_t droppedAudio;
     {
         std::lock_guard<std::mutex> lock(s.mutex);
         s.stopping = true; // takes nothing more
         late.swap(s.pictures);
-        s.sounds.clear();
         dropped = s.status.dropped;
+        droppedAudio = s.soundRing.dropped();
+        s.status.droppedAudio = droppedAudio;
         s.status.savedPath = error.empty() ? path : "";
         s.status.error = error;
         s.status.fileSize = error.empty() && !ignored ? size : 0;
@@ -287,7 +297,12 @@ void run(const Options& options) {
     }
     s.changed.notify_all();
     if (error.empty()) {
-        std::printf("[recording] %s, %u pictures lost\n", path.c_str(), dropped);
+        if (droppedAudio != 0) {
+            std::printf("[recording] %s, %u pictures lost, %u audio blocks lost\n", path.c_str(), dropped,
+                        droppedAudio);
+        } else {
+            std::printf("[recording] %s, %u pictures lost\n", path.c_str(), dropped);
+        }
     } else {
         std::fprintf(stderr, "[recording] %s: %s\n", path.c_str(), error.c_str());
     }
@@ -302,6 +317,9 @@ Status getStatus() {
     const int64_t start = s.startTime.load(std::memory_order_acquire);
     std::lock_guard<std::mutex> lock(s.mutex);
     Status status = s.status;
+    if (status.state != State::Idle) {
+        status.droppedAudio = s.soundRing.dropped();
+    }
     if (status.state == State::Recording && status.timeSource == TimeSource::Clock && start != 0) {
         status.seconds = static_cast<double>(getNow() - start) / 1e9;
     }
@@ -319,6 +337,7 @@ bool start(const Options& options) {
     if (s_thread.joinable()) {
         s_thread.join(); // it has ended, or is about to
     }
+    stopAudioTap(s);
     s_videoTimeline = {};
     s_timeSource = options.timeSource;
     s_firstFrame.reset();
@@ -333,12 +352,14 @@ bool start(const Options& options) {
         s.status.path = options.path;
         s.status.width = options.settings.width;
         s.status.height = options.settings.height;
-        s.sounds.clear();
+        s.soundRing.prepare();
+        s.soundRing.reset();
         s.failure.clear();
         s.stopping = false;
         s.held = false;
         s.endTime = 0;
         s.startTime.store(0, std::memory_order_release);
+        s.acceptingAudio.store(options.settings.audioBitRate != 0, std::memory_order_release);
         s.session.fetch_add(1, std::memory_order_acq_rel);
     }
     audio::setOutputTap(options.settings.audioBitRate != 0 ? &takeSound : nullptr);
@@ -354,6 +375,7 @@ void hold(uint32_t frame) {
             return;
         }
         s.held = true;
+        s.acceptingAudio.store(false, std::memory_order_seq_cst);
         const int64_t start = s.startTime.load(std::memory_order_acquire);
         if (s_timeSource == TimeSource::Frames) {
             s.endTime = s_firstFrame ? std::llround((frame - *s_firstFrame) * RETRACE_PERIOD) : 0;
@@ -361,7 +383,7 @@ void hold(uint32_t frame) {
             s.endTime = start != 0 ? getNow() - start : 0;
         }
     }
-    audio::setOutputTap(nullptr);
+    stopAudioTap(s);
 }
 
 void stop(uint32_t frame) {
@@ -372,6 +394,7 @@ void stop(uint32_t frame) {
         if (s.status.state != State::Recording) {
             return;
         }
+        s.acceptingAudio.store(false, std::memory_order_seq_cst);
         s.stopping = true;
         s.status.state = State::Saving;
     }
@@ -414,10 +437,12 @@ void fail(const std::string& error) {
         if (s.status.state != State::Recording) {
             return;
         }
+        s.acceptingAudio.store(false, std::memory_order_seq_cst);
         s.failure = error;
         s.stopping = true;
         s.status.state = State::Saving;
     }
+    stopAudioTap(s);
     s.wake.notify_one();
 }
 

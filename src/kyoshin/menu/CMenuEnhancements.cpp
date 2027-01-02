@@ -210,15 +210,18 @@ void CMenuEnhancements::drawList(u8 alpha) {
         const settings::Setting& setting = *mRows[row];
         const int value = settings::getValue(setting);
         const f32 middle = y + kRowHeight * 0.5f, right = kLeft + kListWidth - 14.0f;
-        drawText(toWide(setting.name).c_str(), kLeft + 26.0f, middle, kTextHeight, inColor(kText), alpha);
-        drawText(toWide(settings::format(setting, value)).c_str(), right - kValueWidth * 0.5f, middle, kTextHeight,
-                 inColor(value == setting.vanilla ? kText : kBetter), alpha, Align::Center);
+        constexpr f32 kArrowWidth = 14.0f, kArrowHeight = 18.0f;
+        const f32 nameX = kLeft + 26.0f;
+        const f32 maxNameWidth = (right - kValueWidth - 8.0f) - nameX;
+        const f32 maxValueWidth = kValueWidth - 2.0f * kArrowWidth - 8.0f;
+        drawFittingText(toWide(setting.name).c_str(), nameX, middle, maxNameWidth, kTextHeight, inColor(kText), alpha);
+        drawFittingText(toWide(settings::format(setting, value)).c_str(), right - kValueWidth * 0.5f, middle, maxValueWidth,
+                        kTextHeight, inColor(value == setting.vanilla ? kText : kBetter), alpha, Align::Center);
         if (row != mRow) {
             continue;
         }
         drawCursor(mPictures, kLeft - 14.0f, middle, mFrame, alpha);
         for (const int direction : {-1, 1}) {
-            constexpr f32 kArrowWidth = 14.0f, kArrowHeight = 18.0f;
             const f32 x = direction < 0 ? right - kValueWidth : right - kArrowWidth;
             const Part part = direction < 0 ? Part{} : Part{1.0f, 0.0f, 0.0f, 1.0f};
             const bool isPossible = settings::getNext(setting, value, direction) != value;
@@ -226,13 +229,8 @@ void CMenuEnhancements::drawList(u8 alpha) {
                         static_cast<u8>(isPossible ? alpha : alpha / 4), inColor(kText), part);
         }
     }
-    // There are more than fit
-    if (mScroll > 0) {
-        drawText(L"...", kLeft + kListWidth - 24.0f, kTop + 24.0f, kTextHeight, inColor(kText), alpha, Align::Right);
-    }
-    if (mScroll + kRowsShown < static_cast<int>(mRows.size())) {
-        drawText(L"...", kLeft + kListWidth - 24.0f, kTop + kHeight - 8.0f, kTextHeight, inColor(kText), alpha, Align::Right);
-    }
+    drawScrollbar(kLeft + kListWidth - 5.0f, kTop + kHeaderHeight, static_cast<f32>(kRowsShown) * kRowHeight,
+                  mScroll, kRowsShown, static_cast<int>(mRows.size()), alpha);
 }
 
 void CMenuEnhancements::drawHelp(u8 alpha) {

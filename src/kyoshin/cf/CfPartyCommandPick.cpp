@@ -37,7 +37,8 @@ int pickPartyCommand(CfPartyCommandPick* result, cf::CfObjectActor* actor, int m
     if (cf::talks::isBusy(actor)) return 0; // PC version
     bool noTutorial = getGameFlag(FLAG_TUTORIAL_SUDDEN_COMMU) == 0;
     if (noTutorial) return 0;
-    if (CMenuZeal::getInstance() != nullptr) return 0;
+    const int promptSlot = cf::fights::getPromptSlot(actor);
+    if (promptSlot >= 0 ? CMenuZeal::getInstance(promptSlot) != nullptr : CMenuZeal::getInstance() != nullptr) return 0;
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return 0;
     if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VOICE_EVENT)) return 0;
     if (actor->hasActorStatus(cf::ACTOR_STATE_COMMAND)) return 0;

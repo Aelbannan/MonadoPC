@@ -81,18 +81,6 @@ void setupPicture(TPLPalette* palette, const Style& style) {
     GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
     GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-    if (style.swapsRedAndBlue) {
-        GXSetTevSwapModeTable(GX_TEV_SWAP1, GX_CH_BLUE, GX_CH_GREEN, GX_CH_RED, GX_CH_ALPHA);
-        GXSetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP1);
-    }
-}
-
-// Others rely on the tables as GXInit leaves them
-void endPicture(const Style& style) {
-    if (style.swapsRedAndBlue) {
-        GXSetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
-        GXSetTevSwapModeTable(GX_TEV_SWAP1, GX_CH_RED, GX_CH_RED, GX_CH_RED, GX_CH_ALPHA);
-    }
 }
 
 } // namespace
@@ -109,7 +97,6 @@ void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 al
     }
     setupPicture(palette, style);
     drawQuad(x, y, width, height, Color(255, 255, 255, alpha), &part);
-    endPicture(style);
 }
 
 void drawPictureSector(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32 over, u8 alpha, const Style& style) {
@@ -148,7 +135,6 @@ void drawPictureSector(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height,
         addEdge(turns[i + 1]);
     }
     GXEnd();
-    endPicture(style);
 }
 
 void drawRing(f32 x, f32 y, f32 inner, f32 outer, f32 from, f32 to, u32 color, u8 alpha) {
@@ -216,6 +202,33 @@ void drawText(const wchar_t* text, f32 x, f32 y, f32 height, const Style& style,
     writer.SetupGX();
     GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
     writer.Print(text);
+}
+
+f32 getTextWidth(const wchar_t* text, f32 height, const nw4r::ut::Font* font) {
+    if (font == nullptr) {
+        font = CDeviceFont::getFontInfo(1)->getFont();
+    }
+    nw4r::ut::TextWriterBase<wchar_t> writer;
+    writer.SetFont(*font);
+    const f32 scale = height / static_cast<f32>(font->GetHeight());
+    writer.SetScale(scale, scale);
+    return writer.CalcStringWidth(text, static_cast<int>(std::wcslen(text)));
+}
+
+void drawFittingText(const wchar_t* text, f32 x, f32 y, f32 maxWidth, f32 height, const Style& style, u8 alpha, Align align,
+                     const nw4r::ut::Font* font) {
+    const f32 needed = getTextWidth(text, height, font);
+    const f32 fitted = (needed > maxWidth && maxWidth > 0.0f) ? height * (maxWidth / needed) : height;
+    drawText(text, x, y, fitted, style, alpha, align, font);
+}
+
+void drawScrollbar(f32 x, f32 y, f32 height, int top, int visible, int total, u8 alpha) {
+    if (total <= visible || visible <= 0) {
+        return;
+    }
+    const f32 part = height / static_cast<f32>(total);
+    drawRect(x, y, 3.0f, height, kBelt, alpha);
+    drawRect(x, y + part * static_cast<f32>(top), 3.0f, part * static_cast<f32>(visible), kLine, alpha);
 }
 
 f32 drawParagraph(const wchar_t* text, f32 x, f32 y, f32 width, f32 height, f32 lineHeight, const Style& style, u8 alpha) {

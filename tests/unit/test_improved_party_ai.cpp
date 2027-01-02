@@ -218,6 +218,101 @@ void testShulkVisions() {
         AIDecision d = runDefault(s);
         CHECK(d.artIdx != BUSTER);
     }
+    // Enemy is Crushed (during Unstoppable Lockout): Shulk must NOT waste Monado gauge on Buster;
+    // he uses Shaker Edge (Daze) to trigger Burst instead, and even with Shaker Edge on CD he skips Buster.
+    {
+        GenericAIState s = makeShulkBase();
+        s.targetHasCrushed = true;
+        s.targetHasUnstoppable = true;
+        s.ownerBehindTarget = true;
+        s.hasShadowEyeBuff = true;
+        // Shaker Edge ready -> triggers Burst via RoleDaze, not Buster
+        CHECK(runDefault(s).artIdx == SHAKER_EDGE);
+        // Crushed Mechon (already Enchanted) with Shaker Edge ready -> still Dazes first for Burst
+        s.isMechon = true;
+        s.hasEnchant = true;
+        CHECK(runDefault(s).artIdx == SHAKER_EDGE);
+        // Non-Mechon Crushed enemy with Shaker Edge on cooldown -> must NOT waste gauge on Buster
+        s.isMechon = false;
+        s.arts[SHAKER_EDGE].ready = false;
+        CHECK(runDefault(s).artIdx != BUSTER);
+        // Normal Topple (Down) with Shaker Edge on cooldown -> Buster IS allowed when allies are healthy
+        s.targetHasCrushed = false;
+        s.targetHasUnstoppable = false;
+        s.targetHasDown = true;
+        CHECK(runDefault(s).artIdx == BUSTER);
+    }
+
+    // Explicit EnemyHasTopple -> MonadoBuster rule also requires actual Down, not Crushed.
+    {
+        monado::gambits::CharacterConfig cfg{};
+        cfg.rules[0] = monado::gambits::Rule{true, monado::gambits::Condition::EnemyHasTopple,
+                                             monado::gambits::Action::MonadoBuster};
+        GenericAIState s = makeShulkBase();
+        s.targetHasCrushed = true;
+        CHECK(decideFromGambits(s, cfg).kind == DecisionKind::None);
+        s.targetHasCrushed = false;
+        s.targetHasDown = true;
+        CHECK(decideFromGambits(s, cfg).artIdx == BUSTER);
+    }
+}
+
+void testSevenDefaultToppleAndDaze() {
+    GenericAIState s;
+    s.charId = 8; // Seven
+    s.selfId = 108;
+    s.targetId = 200;
+    s.targetAlive = true;
+    s.hpRatio = 0.9f;
+    s.hasHeldAura = true;
+    s.lowestHpAllyId = 108;
+    s.lowestHpAllyRatio = 0.9f;
+
+    // Slot 0: Final Cross (forced AoE Topple, needs no Break)
+    s.arts[0] = makeArt(0);
+    s.arts[0].targetType = kTargetEnemy;
+    s.arts[0].isAttack = true;
+    s.arts[0].isAoe = true;
+    s.arts[0].spProc = kProcDown3Seconds;
+
+    // Slot 1: Air Fang (Break)
+    s.arts[1] = makeArt(1);
+    s.arts[1].targetType = kTargetEnemy;
+    s.arts[1].isAttack = true;
+    s.arts[1].stType = kStBreak;
+
+    // Slot 2: Zero Gravity (AoE Daze)
+    s.arts[2] = makeArt(2);
+    s.arts[2].targetType = kTargetEnemy;
+    s.arts[2].isAttack = true;
+    s.arts[2].isAoe = true;
+    s.arts[2].stType = kStFaint;
+
+    // Slot 3: Hypothetical normal Topple art (requires Break)
+    s.arts[3] = makeArt(3);
+    s.arts[3].targetType = kTargetEnemy;
+    s.arts[3].isAttack = true;
+    s.arts[3].stType = kStDown;
+
+    // Standing enemy without Break -> Seven uses Final Cross (forced Topple) instead of Break!
+    CHECK(runDefault(s).artIdx == 0);
+
+    // Final Cross on cooldown without Break -> normal Topple art is NOT fired; falls back to Air Fang (RoleBreak).
+    s.arts[0].ready = false;
+    CHECK(runDefault(s).artIdx == 1);
+
+    // Enemy has Break and Final Cross is on cooldown -> normal Topple art IS fired.
+    s.targetHasBreak = true;
+    CHECK(runDefault(s).artIdx == 3);
+    s.targetHasBreak = false;
+
+    // Toppled or Crushed enemy -> Seven uses Zero Gravity (RoleDaze), not Final Cross.
+    s.arts[0].ready = true;
+    s.targetHasDown = true;
+    CHECK(runDefault(s).artIdx == 2);
+    s.targetHasDown = false;
+    s.targetHasCrushed = true;
+    CHECK(runDefault(s).artIdx == 2);
 }
 
 void testShulkMonadoAndPositioning() {
@@ -726,6 +821,7 @@ void testGambitEngineAndSerialization() {
 
 int main() {
     testShulkVisions();
+    testSevenDefaultToppleAndDaze();
     testShulkMonadoAndPositioning();
     testShulkFindsHisArts();
     testGambitsFindArtsAndCondition2();

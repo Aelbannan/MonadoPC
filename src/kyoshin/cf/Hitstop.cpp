@@ -146,7 +146,7 @@ void update(f32 frameDelta) {
     }
 }
 
-void onHit(CfObjectActor* attacker, CfObjectActor* target, const CActorMove* move, bool inflictedBreakToppleDaze) {
+void onHit(CfObjectActor* attacker, CfObjectActor* target, const CActorMove* move, bool inflictedReaction) {
     if (attacker == nullptr || target == nullptr || move == nullptr || move->mArts == nullptr) {
         return;
     }
@@ -194,7 +194,8 @@ void onHit(CfObjectActor* attacker, CfObjectActor* target, const CActorMove* mov
     q.isCritical = (resultFlags & CActorMove::RESULT_CRITICAL) != 0;
     q.isPositional = (resultFlags & CActorMove::RESULT_CONDITION_MET) != 0 &&
                      isPositionalCondition(arts->mSpCond);
-    q.inflictedBreakToppleDaze = inflictedBreakToppleDaze;
+    // inflictedReaction covers Break / Topple / Daze / Crush / Burst.
+    q.inflictedReaction = inflictedReaction;
     q.targetIsBossOrUnique = (target->mKindFlags & CfObject::KIND_ENE) != 0 && target->mNamed != 0;
 
     const HitstopDecision decision = evaluateHitstop(q);

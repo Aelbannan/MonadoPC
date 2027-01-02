@@ -44,6 +44,7 @@ private:
     bool useObject();
     void openMenu();
     void startPartyCommand();
+    bool pressBattleStartPrompt();
     void pressTalentArtPrompt();
     void useSelectedArts();
     void useArtsOnAlly(int index, int row);

@@ -845,6 +845,7 @@ Json getState() {
     video.add("seconds", Json(status.seconds));
     video.add("pictures", Json(status.pictures));
     video.add("lost", Json(status.dropped));
+    video.add("lost_audio", Json(status.droppedAudio));
     video.add("bytes", Json(static_cast<double>(status.fileSize)));
     result.add("recording", std::move(video));
     return result;

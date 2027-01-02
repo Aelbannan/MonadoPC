@@ -838,6 +838,23 @@ int CEquipChange::TakeOff() {
     return TAKE_OFF_EQUIPMENT;
 }
 
+bool CEquipChange::ResetAllAppearance() {
+    if (!mAppearanceMode || mEquipItemBox.isOpen()) {
+        return false;
+    }
+    u8 pcId = getPartyPcId(mPartyIndex);
+    if (!cf::party_changes::canEquip(pcId)) { // PC version
+        playUISound(5);
+        return false;
+    }
+    if (pcId == 0 || !monado::transmog::clearCharacter(pcId)) {
+        return false;
+    }
+    RefreshEquipment();
+    playUISound(118);
+    return true;
+}
+
 // Whether a piece of equipment was put on since the last call; gems do not count.
 int CEquipChange::TakeEquipChanged() {
     int result = mEquipItemBox.takeEquipChanged();

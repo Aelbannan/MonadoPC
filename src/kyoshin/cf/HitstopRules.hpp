@@ -46,7 +46,7 @@ struct HitQuery {
     bool isDamagingArt = false;
     bool isCritical = false;
     bool isPositional = false;
-    bool inflictedBreakToppleDaze = false;
+    bool inflictedReaction = false;
     bool targetIsBossOrUnique = false;
 };
 
@@ -76,7 +76,7 @@ inline HitstopDecision evaluateHitstop(const HitQuery& q) {
     if (q.isCritical || q.isPositional) {
         frames = std::max(frames, kCritOrPositionalFrames);
     }
-    if (q.inflictedBreakToppleDaze) {
+    if (q.inflictedReaction) {
         frames = std::max(frames, kBreakToppleDazeFrames);
     }
 
@@ -85,8 +85,8 @@ inline HitstopDecision evaluateHitstop(const HitQuery& q) {
     }
 
     out.attackerFrames = frames;
-    // Bosses and Unique Monsters only freeze on Break / Topple / Daze.
-    if (q.targetIsBossOrUnique && !q.inflictedBreakToppleDaze) {
+    // Bosses and Unique Monsters only freeze on Break / Topple / Daze / Crush / Burst.
+    if (q.targetIsBossOrUnique && !q.inflictedReaction) {
         out.targetFrames = 0.0f;
     } else {
         out.targetFrames = frames;

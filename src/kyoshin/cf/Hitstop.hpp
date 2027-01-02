@@ -22,7 +22,8 @@ struct Telemetry {
 void update(f32 frameDelta);
 
 // Called from CBattleManager::carryOutMove() after a blow/effect resolves.
-void onHit(CfObjectActor* attacker, CfObjectActor* target, const CActorMove* move, bool inflictedBreakToppleDaze);
+// inflictedReaction is true when the hit inflicted Break, Topple, Daze, Crush, or Burst.
+void onHit(CfObjectActor* attacker, CfObjectActor* target, const CActorMove* move, bool inflictedReaction);
 
 // True while the actor's animation/action is frozen by hitstop.
 bool isActorHitstopped(const CfObjectActor* actor);

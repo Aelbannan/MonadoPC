@@ -467,7 +467,8 @@ void CScnRootNw4r::DrawDispatch(int phase) {
         withoutWater.reset();
         // Again after lamps: characters may stand in front of the plants by now
         markPlants(mpScn, monado::config::getCharacterShadows() == monado::config::CharacterShadows::Real ||
-                              (!hasEarlyShadows && hasSceneryShadows(mpScn)) || monado::config::getSoftFarGrass() > 0);
+                              (!hasEarlyShadows && hasSceneryShadows(mpScn)) || monado::config::getSoftFarGrass() > 0 ||
+                              monado::config::getAmbientOcclusion() > 0);
         softenFarGrass(mpScn);
         drawSurroundings(mpScn); // after the marks, which need the projection of the scene
         drawAmbientOcclusion(mpScn);

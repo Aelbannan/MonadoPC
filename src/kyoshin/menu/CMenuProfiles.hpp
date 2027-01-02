@@ -38,13 +38,13 @@ public:
     // The profile that was chosen on the page that was open last, or an empty string. Only once.
     static std::string takeChoice();
 
-    // For tests: "profiles/<id or new>", with "/use", "/copy", "/vanilla" or "/enhanced" behind it while the player
-    // chooses one of these, or empty while the page does not listen
+    // For tests: "profiles/<id or new>", with "/use", "/copy", "/delete", "/delete/cancel", "/delete/confirm",
+    // "/vanilla" or "/enhanced" behind it while the player chooses one of these, or empty while the page does not listen
     std::string getCursor() const;
 
 private:
     enum State { STATE_LOADING, STATE_OPENING, STATE_INPUT, STATE_CLOSING };
-    enum class Action { Use, Copy, CreateVanilla, CreateEnhanced };
+    enum class Action { Use, Copy, Delete, CreateVanilla, CreateEnhanced };
 
     void handleInput();
     void refresh(); // the list and what goes with the selected row
@@ -76,6 +76,8 @@ private:
     int mRow = 0;         // one of them, or the one after the last for a new profile
     int mTopRow = 0;
     bool mIsChoosing = false; // among the actions
+    bool mIsConfirmingDelete = false;
+    bool mConfirmDelete = false; // false = Cancel, true = Delete
     std::vector<Action> mActions; // for the selected row
     int mAction = 0;
     int mSaves = 0;

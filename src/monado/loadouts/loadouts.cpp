@@ -943,6 +943,16 @@ std::string formatSlotTitle(uint32_t charId, Category category, int slot) {
     return "Loadout " + std::to_string(slot + 1);
 }
 
+std::string formatGambitSlotLabel(int8_t gambitSlot) {
+    if (gambitSlot == monado::gambits::kDefaultSlot) {
+        return "Default";
+    }
+    if (gambitSlot > monado::gambits::kDefaultSlot && gambitSlot < monado::gambits::kLoadoutCount) {
+        return "Loadout " + std::to_string(gambitSlot);
+    }
+    return "Unchanged";
+}
+
 std::string writeLoadoutsJson(const ActiveState& state) {
     std::string json = "{";
     bool firstChar = true;

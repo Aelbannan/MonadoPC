@@ -1,7 +1,7 @@
 #pragma once
 
 // Arachnophobia mode for spider- and ant-like enemies (Arachnos, Arachno Queens, Antols, Antol Kings).
-// Active only in Enhanced profiles when monado::config::getArachnophobiaMode() != Off.
+// Active in both Vanilla and Enhanced profiles when monado::config::getArachnophobiaMode() != Off.
 // Pure standard-library header (no nw4r/GX dependencies) so unit tests can include it directly.
 //
 // Two active modes:
@@ -10,7 +10,6 @@
 //   - FriendlySlime: replaces the model with a painterly slime on two short legs, see friendly_slime.hpp.
 
 #include "monado/config.hpp"
-#include "monado/profiles.hpp"
 
 #include <cstring>
 
@@ -64,10 +63,7 @@ inline bool isTargetModel(const char* name) {
 
 inline config::ArachnophobiaMode getActiveMode(const char* modelName) {
     const config::ArachnophobiaMode mode = config::getArachnophobiaMode();
-    if (mode == config::ArachnophobiaMode::Off) {
-        return config::ArachnophobiaMode::Off;
-    }
-    if (!profiles::isEnhanced() || !isTargetModel(modelName)) {
+    if (mode == config::ArachnophobiaMode::Off || !isTargetModel(modelName)) {
         return config::ArachnophobiaMode::Off;
     }
     return mode;

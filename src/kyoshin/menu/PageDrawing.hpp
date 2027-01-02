@@ -30,7 +30,6 @@ constexpr u32 kText = 0x483A21FF, kBetter = 0x18741AFF, kWorse = 0xB0301CFF, kFl
 // Black and white in a picture or font become these two, and the text goes from the one color to the other downwards
 struct Style {
     u32 black, white, top, bottom;
-    bool swapsRedAndBlue = false; // of a picture: orange becomes blue, gray stays
 };
 constexpr Style kPlain = {0x00000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF};
 constexpr Style kCursor = {0x00400800, 0x189012FF, 0xFFFFFFFF, 0xFFFFFFFF};
@@ -64,6 +63,12 @@ void drawStretched(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32
 // `y` is the middle of the line. Without a font it is that of the menus
 void drawText(const wchar_t* text, f32 x, f32 y, f32 height, const Style& style, u8 alpha, Align align = Align::Left,
               const nw4r::ut::Font* font = nullptr);
+f32 getTextWidth(const wchar_t* text, f32 height, const nw4r::ut::Font* font = nullptr);
+// Draws text scaled down in height when needed so it never exceeds `maxWidth`
+void drawFittingText(const wchar_t* text, f32 x, f32 y, f32 maxWidth, f32 height, const Style& style, u8 alpha,
+                     Align align = Align::Left, const nw4r::ut::Font* font = nullptr);
+// Vertical scrollbar along the right edge of a scrollable list; draws nothing when all rows fit
+void drawScrollbar(f32 x, f32 y, f32 height, int top, int visible, int total, u8 alpha);
 // Text that is broken into lines at its spaces. `y` is the middle of the first line. Returns that of the line after the last
 f32 drawParagraph(const wchar_t* text, f32 x, f32 y, f32 width, f32 height, f32 lineHeight, const Style& style, u8 alpha);
 void drawNumber(u32 value, f32 x, f32 y, f32 height, const Style& style, u8 alpha, Align align,

@@ -17,7 +17,7 @@ void shutdown();
 void draw(const host::NormalizedView& picture, const aurora::gfx::ResolvedTargets& scene, bool withScenery);
 
 bool beginSurroundings(int side, bool isNew);
-void endSurroundings();
+bool endSurroundings();
 void showSurroundings(const float (*toWorld)[3]);
 bool hasSurroundings();
 

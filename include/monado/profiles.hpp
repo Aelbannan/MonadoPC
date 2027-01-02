@@ -70,6 +70,8 @@ std::optional<Profile> create(Mode mode);
 std::optional<Profile> copyToEnhanced(const std::string& id); // only of a Vanilla one
 bool rename(const std::string& id, const std::string& name);
 bool setOptions(const std::string& id, const Options& options); // only of an Enhanced one
+// Deletes a profile and its saves. False if it does not exist, is the current one, or is the last remaining one.
+bool remove(const std::string& id);
 
 } // namespace profiles
 } // namespace monado
