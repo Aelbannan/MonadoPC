@@ -6,6 +6,8 @@
 #include "kyoshin/cf/chain/CChainTimer.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/cf/chain/CChainChance.hpp"
+#include "kyoshin/cf/chain/EnhancedChainRules.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/CVision.hpp"
 #include "kyoshin/cf/chain/CChain.hpp"
 namespace cf { class CfObjectActor; }
@@ -101,7 +103,8 @@ void cf::CChainChance::tickCount() {
         flag = count <= 0;
     }
     if (flag != 0) {
-        float speed = sChainPromptSpeeds[mSpeedStep];
+        const bool isEnhanced = monado::profiles::isEnhanced(); // PC version: goes on getting faster
+        float speed = isEnhanced ? enhanced_chain::promptSpeed(mSpeedStep) : sChainPromptSpeeds[mSpeedStep];
         const CMenuZeal* menu = CUICfManager::createZealMenu(CMenuZeal::KIND_CHAIN, speed, cf::fights::getTurnSlot());
         if (menu == nullptr && cf::fights::isAnybodyLeftAlone()) {
             return; // PC version: somebody else has the prompt (readButton), so it does not count
@@ -109,57 +112,73 @@ void cf::CChainChance::tickCount() {
         int nextB = mRollCount + 1;
         mSpeedStep++;
         mRollCount = nextB;
-        if (mSpeedStep >= 4) mSpeedStep = 3;
+        if (mSpeedStep >= 4 && !isEnhanced) mSpeedStep = 3;
     }
 }
 
 
+void cf::CChainChance::openPrompt() {
+    chainStartEffect(0xc3, nullptr);
+    mWait.mFrames = 0xa;
+}
+
 // Rolls whether the chain goes on; if so, the button prompt opens after 10 frames.
 int cf::CChainChance::rollActivation(cf::CfObjectActor* target, cf::CfObjectActor* source) {
     if (checkChanceRoll(target, source) != 0) {
-        chainStartEffect(0xc3, nullptr);
-        mWait.mFrames = 0xa;
+        openPrompt();
         return 1;
     }
     return 0;
 }
 
 
-// Rolls whether the chain goes on from objA to objB. The chance is the sum of a base by the tension of objA,
-// its skill SKILL_CHAIN_CHANCE_UP, 20 points after a perfect button press (used up here), and the affinity of the
-// pair: up to 30 points for the first 5000, then up to 20 for the rest.
-int cf::CChainChance::checkChanceRoll(cf::CfObjectActor* objA,
-                                      cf::CfObjectActor* objB) {
-    if (mRollCount >= 15) {
-        return 0;
-    }
+// PC version: a function of its own. The base by the tension of objA, its skill SKILL_CHAIN_CHANCE_UP, and the affinity
+// of the pair: up to 30 points for the first 5000, then up to 20 for the rest.
+u16 cf::CChainChance::getBaseChance(cf::CfObjectActor* objA, cf::CfObjectActor* objB) {
     u16 base = sTensionChances[objA->getTensionLevel()];
     u16 affinity = cf::CfGameManager::getAffinity(objA->mDataIndex, objB->mDataIndex);
     u16 capped = affinity;
     u16 bonus = objA->getSkillTable() != nullptr
                     ? objA->getSkillTable()->SumValues(cf::SKILL_CHAIN_CHANCE_UP)
                     : 0;
-    int step = mIsPerfect ? 20 : 0;
-    mIsPerfect = 0;
-
     if (affinity > 5000) {
         capped = 5000;
     }
     int total = bonus;
     total += base;
-    u16 chance = step + total + (int)(30.0f * capped / 5000.0f);
+    u16 chance = total + (int)(30.0f * capped / 5000.0f);
     if (affinity > 5000) {
         u16 rest = affinity - 5000;
         chance = chance + (int)(20.0f * rest / 5000.0f);
     }
+    return chance;
+}
+
+// Rolls whether the chain goes on from objA to objB. A perfect button press gives 20 points, used up here.
+int cf::CChainChance::checkChanceRoll(cf::CfObjectActor* objA,
+                                      cf::CfObjectActor* objB) {
+    if (mRollCount >= 15) {
+        return 0;
+    }
+    int step = mIsPerfect ? 20 : 0;
+    mIsPerfect = 0;
+    u16 chance = step + getBaseChance(objA, objB);
     return ml::math::mtRand(100) < chance;
+}
+
+bool cf::CChainChance::hasUsedAllPrompts() const { return mRollCount >= enhanced_chain::kPromptMax; }
+
+bool cf::CChainChance::rollEnhanced(s32 chance) {
+    mIsPerfect = 0;
+    if (mForcedRoll >= 0) return mForcedRoll != 0;
+    return static_cast<s32>(ml::math::mtRand(100)) < chance;
 }
 
 
 // Reads the button of the prompt (CMenuZeal). Returns whether it was pressed; *out is the result.
 int cf::CChainChance::readButton(u8* out){
     if (mWait.mFrames > 0) return 0;
-    CMenuZeal* sel = CMenuZeal::getInstance();
+    CMenuZeal* sel = CMenuZeal::getInstance(cf::fights::getTurnSlot());
     if (sel != nullptr && sel->mKind != CMenuZeal::KIND_CHAIN && cf::fights::isAnybodyLeftAlone()) {
         mWait.mFrames = 10; // PC version: there is one prompt for all, and somebody else has it. Later.
         return 0;

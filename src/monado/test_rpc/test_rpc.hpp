@@ -33,6 +33,7 @@
 //   {"cmd": "foresee_all", "value": true}    every enemy art starts a vision, until the battle ends
 //   {"cmd": "change_vision", "talent_art": true, "physical": false}    what kind of art is foreseen
 //   {"cmd": "fill_talent_gauge"}    of everybody in the party
+//   {"cmd": "set_party_gauge", "value": 300}
 //   {"cmd": "place_member", "member": 1, "position": [0, 10, 0]}    0: the leader
 //   {"cmd": "give", "item": 2101, "count": 3} or {"cmd": "give", "money": 1000} or {"cmd": "give", "quest": 1}
 //   or {"cmd": "give", "arts_points": 100, "skill_points": 5}: everybody has exactly that many then
@@ -139,6 +140,7 @@ struct EnemyState {
     int level = 0;
     int hp = 0;
     int agi = 0;
+    int group = 0; // enemies with the same one can chain; 0 without one
     bool isReady = false; // has a model
     float position[3] = {};
 };
@@ -300,8 +302,27 @@ struct GameState {
     uint32_t npcsReady = 0;
     bool inBattle = false;
     int partyGauge = 0;
+    bool isChainRunning = false; // a chain attack
+    bool isChainSelecting = false; // it waits for an art of the player
+    int chainReady = 0; // members of the party who would take part in one now
+    int chainMember = 0; // whose turn it is
+    int chainLinks = 0; // arts in a row whose colors go together
+    float chainMultiplier = 1.0f;
+    int chainPrompts = 0; // button prompts so far
+    int chainPromptState = 0; // CMenuZeal::State
+    float chainPromptFrame = -1.0f; // of the open one
+    int chainDamage = 0; // so far, 9999999 at most
+    std::string chainCounter; // what the counter at the edge of the screen shows; empty without one, and at its full mark
+    std::vector<std::pair<std::string, int>> chainBonuses, chainGains; // the list on the screen: percent, points
+    int chainChance = -1; // of the next roll; -1 without one
+    bool isChainSaved = false;
     float targetHp = 0.0f;
-    std::vector<std::pair<int, float>> targetStatuses; // (status id, timeLeft) on leader's target
+    struct TargetStatus {
+        int id = 0;
+        float timeLeft = 0.0f;
+        int value = 0; // of a poison: what it takes each time
+    };
+    std::vector<TargetStatus> targetStatuses; // on leader's target
     // What the displays show of them, see StatusIcons.hpp
     bool hasDetailedIcons = false;
     std::string targetMark;    // "daze", "sleep", "topple", "crushed", "break" or nothing
@@ -400,14 +421,19 @@ struct Game {
     std::string (*setHp)(bool ofEnemies, int value);
     std::string (*setStatus)(int status, int seconds, bool toLeader, int value, int interval, int giver, bool viaEvent); // to the leader or the enemy the leader aims at
     std::string (*setLockoutTag)(const std::string& tag); // auto, none, elite, boss on leader's targeted enemy
+    std::string (*startEnemyChain)(); // by the enemy that the leader aims at, with its group
     std::string (*registerCustomStatus)(const CustomStatusRequest& req, uint16_t& outId);
     std::vector<CustomStatusInfo> (*listCustomStatuses)();
     std::string (*clearCustomStatuses)();
-    std::string (*learnArts)(const std::vector<int>& arts); // the leader, who puts them into free slots of the palette
-    std::string (*equipWeapon)(int type); // the first weapon of this wpn_type that the leader can have; for Shulk 0 is the Monado
+    std::string (*learnArts)(const std::vector<int>& arts, int level); // level 0 leaves it; // the leader, who puts them into free slots of the palette
+    // The first weapon of this wpn_type that the leader can have; for Shulk 0 is the Monado. With a damage above 0 the
+    // strongest one that does not do more than that
+    std::string (*equipWeapon)(int type, int damage);
     std::string (*foreseeAll)(bool isOn); // every enemy art starts a vision, until the battle ends
     std::string (*changeVision)(bool isTalentArt, bool isPhysical); // what kind of art is foreseen
     std::string (*fillTalentGauge)(); // of everybody in the party
+    std::string (*setPartyGauge)(int value);
+    std::string (*setChainRoll)(bool isSuccess); // all rolls of the running chain
     std::string (*giveMoney)(uint32_t amount);
     std::string (*giveHpGem)(int percent); // the leader wears it
     std::string (*giveWeaponGem)(uint16_t skill, int value, int slot); // slotted on the leader's weapon

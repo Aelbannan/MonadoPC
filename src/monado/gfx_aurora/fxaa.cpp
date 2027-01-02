@@ -7,6 +7,7 @@
 #include <aurora/gfx.hpp>
 #include <dolphin/gx.h>
 
+#include <algorithm>
 #include <array>
 
 namespace monado {
@@ -15,8 +16,14 @@ namespace {
 
 namespace gfx = aurora::gfx;
 
+// As in the shader
+struct Uniforms {
+    float rect[4]; // the viewport: x, y, width and height in pixels of the frame buffer
+};
+
 struct Frame {
     wgpu::TextureView picture;
+    gfx::Range uniforms;
     host::NormalizedView view;
 };
 
@@ -32,8 +39,12 @@ wgpu::Sampler s_sampler;
 uint64_t s_layoutKey = 0;
 
 constexpr const char* kShader = R"(
-@group(0) @binding(0) var picture: texture_2d<f32>;
-@group(0) @binding(1) var linear: sampler;
+struct Uniforms {
+    rect: vec4f,
+}
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var picture: texture_2d<f32>;
+@group(0) @binding(2) var linear: sampler;
 
 const LEAST_CONTRAST = 0.04;     // of an edge
 const RELATIVE_CONTRAST = 0.125; // the same, of the brightest pixel around it
@@ -49,13 +60,16 @@ fn getBrightness(color: vec3f) -> f32 {
     return sqrt(dot(color, vec3f(0.299, 0.587, 0.114)));
 }
 
+// Not from beyond the viewport, where the picture of another player can be
 fn load(pixel: vec2i) -> f32 {
-    let limits = vec2i(textureDimensions(picture)) - 1;
-    return getBrightness(textureLoad(picture, clamp(pixel, vec2i(0), limits), 0).rgb);
+    let low = vec2i(uniforms.rect.xy);
+    let high = vec2i(uniforms.rect.xy + uniforms.rect.zw) - 1;
+    return getBrightness(textureLoad(picture, clamp(pixel, low, high), 0).rgb);
 }
 
 fn sample(position: vec2f) -> vec3f {
-    return textureSampleLevel(picture, linear, position / vec2f(textureDimensions(picture)), 0.0).rgb;
+    let inside = clamp(position, uniforms.rect.xy + 0.5, uniforms.rect.xy + uniforms.rect.zw - 0.5);
+    return textureSampleLevel(picture, linear, inside / vec2f(textureDimensions(picture)), 0.0).rgb;
 }
 
 @fragment fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -134,11 +148,15 @@ void drawEdges(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& p
     if (!host::setOverlayArea(context, pass, frame.view)) {
         return;
     }
-    std::array<wgpu::BindGroupEntry, 2> entries;
+    std::array<wgpu::BindGroupEntry, 3> entries;
     entries[0].binding = 0;
-    entries[0].textureView = frame.picture;
+    entries[0].buffer = context.uniformBuffer;
+    entries[0].offset = frame.uniforms.offset;
+    entries[0].size = sizeof(Uniforms);
     entries[1].binding = 1;
-    entries[1].sampler = s_sampler;
+    entries[1].textureView = frame.picture;
+    entries[2].binding = 2;
+    entries[2].sampler = s_sampler;
     wgpu::BindGroupDescriptor descriptor;
     descriptor.layout = s_pipeline.GetBindGroupLayout(0);
     descriptor.entryCount = entries.size();
@@ -174,8 +192,23 @@ void draw(const host::NormalizedView& view) {
     if (!gfx::resolve_pass({.color = true, .depth = false}, scene) || scene.color == nullptr) {
         return;
     }
+    const auto toPixels = [](float share, float size) {
+        return static_cast<uint32_t>(std::clamp(share, 0.0f, 1.0f) * size + 0.5f);
+    };
+    const float w = static_cast<float>(scene.width), h = static_cast<float>(scene.height);
+    const uint32_t left = toPixels(view.x, w), right = toPixels(view.x + view.width, w);
+    const uint32_t top = toPixels(view.y, h), bottom = toPixels(view.y + view.height, h);
+    if (left >= right || top >= bottom) {
+        return;
+    }
+    const Uniforms uniforms = {{static_cast<float>(left), static_cast<float>(top),
+                                static_cast<float>(right - left), static_cast<float>(bottom - top)}};
+    const gfx::Range uniformRange = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms));
+    if (uniformRange.size == 0) {
+        return;
+    }
     const uint32_t index = s_nextFrame++ % s_frames.size();
-    s_frames[index] = {scene.color, view};
+    s_frames[index] = {scene.color, uniformRange, view};
     gfx::push_custom_draw(s_drawType, &index, sizeof(index));
 }
 

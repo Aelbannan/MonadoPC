@@ -27,7 +27,10 @@ DUNBAN_WORLDLY_SLASH_ART = 48
 GAUR_PLAIN = (3, 1, [335, 45, 91], 261)
 
 
-def enter_red_tag_solo_battle(game):
+FLYING_ENEMY = 228  # a row of the enemies. It circles 10 to 16 above the ground, often too high for a fight
+
+
+def enter_red_tag_solo_battle(game, can_fly=False):
     """Jump to Gaur Plain with solo Shulk and engage a nearby red-tag (>= +6 lv) enemy."""
     game.set_party([1])
     game.wait_until({"game.busy": ""}, timeout_frames=3000)
@@ -39,7 +42,7 @@ def enter_red_tag_solo_battle(game):
     pc_level = int(game.state()["game"]["members"][0]["level"])
     red_enemies = [
         e for e in game.get_enemies()
-        if e.get("ready") and int(e["level"]) - pc_level >= 6
+        if e.get("ready") and int(e["level"]) - pc_level >= 6 and (can_fly or e["row"] != FLYING_ENEMY)
     ]
     expect(red_enemies, f"expected a ready red-tag enemy (>= lv {pc_level + 6}) on Gaur Plain")
 
@@ -169,12 +172,13 @@ def combat_rebalance_foreseen_art_commits_entropy(game, out_dir):
     game.equip_weapon(0)
     game.step(60)
     game.give(exp=100)
-    enter_red_tag_solo_battle(game)
+    enter_red_tag_solo_battle(game, can_fly=True)  # it uses arts all the time, unlike those on the ground
     game.foresee_all()
+    restarts = 0
     seen_visions = []
     # Vision cutscene finishes around iteration ~499, the tag counts down until ~596,
     # and the foreseen art lands and commits deferred entropy around ~628.
-    for _ in range(900):
+    for _ in range(2000):  # sometimes the first ones miss
         st = game.state()["game"]
         if not st.get("vision"):
             game.set_hp("party", 9999)
@@ -188,6 +192,11 @@ def combat_rebalance_foreseen_art_commits_entropy(game, out_dir):
         if cr["precalc_entropy_commits"] >= 1:
             expect(0 <= cr["pc_last_entropy"] < 100, f"expected committed entropy after foreseen art, got {cr}")
             return
+        if not st.get("in_battle", False) and not seen_visions and restarts < 5:  # it has flown too high
+            restarts += 1
+            enter_red_tag_solo_battle(game, can_fly=True)
+            game.foresee_all()
+            continue
         expect(st.get("in_battle", False), f"battle ended early (seen_visions={seen_visions}, cr={cr})")
     expect(False, f"foreseen art never committed precalc entropy (seen_visions={seen_visions}); last={combat_stats(game)}")
 
@@ -335,7 +344,7 @@ def measure_critical_drain_in_chain_x2(game, dunban_slot=3, wait_after_first_hea
     # Select Chain Attack (slot 4, action 3) and start it (retry A if an animation/QTE eats a press).
     for _ in range(20):
         st = game.state()["game"]
-        if st["party_gauge"] == 0:
+        if st["chain"]["running"]:
             break
         cursor = st["members"][0]["arts_cursor"]
         if cursor == [4, 3]:
@@ -351,7 +360,7 @@ def measure_critical_drain_in_chain_x2(game, dunban_slot=3, wait_after_first_hea
             else:
                 game.step(2, buttons=["up"])
         game.step(6)
-    wait_for(game, lambda: game.state()["game"]["party_gauge"] == 0, "chain attack start", frames=240)
+    wait_for(game, lambda: game.state()["game"]["chain"]["running"], "chain attack start", frames=240)
 
     # Turn 1: Shulk uses Back Slash (slot 3, red physical art -> Chain x1).
     # Retry A until Turn 2 (Dunban) begins, since the chain intro animation ignores early presses.
@@ -404,7 +413,7 @@ def measure_critical_drain_in_chain_x2(game, dunban_slot=3, wait_after_first_hea
 
 @test("combat_rebalance_critical_drain_chain_enhanced", config={"profile": "enhanced"})
 def combat_rebalance_critical_drain_chain_enhanced(game, out_dir):
-    """Enhanced mode does not scale Critical Drain with the Chain Attack multiplier (stays 2% max HP at Chain x2).
+    """Enhanced mode does not scale Critical Drain with the Chain Attack multiplier (stays 2% max HP at the second link).
 
     The companion Vanilla test shares measure_critical_drain_in_chain_x2 and asserts 4% max HP, guarding that the
     shared setup actually reaches Chain x2.

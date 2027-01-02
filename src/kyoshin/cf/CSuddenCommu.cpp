@@ -1,4 +1,7 @@
 #include "kyoshin/cf/PlayerTwo.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+#include "kyoshin/cf/CoopQteMath.hpp" // PC version
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/menu/CMenuZeal.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
@@ -75,6 +78,10 @@ void CSuddenCommu::reset() {
     mTimer = 450.0f;
     // Not a volatile store, that changes the code.
     *(u32*)&mFlags = 0;
+    mPromptMask = 0;
+    mDoneMask = 0;
+    mPlayerResults[0] = 0;
+    mPlayerResults[1] = 0;
 }
 
 void CSuddenCommu::releaseEffect(CfObjectEff* eff) { mCueRaw = 0; }
@@ -91,6 +98,26 @@ bool CSuddenCommu::isActive() {
     return !!mState;
 }
 
+static bool isInDunbanTalentArt(cf::CfObjectActor* player) {
+    if (player == nullptr || sSuddenCommuSpecialPcId != player->mDataIndex) {
+        return false;
+    }
+    if (player->hasActorStatus(cf::ACTOR_STATE_ARTS) ||
+        player->hasActorStatus(cf::ACTOR_STATE_TALENT_ARTS)) {
+        return player->getActionNo() >= 7 && player->getActionNo() <= 9;
+    }
+    return false;
+}
+
+static bool isPlayerEligibleForCommu(cf::CfObjectActor* actor, int slot) {
+    if (actor == nullptr || actor->isDead() || isActorBusy(actor)) return false;
+    if (getGimmickGlobal()->isHeld(actor)) return false;
+    if (cf::talks::isTalker(actor) || cf::player_menus::isReading(actor)) return false;
+    if (slot < 0 || CMenuZeal::getInstance(slot) != nullptr) return false;
+    if (isInDunbanTalentArt(actor)) return false;
+    return true;
+}
+
 // Whether an encouragement may start: none is running and neither the battle nor the voices are busy.
 bool CSuddenCommu::canStart() {
     if (mState != STATE_IDLE) return false;
@@ -99,26 +126,44 @@ bool CSuddenCommu::canStart() {
     if (cf::CBattleManager::getInstance()->mChain.mHead.mState != cf::CHAIN_STATE_IDLE) return false;
     if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return false;
     if ((mFlags & COMMU_READY) == 0) return false;
-    CGimmickGlobal* global = getGimmickGlobal();
-    if (global->isHeld(cf::CfGameManager::getPlayer(0))) return false; // PC version: also when only the leader is held
-    if (CMenuZeal::getInstance() != nullptr) return false;
-    cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
-    if (player == nullptr) return false;
-    if (sSuddenCommuSpecialPcId == player->mDataIndex) {
-        // Not between the parts of Dunban's talent art (actions 7 to 9).
-        if (player->hasActorStatus(cf::ACTOR_STATE_ARTS) ||
-            player->hasActorStatus(cf::ACTOR_STATE_TALENT_ARTS)) {
-            if (player->getActionNo() >= 7 &&
-                player->getActionNo() <= 9) return false;
-        }
+    if (!cf::fights::areSeparate()) {
+        CGimmickGlobal* global = getGimmickGlobal();
+        if (global->isHeld(cf::CfGameManager::getPlayer(0))) return false; // PC version: also when only the leader is held
+        if (CMenuZeal::getInstance() != nullptr) return false;
+        cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+        if (player == nullptr) return false;
+        if (isInDunbanTalentArt(player)) return false;
     }
     return true;
+}
+
+u8 CSuddenCommu::selectPromptMask(cf::CfObjectActor* initiator) {
+    if (!cf::fights::areSeparate()) {
+        return 0x1;
+    }
+    if (initiator == nullptr) {
+        return 0;
+    }
+    const cf::CfObjectActor* sideLeader = cf::fights::getLeader(initiator);
+    u8 mask = 0;
+    for (int p = 0; p < cf::players::getCount(); ++p) {
+        cf::CfObjectActor* actor = cf::players::get(p);
+        const int slot = cf::players::getSlot(p);
+        if (actor == nullptr || slot < 0) continue;
+        const bool inSameFight = (actor == sideLeader) ||
+                                 (cf::fights::isInBattle(actor) && cf::fights::canReachAlly(initiator, actor));
+        if (inSameFight && isPlayerEligibleForCommu(actor, slot)) {
+            mask |= static_cast<u8>(1u << p);
+        }
+    }
+    return mask;
 }
 
 // Reward of a successful encouragement: party gauge, tension, affinity and the status effects of the three members.
 // Afterwards the state is reset (type 4) or the partners are asked.
 void CSuddenCommu::succeed() {
     u32 total = sSuddenCommuGaugeBase;
+    const f32 successRatio = cf::coop_qte::computeSuccessRatio(mPromptMask, mPlayerResults);
 
     for (int i = 0; i < 3; i++) {
         cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(i));
@@ -148,7 +193,7 @@ void CSuddenCommu::succeed() {
         }
 
         if (obj->GetSum(cf::SKILL_HEAL_ON_COMMU, &stat)) {
-            f32 prod = 0.01f * (f32)stat;
+            f32 prod = 0.01f * (f32)stat * successRatio;
             for (int j = 0; j < 3; j++) {
                 cf::CfObjectActor* other = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(j));
                 if (other == nullptr) continue;
@@ -167,8 +212,12 @@ void CSuddenCommu::succeed() {
     cf::CfObjectActor* player0 = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(mInitiator));
 
     if (total != 0) {
-        if (mFlags & COMMU_FOLLOW_UP) total += 0x19;
-        cf::CBattleManager::getInstance()->mPartyGauge.addClamped(total);
+        const s32 goodGauge = static_cast<s32>(total);
+        const s32 bestGauge = goodGauge + 0x19;
+        const s32 gaugeGain = cf::coop_qte::computeSuddenCommuReward(mPromptMask, mPlayerResults, goodGauge, bestGauge);
+        if (gaugeGain != 0) {
+            cf::CBattleManager::getInstance()->mPartyGauge.addClamped(gaugeGain);
+        }
     }
 
     if (mType == TYPE_OTHERS_DOWN) {
@@ -195,9 +244,9 @@ void CSuddenCommu::succeed() {
                 }
             }
         }
-        int affinity = mFlags & COMMU_FOLLOW_UP ? 0x1E : 0xA;
+        const int affinity = cf::coop_qte::computeSuddenCommuReward(mPromptMask, mPlayerResults, 0xA, 0x1E);
         cf::CfObjectActor* partner = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(mInitiator));
-        if (partner != nullptr) {
+        if (partner != nullptr && affinity != 0) {
             for (int j = 0; j < 3; j++) {
                 if (mInitiator == j) continue;
                 cf::CfObjectActor* other = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(j));
@@ -296,8 +345,20 @@ void CSuddenCommu::updateTimer() {
     if (cf::CfGameManager::isInBattle()) {
         mTimer -= 1.0f;
         if (cf::CfGameManager::getPlayer(0) != nullptr) {
-            player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
-            if (isActorBusy(player)) {
+            bool anyPlayerFree = false;
+            if (cf::fights::areSeparate()) {
+                for (int p = 0; p < cf::players::getCount(); ++p) {
+                    cf::CfObjectActor* pl = cf::players::get(p);
+                    if (pl != nullptr && !isActorBusy(pl)) {
+                        anyPlayerFree = true;
+                        break;
+                    }
+                }
+            } else {
+                player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+                anyPlayerFree = !isActorBusy(player);
+            }
+            if (!anyPlayerFree) {
                 if (mTimer < 60.0f) mTimer = 60.0f;
                 return;
             }
@@ -309,12 +370,12 @@ void CSuddenCommu::updateTimer() {
             mTimer = 0.0f;
 
             int allFree = 1;
-            int memberCount = 1;
-            for (int i = 1; i < 3; i++) {
+            int memberCount = 0;
+            for (int i = 0; i < 3; i++) {
                 player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(i));
                 if (player == nullptr) continue;
                 if (isActorBusy(player)) allFree = 0;
-                if (player->mDataIndex == 0xa) return;
+                if (i > 0 && player->mDataIndex == 0xa) return;
                 memberCount++;
             }
             if (allFree != 0 && memberCount >= 2) {
@@ -325,36 +386,37 @@ void CSuddenCommu::updateTimer() {
                 if (cf::CBattleManager::getInstance()->mChain.mHead.mState != cf::CHAIN_STATE_IDLE) return;
                 if (cf::CBattleManager::getInstance()->mVisionTell.mState != cf::CVisionTell::STATE_IDLE) return;
                 if (cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT)) return;
-                if (getGimmickGlobal()->isHeld(cf::CfGameManager::getPlayer(0))) return; // PC version
-                cf::CfObjectActor* pG = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
-                if (pG == nullptr) return;
-                if (sSuddenCommuSpecialPcId == pG->mDataIndex) {
-                    if (pG->hasActorStatus(cf::ACTOR_STATE_ARTS) ||
-                        pG->hasActorStatus(cf::ACTOR_STATE_TALENT_ARTS)) {
-                        if (pG->getActionNo() >= 7 &&
-                            pG->getActionNo() <= 9) return;
+                const int playerCount = cf::fights::areSeparate() ? cf::players::getCount() : 1;
+                for (int p = 0; p < playerCount; ++p) {
+                    const int slot = cf::fights::areSeparate() ? cf::players::getSlot(p) : 0;
+                    cf::CfObjectActor* pG = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(slot));
+                    if (pG == nullptr || pG->isDead()) continue;
+                    if (getGimmickGlobal()->isHeld(pG)) continue;
+                    if (isInDunbanTalentArt(pG)) continue;
+                    if (CMenuZeal::getInstance(slot) != nullptr) continue;
+                    if (pG->getTensionLevel() > TENSION_LOW) continue;
+                    int isAlone = 1;
+                    for (int i2 = 0; i2 < 3; i2++) {
+                        if (i2 == slot) continue;
+                        player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(i2));
+                        if (player == nullptr) continue;
+                        if (!player->hasActorStatus(cf::ACTOR_STATE_DEFEATED)) {
+                            isAlone = 0;
+                            break;
+                        }
                     }
-                }
-                if (pG->getTensionLevel() > TENSION_LOW) return;
-                int isAlone = 1;
-                for (int i2 = 1; i2 < 3; i2++) {
-                    player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(i2));
-                    if (player == nullptr) continue;
-                    if (!player->hasActorStatus(cf::ACTOR_STATE_DEFEATED)) {
-                        isAlone = 0;
+                    if (isAlone != 0) {
+                        if (pG->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+                            mInitiator = static_cast<s16>(slot);
+                            mPartnerCount = 0;
+                            mType = TYPE_OTHERS_DOWN;
+                            mVoiceType = 0;
+                            mPromptMask = static_cast<u8>(1u << p);
+                            mState = STATE_CALL;
+                        } else {
+                            mTimer = 300.0f;
+                        }
                         break;
-                    }
-                }
-                if (isAlone != 0) {
-                    player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
-                    if (player->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
-                        mInitiator = 0;
-                        mPartnerCount = 0;
-                        mType = TYPE_OTHERS_DOWN;
-                        mVoiceType = 0;
-                        mState = STATE_CALL;
-                    } else {
-                        mTimer = 300.0f;
                     }
                 }
             }
@@ -391,6 +453,8 @@ void CSuddenCommu::tryStart(int playerIdx, int type, cf::CfObjectActor* player, 
     static u8 sType3Thresholds[8] = { 0, 10, 15, 50 };
 
     if (cf::CBattleManager::getInstance()->mVision.isPlaying()) return; // PC version
+    const u8 promptMask = selectPromptMask(player);
+    if (promptMask == 0) return;
     int chance = ml::math::mtRand(100) - bonus;
     if (chance < 0) chance = 0;
     mType = type;
@@ -439,6 +503,7 @@ void CSuddenCommu::tryStart(int playerIdx, int type, cf::CfObjectActor* player, 
         mPartner2 = t;
     }
     if (player->hasActorStatus(cf::ACTOR_STATE_IN_BATTLE)) {
+        mPromptMask = promptMask;
         mState = STATE_CALL;
     } else {
         mTimer = 300.0f;
@@ -448,13 +513,19 @@ void CSuddenCommu::tryStart(int playerIdx, int type, cf::CfObjectActor* player, 
 void CSuddenCommu::idleNop() {}
 
 // Slows the battle down and shows the mark over the leader while the initiator calls.
+// Note: actor stopping and CBattleManager::applyTimeScale remain engine-global even in separate
+// co-op fights because CSuddenCommu has no cf::fights::Interruption slot for applyTimeScale and
+// cf::fights::keepSide only filters party members (not ENUM_ENE). Scoping only PCs would leave
+// enemies and map time-scale mismatched across fights.
 void CSuddenCommu::callPartners() {
     stopActors();
     cf::CBattleManager::getInstance()->applyTimeScale(0.2f, cf::CBattleManager::TIME_SCALE_MAP_OBJECTS |
         cf::CBattleManager::TIME_SCALE_ACTORS | cf::CBattleManager::TIME_SCALE_EFFECT_TASK);
     cf::CCharVoiceMan::endVoice(mVoiceId);
     mVoiceId = cf::CCharVoiceMan::startCommuVoice();
-    cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+    cf::CfObjectActor* player = (mPromptMask == 0x2 && cf::players::get(1) != nullptr)
+                                    ? cf::players::get(1)
+                                    : static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
     if (player != nullptr) {
         cf::CfObjectEff* cue = CTaskGameEff::createCasterEffect(0xC0, player);
         mCue = cue;
@@ -578,7 +649,8 @@ inline void CSuddenCommu::resumeActors() {
 // cue down, opens the window for the button and reads it. Returns 1 when the state must not run any more.
 int CSuddenCommu::updateActive() {
     if (mState != STATE_IDLE) {
-        cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(0));
+        const int ownerSlot = (mType == TYPE_OTHERS_DOWN && mInitiator >= 0) ? mInitiator : 0;
+        cf::CfObjectActor* player = static_cast<cf::CfObjectActor*>(cf::CfGameManager::getPlayer(ownerSlot));
         int isRunning = 0;
         int ended = 0;
         if (player != nullptr) {
@@ -618,7 +690,23 @@ int CSuddenCommu::updateActive() {
                 mCueTimer += gmScene->getFrameDelta();
                 if (mCueTimer >= 30.0f) {
                     mFlags &= ~COMMU_CUE;
-                    CUICfManager::createZealMenu(CMenuZeal::KIND_SUDDEN_COMMU, 1.2f);
+                    if (mPromptMask == 0) {
+                        mPromptMask = 0x1;
+                    }
+                    mDoneMask = 0;
+                    if (!cf::fights::areSeparate() || cf::players::getCount() < 2 || cf::players::getSlot(1) < 0) {
+                        mPromptMask &= static_cast<u8>(~0x2u);
+                        mDoneMask &= static_cast<u8>(~0x2u);
+                    }
+                    mPlayerResults[0] = CMenuZeal::RESULT_MISSED;
+                    mPlayerResults[1] = CMenuZeal::RESULT_MISSED;
+                    for (int p = 0; p < 2; ++p) {
+                        if ((mPromptMask & (1u << p)) == 0) continue;
+                        const int slot = cf::fights::areSeparate() ? cf::players::getSlot(p) : 0;
+                        if (slot >= 0) {
+                            CUICfManager::createZealMenu(CMenuZeal::KIND_SUDDEN_COMMU, 1.2f, slot);
+                        }
+                    }
                     mCueTimer = 0.0f;
                     mFlags |= COMMU_INPUT;
                 }
@@ -627,36 +715,60 @@ int CSuddenCommu::updateActive() {
                     mCue->setActSpeed(5.0f);
                 }
                 mCueTimer += gmScene->getFrameDelta();
-                // Read the button, end the cue and note which move follows.
-                int isPressed = 0;
-                int result = 0;
-                CMenuZeal* zeal = CMenuZeal::getInstance();
-                if (zeal != nullptr) {
-                    CPad* pad = cf::player_two::getLeaderPad(); // PC version
+                if (!cf::fights::areSeparate() || cf::players::getCount() < 2 || cf::players::getSlot(1) < 0) {
+                    mPromptMask &= static_cast<u8>(~0x2u);
+                    mDoneMask &= static_cast<u8>(~0x2u);
+                }
+                // Independent bounded timeout so a stalled zeal process cannot hold the QTE open indefinitely.
+                constexpr f32 kMaxInputFrames = 240.0f; // ~8 seconds at 30fps
+                if (mCueTimer >= kMaxInputFrames) {
+                    for (int p = 0; p < 2; ++p) {
+                        if ((mPromptMask & (1u << p)) != 0 && (mDoneMask & (1u << p)) == 0) {
+                            mPlayerResults[p] = CMenuZeal::RESULT_MISSED;
+                            mDoneMask |= static_cast<u8>(1u << p);
+                        }
+                    }
+                }
+                // Read each participating player's button, end the cue once all have responded or timed out.
+                for (int p = 0; p < 2; ++p) {
+                    if ((mPromptMask & (1u << p)) == 0 || (mDoneMask & (1u << p)) != 0) continue;
+                    const int slot = cf::fights::areSeparate() ? cf::players::getSlot(p) : 0;
+                    CMenuZeal* zeal = slot >= 0 ? CMenuZeal::getInstance(slot) : nullptr;
+                    if (zeal == nullptr || zeal->mKind != CMenuZeal::KIND_SUDDEN_COMMU) {
+                        mPlayerResults[p] = CMenuZeal::RESULT_MISSED;
+                        mDoneMask |= static_cast<u8>(1u << p);
+                        continue;
+                    }
+                    CPad* pad = (p == 0) ? cf::player_two::getLeaderPad() : cf::player_two::getPad();
+                    int isPressed = 0;
                     if (cf::CfGameManager::isClassicController(-1)) {
                         isPressed = (pad->mHeldButtonFlags >> PAD_INPUT_CLASSIC_B) & 1;
                     } else {
                         isPressed = (pad->mHeldButtonFlags >> PAD_INPUT_CORE_B) & 1;
                     }
-                    if (isPressed == 0) return 0;
-                    result = zeal->getZealResult();
+                    if (isPressed == 0) continue;
+                    const int result = zeal->getZealResult();
+                    mPlayerResults[p] = static_cast<s8>(result);
+                    mDoneMask |= static_cast<u8>(1u << p);
+                    if (result == CMenuZeal::RESULT_BEST) {
+                        zeal->addEffect(1);
+                    } else if (result == CMenuZeal::RESULT_GOOD) {
+                        zeal->addEffect(0);
+                    }
                 }
+                if (mDoneMask != mPromptMask) return 0;
+
                 if (mCue != nullptr) {
                     mCue->mListener = nullptr;
                     mCue->setSignal(1);
                     mCue->setActSpeed(1.0f);
                     mCue = nullptr;
                 }
-                if (isPressed != 0) {
-                    if (result == CMenuZeal::RESULT_BEST) {
-                        mFlags |= COMMU_FOLLOW_UP | COMMU_BEST;
-                        zeal->addEffect(1);
-                    } else if (result == CMenuZeal::RESULT_GOOD) {
-                        mFlags |= COMMU_GOOD;
-                        zeal->addEffect(0);
-                    } else {
-                        mFlags |= COMMU_MISSED;
-                    }
+                const int combined = cf::coop_qte::combineSuddenCommuOutcome(mPromptMask, mPlayerResults);
+                if (combined == cf::coop_qte::RESULT_BEST) {
+                    mFlags |= COMMU_FOLLOW_UP | COMMU_BEST;
+                } else if (combined == cf::coop_qte::RESULT_GOOD) {
+                    mFlags |= COMMU_GOOD;
                 } else {
                     mFlags |= COMMU_MISSED;
                 }

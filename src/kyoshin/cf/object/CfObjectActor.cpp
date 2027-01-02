@@ -390,7 +390,7 @@ void CfObjectActor::applyDamage(float value, DamageType type, int dir, int flags
                     if (cf::enhanced_battle::shouldGrantLastStandPartyGauge(
                             cf::CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT) != 0,
                             monado::profiles::isEnhanced())) {
-                        cf::CBattleManager::getInstance()->mPartyGauge.addClamped(0x32);
+                        cf::CBattleManager::getInstance()->mPartyGauge.addClamped(0x32, this);
                     }
                 }
             }

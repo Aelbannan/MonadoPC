@@ -20,6 +20,8 @@ namespace {
 
 // How long the writer may take before it accepts more. It never should be this slow.
 constexpr std::chrono::seconds kMaxWait{5};
+// Bound finishWritingWithCompletionHandler so shutdown can never hang indefinitely.
+constexpr int64_t kFinishTimeoutNs = 15LL * NSEC_PER_SEC;
 
 std::string describe(NSError* error, const char* fallback) {
     return error != nil ? std::string(error.localizedDescription.UTF8String) : std::string(fallback);
@@ -29,7 +31,7 @@ class AppleEncoder : public Encoder {
 public:
     ~AppleEncoder() override {
         @autoreleasepool {
-            if (mWriter != nil && mWriter.status == AVAssetWriterStatusWriting) {
+            if (mWriter != nil && !mTimedOut && mWriter.status == AVAssetWriterStatusWriting) {
                 [mWriter cancelWriting];
             }
         }
@@ -39,6 +41,7 @@ public:
     }
 
     bool start(const std::string& path, const VideoSettings& settings, std::string& error) override {
+        mTimedOut = false;
         @autoreleasepool {
             NSString* name = [NSString stringWithUTF8String:path.c_str()];
             if (name == nil) {
@@ -207,7 +210,13 @@ public:
             [mWriter finishWritingWithCompletionHandler:^{
               dispatch_semaphore_signal(done);
             }];
-            dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+            const dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW, kFinishTimeoutNs);
+            if (dispatch_semaphore_wait(done, deadline) != 0) {
+                // Do not call cancelWriting: it deletes the fragmented MP4 that is already playable.
+                mTimedOut = true;
+                error = "timed out completing the file";
+                return false;
+            }
             if (mWriter.status != AVAssetWriterStatusCompleted) {
                 error = describe(mWriter.error, "cannot complete the file");
                 return false;
@@ -217,14 +226,20 @@ public:
     }
 
 private:
+    // AVAssetWriterInput.readyForMoreMediaData is not KVO-compliant and requestMediaDataWhenReadyOnQueue:
+    // is pull-only, so push-mode backpressure waits with a bounded exponential backoff sleep.
     bool await(AVAssetWriterInput* input, std::string& error) {
         const auto end = std::chrono::steady_clock::now() + kMaxWait;
+        auto waitMs = std::chrono::milliseconds(1);
         while (!input.readyForMoreMediaData) {
             if (mWriter.status != AVAssetWriterStatusWriting || std::chrono::steady_clock::now() > end) {
                 error = describe(mWriter.error, "the encoder has stopped");
                 return false;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            std::this_thread::sleep_for(waitMs);
+            if (waitMs < std::chrono::milliseconds(8)) {
+                waitMs *= 2;
+            }
         }
         return true;
     }
@@ -245,6 +260,7 @@ private:
     int64_t mAudioFrames = 0;
     uint32_t mWidth = 0;
     uint32_t mHeight = 0;
+    bool mTimedOut = false;
 };
 
 } // namespace

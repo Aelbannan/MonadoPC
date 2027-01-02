@@ -151,7 +151,9 @@ void cf::CtrlPartner::updateInput() {
         dispatchOrderButtons();
     }
     pressTalentArtPrompt();
-    startPartyCommand();
+    if (!pressBattleStartPrompt()) {
+        startPartyCommand();
+    }
     runNextAction();
     useSelectedArts();
     if (!isP1) {
@@ -640,12 +642,42 @@ void cf::CtrlPartner::startPartyCommand() {
     CMenuBattleCommu::brightOut(battle_swap::isControlling(mMoveObj) ? 0 : 1);
 }
 
+// Battle-Start Zeal prompt for Player 2 (or swapped-in Player 1).
+bool cf::CtrlPartner::pressBattleStartPrompt() {
+    if (CBattleManager::getInstance()->mSuddenCommu.isActive()) {
+        return false;
+    }
+    const int slot = fights::getPromptSlot(player());
+    CMenuZeal* zeal = slot >= 0 ? CMenuZeal::getInstance(slot) : nullptr;
+    if (zeal == nullptr || zeal->mKind != CMenuZeal::KIND_BATTLE_START ||
+        player()->isDead() || player_menus::isMainMenuOpenFor(player()) ||
+        (getPad()->mPressedButtonFlags & getPadConfigEntry(BUTTON_PROMPT)) == 0) {
+        return false;
+    }
+    CfObjectImplPc* impl = static_cast<CfObjectImplPc*>(player()->mImpl);
+    switch (zeal->getZealResult()) {
+    case CMenuZeal::RESULT_MISSED:
+        impl->onZealFail();
+        break;
+    case CMenuZeal::RESULT_GOOD:
+        impl->applyBattleStartZealSuccess(0, zeal->mShareCount, zeal->mGroupId);
+        zeal->addEffect(0);
+        break;
+    case CMenuZeal::RESULT_BEST:
+        impl->applyBattleStartZealSuccess(1, zeal->mShareCount, zeal->mGroupId);
+        zeal->addEffect(1);
+        break;
+    }
+    return true;
+}
+
 // Between the parts of Dunban's talent art (CtrlPc::handleMenuSelect).
 void cf::CtrlPartner::pressTalentArtPrompt() {
-    CMenuZeal* menu = CMenuZeal::getInstance();
+    const int slot = fights::getPromptSlot(player());
+    CMenuZeal* menu = slot >= 0 ? CMenuZeal::getInstance(slot) : nullptr;
     // Not with isHeldStill: the art holds the character itself, which does not keep the leader from it either
     // (CtrlPc::handleMenuSelect)
-    if (menu != nullptr && menu->mKind == CMenuZeal::KIND_TALENT_ARTS && menu->mSlot == fights::getPromptSlot(player()) &&
+    if (menu != nullptr && menu->mKind == CMenuZeal::KIND_TALENT_ARTS && menu->mSlot == slot &&
         !player()->isDead() && !player()->isStatusActive(BATTLE_STATUS_FAINT) && !player_menus::isMainMenuOpenFor(player()) &&
         (getPad()->mPressedButtonFlags & getPadConfigEntry(BUTTON_PROMPT)) != 0) {
         useTalentArtPrompt(menu);

@@ -63,6 +63,12 @@ struct CancelLimitContext {
     s32 etherArts = 0;
 };
 
+// How many blue and orange support arts of a chain attack keep the multiplier, though another color was before them.
+struct ChainHoldContext {
+    s32 blueArts = 0;
+    s32 orangeArts = 0;
+};
+
 // What a timed cancel gives.
 struct TimedCancelContext {
     s32 recastPercent = 0;
@@ -104,6 +110,7 @@ struct Hooks {
     Hook<HealContext> modifyHeal = nullptr;
     Hook<CancelLimitContext> modifyCancelLimits = nullptr;
     Hook<TimedCancelContext> modifyTimedCancel = nullptr;
+    Hook<ChainHoldContext> modifyChainHolds = nullptr;
     Hook<const HitContext> onHit = nullptr;
     Hook<const KillContext> onKill = nullptr;
     Hook<const TickContext> onTick = nullptr;

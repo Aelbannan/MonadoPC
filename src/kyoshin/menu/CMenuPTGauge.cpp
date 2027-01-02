@@ -3,6 +3,7 @@
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CMenuPTGauge.hpp"
 #include "kyoshin/menu/EnemyNameplateMath.hpp" // PC version
+#include "kyoshin/menu/EnhancedChainList.hpp" // PC version
 #include "monado/config.hpp" // PC version
 #include "monolib/scn/SplitScreen.hpp" // PC version
 
@@ -88,6 +89,7 @@ void CMenuPTGauge::Term() {
     }
 
     mLayoutMem.deleteRegion();
+    enhanced_chain_list::clear(); // PC version
     CMenuPTGauge::sInstance = nullptr;
 }
 
@@ -103,6 +105,7 @@ void CMenuPTGauge::Move() {
     if (cf::fights::getBusyFlags() != 0) { // PC version
         return;
     }
+    enhanced_chain_list::update(); // PC version
 
     switch (mPhase) {
     case PHASE_WAIT: {
@@ -222,6 +225,7 @@ void CMenuPTGauge::cbRenderBefore(CScn*) {
             drawLayout(mLayout, &drawInfo, 0, 1);
         }
     });
+    enhanced_chain_list::draw(); // PC version
 }
 
 CMenuPTGauge* CMenuPTGauge::create(CProcess* parent, CScn* scene) {

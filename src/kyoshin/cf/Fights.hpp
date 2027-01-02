@@ -151,5 +151,9 @@ void onLeave(const CfObjectActor* member);
 // A member has stolen something. It is handed out when that side is done.
 void onTheft(const CfObjectActor* member);
 
+// Battle-Start Zeal shared-group tracking so non-stacking buffs and awards apply once per shared battle start.
+u32 nextBattleStartGroupId();
+bool claimBattleStartSideEffects(u32 groupId);
+
 } // namespace fights
 } // namespace cf

@@ -1,11 +1,13 @@
 // The times of pictures and sound in a video: src/monado/recording/timeline.hpp
 
+#include "../../src/monado/recording/audio_ring.hpp"
 #include "../../src/monado/recording/timeline.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <vector>
 
 using namespace monado::recording;
 
@@ -82,6 +84,69 @@ void testSoundGap() {
     CHECK(step.silence == 0 && !step.skip);
 }
 
+void testSoundRingBuffer() {
+    SoundRingBuffer ring;
+    ring.prepare();
+    CHECK(ring.empty());
+    CHECK(ring.dropped() == 0);
+
+    // Push and pop basic block, verifying sample contents and timestamps.
+    int16_t in[96 * kAudioChannels];
+    for (int i = 0; i < 96 * kAudioChannels; i++) {
+        in[i] = static_cast<int16_t>(i - 50);
+    }
+    CHECK(ring.push(in, 96, 32000, 123456));
+    CHECK(!ring.empty());
+    SoundBlock out;
+    CHECK(ring.pop(out));
+    CHECK(ring.empty());
+    CHECK(out.time == 123456 && out.rate == 32000 && out.frames == 96);
+    for (int i = 0; i < 96 * kAudioChannels; i++) {
+        CHECK_NOTE(out.samples[i] == in[i], "sample " + std::to_string(i));
+    }
+
+    // Large push splits into kMaxAudioBlockFrames chunks with monotonically advancing timestamps.
+    const int bigFrames = kMaxAudioBlockFrames * 2 + 10;
+    std::vector<int16_t> big(static_cast<size_t>(bigFrames) * kAudioChannels);
+    for (size_t i = 0; i < big.size(); i++) {
+        big[i] = static_cast<int16_t>(i & 0x7FFF);
+    }
+    CHECK(ring.push(big.data(), bigFrames, 32000, 1000000));
+    int totalFrames = 0;
+    int64_t prevTime = -1;
+    while (ring.pop(out)) {
+        CHECK(out.time > prevTime);
+        prevTime = out.time;
+        totalFrames += out.frames;
+    }
+    CHECK(totalFrames == bigFrames);
+
+    // Filling past capacity tracks dropped blocks without crashing or corrupting earlier data.
+    ring.reset();
+    const size_t maxUsable = kSoundRingCapacity - 1;
+    for (size_t i = 0; i < maxUsable; i++) {
+        in[0] = static_cast<int16_t>(i);
+        CHECK(ring.push(in, 96, 32000, static_cast<int64_t>(i) * 3000000));
+    }
+    CHECK(ring.dropped() == 0);
+    CHECK(!ring.push(in, 96, 32000, 999999999));
+    CHECK(!ring.push(in, 96, 32000, 999999999));
+    CHECK(ring.dropped() == 2);
+
+    // Wrap-around after draining works cleanly.
+    size_t popped = 0;
+    while (ring.pop(out)) {
+        CHECK_NOTE(out.samples[0] == static_cast<int16_t>(popped), "wrap " + std::to_string(popped));
+        popped++;
+    }
+    CHECK(popped == maxUsable);
+    CHECK(ring.push(in, 96, 32000, 42));
+    CHECK(ring.pop(out) && out.time == 42);
+
+    ring.reset();
+    CHECK(ring.empty() && ring.dropped() == 0);
+}
+
 } // namespace
 
 int main() {
@@ -95,5 +160,6 @@ int main() {
     testSoundDrift(0.0002);
     testSoundDrift(-0.0002);
     testSoundGap();
+    testSoundRingBuffer();
     return test::finish("test_recording_timeline");
 }

@@ -965,8 +965,8 @@ void CArtsInfo::FmtRowEthDamageOverTime(u8 tag, int row) {
     case 0x69:
         effectRate = 0x3c;
         break;
-    case 0x70:
-        effectRate = 0x64;
+    case 0x70: // Summon Earth; PC version: of Earth Discharge, which is weaker in Enhanced mode, and not always 100
+        effectRate = BdatGetU8ByTableKey("pc_arts", "st_val", 0x65);
         break;
     }
     damageLow = RoundHalfAway0(0.01f * (damageLow * effectRate));

@@ -28,11 +28,16 @@ namespace cf {
 
         void reset();
         void tickCount();
+        void openPrompt(); // PC version: without a roll
         int rollActivation(CfObjectActor* target, CfObjectActor* source);
         int checkChanceRoll(CfObjectActor* objA, CfObjectActor* objB);
+        static u16 getBaseChance(CfObjectActor* objA, CfObjectActor* objB); // PC version: without the button
+        bool hasUsedAllPrompts() const; // PC version: in Enhanced mode
+        bool rollEnhanced(s32 chance); // PC version: in Enhanced mode. Uses up the perfect button press
         int readButton(u8* out);
 
         CChainCounter mTotalDamage; //0x14
+        int mForcedRoll = -1; // PC version: for tests, until the end of the chain: 1 succeeds, 0 fails
     };
 }
 

@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -33,6 +35,9 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if !defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
+#include <sys/syscall.h>
+#endif
 extern char** environ;
 #endif
 
@@ -374,13 +379,16 @@ struct Response {
 
 #if defined(_WIN32)
 
-struct HandleCloser {
-    HINTERNET handle;
-    ~HandleCloser() {
+struct WinHttpHandle {
+    HINTERNET handle = nullptr;
+    explicit WinHttpHandle(HINTERNET h) : handle(h) {}
+    ~WinHttpHandle() {
         if (handle != nullptr) {
             WinHttpCloseHandle(handle);
         }
     }
+    WinHttpHandle(const WinHttpHandle&) = delete;
+    WinHttpHandle& operator=(const WinHttpHandle&) = delete;
 };
 
 std::string describeError() {
@@ -416,29 +424,28 @@ Response fetch(const std::string& url, bool, const std::atomic<bool>& cancelled)
     const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
     const std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
 
-    const HandleCloser session{WinHttpOpen(wideUserAgent.c_str(),
-                                           WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
+    const WinHttpHandle session(WinHttpOpen(wideUserAgent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                            WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (session.handle == nullptr) {
-        response.error = describeError();
+        response.error = cancelled ? "no answer in time" : describeError();
         return response;
     }
     // For each step on its own; the loop below looks at the time of all of them
     constexpr int timeout = kTimeoutSeconds * 1000 / 2;
     WinHttpSetTimeouts(session.handle, timeout, timeout, timeout, timeout);
 
-    const HandleCloser connection{WinHttpConnect(session.handle, host.c_str(), parts.nPort, 0)};
-    const HandleCloser request{
+    const WinHttpHandle connection(WinHttpConnect(session.handle, host.c_str(), parts.nPort, 0));
+    const WinHttpHandle request(
         connection.handle == nullptr
             ? nullptr
             : WinHttpOpenRequest(connection.handle, L"GET", path.c_str(), nullptr,
                                  WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                 parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)};
+                                 parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0));
     if (request.handle == nullptr ||
         !WinHttpSendRequest(request.handle, L"Accept: application/vnd.github+json",
                             static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request.handle, nullptr)) {
-        response.error = describeError();
+        response.error = cancelled ? "no answer in time" : describeError();
         return response;
     }
 
@@ -448,7 +455,7 @@ Response fetch(const std::string& url, bool, const std::atomic<bool>& cancelled)
                              WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                              WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
                              WINHTTP_NO_HEADER_INDEX)) {
-        response.error = describeError();
+        response.error = cancelled ? "no answer in time" : describeError();
         return response;
     }
     response.httpStatus = static_cast<int>(status);
@@ -457,7 +464,7 @@ Response fetch(const std::string& url, bool, const std::atomic<bool>& cancelled)
         char buffer[4096];
         DWORD got = 0;
         if (!WinHttpReadData(request.handle, buffer, sizeof(buffer), &got)) {
-            response.error = describeError();
+            response.error = cancelled ? "no answer in time" : describeError();
             return response;
         }
         if (got == 0) {
@@ -515,6 +522,10 @@ int spawnCurl(const std::string& url, bool isTest, int output, pid_t& pid) {
         "--write-out", "\n%{http_code}", // after the answer
         "--", url.c_str(), nullptr};
 
+    // Not what this thread may have inherited from the game
+    sigset_t noSignals;
+    sigemptyset(&noSignals);
+#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
     posix_spawn_file_actions_t actions;
     posix_spawnattr_t attributes;
     int error = posix_spawn_file_actions_init(&actions);
@@ -531,14 +542,8 @@ int spawnCurl(const std::string& url, bool isTest, int output, pid_t& pid) {
     posix_spawn_file_actions_adddup2(&actions, output, STDOUT_FILENO);
     posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
 
-    // Not what this thread may have inherited from the game
-    sigset_t noSignals;
-    sigemptyset(&noSignals);
     posix_spawnattr_setsigmask(&attributes, &noSignals);
-    short flags = POSIX_SPAWN_SETSIGMASK;
-#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT; // macOS: only the three files above
-#endif
+    const short flags = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT; // macOS: only the three files above
     posix_spawnattr_setflags(&attributes, flags);
 
     error = posix_spawnp(&pid, "curl", &actions, &attributes,
@@ -546,6 +551,103 @@ int spawnCurl(const std::string& url, bool isTest, int output, pid_t& pid) {
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
     return error;
+#else
+    // Linux lacks POSIX_SPAWN_CLOEXEC_DEFAULT; fork and close all non-stdio FDs so game FDs never leak into curl.
+    const long openMax = sysconf(_SC_OPEN_MAX);
+    const int fallbackMaxFd =
+        openMax > 3 ? static_cast<int>(std::min<long>(openMax, 1048576L)) : 4096;
+    const pid_t child = fork();
+    if (child < 0) {
+        return errno;
+    }
+    if (child == 0) {
+        sigprocmask(SIG_SETMASK, &noSignals, nullptr);
+        const int devNullIn = open("/dev/null", O_RDONLY);
+        if (devNullIn >= 0) {
+            if (devNullIn != STDIN_FILENO) {
+                dup2(devNullIn, STDIN_FILENO);
+            }
+        }
+        if (output != STDOUT_FILENO) {
+            dup2(output, STDOUT_FILENO);
+        }
+        const int devNullOut = open("/dev/null", O_WRONLY);
+        if (devNullOut >= 0) {
+            if (devNullOut != STDERR_FILENO) {
+                dup2(devNullOut, STDERR_FILENO);
+            }
+        }
+        bool closedAll = false;
+#ifdef SYS_close_range
+        if (syscall(SYS_close_range, 3U, ~0U, 0U) == 0) {
+            closedAll = true;
+        }
+#endif
+#if defined(__linux__) && defined(SYS_getdents64)
+        if (!closedAll) {
+            // Enumerate open FDs directly via raw syscalls (async-signal-safe, no heap allocation).
+            struct LinuxDirent64 {
+                uint64_t d_ino;
+                int64_t d_off;
+                unsigned short d_reclen;
+                unsigned char d_type;
+                char d_name[1];
+            };
+            static_assert(offsetof(LinuxDirent64, d_name) == 19);
+            const int dirFd = open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+            if (dirFd >= 0) {
+                alignas(8) char buf[4096];
+                for (;;) {
+                    const long nread = syscall(SYS_getdents64, dirFd, buf, sizeof(buf));
+                    if (nread < 0) {
+                        if (errno == EINTR) {
+                            continue;
+                        }
+                        break;
+                    }
+                    if (nread == 0) {
+                        closedAll = true;
+                        break;
+                    }
+                    for (long pos = 0; pos < nread;) {
+                        const auto* entry = reinterpret_cast<const LinuxDirent64*>(buf + pos);
+                        if (entry->d_reclen == 0) {
+                            break;
+                        }
+                        const char* p = entry->d_name;
+                        if (*p >= '0' && *p <= '9') {
+                            int fd = 0;
+                            bool valid = true;
+                            while (*p != '\0') {
+                                if (*p < '0' || *p > '9') {
+                                    valid = false;
+                                    break;
+                                }
+                                fd = fd * 10 + (*p - '0');
+                                ++p;
+                            }
+                            if (valid && fd >= 3 && fd != dirFd) {
+                                close(fd);
+                            }
+                        }
+                        pos += entry->d_reclen;
+                    }
+                }
+                close(dirFd);
+            }
+        }
+#endif
+        if (!closedAll) {
+            for (int fd = 3; fd < fallbackMaxFd; ++fd) {
+                close(fd);
+            }
+        }
+        execvp("curl", const_cast<char* const*>(arguments));
+        _exit(errno == ENOENT ? 127 : 126);
+    }
+    pid = child;
+    return 0;
+#endif
 }
 
 Response fetch(const std::string& url, bool isTest, const std::atomic<bool>& cancelled) {
@@ -663,7 +765,8 @@ struct Shared {
     std::atomic<bool> cancelled{false};
 };
 
-// Never destroyed: the thread may outlive shutdown() on Windows
+// Never destroyed: on Windows, shutdown() detaches a blocked WinHTTP worker rather than closing
+// synchronous handles cross-thread, so the worker must not touch destroyed statics on process exit.
 Shared& shared() {
     static Shared& instance = *new Shared;
     return instance;
@@ -787,7 +890,8 @@ void checkNow() {
     shared().cancelled = false;
     try {
         worker() = std::thread([url, isTest] {
-            setStatus(evaluate(fetch(url, isTest, shared().cancelled), MONADO_VERSION_STRING));
+            const Response response = fetch(url, isTest, shared().cancelled);
+            setStatus(evaluate(response, MONADO_VERSION_STRING));
         });
     } catch (const std::system_error&) {
         status.state = State::Failed;
@@ -802,19 +906,16 @@ Status getStatus() {
 }
 
 void shutdown() {
-    shared().cancelled = true;
-    if (!worker().joinable()) {
-        return;
-    }
+    shared().cancelled.store(true, std::memory_order_release);
+    if (worker().joinable()) {
 #ifdef _WIN32
-    // Nothing can interrupt WinHTTP safely. The thread only uses what is never destroyed, and ends
-    // with the process.
-    if (getStatus().state == State::Checking) {
+        // Synchronous WinHTTP handles must not be closed from another thread; detach and let
+        // process exit reclaim the thread (shared() and worker() are intentionally leaked).
         worker().detach();
-        return;
-    }
+#else
+        worker().join();
 #endif
-    worker().join(); // sees `cancelled` within 50 ms
+    }
 }
 
 } // namespace update

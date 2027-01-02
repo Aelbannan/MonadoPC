@@ -36,6 +36,8 @@ enum class GemId : u16 {
     IceImbue = 209,
     WindImbue = 210,
     EarthImbue = 211,
+    BlueChain = 212,
+    OrangeChain = 213,
 };
 
 constexpr u16 kFirstId = 201;
@@ -91,6 +93,10 @@ inline void physicalCancel(CancelLimitContext& context, const ActiveEffect& effe
 
 inline void etherCancel(CancelLimitContext& context, const ActiveEffect& effect) { context.etherArts += effect.value; }
 
+inline void blueChain(ChainHoldContext& context, const ActiveEffect& effect) { context.blueArts += effect.value; }
+
+inline void orangeChain(ChainHoldContext& context, const ActiveEffect& effect) { context.orangeArts += effect.value; }
+
 // An auto-attack has one element beside its own: that with the highest percentage, or the first one worn.
 inline void imbue(AttackElementContext& context, const ActiveEffect& effect) {
     if (!context.isAutoAttack) {
@@ -119,6 +125,12 @@ constexpr Hooks makeTimedCancel(Hook<TimedCancelContext> function) {
 constexpr Hooks makeCancelLimit(Hook<CancelLimitContext> function) {
     Hooks hooks;
     hooks.modifyCancelLimits = function;
+    return hooks;
+}
+
+constexpr Hooks makeChainHold(Hook<ChainHoldContext> function) {
+    Hooks hooks;
+    hooks.modifyChainHolds = function;
     return hooks;
 }
 
@@ -164,6 +176,12 @@ inline constexpr GemSpec kGems[] = {
                  "Converts $1 of auto-attack damage to Wind and boosts it by 25%.", elemental_auto::kElementWind),
     makeImbueGem(GemId::EarthImbue, "Earth Imbue",
                  "Converts $1 of auto-attack damage to Earth and boosts it by 25%.", elemental_auto::kElementEarth),
+    {GemId::BlueChain, "Blue Chain", "Up to $1 blue support Arts per chain keep the multiplier.",
+     elemental_auto::kElementWater, ValueFormat::Number, 3,
+     {1, 1, 2, 2, 3, 3}, {1, 1, 2, 2, 3, 3}, effects::makeChainHold(effects::blueChain)},
+    {GemId::OrangeChain, "Orange Chain", "Up to $1 orange support Arts per chain keep the multiplier.",
+     elemental_auto::kElementFire, ValueFormat::Number, 3,
+     {1, 1, 2, 2, 3, 3}, {1, 1, 2, 2, 3, 3}, effects::makeChainHold(effects::orangeChain)},
 };
 
 constexpr bool areIdsValid() {

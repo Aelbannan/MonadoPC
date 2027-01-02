@@ -230,6 +230,44 @@ void testBonusMath() {
     CHECK(computePartyGaugeDelta(true, 10) == 20);
 }
 
+void testVfxCurves() {
+    // HUD expanding ring + flash curve
+    CHECK(!sampleHudVfx(-1).active);
+    CHECK(!sampleHudVfx(kHudRingDurationFrames).active);
+    float prevScale = 0.0f;
+    float prevAlpha = 2.0f;
+    for (int32_t f = 0; f < kHudRingDurationFrames; ++f) {
+        const HudVfxSample s = sampleHudVfx(f);
+        CHECK_NOTE(s.active, "hud frame " + std::to_string(f));
+        CHECK_NOTE(s.ringScale > prevScale, "hud ring expands");
+        CHECK_NOTE(s.ringAlpha > 0.0f && s.ringAlpha <= prevAlpha, "hud ring fades");
+        if (f < kHudFlashDurationFrames) {
+            CHECK_NOTE(s.flashAlpha > 0.0f, "hud flash active early");
+        } else {
+            CHECK_NOTE(s.flashAlpha == 0.0f, "hud flash finished");
+        }
+        prevScale = s.ringScale;
+        prevAlpha = s.ringAlpha;
+    }
+
+    // World-space expanding cyan ring curve (~8-12 frames)
+    CHECK(kWorldRingDurationFrames >= 8 && kWorldRingDurationFrames <= 12);
+    CHECK(!sampleWorldRing(-1).active);
+    CHECK(!sampleWorldRing(kWorldRingDurationFrames).active);
+    float prevRadius = 0.0f;
+    float prevWorldAlpha = 2.0f;
+    for (int32_t f = 0; f < kWorldRingDurationFrames; ++f) {
+        const WorldRingSample w = sampleWorldRing(f);
+        CHECK_NOTE(w.active, "world frame " + std::to_string(f));
+        CHECK_NOTE(w.radius > prevRadius, "world ring expands");
+        CHECK_NOTE(w.alpha > 0.0f && w.alpha <= prevWorldAlpha, "world ring fades");
+        CHECK_NOTE(w.coreHalfWidth > 0.0f && w.glowHalfWidth > w.coreHalfWidth, "world ring core/glow widths");
+        CHECK_NOTE(w.innerRadius > 0.0f && w.innerRadius < w.radius, "world inner echo ring");
+        prevRadius = w.radius;
+        prevWorldAlpha = w.alpha;
+    }
+}
+
 } // namespace
 
 int main() {
@@ -238,5 +276,6 @@ int main() {
     testCuratedArtToArtPairs();
     testPhysicalAndEtherCancelGems();
     testBonusMath();
+    testVfxCurves();
     return test::finish("art_cancel");
 }

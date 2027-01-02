@@ -8,12 +8,14 @@
 #include "kyoshin/cf/chain/CChainTime.hpp"
 #include "kyoshin/cf/chain/CChainChance.hpp"
 #include "kyoshin/cf/chain/CChainCombo.hpp"
+#include "kyoshin/cf/chain/EnhancedChainRules.hpp" // PC version
 #include "kyoshin/menu/CBattleChainMenuState.hpp"
 #include "kyoshin/CChainCamera.hpp"
 #include "kyoshin/cf/CfGameManagerData.hpp"
 
 
 namespace cf {
+    class CActorMove; // PC version
 
     enum ChainState {
         CHAIN_STATE_IDLE = 0, // no chain running
@@ -61,6 +63,19 @@ namespace cf {
         }
         // PC version: the same for one of those that take part in battles. Who is far away goes on meanwhile.
         bool isRunningFor(const CfObject* object) const { return isRunning() && !fights::isLeftAlone(object); }
+        // PC version: a chain of the party in Enhanced mode, which has its own rules (EnhancedChainRules.hpp).
+        bool isEnhancedChain() const;
+        // The same for one of those that take part in battles, like isRunningFor.
+        bool isEnhancedChainFor(const CfObject* object) const { return isEnhancedChain() && !fights::isLeftAlone(object); }
+        // PC version: what the art of the current member does, for the roll and the party gauge. Others are ignored.
+        void noteCondition(const CfObjectActor* actor);
+        void noteCritical(const CfObjectActor* attacker, bool isArt);
+        void noteStatus(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move, u32 status);
+        void noteCombo(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move, enhanced_chain::Combo combo);
+        void addGaugeArt(const CfObjectActor* giver, s32 points); // Happy Happy
+        void addEnemyBeaten();
+        void noteGauge(s32 points, const CfObject* earner); // what else fills the party gauge, for the list
+        bool isSaved() const { return mIsSaved; }
         // name-guess
         bool isSelectingArts() const {
             if (isRunning() && mHead.mState == CHAIN_STATE_PC_SELECT) return true;
@@ -127,6 +142,27 @@ namespace cf {
         CBattleChainMenuState mChainMenu; //0x1F0C
         CChainCamera mCamera; //0x1F14
         void UpdatePerFrame();
+
+    private:
+        bool isTurnOf(const CfObjectActor* actor);
+        bool isTurnArt(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move);
+        void fillGauge(enhanced_chain::Source source, s32 points);
+        void startTurnArt(CfObjectActor* actor);
+        void payTurnArt();
+        s32 updateRollChance();
+        bool isInTurn() const;
+        bool rollToGoOn();
+        bool isFirstTargetBeaten();
+        void settleGauge();
+        bool useHold(CfObjectActor* actor);
+        void resetEnhancedChain();
+
+        enhanced_chain::Turn mTurn; // PC version
+        bool mHasUsedGaugeArt = false; // PC version
+        bool mIsSaved = false; // PC version: the party gauge has saved the chain
+        bool mIsFirstTargetBeaten = false; // PC version
+        u8 mUsedHolds[9][2] = {}; // PC version: by character, of blue and orange arts
+        u32 mFirstTargetId = 0; // PC version: 0 once the gauge is settled
     };
 
 }

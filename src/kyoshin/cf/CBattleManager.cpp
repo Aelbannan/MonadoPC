@@ -1113,6 +1113,9 @@ void cf::CBattleManager::startMove(cf::CfObjectActor* actor, u32 param) {
         if (!actor->isStatusActive(cf::BATTLE_STATUS_NO_RECAST)) {
             subObj->mRecastLeft = subObj->getRecast();
         }
+        if (sub->mFlags[1].flags & (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS)) {
+            actor->mCritGauge.onArtsStart(); // PC version
+        }
         if (!actor->isStatusActive(0x30)) {
             actor->addValue08(0.0f);
         }
@@ -3167,6 +3170,7 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
     const ReactionSnapshot prevBreak = snapshotReaction(target, cf::BATTLE_STATUS_BREAK);
     const ReactionSnapshot prevDown = snapshotReaction(target, cf::BATTLE_STATUS_DOWN);
     const ReactionSnapshot prevFaint = snapshotReaction(target, cf::BATTLE_STATUS_FAINT);
+    const u32 prevCrushBurstCount = cf::topple_lockout::getReactionTriggerCount();
 
     const bool enhanced = monado::profiles::isEnhanced();
     const bool isMeliaDischarge =
@@ -3216,10 +3220,13 @@ void cf::CBattleManager::carryOutMove(cf::CfObjectActor* actor, cf::CfObjectActo
             }
             return afterCount > prev.count || afterMaxTime > prev.maxTimeLeft;
         };
+        const bool inflictedCrushOrBurst =
+            cf::topple_lockout::didTriggerReactionSince(prevCrushBurstCount, actor->mObjectId, target->mObjectId);
         const bool inflictedReaction =
             didInflictReaction(cf::BATTLE_STATUS_BREAK, prevBreak) ||
             didInflictReaction(cf::BATTLE_STATUS_DOWN, prevDown) ||
-            didInflictReaction(cf::BATTLE_STATUS_FAINT, prevFaint);
+            didInflictReaction(cf::BATTLE_STATUS_FAINT, prevFaint) ||
+            inflictedCrushOrBurst;
         cf::CActorMove hitstopMove = local;
         hitstopMove.mFlags[0].flags = move->mFlags[0].flags;
         cf::hitstop::onHit(actor, target, &hitstopMove, inflictedReaction); // PC version
@@ -3657,8 +3664,10 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
 
                 if (target->isDead()) {
                     if (!(move->mFlags[1].flags & cf::CActorMove::MOVE_SPREAD)) attacker->setActorStatus(cf::ACTOR_STATE_TARGET_DEFEATED);
-                    if (mChain.isRunningFor(attacker)) {
-                        mPartyGauge.addClamped(0x64);
+                    if (mChain.isEnhancedChainFor(attacker)) { // PC version
+                        mChain.addEnemyBeaten();
+                    } else if (mChain.isRunningFor(attacker)) {
+                        mPartyGauge.addClamped(0x64, attacker);
                     }
                     awardEnemyBeaten(target, attacker);
                     canCounter = false;
@@ -3686,12 +3695,19 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                         s32 v = 0;
                         if (attacker->getSkillTable()) attacker->getSkillTable()->GetSum(cf::SKILL_CRITICAL_TENSION, &v);
                         cf::CBattleManager::spInstance->applyTensionEvent(attacker, target, cf::CBattleManager::TENSION_EVENT_CRITICAL, v);
-                        mPartyGauge.addClamped(0xA);
+                        // PC version: limited in Enhanced mode
+                        const bool isArt = (localMove.mFlags[1].flags &
+                                            (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS)) != 0;
+                        if (mChain.isEnhancedChainFor(attacker)) {
+                            mChain.noteCritical(attacker, isArt);
+                        } else if (!monado::profiles::isEnhanced() || attacker->mCritGauge.take(isArt)) {
+                            mPartyGauge.addClamped(0xA, attacker);
+                        }
                     }
                 }
                 if (attacker->isKind(cf::CfObject::KIND_PC)) {
                     if ((localMove.mFlags[0].flags & cf::CActorMove::RESULT_GUARDED) || (localMove.mFlags[0].flags & cf::CActorMove::RESULT_ARMOUR)) {
-                        if (attacker->getTensionLevel() == TENSION_HIGHEST) mPartyGauge.addClamped(0xA);
+                        if (attacker->getTensionLevel() == TENSION_HIGHEST) mPartyGauge.addClamped(0xA, attacker);
                     }
                 }
                 if (localMove.mFlags[1].flags & (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS)) {
@@ -4307,7 +4323,11 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
         }
         if (hit) {
             if (actor->isKind(cf::CfObject::KIND_PC) && sub->mSpCond != cf::CAttackParam::ARTS_COND_NONE) {
-                mPartyGauge.addClamped(0x14);
+                if (mChain.isEnhancedChainFor(actor)) { // PC version: once per art
+                    mChain.noteCondition(actor);
+                } else {
+                    mPartyGauge.addClamped(0x14, actor);
+                }
             }
             if ((int)sub->mSpProc == cf::CAttackParam::ARTS_PROC_STATUS_TIME) {
                 extraTime += (f32)sub->mSpVal1 / 10.0f;
@@ -5466,11 +5486,20 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
         if (target->mKindFlags & cf::CfObject::KIND_PC) {
             if (mEnemyActors.size() == 0) goto fail;
         }
+        const bool enhancedEnemy = monado::profiles::isEnhanced() &&
+                                   (target->mKindFlags & cf::CfObject::KIND_ENE) != 0;
         if (cf::topple_lockout::shouldBlockDazeDuringTopple(
-                (target->mKindFlags & cf::CfObject::KIND_ENE) != 0,
+                enhancedEnemy,
                 target->isStatusActive(cf::BATTLE_STATUS_FAINT),
                 target->mToppleDazeSpent,
                 monado::profiles::isEnhanced())) {
+            cf::CActorMove* tgt = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
+            const bool evadedOrGuarded = tgt != nullptr &&
+                ((tgt->mFlags[0].flags & (cf::CActorMove::RESULT_EVADED | cf::CActorMove::RESULT_GUARDED)) != 0);
+            if (cf::topple_lockout::classifyBlockedDazeFeedback(true, evadedOrGuarded) ==
+                cf::topple_lockout::BlockedDazeFeedback::Resisted) {
+                goto resisted;
+            }
             goto fail;
         }
         if (giver != nullptr) {
@@ -5538,6 +5567,13 @@ s32 cf::CBattleManager::workOutEvent(cf::CfObjectActor* giver, cf::CfObjectActor
                     if (r) goto resisted;
                 }
             }
+        }
+        if (cf::topple_lockout::shouldBlockDazeDuringUnstoppable(
+                enhancedEnemy,
+                cf::topple_lockout::isUnstoppable(target),
+                cf::topple_lockout::isCrushed(target),
+                monado::profiles::isEnhanced())) {
+            goto resisted;
         }
         evt->mSourceKey = 0;
         evt->mGiverId = 0;
@@ -6232,6 +6268,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
         if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
             cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
             cf::topple_lockout::triggerCrush(giver, target, used);
+            mChain.noteCombo(giver, target, used, cf::enhanced_chain::Combo::Crush);
             return 1;
         }
 
@@ -6261,6 +6298,13 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
                 target->isStatusActive(cf::BATTLE_STATUS_FAINT),
                 target->mToppleDazeSpent,
                 monado::profiles::isEnhanced())) {
+            cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
+            const bool evadedOrGuarded = used != nullptr &&
+                ((used->mFlags[0].flags & (cf::CActorMove::RESULT_EVADED | cf::CActorMove::RESULT_GUARDED)) != 0);
+            if (cf::topple_lockout::classifyBlockedDazeFeedback(true, evadedOrGuarded) ==
+                cf::topple_lockout::BlockedDazeFeedback::Resisted) {
+                return markResisted(target, evt, used);
+            }
             return 0;
         }
 
@@ -6353,10 +6397,16 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
         if (enhancedEnemy && cf::topple_lockout::isCrushed(target)) {
             cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
             cf::topple_lockout::triggerBurst(giver, target, used);
+            mChain.noteCombo(giver, target, used, cf::enhanced_chain::Combo::Burst);
             return 1;
         }
-        if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
-            return 0;
+        if (cf::topple_lockout::shouldBlockDazeDuringUnstoppable(
+                enhancedEnemy,
+                cf::topple_lockout::isUnstoppable(target),
+                cf::topple_lockout::isCrushed(target),
+                monado::profiles::isEnhanced())) {
+            cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
+            return markResisted(target, evt, used);
         }
 
         evt->mSourceKey = 0;
@@ -7412,7 +7462,11 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
     }
 
     case cf::BATTLE_STATUS_ADD_PARTY_GAUGE: {
-        mPartyGauge.addClamped(evt->mValue);
+        if (mChain.isEnhancedChainFor(giver)) { // PC version
+            mChain.addGaugeArt(giver, evt->mValue);
+            break;
+        }
+        mPartyGauge.addClamped(evt->mValue, giver);
         break;
     }
 
@@ -8026,6 +8080,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
     // The actor takes the status.
     target->enterStatusEntry(evt);
     time_attack::noteStatus(giver, *target, *evt); // PC version
+    mChain.noteStatus(giver, target, move, evt->mId); // PC version
 
     return 1;
 }

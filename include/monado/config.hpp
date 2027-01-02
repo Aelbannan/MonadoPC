@@ -53,7 +53,7 @@ enum class ButtonPrompts { Original, Automatic, Xbox, PlayStation, Switch, Keybo
 
 enum class OverlayCorner { Off, TopLeft, TopRight, BottomLeft, BottomRight };
 
-// Makes spider-like enemies (Arachnos, Arachno Queens, Antols, Antol Kings) less creepy in Enhanced profiles.
+// Makes spider-like enemies (Arachnos, Arachno Queens, Antols, Antol Kings) less creepy.
 // HideLegs collapses their leg bones cleanly; FriendlySlime replaces them with a painterly slime on two short legs.
 enum class ArachnophobiaMode { Off, HideLegs, FriendlySlime };
 
@@ -100,7 +100,7 @@ struct Config {
     // With an aspectMode that shows more than the Wii: can targets be selected in all of the window? On the Wii,
     // and by default, only in its picture.
     bool wideTargeting = false;
-    // Only active in Enhanced profiles. See ArachnophobiaMode.
+    // Active in both Vanilla and Enhanced profiles. See ArachnophobiaMode.
     ArachnophobiaMode arachnophobiaMode = ArachnophobiaMode::Off;
     bool fullscreen = false;
     bool vsync = true;

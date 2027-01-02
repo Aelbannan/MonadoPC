@@ -417,13 +417,14 @@ class Session:
         target="leader", which gives it to the leader instead. Not a step."""
         return self.request({"cmd": "set_status", "status": status, "seconds": seconds, **options})
 
-    def learn_arts(self, *arts):
-        """Rows of pc_arts, which the leader puts into free slots. Not a step."""
-        return self.request({"cmd": "learn_arts", "arts": list(arts)})
+    def learn_arts(self, *arts, level=None):
+        """Rows of pc_arts, which the leader puts into free slots, and their level from 1 to 12. Not a step."""
+        return self.request({"cmd": "learn_arts", "arts": list(arts), **({"level": level} if level else {})})
 
-    def equip_weapon(self, type):
-        """The first weapon with this wpn_type that the leader can have. 0 is Shulk's Monado. Not a step."""
-        return self.request({"cmd": "equip_weapon", "type": type})
+    def equip_weapon(self, type, damage=None):
+        """The first weapon with this wpn_type that the leader can have, or the strongest one that does not do more than
+        `damage`. 0 is Shulk's Monado. Not a step."""
+        return self.request({"cmd": "equip_weapon", "type": type, **({"damage": damage} if damage else {})})
 
     def foresee_all(self, value=True):
         """Every enemy art starts a vision, until the battle ends. Not a step."""
@@ -437,6 +438,18 @@ class Session:
         """Of everybody in the party. Not a step."""
         return self.request({"cmd": "fill_talent_gauge"})
 
+    def set_party_gauge(self, value):
+        """0 to 300. Not a step."""
+        return self.request({"cmd": "set_party_gauge", "value": value})
+
+    def set_chain_roll(self, success):
+        """Whether the rolls of the chain attack that runs now succeed, until it ends. Enhanced profiles. Not a step."""
+        return self.request({"cmd": "set_chain_roll", "success": success})
+
+    def start_enemy_chain(self):
+        """A chain attack of the enemy that the leader aims at and its group, of which two have to be in the battle. Not a step."""
+        return self.request({"cmd": "start_enemy_chain"})
+
     def give(self, **gift):
         """item=2101, count=3 or money=1000 or quest=1, as if somebody had accepted it, and with finished=True ended"""
         reply = self.request({"cmd": "give", **gift})
@@ -448,7 +461,7 @@ class Session:
         return self.request({"cmd": "party_arts"})["arts"]
 
     def get_enemies(self, weaken=False):
-        """The living ones around the party, with row, level, hp, ready and position. `weaken` leaves the ready ones 1 HP. Not a step."""
+        """The living ones around the party, with row, level, hp, group, ready and position. `weaken` leaves the ready ones 1 HP. Not a step."""
         return self.request({"cmd": "enemies", "weaken": weaken})["enemies"]
 
     def skip_tutorials(self):

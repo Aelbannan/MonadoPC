@@ -943,7 +943,7 @@ std::string toIni(const Config& config) {
     text += "; With auto or 21:9, select targets in all of the window: true, or false (default) only in the part\n"
             "; that the Wii shows.\n";
     text += std::string("wide_targeting = ") + boolName(config.wideTargeting) + "\n";
-    text += "; Arachnophobia mode for Arachnos and Antols (Enhanced profiles): off (default), hide_legs or friendly_slime.\n";
+    text += "; Arachnophobia mode for Arachnos and Antols: off (default), hide_legs or friendly_slime.\n";
     text += "arachnophobia_mode = " + getName(config.arachnophobiaMode, ARACHNOPHOBIA_MODE_NAMES) + "\n";
     text += "; Wait for the screen, against tearing: true (default) or false.\n";
     text += std::string("vsync = ") + boolName(config.vsync) + "\n";

@@ -1,6 +1,7 @@
 // The screen for items that were just received.
 
 #include "kyoshin/menu/CMenuGetItem.hpp"
+#include "kyoshin/menu/EnhancedChainList.hpp" // PC version
 #include "kyoshin/menu/CMenuLandTelop.hpp"
 
 #include "monolib/device/CDeviceVI.hpp"
@@ -134,6 +135,7 @@ void CMenuGetItem::Move() {
     if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT)) {
         return;
     }
+    if (enhanced_chain_list::isOpen()) return; // PC version: that is in the same place
     if (cf::CfGameManager::isSceneStopped()) {
         return;
     }
@@ -190,6 +192,7 @@ void CMenuGetItem::cbRenderBefore(CScn*) {
     if (gmGameFlags & (GAME_MASK_BUSY | GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT)) {
         return;
     }
+    if (enhanced_chain_list::isOpen()) return; // PC version: that is in the same place
     if (cf::CfGameManager::isSceneStopped()) {
         return;
     }

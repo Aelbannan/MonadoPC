@@ -1,5 +1,6 @@
 #include "kyoshin/cf/CfBdat.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/Hitstop.hpp" // PC version
 #include "kyoshin/cf/ImprovedPartyAIBridge.hpp" // PC version
 #include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/CtrlObjectParam.hpp"
@@ -1087,6 +1088,11 @@ int cf::CAIAction::checkAction(cf::CAIActionSlot* in) {
             return 0;
         }
         if (in->mDelay > 0.0f) {
+            in->mReason = cf::CAIActionSlot::REASON_DELAYED;
+            return 0;
+        }
+        // PC version: whoever is frozen after a blow would not notice the input, so the blow waits (before the chance to fail, which counts once)
+        if (hitstop::isActorHitstopped(mOwner)) {
             in->mReason = cf::CAIActionSlot::REASON_DELAYED;
             return 0;
         }

@@ -1,6 +1,7 @@
 #pragma once
 
-// The alpha of the frame buffer as marks of the plants, for the shadows and the light of the lamps. See monolib/scn/PlantMarks.hpp.
+// The alpha of the frame buffer as marks of the plants, for ambient occlusion, shadows, and the light of the lamps.
+// See monolib/scn/PlantMarks.hpp.
 
 namespace monado {
 namespace plant_marks {

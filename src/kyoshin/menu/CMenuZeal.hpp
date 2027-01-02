@@ -26,7 +26,8 @@ public:
     // animations (5x the creation speed).
     f32 getAnimSpeed() const { return mSpeed; }
 
-    static CMenuZeal* sInstance;
+    static constexpr int kMaxSlots = 3; // PC version: matches cf::players::kMaxCount
+    static CMenuZeal* sInstances[kMaxSlots];
 
     /* 0x60 */ CScn* mScn;
     /* 0x64 */ nw4r::lyt::Layout* mGaugeLayout;
@@ -56,7 +57,10 @@ public:
     /* 0xBF */ u8 mReplaced; // a new instance took over: Term keeps sInstance (name-guess)
     /* 0xC0 */ f32 mResultTimer; // name-guess
     /* 0xC4 */ int mState; // a State
+    int mOpenSteps = 0; // PC version: since the button can be pressed
     int mSlot; // PC version: the place in the party of the player who has to press the button
+    u8 mShareCount; // PC version: number of players sharing this QTE (1 = 1x, 2 = split 0.5x)
+    u32 mGroupId; // PC version: shared battle-start group ID for non-stacking side effects
 
     // Named after the animation that runs (name-guess).
     enum State {
@@ -86,6 +90,9 @@ public:
     int getZealResult(); // a Result
 
     static CMenuZeal* getInstance();
+    static CMenuZeal* getInstance(int slot); // PC version: per-slot lookup
+    static CMenuZeal* findByKind(u32 kind); // PC version: lookup across all slots by kind
+    void reassignSlot(int newSlot); // PC version: move active instance between party slots
     void addEffect(int isBest);
 }; // size: 0xC8
 

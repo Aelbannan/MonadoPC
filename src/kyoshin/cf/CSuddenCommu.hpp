@@ -82,6 +82,10 @@ namespace cf{
         /* 0x24 */ volatile u32 mFlags; // volatile: retail reads the flags again after every test
         /* 0x28 */ u32 unk28; // nothing reads these two
         /* 0x2C */ float unk2C;
+        // PC version: co-op split-screen QTE participation & per-player results (bit 0 = P1, bit 1 = P2).
+        u8 mPromptMask;
+        u8 mDoneMask;
+        s8 mPlayerResults[2];
 
         // Battle-manager entry points.
         void reset();
@@ -93,6 +97,7 @@ namespace cf{
 
         // Start gate / scans.
         bool canStart();
+        u8 selectPromptMask(CfObjectActor* initiator); // PC version
         void succeed();
         void fail();
         void updateTimer();

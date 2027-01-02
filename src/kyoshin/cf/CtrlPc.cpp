@@ -191,8 +191,8 @@ void cf::CtrlPc::handleMenuSelect() {
     if (!canTakeOrders()) {
         return;
     }
-    CMenuZeal* h = CMenuZeal::getInstance();
     const int slot = cf::fights::getPaletteSlot(player()); // PC version
+    CMenuZeal* h = CMenuZeal::getInstance(slot);
     if (h != nullptr && h->mKind == CMenuZeal::KIND_TALENT_ARTS && h->mSlot == slot) {
         if ((getPad()->mPressedButtonFlags & getPadConfigEntry(BUTTON_PROMPT)) == 0) {
             return;

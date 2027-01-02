@@ -5,6 +5,9 @@
 #include "monolib/scn/SplitScreen.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp"
 #include "kyoshin/menu/CMenuBattleChain.hpp"
+#include "kyoshin/cf/chain/EnhancedChainRules.hpp" // PC version
+#include "monado/profiles.hpp" // PC version
+#include <cmath>
 #include "kyoshin/cf/CfGameManager.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "monolib/util/MemManager.hpp"
@@ -35,6 +38,21 @@ void CMenuBattleChain::Init() {
 
     nw4r::lyt::Pane* rootPane = mLayout->GetRootPane();
     ApplyFontToTxtPanes(rootPane, CUICfManager::getBattleFont01());
+    if (monado::profiles::isEnhanced()) { // PC version: room for "1.5" instead of one digit
+        constexpr f32 kDigitWidth = 39.0f;
+        for (const char* name : {"txt_num", "txt_num_gl"}) {
+            auto* text = static_cast<nw4r::lyt::TextBox*>(rootPane->FindPaneByName(name, true));
+            text->AllocStringBuffer(4);
+            // The box grows to the right, and the first digit stays where the only one was
+            nw4r::lyt::Size size = text->GetSize();
+            size.width *= 2.0f;
+            text->SetSize(size);
+            text->SetTextPositionH(nw4r::lyt::HORIZONTALPOSITION_LEFT);
+            nw4r::math::VEC3 place = text->GetTranslate();
+            place.x += (size.width - kDigitWidth) * 0.5f;
+            text->SetTranslate(place);
+        }
+    }
 
     mLayout->UnbindAllAnimation();
     mLayout->UnbindAllAnimation();
@@ -318,12 +336,13 @@ void CMenuBattleChain::applyChainType() {
     }
 }
 
-// Counts the chain up. From 5 on the full mark stands in place of the number.
+// Counts the chain up. From 5 on the full mark stands in place of the number (PC version: later in Enhanced mode).
 void CMenuBattleChain::countUp() {
     u8 count = mCount + 1;
     mCount = count;
-    if (count >= 5) {
-        mCount = 5;
+    const int full = monado::profiles::isEnhanced() ? cf::enhanced_chain::kLinkMax : 5; // PC version
+    if (count >= full) {
+        mCount = full;
         mLayout->GetRootPane()->FindPaneByName("pic_chain01", true)->SetVisible(false);
         mLayout->GetRootPane()->FindPaneByName("pic_chain02", true)->SetVisible(true);
         mLayout->GetRootPane()->FindPaneByName("txt_num", true)->SetVisible(false);
@@ -337,6 +356,18 @@ void CMenuBattleChain::countUp() {
         mLayout->GetRootPane()->FindPaneByName("pic_chain01_gl", true)->SetVisible(true);
         mLayout->GetRootPane()->FindPaneByName("pic_chain02_gl", true)->SetVisible(false);
         mLayout->GetRootPane()->FindPaneByName("txt_num_gl", true)->SetVisible(true);
+        if (monado::profiles::isEnhanced()) { // PC version: the multiplier, which may have a fraction. Enemy chains have no counter
+            const f32 multiplier = cf::enhanced_chain::linkMultiplier(mCount);
+            const bool isWhole = multiplier == std::floor(multiplier);
+            for (const char* name : {"txt_num", "txt_num_gl"}) {
+                if (isWhole) {
+                    setLayoutTextBoxNumber(mLayout, name, static_cast<int>(multiplier));
+                } else {
+                    setLayoutTextBoxFloat(mLayout, name, multiplier);
+                }
+            }
+            return;
+        }
         setLayoutTextBoxNumber(mLayout, "txt_num", mCount);
         setLayoutTextBoxNumber(mLayout, "txt_num_gl", mCount);
     }

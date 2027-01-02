@@ -23,6 +23,7 @@ f32 getDamageBonus(CfObjectActor* attacker, CfObjectActor* target, const CActorM
 f32 getHealBonus(CfObjectActor* giver, CfObjectActor* target, const CActorMove* move);
 battle_hooks::CancelLimitContext getCancelLimits(CfObjectActor* actor);
 battle_hooks::TimedCancelContext getTimedCancelBonus(CfObjectActor* actor);
+battle_hooks::ChainHoldContext getChainHolds(CfObjectActor* actor);
 
 // Something has happened. They look themselves whether it is only shown by a vision, and whether it counts.
 void onHit(CfObjectActor* attacker, CfObjectActor* target, const CActorMove* move, s32 damage);

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
+#include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/plugin/BdatExtend.hpp"
 
 namespace cf::enhanced_bdat {
@@ -46,6 +47,63 @@ inline std::vector<u8> patchPassiveSkillHelpTable(
         }
     }
 
+    return edited ? ext.build() : std::vector<u8>{};
+}
+
+// The damage of the party's poison (Lurgy and Earth Discharge) against Vanilla, in percent. It ticks 15 times.
+inline constexpr u32 kPoisonPercent = 75;
+
+// Builds an overridden pc_arts table with weaker poison. Empty in Vanilla mode or if no row was changed.
+inline std::vector<u8> patchPoisonArts(const BdatHeader* baseArts, bool enhanced) {
+    if (!enhanced || baseArts == nullptr) {
+        return {};
+    }
+    monado::bdat::TableExtender ext(baseArts);
+    if (!ext.isValid()) {
+        return {};
+    }
+    const s32 rowBase = static_cast<s32>(CBdat::getRowBase(baseArts));
+    const u32 rowCount = CBdat::getMaxRow(baseArts);
+    bool edited = false;
+    for (u32 i = 0; i < rowCount; ++i) {
+        const s32 rowId = rowBase + static_cast<s32>(i);
+        if (getBdatStringColumnValue(baseArts, "st_type", rowId).h != cf::BATTLE_STATUS_DOT_D) continue;
+        auto row = ext.editRow(rowId);
+        if (!row.isValid()) continue;
+        row.setU8("st_val", static_cast<u8>(getBdatStringColumnValue(baseArts, "st_val", rowId).b * kPoisonPercent / 100));
+        edited = true;
+    }
+    return edited ? ext.build() : std::vector<u8>{};
+}
+
+// Ties of Friendship raises the chance of a chain attack by 5% in Vanilla, and here as much as Chain of Friendship.
+// For that, linking it costs more: 35 affinity coins instead of 14 (Chain of Friendship costs 45).
+inline constexpr u8 kChainSkillPercent = 15;
+inline constexpr u16 kChainSkillCoins = 35;
+
+// Builds an overridden BTL_PSVskill table in which no skill for the chance of chain attacks gives less, and the ones
+// raised cost more coins. Empty in Vanilla mode or if no row was changed.
+inline std::vector<u8> patchChainSkills(const BdatHeader* basePsvSkills, bool enhanced) {
+    if (!enhanced || basePsvSkills == nullptr) {
+        return {};
+    }
+    monado::bdat::TableExtender ext(basePsvSkills);
+    if (!ext.isValid()) {
+        return {};
+    }
+    const s32 rowBase = static_cast<s32>(CBdat::getRowBase(basePsvSkills));
+    const u32 rowCount = CBdat::getMaxRow(basePsvSkills);
+    bool edited = false;
+    for (u32 i = 0; i < rowCount; ++i) {
+        const s32 rowId = rowBase + static_cast<s32>(i);
+        if (getBdatStringColumnValue(basePsvSkills, "skill", rowId).b != cf::SKILL_CHAIN_CHANCE_UP) continue;
+        if (getBdatStringColumnValue(basePsvSkills, "val1", rowId).b >= kChainSkillPercent) continue;
+        auto row = ext.editRow(rowId);
+        if (!row.isValid()) continue;
+        row.setU8("val1", kChainSkillPercent);
+        row.setU16("point_SP", kChainSkillCoins); // the coins; "point_PP" is the price of learning the skill
+        edited = true;
+    }
     return edited ? ext.build() : std::vector<u8>{};
 }
 

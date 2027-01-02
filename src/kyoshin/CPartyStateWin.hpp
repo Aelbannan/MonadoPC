@@ -100,6 +100,7 @@ private:
     void StateViewToEquip();
     void StateEquipModelIn();
     void RefreshTitleHelp();
+    void RefreshEquipTitleHelp(); // PC version
     bool isOwnerReady(); // PC version
     void updateState(); // PC version
     void reloadFieldMember(); // PC version: was in StateEquipChanged

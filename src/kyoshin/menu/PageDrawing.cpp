@@ -42,8 +42,8 @@ void setupPlainColor() {
 
 namespace {
 
-void drawQuad(f32 x, f32 y, f32 width, f32 height, Color color, const Part* part) {
-    const Color colors[nw4r::lyt::VERTEXCOLOR_MAX] = {color, color, color, color};
+void drawQuad(f32 x, f32 y, f32 width, f32 height, Color top, Color bottom, const Part* part) {
+    const Color colors[nw4r::lyt::VERTEXCOLOR_MAX] = {top, top, bottom, bottom};
     nw4r::lyt::detail::TexCoord coord[1];
     if (part != nullptr) {
         coord[0][nw4r::lyt::VERTEXCOLOR_LT] = {part->u0, part->v0};
@@ -90,13 +90,13 @@ void setupPicture(TPLPalette* palette, const Style& style) {
 
 void drawRect(f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha) {
     setupPlainColor();
-    drawQuad(x, y, width, height, fade(color, alpha), nullptr);
+    drawQuad(x, y, width, height, fade(color, alpha), fade(color, alpha), nullptr);
 }
 
 void drawPicture(const nw4r::lyt::TexMap& map, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style,
                  const Part& part) {
     setupPicture(map, style);
-    drawQuad(x, y, width, height, Color(255, 255, 255, alpha), &part);
+    drawQuad(x, y, width, height, fade(style.top, alpha), fade(style.bottom, alpha), &part);
 }
 
 void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style,
@@ -210,6 +210,33 @@ void drawText(const wchar_t* text, f32 x, f32 y, f32 height, const Style& style,
     writer.SetupGX();
     GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
     writer.Print(text);
+}
+
+f32 getTextWidth(const wchar_t* text, f32 height, const nw4r::ut::Font* font) {
+    if (font == nullptr) {
+        font = CDeviceFont::getFontInfo(1)->getFont();
+    }
+    nw4r::ut::TextWriterBase<wchar_t> writer;
+    writer.SetFont(*font);
+    const f32 scale = height / static_cast<f32>(font->GetHeight());
+    writer.SetScale(scale, scale);
+    return writer.CalcStringWidth(text, static_cast<int>(std::wcslen(text)));
+}
+
+void drawFittingText(const wchar_t* text, f32 x, f32 y, f32 maxWidth, f32 height, const Style& style, u8 alpha, Align align,
+                     const nw4r::ut::Font* font) {
+    const f32 needed = getTextWidth(text, height, font);
+    const f32 fitted = (needed > maxWidth && maxWidth > 0.0f) ? height * (maxWidth / needed) : height;
+    drawText(text, x, y, fitted, style, alpha, align, font);
+}
+
+void drawScrollbar(f32 x, f32 y, f32 height, int top, int visible, int total, u8 alpha) {
+    if (total <= visible || visible <= 0) {
+        return;
+    }
+    const f32 part = height / static_cast<f32>(total);
+    drawRect(x, y, 3.0f, height, kBelt, alpha);
+    drawRect(x, y + part * static_cast<f32>(top), 3.0f, part * static_cast<f32>(visible), kLine, alpha);
 }
 
 f32 drawParagraph(const wchar_t* text, f32 x, f32 y, f32 width, f32 height, f32 lineHeight, const Style& style, u8 alpha) {

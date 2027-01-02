@@ -122,6 +122,14 @@ TimedCancelContext getTimedCancelBonus(CfObjectActor* actor) {
     return context;
 }
 
+ChainHoldContext getChainHolds(CfObjectActor* actor) {
+    ChainHoldContext context;
+    if (canHaveEffects(actor)) {
+        run(actor, &Hooks::modifyChainHolds, context);
+    }
+    return context;
+}
+
 void onHit(CfObjectActor* attacker, CfObjectActor* target, const CActorMove* move, s32 damage) {
     if (!canHaveEffects(attacker) || isOnlyShown(attacker)) {
         return;

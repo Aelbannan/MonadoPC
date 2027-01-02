@@ -504,7 +504,7 @@ int cf::CAttackParam::checkUse(cf::CfObjectActor* actor, int flags) {
         }
         if (owner->mDataIndex == cf::CHARA_REYN && (mFlags & ARTS_FLAG_IS_ARTS)) {
             if ((int)mStType == 0xff && owner->mHeldStatusId == 0) result |= USE_CANNOT_ACT;
-            if (owner->isStatusActive(cf::BATTLE_STATUS_GUARD_STANCE) &&
+            if (!(flags & USE_IN_GUARD_STANCE) && owner->isStatusActive(cf::BATTLE_STATUS_GUARD_STANCE) &&
                 (int)mStType != cf::BATTLE_STATUS_GUARD_STANCE) result |= USE_CANNOT_ACT;
         }
         if (owner->mDataIndex == cf::CHARA_SHARLA) {

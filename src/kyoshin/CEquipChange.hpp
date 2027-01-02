@@ -53,6 +53,7 @@ public:
     int GetCursorKind();
     int GetCursorGemSlot();
     int TakeOff();
+    bool ResetAllAppearance();
     int TakeEquipChanged();
     void ShowMemberCursor(bool visible);
     void ShowDescription();

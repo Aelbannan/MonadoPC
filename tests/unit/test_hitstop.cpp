@@ -122,15 +122,43 @@ void testDurations() {
         CHECK(approxEq(d.attackerFrames, kCritOrPositionalFrames));
         CHECK(approxEq(d.targetFrames, kCritOrPositionalFrames));
     }
-    // 4f Break / Topple / Daze wins over crit/positional/normal art.
+    // 4f reaction (Break / Topple / Daze / Crush / Burst) wins over crit/positional/normal art.
     {
         HitQuery q = baseNormalArt();
         q.isCritical = true;
         q.isPositional = true;
-        q.inflictedBreakToppleDaze = true;
+        q.inflictedReaction = true;
         const auto d = evaluateHitstop(q);
         CHECK(approxEq(d.attackerFrames, kBreakToppleDazeFrames));
         CHECK(approxEq(d.targetFrames, kBreakToppleDazeFrames));
+    }
+    // 4f reaction also triggers on non-damaging effect arts (e.g. Burst).
+    {
+        HitQuery q{};
+        q.isEnhanced = true;
+        q.isPlayerControlled = true;
+        q.isCleanHit = true;
+        q.inflictedReaction = true;
+        const auto d = evaluateHitstop(q);
+        CHECK(approxEq(d.attackerFrames, kBreakToppleDazeFrames));
+        CHECK(approxEq(d.targetFrames, kBreakToppleDazeFrames));
+    }
+    // Reactions still respect Enhanced/Chain/Vision/CleanHit gating.
+    {
+        HitQuery q = baseNormalArt();
+        q.inflictedReaction = true;
+        q.inChainAttack = true;
+        const auto d = evaluateHitstop(q);
+        CHECK(approxEq(d.attackerFrames, 0.0f));
+        CHECK(approxEq(d.targetFrames, 0.0f));
+    }
+    {
+        HitQuery q = baseNormalArt();
+        q.inflictedReaction = true;
+        q.isEnhanced = false;
+        const auto d = evaluateHitstop(q);
+        CHECK(approxEq(d.attackerFrames, 0.0f));
+        CHECK(approxEq(d.targetFrames, 0.0f));
     }
 }
 
@@ -145,11 +173,11 @@ void testBossTargetFreeze() {
         CHECK(approxEq(d.attackerFrames, kCritOrPositionalFrames));
         CHECK(approxEq(d.targetFrames, 0.0f));
     }
-    // Boss / Unique Monster DOES freeze on Break / Topple / Daze.
+    // Boss / Unique Monster DOES freeze on reactions (Break / Topple / Daze / Crush / Burst).
     {
         HitQuery q = baseNormalArt();
         q.targetIsBossOrUnique = true;
-        q.inflictedBreakToppleDaze = true;
+        q.inflictedReaction = true;
         const auto d = evaluateHitstop(q);
         CHECK(approxEq(d.attackerFrames, kBreakToppleDazeFrames));
         CHECK(approxEq(d.targetFrames, kBreakToppleDazeFrames));

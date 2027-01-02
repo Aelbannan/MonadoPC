@@ -125,6 +125,8 @@ CLoadoutWin::CLoadoutWin()
       mContentParent(nullptr),
       mFlashPane(nullptr),
       mCur(nullptr),
+      mConfirmWin(CSysWin::SYS_WIN_KIND_SELECT_SINGLE),
+      mConfirmCur(nullptr),
       mState(STATE_CLOSED),
       mReady(true),
       mLoaded(false),
@@ -169,13 +171,14 @@ void CLoadoutWin::applyOverlayHelpBar(CTitleAHelp& help) {
         {0, "Rename", "mf00_com00_btn35.tpl"}, // R (L/R cycle)
         {0, "Close", "mf00_com00_btn31.tpl"},  // B
     };
-    const CTitleAHelp::CustomHelpItem wiiItems[4] = {
-        {51, "Apply", nullptr},  // A
-        {126, "Save", nullptr},  // 1
-        {58, "Clear", nullptr},  // 2
-        {108, "Close", nullptr}, // B
+    const CTitleAHelp::CustomHelpItem wiiItems[5] = {
+        {51, "Apply", nullptr},   // A
+        {126, "Save", nullptr},   // 1
+        {58, "Clear", nullptr},   // 2
+        {149, "Rename", nullptr}, // D-pad Left/Right
+        {108, "Close", nullptr},  // B
     };
-    help.setCustomHelp(classic ? classicItems : wiiItems, classic ? 5 : 4);
+    help.setCustomHelp(classic ? classicItems : wiiItems, 5);
     help.layoutHelpRow(0);
 }
 
@@ -189,6 +192,7 @@ void CLoadoutWin::load() {
     mMemRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x50000, "CLoadoutWin", 0);
     mContentRegion.createRegion(mtl::MemManager::getHandleMEM2(), 0x30000, "CLoadoutWinContent", 0);
     mRegionCreated = true;
+    mConfirmWin.loadSystemArc();
     for (int i = 0; i < ARC_COUNT; ++i) {
         mArcDone[i] = false;
     }
@@ -259,6 +263,9 @@ void CLoadoutWin::buildLayouts() {
     mCur = CCur18(CUICfManager::getArcResourceAccessor());
     mCur.initLayout();
     mCur.SetVisible(0);
+    mConfirmCur = CCur18(CUICfManager::getArcResourceAccessor());
+    mConfirmCur.initLayout();
+    mConfirmCur.SetVisible(0);
     mMemRegion.validateHeap();
     mLoaded = true;
 }
@@ -329,6 +336,7 @@ void CLoadoutWin::teardown() {
     mState = STATE_CLOSED;
     mFade = 0.0f;
     mFlashFrames = 0;
+    mConfirm.reset();
     if (mBgUsed) {
         mBgTex.release();
         mBgUsed = false;
@@ -340,6 +348,8 @@ void CLoadoutWin::teardown() {
     delete mPaneLayout;
     mPaneLayout = nullptr;
     mCur.cleanup();
+    mConfirmWin.termLayout();
+    mConfirmCur.cleanup();
     for (nw4r::lyt::ArcResourceAccessor*& arc : mArcs) {
         if (arc != nullptr) {
             releaseArcResourceAccessor(arc);
@@ -367,6 +377,7 @@ void CLoadoutWin::open(u16 charId, Category category) {
     mCategory = category;
     mSlot = 0;
     mFlashFrames = 0;
+    mConfirm.reset();
     mMessage.clear();
 
     setBodyTop(category == Category::Arts ? kBodyTopArts : kBodyTop);
@@ -383,6 +394,7 @@ void CLoadoutWin::open(u16 charId, Category category) {
 
     refresh();
     mCur.SetVisible(0);
+    mConfirmCur.SetVisible(0);
     mFade = 0.0f;
     mState = STATE_IN;
     applyFade();
@@ -393,6 +405,11 @@ void CLoadoutWin::close() {
     if (mState != STATE_OPEN) {
         return;
     }
+    if (mConfirmWin.isOpened()) {
+        mConfirmWin.close();
+        mConfirmCur.SetVisible(0);
+    }
+    mConfirm.reset();
     mCur.SetVisible(0);
     mState = STATE_OUT;
     playUISound(0xE);
@@ -423,6 +440,20 @@ void CLoadoutWin::update() {
     mFrameLayout->Animate(0);
     mPaneLayout->Animate(0);
     mCur.Update();
+    mConfirmWin.dispatchPhase();
+    if (mConfirm.phase == kyoshin::loadout_confirm::Phase::Opening && mConfirmWin.isIdle()) {
+        mConfirm.onOpened();
+        mConfirmCur.SetVisible(1);
+        placeConfirmCursor();
+    } else if (mConfirm.phase == kyoshin::loadout_confirm::Phase::Closing && mConfirmWin.isIdle()) {
+        const kyoshin::loadout_confirm::Effect effect = mConfirm.onClosed();
+        if (effect == kyoshin::loadout_confirm::Effect::SaveSlot) {
+            commitSave(mSlot);
+        } else if (effect == kyoshin::loadout_confirm::Effect::ClearSlot) {
+            commitClear(mSlot);
+        }
+    }
+    mConfirmCur.Update();
 }
 
 // The page rises a little while it appears.
@@ -450,8 +481,12 @@ void CLoadoutWin::draw(nw4r::lyt::DrawInfo* drawInfo) {
     }
     drawLayout(mFrameLayout, drawInfo, 0, 1);
     drawLayout(mPaneLayout, drawInfo, 0, 1);
-    if (mState == STATE_OPEN) {
+    if (mState == STATE_OPEN && !mConfirmWin.isOpened()) {
         mCur.DrawLayout(drawInfo);
+    }
+    mConfirmWin.drawLayout(drawInfo);
+    if (mConfirmWin.isOpened()) {
+        mConfirmCur.DrawLayout(drawInfo);
     }
 }
 
@@ -470,6 +505,57 @@ void CLoadoutWin::placeCursor() {
     VEC3 pos(kPaneLeft + 28.0f, kRowTop - (mSlot + 0.5f) * kRowHeight, 0.0f);
     pos.x *= mContentParent->GetScale().x;
     mCur.setRootPaneTranslate(&pos);
+}
+
+void CLoadoutWin::openConfirm(kyoshin::loadout_confirm::Pending pending) {
+    if (!mConfirmWin.isReady() || mConfirmWin.mLayout == nullptr) {
+        mConfirm.reset();
+        return;
+    }
+    mConfirmWin.setTexts(const_cast<char*>(kyoshin::loadout_confirm::questionText(pending)), nullptr);
+    mConfirmWin.setAnswers(const_cast<char*>(kyoshin::loadout_confirm::yesText()),
+                           const_cast<char*>(kyoshin::loadout_confirm::noText()));
+    mConfirmWin.setButtonHelp(0);
+    mConfirmWin.open();
+    mConfirmCur.SetVisible(0);
+    playUISound(3);
+}
+
+void CLoadoutWin::placeConfirmCursor() {
+    if (mConfirmWin.mLayout == nullptr) {
+        return;
+    }
+    VEC3 pos = CSysWin::getPaneScreenPos(&mConfirmWin, static_cast<u8>(mConfirm.choice));
+    mConfirmCur.setRootPaneTranslate(&pos);
+}
+
+void CLoadoutWin::commitSave(int slot) {
+    switch (mCategory) {
+    case monado::loadouts::Category::Gear:
+        monado::loadouts::setGearLoadout(mCharId, slot, cf::loadouts::captureGear(mCharId));
+        break;
+    case monado::loadouts::Category::Skills:
+        monado::loadouts::setSkillLoadout(mCharId, slot, cf::loadouts::captureSkills(mCharId));
+        break;
+    case monado::loadouts::Category::Arts:
+        monado::loadouts::setArtsLoadout(mCharId, slot, cf::loadouts::captureArts(mCharId));
+        break;
+    case monado::loadouts::Category::Character:
+        monado::loadouts::setCharacterLoadout(mCharId, slot, cf::loadouts::captureCharacter(mCharId));
+        break;
+    }
+    mMessage.clear();
+    refresh();
+    triggerRowFlash();
+    playUISound(0x93);
+}
+
+void CLoadoutWin::commitClear(int slot) {
+    monado::loadouts::clearSlot(mCharId, mCategory, slot);
+    mMessage.clear();
+    refresh();
+    triggerRowFlash();
+    playUISound(0x77);
 }
 
 void CLoadoutWin::triggerRowFlash() {
@@ -896,13 +982,17 @@ void CLoadoutWin::showCharacter(const cf::loadouts::SlotPreview& p) {
         addArt(p.arts[i], left + 24.0f + 47.5f * static_cast<f32>(i % 4), i < 4 ? 48.0f : 10.0f, 0.7f, false);
     }
 
-    addHeading("Skills", left, -30.0f, width);
-    addTreeName(p.skillBranch, left + 50.0f, -78.0f, 0.95f);
+    addHeading("Skills", left, -20.0f, width);
+    addTreeName(p.skillBranch, left + 50.0f, -60.0f, 0.82f);
     char text[64];
     std::snprintf(text, sizeof(text), "Links  %d", p.linkedCount);
-    addText(text, left + 110.0f, -67.0f, 80.0f, ALIGN_LEFT, kTextLight);
+    addText(text, left + 106.0f, -51.0f, 84.0f, ALIGN_LEFT, kTextLight);
     std::snprintf(text, sizeof(text), "Coins  %d", p.linkedCoins);
-    addText(text, left + 110.0f, -89.0f, 80.0f, ALIGN_LEFT, kTextLight);
+    addText(text, left + 106.0f, -69.0f, 84.0f, ALIGN_LEFT, kTextLight);
+
+    addHeading("Gambits", left, -95.0f, width);
+    addText(monado::loadouts::formatGambitSlotLabel(p.gambitSlot), left, -120.0f, width, ALIGN_LEFT,
+            p.gambitSlot >= 0 ? kTextLight : kTextFaint);
 
     std::vector<cf::loadouts::GemPreview> gems = p.weapon.gems;
     for (const cf::loadouts::EquipPreview& piece : p.armor) {
@@ -946,16 +1036,65 @@ CLoadoutWin::InputResult CLoadoutWin::handleInput(cf::CfPadData* pad) {
     const u32 cancelBtn = classic ? PAD_INPUT_FLAG_CLASSIC_B : PAD_INPUT_FLAG_CORE_B;
     const u32 saveBtn = classic ? PAD_INPUT_FLAG_CLASSIC_X : PAD_INPUT_FLAG_1;
     const u32 clearBtn = classic ? PAD_INPUT_FLAG_CLASSIC_Y : PAD_INPUT_FLAG_2;
+    const bool upBtn = (turbo & (PAD_INPUT_FLAG_UP | PAD_INPUT_FLAG_LSTICK_UP)) != 0;
+    const bool downBtn = (turbo & (PAD_INPUT_FLAG_DOWN | PAD_INPUT_FLAG_LSTICK_DOWN)) != 0;
     const bool renamePrev =
         classic ? ((turbo & PAD_INPUT_FLAG_CLASSIC_L) != 0) : ((turbo & (PAD_INPUT_FLAG_LEFT | PAD_INPUT_FLAG_LSTICK_LEFT)) != 0);
     const bool renameNext =
         classic ? ((turbo & PAD_INPUT_FLAG_CLASSIC_R) != 0) : ((turbo & (PAD_INPUT_FLAG_RIGHT | PAD_INPUT_FLAG_LSTICK_RIGHT)) != 0);
 
-    if ((turbo & (PAD_INPUT_FLAG_UP | PAD_INPUT_FLAG_LSTICK_UP)) != 0) {
+    namespace confirm = kyoshin::loadout_confirm;
+
+    if (mConfirm.isPopupActive()) {
+        confirm::Input popupInput;
+        bool hasInput = true;
+        if ((pressed & cancelBtn) != 0) {
+            popupInput = confirm::Input::Cancel;
+        } else if ((pressed & confirmBtn) != 0) {
+            popupInput = confirm::Input::Confirm;
+        } else if (upBtn) {
+            popupInput = confirm::Input::Up;
+        } else if (downBtn) {
+            popupInput = confirm::Input::Down;
+        } else if ((pressed & saveBtn) != 0) {
+            popupInput = confirm::Input::Save;
+        } else if ((pressed & clearBtn) != 0) {
+            popupInput = confirm::Input::Clear;
+        } else {
+            hasInput = false;
+        }
+        if (!hasInput) {
+            return INPUT_NONE;
+        }
+        const confirm::Effect effect = confirm::handleInput(mConfirm, popupInput, true);
+        switch (effect) {
+        case confirm::Effect::MovePopupCursor:
+            placeConfirmCursor();
+            playUISound(1);
+            break;
+        case confirm::Effect::ClosePopupAccepted:
+            playUISound(3);
+            mConfirmWin.close();
+            mConfirmCur.SetVisible(0);
+            break;
+        case confirm::Effect::ClosePopupCancelled:
+            if (popupInput == confirm::Input::Confirm) {
+                playUISound(6);
+            }
+            mConfirmWin.close();
+            mConfirmCur.SetVisible(0);
+            break;
+        default:
+            break;
+        }
+        return INPUT_NONE;
+    }
+
+    if (upBtn) {
         moveCursor(mSlot - 1);
         return INPUT_NONE;
     }
-    if ((turbo & (PAD_INPUT_FLAG_DOWN | PAD_INPUT_FLAG_LSTICK_DOWN)) != 0) {
+    if (downBtn) {
         moveCursor(mSlot + 1);
         return INPUT_NONE;
     }
@@ -966,45 +1105,52 @@ CLoadoutWin::InputResult CLoadoutWin::handleInput(cf::CfPadData* pad) {
         playUISound(2);
         return INPUT_NONE;
     }
+
+    confirm::Input button;
     if ((pressed & cancelBtn) != 0) {
+        button = confirm::Input::Cancel;
+    } else if ((pressed & saveBtn) != 0) {
+        button = confirm::Input::Save;
+    } else if ((pressed & clearBtn) != 0) {
+        button = confirm::Input::Clear;
+    } else if ((pressed & confirmBtn) != 0) {
+        button = confirm::Input::Confirm;
+    } else {
+        return INPUT_NONE;
+    }
+
+    const int slot = mSlot;
+    const bool slotUsed = monado::loadouts::isSlotUsed(mCharId, mCategory, slot);
+    const confirm::Effect effect = confirm::handleInput(mConfirm, button, slotUsed);
+
+    switch (effect) {
+    case confirm::Effect::None:
+        return INPUT_NONE;
+
+    case confirm::Effect::CloseWindow:
         close();
         return INPUT_NONE;
-    }
-    const int slot = mSlot;
-    if ((pressed & saveBtn) != 0) {
-        switch (mCategory) {
-        case monado::loadouts::Category::Gear:
-            monado::loadouts::setGearLoadout(mCharId, slot, cf::loadouts::captureGear(mCharId));
-            break;
-        case monado::loadouts::Category::Skills:
-            monado::loadouts::setSkillLoadout(mCharId, slot, cf::loadouts::captureSkills(mCharId));
-            break;
-        case monado::loadouts::Category::Arts:
-            monado::loadouts::setArtsLoadout(mCharId, slot, cf::loadouts::captureArts(mCharId));
-            break;
-        case monado::loadouts::Category::Character:
-            monado::loadouts::setCharacterLoadout(mCharId, slot, cf::loadouts::captureCharacter(mCharId));
-            break;
-        }
+
+    case confirm::Effect::OpenOverwritePopup:
+    case confirm::Effect::OpenClearPopup:
+        openConfirm(mConfirm.pending);
+        return INPUT_NONE;
+
+    case confirm::Effect::RejectedEmpty:
         mMessage.clear();
         refresh();
-        triggerRowFlash();
-        playUISound(0x93);
+        playUISound(5);
         return INPUT_NONE;
-    }
-    if ((pressed & clearBtn) != 0) {
-        if (monado::loadouts::isSlotUsed(mCharId, mCategory, slot)) {
-            monado::loadouts::clearSlot(mCharId, mCategory, slot);
-            mMessage.clear();
-            refresh();
-            triggerRowFlash();
-            playUISound(0x77);
-        } else {
-            playUISound(5);
-        }
+
+    case confirm::Effect::SaveSlot:
+        commitSave(slot);
         return INPUT_NONE;
-    }
-    if ((pressed & confirmBtn) != 0) {
+
+    case confirm::Effect::ClearSlot:
+        commitClear(slot);
+        return INPUT_NONE;
+
+    case confirm::Effect::ApplySlot: {
         if (!cf::loadouts::canApplyLoadout(mCharId)) {
             mMessage = cf::fights::isCharacterInBattle(mCharId) ? "Cannot apply while in battle."
                                                                 : "Cannot change this character right now.";
@@ -1012,7 +1158,7 @@ CLoadoutWin::InputResult CLoadoutWin::handleInput(cf::CfPadData* pad) {
             playUISound(5);
             return INPUT_NONE;
         }
-        if (!monado::loadouts::isSlotUsed(mCharId, mCategory, slot)) {
+        if (!slotUsed) {
             mMessage.clear();
             refresh();
             playUISound(5);
@@ -1042,6 +1188,10 @@ CLoadoutWin::InputResult CLoadoutWin::handleInput(cf::CfPadData* pad) {
         triggerRowFlash();
         playUISound(report.totalSkipped() > 0 ? 0x12 : 3);
         return report.gearChanged ? INPUT_APPLIED_GEAR_CHANGED : INPUT_APPLIED;
+    }
+
+    default:
+        return INPUT_NONE;
     }
 
     return INPUT_NONE;

@@ -690,20 +690,7 @@ void cf::CfObjectImplWalker::onJoinBattle() {
         }
     }
     // name-guess: the first enemy: the timing press for the start of the battle, unless arts opened it.
-    if (!cf::fights::hasEnemies(mActor)) { // PC version: or none of this player
-        if (!(mActor->getSelectedMove()->mFlags[1].flags & (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS))) {
-            {
-                bool off = getGameFlag(FLAG_TUTORIAL_SUDDEN_COMMU) == 0;
-                if (!off) {
-                    CUICfManager::createZealMenu(CMenuZeal::KIND_BATTLE_START, 1.0f);
-                    cf::CfObjectEff* effect = CTaskGameEff::createCasterEffect(0xC3, nullptr);
-                    if (effect != nullptr) {
-                        effect->setHalves(1); // PC version: the button is for the leader (CMenuZeal)
-                    }
-                }
-            }
-        }
-    }
+    tryStartBattleStartZeal();
     CfObjectImplPc::onJoinBattle();
 }
 
@@ -1385,88 +1372,7 @@ void cf::CfObjectImplWalker::updateTboxOpening() {
 // The timing press at the start of a battle succeeded (isBest: with RESULT_BEST): raises the lowest
 // tension of the party, and the ON_PRESS skills may give it a status.
 void cf::CfObjectImplWalker::onZealSuccess(u32 isBest) {
-    {
-        CfEnumListHolder holderA;
-        holderA.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
-        for (u32 i = 0; i < holderA.get()->mObjList.mCount; i++) {
-            cf::CfObjectActor* rec = getObjectActor(
-                holderA.get()->getObjectAt((int)i));
-            if (rec->getTensionLevel() == TENSION_LOWEST) {
-                rec->setTensionLevel(TENSION_LOW);
-            }
-        }
-    }
-
-    if (isBest != 0) {
-        cf::CBattleManager::getInstance()->applyTensionEvent(mActor, nullptr, cf::CBattleManager::TENSION_EVENT_BATTLE_START_BEST, 0);
-    } else {
-        cf::CBattleManager::getInstance()->applyTensionEvent(mActor, nullptr, cf::CBattleManager::TENSION_EVENT_BATTLE_START, 0);
-    }
-    CCharVoiceMan::enqueueBattleBeginVoice(mActor);
-
-    CfEnumListHolder holder;
-    holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
-    for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
-        cf::CfObjectActor* rec = getObjectActor(
-            holder.get()->getObjectAt((int)i));
-        if (rec->getSkillTable() == nullptr) continue;
-
-        s32 effectValue;
-        s32 chance;
-        f32 effectTime;
-        cf::CBattleStateEntry spawn;
-        // getSkillTable() is called again for every query.
-        cf::CActorParamSkillTable* sub = rec->getSkillTable();
-        // The two for the resistances have a chance to work, the others always do. Each goes to the whole party.
-        if (sub->QuerySumMaxFloat(cf::SKILL_PARTY_PHYS_RESIST_UP_ON_PRESS, &effectValue, &chance, &effectTime) &&
-            (s32)ml::math::mtRand(100) < chance) {
-            memset(&spawn, 0, sizeof(cf::CBattleStateEntry));
-            spawn.mId = cf::BATTLE_STATUS_PHYS_RESIST_UP;
-            spawn.mValue = effectValue;
-            spawn.mTimeLeft = effectTime;
-            for (u32 j = 0; j < holder.get()->mObjList.mCount; j++) {
-                cf::CfObjectActor* item = getObjectActor(
-                    holder.get()->getObjectAt((int)j));
-                cf::CBattleManager::getInstance()->applySelfEvent(item, &spawn,
-                    cf::SKILL_PARTY_PHYS_RESIST_UP_ON_PRESS);
-            }
-        }
-        sub = rec->getSkillTable();
-        if (sub->QuerySumMaxFloat(cf::SKILL_PARTY_ETHER_RESIST_UP_ON_PRESS, &effectValue, &chance, &effectTime) &&
-            (s32)ml::math::mtRand(100) < chance) {
-            memset(&spawn, 0, sizeof(cf::CBattleStateEntry));
-            spawn.mId = cf::BATTLE_STATUS_ETHER_RESIST_UP;
-            spawn.mValue = effectValue;
-            spawn.mTimeLeft = effectTime;
-            for (u32 j = 0; j < holder.get()->mObjList.mCount; j++) {
-                cf::CfObjectActor* item = getObjectActor(
-                    holder.get()->getObjectAt((int)j));
-                cf::CBattleManager::getInstance()->applySelfEvent(item, &spawn,
-                    cf::SKILL_PARTY_ETHER_RESIST_UP_ON_PRESS);
-            }
-        }
-        sub = rec->getSkillTable();
-        if (sub->QuerySumFloat(cf::SKILL_PARTY_ATTACK_SPEED_UP_ON_PRESS, &effectValue, &effectTime)) {
-            memset(&spawn, 0, sizeof(cf::CBattleStateEntry));
-            spawn.mId = cf::BATTLE_STATUS_ATTACK_SPEED_UP;
-            spawn.mValue = effectValue;
-            spawn.mTimeLeft = effectTime;
-            for (u32 j = 0; j < holder.get()->mObjList.mCount; j++) {
-                cf::CfObjectActor* item = getObjectActor(
-                    holder.get()->getObjectAt((int)j));
-                cf::CBattleManager::getInstance()->applySelfEvent(item, &spawn,
-                    cf::SKILL_PARTY_ATTACK_SPEED_UP_ON_PRESS);
-            }
-        }
-        sub = rec->getSkillTable();
-        if (sub->GetSum(cf::SKILL_PARTY_TENSION_ON_PRESS, &effectValue)) {
-            for (u32 j = 0; j < holder.get()->mObjList.mCount; j++) {
-                cf::CfObjectActor* item = getObjectActor(
-                    holder.get()->getObjectAt((int)j));
-                item->addTension(effectValue);
-            }
-        }
-    }
+    applyBattleStartZealSuccess(isBest, 1, 0);
 }
 
 void cf::CfObjectImplWalker::onZealFail() {}
