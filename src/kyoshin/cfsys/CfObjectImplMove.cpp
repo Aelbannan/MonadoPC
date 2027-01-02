@@ -1019,7 +1019,9 @@ void cf::CfObjectImplMove::onTransition(CActParamAnim* src, u32 kind, const CAct
                 actor->setActorStatus(cf::ACTOR_STATE_CAST);
                 break;
             }
-            if (!cf::CBattleManager::getInstance()->isBattleMember(actor)) {
+            // PC version: without a battle while a mission ends, which ends the Daze of its characters, too
+            if (cf::CBattleManager::getInstance() != nullptr &&
+                !cf::CBattleManager::getInstance()->isBattleMember(actor)) {
                 cf::CfObjectActor* member = mActor;
                 if ((member->mActorFlags & cf::CActorParam::ACTOR_FLAG_OUT_OF_BATTLE) == 0 &&
                     !member->hasActorStatus(cf::ACTOR_STATE_REVIVE) &&

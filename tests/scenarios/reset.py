@@ -206,6 +206,15 @@ def strike(team):
     get_in_reach(team)
 
 
+def dazed(team):
+    """The end of the mission ends the Daze, too, and who stands up then must not look for the battle, which is gone. That
+    was a crash."""
+    fight(team)
+    team.game.set_status(0xF, 60, target="leader")
+    team.step(20)
+    expect(0xF in team.state()["members"][0]["statuses"], "the leader is not dazed")
+
+
 def cutscene(team):
     go_to_colony(team)
     team.game.play_cutscene(CUTSCENE)
@@ -283,7 +292,7 @@ def saved_game(team):
 STATES = {
     "party_and_menus": [another_party, items_and_quests, expert_level, beaten_enemies, menus_of_both, page_of_player2],
     "talks_and_windows": [two_talks, trade, quest_window, tutorial],
-    "fights_and_scenes": [crafting, fight, strike, cutscene, cutscene_that_begins, cutscene_that_loads],
+    "fights_and_scenes": [crafting, fight, dazed, strike, cutscene, cutscene_that_begins, cutscene_that_loads],
     "loads_and_settings": [map_that_loads, player2_unplugged, settings, saved_game],
     "time_attack": [challenge, challenge_that_begins, challenge_that_asks],
 }
