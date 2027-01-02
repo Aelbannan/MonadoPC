@@ -566,9 +566,10 @@ void testPatchPassiveSkillHelpTable() {
     CHECK(getBdatStringColumnValue(patched, "type", 3).b == 1);
 }
 
-// A minimal table with a u8 and a second column of one or two bytes, and 3 rows (rowBase = 1).
+// A minimal table with a u8, a second column of one or two bytes, a u16 if it has a name, and 3 rows (rowBase = 1).
 SyntheticTable buildSyntheticValueTable(const char* tableName, const char* valueName, const u8 (&values)[3],
-                                        const char* typeName, BdatCellType typeCell, const u16 (&types)[3]) {
+                                        const char* typeName, BdatCellType typeCell, const u16 (&types)[3],
+                                        const char* costName = nullptr, const u16 (&costs)[3] = {0, 0, 0}) {
     std::vector<u8> buf(sizeof(BdatHeader), 0);
     auto appendBytes = [&](const void* data, size_t n) -> u16 {
         const u16 off = static_cast<u16>(buf.size());
@@ -583,6 +584,8 @@ SyntheticTable buildSyntheticValueTable(const char* tableName, const char* value
     BdatColHdrValue hType{BDAT_COL_VALUE, static_cast<u8>(typeCell), 0x02};
     const u16 hValueOff = appendBytes(&hValue, sizeof(hValue));
     const u16 hTypeOff = appendBytes(&hType, sizeof(hType));
+    BdatColHdrValue hCost{BDAT_COL_VALUE, BDAT_CELL_U16, 0x04};
+    const u16 hCostOff = appendBytes(&hCost, sizeof(hCost));
 
     constexpr u16 kBuckets = 4;
     const u16 hashBaseOff = static_cast<u16>(buf.size());
@@ -602,15 +605,17 @@ SyntheticTable buildSyntheticValueTable(const char* tableName, const char* value
     };
     addCol(valueName, hValueOff);
     addCol(typeName, hTypeOff);
+    if (costName != nullptr) addCol(costName, hCostOff);
 
     const u16 dataOff = static_cast<u16>(buf.size());
-    constexpr u16 kStride = 4;
+    constexpr u16 kStride = 6;
     buf.resize(buf.size() + 3 * kStride, 0);
 
     const u32 strOff = static_cast<u32>(buf.size());
     for (int i = 0; i < 3; ++i) {
         buf[dataOff + i * kStride] = values[i];
         std::memcpy(buf.data() + dataOff + i * kStride + 2, &types[i], sizeof(u16));
+        std::memcpy(buf.data() + dataOff + i * kStride + 4, &costs[i], sizeof(u16));
     }
     buf.push_back(0); // no strings
 
@@ -651,7 +656,8 @@ void testPatchPoisonArts() {
 void testPatchChainSkills() {
     SyntheticTable skills = buildSyntheticValueTable(
         "BTL_PSVskill", "val1", {5, 5, 15}, "skill", BDAT_CELL_U8,
-        {cf::SKILL_CRITICAL_HEALS, cf::SKILL_CHAIN_CHANCE_UP, cf::SKILL_CHAIN_CHANCE_UP});
+        {cf::SKILL_CRITICAL_HEALS, cf::SKILL_CHAIN_CHANCE_UP, cf::SKILL_CHAIN_CHANCE_UP},
+        "point_SP", {14, 14, 45});
     CHECK(cf::enhanced_bdat::patchChainSkills(nullptr, /*enhanced=*/true).empty());
     CHECK(cf::enhanced_bdat::patchChainSkills(skills.header(), /*enhanced=*/false).empty());
 
@@ -663,6 +669,10 @@ void testPatchChainSkills() {
     CHECK(getBdatStringColumnValue(patched, "val1", 1).b == 5);
     CHECK(getBdatStringColumnValue(patched, "val1", 2).b == 15);
     CHECK(getBdatStringColumnValue(patched, "val1", 3).b == 15);
+    // It costs more coins for that, and Chain of Friendship as much as before.
+    CHECK(getBdatStringColumnValue(patched, "point_SP", 1).h == 14);
+    CHECK(getBdatStringColumnValue(patched, "point_SP", 2).h == 25);
+    CHECK(getBdatStringColumnValue(patched, "point_SP", 3).h == 45);
 }
 
 } // namespace

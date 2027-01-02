@@ -77,10 +77,12 @@ inline std::vector<u8> patchPoisonArts(const BdatHeader* baseArts, bool enhanced
 }
 
 // Ties of Friendship raises the chance of a chain attack by 5% in Vanilla, and here as much as Chain of Friendship.
+// For that, linking it costs more: 25 affinity coins instead of 14 (Chain of Friendship costs 45).
 inline constexpr u8 kChainSkillPercent = 15;
+inline constexpr u16 kChainSkillCoins = 25;
 
-// Builds an overridden BTL_PSVskill table in which no skill for the chance of chain attacks gives less. Empty in Vanilla
-// mode or if no row was changed.
+// Builds an overridden BTL_PSVskill table in which no skill for the chance of chain attacks gives less, and the ones
+// raised cost more coins. Empty in Vanilla mode or if no row was changed.
 inline std::vector<u8> patchChainSkills(const BdatHeader* basePsvSkills, bool enhanced) {
     if (!enhanced || basePsvSkills == nullptr) {
         return {};
@@ -99,6 +101,7 @@ inline std::vector<u8> patchChainSkills(const BdatHeader* basePsvSkills, bool en
         auto row = ext.editRow(rowId);
         if (!row.isValid()) continue;
         row.setU8("val1", kChainSkillPercent);
+        row.setU16("point_SP", kChainSkillCoins); // the coins; "point_PP" is the price of learning the skill
         edited = true;
     }
     return edited ? ext.build() : std::vector<u8>{};
