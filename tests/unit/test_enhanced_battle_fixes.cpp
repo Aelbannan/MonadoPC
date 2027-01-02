@@ -581,6 +581,36 @@ void testCriticalDrainHealGiver() {
     CHECK(criticalDrainHealGiver(nullOwner, /*enhanced=*/true) == nullptr);
 }
 
+void testCriticalDrainMultiHitArtScaling() {
+    // Auto-attacks (isArt=false) are never multi-hit arts.
+    CHECK(!isMultiHitArt(/*isArt=*/false, /*dmgType=*/1, /*dmgTime=*/1));
+    CHECK(!isMultiHitArt(/*isArt=*/false, /*dmgType=*/1, /*dmgTime=*/2));
+    // Single-hit arts and non-dmgType-1 arts (including dmgType == 0 in pc_arts) are not multi-hit arts.
+    CHECK(!isMultiHitArt(/*isArt=*/true, /*dmgType=*/1, /*dmgTime=*/1));
+    CHECK(!isMultiHitArt(/*isArt=*/true, /*dmgType=*/0, /*dmgTime=*/2));
+    CHECK(!isMultiHitArt(/*isArt=*/true, /*dmgType=*/2, /*dmgTime=*/4));
+    // Multi-hit arts have isArt=true, dmgType=1, dmgTime>1.
+    CHECK(isMultiHitArt(/*isArt=*/true, /*dmgType=*/1, /*dmgTime=*/2));
+    CHECK(isMultiHitArt(/*isArt=*/true, /*dmgType=*/1, /*dmgTime=*/5));
+
+    // Vanilla always keeps the full skill percentage (2%) even on multi-hit arts.
+    CHECK(criticalDrainHealPercent(2, /*isArt=*/true, /*dmgType=*/1, /*dmgTime=*/4, /*enhanced=*/false) == 2);
+    CHECK(criticalDrainHealPercent(2, /*isArt=*/true, /*dmgType=*/1, /*dmgTime=*/1, /*enhanced=*/false) == 2);
+    CHECK(criticalDrainHealPercent(2, /*isArt=*/false, /*dmgType=*/1, /*dmgTime=*/1, /*enhanced=*/false) == 2);
+
+    // Enhanced reduces multi-hit art hits to 1%, while keeping single-hit arts and auto-attacks at 2%.
+    CHECK(criticalDrainHealPercent(2, /*isArt=*/true, /*dmgType=*/1, /*dmgTime=*/2, /*enhanced=*/true) == 1);
+    CHECK(criticalDrainHealPercent(2, /*isArt=*/true, /*dmgType=*/1, /*dmgTime=*/5, /*enhanced=*/true) == 1);
+    CHECK(criticalDrainHealPercent(2, /*isArt=*/true, /*dmgType=*/1, /*dmgTime=*/1, /*enhanced=*/true) == 2);
+    CHECK(criticalDrainHealPercent(2, /*isArt=*/true, /*dmgType=*/0, /*dmgTime=*/2, /*enhanced=*/true) == 2);
+    CHECK(criticalDrainHealPercent(2, /*isArt=*/true, /*dmgType=*/2, /*dmgTime=*/4, /*enhanced=*/true) == 2);
+    CHECK(criticalDrainHealPercent(2, /*isArt=*/false, /*dmgType=*/1, /*dmgTime=*/1, /*enhanced=*/true) == 2);
+
+    // Non-positive or already-1% values are never increased.
+    CHECK(criticalDrainHealPercent(0, /*isArt=*/true, /*dmgType=*/1, /*dmgTime=*/3, /*enhanced=*/true) == 0);
+    CHECK(criticalDrainHealPercent(1, /*isArt=*/true, /*dmgType=*/1, /*dmgTime=*/3, /*enhanced=*/true) == 1);
+}
+
 } // namespace
 
 int main() {
@@ -601,5 +631,6 @@ int main() {
     testOverCapEnemyStatScale();
     testEnemyCounterRate();
     testCriticalDrainHealGiver();
+    testCriticalDrainMultiHitArtScaling();
     return test::finish("enhanced_battle_fixes");
 }

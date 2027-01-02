@@ -16,6 +16,7 @@ namespace cf::enhanced_bdat {
 namespace {
 
 std::vector<u8> sExtendedSkillTable;
+std::vector<u8> sExtendedPassiveSkillHelpTable;
 
 void buildSkillListTable() {
     const BdatHeader* baseSkills = CBdat::getBaseFP("BTL_skilllist");
@@ -78,9 +79,28 @@ void rebuildBuffListTable() {
     }
 }
 
+void rebuildPassiveSkillHelpTable() {
+    if (!monado::profiles::isEnhanced()) {
+        CBdat::setTableOverride("MNU_PSskil", nullptr);
+        sExtendedPassiveSkillHelpTable.clear();
+        return;
+    }
+    if (!sExtendedPassiveSkillHelpTable.empty()) {
+        CBdat::setTableOverride("MNU_PSskil", reinterpret_cast<BdatHeader*>(sExtendedPassiveSkillHelpTable.data()));
+        return;
+    }
+    const BdatHeader* baseHelp = CBdat::getBaseFP("MNU_PSskil");
+    const BdatHeader* basePsvSkills = CBdat::getBaseFP("BTL_PSVskill");
+    sExtendedPassiveSkillHelpTable = patchPassiveSkillHelpTable(baseHelp, basePsvSkills, true);
+    if (!sExtendedPassiveSkillHelpTable.empty()) {
+        CBdat::setTableOverride("MNU_PSskil", reinterpret_cast<BdatHeader*>(sExtendedPassiveSkillHelpTable.data()));
+    }
+}
+
 void registerAll() {
     CBdat::clearTableOverrides();
     sExtendedSkillTable.clear();
+    sExtendedPassiveSkillHelpTable.clear();
     cf::custom_statuses::resetHelpShown();
     // In either kind of profile, so that the list does not depend on the profiles played before. Only Enhanced ones
     // give them ids, without which they cannot be applied.
