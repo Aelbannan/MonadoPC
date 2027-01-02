@@ -5,6 +5,7 @@
 #include "kyoshin/MenuUtil.hpp"
 #include <nw4r/lyt.h>
 #include "kyoshin/menu/PageDrawing.hpp" // PC version
+#include "kyoshin/menu/EnemyNameplate.hpp" // PC version
 #include "monolib/lib/CLayoutRegion.hpp"
 #include "kyoshin/IUICf.hpp"
 #include "kyoshin/menu/PcCursorState.hpp"
@@ -177,6 +178,9 @@ public:
     // PC version, see StatusIcons.hpp: the mark of each panel, and the rows beside the level of the target
     std::unique_ptr<page_drawing::Pane> mMarkPanes[24];
     std::unique_ptr<page_drawing::Pane> mRowsPane;
+    std::unique_ptr<enemy_nameplate::Nameplate> mNameplate; // PC version: made when top_enemy_nameplate is on
+    u32 mLastNameplateTargetId[CSplitScreen::COUNT] = {};   // PC version: for tests
+    bool mLastNameplateDrewMark[CSplitScreen::COUNT] = {};  // PC version: for tests
     CPcSelectCursor mSelectCursors[CSplitScreen::COUNT]; // PC version: one for each player
     // 0x82C
     u32 mTargetId;
@@ -198,8 +202,13 @@ public:
     virtual void Term();
     virtual void Move();
     virtual void cbRenderBefore(CScn* scene);
+    virtual bool OnFileEvent(CEventFile* event); // PC version
     virtual bool isInWorld() const { return true; } // PC version
     // PC version
+    static bool isLevelHidden(const cf::CfObject* obj);
+    static u32 getShownTargetIdForHalf(int half);
+    static bool isNameplateShownInHalf(int half);
+    cf::CfObject* getNameplateTarget(int half) const;
     u32 getShownTargetId();
     void placePanel(MenuEnemyPanel& panel, cf::CfObject* obj);
     void placeForHalf();

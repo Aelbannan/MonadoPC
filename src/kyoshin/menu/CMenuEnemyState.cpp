@@ -448,6 +448,7 @@ void CMenuEnemyState::Term() {
         pane.reset();
     }
     mRowsPane.reset();
+    mNameplate.reset();
     for (CPcSelectCursor& cursor : mSelectCursors) {
         if (cursor.mpLayout != nullptr) {
             delete cursor.mpLayout;
@@ -585,13 +586,55 @@ CPcSelectCursor& CMenuEnemyState::getSelectCursor(int place) {
     return cursor;
 }
 
-// PC version: the target of the player whose half is being drawn.
-u32 CMenuEnemyState::getShownTargetId() {
-    if (CSplitScreen::getHalf() == 0) {
+// PC version: enemies whose level is shown as "???" and marked as strong.
+bool CMenuEnemyState::isLevelHidden(const cf::CfObject* obj) {
+    if (obj == nullptr || (obj->mKindFlags & cf::CfObject::KIND_ENE) == 0) {
+        return false;
+    }
+    const int id = obj->mDataIndex;
+    return static_cast<u32>(id - 0x967) <= 1 || id == 0x96b || id == 0x9c9;
+}
+
+// PC version: the target of the player in `half`.
+u32 CMenuEnemyState::getShownTargetIdForHalf(int half) {
+    if (half == 0) {
         return cf::CfObjectSelectorData::getInstance()->mPrimary.mResult;
     }
     cf::CfObjectActor* member = getObjectActor(cf::CfGameManager::getPlayer(1));
     return member != nullptr ? member->getTargetId() : 0;
+}
+
+// PC version: the target of the player whose half is being drawn.
+u32 CMenuEnemyState::getShownTargetId() { return getShownTargetIdForHalf(CSplitScreen::getHalf()); }
+
+// PC version: the live enemy shown in the top-center nameplate for `half`, even if culled from its world panel.
+cf::CfObject* CMenuEnemyState::getNameplateTarget(int half) const {
+    if (mNameplate == nullptr || !monado::config::getTopEnemyNameplate() || !isMenuEnabled()) {
+        return nullptr;
+    }
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfBusy(half)) {
+        return nullptr;
+    }
+    const u32 targetId = getShownTargetIdForHalf(half);
+    if (targetId == 0) {
+        return nullptr;
+    }
+    cf::CfObject* obj = findObjectById(static_cast<int>(targetId));
+    if (obj == nullptr || !obj->isKind(cf::CfObject::KIND_ENE)) {
+        return nullptr;
+    }
+    cf::CfObjectActor* actor = getObjectActor(obj);
+    if (actor == nullptr || actor->getHp() <= 0.0f) {
+        return nullptr;
+    }
+    if (actor->getSubModel() != nullptr && actor->getSubModel()->mFlags.bit(26)) {
+        return nullptr;
+    }
+    return obj;
+}
+
+bool CMenuEnemyState::isNameplateShownInHalf(int half) {
+    return sInstance != nullptr && sInstance->getNameplateTarget(half) != nullptr;
 }
 
 // PC version: the marks of the layout that both halves share, as updateTargetPanel sets them for a new target.
@@ -630,10 +673,16 @@ void CMenuEnemyState::placeForHalf() {
     mInfoLayout->Animate(0);
 }
 
+// PC version: the font of the nameplate
+bool CMenuEnemyState::OnFileEvent(CEventFile* event) { return mNameplate != nullptr && mNameplate->attach(event); }
+
 void CMenuEnemyState::Move() {
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
         return;
+    }
+    if (mNameplate == nullptr && monado::config::getTopEnemyNameplate()) { // PC version
+        mNameplate = std::make_unique<enemy_nameplate::Nameplate>(this);
     }
     if (!isMenuEnabled()) {
         return;
@@ -764,6 +813,13 @@ static f32 getPanelScale() {
 }
 
 void CMenuEnemyState::cbRenderBefore(CScn*) {
+    const int half = CSplitScreen::getHalf();
+    mLastNameplateTargetId[half] = 0;
+    mLastNameplateDrewMark[half] = false;
+    if (!CSplitScreen::isActive()) {
+        mLastNameplateTargetId[1] = 0;
+        mLastNameplateDrewMark[1] = false;
+    }
     CTaskGame::getInstance();
     if (CTaskGame::isExiting() || (gmPauseFlags & PAUSE_FLAG_EXITING) != 0) {
         return;
@@ -771,7 +827,7 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
     if (!isMenuEnabled()) {
         return;
     }
-    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfBusy(CSplitScreen::getHalf())) { // PC version
+    if (cf::fights::getBusyFlags() != 0 || cf::fights::isHalfBusy(half)) { // PC version
         return;
     }
 
@@ -816,13 +872,23 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
             }
         }
 
+        // PC version: the name and the HP of the targeted enemy are at the top of the screen, only its marker stays in the world
+        const bool usesNameplate = mNameplate != nullptr && monado::config::getTopEnemyNameplate();
+        cf::CfObject* nameplateTarget = getNameplateTarget(half);
+        const u32 nameplateTargetId = nameplateTarget != nullptr ? nameplateTarget->getObjectId() : 0;
+        bool pinnedInPanel = false;
         for (u8 i = 0; i < 0x18; i++) {
             MenuEnemyPanel& p = mPanels[indices[i]];
+            // Hide the world-space info/gauge for a selected enemy whenever the setting is on (avoids a 1-frame flash at 0 HP).
+            const bool isPinned = usesNameplate && p.visible != 0 && p.isSelected != 0 && p.isEnemy != 0;
+            if (isPinned && p.actorId == nameplateTargetId) {
+                pinnedInPanel = true;
+            }
             if (p.visible != 0 && p.inView != 0) {
                 // PC version: around the place of the panel
                 const nw4r::math::VEC3 place = p.gaugeLayout->GetRootPane()->GetTranslate();
                 const LayoutZoom zoom(getPanelScale(), place.x, place.y);
-                if (p.isSelected != 0) {
+                if (p.isSelected != 0 && !isPinned) {
                     drawLayout(mInfoLayout, &drawInfo, 0, 1, OutsideArea::Show);
                 }
                 {
@@ -830,10 +896,22 @@ void CMenuEnemyState::cbRenderBefore(CScn*) {
                     drawFlag = (drawFlag == 0) ? 1 : 0;
                     drawLayout(p.targetLayout, &drawInfo, drawFlag, 1, OutsideArea::Show);
                 }
-                if (!p.hideGauge) {
+                if (!p.hideGauge && !isPinned) {
                     drawLayout(p.gaugeLayout, &drawInfo, 0, 1, OutsideArea::Show);
                 }
             }
+        }
+
+        mLastNameplateTargetId[half] = nameplateTargetId;
+        mLastNameplateDrewMark[half] = false;
+        if (nameplateTarget != nullptr) {
+            if (!pinnedInPanel && !status_icons::isDetailed()) {
+                if (cf::CfObjectActor* actor = getObjectActor(nameplateTarget)) {
+                    updateStatusIcons(actor);
+                }
+            }
+            const LayoutZoom zoom(getHudScale() * (CSplitScreen::isDrawing() ? enemy_nameplate::kSplitScale : 1.0f), 0.0f, 224.0f);
+            mLastNameplateDrewMark[half] = mNameplate->draw(nameplateTarget, mInfoLayout, &drawInfo);
         }
 
         for (int place = 0; place < CSplitScreen::COUNT; place++) {
@@ -1138,16 +1216,9 @@ void CMenuEnemyState::updateTargetInfo(MenuEnemyPanel* panel) {
     } else if (panel->isEnemy != 0) {
         mEnemyPane->SetVisible(true);
         cf::CfObjectActor* actor = (getObjectActor(obj));
-        u32 levelHidden = 0;
-        if ((obj->mKindFlags & cf::CfObject::KIND_ENE) != 0) {
-            int id = obj->mDataIndex;
-            if ((u32)(id - 0x967) <= 1 || id == 0x96b || id == 0x9c9) {
-                levelHidden = 1;
-            }
-        }
         s32 level = static_cast<s32>(static_cast<u32>(
             actor->getLevel()));
-        if (levelHidden != 0) {
+        if (isLevelHidden(obj)) {
             LayoutSetTextBoxFmtValue(mInfoLayout, "txt_lv00",
                           BdatGetStrByTableKey("MNU_battle",
                                         "name", 7),
@@ -1297,8 +1368,8 @@ void CMenuEnemyState::updateVisionDamage(MenuEnemyPanel* panel, f32 hp, f32 maxH
         return;
     }
 
-    // Damage from a spike hits the party members, other damage the target of the vision.
-    if ((vision->mFlags & cf::CBattleStateEntry::FLAG_FROM_SPIKE) == 0) {
+    // Fatal visions hit the party members; other visions preview damage on the foreseen target.
+    if ((vision->mFlags & cf::CVisionSub::VISION_FATAL) == 0) {
         cf::CfObject* shown =
             findObjectById(static_cast<int>(panel->actorId));
         if (shown == nullptr) {
@@ -1335,8 +1406,8 @@ void CMenuEnemyState::updateVisionDamage(MenuEnemyPanel* panel, f32 hp, f32 maxH
     PaneSetVtxColorByName(panel->gaugeLayout, "pic_tgbar_f",
                   (panel->isPc != 0) ? 0x0CD8FDFF : 0xFAF01EFF);
 
-    if (((vision->mFlags & cf::CBattleStateEntry::FLAG_SHOW_IN_GROUP) != 0) ||
-        ((vision->mFlags & cf::CBattleStateEntry::FLAG_FROM_SPIKE) != 0)) {
+    if (((vision->mFlags & cf::CVisionSub::VISION_TARGET_DIES) != 0) ||
+        ((vision->mFlags & cf::CVisionSub::VISION_FATAL) != 0)) {
         nw4r::lyt::Pane* deathPic = panel->gaugeLayout->GetRootPane()
                 ->FindPaneByName("pic_pic_death", true);
         deathPic->SetVisible(true);
@@ -1372,17 +1443,9 @@ void CMenuEnemyState::updateMarkerColor(MenuEnemyPanel* panel) {
     if (pc == nullptr) return;
     s32 levelDiff = (s32)pc->getLevel();
 
-    s32 alwaysRed = 0;
     cf::CfObject* obj =
         findObjectById(static_cast<int>(panel->actorId));
-    if (obj != nullptr && (obj->mKindFlags & cf::CfObject::KIND_ENE) != 0) {
-        int id = obj->mDataIndex;
-        if ((u32)(id - 0x967) <= 1 || id == 0x96b || id == 0x9c9) {
-            alwaysRed = 1;
-        }
-    }
-
-    if (alwaysRed != 0) {
+    if (isLevelHidden(obj)) {
         nw4r::lyt::Pane* pane = panel->targetLayout->GetRootPane()->FindPaneByName(
             "pic_gr", true);
         PaneSetVtxColorPairs(pane, 0xFF5A3CFF, 0xFF5A3CFF);

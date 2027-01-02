@@ -30,6 +30,8 @@ cf::CfObject* sVisionBreakEffects[6];
 #include "kyoshin/cf/CActParamAnimGame.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/menu/EnemyNameplate.hpp" // PC version
+#include "monado/config.hpp" // PC version
 #include "monolib/scn/SplitScreen.hpp"
 
 static inline void menuVisionCopyQuad(GXColorS10& dst, const GXColorS10& src) {
@@ -381,7 +383,18 @@ void CMenuVision::cbRenderBefore(CScn*) {
 
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
+    const bool compact = monado::config::getTopEnemyNameplate();
     const u32 halves = cf::fights::getHalves(cf::fights::VISION);
+    if (compact) {
+        // PC version: in the corner of the map, which is hidden now
+        drawHud(320.0f, 224.0f, enemy_nameplate::kVisionSplitScale, [&](int half) {
+            if (CSplitScreen::isActive() && halves != ~0u && (halves >> half & 1) == 0) {
+                return;
+            }
+            enemy_nameplate::drawCompactVision(mEntries, &drawInfo, enemy_nameplate::getVisionDrop(getHudScale(), CSplitScreen::isActive()));
+        }, true);
+        return;
+    }
     if (CSplitScreen::isActive() && halves != ~0u) {
         // PC version: only for those whom it concerns
         drawHud(0.0f, 0.0f, 0.5f, [&](int half) {
@@ -1083,6 +1096,9 @@ void CMenuVision::stepBreak(CMenuVisionEntry* entry) {
     if (index < 0) {
         return;
     }
-    sVisionBreakEffects[index] = cf::CfGameManager::createCommonEffect(effect);
+    // PC version: skip the glass break effect in compact mode (it plays at the position of the large tiles).
+    if (!monado::config::getTopEnemyNameplate()) {
+        sVisionBreakEffects[index] = cf::CfGameManager::createCommonEffect(effect);
+    }
     entry->mEffectDone = 1;
 }

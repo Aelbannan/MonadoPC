@@ -39,5 +39,7 @@ bool hasOwnMark(const Mark& mark);
 void drawMark(const Mark& mark, u8 alpha);
 void drawEnemyRows(const Rows& rows, u8 alpha);
 void drawPartyRows(const Rows& rows, u8 alpha);
+// In one line: the buffs from the left end, the debuffs up to the right one. `y` is its top
+void drawNameplateRow(const Rows& rows, f32 left, f32 right, f32 y, f32 size, u8 alpha, int maxPlaces = kRowIcons);
 
 } // namespace status_icons

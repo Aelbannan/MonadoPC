@@ -8,6 +8,7 @@
 // points at the place the story leads to.
 
 #include "kyoshin/menu/CMenuSymbolMark.hpp"
+#include "kyoshin/menu/CMenuEnemyState.hpp" // PC version
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/TimeAttack.hpp" // PC version
@@ -169,8 +170,9 @@ public:
         if (getGimmickGlobal()->mFlags & CGimmickGlobal::FLAG_HUD_HIDDEN) {
             return;
         }
-        // PC version: this half's player
-        if (cf::fights::isInBattle(cf::players::get(CSplitScreen::getHalf()))) {
+        // PC version: this half's player, and hide while the top-center enemy nameplate uses this space
+        if (cf::fights::isInBattle(cf::players::get(CSplitScreen::getHalf())) ||
+            CMenuEnemyState::isNameplateShownInHalf(CSplitScreen::getHalf())) {
             return;
         }
         bool allDead = true;

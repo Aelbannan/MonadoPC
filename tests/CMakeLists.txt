@@ -402,6 +402,12 @@ monado_add_unit_test(test_status_icons
 target_link_libraries(test_status_icons PRIVATE monado_common)
 target_include_directories(test_status_icons PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
+monado_add_unit_test(test_enemy_nameplate
+    SOURCES
+        unit/test_enemy_nameplate.cpp
+)
+target_include_directories(test_enemy_nameplate PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include)
+
 monado_add_unit_test(test_field_sprint
     SOURCES
         unit/test_field_sprint.cpp

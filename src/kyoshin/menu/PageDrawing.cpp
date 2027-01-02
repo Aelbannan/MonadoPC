@@ -24,8 +24,6 @@ using nw4r::ut::Color;
 
 Color fade(u32 color, u8 alpha) { return nw4r::lyt::detail::MultipleAlpha(Color(color), alpha); }
 
-namespace {
-
 void setupPlainColor() {
     GXSetNumChans(1);
     GXSetChanCtrl(GX_COLOR0A0, FALSE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
@@ -41,6 +39,8 @@ void setupPlainColor() {
     GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
     GXSetCullMode(GX_CULL_NONE);
 }
+
+namespace {
 
 void drawQuad(f32 x, f32 y, f32 width, f32 height, Color color, const Part* part) {
     const Color colors[nw4r::lyt::VERTEXCOLOR_MAX] = {color, color, color, color};
@@ -59,9 +59,8 @@ void drawQuad(f32 x, f32 y, f32 width, f32 height, Color color, const Part* part
 
 constexpr f32 kTurn = 6.2831853f;
 
-void setupPicture(TPLPalette* palette, const Style& style) {
+void setupPicture(const nw4r::lyt::TexMap& map, const Style& style) {
     setupPlainColor();
-    const nw4r::lyt::TexMap map(palette, 0);
     GXTexObj texture;
     map.Get(&texture);
     if (nw4r::lyt::detail::IsCITexelFormat(map.GetTexelFormat())) {
@@ -83,6 +82,10 @@ void setupPicture(TPLPalette* palette, const Style& style) {
     GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
 }
 
+void setupPicture(TPLPalette* palette, const Style& style) {
+    setupPicture(nw4r::lyt::TexMap(palette, 0), style);
+}
+
 } // namespace
 
 void drawRect(f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha) {
@@ -90,13 +93,18 @@ void drawRect(f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha) {
     drawQuad(x, y, width, height, fade(color, alpha), nullptr);
 }
 
+void drawPicture(const nw4r::lyt::TexMap& map, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style,
+                 const Part& part) {
+    setupPicture(map, style);
+    drawQuad(x, y, width, height, Color(255, 255, 255, alpha), &part);
+}
+
 void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style,
                  const Part& part) {
     if (palette == nullptr) {
         return;
     }
-    setupPicture(palette, style);
-    drawQuad(x, y, width, height, Color(255, 255, 255, alpha), &part);
+    drawPicture(nw4r::lyt::TexMap(palette, 0), x, y, width, height, alpha, style, part);
 }
 
 void drawPictureSector(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32 over, u8 alpha, const Style& style) {

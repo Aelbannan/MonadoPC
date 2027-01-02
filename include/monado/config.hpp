@@ -206,6 +206,8 @@ struct Config {
     // Marks the arts in the palette whose special effect would take place now with a "!" on a blue badge.
     bool chanceArtMarkers = true;
     DetailedStatusIcons detailedStatusIcons = DetailedStatusIcons::Enhanced; // all buffs and debuffs at once, with their time
+    // Pins the selected enemy's nameplate to top-center (XC:DE style) and moves visions to a compact top-right stack.
+    bool topEnemyNameplate = false;
 
     float audioVolume = 1.0f; // 0 to 1
     bool audioMute = false;
@@ -349,6 +351,7 @@ bool getDiamondArts();
 bool getDiamondArtsPrompts();
 bool getChanceArtMarkers();
 DetailedStatusIcons getDetailedStatusIcons();
+bool getTopEnemyNameplate();
 bool getProceduralCave();
 int getProceduralCaveSeed();
 

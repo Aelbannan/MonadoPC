@@ -309,6 +309,13 @@ struct GameState {
     float targetRing = 0.0f;     // the same of the ring for Unstoppable
     float leaderHeldLeft = 0.0f; // the part that is left of the leader's aura or stance, 0 without a time limit
     std::vector<int> targetBuffIcons, targetDebuffIcons, leaderBuffIcons, leaderDebuffIcons;
+    struct NameplateHalf {
+        bool shown = false;
+        uint32_t targetId = 0;
+        bool drewMark = false;
+    };
+    bool hasTopEnemyNameplate = false;
+    std::array<NameplateHalf, 2> nameplateHalves{};
     // The largest free piece in KB: MEM1, MEM2, the four parts of the scene's memory (models, (P), (S), (A)), and the work
     // heap, which holds the tasks and menus and never starts anew
     std::array<uint32_t, 7> freeMemory{};

@@ -26,7 +26,9 @@
 #include "kyoshin/menu/CMenuTimeAttack.hpp"
 #include "kyoshin/menu/CMenuTutorial.hpp"
 #include "kyoshin/menu/CMenuVision.hpp"
+#include "kyoshin/menu/EnemyNameplateMath.hpp"
 #include "kyoshin/menu/PageDrawing.hpp"
+#include "monado/config.hpp"
 #include "monado/lamp_view.hpp"
 #include "monado/profiles.hpp"
 #include "monolib/core/CView.hpp"
@@ -214,11 +216,13 @@ void drawPrompt(u8 alpha) {
 
 void drawClock(u8 alpha) {
     using namespace page_drawing;
-    constexpr f32 kWidth = 148.0f, kY = -194.0f, kDigit = 15.0f, kColon = 9.0f;
+    constexpr f32 kWidth = 148.0f, kDigit = 15.0f, kColon = 9.0f;
+    // Stay below the nameplate for the whole challenge when the setting is on so the clock does not jump between targets.
+    const f32 y = enemy_nameplate::getTimeAttackClockY(monado::config::getTopEnemyNameplate());
     const u32 seconds = monado::time_attack::getSeconds(sFrames, getFrameRate());
     const nw4r::ut::Font* font = CUICfManager::getBattleFont03();
     const Style style = sPhase == Phase::Won ? kGold : kSilver;
-    drawPlate(getCommonPicture, -kWidth * 0.5f, kY, kWidth, alpha);
+    drawPlate(getCommonPicture, -kWidth * 0.5f, y, kWidth, alpha);
     wchar_t text[16];
     writeTime(text, seconds);
     // Each digit has its place, so that nothing moves while the time runs
@@ -227,11 +231,11 @@ void drawClock(u8 alpha) {
     for (int i = 0; i < length; i++) {
         const wchar_t letter[] = {text[i], L'\0'};
         const f32 width = text[i] == L':' ? kColon : kDigit;
-        drawText(letter, x + width * 0.5f, kY - 1.0f, 27.0f, style, alpha, Align::Center, font);
+        drawText(letter, x + width * 0.5f, y - 1.0f, 27.0f, style, alpha, Align::Center, font);
         x += width;
     }
     std::swprintf(text, std::size(text), L"WAVE %d/%d", sWave + 1, getChallenge().waveCount);
-    drawText(text, 0.0f, kY + 28.0f, 21.0f, kGold, alpha, Align::Center, CUICfManager::getBattleFont01());
+    drawText(text, 0.0f, y + 28.0f, 21.0f, kGold, alpha, Align::Center, CUICfManager::getBattleFont01());
 }
 
 // The number of a new wave in the middle, between two ornaments. It comes a little too large, and settles
@@ -242,14 +246,15 @@ void drawAnnouncement(u8 alpha) {
     const f32 come = std::min(1.0f, static_cast<f32>(sWaveFrames) / 8.0f), go = std::min(1.0f, static_cast<f32>(left) / 15.0f);
     const f32 size = 1.0f + 0.35f * (1.0f - come) * (1.0f - come);
     const u8 shown = static_cast<u8>(static_cast<f32>(alpha) * come * go);
-    constexpr f32 kY = -84.0f, kOrnamentWidth = 32.0f, kOrnamentHeight = 67.0f;
+    constexpr f32 kOrnamentWidth = 32.0f, kOrnamentHeight = 67.0f;
+    const f32 y = enemy_nameplate::getTimeAttackAnnouncementY(monado::config::getTopEnemyNameplate());
     wchar_t text[16];
     std::swprintf(text, std::size(text), L"WAVE %d", sWave + 1);
-    drawText(text, 0.0f, kY, 50.0f * size, kGold, shown, Align::Center, CUICfManager::getBattleFont01());
+    drawText(text, 0.0f, y, 50.0f * size, kGold, shown, Align::Center, CUICfManager::getBattleFont01());
     TPLPalette* ornament = getCommonPicture("mf80_info00_tgmk02.tpl");
     const f32 beside = 96.0f * size + 14.0f * (1.0f - go);
-    drawPicture(ornament, -beside - kOrnamentWidth, kY - kOrnamentHeight * 0.5f, kOrnamentWidth, kOrnamentHeight, shown, kOrnament);
-    drawPicture(ornament, beside, kY - kOrnamentHeight * 0.5f, kOrnamentWidth, kOrnamentHeight, shown, kOrnament, {1.0f, 0.0f, 0.0f, 1.0f});
+    drawPicture(ornament, -beside - kOrnamentWidth, y - kOrnamentHeight * 0.5f, kOrnamentWidth, kOrnamentHeight, shown, kOrnament);
+    drawPicture(ornament, beside, y - kOrnamentHeight * 0.5f, kOrnamentWidth, kOrnamentHeight, shown, kOrnament, {1.0f, 0.0f, 0.0f, 1.0f});
 }
 
 void View::Display::drawDisplay(u8 alpha) {

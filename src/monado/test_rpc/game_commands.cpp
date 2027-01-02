@@ -47,6 +47,7 @@
 #include "kyoshin/cf/EnhancedBdat.hpp"
 #include "kyoshin/cf/GemRegistry.hpp"
 #include "kyoshin/cf/ChanceArts.hpp"
+#include "kyoshin/menu/CMenuEnemyState.hpp"
 #include "kyoshin/menu/StatusIcons.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
@@ -1787,6 +1788,17 @@ GameState getState() {
             state.battleHooks.kills = hooks.kills;
             state.battleHooks.lastKiller = hooks.lastKiller;
             state.battleHooks.ticks = hooks.ticks;
+        }
+        state.hasTopEnemyNameplate = monado::config::getTopEnemyNameplate();
+        if (const CMenuEnemyState* enemyState = CMenuEnemyState::getInstance()) {
+            const int activeHalves = CSplitScreen::isActive() ? 2 : 1;
+            for (int half = 0; half < activeHalves; half++) {
+                state.nameplateHalves[half] = {
+                    CMenuEnemyState::isNameplateShownInHalf(half),
+                    enemyState->mLastNameplateTargetId[half],
+                    enemyState->mLastNameplateDrewMark[half],
+                };
+            }
         }
         {
             auto tableRows = [](const char* name) -> int {

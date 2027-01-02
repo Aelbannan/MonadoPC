@@ -2,6 +2,9 @@
 #include "kyoshin/CTaskGame.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CMenuPTGauge.hpp"
+#include "kyoshin/menu/EnemyNameplateMath.hpp" // PC version
+#include "monado/config.hpp" // PC version
+#include "monolib/scn/SplitScreen.hpp" // PC version
 
 #include "kyoshin/cf/object/CAIAction.hpp"
 #include "kyoshin/cf/chain/CChainActorList.hpp"
@@ -13,6 +16,7 @@
 #include "monolib/work/CWorkThreadSystem.hpp"
 
 #include "decomp.h"
+#include <optional>
 #include <revolution/GX.h>
 #include "kyoshin/cf/CfGameManagerData.hpp"
 
@@ -206,9 +210,15 @@ void CMenuPTGauge::cbRenderBefore(CScn*) {
     GXSetZMode(GX_FALSE, GX_NEVER, GX_FALSE); // disable Z compare, always pass
     nw4r::lyt::DrawInfo drawInfo;
     SetWideLocAdjust(&drawInfo);
-    // PC version: with the displays of the party
-    drawHud(-320.0f, 224.0f, 0.62f, [&](int half) {
+    // PC version: with the displays of the party. Kept at the clamped scale even without a target so the gauge does not jump
+    // in size as enemies are targeted and defeated.
+    const bool isSplit = CSplitScreen::isActive();
+    const bool hasNameplate = monado::config::getTopEnemyNameplate();
+    const f32 scale = hasNameplate ? enemy_nameplate::getPartyGaugeScale(getHudScale(), isSplit) : 0.0f;
+    drawHud(-320.0f, 224.0f, hasNameplate ? scale / getHudScale() : 0.62f, [&](int half) {
         if (cf::fights::isShownInHalf(half)) {
+            std::optional<LayoutZoom> zoom;
+            if (hasNameplate && !isSplit) zoom.emplace(scale, -320.0f, 224.0f); // drawHud scales it only in split screen
             drawLayout(mLayout, &drawInfo, 0, 1);
         }
     });

@@ -50,6 +50,10 @@ public:
     virtual void DrawSelf(const DrawInfo& rInfo); // at 0x18
 
     void SetTexCoord(u32 idx, const detail::TexCoord coord);
+    // PC version
+    const detail::TexCoord* GetTexCoord(u32 idx) const {
+        return idx < mTexCoordAry.GetSize() ? &mTexCoordAry.GetArray()[idx] : nullptr;
+    }
 
     virtual ut::Color GetVtxColor(u32 idx) const;       // at 0x24
     virtual void SetVtxColor(u32 idx, ut::Color color); // at 0x28

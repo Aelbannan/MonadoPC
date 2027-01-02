@@ -850,6 +850,10 @@ void drawGraphics(const config::Config& c) {
             "Shows all buffs and debuffs of the target and the party at once, and how much of their time is left. Off shows "
             "them one at a time, as on the Wii.",
             "detailed_status_icons", kDetailedStatusIcons, static_cast<int>(c.detailedStatusIcons));
+    toggleRow("Top Enemy Nameplate",
+              "Pins the selected enemy's name, level, HP bar and statuses to the top center, and moves active visions to "
+              "a compact top-right stack.",
+              "top_enemy_nameplate", c.topEnemyNameplate, false);
     toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
               "vsync", c.vsync, true);
     toggleRow("Async Shaders",

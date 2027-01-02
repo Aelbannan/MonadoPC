@@ -49,8 +49,11 @@ struct Part {
     f32 u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
 };
 
+void setupPlainColor();
 void drawRect(f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha);
 void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style = kPlain,
+                 const Part& part = {});
+void drawPicture(const nw4r::lyt::TexMap& map, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style = kPlain,
                  const Part& part = {});
 // Only what a clock hand has not passed yet that starts at the top: `over` goes from 0 (all of it) to 1 (nothing)
 void drawPictureSector(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32 over, u8 alpha,

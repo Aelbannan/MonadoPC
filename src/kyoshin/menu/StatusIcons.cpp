@@ -76,8 +76,9 @@ void drawPlus(f32 x, f32 y, f32 arm, u8 alpha) {
     }
 }
 
-void drawRow(const std::vector<Status>& row, f32 x, f32 y, f32 size, f32 iconHeight, f32 step, u32 heldId, u8 alpha) {
-    const int hidden = getHiddenCount(row.size(), kRowIcons);
+void drawRow(const std::vector<Status>& row, f32 x, f32 y, f32 size, f32 iconHeight, f32 step, u32 heldId, u8 alpha,
+             int maxIcons = kRowIcons) {
+    const int hidden = getHiddenCount(row.size(), maxIcons);
     const int count = static_cast<int>(row.size()) - hidden;
     for (int i = 0; i < count; i++) {
         const Status& status = row[static_cast<size_t>(i)];
@@ -204,6 +205,21 @@ void drawMark(const Mark& mark, u8 alpha) {
 
 // Between the level and the mark, above the name
 void drawEnemyRows(const Rows& rows, u8 alpha) { drawRows(rows, -26.0f, -104.0f, 17.0f, 17.0f, alpha); }
+
+void drawNameplateRow(const Rows& rows, f32 left, f32 right, f32 y, f32 size, u8 alpha, int maxPlaces) {
+    const f32 step = size + 1.0f;
+    // Show all icons when they fit in `maxPlaces`; only reserve a slot for "+N" when overflowing.
+    const auto limitFor = [maxPlaces](size_t count) {
+        return static_cast<int>(count) <= maxPlaces ? maxPlaces : std::max(maxPlaces - 1, 1);
+    };
+    const int buffLimit = limitFor(rows.buffs.size());
+    const int debuffLimit = limitFor(rows.debuffs.size());
+    drawRow(rows.buffs, left, y, size, size, step, rows.heldId, alpha, buffLimit);
+    const int hidden = getHiddenCount(rows.debuffs.size(), debuffLimit);
+    // The number of those left out takes about the place of an icon
+    const int places = static_cast<int>(rows.debuffs.size()) - hidden + (hidden > 0 ? 1 : 0);
+    drawRow(rows.debuffs, right - step * static_cast<f32>(places) + 1.0f, y, size, size, step, 0, alpha, debuffLimit);
+}
 
 // Between the HP and the top of the panel, left of the face. The pictures are higher than wide, for the small arrow on top
 void drawPartyRows(const Rows& rows, u8 alpha) { drawRows(rows, -35.0f, -20.0f, 16.0f, 18.3f, alpha); }

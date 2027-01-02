@@ -93,6 +93,7 @@ constexpr struct {
     {"MONADO_DIAMOND_ARTS_PROMPTS", "diamond_arts_prompts"},
     {"MONADO_CHANCE_ART_MARKERS", "chance_art_markers"},
     {"MONADO_DETAILED_STATUS_ICONS", "detailed_status_icons"},
+    {"MONADO_TOP_ENEMY_NAMEPLATE", "top_enemy_nameplate"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
@@ -210,6 +211,7 @@ std::atomic<bool> s_diamondArts{Config{}.diamondArts};
 std::atomic<bool> s_diamondArtsPrompts{Config{}.diamondArtsPrompts};
 std::atomic<bool> s_chanceArtMarkers{Config{}.chanceArtMarkers};
 std::atomic<DetailedStatusIcons> s_detailedStatusIcons{Config{}.detailedStatusIcons};
+std::atomic<bool> s_topEnemyNameplate{Config{}.topEnemyNameplate};
 std::atomic<bool> s_proceduralCave{Config{}.proceduralCave};
 std::atomic<int> s_proceduralCaveSeed{Config{}.proceduralCaveSeed};
 
@@ -278,6 +280,7 @@ void publish() {
     s_diamondArtsPrompts.store(s_config.diamondArtsPrompts, std::memory_order_relaxed);
     s_chanceArtMarkers.store(s_config.chanceArtMarkers, std::memory_order_relaxed);
     s_detailedStatusIcons.store(s_config.detailedStatusIcons, std::memory_order_relaxed);
+    s_topEnemyNameplate.store(s_config.topEnemyNameplate, std::memory_order_relaxed);
     s_proceduralCave.store(s_config.proceduralCave, std::memory_order_relaxed);
     s_proceduralCaveSeed.store(s_config.proceduralCaveSeed, std::memory_order_relaxed);
 }
@@ -438,6 +441,7 @@ void copyValues(Config& to, const Config& from) {
     to.diamondArtsPrompts = from.diamondArtsPrompts;
     to.chanceArtMarkers = from.chanceArtMarkers;
     to.detailedStatusIcons = from.detailedStatusIcons;
+    to.topEnemyNameplate = from.topEnemyNameplate;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
     to.recordingHeight = from.recordingHeight;
@@ -738,6 +742,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     }
     if (key == "detailed_status_icons") {
         return parseName(value, DETAILED_STATUS_ICONS_NAMES, config.detailedStatusIcons);
+    }
+    if (key == "top_enemy_nameplate") {
+        return parseBool(value, config.topEnemyNameplate);
     }
     if (key == "audio_volume") {
         return parseFloat(value, 0.0f, 1.0f, config.audioVolume);
@@ -1101,6 +1108,8 @@ std::string toIni(const Config& config) {
     text += "; All buffs and debuffs of the target and the party at once, with the time that is left: enhanced (default, only\n"
             "; in Enhanced profiles), on or off (one at a time as on the Wii).\n";
     text += "detailed_status_icons = " + getName(config.detailedStatusIcons, DETAILED_STATUS_ICONS_NAMES) + "\n";
+    text += "; Pin the selected enemy's nameplate to top-center and move visions to top-right: true or false (default).\n";
+    text += std::string("top_enemy_nameplate = ") + boolName(config.topEnemyNameplate) + "\n";
     text += "\n"
             "[audio]\n"
             "; 0.0 to 1.0 (default).\n";
@@ -1500,6 +1509,10 @@ bool getChanceArtMarkers() {
 
 DetailedStatusIcons getDetailedStatusIcons() {
     return s_detailedStatusIcons.load(std::memory_order_relaxed);
+}
+
+bool getTopEnemyNameplate() {
+    return s_topEnemyNameplate.load(std::memory_order_relaxed);
 }
 
 bool getProceduralCave() {

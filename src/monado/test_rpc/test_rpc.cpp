@@ -816,6 +816,18 @@ Json getState() {
     icons.add("leader_debuffs", toArray({state.leaderDebuffIcons.begin(), state.leaderDebuffIcons.end()}));
     icons.add("leader_held", Json(static_cast<double>(state.leaderHeldLeft)));
     game.add("status_icons", std::move(icons));
+    Json nameplate = Json::object();
+    nameplate.add("enabled", Json(state.hasTopEnemyNameplate));
+    Json halves = Json::array();
+    for (const auto& h : state.nameplateHalves) {
+        Json item = Json::object();
+        item.add("shown", Json(h.shown));
+        item.add("target_id", Json(h.targetId));
+        item.add("drew_mark", Json(h.drewMark));
+        halves.items.push_back(std::move(item));
+    }
+    nameplate.add("halves", std::move(halves));
+    game.add("nameplate", std::move(nameplate));
     Json freeMemory = Json::array();
     for (const uint32_t size : state.freeMemory) {
         freeMemory.items.push_back(Json(size));

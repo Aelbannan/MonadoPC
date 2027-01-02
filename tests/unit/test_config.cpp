@@ -63,7 +63,7 @@ const struct {
     {"soft_highlights", "true"}, {"surface_relief", "70"}, {"metal_shine", "80"}, {"energy_lines", "60"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"}, {"button_prompts", "playstation"},
-    {"hud_scale", "70"}, {"diamond_arts", "true"}, {"diamond_arts_prompts", "true"}, {"chance_art_markers", "false"}, {"detailed_status_icons", "off"}, {"recording_height", "1440"}, {"recording_quality", "high"},
+    {"hud_scale", "70"}, {"diamond_arts", "true"}, {"diamond_arts_prompts", "true"}, {"chance_art_markers", "false"}, {"detailed_status_icons", "off"}, {"top_enemy_nameplate", "true"}, {"recording_height", "1440"}, {"recording_quality", "high"},
 };
 
 Config makeChanged() {
@@ -137,6 +137,7 @@ void checkChanged(const Config& config) {
     CHECK(config.diamondArtsPrompts);
     CHECK(!config.chanceArtMarkers);
     CHECK(config.detailedStatusIcons == DetailedStatusIcons::Off);
+    CHECK(config.topEnemyNameplate);
     CHECK(config.audioVolume == 0.3f); // to the last bit
     CHECK(config.audioMute);
     CHECK(config.recordingHeight == 1440);
@@ -168,6 +169,8 @@ void testDefaultsAreVanilla() {
     CHECK(!getDiamondArtsPrompts());
     CHECK(config.chanceArtMarkers);
     CHECK(config.detailedStatusIcons == DetailedStatusIcons::Enhanced);
+    CHECK(!config.topEnemyNameplate);
+    CHECK(!getTopEnemyNameplate());
     CHECK(getChanceArtMarkers());
     CHECK(config.audioVolume == 1.0f);
     CHECK(config.recordingHeight == 1080);
