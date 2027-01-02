@@ -566,8 +566,9 @@ void testPatchPassiveSkillHelpTable() {
     CHECK(getBdatStringColumnValue(patched, "type", 3).b == 1);
 }
 
-SyntheticTable buildSyntheticArtsTable() {
-    // Minimal pc_arts with u8 "st_val" (+0x00) and u16 "st_type" (+0x02), stride 4, 3 rows (rowBase = 1).
+// A minimal table with a u8 and a second column of one or two bytes, and 3 rows (rowBase = 1).
+SyntheticTable buildSyntheticValueTable(const char* tableName, const char* valueName, const u8 (&values)[3],
+                                        const char* typeName, BdatCellType typeCell, const u16 (&types)[3]) {
     std::vector<u8> buf(sizeof(BdatHeader), 0);
     auto appendBytes = [&](const void* data, size_t n) -> u16 {
         const u16 off = static_cast<u16>(buf.size());
@@ -576,13 +577,12 @@ SyntheticTable buildSyntheticArtsTable() {
         return off;
     };
 
-    const char tableName[] = "pc_arts";
-    const u16 nameOff = appendBytes(tableName, sizeof(tableName));
+    const u16 nameOff = appendBytes(tableName, std::strlen(tableName) + 1);
 
     BdatColHdrValue hValue{BDAT_COL_VALUE, BDAT_CELL_U8, 0x00};
-    BdatColHdrValue hStatus{BDAT_COL_VALUE, BDAT_CELL_U16, 0x02};
+    BdatColHdrValue hType{BDAT_COL_VALUE, static_cast<u8>(typeCell), 0x02};
     const u16 hValueOff = appendBytes(&hValue, sizeof(hValue));
-    const u16 hStatusOff = appendBytes(&hStatus, sizeof(hStatus));
+    const u16 hTypeOff = appendBytes(&hType, sizeof(hType));
 
     constexpr u16 kBuckets = 4;
     const u16 hashBaseOff = static_cast<u16>(buf.size());
@@ -600,19 +600,17 @@ SyntheticTable buildSyntheticArtsTable() {
         std::memcpy(buf.data() + entryOff + 4, colName, nameLen);
         std::memcpy(buf.data() + hashBaseOff + b * 2, &entryOff, sizeof(u16));
     };
-    addCol("st_val", hValueOff);
-    addCol("st_type", hStatusOff);
+    addCol(valueName, hValueOff);
+    addCol(typeName, hTypeOff);
 
     const u16 dataOff = static_cast<u16>(buf.size());
     constexpr u16 kStride = 4;
     buf.resize(buf.size() + 3 * kStride, 0);
 
     const u32 strOff = static_cast<u32>(buf.size());
-    const u8 values[3] = {20, 100, 60};
-    const u16 statuses[3] = {cf::BATTLE_STATUS_DOT_A, cf::BATTLE_STATUS_DOT_D, cf::BATTLE_STATUS_DOT_C};
     for (int i = 0; i < 3; ++i) {
         buf[dataOff + i * kStride] = values[i];
-        std::memcpy(buf.data() + dataOff + i * kStride + 2, &statuses[i], sizeof(u16));
+        std::memcpy(buf.data() + dataOff + i * kStride + 2, &types[i], sizeof(u16));
     }
     buf.push_back(0); // no strings
 
@@ -633,7 +631,9 @@ SyntheticTable buildSyntheticArtsTable() {
 }
 
 void testPatchPoisonArts() {
-    SyntheticTable arts = buildSyntheticArtsTable();
+    SyntheticTable arts = buildSyntheticValueTable(
+        "pc_arts", "st_val", {20, 100, 60}, "st_type", BDAT_CELL_U16,
+        {cf::BATTLE_STATUS_DOT_A, cf::BATTLE_STATUS_DOT_D, cf::BATTLE_STATUS_DOT_C});
     CHECK(cf::enhanced_bdat::patchPoisonArts(nullptr, /*enhanced=*/true).empty());
     CHECK(cf::enhanced_bdat::patchPoisonArts(arts.header(), /*enhanced=*/false).empty());
 
@@ -648,6 +648,23 @@ void testPatchPoisonArts() {
     CHECK(getBdatStringColumnValue(patched, "st_type", 2).h == cf::BATTLE_STATUS_DOT_D);
 }
 
+void testPatchChainSkills() {
+    SyntheticTable skills = buildSyntheticValueTable(
+        "BTL_PSVskill", "val1", {5, 5, 15}, "skill", BDAT_CELL_U8,
+        {cf::SKILL_CRITICAL_HEALS, cf::SKILL_CHAIN_CHANCE_UP, cf::SKILL_CHAIN_CHANCE_UP});
+    CHECK(cf::enhanced_bdat::patchChainSkills(nullptr, /*enhanced=*/true).empty());
+    CHECK(cf::enhanced_bdat::patchChainSkills(skills.header(), /*enhanced=*/false).empty());
+
+    // Ties of Friendship gives as much as Chain of Friendship, and other skills stay as they are.
+    std::vector<u8> bytes = cf::enhanced_bdat::patchChainSkills(skills.header(), /*enhanced=*/true);
+    CHECK(!bytes.empty());
+    if (bytes.empty()) return;
+    const BdatHeader* patched = reinterpret_cast<const BdatHeader*>(bytes.data());
+    CHECK(getBdatStringColumnValue(patched, "val1", 1).b == 5);
+    CHECK(getBdatStringColumnValue(patched, "val1", 2).b == 15);
+    CHECK(getBdatStringColumnValue(patched, "val1", 3).b == 15);
+}
+
 } // namespace
 
 int main() {
@@ -657,5 +674,6 @@ int main() {
     testOverrideRegistry();
     testPatchPassiveSkillHelpTable();
     testPatchPoisonArts();
+    testPatchChainSkills();
     return test::finish("bdat_extend");
 }

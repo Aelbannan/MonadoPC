@@ -76,6 +76,34 @@ inline std::vector<u8> patchPoisonArts(const BdatHeader* baseArts, bool enhanced
     return edited ? ext.build() : std::vector<u8>{};
 }
 
+// Ties of Friendship raises the chance of a chain attack by 5% in Vanilla, and here as much as Chain of Friendship.
+inline constexpr u8 kChainSkillPercent = 15;
+
+// Builds an overridden BTL_PSVskill table in which no skill for the chance of chain attacks gives less. Empty in Vanilla
+// mode or if no row was changed.
+inline std::vector<u8> patchChainSkills(const BdatHeader* basePsvSkills, bool enhanced) {
+    if (!enhanced || basePsvSkills == nullptr) {
+        return {};
+    }
+    monado::bdat::TableExtender ext(basePsvSkills);
+    if (!ext.isValid()) {
+        return {};
+    }
+    const s32 rowBase = static_cast<s32>(CBdat::getRowBase(basePsvSkills));
+    const u32 rowCount = CBdat::getMaxRow(basePsvSkills);
+    bool edited = false;
+    for (u32 i = 0; i < rowCount; ++i) {
+        const s32 rowId = rowBase + static_cast<s32>(i);
+        if (getBdatStringColumnValue(basePsvSkills, "skill", rowId).b != cf::SKILL_CHAIN_CHANCE_UP) continue;
+        if (getBdatStringColumnValue(basePsvSkills, "val1", rowId).b >= kChainSkillPercent) continue;
+        auto row = ext.editRow(rowId);
+        if (!row.isValid()) continue;
+        row.setU8("val1", kChainSkillPercent);
+        edited = true;
+    }
+    return edited ? ext.build() : std::vector<u8>{};
+}
+
 // Clears previous overrides and registers all Enhanced-mode BDAT extensions.
 // In Vanilla profiles this leaves all base BDAT tables untouched.
 void registerAll();
