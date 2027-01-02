@@ -289,7 +289,7 @@ void triggerBurst(cf::CfObjectActor* giver, cf::CfObjectActor* target, cf::CActo
 
     // Grant Party Gauge.
     if (cf::CBattleManager* bm = cf::CBattleManager::getInstance()) {
-        bm->mPartyGauge.addClamped(kBurstPartyGaugeGain);
+        bm->mPartyGauge.addClamped(kBurstPartyGaugeGain, giver);
 
         // Interrupt active Vision if this enemy is its actor.
         if (cf::CVisionSub* sub = bm->mVision.getActiveSub()) {

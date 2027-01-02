@@ -296,7 +296,7 @@ void cf::CfObjectImplPc::updateBattle()
                     }
                     if (other->getSkillTable()->GetSum(cf::SKILL_LAST_MEMBER_GAUGE, &value)) {
                         if (party.get()->mObjList.mCount == 1) {
-                            cf::CBattleManager::getInstance()->mPartyGauge.addClamped(value);
+                            cf::CBattleManager::getInstance()->mPartyGauge.addClamped(value, other);
                         }
                     }
                 }
@@ -1306,7 +1306,7 @@ void cf::CfObjectImplPc::onStatusStart(const cf::CBattleStateEntry* entry)
     s32 gauge;
     if (mActor->getSkillTable() != nullptr && mActor->getSkillTable()->GetSum(cf::SKILL_HELD_STATUS_GAUGE, &gauge) &&
         isHeldStatus(entry->mId)) {
-        cf::CBattleManager::getInstance()->mPartyGauge.addClamped(gauge);
+        cf::CBattleManager::getInstance()->mPartyGauge.addClamped(gauge, mActor);
     }
     CfObjectImplMove::onStatusStart(entry);
 }

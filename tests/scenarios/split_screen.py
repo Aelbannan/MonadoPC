@@ -2143,6 +2143,8 @@ def enhanced_chain_beside_player2(team):
     before = team.state()["party_gauge"]
     team.game.set_status(enhanced_chain.STATUS_HAPPY_HAPPY, 1, value=40, target="leader", giver=1, via_event=True)
     expect(team.state()["party_gauge"] == before + 40, f"Happy Happy: {before}, then {team.state()['party_gauge']}")
+    gains = team.state()["chain"]["gains"]
+    expect(not gains, f"the list of the chain shows what the second player has earned: {gains}")
 
 
 @test("long_river")

@@ -340,7 +340,7 @@ void onStartMove(CfObjectActor* actor, CAttackParam* subObj) {
         }
         const s32 partyDelta = computePartyGaugeDelta(true, gaugeGem);
         if (partyDelta > 0 && CBattleManager::getInstance() != nullptr) {
-            CBattleManager::getInstance()->mPartyGauge.addClamped(partyDelta);
+            CBattleManager::getInstance()->mPartyGauge.addClamped(partyDelta, actor);
         }
     }
 

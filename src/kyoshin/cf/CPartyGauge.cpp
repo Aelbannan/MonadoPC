@@ -88,8 +88,8 @@ void CPartyGauge::tickDecay() {
 }
 
 // Adds to the party gauge, which stays between 0 and 300; returns the new value.
-s32 CPartyGauge::addClamped(s32 delta) {
-    CBattleManager::getInstance()->mChain.noteGauge(delta); // PC version
+s32 CPartyGauge::addClamped(s32 delta, const CfObject* earner) {
+    CBattleManager::getInstance()->mChain.noteGauge(delta, earner); // PC version
     return setGauge(gaugeValue + delta);
 }
 

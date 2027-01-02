@@ -259,8 +259,9 @@ void cf::CChain::fillGauge(enhanced_chain::Source source, s32 points) {
     gauge.setClamped(gauge.gaugeValue + points);
 }
 
-void cf::CChain::noteGauge(s32 points) {
-    if (points > 0 && isEnhancedChain()) enhanced_chain_list::addGain(enhanced_chain::Source::Other, points);
+// Not what a player earns who fights far away from the chain.
+void cf::CChain::noteGauge(s32 points, const CfObject* earner) {
+    if (points > 0 && (earner != nullptr ? isEnhancedChainFor(earner) : isEnhancedChain())) enhanced_chain_list::addGain(enhanced_chain::Source::Other, points);
 }
 
 // Whether the enemy that the chain began with has fallen, by now or earlier: the chain may go on with another one.

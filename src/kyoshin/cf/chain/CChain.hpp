@@ -74,7 +74,7 @@ namespace cf {
         void noteCombo(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move, enhanced_chain::Combo combo);
         void addGaugeArt(const CfObjectActor* giver, s32 points); // Happy Happy
         void addEnemyBeaten();
-        void noteGauge(s32 points); // what else fills the party gauge, for the list
+        void noteGauge(s32 points, const CfObject* earner); // what else fills the party gauge, for the list
         bool isSaved() const { return mIsSaved; }
         // name-guess
         bool isSelectingArts() const {

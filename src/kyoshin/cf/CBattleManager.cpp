@@ -3663,7 +3663,7 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                     if (mChain.isEnhancedChainFor(attacker)) { // PC version
                         mChain.addEnemyBeaten();
                     } else if (mChain.isRunningFor(attacker)) {
-                        mPartyGauge.addClamped(0x64);
+                        mPartyGauge.addClamped(0x64, attacker);
                     }
                     awardEnemyBeaten(target, attacker);
                     canCounter = false;
@@ -3697,13 +3697,13 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                         if (mChain.isEnhancedChainFor(attacker)) {
                             mChain.noteCritical(attacker, isArt);
                         } else if (!monado::profiles::isEnhanced() || attacker->mCritGauge.take(isArt)) {
-                            mPartyGauge.addClamped(0xA);
+                            mPartyGauge.addClamped(0xA, attacker);
                         }
                     }
                 }
                 if (attacker->isKind(cf::CfObject::KIND_PC)) {
                     if ((localMove.mFlags[0].flags & cf::CActorMove::RESULT_GUARDED) || (localMove.mFlags[0].flags & cf::CActorMove::RESULT_ARMOUR)) {
-                        if (attacker->getTensionLevel() == TENSION_HIGHEST) mPartyGauge.addClamped(0xA);
+                        if (attacker->getTensionLevel() == TENSION_HIGHEST) mPartyGauge.addClamped(0xA, attacker);
                     }
                 }
                 if (localMove.mFlags[1].flags & (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS)) {
@@ -4322,7 +4322,7 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
                 if (mChain.isEnhancedChainFor(actor)) { // PC version: once per art
                     mChain.noteCondition(actor);
                 } else {
-                    mPartyGauge.addClamped(0x14);
+                    mPartyGauge.addClamped(0x14, actor);
                 }
             }
             if ((int)sub->mSpProc == cf::CAttackParam::ARTS_PROC_STATUS_TIME) {
@@ -7434,7 +7434,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
             mChain.addGaugeArt(giver, evt->mValue);
             break;
         }
-        mPartyGauge.addClamped(evt->mValue);
+        mPartyGauge.addClamped(evt->mValue, giver);
         break;
     }
 
