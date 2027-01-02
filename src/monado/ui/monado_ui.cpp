@@ -723,6 +723,7 @@ constexpr Choice kAntiAliasings[] = {{"Off (Vanilla)", "off"}, {"FXAA", "fxaa"},
 constexpr Choice kCharacterDistances[] = {
     {"1x (Vanilla)", "1"}, {"2x", "2"}, {"4x", "4"}, {"8x", "8"}};
 constexpr Choice kMapDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
+constexpr Choice kDetailedStatusIcons[] = {{"In Enhanced Profiles", "enhanced"}, {"On", "on"}, {"Off (Vanilla)", "off"}};
 constexpr Choice kAspects[] = {
     {"Vanilla (16:9)", "vanilla"}, {"Auto (Window, Hor+)", "auto"},
     {"21:9 Ultrawide (Hor+)", "21:9"}, {"4:3", "4:3"}};
@@ -845,6 +846,10 @@ void drawGraphics(const config::Config& c) {
     toggleRow("Chance Art Markers",
               "Marks arts with a \"!\" on a blue badge while their special effect would take place, like Back Slash behind an enemy.",
               "chance_art_markers", c.chanceArtMarkers, true);
+    listRow("Detailed Status Icons",
+            "Shows all buffs and debuffs of the target and the party at once, and how much of their time is left. Off shows "
+            "them one at a time, as on the Wii.",
+            "detailed_status_icons", kDetailedStatusIcons, static_cast<int>(c.detailedStatusIcons));
     toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
               "vsync", c.vsync, true);
     toggleRow("Async Shaders",

@@ -909,6 +909,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/ChanceArtMark.cpp
     src/kyoshin/menu/CMenuProfiles.cpp
     src/kyoshin/menu/PageDrawing.cpp
+    src/kyoshin/menu/StatusIcons.cpp
     src/kyoshin/menu/CMenuPlayAward.cpp
     src/kyoshin/menu/CMenuQstCnt.cpp
     src/kyoshin/menu/CMenuQuestLog.cpp

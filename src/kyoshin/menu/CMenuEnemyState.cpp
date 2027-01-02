@@ -11,6 +11,7 @@
 #include "kyoshin/cf/CVision.hpp"
 #include "kyoshin/CColorS10.hpp"
 #include "kyoshin/cf/chain/CChainTimer.hpp"
+#include "kyoshin/menu/StatusIcons.hpp" // PC version
 #include <types.h>
 #include <nw4r/ut/ut_PackedFont.h>
 #include "kyoshin/cf/object/CfObjectObj.hpp"
@@ -334,6 +335,14 @@ void CMenuEnemyState::Init() {
             ->FindPaneByName("nul_tg", true);
         panel->debuffMarkPic = (*pLayout1)->GetRootPane()
             ->FindPaneByName("pic_panic", true);
+        mMarkPanes[i] = std::make_unique<page_drawing::Pane>(nw4r::lyt::Size(0.0f, 0.0f), [panel](u8 alpha) { // PC version
+            if (cf::CfObjectActor* actor = getObjectActor(findObjectById(static_cast<int>(panel->actorId)))) {
+                status_icons::drawMark(status_icons::getMark(actor), alpha);
+            }
+        });
+        mMarkPanes[i]->SetLocationAdjust(false); // it is in a pane that has done it
+        mMarkPanes[i]->SetVisible(false);
+        panel->debuffMarkPic->GetParent()->AppendChild(mMarkPanes[i].get());
 
         pLayout2 = &panel->targetLayout;
         buildLayout(pLayout2,
@@ -395,6 +404,16 @@ void CMenuEnemyState::Init() {
     mSensesPic = mInfoLayout->GetRootPane()->FindPaneByName("pic_sns", true);
     mMarksPane = mInfoLayout->GetRootPane()->FindPaneByName("nul_mkgr", true);
 
+    // PC version: for the target of the player whose half is being drawn
+    mRowsPane = std::make_unique<page_drawing::Pane>(nw4r::lyt::Size(0.0f, 0.0f), [this](u8 alpha) {
+        cf::CfObjectActor* actor = getObjectActor(findObjectById(static_cast<int>(getShownTargetId())));
+        if (actor != nullptr && (actor->mKindFlags & cf::CfObject::KIND_ENE) != 0 && status_icons::isDetailed()) {
+            status_icons::drawEnemyRows(status_icons::getRows(actor), alpha);
+        }
+    });
+    mRowsPane->SetTranslate(nw4r::math::VEC3(0.0f, 0.0f, 0.0f));
+    mInfoLayout->GetRootPane()->AppendChild(mRowsPane.get());
+
     getSelectCursor(0);
 
     mReady = 1;
@@ -425,6 +444,10 @@ void CMenuEnemyState::Term() {
         delete mInfoLayout;
         mInfoLayout = nullptr;
     }
+    for (auto& pane : mMarkPanes) { // PC version: the layouts do not delete them
+        pane.reset();
+    }
+    mRowsPane.reset();
     for (CPcSelectCursor& cursor : mSelectCursors) {
         if (cursor.mpLayout != nullptr) {
             delete cursor.mpLayout;
@@ -1267,6 +1290,7 @@ void CMenuEnemyState::updateVisionDamage(MenuEnemyPanel* panel, f32 hp, f32 maxH
         p->SetVisible(false);
     }
     panel->debuffMarkPic->SetVisible(false);
+    mMarkPanes[panel - mPanels]->SetVisible(false); // PC version
 
     cf::CVisionSub* vision = cf::CBattleManager::getInstance()->getActiveVision();
     if (vision == nullptr) {
@@ -1429,6 +1453,12 @@ void CMenuEnemyState::updateMarkerColor(MenuEnemyPanel* panel) {
 
 // The debuff icon and the buff icon change once a second, through all that the actor has.
 void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
+    if (status_icons::isDetailed()) { // PC version: mRowsPane has all of them
+        mDebuffPic->SetVisible(false);
+        mBuffPic->SetVisible(false);
+        mStatusIcons[CSplitScreen::getHalf()].timer = 60.0f; // the others come at once when the setting changes
+        return;
+    }
     // PC version: the two halves of the split screen share the layout, so each of them has to show its icons again.
     // The time goes on once a frame: for the leader in Move.
     StatusIcons& icons = mStatusIcons[CSplitScreen::getHalf()];
@@ -1453,13 +1483,7 @@ void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
             nw4r::lyt::Pane* debuffPic = mDebuffPic;
             debuffPic->SetVisible(false);
             cf::CBattleStateEntry* entry = actor->getDebuffEntry(debuffIndex);
-            const bool isCustomOrCustomGroup =
-                entry->mId >= cf::BATTLE_STATUS_VANILLA_COUNT || entry->mGroup >= cf::BATTLE_STATUS_VANILLA_COUNT;
-            const bool isSilent = isCustomOrCustomGroup
-                ? ((entry->mFlags & cf::CBattleStateEntry::FLAG_SILENT) != 0)
-                : (entry->mFlags == cf::CBattleStateEntry::FLAG_SILENT);
-            if (!isSilent && entry->mId != 0 && entry->mId != cf::BATTLE_STATUS_FAINT &&
-                entry->mId != cf::BATTLE_STATUS_DOWN && entry->mId != cf::BATTLE_STATUS_BREAK) {
+            if (entry->mId != 0 && !status_icons::isSilent(*entry) && !status_icons::isInMark(entry->mId)) { // PC version: nor Crushed
                 TPLPalette* tex = cf::custom_statuses::getCustomIconTpl(entry->mId);
                 if (tex == nullptr) {
                     u16 iconNo = BdatGetU16Direct(::cf::CfBdat::spBtlBuffListFileData,
@@ -1488,12 +1512,7 @@ void CMenuEnemyState::updateStatusIcons(cf::CfObjectActor* actor) {
             u16 ids[0x21];
             for (u8 i = 0; i < 0x20; i++) {
                 cf::CBattleStateEntry* entry = actor->getBuffEntry(i);
-                const bool isCustomOrCustomGroup =
-                    entry->mId >= cf::BATTLE_STATUS_VANILLA_COUNT || entry->mGroup >= cf::BATTLE_STATUS_VANILLA_COUNT;
-                const bool isSilent = isCustomOrCustomGroup
-                    ? ((entry->mFlags & cf::CBattleStateEntry::FLAG_SILENT) != 0)
-                    : (entry->mFlags == cf::CBattleStateEntry::FLAG_SILENT);
-                ids[i] = isSilent ? 0 : entry->mId;
+                ids[i] = status_icons::isSilent(*entry) || status_icons::isInMark(entry->mId) ? 0 : entry->mId; // PC version: nor Unstoppable
             }
             ids[0x20] = (u16)actor->mHeldStatusId;
 
@@ -1745,7 +1764,15 @@ void CMenuEnemyState::updateDebuffMark(MenuEnemyPanel* panel, cf::CfObjectActor*
         }
     }
 
-    if (panicPane->IsVisible()) {
+    // PC version: with the time, and for what the original does not have, at the same place
+    nw4r::lyt::Pane* ownMark = mMarkPanes[panel - mPanels].get();
+    const bool hasOwnMark = status_icons::hasOwnMark(status_icons::getMark(actor));
+    ownMark->SetVisible(hasOwnMark);
+    if (hasOwnMark) {
+        panicPane->SetVisible(false);
+    }
+
+    if (panicPane->IsVisible() || hasOwnMark) {
         nw4r::math::VEC3 panicPos = panicPane->GetTranslate();
         nw4r::math::VEC2 panicScale = panicPane->GetScale();
         panicPos.z = 0.0f;
@@ -1777,5 +1804,10 @@ void CMenuEnemyState::updateDebuffMark(MenuEnemyPanel* panel, cf::CfObjectActor*
         }
         panicPane->SetTranslate(panicPos);
         panicPane->SetScale(panicScale);
+        if (panel->isSelected != 0) {
+            panicPos.x += 5.0f; // the ring is wider, and the rows end beside it
+        }
+        ownMark->SetTranslate(panicPos);
+        ownMark->SetScale(panicScale);
     }
 }

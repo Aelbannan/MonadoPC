@@ -63,7 +63,7 @@ const struct {
     {"soft_highlights", "true"}, {"surface_relief", "70"}, {"metal_shine", "80"}, {"energy_lines", "60"},
     {"anisotropic_filtering", "16x"}, {"anti_aliasing", "smaa"}, {"map_distance", "3"},
     {"character_distance", "8"}, {"button_prompts", "playstation"},
-    {"hud_scale", "70"}, {"diamond_arts", "true"}, {"diamond_arts_prompts", "true"}, {"chance_art_markers", "false"}, {"recording_height", "1440"}, {"recording_quality", "high"},
+    {"hud_scale", "70"}, {"diamond_arts", "true"}, {"diamond_arts_prompts", "true"}, {"chance_art_markers", "false"}, {"detailed_status_icons", "off"}, {"recording_height", "1440"}, {"recording_quality", "high"},
 };
 
 Config makeChanged() {
@@ -136,6 +136,7 @@ void checkChanged(const Config& config) {
     CHECK(config.diamondArts);
     CHECK(config.diamondArtsPrompts);
     CHECK(!config.chanceArtMarkers);
+    CHECK(config.detailedStatusIcons == DetailedStatusIcons::Off);
     CHECK(config.audioVolume == 0.3f); // to the last bit
     CHECK(config.audioMute);
     CHECK(config.recordingHeight == 1440);
@@ -166,6 +167,7 @@ void testDefaultsAreVanilla() {
     CHECK(!config.diamondArtsPrompts);
     CHECK(!getDiamondArtsPrompts());
     CHECK(config.chanceArtMarkers);
+    CHECK(config.detailedStatusIcons == DetailedStatusIcons::Enhanced);
     CHECK(getChanceArtMarkers());
     CHECK(config.audioVolume == 1.0f);
     CHECK(config.recordingHeight == 1080);
@@ -291,7 +293,7 @@ void testBadValues() {
         {"resolution_scale", "0"}, {"resolution_scale", "5"},   {"resolution_scale", "2x"},
         {"resolution_scale", ""},  {"audio_volume", "1.01"},    {"audio_volume", "-0.1"},
         {"audio_volume", "nan"},   {"aspect_ratio", "16:10"},   {"fullscreen", "maybe"},
-        {"controller", "gamecube"}, {"second_player", "2"}, {"button_prompts", "gamecube"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
+        {"controller", "gamecube"}, {"second_player", "2"}, {"button_prompts", "gamecube"}, {"detailed_status_icons", "true"}, {"hud_scale", "49"}, {"hud_scale", "126"}, {"fps_mode", "59"}, {"fps_overlay", "centre"},
         {"grass_density", "0"},    {"grass_density", "9"},      {"grass_distance", "0"},
         {"grass_distance", "6"},
         {"darkness_0402", "-1"}, {"darkness_0402", "71"}, {"baked_shading_0402", "-1"}, {"baked_shading_0402", "101"}, {"baked_shading_0403", "50"},

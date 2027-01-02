@@ -57,18 +57,9 @@ void drawQuad(f32 x, f32 y, f32 width, f32 height, Color color, const Part* part
     nw4r::lyt::detail::DrawQuad({x, y}, {width, -height}, count, coord, colors);
 }
 
-} // namespace
+constexpr f32 kTurn = 6.2831853f;
 
-void drawRect(f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha) {
-    setupPlainColor();
-    drawQuad(x, y, width, height, fade(color, alpha), nullptr);
-}
-
-void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style,
-                 const Part& part) {
-    if (palette == nullptr) {
-        return;
-    }
+void setupPicture(TPLPalette* palette, const Style& style) {
     setupPlainColor();
     const nw4r::lyt::TexMap map(palette, 0);
     GXTexObj texture;
@@ -90,7 +81,90 @@ void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 al
     GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_RASA, GX_CA_ZERO);
     GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+}
+
+} // namespace
+
+void drawRect(f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha) {
+    setupPlainColor();
+    drawQuad(x, y, width, height, fade(color, alpha), nullptr);
+}
+
+void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style,
+                 const Part& part) {
+    if (palette == nullptr) {
+        return;
+    }
+    setupPicture(palette, style);
     drawQuad(x, y, width, height, Color(255, 255, 255, alpha), &part);
+}
+
+void drawPictureSector(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32 over, u8 alpha, const Style& style) {
+    if (palette == nullptr || over >= 1.0f) {
+        return;
+    }
+    if (over <= 0.0f) {
+        drawPicture(palette, x, y, width, height, alpha, style);
+        return;
+    }
+    setupPicture(palette, style);
+    nw4r::lyt::detail::SetVertexFormat(true, 1);
+    // To the edge of the picture at the hand, at each corner after it and at the top
+    f32 turns[6] = {over};
+    int count = 1;
+    for (const f32 corner : {0.125f, 0.375f, 0.625f, 0.875f}) {
+        if (corner > over) {
+            turns[count++] = corner;
+        }
+    }
+    turns[count++] = 1.0f;
+    const auto addVertex = [&](f32 u, f32 v) {
+        GXPosition2f32(x + width * u, y + height * v);
+        GXColor1u32(Color(255, 255, 255, alpha));
+        GXTexCoord2f32(u, v);
+    };
+    const auto addEdge = [&](f32 turn) {
+        const f32 right = std::sin(turn * kTurn), up = std::cos(turn * kTurn);
+        const f32 scale = 0.5f / std::max(std::abs(right), std::abs(up));
+        addVertex(0.5f + right * scale, 0.5f - up * scale);
+    };
+    GXBegin(GX_TRIANGLES, GX_VTXFMT0, static_cast<u16>((count - 1) * 3));
+    for (int i = 0; i + 1 < count; i++) {
+        addVertex(0.5f, 0.5f);
+        addEdge(turns[i]);
+        addEdge(turns[i + 1]);
+    }
+    GXEnd();
+}
+
+void drawRing(f32 x, f32 y, f32 inner, f32 outer, f32 from, f32 to, u32 color, u8 alpha) {
+    if (to <= from) {
+        return;
+    }
+    setupPlainColor();
+    nw4r::lyt::detail::SetVertexFormat(true, 0);
+    constexpr f32 kSoft = 0.6f; // the edges fade out over this width
+    const Color full = fade(color, alpha), none = fade(color & 0xFFFFFF00, alpha);
+    const struct {
+        f32 radius;
+        Color color;
+    } edges[] = {{std::max(inner - kSoft, 0.0f), inner > 0.0f ? none : full}, {inner, full}, {outer, full}, {outer + kSoft, none}};
+    const int count = std::max(static_cast<int>(std::ceil((to - from) * 48.0f)), 1);
+    const auto addVertex = [&](int edge, int i) {
+        const f32 angle = (from + (to - from) * static_cast<f32>(i) / static_cast<f32>(count)) * kTurn;
+        GXPosition2f32(x + std::sin(angle) * edges[edge].radius, y - std::cos(angle) * edges[edge].radius);
+        GXColor1u32(edges[edge].color);
+    };
+    GXBegin(GX_QUADS, GX_VTXFMT0, static_cast<u16>(count * 3 * 4));
+    for (int edge = 0; edge < 3; edge++) {
+        for (int i = 0; i < count; i++) {
+            addVertex(edge, i);
+            addVertex(edge, i + 1);
+            addVertex(edge + 1, i + 1);
+            addVertex(edge + 1, i);
+        }
+    }
+    GXEnd();
 }
 
 // Its corners keep their size, and the middle fills the rest. `border` is that of the picture, in its pixels

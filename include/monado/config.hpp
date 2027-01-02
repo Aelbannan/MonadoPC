@@ -19,6 +19,8 @@ enum class Controller { Classic, Nunchuk };
 // The shape of the picture in the window; what is left of the window stays black. Auto fills the
 // window. Auto and Ultrawide show more of the scene instead of stretching it, and keep the menus in
 // a 16:9 area in the middle. Standard still squeezes the picture, which is made for 16:9.
+// Enhanced: on in Enhanced profiles, off in Vanilla ones
+enum class DetailedStatusIcons { Enhanced, On, Off };
 enum class AspectMode { Vanilla, Auto, Ultrawide, Standard };
 
 // Uncapped runs the game as fast as the PC can. The game counts time in frames, so all of it
@@ -203,6 +205,7 @@ struct Config {
     bool diamondArtsPrompts = false;
     // Marks the arts in the palette whose special effect would take place now with a "!" on a blue badge.
     bool chanceArtMarkers = true;
+    DetailedStatusIcons detailedStatusIcons = DetailedStatusIcons::Enhanced; // all buffs and debuffs at once, with their time
 
     float audioVolume = 1.0f; // 0 to 1
     bool audioMute = false;
@@ -345,6 +348,7 @@ float getCameraLockRecenterSpeed(); // 0.5 to 2.0 (1.0 is default)
 bool getDiamondArts();
 bool getDiamondArtsPrompts();
 bool getChanceArtMarkers();
+DetailedStatusIcons getDetailedStatusIcons();
 bool getProceduralCave();
 int getProceduralCaveSeed();
 

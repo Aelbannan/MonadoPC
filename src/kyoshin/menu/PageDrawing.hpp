@@ -52,6 +52,11 @@ struct Part {
 void drawRect(f32 x, f32 y, f32 width, f32 height, u32 color, u8 alpha);
 void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 alpha, const Style& style = kPlain,
                  const Part& part = {});
+// Only what a clock hand has not passed yet that starts at the top: `over` goes from 0 (all of it) to 1 (nothing)
+void drawPictureSector(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32 over, u8 alpha,
+                       const Style& style = kPlain);
+// Around the middle (x, y), clockwise from the top, where `from` and `to` are parts of a turn. A disc without an inner radius
+void drawRing(f32 x, f32 y, f32 inner, f32 outer, f32 from, f32 to, u32 color, u8 alpha);
 // Its corners keep their size, and the middle fills the rest. `border` is that of the picture, in its pixels
 void drawStretched(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32 border, u8 alpha,
                    const Style& style = kPlain);
