@@ -696,6 +696,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/cf/CfGameManager.cpp
     src/kyoshin/cf/ExpertMode.cpp
     src/kyoshin/cf/ArtCancel.cpp
+    src/kyoshin/cf/ArtCancelVfx.cpp
     src/kyoshin/cf/Hitstop.cpp
     src/kyoshin/cf/CustomStatuses.cpp
     src/kyoshin/cf/EnhancedBdat.cpp
@@ -906,10 +907,12 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuBestiary.cpp
     src/kyoshin/menu/CMenuExpertMode.cpp
     src/kyoshin/menu/CMenuTimeAttack.cpp
+    src/kyoshin/menu/ArtCancelMark.cpp
     src/kyoshin/menu/EnhancedChainList.cpp
     src/kyoshin/menu/ChanceArtMark.cpp
     src/kyoshin/menu/CMenuProfiles.cpp
     src/kyoshin/menu/PageDrawing.cpp
+    src/kyoshin/menu/StatusIcons.cpp
     src/kyoshin/menu/CMenuPlayAward.cpp
     src/kyoshin/menu/CMenuQstCnt.cpp
     src/kyoshin/menu/CMenuQuestLog.cpp

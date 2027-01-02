@@ -158,7 +158,11 @@ constexpr u32 kTextGroup = 0x9a4a06ff; // the titles of the groups
 
 constexpr int kArtSlots = 8;
 
-constexpr const char* kReadOnlyMessage = "Default is read-only.\nSwitch to Loadout 1-8 to edit.";
+const char* readOnlyMessage() {
+    return cf::CfGameManager::isClassicController(-1) != 0
+        ? "Default is read-only.\nPress X to edit in Loadout 1."
+        : "Default is read-only.\nPress 1 to edit in Loadout 1.";
+}
 
 const char* describePreset(Preset preset) {
     switch (preset) {
@@ -417,7 +421,7 @@ void CGambitWin::ScrollList::place() {
 void CGambitWin::applyHelpBar(CTitleAHelp& help) const {
     const bool classic = cf::CfGameManager::isClassicController(-1) != 0;
     // Rows of MNU_kyeassign, for their pictures
-    constexpr u16 kHelpC = 50, kHelpA = 51, kHelp2 = 56, kHelpLR = 57, kHelpZ = 57, kHelpB = 108;
+    constexpr u16 kHelpC = 50, kHelpA = 51, kHelp2 = 56, kHelpLR = 57, kHelpZ = 57, kHelpB = 108, kHelp1 = 126;
 
     // The directions left and right of the D-pad, which only the rows for the Wii Remote have
     static char leftRight[32];
@@ -444,18 +448,29 @@ void CGambitWin::applyHelpBar(CTitleAHelp& help) const {
             items[count++] = {kHelpA, "All Loadouts"};
         } else if (!isReadOnly()) {
             items[count++] = {kHelpA, mPreset == Preset::CharacterDefault ? "Reset" : "Load"};
+        } else if (classic) {
+            items[count++] = {0, "Use Loadout 1", "mf00_com00_btn32.tpl"}; // X
+        } else {
+            items[count++] = {kHelp1, "Use Loadout 1"};
         }
         items[count++] = {0, "Select", leftRight};
     } else if (isReadOnly()) {
+        if (classic) {
+            items[count++] = {0, "Use Loadout 1", "mf00_com00_btn32.tpl"}; // X
+        } else {
+            items[count++] = {kHelp1, "Use Loadout 1"};
+        }
         items[count++] = {0, "Column", leftRight};
     } else {
         items[count++] = {kHelpA, "Change"};
-        items[count++] = {0, "Column", leftRight};
         if (classic) {
+            items[count++] = {0, "Column", leftRight};
             items[count++] = {0, "On/Off", "mf00_com00_btn33.tpl"}; // Y
+            items[count++] = {0, "Clear", "mf00_com00_btn32.tpl"};  // X
             items[count++] = {kHelpLR, "Order"};
         } else {
             items[count++] = {kHelp2, "On/Off"};
+            items[count++] = {kHelp1, "Clear"};
             items[count++] = {kHelpZ, "Lower"};
             items[count++] = {kHelpC, "Raise"};
         }
@@ -1352,9 +1367,11 @@ void CGambitWin::refreshInfo() {
     if (!isRuleRow()) {
         addFooter("Active Rules  " + std::to_string(countRules(mCfg)) + " / " + std::to_string(monado::gambits::kMaxRules));
     } else {
-        addFooter(isReadOnly()                           ? "Read-Only"
-                  : mCfg.rules[mRow - ROW_RULES].enabled ? "Checked from top to bottom"
-                                                         : "This rule is off");
+        const bool classic = cf::CfGameManager::isClassicController(-1) != 0;
+        addFooter(isReadOnly()
+                      ? (classic ? "Read-Only - Press X for Loadout 1" : "Read-Only - Press 1 for Loadout 1")
+                      : mCfg.rules[mRow - ROW_RULES].enabled ? "Checked from top to bottom"
+                                                             : "This rule is off");
     }
 }
 
@@ -1683,8 +1700,19 @@ bool CGambitWin::refuseReadOnly() {
     if (!isReadOnly()) {
         return false;
     }
-    refuse(kReadOnlyMessage);
+    refuse(readOnlyMessage());
     return true;
+}
+
+void CGambitWin::switchToEditableLoadout() {
+    if (!isReadOnly()) {
+        return;
+    }
+    changeLoadout(1);
+    mMessage = "Switched to Loadout 1";
+    refresh();
+    flashRow();
+    playUISound(3);
 }
 
 void CGambitWin::setColumn(int column) {
@@ -1760,6 +1788,22 @@ void CGambitWin::toggleRule() {
     playUISound(rule.enabled ? 3 : 6);
 }
 
+void CGambitWin::clearRule() {
+    if (refuseReadOnly()) {
+        return;
+    }
+    Rule& rule = mCfg.rules[mRow - ROW_RULES];
+    if (rule == Rule{}) {
+        refuse();
+        return;
+    }
+    rule = Rule{};
+    mMessage = "Rule cleared";
+    refresh();
+    flashRow();
+    playUISound(6);
+}
+
 // The cursor stays on the rule.
 void CGambitWin::moveRule(int delta) {
     if (refuseReadOnly()) {
@@ -1808,11 +1852,12 @@ CGambitWin::InputResult CGambitWin::handleInput(cf::CfPadData* pad) {
     const u32 confirmBtn = classic ? PAD_INPUT_FLAG_CLASSIC_A : PAD_INPUT_FLAG_CORE_A;
     const u32 cancelBtn = classic ? PAD_INPUT_FLAG_CLASSIC_B : PAD_INPUT_FLAG_CORE_B;
     const u32 switchBtn = classic ? PAD_INPUT_FLAG_CLASSIC_Y : PAD_INPUT_FLAG_2;
+    const u32 clearBtn = classic ? PAD_INPUT_FLAG_CLASSIC_X : PAD_INPUT_FLAG_1;
     const u32 raiseBtn = classic ? PAD_INPUT_FLAG_CLASSIC_L : PAD_INPUT_FLAG_FS_C;
     const u32 lowerBtn = classic ? PAD_INPUT_FLAG_CLASSIC_R : PAD_INPUT_FLAG_FS_Z;
 
     const u32 allTurbo = PAD_INPUT_FLAG_DPAD | PAD_INPUT_FLAG_LSTICK | raiseBtn | lowerBtn;
-    if ((turbo & allTurbo) != 0 || (pressed & (confirmBtn | cancelBtn | switchBtn)) != 0) {
+    if ((turbo & allTurbo) != 0 || (pressed & (confirmBtn | cancelBtn | switchBtn | clearBtn)) != 0) {
         mMessage.clear();
     }
     if (mPicker != PICKER_NONE) {
@@ -1837,6 +1882,12 @@ CGambitWin::InputResult CGambitWin::handleInput(cf::CfPadData* pad) {
             applyPreset();
         } else if (!refuseReadOnly()) {
             openPicker(mColumn == COLUMN_ACTION ? PICKER_ACTION : PICKER_CONDITION);
+        }
+    } else if ((pressed & clearBtn) != 0) {
+        if (isReadOnly() && mRow != ROW_LOADOUT) {
+            switchToEditableLoadout();
+        } else if (isRuleRow()) {
+            clearRule();
         }
     } else if (isRuleRow()) {
         if ((pressed & switchBtn) != 0) {

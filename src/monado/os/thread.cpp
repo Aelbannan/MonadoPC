@@ -23,6 +23,10 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#if !defined(_WIN32) && !defined(__ANDROID__)
+#include <csignal>
+#include <cstdlib>
+#endif
 #include <cstring>
 #include <memory>
 #include <thread>
@@ -197,7 +201,50 @@ void finishThread(OSThread* thread, void* val) {
     }
 }
 
+#if !defined(_WIN32) && !defined(__ANDROID__)
+// Gives each managed OSThread its own alternate signal stack so stack overflows on worker
+// threads can still run the crash report signal handler.
+struct ScopedAltStack {
+    static constexpr size_t kSize = 64 * 1024;
+    void* memory = nullptr;
+
+    ScopedAltStack() {
+        stack_t current = {};
+        if (sigaltstack(nullptr, &current) == 0 && !(current.ss_flags & SS_DISABLE)) {
+            return;
+        }
+        memory = std::malloc(kSize);
+        if (memory == nullptr) {
+            return;
+        }
+        stack_t alt = {};
+        alt.ss_sp = memory;
+        alt.ss_size = kSize;
+        alt.ss_flags = 0;
+        if (sigaltstack(&alt, nullptr) != 0) {
+            std::free(memory);
+            memory = nullptr;
+        }
+    }
+
+    ~ScopedAltStack() {
+        if (memory != nullptr) {
+            stack_t disable = {};
+            disable.ss_flags = SS_DISABLE;
+            sigaltstack(&disable, nullptr);
+            std::free(memory);
+        }
+    }
+
+    ScopedAltStack(const ScopedAltStack&) = delete;
+    ScopedAltStack& operator=(const ScopedAltStack&) = delete;
+};
+#endif
+
 void runThread(NativeThread* native) {
+#if !defined(_WIN32) && !defined(__ANDROID__)
+    ScopedAltStack altStack;
+#endif
     tCurrent = native;
     tExiting = false;
     try {

@@ -15,6 +15,7 @@ struct CTagProcessor;
 #include "kyoshin/menu/CMenuEnemyState.hpp"
 
 namespace cf {
+class CfObjectActor;
 class CfObjectEff;
 class CfObjectMove;
 }
@@ -82,8 +83,11 @@ public:
     void applySlotPaneTransforms(bool diamond); // PC version: applies diamond/vanilla translate+scale to mSlotPanes
     void updateDiamondDim(); // PC version: dims inactive diamond while L2 or R2 is held
     void updateChanceMarks(); // PC version: a "!" on the arts whose special effect would take place now
+    void updateCancelEffect(); // PC version: expanding cyan ring + flash on timed art cancel
+    void applyCancelEffect(); // PC version: applies current frame of the cancel effect to panes
     u32 getShownChances() const { return mShownChances; } // PC version: a bit for each of the eight arts
     void updatePromptVisibility(); // PC version: shows/hides nw4r button prompt panes
+    static void triggerArtCancelEffect(const cf::CfObjectActor* actor, s32 slot); // PC version
     static CMenuArtsSelect* createForPartner(CProcess* parent, CScn* scn);
     static bool isPartnerNeeded();
 
@@ -187,6 +191,12 @@ public:
     nw4r::lyt::Pane* mPromptPanes[10] = {};
     nw4r::lyt::Pane* mChancePanes[8] = {}; // PC version
     u32 mShownChances = 0; // PC version
+    nw4r::lyt::Pane* mCancelFlashPane = nullptr; // PC version: timed art cancel slot flash
+    nw4r::lyt::Pane* mCancelRingPane = nullptr; // PC version: timed art cancel expanding cyan ring
+    s8 mCancelVfxSlot = -1; // PC version
+    s32 mCancelVfxFrame = 0; // PC version
+    bool mCancelVfxActive = false; // PC version
+    bool mCancelVfxJustTriggered = false; // PC version
     // PC version: every top-level pane belonging to each of the 9 slots (icons, frames, empty backing circles).
     struct SlotPaneEntry {
         nw4r::lyt::Pane* pane = nullptr;

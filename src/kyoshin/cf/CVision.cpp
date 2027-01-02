@@ -308,9 +308,9 @@ void CVision::waitZeal() {
         // PC version: the player has left, the button is the first one's
         if (mZealPlayer > 0 && players::get(mZealPlayer) == nullptr) {
             mZealPlayer = 0;
-            CMenuZeal* menu = CMenuZeal::getInstance();
-            if (menu != nullptr && menu->mKind == CMenuZeal::KIND_VISION) {
-                menu->mSlot = 0;
+            CMenuZeal* menu = CMenuZeal::findByKind(CMenuZeal::KIND_VISION);
+            if (menu != nullptr) {
+                menu->reassignSlot(0);
             }
         }
         if (isStateTimeReached(1.0f)) {
@@ -335,7 +335,8 @@ void CVision::waitZeal() {
 // PC version: the button of another player than the first one, whose controller reads it itself (CtrlRemote),
 // or player 0 while swapped in via battle_swap (when CtrlRemote is handed to AI).
 void CVision::pressZeal() {
-    CMenuZeal* menu = CMenuZeal::getInstance();
+    const int zealSlot = players::getSlot(mZealPlayer);
+    CMenuZeal* menu = zealSlot >= 0 ? CMenuZeal::getInstance(zealSlot) : CMenuZeal::getInstance();
     const bool handledHere = mZealPlayer > 0 || (mZealPlayer == 0 && battle_swap::isSwapped());
     if (!handledHere || menu == nullptr || menu->mKind != CMenuZeal::KIND_VISION ||
         (player_two::getPressesOf(mZealPlayer) & getPadConfigEntry(BUTTON_PROMPT)) == 0) {

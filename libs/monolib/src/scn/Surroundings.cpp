@@ -134,14 +134,36 @@ void drawSurroundings(CScn* scene) {
     if (!s_isDrawn) {
         const ml::CVec3 place = model->mBound.mCenter;
         const bool isNew = !s_hasPlace || getDistance(place, s_place) > NEW_PLACE;
-        s_side = isNew ? 0 : (s_side + 1) % ml::SURROUNDINGS_SIDES;
         scene->mLgtCtrl->loadSceneLights(); // the last model may have had its own
-        if (ml::gpHostBeginSurroundings(s_side, isNew)) {
-            drawSide(scene, SIDES[s_side], place);
-            ml::gpHostEndSurroundings();
-            s_place = place;
-            s_hasPlace = true;
-            s_isDrawn = true;
+        if (isNew) {
+            bool allDrawn = true;
+            for (int side = 0; side < ml::SURROUNDINGS_SIDES; side++) {
+                if (!ml::gpHostBeginSurroundings(side, side == 0)) {
+                    allDrawn = false;
+                    break;
+                }
+                drawSide(scene, SIDES[side], place);
+                if (!ml::gpHostEndSurroundings()) {
+                    allDrawn = false;
+                    break;
+                }
+            }
+            if (allDrawn) {
+                s_side = ml::SURROUNDINGS_SIDES - 1;
+                s_place = place;
+                s_hasPlace = true;
+                s_isDrawn = true;
+            }
+        } else {
+            s_side = (s_side + 1) % ml::SURROUNDINGS_SIDES;
+            if (ml::gpHostBeginSurroundings(s_side, false)) {
+                drawSide(scene, SIDES[s_side], place);
+                if (ml::gpHostEndSurroundings()) {
+                    s_place = place;
+                    s_hasPlace = true;
+                    s_isDrawn = true;
+                }
+            }
         }
     }
     f32 toWorld[3][3];

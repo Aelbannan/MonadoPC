@@ -49,6 +49,51 @@ void testResolveVanillaVsEnabled() {
     CHECK(!transmog::hasAnyActiveOverride(transmog::getActiveState()));
 }
 
+void testClearCharacter() {
+    test::TempDir enhanced;
+    profiles::open(enhanced.path(), profiles::Mode::Enhanced);
+    transmog::resetActiveState();
+
+    // Nothing set yet.
+    CHECK(!transmog::hasCharacterOverride(1));
+    CHECK(!transmog::clearCharacter(1));
+    CHECK(!transmog::hasCharacterOverride(transmog::kMaxChars));
+    CHECK(!transmog::clearCharacter(transmog::kMaxChars));
+
+    // Set overrides on multiple slots for character 1 and one slot for character 2.
+    transmog::setSlot(1, 0, 42);
+    transmog::setSlot(1, 1, transmog::kDefaultAppearance);
+    transmog::setSlot(1, transmog::kSlotWeapon, 17);
+    transmog::setSlot(2, 1, 55);
+
+    CHECK(transmog::hasCharacterOverride(1));
+    CHECK(transmog::hasCharacterOverride(2));
+    CHECK(!transmog::hasCharacterOverride(3));
+
+    // Clearing character 1 resets all its slots without touching character 2.
+    CHECK(transmog::clearCharacter(1));
+    CHECK(!transmog::hasCharacterOverride(1));
+    CHECK(transmog::getSlot(1, 0) == transmog::kUseEquipped);
+    CHECK(transmog::getSlot(1, 1) == transmog::kUseEquipped);
+    CHECK(transmog::getSlot(1, transmog::kSlotWeapon) == transmog::kUseEquipped);
+    CHECK(transmog::resolveArmorRow(1, 0, 99) == 99);
+    CHECK(transmog::resolveArmorRow(1, 1, 88) == 88);
+    CHECK(transmog::resolveWeaponRow(1, 12) == 12);
+
+    // Character 2 stays intact.
+    CHECK(transmog::hasCharacterOverride(2));
+    CHECK(transmog::getSlot(2, 1) == 55);
+    CHECK(transmog::resolveArmorRow(2, 1, 88) == 55);
+
+    // Clearing character 1 again is a no-op.
+    CHECK(!transmog::clearCharacter(1));
+
+    // Clearing character 2 removes the remaining override.
+    CHECK(transmog::clearCharacter(2));
+    CHECK(!transmog::hasCharacterOverride(2));
+    CHECK(!transmog::hasAnyActiveOverride(transmog::getActiveState()));
+}
+
 void testUnlocks() {
     // In a Vanilla profile unlocks are not recorded.
     test::TempDir directory;
@@ -123,6 +168,7 @@ void testSidecarTransmogRoundTrip() {
 
 int main() {
     testResolveVanillaVsEnabled();
+    testClearCharacter();
     testUnlocks();
     testSidecarTransmogRoundTrip();
     return test::finish("transmog");

@@ -30,10 +30,23 @@ enum class LockoutTier : u8 {
     Boss  = 2,
 };
 
-// Built-in custom status keys registered in EnhancedBdat::registerAll().
+// Built-in custom status keys, display names, and help text registered in EnhancedBdat::registerAll().
 inline constexpr const char* kKeyUnstoppable = "unstoppable_lockout";
 inline constexpr const char* kKeyCrushed = "topple_crushed";
 inline constexpr const char* kKeyBurstSpikeSuppress = "burst_spike_suppress";
+
+inline constexpr const char* kNameUnstoppable = "Unstoppable";
+inline constexpr const char* kHelpUnstoppable =
+    "Cannot be toppled or dazed. Topple arts trigger Crush; Daze arts on Crushed trigger Burst.";
+inline constexpr const char* kNameCrushed = "Crushed";
+inline constexpr const char* kHelpCrushed =
+    "Staggered by Crush. Use a Daze art to trigger Burst.";
+inline constexpr const char* kNameBurst = "Burst";
+inline constexpr const char* kHelpBurst =
+    "Spikes are suppressed by Burst.";
+
+// Sound ID played when Burst triggers (matches vanilla Daze SFX in CfSoundMan::RECORD_COMMON).
+inline constexpr u32 kBurstSoundId = 0x194;
 
 // Tuning constants.
 inline constexpr f32 kEliteLockoutSeconds = 18.0f;
@@ -125,6 +138,44 @@ inline bool shouldBlockDazeDuringTopple(
     return enhanced && isEnemy && (targetHasFaint || toppleDazeSpent);
 }
 
+// In Enhanced mode, Daze cannot land on an Unstoppable enemy unless it is Crushed (which triggers Burst).
+inline bool shouldBlockDazeDuringUnstoppable(
+    bool isEnemy, bool targetIsUnstoppable, bool targetIsCrushed, bool enhanced) {
+    return enhanced && isEnemy && targetIsUnstoppable && !targetIsCrushed;
+}
+
+enum class BlockedDazeFeedback : u8 {
+    None     = 0,
+    Resisted = 1,
+};
+
+// Determines player feedback when Enhanced Topple/Daze lockout blocks a Daze attempt.
+// Evaded or guarded hits keep their own miss/guard feedback instead of showing Resist.
+inline BlockedDazeFeedback classifyBlockedDazeFeedback(bool blocked, bool evadedOrGuarded) {
+    if (!blocked || evadedOrGuarded) {
+        return BlockedDazeFeedback::None;
+    }
+    return BlockedDazeFeedback::Resisted;
+}
+
+// Tracks Crush/Burst reaction triggers across a synchronous carryOutMove() call so hitstop
+// can detect reaction hits even when the bonus damage kills the target.
+struct ReactionTriggerTracker {
+    u32 count = 0;
+    u32 lastGiverId = 0;
+    u32 lastTargetId = 0;
+
+    void record(u32 giverId, u32 targetId) {
+        ++count;
+        lastGiverId = giverId;
+        lastTargetId = targetId;
+    }
+
+    bool triggeredSince(u32 prevCount, u32 giverId, u32 targetId) const {
+        return count != prevCount && lastGiverId == giverId && lastTargetId == targetId;
+    }
+};
+
 inline s32 clampPercent(s32 pct) {
     if (pct < 0) return 0;
     if (pct > 200) return 200;
@@ -165,5 +216,9 @@ void onDownRemoved(cf::CActorParam* actor, const cf::CBattleStateEntry* entry);
 // passes all immunity/guard/Break checks during Unstoppable Lockout in Enhanced mode.
 void triggerCrush(cf::CfObjectActor* giver, cf::CfObjectActor* target, cf::CActorMove* move);
 void triggerBurst(cf::CfObjectActor* giver, cf::CfObjectActor* target, cf::CActorMove* move);
+
+// Snapshot/query helpers for CBattleManager::carryOutMove to hook Crush/Burst into reaction hitstop.
+u32 getReactionTriggerCount();
+bool didTriggerReactionSince(u32 prevCount, u32 giverId, u32 targetId);
 
 } // namespace cf::topple_lockout

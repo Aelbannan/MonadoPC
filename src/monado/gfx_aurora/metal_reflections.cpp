@@ -60,14 +60,16 @@ struct Side {
     uint32_t layer;
     float share; // of the new picture, the rest stays of the old one
 };
-std::array<Side, 16> s_sides;
+// Up to 6 sides in a frame when a place is new, and the render thread is at most two frames behind.
+std::array<Side, 32> s_sides;
 uint32_t s_nextSide = 0;
 struct {
     float toWorld[3][4] = {};
     bool isShown = false;
-    uint32_t drawn = 0; // sides since the place was new
+    uint8_t facesMask = 0; // bitmask of cube faces succeeded since the place was new
     uint32_t layer = 0;
 } s_around;
+constexpr uint8_t kAllFaces = (1u << 6) - 1;
 gfx::EncoderTaskId s_sideTask = gfx::InvalidEncoderTask;
 gfx::DrawTypeId s_modelDrawType = gfx::InvalidDrawType;
 struct {
@@ -579,29 +581,32 @@ void shutdown() {
 }
 
 bool beginSurroundings(int side, bool isNew) {
-    if (!gfx::create_pass(SIDE_SIZE, SIDE_SIZE)) {
+    if (isNew) {
+        s_around.facesMask = 0;
+    }
+    if (side < 0 || static_cast<size_t>(side) >= s_cube.layers.size() || !gfx::create_pass(SIDE_SIZE, SIDE_SIZE)) {
         return false;
     }
     gfx::name_pass("Surroundings of metal models");
-    if (isNew) {
-        s_around.drawn = 0;
-    }
     s_around.layer = static_cast<uint32_t>(side);
     GXSetViewport(0.0f, 0.0f, static_cast<float>(SIDE_SIZE), static_cast<float>(SIDE_SIZE), 0.0f, 1.0f);
     return true;
 }
 
-void endSurroundings() {
+bool endSurroundings() {
     const uint32_t index = s_nextSide++ % s_sides.size();
     Side& side = s_sides[index];
     if (!gfx::resolve_pass({.color = true}, side.picture) || side.picture.color == nullptr) {
-        return;
+        return false;
     }
+    const uint8_t faceBit = static_cast<uint8_t>(1u << s_around.layer);
     side.layer = s_around.layer;
-    side.share = s_around.drawn < s_cube.layers.size() ? 1.0f : 0.5f;
-    if (gfx::push_encoder_task(s_sideTask, &index, sizeof(index))) {
-        s_around.drawn++;
+    side.share = (s_around.facesMask & faceBit) == 0 ? 1.0f : 0.5f;
+    if (!gfx::push_encoder_task(s_sideTask, &index, sizeof(index))) {
+        return false;
     }
+    s_around.facesMask |= faceBit;
+    return true;
 }
 
 void showSurroundings(const float (*toWorld)[3]) {
@@ -611,7 +616,7 @@ void showSurroundings(const float (*toWorld)[3]) {
     }
 }
 
-bool hasSurroundings() { return s_around.isShown && s_around.drawn >= s_cube.layers.size(); }
+bool hasSurroundings() { return s_around.isShown && s_around.facesMask == kAllFaces; }
 
 void draw(const host::NormalizedView& picture, const gfx::ResolvedTargets& scene, bool withScenery) {
     if (scene.color == nullptr || scene.depth == nullptr || scene.normal == nullptr) {

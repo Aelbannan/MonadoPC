@@ -495,7 +495,7 @@ def same_every_time(game, output, save_dir):
         expect(not different, f"with slow files the game is another one at '{quick['at']}': " + "; ".join(different))
 
 
-@test("fast_loading", tags=("graphics",))
+@test("fast_loading", tags=("graphics", "fast_loading"))
 def fast_loading(game, output, save_dir):
     """The setting only speeds up what is black or behind the loading screen, never an event, and the game takes the
     same frames without it."""
@@ -551,13 +551,13 @@ def check_speed(game):
     expect(after > 0.9, f"60 frames after the load take {after} s instead of 1 s")
 
 
-@test("fast_loading_speed", realtime=True)
+@test("fast_loading_speed", tags=("fast_loading",), realtime=True)
 def fast_loading_speed(game, output, save_dir):
     """At the speed for a player a load is really shorter, and the game has its normal speed after it."""
     check_speed(game)
 
 
-@test("fast_loading_speed_60", realtime=True, config={"fps_mode": "60"})
+@test("fast_loading_speed_60", tags=("fast_loading",), realtime=True, config={"fps_mode": "60"})
 def fast_loading_speed_60(game, output, save_dir):
     """The same with 60 fps."""
     check_speed(game)

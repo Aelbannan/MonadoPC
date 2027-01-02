@@ -6,7 +6,9 @@
 
 #include "kyoshin/CBaseCur.hpp"
 #include "kyoshin/CBgTex.hpp"
+#include "kyoshin/CSysWin.hpp"
 #include "kyoshin/CTitleAHelp.hpp"
+#include "kyoshin/LoadoutConfirm.hpp"
 #include "kyoshin/cf/CfPadData.hpp"
 #include "kyoshin/cf/LoadoutsApply.hpp"
 #include "monado/loadouts.hpp"
@@ -40,9 +42,9 @@ public:
     void load();
     void teardown();
 
-    bool isLoaded() const { return mLoaded; }
+    bool isLoaded() const { return mLoaded && mConfirmWin.mReady; }
     bool isOpen() const { return mState != STATE_CLOSED; }
-    bool isIdle() const { return !isOpen() || mState == STATE_OPEN; }
+    bool isIdle() const { return !isOpen() || (mState == STATE_OPEN && !mConfirmWin.mOpened); }
 
     void open(u16 charId, monado::loadouts::Category category);
     void close();
@@ -92,6 +94,10 @@ private:
     void showCharacter(const cf::loadouts::SlotPreview& p);
     void moveCursor(int slot);
     void placeCursor();
+    void openConfirm(kyoshin::loadout_confirm::Pending pending);
+    void placeConfirmCursor();
+    void commitSave(int slot);
+    void commitClear(int slot);
     void triggerRowFlash();
     void applyFade();
     // Equipment has the blue of the item boxes, arts and skills the sand color of the Arts menu.
@@ -129,6 +135,8 @@ private:
     std::vector<nw4r::lyt::Pane*> mContent; // the pictures and texts that are made again with each change
     nw4r::lyt::Pane* mFlashPane;
     CCur18 mCur;
+    CSysWin mConfirmWin;
+    CCur18 mConfirmCur;
     State mState;
     bool mReady;
     bool mLoaded;
@@ -138,5 +146,6 @@ private:
     int mSlot;
     int mFlashFrames;
     f32 mFade; // 0 hidden, 1 shown
+    kyoshin::loadout_confirm::State mConfirm;
     std::string mMessage; // instead of the footer, after something could not be applied
 };

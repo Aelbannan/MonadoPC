@@ -29,11 +29,12 @@ struct Uniforms {
     float strength;
     uint32_t pixelSize; // of the first steps, in pixels of the frame buffer
     uint32_t method; // config::OcclusionMethod
-    float padding;
+    uint32_t hasMarks; // whether the alpha of `marks` is where plants are
 };
 
 struct Frame {
     wgpu::TextureView depth;
+    wgpu::TextureView marks; // null without those of the plants
     gfx::Range uniforms;
     uint32_t width, height; // of the first steps
 };
@@ -71,11 +72,13 @@ struct Uniforms {
     strength: f32,
     pixelSize: u32,
     method: u32,
+    hasMarks: u32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var depthTexture: texture_2d<f32>;
 @group(0) @binding(2) var distanceTexture: texture_2d<f32>;
 @group(0) @binding(3) var occlusionTexture: texture_2d<f32>;
+@group(0) @binding(4) var marks: texture_2d<f32>; // its alpha is where plants are
 
 const RADIUS = 1.5;          // in the units of the game, about a meter each
 const MAX_HEIGHT = 0.25;     // the same on the screen, of its height
@@ -109,8 +112,16 @@ fn readDepth(source: vec2i) -> f32 {
     return u.projection.w / (u.projection.z - depth);
 }
 
+fn isPlant(source: vec2i) -> bool {
+    let limits = vec2i(textureDimensions(marks)) - 1;
+    return u.hasMarks != 0u && textureLoad(marks, min(source, limits), 0).a > 0.5;
+}
+
+// Negative distances mark plants for the steps that follow.
 @fragment fn distances(@builtin(position) position: vec4f) -> @location(0) f32 {
-    return readDepth(getSource(vec2i(position.xy)));
+    let source = getSource(vec2i(position.xy));
+    let distance = readDepth(source);
+    return select(distance, -distance, distance > 0.0 && isPlant(source));
 }
 
 // From 0 to 1 in the viewport.
@@ -126,23 +137,36 @@ fn isInside(pixel: vec2i) -> bool {
 }
 
 // In view space, with the distance as z. Only for pixels inside.
-fn getPosition(pixel: vec2i) -> vec3f {
+fn getPositionAt(pixel: vec2i, distance: f32) -> vec3f {
     let ndc = getPlace(pixel) * 2.0 - 1.0;
-    return vec3f(ndc.x / u.projection.x, -ndc.y / u.projection.y, 1.0) *
-           textureLoad(distanceTexture, pixel, 0).r;
+    return vec3f(ndc.x / u.projection.x, -ndc.y / u.projection.y, 1.0) * distance;
 }
 
 // The difference to the neighbor on the side that is more likely on the same surface.
+// Ignores neighbors outside the viewport or marked as plants (distance <= 0.0).
 fn getSlope(center: vec3f, pixel: vec2i, step: vec2i) -> vec3f {
-    if (!isInside(pixel + step)) {
-        return center - getPosition(pixel - step);
+    let afterPixel = pixel + step;
+    let beforePixel = pixel - step;
+    var afterDist = 0.0;
+    if (isInside(afterPixel)) {
+        afterDist = textureLoad(distanceTexture, afterPixel, 0).r;
     }
-    let after = getPosition(pixel + step) - center;
-    if (!isInside(pixel - step)) {
-        return after;
+    var beforeDist = 0.0;
+    if (isInside(beforePixel)) {
+        beforeDist = textureLoad(distanceTexture, beforePixel, 0).r;
     }
-    let before = center - getPosition(pixel - step);
-    return select(after, before, abs(before.z) < abs(after.z));
+    if (afterDist > 0.0 && beforeDist > 0.0) {
+        let after = getPositionAt(afterPixel, afterDist) - center;
+        let before = center - getPositionAt(beforePixel, beforeDist);
+        return select(after, before, abs(before.z) < abs(after.z));
+    }
+    if (afterDist > 0.0) {
+        return getPositionAt(afterPixel, afterDist) - center;
+    }
+    if (beforeDist > 0.0) {
+        return center - getPositionAt(beforePixel, beforeDist);
+    }
+    return getPositionAt(afterPixel, center.z) - center;
 }
 
 fn getNormal(center: vec3f, pixel: vec2i) -> vec3f {
@@ -170,7 +194,11 @@ fn findStandard(pixel: vec2i, center: vec3f, normal: vec3f, bias: f32, radius: f
         if (!isInside(other)) {
             continue;
         }
-        let to = getPosition(other) - center;
+        let otherDistance = textureLoad(distanceTexture, other, 0).r;
+        if (otherDistance <= 0.0) {
+            continue;
+        }
+        let to = getPositionAt(other, otherDistance) - center;
         let squared = dot(to, to);
         // Nothing beyond the radius counts, so that things do not darken what is far behind them
         let near = max(1.0 - squared / (radius * radius), 0.0);
@@ -191,7 +219,11 @@ fn findHorizon(pixel: vec2i, center: vec3f, view: vec3f, step: vec2f, jitter: f3
         if (!isInside(other)) {
             break;
         }
-        let to = getPosition(other) - center;
+        let otherDistance = textureLoad(distanceTexture, other, 0).r;
+        if (otherDistance <= 0.0) {
+            continue;
+        }
+        let to = getPositionAt(other, otherDistance) - center;
         let distance = length(to);
         // The outer part of the radius counts less and less, for the same reason as above
         let reach = length(to + view * dot(to, view) * GTAO_FRONT);
@@ -241,10 +273,11 @@ fn findGtao(pixel: vec2i, surface: vec3f, normal: vec3f, bias: f32, radius: f32,
     if (!isInside(pixel)) {
         return 1.0;
     }
-    let center = getPosition(pixel);
-    if (center.z >= FADE_END || center.z <= 0.0) {
+    let distance = textureLoad(distanceTexture, pixel, 0).r;
+    if (distance <= 0.0 || distance >= FADE_END) {
         return 1.0;
     }
+    let center = getPositionAt(pixel, distance);
 
     let height = u.rect.w / f32(u.pixelSize);
     let pixelsPerUnit = u.projection.y * height * 0.5 / center.z;
@@ -263,16 +296,20 @@ fn findGtao(pixel: vec2i, surface: vec3f, normal: vec3f, bias: f32, radius: f32,
     return findStandard(pixel, center, normal, bias, radius, radiusPixels);
 }
 
-// How much a point counts for one at `distance`: not across the edges of things.
+// How much a point counts for one at `distance`: not across the edges of things, nor from plants.
 fn getWeight(pixel: vec2i, distance: f32) -> f32 {
-    let difference = abs(textureLoad(distanceTexture, pixel, 0).r - distance);
+    let sample = textureLoad(distanceTexture, pixel, 0).r;
+    if (sample <= 0.0) {
+        return 0.0;
+    }
+    let difference = abs(sample - distance);
     return max(1.0 - difference / (0.1 + 0.03 * distance), 0.0);
 }
 
 @fragment fn blur(@builtin(position) position: vec4f) -> @location(0) f32 {
     let center = vec2i(position.xy);
     let distance = textureLoad(distanceTexture, center, 0).r;
-    if (distance >= FADE_END) {
+    if (distance <= 0.0 || distance >= FADE_END) {
         return 1.0;
     }
     let limits = vec2i(textureDimensions(distanceTexture)) - 1;
@@ -292,7 +329,7 @@ fn getWeight(pixel: vec2i, distance: f32) -> f32 {
 @fragment fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let source = vec2i(position.xy);
     let distance = readDepth(source);
-    if (distance >= FADE_END) {
+    if (distance >= FADE_END || isPlant(source)) {
         return vec4f(0.0);
     }
     var open = 1.0;
@@ -344,8 +381,8 @@ void createApplyPipeline(const gfx::DrawContext& context) {
 wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPipeline& pipeline,
                                 const wgpu::Buffer& uniformBuffer, const gfx::Range& uniforms,
                                 const wgpu::TextureView& depth, const wgpu::TextureView& distance,
-                                const wgpu::TextureView& occlusion) {
-    std::array<wgpu::BindGroupEntry, 4> entries;
+                                const wgpu::TextureView& occlusion, const wgpu::TextureView& marks) {
+    std::array<wgpu::BindGroupEntry, 5> entries;
     size_t count = 0;
     if (uniformBuffer != nullptr) {
         entries[count].binding = 0;
@@ -354,7 +391,7 @@ wgpu::BindGroup createBindGroup(const wgpu::Device& device, const wgpu::RenderPi
         entries[count++].size = sizeof(Uniforms);
     }
     uint32_t binding = 1;
-    for (const wgpu::TextureView* view : {&depth, &distance, &occlusion}) {
+    for (const wgpu::TextureView* view : {&depth, &distance, &occlusion, &marks}) {
         if (*view != nullptr) {
             entries[count].binding = binding;
             entries[count++].textureView = *view;
@@ -387,16 +424,19 @@ void findOcclusion(const gfx::EncoderTaskContext& context, const wgpu::CommandEn
         r.blurred = createTexture(device, frame, kOcclusionFormat);
     }
     const wgpu::Buffer& buffer = context.uniformBuffer;
+    // Something has to be there, even if the shader does not look at it
+    const wgpu::TextureView& marks = frame.marks != nullptr ? frame.marks : frame.depth;
     host::drawStep(encoder, "Ambient occlusion", r.distancePipeline,
              createBindGroup(device, r.distancePipeline, buffer, frame.uniforms, frame.depth, nullptr,
-                             nullptr),
+                             nullptr, marks),
              r.distance);
     host::drawStep(encoder, "Ambient occlusion", r.occlusionPipeline,
              createBindGroup(device, r.occlusionPipeline, buffer, frame.uniforms, nullptr, r.distance,
-                             nullptr),
+                             nullptr, nullptr),
              r.occlusion);
     host::drawStep(encoder, "Ambient occlusion", r.blurPipeline,
-             createBindGroup(device, r.blurPipeline, nullptr, {}, nullptr, r.distance, r.occlusion),
+             createBindGroup(device, r.blurPipeline, nullptr, {}, nullptr, r.distance, r.occlusion,
+                             nullptr),
              r.blurred);
 }
 
@@ -419,9 +459,10 @@ void drawOcclusion(const gfx::DrawContext& context, const wgpu::RenderPassEncode
     }
     pass.SetPipeline(s_render.applyPipeline);
     const Frame& frame = s_frames[draw.frame];
+    const wgpu::TextureView& marks = frame.marks != nullptr ? frame.marks : frame.depth;
     pass.SetBindGroup(0, createBindGroup(context.device, s_render.applyPipeline, context.uniformBuffer,
                                          frame.uniforms, frame.depth, s_render.distance,
-                                         s_render.blurred));
+                                         s_render.blurred, marks));
     pass.Draw(3);
 }
 
@@ -455,10 +496,12 @@ void draw(const host::NormalizedView& view, const gfx::ResolvedTargets& scene) {
     uniforms.strength = static_cast<float>(config::getAmbientOcclusion()) / 100.0f;
     uniforms.method = static_cast<uint32_t>(config::getAmbientOcclusionMethod());
     uniforms.pixelSize = std::max(1u, (scene.height + kFullHeight / 2) / kFullHeight);
+    uniforms.hasMarks = scene.color != nullptr;
 
     const uint32_t index = s_nextFrame++ % s_frames.size();
     Frame& frame = s_frames[index];
     frame.depth = scene.depth;
+    frame.marks = scene.color;
     frame.uniforms = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&uniforms), sizeof(uniforms));
     frame.width = (scene.width + uniforms.pixelSize - 1) / uniforms.pixelSize;
     frame.height = (scene.height + uniforms.pixelSize - 1) / uniforms.pixelSize;

@@ -2,6 +2,7 @@
 
 #include "monado/config.hpp"
 #include "monado/graphics_presets.hpp"
+#include "monado/profiles.hpp"
 #include "monado/shared_settings.hpp"
 #include "test_support.hpp"
 
@@ -18,6 +19,8 @@ void testTable() {
     std::set<std::string> keys;
     for (const Setting& setting : getAll()) {
         CHECK_NOTE(keys.insert(setting.key).second, setting.key);
+        CHECK_NOTE(setting.name != nullptr && setting.name[0] != '\0', setting.key);
+        CHECK_NOTE(setting.help != nullptr && setting.help[0] != '\0', setting.key);
         CHECK_NOTE(&find(setting.key) == &setting, setting.key);
         CHECK_NOTE(setting.read() == setting.vanilla, setting.key); // nothing has changed yet
         CHECK_NOTE(setting.choices.empty() == (setting.max > setting.min), setting.key);
@@ -97,6 +100,31 @@ void testOrder() {
     CHECK(config::get().audioMute);
 }
 
+void testEnhancedRequests() {
+    test::TempDir directory;
+    monado::profiles::open(directory.path());
+    const auto enhanced = monado::profiles::create(monado::profiles::Mode::Enhanced);
+    CHECK(enhanced && monado::profiles::select(enhanced->id));
+    if (!enhanced) return;
+
+    for (const Setting& setting : getAll()) {
+        if (!setting.isOfEnhanced) {
+            continue;
+        }
+        const int count = setting.choices.empty() ? (setting.max - setting.min) / setting.step + 1
+                                                  : static_cast<int>(setting.choices.size());
+        for (int i = 0; i < count; i++) {
+            const int value = setting.min + i * setting.step;
+            const std::string note = std::string(setting.key) + " " + std::to_string(value);
+            request(setting, value);
+            CHECK_NOTE(applyRequests(), note);
+            CHECK_NOTE(setting.read() == value, note);
+            CHECK_NOTE(getValue(setting) == value, note);
+        }
+    }
+    CHECK(!applyRequests());
+}
+
 } // namespace
 
 int main() {
@@ -105,5 +133,6 @@ int main() {
     testRequests();
     testChangesFromElsewhere();
     testOrder();
+    testEnhancedRequests();
     return test::finish("test_shared_settings");
 }

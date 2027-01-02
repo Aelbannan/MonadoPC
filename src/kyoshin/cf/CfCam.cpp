@@ -1,6 +1,7 @@
 #include "kyoshin/cf/Talks.hpp" // PC version
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
+#include "kyoshin/cf/Players.hpp" // PC version
 #include "kyoshin/cf/CfCam.hpp"
 #include "kyoshin/cf/IResInfo.hpp"  // isPauseFlagSet
 #include "kyoshin/cf/CfGeometry.hpp"
@@ -1542,8 +1543,9 @@ int cf::CfCamFollow::readPadInput(ml::CVec3* lookat, float* outYaw, float* outPi
         hasBattleMenu = 1;
         // PC version: the prompt of the player whose camera it is
         const int user = split_view::getUpdatingPad() != nullptr ? 1 : 0;
-        const CMenuZeal* zeal = CMenuZeal::getInstance();
-        const bool isZealOpen = zeal != nullptr && (zeal->mSlot == user || !cf::fights::isAnybodyLeftAlone());
+        const int userSlot = cf::players::getSlot(user);
+        const CMenuZeal* zeal = userSlot >= 0 ? CMenuZeal::getInstance(userSlot) : CMenuZeal::getInstance();
+        const bool isZealOpen = zeal != nullptr && (zeal->mSlot == userSlot || !cf::fights::isAnybodyLeftAlone());
         if (!CMenuBattleCommu::isActive(user) && !isZealOpen) {
             hasBattleMenu = 0;
         }

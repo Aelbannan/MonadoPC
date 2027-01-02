@@ -1,8 +1,10 @@
 #pragma once
 
 #include <types.h>
+#include <memory>
 #include "kyoshin/MenuUtil.hpp"
 #include <nw4r/lyt.h>
+#include "kyoshin/menu/PageDrawing.hpp" // PC version
 #include "monolib/lib/CLayoutRegion.hpp"
 #include "kyoshin/IUICf.hpp"
 #include "kyoshin/menu/PcCursorState.hpp"
@@ -172,6 +174,9 @@ public:
     u32 mPartnerTargetId = 0; // the one mStatusIcons[1] is for
     bool mIsPlacedForHalf = false; // PC version: the shared layout may still show the target of the second player
     // 0x7E4-0x82B  CPcSelectCursor (0x48 B)
+    // PC version, see StatusIcons.hpp: the mark of each panel, and the rows beside the level of the target
+    std::unique_ptr<page_drawing::Pane> mMarkPanes[24];
+    std::unique_ptr<page_drawing::Pane> mRowsPane;
     CPcSelectCursor mSelectCursors[CSplitScreen::COUNT]; // PC version: one for each player
     // 0x82C
     u32 mTargetId;

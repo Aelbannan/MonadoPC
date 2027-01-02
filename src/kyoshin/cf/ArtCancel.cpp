@@ -15,6 +15,8 @@
 #include "kyoshin/cf/EnhancedArts.hpp"
 #include "kyoshin/cf/BattleEffects.hpp"
 #include "kyoshin/cf/Hitstop.hpp"
+#include "kyoshin/cf/ArtCancelVfx.hpp"
+#include "kyoshin/menu/CMenuArtsSelect.hpp"
 #include "monado/profiles.hpp"
 
 #include <algorithm>
@@ -346,6 +348,22 @@ void onStartMove(CfObjectActor* actor, CAttackParam* subObj) {
 
     // Softer chime SFX on timed cancel.
     CfSoundMan::playSound(CfSoundMan::RECORD_COMMON, 0x1B6, 0, 0, 0.5f);
+
+    // Timed-cancel visual feedback: Arts HUD cyan ring/flash on the triggered slot + world-space cyan ring on caster.
+    s32 paletteSlot = -1;
+    if ((subObj->mFlags & CAttackParam::ARTS_FLAG_TALENT) != 0) {
+        paletteSlot = CMenuArtsSelect::SLOT_TALENT;
+    } else if (CArtsSet* artsSet = actor->getArtsSet2()) {
+        for (s32 i = 0; i < 8; ++i) {
+            const CArtsParam* param = artsSet->getParamAt(i);
+            if (param != nullptr && (param == subObj || (subObj->mArtsId != 0 && param->mArtsId == subObj->mArtsId))) {
+                paletteSlot = (i >= CMenuArtsSelect::SLOT_TALENT) ? (i + 1) : i;
+                break;
+            }
+        }
+    }
+    CMenuArtsSelect::triggerArtCancelEffect(actor, paletteSlot);
+    cf::art_cancel_vfx::trigger(actor);
 }
 
 bool isActiveMoveTimedCancel(const CfObjectActor* actor) {
@@ -372,6 +390,7 @@ void resetAll() {
     sTotalCancels = 0;
     sTimedCancels = 0;
     sArtToArtCancels = 0;
+    cf::art_cancel_vfx::reset();
 }
 
 Telemetry getTelemetry(const CfObjectActor* leader) {

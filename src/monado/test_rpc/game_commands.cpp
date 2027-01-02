@@ -51,6 +51,7 @@
 #include "kyoshin/menu/CMenuBattleChain.hpp"
 #include "kyoshin/cf/GemRegistry.hpp"
 #include "kyoshin/cf/ChanceArts.hpp"
+#include "kyoshin/menu/StatusIcons.hpp"
 #include "kyoshin/cf/ExpertMode.hpp"
 #include "kyoshin/cf/PlayerMenus.hpp"
 #include "kyoshin/cf/Talks.hpp"
@@ -1596,6 +1597,32 @@ std::string getMenu() {
     return "";
 }
 
+static std::vector<int> getIds(const std::vector<status_icons::Status>& row) {
+    std::vector<int> ids;
+    for (const status_icons::Status& status : row) {
+        ids.push_back(status.id);
+    }
+    return ids;
+}
+
+static void describeTargetIcons(cf::CfObjectActor* target, GameState& state) {
+    constexpr const char* kNames[] = {"", "daze", "sleep", "topple", "crushed", "break"};
+    const status_icons::Mark mark = status_icons::getMark(target);
+    state.targetMark = kNames[static_cast<int>(mark.step)];
+    if (mark.unstoppable) {
+        state.targetRing = 1.0f - status_icons::getPartOver(*mark.unstoppable);
+    }
+    if (!status_icons::isDetailed()) {
+        return;
+    }
+    if (mark.stepStatus && mark.stepStatus->hasLimit) {
+        state.targetMarkRing = 1.0f - status_icons::getPartOver(*mark.stepStatus);
+    }
+    const status_icons::Rows rows = status_icons::getRows(target);
+    state.targetBuffIcons = getIds(rows.buffs);
+    state.targetDebuffIcons = getIds(rows.debuffs);
+}
+
 GameState getState() {
     GameState state;
     if (const CTaskGame* game = CTaskGame::getInstance()) {
@@ -1721,6 +1748,20 @@ GameState getState() {
                             if (e.mId != 0) {
                                 state.targetStatuses.push_back({static_cast<int>(e.mId), e.mTimeLeft, static_cast<int>(e.mValue)});
                             }
+                        }
+                        describeTargetIcons(targetActor, state);
+                    }
+                }
+            }
+            if (i == 0) {
+                state.hasDetailedIcons = status_icons::isDetailed();
+                if (state.hasDetailedIcons) {
+                    const status_icons::Rows rows = status_icons::getRows(actor);
+                    state.leaderBuffIcons = getIds(rows.buffs);
+                    state.leaderDebuffIcons = getIds(rows.debuffs);
+                    for (const status_icons::Status& status : rows.buffs) {
+                        if (status.id == rows.heldId && status.hasLimit) {
+                            state.leaderHeldLeft = 1.0f - status_icons::getPartOver(status);
                         }
                     }
                 }

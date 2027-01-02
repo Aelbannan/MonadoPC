@@ -1408,10 +1408,10 @@ bool beginSurroundings(int side, bool isNew) {
     return true;
 }
 
-void endSurroundings() {
+bool endSurroundings() {
     s_isFogOff = false;
     GXFlush();
-    metal_reflections::endSurroundings();
+    return metal_reflections::endSurroundings();
 }
 
 void showSurroundings(const float (*toWorld)[3]) { metal_reflections::showSurroundings(toWorld); }

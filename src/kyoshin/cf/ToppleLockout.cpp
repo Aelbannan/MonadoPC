@@ -1,6 +1,7 @@
 #include "kyoshin/cf/ToppleLockout.hpp"
 
 #include "kyoshin/cf/CBattleManager.hpp"
+#include "kyoshin/cf/CfSoundMan.hpp"
 #include "kyoshin/cf/CVision.hpp"
 #include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/object/CActorParam.hpp"
@@ -17,6 +18,7 @@ namespace cf::topple_lockout {
 namespace {
 
 constexpr u16 kIconSize = 32;
+ReactionTriggerTracker sReactionTracker{};
 
 void setPixel(std::vector<u8>& rgba, int x, int y, u8 r, u8 g, u8 b, u8 a) {
     if (x < 0 || y < 0 || x >= kIconSize || y >= kIconSize) return;
@@ -128,8 +130,8 @@ void registerBuiltinStatuses() {
     if (cf::custom_statuses::findByKey(kKeyUnstoppable) == nullptr) {
         cf::custom_statuses::Spec spec;
         spec.key = kKeyUnstoppable;
-        spec.name = "Unstoppable";
-        spec.helpText = "Cannot be toppled or dazed. Topple arts trigger Crush; Daze arts on Crushed trigger Burst.";
+        spec.name = kNameUnstoppable;
+        spec.helpText = kHelpUnstoppable;
         spec.kind = cf::custom_statuses::Kind::Buff;
         spec.isEnemyAura = false;
         spec.customIconWidth = kIconSize;
@@ -141,8 +143,8 @@ void registerBuiltinStatuses() {
     if (cf::custom_statuses::findByKey(kKeyCrushed) == nullptr) {
         cf::custom_statuses::Spec spec;
         spec.key = kKeyCrushed;
-        spec.name = "Crushed";
-        spec.helpText = "Staggered by Crush. Use a Daze art to trigger Burst.";
+        spec.name = kNameCrushed;
+        spec.helpText = kHelpCrushed;
         spec.kind = cf::custom_statuses::Kind::Debuff;
         spec.customIconWidth = kIconSize;
         spec.customIconHeight = kIconSize;
@@ -153,8 +155,8 @@ void registerBuiltinStatuses() {
     if (cf::custom_statuses::findByKey(kKeyBurstSpikeSuppress) == nullptr) {
         cf::custom_statuses::Spec spec;
         spec.key = kKeyBurstSpikeSuppress;
-        spec.name = "Burst";
-        spec.helpText = "Spikes are suppressed by Burst.";
+        spec.name = kNameBurst;
+        spec.helpText = kHelpBurst;
         spec.kind = cf::custom_statuses::Kind::Debuff;
         spec.customIconWidth = kIconSize;
         spec.customIconHeight = kIconSize;
@@ -230,6 +232,8 @@ void onDownRemoved(cf::CActorParam* actor, const cf::CBattleStateEntry* entry) {
 void triggerCrush(cf::CfObjectActor* giver, cf::CfObjectActor* target, cf::CActorMove* move) {
     if (target == nullptr || target->isDead()) return;
 
+    sReactionTracker.record(giver != nullptr ? giver->mObjectId : 0, target->mObjectId);
+
     // Consume Break, matching vanilla Topple.
     if (target->isStatusActive(cf::BATTLE_STATUS_BREAK)) {
         target->clearStatusId(cf::BATTLE_STATUS_BREAK);
@@ -244,6 +248,7 @@ void triggerCrush(cf::CfObjectActor* giver, cf::CfObjectActor* target, cf::CActo
         crushed.mTimeLeft = kCrushedDurationSeconds;
         crushed.mTime = kCrushedDurationSeconds;
         crushed.mGiverId = giver != nullptr ? giver->mObjectId : 0;
+        crushed.mMoveSerial = move != nullptr ? move->mSerial : 0;
         target->enterStatusEntry(&crushed);
     }
 
@@ -262,10 +267,29 @@ void triggerCrush(cf::CfObjectActor* giver, cf::CfObjectActor* target, cf::CActo
 void triggerBurst(cf::CfObjectActor* giver, cf::CfObjectActor* target, cf::CActorMove* move) {
     if (target == nullptr || target->isDead()) return;
 
+    sReactionTracker.record(giver != nullptr ? giver->mObjectId : 0, target->mObjectId);
+
+    // Play the same SFX as Daze when Burst triggers.
+    cf::CfSoundMan::playSound(cf::CfSoundMan::RECORD_COMMON, kBurstSoundId, 0, 0, 1.0f);
+
     // Consume Crushed.
     const u16 crushedId = getCrushedStatusId();
     if (crushedId != 0 && target->isStatusActive(crushedId)) {
         target->clearStatusId(crushedId);
+    }
+
+    // Apply 5s Burst (Spike suppression) before bonus damage so enterStatusEntry always shows
+    // the floating debuff label and side notification even if the bonus damage kills the target.
+    const u16 burstId = getBurstStatusId();
+    if (burstId != 0) {
+        cf::CBattleStateEntry burst;
+        std::memset(&burst, 0, sizeof(burst));
+        burst.mId = burstId;
+        burst.mTimeLeft = kBurstSpikeSuppressSeconds;
+        burst.mTime = kBurstSpikeSuppressSeconds;
+        burst.mGiverId = giver != nullptr ? giver->mObjectId : 0;
+        burst.mMoveSerial = move != nullptr ? move->mSerial : 0;
+        target->enterStatusEntry(&burst);
     }
 
     // Bonus Burst damage scaled by Daze Plus & Daze Up.
@@ -306,18 +330,14 @@ void triggerBurst(cf::CfObjectActor* giver, cf::CfObjectActor* target, cf::CActo
         target->rebootAction();
         target->ring.mFlags &= ~cf::CAIActionRing::RING_NO_NEW_ACTIONS;
     }
+}
 
-    // Suppress Spikes for 5s.
-    const u16 burstId = getBurstStatusId();
-    if (burstId != 0 && !target->isDead()) {
-        cf::CBattleStateEntry burst;
-        std::memset(&burst, 0, sizeof(burst));
-        burst.mId = burstId;
-        burst.mTimeLeft = kBurstSpikeSuppressSeconds;
-        burst.mTime = kBurstSpikeSuppressSeconds;
-        burst.mGiverId = giver != nullptr ? giver->mObjectId : 0;
-        target->enterStatusEntry(&burst);
-    }
+u32 getReactionTriggerCount() {
+    return sReactionTracker.count;
+}
+
+bool didTriggerReactionSince(u32 prevCount, u32 giverId, u32 targetId) {
+    return sReactionTracker.triggeredSince(prevCount, giverId, targetId);
 }
 
 } // namespace cf::topple_lockout

@@ -41,6 +41,7 @@ struct Status {
     uint32_t pictures = 0;
     uint64_t fileSize = 0; // once it is saved
     uint32_t dropped = 0; // pictures that the computer was too slow for
+    uint32_t droppedAudio = 0; // audio blocks dropped when the ring buffer filled up
     // How the last one ended. Both empty before that.
     std::string savedPath;
     std::string error;

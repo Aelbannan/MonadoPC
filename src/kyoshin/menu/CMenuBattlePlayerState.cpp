@@ -3,6 +3,7 @@
 #include "kyoshin/cf/CustomStatuses.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/menu/CMenuBattlePlayerState.hpp"
+#include "kyoshin/menu/StatusIcons.hpp" // PC version
 #include "kyoshin/cf/CVision.hpp"
 #include "kyoshin/cf/CSuddenCommu.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
@@ -304,6 +305,16 @@ void CMenuBattlePlayerState::Init() {
                 slot.mFacePane1 = rp->FindPaneByName("pic_face_01", true);
                 slot.mDebuffIconPane = rp->FindPaneByName("pic_status_b", true);
                 slot.mBuffIconPane = rp->FindPaneByName("pic_status_g", true);
+                mStatusPanes[i] = std::make_unique<page_drawing::Pane>(nw4r::lyt::Size(0.0f, 0.0f), [i](u8 alpha) { // PC version
+                    cf::CfObjectActor* actor = findPcByDataId(cf::CtrlObjectParamWork::getSlots()->ids.battle[i]);
+                    if (actor != nullptr && status_icons::isDetailed()) {
+                        status_icons::drawPartyRows(status_icons::getRows(actor), alpha);
+                    }
+                });
+                const nw4r::math::VEC3 place = slot.mBuffIconPane->GetTranslate();
+                mStatusPanes[i]->SetTranslate(place);
+                mStatusPanes[i]->SetLocationAdjust(false); // it is in a pane that has done it
+                slot.mBuffIconPane->GetParent()->AppendChild(mStatusPanes[i].get());
             }
 
             slot.mDrawFlags = CMenuBattlePlayerStateSlot::DRAW_LEVEL_CHANGED | CMenuBattlePlayerStateSlot::DRAW_HP_CHANGED |
@@ -433,6 +444,7 @@ void CMenuBattlePlayerState::Term() {
             delete slot.mRewards.mLayout;
             slot.mRewards.mLayout = nullptr;
         }
+        mStatusPanes[i].reset(); // PC version: the layout does not delete it
     }
 
     for (CPcSelectCursor01& cursor : mCursors) {
@@ -877,6 +889,13 @@ void CMenuBattlePlayerState::selectFace(CMenuBattlePlayerStateSlot* slot, s32 te
 
 // The debuff icon and the buff icon change once a second, through all that the actor has.
 void CMenuBattlePlayerState::updateStatusIcons(cf::CfObjectActor* actor, CMenuBattlePlayerStateSlot* slot) {
+    if (status_icons::isDetailed()) { // PC version: mStatusPanes have all of them
+        slot->mDebuffIconPane->SetVisible(false);
+        slot->mBuffIconPane->SetVisible(false);
+        slot->mDrawFlags = slot->mDrawFlags & ~CMenuBattlePlayerStateSlot::DRAW_STATUS_ICONS;
+        slot->mStatusIconTimer = 60.0f; // the others come at once when the setting changes
+        return;
+    }
     slot->mStatusIconTimer += 1.0f;
     slot->mDrawFlags = slot->mDrawFlags & ~CMenuBattlePlayerStateSlot::DRAW_STATUS_ICONS;
     if (slot->mStatusIconTimer > 60.0f) {
@@ -895,13 +914,7 @@ void CMenuBattlePlayerState::updateStatusIcons(cf::CfObjectActor* actor, CMenuBa
             cf::CBattleStateEntry* entry =
                 actor->getDebuffEntry(
                     static_cast<int>(debuffCursor & 0xFF));
-            const bool isCustomOrCustomGroup =
-                entry->mId >= cf::BATTLE_STATUS_VANILLA_COUNT || entry->mGroup >= cf::BATTLE_STATUS_VANILLA_COUNT;
-            const bool isSilent = isCustomOrCustomGroup
-                ? ((entry->mFlags & cf::CBattleStateEntry::FLAG_SILENT) != 0)
-                : (entry->mFlags == cf::CBattleStateEntry::FLAG_SILENT);
-            if (!isSilent && entry->mId != 0 && entry->mId != cf::BATTLE_STATUS_FAINT &&
-                entry->mId != cf::BATTLE_STATUS_DOWN && entry->mId != cf::BATTLE_STATUS_BREAK) {
+            if (entry->mId != 0 && !status_icons::isSilent(*entry) && !status_icons::isInMark(entry->mId)) { // PC version: nor Crushed
                 TPLPalette* tex = cf::custom_statuses::getCustomIconTpl(entry->mId);
                 if (tex == nullptr) {
                     u16 iconNo = static_cast<u16>(
@@ -934,12 +947,7 @@ void CMenuBattlePlayerState::updateStatusIcons(cf::CfObjectActor* actor, CMenuBa
         for (u8 j = 0; j < 32; j++) {
             cf::CBattleStateEntry* entry =
                 actor->getBuffEntry(j);
-            const bool isCustomOrCustomGroup =
-                entry->mId >= cf::BATTLE_STATUS_VANILLA_COUNT || entry->mGroup >= cf::BATTLE_STATUS_VANILLA_COUNT;
-            const bool isSilent = isCustomOrCustomGroup
-                ? ((entry->mFlags & cf::CBattleStateEntry::FLAG_SILENT) != 0)
-                : (entry->mFlags == cf::CBattleStateEntry::FLAG_SILENT);
-            ids[j] = isSilent ? 0 : entry->mId;
+            ids[j] = status_icons::isSilent(*entry) || status_icons::isInMark(entry->mId) ? 0 : entry->mId; // PC version
         }
         ids[32] = actor->mHeldStatusId;
 

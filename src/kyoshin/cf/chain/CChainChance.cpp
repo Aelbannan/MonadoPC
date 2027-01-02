@@ -178,7 +178,7 @@ bool cf::CChainChance::rollEnhanced(s32 chance) {
 // Reads the button of the prompt (CMenuZeal). Returns whether it was pressed; *out is the result.
 int cf::CChainChance::readButton(u8* out){
     if (mWait.mFrames > 0) return 0;
-    CMenuZeal* sel = CMenuZeal::getInstance();
+    CMenuZeal* sel = CMenuZeal::getInstance(cf::fights::getTurnSlot());
     if (sel != nullptr && sel->mKind != CMenuZeal::KIND_CHAIN && cf::fights::isAnybodyLeftAlone()) {
         mWait.mFrames = 10; // PC version: there is one prompt for all, and somebody else has it. Later.
         return 0;

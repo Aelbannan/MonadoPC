@@ -57,8 +57,20 @@ void drawQuad(f32 x, f32 y, f32 width, f32 height, Color top, Color bottom, cons
     nw4r::lyt::detail::DrawQuad({x, y}, {width, -height}, count, coord, colors);
 }
 
-void setupTexture(GXTexObj* texture, const Style& style) {
-    GXLoadTexObj(texture, GX_TEXMAP0);
+constexpr f32 kTurn = 6.2831853f;
+
+void setupPicture(TPLPalette* palette, const Style& style) {
+    setupPlainColor();
+    const nw4r::lyt::TexMap map(palette, 0);
+    GXTexObj texture;
+    map.Get(&texture);
+    if (nw4r::lyt::detail::IsCITexelFormat(map.GetTexelFormat())) {
+        GXTlutObj colors;
+        map.Get(&colors);
+        GXLoadTlut(&colors, GX_TLUT0);
+        GXInitTexObjTlut(&texture, GX_TLUT0);
+    }
+    GXLoadTexObj(&texture, GX_TEXMAP0);
     GXSetNumTexGens(1);
     GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, FALSE, GX_PTIDENTITY);
     GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
@@ -83,18 +95,76 @@ void drawPicture(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, u8 al
     if (palette == nullptr) {
         return;
     }
-    setupPlainColor();
-    const nw4r::lyt::TexMap map(palette, 0);
-    GXTexObj texture;
-    map.Get(&texture);
-    if (nw4r::lyt::detail::IsCITexelFormat(map.GetTexelFormat())) {
-        GXTlutObj colors;
-        map.Get(&colors);
-        GXLoadTlut(&colors, GX_TLUT0);
-        GXInitTexObjTlut(&texture, GX_TLUT0);
-    }
-    setupTexture(&texture, style);
+    setupPicture(palette, style);
     drawQuad(x, y, width, height, fade(style.top, alpha), fade(style.bottom, alpha), &part);
+}
+
+void drawPictureSector(TPLPalette* palette, f32 x, f32 y, f32 width, f32 height, f32 over, u8 alpha, const Style& style) {
+    if (palette == nullptr || over >= 1.0f) {
+        return;
+    }
+    if (over <= 0.0f) {
+        drawPicture(palette, x, y, width, height, alpha, style);
+        return;
+    }
+    setupPicture(palette, style);
+    nw4r::lyt::detail::SetVertexFormat(true, 1);
+    // To the edge of the picture at the hand, at each corner after it and at the top
+    f32 turns[6] = {over};
+    int count = 1;
+    for (const f32 corner : {0.125f, 0.375f, 0.625f, 0.875f}) {
+        if (corner > over) {
+            turns[count++] = corner;
+        }
+    }
+    turns[count++] = 1.0f;
+    const auto addVertex = [&](f32 u, f32 v) {
+        GXPosition2f32(x + width * u, y + height * v);
+        GXColor1u32(Color(255, 255, 255, alpha));
+        GXTexCoord2f32(u, v);
+    };
+    const auto addEdge = [&](f32 turn) {
+        const f32 right = std::sin(turn * kTurn), up = std::cos(turn * kTurn);
+        const f32 scale = 0.5f / std::max(std::abs(right), std::abs(up));
+        addVertex(0.5f + right * scale, 0.5f - up * scale);
+    };
+    GXBegin(GX_TRIANGLES, GX_VTXFMT0, static_cast<u16>((count - 1) * 3));
+    for (int i = 0; i + 1 < count; i++) {
+        addVertex(0.5f, 0.5f);
+        addEdge(turns[i]);
+        addEdge(turns[i + 1]);
+    }
+    GXEnd();
+}
+
+void drawRing(f32 x, f32 y, f32 inner, f32 outer, f32 from, f32 to, u32 color, u8 alpha) {
+    if (to <= from) {
+        return;
+    }
+    setupPlainColor();
+    nw4r::lyt::detail::SetVertexFormat(true, 0);
+    constexpr f32 kSoft = 0.6f; // the edges fade out over this width
+    const Color full = fade(color, alpha), none = fade(color & 0xFFFFFF00, alpha);
+    const struct {
+        f32 radius;
+        Color color;
+    } edges[] = {{std::max(inner - kSoft, 0.0f), inner > 0.0f ? none : full}, {inner, full}, {outer, full}, {outer + kSoft, none}};
+    const int count = std::max(static_cast<int>(std::ceil((to - from) * 48.0f)), 1);
+    const auto addVertex = [&](int edge, int i) {
+        const f32 angle = (from + (to - from) * static_cast<f32>(i) / static_cast<f32>(count)) * kTurn;
+        GXPosition2f32(x + std::sin(angle) * edges[edge].radius, y - std::cos(angle) * edges[edge].radius);
+        GXColor1u32(edges[edge].color);
+    };
+    GXBegin(GX_QUADS, GX_VTXFMT0, static_cast<u16>(count * 3 * 4));
+    for (int edge = 0; edge < 3; edge++) {
+        for (int i = 0; i < count; i++) {
+            addVertex(edge, i);
+            addVertex(edge, i + 1);
+            addVertex(edge + 1, i + 1);
+            addVertex(edge + 1, i);
+        }
+    }
+    GXEnd();
 }
 
 // Its corners keep their size, and the middle fills the rest. `border` is that of the picture, in its pixels
@@ -132,6 +202,33 @@ void drawText(const wchar_t* text, f32 x, f32 y, f32 height, const Style& style,
     writer.SetupGX();
     GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
     writer.Print(text);
+}
+
+f32 getTextWidth(const wchar_t* text, f32 height, const nw4r::ut::Font* font) {
+    if (font == nullptr) {
+        font = CDeviceFont::getFontInfo(1)->getFont();
+    }
+    nw4r::ut::TextWriterBase<wchar_t> writer;
+    writer.SetFont(*font);
+    const f32 scale = height / static_cast<f32>(font->GetHeight());
+    writer.SetScale(scale, scale);
+    return writer.CalcStringWidth(text, static_cast<int>(std::wcslen(text)));
+}
+
+void drawFittingText(const wchar_t* text, f32 x, f32 y, f32 maxWidth, f32 height, const Style& style, u8 alpha, Align align,
+                     const nw4r::ut::Font* font) {
+    const f32 needed = getTextWidth(text, height, font);
+    const f32 fitted = (needed > maxWidth && maxWidth > 0.0f) ? height * (maxWidth / needed) : height;
+    drawText(text, x, y, fitted, style, alpha, align, font);
+}
+
+void drawScrollbar(f32 x, f32 y, f32 height, int top, int visible, int total, u8 alpha) {
+    if (total <= visible || visible <= 0) {
+        return;
+    }
+    const f32 part = height / static_cast<f32>(total);
+    drawRect(x, y, 3.0f, height, kBelt, alpha);
+    drawRect(x, y + part * static_cast<f32>(top), 3.0f, part * static_cast<f32>(visible), kLine, alpha);
 }
 
 f32 drawParagraph(const wchar_t* text, f32 x, f32 y, f32 width, f32 height, f32 lineHeight, const Style& style, u8 alpha) {

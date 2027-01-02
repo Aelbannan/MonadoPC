@@ -6,6 +6,7 @@
 
 #include "kyoshin/CUIBattleManager.hpp"
 #include "kyoshin/menu/CMenuBattleRewardQueue.hpp"
+#include "kyoshin/menu/PageDrawing.hpp" // PC version
 #include "kyoshin/menu/PcCursorState.hpp"
 #include "kyoshin/MenuUtil.hpp"
 #include "monolib/lib/CLayoutRegion.hpp"
@@ -16,6 +17,7 @@
 
 #include <nw4r/lyt.h>
 #include <types.h>
+#include <memory>
 
 namespace cf { class CfObjectActor; }
 
@@ -225,6 +227,7 @@ public:
     CScn* mScn; // 0x60
     CLayoutRegion mMemRegion; // 0x64
     CMenuBattlePlayerStateSlot mSlots[3]; // 0x74
+    std::unique_ptr<page_drawing::Pane> mStatusPanes[3]; // PC version: all buffs and debuffs, see StatusIcons.hpp
     f32 mIdleTimer; // 0x7C4 frames without a battle, a target or lost HP
     u8 mHideAll; // 0x7C8 that lasted 6 seconds: the slots close
     u8 mSkipRender; // 0x7C9 neither moves nor draws any more

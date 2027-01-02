@@ -15,7 +15,8 @@ void start();
 // Once the render thread is done.
 void shutdown();
 
-// Darkens what the current pass has drawn so far, of which `scene` has the depth buffer.
+// Darkens what the current pass has drawn so far, of which `scene` has the depth buffer and, when present,
+// the picture whose alpha marks plants (see plant_marks.hpp).
 void draw(const host::NormalizedView& view, const aurora::gfx::ResolvedTargets& scene);
 
 } // namespace ambient_occlusion

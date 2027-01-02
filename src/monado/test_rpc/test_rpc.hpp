@@ -323,6 +323,13 @@ struct GameState {
         int value = 0; // of a poison: what it takes each time
     };
     std::vector<TargetStatus> targetStatuses; // on leader's target
+    // What the displays show of them, see StatusIcons.hpp
+    bool hasDetailedIcons = false;
+    std::string targetMark;    // "daze", "sleep", "topple", "crushed", "break" or nothing
+    float targetMarkRing = 0.0f; // the part of its ring that is left, 0 without one
+    float targetRing = 0.0f;     // the same of the ring for Unstoppable
+    float leaderHeldLeft = 0.0f; // the part that is left of the leader's aura or stance, 0 without a time limit
+    std::vector<int> targetBuffIcons, targetDebuffIcons, leaderBuffIcons, leaderDebuffIcons;
     // The largest free piece in KB: MEM1, MEM2, the four parts of the scene's memory (models, (P), (S), (A)), and the work
     // heap, which holds the tasks and menus and never starts anew
     std::array<uint32_t, 7> freeMemory{};

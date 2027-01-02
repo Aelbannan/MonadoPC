@@ -206,6 +206,34 @@ void setSlot(uint32_t charId, uint32_t slot, int16_t bdatRow) {
     gActive[charId][slot] = bdatRow;
 }
 
+bool clearCharacter(uint32_t charId) {
+    if (charId >= kMaxChars) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(gMutex);
+    bool changed = false;
+    for (int16_t& slot : gActive[charId]) {
+        if (slot != kUseEquipped) {
+            slot = kUseEquipped;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+bool hasCharacterOverride(uint32_t charId) {
+    if (charId >= kMaxChars) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(gMutex);
+    for (int16_t slot : gActive[charId]) {
+        if (slot != kUseEquipped) {
+            return true;
+        }
+    }
+    return false;
+}
+
 ActiveState getActiveState() {
     std::lock_guard<std::mutex> lock(gMutex);
     return gActive;

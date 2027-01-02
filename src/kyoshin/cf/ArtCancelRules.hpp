@@ -260,4 +260,65 @@ inline int32_t computePartyGaugeDelta(bool timed, int32_t cancelGaugeGemVal) {
     return clamped * 2;
 }
 
+// Timed-cancel visual feedback curves (30 Hz game ticks).
+constexpr int32_t kHudRingDurationFrames = 11;
+constexpr int32_t kHudFlashDurationFrames = 6;
+constexpr int32_t kWorldRingDurationFrames = 10;
+
+struct HudVfxSample {
+    bool active = false;
+    float ringScale = 0.0f;
+    float ringAlpha = 0.0f;
+    float flashScale = 0.0f;
+    float flashAlpha = 0.0f;
+};
+
+inline HudVfxSample sampleHudVfx(int32_t frame) {
+    HudVfxSample out{};
+    if (frame < 0 || frame >= kHudRingDurationFrames) {
+        return out;
+    }
+    out.active = true;
+    const float t = static_cast<float>(frame) / static_cast<float>(kHudRingDurationFrames);
+    const float inv = 1.0f - t;
+    const float easeOut = 1.0f - inv * inv;
+    out.ringScale = 0.82f + 1.08f * easeOut;
+    out.ringAlpha = std::clamp(inv * (1.0f - 0.30f * t), 0.0f, 1.0f);
+    if (frame < kHudFlashDurationFrames) {
+        const float tf = static_cast<float>(frame) / static_cast<float>(kHudFlashDurationFrames);
+        const float invF = 1.0f - tf;
+        out.flashScale = 0.90f + 0.36f * tf;
+        out.flashAlpha = 0.88f * invF * invF;
+    }
+    return out;
+}
+
+struct WorldRingSample {
+    bool active = false;
+    float radius = 0.0f;
+    float coreHalfWidth = 0.0f;
+    float glowHalfWidth = 0.0f;
+    float alpha = 0.0f;
+    float innerRadius = 0.0f;
+    float innerAlpha = 0.0f;
+};
+
+inline WorldRingSample sampleWorldRing(int32_t frame) {
+    WorldRingSample out{};
+    if (frame < 0 || frame >= kWorldRingDurationFrames) {
+        return out;
+    }
+    out.active = true;
+    const float t = static_cast<float>(frame) / static_cast<float>(kWorldRingDurationFrames);
+    const float inv = 1.0f - t;
+    const float easeOut = 1.0f - inv * inv;
+    out.radius = 0.38f + 1.42f * easeOut;
+    out.coreHalfWidth = 0.048f * (1.0f - 0.35f * t);
+    out.glowHalfWidth = 0.17f * (1.0f - 0.25f * t);
+    out.alpha = std::clamp(inv * (1.0f - 0.20f * t), 0.0f, 1.0f);
+    out.innerRadius = out.radius * 0.76f;
+    out.innerAlpha = out.alpha * 0.42f;
+    return out;
+}
+
 } // namespace cf::art_cancel

@@ -830,6 +830,17 @@ Json getState() {
         targetStatuses.items.push_back(std::move(st));
     }
     game.add("target_statuses", std::move(targetStatuses));
+    Json icons = Json::object();
+    icons.add("detailed", Json(state.hasDetailedIcons));
+    icons.add("mark", Json(state.targetMark));
+    icons.add("mark_ring", Json(static_cast<double>(state.targetMarkRing)));
+    icons.add("ring", Json(static_cast<double>(state.targetRing)));
+    icons.add("target_buffs", toArray({state.targetBuffIcons.begin(), state.targetBuffIcons.end()}));
+    icons.add("target_debuffs", toArray({state.targetDebuffIcons.begin(), state.targetDebuffIcons.end()}));
+    icons.add("leader_buffs", toArray({state.leaderBuffIcons.begin(), state.leaderBuffIcons.end()}));
+    icons.add("leader_debuffs", toArray({state.leaderDebuffIcons.begin(), state.leaderDebuffIcons.end()}));
+    icons.add("leader_held", Json(static_cast<double>(state.leaderHeldLeft)));
+    game.add("status_icons", std::move(icons));
     Json freeMemory = Json::array();
     for (const uint32_t size : state.freeMemory) {
         freeMemory.items.push_back(Json(size));
@@ -859,6 +870,7 @@ Json getState() {
     video.add("seconds", Json(status.seconds));
     video.add("pictures", Json(status.pictures));
     video.add("lost", Json(status.dropped));
+    video.add("lost_audio", Json(status.droppedAudio));
     video.add("bytes", Json(static_cast<double>(status.fileSize)));
     result.add("recording", std::move(video));
     return result;

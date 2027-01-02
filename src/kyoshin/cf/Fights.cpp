@@ -79,6 +79,10 @@ u32 s_halves[INTERRUPTION_COUNT] = {~0u, ~0u, ~0u, ~0u};
 int s_turnSlot = 0;
 int s_starter = 0;                         // the number of the player who has begun it
 u32 s_playerIds[players::kMaxCount] = {}; // by the number of the player
+u32 s_battleStartGroupId = 0;
+constexpr size_t kClaimedGroupHistorySize = 8;
+u32 s_battleStartClaimedGroupIds[kClaimedGroupHistorySize] = {};
+size_t s_battleStartClaimedNext = 0;
 
 bool isIdApart(u32 id) {
     return id != 0 && std::find(std::begin(s_apartIds), std::end(s_apartIds), id) != std::end(s_apartIds);
@@ -532,6 +536,9 @@ void reset() {
     std::fill(std::begin(s_halves), std::end(s_halves), ~0u);
     s_turnSlot = 0;
     s_starter = 0;
+    s_battleStartGroupId = 0;
+    std::fill(std::begin(s_battleStartClaimedGroupIds), std::end(s_battleStartClaimedGroupIds), 0u);
+    s_battleStartClaimedNext = 0;
 }
 
 void onInterruptionEnd(Interruption kind) {
@@ -728,6 +735,28 @@ void onTheft(const CfObjectActor* member) {
     if (areSeparate() && slot != kNobody) {
         s_hasStolen[slot] = true;
     }
+}
+
+u32 nextBattleStartGroupId() {
+    ++s_battleStartGroupId;
+    if (s_battleStartGroupId == 0) {
+        ++s_battleStartGroupId;
+    }
+    return s_battleStartGroupId;
+}
+
+bool claimBattleStartSideEffects(u32 groupId) {
+    if (groupId == 0) {
+        return true;
+    }
+    for (u32 claimed : s_battleStartClaimedGroupIds) {
+        if (claimed == groupId) {
+            return false;
+        }
+    }
+    s_battleStartClaimedGroupIds[s_battleStartClaimedNext] = groupId;
+    s_battleStartClaimedNext = (s_battleStartClaimedNext + 1) % kClaimedGroupHistorySize;
+    return true;
 }
 
 } // namespace fights

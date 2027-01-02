@@ -187,7 +187,9 @@ private:
     void changeValue(int delta); // of the lines above the rules
     void changeLoadout(int slot); // keeps the changes to the one before
     bool refuseReadOnly(); // whether the loadout cannot be changed; then it says so
+    void switchToEditableLoadout();
     void toggleRule();
+    void clearRule();
     void moveRule(int delta);
     void applyPreset();
     void refuse(const char* message = "");

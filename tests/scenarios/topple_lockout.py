@@ -211,4 +211,4 @@ def topple_lockout_vanilla_stacks_normally(game, out_dir):
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_suite_cli(REGISTRY))
+    raise SystemExit(run_suite_cli(REGISTRY, "Topple lockout, Crush and Burst", "build/scenario_output/topple_lockout"))

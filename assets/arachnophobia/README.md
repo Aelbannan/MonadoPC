@@ -1,6 +1,6 @@
 # Friendly Slime
 
-`friendly_slime.brres` is the model that the Arachnophobia Mode of Enhanced profiles shows in the place of Arachnos and
+`friendly_slime.brres` is the model that Arachnophobia Mode shows in the place of Arachnos and
 Antols. It is a file of the kind that the game itself has (MDL0 version 11, TEX0 version 3), and the game's own library,
 `nw4r::g3d`, draws it. CMake puts it into the program (`cmake/embed_slime_model.cmake`), so nothing has to be installed.
 

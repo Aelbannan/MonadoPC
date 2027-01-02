@@ -17,6 +17,7 @@
 #include "../gfx_aurora/ui_assets.hpp"
 #include "../recording/recorder.hpp"
 #include "../update/update_checker.hpp"
+#include "../util/crash_report.hpp"
 
 #include <monado_version.h>
 
@@ -723,6 +724,7 @@ constexpr Choice kAntiAliasings[] = {{"Off (Vanilla)", "off"}, {"FXAA", "fxaa"},
 constexpr Choice kCharacterDistances[] = {
     {"1x (Vanilla)", "1"}, {"2x", "2"}, {"4x", "4"}, {"8x", "8"}};
 constexpr Choice kMapDistances[] = {{"1x (Vanilla)", "1"}, {"2x", "2"}, {"3x", "3"}};
+constexpr Choice kDetailedStatusIcons[] = {{"In Enhanced Profiles", "enhanced"}, {"On", "on"}, {"Off (Vanilla)", "off"}};
 constexpr Choice kAspects[] = {
     {"Vanilla (16:9)", "vanilla"}, {"Auto (Window, Hor+)", "auto"},
     {"21:9 Ultrawide (Hor+)", "21:9"}, {"4:3", "4:3"}};
@@ -845,6 +847,10 @@ void drawGraphics(const config::Config& c) {
     toggleRow("Chance Art Markers",
               "Marks arts with a \"!\" on a blue badge while their special effect would take place, like Back Slash behind an enemy.",
               "chance_art_markers", c.chanceArtMarkers, true);
+    listRow("Detailed Status Icons",
+            "Shows all buffs and debuffs of the target and the party at once, and how much of their time is left. Off shows "
+            "them one at a time, as on the Wii.",
+            "detailed_status_icons", kDetailedStatusIcons, static_cast<int>(c.detailedStatusIcons));
     toggleRow("VSync", "Waits for the screen, against tearing. Has no effect while uncapped.",
               "vsync", c.vsync, true);
     toggleRow("Async Shaders",
@@ -1313,10 +1319,6 @@ void drawProfileTab(const config::Config& c) {
     // Read once: another thread may change to another profile
     if (const auto profile = profiles::getCurrent(); profile && profile->mode == profiles::Mode::Enhanced) {
         drawExpertMode(*profile);
-        heading("Accessibility");
-        const shared_settings::Setting& arachno = shared_settings::find("arachnophobia_mode");
-        listRow(arachno.name, arachno.help, arachno.key, shared_settings::kArachnophobiaModes,
-                static_cast<int>(c.arachnophobiaMode));
         heading("Locked Camera");
         const shared_settings::Setting& lockSpeed = shared_settings::find("camera_lock_speed");
         percentRow(lockSpeed.name, lockSpeed.help, lockSpeed.key, c.cameraLockSpeed, lockSpeed.max, lockSpeed.min,
@@ -1325,6 +1327,11 @@ void drawProfileTab(const config::Config& c) {
         percentRow(recenterSpeed.name, recenterSpeed.help, recenterSpeed.key, c.cameraLockRecenterSpeed,
                    recenterSpeed.max, recenterSpeed.min, recenterSpeed.vanilla, recenterSpeed.step);
     }
+
+    heading("Accessibility");
+    const shared_settings::Setting& arachno = shared_settings::find("arachnophobia_mode");
+    listRow(arachno.name, arachno.help, arachno.key, shared_settings::kArachnophobiaModes,
+            static_cast<int>(c.arachnophobiaMode));
 
     heading("Defaults");
     if (actionRow("reset_vanilla", "Reset All to Vanilla Defaults",
@@ -1337,6 +1344,12 @@ void drawProfileTab(const config::Config& c) {
 void drawAbout(const config::Config& c) {
     heading(kVersion);
     infoValueRow("releases_url", "Releases Page", update::kReleasesPage, "GitHub", kDim);
+    const std::string crashDir = crash_report::getDirectory();
+    if (!crashDir.empty()) {
+        if (actionRow("crash_folder", "Crash Reports", crashDir.c_str(), "Open Crashes Folder")) {
+            openDirectory(crashDir);
+        }
+    }
 
     heading("Updates");
     if (!update::isSupported()) {
@@ -1581,8 +1594,16 @@ void drawSettings(float top) {
             s_activeTab = (s_activeTab + 1) % kTabCount;
             s_focusFirstRow = true;
         }
-        if (!s_isRenaming &&
-            (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+            if (s_isRenaming) {
+                s_isRenaming = false;
+                s_focusName = false;
+                s_focusNameRow = true;
+            } else {
+                toggle();
+                return;
+            }
+        } else if (!s_isRenaming && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
             toggle();
             return;
         }
@@ -1615,7 +1636,9 @@ void drawSettings(float top) {
         // Backdrop + Xenoblade 9-slice frame (automatically uses HD texture pack if enabled)
         dl->AddRectFilled({winPos.x + 6.0f, winPos.y + 6.0f}, {winMax.x - 6.0f, winMax.y - 6.0f},
                           toU32(kPanelBg), 10.0f);
-        if (!drawGameNineSlice(dl, winPos, winMax, "mf00_reg00_win03", 46.0f, toU32({0.95f, 0.92f, 0.86f, 0.94f}))) {
+        const bool hasFrame = drawGameNineSlice(dl, winPos, winMax, "mf00_reg00_win03", 46.0f,
+                                                toU32({0.95f, 0.92f, 0.86f, 0.94f}));
+        if (!hasFrame) {
             dl->AddRect(winPos, winMax, toU32(kBronzeBorder), 10.0f, 0, 2.5f);
             dl->AddRect({winPos.x + 4.0f, winPos.y + 4.0f}, {winMax.x - 4.0f, winMax.y - 4.0f},
                         toU32(withAlpha(kGold, 0.35f)), 8.0f, 0, 1.0f);
@@ -1649,7 +1672,7 @@ void drawSettings(float top) {
         const ImVec2 verSize = ImGui::CalcTextSize(kVersion);
         dl->AddText({headerPos.x + availW - closeW - verSize.x - 14.0f,
                      headerPos.y + (titleH - verSize.y) * 0.5f},
-                    toU32({0.20f, 0.17f, 0.13f, 0.92f}), kVersion);
+                    toU32(hasFrame ? ImVec4{0.20f, 0.17f, 0.13f, 0.92f} : kGold), kVersion);
         ImGui::SetCursorScreenPos({headerPos.x + availW - closeW, headerPos.y + 4.0f});
         ImGui::PushStyleColor(ImGuiCol_Button, {0.22f, 0.19f, 0.15f, 0.90f});
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kRedHovered);
@@ -1665,17 +1688,57 @@ void drawSettings(float top) {
             const ImVec2 tabStart = ImGui::GetCursorScreenPos();
             const ui_assets::PromptBadge prevBadge = ui_assets::getPromptBadge(ui_assets::PromptAction::PrevTab);
             const float promptPad = prevBadge.icon ? 36.0f : 56.0f;
-            const float tabsTotalW = availW - promptPad * 2.0f;
+            const float tabsTotalW = std::max(1.0f, availW - promptPad * 2.0f);
             const float tabSpacing = 5.0f;
-            const float tabW = (tabsTotalW - tabSpacing * (kTabCount - 1)) / static_cast<float>(kTabCount);
+            const float usableW = std::max(1.0f, tabsTotalW - tabSpacing * (kTabCount - 1));
+            const float equalTabW = usableW / static_cast<float>(kTabCount);
+
+            float labelW[kTabCount] = {};
+            float maxLabelW = 0.0f;
+            for (int i = 0; i < kTabCount; ++i) {
+                labelW[i] = ImGui::CalcTextSize(kTabs[i].name).x;
+                maxLabelW = std::max(maxLabelW, labelW[i]);
+            }
+            const bool useCompact = maxLabelW + 10.0f > equalTabW;
+            if (useCompact) {
+                ImGui::PushFont(s_smallFont);
+                for (int i = 0; i < kTabCount; ++i) {
+                    labelW[i] = ImGui::CalcTextSize(kTabs[i].name).x;
+                }
+            }
+
+            float tabWidths[kTabCount] = {};
+            if (!useCompact) {
+                for (int i = 0; i < kTabCount; ++i) {
+                    tabWidths[i] = equalTabW;
+                }
+            } else {
+                float sumLabelW = 0.0f;
+                for (int i = 0; i < kTabCount; ++i) {
+                    sumLabelW += labelW[i];
+                }
+                const float extra = usableW - sumLabelW;
+                if (extra >= 0.0f) {
+                    const float padEach = extra / static_cast<float>(kTabCount);
+                    for (int i = 0; i < kTabCount; ++i) {
+                        tabWidths[i] = labelW[i] + padEach;
+                    }
+                } else {
+                    const float scale = usableW / std::max(1.0f, sumLabelW);
+                    for (int i = 0; i < kTabCount; ++i) {
+                        tabWidths[i] = labelW[i] * scale;
+                    }
+                }
+            }
 
             ImGui::SetCursorScreenPos({tabStart.x + 2.0f, tabStart.y + (tabBarH - 22.0f) * 0.5f});
-            ImGui::PushFont(s_smallFont);
+            if (!useCompact) ImGui::PushFont(s_smallFont);
             drawPromptBadge(ui_assets::PromptAction::PrevTab, 22.0f);
-            ImGui::PopFont();
+            if (!useCompact) ImGui::PopFont();
 
+            float x = tabStart.x + promptPad;
             for (int i = 0; i < kTabCount; ++i) {
-                const float x = tabStart.x + promptPad + i * (tabW + tabSpacing);
+                const float tabW = tabWidths[i];
                 const ImVec2 p0{x, tabStart.y};
                 const ImVec2 p1{x + tabW, tabStart.y + tabBarH};
                 ImGui::SetCursorScreenPos(p0);
@@ -1699,14 +1762,24 @@ void drawSettings(float top) {
                     dl->AddRectFilled({p0.x + 6.0f, p1.y - 3.0f}, {p1.x - 6.0f, p1.y}, toU32(kLimeGlow), 1.5f);
                 }
                 const ImVec2 lsz = ImGui::CalcTextSize(kTabs[i].name);
-                dl->AddText({x + (tabW - lsz.x) * 0.5f, tabStart.y + (tabBarH - lsz.y) * 0.5f},
+                const float maxTextW = std::max(1.0f, tabW - 6.0f);
+                const float baseFontSize = ImGui::GetFontSize();
+                const float fontSize = lsz.x > maxTextW ? baseFontSize * (maxTextW / lsz.x) : baseFontSize;
+                const float drawW = lsz.x > maxTextW ? maxTextW : lsz.x;
+                const float drawH = lsz.y * (fontSize / baseFontSize);
+                dl->AddText(ImGui::GetFont(), fontSize,
+                            {x + (tabW - drawW) * 0.5f, tabStart.y + (tabBarH - drawH) * 0.5f},
                             toU32(selected ? ImVec4{1.0f, 0.99f, 0.92f, 1.0f} : kDim), kTabs[i].name);
+                x += tabW + tabSpacing;
             }
 
             ImGui::SetCursorScreenPos({tabStart.x + availW - promptPad + 6.0f, tabStart.y + (tabBarH - 22.0f) * 0.5f});
-            ImGui::PushFont(s_smallFont);
+            if (!useCompact) ImGui::PushFont(s_smallFont);
             drawPromptBadge(ui_assets::PromptAction::NextTab, 22.0f);
-            ImGui::PopFont();
+            if (!useCompact) ImGui::PopFont();
+            if (useCompact) {
+                ImGui::PopFont();
+            }
             ImGui::SetCursorScreenPos({tabStart.x, tabStart.y + tabBarH + 10.0f});
         }
 
@@ -1727,6 +1800,11 @@ void drawSettings(float top) {
         ImGui::EndChild();
         ImGui::PopStyleVar();
         ImGui::PopStyleColor();
+
+        if (!s_anyRowFocusedThisFrame) {
+            s_infoTitle.clear();
+            s_infoDesc.clear();
+        }
 
         // Dedicated Xenoblade-style Description Box (like txt_comment in COption)
         ImGui::Dummy({0.0f, 4.0f});
@@ -1978,9 +2056,15 @@ bool drawRecordingNote() {
             ImGui::TextColored(kRedHovered, "REC");
             ImGui::SameLine();
             ImGui::Text("%d:%02d", seconds / 60, seconds % 60);
-            if (status.dropped != 0) {
+            if (status.dropped != 0 || status.droppedAudio != 0) {
                 ImGui::SameLine();
-                ImGui::TextColored(kDim, "%u frames lost", status.dropped);
+                if (status.dropped != 0 && status.droppedAudio != 0) {
+                    ImGui::TextColored(kDim, "%u frames, %u audio lost", status.dropped, status.droppedAudio);
+                } else if (status.dropped != 0) {
+                    ImGui::TextColored(kDim, "%u frames lost", status.dropped);
+                } else {
+                    ImGui::TextColored(kDim, "%u audio lost", status.droppedAudio);
+                }
             }
         } else if (status.state == recording::State::Saving) {
             ImGui::TextUnformatted("Saving the video...");
@@ -2169,7 +2253,8 @@ void draw() {
 
     constexpr ImGuiConfigFlags navigation =
         ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    // Enable navigation before drawSettings so initial row focus works on the very first frame.
+    // Enable navigation before drawSettings so initial focus and gamepad nav work, and only while
+    // the settings menu is open so gameplay inputs never hit overlay banners.
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags = s_open && !input_aurora::isJoining() && !input_aurora::isJoiningButtonHeld()
                          ? io.ConfigFlags | navigation

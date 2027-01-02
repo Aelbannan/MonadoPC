@@ -76,10 +76,14 @@ const GLOW_STRENGTH = 2.6; // the lines are thin, so little is left of them afte
 
 // All pixels count, or thin lines would flicker
 @fragment fn collect(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let low = max(vec2i(round(uniforms.rect.xy)), vec2i(0));
+    let high = max(low, min(vec2i(round(uniforms.rect.xy + uniforms.rect.zw)) - 1,
+                            vec2i(textureDimensions(normals)) - 1));
     var sum = vec3f(0.0);
     for (var i = 0; i < 16; i++) {
         let part = (vec2f(f32(i % 4), f32(i / 4)) + 0.5) / 4.0;
-        let light = textureLoad(normals, vec2i(uniforms.rect.xy + (floor(position.xy) + part) * uniforms.step), 0);
+        let pixel = clamp(vec2i(uniforms.rect.xy + (floor(position.xy) + part) * uniforms.step), low, high);
+        let light = textureLoad(normals, pixel, 0);
         // An alpha of 1/3 marks them
         sum += select(vec3f(0.0), light.rgb * light.rgb, light.a > 0.2 && light.a < 0.5);
     }

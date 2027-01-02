@@ -3,6 +3,10 @@
 #include "kyoshin/cf/BattleSwap.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/cf/Players.hpp" // PC version
+#include "kyoshin/cf/PlayerMenus.hpp" // PC version
+#include "kyoshin/cf/CoopQteMath.hpp" // PC version
+#include "kyoshin/cf/CfGameFlag.hpp"
+#include "monolib/math/Random.hpp"
 #include "kyoshin/menu/CArtsSelectState.hpp"
 #include "kyoshin/cf/voice/CCharVoiceMan.hpp"
 #include "kyoshin/cf/CActParamAnimGame.hpp"
@@ -919,6 +923,10 @@ void cf::CfObjectImplPc::onTransition(CActParamAnim* src, u32 kind, const CActPa
 // that of the leader.
 void cf::CfObjectImplPc::onJoinBattle()
 {
+    // PC version: Battle-Start Zeal when Player 2 initiates a fight (P1 triggers in CfObjectImplWalker::onJoinBattle).
+    if (cf::players::isOther(mActor)) {
+        tryStartBattleStartZeal();
+    }
     mActor->mObjectState->clearObjState(cf::ACTOR_STATE_TARGET_DEFEATED);
     mActor->mObjectState->clearObjState(cf::ACTOR_STATE_NO_TARGET);
     u32 listId;
@@ -1521,6 +1529,200 @@ void cf::CfObjectImplPc::onModelReady()
     if (mMoveObject->mDataIndex == cf::CHARA_FIORA_MECHON) {
         if (cf::CfGameManager::getStoryProgress() >= 0x167) {
             mMoveObject->mModel->setNodeVisible("core", 0);
+        }
+    }
+}
+
+// PC version: opens Battle-Start Zeal (KIND_BATTLE_START) for the initiating player,
+// and in co-op shared fights opens a split-reward prompt for the nearby partner too.
+void cf::CfObjectImplPc::tryStartBattleStartZeal()
+{
+    if (getGameFlag(FLAG_TUTORIAL_SUDDEN_COMMU) == 0) {
+        return;
+    }
+    if (mActor->getSelectedMove()->mFlags[1].flags & (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS)) {
+        return;
+    }
+    if (cf::fights::hasEnemies(mActor)) {
+        return;
+    }
+    const int mySlot = cf::fights::getPromptSlot(mActor);
+    if (mySlot < 0 || CMenuZeal::getInstance(mySlot) != nullptr) {
+        return;
+    }
+    if (cf::fights::areSeparate()) {
+        cf::CfObjectActor* target = getObjectActor(findObjectById(static_cast<int>(mActor->getTargetId())));
+        if (target != nullptr && target->isKind(cf::CfObject::KIND_ENE) &&
+            cf::CBattleManager::getInstance()->isBattleMember(target)) {
+            return;
+        }
+    }
+
+    u8 promptMask = 0;
+    int myPlayerIdx = -1;
+    for (int p = 0; p < cf::players::getCount(); ++p) {
+        if (cf::players::get(p) == mActor) {
+            myPlayerIdx = p;
+            promptMask |= static_cast<u8>(1u << p);
+            break;
+        }
+    }
+    if (myPlayerIdx < 0) {
+        return;
+    }
+
+    if (cf::fights::areSeparate()) {
+        for (int p = 0; p < cf::players::getCount(); ++p) {
+            if (p == myPlayerIdx) continue;
+            cf::CfObjectActor* other = cf::players::get(p);
+            if (other != nullptr && !other->isDead() &&
+                cf::fights::canReachAlly(mActor, other) &&
+                !cf::fights::isInBattle(other) &&
+                !cf::talks::isTalker(other) &&
+                !cf::player_menus::isReading(other)) {
+                const int otherSlot = cf::players::getSlot(p);
+                if (otherSlot >= 0 && CMenuZeal::getInstance(otherSlot) == nullptr) {
+                    promptMask |= static_cast<u8>(1u << p);
+                }
+            }
+        }
+    }
+
+    const int shareCount = cf::coop_qte::countParticipants(promptMask);
+    const u32 groupId = cf::fights::nextBattleStartGroupId();
+    u32 effectHalves = 0;
+    for (int p = 0; p < cf::players::getCount(); ++p) {
+        if ((promptMask & (1u << p)) == 0) continue;
+        const int slot = cf::players::getSlot(p);
+        if (slot < 0) continue;
+        CMenuZeal* menu = CUICfManager::createZealMenu(CMenuZeal::KIND_BATTLE_START, 1.0f, slot);
+        if (menu != nullptr) {
+            menu->mShareCount = static_cast<u8>(shareCount);
+            menu->mGroupId = groupId;
+            effectHalves |= (1u << p);
+        }
+    }
+    if (effectHalves != 0) {
+        cf::CfObjectEff* effect = CTaskGameEff::createCasterEffect(0xC3, nullptr);
+        if (effect != nullptr) {
+            effect->setHalves(effectHalves);
+        }
+    }
+}
+
+// PC version: Battle-Start Zeal reward for any player, with split bonuses when shared in co-op.
+void cf::CfObjectImplPc::applyBattleStartZealSuccess(u32 isBest, u8 shareCount, u32 groupId)
+{
+    const int participants = shareCount > 1 ? static_cast<int>(shareCount) : 1;
+    const auto isAffectedMember = [&](const cf::CfObjectActor* member) {
+        if (member == nullptr) return false;
+        if (!cf::fights::areSeparate()) return true;
+        return cf::fights::getLeader(member) == cf::fights::getLeader(mActor) ||
+               cf::fights::canReachAlly(mActor, member);
+    };
+
+    {
+        CfEnumListHolder holderA;
+        holderA.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
+        for (u32 i = 0; i < holderA.get()->mObjList.mCount; i++) {
+            cf::CfObjectActor* rec = getObjectActor(holderA.get()->getObjectAt((int)i));
+            if (isAffectedMember(rec) && rec->getTensionLevel() == TENSION_LOWEST) {
+                rec->setTensionLevel(TENSION_LOW);
+            }
+        }
+    }
+
+    if (!cf::fights::areSeparate() && participants == 1) {
+        if (isBest != 0) {
+            cf::CBattleManager::getInstance()->applyTensionEvent(
+                mActor, nullptr, cf::CBattleManager::TENSION_EVENT_BATTLE_START_BEST, 0);
+        } else {
+            cf::CBattleManager::getInstance()->applyTensionEvent(
+                mActor, nullptr, cf::CBattleManager::TENSION_EVENT_BATTLE_START, 0);
+        }
+    } else {
+        const s32 tensionGain = cf::coop_qte::computeBattleStartTension(
+            isBest != 0 ? cf::coop_qte::RESULT_BEST : cf::coop_qte::RESULT_GOOD, participants);
+        cf::CBattleManager* bm = cf::CBattleManager::getInstance();
+        for (reslist<cf::CfObjectActor*>::iterator it = bm->mPartyActors.begin(); it != bm->mPartyActors.end(); ++it) {
+            cf::CfObjectActor* member = *it;
+            if (isAffectedMember(member)) {
+                member->addTension(tensionGain);
+            }
+        }
+    }
+
+    const bool applyOnceEffects = cf::fights::claimBattleStartSideEffects(groupId);
+    if (applyOnceEffects) {
+        CCharVoiceMan::enqueueBattleBeginVoice(mActor);
+        countBattleStartAffinity();
+    }
+
+    CfEnumListHolder holder;
+    holder.get()->startEnumObjects(cf::CfObjEnumList::ENUM_PC, 0);
+    for (u32 i = 0; i < holder.get()->mObjList.mCount; i++) {
+        cf::CfObjectActor* rec = getObjectActor(holder.get()->getObjectAt((int)i));
+        if (!isAffectedMember(rec) || rec->getSkillTable() == nullptr) continue;
+
+        s32 effectValue;
+        s32 chance;
+        f32 effectTime;
+        cf::CBattleStateEntry spawn;
+        cf::CActorParamSkillTable* sub = rec->getSkillTable();
+        if (applyOnceEffects) {
+            if (sub->QuerySumMaxFloat(cf::SKILL_PARTY_PHYS_RESIST_UP_ON_PRESS, &effectValue, &chance, &effectTime) &&
+                (s32)ml::math::mtRand(100) < chance) {
+                memset(&spawn, 0, sizeof(cf::CBattleStateEntry));
+                spawn.mId = cf::BATTLE_STATUS_PHYS_RESIST_UP;
+                spawn.mValue = effectValue;
+                spawn.mTimeLeft = effectTime;
+                for (u32 j = 0; j < holder.get()->mObjList.mCount; j++) {
+                    cf::CfObjectActor* item = getObjectActor(holder.get()->getObjectAt((int)j));
+                    if (isAffectedMember(item)) {
+                        cf::CBattleManager::getInstance()->applySelfEvent(
+                            item, &spawn, cf::SKILL_PARTY_PHYS_RESIST_UP_ON_PRESS);
+                    }
+                }
+            }
+            sub = rec->getSkillTable();
+            if (sub->QuerySumMaxFloat(cf::SKILL_PARTY_ETHER_RESIST_UP_ON_PRESS, &effectValue, &chance, &effectTime) &&
+                (s32)ml::math::mtRand(100) < chance) {
+                memset(&spawn, 0, sizeof(cf::CBattleStateEntry));
+                spawn.mId = cf::BATTLE_STATUS_ETHER_RESIST_UP;
+                spawn.mValue = effectValue;
+                spawn.mTimeLeft = effectTime;
+                for (u32 j = 0; j < holder.get()->mObjList.mCount; j++) {
+                    cf::CfObjectActor* item = getObjectActor(holder.get()->getObjectAt((int)j));
+                    if (isAffectedMember(item)) {
+                        cf::CBattleManager::getInstance()->applySelfEvent(
+                            item, &spawn, cf::SKILL_PARTY_ETHER_RESIST_UP_ON_PRESS);
+                    }
+                }
+            }
+            sub = rec->getSkillTable();
+            if (sub->QuerySumFloat(cf::SKILL_PARTY_ATTACK_SPEED_UP_ON_PRESS, &effectValue, &effectTime)) {
+                memset(&spawn, 0, sizeof(cf::CBattleStateEntry));
+                spawn.mId = cf::BATTLE_STATUS_ATTACK_SPEED_UP;
+                spawn.mValue = effectValue;
+                spawn.mTimeLeft = effectTime;
+                for (u32 j = 0; j < holder.get()->mObjList.mCount; j++) {
+                    cf::CfObjectActor* item = getObjectActor(holder.get()->getObjectAt((int)j));
+                    if (isAffectedMember(item)) {
+                        cf::CBattleManager::getInstance()->applySelfEvent(
+                            item, &spawn, cf::SKILL_PARTY_ATTACK_SPEED_UP_ON_PRESS);
+                    }
+                }
+            }
+        }
+        sub = rec->getSkillTable();
+        if (sub->GetSum(cf::SKILL_PARTY_TENSION_ON_PRESS, &effectValue)) {
+            const s32 splitTension = cf::coop_qte::splitBonus(effectValue, participants);
+            for (u32 j = 0; j < holder.get()->mObjList.mCount; j++) {
+                cf::CfObjectActor* item = getObjectActor(holder.get()->getObjectAt((int)j));
+                if (isAffectedMember(item)) {
+                    item->addTension(splitTension);
+                }
+            }
         }
     }
 }

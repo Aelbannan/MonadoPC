@@ -35,6 +35,8 @@ inline ActiveState makeEmptyActiveState() {
 void resetActiveState();
 int16_t getSlot(uint32_t charId, uint32_t slot);
 void setSlot(uint32_t charId, uint32_t slot, int16_t bdatRow);
+bool clearCharacter(uint32_t charId);
+bool hasCharacterOverride(uint32_t charId);
 ActiveState getActiveState();
 void setActiveState(const ActiveState& state);
 bool hasAnyActiveOverride(const ActiveState& state);

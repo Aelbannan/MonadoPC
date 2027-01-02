@@ -90,6 +90,12 @@ const std::vector<Setting>& getAll() {
         {"audio_mute", "Mute", "Mutes all audio while keeping the volume level for later.", toggle, 0, 0, 1, 0, false,
          [] { return config::get().audioMute ? 1 : 0; },
          [](int value) { config::change("audio_mute", value != 0 ? "true" : "false"); }},
+        {"arachnophobia_mode", "Arachnophobia Mode",
+         "Makes Arachnos, Arachno Queens, Antols and Antol Kings less creepy. Hide Legs removes their legs; Friendly Slime "
+         "replaces them with a walking slime.",
+         getArachnophobiaNames(), 0, 0, 1, 0, false,
+         [] { return static_cast<int>(config::get().arachnophobiaMode); },
+         [](int value) { config::change("arachnophobia_mode", kArachnophobiaModes[value].value); }},
         {"quest_exp", "Keep Quest EXP in Reserve",
          "On: EXP from quests, landmarks and achievements goes into the reserve, and Expert Mode in the System menu raises "
          "levels with it. Off: it counts at once. Saved in the profile.",
@@ -100,12 +106,6 @@ const std::vector<Setting>& getAll() {
          "the System menu after the boss. Who is above that level keeps it. Off: no limit. Saved in the profile.",
          toggle, 0, 0, 1, 0, true, readOption<&profiles::Options::hasBossLevelCap>,
          writeOption<&profiles::Options::hasBossLevelCap>},
-        {"arachnophobia_mode", "Arachnophobia Mode",
-         "Makes Arachnos, Arachno Queens, Antols and Antol Kings less creepy. Hide Legs removes their legs; Friendly Slime "
-         "replaces them with a walking slime.",
-         getArachnophobiaNames(), 0, 0, 1, 0, true,
-         [] { return static_cast<int>(config::get().arachnophobiaMode); },
-         [](int value) { config::change("arachnophobia_mode", kArachnophobiaModes[value].value); }},
         {"camera_lock_speed", "Lock Tracking Speed",
          "How fast the locked camera turns and tilts to follow the targeted enemy. Toggle lock with both target buttons + R3.",
          {}, 50, 200, 25, 100, true, [] { return config::get().cameraLockSpeed; },

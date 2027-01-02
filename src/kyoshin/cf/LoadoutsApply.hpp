@@ -90,6 +90,7 @@ struct SlotPreview {
     SkillLinkPreview links[monado::loadouts::kLinkedChars];
     int linkedCount = 0;
     int linkedCoins = 0;
+    int8_t gambitSlot = -1; // 0 = Default, 1..8 = Loadout 1..8, -1 = not stored
 };
 
 SlotPreview buildSlotPreview(u16 charId, monado::loadouts::Category category, int slot);

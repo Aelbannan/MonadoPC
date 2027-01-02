@@ -589,5 +589,32 @@ bool setOptions(const std::string& id, const Options& options) {
     return replace(changed);
 }
 
+bool remove(const std::string& id) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    const Profile* found = find(id);
+    if (found == nullptr || id == s_current || s_profiles.size() <= 1) {
+        return false;
+    }
+    const stdfs::path root = s_saveDirectory / kDirectory;
+    const stdfs::path directory = root / id;
+    const stdfs::path trash = root / (".deleting-" + id);
+    std::error_code error;
+    // Rename to a dot-prefixed name ignored by readAll() first so a partial remove_all()
+    // can never leave a half-deleted profile listed on reload.
+    stdfs::remove_all(trash, error);
+    error.clear();
+    stdfs::rename(directory, trash, error);
+    if (error) {
+        std::fprintf(stderr, "[profiles] cannot delete '%s': %s\n", id.c_str(), error.message().c_str());
+        return false;
+    }
+    s_profiles.erase(s_profiles.begin() + (found - s_profiles.data()));
+    stdfs::remove_all(trash, error);
+    if (error) {
+        std::fprintf(stderr, "[profiles] cannot finish deleting '%s': %s\n", id.c_str(), error.message().c_str());
+    }
+    return true;
+}
+
 } // namespace profiles
 } // namespace monado

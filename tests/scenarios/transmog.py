@@ -141,6 +141,58 @@ def appearance_apply_and_reset(game, output):
     expect(initial_equip[1] in get_unlocked(game, output), "what Shulk wears is not unlocked")
 
 
+@test("appearance_reset_all", config={"profile": "enhanced"})
+def appearance_reset_all(game, output):
+    """Apply Default (None) to multiple armor slots on Shulk in Appearance mode, then press ZL
+    (Reset All) to clear all appearance overrides for Shulk at once."""
+    game.step(30)
+    initial = leader(game)
+    initial_equip = list(initial["equip_rows"])
+    initial_res = list(initial["part_res"])
+    expect(initial["id"] == 1, f"expected Shulk (id 1) as leader, got {initial['id']}")
+    expect(initial_equip[1] != 0, f"expected Shulk to wear body armor, got equip_rows={initial_equip}")
+
+    # Set Default (None) on Body and Legs (or Head if equipped; Body + Legg are worn at start)
+    open_equipment(game)
+    open_body_appearance(game)
+    move_cursor(game, "a", "appearance/body/0")
+    move_cursor(game, "right", "appearance/body/1")
+    press(game, "a", then=10)
+    move_cursor(game, "b", "appearance/body")
+    move_cursor(game, "down", "appearance/arms")
+    move_cursor(game, "down", "appearance/waist")
+    move_cursor(game, "down", "appearance/legs")
+    move_cursor(game, "a", "appearance/legs/1")
+    press(game, "a", then=10)
+    move_cursor(game, "b", "appearance/legs")
+    close_equipment(game)
+    wait_for(game, lambda: leader(game)["part_res"][1] != initial_res[1], "changed body model after Default (None)")
+
+    after_apply = leader(game)
+    expect(after_apply["equip_rows"] == initial_equip, f"real equipped rows changed: {after_apply['equip_rows']}")
+    expect(after_apply["part_res"][1] != initial_res[1], "body part_res did not change")
+    expect(after_apply["part_res"][4] != initial_res[4], "legg part_res did not change")
+    expect_free(game)
+
+    # Re-open Appearance mode and press ZL (Reset All) from any slot (weapon)
+    open_equipment(game)
+    move_cursor(game, "y", "appearance/weapon")
+    press(game, "zl", then=10)
+    close_equipment(game)
+    wait_for(game, lambda: leader(game)["part_res"] == initial_res, "all part_res restored after Reset All")
+
+    after_reset = leader(game)
+    expect(
+        after_reset["part_res"] == initial_res,
+        f"part_res did not restore after Reset All: expected {initial_res}, got {after_reset['part_res']}",
+    )
+    expect(
+        after_reset["equip_rows"] == initial_equip,
+        f"real equipped rows changed after Reset All: before={initial_equip}, after={after_reset['equip_rows']}",
+    )
+    expect_free(game)
+
+
 @test("vanilla_profile_has_none", tags=("smoke", "vanilla"))
 def vanilla_profile_has_none(game, output):
     """In a Vanilla profile nothing gets unlocked and Y on the Equipment

@@ -95,6 +95,56 @@ void testStackingAndDazeGuards() {
     CHECK(shouldBlockDazeDuringTopple(/*isEnemy=*/true, /*hasFaint=*/true, /*dazeSpent=*/false, /*enhanced=*/true));
     CHECK(shouldBlockDazeDuringTopple(/*isEnemy=*/true, /*hasFaint=*/false, /*dazeSpent=*/true, /*enhanced=*/true));
     CHECK(!shouldBlockDazeDuringTopple(/*isEnemy=*/false, /*hasFaint=*/true, /*dazeSpent=*/true, /*enhanced=*/true));
+
+    // Enhanced blocks Daze on Unstoppable enemies unless they are Crushed (which triggers Burst).
+    CHECK(!shouldBlockDazeDuringUnstoppable(/*isEnemy=*/true, /*unstoppable=*/true, /*crushed=*/false, /*enhanced=*/false));
+    CHECK(!shouldBlockDazeDuringUnstoppable(/*isEnemy=*/false, /*unstoppable=*/true, /*crushed=*/false, /*enhanced=*/true));
+    CHECK(!shouldBlockDazeDuringUnstoppable(/*isEnemy=*/true, /*unstoppable=*/false, /*crushed=*/false, /*enhanced=*/true));
+    CHECK(!shouldBlockDazeDuringUnstoppable(/*isEnemy=*/true, /*unstoppable=*/true, /*crushed=*/true, /*enhanced=*/true));
+    CHECK(shouldBlockDazeDuringUnstoppable(/*isEnemy=*/true, /*unstoppable=*/true, /*crushed=*/false, /*enhanced=*/true));
+
+    // Blocked Daze gives Resist feedback on clean hits, and stays silent if evaded/guarded or unblocked.
+    CHECK(classifyBlockedDazeFeedback(/*blocked=*/true, /*evadedOrGuarded=*/false) == BlockedDazeFeedback::Resisted);
+    CHECK(classifyBlockedDazeFeedback(/*blocked=*/true, /*evadedOrGuarded=*/true) == BlockedDazeFeedback::None);
+    CHECK(classifyBlockedDazeFeedback(/*blocked=*/false, /*evadedOrGuarded=*/false) == BlockedDazeFeedback::None);
+}
+
+void testReactionTriggerTracker() {
+    ReactionTriggerTracker tracker{};
+    const u32 before = tracker.count;
+
+    // No Crush/Burst recorded yet.
+    CHECK(!tracker.triggeredSince(before, /*giverId=*/1, /*targetId=*/100));
+
+    // Recording a Crush/Burst for (1, 100) matches only that (giver, target) pair.
+    tracker.record(/*giverId=*/1, /*targetId=*/100);
+    CHECK(tracker.triggeredSince(before, /*giverId=*/1, /*targetId=*/100));
+    CHECK(!tracker.triggeredSince(before, /*giverId=*/2, /*targetId=*/100));
+    CHECK(!tracker.triggeredSince(before, /*giverId=*/1, /*targetId=*/101));
+
+    // A fresh snapshot after the trigger sees no new trigger.
+    const u32 afterFirst = tracker.count;
+    CHECK(!tracker.triggeredSince(afterFirst, /*giverId=*/1, /*targetId=*/100));
+
+    // Counter wraparound still detects a new trigger.
+    tracker.count = 0xFFFFFFFFu;
+    const u32 nearWrap = tracker.count;
+    tracker.record(/*giverId=*/3, /*targetId=*/200);
+    CHECK(tracker.triggeredSince(nearWrap, /*giverId=*/3, /*targetId=*/200));
+}
+
+void testPresentationMetadataAndSfx() {
+    // Non-empty names and help text ensure enterStatusEntry emits both floating debuff labels
+    // (via CMenuBattleDamage::showLabel / getTelopString) and side notifications (NOTICE_BUFF).
+    CHECK(kNameCrushed != nullptr && kNameCrushed[0] != '\0');
+    CHECK(kHelpCrushed != nullptr && kHelpCrushed[0] != '\0');
+    CHECK(kNameBurst != nullptr && kNameBurst[0] != '\0');
+    CHECK(kHelpBurst != nullptr && kHelpBurst[0] != '\0');
+    CHECK(kNameUnstoppable != nullptr && kNameUnstoppable[0] != '\0');
+    CHECK(kHelpUnstoppable != nullptr && kHelpUnstoppable[0] != '\0');
+
+    // Burst plays the same RECORD_COMMON SFX ID as Daze (0x194).
+    CHECK(kBurstSoundId == 0x194u);
 }
 
 void testCrushAndBurstDamageMath() {
@@ -212,6 +262,8 @@ void testGambitsAndAiAntiReapply() {
 int main() {
     testTierResolution();
     testStackingAndDazeGuards();
+    testReactionTriggerTracker();
+    testPresentationMetadataAndSfx();
     testCrushAndBurstDamageMath();
     testGambitsAndAiAntiReapply();
     return test::finish("test_topple_lockout");

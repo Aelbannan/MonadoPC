@@ -204,6 +204,7 @@ cf::CfObject* createObjectFromRecord(
 #include "kyoshin/menu/CMenuMapSelectSC.hpp"
 #include "kyoshin/cf/BattleSwap.hpp" // PC version
 #include "kyoshin/cf/ArtCancel.hpp"
+#include "kyoshin/cf/ArtCancelVfx.hpp"
 #include "kyoshin/cf/Hitstop.hpp"
 #include "kyoshin/cf/BattleEffects.hpp" // PC version
 #include "kyoshin/cf/ElementalAutoAttack.hpp" // PC version
@@ -1275,6 +1276,7 @@ void cf::CfGameManager::teardown() {
     fights::reset();                 // PC version
     procedural_cave::forgetFloor();  // PC version
     time_attack::reset();
+    cf::art_cancel_vfx::reset();     // PC version
     CUIBattleManager::removeAll(0);
     CUICfManager::closeAll(0);
     CCharVoiceMan::destroy();
@@ -1882,6 +1884,7 @@ void cf::CfGameManager::updateField() {
     manager->restoreBattleUi();
     test_jump::update(); // PC version
     time_attack::update();
+    cf::art_cancel_vfx::update(); // PC version
 }
 
 void cf::CfGameManager::drawField() {

@@ -540,8 +540,13 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
             case Action::RoleTopple:
                 if (!s.targetHasDown && !s.targetHasCrushed) {
                     picked = pickNormal([&](const ArtSnapshot& a) {
-                        return a.stType == kStDown ||
-                               ((a.spProc == kProcDown || a.spProc == kProcDown3Seconds) && spCondSatisfied(a.spCond));
+                        if (a.spProc == kProcDown3Seconds && spCondSatisfied(a.spCond)) {
+                            return true;
+                        }
+                        if (!s.targetHasBreak) {
+                            return false;
+                        }
+                        return a.stType == kStDown || (a.spProc == kProcDown && spCondSatisfied(a.spCond));
                     });
                 }
                 break;
@@ -837,6 +842,12 @@ inline AIDecision decideFromGambits(const GenericAIState& s, const monado::gambi
                 m = findArt(s.arts, isMonadoCyclone);
                 break;
             case Action::MonadoBuster:
+                // When gated on EnemyHasTopple, require actual Topple (Down) rather than Crushed
+                // so AI Shulk does not waste Monado gauge on Crushed enemies instead of letting Daze trigger Burst.
+                if ((rule.condition == Condition::EnemyHasTopple || rule.condition2 == Condition::EnemyHasTopple) &&
+                    !s.targetHasDown) {
+                    break;
+                }
                 m = findArt(s.arts, isMonadoBuster);
                 break;
             default:

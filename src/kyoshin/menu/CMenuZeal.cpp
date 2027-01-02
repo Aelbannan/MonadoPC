@@ -25,7 +25,8 @@ CMenuZeal::CMenuZeal(CScn* scene, int kind, float speed, int slot)
       mPointerAnimGo(nullptr), mPointerAnimVeryGood(nullptr), mPointerAnimOut(nullptr), mHitLayout(nullptr),
       mHitAnimGlowIn(nullptr), mButtonTimer(100.0f), mFrame(0.0f), mEffectTimer(0.0f),
       mDrawHit(0), mPressed(0), mKind(kind), mPointerActive(1), mVisible(1),
-      mWaitEffect(0), mReplaced(0), mResultTimer(0.0f), mState(ZEAL_IN), mSlot(slot) {
+      mWaitEffect(0), mReplaced(0), mResultTimer(0.0f), mState(ZEAL_IN), mSlot(slot),
+      mShareCount(1), mGroupId(0) {
     mSpeed = 5.0f * speed;
 }
 
@@ -101,7 +102,18 @@ void CMenuZeal::Init() {
     }
 
     mScn->addRenderCB(this, 0xA, 0);
-    playUISound(0xa8);
+    // PC version: avoid double-playing the open SFX when two players spawn a shared QTE on the same frame.
+    bool alreadyPlayedThisFrame = false;
+    for (int i = 0; i < kMaxSlots; ++i) {
+        if (sInstances[i] != nullptr && sInstances[i] != this &&
+            sInstances[i]->mKind == mKind && sInstances[i]->mFrame == 0.0f) {
+            alreadyPlayedThisFrame = true;
+            break;
+        }
+    }
+    if (!alreadyPlayedThisFrame) {
+        playUISound(0xa8);
+    }
     mFrame = 0.0f;
 }
 
@@ -124,8 +136,8 @@ void CMenuZeal::Term() {
     }
 
     mLayoutMem.deleteRegion();
-    if (mReplaced == 0) {
-        sInstance = nullptr;
+    if (mReplaced == 0 && mSlot >= 0 && mSlot < kMaxSlots && sInstances[mSlot] == this) {
+        sInstances[mSlot] = nullptr;
     }
 }
 
@@ -329,25 +341,65 @@ void CMenuZeal::cbRenderBefore(CScn*) {
     }
 }
 
-CMenuZeal* CMenuZeal::sInstance;
+CMenuZeal* CMenuZeal::sInstances[CMenuZeal::kMaxSlots] = {};
 
-// Opens the prompt. An open one is replaced only while it is closing, its button was pressed or its effect still runs.
+// Opens the prompt. An open one in the same slot is replaced only while it is closing, its button was pressed or its effect still runs.
 CMenuZeal* CMenuZeal::create(CProcess* parent, CScn* scene, int kind, float speed, int slot) {
-    if (sInstance != nullptr) {
-        u8 flags = sInstance->mWaitEffect | sInstance->mRemoveRequest | sInstance->mPressed;
+    if (slot < 0 || slot >= kMaxSlots) {
+        slot = 0;
+    }
+    if (sInstances[slot] != nullptr) {
+        u8 flags = sInstances[slot]->mWaitEffect | sInstances[slot]->mRemoveRequest | sInstances[slot]->mPressed;
         if (flags == 0) {
             return nullptr;
         }
-        sInstance->mReplaced = 1;
+        sInstances[slot]->mReplaced = 1;
     }
 
     CMenuZeal* menu = new (CWorkThreadSystem::getWorkMem()) CMenuZeal(scene, kind, speed, slot);
-    sInstance = menu;
+    sInstances[slot] = menu;
     menu->Regist(parent, false);
-    return sInstance;
+    return sInstances[slot];
 }
 
-CMenuZeal* CMenuZeal::getInstance() { return CMenuZeal::sInstance; }
+CMenuZeal* CMenuZeal::getInstance() {
+    for (int i = 0; i < kMaxSlots; ++i) {
+        if (sInstances[i] != nullptr) {
+            return sInstances[i];
+        }
+    }
+    return nullptr;
+}
+
+CMenuZeal* CMenuZeal::getInstance(int slot) {
+    if (slot < 0 || slot >= kMaxSlots) {
+        return nullptr;
+    }
+    return sInstances[slot];
+}
+
+CMenuZeal* CMenuZeal::findByKind(u32 kind) {
+    for (int i = 0; i < kMaxSlots; ++i) {
+        if (sInstances[i] != nullptr && sInstances[i]->mKind == kind) {
+            return sInstances[i];
+        }
+    }
+    return nullptr;
+}
+
+void CMenuZeal::reassignSlot(int newSlot) {
+    if (newSlot < 0 || newSlot >= kMaxSlots || newSlot == mSlot) {
+        return;
+    }
+    if (mSlot >= 0 && mSlot < kMaxSlots && sInstances[mSlot] == this) {
+        sInstances[mSlot] = nullptr;
+    }
+    if (sInstances[newSlot] != nullptr && sInstances[newSlot] != this) {
+        sInstances[newSlot]->mReplaced = 1;
+    }
+    mSlot = newSlot;
+    sInstances[newSlot] = this;
+}
 
 // The button was pressed: RESULT_BEST in the first one and a half steps from frame 100 on, RESULT_GOOD in the rest
 // of ZEAL_VERY_GOOD, else (also for a second press) RESULT_MISSED.
@@ -412,7 +464,10 @@ int CMenuZeal::getZealResult() {
 
 // Shows the effect of a press with RESULT_BEST or RESULT_GOOD at the player.
 void CMenuZeal::addEffect(int isBest) {
-    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(0);
+    cf::CfObjectMove* player = cf::CfGameManager::getPlayer(mSlot);
+    if (player == nullptr) {
+        player = cf::CfGameManager::getPlayer(0);
+    }
     if (player != nullptr) {
         mEffectTimer = 34.0f;
         if (isBest != 0) {

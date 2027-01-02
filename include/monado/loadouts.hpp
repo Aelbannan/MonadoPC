@@ -161,6 +161,9 @@ std::string formatSlotTitle(uint32_t charId, Category category, int slot);
 uint8_t getSlotPresetName(uint32_t charId, Category category, int slot);
 void cycleSlotPresetName(uint32_t charId, Category category, int slot, int delta);
 
+// Human-readable label for a CharacterLoadout's saved Gambit slot (0 = "Default", 1..8 = "Loadout N", else "Unchanged").
+std::string formatGambitSlotLabel(int8_t gambitSlot);
+
 // JSON serialization for the "loadouts" member inside SaveSidecar.
 // writeLoadoutsJson writes a JSON object string "{...}" representing `state`.
 std::string writeLoadoutsJson(const ActiveState& state);

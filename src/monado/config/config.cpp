@@ -92,6 +92,7 @@ constexpr struct {
     {"MONADO_DIAMOND_ARTS", "diamond_arts"},
     {"MONADO_DIAMOND_ARTS_PROMPTS", "diamond_arts_prompts"},
     {"MONADO_CHANCE_ART_MARKERS", "chance_art_markers"},
+    {"MONADO_DETAILED_STATUS_ICONS", "detailed_status_icons"},
     {"MONADO_AUDIO_VOLUME", "audio_volume"},
     {"MONADO_AUDIO_MUTE", "audio_mute"},
     {"MONADO_CHECK_FOR_UPDATES", "check_for_updates"},
@@ -120,6 +121,7 @@ constexpr const char* COOP_NAMES[] = {"off", "gamepads", "keyboard"};
 constexpr const char* BUTTON_PROMPT_NAMES[] = {"original", "auto", "xbox", "playstation", "switch",
                                                "keyboard"};
 constexpr const char* ASPECT_NAMES[] = {"vanilla", "auto", "21:9", "4:3"};
+constexpr const char* DETAILED_STATUS_ICONS_NAMES[] = {"enhanced", "on", "off"};
 constexpr const char* FPS_MODE_NAMES[] = {"vanilla", "uncapped", "60", "60-blended"};
 constexpr const char* OCCLUSION_METHOD_NAMES[] = {"standard", "gtao"};
 constexpr const char* CHARACTER_SHADOW_NAMES[] = {"round", "real"};
@@ -207,6 +209,7 @@ std::atomic<int> s_cameraLockRecenterSpeed{Config{}.cameraLockRecenterSpeed};
 std::atomic<bool> s_diamondArts{Config{}.diamondArts};
 std::atomic<bool> s_diamondArtsPrompts{Config{}.diamondArtsPrompts};
 std::atomic<bool> s_chanceArtMarkers{Config{}.chanceArtMarkers};
+std::atomic<DetailedStatusIcons> s_detailedStatusIcons{Config{}.detailedStatusIcons};
 std::atomic<bool> s_proceduralCave{Config{}.proceduralCave};
 std::atomic<int> s_proceduralCaveSeed{Config{}.proceduralCaveSeed};
 
@@ -274,6 +277,7 @@ void publish() {
     s_diamondArts.store(s_config.diamondArts, std::memory_order_relaxed);
     s_diamondArtsPrompts.store(s_config.diamondArtsPrompts, std::memory_order_relaxed);
     s_chanceArtMarkers.store(s_config.chanceArtMarkers, std::memory_order_relaxed);
+    s_detailedStatusIcons.store(s_config.detailedStatusIcons, std::memory_order_relaxed);
     s_proceduralCave.store(s_config.proceduralCave, std::memory_order_relaxed);
     s_proceduralCaveSeed.store(s_config.proceduralCaveSeed, std::memory_order_relaxed);
 }
@@ -433,6 +437,7 @@ void copyValues(Config& to, const Config& from) {
     to.diamondArts = from.diamondArts;
     to.diamondArtsPrompts = from.diamondArtsPrompts;
     to.chanceArtMarkers = from.chanceArtMarkers;
+    to.detailedStatusIcons = from.detailedStatusIcons;
     to.audioVolume = from.audioVolume;
     to.audioMute = from.audioMute;
     to.recordingHeight = from.recordingHeight;
@@ -731,6 +736,9 @@ bool applySetting(Config& config, const std::string& key, const std::string& val
     if (key == "chance_art_markers") {
         return parseBool(value, config.chanceArtMarkers);
     }
+    if (key == "detailed_status_icons") {
+        return parseName(value, DETAILED_STATUS_ICONS_NAMES, config.detailedStatusIcons);
+    }
     if (key == "audio_volume") {
         return parseFloat(value, 0.0f, 1.0f, config.audioVolume);
     }
@@ -928,7 +936,7 @@ std::string toIni(const Config& config) {
     text += "; With auto or 21:9, select targets in all of the window: true, or false (default) only in the part\n"
             "; that the Wii shows.\n";
     text += std::string("wide_targeting = ") + boolName(config.wideTargeting) + "\n";
-    text += "; Arachnophobia mode for Arachnos and Antols (Enhanced profiles): off (default), hide_legs or friendly_slime.\n";
+    text += "; Arachnophobia mode for Arachnos and Antols: off (default), hide_legs or friendly_slime.\n";
     text += "arachnophobia_mode = " + getName(config.arachnophobiaMode, ARACHNOPHOBIA_MODE_NAMES) + "\n";
     text += "; Wait for the screen, against tearing: true (default) or false.\n";
     text += std::string("vsync = ") + boolName(config.vsync) + "\n";
@@ -1090,6 +1098,9 @@ std::string toIni(const Config& config) {
     text += std::string("diamond_arts_prompts = ") + boolName(config.diamondArtsPrompts) + "\n";
     text += "; Mark arts whose special effect would take place now with a \"!\" on a blue badge: true (default) or false.\n";
     text += std::string("chance_art_markers = ") + boolName(config.chanceArtMarkers) + "\n";
+    text += "; All buffs and debuffs of the target and the party at once, with the time that is left: enhanced (default, only\n"
+            "; in Enhanced profiles), on or off (one at a time as on the Wii).\n";
+    text += "detailed_status_icons = " + getName(config.detailedStatusIcons, DETAILED_STATUS_ICONS_NAMES) + "\n";
     text += "\n"
             "[audio]\n"
             "; 0.0 to 1.0 (default).\n";
@@ -1485,6 +1496,10 @@ bool getDiamondArtsPrompts() {
 
 bool getChanceArtMarkers() {
     return s_chanceArtMarkers.load(std::memory_order_relaxed);
+}
+
+DetailedStatusIcons getDetailedStatusIcons() {
+    return s_detailedStatusIcons.load(std::memory_order_relaxed);
 }
 
 bool getProceduralCave() {

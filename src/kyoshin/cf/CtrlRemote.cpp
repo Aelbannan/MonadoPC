@@ -1138,7 +1138,7 @@ void cf::CtrlRemote::updatePromptButton()
         return;
     }
 
-    CMenuZeal* zeal = CMenuZeal::getInstance();
+    CMenuZeal* zeal = CMenuZeal::getInstance(0);
     if (zeal != nullptr) {
         u32 kind = zeal->mKind;
         if (kind == CMenuZeal::KIND_BATTLE_START) {
@@ -1147,13 +1147,11 @@ void cf::CtrlRemote::updatePromptButton()
                 impl->onZealFail();
                 return;
             case CMenuZeal::RESULT_GOOD:
-                impl->onZealSuccess(0);
-                countBattleStartAffinity();
+                impl->applyBattleStartZealSuccess(0, zeal->mShareCount, zeal->mGroupId);
                 zeal->addEffect(0);
                 return;
             case CMenuZeal::RESULT_BEST:
-                impl->onZealSuccess(1);
-                countBattleStartAffinity();
+                impl->applyBattleStartZealSuccess(1, zeal->mShareCount, zeal->mGroupId);
                 zeal->addEffect(1);
                 break;
             }
