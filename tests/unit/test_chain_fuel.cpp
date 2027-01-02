@@ -31,21 +31,21 @@ int countHits(s32 tension, s32 affinity, s32 skills, s32 tactical) {
 }
 
 void testBase() {
-    CHECK(baseFuel(4, 5000, 2, true) == 60);
-    CHECK(baseFuel(4, 5000, 2, false) == 40);
-    CHECK(baseFuel(4, 10000, 2, false) == 40);
-    CHECK(baseFuel(0, 0, 0, false) == 10);
-    CHECK(baseFuel(2, 2500, 0, false) == 22);
-    CHECK(baseFuel(0, -1, 0, false) == 10); // no affinity between the two
+    CHECK(baseFuel(4, 2500, 2, true) == 73);
+    CHECK(baseFuel(4, 2500, 2, false) == 53);
+    CHECK(baseFuel(4, 5000, 2, false) == 53);
+    CHECK(baseFuel(0, 0, 0, false) == 35);
+    CHECK(baseFuel(2, 1250, 0, false) == 41);
+    CHECK(baseFuel(0, -1, 0, false) == 35); // no affinity between the two
 }
 
 void testTactical() {
     CHECK(tacticalFuel({}) == 0);
-    CHECK(tacticalFuel({.isHold = true}) == 50);
-    CHECK(tacticalFuel({.combo = Combo::Topple}) == 25);
-    CHECK(tacticalFuel({.isCondition = true}) == 25);
-    CHECK(tacticalFuel({.isDebuff = true}) == 25);
-    CHECK(tacticalFuel({.combo = Combo::Break, .isCondition = true, .isDebuff = true}) == 75);
+    CHECK(tacticalFuel({.isHold = true}) == 10);
+    CHECK(tacticalFuel({.combo = Combo::Topple}) == 15);
+    CHECK(tacticalFuel({.isCondition = true}) == 15);
+    CHECK(tacticalFuel({.isDebuff = true}) == 15);
+    CHECK(tacticalFuel({.combo = Combo::Break, .isCondition = true, .isDebuff = true}) == 45);
 }
 
 // What the player has done comes first, and what earns nothing is not there
@@ -53,20 +53,21 @@ void testSources() {
     std::vector<std::pair<Source, s32>> sources;
     const auto add = [&](Source source, s32 points) { sources.push_back({source, points}); };
     const Turn turn = {.combo = Combo::Topple, .isCondition = true, .isDebuff = true};
-    CHECK(forEachFuel(turn, true, 4, 5000, 2, add) == 135);
-    CHECK((sources == std::vector<std::pair<Source, s32>>{{Source::Perfect, 20}, {Source::Topple, 25}, {Source::Condition, 25},
-                                                          {Source::Debuff, 25}, {Source::Base, 10}, {Source::Tension, 10},
-                                                          {Source::Affinity, 15}, {Source::Skill, 5}}));
+    CHECK(forEachFuel(turn, true, 4, 5000, 2, add) == 118);
+    CHECK((sources == std::vector<std::pair<Source, s32>>{{Source::Perfect, 20}, {Source::Topple, 15}, {Source::Condition, 15},
+                                                          {Source::Debuff, 15}, {Source::Base, 35}, {Source::Tension, 5},
+                                                          {Source::Affinity, 8}, {Source::Skill, 5}}));
     sources.clear();
-    CHECK(forEachFuel({}, false, 0, 0, 0, add) == 10);
-    CHECK((sources == std::vector<std::pair<Source, s32>>{{Source::Base, 10}}));
+    CHECK(forEachFuel({}, false, 0, 0, 0, add) == 35);
+    CHECK((sources == std::vector<std::pair<Source, s32>>{{Source::Base, 35}}));
 }
 
 void testLength() {
-    CHECK(countHits(4, 5000, 2, 0) == 4);
-    CHECK(countHits(4, 5000, 2, 25) == 10);
-    CHECK(countHits(4, 5000, 2, 50) == 40);
-    CHECK(countHits(2, 2500, 0, 0) == 3);
+    CHECK(countHits(1, 500, 0, 0) == 4); // early in the game
+    CHECK(countHits(2, 2500, 0, 0) == 5);
+    CHECK(countHits(4, 2500, 2, 0) == 6);
+    CHECK(countHits(4, 2500, 2, 15) == 12); // even the best ends
+    CHECK(countHits(4, 2500, 2, 30) == 40);
     CHECK(canGoOn(100) && !canGoOn(99));
     CHECK(gaugeAfterMiss(290) == 99 && gaugeAfterMiss(40) == 40);
 }
@@ -95,7 +96,7 @@ void testLinks() {
 void testPrompt() {
     CHECK(isNear(promptSpeed(0), 1.0f) && isNear(promptSpeed(3), 1.6f));
     CHECK(isNear(promptSpeed(4), 1.7f) && isNear(promptSpeed(7), 2.0f));
-    CHECK(isNear(promptSpeed(17), 3.0f) && isNear(promptSpeed(100), 3.0f));
+    CHECK(isNear(promptSpeed(17), 3.0f) && isNear(promptSpeed(27), 4.0f));
 }
 
 void testCritGauge() {

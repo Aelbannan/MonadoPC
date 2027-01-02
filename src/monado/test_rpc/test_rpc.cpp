@@ -803,6 +803,7 @@ Json getState() {
     chain.add("member", Json(static_cast<double>(state.chainMember)));
     chain.add("links", Json(static_cast<double>(state.chainLinks)));
     chain.add("multiplier", Json(static_cast<double>(state.chainMultiplier)));
+    chain.add("damage", Json(static_cast<double>(state.chainDamage)));
     chain.add("counter", Json(state.chainCounter));
     chain.add("prompts", Json(static_cast<double>(state.chainPrompts)));
     chain.add("prompt_state", Json(static_cast<double>(state.chainPromptState)));
@@ -815,10 +816,11 @@ Json getState() {
     game.add("chain", std::move(chain));
     game.add("target_hp", Json(static_cast<double>(state.targetHp)));
     Json targetStatuses = Json::array();
-    for (const auto& [sid, timeLeft] : state.targetStatuses) {
+    for (const GameState::TargetStatus& status : state.targetStatuses) {
         Json st = Json::object();
-        st.add("id", Json(static_cast<double>(sid)));
-        st.add("time_left", Json(static_cast<double>(timeLeft)));
+        st.add("id", Json(static_cast<double>(status.id)));
+        st.add("time_left", Json(static_cast<double>(status.timeLeft)));
+        st.add("value", Json(static_cast<double>(status.value)));
         targetStatuses.items.push_back(std::move(st));
     }
     game.add("target_statuses", std::move(targetStatuses));
@@ -1205,6 +1207,7 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
         }
     } else if (isLearning) {
         const Json* arts = request.find("arts");
+        const Json* level = request.find("level");
         std::vector<int> ids;
         if (arts != nullptr && arts->type == Json::Type::Array) {
             for (const Json& art : arts->items) {
@@ -1213,15 +1216,18 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
         }
         if (ids.empty() || ids.size() != arts->items.size()) {
             error = "learn_arts needs arts, a list of numbers from 1 to 255";
+        } else if (level != nullptr && !isWhole(*level, 1, 12)) {
+            error = "the level of learn_arts has to be from 1 to 12";
         } else {
-            error = s_game.learnArts(ids);
+            error = s_game.learnArts(ids, level != nullptr ? static_cast<int>(level->number) : 0);
         }
     } else if (isWeapon) {
         const Json* type = request.find("type");
-        if (type == nullptr || !isWhole(*type, 0, 255)) {
-            error = "equip_weapon needs a type from 0 to 255";
+        const Json* damage = request.find("damage");
+        if (type == nullptr || !isWhole(*type, 0, 255) || (damage != nullptr && !isWhole(*damage, 1, 9999))) {
+            error = "equip_weapon needs a type from 0 to 255, and can have a damage from 1 to 9999";
         } else {
-            error = s_game.equipWeapon(static_cast<int>(type->number));
+            error = s_game.equipWeapon(static_cast<int>(type->number), damage != nullptr ? static_cast<int>(damage->number) : 0);
         }
     } else if (isForeseeing) {
         const Json* value = request.find("value");

@@ -194,8 +194,12 @@ int cf::CChainActor::checkArtsUsable(int menuGated) {
                 if ((!isEnabled() || menu->checkSlotBlocked(i) == 0) && checkArts(i, 0) == 0) return 1;
             }
         } else {
+            int options = cf::CAttackParam::USE_NO_TARGET;
+            if (CBattleManager::getInstance()->mChain.isFuelChain()) { // PC version: the next turn ends Reyn's stance
+                options |= cf::CAttackParam::USE_IN_GUARD_STANCE;
+            }
             for (int i = 0; i < 9; i++) {
-                if (checkArts(i, cf::CAttackParam::USE_NO_TARGET) == 0) return 1;
+                if (checkArts(i, options) == 0) return 1;
             }
         }
     } else {

@@ -18,11 +18,16 @@ REGISTRY = SuiteRegistry("chain_fuel", default_tags=("chain_fuel", "combat", "ga
 
 SHULK, REYN, DUNBAN = 1, 2, 4
 LIGHT_HEAL_SLOT, RED_SLOT = 5, 3  # of Shulk; the red arts of all three are in slot 3
+GUARD_SHIFT = 22
 GALE_SLASH = 45
+LURGY, EARTH_DISCHARGE, BURNINATE = 84, 101, 93
+RIKI = 6
+STATUS_POISON = 0x69
 OF_EVERY_ART = ["Base", "Tension", "Affinity", "Chain Skill"]  # in this order, and only those that are not 0
 PROMPT_OPEN = 3  # CMenuZeal::ZEAL_VERY_GOOD
 STATUS_ATTACK_SPEED_UP, STATUS_DOUBLE_ATTACK_UP, STATUS_CRIT_RATE_UP = 0x2, 0x60, 0x62
 STATUS_HIT_AND_EVADE_UP = 0xF5
+STATUS_GUARD_STANCE = 0xEB
 STATUS_ACT_FAIL, STATUS_HAPPY_HAPPY = 0x7, 0x119
 STATUS_NO_ATTACK, STATUS_NO_ARTS = 0xca, 0xcb
 
@@ -138,7 +143,7 @@ def get_plain_fuel(fuel):
     names = list(fuel)
     plain = [name for name in names if name in OF_EVERY_ART]
     expect(plain == [name for name in OF_EVERY_ART if name in plain], f"wrong order: {names}")
-    expect(names[len(names) - len(plain) :] == plain and fuel["Base"] == 10, f"the list shows {fuel}")
+    expect(names[len(names) - len(plain) :] == plain and fuel["Base"] == 35, f"the list shows {fuel}")
     return sum(fuel[name] for name in plain)
 
 
@@ -159,7 +164,7 @@ def wait_for_end(game):
 
 @test("chain_fuel_runs_out", tags=("smoke",), config={"profile": "enhanced"})
 def chain_fuel_runs_out(game, out_dir):
-    """Each art costs a bar and earns fuel; a debuff earns 25 more. Under a bar the chain ends and keeps the rest."""
+    """Each art costs a bar and earns fuel; a debuff earns 15 more. Under a bar the chain ends and keeps the rest."""
     enter_battle(game)
     start_chain(game)
     expect(game_state(game)["party_gauge"] == 300, "the start of the chain has cost something")
@@ -168,15 +173,15 @@ def chain_fuel_runs_out(game, out_dir):
     fuel = chain(game)["fuel"]
     bonus = fuel.get("Art Condition", 0)  # the enemy may have turned its back
     plain = get_plain_fuel(fuel)
-    expect(bonus in (0, 25) and after - paid == plain + bonus and 10 <= plain <= 40, f"earned {after - paid}: {fuel}")
+    expect(bonus in (0, 15) and after - paid == plain + bonus and 35 <= plain <= 53, f"earned {after - paid}: {fuel}")
     expect(chain(game)["multiplier"] == 1, f"multiplier of the first art: {chain(game)}")
 
     had = target_statuses(game)
     before, paid, after = use_art(game, DUNBAN, RED_SLOT)
     expect(target_statuses(game), f"Gale Slash has given no Bleed, before {had}")
-    expect(before - paid == 100 and 35 <= after - paid <= 65, f"Gale Slash: {before}, {paid}, {after}")
+    expect(before - paid == 100 and 50 <= after - paid <= 75, f"Gale Slash: {before}, {paid}, {after}")
     fuel = chain(game)["fuel"]
-    expect(fuel.get("Debuff") == 25 and sum(fuel.values()) == after - paid, f"the list shows {fuel}")
+    expect(fuel.get("Debuff") == 15 and sum(fuel.values()) == after - paid, f"the list shows {fuel}")
     expect(chain(game)["multiplier"] == 1.5, f"multiplier of the second red art: {chain(game)}")
     wait_for(game, lambda: chain(game)["counter"] == "1.5", "1.5 in the counter", frames=60)
 
@@ -191,14 +196,14 @@ def chain_fuel_runs_out(game, out_dir):
 
 @test("chain_fuel_hold_and_miss", config={"profile": "enhanced"})
 def chain_fuel_hold_and_miss(game, out_dir):
-    """A support art earns 50 more and leaves the links alone. A missed prompt ends the chain with less than a bar."""
+    """A support art earns 10 more and leaves the links alone. A missed prompt ends the chain with less than a bar."""
     enter_battle(game)
     start_chain(game)
     _, paid, after = use_art(game, SHULK, LIGHT_HEAL_SLOT)
-    expect(60 <= after - paid <= 90, f"Light Heal has earned {after - paid}")
+    expect(45 <= after - paid <= 63, f"Light Heal has earned {after - paid}")
     fuel = chain(game)["fuel"]
-    expect(next(iter(fuel)) == "Support Art" and fuel["Support Art"] == 50, f"the list shows {fuel}")
-    expect(get_plain_fuel(fuel) + 50 == after - paid, f"earned {after - paid}: {fuel}")
+    expect(next(iter(fuel)) == "Support Art" and fuel["Support Art"] == 10, f"the list shows {fuel}")
+    expect(get_plain_fuel(fuel) + 10 == after - paid, f"earned {after - paid}: {fuel}")
     expect(chain(game)["links"] == 0, f"Light Heal is a link: {chain(game)}")
     use_art(game, DUNBAN, RED_SLOT)
     game.set_party_gauge(300)
@@ -207,6 +212,72 @@ def chain_fuel_hold_and_miss(game, out_dir):
     wait_for(game, lambda: chain(game)["prompts"] == 1, "the button prompt", frames=200)
     wait_for(game, lambda: game_state(game)["party_gauge"] == 99, "the end of the prompt", frames=300)
     wait_for_end(game)
+
+
+@test("chain_fuel_guard_shift", config={"profile": "enhanced"})
+def chain_fuel_guard_shift(game, out_dir):
+    """Guard Shift does not end the chain at Reyn's next turn: he leaves the stance, in which he could use no art."""
+    enter_battle(game, party=(SHULK, REYN, DUNBAN))
+    start_chain(game)
+    use_art(game, SHULK, RED_SLOT)
+    wait_for(game, lambda: game_state(game)["members"][0]["id"] == REYN, "the turn of Reyn", frames=200)
+    palette = game_state(game)["palette_arts"]
+    expect(GUARD_SHIFT in palette, f"Reyn has no Guard Shift: {palette}")
+    index = palette.index(GUARD_SHIFT)
+    use_art(game, REYN, index if index < 4 else index + 1)  # the talent art stands in the middle
+    expect(chain(game)["fuel"].get("Support Art") == 10, f"Guard Shift: {chain(game)}")
+    use_art(game, DUNBAN, RED_SLOT)
+    game.set_party_gauge(300)
+    press_perfectly(game, 1)
+    use_art(game, SHULK, LIGHT_HEAL_SLOT)
+    game.set_party_gauge(300)
+    press_perfectly(game, 2)
+    before, paid, _ = use_art(game, REYN, RED_SLOT)
+    expect(before - paid == 100, f"Reyn's second art: {before}, {paid}")
+
+
+@test("chain_fuel_guard_shift_miss", config={"profile": "enhanced"})
+def chain_fuel_guard_shift_miss(game, out_dir):
+    """Reyn keeps his stance when a missed prompt ends the chain before his next turn."""
+    enter_battle(game, party=(SHULK, REYN, DUNBAN))
+    start_chain(game)
+    use_art(game, SHULK, RED_SLOT)
+    wait_for(game, lambda: game_state(game)["members"][0]["id"] == REYN, "the turn of Reyn", frames=200)
+    index = game_state(game)["palette_arts"].index(GUARD_SHIFT)
+    use_art(game, REYN, index if index < 4 else index + 1)
+    use_art(game, DUNBAN, RED_SLOT)
+    game.set_party_gauge(300)
+    press_perfectly(game, 1)
+    use_art(game, SHULK, LIGHT_HEAL_SLOT)
+    game.set_party_gauge(300)
+    wait_for(game, lambda: chain(game)["prompts"] == 2, "the prompt before Reyn's turn", frames=200)
+    wait_for(game, lambda: game_state(game)["party_gauge"] == 99, "the end of the prompt", frames=300)
+    reyn = next(member for member in game_state(game)["members"] if member["id"] == REYN)
+    expect(STATUS_GUARD_STANCE in reyn["statuses"], f"Reyn has left the stance: {reyn['statuses']}")
+
+
+@test("poison_enhanced", config={"profile": "enhanced"})
+def poison_enhanced(game, out_dir):
+    """Every tick of Lurgy's poison does 75% of its blow."""
+    strength = {art["row"]: art["st_val"] for art in game.get_party_arts()}
+    expect([strength[row] for row in (LURGY, EARTH_DISCHARGE, BURNINATE)] == [75, 75, 40], f"the table has {strength}")
+    enter_battle(game, party=(RIKI, DUNBAN, SHULK))
+    game.learn_arts(LURGY)
+    start_chain(game)
+    wait_for(game, lambda: LURGY in game_state(game)["palette_arts"], "the palette of Riki", frames=200)
+    index = game_state(game)["palette_arts"].index(LURGY)
+    use_art(game, RIKI, index if index < 4 else index + 1)
+    blow = chain(game)["damage"]
+    poison = [status["value"] for status in game_state(game)["target_statuses"] if status["id"] == STATUS_POISON]
+    expect(blow > 20 and poison, f"Lurgy has done {blow}, and poison {poison}")
+    expect(abs(poison[0] - blow * 0.75) <= 1, f"a blow of {blow} gave poison of {poison[0]}")
+
+
+@test("poison_vanilla", tags=("vanilla",), config={"profile": "vanilla"})
+def poison_vanilla(game, out_dir):
+    """The poison of Vanilla is that of the original."""
+    strength = {art["row"]: art["st_val"] for art in game.get_party_arts()}
+    expect([strength[row] for row in (LURGY, EARTH_DISCHARGE, BURNINATE)] == [100, 100, 40], f"the table has {strength}")
 
 
 @test("chain_fuel_last_enemy", config={"profile": "enhanced"})
@@ -227,7 +298,7 @@ def chain_fuel_last_enemy(game, out_dir):
     state = game_state(game)
     expect(state["target_hp"] == 0 and not state["chain"]["running"], "the enemy is still there")
     earned = state["party_gauge"] - paid
-    expect(10 <= earned <= 65, f"the last art has earned {earned}")
+    expect(35 <= earned <= 75, f"the last art has earned {earned}")
 
 
 @test("chain_fuel_perfect", config={"profile": "enhanced"})
@@ -241,7 +312,7 @@ def chain_fuel_perfect(game, out_dir):
     use_art(game, REYN, RED_SLOT)
     press_perfectly(game, 1)
     _, paid, after = use_art(game, SHULK, LIGHT_HEAL_SLOT)
-    expect(80 <= after - paid <= 110, f"Light Heal after a perfect press has earned {after - paid}")
+    expect(65 <= after - paid <= 83, f"Light Heal after a perfect press has earned {after - paid}")
     expect(chain(game)["links"] == 3, f"Light Heal has changed the links: {chain(game)}")
 
 
@@ -257,7 +328,7 @@ def chain_fuel_perfect_when_fast(game, out_dir):
         if index >= 2:
             press_perfectly(game, index - 1)
     _, paid, after = use_art(game, SHULK, LIGHT_HEAL_SLOT)
-    expect(80 <= after - paid <= 110, f"Light Heal after a fast perfect press has earned {after - paid}")
+    expect(65 <= after - paid <= 83, f"Light Heal after a fast perfect press has earned {after - paid}")
 
 
 @test("chain_fuel_happy_happy", config={"profile": "enhanced"})

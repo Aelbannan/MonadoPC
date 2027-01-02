@@ -13,18 +13,20 @@ namespace cf::chain_fuel {
 inline constexpr s32 kBar = 100;
 inline constexpr s32 kGaugeMax = 300;
 
-// The base, 60 at most with a perfect press.
-inline constexpr s32 kFlatFuel = 10;
-inline constexpr s32 kTensionFuel[5] = {0, 3, 5, 8, 10}; // by TensionLevel
-inline constexpr s32 kAffinityFuelMax = 15;
-inline constexpr s32 kAffinityForMax = 5000;
+// What every art earns, 73 at most with a perfect press. The flat part is most of it, so that chains work early in the
+// game, and the rest is small, so that they do not go on for ever at its end.
+inline constexpr s32 kFlatFuel = 35;
+inline constexpr s32 kTensionFuel[5] = {0, 1, 2, 4, 5}; // by TensionLevel
+inline constexpr s32 kAffinityFuelMax = 8;
+inline constexpr s32 kAffinityForMax = 2500;
 inline constexpr s32 kPerfectFuel = 20;
 
-// What an art can earn on top, each once per art.
-inline constexpr s32 kHoldFuel = 50;
-inline constexpr s32 kComboFuel = 25;
-inline constexpr s32 kConditionFuel = 25;
-inline constexpr s32 kDebuffFuel = 25;
+// What an art can earn on top, each once per art. More for support arts makes
+// the chains at the end of the game much longer, and their buffs make those hit harder, too.
+inline constexpr s32 kHoldFuel = 10;
+inline constexpr s32 kComboFuel = 15;
+inline constexpr s32 kConditionFuel = 15;
+inline constexpr s32 kDebuffFuel = 15;
 
 // Happy Happy, once per chain.
 inline constexpr s32 kGaugeArtMax = 100;
@@ -120,11 +122,11 @@ inline f32 linkMultiplier(int count) {
     return multipliers[std::clamp(count, 0, 5)];
 }
 
-// Speed of the button prompt, from step 0 on. The first four are those of the original. The limit keeps it possible.
+// Speed of the button prompt, from step 0 on. The first four are those of the original, and then it goes on without a limit.
 inline f32 promptSpeed(s32 step) {
     constexpr f32 speeds[4] = {1.0f, 1.2f, 1.4f, 1.6f};
     if (step < 4) return speeds[std::max(step, 0)];
-    return std::min(1.6f + 0.1f * static_cast<f32>(step - 3), 3.0f);
+    return 1.6f + 0.1f * static_cast<f32>(step - 3);
 }
 
 // Outside chains: a critical hit fills the gauge once per second for each character, and once per art.

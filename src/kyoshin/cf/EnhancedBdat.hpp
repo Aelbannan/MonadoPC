@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
+#include "kyoshin/cf/object/CBattleState.hpp"
 #include "kyoshin/plugin/BdatExtend.hpp"
 
 namespace cf::enhanced_bdat {
@@ -46,6 +47,32 @@ inline std::vector<u8> patchPassiveSkillHelpTable(
         }
     }
 
+    return edited ? ext.build() : std::vector<u8>{};
+}
+
+// The damage of the party's poison (Lurgy and Earth Discharge) against Vanilla, in percent. It ticks 15 times.
+inline constexpr u32 kPoisonPercent = 75;
+
+// Builds an overridden pc_arts table with weaker poison. Empty in Vanilla mode or if no row was changed.
+inline std::vector<u8> patchPoisonArts(const BdatHeader* baseArts, bool enhanced) {
+    if (!enhanced || baseArts == nullptr) {
+        return {};
+    }
+    monado::bdat::TableExtender ext(baseArts);
+    if (!ext.isValid()) {
+        return {};
+    }
+    const s32 rowBase = static_cast<s32>(CBdat::getRowBase(baseArts));
+    const u32 rowCount = CBdat::getMaxRow(baseArts);
+    bool edited = false;
+    for (u32 i = 0; i < rowCount; ++i) {
+        const s32 rowId = rowBase + static_cast<s32>(i);
+        if (getBdatStringColumnValue(baseArts, "st_type", rowId).h != cf::BATTLE_STATUS_DOT_D) continue;
+        auto row = ext.editRow(rowId);
+        if (!row.isValid()) continue;
+        row.setU8("st_val", static_cast<u8>(getBdatStringColumnValue(baseArts, "st_val", rowId).b * kPoisonPercent / 100));
+        edited = true;
+    }
     return edited ? ext.build() : std::vector<u8>{};
 }
 

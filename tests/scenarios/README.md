@@ -432,12 +432,12 @@ tests.
 | `{"cmd": "place_member", "member": 1, "position": [0, 10, 0]}` | at once |
 | `{"cmd": "set_hp", "of": "enemies", "value": 0}`, or of the `party` | at once |
 | `{"cmd": "set_status", "status": 18, "seconds": 30}`: a `cf::BattleStatus` from the leader for the enemy that they aim at. With `"value"` and `"interval"` in seconds, one that does something again and again, like bleed; `"giver"` is another place in the party (0 to 2), and `"target": "leader"` gives it to the leader instead. `game.chance_arts` has the slots of the palette, 0 to 7, with a "!", `game.palette_arts` the arts in them, `game.vision_shown` whether the battle shows a vision now, and `game.vision` the foreseen art that the leader can still change (talent art, physical, level, does damage, its target has Monado Armour), or nothing | at once |
-| `{"cmd": "learn_arts", "arts": [2, 3]}` (rows of `pc_arts`), `{"cmd": "equip_weapon", "type": 0}` (a `wpn_type`; 0 is Shulk's Monado), both for the leader | at once |
+| `{"cmd": "learn_arts", "arts": [2, 3]}` (rows of `pc_arts`; also `"level": 10`), `{"cmd": "equip_weapon", "type": 0}` (a `wpn_type`; 0 is Shulk's Monado; with `"damage": 200` the strongest one that does not do more), both for the leader | at once |
 | `{"cmd": "party_arts"}`: all rows of `pc_arts`, with the columns that say what they do | at once |
 | `{"cmd": "foresee_all", "value": true}`: every enemy art starts a vision, until the battle ends | at once |
 | `{"cmd": "change_vision", "talent_art": true, "physical": false}`: what kind of art is foreseen, while there is a vision; ether if not physical | at once |
 | `{"cmd": "fill_talent_gauge"}`, of everybody in the party | at once |
-| `{"cmd": "set_party_gauge", "value": 300}` | at once. `game.chain` in the state has the chain attack: `running`, `selecting`, `ready` (how many would take part now), `member` (whose turn it is, from 0), `links`, `multiplier`, `counter` (the text that the screen shows for them), `prompts`, `prompt_state` (3: the button can be pressed), `prompt_frame`, `fuel` |
+| `{"cmd": "set_party_gauge", "value": 300}` | at once. `game.chain` in the state has the chain attack: `running`, `selecting`, `ready` (how many would take part now), `member` (whose turn it is, from 0), `links`, `multiplier`, `damage`, `counter` (the text that the screen shows for the links), `prompts`, `prompt_state` (3: the button can be pressed), `prompt_frame`, `fuel` |
 | `{"cmd": "start_enemy_chain"}`: by the enemy that the leader aims at and its group, of which two have to be in the battle | at once, or an error when it cannot chain now |
 | `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` or `{"cmd": "give", "exp": 500}` or `{"cmd": "give", "hp_gem": 40}` or `{"cmd": "give", "weapon_gem": 206, "value": 50, "slot": 0}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |

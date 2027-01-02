@@ -166,7 +166,8 @@ namespace cf {
             USE_SEALED = 0x40,
             USE_CANNOT_ACT = 0x80,
             USE_RUNS = 0x100, // the action of the art is running
-            USE_SPECIAL_RULES = 0x200 // rules of single arts; as a result CANNOT_ACT stands for them
+            USE_SPECIAL_RULES = 0x200, // rules of single arts; as a result CANNOT_ACT stands for them
+            USE_IN_GUARD_STANCE = 0x400 // PC version: the same for Reyn's other arts in his stance
         };
 
         CAttackParam();

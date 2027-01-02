@@ -417,13 +417,14 @@ class Session:
         target="leader", which gives it to the leader instead. Not a step."""
         return self.request({"cmd": "set_status", "status": status, "seconds": seconds, **options})
 
-    def learn_arts(self, *arts):
-        """Rows of pc_arts, which the leader puts into free slots. Not a step."""
-        return self.request({"cmd": "learn_arts", "arts": list(arts)})
+    def learn_arts(self, *arts, level=None):
+        """Rows of pc_arts, which the leader puts into free slots, and their level from 1 to 12. Not a step."""
+        return self.request({"cmd": "learn_arts", "arts": list(arts), **({"level": level} if level else {})})
 
-    def equip_weapon(self, type):
-        """The first weapon with this wpn_type that the leader can have. 0 is Shulk's Monado. Not a step."""
-        return self.request({"cmd": "equip_weapon", "type": type})
+    def equip_weapon(self, type, damage=None):
+        """The first weapon with this wpn_type that the leader can have, or the strongest one that does not do more than
+        `damage`. 0 is Shulk's Monado. Not a step."""
+        return self.request({"cmd": "equip_weapon", "type": type, **({"damage": damage} if damage else {})})
 
     def foresee_all(self, value=True):
         """Every enemy art starts a vision, until the battle ends. Not a step."""

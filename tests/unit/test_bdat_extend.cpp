@@ -566,6 +566,88 @@ void testPatchPassiveSkillHelpTable() {
     CHECK(getBdatStringColumnValue(patched, "type", 3).b == 1);
 }
 
+SyntheticTable buildSyntheticArtsTable() {
+    // Minimal pc_arts with u8 "st_val" (+0x00) and u16 "st_type" (+0x02), stride 4, 3 rows (rowBase = 1).
+    std::vector<u8> buf(sizeof(BdatHeader), 0);
+    auto appendBytes = [&](const void* data, size_t n) -> u16 {
+        const u16 off = static_cast<u16>(buf.size());
+        const auto* p = static_cast<const u8*>(data);
+        buf.insert(buf.end(), p, p + n);
+        return off;
+    };
+
+    const char tableName[] = "pc_arts";
+    const u16 nameOff = appendBytes(tableName, sizeof(tableName));
+
+    BdatColHdrValue hValue{BDAT_COL_VALUE, BDAT_CELL_U8, 0x00};
+    BdatColHdrValue hStatus{BDAT_COL_VALUE, BDAT_CELL_U16, 0x02};
+    const u16 hValueOff = appendBytes(&hValue, sizeof(hValue));
+    const u16 hStatusOff = appendBytes(&hStatus, sizeof(hStatus));
+
+    constexpr u16 kBuckets = 4;
+    const u16 hashBaseOff = static_cast<u16>(buf.size());
+    buf.resize(buf.size() + kBuckets * sizeof(u16), 0);
+
+    auto addCol = [&](const char* colName, u16 colHdrRel) {
+        const u32 b = hashColName(colName, kBuckets);
+        u16 prevHead = 0;
+        std::memcpy(&prevHead, buf.data() + hashBaseOff + b * 2, sizeof(u16));
+        const u16 entryOff = static_cast<u16>(buf.size());
+        const size_t nameLen = std::strlen(colName) + 1;
+        buf.resize(buf.size() + 4 + nameLen, 0);
+        std::memcpy(buf.data() + entryOff, &colHdrRel, sizeof(u16));
+        std::memcpy(buf.data() + entryOff + 2, &prevHead, sizeof(u16));
+        std::memcpy(buf.data() + entryOff + 4, colName, nameLen);
+        std::memcpy(buf.data() + hashBaseOff + b * 2, &entryOff, sizeof(u16));
+    };
+    addCol("st_val", hValueOff);
+    addCol("st_type", hStatusOff);
+
+    const u16 dataOff = static_cast<u16>(buf.size());
+    constexpr u16 kStride = 4;
+    buf.resize(buf.size() + 3 * kStride, 0);
+
+    const u32 strOff = static_cast<u32>(buf.size());
+    const u8 values[3] = {20, 100, 60};
+    const u16 statuses[3] = {cf::BATTLE_STATUS_DOT_A, cf::BATTLE_STATUS_DOT_D, cf::BATTLE_STATUS_DOT_C};
+    for (int i = 0; i < 3; ++i) {
+        buf[dataOff + i * kStride] = values[i];
+        std::memcpy(buf.data() + dataOff + i * kStride + 2, &statuses[i], sizeof(u16));
+    }
+    buf.push_back(0); // no strings
+
+    BdatHeader hdr{};
+    std::memcpy(hdr.magic, "BDAT", 4);
+    hdr.flags = BDAT_FLAG_NATIVE;
+    hdr.nameOff = nameOff;
+    hdr.stride = kStride;
+    hdr.hashBaseOff = hashBaseOff;
+    hdr.bucketCount = kBuckets;
+    hdr.dataOff = dataOff;
+    hdr.maxRow = 3;
+    hdr.rowBase = 1;
+    hdr.strOff = strOff;
+    hdr.strLen = static_cast<u32>(buf.size()) - strOff;
+    std::memcpy(buf.data(), &hdr, sizeof(hdr));
+    return SyntheticTable{std::move(buf)};
+}
+
+void testPatchPoisonArts() {
+    SyntheticTable arts = buildSyntheticArtsTable();
+    CHECK(cf::enhanced_bdat::patchPoisonArts(nullptr, /*enhanced=*/true).empty());
+    CHECK(cf::enhanced_bdat::patchPoisonArts(arts.header(), /*enhanced=*/false).empty());
+
+    // Only poison gets weaker, not the other damage over time.
+    std::vector<u8> bytes = cf::enhanced_bdat::patchPoisonArts(arts.header(), /*enhanced=*/true);
+    CHECK(!bytes.empty());
+    if (bytes.empty()) return;
+    const BdatHeader* patched = reinterpret_cast<const BdatHeader*>(bytes.data());
+    CHECK(getBdatStringColumnValue(patched, "st_val", 1).b == 20);
+    CHECK(getBdatStringColumnValue(patched, "st_val", 2).b == 75);
+    CHECK(getBdatStringColumnValue(patched, "st_val", 3).b == 60);
+    CHECK(getBdatStringColumnValue(patched, "st_type", 2).h == cf::BATTLE_STATUS_DOT_D);
+}
+
 } // namespace
 
 int main() {
@@ -574,5 +656,6 @@ int main() {
     testCopyFromEditedAndAddedRows();
     testOverrideRegistry();
     testPatchPassiveSkillHelpTable();
+    testPatchPoisonArts();
     return test::finish("bdat_extend");
 }

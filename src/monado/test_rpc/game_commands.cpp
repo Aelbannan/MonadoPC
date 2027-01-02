@@ -949,7 +949,7 @@ cf::CtrlObjectParamEntry* getLeaderEntry() {
     return cf::CtrlObjectParamWork::getCharEntry(cf::CtrlObjectParamWork::getSlots()->getIds()[0]);
 }
 
-std::string learnArts(const std::vector<int>& arts) {
+std::string learnArts(const std::vector<int>& arts, int level) {
     cf::CtrlObjectParamEntry* leader = getLeaderEntry();
     if (leader == nullptr) {
         return "there is no leader";
@@ -964,10 +964,21 @@ std::string learnArts(const std::vector<int>& arts) {
     for (int art : arts) {
         leader->learnArts(art);
     }
+    if (level > 0) {
+        leader->copyParamFromActor();
+        const int weaponType = leader->readWeaponType();
+        for (int art : arts) {
+            const int index = getBdatStringColumnValue(table, "idx", art).b;
+            auto& known = leader->artsTable.rows[weaponType].arts;
+            if (index < std::size(known)) known[index].mLevel = static_cast<u8>(level);
+        }
+        leader->updateParam(0);
+        leader->copyParamToActor();
+    }
     return "";
 }
 
-std::string equipWeapon(int type) {
+std::string equipWeapon(int type, int damage) {
     cf::CtrlObjectParamEntry* leader = getLeaderEntry();
     if (leader == nullptr) {
         return "there is no leader";
@@ -976,12 +987,20 @@ std::string equipWeapon(int type) {
     const BdatHeader* items = cf::CfBdat::getItmItemList();
     const BdatHeader* weapons = cf::CfBdat::spItmWpnListFileData;
     const u32 end = CBdat::getRowBase(items) + CBdat::getMaxRow(items);
-    for (u32 row = CBdat::getRowBase(items); row < end; row++) {
+    u32 best = 0;
+    int bestDamage = 0;
+    for (u32 row = CBdat::getRowBase(items); row < end && (best == 0 || damage > 0); row++) {
         if (BdatGetItemType(static_cast<u16>(row)) != ITEM_KIND_WEAPON) continue;
         const u16 weapon = getBdatStringColumnValue(items, "itemID", row).h;
         if (getBdatStringColumnValue(weapons, "wpn_type", weapon).b != type ||
             getBdatStringColumnValue(weapons, column.c_str(), weapon).b == 0) continue;
-        CItemData* item = CItemBlock::addItem(static_cast<u16>(row), 1);
+        const int most = getBdatStringColumnValue(weapons, "dmg_hi", weapon).h;
+        if (damage > 0 && (most > damage || most <= bestDamage)) continue;
+        best = row;
+        bestDamage = most;
+    }
+    if (best != 0) {
+        CItemData* item = CItemBlock::addItem(static_cast<u16>(best), 1);
         if (item == nullptr) {
             return "there is no room for the weapon";
         }
@@ -1478,7 +1497,7 @@ std::vector<PartyArt> getPartyArts() {
             continue;
         }
         PartyArt art{static_cast<int>(row), name, {}};
-        for (const char* column : {"pc", "idx", "tgt", "arts_type", "atk_type", "elem", "sp_cnd", "sp_proc"}) {
+        for (const char* column : {"pc", "idx", "tgt", "arts_type", "atk_type", "elem", "sp_cnd", "sp_proc", "chain_type", "st_val"}) {
             art.columns.emplace_back(column, getBdatStringColumnValue(table, column, row).b);
         }
         for (const char* column : {"flag", "st_type"}) {
@@ -1612,6 +1631,7 @@ GameState getState() {
             state.chainMember = bm->mChain.mHead.mMemberIndex;
             state.chainLinks = bm->mChain.mChainCombo.mComboCount;
             state.chainMultiplier = 1.0f + bm->mChain.mChainCombo.mGauge.mVal0;
+            state.chainDamage = bm->mChain.mChainChance.mTotalDamage.mValue;
             state.chainPrompts = bm->mChain.mChainChance.mRollCount;
             for (const chain_fuel_list::Row& row : chain_fuel_list::getRows()) {
                 const std::wstring_view label = chain_fuel_list::getLabel(row.source);
@@ -1683,7 +1703,7 @@ GameState getState() {
                         for (int s = 0; s < 0x68; ++s) {
                             const cf::CBattleStateEntry& e = targetActor->mStatus.entries[s];
                             if (e.mId != 0) {
-                                state.targetStatuses.emplace_back(static_cast<int>(e.mId), e.mTimeLeft);
+                                state.targetStatuses.push_back({static_cast<int>(e.mId), e.mTimeLeft, static_cast<int>(e.mValue)});
                             }
                         }
                     }

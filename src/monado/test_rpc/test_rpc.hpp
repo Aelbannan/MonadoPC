@@ -311,10 +311,16 @@ struct GameState {
     int chainPrompts = 0; // button prompts so far
     int chainPromptState = 0; // CMenuZeal::State
     float chainPromptFrame = -1.0f; // of the open one
+    int chainDamage = 0; // so far, 9999999 at most
     std::string chainCounter; // what the counter at the edge of the screen shows; empty without one, and at its full mark
     std::vector<std::pair<std::string, int>> chainFuel; // the list of what the last art has earned
     float targetHp = 0.0f;
-    std::vector<std::pair<int, float>> targetStatuses; // (status id, timeLeft) on leader's target
+    struct TargetStatus {
+        int id = 0;
+        float timeLeft = 0.0f;
+        int value = 0; // of a poison: what it takes each time
+    };
+    std::vector<TargetStatus> targetStatuses; // on leader's target
     // The largest free piece in KB: MEM1, MEM2, the four parts of the scene's memory (models, (P), (S), (A)), and the work
     // heap, which holds the tasks and menus and never starts anew
     std::array<uint32_t, 7> freeMemory{};
@@ -403,8 +409,10 @@ struct Game {
     std::string (*registerCustomStatus)(const CustomStatusRequest& req, uint16_t& outId);
     std::vector<CustomStatusInfo> (*listCustomStatuses)();
     std::string (*clearCustomStatuses)();
-    std::string (*learnArts)(const std::vector<int>& arts); // the leader, who puts them into free slots of the palette
-    std::string (*equipWeapon)(int type); // the first weapon of this wpn_type that the leader can have; for Shulk 0 is the Monado
+    std::string (*learnArts)(const std::vector<int>& arts, int level); // level 0 leaves it; // the leader, who puts them into free slots of the palette
+    // The first weapon of this wpn_type that the leader can have; for Shulk 0 is the Monado. With a damage above 0 the
+    // strongest one that does not do more than that
+    std::string (*equipWeapon)(int type, int damage);
     std::string (*foreseeAll)(bool isOn); // every enemy art starts a vision, until the battle ends
     std::string (*changeVision)(bool isTalentArt, bool isPhysical); // what kind of art is foreseen
     std::string (*fillTalentGauge)(); // of everybody in the party

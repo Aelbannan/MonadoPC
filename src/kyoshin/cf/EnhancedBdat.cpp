@@ -17,6 +17,7 @@ namespace {
 
 std::vector<u8> sExtendedSkillTable;
 std::vector<u8> sExtendedPassiveSkillHelpTable;
+std::vector<u8> sExtendedArtsTable;
 
 void buildSkillListTable() {
     const BdatHeader* baseSkills = CBdat::getBaseFP("BTL_skilllist");
@@ -101,6 +102,7 @@ void registerAll() {
     CBdat::clearTableOverrides();
     sExtendedSkillTable.clear();
     sExtendedPassiveSkillHelpTable.clear();
+    sExtendedArtsTable.clear();
     cf::custom_statuses::resetHelpShown();
     // In either kind of profile, so that the list does not depend on the profiles played before. Only Enhanced ones
     // give them ids, without which they cannot be applied.
@@ -112,6 +114,10 @@ void registerAll() {
     }
 
     buildSkillListTable();
+    sExtendedArtsTable = patchPoisonArts(CBdat::getBaseFP("pc_arts"), true);
+    if (!sExtendedArtsTable.empty()) {
+        CBdat::setTableOverride("pc_arts", reinterpret_cast<BdatHeader*>(sExtendedArtsTable.data()));
+    }
     rebuildBuffListTable();
 }
 
