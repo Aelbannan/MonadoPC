@@ -5,6 +5,7 @@
 #include <monolib/scn/CurvedDraw.hpp>
 #include <monolib/scn/CurvedTriangles.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -229,6 +230,19 @@ void testLargeSheetStaysVisible() {
     mesh.addQuad(middle - across - along, middle + across - along, middle + across + along, middle - across + along, out,
                  out, out, out, false);
     CHECK(distanceFromAxis(mesh.middle(mesh.find(), 0, 2)) < flat + height);
+}
+
+// A large triangle among tiny ones spans billions of cells, nearly all of them empty.
+void testTinyPartsTakeNoTime() {
+    Mesh mesh = makePipe(8, true, false);
+    for (int i = 0; i < 20000; i++) {
+        const Vec at = {5.0f + 0.002f * (float)(i % 200), 0.002f * (float)(i / 200), 0.0f}, up = {0.0f, 0.0f, 1.0f};
+        mesh.add({at, at + Vec{0.001f, 0.0f, 0.0f}, at + Vec{0.0f, 0.001f, 0.0f}}, {up, up, up}, false);
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const Result result = mesh.find();
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(5)); // some hundredths
+    CHECK(std::abs(distanceFromAxis(mesh.middle(result, 0, 0)) - 1.0f) < 0.002f);
 }
 
 // A slot with long sides has the same averaged normals as an octagon.
@@ -764,6 +778,7 @@ int main() {
     testStraightEdge();
     testBadgeStaysVisible();
     testLargeSheetStaysVisible();
+    testTinyPartsTakeNoTime();
     testSlotKeepsItsLongSides();
     testRigidBarStays();
     testFingerKeepsItsThickness();

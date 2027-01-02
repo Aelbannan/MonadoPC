@@ -470,6 +470,21 @@ inline ActorPtr criticalDrainHealGiver(ActorPtr owner, bool enhanced) {
     return enhanced ? static_cast<ActorPtr>(nullptr) : owner;
 }
 
+// 14. Critical Drain (SKILL_CRITICAL_HEALS) multi-hit art scaling:
+// In retail Wii, every critical hit of a multi-hit art heals the full skill percentage (2% per hit).
+// In Enhanced mode, hits of multi-hit arts (ARTS_FLAG_IS_ARTS && mDmgType == 1 && mDmgTime > 1)
+// heal at most 1% per critical hit, while single-hit arts and auto-attacks keep the full percentage.
+inline bool isMultiHitArt(bool isArt, u8 dmgType, u8 dmgTime) {
+    return isArt && dmgType == 1 && dmgTime > 1;
+}
+
+inline s32 criticalDrainHealPercent(s32 skillVal, bool isArt, u8 dmgType, u8 dmgTime, bool enhanced) {
+    if (enhanced && isMultiHitArt(isArt, dmgType, dmgTime) && skillVal > 1) {
+        return 1;
+    }
+    return skillVal;
+}
+
 struct CombatTelemetry {
     u32 pcDefRolls = 0;
     s32 pcLastAtk = 0;

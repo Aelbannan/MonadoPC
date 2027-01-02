@@ -1457,9 +1457,14 @@ void cf::CActorParam::healOnCritical(const CActorMove* move) {
     if (!move->testFlag(cf::CActorMove::RESULT_CRITICAL)) return;
     s32 val;
     if (!this->getSkillTable()->GetSum(cf::SKILL_CRITICAL_HEALS, &val)) return;
+    const bool enhanced = monado::profiles::isEnhanced();
+    const cf::CAttackParam* arts = move->mArts;
+    const bool isArt = arts != nullptr && (arts->mFlags & cf::CAttackParam::ARTS_FLAG_IS_ARTS) != 0;
+    const u8 dmgType = arts != nullptr ? arts->mDmgType : 0;
+    const u8 dmgTime = arts != nullptr ? arts->mDmgTime : 0;
+    val = cf::enhanced_battle::criticalDrainHealPercent(val, isArt, dmgType, dmgTime, enhanced);
     cf::CfObjectActor* owner = this->getOwner();
-    cf::CfObjectActor* giver =
-        cf::enhanced_battle::criticalDrainHealGiver(owner, monado::profiles::isEnhanced());
+    cf::CfObjectActor* giver = cf::enhanced_battle::criticalDrainHealGiver(owner, enhanced);
     float rate = cf::CBattleManager::getInstance()->getHealRate(giver, owner, nullptr);
     float maxHp = this->getMaxHp();
     float heal = rate * (0.01f * ((float)val * maxHp));

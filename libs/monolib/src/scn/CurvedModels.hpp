@@ -14,6 +14,10 @@ namespace curved_models {
 void add(const CScnItemModelNw4r* model);
 void remove(const CScnItemModelNw4r* model);
 
+// For a model that is lit as a character: gets its curves ready in the background, so that they are there when it is first
+// drawn. Without this the work only begins then.
+void expectCharacter(const CScnItemModelNw4r* model);
+
 // Before a model is drawn, for whatever view: the closer it is to the camera of the scene, the finer it gets.
 // `isPicture` is false for shadows and reflections, which also show what is behind the camera.
 void prepare(CScn* scene, CScnItemModelNw4r* model, bool isPicture = true);

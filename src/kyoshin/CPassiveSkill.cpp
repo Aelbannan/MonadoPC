@@ -21,6 +21,7 @@
 #include "kyoshin/MenuUtil.hpp"
 #include "kyoshin/cf/Fights.hpp" // PC version
 #include "kyoshin/plugin/ocBdat.hpp"
+#include "kyoshin/cf/EnhancedBdat.hpp" // PC version
 #include "kyoshin/CfEnumListHolder.hpp"
 #include "kyoshin/CUICfManager.hpp"
 #include "kyoshin/PtrUtil.hpp"
@@ -3292,6 +3293,7 @@ bool UI::CPassiveSkill::OnFileEvent(CEventFile* ev) {
         u8* data = mBdatFile->mData;
         mBdatFile->mData = nullptr;
         CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, data);
+        cf::enhanced_bdat::rebuildPassiveSkillHelpTable();
         gpPassiveSkillHelpBdat = CBdat::getPageFP("MNU_PSskil");
         gpPassiveSkillCharBdat = CBdat::getPageFP("MNU_PSlink");
         gpPassiveSkillIconBdat = CBdat::getPageFP("MNU_PSset");

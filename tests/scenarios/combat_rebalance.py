@@ -23,6 +23,7 @@ BATTLE_STATUS_CRIT_RATE_UP = 0x62
 BATTLE_STATUS_NIGHT_ACCURACY = 0xA2
 BATTLE_STATUS_HIT_AND_EVADE_UP = 0xF5
 DUNBAN_GALE_SLASH_ART = 45
+DUNBAN_WORLDLY_SLASH_ART = 48
 GAUR_PLAIN = (3, 1, [335, 45, 91], 261)
 
 
@@ -265,20 +266,20 @@ def move_arts_cursor(game, target_slot):
     )
 
 
-def measure_critical_drain_in_chain_x2(game):
-    """Run a Chain Attack where Shulk uses Back Slash (x1) and Dunban crits with Gale Slash (x2).
+def measure_critical_drain_in_chain_x2(game, dunban_slot=3, wait_after_first_heal=0):
+    """Run a Chain Attack where Shulk uses Back Slash (x1) and Dunban crits with an art (x2).
 
-    Returns (heal_delta, dunban_max_hp) from Dunban's Critical Drain proc at Chain x2.
+    Returns (heal_delta, dunban_max_hp) from Dunban's Critical Drain proc(s) at Chain x2.
     """
     map_id, area_id, pos, yaw = GAUR_PLAIN
     game.jump(map_id, area_id, pos, yaw=yaw, story_progress=200)
     game.skip_tutorials()
 
-    # Equip a katana on Dunban (replacing Prologue Monado) and ensure Gale Slash (red art) is learned.
+    # Equip a katana on Dunban (replacing Prologue Monado) and ensure Gale Slash / Worldly Slash are learned.
     game.set_party([4, 1, 2])
     game.wait_until({"game.busy": ""}, timeout_frames=3000)
     game.equip_weapon(0)
-    game.learn_arts(DUNBAN_GALE_SLASH_ART)
+    game.learn_arts(DUNBAN_GALE_SLASH_ART, DUNBAN_WORLDLY_SLASH_ART)
 
     # Shulk leads (Turn 1 -> Chain x1), Dunban is 2nd (Turn 2 -> Chain x2), Reyn is 3rd.
     game.set_party([1, 4, 2])
@@ -381,20 +382,24 @@ def measure_critical_drain_in_chain_x2(game):
     max_hp = int(dunban_before["max_hp"])
     expect(hp_before == 500 and max_hp >= 1000, f"unexpected Dunban HP state: {hp_before}/{max_hp}")
 
-    # Turn 2: Dunban uses Gale Slash (slot 3, red physical art -> Chain x2).
+    # Turn 2: Dunban uses the requested red physical art (Chain x2).
     for _ in range(40):
         st = game.state()["game"]
         dunban = next(m for m in st["members"] if m["id"] == 4)
         hp_now = int(dunban["hp"])
         if hp_now > hp_before:
+            if wait_after_first_heal > 0:
+                game.step(wait_after_first_heal)
+                dunban = next(m for m in game.state()["game"]["members"] if m["id"] == 4)
+                hp_now = int(dunban["hp"])
             return hp_now - hp_before, max_hp
         m0 = st["members"][0]
         if m0["id"] == 4 and m0["arts_cursor"] and not m0.get("current_art"):
-            if m0["arts_cursor"][0] != 3:
-                move_arts_cursor(game, 3)
+            if m0["arts_cursor"][0] != dunban_slot:
+                move_arts_cursor(game, dunban_slot)
             game.step(2, buttons=["a"])
         game.step(10)
-    expect(False, f"Dunban did not heal from Critical Drain at Chain x2 (hp stayed {hp_before}/{max_hp})")
+    expect(False, f"Dunban did not heal from Critical Drain at Chain x2 (slot={dunban_slot}, hp stayed {hp_before}/{max_hp})")
 
 
 @test("combat_rebalance_critical_drain_chain_enhanced", config={"profile": "enhanced"})
@@ -420,6 +425,28 @@ def combat_rebalance_critical_drain_chain_vanilla(game, out_dir):
     expect(
         delta == expected,
         f"Vanilla Critical Drain at Chain x2 healed {delta} HP (max_hp={max_hp}), expected {expected} (4%)",
+    )
+
+
+@test("combat_rebalance_critical_drain_multi_hit_enhanced", config={"profile": "enhanced"})
+def combat_rebalance_critical_drain_multi_hit_enhanced(game, out_dir):
+    """Enhanced mode caps Critical Drain to 1% max HP per crit hit on multi-hit arts (2 x 1% for 2-hit Worldly Slash)."""
+    delta, max_hp = measure_critical_drain_in_chain_x2(game, dunban_slot=6, wait_after_first_heal=45)
+    expected = 2 * int(0.01 * max_hp)
+    expect(
+        delta == expected,
+        f"Enhanced Critical Drain on 2-hit Worldly Slash healed {delta} HP (max_hp={max_hp}), expected {expected} (2 x 1%)",
+    )
+
+
+@test("combat_rebalance_critical_drain_multi_hit_vanilla", tags=("vanilla",), config={"profile": "vanilla"})
+def combat_rebalance_critical_drain_multi_hit_vanilla(game, out_dir):
+    """Vanilla profile heals the full 2% (x2 in Chain x2 = 4%) on every crit hit of a multi-hit art (2 x 4% for Worldly Slash)."""
+    delta, max_hp = measure_critical_drain_in_chain_x2(game, dunban_slot=6, wait_after_first_heal=45)
+    expected = 2 * int(2.0 * 0.02 * max_hp)
+    expect(
+        delta == expected,
+        f"Vanilla Critical Drain on 2-hit Worldly Slash healed {delta} HP (max_hp={max_hp}), expected {expected} (2 x 4%)",
     )
 
 

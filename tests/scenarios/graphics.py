@@ -34,7 +34,7 @@ ALCAMOTH_STEPS = {"map": 11, "area": 1, "position": [72, 54.7, 180.9], "yaw": 27
 COLONY_9 = {"map": 1, "area": 1, "position": [-240, 1, 80], "yaw": 0, "story_progress": 6}
 
 
-def test(name, *, tags=(), place=GAUR_PLAIN, clock=(12, 0), config=None, isolated=False):
+def test(name, *, tags=(), place=GAUR_PLAIN, clock=(12, 0), config=None, isolated=False, realtime=False):
     base_config = {"async_shaders": "false", **(config or {})}
 
     def wrap(fn):
@@ -54,7 +54,7 @@ def test(name, *, tags=(), place=GAUR_PLAIN, clock=(12, 0), config=None, isolate
             runner,
             tags=tags,
             config=base_config,
-            isolated=isolated,
+            isolated=isolated, realtime=realtime,
             description=(fn.__doc__ or "").strip(),
         )
         return fn
@@ -110,11 +110,10 @@ def surface_relief(game, out_dir):
         game.set_config({"surface_relief": "0"})
 
 
-@test("smooth_models", tags=("smoke", "models"), place=COLONY_9, clock=(12, 0))
-def smooth_models(game, out_dir):
-    """Smooth Models sends the curves of the party to the GPU, and stops when it is off.
+def check_smooth_models(game):
+    """Grass and breathing change more of the picture than the rounder outlines do, so this looks at how much is drawn.
 
-    Grass and breathing change more of the picture than the rounder outlines do, so this looks at how much is drawn.
+    It needs a place without round steps, which are drawn with curves as well.
     """
     try:
         shares = []
@@ -122,10 +121,22 @@ def smooth_models(game, out_dir):
             game.set_config({"smooth_models": value})
             shares.append(game.measure(20)["draw_buffers"])
         before, smooth, after = shares
-        if before <= 0.01 or smooth <= 1.3 * max(before, after):  # 1.65 when this was written
+        if before <= 0.01 or smooth <= 1.25 * max(before, after):  # 1.41 when this was written, 1.13 without characters
             raise ScenarioFailure(f"no curves: draw buffers {before} without, {smooth} with, {after} without again")
     finally:
         game.set_config({"smooth_models": "false"})
+
+
+@test("smooth_models", tags=("smoke", "models"), place=GAUR_PLAIN, clock=(12, 0))
+def smooth_models(game, out_dir):
+    """Smooth Models sends the curves of the party to the GPU, and stops when it is off."""
+    check_smooth_models(game)
+
+
+@test("smooth_models_in_background", tags=("models",), place=GAUR_PLAIN, clock=(12, 0), realtime=True)
+def smooth_models_in_background(game, out_dir):
+    """At the speed for a player another thread makes the curves, while the others make them on the spot."""
+    check_smooth_models(game)
 
 
 @test("smooth_scenery", tags=("smoke", "models"), place=ALCAMOTH_STEPS, clock=(12, 0))

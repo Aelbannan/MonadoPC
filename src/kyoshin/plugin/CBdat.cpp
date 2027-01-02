@@ -16,6 +16,16 @@ BdatNameIndexHdr* sBdatTables[CBdat::ENTRY_MENU_PAGE];
 ml::task_owner::PerOwner<BdatNameIndexHdr*> sPageTables[2];
 #ifndef __MWERKS__
 static std::unordered_map<std::string, BdatHeader*> sTableOverrides;
+
+static BdatHeader* findTableOverride(const char* pName) {
+    if (pName != nullptr && !sTableOverrides.empty()) {
+        auto it = sTableOverrides.find(pName);
+        if (it != sTableOverrides.end()) {
+            return it->second;
+        }
+    }
+    return nullptr;
+}
 #endif
 
 static BdatNameIndexHdr*& getEntry(u32 idx) {
@@ -125,11 +135,8 @@ BdatHeader* CBdat::getBaseFP(const char* pName) {
 
 BdatHeader* CBdat::getFP(const char* pName) {
 #ifndef __MWERKS__
-    if (pName != nullptr && !sTableOverrides.empty()) {
-        auto it = sTableOverrides.find(pName);
-        if (it != sTableOverrides.end()) {
-            return it->second;
-        }
+    if (BdatHeader* overrideTable = findTableOverride(pName)) {
+        return overrideTable;
     }
 #endif
     return getBaseFP(pName);
@@ -147,8 +154,13 @@ BdatHeader* CBdat::findPageTable(const char* pName) {
 }
 
 BdatHeader* CBdat::getPageFP(const char* pName) {
+#ifndef __MWERKS__
+    if (BdatHeader* overrideTable = findTableOverride(pName)) {
+        return overrideTable;
+    }
+#endif
     BdatHeader* table = findPageTable(pName);
-    return table != nullptr ? table : getFP(pName);
+    return table != nullptr ? table : getBaseFP(pName);
 }
 
 // name-guess: what lies at the offset from the start of a table.

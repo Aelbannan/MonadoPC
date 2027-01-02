@@ -1,5 +1,6 @@
 // Generic runtime BDAT table extension (kyoshin/plugin/BdatExtend + CBdat overrides).
 
+#include "kyoshin/cf/EnhancedBdat.hpp"
 #include "kyoshin/plugin/BdatExtend.hpp"
 #include "kyoshin/plugin/ocBdat.hpp"
 #include "test_support.hpp"
@@ -352,22 +353,217 @@ void testCopyFromEditedAndAddedRows() {
     CHECK(std::strcmp(reinterpret_cast<const char*>(CBdat::queryCell(extended, "tags", 4, 1)), "t1") == 0);
 }
 
+std::vector<u8> wrapSingleTableAsBdatFile(const std::vector<u8>& tableBytes) {
+    // BdatNameIndexHdr stays big-endian on PC: {s32 count=1, u32 fileSize, u32 offsets[0]=12}.
+    const u32 headerSize = 12;
+    const u32 totalSize = headerSize + static_cast<u32>(tableBytes.size());
+    std::vector<u8> file(totalSize, 0);
+    auto writeBE32 = [&](size_t off, u32 v) {
+        file[off + 0] = static_cast<u8>((v >> 24) & 0xFF);
+        file[off + 1] = static_cast<u8>((v >> 16) & 0xFF);
+        file[off + 2] = static_cast<u8>((v >> 8) & 0xFF);
+        file[off + 3] = static_cast<u8>(v & 0xFF);
+    };
+    writeBE32(0, 1);
+    writeBE32(4, totalSize);
+    writeBE32(8, headerSize);
+    std::memcpy(file.data() + headerSize, tableBytes.data(), tableBytes.size());
+    return file;
+}
+
 void testOverrideRegistry() {
     SyntheticTable orig = buildSyntheticTable();
+    std::vector<u8> pageFile = wrapSingleTableAsBdatFile(orig.bytes);
+    BdatHeader* pageTable = reinterpret_cast<BdatHeader*>(pageFile.data() + 12);
+
     monado::bdat::TableExtender ext(orig.header());
     ext.addRow().setString("name", "Extra");
     std::vector<u8> built = ext.build();
     BdatHeader* extended = reinterpret_cast<BdatHeader*>(built.data());
 
     CBdat::clearTableOverrides();
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
     CHECK(CBdat::getFP("TST_table") == nullptr);
+    CHECK(CBdat::getPageFP("TST_table") == nullptr);
+
+    // Load TST_table into ENTRY_MENU_PAGE and verify an override beats the loaded page table.
+    CBdat::setBdatEntry(CBdat::ENTRY_MENU_PAGE, pageFile.data());
+    CHECK(CBdat::getPageFP("TST_table") == pageTable);
+    CHECK(CBdat::getBaseFP("TST_table") == pageTable);
 
     CBdat::setTableOverride("TST_table", extended);
     CHECK(CBdat::getFP("TST_table") == extended);
-    CHECK(CBdat::getBaseFP("TST_table") == nullptr);
+    CHECK(CBdat::getPageFP("TST_table") == extended);
+    CHECK(CBdat::getBaseFP("TST_table") == pageTable);
 
     CBdat::clearTableOverrides();
+    CHECK(CBdat::getFP("TST_table") == pageTable);
+    CHECK(CBdat::getPageFP("TST_table") == pageTable);
+
+    CBdat::clearEntry(CBdat::ENTRY_MENU_PAGE);
     CHECK(CBdat::getFP("TST_table") == nullptr);
+    CHECK(CBdat::getPageFP("TST_table") == nullptr);
+}
+
+SyntheticTable buildSyntheticPassiveSkillTable(bool includeCriticalDrain = true) {
+    // Minimal BTL_PSVskill with u8 "skill" column for 3 rows (rowBase = 1):
+    //   row 1: skill = 0x10 (unrelated)
+    //   row 2: skill = SKILL_CRITICAL_HEALS (0x45) when includeCriticalDrain, else 0x15
+    //   row 3: skill = 0x20 (unrelated)
+    std::vector<u8> buf(sizeof(BdatHeader), 0);
+    auto appendBytes = [&](const void* data, size_t n) -> u16 {
+        const u16 off = static_cast<u16>(buf.size());
+        const auto* p = static_cast<const u8*>(data);
+        buf.insert(buf.end(), p, p + n);
+        return off;
+    };
+
+    const char tableName[] = "BTL_PSVskill";
+    const u16 nameOff = appendBytes(tableName, sizeof(tableName));
+
+    BdatColHdrValue hSkill{BDAT_COL_VALUE, BDAT_CELL_U8, 0x00};
+    const u16 hSkillOff = appendBytes(&hSkill, sizeof(hSkill));
+
+    constexpr u16 kBuckets = 4;
+    const u16 hashBaseOff = static_cast<u16>(buf.size());
+    buf.resize(buf.size() + kBuckets * sizeof(u16), 0);
+
+    const char colName[] = "skill";
+    const u32 bucket = hashColName(colName, kBuckets);
+    const u16 entryOff = static_cast<u16>(buf.size());
+    buf.resize(buf.size() + 4 + sizeof(colName), 0);
+    std::memcpy(buf.data() + entryOff, &hSkillOff, sizeof(u16));
+    std::memcpy(buf.data() + entryOff + 4, colName, sizeof(colName));
+    std::memcpy(buf.data() + hashBaseOff + bucket * 2, &entryOff, sizeof(u16));
+
+    const u16 dataOff = static_cast<u16>(buf.size());
+    const u8 row2Skill = includeCriticalDrain ? static_cast<u8>(cf::SKILL_CRITICAL_HEALS) : static_cast<u8>(0x15);
+    const u8 rows[3] = {0x10, row2Skill, 0x20};
+    buf.insert(buf.end(), rows, rows + 3);
+
+    const u32 strOff = static_cast<u32>(buf.size());
+    buf.push_back('\0');
+
+    BdatHeader hdr{};
+    std::memcpy(hdr.magic, "BDAT", 4);
+    hdr.flags = BDAT_FLAG_NATIVE;
+    hdr.nameOff = nameOff;
+    hdr.stride = 1;
+    hdr.hashBaseOff = hashBaseOff;
+    hdr.bucketCount = kBuckets;
+    hdr.dataOff = dataOff;
+    hdr.maxRow = 3;
+    hdr.rowBase = 1;
+    hdr.strOff = strOff;
+    hdr.strLen = 1;
+    std::memcpy(buf.data(), &hdr, sizeof(hdr));
+    return SyntheticTable{std::move(buf)};
+}
+
+SyntheticTable buildSyntheticPassiveSkillHelpTable() {
+    // Minimal MNU_PSskil with u8 "type" (+0x00) and string "help" (+0x04), stride 8, 3 rows (rowBase = 1).
+    std::vector<u8> buf(sizeof(BdatHeader), 0);
+    auto appendBytes = [&](const void* data, size_t n) -> u16 {
+        const u16 off = static_cast<u16>(buf.size());
+        const auto* p = static_cast<const u8*>(data);
+        buf.insert(buf.end(), p, p + n);
+        return off;
+    };
+
+    const char tableName[] = "MNU_PSskil";
+    const u16 nameOff = appendBytes(tableName, sizeof(tableName));
+
+    BdatColHdrValue hType{BDAT_COL_VALUE, BDAT_CELL_U8, 0x00};
+    BdatColHdrValue hHelp{BDAT_COL_VALUE, BDAT_CELL_STRING, 0x04};
+    const u16 hTypeOff = appendBytes(&hType, sizeof(hType));
+    const u16 hHelpOff = appendBytes(&hHelp, sizeof(hHelp));
+
+    constexpr u16 kBuckets = 4;
+    const u16 hashBaseOff = static_cast<u16>(buf.size());
+    buf.resize(buf.size() + kBuckets * sizeof(u16), 0);
+
+    auto addCol = [&](const char* colName, u16 colHdrRel) {
+        const u32 b = hashColName(colName, kBuckets);
+        u16 prevHead = 0;
+        std::memcpy(&prevHead, buf.data() + hashBaseOff + b * 2, sizeof(u16));
+        const u16 entryOff = static_cast<u16>(buf.size());
+        const size_t nameLen = std::strlen(colName) + 1;
+        buf.resize(buf.size() + 4 + nameLen, 0);
+        std::memcpy(buf.data() + entryOff, &colHdrRel, sizeof(u16));
+        std::memcpy(buf.data() + entryOff + 2, &prevHead, sizeof(u16));
+        std::memcpy(buf.data() + entryOff + 4, colName, nameLen);
+        std::memcpy(buf.data() + hashBaseOff + b * 2, &entryOff, sizeof(u16));
+    };
+    addCol("type", hTypeOff);
+    addCol("help", hHelpOff);
+
+    const u16 dataOff = static_cast<u16>(buf.size());
+    constexpr u16 kStride = 8;
+    buf.resize(buf.size() + 3 * kStride, 0);
+
+    const u32 strOff = static_cast<u32>(buf.size());
+    auto addStr = [&](const char* s) -> u32 {
+        const u32 off = static_cast<u32>(buf.size());
+        const size_t n = std::strlen(s) + 1;
+        buf.insert(buf.end(), reinterpret_cast<const u8*>(s), reinterpret_cast<const u8*>(s) + n);
+        return off;
+    };
+    const u32 s1 = addStr("First skill help.");
+    const u32 s2 = addStr("Restores 2% HP on a critical hit.");
+    const u32 s3 = addStr("Third skill help.");
+
+    const u32 helps[3] = {s1, s2, s3};
+    const u8 types[3] = {1, 2, 1};
+    for (int i = 0; i < 3; ++i) {
+        buf[dataOff + i * kStride] = types[i];
+        std::memcpy(buf.data() + dataOff + i * kStride + 4, &helps[i], sizeof(u32));
+    }
+
+    BdatHeader hdr{};
+    std::memcpy(hdr.magic, "BDAT", 4);
+    hdr.flags = BDAT_FLAG_NATIVE;
+    hdr.nameOff = nameOff;
+    hdr.stride = kStride;
+    hdr.hashBaseOff = hashBaseOff;
+    hdr.bucketCount = kBuckets;
+    hdr.dataOff = dataOff;
+    hdr.maxRow = 3;
+    hdr.rowBase = 1;
+    hdr.strOff = strOff;
+    hdr.strLen = static_cast<u32>(buf.size()) - strOff;
+    std::memcpy(buf.data(), &hdr, sizeof(hdr));
+    return SyntheticTable{std::move(buf)};
+}
+
+void testPatchPassiveSkillHelpTable() {
+    SyntheticTable psv = buildSyntheticPassiveSkillTable();
+    SyntheticTable psvNoMatch = buildSyntheticPassiveSkillTable(/*includeCriticalDrain=*/false);
+    SyntheticTable help = buildSyntheticPassiveSkillHelpTable();
+
+    // Null tables and tables without SKILL_CRITICAL_HEALS return empty.
+    CHECK(cf::enhanced_bdat::patchPassiveSkillHelpTable(nullptr, psv.header(), /*enhanced=*/true).empty());
+    CHECK(cf::enhanced_bdat::patchPassiveSkillHelpTable(help.header(), nullptr, /*enhanced=*/true).empty());
+    CHECK(cf::enhanced_bdat::patchPassiveSkillHelpTable(help.header(), psvNoMatch.header(), /*enhanced=*/true).empty());
+
+    // Vanilla mode returns empty (no override).
+    CHECK(cf::enhanced_bdat::patchPassiveSkillHelpTable(help.header(), psv.header(), /*enhanced=*/false).empty());
+
+    // Enhanced mode edits only the Critical Drain row (row 2) and preserves neighboring rows.
+    std::vector<u8> patchedBytes =
+        cf::enhanced_bdat::patchPassiveSkillHelpTable(help.header(), psv.header(), /*enhanced=*/true);
+    CHECK(!patchedBytes.empty());
+    if (patchedBytes.empty()) {
+        return;
+    }
+    const BdatHeader* patched = reinterpret_cast<const BdatHeader*>(patchedBytes.data());
+
+    CHECK(std::strcmp(getBdatStringColumnValue(patched, "help", 1).asStr(), "First skill help.") == 0);
+    CHECK(std::strcmp(getBdatStringColumnValue(patched, "help", 2).asStr(),
+                      cf::enhanced_bdat::kCriticalDrainEnhancedHelp) == 0);
+    CHECK(std::strcmp(getBdatStringColumnValue(patched, "help", 3).asStr(), "Third skill help.") == 0);
+    CHECK(getBdatStringColumnValue(patched, "type", 1).b == 1);
+    CHECK(getBdatStringColumnValue(patched, "type", 2).b == 2);
+    CHECK(getBdatStringColumnValue(patched, "type", 3).b == 1);
 }
 
 } // namespace
@@ -377,5 +573,6 @@ int main() {
     testEditExistingAndAppendedRows();
     testCopyFromEditedAndAddedRows();
     testOverrideRegistry();
+    testPatchPassiveSkillHelpTable();
     return test::finish("bdat_extend");
 }
