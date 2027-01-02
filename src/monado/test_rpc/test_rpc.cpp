@@ -808,11 +808,17 @@ Json getState() {
     chain.add("prompts", Json(static_cast<double>(state.chainPrompts)));
     chain.add("prompt_state", Json(static_cast<double>(state.chainPromptState)));
     chain.add("prompt_frame", Json(static_cast<double>(state.chainPromptFrame)));
-    Json fuel = Json::object();
-    for (const auto& [name, points] : state.chainFuel) {
-        fuel.add(name.c_str(), Json(static_cast<double>(points)));
-    }
-    chain.add("fuel", std::move(fuel));
+    const auto toObject = [](const std::vector<std::pair<std::string, int>>& rows) {
+        Json object = Json::object();
+        for (const auto& [name, points] : rows) {
+            object.add(name.c_str(), Json(static_cast<double>(points)));
+        }
+        return object;
+    };
+    chain.add("bonuses", toObject(state.chainBonuses));
+    chain.add("gains", toObject(state.chainGains));
+    chain.add("chance", Json(static_cast<double>(state.chainChance)));
+    chain.add("saved", Json(state.isChainSaved));
     game.add("chain", std::move(chain));
     game.add("target_hp", Json(static_cast<double>(state.targetHp)));
     Json targetStatuses = Json::array();
@@ -1130,9 +1136,9 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
     const bool isStatus = command == "set_status", isLearning = command == "learn_arts";
     const bool isLockoutTag = command == "set_lockout_tag";
     const bool isWeapon = command == "equip_weapon", isForeseeing = command == "foresee_all", isGauge = command == "fill_talent_gauge";
-    const bool isPartyGauge = command == "set_party_gauge";
+    const bool isPartyGauge = command == "set_party_gauge", isChainRoll = command == "set_chain_roll";
     const bool isVision = command == "change_vision", isEnemyChain = command == "start_enemy_chain";
-    if (!isGift && !isWindow && !isPlacing && !isHp && !isStatus && !isLockoutTag && !isLearning && !isWeapon && !isForeseeing && !isGauge && !isPartyGauge && !isVision && !isEnemyChain && command != "skip_tutorials") {
+    if (!isGift && !isWindow && !isPlacing && !isHp && !isStatus && !isLockoutTag && !isLearning && !isWeapon && !isForeseeing && !isGauge && !isPartyGauge && !isChainRoll && !isVision && !isEnemyChain && command != "skip_tutorials") {
         return false;
     }
     if (s_game.openWindow == nullptr) {
@@ -1196,6 +1202,13 @@ bool prepareGame(const std::string& command, const Json& request, std::string& e
             error = "set_party_gauge needs a value from 0 to 300";
         } else {
             error = s_game.setPartyGauge(static_cast<int>(value->number));
+        }
+    } else if (isChainRoll) {
+        const Json* success = request.find("success");
+        if (success == nullptr || success->type != Json::Type::Bool) {
+            error = "set_chain_roll needs success, true or false";
+        } else {
+            error = s_game.setChainRoll(success->boolean);
         }
     } else if (isVision) {
         const Json* talentArt = request.find("talent_art");

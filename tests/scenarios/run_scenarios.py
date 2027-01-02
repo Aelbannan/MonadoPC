@@ -442,6 +442,10 @@ class Session:
         """0 to 300. Not a step."""
         return self.request({"cmd": "set_party_gauge", "value": value})
 
+    def set_chain_roll(self, success):
+        """Whether the rolls of the chain attack that runs now succeed, until it ends. Enhanced profiles. Not a step."""
+        return self.request({"cmd": "set_chain_roll", "success": success})
+
     def start_enemy_chain(self):
         """A chain attack of the enemy that the leader aims at and its group, of which two have to be in the battle. Not a step."""
         return self.request({"cmd": "start_enemy_chain"})

@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import enhanced_chain  # noqa: E402
 from harness import (  # noqa: E402
     SuiteRegistry,
     assert_not_black,
@@ -2129,6 +2130,19 @@ def separate_fight(team):
     team.press(1, "a", 20)
     team.wait_until(lambda: not any(fighting()), "the end of the battle", 300)
     team.expect_free(0, 1)
+
+
+@test("enhanced_chain_beside_player2", place=FIELD, config={"profile": "enhanced"})
+def enhanced_chain_beside_player2(team):
+    """The second player is far away from the chain attack of the first one, so the rules of the chain are not for them."""
+    team.fight(0)
+    team.game.place_member(1, FIELD["position"])
+    team.step(20)
+    enhanced_chain.start_chain(team.game, ready=1)
+    expect(team.state()["chain"]["running"] and not team.state()["members"][1]["in_battle"], "the chain is not apart")
+    before = team.state()["party_gauge"]
+    team.game.set_status(enhanced_chain.STATUS_HAPPY_HAPPY, 1, value=40, target="leader", giver=1, via_event=True)
+    expect(team.state()["party_gauge"] == before + 40, f"Happy Happy: {before}, then {team.state()['party_gauge']}")
 
 
 @test("long_river")

@@ -6,7 +6,7 @@
 #include <string.h>
 #include <types.h>
 #include "kyoshin/menu/CMenuUpdate.hpp"
-#include "kyoshin/menu/ChainFuelList.hpp" // PC version
+#include "kyoshin/menu/EnhancedChainList.hpp" // PC version
 #include "monolib/scn/CScn.hpp"
 #include "kyoshin/CTaskGame.hpp"
 #include "monolib/lib/CLayoutRegion.hpp"
@@ -547,7 +547,7 @@ static int findAsker(int type) {
 }
 
 bool CMenuUpdate::isHeldBack() {
-    if (chain_fuel_list::isOpen()) return true; // PC version: that is in the same place
+    if (enhanced_chain_list::isOpen()) return true; // PC version: that is in the same place
     if (!isKizunaTalk() && !cf::CfGameManager::testGameFlags(GAME_FLAG_TALK_EVENT) &&
         cf::CfGameManager::testGameFlags((int)(GAME_MASK_BUSY | GAME_FLAG_EVENT | GAME_FLAG_VOICE_EVENT))) {
         return true;

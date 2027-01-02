@@ -41,7 +41,7 @@ public:
     nw4r::lyt::AnimTransform* mAnimBreak; // 0x98
     u8 mState; // 0x9C a State
     u8 mChainType; // 0x9D a ChainType
-    u8 mCount; // 0x9E length of the chain, 5 at most
+    u8 mCount; // 0x9E length of the chain, 5 at most (PC version: more in Enhanced mode)
     u8 _pad9F;                        // 0x9F
 
     enum State {

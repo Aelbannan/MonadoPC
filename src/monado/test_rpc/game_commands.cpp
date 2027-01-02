@@ -47,7 +47,7 @@
 #include "kyoshin/cf/ToppleLockout.hpp"
 #include "kyoshin/cf/EnhancedBdat.hpp"
 #include "kyoshin/menu/CMenuZeal.hpp"
-#include "kyoshin/menu/ChainFuelList.hpp"
+#include "kyoshin/menu/EnhancedChainList.hpp"
 #include "kyoshin/menu/CMenuBattleChain.hpp"
 #include "kyoshin/cf/GemRegistry.hpp"
 #include "kyoshin/cf/ChanceArts.hpp"
@@ -1028,6 +1028,14 @@ std::string fillTalentGauge() {
     return "";
 }
 
+// For the running chain of an Enhanced profile.
+std::string setChainRoll(bool isSuccess) {
+    cf::CBattleManager* bm = isMissionRunning() ? cf::CBattleManager::getInstance() : nullptr;
+    if (bm == nullptr || !bm->mChain.isEnhancedChain()) return "there is no chain attack of the party in Enhanced mode";
+    bm->mChain.mChainChance.mForcedRoll = isSuccess ? 1 : 0;
+    return "";
+}
+
 std::string setPartyGauge(int value) {
     cf::CBattleManager* battle = cf::CBattleManager::getInstance();
     if (battle == nullptr || !isMissionRunning()) {
@@ -1633,10 +1641,18 @@ GameState getState() {
             state.chainMultiplier = 1.0f + bm->mChain.mChainCombo.mGauge.mVal0;
             state.chainDamage = bm->mChain.mChainChance.mTotalDamage.mValue;
             state.chainPrompts = bm->mChain.mChainChance.mRollCount;
-            for (const chain_fuel_list::Row& row : chain_fuel_list::getRows()) {
-                const std::wstring_view label = chain_fuel_list::getLabel(row.source);
-                state.chainFuel.emplace_back(std::string(label.begin(), label.end()), row.points);
-            }
+            const auto describe = [](const std::vector<enhanced_chain_list::Row>& rows) {
+                std::vector<std::pair<std::string, int>> texts;
+                for (const enhanced_chain_list::Row& row : rows) {
+                    const std::wstring_view label = enhanced_chain_list::getLabel(row.source);
+                    texts.emplace_back(std::string(label.begin(), label.end()), row.points);
+                }
+                return texts;
+            };
+            state.chainBonuses = describe(enhanced_chain_list::getBonuses());
+            state.chainGains = describe(enhanced_chain_list::getGains());
+            state.chainChance = enhanced_chain_list::getChance();
+            state.isChainSaved = bm->mChain.isSaved();
             if (const CMenuBattleChain* counter = CMenuBattleChain::sInstance; counter != nullptr && counter->mLayout != nullptr) {
                 const auto* text = static_cast<nw4r::lyt::TextBox*>(counter->mLayout->GetRootPane()->FindPaneByName("txt_num", true));
                 if (text->IsVisible() && text->GetString() != nullptr) {
@@ -2027,7 +2043,7 @@ GameState getState() {
 
 void connectGame() {
     setGame({&update, &getState, &setParty, &setStoryProgress, &setFlag, &playCutscene, &openTutorial, &startJump, &hasArrived,
-             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &setLockoutTag, &startEnemyChain, &registerCustomStatus, &listCustomStatuses, &clearCustomStatuses, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &setPartyGauge, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
+             &cf::test_jump::cancel, &setClock, &placeMember, &giveItem, &setHp, &setStatus, &setLockoutTag, &startEnemyChain, &registerCustomStatus, &listCustomStatuses, &clearCustomStatuses, &learnArts, &equipWeapon, &foreseeAll, &changeVision, &fillTalentGauge, &setPartyGauge, &setChainRoll, &giveMoney, &giveHpGem, &giveWeaponGem, &giveExp, &givePoints, &giveQuest, &skipTutorials, &getPartyArts, &getEnemies, &openWindow,
              &startLoad, &hasLoaded, &cancelLoad, &isSaving, &dumpSave});
 }
 

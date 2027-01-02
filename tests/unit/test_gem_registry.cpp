@@ -37,6 +37,7 @@ void testNumbersOfSaves() {
         {204, "Physical Cancel", kEarth}, {205, "Ether Cancel", kElectric}, {206, "Fire Imbue", kFire},
         {207, "Water Imbue", kWater},     {208, "Electric Imbue", kElectric}, {209, "Ice Imbue", kIce},
         {210, "Wind Imbue", kWind},       {211, "Earth Imbue", kEarth},
+        {212, "Blue Chain", kWater},      {213, "Orange Chain", kFire},
     };
     if (!CHECK(std::size(expected) == std::size(kGems))) {
         return;
@@ -59,13 +60,13 @@ void testValues() {
         }
         const Hooks& hooks = gem.hooks;
         CHECK_NOTE(hooks.modifyAttackElement || hooks.modifyDamage || hooks.modifyHeal || hooks.modifyCancelLimits ||
-                       hooks.modifyTimedCancel || hooks.onHit || hooks.onKill || hooks.onTick,
+                       hooks.modifyTimedCancel || hooks.modifyChainHolds || hooks.onHit || hooks.onKill || hooks.onTick,
                    gem.name);
     }
 }
 
 void testCrystals() {
-    CHECK((getIdsOfElement(kFire) == std::vector<u16>{201, 206}));
+    CHECK((getIdsOfElement(kFire) == std::vector<u16>{201, 206, 213}));
     CHECK((getIdsOfElement(kIce) == std::vector<u16>{209}));
     CHECK(getIdsOfElement(0).empty());
 }
@@ -92,6 +93,13 @@ void testCancelGems() {
     const auto limits = run<CancelLimitContext>(worn, &Hooks::modifyCancelLimits);
     CHECK(limits.physicalArts == 2);
     CHECK(limits.etherArts == 3);
+}
+
+void testChainGems() {
+    const auto holds = run<ChainHoldContext>({wear(GemId::BlueChain, 2), wear(GemId::OrangeChain, 1)}, &Hooks::modifyChainHolds);
+    CHECK(holds.blueArts == 2 && holds.orangeArts == 1);
+    const auto capped = run<ChainHoldContext>({wear(GemId::BlueChain, 2), wear(GemId::BlueChain, 3)}, &Hooks::modifyChainHolds);
+    CHECK(capped.blueArts == 3 && capped.orangeArts == 0);
 }
 
 void testStacking() {
@@ -168,6 +176,7 @@ int main() {
     testValues();
     testCrystals();
     testCancelGems();
+    testChainGems();
     testStacking();
     testImbue();
     testReentry();

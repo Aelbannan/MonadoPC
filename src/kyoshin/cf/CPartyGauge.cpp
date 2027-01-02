@@ -18,7 +18,7 @@ static inline bool PartyGaugeLocked() {
 
 namespace cf {
 
-s32 CPartyGauge::setGauge(s32 newVal, bool isSilent) {
+inline s32 CPartyGauge::setGauge(s32 newVal) {
     if (PartyGaugeLocked()) return gaugeValue;
 
     s32 oldVal = gaugeValue;
@@ -29,8 +29,6 @@ s32 CPartyGauge::setGauge(s32 newVal, bool isSilent) {
     } else if (newVal > 0x12c) {
         gaugeValue = 0x12c;
     }
-
-    if (isSilent) return gaugeValue; // PC version
 
     CCharVoiceMan::enqueuePartyGageVoice(gaugeValue, oldVal);
 
@@ -91,8 +89,7 @@ void CPartyGauge::tickDecay() {
 
 // Adds to the party gauge, which stays between 0 and 300; returns the new value.
 s32 CPartyGauge::addClamped(s32 delta) {
-    // PC version: a chain that runs on the gauge gets only its own fuel
-    if (delta > 0 && CBattleManager::getInstance()->mChain.isFuelChain()) return gaugeValue;
+    CBattleManager::getInstance()->mChain.noteGauge(delta); // PC version
     return setGauge(gaugeValue + delta);
 }
 

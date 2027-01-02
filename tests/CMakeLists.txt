@@ -357,12 +357,12 @@ monado_add_unit_test(test_enhanced_battle_fixes
 target_link_libraries(test_enhanced_battle_fixes PRIVATE monado_common)
 target_include_directories(test_enhanced_battle_fixes PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
-monado_add_unit_test(test_chain_fuel
+monado_add_unit_test(test_enhanced_chain
     SOURCES
-        unit/test_chain_fuel.cpp
+        unit/test_enhanced_chain.cpp
 )
-target_link_libraries(test_chain_fuel PRIVATE monado_common)
-target_include_directories(test_chain_fuel PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
+target_link_libraries(test_enhanced_chain PRIVATE monado_common)
+target_include_directories(test_enhanced_chain PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/libs/monolib/include)
 
 monado_add_unit_test(test_topple_lockout
     SOURCES

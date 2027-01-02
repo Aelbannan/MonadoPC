@@ -24,7 +24,7 @@ class CfObjectActor;
 // Counts arts of one colour in a row.
 struct CChainCombo {
     int mArtsType;   // 0x0 colour of the last art (CAttackParam::mChainType, 0..8)
-    int mComboCount; // 0x4 up to 5
+    int mComboCount; // 0x4 up to 5 (PC version: more in Enhanced mode)
     bool mPending;   // 0x8 - set externally; consumed by payout
     u8 pad9[3];
     CChainGauge mGauge; // 0xC - chain gauge pair
@@ -34,8 +34,9 @@ struct CChainCombo {
     void reset(); // name-guess
     // name-guess: update. Counts consecutive arts of one category (up to 5)
     // and sets the gauge from the count.
-    // PC version: a hold changes nothing (Enhanced mode).
-    void update(CfObjectActor* actor, bool isHold = false);
+    // PC version: returns whether the art goes with the one before.
+    bool update(CfObjectActor* actor);
+    bool isEndedBy(int artsType) const; // PC version: whether an art of this color starts again
     // name-guess: payout. When one is pending, adds a random amount to the faint
     // gauge of the actor's target.
     void payout(CfObjectActor* actor);

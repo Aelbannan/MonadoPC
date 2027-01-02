@@ -906,7 +906,7 @@ set(MONADO_KYOSHIN_SOURCES
     src/kyoshin/menu/CMenuBestiary.cpp
     src/kyoshin/menu/CMenuExpertMode.cpp
     src/kyoshin/menu/CMenuTimeAttack.cpp
-    src/kyoshin/menu/ChainFuelList.cpp
+    src/kyoshin/menu/EnhancedChainList.cpp
     src/kyoshin/menu/ChanceArtMark.cpp
     src/kyoshin/menu/CMenuProfiles.cpp
     src/kyoshin/menu/PageDrawing.cpp

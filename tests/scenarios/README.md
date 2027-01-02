@@ -437,7 +437,8 @@ tests.
 | `{"cmd": "foresee_all", "value": true}`: every enemy art starts a vision, until the battle ends | at once |
 | `{"cmd": "change_vision", "talent_art": true, "physical": false}`: what kind of art is foreseen, while there is a vision; ether if not physical | at once |
 | `{"cmd": "fill_talent_gauge"}`, of everybody in the party | at once |
-| `{"cmd": "set_party_gauge", "value": 300}` | at once. `game.chain` in the state has the chain attack: `running`, `selecting`, `ready` (how many would take part now), `member` (whose turn it is, from 0), `links`, `multiplier`, `damage`, `counter` (the text that the screen shows for the links), `prompts`, `prompt_state` (3: the button can be pressed), `prompt_frame`, `fuel` |
+| `{"cmd": "set_party_gauge", "value": 300}` | at once. `game.chain` in the state has the chain attack: `running`, `selecting`, `ready` (how many would take part now), `member` (whose turn it is, from 0), `links`, `multiplier`, `damage`, `counter` (the text that the screen shows for the links), `prompts`, `prompt_state` (3: the button can be pressed), `prompt_frame`; in Enhanced profiles also the list on the screen: `chance` of the next roll (-1: none), `bonuses` (what raises it), `gains` (for the gauge), and `saved` |
+| `{"cmd": "set_chain_roll", "success": true}` | at once; all rolls of the running chain attack succeed or fail, until it ends; only in Enhanced profiles |
 | `{"cmd": "start_enemy_chain"}`: by the enemy that the leader aims at and its group, of which two have to be in the battle | at once, or an error when it cannot chain now |
 | `{"cmd": "give", "item": 2101, "count": 3}` or `{"cmd": "give", "money": 1000}` or `{"cmd": "give", "quest": 1}` or `{"cmd": "give", "arts_points": 100}` or `{"cmd": "give", "exp": 500}` or `{"cmd": "give", "hp_gem": 40}` or `{"cmd": "give", "weapon_gem": 206, "value": 50, "slot": 0}` | at once |
 | `{"cmd": "skip_tutorials"}` | at once |

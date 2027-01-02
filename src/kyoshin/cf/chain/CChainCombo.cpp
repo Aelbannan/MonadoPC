@@ -2,6 +2,7 @@
 #include "kyoshin/cf/object/CfObjectActor.hpp"
 #include "kyoshin/cf/CfMapEffectManager.hpp"
 #include <monolib/math/Random.hpp>
+#include <algorithm>
 #include "kyoshin/cf/chain/CChainEffect.hpp"
 #include "kyoshin/menu/CMenuBattleChain.hpp"
 #include "kyoshin/CUIWindowManager.hpp"
@@ -28,17 +29,12 @@ namespace cf{
     }
 }
 
-void cf::CChainCombo::update(CfObjectActor* actor, bool isHold) {
+bool cf::CChainCombo::isEndedBy(int artsType) const {
+    return mComboCount > 0 && artsType != mArtsType && artsType != 8 && mArtsType != 8;
+}
+
+bool cf::CChainCombo::update(CfObjectActor* actor) {
     int newArtsType = actor->getSelectedMove()->mArts->mChainType;
-    if (CBattleManager::getInstance()->mChain.isFuelChain()) { // PC version
-        chain_fuel::Link link{mArtsType, mComboCount};
-        link.add(newArtsType, isHold);
-        mArtsType = link.color;
-        mComboCount = link.count;
-        mGauge.mVal0 = mGauge.mVal1 = chain_fuel::linkMultiplier(link.count) - 1.0f;
-        if (!isHold) CUIWindowManager::createBattleChain(newArtsType);
-        return;
-    }
     int oldArtsType = mArtsType;
 
     // Another colour starts again. Colour 8 goes with every other.
@@ -57,10 +53,15 @@ void cf::CChainCombo::update(CfObjectActor* actor, bool isHold) {
     mArtsType = newArtsType;
     CUIWindowManager::createBattleChain(newArtsType);
 
-    if (mComboCount < 5) {
+    const bool isLinked = mComboCount > 0;
+    if (CBattleManager::getInstance()->mChain.isEnhancedChain()) { // PC version
+        mComboCount = std::min(mComboCount + 1, enhanced_chain::kLinkMax);
+        mGauge.mVal0 = mGauge.mVal1 = enhanced_chain::linkMultiplier(mComboCount) - 1.0f;
+    } else if (mComboCount < 5) {
         mComboCount++;
         mGauge.set((float)mComboCount);
     }
+    return isLinked;
 }
 
 void cf::CChainCombo::payout(CfObjectActor* actor) {

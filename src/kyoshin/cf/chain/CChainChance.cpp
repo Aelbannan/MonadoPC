@@ -6,7 +6,7 @@
 #include "kyoshin/cf/chain/CChainTimer.hpp"
 #include "kyoshin/cf/CfMapItemManager.hpp"
 #include "kyoshin/cf/chain/CChainChance.hpp"
-#include "kyoshin/cf/chain/ChainFuelRules.hpp" // PC version
+#include "kyoshin/cf/chain/EnhancedChainRules.hpp" // PC version
 #include "monado/profiles.hpp" // PC version
 #include "kyoshin/cf/CVision.hpp"
 #include "kyoshin/cf/chain/CChain.hpp"
@@ -104,7 +104,7 @@ void cf::CChainChance::tickCount() {
     }
     if (flag != 0) {
         const bool isEnhanced = monado::profiles::isEnhanced(); // PC version: goes on getting faster
-        float speed = isEnhanced ? chain_fuel::promptSpeed(mSpeedStep) : sChainPromptSpeeds[mSpeedStep];
+        float speed = isEnhanced ? enhanced_chain::promptSpeed(mSpeedStep) : sChainPromptSpeeds[mSpeedStep];
         const CMenuZeal* menu = CUICfManager::createZealMenu(CMenuZeal::KIND_CHAIN, speed, cf::fights::getTurnSlot());
         if (menu == nullptr && cf::fights::isAnybodyLeftAlone()) {
             return; // PC version: somebody else has the prompt (readButton), so it does not count
@@ -132,34 +132,46 @@ int cf::CChainChance::rollActivation(cf::CfObjectActor* target, cf::CfObjectActo
 }
 
 
-// Rolls whether the chain goes on from objA to objB. The chance is the sum of a base by the tension of objA,
-// its skill SKILL_CHAIN_CHANCE_UP, 20 points after a perfect button press (used up here), and the affinity of the
-// pair: up to 30 points for the first 5000, then up to 20 for the rest.
-int cf::CChainChance::checkChanceRoll(cf::CfObjectActor* objA,
-                                      cf::CfObjectActor* objB) {
-    if (mRollCount >= 15) {
-        return 0;
-    }
+// PC version: a function of its own. The base by the tension of objA, its skill SKILL_CHAIN_CHANCE_UP, and the affinity
+// of the pair: up to 30 points for the first 5000, then up to 20 for the rest.
+u16 cf::CChainChance::getBaseChance(cf::CfObjectActor* objA, cf::CfObjectActor* objB) {
     u16 base = sTensionChances[objA->getTensionLevel()];
     u16 affinity = cf::CfGameManager::getAffinity(objA->mDataIndex, objB->mDataIndex);
     u16 capped = affinity;
     u16 bonus = objA->getSkillTable() != nullptr
                     ? objA->getSkillTable()->SumValues(cf::SKILL_CHAIN_CHANCE_UP)
                     : 0;
-    int step = mIsPerfect ? 20 : 0;
-    mIsPerfect = 0;
-
     if (affinity > 5000) {
         capped = 5000;
     }
     int total = bonus;
     total += base;
-    u16 chance = step + total + (int)(30.0f * capped / 5000.0f);
+    u16 chance = total + (int)(30.0f * capped / 5000.0f);
     if (affinity > 5000) {
         u16 rest = affinity - 5000;
         chance = chance + (int)(20.0f * rest / 5000.0f);
     }
+    return chance;
+}
+
+// Rolls whether the chain goes on from objA to objB. A perfect button press gives 20 points, used up here.
+int cf::CChainChance::checkChanceRoll(cf::CfObjectActor* objA,
+                                      cf::CfObjectActor* objB) {
+    if (mRollCount >= 15) {
+        return 0;
+    }
+    int step = mIsPerfect ? 20 : 0;
+    mIsPerfect = 0;
+    u16 chance = step + getBaseChance(objA, objB);
     return ml::math::mtRand(100) < chance;
+}
+
+bool cf::CChainChance::hasUsedAllPrompts() const { return mRollCount >= enhanced_chain::kPromptMax; }
+
+bool cf::CChainChance::rollEnhanced(s32 chance) {
+    mIsPerfect = 0;
+    if (mForcedRoll >= 0) return mForcedRoll != 0;
+    return static_cast<s32>(ml::math::mtRand(100)) < chance;
 }
 
 

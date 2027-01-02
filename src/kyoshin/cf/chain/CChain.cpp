@@ -1,4 +1,7 @@
-#include "kyoshin/menu/ChainFuelList.hpp" // PC version
+#include "kyoshin/menu/EnhancedChainList.hpp" // PC version
+#include "kyoshin/cf/BattleEffects.hpp" // PC version
+#include <cstring>
+#include <iterator>
 #include "kyoshin/action/CActParamAnim.hpp"
 #include <types.h>
 #include "kyoshin/cf/CBattleManager.hpp"
@@ -59,6 +62,7 @@ inline bool cf::CChain::isActing() {
 }
 // Ends any chain at once: normal time, no members, no menu, no messages, no voice.
 void cf::CChain::reset() {
+    settleGauge(); // PC version
     if (mHead.mState != cf::CHAIN_STATE_IDLE) {
         mChainTime.setTime(1.0f, 0);
         gCfTPlayClockFlags &= (u8)~PLAY_CLOCK_PAUSED;
@@ -70,9 +74,7 @@ void cf::CChain::reset() {
     mChainActorList.ClearAll();
     mChainMember.Clear();
     mChainCombo.reset();
-    mTurn = {}; // PC version
-    mHasUsedGaugeArt = false; // PC version
-    chain_fuel_list::clear(); // PC version
+    resetEnhancedChain(); // PC version
     mChainMenu.trackChainPlayer();
     mCamera.clear();
     discardChainVoice();
@@ -91,6 +93,8 @@ void cf::CChain::UpdatePerFrame() {
         if (this->mChainTimer2.mFrames > 0) this->mChainTimer2.mFrames--;
         this->mChainChance.tickCount();
         this->tick();
+        isFirstTargetBeaten(); // PC version: as long as it is there
+        if (isEnhancedChain() && isInTurn()) updateRollChance(); // PC version
         this->mChainTime.tick();
         // PC version: those who come into a battle meanwhile, or whom an enemy turns to
         if (mChainActorList.mIsMoveLocked && fights::isAnybodyLeftAlone()) {
@@ -123,79 +127,110 @@ void cf::CChain::onArtsStart(cf::CfObjectActor* obj) {
     }
     if (obj != current) return;
     if (mHead.mHasHit != 0) return;
-    if (isFuelChain()) { // PC version
-        if (mTurn.isPaid) return;
-        payFuel(obj);
+    if (isEnhancedChain()) { // PC version
+        if (mTurn.isStarted) return;
+        startTurnArt(obj);
     }
-    mChainCombo.update(obj, mTurn.isHold);
+    if (!useHold(obj)) mTurn.isLinked = mChainCombo.update(obj); // PC version: the gems Blue Chain and Orange Chain
     if (mHead.mIsPcChain == 0) return;
     cf::CActorMove* holder = obj->getSelectedMove();
     cf::CAttackParam* arts = holder->mArts;
     mHead.mIsAttackArt = isHealingStatus(arts->mStType, 1) ? 0 : 1;
 }
 
-bool cf::CChain::isFuelChain() const {
+bool cf::CChain::isEnhancedChain() const {
     return isRunning() && mHead.mIsPcChain != 0 && monado::profiles::isEnhanced();
 }
 
-bool cf::CChain::isFuelTurnOf(const CfObjectActor* actor) {
-    return actor != nullptr && isFuelChain() && mTurn.isPaid && actor == getCurrentObject() &&
+bool cf::CChain::isTurnOf(const CfObjectActor* actor) {
+    return actor != nullptr && isEnhancedChain() && mTurn.isStarted && !mTurn.isPaid && actor == getCurrentObject() &&
            !CfGameManager::getInstance()->testGameFlags(GAME_FLAG_VISION_EVENT);
 }
 
-// The art of this turn begins and takes its bar.
-void cf::CChain::payFuel(CfObjectActor* actor) {
+// The art of this turn begins.
+void cf::CChain::startTurnArt(CfObjectActor* actor) {
     const CAttackParam* arts = actor->getSelectedMove()->mArts;
     const bool hasBlow = arts->mAtkType != CAttackParam::ARTS_ATK_TYPE_EFFECT &&
                          arts->mAtkType != CAttackParam::ARTS_ATK_TYPE_AURA;
-    mTurn.isPaid = true;
-    chain_fuel_list::clear(); // those of the last art
-    mTurn.isHold = chain_fuel::isSupportHold(arts->mChainType, hasBlow);
-    CBattleManager::getInstance()->mPartyGauge.addChainFuel(-chain_fuel::kBar);
+    mTurn.isStarted = true;
+    mTurn.isSupport = enhanced_chain::isSupportArt(arts->mChainType, hasBlow);
+    enhanced_chain_list::clearGains(); // that of the last art
 }
 
-// The art of this turn is over.
-void cf::CChain::earnFuel() {
-    if (!mTurn.isPaid) return;
-    const chain_fuel::Turn turn = mTurn;
-    const bool isPerfect = mChainChance.mIsPerfect != 0;
-    mTurn = {};
-    mChainChance.mIsPerfect = 0;
+// The art of this turn is over and fills the party gauge.
+void cf::CChain::payTurnArt() {
+    if (!mTurn.isStarted || mTurn.isPaid) return;
+    mTurn.isPaid = true;
+    enhanced_chain::forEachGain(mTurn, [&](enhanced_chain::Source source, s32 points) { fillGauge(source, points); });
+}
+
+// The chance that the chain goes on after this turn, for the list, too; -1 while that is sure.
+s32 cf::CChain::updateRollChance() {
     CfObjectActor* actor = getCurrentObject();
-    if (actor == nullptr) return;
-    const CfObjectActor* next = getMemberObject(getNextIndex());
-    const s32 affinity = next != nullptr ? CfGameManager::getAffinity(actor->mDataIndex, next->mDataIndex) : 0;
-    const s32 skills = actor->getSkillTable() != nullptr ? actor->getSkillTable()->CountSources(SKILL_CHAIN_CHANCE_UP) : 0;
-    CBattleManager::getInstance()->mPartyGauge.addChainFuel(
-        chain_fuel::forEachFuel(turn, isPerfect, actor->getTensionLevel(), affinity, skills, chain_fuel_list::add));
+    CfObjectActor* next = getMemberObject(getNextIndex());
+    s32 chance = -1;
+    std::vector<enhanced_chain_list::Row> bonuses;
+    if (mChainChance.hasUsedAllPrompts()) {
+        chance = 0;
+    } else if (mHead.mIsFirstRound == 0 && actor != nullptr && next != nullptr) {
+        chance = enhanced_chain::getRollChance(mTurn, CChainChance::getBaseChance(actor, next), mChainChance.mIsPerfect != 0,
+                                               mChainChance.mRollCount,
+                                               [&](enhanced_chain::Source source, s32 points) { bonuses.push_back({source, points}); });
+    }
+    enhanced_chain_list::setChance(chance, std::move(bonuses));
+    return chance;
+}
+
+// Whether the turn of a member runs, until the roll after it
+bool cf::CChain::isInTurn() const {
+    return (CHAIN_STATE_PC_TURN_START <= mHead.mState && mHead.mState <= CHAIN_STATE_TURN_END) ||
+           (CHAIN_STATE_MONADO_START <= mHead.mState && mHead.mState <= CHAIN_STATE_RETARGET_WAIT);
+}
+
+// The roll after a turn. A bar of the party gauge saves the chain from one that fails, once. If the chain goes on, the
+// button prompt opens.
+bool cf::CChain::rollToGoOn() {
+    const s32 chance = updateRollChance();
+    if (mChainChance.hasUsedAllPrompts()) return false;
+    if (!mChainChance.rollEnhanced(chance)) {
+        if (!enhanced_chain::canSave(CBattleManager::getInstance()->mPartyGauge.gaugeValue, mIsSaved)) return false;
+        mIsSaved = true;
+        fillGauge(enhanced_chain::Source::Save, -enhanced_chain::kSavePrice);
+    }
+    mChainChance.openPrompt();
+    return true;
 }
 
 void cf::CChain::noteCondition(const CfObjectActor* actor) {
-    if (isFuelTurnOf(actor)) mTurn.isCondition = true;
+    if (isTurnOf(actor)) mTurn.isCondition = true;
+}
+
+void cf::CChain::noteCritical(const CfObjectActor* attacker, bool isArt) {
+    if (isArt && isTurnOf(attacker)) mTurn.isCritical = true;
 }
 
 // Whether an art of the current member has done something to an enemy.
-bool cf::CChain::isFuelArt(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move) {
-    return isFuelTurnOf(giver) && move != nullptr && (target->mKindFlags & CfObject::KIND_ENE) != 0 &&
+bool cf::CChain::isTurnArt(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move) {
+    return isTurnOf(giver) && move != nullptr && (target->mKindFlags & CfObject::KIND_ENE) != 0 &&
            (move->mFlags[1].flags & (CActorMove::MOVE_ARTS | CActorMove::MOVE_TALENT_ARTS)) != 0;
 }
 
 void cf::CChain::noteCombo(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move,
-                           chain_fuel::Combo combo) {
-    if (isFuelArt(giver, target, move) && mTurn.combo == chain_fuel::Combo::None) mTurn.combo = combo;
+                           enhanced_chain::Combo combo) {
+    if (isTurnArt(giver, target, move) && mTurn.combo == enhanced_chain::Combo::None) mTurn.combo = combo;
 }
 
 void cf::CChain::noteStatus(const CfObjectActor* giver, const CfObjectActor* target, const CActorMove* move, u32 status) {
-    if (!isFuelArt(giver, target, move)) return;
+    if (!isTurnArt(giver, target, move)) return;
     switch (status) {
     case BATTLE_STATUS_BREAK:
-        noteCombo(giver, target, move, chain_fuel::Combo::Break);
+        noteCombo(giver, target, move, enhanced_chain::Combo::Break);
         break;
     case BATTLE_STATUS_DOWN:
-        noteCombo(giver, target, move, chain_fuel::Combo::Topple);
+        noteCombo(giver, target, move, enhanced_chain::Combo::Topple);
         break;
     case BATTLE_STATUS_FAINT:
-        noteCombo(giver, target, move, chain_fuel::Combo::Daze);
+        noteCombo(giver, target, move, enhanced_chain::Combo::Daze);
         break;
     case BATTLE_STATUS_INSTANT_DEATH: // these do something once and do not stay
     case BATTLE_STATUS_DRAIN_HP:
@@ -210,11 +245,60 @@ void cf::CChain::noteStatus(const CfObjectActor* giver, const CfObjectActor* tar
 }
 
 void cf::CChain::addGaugeArt(const CfObjectActor* giver, s32 points) {
-    if (mHasUsedGaugeArt || points <= 0 || !isFuelTurnOf(giver)) return;
+    if (mHasUsedGaugeArt || points <= 0 || !isTurnOf(giver)) return;
     mHasUsedGaugeArt = true;
-    const s32 fuel = std::min(points, chain_fuel::kGaugeArtMax);
-    chain_fuel_list::add(chain_fuel::Source::GaugeArt, fuel);
-    CBattleManager::getInstance()->mPartyGauge.addChainFuel(fuel);
+    fillGauge(enhanced_chain::Source::GaugeArt, std::min(points, enhanced_chain::kGaugeArtMax));
+}
+
+void cf::CChain::addEnemyBeaten() { fillGauge(enhanced_chain::Source::EnemyBeaten, enhanced_chain::kBeatenGauge); }
+
+// Not with addClamped, which would show it a second time (noteGauge).
+void cf::CChain::fillGauge(enhanced_chain::Source source, s32 points) {
+    enhanced_chain_list::addGain(source, points);
+    CPartyGauge& gauge = CBattleManager::getInstance()->mPartyGauge;
+    gauge.setClamped(gauge.gaugeValue + points);
+}
+
+void cf::CChain::noteGauge(s32 points) {
+    if (points > 0 && isEnhancedChain()) enhanced_chain_list::addGain(enhanced_chain::Source::Other, points);
+}
+
+// Whether the enemy that the chain began with has fallen, by now or earlier: the chain may go on with another one.
+bool cf::CChain::isFirstTargetBeaten() {
+    if (mFirstTargetId != 0 && !mIsFirstTargetBeaten) {
+        CfObjectActor* target = getObjectActor(findObjectById(mFirstTargetId));
+        mIsFirstTargetBeaten = target != nullptr && target->isDead();
+    }
+    return mIsFirstTargetBeaten;
+}
+
+// What is left of the party gauge after the chain
+void cf::CChain::settleGauge() {
+    if (mFirstTargetId == 0) return;
+    CPartyGauge& gauge = CBattleManager::getInstance()->mPartyGauge;
+    gauge.setClamped(enhanced_chain::gaugeAfterChain(gauge.gaugeValue, isFirstTargetBeaten()));
+    mFirstTargetId = 0;
+}
+
+// Whether a gem of this character keeps the multiplier, though the color of the art would end it. Uses it up.
+bool cf::CChain::useHold(CfObjectActor* actor) {
+    const int color = actor->getSelectedMove()->mArts->mChainType;
+    if (!mTurn.isSupport || !mChainCombo.isEndedBy(color) || actor->mDataIndex >= std::size(mUsedHolds)) return false;
+    const battle_hooks::ChainHoldContext holds = battle_effects::getChainHolds(actor);
+    const bool isBlue = color == enhanced_chain::kBlue;
+    u8& used = mUsedHolds[actor->mDataIndex][isBlue ? 0 : 1];
+    if (used >= (isBlue ? holds.blueArts : holds.orangeArts)) return false;
+    used++;
+    return true;
+}
+
+void cf::CChain::resetEnhancedChain() {
+    mTurn = {};
+    mChainChance.mForcedRoll = -1;
+    std::memset(mUsedHolds, 0, sizeof(mUsedHolds));
+    mHasUsedGaugeArt = mIsSaved = mIsFirstTargetBeaten = false;
+    mFirstTargetId = 0;
+    enhanced_chain_list::clear();
 }
 
 // Whether the current art has no hit left. name-guess
@@ -278,6 +362,7 @@ inline bool cf::CChain::isChainBroken() {
 
 // Unlinks the members and puts time, move locks, menu and messages back. name-guess
 inline void cf::CChain::endChain() {
+    settleGauge(); // PC version
     mChainMember.linkEffects(0, -1);
     mChainTime.setTime(1.0f, 0);
     gCfTPlayClockFlags &= (u8)~PLAY_CLOCK_PAUSED;
@@ -295,8 +380,11 @@ inline void cf::CChain::endChain() {
 
 void cf::CChain::tick() {
     if (isChainBroken()) {
-        if (mHead.mState < cf::CHAIN_STATE_TURN_START && mHead.mIsPcChain != 0) fillChainStock();
-        if (isFuelChain()) earnFuel(); // PC version: also the art that has beaten the last enemy
+        if (mHead.mState < cf::CHAIN_STATE_TURN_START && mHead.mIsPcChain != 0) {
+            fillChainStock();
+            mFirstTargetId = 0; // PC version: the gauge stays full
+        }
+        if (isEnhancedChain()) payTurnArt(); // PC version: also the art that has beaten the last enemy
         endChain();
         mHead.mState = cf::CHAIN_STATE_TEARDOWN;
     }
@@ -311,6 +399,7 @@ void cf::CChain::tick() {
             mChainActorList.FindOrCreateActor(target);
         }
         mChainMember.setTargetIds(getCurrentActor()->getTargetId());
+        if (isEnhancedChain()) mFirstTargetId = getCurrentActor()->getTargetId(); // PC version
         gCfTPlayClockFlags |= PLAY_CLOCK_PAUSED;
         if (!fights::isLeftAlone(CfGameManager::getPlayer(0))) { // PC version
             mChainMenu.requestGaugeEffect();
@@ -339,6 +428,7 @@ void cf::CChain::tick() {
         break;
     }
     case cf::CHAIN_STATE_TURN_START:
+        mTurn = {}; // PC version
         if (mHead.mIsPcChain != 0) {
             mHead.mState = cf::CHAIN_STATE_PC_TURN_START;
         } else {
@@ -418,13 +508,7 @@ void cf::CChain::tick() {
             mChainMember.linkEffects(0, mHead.mLastMemberIndex);
         }
         mHead.mLastMemberIndex = mHead.mMemberIndex;
-        if (isFuelChain()) { // PC version
-            earnFuel();
-            if (!chain_fuel::canGoOn(cf::CBattleManager::getInstance()->mPartyGauge.gaugeValue)) {
-                mHead.mState = cf::CHAIN_STATE_SHOW_TOTAL;
-                break;
-            }
-        }
+        if (isEnhancedChain()) payTurnArt(); // PC version
         if (mHead.mIsFirstRound != 0) {
             mHead.mState = cf::CHAIN_STATE_CALL_NEXT;
             break;
@@ -461,10 +545,13 @@ void cf::CChain::tick() {
         mHead.mState = cf::CHAIN_STATE_TURN_START;
         break;
     case cf::CHAIN_STATE_CHANCE_ROLL: {
-        if (isFuelChain()) { // PC version: fuel instead of luck
-            mChainChance.openPrompt();
-            mChainTime.setTime(0.3f, 0);
-            mHead.mState++;
+        if (isEnhancedChain()) { // PC version
+            if (rollToGoOn()) {
+                mChainTime.setTime(0.3f, 0);
+                mHead.mState++;
+            } else {
+                mHead.mState = cf::CHAIN_STATE_SHOW_TOTAL;
+            }
             break;
         }
         s8 next = getNextIndex();
@@ -483,10 +570,6 @@ void cf::CChain::tick() {
             if (success != 0) {
                 mHead.mState = cf::CHAIN_STATE_CALL_NEXT;
             } else {
-                if (isFuelChain()) { // PC version
-                    CPartyGauge& gauge = cf::CBattleManager::getInstance()->mPartyGauge;
-                    gauge.addChainFuel(chain_fuel::gaugeAfterMiss(gauge.gaugeValue) - gauge.gaugeValue);
-                }
                 mHead.mState = cf::CHAIN_STATE_SHOW_TOTAL;
             }
         }
@@ -581,7 +664,6 @@ void cf::CChain::startPcTurn() {
     mHead.mIsWaiting = 1;
     mHead.mIsTimedOut = 0;
     mHead.mIsTalentTurn = false;
-    mTurn = {}; // PC version
     mHead.mHeading = actor->mObj->getRotY();
     mChainTimer1.mFrames = 150;
     mChainMember.setTargetIds(actor->getTargetId());
@@ -713,9 +795,7 @@ int cf::CChain::tryActivate(cf::CfObjectActor* starter) {
     mHead.mIsPcChain = (starter->cf::CfObject::mKindFlags & cf::CfObject::KIND_PC) != 0;
     mChainChance.mTotalDamage.mValue = 0;
     mChainCombo.reset();
-    mTurn = {}; // PC version
-    mHasUsedGaugeArt = false; // PC version
-    chain_fuel_list::clear(); // PC version
+    resetEnhancedChain(); // PC version
     mChainMenu.trackChainPlayer();
     mCamera.clear();
     emitChainThresholdEvents(starter);

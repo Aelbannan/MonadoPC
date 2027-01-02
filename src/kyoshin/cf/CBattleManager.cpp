@@ -3660,7 +3660,9 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
 
                 if (target->isDead()) {
                     if (!(move->mFlags[1].flags & cf::CActorMove::MOVE_SPREAD)) attacker->setActorStatus(cf::ACTOR_STATE_TARGET_DEFEATED);
-                    if (mChain.isRunningFor(attacker)) {
+                    if (mChain.isEnhancedChainFor(attacker)) { // PC version
+                        mChain.addEnemyBeaten();
+                    } else if (mChain.isRunningFor(attacker)) {
                         mPartyGauge.addClamped(0x64);
                     }
                     awardEnemyBeaten(target, attacker);
@@ -3692,7 +3694,9 @@ void cf::CBattleManager::carryOutBlow(cf::CfObjectActor* attacker, cf::CfObjectA
                         // PC version: limited in Enhanced mode
                         const bool isArt = (localMove.mFlags[1].flags &
                                             (cf::CActorMove::MOVE_ARTS | cf::CActorMove::MOVE_TALENT_ARTS)) != 0;
-                        if (!monado::profiles::isEnhanced() || attacker->mCritGauge.take(isArt)) {
+                        if (mChain.isEnhancedChainFor(attacker)) {
+                            mChain.noteCritical(attacker, isArt);
+                        } else if (!monado::profiles::isEnhanced() || attacker->mCritGauge.take(isArt)) {
                             mPartyGauge.addClamped(0xA);
                         }
                     }
@@ -4315,8 +4319,11 @@ void cf::CBattleManager::carryOutEffect(cf::CfObjectActor* actor, cf::CfObjectAc
         }
         if (hit) {
             if (actor->isKind(cf::CfObject::KIND_PC) && sub->mSpCond != cf::CAttackParam::ARTS_COND_NONE) {
-                mPartyGauge.addClamped(0x14);
-                mChain.noteCondition(actor); // PC version
+                if (mChain.isEnhancedChainFor(actor)) { // PC version: once per art
+                    mChain.noteCondition(actor);
+                } else {
+                    mPartyGauge.addClamped(0x14);
+                }
             }
             if ((int)sub->mSpProc == cf::CAttackParam::ARTS_PROC_STATUS_TIME) {
                 extraTime += (f32)sub->mSpVal1 / 10.0f;
@@ -6241,7 +6248,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
         if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
             cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
             cf::topple_lockout::triggerCrush(giver, target, used);
-            mChain.noteCombo(giver, target, used, cf::chain_fuel::Combo::Crush);
+            mChain.noteCombo(giver, target, used, cf::enhanced_chain::Combo::Crush);
             return 1;
         }
 
@@ -6363,7 +6370,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
         if (enhancedEnemy && cf::topple_lockout::isCrushed(target)) {
             cf::CActorMove* used = move != nullptr ? move : (giver != nullptr ? giver->getMove() : nullptr);
             cf::topple_lockout::triggerBurst(giver, target, used);
-            mChain.noteCombo(giver, target, used, cf::chain_fuel::Combo::Burst);
+            mChain.noteCombo(giver, target, used, cf::enhanced_chain::Combo::Burst);
             return 1;
         }
         if (enhancedEnemy && cf::topple_lockout::isUnstoppable(target)) {
@@ -7423,7 +7430,7 @@ s32 cf::CBattleManager::applyBattleEvent(cf::CfObjectActor* giver, cf::CfObjectA
     }
 
     case cf::BATTLE_STATUS_ADD_PARTY_GAUGE: {
-        if (mChain.isFuelChain()) { // PC version
+        if (mChain.isEnhancedChainFor(giver)) { // PC version
             mChain.addGaugeArt(giver, evt->mValue);
             break;
         }

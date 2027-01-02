@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import chain_fuel  # noqa: E402
+import enhanced_chain  # noqa: E402
 from harness import SuiteRegistry, assert_not_black, expect, run_suite_cli, wait_for  # noqa: E402
 
 REGISTRY = SuiteRegistry("hitstop", default_tags=("hitstop", "gameplay"))
@@ -166,7 +166,7 @@ def hitstop_vanilla_disabled(game, out_dir):
 def hitstop_keeps_double_attacks(game, out_dir):
     """The second blow of a double attack waits for the end of the freeze after the first one, which is longest after a
     critical hit. It used to be lost."""
-    chain_fuel.start_critical_hits(game)  # double attacks at 100%
+    enhanced_chain.start_critical_hits(game)  # double attacks at 100%
     pairs = count_double_attacks(game, 4)
     expect(pairs >= 3, f"only {pairs} of 4 attacks had a second blow")
 
@@ -174,7 +174,7 @@ def hitstop_keeps_double_attacks(game, out_dir):
 def count_double_attacks(game, attacks):
     pairs = 0
     for _ in range(attacks):
-        chain_fuel.wait_for_attack(game, tries=3000)  # some fail, and the next one takes a while
+        enhanced_chain.wait_for_attack(game, tries=3000)  # some fail, and the next one takes a while
         game.set_hp("enemies", 999999)
         hp = game.state()["game"]["target_hp"]
         for _ in range(30):  # a second; the next attack comes after two
@@ -189,13 +189,13 @@ def count_double_attacks(game, attacks):
 def hitstop_fails_once(game, out_dir):
     """Whoever fails every other action has one chance for the second blow of a double attack, and not one in every frame
     of the freeze, which would leave about one in ten."""
-    chain_fuel.start_critical_hits(game)
-    game.set_status(chain_fuel.STATUS_ACT_FAIL, 600, value=50, target="leader")
-    for status in (chain_fuel.STATUS_NO_ATTACK, chain_fuel.STATUS_NO_ARTS):
+    enhanced_chain.start_critical_hits(game)
+    game.set_status(enhanced_chain.STATUS_ACT_FAIL, 600, value=50, target="leader")
+    for status in (enhanced_chain.STATUS_NO_ATTACK, enhanced_chain.STATUS_NO_ARTS):
         game.set_status(status, 600, target="enemy")  # it would keep him dazed for a long time
     pairs = 0
     for _ in range(8):
-        chain_fuel.give_critical_hits(game)  # they last two minutes
+        enhanced_chain.give_critical_hits(game)  # they last two minutes
         pairs += count_double_attacks(game, 5)
     expect(11 <= pairs <= 33, f"{pairs} of 40 attacks had a second blow")
 

@@ -313,7 +313,9 @@ struct GameState {
     float chainPromptFrame = -1.0f; // of the open one
     int chainDamage = 0; // so far, 9999999 at most
     std::string chainCounter; // what the counter at the edge of the screen shows; empty without one, and at its full mark
-    std::vector<std::pair<std::string, int>> chainFuel; // the list of what the last art has earned
+    std::vector<std::pair<std::string, int>> chainBonuses, chainGains; // the list on the screen: percent, points
+    int chainChance = -1; // of the next roll; -1 without one
+    bool isChainSaved = false;
     float targetHp = 0.0f;
     struct TargetStatus {
         int id = 0;
@@ -417,6 +419,7 @@ struct Game {
     std::string (*changeVision)(bool isTalentArt, bool isPhysical); // what kind of art is foreseen
     std::string (*fillTalentGauge)(); // of everybody in the party
     std::string (*setPartyGauge)(int value);
+    std::string (*setChainRoll)(bool isSuccess); // all rolls of the running chain
     std::string (*giveMoney)(uint32_t amount);
     std::string (*giveHpGem)(int percent); // the leader wears it
     std::string (*giveWeaponGem)(uint16_t skill, int value, int slot); // slotted on the leader's weapon

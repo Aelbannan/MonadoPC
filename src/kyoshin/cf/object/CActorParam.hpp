@@ -1,6 +1,6 @@
 #pragma once
 
-#include "kyoshin/cf/chain/ChainFuelRules.hpp" // PC version
+#include "kyoshin/cf/chain/EnhancedChainRules.hpp" // PC version
 #include "kyoshin/cf/object/CActorParamSkillTable.hpp"
 
 #include <types.h>
@@ -670,7 +670,7 @@ namespace cf {
         s16 mFaintGaugeMax;
         float mFaintTime;
         bool mToppleDazeSpent = false; // Enhanced: one Daze per Topple
-        chain_fuel::CritGauge mCritGauge; // Enhanced: limits the party gauge from critical hits
+        enhanced_chain::CritGauge mCritGauge; // Enhanced: limits the party gauge from critical hits
         cf::topple_lockout::LockoutTag mLockoutTag = cf::topple_lockout::LockoutTag::Auto;
         cf::topple_lockout::LockoutTag getLockoutTag() const { return mLockoutTag; }
         void setLockoutTag(cf::topple_lockout::LockoutTag tag) { mLockoutTag = tag; }

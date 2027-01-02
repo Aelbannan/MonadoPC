@@ -13,9 +13,7 @@ public:
     void tickDecay();
     s32 addClamped(s32 delta);
     s32 setClamped(s32 value);
-    s32 setGauge(s32 newVal, bool isSilent = false);
-    // PC version: the fuel of a chain attack in Enhanced mode, without sound and voices
-    s32 addChainFuel(s32 delta) { return setGauge(gaugeValue + delta, true); }
+    s32 setGauge(s32 newVal);
 
     s32 gaugeValue;   // +0x00: party gauge, 0 to 300 // name-guess: gaugeValue
     f32 tickAccum;    // +0x04: accumulated scaled frame time until next tick // name-guess: tickAccum

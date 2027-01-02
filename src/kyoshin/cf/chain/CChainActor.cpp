@@ -195,7 +195,7 @@ int cf::CChainActor::checkArtsUsable(int menuGated) {
             }
         } else {
             int options = cf::CAttackParam::USE_NO_TARGET;
-            if (CBattleManager::getInstance()->mChain.isFuelChain()) { // PC version: the next turn ends Reyn's stance
+            if (CBattleManager::getInstance()->mChain.isEnhancedChain()) { // PC version: the next turn ends Reyn's stance
                 options |= cf::CAttackParam::USE_IN_GUARD_STANCE;
             }
             for (int i = 0; i < 9; i++) {
